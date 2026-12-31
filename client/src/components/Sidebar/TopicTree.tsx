@@ -63,7 +63,7 @@ import { attentionFillFor, useBrowserLoading, useSessionActivity, useSessionLast
 import { useTerminalLoaderState } from '@/state/agentActionHooks';
 import { fillsRow, wantsPerson, mostUrgent, rowState, signOf, type RowState } from '@/lib/rowState';
 import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows, useLitAttentionRows, useTerminalAttention } from '@/state/attention';
-import { isAccordionOpen, readOpenedAccordions, summarizeSubagents, toggledAccordions, writeOpenedAccordions } from '@/lib/subagentAccordion';
+import { readOpenedAccordions, summarizeSubagents, toggledAccordions, writeOpenedAccordions } from '@/lib/subagentAccordion';
 import { useChildren } from '@/state/childWork';
 import { agentsAtWorkUnder } from '../../../../shared/live-work';
 import { projectAttention, projectChatIds } from '@/state/attentionRollups';
@@ -664,12 +664,11 @@ export function TopicTree({
   const pagesByTopic = useTopicPages(!isMobile);
 
   const toggleProject = useCallback((item: SidebarItem) => {
-    const isFolder = item.children?.some(child => child.inFolder);
     onToggleProject(prev => {
       const set = new Set(prev);
       const open = !set.delete(item.id);
       if (open) set.add(item.id);
-      if (isFolder) rememberFolderChoice(item.id, open);
+      rememberFolderChoice(item.id, open);
       return Array.from(set);
     });
   }, [onToggleProject]);
@@ -1107,6 +1106,9 @@ export function TopicTree({
 
   // ── Channel item: read in the one reading tab ───────────────────────────
   const inFrontOfAll = (item: SidebarItem) => item.channel?.chat === channelInFront && focusedTopicId === CHANNEL_PANE;
+  /** The row in front is one of these or under one: shut, whatever holds them says so. */
+  const holdsFront = (items: readonly SidebarItem[]): boolean => items.some((i) =>
+    inFrontOfAll(i) || focusedTopicId === sidebarItemPaneId(i) || holdsFront([...(i.children ?? []), ...(i.subAgents ?? [])]));
   const renderChannelItem = (item: SidebarItem, depth: number) => (
     <ChannelRow key={item.id} item={item} depth={depth} focused={inFrontOfAll(item)} open={item.channel?.chat === channelInFront && openPanels.includes(CHANNEL_PANE)} />
   );
@@ -1316,6 +1318,7 @@ export function TopicTree({
         isExpanded={toggle?.open ?? false}
         isOpen={isOpen}
         isFocused={isFocused}
+        holdsFront={toggle?.holdsFront}
         isPreview={previewPanelId === topic.id}
         /* isStreaming is now read from StreamingContext inside TopicItem —
            no need to drill it through. */
@@ -1401,7 +1404,7 @@ export function TopicTree({
       || isActiveInnerChild(child.projectPath, child.type === 'chat' ? createPaneId('chat', child.topic!.id) : paneId);
   };
   // The state of the chevron that opens a parent's sub-agents (SUBAGENT-21):
-  // closed by default, opened by the person or by a child in front.
+  // closed by default, opened by the person and by nobody else. Shut over the one in front, it says so.
   // `cards` and `pages`: the chat's other children; with no sub-agent the
   // chevron says their count.
   const subagentsToggle = (parentId: string, subAgents: SidebarItem[], cards = 0, pages = 0): SubagentsToggleState => {
@@ -1414,7 +1417,8 @@ export function TopicTree({
         : (cards === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards }))
       : summary.count === 1 ? tr('sidebar.subagents.one') : tr('sidebar.subagents.many', { n: summary.count });
     return {
-      open: isAccordionOpen(parentId, openedSubagents, summary),
+      open: openedSubagents.has(parentId),
+      holdsFront: summary.holdsFocus && !openedSubagents.has(parentId),
       count: summary.count,
       label: atWork > 0 ? `${count} · ${tr('sidebar.subagents.atWork', { n: atWork })}` : count,
       agents: atWork,
@@ -1448,7 +1452,7 @@ export function TopicTree({
         key={item.id}
         session={ts}
         worktree={folderChip(item)}
-        isFocused={isFocused}
+        isFocused={isFocused || !!toggle?.holdsFront}
         isOpen={isOpen}
         notificationCount={item.notificationCount}
         isTouch={isTouch}
@@ -1581,13 +1585,10 @@ export function TopicTree({
 
   // Every question on the drawn row nearest to its chat, once (`questionPlaces`).
   // Read from the same states the rows below are drawn by.
-  const isFrontOf = (item: SidebarItem) => (openPanels.includes(createPaneId('project', item.projectPath!)) || focusedTopicId === createPaneId('project', item.projectPath!)
-    ? projectActiveTopics?.[item.projectPath!] ?? undefined : undefined);
   const columnState: ColumnState = {
-    isOpen: (item) => isAccordionOpen(item.id, openedSubagents, summarizeSubagents(item.subAgents ?? [], subagentIsWorking, subagentIsFocused)),
+    isOpen: (item) => openedSubagents.has(item.id),
     isProjectOpen: (item) => expandedProjects.has(item.id),
     isTileOpen: (item) => openTiles.has(item.id) && (item.children?.length ?? 0) > 0,
-    frontChatOf: isFrontOf,
   };
   const listed = (items: readonly SidebarItem[]) => items.map((i) => rowOf(i, columnState));
   const sectionsShown = !!stateGroups && STATE_SECTIONS.some(({ key }) => key !== 'rest' && stateGroups[key].length > 0);
@@ -1625,7 +1626,7 @@ export function TopicTree({
     // like the project's tab in the tab bar. Its active inner child also lights
     // (below): now that selection is a flat fill (no ring/shadow), folder + child
     // read as one clean nested-selection block, not overlapping rows.
-    const folderFilled = isProjectFocused;
+    const folderFilled = isProjectFocused || (!isExpanded && holdsFront(children));
     // The loudest lit child, said by the folded row (`ProjectRowTail`).
     const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
     // The project itself, not its children: a chat that asks with no row is said here.
@@ -1645,10 +1646,6 @@ export function TopicTree({
     // card of its own.
     const rowsOpen = isExpanded && children.length > 0;
     const islandOpen = !item.inFolder && rowsOpen;
-    // Folded, an open project keeps showing the chat in front.
-    const activeChild = children.find(inFrontOfAll) ?? (isProjectOpen || isProjectFocused
-      ? children.find(c => c.id === projectActiveTopics?.[pp] && c.type === 'chat')
-      : undefined);
 
     return (
       <TintedProjectShell key={item.id} open={islandOpen} projectPath={pp}
@@ -1680,7 +1677,7 @@ export function TopicTree({
             sidebarRowCard({ focused: folderFilled, tab: isProjectOpen ? 'open' : 'closed', inline: true })
           }`}
           data-attention={projTier ?? undefined}
-          data-front={isProjectFocused || undefined}
+          data-front={folderFilled || undefined}
           data-pinned={item.pinned ? 'true' : undefined}
           // La riga di un progetto non è mai stata trascinabile: si potevano
           // trascinare chat, terminali e browser, non il progetto — quindi non
@@ -1877,13 +1874,6 @@ export function TopicTree({
             onAddProjectPane={onAddProjectPane}
           />
         </LongPressRow>
-
-        {/* Folded, the chat in front stays in sight under the header. It unrolls
-            as the rows roll up, so what is below makes one trip. Inside a folder
-            the folder's own rows already style what is here. */}
-        <DisclosureBody open={!isExpanded && !!activeChild} className={item.inFolder ? 'flex flex-col' : 'project-front flex flex-col'} followContent={false}>
-          {() => activeChild && renderItem(activeChild, 1)}
-        </DisclosureBody>
 
         {/* The rows unroll under the header and roll back into it. A flex column:
             in a block the margins of two siblings collapse. Their own changes
@@ -2084,6 +2074,7 @@ export function TopicTree({
     <SidebarFolders
       nodes={folderRows.roots}
       countsOf={folderRows.countsOf}
+      holdsFront={holdsFront}
       searching={!!searchQuery.trim()}
       pinned={pinnedIds}
       onTogglePin={onTogglePin}

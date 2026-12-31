@@ -405,6 +405,7 @@ fn with_message(f: Failure, message: String) -> Failure {
 mod tests {
     use super::*;
 
+    /// @covers CHAT-CACHE-01, NATIVE-EFFORT-01, NATIVE-SHAPE-01, RT-05
     #[test]
     fn body_matches_the_bun_builder_for_a_5_family_model() {
         let spec = json!({"model":"claude-sonnet-5-5[1m]","effort":"high","system":"S","history":[{"role":"user","content":"hi"}]});

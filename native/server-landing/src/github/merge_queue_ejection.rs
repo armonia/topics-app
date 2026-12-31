@@ -506,6 +506,7 @@ mod tests {
         }
     }
 
+    /// @covers LAND-31
     #[test]
     fn a_suspected_flake_and_an_infrastructure_fall_get_one_turn_per_head() {
         let reads = || Reads { log: FLAKY, touched: "x.ts", green: true };

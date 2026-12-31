@@ -708,6 +708,8 @@ export default defineConfig({
       testMatch: [
         // A report written again: the new one must not move under the reader (no scroll anchoring here).
         "**/chat-rewritten-report.spec.ts",
+        // The row the arrows land on is lit: WebKit does not call a focus moved by code after a click a keyboard one.
+        "**/needs-you-bell.spec.ts",
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.
         "**/project-display-name.spec.ts",
         // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.
@@ -1109,6 +1111,7 @@ export default defineConfig({
         // What is centred in a pinned tile, to the half pixel, and the page of an agent under its chat: the app of the Mac
         // is this engine. A spec asked for here and not listed is skipped without a word.
         "**/sidebar-pinned-tiles.spec.ts",
+        "**/sidebar-closed-is-closed.spec.ts",
         "**/agent-page-under-its-chat.spec.ts",
         "**/pane-unsaved-work.spec.ts",
         // The line of the work meter is parts placed by fractions of a pixel, twenty at a time: read on the engine that ships.

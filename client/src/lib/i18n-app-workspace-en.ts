@@ -93,6 +93,7 @@ const APP_WORKSPACE_EN = {
   'pair.origin.locale': 'From this computer',
   'pair.origin.lan': 'From your network',
   'pair.origin.internet': 'From outside',
+  'pair.origin.ignota': 'Unknown origin',
   'pair.verifyCode': 'Approve only if this code matches the one shown on that device.',
   'pair.mine': 'It is mine',
   'pair.whose': 'Whose is it?',

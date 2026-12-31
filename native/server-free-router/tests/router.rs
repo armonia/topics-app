@@ -153,6 +153,7 @@ async fn skips_a_channel_in_429_or_5xx_until_its_bench_ends() {
     );
 }
 
+/// @covers FREE-02
 #[tokio::test]
 async fn a_genuine_4xx_goes_back_and_every_channel_down_is_a_503() {
     let mut replies = vec![reply(422, "nope")];

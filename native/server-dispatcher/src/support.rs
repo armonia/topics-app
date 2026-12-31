@@ -61,6 +61,16 @@ fn object_values(map: &Map<String, Value>) -> impl Iterator<Item = &Value> {
     numbered.into_iter().map(|e| e.1).chain(map.iter().filter(move |(k, _)| index(k).is_none()).map(|e| e.1))
 }
 
+/// `shared/command-preview.ts`: how much of a command leaves the server, as in
+/// the history of a chat.
+pub const COMMAND_PREVIEW_CHARS: usize = 2_048;
+
+/// The command among a tool's arguments, cut to what travels and with its lines.
+pub fn command_preview(input: &Value) -> Option<String> {
+    let command = js_trim(input["command"].as_str()?);
+    (!command.is_empty()).then(|| utf16_prefix(command, COMMAND_PREVIEW_CHARS))
+}
+
 /// The one line that says what a tool is doing, taken from its input.
 pub fn summarize_tool_input(name: &str, input: &Value) -> Option<String> {
     let text = |v: &Value| v.as_str().filter(|s| !js_trim(s).is_empty()).map(cut);

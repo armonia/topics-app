@@ -451,6 +451,7 @@ mod tests {
         assert_eq!(next, at_ms + COOLDOWN_MS);
     }
 
+    /// @covers RECOMPOSE-01
     /// A burst of five screen notifications is one bounce, after it settles.
     #[test]
     fn a_burst_bounces_once() {

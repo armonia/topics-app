@@ -311,6 +311,7 @@ async fn an_open_background_command_is_waited_for_up_to_45_silent_minutes() {
     assert!(report.comments.iter().any(|c| c.content.contains("the build is running")));
 }
 
+/// @covers KANBAN-CLOUD-ROUND-01
 /// 27/12, card 5d46ee3e: delivered by another node and sent back, the card came back to
 /// the cloud and got the session started before all that, with the old text
 /// (KANBAN-CLOUD-ROUND-01). A restart inside the round resumes the same one.

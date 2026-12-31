@@ -158,6 +158,7 @@ mod tests {
         }
     }
 
+    /// @covers LAND-09
     #[test]
     fn the_commit_outlives_its_branch_until_the_card_expires() {
         let repo = Repo::new("keep");

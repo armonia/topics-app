@@ -184,6 +184,7 @@ fn an_answer_already_carried_is_refused() {
     assert_eq!((status, answer["code"].as_str()), (409, Some("answer_not_owed")));
 }
 
+/// @covers CHAT-QUEUE-09
 #[test]
 fn an_idle_delivery_is_queued() {
     let mut body = say("later");
@@ -237,6 +238,7 @@ fn turn(provider: &str) -> TurnScope {
     }
 }
 
+/// @covers NATIVE-MEM-02
 #[tokio::test]
 async fn the_send_options_and_the_nudge() {
     let port = FakePort::new(world(json!({ "ceiling": { "action": "nudge" }, "recall": "note", "claudeSessionId": "c" })));

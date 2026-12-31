@@ -157,6 +157,7 @@ fn verdict_of(req: &ReviewRequest) -> Option<Verdict> {
     fixed_verdict(req).map(|r| r.verdict)
 }
 
+/// @covers PERMPOL-03
 #[tokio::test]
 async fn fixed_rules_come_before_the_model_and_cannot_be_overruled() {
     for command in ["pkill node -f", "rm -rf /etc/hosts"] {

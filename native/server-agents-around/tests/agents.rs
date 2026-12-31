@@ -53,6 +53,7 @@ fn a_foreground_command_stays_named_until_its_own_end() {
     assert!(r.background_for("s").is_empty());
 }
 
+/// @covers SUBAGENT-24
 #[test]
 fn the_nudge_comes_after_a_run_of_inline_calls_on_a_big_context() {
     use delegation_policy::*;
@@ -69,6 +70,7 @@ fn the_nudge_comes_after_a_run_of_inline_calls_on_a_big_context() {
     assert!(script.starts_with("#!/bin/sh\n") && !script.contains("@@"));
 }
 
+/// @covers TAILMEM-01
 #[test]
 fn a_tail_is_drained_one_window_at_a_time() {
     let path = scratch("tail").join("t.jsonl");
@@ -99,6 +101,7 @@ fn chunks_fold_into_the_same_lines_however_they_are_cut() {
     assert_eq!(whole.len(), 3);
 }
 
+/// @covers SUBAGENT-38
 #[test]
 fn a_child_starts_with_the_model_the_rules_say() {
     use subagent_launch::*;
@@ -220,6 +223,7 @@ impl WallClock for Utc {
     }
 }
 
+/// @covers NIGHT-01, NIGHT-04
 #[test]
 fn the_night_mode_expires_even_on_a_busy_machine() {
     use night_mode::*;

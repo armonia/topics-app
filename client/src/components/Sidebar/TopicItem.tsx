@@ -70,6 +70,8 @@ interface TopicItemProps {
   isExpanded: boolean;
   isOpen: boolean;
   isFocused: boolean;
+  /** Shut, with the row in front under it. */
+  holdsFront?: boolean;
   isPreview?: boolean;
   isArchived?: boolean;
   isProject?: boolean;
@@ -159,6 +161,7 @@ export const TopicItem = memo(function TopicItem({
   isExpanded,
   isOpen,
   isFocused,
+  holdsFront,
   isPreview,
   isArchived,
   isProject: _isProject,
@@ -416,6 +419,7 @@ export const TopicItem = memo(function TopicItem({
       data-nest-target={nestHover || undefined}
       role="treeitem"
       aria-selected={isFocused}
+      data-front={holdsFront || undefined}
       aria-expanded={hasChildren ? isExpanded : undefined}
       aria-label={shownName}
       tabIndex={isFocused ? 0 : -1}
@@ -465,7 +469,7 @@ export const TopicItem = memo(function TopicItem({
         // accende al passaggio del mouse. Il `relative` che gli serve lo porta
         // già `sidebarRowCard`.
         `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_ONE} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
-        sidebarRowCard({ focused: isFocused, open: isOpen, tab }),
+        sidebarRowCard({ focused: isFocused || !!holdsFront, open: isOpen, tab }),
         // Preview panels show italic name
         isPreview && 'italic',
         archived && ARCHIVED_ROW,

@@ -126,6 +126,7 @@ fn sweep(w: &World, cards: &[CardBranches]) -> FinishedBranchSweep {
     sweep_finished_branches_on_origin(&Fake::default(), &w.work, &read).expect("board").expect("origin")
 }
 
+/// @covers WORKTREE-17
 #[test]
 fn a_finished_branch_leaves_origin_only_with_its_tip_under_a_tag() {
     let w = world();
@@ -177,6 +178,7 @@ fn a_tag_that_holds_another_commit_is_never_moved() {
     assert_eq!(w.on_origin("topics/again"), Some(tip));
 }
 
+/// @covers LAND-26
 /// A repository that works on `topics/trial`, the branch a finished card once had.
 /// @covers LAND-23
 #[test]

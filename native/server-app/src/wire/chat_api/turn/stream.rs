@@ -34,6 +34,7 @@ use crate::wire::chat::TurnEnds;
 use crate::wire::metering::money::message_quota_pct;
 use crate::wire::providers::plan_limits;
 
+mod context;
 mod helpers;
 mod provider;
 mod rows;
@@ -41,6 +42,7 @@ mod turn_end;
 
 pub(crate) use helpers::Columns;
 pub(super) use helpers::{abort_reason, patch_tool, patch_tool_calls};
+use context::context_update;
 use helpers::*;
 
 impl StreamPorts for Ports {
@@ -707,11 +709,8 @@ impl StreamPorts for Ports {
     }
 
     fn build_context_update(&self, tokens: f64, model: Option<&str>, fallback: Option<&str>, window: Option<f64>) -> Value {
-        let window = window.or_else(|| {
-            let model = model.or(fallback)?;
-            self.provider()?.model_context_windows().get(model).copied()
-        });
-        json!({ "usage": { "used": tokens, "size": window.unwrap_or(200_000.0) }, "model": model.or(fallback), "estimated": window.is_none() })
+        let declared = self.provider().map(|p| p.model_context_windows()).unwrap_or_default();
+        context_update(declared, tokens, model, fallback, window)
     }
 
     fn background_of_turn(&self, session_key: &str, own_wake: Option<&str>) -> Value {

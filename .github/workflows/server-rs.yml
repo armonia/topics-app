@@ -62,7 +62,8 @@ jobs:
     # programs, 46 to compile the tests, then two tests a second (30/12: cancelled at 208 of 2592).
     # A run started by hand on a branch finds no cache: the Mac took 61 minutes for the program and was
     # still compiling the tests at 150 (run 52846715068).
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 240 || matrix.os == 'windows-latest' && 130 || 75 }}
+    # Linux with no cache was still at work after 56 minutes of 75, and the primary tests add a second build (31/12).
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 240 || matrix.os == 'windows-latest' && 130 || 110 }}
     # One test binary per crate and per test file: with LTO the three systems spent their whole
     # budget linking them and never ran a test (runs 51578709220, 51586057091).
     env:
@@ -138,7 +139,31 @@ jobs:
         shell: bash
         run: |
           python3 scripts/rust-port/one-workspace.py
-          cargo nextest run --release --workspace --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml
+          # The `primary_*` files of server-rs run unoptimized, in the step below: they sign with
+          # the bench key, which only a build with debug assertions reads.
+          cargo nextest run --release --workspace --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml \
+            -E 'not (package(topics-server-rs) & binary(/^primary_/))'
+
+      # Litestream 0.3 is the last line with age encryption, which the restore test reads and writes.
+      - name: Litestream and age for the primary's restore test
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          bash scripts/ci-apt-drop-microsoft.sh
+          sudo apt-get update -qq && sudo apt-get install -y -qq age
+          curl -fsSL -o /tmp/litestream.deb https://github.com/benbjohnson/litestream/releases/download/v0.3.14/litestream-v0.3.14-linux-amd64.deb
+          sudo dpkg -i /tmp/litestream.deb
+          litestream version
+
+      - name: Tests of the primary, unoptimized
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          TOPICS_REPLICA_TOOLS_REQUIRED: '1'
+          # Symbols of a second whole build do not fit beside the release one; the assertions stay on.
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          cargo nextest run --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml \
+            --test primary_claim --test primary_hold --test primary_person --test primary_switch
 
   # The Macs people use are Apple Silicon, and the hosted arm64 pool leaves jobs
   # unclaimed: cross-compiled on the Intel one.
