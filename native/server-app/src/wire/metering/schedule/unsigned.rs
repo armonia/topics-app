@@ -136,14 +136,14 @@ pub fn prepare(db: &Connection, subject: StartSubject, author: Option<&'static s
     let decided = |verdict, reason: &str| Ok((verdict, reason.to_string()));
     let next = if action["kind"] == "workflow" {
         // Its steps are not judged one by one here: a workflow made without the person waits for them.
-        decided(Verdict::Ask, "a workflow waits for the person to switch it on")
+        decided(Verdict::Flag, "a workflow waits for the person to switch it on")
     } else if action["kind"] != "command" {
         decided(Verdict::Allow, "its chat asks for each command")
     } else if let Some(cwd) = cwd {
         if let Some(refusal) = fixed_refusal_of(action, &cwd, policy, production_root.as_deref()) {
             decided(Verdict::Deny, &refusal)
         } else if policy == "ask" {
-            decided(Verdict::Ask, "the permission policy here asks the person for every command")
+            decided(Verdict::Flag, "the permission policy here asks the person for every command")
         } else if policy != "review" {
             decided(Verdict::Allow, "no reviewer sits under this policy")
         } else {
@@ -181,7 +181,6 @@ where
     F: Future<Output = Result<String, String>>,
 {
     let Prepared { subject, policy, next } = prepared;
-    let mut flagged = None;
     let (verdict, reason) = match next {
         Ok(decided) => decided,
         Err(request) => {
@@ -191,17 +190,10 @@ where
                 review::Verdict::Flag => Verdict::Flag,
                 review::Verdict::Deny => Verdict::Deny,
             };
-            if verdict == Verdict::Flag {
-                flagged = Some(reviewed.reason.clone());
-            }
             (verdict, format!("the reviewer: {}", reviewed.reason))
         }
     };
-    let mut record = json!({ "policy": policy, "digest": digest_of(subject.project_id.as_deref(), &subject.action) });
-    if let Some(flagged) = flagged {
-        record["flagged"] = json!(flagged);
-    }
-    let record = stringify(&record);
+    let record = stringify(&json!({ "policy": policy, "digest": digest_of(subject.project_id.as_deref(), &subject.action) }));
     StartVerdict { verdict, reason, subject, record }
 }
 
@@ -337,7 +329,7 @@ mod tests {
         assert_eq!(allowed.verdict, Verdict::Allow, "{}", allowed.reason);
         assert_eq!(allowed.record, json!({ "policy": "auto-apply", "digest": BUN_DIGEST }).to_string(), "Bun reads it on the way back");
         // The chat that asks holds more control than the folder.
-        assert_eq!(judged(&db, &["git", "status"], Some("ask"), "unused").await.verdict, Verdict::Ask);
+        assert_eq!(judged(&db, &["git", "status"], Some("ask"), "unused").await.verdict, Verdict::Flag);
         // What a fixed rule refuses does not start, whatever the policy.
         assert_eq!(judged(&db, &["rm", "-rf", "/"], Some("yolo"), "unused").await.verdict, Verdict::Deny);
         // Under `review` a model decides what no rule does, and no answer is the person's.
@@ -346,7 +338,5 @@ mod tests {
         assert_eq!(denied.verdict, Verdict::Deny, "{}", denied.reason);
         let silent = judge(prepare(&db, subject(&["curl", "https://example.com/x"]), None, None), |_| async { Err("no model".to_string()) }).await;
         assert_eq!(silent.verdict, Verdict::Flag);
-        let record: Value = serde_json::from_str(&silent.record).unwrap();
-        assert_eq!(record["flagged"], "the reviewer could not decide");
     }
 }

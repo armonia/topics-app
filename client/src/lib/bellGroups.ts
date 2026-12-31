@@ -9,6 +9,7 @@ import { waitsBesideQuestions, type TurnCard } from '../../../shared/person-turn
 import type { BoardTask } from './board';
 import type { HealthProblem } from '../../../shared/agents-health';
 import type { OpenQuestion } from '../../../shared/open-questions';
+import { noticeTypeOfSubject } from '../../../shared/notice-routing';
 import type { WaitOnPerson } from '../../../shared/waits-on-person';
 import type { CardReviewPlace } from '../../../shared/review-place-field';
 import { waitsOnPerson } from './waitsOnPerson';
@@ -310,11 +311,14 @@ export function bellLayout(input: {
   const review = needsYou ? [] : cards.filter((c) => !c.archived && c.status === 'review' && !countedKeys.has(`card:${c.id}`) && !countedKeys.has(`task:${c.id}`));
   const budget = hub.alerts.filter((a) => a.source === PROJECT_BUDGET_SOURCE);
   const pace = hub.alerts.filter((a) => a.source !== PROJECT_BUDGET_SOURCE);
+  const broken = (item: InboxItem) => !isFailedRound(item) && noticeTypeOfSubject(item.subject, 'finished') === 'broken';
   const rows: Record<OtherGroupKey, BellEntry[]> = {
     stale: needsYou ? [] : hub.waiting.filter((i) => isStaleWait(i, now)).sort((a, b) => a.since! - b.since!).map(waitingEntry),
     cards: review.map(cardEntry),
     broken: [
       ...hub.failed.map((job): BellEntry => ({ source: 'failed', key: `job:${job.key}`, job })),
+      // A scheduled job that broke three times in a row (R24) sits with the other failures.
+      ...model.finished.filter(broken).map(topicsEntry),
       // A parked card (the launch failed) is not a question, but it must be somewhere.
       ...(needsYou ? [] : model.waiting.filter((i) => i.kind === 'card' && i.reason === 'parked').map(topicsEntry)),
       ...hub.services.map((service): BellEntry => ({ source: 'service', key: `service:${service.id}`, service })),
@@ -340,7 +344,7 @@ export function bellLayout(input: {
     top: counted.slice(0, BELL_TOP).map((c) => c.entry),
     groups,
     other: OTHER_GROUPS.map((key) => ({ key, entries: rows[key] })).filter((g) => g.entries.length > 0),
-    finished: model.finished.filter((item) => !isFailedRound(item)),
+    finished: model.finished.filter((item) => !isFailedRound(item) && !broken(item)),
     total: counted.length,
   };
 }
