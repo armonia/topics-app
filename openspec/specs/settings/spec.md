@@ -457,8 +457,9 @@ scelta fra le persone, che sposta il dispositivo su quella scelta. Con una
 persona sola NON SHALL comparire.
 
 Ogni dispositivo appaiato SHALL dire, sotto il nome, quando è stato visto
-l'ultima volta (o che è connesso adesso) e da quale IP si è appaiato: questo
-elenco è l'unico posto in cui si nota un accesso che non si riconosce. Se
+l'ultima volta (o che è connesso adesso) e che cos'è (SETPAGE-11), e nel suo «⋯» da
+quale IP si è appaiato: questo elenco è l'unico posto in cui si nota un accesso che
+non si riconosce. Se
 l'elenco non si legge, la pagina SHALL dirlo con «Riprova» invece di restare
 vuota.
 
