@@ -118,6 +118,8 @@ pub struct Instructions<'a> {
     pub new_branch: Option<&'a str>,
     /// A run on another machine: it stays on its branch, and the board publishes it.
     pub node: bool,
+    /// The branch the base is redone on; `None` = `main`.
+    pub work: Option<&'a str>,
 }
 
 /// What the author reads: the files, who changed them, and how to redo the base.
@@ -133,15 +135,16 @@ pub fn conflict_instructions(i: &Instructions<'_>) -> String {
     } else {
         ""
     };
-    let mut parts = vec!["Il ramo consegnato è in conflitto con main: tocca a te, che hai scritto la modifica.".to_owned()]; // allow-italian: the message the agent reads
+    let work = i.work.unwrap_or("main");
+    let mut parts = vec![format!("Il ramo consegnato è in conflitto con {work}: tocca a te, che hai scritto la modifica.")]; // allow-italian: the message the agent reads
     if !i.files.is_empty() {
         let files: Vec<String> = i.files.iter().take(20).map(|f| format!("- {f}")).collect();
         parts.push(format!("File in conflitto:\n{}", files.join("\n"))); // allow-italian: the message the agent reads
     }
     if !i.who.is_empty() {
         let who: Vec<String> = i.who.iter().map(|w| format!("- {}{}", w.card.as_ref().map(|c| format!("card {c}: ")).unwrap_or_default(), w.title)).collect();
-        parts.push(format!("Su main li ha cambiati:\n{}\nIl loro lavoro deve restare, insieme al tuo.", who.join("\n"))); // allow-italian: the message the agent reads
+        parts.push(format!("Su {work} li ha cambiati:\n{}\nIl loro lavoro deve restare, insieme al tuo.", who.join("\n"))); // allow-italian: the message the agent reads
     }
-    parts.push(format!("{branch}Rifai la base: `git fetch origin main && git rebase origin/main` (senza un remote: `git rebase main`), mai un merge di main nel ramo; risolvi durante la rebase e `git rebase --continue`. {publish}Infine rimetti in review.")); // allow-italian: the message the agent reads
+    parts.push(format!("{branch}Rifai la base: `git fetch origin {work} && git rebase origin/{work}` (senza un remote: `git rebase {work}`), mai un merge di {work} nel ramo; risolvi durante la rebase e `git rebase --continue`. {publish}Infine rimetti in review.")); // allow-italian: the message the agent reads
     parts.join("\n\n")
 }

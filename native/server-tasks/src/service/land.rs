@@ -266,6 +266,11 @@ pub(crate) fn set_delivery_branch(svc: &TaskService, task_id: &str, branch: &str
 
 /// `recordLandingState`. `witnessed` is only ever raised here: an absent one is
 /// not a "no".
+pub(crate) fn keep_remote_branch(svc: &TaskService, task_id: &str, keep: bool) -> Result<()> {
+    run(svc.db, "UPDATE tasks SET keep_remote_branch = ? WHERE id = ?", &[&i64::from(keep), &task_id])?;
+    Ok(())
+}
+
 pub(crate) fn record_landing_state(svc: &TaskService, task_id: &str, state: &str, checked_at: &str, witnessed: bool) -> Result<()> {
     // Read before the update: the mark is written once.
     let before = match state {

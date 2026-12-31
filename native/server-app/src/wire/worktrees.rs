@@ -40,6 +40,7 @@ pub(super) use gate::{cleanup_gate, trash_door};
 pub(crate) mod host;
 mod lifecycle;
 mod register;
+mod shallow;
 mod timers;
 #[cfg(test)]
 mod tests;
@@ -71,7 +72,7 @@ pub fn install(app: &Arc<App>) {
 /// and with a branch its tips too (`commitOutsideMain`). `None`: git cannot tell. Blocks.
 pub(crate) fn delivery_landed(app: &Arc<App>, repo: &Path, commit: &str, branch: Option<&str>) -> Option<bool> {
     let branches = host::Branches(host::Neighbours::new(app));
-    let landed = match wt::commit_status_from_repo(&branches, repo, Some(commit), "main") {
+    let landed = match wt::commit_status_from_repo(&branches, repo, Some(commit), &topics_server_core::work_branch::of(repo)) {
         wt::CommitStatus::Merged => true,
         wt::CommitStatus::Unmerged | wt::CommitStatus::Reverted => false,
         wt::CommitStatus::Gone | wt::CommitStatus::Empty => return None,
@@ -178,6 +179,9 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 pub fn start(app: &Arc<App>) {
     let quiet = quiet_skip("worktree GC and session reaper", &topics_server_shared::api::process_env());
     timers::arm(app, quiet, &gate::report_dir());
+    // Once per boot, off the boot's thread: git answers in its own time.
+    let app = app.clone();
+    std::thread::spawn(move || shallow::report(&app, &mut |line| eprintln!("{line}")));
 }
 
 /// `installWorktreeDeps` for a land, through the ports of the lifecycle. Blocks.

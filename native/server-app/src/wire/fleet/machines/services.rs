@@ -25,6 +25,7 @@ use topics_server_fleet::nodes::heartbeat::NodeProbe;
 use topics_server_fleet::nodes::transport::HttpTransport;
 use topics_server_fleet::primary::boot_hold::{BootHold, HoldDeps};
 use topics_server_fleet::primary::fence::Fence;
+use topics_server_fleet::primary::markers::read_retired;
 use topics_server_fleet::primary::replaced::ReplacedDeps;
 use topics_server_fleet::primary::replica::{replica_commands_from_env, run_replica_command};
 use topics_server_fleet::primary::role::{write_local_machine_id, PrimaryRole, RoleDeps};
@@ -154,7 +155,11 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
     let app_data_dir = dirs::app_data_dir();
     let tooling_dir = shared_tooling_dir();
     let store = MachineStore::new(db.clone(), app.root.clone(), Arc::new(ports::Cpu));
-    let local = run_now(store.upsert_local()).ok_or("no runtime for the local machine row")?.map_err(|e| e.to_string())?;
+    // A server that handed the primary over refuses the write: its row is read.
+    let local = match run_now(store.upsert_local()).ok_or("no runtime for the local machine row")? {
+        Ok(row) => row,
+        Err(error) => run_now(store.get_local()).and_then(Result::ok).flatten().ok_or_else(|| error.to_string())?,
+    };
     let local_id = local.id.as_str().unwrap_or_default().to_string();
     write_local_machine_id(&app_data_dir, &local_id, &|line| eprintln!("{line}"));
 
@@ -165,7 +170,9 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         move || id.clone(),
     ))?);
     let hold = Arc::new(BootHold::new(role.clone()));
-    let fence = Arc::new(Fence::new(role.clone(), hold.clone(), Arc::new(ports::Server), app_data_dir.clone()));
+    let fence = Arc::new(Fence::new(role.clone(), hold.clone(), Arc::new(ports::Server(Arc::downgrade(app))), app_data_dir.clone()));
+    // The boot half already applied the pending change: what the marker says now holds.
+    fence.set(read_retired(&app_data_dir));
     // A server that sent its switch commit stays a secondary, whatever its epoch file says.
     fence.hold_retired_role(&|line| eprintln!("{line}"));
 
@@ -290,7 +297,7 @@ fn start_primary(m: &Machines, local_id: &str) {
         let wiring = Wiring {
             role: m.role.clone(),
             hold: m.hold.clone(),
-            host: Arc::new(ports::Server),
+            host: Arc::new(ports::Server(m.app.clone())),
             app_data_dir: m.app_data_dir.clone(),
             on_hold_change: on_change(),
             log: Arc::new(|line: &str| eprintln!("{line}")),

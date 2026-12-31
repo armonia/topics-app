@@ -11,11 +11,13 @@ set -euo pipefail
 cmd=${1:?usage: get NAME DEST | put NAME SRC MSG}
 name=${2:?name}
 branch=${CI_STATE_BRANCH:-ci-state}
+# `--depth=1` only in CI, where the clone is already short. By hand it would cut the history of the
+# whole checkout (and of its worktrees), and git then stops using the commit graph.
 
 case "$cmd" in
   get)
     dest=${3:?dest}
-    if git fetch --no-tags --depth=1 origin "$branch" 2>/dev/null && git cat-file -e "FETCH_HEAD:$name" 2>/dev/null; then
+    if git fetch --no-tags ${CI:+--depth=1} origin "$branch" 2>/dev/null && git cat-file -e "FETCH_HEAD:$name" 2>/dev/null; then
       git show "FETCH_HEAD:$name" > "$dest"
       echo "$name: read from $branch"
     else
@@ -29,7 +31,7 @@ case "$cmd" in
     state="${RUNNER_TEMP:-/tmp}/ci-state-put"
     for attempt in 1 2 3 4 5; do
       rm -rf "$state"; git worktree prune
-      if git fetch --no-tags --depth=1 origin "$branch" 2>/dev/null; then
+      if git fetch --no-tags ${CI:+--depth=1} origin "$branch" 2>/dev/null; then
         git worktree add -f --detach "$state" FETCH_HEAD
       else
         git worktree add -f --orphan -b "$branch" "$state"

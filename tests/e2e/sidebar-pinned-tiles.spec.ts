@@ -4,7 +4,7 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import fs from "node:fs";
 import { E2E_BASE } from "./helpers/test-server";
-import { createTopic, deleteTopic, holdDispatchReconcile } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, putAgentOnCard } from "./helpers/api-fixtures";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot } from "./helpers/file-project";
@@ -1093,8 +1093,6 @@ test.describe("Sidebar — il ritmo verticale del blocco fissati", () => {
     });
     const stamp = Date.now();
     const creati: string[] = [];
-    // A card nobody is on does not count as at work: the two in progress have an agent, and the dispatcher leaves it there.
-    await holdDispatchReconcile(request, 120_000);
 
     try {
       await setPins(page, []);
@@ -1115,7 +1113,10 @@ test.describe("Sidebar — il ritmo verticale del blocco fissati", () => {
         expect(res.ok()).toBe(true);
         const { id } = (await res.json()) as { id: string };
         creati.push(id);
-        if (status === "in_progress") expect((await request.post(`${E2E_BASE}/api/test/tasks/${id}/dispatch-state`, { data: { state: "working" } })).ok()).toBe(true);
+        if (status !== "in_progress") continue;
+        await putAgentOnCard(request, id);
+        // The page is open, and that route tells no window: an edit of the card does.
+        expect((await request.patch(`${E2E_BASE}/api/boards/_none/tasks/${id}`, { data: { priority: 3 } })).ok()).toBe(true);
       }
 
       // Niente da aprire: nessun chevron, nessuna fascia.
@@ -1124,8 +1125,6 @@ test.describe("Sidebar — il ritmo verticale del blocco fissati", () => {
 
       // I conteggi stanno sulla riga, e sono quelli veri.
       await expect(riga.getByTestId("board-count-review")).toHaveText(String(before.review + 1), { timeout: 15000 });
-      // The staged agent is written with no word to the open page: read again.
-      await page.reload();
       await expect(riga.getByTestId("board-count-in_progress")).toHaveText(String(before.in_progress + 2), { timeout: 15000 });
       // Una colonna vuota non disegna un numero: uno zero non e' informazione.
       await expect(riga.getByTestId("board-count-todo")).toHaveCount(0);

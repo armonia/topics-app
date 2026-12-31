@@ -173,8 +173,13 @@ export function createPrWaits(options: PrWaitsOptions) {
     }
   }
 
+  /** An open wait, or a fired one whose message is not in the chat yet: neither wakes anybody. */
   function cancel(id: string): boolean {
-    const r = db.query("UPDATE pr_waits SET state = 'cancelled' WHERE id = ? AND state = 'open'").run(id);
+    let r = db.query("UPDATE pr_waits SET state = 'cancelled' WHERE id = ? AND state = 'open'").run(id);
+    const fired = r.changes > 0 ? null : get(id);
+    if (fired?.wakeState === "pending" && !wakeStored(db, fired.sessionKey, id)) {
+      r = db.query("UPDATE pr_waits SET wake_state = 'dropped' WHERE id = ? AND wake_state = 'pending'").run(id);
+    }
     if (r.changes > 0) changed(id);
     return r.changes > 0;
   }

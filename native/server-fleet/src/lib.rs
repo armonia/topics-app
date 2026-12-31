@@ -2,6 +2,8 @@
 //! `openspec/changes/server-on-rust/ownership.json`). Nothing here is switched
 //! on: the integrator wires [`ports`] and calls [`api`].
 
+#[path = "../../turn-host/src/connect_ceiling.rs"]
+mod connect_ceiling;
 pub mod api;
 pub mod commands;
 pub mod machine;

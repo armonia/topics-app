@@ -51,7 +51,7 @@ impl Upstream {
 /// One client, which never follows a redirect: it would leave this server.
 pub(super) fn client() -> Option<reqwest::Client> {
     static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
-    CLIENT.get_or_init(|| reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().ok()).clone()
+    CLIENT.get_or_init(|| crate::outbound_client::client_builder().redirect(reqwest::redirect::Policy::none()).build().ok()).clone()
 }
 
 /// `safeRest`: nothing that climbs out of the upstream's `/api/`.

@@ -8,6 +8,7 @@
  * @covers KANBAN-07
  * @covers MAIL-04
  * @covers KANBAN-RECON-04
+ * @covers RUSTSRV-16
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -143,6 +144,22 @@ test("a second mail wait on a card is refused and names the one it already has",
   expect(s.db.query("SELECT from_match, status FROM mail_waits").all()).toEqual([{ from_match: "sender@example.test", status: "open" }]);
 });
 
+test("a timed wait on a card waiting for a mail is refused, and the mail wakes it once", async () => {
+  const s = await setup();
+  const first = await (await s.waitForMail()).json();
+  const timed = await s.defer();
+  expect(timed.status).toBe(409);
+  const refusal = await timed.json();
+  expect(refusal.code).toBe("already_waiting");
+  expect(refusal.error).toContain(first.waitId);
+  expect(s.row()).toMatchObject({ wait_reason: `mail-wait:${first.waitId}` });
+  commitRound(s.db, { mailbox: BOX.name, messages: [message("m1", T0)], cursor: null, now: new Date(T0), isOwn: () => false, onStored: (rows) => s.waits.onStored(BOX, rows) });
+  await s.waits.sweep();
+  await s.waits.sweep();
+  expect(s.row()).toMatchObject({ dispatch_state: "queued", wait_reason: null });
+  expect(s.db.query("SELECT COUNT(*) AS n FROM task_comments WHERE author = 'system' AND kind = 'service'").get()).toEqual({ n: 1 });
+});
+
 for (const [name, ask] of [["a declared wait", "defer"],["a wait for a mail", "waitForMail"]] as const) {
   test(`a card a person takes while git answers stays theirs, with its conversation: ${name}`, async () => {
     const s = await setup();
@@ -157,3 +174,12 @@ for (const [name, ask] of [["a declared wait", "defer"],["a wait for a mail", "w
     expect(s.db.query("SELECT COUNT(*) AS n FROM mail_waits").get()).toEqual({ n: 0 });
   });
 }
+
+test("a card a person already holds is not put to wait", async () => {
+  const s = await setup();
+  expect(await s.take()).toBe(200);
+  const answer = await s.defer();
+  expect(answer.status).toBe(409);
+  expect((await answer.json()).code).toBe("card_changed");
+  expect(s.row()).toMatchObject({ status: "in_progress", wait_reason: null });
+});

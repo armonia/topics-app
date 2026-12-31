@@ -76,6 +76,11 @@ UN RAGGIO SOLO. Le schede della colonna e i riquadri delle sezioni nella barra d
 - **AND** la riga che chiede è ambra per intero e la sua seconda riga è «Ti chiede:» con la domanda, quella da leggere è
   blu, quella finita male rossa, e le altre due stanno su una riga di testo sola
 
+#### Scenario: un'altezza sola
+- **GIVEN** righe di una e di due righe di testo, di progetto, chat, terminale e card annidata
+- **WHEN** la colonna si disegna col mouse o col dito
+- **THEN** ogni riga è alta 32 px col mouse e 40 col dito
+
 #### Scenario: più conti che spazio
 - **GIVEN** una chat dal nome lungo con sotto-agenti, card e pagine, a 256 px
 - **THEN** si leggono almeno sedici lettere del nome, l'orario è uscito, e resta intera la pillola che resta sempre

@@ -344,9 +344,10 @@ async fn an_idle_session_is_kept_warm_with_its_history_as_it_came() {
     let history = r#"[{"content":"q","role":"user"},{"role":"assistant","content":[{"text":"a","type":"text"}]}]"#;
     let end = format!("{{\"e\":\"end\",\"history\":{history}}}");
     w.broker.answer_with(vec![vec![json!({ "e": "done" }), serde_json::from_str(&end).unwrap()], answer("")]);
-    let provider = w.provider_with_keep_alive(30, 45);
+    // Wide apart: a Windows timer ticks every 16 ms, and a 30 ms ping could come after the 45 ms were over.
+    let provider = w.provider_with_keep_alive(400, 600);
     provider.send_chat("topic:t1", "q", Heard::new(), SendOptions::default()).await;
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
     let specs = w.broker.specs();
     // One ping: the next is due past the time an idle session is held warm.
     assert_eq!(specs.len(), 2);

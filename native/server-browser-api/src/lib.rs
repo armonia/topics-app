@@ -7,6 +7,8 @@
 //! runs the browser a front claims only the [`stateless`] routes; the server
 //! without Bun answers all of them, [`stateless`] first.
 
+#[path = "../../turn-host/src/connect_ceiling.rs"]
+mod connect_ceiling;
 mod dispatch;
 pub mod engine;
 mod framing;

@@ -896,7 +896,7 @@ export default defineConfig({
         // Nothing moves when a turn ends, in the window that sent it and in a
         // second one: the independent check of card 40ea050c measured it in
         // WebKit, where the product ships.
-        "**/chat-turn-end-still.spec.ts",
+        "**/chat-turn-end-still.spec.ts", "**/chat-status-panel.spec.ts",
         // A sub-agent's description is printed once, in the row or in the body, by
         // the measured truncation of the summary: the layout is read where it ships.
         "**/sub-agent-description-cut.spec.ts",

@@ -41,8 +41,9 @@ pub fn stray_branches(worktree: &Path, delivered: &str) -> Option<Vec<StrayBranc
     if !log.ok() {
         return None;
     }
-    let published = "refs/remotes/origin/main";
-    let base = if git(&["rev-parse", "--verify", "--quiet", published]).ok() { published } else { "refs/heads/main" };
+    let work = topics_server_core::work_branch::of(worktree);
+    let (published, local) = (format!("refs/remotes/origin/{work}"), format!("refs/heads/{work}"));
+    let base = if git(&["rev-parse", "--verify", "--quiet", &published]).ok() { &published } else { &local };
     let mut found = Vec::new();
     for branch in branches_from_reflog(&log.stdout) {
         let reference = format!("refs/heads/{branch}");
