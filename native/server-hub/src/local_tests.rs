@@ -346,12 +346,9 @@ fn sorted(list: &[&str]) -> Vec<String> {
     names
 }
 
-/// The lists are copies: this fails the day the TypeScript ones change.
+/// The list is a copy: this fails the day the TypeScript one changes.
 #[test]
-fn the_frame_lists_are_those_of_the_typescript() {
-    let grants = include_str!("../../../server/lib/grants.ts");
-    assert_eq!(quoted(grants, "GUEST_SAFE_FRAMES = new Set<string>([", "]);"), sorted(&GUEST_SAFE_FRAMES));
-    assert_eq!(quoted(grants, "GUEST_HANDSHAKE_FRAMES = new Set<string>([", "]);"), sorted(&GUEST_HANDSHAKE_FRAMES));
+fn the_topic_frames_are_those_of_the_typescript() {
     let outbound = include_str!("../../../shared/ws-outbound.ts");
     let start = outbound.find("export const OUTBOUND_FRAME_CLASSES").expect("the classes");
     let mut topic: Vec<String> = outbound[start..].lines().filter_map(|l| l.trim().strip_suffix("': 'topic',")?.strip_prefix('\'').map(str::to_string)).collect();

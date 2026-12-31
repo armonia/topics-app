@@ -149,8 +149,7 @@ export const TAURI_TRIGGERS: readonly RegExp[] = [
 /**
  * The subset of the triggers above that the macOS and Windows legs exist for: the
  * Rust crates and their root config, the native addon, what gets embedded or
- * installed, the per-system build scripts, the shell tests, the walked tree, and
- * the sidecar entry (it carries `--native-selftest`). The TypeScript those legs
+ * installed, the per-system build scripts, the shell tests and the walked tree. The TypeScript those legs
  * execute is not listed here: see `osSensitiveFiles`. Anything else in
  * TAURI_TRIGGERS is TypeScript that only has to compile, which the Ubuntu leg does.
  */
@@ -165,34 +164,22 @@ export const TAURI_EVERY_SYSTEM: readonly RegExp[] = [
   /^scripts\/check-cross-shell\.sh$/,
   /^tests\/tauri-shell\//,
   /^tests\/integration\/pty-bridge/,
-  /^server\/sidecar-entry\.ts$/,
   ...RUST_ROOT_CONFIG,
   ...WALKED_TREE_CONFIG,
 ];
 
 /**
- * The saves and copies of the home files, which take another way on macOS, and the
- * processes a chat leaves running, whose environment macOS hides: the macOS leg of
- * `process-groups` runs their tests, no leg of `tauri` does.
+ * The processes a chat leaves running, whose environment macOS hides: the macOS leg
+ * of `process-groups` runs their tests, no leg of `tauri` does.
  */
 export const MACOS_ONLY_TRIGGERS: readonly RegExp[] = [
-  /^server\/(lib|routes)\/home-files[\w.-]*\.ts$/,
-  /^server\/lib\/(rename-exclusive|secret-content)\.ts$/,
   // Clones on APFS: `native/turn-host` is already a system-sensitive input.
-  /^server\/services\/worktree-add[\w.-]*\.ts$/,
   /^scripts\/claude-hooks\/worktree-hook\.sh$/,
-  /^server\/lib\/chat-processes[\w.-]*\.ts$/,
   /^native\/turn-host\/src\/(chat_procs\.rs|bash_chat_tests\.rs|bash_guard_files\.rs|shell\/guard\.sh)$/,
 ];
 
 /** The files whose import closure the macOS and Windows legs execute with per-system branches. */
 export const OS_SENSITIVE_ENTRIES: readonly string[] = [
-  "native/parity.test.ts",
-  // The lock of Cargo and the list of open files are asked of the system.
-  "server/lib/disk-space-rust.ts",
-  "server/lib/disk-space-use.ts",
-  "server/lib/git-status.native.test.ts",
-  "server/lib/native-addon.ts",
   "runtime/bridges/pty-bridge.mjs",
   "runtime/bridges/pty-bridge-platform.mjs",
   "tests/integration/pty-bridge-mjs.test.ts",

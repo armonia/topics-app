@@ -27,13 +27,6 @@ export interface WorktreeSummary {
   at: string;
 }
 
-/** What the primary stores per machine: whether the node speaks this protocol, and its last summary. */
-export interface MachineWorktreeReport {
-  /** `false` = a node built before the protocol: skipped, shown as an old node. */
-  supported: boolean;
-  summary: WorktreeSummary | null;
-}
-
 /** One line of Settings > Worktrees > machines. */
 export interface MachineWorktreeLine {
   machineId: string;
@@ -46,20 +39,3 @@ export interface MachineWorktreeLine {
   summary: WorktreeSummary | null;
 }
 
-/**
- * The policy the primary may send a node, by its wire name. Each maps onto the
- * `app_settings` field of the same meaning on the node, and is validated there
- * by the same rules as `PUT /api/app-settings`.
- */
-export const WORKTREE_POLICY_FIELDS = {
-  root: "worktreeRoot",
-  maxPerProject: "worktreeMaxPerProject",
-  diskFloorGb: "worktreeDiskFloorGb",
-  gcForeign: "gcForeign",
-  gcMode: "worktreeGcMode",
-  abandonDays: "worktreeAbandonDays",
-  cargoTargetMode: "cargoTargetMode",
-} as const;
-
-export type WorktreePolicyKey = keyof typeof WORKTREE_POLICY_FIELDS;
-export type WorktreePolicy = Partial<Record<WorktreePolicyKey, string | number | null>>;

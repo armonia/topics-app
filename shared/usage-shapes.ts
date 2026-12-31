@@ -123,36 +123,6 @@ export interface ProjectUsageResponse extends ProjectUsageResult {
   cachedAt: string;
 }
 
-/** One session's token totals, from the native runtime's in-memory registry. */
-export interface SessionUsageRow {
-  /** `topic:<first 8 chars>` for a chat; the terminal session id otherwise. */
-  sessionKey: string;
-  inputTokens: number;
-  outputTokens: number;
-  cacheWriteTokens: number;
-  /** A SUBSET of `cacheWriteTokens`, not another addend. */
-  cacheWrite1hTokens: number;
-  cacheReadTokens: number;
-  /** input + output + cacheWrite. Cache reads are excluded. */
-  billableTokens: number;
-}
-
-/**
- * What `GET /api/usage/sessions` answers.
- *
- * ABSENT IS NOT ZERO, and `absentMeansUnmeasured` is there to say so in the
- * payload. The registry is capped at 200 with oldest-out eviction and lives as
- * long as the process: a session evicted, or run before this boot, or never
- * routed through the native runtime, simply is not in the array. A row of zeros
- * would claim "measured, and it cost nothing", which is a different statement
- * and a false one.
- */
-export interface SessionUsageResponse {
-  sessions: SessionUsageRow[];
-  source: 'native-runtime';
-  absentMeansUnmeasured: true;
-}
-
 /**
  * One project's share of the weekly Claude quota (project quota
  *, USAGE-31): 100 points = one whole
@@ -194,19 +164,6 @@ export type QuotaSurface =
 
 /** The two families every usage view splits into: the person's own hand-driven harness, and all the work Topics runs on its own. */
 export type UsageFamily = 'personal' | 'topics';
-export const USAGE_FAMILIES: readonly UsageFamily[] = ['personal', 'topics'];
-
-/**
- * THE ONE RULE: a call is personal when a human opened the session and nothing
- * automatic started it (no card, cron, agent run or channel). A card or its
- * subagent is automatic by surface; a chat is automatic when the system made it
- * or a channel (Jarvis on a messaging app) drives it; a session Topics never
- * opened (a terminal, jcode, Codex) is the person's.
- */
-export function usageFamily(surface: QuotaSurface, automatedChat: boolean): UsageFamily {
-  if (surface === 'card' || surface === 'cardSubagent') return 'topics';
-  return automatedChat ? 'topics' : 'personal';
-}
 
 export const QUOTA_SURFACES: readonly QuotaSurface[] = ['card', 'chat', 'cardSubagent', 'chatSubagent', 'single', 'outside'];
 

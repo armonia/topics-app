@@ -119,17 +119,6 @@ export function topicsHookEntry(scriptPath: string, event: string): HookEntry {
 }
 
 /**
- * The `hooks` block of a `--settings` object: every event, in a wildcard
- * matcher (no `matcher` = every tool, so `AskUserQuestion`, `ExitPlanMode` and
- * `Monitor` reach the server too).
- */
-export function topicsHooksSettings(scriptPath: string): { hooks: HooksBlock } {
-  const hooks: HooksBlock = {};
-  for (const event of TOPICS_HOOK_EVENTS) hooks[event] = [{ hooks: [topicsHookEntry(scriptPath, event)] }];
-  return { hooks };
-}
-
-/**
  * THE WORKTREE HOOKS (change worktree-standard, track T9): where a Claude Code
  * worktree is born. With WorktreeCreate configured the CLI hands the whole job to
  * `scripts/claude-hooks/worktree-hook.sh`, which puts it under Topics' worktree
@@ -170,18 +159,3 @@ export function topicsWorktreeHooksSettings(scriptPath: string): { hooks: HooksB
   return { hooks };
 }
 
-/**
- * Two `hooks` blocks as one, the matchers of each event concatenated (`a`
- * first). The CLI takes ONE `--settings`, the last one, so a second lever that
- * brings hooks (the image guard on `PreToolUse`) has to share the object with
- * ours: a spread would keep one of the two `PreToolUse` lists and drop the
- * other in silence. Neither input is modified.
- */
-export function mergeHooks(a: Readonly<HooksBlock> | undefined, b: Readonly<HooksBlock> | undefined): HooksBlock {
-  const out: HooksBlock = {};
-  for (const block of [a, b]) {
-    if (!block) continue;
-    for (const [event, matchers] of Object.entries(block)) out[event] = [...(out[event] ?? []), ...matchers];
-  }
-  return out;
-}

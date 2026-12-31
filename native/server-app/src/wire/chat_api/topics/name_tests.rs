@@ -1,6 +1,5 @@
 //! `POST /api/topics/:id/auto-name` on the real router: the chat is made and
-//! named over HTTP as the window does it, only the model is scripted. The
-//! `topic:updated` frame is held by `server-chat-around/parity.routes.test.ts`.
+//! named over HTTP as the window does it, only the model is scripted.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

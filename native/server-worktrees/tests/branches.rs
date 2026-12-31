@@ -386,62 +386,6 @@ fn a_warm_checkout_goes_when_its_time_is_over() {
     assert!(!path.exists());
 }
 
-/// The part of `parity.branches.test.ts` whose names match, with the driver of this
-/// very build. Skipped without Bun.
-fn parity(names: &str) {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // Hundreds of repositories: on the disk of the build, and with git told not to
-    // climb from there into this very checkout.
-    let temp = env!("CARGO_TARGET_TMPDIR");
-    let run = Command::new("bun")
-        .args(["test", "./native/server-worktrees/parity.branches.test.ts", "-t", names])
-        .env("TOPICS_WORKTREES_DRIVER", env!("CARGO_BIN_EXE_driver_worktrees"))
-        .envs(["TMPDIR", "TEMP", "TMP", "GIT_CEILING_DIRECTORIES"].map(|name| (name, temp)))
-        .current_dir(repo)
-        .status();
-    match run {
-        Ok(status) => assert!(status.success(), "parity of «{names}»"),
-        // The job that measures parity says so: there a skip would read as green.
-        Err(error) if std::env::var("TOPICS_PARITY_REQUIRED").is_ok_and(|on| on == "1") => panic!("parity needs bun: {error}"),
-        Err(error) => eprintln!("parity skipped, no bun: {error}"),
-    }
-}
-
-#[test]
-fn parity_of_what_is_on_main() {
-    parity("what is on main");
-}
-
-#[test]
-fn parity_of_merged_pull_requests() {
-    parity("the merged pull request of a branch");
-}
-
-#[test]
-fn parity_of_pushes() {
-    parity("origin: pushes");
-}
-
-#[test]
-fn parity_of_bundles() {
-    parity("origin: bundles");
-}
-
-#[test]
-fn parity_of_bases() {
-    parity("origin: bases");
-}
-
-#[test]
-fn parity_of_node_deliveries() {
-    parity("the delivery of a node");
-}
-
-#[test]
-fn parity_of_checkouts_text_and_database() {
-    parity("throwaway checkouts|a checkout and the branches|text rules|the board's database");
-}
-
 /// A branch whose content a squash put on main, which main then edited again.
 fn squashed(w: &World, branch: &str) -> MergedPull {
     let head = w.branch(branch);

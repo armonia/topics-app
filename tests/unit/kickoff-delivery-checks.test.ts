@@ -4,7 +4,6 @@
  */
 import { describe, expect, test } from "bun:test";
 import { CODE_GATES_RULE, TOPICS_APP_KICKOFF_RULES } from "../../shared/board";
-import { readDispatcherSource } from "../helpers/dispatcher-source";
 
 describe("kickoff names the delivery checks", () => {
   test("the rule carries the four commands", () => {
@@ -40,10 +39,5 @@ describe("kickoff names the delivery checks", () => {
     expect(MAIN_SYNC_RULE).toContain("the project's pre-delivery gates");
     expect(MAIN_SYNC_RULE).toContain("git rebase origin/main");
     expect(VERSION_BUMP_RULE).toContain("the name you read in `package.json` (here `bun run bump");
-  });
-
-  test("buildKickoff injects that rule", () => {
-    expect(readDispatcherSource()).toContain("kickoffRules");
-    expect(TOPICS_APP_KICKOFF_RULES).toContain(CODE_GATES_RULE);
   });
 });

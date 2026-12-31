@@ -1,22 +1,30 @@
-### Requirement: RUSTSRV-10 - A sentinel brings Bun back when a threshold is passed
+### Requirement: RUSTSRV-10 - A sentinel gives up on a program when a threshold is passed
 
-While the server without Bun runs under the production supervisor, a process of
-its own SHALL select Bun again, keep the reason and stop the Rust server when:
+While the server runs under the production supervisor, a process of its own
+SHALL give up on its program (RUSTSRV-06), keep the reason and stop it when:
 `healthz?query=1` is not 200 three times in a row, ten seconds apart; the server
-says three different routes are not ported within the first hour of the switch;
-its memory stays above 1400 MB, or its CPU above 100% of a core, for 30 minutes;
+says three different routes are not ported within the first hour of the program;
 `PRAGMA integrity_check` is not `ok`; or the process ends twice in an hour
 without having been asked.
 
+Memory above 1400 MB, or CPU above 100% of a core, for 30 minutes SHALL be said
+once for each such stretch, and SHALL NOT restart a server that answers nor give
+up on its program.
+
 A server that still answers SHALL be asked to stop once nothing is in flight. A
 server that does not answer, or whose database is broken, SHALL be stopped at
-once, with a kill when it ignores the request. The database copy SHALL NOT be
-restored by the sentinel.
+once, with a kill when it ignores the request. With no previous program, a server
+that still answers SHALL be left running, and the supervisor SHALL say so.
+
+#### Scenario: a heavy server that answers
+- **GIVEN** a server above a whole core for a day
+- **WHEN** it answers every probe
+- **THEN** it SHALL be said, and the server SHALL keep running on its program
 
 #### Scenario: the server hangs
-- **GIVEN** a Rust server that stops answering and ignores the request to stop
+- **GIVEN** a server that stops answering and ignores the request to stop
 - **WHEN** three probes in a row get no answer
-- **THEN** Bun SHALL be selected and the process SHALL be killed
+- **THEN** its program SHALL be given up and the process SHALL be killed
 
 A cross-origin preflight SHALL be answered as Bun answers it on every route, and
 an `OPTIONS` request SHALL NOT count as a route not ported.
@@ -47,7 +55,7 @@ never found healthy SHALL keep the whole window.
 #### Scenario: the server hangs right after it was found healthy
 - **GIVEN** a Rust server the boot check has just found healthy
 - **WHEN** it answers none of the sentinel's first three probes
-- **THEN** Bun SHALL be selected without waiting for the boot window
+- **THEN** its program SHALL be given up without waiting for the boot window
 
 Work that waits (a sub-agent for its turn, a write, a command) SHALL NOT keep
 the async threads of the Rust server: `healthz` SHALL answer while it waits. When

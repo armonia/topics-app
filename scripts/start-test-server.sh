@@ -17,6 +17,15 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# The server program: the one the caller names (CI downloads or builds it once, a
+# release has its own), else built here. Before HOME moves below, or cargo loses
+# its toolchain.
+SERVER_BIN="${TOPICS_TEST_SERVER_BIN:-}"
+if [ -z "$SERVER_BIN" ]; then
+  cargo build --release --manifest-path "$REPO_ROOT/server-rs/Cargo.toml" --bin topics-server-rs
+  SERVER_BIN="${CARGO_TARGET_DIR:-$REPO_ROOT/server-rs/target}/release/topics-server-rs"
+fi
+
 export BUN_PORT="${BUN_PORT:-13334}"
 # The scratch root, CANONICAL — `/private/tmp` on macOS, `/tmp` on Linux. Same
 # rule as `dataDirForPort` in tests/e2e/helpers/test-server.ts, and it has to
@@ -275,7 +284,7 @@ if [ "$MAX_AGE_SEC" -gt 0 ] 2>/dev/null; then
       kill -TERM "$SERVER_PID" 2>/dev/null
     fi ) </dev/null >/dev/null 2>&1 &
 fi
-# The argument is a name tag, and server.ts ignores it: after `exec` this
+# The argument is a name tag, and the server ignores it: after `exec` this
 # script's name is gone from the process, and the tests' port guard
 # (tests/e2e/helpers/port-guard.ts) kills a listener only if it is a test server.
-exec bun run --preload ./tests/setup/file-person-key.ts server.ts --started-by=start-test-server
+exec env TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$REPO_ROOT" "$SERVER_BIN" --started-by=start-test-server
