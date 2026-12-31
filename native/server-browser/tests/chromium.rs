@@ -90,6 +90,9 @@ fn marked_processes() -> usize {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+// Quarantine until 31/01/2027: on GitHub's Intel Mac Chrome never ends the download (80 s, and its cookie store does not
+// answer either), run 52922187471. It is the only red of 3061 there; Linux, Windows and the Apple Mac still run it.
+#[cfg_attr(all(target_os = "macos", target_arch = "x86_64"), ignore = "quarantine until 2027-01-31: the Intel runner never ends the download")]
 async fn viewers_downloads_mirror_and_state() {
     let _one = ONE.lock().await;
     let Some(t) = Setup::new("full") else { return };
