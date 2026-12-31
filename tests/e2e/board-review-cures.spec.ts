@@ -218,7 +218,7 @@ test.describe("at 1440", () => {
       await openMenu();
       // One list, whatever the view: this is the whole of it for a card nobody works.
       const rows = (await menu.getByRole("menuitem").allInnerTexts()).map((t) => t.trim());
-      expect(rows).toEqual(["Apri la scheda", "Copia task", "Copia il link", "Sposta in", "Priorità", "Rimanda a…", "Archivia"]);
+      expect(rows).toEqual(["Apri la scheda", "Copia task", "Copia il link", "Sposta in", "Entra da sola", "Priorità", "Rimanda a…", "Archivia"]);
       await page.getByTestId("card-menu-priority").click();
       await page.getByTestId("card-menu-priority-4").click();
       await expect.poll(async () => (await onServer(page, "map")).priority).toBe(4);

@@ -94,7 +94,8 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const { run } = useTaskChoiceRunner(task, { onDone, onError: (m) => onError(taskActionErrorMessage(m, tr)), onLanding });
 
   const changing = decision?.phase === 'changing';
-  const question = step > 0 || open.length > 0 ? now!.question
+  // Options read off the thread under a place that quotes nobody («do you approve?») go with their own question.
+  const question = step > 0 || open.length > 0 || (fromThread && !reason?.vars.question) ? now!.question
     : steps.length > 0 || openQuestion || !change || !reason || !PLAIN_APPROVAL.has(reason.key) ? readRoutedQuestion(asked).question
     : stripMarkdown(change);
 

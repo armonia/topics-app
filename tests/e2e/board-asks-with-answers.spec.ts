@@ -20,6 +20,7 @@ test.describe.configure({ timeout: 120_000 });
 const STOPPED = "Quale sfondo tengo per il tema scuro?";
 const CHOICE = "Il controllo esterno è fermo: unisco senza, o sistemi prima il pagamento?";
 const OPEN = "Quale indirizzo e provider chiudo?";
+const LOST = "Rinnovo la licenza del programma di fatture?";
 const WORDS = "Accendo il riepilogo serale per lo studio? Consiglio sì.";
 const SIZES = [
   { width: 390, height: 844, touch: true },
@@ -75,6 +76,14 @@ async function seed(browser: Browser, request: APIRequestContext): Promise<Scene
   ] as const) {
     await card(key, "manual", text, "review");
     await ok(await request.patch(`/api/boards/${boards.manual}/tasks/${ids[key]}`, { data: { human_ask: ask, human_ask_class: "decision", ...(options ? { human_ask_options: options } : {}) } }), "ask");
+  }
+  // Asked in one comment and delivered in the next, as a command-line agent does: its comments carry no message anchor.
+  await card("lost", "manual", "Licenza del programma di fatture", "review");
+  for (const [messageId, kind, content] of [
+    ["m-lost", undefined, `\`\`\`question\n${LOST}\n- Rinnova (consigliata)\n- Non rinnovare\n\`\`\``],
+    [" ", "delivery", "Ho preparato il rinnovo, manca solo la scelta."],
+  ] as const) {
+    await ok(await request.post(`/api/test/tasks/${ids.lost}/anchored-comment`, { data: { author: "agent", messageId, kind, content } }), "lost");
   }
   return {
     ids, boardOf,
@@ -140,6 +149,12 @@ test("a choice has its choices; a question without them has no filled button, wh
     await expect(asks.getByTestId("review-correct")).toHaveText("Rispondi");
     await expect(asks.locator(filled)).toHaveCount(0);
   }
+
+  // The choices written in the thread are not lost to the delivery that follows them.
+  const lost = cardOf(page, "lost");
+  await expect(lost.getByTestId("review-ask")).toHaveText(LOST);
+  await expect(lost.getByTestId("review-answer-0")).toHaveText("Rinnova");
+  await expect(lost.getByTestId("review-answer-1")).toHaveText("Non rinnovare");
 
   await choice.getByTestId("review-answer-1").click();
   await expect.poll(() => commentsOf(request, page, "choice"), { timeout: 20_000 }).toContain("Sistemo il pagamento, poi riprova");

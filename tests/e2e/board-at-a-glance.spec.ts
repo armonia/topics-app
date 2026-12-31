@@ -133,7 +133,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 834, height: 1194 }, 
       // The event a right click and a held finger both end in; the gesture itself is in the specs of the menus.
       await target.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: at.x + 40, clientY: at.y + 20 });
       const menu = page.getByTestId("card-menu");
-      expect((await menu.getByRole("menuitem").allInnerTexts()).map((t) => t.trim())).toEqual(["Apri la scheda", "Copia task", "Copia il link", "Sposta in", "Priorità", "Rimanda a…", "Archivia"]);
+      expect((await menu.getByRole("menuitem").allInnerTexts()).map((t) => t.trim())).toEqual(["Apri la scheda", "Copia task", "Copia il link", "Sposta in", "Entra da sola", "Priorità", "Rimanda a…", "Archivia"]);
       await page.getByTestId("card-menu-move").click();
       await page.getByTestId("card-menu-move-todo").click();
       const server = async () => ((await (await page.request.get(`/api/boards/${scene.board.map}/tasks/${scene.ids.map}`)).json()) as { task: { status: string } }).task.status;
