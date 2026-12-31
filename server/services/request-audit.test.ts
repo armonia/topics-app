@@ -137,6 +137,36 @@ describe("the gate of the automatic archive", () => {
     expect((await shown(db)).delivered).toContain("> Edit theme.css [failed]\n> Bash rm banner.tsx");
   });
 
+  const deliveredWith = async (commands: string[]) => {
+    const { db, say } = world();
+    say("a2", "assistant", "", commands.map((command) => ({ kind: "tool", toolCall: { name: "Bash", args: { command } } })));
+    return (await shown(db)).delivered;
+  };
+
+  test("an answer sent by a command is read whole", async () => {
+    const command = `send --text '${"a".repeat(2_500)} THE-PRICES ${"b".repeat(2_500)}'`;
+    const delivered = await deliveredWith([command]);
+    expect(delivered).toContain(`> Bash ${command}\n`);
+    expect(delivered).not.toContain("[...cut]");
+  });
+
+  test("many long commands share the room, and each says where it was cut", async () => {
+    const delivered = await deliveredWith(Array.from({ length: 10 }, (_, i) => `send ${i} ${"z".repeat(9_000)} end ${i}`));
+    expect(delivered.length).toBeLessThanOrEqual(32_000);
+    const lines = delivered.split("\n").filter((l) => l.startsWith("> Bash send"));
+    expect(lines.length).toBe(10);
+    lines.forEach((line, i) => {
+      expect(line.length).toBeGreaterThanOrEqual(3_000);
+      expect(line).toMatch(new RegExp(`^> Bash send ${i} z+ \\[\\.\\.\\.cut\\] z+ end ${i}$`));
+    });
+  });
+
+  test("the judge is told that a cut proves nothing missing", async () => {
+    let prompt = "";
+    await gate(world().db, (p) => { prompt = p; return ""; }).held(["s"]);
+    expect(prompt).toContain("in an answer or inside a tool call: what stood there is unknown");
+  });
+
   const reject = (missing: string[], why = missing.join(", "), requests = ["#1 all: missing"]) => JSON.stringify({ nonce: "n1", requests, verdict: "reject", missing, why });
 
   test("only two readings that miss the same request keep the chat", async () => {

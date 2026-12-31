@@ -41,7 +41,6 @@ const MAX_DELIVERED_CHARS = 32_000;
 const MAX_CARDS = 40;
 const MAX_COMMENT_CHARS = 300;
 const MAX_OUTCOME_CHARS = 600;
-const MAX_COMMAND_CHARS = 2_000;
 /** A command line that does not fit the room is cut only while it can keep this much; past that the list is cut as one. */
 const MIN_COMMAND_CHARS = 80;
 /** The argument that says what a tool call did: the first of these it carries. */
@@ -101,7 +100,7 @@ export const CARD_DELIVERED_RULE = `DELIVERED is what the chat of MESSAGE answer
 export const OUTSIDE_CARD_NOTE = "Una richiesta del messaggio che non è di questa card si chiude nominando la card che la porta (l'id), o aprendone una, nella consegna o nel thread."; // allow-italian: the agent-facing wording is the data
 
 /** How the two blocks of a chat read: only the archive check gets them numbered. */
-const CHAT_RULE = `MESSAGE and DELIVERED are numbered by exchange: a request can be answered under its number or a later one. In DELIVERED a line starting with ">" is a tool call the agent really ran ("[failed]" if it ended in error), with what it wrote after "|": it is proof of what was done. "[...cut]" marks text left out to fit: a request is not missing only because its proof may be in a cut.`;
+const CHAT_RULE = `MESSAGE and DELIVERED are numbered by exchange: a request can be answered under its number or a later one. In DELIVERED a line starting with ">" is a tool call the agent really ran ("[failed]" if it ended in error), with what it wrote after "|": it is proof of what was done. "[...cut]" marks text left out to fit, in an answer or inside a tool call: what stood there is unknown. When what is left around a cut is a message to the person, or is about the request, never call the request missing because its answer or proof is not in what is left: write "done (may be in the cut)". A cut in a script, a file or a log about anything else excuses nothing: a request that only such a cut could cover is "missing".`;
 
 /** The fenced data of a set of sources; empty parts are left out. */
 export function sourceBlocks(sources: RequestSources, nonce: string): string[] {
@@ -227,7 +226,7 @@ function parsed(raw: unknown): unknown[] {
   } catch { return []; }
 }
 
-/** One line per tool call of a row. A row with blocks keeps its calls there (`toolCallsColumnForRow`). */
+/** One line per tool call of a row, whole: an answer can be sent by a command, and `deliveredFrom` cuts to the room. A row with blocks keeps its calls there (`toolCallsColumnForRow`). */
 function commandsOf(toolCalls: unknown, blocks: unknown): string[] {
   let calls = parsed(toolCalls) as Array<ToolCallRow | null>;
   if (calls.length === 0) {
@@ -239,7 +238,7 @@ function commandsOf(toolCalls: unknown, blocks: unknown): string[] {
     const args = (c.args ?? {}) as Record<string, unknown>;
     const first = (keys: readonly string[]) => keys.map((k) => args[k]).find((v): v is string => typeof v === "string" && v.trim() !== "");
     const what = [first(COMMAND_KEYS), first(WRITTEN_KEYS)].filter(Boolean).join(" | ").replace(/\s+/g, " ").trim();
-    return [`> ${c.name}${what ? ` ${squeeze(what, MAX_COMMAND_CHARS, LINE_CUT)}` : ""}${c.status === "error" ? " [failed]" : ""}`];
+    return [`> ${c.name}${what ? ` ${what}` : ""}${c.status === "error" ? " [failed]" : ""}`];
   });
 }
 

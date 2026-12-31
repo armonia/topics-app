@@ -329,7 +329,7 @@ fn fence(name: &str, nonce: &str, body: &str) -> String {
 }
 
 /// How the two blocks of a chat read: only the archive check gets them numbered.
-const CHAT_RULE: &str = r#"MESSAGE and DELIVERED are numbered by exchange: a request can be answered under its number or a later one. In DELIVERED a line starting with ">" is a tool call the agent really ran ("[failed]" if it ended in error), with what it wrote after "|": it is proof of what was done. "[...cut]" marks text left out to fit: a request is not missing only because its proof may be in a cut."#;
+const CHAT_RULE: &str = r#"MESSAGE and DELIVERED are numbered by exchange: a request can be answered under its number or a later one. In DELIVERED a line starting with ">" is a tool call the agent really ran ("[failed]" if it ended in error), with what it wrote after "|": it is proof of what was done. "[...cut]" marks text left out to fit, in an answer or inside a tool call: what stood there is unknown. When what is left around a cut is a message to the person, or is about the request, never call the request missing because its answer or proof is not in what is left: write "done (may be in the cut)". A cut in a script, a file or a log about anything else excuses nothing: a request that only such a cut could cover is "missing"."#;
 
 /// The fenced data of a set of sources; empty parts are left out.
 pub fn source_blocks(sources: &RequestSources, nonce: &str) -> Vec<String> {

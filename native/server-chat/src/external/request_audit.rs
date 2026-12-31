@@ -21,8 +21,6 @@ const MIN_CONTAINED: usize = 6;
 /// Past this many answers that could not be read, the chat is archived as before: an archive can be undone.
 const MAX_UNREAD: u32 = 3;
 const MAX_LINE: usize = 600;
-
-const MAX_COMMAND: usize = 2_000;
 /// The argument that says what a tool call did: the first of these it carries.
 const COMMAND_KEYS: [&str; 10] = ["command", "cmd", "file_path", "filePath", "path", "url", "query", "pattern", "title", "description"];
 /// What the call put somewhere: a written file or a sent message is the proof of it.
@@ -193,7 +191,8 @@ fn parsed(row: &Row, at: usize) -> rusqlite::Result<Vec<Value>> {
     Ok(serde_json::from_str(&text).unwrap_or_default())
 }
 
-/// One line per tool call of a row. A row with blocks keeps its calls there (`tool_calls_column_for_row`).
+/// One line per tool call of a row, whole: an answer can be sent by a command, and `delivered_from` cuts to the room.
+/// A row with blocks keeps its calls there (`tool_calls_column_for_row`).
 fn commands_of(mut calls: Vec<Value>, blocks: Vec<Value>) -> Vec<String> {
     if calls.is_empty() {
         calls = blocks.into_iter().filter(|b| b["kind"] == "tool").map(|b| b["toolCall"].clone()).collect();
@@ -205,7 +204,7 @@ fn commands_of(mut calls: Vec<Value>, blocks: Vec<Value>) -> Vec<String> {
             let first = |keys: &[&str]| keys.iter().find_map(|k| call["args"][*k].as_str().filter(|v| !js_trim(v).is_empty()).map(str::to_string));
             let joined = [first(&COMMAND_KEYS), first(&WRITTEN_KEYS)].into_iter().flatten().collect::<Vec<_>>().join(" | ");
             let line = joined.split_whitespace().collect::<Vec<_>>().join(" ");
-            let what = if line.is_empty() { String::new() } else { format!(" {}", squeeze_with(&line, MAX_COMMAND, LINE_CUT)) };
+            let what = if line.is_empty() { String::new() } else { format!(" {line}") };
             let failed = if call["status"] == "error" { " [failed]" } else { "" };
             Some(format!("> {name}{what}{failed}"))
         })
@@ -457,6 +456,8 @@ impl ChatRequestAudit {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+
+    mod long_commands;
 
     use super::*;
 
