@@ -15,7 +15,6 @@ import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useProjectIcon } from '../Shared/projectIconStore';
 import { useTileNumbers, useTileWanting } from './rowNumbers';
 import { wantingWords } from './rowTotals';
-import { useT } from '../../hooks/useT';
 import { StateSign } from '../Shared/StateSign';
 import { useAsked } from './useChatCounts';
 import { fillsRow, rowState } from '../../lib/rowState';
@@ -278,7 +277,6 @@ export function PinnedTile({
     item.type === 'terminal' ? getTerminalSessionFromPaneId(item.id) ?? undefined : undefined,
   );
   const tier = attention ?? topicTier ?? termTier;
-  const tr = useT();
   const { askingChats, shownCount } = useTileNumbers(item);
   const wanting = useTileWanting(item);
   // The five states of a row, with the same sign: a tile and a row of the same thing never say two different things.
