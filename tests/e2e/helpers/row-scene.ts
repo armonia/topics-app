@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { expect, type APIRequestContext, type Page, type WebSocketRoute } from "@playwright/test";
 import type { AttentionSnapshot } from "../../../shared/attention";
 import { projectIdForPath } from "../../../shared/board";
-import { createTerminalSession, createTopic, deleteTask, deleteTerminalSession, deleteTopic, resetPaneStore, seedProjectInnerPanes, seedProjectPane } from "./api-fixtures";
+import { createTerminalSession, createTopic, deleteTask, deleteTerminalSession, deleteTopic, putAgentOnCard, resetPaneStore, seedProjectInnerPanes, seedProjectPane } from "./api-fixtures";
 import { attentionUpdated, sessionKeyOf } from "./attention";
 import { canonicalTmpDir, removeTmpDir } from "./file-project";
 import { seedMessage } from "./seed-messages";
@@ -95,9 +95,7 @@ export async function cardAtWork(request: APIRequestContext, scene: RowScene, te
   const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status: "in_progress" } });
   expect(made.status(), await made.text()).toBe(201);
   const { id } = (await made.json()) as { id: string };
-  // No turn is behind it: the server would take the agent off within twenty seconds.
-  expect((await request.post(`${E2E_BASE}/api/test/dispatch-hold`, { data: { ms: 120_000 } })).ok()).toBe(true);
-  expect((await request.post(`${E2E_BASE}/api/test/tasks/${id}/dispatch-state`, { data: { state: "working" } })).ok()).toBe(true);
+  await putAgentOnCard(request, id);
   return { board, id };
 }
 
