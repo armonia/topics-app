@@ -229,7 +229,7 @@ impl SubagentStore for SqlStore {
 /// How the fake chat route answers the next turns.
 #[derive(Debug, Clone, Default)]
 pub struct Route {
-    /// `turn`, `noturn`, `refuse`, `throw`, `null`.
+    /// `turn`, `noturn`, `refuse`, `throw`, `null`, `line`.
     pub mode: String,
     pub status: u16,
     pub error: Option<String>,
@@ -348,6 +348,13 @@ impl NativeHost for Fake {
             "throw" => Err(route.error.unwrap_or_else(|| "boom".into())),
             "refuse" => answer(route.status, route.error, None),
             "noturn" => answer(200, None, None),
+            // No free seat: the task is noted in line and the route does not answer yet.
+            "line" => {
+                if let Some(subagents) = self.subagents() {
+                    subagents.note_task_in_line(session_key);
+                }
+                return Box::pin(std::future::pending());
+            }
             _ => {
                 let (send, recv) = oneshot::channel();
                 lock(&self.world).streams.insert(session_key.into(), (key.into(), Some(send)));

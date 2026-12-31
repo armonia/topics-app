@@ -115,14 +115,29 @@ impl Row {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many queries this thread asked of the board.
+    pub(crate) static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(crate) fn rows(db: &Connection, sql: &str, params: &[&dyn ToSql]) -> topics_server_core::rusqlite::Result<Vec<Row>> {
-    let mut statement = db.prepare(sql)?;
-    // Of two columns with one name the last wins, as in Bun.
-    let columns: Arc<Columns> = Arc::new(statement.column_names().enumerate().map(|(i, name)| (name.to_string(), i)).collect());
-    let width = statement.column_count();
+    #[cfg(test)]
+    ASKED.set(ASKED.get() + 1);
+    // Kept by the connection: preparing the board's queries anew, a hundred columns
+    // each, cost more than running them.
+    let mut statement = db.prepare_cached(sql)?;
     let mut answered = statement.query(params_from_iter(params.iter()))?;
+    let (mut columns, mut width) = (Arc::<Columns>::default(), 0);
     let mut out = Vec::new();
     while let Some(row) = answered.next()? {
+        if out.is_empty() {
+            // Read after the first step: a kept statement learns there of a changed table.
+            // Of two columns with one name the last wins, as in Bun.
+            let names = row.as_ref();
+            columns = Arc::new(names.column_names().enumerate().map(|(i, name)| (name.to_string(), i)).collect());
+            width = names.column_count();
+        }
         let mut at = vec![NULL_AT; width].into_boxed_slice();
         let mut values = Vec::new();
         for (i, slot) in at.iter_mut().enumerate() {

@@ -351,6 +351,7 @@ fn scan_claude(opts: &ScanOptions) -> Vec<ExternalSession> {
         window_ms: opts.window_ms.unwrap_or(claude_external::DEFAULT_WINDOW_MS),
         active_ms: opts.active_ms.unwrap_or(claude_external::DEFAULT_ACTIVE_MS),
         now_ms: opts.now_ms.unwrap_or_else(|| js::now_ms() as f64),
+        listing_max_age: opts.listing_max_age,
         fs: &claude_external::RealFs,
     });
     found
