@@ -758,6 +758,8 @@ export default defineConfig({
         "**/sidebar-row-anatomy.spec.ts",
         // Who gives way to a project's name, to the tenth of a point: same reason.
         "**/sidebar-name-room.spec.ts",
+        // What a browser remembers of a module that failed is its own business: the desktop shell and the phone are WebKit.
+        "**/chunk-network-drop.spec.ts",
         // The sign by the name and the one line at the right, to the half point: same reason.
         "**/sidebar-state-by-name.spec.ts",
         // The middle button, the held finger and the shell's keys on a new tab: each engine has its own.

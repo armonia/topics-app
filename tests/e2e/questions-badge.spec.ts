@@ -517,6 +517,29 @@ test("a merged project's question is on the parent's row while it is folded", as
   await expect(page.getByTestId("questions-deck")).toBeInViewport({ timeout: 15_000 });
 });
 
+test("a chat of a project filed in a folder turns amber on its own row, and the shut folder says it for it", async ({ page, request }) => {
+  const FOLDER = "e2e-asks-in-folder";
+  const api = `${E2E_BASE}/api/sidebar-folders`;
+  const made = await request.post(api, { data: { name: FOLDER, items: [`project:${dir}`] } });
+  expect(made.status(), await made.text()).toBe(201);
+  const { folderId } = (await made.json()) as { folderId: string };
+  try {
+    await openSidebar(page, request);
+    await pin(request, PINNED, QUESTIONS[0]!);
+    await expectAsked(row(page, PINNED), 1);
+    await expect(sign(row(page, PINNED))).toHaveAttribute("data-state", "needs-you");
+    await expect(row(page, PINNED)).toContainText(QUESTIONS[0]!);
+    await expectAsked(row(page, QUIET), 0);
+    await shot(page, "in-cartella-1440");
+    const folder = page.getByTestId(`sidebar-folder-${FOLDER}`);
+    await page.getByTestId(`folder-chevron-${FOLDER}`).click();
+    await expect(row(page, PINNED)).toHaveCount(0);
+    await expect(folder.getByTestId("folder-waiting")).toBeVisible();
+  } finally {
+    await request.delete(`${api}/${folderId}`);
+  }
+});
+
 test("the chips read on the dark theme", async ({ page, request }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await pin(request, PINNED, QUESTIONS[0]!);

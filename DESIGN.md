@@ -574,7 +574,7 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 30/12 «niente fila in basso dentro la chat» → dentro una chat il telefono non ha la fila in basso: il
   campo prende il suo posto e il numero di chi aspetta sta sul pulsante che apre la colonna (MOBILE-CHROME-17).
 - 30/12 «via la sfumatura, ovunque» → niente sfuma sotto una
-  testata o sopra un piede: il contenuto passa dietro un vetro che finisce netto, arriva fino all'orologio e c'è solo
+  testata o sopra un piede: il contenuto passa dietro un fondo pieno che finisce netto (dal 31/12 pieno anche sul computer), arriva fino all'orologio e c'è solo
   mentre qualcosa gli passa dietro. Sfuma solo ciò che dice «c'è altro», di lato o in fondo a un menu (MOBILE-CHROME-15).
 - 17/12 «aprire un file prima veniva gestito come tab, dovrebbe essere lo stesso nella sidebar (come i processi)» → un file
   aperto in un progetto, o il registro di un processo, ha la sua riga sotto il progetto come le pagine e i terminali: nome

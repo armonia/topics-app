@@ -5,11 +5,18 @@
  * (`main.tsx`); past that cap, or offline, a call reads «At work» until it lands.
  */
 import type { Doing, Phrase } from '../../../shared/tool-phrase';
+import { retryingChunk } from './chunkReloadGuard';
 
 type ToolPhrase = (rawName: string, args: Record<string, unknown> | undefined, learned?: Phrase | null) => Doing;
 
 /** After a load that failed, how long before a sentence asks again. */
 const RETRY_MS = 5_000;
+
+const importWords = retryingChunk('toolWordsChunk', async () => {
+  // `await import` with its names, not `.then`: knip does not see what a `.then` takes.
+  const { toolPhrase } = await import('./toolWordsChunk');
+  return { toolPhrase };
+});
 
 let phraseBook: ToolPhrase | null = null;
 let pending: Promise<void> | null = null;
@@ -17,8 +24,7 @@ const listeners = new Set<() => void>();
 
 async function load(): Promise<void> {
   try {
-    // `await import` with its names, not `.then`: knip does not see what a `.then` takes.
-    const { toolPhrase } = await import('./toolWordsChunk');
+    const { toolPhrase } = await importWords();
     phraseBook = toolPhrase;
     for (const l of listeners) l();
   } catch {

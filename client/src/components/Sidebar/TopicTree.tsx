@@ -47,7 +47,7 @@ import { RowLine } from './RowLine';
 import { WantedLine } from './RowSecondLine';
 import { useChatCounts } from './useChatCounts';
 import { numberBeyondQuestions, rowsWithSomething } from './rowNumbers';
-import { QuestionPlacesContext, boxOf, climbFrom, placeQuestions, rowOf, sectionKeyOf, spaceKey, tileOf, useQuestionsHere, type ColumnRow, type ColumnState, type QuestionPlaces } from './questionPlaces';
+import { QuestionPlacesContext, boxOf, climbFrom, folderOf, placeQuestions, rowOf, sectionKeyOf, spaceKey, tileOf, useQuestionsHere, type ColumnRow, type ColumnState, type QuestionPlaces } from './questionPlaces';
 import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { TopicCardRows } from './TopicCardsNest';
 import { TopicPageRows } from './TopicPagesNest';
@@ -1606,6 +1606,7 @@ export function TopicTree({
           : (projectOpenPanes[i.projectPath] ?? []).filter((id) => id.startsWith('chat:')).map((id) => id.slice('chat:'.length))));
   const columnRows: ColumnRow[] = [
     { ids: inStrip, shown: [], folded: [] },
+    ...folderRows.roots.map((node) => folderOf(node, !!searchQuery.trim(), (item) => rowOf(item, columnState))),
     ...(spaceScoped
       ? [...spaceCards.map((card) => boxOf(spaceKey(card.id), !collapsedGroups.has(card.id), listed(bySpace.get(card.id) ?? []))), ...listed(loose)]
       : stateGroups && sectionsShown
