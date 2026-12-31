@@ -83,22 +83,8 @@ export interface NotificationRow {
   seenAt: string | null;
 }
 
-/**
- * La finestra del dedup: 10 secondi, gli STESSI della cooldown per-chiave che
- * `useCompletionNotifier` applica già ai banner. Non è un numero scelto a caso e
- * non è un UNIQUE: entro la finestra due mittenti dello stesso evento (N
- * finestre, banner + push) diventano una riga sola; fuori dalla finestra la
- * stessa chiave è un evento NUOVO — la seconda review dello stesso task fra un
- * mese deve poter comparire.
- */
-export const NOTIFICATION_DEDUPE_MS = 10_000;
-
 /** Il TETTO del registro. Oltre, si tagliano le righe più vecchie. */
 export const NOTIFICATION_MAX_ROWS = 500;
-
-/** La SCADENZA. Una notifica di cinque settimane fa non dice più «cosa mi sono
- *  perso»: è archeologia, e sporca la lista che invece serve. */
-export const NOTIFICATION_MAX_AGE_DAYS = 30;
 
 /** Quante righe la cronologia mostra in una pagina. */
 export const NOTIFICATION_PAGE_SIZE = 50;
@@ -130,20 +116,6 @@ export function notificationTargetUrl(
  *  quindi condividono la chiave e lasciano una riga sola. */
 export function chatNotificationKey(topicId: string): string {
   return `chat:${topicId}`;
-}
-
-/** A DEAD turn (provider error, retries exhausted, watchdog) is NOT the same
- *  event as a finished reply: it is the one that asks for a gesture (Retry).
- *  Its own key, so it never collapses into the «Claude ha risposto» row. */
-export function chatErrorNotificationKey(topicId: string): string {
-  return `chat-error:${topicId}`;
-}
-
-/** A chat BLOCKED on you (a question, a plan to approve, a permission): the
- *  page banner and the phone push announce the same wait, so one row. The
- *  shape is the one the page banner already wrote before the push existed. */
-export function chatWaitingNotificationKey(topicId: string): string {
-  return `session:${topicId}:awaiting-approval`;
 }
 
 export function taskReviewNotificationKey(taskId: string): string {

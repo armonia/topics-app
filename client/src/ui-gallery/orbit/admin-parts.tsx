@@ -1,7 +1,7 @@
 /**
- * Small pieces the ORBIT admin places share (programs, team, settings): who
+ * Small pieces the VERDEA admin places share (programs, team, settings): who
  * did or holds something (a person with their monogram, an agent with the
- * Bot glyph), one line per card that opens it, a link to a public source, a
+ * Bot glyph), one line per card that opens it, a link to a source, a
  * list with its empty line. Pure drawing from the ctx, no state.
  */
 import type { ComponentProps, ReactNode } from 'react';
@@ -99,7 +99,7 @@ export function StatTile({ className, ...props }: ComponentProps<typeof StatCard
   return <StatCard {...props} className={clsx('[&>div]:whitespace-normal', className)} />;
 }
 
-/** A link to a public source, opened in a new tab; the exact words of the page in its tooltip. */
+/** A link to a source, opened in a new tab; the exact words of the page in its tooltip. */
 export function SourceLink({ ctx, label, url, title, className }: { ctx: Pick<ScreenCtx, 'confirm' | 'copy'>; label: string; url: string; title?: string; className?: string }) {
   return (
     <a

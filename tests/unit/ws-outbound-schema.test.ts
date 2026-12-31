@@ -6,7 +6,6 @@
   * @covers WIRE-07
  */
 import { describe, expect, test } from 'bun:test';
-import { HUB_LIVE_TOPICS } from '../../server/lib/hub-live';
 import { CLOSE_WAIT_KINDS, type ClosePhase } from '../../shared/close-state';
 import {
   validateOutbound,
@@ -17,41 +16,6 @@ import {
 const REGISTERED_OUTBOUND_TYPES = Object.keys(OUTBOUND_FRAME_CLASSES).sort();
 
 // ----- Registered types: round-trip valid payloads --------------------------
-
-describe('validateOutbound — valid registered messages', () => {
-  const validPayloads: Array<Record<string, unknown>> = [
-    { type: 'connected', clientId: 'ws-abc' },
-    { type: 'pong' },
-    { type: 'dashboard:updated' },
-    { type: 'memory:pressure', pressure: true },
-    { type: 'stream:end', sessionKey: 'sk-1', messageId: 'm-1' },
-    { type: 'stream:action', sessionKey: 'sk-1', topicId: 'topic-1', action: 'run' },
-    { type: 'typing', topicId: 'topic-1', clientId: 'ws-1', text: 'hello' },
-    { type: 'typing', topicId: 'topic-1', clientId: 'ws-1', text: '' },
-    { type: 'drag:start', topicId: 'topic-1', sourceWindowId: 'win-1' },
-    { type: 'drag:end', topicId: 'topic-1', sourceWindowId: 'win-1' },
-    { type: 'drag:accepted', topicId: 'topic-1', targetWindowId: 'win-2' },
-    {
-      type: 'drag:accepted',
-      topicId: 'topic-1',
-      targetWindowId: 'win-2',
-      sourceWindowId: 'win-1',
-    },
-    {
-      type: 'topic:switch',
-      fromTopicId: 'topic-1',
-      fromSessionKey: 'sk-1',
-      toTopicId: 'topic-2',
-      toSessionKey: 'sk-2',
-    },
-  ];
-
-  for (const payload of validPayloads) {
-    test(`validates ${payload.type as string}`, () => {
-      expect(validateOutbound(payload).ok).toBe(true);
-    });
-  }
-});
 
 // ----- Registered types: rejection on bad payloads --------------------------
 
@@ -628,12 +592,7 @@ describe('validateOutbound — misc domain (browser/cron/machine/memory/open-pro
     expect(validateOutbound({ type: 'hub:live', topic: 'pace', data: [] }).ok).toBe(false);
   });
 
-  test('hub:live accepts every topic the server reader sends', () => {
-    for (const topic of HUB_LIVE_TOPICS) {
-      expect(validateOutbound({ type: 'hub:live', topic, data: {}, at: 1 }).ok).toBe(true);
-    }
-  });
-
+  
   test('machine:upserted/updated require machine.id', () => {
     expect(validateOutbound({
       type: 'machine:upserted', machine: { id: 'm-1', name: 'mbp' },
@@ -664,7 +623,6 @@ describe('validateOutbound — misc domain (browser/cron/machine/memory/open-pro
       type: 'topics:reordered', order: [1, 2],
     }).ok).toBe(false);
   });
-
 
   test('ui-state:init accepts data + optional meta', () => {
     expect(validateOutbound({

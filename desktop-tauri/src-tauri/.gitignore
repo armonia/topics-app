@@ -4,7 +4,7 @@
 /gen/schemas
 
 # Bundled sidecars — compiled per-target by CI and named binaries/<name>-<triple>:
-# topics-server (bun build --compile) and pty-bridge (cargo, from
+# topics-server-rust (cargo, from server-rs) and pty-bridge (cargo, from
 # desktop-tauri/pty-bridge). Build artifacts, never committed.
 #
 # No trailing slash, on purpose. `/binaries/` only matches a DIRECTORY: a

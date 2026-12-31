@@ -23,7 +23,7 @@ const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf-8");
 const MOVED = [
   "check:any", "check:any-budget", "check:ref-callbacks", "check:nul", "check:eol", "check:api-door",
   "check:deadcode", "check:deadcode-prod", "check:eslint-disable", "check:test-skips", "check:emdash",
-  "check:backup-residue", "check:route-shadowing", "check:typography", "check:ui-fixtures",
+  "check:backup-residue", "check:typography", "check:ui-fixtures",
   "check:ui-isolation", "check:ui-language", "check:identifier-language", "check:tmp-canonical",
   "check:module-mock-restore", "check:spec-coverage", "check:gates-orfani", "lint:openspec",
 ];

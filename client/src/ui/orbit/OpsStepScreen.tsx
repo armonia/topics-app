@@ -42,7 +42,7 @@ function StepCardRow({ card, copy }: { card: StepCardModel; copy: UiCopy }) {
 }
 
 /**
- * One step of a ORBIT flow as its own page: the steps of the flow on the left
+ * One step of a VERDEA flow as its own page: the steps of the flow on the left
  * (the current one selected), then who does it and what, what it reads and
  * produces, the state of «Da fare» a card here stands in, the cards here now (allow-italian: quotes the Italian interface)
  * and, for a step an agent does, who checks it next.

@@ -1,4 +1,4 @@
-//! `server/lib/decide-yourself.ts`.
+//! `scripts/lib/decide-yourself.ts`.
 
 use std::sync::LazyLock;
 

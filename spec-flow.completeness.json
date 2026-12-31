@@ -12,7 +12,7 @@
     "_note": "Words of the imported channels and hub services (services/channels, services/hub), whose identifiers are Italian domain terms; renaming them is the service's own change. Also the Italian words of tools/estimates/stime.py, the work-time estimator ported with its own vocabulary (card 06559fa7). Then the Rust port of the server (change server-on-rust): its modules keep the names of the Bun files they port, plus a few technical abbreviations.",
     "allow": ["jcode", "approva", "appeso", "autonome", "avvisi", "battito", "cartella", "discorso", "doppie", "fuso", "impacchetta", "indietro", "luca", "mani", "menzione", "mig", "misura", "muro", "nuovi", "prima", "principale", "profili", "promesse", "prova", "quadra", "recapito", "riavvio", "riconciliatore", "ripartenza", "risposta", "risposte", "ritorno", "ruoli", "ruolo", "servizio", "spacchetta", "tauri", "uhome", "una", "voce", "aiuta", "applicabili", "att", "attesa", "cambio", "cerca", "chiavi", "copertura", "correggi", "dal", "derivate", "detti", "deve", "disordine", "distorsione", "entro", "errore", "eventi", "fattore", "fermo", "frequenza", "giudizio", "giusta", "gws", "idd", "inizio", "instabile", "interattivi", "latenza", "lavori", "lavoro", "leggi", "lenti", "letto", "limite", "lst", "lunghi", "margine", "mediano", "metodi", "miglior", "nome", "nuova", "nuove", "ora", "ottimista", "parziale", "pausa", "plausibile", "rapporti", "rapporto", "registro", "residuo", "ricostruire", "righe", "scrive", "scrivi", "segno", "senza", "serale", "sid", "silenzio", "sint", "sistema", "soglia", "stantio", "stima", "stime", "tabella", "tempi", "testi", "testo", "tipi", "tipo", "tolta", "umano", "usi", "utente", "valutati", "vero", "versione", "visto", "forma", "ciclo", "corso", "unico", "macsample", "procclose", "datep", "bsize", "bavail",
       "ece", "kimi", "ripresa", "turno", "troncato", "verdetto", "interrotto", "pragma", "jsdate", "spki", "riprende", "licenza", "motivi", "identita", "revisione", "ada",
-      "obscura"
+      "obscura", "comunepro", "visurepro", "pagapro"
     ]
   },
   "words": {
@@ -42,6 +42,51 @@
         "reason": "The GC pass proves live work is never removed on real git, and KANBAN-76 proves a card chosen for a node runs there, but no test names both: it needs a paired node with a live card and a GC pass on it, which the cross-machine round (WORKTREE-STD-11) has not filmed yet.",
         "owner": "worktrees-maintainers",
         "expires": "2027-01-31"
+      },
+      {
+        "pair": [
+          "KANBAN-76",
+          "WORKTREE-STD-01"
+        ],
+        "reason": "No Rust test names both: the disk floor setting is proven alone (server-capacity) and the node run alone (dispatcher e2e, which sets the floor to 1 only to stay out of its way). Nothing shows a full disk, measured against the machine setting, holding a card that runs elsewhere.",
+        "owner": "worktrees-maintainers",
+        "expires": "2027-01-31"
+      },
+      {
+        "pair": [
+          "LAND-19",
+          "WORKTREE-STD-02"
+        ],
+        "reason": "No Rust test cuts the release of a scratch checkout half way (discard_worktree has no test of its own), so nothing meets the _scratch layout with a land that still goes through.",
+        "owner": "worktrees-maintainers",
+        "expires": "2027-01-31"
+      },
+      {
+        "pair": [
+          "WORKTREE-09",
+          "WORKTREE-STD-03"
+        ],
+        "reason": "The Rust tests run the root pass and the sweep each on its own facts: none has an orphan of the root registered and then judged by the sweep, the meeting the TypeScript test proved.",
+        "owner": "worktrees-maintainers",
+        "expires": "2027-01-31"
+      },
+      {
+        "pair": [
+          "TOPIC-WT-02",
+          "WORKTREE-STD-05"
+        ],
+        "reason": "No test runs both halves: the Rust side resolves an adopted worktree to its project, the sidebar is proven in the client alone, and the e2e spec creates its worktrees by API without passing through a path resolution.",
+        "owner": "worktrees-maintainers",
+        "expires": "2027-01-31"
+      },
+      {
+        "pair": [
+          "MACHINE-02",
+          "WORKTREE-STD-11"
+        ],
+        "reason": "The Rust heartbeat test stores the node summary with a stand-in client that ignores the credential: nothing shows the worktree calls carrying the node cookie and never a delegation.",
+        "owner": "worktrees-maintainers",
+        "expires": "2027-01-31"
       }
     ]
   },
@@ -50,30 +95,10 @@
       "tool": "stryker",
       "on": "nightly+pr",
       "targets": [
-        "server/services/landing-verdict.ts",
-        "server/services/landing-files.ts",
-        "server/services/dispatch-card-price.ts",
-        "server/services/dispatch-card-weight.ts",
-        "server/services/dispatch-topic-identity.ts",
-        "server/providers/native/permissions.ts",
-        "server/providers/native/rm-guard.ts",
-        "server/providers/native/rm-guard-targets.ts",
-        "server/providers/native/rm-guard-words.ts"
+        "scripts/lib/git/landing-verdict.ts"
       ],
       "tests": [
-        "server/services/landing-verdict.test.ts",
-        "server/services/landing-files.test.ts",
-        "server/services/dispatch-card-price.test.ts",
-        "server/services/dispatch-card-price.live.test.ts",
-        "server/services/dispatch-card-weight.test.ts",
-        "server/services/dispatch-topic-identity.test.ts",
-        "server/providers/native/permissions.test.ts",
-        "server/providers/native/permissions-regression.test.ts",
-        "server/providers/native/permissions-proof.test.ts",
-        "server/providers/native/permissions-holes.test.ts",
-        "server/providers/native/rm-guard.test.ts",
-        "server/providers/native/rm-guard-words.test.ts",
-        "tests/unit/native-permissions-rm-temp.test.ts"
+        "scripts/lib/git/landing-verdict.test.ts"
       ],
       "threshold": 0.9,
       "report": "reports/mutation/mutation.json",

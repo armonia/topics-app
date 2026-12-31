@@ -22,7 +22,7 @@ import { join, relative } from "node:path";
  * Tests, fixtures and the UI gallery are out: different zones there are the point.
  */
 const ROOT = join(import.meta.dir, "..", "..");
-const ROOTS = ["server", "shared", "client/src"];
+const ROOTS = ["runtime", "shared", "client/src"];
 const SKIP_DIRS = new Set(["node_modules", "tests", "test", "fixtures", "__snapshots__", "ui-gallery", ".git", "dist", "public"]);
 const SOURCE = /\.(ts|tsx|js|mjs|cjs)$/;
 const TEST_FILE = /(\.test\.|\.spec\.|-test\.|\.fixture\.)/;
@@ -63,7 +63,7 @@ describe("no zone name written by hand", () => {
     expect(handWrittenZones("const path = 'Europe/Rome';\nconst ok = 1; // tz-fixed: x")).toHaveLength(1);
   });
 
-  test("server, shared and client/src carry no zone name outside comments without tz-fixed:", () => {
+  test("runtime, shared and client/src carry no zone name outside comments without tz-fixed:", () => {
     const hits: string[] = [];
     for (const root of ROOTS) {
       for (const file of files(join(ROOT, root))) {

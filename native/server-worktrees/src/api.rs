@@ -49,13 +49,13 @@ impl GitResult {
     }
 }
 
-/// Deadlines of `server/lib/bounded-spawn.ts`.
+/// Deadlines of `scripts/lib/git/bounded-spawn.ts`.
 pub const QUERY: Duration = exec::QUERY;
 pub const LONG: Duration = Duration::from_secs(600);
 /// The exit code of a git stopped by its deadline.
 pub const TIMEOUT_CODE: i32 = 124;
 
-/// `runGit` of `server/lib/run-git.ts`: `git -C <cwd> <args>`, never an error.
+/// `runGit` of `scripts/lib/git/run-git.ts`: `git -C <cwd> <args>`, never an error.
 pub fn run_git(cwd: &Path, args: &[&str], env: Vec<(String, String)>, timeout: Duration) -> GitResult {
     // The folder is the process folder, not `-C`, so that the ceiling guard of
     // `exec` still finds the subcommand.

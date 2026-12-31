@@ -18,11 +18,11 @@ import { SheetPlace } from './work/SheetPlace';
 import { TodayPlace } from './work/TodayPlace';
 import { recordPathOf } from './work/adapters';
 
-/* The cases the sample addresses open: the first of Nocera (2418, the complete one), a second to show another type, and ORBIT's. */
+/* The cases the sample addresses open: the first of the Consorzio (2418, the complete one), a second to show another type, and ORBIT_CASE's. */
 const NOCERA_CASES = CASES.filter((c) => c.org === 'nocera');
 const FIRST = NOCERA_CASES[0];
 const OTHER = NOCERA_CASES.find((c) => c.kind !== FIRST?.kind) ?? FIRST;
-const ORBIT = CASES.find((c) => c.org === 'orbit');
+const ORBIT_CASE = CASES.find((c) => c.org === 'orbit');
 const FIRST_ID = FIRST?.id ?? '2418';
 const OTHER_ID = OTHER?.id ?? FIRST_ID;
 const DOC_ID = FIRST?.documents.find((d) => d.id !== 'ricevuta' && !d.draft)?.id ?? 'd-ricorso';
@@ -71,7 +71,7 @@ const screens: ScreenDef[] = [
     render: (p, ctx) => <RecordPlace ctx={ctx} id={p.id} />,
   },
   {
-    id: 'x06', path: '/orbit/pratiche/:id', org: 'orbit', nav: 'callcenter', needs: 'view:callcenter', samples: [P.orbitRecord(ORBIT?.id ?? FIRST_ID)],
+    id: 'x06', path: '/orbit/pratiche/:id', org: 'orbit', nav: 'callcenter', needs: 'view:callcenter', samples: [P.orbitRecord(ORBIT_CASE?.id ?? FIRST_ID)],
     tab: recordTab,
     title: (p) => recordName(p.id),
     render: (p, ctx) => <RecordPlace ctx={ctx} id={p.id} />,

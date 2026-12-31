@@ -51,10 +51,6 @@ export interface ConnectionRow {
 /** A row as the list shows it: the commands stay on the server. */
 export type PublicConnection = Omit<ConnectionRow, "checkCommand" | "renewCommand">;
 
-/** Renew ahead of time when the expiry is closer than this. */
-export const CONNECTION_EARLY_RENEW_MS = 24 * 60 * 60 * 1000;
-/** Renew at least this often even when nothing is due: unused tokens get revoked. */
-export const CONNECTION_MAX_RENEW_AGE_MS = 24 * 60 * 60 * 1000;
 /** How often the round runs. */
 export const CONNECTION_ROUND_MS = 15 * 60 * 1000;
 

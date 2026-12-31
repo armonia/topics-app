@@ -38,6 +38,8 @@ pub struct KickoffFacts {
     pub lessons: Vec<String>,
     /// `cardEvidenceDir(task.id)`.
     pub evidence_dir: String,
+    /// The branch the project integrates on; empty = `main`.
+    pub work_branch: String,
 }
 
 const PORTS_RULE: &str = "- PORTS ARE SHARED: before starting a dev server, call list_processes: it lists the ports in use and the project holding each. Pick a free one (--port or PORT) and say which in your delivery.";
@@ -51,6 +53,11 @@ const NO_DIRECTIVE_LINE: &str = "- Write to the human in the LANGUAGE OF THE TAS
 /// A string of the shared board texts.
 fn board<'a>(facts: &'a KickoffFacts, key: &str) -> &'a str {
     facts.board.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+/// A text about `main`, naming the project's branch.
+fn on_branch(facts: &KickoffFacts, text: &str) -> String {
+    topics_server_core::work_branch::name_in(text, &facts.work_branch)
 }
 
 fn language_line(facts: &KickoffFacts) -> String {
@@ -178,8 +185,8 @@ pub fn render_kickoff(task: &Task, facts: &KickoffFacts) -> String {
         board(facts, "reviewCardNoDecision"),
         fields.first().copied().unwrap_or("")
     ));
-    say(&format!("- {}", board(facts, "mainClaimRule")));
-    say(&format!("- {}", board(facts, "mainSyncRule")));
+    say(&format!("- {}", on_branch(facts, board(facts, "mainClaimRule"))));
+    say(&format!("- {}", on_branch(facts, board(facts, "mainSyncRule"))));
     say(&format!("- {}", board(facts, "realDataRule")));
     say("- EACH POINT OF THE CARD IS DELIVERED WITH ITS PROOF ON THE REAL THING (command + exit code, or what you observed).");
     say("- DO NOT WAIT FOR THE CI AFTER YOUR WORK LANDS: deliver, say so and END YOUR TURN. A red comes back by itself (the card leaves `done`): fix FORWARD, never revert.");
@@ -239,7 +246,7 @@ pub fn render_fanout_kickoff(task: &Task, facts: &KickoffFacts, idx: u32, total:
     say(&format!("- Do NOT create subtasks and do NOT rename the task: the board is ONE and shared between the {total} attempts \u{2014} you would get {total} copies of everything."));
     say("- Do NOT write in the task thread (it is shared): your report is the LAST message of this turn, and that is what goes into the comparison.");
     say("- COMMIT everything on your branch before you finish: an attempt with uncommitted work counts as 'no changes' and is discarded.");
-    say("- DO NOT TOUCH main: no push, no merge TOWARDS main \u{2014} landing is a human decision. Rebasing YOUR branch onto the trunk (`git rebase main` \u{2014} the LOCAL main, which is where the land merges and into which the land brings `origin/main` by itself; in a repo with no local `main`, rebase onto `origin/main`) is allowed instead, and it is the right move when the land says your commits collide \u{2014} the rebase onto the UPDATED main, not a merge of main into the branch.");
+    say(&on_branch(facts, "- DO NOT TOUCH main: no push, no merge TOWARDS main \u{2014} landing is a human decision. Rebasing YOUR branch onto the trunk (`git rebase main` \u{2014} the LOCAL main, which is where the land merges and into which the land brings `origin/main` by itself; in a repo with no local `main`, rebase onto `origin/main`) is allowed instead, and it is the right move when the land says your commits collide \u{2014} the rebase onto the UPDATED main, not a merge of main into the branch."));
     if js_trim(&facts.kickoff_rules).is_empty() {
         say(&format!("- {}", board(facts, "genericGatesRule")));
     }
@@ -288,6 +295,7 @@ impl Engine {
         let ports = &self.ports;
         let host: &dyn SupportHost = &**ports;
         let mut facts = KickoffFacts { board: ports.board_text(), evidence_dir: ports.card_evidence_dir(task.id()), ..Default::default() };
+        facts.work_branch = ports.work_branch(task.project_id());
         if let Ok(Some(found)) = ports.get(task.id(), None) {
             let list = |key: &str| found.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
             facts.children = list("children");
@@ -358,5 +366,26 @@ mod tests {
                 assert!(said.contains("\n- EVIDENCE FOLDER: screenshots, comparisons, frames and temporary files go in /data/media/card-evidence/c1 (create it)."));
             }
         });
+    }
+
+    /// @covers LAND-23
+    #[test]
+    fn the_rules_about_main_name_the_branch_the_project_works_on() {
+        let task = json!({ "id": "c1", "projectId": "p" });
+        let facts = super::KickoffFacts {
+            board: json!({
+                "mainClaimRule": "prove it: `git merge-base --is-ancestor <commit> origin/main`",
+                "mainSyncRule": "REBASE ON MAIN: `git fetch origin main && git rebase origin/main` (the main.rs stays)",
+            }),
+            work_branch: "topics/trial".into(),
+            ..Default::default()
+        };
+        let task: crate::api::Task = serde_json::from_value(task).unwrap();
+        let text = super::render_kickoff(&task, &facts);
+        assert!(text.contains("--is-ancestor <commit> origin/topics/trial`"), "{text}");
+        assert!(text.contains("REBASE ON topics/trial: `git fetch origin topics/trial && git rebase origin/topics/trial`"), "{text}");
+        let attempt = super::render_fanout_kickoff(&task, &facts, 1, 2);
+        assert!(attempt.contains("DO NOT TOUCH topics/trial:") && attempt.contains("`git rebase topics/trial`"), "{attempt}");
+        assert!(!attempt.contains("origin/main"), "{attempt}");
     }
 }

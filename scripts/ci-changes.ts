@@ -116,12 +116,15 @@ const TEST_RUNTIME: readonly RegExp[] = [
   /^tests\/helpers\//,
   /^server\.ts$/,
   /^server\//,
+  /^runtime\//,
   /^shared\//,
 ];
 
 /** The five test files of the `process-groups` job, plus what they import (see the closure test). */
 export const PROCESS_GROUPS_TRIGGERS: readonly RegExp[] = [
   ...TEST_RUNTIME,
+  // Modules the server imports, shared with the tools.
+  /^scripts\/(lib|mail-adapters\/lib)\//,
   /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|pr-overlap-lib|check-e2e-touched|e2e-quarantine)\.ts$/,
   /^scripts\/claude-hooks\//,
   // The worktree birth the macOS leg runs is the turn host.
@@ -136,7 +139,8 @@ export const TAURI_TRIGGERS: readonly RegExp[] = [
   /^public\//,
   /^tests\/tauri-shell\//,
   /^tests\/integration\//,
-  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core|pr-overlap-lib|check-e2e-touched|e2e-quarantine|check-inp-shell|lag-by-profile)\.(ts|sh)$/,
+  /^scripts\/(lib|mail-adapters\/lib)\//,
+  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core|pr-overlap-lib|check-e2e-touched|e2e-quarantine|check-inp-shell|lag-by-profile)\.(ts|sh)$/,
   /^scripts\/claude-hooks\//,
   ...RUST_ROOT_CONFIG,
   ...WALKED_TREE_CONFIG,
@@ -145,8 +149,7 @@ export const TAURI_TRIGGERS: readonly RegExp[] = [
 /**
  * The subset of the triggers above that the macOS and Windows legs exist for: the
  * Rust crates and their root config, the native addon, what gets embedded or
- * installed, the per-system build scripts, the shell tests, the walked tree, and
- * the sidecar entry (it carries `--native-selftest`). The TypeScript those legs
+ * installed, the per-system build scripts, the shell tests and the walked tree. The TypeScript those legs
  * execute is not listed here: see `osSensitiveFiles`. Anything else in
  * TAURI_TRIGGERS is TypeScript that only has to compile, which the Ubuntu leg does.
  */
@@ -161,36 +164,24 @@ export const TAURI_EVERY_SYSTEM: readonly RegExp[] = [
   /^scripts\/check-cross-shell\.sh$/,
   /^tests\/tauri-shell\//,
   /^tests\/integration\/pty-bridge/,
-  /^server\/sidecar-entry\.ts$/,
   ...RUST_ROOT_CONFIG,
   ...WALKED_TREE_CONFIG,
 ];
 
 /**
- * The saves and copies of the home files, which take another way on macOS, and the
- * processes a chat leaves running, whose environment macOS hides: the macOS leg of
- * `process-groups` runs their tests, no leg of `tauri` does.
+ * The processes a chat leaves running, whose environment macOS hides: the macOS leg
+ * of `process-groups` runs their tests, no leg of `tauri` does.
  */
 export const MACOS_ONLY_TRIGGERS: readonly RegExp[] = [
-  /^server\/(lib|routes)\/home-files[\w.-]*\.ts$/,
-  /^server\/lib\/(rename-exclusive|secret-content)\.ts$/,
   // Clones on APFS: `native/turn-host` is already a system-sensitive input.
-  /^server\/services\/worktree-add[\w.-]*\.ts$/,
   /^scripts\/claude-hooks\/worktree-hook\.sh$/,
-  /^server\/lib\/chat-processes[\w.-]*\.ts$/,
   /^native\/turn-host\/src\/(chat_procs\.rs|bash_chat_tests\.rs|bash_guard_files\.rs|shell\/guard\.sh)$/,
 ];
 
 /** The files whose import closure the macOS and Windows legs execute with per-system branches. */
 export const OS_SENSITIVE_ENTRIES: readonly string[] = [
-  "native/parity.test.ts",
-  // The lock of Cargo and the list of open files are asked of the system.
-  "server/lib/disk-space-rust.ts",
-  "server/lib/disk-space-use.ts",
-  "server/lib/git-status.native.test.ts",
-  "server/lib/native-addon.ts",
-  "server/pty-bridge.mjs",
-  "server/pty-bridge-platform.mjs",
+  "runtime/bridges/pty-bridge.mjs",
+  "runtime/bridges/pty-bridge-platform.mjs",
   "tests/integration/pty-bridge-mjs.test.ts",
 ];
 
@@ -254,7 +245,7 @@ export function classify(changed: readonly string[], osSensitive?: ReadonlySet<s
   const rebuilder = files.find((f) => matchesAny(REBUILDS_ALL, f));
   if (rebuilder) return { ...runEverything(`${rebuilder} re-judges every job`), screens, e2eFull: false };
 
-  const isSystemSensitive = (f: string) => matchesAny(TAURI_EVERY_SYSTEM, f) || (osSensitive ? osSensitive.has(f) : /^(server|shared)\//.test(f));
+  const isSystemSensitive = (f: string) => matchesAny(TAURI_EVERY_SYSTEM, f) || (osSensitive ? osSensitive.has(f) : /^(server|runtime|shared|scripts\/lib)\//.test(f));
   const outsideInert = files.find((f) => !matchesAny(E2E_INERT, f));
   const tauriHit = files.find((f) => matchesAny(TAURI_TRIGGERS, f));
   const processHit = files.find((f) => matchesAny(PROCESS_GROUPS_TRIGGERS, f));
@@ -287,7 +278,7 @@ const MAX_PAGES = 30;
 /** The compare API lists at most 300 files and has no page for the rest. */
 const COMPARE_FILE_CAP = 300;
 
-/** A path and, for a rename, the path it came from: moving a file out of `server/` changes the server. */
+/** A path and, for a rename, the path it came from: moving a file out of the server folder changes the server. */
 function pathsOf(entries: FileEntry[]): string[] {
   return entries.flatMap((e) => (e.previous_filename ? [e.filename, e.previous_filename] : [e.filename]));
 }

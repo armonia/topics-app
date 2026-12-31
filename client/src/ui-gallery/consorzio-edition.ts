@@ -1,4 +1,4 @@
-/** The Consorzio edition of the preview (`consorzio.html`): the Consorzio di Nocera as the only organization. */
+/** The Consorzio edition of the preview (`consorzio.html`): the Consorzio di Pontesempio as the only organization. */
 import { NOCERA_WORLD } from '../ui/fixtures/nocera-org/world';
 import { makeOrgEdition } from './orbit/edition';
 

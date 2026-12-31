@@ -10,7 +10,7 @@
  * `topic.projectPath === projectPath`, so the project window showed "No chats
  * open": nothing to split. Non-chat panes (browser/file) were unaffected.
  *
- * THE FIX is server-side (`server/lib/canonical-pane-state.ts`): `pane-store-v2`
+ * THE FIX is server-side (`scripts/lib/db/canonical-pane-state.ts`): `pane-store-v2`
  * is SERVED with every project pane renamed to its canonical path, the raw id
  * tombstoned, and the per-project `topics-project-panes-<hash>` row following
  * the pane. So a client that hydrates a RAW pane sees the CANONICAL one.

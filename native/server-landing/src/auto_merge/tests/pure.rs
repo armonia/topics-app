@@ -13,7 +13,7 @@ fn only_a_land_with_nothing_to_do_leaves_the_card_closed() {
     // Nobody looked, a commit was delivered, a branch was carried elsewhere: all stay open.
     assert_eq!(gone(&none), Some(CardStatus::Review));
     assert_eq!(gone(&FalloutContext { delivery_commit: Some(Some("abc".into())), ..FalloutContext::default() }), Some(CardStatus::Review));
-    assert_eq!(gone(&FalloutContext { delivery_commit: Some(None), prior_branch: Some("x".into()), reason: None }), Some(CardStatus::Review));
+    assert_eq!(gone(&FalloutContext { delivery_commit: Some(None), prior_branch: Some("x".into()), ..FalloutContext::default() }), Some(CardStatus::Review));
     assert_eq!(gone(&FalloutContext { delivery_commit: Some(None), ..FalloutContext::default() }), None);
 }
 
@@ -173,7 +173,7 @@ fn what_a_person_must_see_is_told_by_place() {
     ] {
         assert_eq!(place(path).as_deref(), Some(why), "{path}");
     }
-    for path in ["server/a.ts", "shared/x.ts", "server/authors.ts", "server/auth.test.ts", "server/db/migrations/1.sql", "docs/a.md"] {
+    for path in ["server/a.ts", "shared/x.ts", "server/authors.ts", "server/auth.test.ts", "runtime/db/migrations/1.sql", "docs/a.md"] {
         assert_eq!(place(path), None, "{path}");
     }
     let board = [PersonPath { pattern: "site/**".into(), why: "the public site".into() }];

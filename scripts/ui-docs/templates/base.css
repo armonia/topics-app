@@ -36,7 +36,7 @@ p { margin: 0 0 3mm; }
 .muted { color: #666; }
 h1, h2, h3 { margin: 0 0 3mm; }
 
-/* Protocol stamp, as Halley prints it on a filed document: in the top margin,
+/* Protocol stamp, as ProtocolloPro prints it on a filed document: in the top margin,
    which a stamped page makes room for, so it never covers a line of text. */
 .page.stamped { padding-top: 31mm; }
 .stamp {

@@ -28,9 +28,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createTranscriptUsageReader } from "../../server/services/transcript-usage";
-import { readResultUsage } from "../../server/providers/claude/events";
-import { accumulateTurnUsage, emptyTurnUsage, turnUsageWire } from "../../server/usage/turn-usage";
+import { createTranscriptUsageReader } from "../../scripts/lib/usage/transcript-usage";
+import { accumulateTurnUsage, emptyTurnUsage } from "../../scripts/lib/usage/turn-usage";
 import { contextTokens, costTokens, partsFromMessage, partsFromTask } from "../../shared/token-cost";
 
 /** Un giro di chiamate al modello, come lo vedrebbero i due lati. */
@@ -77,48 +76,7 @@ describe("token: i due percorsi collassano su una definizione sola", () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  test("percorso A (transcript) e percorso B (stream) danno lo STESSO costo", () => {
-    // ── A: il lettore vero sul JSONL vero ────────────────────────────────
-    writeFileSync(path, CHIAMATE.map(rowTranscript).join(""));
-    const sessione = createTranscriptUsageReader().read(path);
-    // Il dispatcher scrive queste due colonne, e nient'altro.
-    const daTask = partsFromTask({
-      agentTokens: sessione.billableTokens,
-      agentCacheReadTokens: sessione.cacheReadTokens,
-    });
-
-    // ── B: il traduttore vero sugli eventi veri ──────────────────────────
-    let turno = emptyTurnUsage();
-    for (const c of CHIAMATE) {
-      const u = readResultUsage(eventResult(c));
-      turno = accumulateTurnUsage(turno, {
-        inputTokens: u.inputTokens ?? 0,
-        outputTokens: u.outputTokens ?? 0,
-        cacheRead: u.cacheRead ?? 0,
-        cacheCreation: u.cacheCreation ?? 0,
-        cacheCreation1h: u.cacheCreation1h ?? 0,
-      });
-    }
-    // `turnUsageWire` è la porta da cui passa CHI PERSISTE: sono esattamente i
-    // valori che finiscono nelle colonne di `messages`.
-    const wire = turnUsageWire(turno);
-    const daMessaggio = partsFromMessage({
-      usagePromptTokens: wire.promptTokens,
-      usageCompletionTokens: wire.completionTokens,
-      cacheReadTokens: wire.cacheReadTokens,
-    });
-
-    // La tesi: stesso consumo, stesso numero, da qualunque parte lo si guardi.
-    expect(daMessaggio).toEqual(daTask);
-    expect(costTokens(daMessaggio)).toBe(costTokens(daTask));
-    expect(contextTokens(daMessaggio)).toBe(contextTokens(daTask));
-
-    // E i numeri sono quelli attesi, così un cambio di formula si vede qui.
-    expect(daTask.billable).toBe(1_590 + 3_320 + 24_000); // input + output + cacheWrite
-    expect(daTask.cacheRead).toBe(525_000);
-    expect(costTokens(daTask)).toBe(81_410);
-  });
-
+  
   test("la RILETTURA non sparisce e non vale come un token fresco", () => {
     // I due errori opposti, in un test solo: la vecchia card la buttava via
     // (mostrava 28.910 su 553.910 passati), la vecchia dashboard la contava a
@@ -143,7 +101,6 @@ describe("nessuna superficie ha una formula sua", () => {
     "client/src/components/Board/Card.tsx",
     "client/src/components/Chat/MessageMetaFooter.tsx",
     "client/src/components/Chat/TurnFigures.tsx",
-    "server/routes/dashboard.ts",
   ];
 
   for (const f of SUPERFICI) {

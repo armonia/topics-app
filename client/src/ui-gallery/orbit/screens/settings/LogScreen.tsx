@@ -1,11 +1,11 @@
 /**
- * Settings · Registro: the log that cannot be edited, for ORBIT. The lines
+ * Settings · Registro: the log that cannot be edited, for VERDEA. The lines
  * the world already holds (moves of the cards, approval steps and versions of
  * the contracts, readings and tests of the programs, last 30 days) and every
  * action done in the preview, chained by fingerprint. Narrowed with the one
  * filter bar of every list (who, person or agent, what kind, day), with the
  * old tabs kept as saved filters. The words of the shared log page
- * (`ui/team/LogPage`) with ORBIT's: «Agenti» and «Programmi» in place of AI (allow-italian: quotes the Italian interface)
+ * (`ui/team/LogPage`) with VERDEA's: «Agenti» and «Programmi» in place of AI (allow-italian: quotes the Italian interface)
  * and robot, «Su cosa» in place of the case.
  */
 import { useMemo } from 'react';
@@ -59,7 +59,7 @@ interface ChainCheck {
   n: number;
 }
 
-/** The words of the log, with ORBIT's in place of those that speak of cases. */
+/** The words of the log, with VERDEA's in place of those that speak of cases. */
 function orbitLogCopy(copy: UiCopy): UiCopy {
   const l = copy.team.log;
   const w = copy.orbitAdmin.settings.log;

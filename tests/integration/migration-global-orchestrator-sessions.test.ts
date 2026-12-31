@@ -22,24 +22,24 @@ import path from "node:path";
 import {
   setupTestDataDir,
   cleanupTestDataDir,
-  createTestAppContext,
   PROJECT_ROOT,
   testTmpDir,
 } from "./helpers";
-import { EMBEDDED_MIGRATIONS } from "../../server/db/migrations-embedded";
+import { initDatabase } from "../../scripts/lib/db/db";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 
 const TEST_DATA = testTmpDir("migration-global-orchestrator-data");
 const MIGRATION_NAME = "20260904110000-global-orchestrator-sessions.sql";
 const MIGRATION_VERSION = 20260904110000;
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations", MIGRATION_NAME),
+  path.join(PROJECT_ROOT, "runtime/db/migrations", MIGRATION_NAME),
   "utf-8",
 );
 
 beforeAll(() => setupTestDataDir(TEST_DATA));
 /**
- * Not decoration, and not symmetry for its own sake: `server/db.ts` keeps the
+ * Not decoration, and not symmetry for its own sake: `scripts/lib/db/db.ts` keeps the
  * handle in a PROCESS singleton, and a shard runs hundreds of files in one
  * process. Leaving it open hands the next file this database instead of its
  * own, and the two `topics` rows seeded below become rows that file never
@@ -158,8 +158,8 @@ describe("migration 20260904110000 - the coordinator's registry table", () => {
 
     // And the table is really there after the ordinary boot path, not only
     // after executing the file by hand.
-    const ctx = await createTestAppContext();
-    const table = ctx.db.query(
+    const booted = initDatabase(PROJECT_ROOT);
+    const table = booted.query(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'global_orchestrator_sessions'",
     ).get() as { name: string } | null;
     expect(table?.name).toBe("global_orchestrator_sessions");

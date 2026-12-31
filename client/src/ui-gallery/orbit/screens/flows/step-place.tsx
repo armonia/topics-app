@@ -1,5 +1,5 @@
 /**
- * One step of a ORBIT flow (orbit-flow, `/flussi/:flow/passo/:step`): who (allow-italian: quotes the Italian interface)
+ * One step of a VERDEA flow (orbit-flow, `/flussi/:flow/passo/:step`): who (allow-italian: quotes the Italian interface)
  * does it and what, what it reads and produces (`fixtures/orbit-org/step-data.ts`),
  * the state of «Da fare» it stands in, the live cards there, and for a step (allow-italian: quotes the Italian interface)
  * of an agent the person who checks it next.

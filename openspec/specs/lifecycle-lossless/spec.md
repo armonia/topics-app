@@ -41,15 +41,6 @@ Il freno delle accensioni SHALL considerarsi chiuso quando la macchina ha un bat
 - **WHEN** il PC manda un battito
 - **THEN** il PC SHALL tornare a ricevere card al giro dopo
 
-### Requirement: LOSSLESS-05 — Una migrazione di un file vivo non perde righe
-
-Una migrazione che riscrive un file vivo SHALL rifiutarsi, senza scrivere niente, se una riga non vuota del file di prima non compare in nessuna destinazione dichiarata (il file nuovo, il file in cui sposta, la base), salvo uno scarto nominato. Lo scarto «è già nella base» SHALL valere solo per un testo uguale, non per un titolo uguale.
-
-#### Scenario: sezione che sparirebbe
-- **GIVEN** un SOUL con una sezione non tenuta e un preambolo con testo
-- **WHEN** la migrazione calcola il piano
-- **THEN** ogni riga SHALL finire in SOUL, RULES o base, oppure la migrazione SHALL fermarsi elencandola
-
 ### Requirement: LOSSLESS-06 — Il land in una cartella viva non perde e non chiede stash
 
 Prima di toccare una cartella viva con lavoro non committato il land SHALL fotografarlo in un ref proprio, senza usare lo stash condiviso; i file in stage o modificati che il merge non tocca SHALL non fermare il land; una sovrapposizione fondibile SHALL passare; un conflitto o un non tracciato in collisione SHALL fermare il land con un codice proprio, mai `conflict`.

@@ -27,15 +27,11 @@ const MONEY_ICONS = /\b(\w*DollarSign|Receipt(Cent|Euro|Text)?|Banknote\w*|Coins
 const moneyIcons = (source: string) =>
   [...source.matchAll(/import \{([^}]*)\} from ['"]lucide-react['"]/g)].flatMap((m) => m[1].split(",").map((n) => n.trim()).filter((n) => MONEY_ICONS.test(n)));
 
-/** On the server and in `shared/` the exception is the LINE: these files also write sentences. */
+/** In `shared/` and `scripts/` the exception is the LINE: these files also write sentences. */
 const REAL_MONEY_LINES: Record<string, { line: RegExp; why: string }> = {
-  "server/services/machine-providers.ts": { line: /currency: "EUR"/, why: "servers rented by the hour" },
-  "server/mcp/view-tools.ts": { line: /description: "(ISO code|Unit shown)/, why: "a table the person fills with prices" },
   "shared/views-format.ts": { line: /formatPrice\(|style: 'currency'/, why: "the same table" },
   "shared/views-util.ts": { line: /return '(EUR|USD)'/, why: "the same table" },
-  "server/lib/native-subagent-spend.ts": { line: /const suffix = /, why: "the name of an environment variable" },
-  "server/providers/native/signal-guard.ts": { line: /awk .*substr\(\$0,2\)/, why: "an awk field in a shell script" },
-  "server/lib/decide-yourself.ts": { line: /\\b\(spesa\|/, why: "a regex that recognises talk of money" },
+  "scripts/lib/decide-yourself.ts": { line: /\\b\(spesa\|/, why: "a regex that recognises talk of money" },
 };
 
 /** The same in the catalogues, by key: a file is too wide an exception there. */
@@ -84,12 +80,12 @@ const files = [...new Bun.Glob("client/src/**/*.{ts,tsx}").scanSync(ROOT)].map((
   .filter((f) => !/\.test\.tsx?$/.test(f) && !/^client\/src\/(ui|ui-gallery|demo|test)\//.test(f));
 const found = new Map(files.map((f) => [f, moneyLines(f, readFileSync(join(ROOT, f), "utf8"))]));
 
-const serverFiles = [...new Bun.Glob("{server,shared}/**/*.ts").scanSync(ROOT)].map((f) => f.replaceAll("\\", "/")).sort()
+const serverFiles = [...new Bun.Glob("shared/**/*.ts").scanSync(ROOT)].map((f) => f.replaceAll("\\", "/")).sort()
   .filter((f) => !/\.(test|harness)\.ts$/.test(f));
 
-describe("currency in the sentences the server writes", () => {
+describe("currency in the sentences the shared modules write", () => {
   test("no sentence formats money outside the declared lines", () => {
-    expect(serverFiles.length).toBeGreaterThan(500);
+    expect(serverFiles.length).toBeGreaterThan(50);
     expect(serverFiles.flatMap((f) => moneyLines(f, readFileSync(join(ROOT, f), "utf8")))).toEqual([]);
   });
   test("every declared line is still there", () => {

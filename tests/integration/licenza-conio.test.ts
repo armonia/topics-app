@@ -3,7 +3,7 @@
  *
  * ── COSA PRESIDIA, E PERCHÉ NON BASTA GUARDARE ──────────────────────────────
  * Due file che non si importano a vicenda: `scripts/licenza.ts` firma,
- * `server/lib/licenza.ts` verifica. Fra loro c'è un accordo tacito su tre cose,
+ * `scripts/lib/licenza.ts` verifica. Fra loro c'è un accordo tacito su tre cose,
  * e ognuna è un modo diverso di rompere tutto senza un errore leggibile:
  *
  *   1. cosa si firma — il SEGMENTO base64url in ascii, non i byte del JSON.
@@ -29,7 +29,7 @@ import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { join } from "node:path";
-import { CHIAVI_INTEGRATE, NODE_LABEL, caricaChiavi, verificaGettone } from "../../server/lib/licenza";
+import { CHIAVI_INTEGRATE, NODE_LABEL, caricaChiavi, verificaGettone } from "../../scripts/lib/licenza";
 import { leggiCaricoNonVerificato } from "../../scripts/conio-lib";
 
 const RADICE = join(import.meta.dir, "..", "..");

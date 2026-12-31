@@ -1,5 +1,5 @@
 /**
- * ORBIT edition, area «Chat»: the chat with the AI as in Topics, the list of
+ * VERDEA edition, area «Chat»: the chat with the AI as in Topics, the list of
  * every chat, a new chat that opens on four questions taken from the data of
  * the organization, and one conversation. The chat that belongs to a card is
  * drawn in the page of the card (`inbox/card-chat.tsx`) and keeps its

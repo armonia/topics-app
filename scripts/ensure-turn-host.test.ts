@@ -245,7 +245,7 @@ describe("start-prod.sh runs it before the server", () => {
   test("every launch ensures the binary of the tree it is about to run", () => {
     const src = readFileSync(resolve(import.meta.dir, "start-prod.sh"), "utf8");
     const ensure = src.indexOf('scripts/ensure-turn-host.sh" "$RUN_DIR"');
-    const launch = src.indexOf('run "$RUN_DIR/server.ts"');
+    const launch = src.indexOf('"$_program" "$ENGINE_ROOT/" &');
     expect(ensure).toBeGreaterThan(-1);
     expect(launch).toBeGreaterThan(ensure);
     // The server starts whatever the build says.

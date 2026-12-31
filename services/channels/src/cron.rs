@@ -135,7 +135,7 @@ pub fn missed_occurrence(db: &Db, job: &str, s: &Schedule, now: DateTime<Utc>, b
         db.lock().unwrap().query_row("SELECT count(*) FROM cron_runs WHERE job = ?1 AND start >= ?2", (job, t.timestamp_millis() - 60_000), |r| r.get(0)).unwrap_or(1)
     };
     // Un'ora caduta prima del nostro primo avvio vero (non in ombra) l'ha già servita OpenClaw: recuperarla la
-    // rifarebbe (03/11, il controllo timbrature EI20 delle 22:30 del 02/11 rilanciato alle 16:11 del 03/11).
+    // rifarebbe (03/11, il controllo timbrature cliente delle 22:30 del 02/11 rilanciato alle 16:11 del 03/11).
     let live_since: Option<i64> = db
         .lock()
         .unwrap()

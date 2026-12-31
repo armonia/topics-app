@@ -12,7 +12,7 @@
  *     che i numeri compaiano nella striscia, e che si SOSTITUISCANO al frame
  *     successivo invece di sommarsi — il server manda totali già accumulati, e
  *     "il client somma" è il modo più facile di sbagliare qui.
- *   - NON copre l'accumulo lato server, che vive in `server/usage/turn-usage.ts`
+ *   - NON copre l'accumulo lato server, che vive in `scripts/lib/usage/turn-usage.ts`
  *     ed è coperto lì da 10 unit test — separarli è deliberato: qui servirebbe un
  *     provider finto che emette due chiamate, e sarebbe un test del finto.
  */

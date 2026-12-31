@@ -1,4 +1,4 @@
-//! `server/usage/pricing.ts`, `turn-usage.ts` and `shared/token-cost.ts`. The
+//! `scripts/lib/usage/pricing.ts`, `turn-usage.ts` and `shared/token-cost.ts`. The
 //! float operations are in Bun's order: a sum in another order moves a cent.
 
 use std::collections::HashSet;

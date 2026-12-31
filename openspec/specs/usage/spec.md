@@ -15,7 +15,7 @@ why a wrong denominator makes the ring lie.
 
 Common preconditions:
 
-- Prices are USD per 1M tokens and live in one table (`server/usage/pricing.ts`).
+- Prices are USD per 1M tokens and live in one table (`scripts/lib/usage/pricing.ts`).
   A wrong price does not raise an error — it produces a plausible number that
   nobody checks until the bill arrives. Measured on the production DB: with the
   table frozen on retired models every Opus turn fell into the family fallback

@@ -1,4 +1,4 @@
-//! `server/services/worktree-residue.ts`: uncommitted work goes on the branch
+//! `scripts/lib/git/worktree-residue.ts`: uncommitted work goes on the branch
 //! before its folder is freed, or the folder stays.
 
 use std::path::Path;

@@ -1,5 +1,5 @@
 /**
- * orbit-programs: the programs of ORBIT grouped by what they are for, with
+ * orbit-programs: the programs of VERDEA grouped by what they are for, with
  * what Topics reads and writes in each, how it connects, how many flows use
  * it, how many open cards go through it and where it stands. The one filter
  * bar of every list narrows it (how it connects, state, the flow that uses

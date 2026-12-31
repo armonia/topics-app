@@ -1,4 +1,4 @@
-//! `server/mail/inbox/imap-watch.ts` and `imap-watch-connection.ts`: one read
+//! `scripts/mail-adapters/lib/imap-watch.ts` and `imap-watch-connection.ts`: one read
 //! only connection, IDLE, one bell per change. The signal is a doorbell, never
 //! the truth.
 

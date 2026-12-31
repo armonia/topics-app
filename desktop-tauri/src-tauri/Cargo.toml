@@ -55,7 +55,7 @@ tauri-plugin-log = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-process = "2"
 # Sidecar management: on a machine with no external launchd server, the shell
-# spawns the bundled `topics-server` sidecar (a `bun build --compile` binary,
+# spawns the bundled `topics-server-rust` sidecar (built from `server-rs/`,
 # registered in tauri.conf bundle.externalBin) and owns its lifecycle — spawn on
 # boot, kill on app exit. The plugin resolves the platform-triple-suffixed binary
 # next to the app executable and gives a killable CommandChild.
@@ -162,6 +162,10 @@ features = ["sync-secret-service", "crypto-rust", "vendored"]
 # the Electron shell's `setWindowButtonVisibility`. Tauri has no JS API for this,
 # so we reach the NSWindow's standardWindowButton(_:) directly.
 [target.'cfg(target_os = "macos")'.dependencies]
+# The localStorage WAL guard (`webview_wal.rs`). The system's SQLite, the one
+# WebKit writes that file with; `libc` for `clonefile`.
+rusqlite = "0.44"
+libc = "0.2"
 # Native banner delivery via the modern UserNotifications framework. The plugin
 # path (tauri-plugin-notification → notify-rust → mac-notification-sys) posts
 # through the DEPRECATED NSUserNotificationCenter, which macOS 26's usernoted

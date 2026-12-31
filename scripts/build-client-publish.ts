@@ -27,7 +27,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { missingBundleAssets, unreachableAssets } from "../server/lib/client-bundle";
+import { missingBundleAssets, unreachableAssets } from "./lib/bundle/client-bundle";
 
 /**
  * How old an unreferenced asset must be before the sweep removes it. A second

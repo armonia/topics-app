@@ -88,16 +88,8 @@ export interface QuotaUse {
   pace: QuotaUsePace;
 }
 
-/** Hours read in the last 24, and age of the last reading, under which nothing is promised. */
-export const PACE_MIN_HOURS = 12;
-export const PACE_MAX_AGE_MS = 60 * 60_000;
 /** Weeks every day needs behind it before «faster than usual» is said. */
 export const USUAL_MIN_WEEKS = 2;
-
-export function parseQuotaUseDays(raw: string | null): QuotaUseDays {
-  const n = Number(raw);
-  return (QUOTA_USE_DAYS as readonly number[]).includes(n) ? (n as QuotaUseDays) : 7;
-}
 
 /**
  * `values` as whole units that add up to `total` rounded: each is floored and

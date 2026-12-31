@@ -1,7 +1,7 @@
 /**
  * Quanto ci sta nella finestra di un modello. UNA tabella, due lettori.
  *
- * Stava solo nel server (`server/usage/context-window.ts`), perché serviva solo
+ * Stava solo nel server (`scripts/lib/usage/context-window.ts`), perché serviva solo
  * al denominatore del ring. Poi il picker dei modelli ha dovuto dire la stessa
  * cosa — «questo modello quanto contesto regge» — e il client non può importare
  * da `server/` (TS6307, e il confine è cablato in
@@ -24,7 +24,7 @@
  */
 // Il default vive in `context-thresholds.ts` e si importa DA LI'. Questo modulo
 // lo usa soltanto: ri-esportarlo aggiungeva una terza porta per la stessa
-// costante (`shared/context-thresholds`, `server/usage/context-window`, qui) e
+// costante (`shared/context-thresholds`, `scripts/lib/usage/context-window`, qui) e
 // nessuno passava da questa.
 import { DEFAULT_CONTEXT_WINDOW } from "./context-thresholds";
 import { newerThanTableKey, newestKeyOfFamily, warnGuessedRow } from "./claude-model-id";
@@ -108,7 +108,7 @@ const LONG_WINDOW_TOKENS = 1_000_000;
 /**
  * Le famiglie Claude che il beta a un milione serve davvero.
  *
- * NON è la lista dei modelli (quella la scansiona `server/providers/claude-models.ts`
+ * NON è la lista dei modelli (quella la scansiona `scripts/lib/auth/claude-models.ts`
  * dal binario della CLI, ed è l'unica autorevole): è il sottoinsieme che serve
  * qui, dove si può solo dedurre. Haiku resta fuori — misurato il 3 agosto 2026,
  * `claude-haiku-4-5[1m]` muore con «The long context beta is not yet available

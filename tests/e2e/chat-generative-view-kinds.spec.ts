@@ -9,6 +9,7 @@ import { E2E_BASE, testServerEnv } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { axe, boxes, sidewaysOverflow } from "./helpers/view-measure";
 import { doorToDoorTimeline, trainsTable } from "./fixtures/trip-views";
+import { serverBinaryPath } from "../../scripts/lib/server-binary";
 
 hermetic(test);
 
@@ -20,14 +21,14 @@ hermetic(test);
  * XX 5678 at 14:10) as a timeline. Stored through the route `show_view` calls,
  * seeded as the server stores a turn, then checked where a person sees them:
  * in the chat, as a page on desktop and phone in both themes, and inside an
- * MCP Apps host, driven by the REAL bridge process (`topics-mcp-server.ts`)
+ * MCP Apps host, driven by the REAL bridge process (the server program)
  * the way an agent would drive it.
  *
  * @covers GENUI-06, GENUI-07, GENUI-08
  */
 
-// A mutation run points this at a mutated copy of the bridge (openspec acceptance).
-const BRIDGE = process.env.E2E_BRIDGE_SCRIPT ?? resolve(__dirname, "../../server/mcp/topics-mcp-server.ts");
+// The same program the test server runs, started as an agent's CLI starts it.
+const BRIDGE = process.env.TOPICS_TEST_SERVER_BIN || serverBinaryPath(resolve(__dirname, "../.."));
 
 test.describe("generative views: table and timeline", () => {
   let topicId = "";
@@ -216,7 +217,7 @@ class BridgeClient {
   constructor(topicId: string) {
     // The test server's home, not ~/.topics: the bridge sends that home's daemon token.
     const home = `--topics-home=${testServerEnv().TOPICS_HOME}`;
-    this.proc = spawn("bun", ["run", BRIDGE, `--base-url=${E2E_BASE}`, `--session-key=topic:${topicId}`, home], { stdio: ["pipe", "pipe", "pipe"] });
+    this.proc = spawn(BRIDGE, ["--topics-mcp-bridge", `--base-url=${E2E_BASE}`, `--session-key=topic:${topicId}`, home], { stdio: ["pipe", "pipe", "pipe"] });
     createInterface({ input: this.proc.stdout }).on("line", (line) => {
       try {
         const msg = JSON.parse(line) as { id?: number; result?: unknown; error?: { message: string } };

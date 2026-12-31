@@ -842,10 +842,10 @@ async function main(): Promise<void> {
   const portArg = Number(args.find((a) => a.startsWith("--port="))?.split("=")[1]);
   // THE `TOPICS_ROTTE_*` KEEP THEIR OLD NAME, and that is a choice.
   // `TOPICS_ROTTE_FAULT_MS` and `TOPICS_ROTTE_FAULT_PATH` are not read by this
-  // file: they are read by `server/lib/route-fault.ts`, meaning the server under
+  // file: they are read by `scripts/lib/route-fault.ts`, meaning the server under
   // measurement. They are a contract between two processes, and renaming them
   // halfway means a synthetic fault that arms here and does not arm there. All
-  // three go together, in the same edit that touches `server/lib/route-fault.ts`.
+  // three go together, in the same edit that touches `scripts/lib/route-fault.ts`.
   const port = portArg || Number(process.env.TOPICS_ROTTE_PORT) || benchPortFor(REPO_ROOT);
 
   // No bench will ever touch the real server: 3333 is its port, and its latency

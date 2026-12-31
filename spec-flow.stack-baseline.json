@@ -173,7 +173,6 @@
     "scripts/prep-lane.test.sh": "shell",
     "scripts/primary-precopy.sh": "shell",
     "scripts/primary-update.sh": "shell",
-    "scripts/prova-ciclo-di-vita": "shell",
     "scripts/prove-live-checkout-fallback.sh": "shell",
     "scripts/qa-gate.sh": "shell",
     "scripts/release-boot-check.sh": "shell",
@@ -494,7 +493,7 @@
     "server/browser-snapshot.ts": {
       "any": 9
     },
-    "server/lib/ai-bridge-client.ts": {
+    "scripts/lib/bridge/ai-bridge-client.ts": {
       "any": 10
     },
     "server/lib/browser-qos.ts": {
@@ -548,7 +547,7 @@
     "server/providers/native/agent-loop.ts": {
       "any": 3
     },
-    "server/providers/native/auth.ts": {
+    "scripts/lib/auth/auth.ts": {
       "any": 3
     },
     "server/providers/native/tools.ts": {
@@ -701,7 +700,7 @@
     "server/routes/worktrees.ts": {
       "any": 2
     },
-    "server/services/daemon-state.ts": {
+    "scripts/lib/state/daemon-state.ts": {
       "any": 1
     },
     "server/services/machine-store.ts": {
@@ -749,7 +748,7 @@
     "server/services/topic-browser-teardown.ts": {
       "any": 1
     },
-    "server/services/transcript-usage.ts": {
+    "scripts/lib/usage/transcript-usage.ts": {
       "any": 1
     },
     "server/services/ui-state-purge.ts": {

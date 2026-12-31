@@ -48,4 +48,23 @@ describe("terminal-bench aggregate over several samples", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test("an arm that ran alone gets its own report", () => {
+    const root = mkdtempSync(join(tmpdir(), "tbench-agg-"));
+    try {
+      trial(root, "jcode", "alpha", 1);
+      trial(root, "jcode", "beta", 0);
+      writeFileSync(join(root, "tasks.txt"), "alpha\nbeta\n");
+      const out = join(root, "out.json");
+      const run = Bun.spawnSync(["python3", script, root, out, "model", "medium", "data@1"]);
+      expect(run.exitCode).toBe(0);
+      const report = JSON.parse(readFileSync(out, "utf8"));
+      expect(report.tasks_missing).toEqual([]);
+      expect(report.jcode).toMatchObject({ passed: 1, of: 2 });
+      expect(report.topics).toBeUndefined();
+      expect(Object.keys(report.harbor_commands)).toEqual(["jcode"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -28,7 +28,10 @@
 #     l'unica che serve. Se ne occupa il driver.
 set -euo pipefail
 
-HOST="${1:-zorah@100.92.197.74}"
+HOST="${1:-${TOPICS_WIN_HOST:-}}"
+[ -n "$HOST" ] || { echo "!! no Windows machine: pass user@host as the first argument or set TOPICS_WIN_HOST" >&2; exit 2; }
+WIN_USER="${TOPICS_WIN_USER:-$(case "$HOST" in *@*) echo "${HOST%@*}";; esac)}"
+[ -n "$WIN_USER" ] || { echo "!! no Windows user: use user@host or set TOPICS_WIN_USER" >&2; exit 2; }
 # Di default si misura CIO' CHE E' INSTALLATO sul PC, non un tag scritto a
 # mano che invecchia a ogni release: si chiede la versione al server dell'app e
 # si ricostruisce quel tag. `TOPICS_WIN_TAG` resta per puntare altrove (per
@@ -76,11 +79,11 @@ fi
 
 echo "==> 2/5 lo copio sul PC"
 tar -czf "$LAVORO/ui.tgz" -C "$LAVORO/wt" public
-scp -q "$LAVORO/ui.tgz" "$HOST:C:/Users/zorah/ui176.tgz"
+scp -q "$LAVORO/ui.tgz" "$HOST:C:/Users/$WIN_USER/ui176.tgz"
 
 echo "==> 3/5 preparo server del bundle e Chrome headless (attività pianificate)"
 cat > "$LAVORO/srv.ps1" <<'PS'
-$root = "C:\Users\zorah\ui176\public"
+$root = "$env:USERPROFILE\ui176\public"
 $l = New-Object System.Net.HttpListener
 $l.Prefixes.Add("http://127.0.0.1:8199/")
 $l.Start()
@@ -105,7 +108,7 @@ while ($l.IsListening) {
 PS
 cat > "$LAVORO/chrome.ps1" <<'PS'
 $chrome = "C:\Program Files\Google\Chrome\Application\chrome.exe"
-$prof = "C:\Users\zorah\ui176-prof"
+$prof = "$env:USERPROFILE\ui176-prof"
 if (Test-Path $prof) { Remove-Item $prof -Recurse -Force -ErrorAction SilentlyContinue }
 & $chrome --headless=new --disable-gpu --no-first-run --no-default-browser-check `
   --user-data-dir=$prof --window-size=1400,900 `
@@ -118,13 +121,13 @@ cat > "$LAVORO/avvia.ps1" <<'PS'
 # l'unico caso in cui deve funzionare per forza. Gli errori che contano davvero
 # li riporta il controllo finale, che interroga le due porte.
 $ErrorActionPreference = "Continue"
-$dir = "C:\Users\zorah\ui176"
+$dir = "$env:USERPROFILE\ui176"
 if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 New-Item -ItemType Directory -Path $dir | Out-Null
-tar -xzf C:\Users\zorah\ui176.tgz -C $dir
+tar -xzf $env:USERPROFILE\ui176.tgz -C $dir
 foreach ($t in @(
-  @{ n = "topics-ui176-serve";  f = "C:\Users\zorah\srv.ps1" },
-  @{ n = "topics-ui176-chrome"; f = "C:\Users\zorah\chrome.ps1" }
+  @{ n = "topics-ui176-serve";  f = "$env:USERPROFILE\srv.ps1" },
+  @{ n = "topics-ui176-chrome"; f = "$env:USERPROFILE\chrome.ps1" }
 )) {
   schtasks /Delete /TN $t.n /F 2>$null | Out-Null
   schtasks /Create /TN $t.n /TR ("powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File " + $t.f) /SC ONCE /ST 00:00 /RL LIMITED /F | Out-Null
@@ -134,13 +137,13 @@ Start-Sleep -Seconds 9
 $out = @()
 try { $out += "bundle: " + (Invoke-WebRequest "http://127.0.0.1:8199/" -UseBasicParsing -TimeoutSec 8).StatusCode } catch { $out += "bundle NO: " + $_.Exception.Message }
 try { $out += "cdp: " + (Invoke-WebRequest "http://127.0.0.1:9333/json/version" -UseBasicParsing -TimeoutSec 8).StatusCode } catch { $out += "cdp NO: " + $_.Exception.Message }
-$out | Set-Content C:\Users\zorah\ui-avvio.txt -Encoding UTF8
+$out | Set-Content $env:USERPROFILE\ui-avvio.txt -Encoding UTF8
 PS
-scp -q "$LAVORO/srv.ps1" "$HOST:C:/Users/zorah/srv.ps1"
-scp -q "$LAVORO/chrome.ps1" "$HOST:C:/Users/zorah/chrome.ps1"
-scp -q "$LAVORO/avvia.ps1" "$HOST:C:/Users/zorah/avvia.ps1"
-ssh "$HOST" 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\zorah\avvia.ps1' >/dev/null 2>&1 || true
-ssh "$HOST" 'type C:\Users\zorah\ui-avvio.txt' 2>/dev/null | sed 's/^/    /'
+scp -q "$LAVORO/srv.ps1" "$HOST:C:/Users/$WIN_USER/srv.ps1"
+scp -q "$LAVORO/chrome.ps1" "$HOST:C:/Users/$WIN_USER/chrome.ps1"
+scp -q "$LAVORO/avvia.ps1" "$HOST:C:/Users/$WIN_USER/avvia.ps1"
+ssh "$HOST" 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\'"$WIN_USER"'\avvia.ps1' >/dev/null 2>&1 || true
+ssh "$HOST" "type C:\Users\\$WIN_USER\ui-avvio.txt" 2>/dev/null | sed 's/^/    /'
 
 echo "==> 4/5 apro i tunnel"
 pkill -f "L ${PORTA_CDP_LOCALE}:127.0.0.1:${PORTA_CDP}" 2>/dev/null || true

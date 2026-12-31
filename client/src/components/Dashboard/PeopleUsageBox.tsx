@@ -11,6 +11,7 @@ import { ArrowLeft, Merge, Users } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { readJson } from '../../lib/readJson';
 import { apiFetch } from '../../lib/shell/net';
+import { readPeopleUsageSeed, writePeopleUsageSeed } from '../../lib/peopleUsageCache';
 import { MenuButton } from '../../ui/primitives/Menu';
 import { Skeleton } from '../../ui/primitives/States';
 import { startVisibleInterval } from '../../state/documentVisibility';
@@ -28,7 +29,7 @@ const fmt = (x: number) => (Math.round(x * 10) / 10).toLocaleString(undefined, {
 
 export function PeopleUsageBox() {
   const tr = useT();
-  const [data, setData] = useState<PeopleUsage | null>(null);
+  const [data, setData] = useState<PeopleUsage | null>(readPeopleUsageSeed);
   // false = the last read failed: said in the box instead of an empty list that reads as «nobody spent anything»
   const [readOk, setReadOk] = useState(true);
   const [mergeError, setMergeError] = useState<string | null>(null);
@@ -49,7 +50,7 @@ export function PeopleUsageBox() {
       if (!alive) return;
       const ok = !!r && Array.isArray(r.people);
       setReadOk(ok);
-      if (ok) setData(r);
+      if (ok) { setData(r); writePeopleUsageSeed(r); }
     };
     void read();
     const stop = startVisibleInterval(() => { void read(); }, POLL_MS);

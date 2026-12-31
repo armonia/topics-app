@@ -1,4 +1,4 @@
-//! `server/lib/claude-transcript-path.ts`: where a Claude Code session's
+//! `scripts/lib/usage/claude-transcript-path.ts`: where a Claude Code session's
 //! transcript lives under `<home>/.claude/projects`.
 
 use std::path::{Path, PathBuf};

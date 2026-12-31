@@ -60,7 +60,7 @@ T1-T12 di topics-app sono girate in parallelo su due account, con `cloud-lancia`
   (`CLOUD_ACCOUNT=auto-N` esiste già).
 
 **Fase 2: la board fuori dal Mac.** Il server di Topics, con board, dispatcher e provider
-`claude-cloud`, va su un Hetzner CX53 (16 vCPU e 32 GB, 29,49 €/mese da API il 26/10). Il Mac
+`claude-cloud`, va su un Hetzner CX53 (16 vCPU e 32 GB, N €/mese da API il 26/10). Il Mac
 diventa un nodo della corsia KANBAN-76, per i compiti che solo lui sa fare (WebKit, video,
 Keychain). Telefono e Mac lo raggiungono dal relay Cloudflare che c'è già. Questa fase prende il
 posto delle fasi 1-2 di `cloud-nodes`.
