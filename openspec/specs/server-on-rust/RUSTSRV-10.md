@@ -4,14 +4,22 @@ While the server runs under the production supervisor, a process of its own
 SHALL give up on its program (RUSTSRV-06), keep the reason and stop it when:
 `healthz?query=1` is not 200 three times in a row, ten seconds apart; the server
 says three different routes are not ported within the first hour of the program;
-its memory stays above 1400 MB, or its CPU above 100% of a core, for 30 minutes;
 `PRAGMA integrity_check` is not `ok`; or the process ends twice in an hour
 without having been asked.
+
+Memory above 1400 MB, or CPU above 100% of a core, for 30 minutes SHALL be said
+once for each such stretch, and SHALL NOT restart a server that answers nor give
+up on its program.
 
 A server that still answers SHALL be asked to stop once nothing is in flight. A
 server that does not answer, or whose database is broken, SHALL be stopped at
 once, with a kill when it ignores the request. With no previous program, a server
-that still answers and has been restarted too often SHALL be left running.
+that still answers SHALL be left running, and the supervisor SHALL say so.
+
+#### Scenario: a heavy server that answers
+- **GIVEN** a server above a whole core for a day
+- **WHEN** it answers every probe
+- **THEN** it SHALL be said, and the server SHALL keep running on its program
 
 #### Scenario: the server hangs
 - **GIVEN** a server that stops answering and ignores the request to stop
