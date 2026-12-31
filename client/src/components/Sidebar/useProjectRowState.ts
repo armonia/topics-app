@@ -1,6 +1,6 @@
 import type { AttentionTier } from '../../types';
 import { rowState, type RowState } from '../../lib/rowState';
-import type { WantingRow } from './rowTotals';
+import { tierWith, type WantingRow } from './rowTotals';
 import { useProjectLoaderState } from '../../state/agentActionHooks';
 
 /** What decides the one state of a project's row. */
@@ -18,5 +18,5 @@ export interface ProjectRowSignals {
 export function useProjectRowState({ projectPath, folded, tier, here, wanting }: ProjectRowSignals): RowState {
   const loader = useProjectLoaderState(projectPath);
   const asks = here.length > 0 || wanting.some((r) => r.wants === 'asks');
-  return rowState({ tier, working: folded && loader !== null && loader !== 'waiting', asks, news: wanting.length });
+  return rowState({ tier: tierWith(tier, wanting), working: folded && loader !== null && loader !== 'waiting', asks, news: wanting.length });
 }

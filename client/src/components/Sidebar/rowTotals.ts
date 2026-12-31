@@ -10,6 +10,7 @@ import { NEW_TAB_LABEL } from '../../lib/browserTabLabel';
 import type { BoardTask } from '../../lib/board';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
 import type { RowState } from '../../lib/rowState';
+import type { AttentionTier } from '../../types';
 import { attentionOf, type AttentionRows } from '../../state/attention';
 import type { QuestionsByChat } from '../../state/chatQuestions';
 import { terminalSubject, topicSubject } from '../../../../shared/attention';
@@ -45,6 +46,7 @@ export interface RowFacts {
 /** Lit by the rule of the row itself (`notificationCount`): an archived chat carries none. */
 export function wantsOf(item: SidebarItem, attention: AttentionRows, questions: QuestionsByChat): Wants | null {
   if (item.archived) return null;
+  if (item.channel?.down) return 'failed';
   const subject = item.topic ? topicSubject(item.topic.id) : item.terminal ? terminalSubject(item.terminal.id) : null;
   const tier = subject && item.notificationCount > 0 ? attentionOf(attention, subject).tier : null;
   if (tier === 'needs-you') return 'stopped';
@@ -113,6 +115,10 @@ export function wantingState(rows: readonly WantingRow[]): RowState {
   const has = (wants: Wants) => rows.some((r) => r.wants === wants);
   return has('stopped') ? 'needs-you' : has('failed') ? 'error' : has('asks') ? 'needs-you' : has('unread') ? 'unread' : 'still';
 }
+
+/** The tier of a parent with its rows: a channel that does not answer has no attention state of its own to bring one. */
+export const tierWith = (tier: AttentionTier | null, rows: readonly WantingRow[]): AttentionTier | null =>
+  (tier !== 'needs-you' && rows.some((r) => r.wants === 'failed') ? 'error' : tier);
 
 /** What that number is made of, and the first names: «2 ask, 2 to read, 1 failed: Prices · Orders». */
 export function wantingWords(tr: (key: string, vars?: Record<string, string | number>) => string, rows: readonly WantingRow[], names = 4): string {

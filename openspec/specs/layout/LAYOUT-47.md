@@ -46,7 +46,7 @@ Se c'è anche qualcosa per la persona, prima il suo numero colorato, poi i punti
 IL NUMERO PER LA PERSONA È UNO SOLO, A OGNI LIVELLO: quante righe hanno qualcosa per lei, una ciascuna (chi è fermo su di lei o le
 chiede, chi ha finito ed è da leggere, chi è in errore). Su una cartella, un progetto e una chat madre SHALL essere la somma delle
 righe che contengono, sé compresa se ha qualcosa, uguale aperti e chiusi; una riga in due posti conta una volta, una archiviata
-mai; una silenziata conta come la sua riga, che resta accesa (MUTE-01); un canale conta uno se ha messaggi non letti; una chat che chiede e non ha una riga conta sulla prima riga sopra di lei. Il colore SHALL essere quello dello
+mai; una silenziata conta come la sua riga, che resta accesa (MUTE-01); un canale conta uno se ha messaggi non letti, e come errore se non risponde; una chat che chiede e non ha una riga conta sulla prima riga sopra di lei. Il colore SHALL essere quello dello
 stato più urgente, e il suggerimento SHALL dire la composizione («2 chiedono, 2 da leggere, 1 errore») coi primi nomi. Una chat
 madre SHALL averlo quando una delle sue ha qualcosa, e NON SHALL cambiare colore per questo: al lavoro tiene i suoi puntini. Una
 chat senza altre sotto dice quante domande o messaggi ha.
