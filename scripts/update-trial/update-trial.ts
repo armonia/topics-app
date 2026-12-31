@@ -172,16 +172,8 @@ async function redirectGithub() {
   const [command, ...rest] = OS === "windows" || isRoot() ? args : ["sudo", ...args];
   mirror = spawn(command, rest, { stdio: ["ignore", out, out] });
   hostsBefore = readFileSync(HOSTS, "utf8");
-  // Beside `localhost` on the same line: the arm64 Mac image ignores a line of its
-  // own for the IPv4 address, and keeps answering with the real github.com.
-  const names = OS === "macos" ? "localhost github.com" : "github.com";
-  writeHosts(`${hostsBefore}\n127.0.0.1 ${names}\n::1 ${names}\n`);
-  // The Mac keeps answers it already had: without this the app can still reach the real github.com.
-  if (OS === "macos") {
-    asRoot(["dscacheutil", "-flushcache"]);
-    asRoot(["killall", "-HUP", "mDNSResponder"]);
-    note(`github.com resolves to: ${resolvedGithub()}`);
-  }
+  if (OS === "macos") await redirectOnMac(hostsBefore);
+  else writeHosts(`${hostsBefore}\n127.0.0.1 github.com\n::1 github.com\n`);
   await until("the mirror answers as github.com, with a certificate the system trusts", 30, () =>
     // curl asks the system's trust store, as the updater does.
     // Windows' own curl: the one of Git Bash reads a store of its own.
@@ -193,6 +185,33 @@ async function redirectGithub() {
 
 /** What the system resolver of the Mac answers, the one the app asks. */
 const resolvedGithub = () => spawnSync("dscacheutil", ["-q", "host", "-a", "name", "github.com"], { encoding: "utf8" }).stdout.replace(/\s+/g, " ").trim();
+
+function forgetNames() {
+  asRoot(["dscacheutil", "-flushcache"]);
+  asRoot(["killall", "-HUP", "mDNSResponder"]);
+}
+
+/**
+ * The arm64 Mac image does not always honour the IPv4 line of the hosts file and
+ * keeps answering with the real github.com. What held when measured there: the
+ * name beside `localhost`, written after a reset. Repeated until the resolver
+ * answers with loopback addresses only.
+ */
+async function redirectOnMac(original: string) {
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    writeHosts(original);
+    forgetNames();
+    await sleep(5000);
+    writeHosts(`${original}\n127.0.0.1 localhost github.com\n::1 localhost github.com\n`);
+    forgetNames();
+    await sleep(3000);
+    const answer = resolvedGithub();
+    note(`attempt ${attempt}, github.com resolves to: ${answer}`);
+    const addresses = [...answer.matchAll(/ip(?:v6)?_address: (\S+)/g)].map((m) => m[1]);
+    if (addresses.includes("127.0.0.1") && addresses.every((a) => a === "127.0.0.1" || a === "::1")) return;
+  }
+  throw new Failed("the resolver of this Mac still answers with the real github.com");
+}
 
 function restoreGithub() {
   if (hostsBefore !== null) writeHosts(hostsBefore);
