@@ -224,7 +224,12 @@ impl PersonPort for Person {
     }
 
     async fn current_person_key(&self, _home: &str) -> Option<String> {
-        self.keys().read()
+        let key = self.keys().read();
+        // Seen on every read, so the first change after a start is told too.
+        if let Some(raw) = &key {
+            self.observe_person_key(raw);
+        }
+        key
     }
 
     fn person_key_awaits_confirmation(&self) -> bool {

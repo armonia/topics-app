@@ -401,7 +401,6 @@ async fn enrol_another_key_with_the_code_of_the_channel_once() {
 
 /// @covers PERSON-SIG-04
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "after a start the first change of the key is told to nobody: `Person::current_person_key` reads the store without observing it"]
 async fn enrol_a_change_after_a_restart_is_told_to_the_person() {
     let (port, frames) = front().await;
     let (_at, app) = built_with_front("enrol-restart", port).await;
