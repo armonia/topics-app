@@ -386,3 +386,37 @@ fn what_loosens_a_chat_needs_the_person() {
     // Restoring tightens, so it is free.
     assert_eq!(w.ask("POST", &format!("{one}/restore"), Value::Null).reply.status, 200);
 }
+
+/// @covers PERF-ICON-01
+#[test]
+fn icons_asked_one_after_the_other_resolve_the_project_folders_once() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let mut world = world("icon-burst");
+    let first = world.folder("first");
+    world.project("first", &first);
+    let reads = Arc::new(AtomicUsize::new(0));
+    let seen = reads.clone();
+    world
+        .db
+        .authorizer(Some(move |ctx: AuthContext<'_>| {
+            if matches!(ctx.action, AuthAction::Read { table_name: "projects", column_name: "path" }) {
+                seen.fetch_add(1, Ordering::Relaxed);
+            }
+            Authorization::Allow
+        }))
+        .unwrap();
+    let ask = |world: &World, dir: &str| world.ask("GET", &format!("/api/projects/icon?path={dir}"), Value::Null).reply.status;
+    assert_eq!(ask(&world, &first), 204);
+    let after_one = reads.load(Ordering::Relaxed);
+    assert_eq!(ask(&world, &first), 204);
+    assert_eq!(reads.load(Ordering::Relaxed), after_one, "the second icon went through every project again");
+
+    // Unknown a moment ago: looked for again before it is refused.
+    let second = world.folder("second");
+    world.db.authorizer(None::<fn(AuthContext<'_>) -> Authorization>).unwrap();
+    world.project("second", &second);
+    assert_eq!(ask(&world, &second), 204);
+}
