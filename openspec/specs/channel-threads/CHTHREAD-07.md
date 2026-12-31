@@ -40,3 +40,16 @@ that limit off.
 - **GIVEN** more than three finished threads
 - **WHEN** a round runs
 - **THEN** no more than three SHALL wait in the closing queue at once
+
+#### Scenario: A thread closed for silence is used again
+<!-- @covers CHTHREAD-07 -->
+- **GIVEN** a thread closed by the service after a silence, not on request
+- **WHEN** the same work writes again
+- **THEN** the message SHALL go into that thread, which reopens, loses its ✅ and starts a new count of the silence
+- **AND** a thread closed on request SHALL stay final (CHTHREAD-06)
+
+#### Scenario: A message after the close was queued wins
+<!-- @covers CHTHREAD-07 -->
+- **GIVEN** a thread queued for closing after a silence
+- **WHEN** someone writes in it before it is archived
+- **THEN** it SHALL stay open

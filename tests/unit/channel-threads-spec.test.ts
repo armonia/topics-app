@@ -50,6 +50,8 @@ test("a finished thread closed by itself keeps its Rust tests", () => {
     "a_message_newer_than_the_cached_copy_keeps_the_thread_open",
     "each_threshold_is_switched_off_by_zero_on_its_own",
     "no_more_than_three_threads_wait_to_be_closed",
+    "a_thread_closed_for_silence_is_used_again_by_the_same_work",
+    "a_message_after_the_close_was_queued_keeps_the_thread_open",
   ]) {
     expect(src).toContain(`fn ${name}(`);
   }

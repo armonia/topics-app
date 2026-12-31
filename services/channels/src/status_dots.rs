@@ -259,6 +259,7 @@ fn reserve_rename(db: &Db, id: &str, desired: &str) -> Result<bool, String> {
 }
 pub fn init(db: &Db) {
     let _ = db.lock().unwrap().execute_batch("CREATE TABLE IF NOT EXISTS discord_dot_closed (id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS discord_dot_idle (id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS discord_dot_closing (id TEXT PRIMARY KEY, at INTEGER NOT NULL, next INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS discord_dot_paused (id TEXT PRIMARY KEY, reason TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS discord_dot_assignment (thread TEXT PRIMARY KEY, msg_id TEXT NOT NULL, names TEXT NOT NULL);
@@ -287,13 +288,30 @@ fn remember_added(db: &Db, id: &str, labels: &[String]) {
         (id, serde_json::to_string(labels).unwrap_or_else(|_| "[]".into())),
     );
 }
+/// A thread closed for silence is not remembered here: the next message of its work goes back into it, while a thread
+/// closed on request is never written in again. Once reopened, the note about the silence is dropped.
 fn remember_closed(db: &Db, id: &str, meta: &Value) {
     if is_archived(meta) && meta["name"].as_str().is_some_and(|n| n.starts_with("✅ ")) {
         let _ = db.lock().unwrap().execute(
-            "INSERT OR IGNORE INTO discord_dot_closed(id) VALUES(?1)",
+            "INSERT OR IGNORE INTO discord_dot_closed(id) SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM discord_dot_idle WHERE id=?1)",
             [id],
         );
+    } else if !is_archived(meta) && !is_closing(db, id) {
+        forget_idle(db, id);
     }
+}
+fn forget_idle(db: &Db, id: &str) {
+    let _ = db.lock().unwrap().execute("DELETE FROM discord_dot_idle WHERE id=?1", [id]);
+}
+/// The close was asked by the silence and someone wrote, or reopened the thread, after it was queued.
+fn idle_close_outdated(db: &Db, id: &str, meta: &Value) -> bool {
+    let queued: Option<i64> = db
+        .lock()
+        .unwrap()
+        .query_row("SELECT c.at FROM discord_dot_closing c JOIN discord_dot_idle i ON i.id=c.id WHERE c.id=?1", [id], |r| r.get(0))
+        .ok();
+    let now = store::now_ms();
+    queued.is_some_and(|at| silent_ms(meta, id, now).is_some_and(|silent| now - silent > at))
 }
 pub(crate) fn was_closed(db: &Db, id: &str) -> bool {
     db.lock()
@@ -920,6 +938,8 @@ fn scheduled_threads(
 /// not closed yet: true when the close was only noted down, for `run_pending_closes` to do after the delivery.
 pub fn defer_close(db: &Db, id: &str) -> bool {
     init(db);
+    // asked by someone: from here on it counts as closed on request, whatever the silence had decided
+    forget_idle(db, id);
     let busy = still_answering(db, id);
     if busy {
         request_close(db, id);
@@ -1016,6 +1036,7 @@ fn close_if_finished(
         hours = still;
     }
     request_close(db, id);
+    db.lock().unwrap().execute("INSERT OR IGNORE INTO discord_dot_idle(id) VALUES(?1)", [id]).map_err(|e| e.to_string())?;
     store::note(db, "discord-status-dots", &format!("{id}: chiusura automatica dopo {hours} ore di silenzio"));
     Ok(true)
 }
@@ -1105,6 +1126,11 @@ pub fn close(
     let (status, meta) = api(&agent, token, id, None)?;
     if status != 200 {
         return Err(format!("lettura thread: HTTP {status}"));
+    }
+    if idle_close_outdated(db, id, &meta) {
+        cancel_close(db, id);
+        cache_metadata(db, id, &meta);
+        return Ok(());
     }
     let closed = close_with(&meta, |payload| {
         if is_deferred(db) {
@@ -2398,10 +2424,22 @@ mod tests {
                         }
                         line.clear();
                     }
-                    reader.read_exact(&mut vec![0; length]).unwrap();
+                    let mut body = vec![0; length];
+                    reader.read_exact(&mut body).unwrap();
                     let path = request.split(' ').nth(1).unwrap_or("").split('?').next().unwrap().to_owned();
                     let mut parts = path.trim_start_matches('/').split('/').skip(1);
                     let id = parts.next().unwrap_or("").to_owned();
+                    if request.starts_with("PATCH") {
+                        let change: Value = serde_json::from_slice(&body).unwrap();
+                        let mut all = served.lock().unwrap();
+                        let meta = &mut all.get_mut(&id).unwrap().0;
+                        if change["name"].is_string() {
+                            meta["name"] = change["name"].clone();
+                        }
+                        if change["archived"].is_boolean() {
+                            meta["thread_metadata"]["archived"] = change["archived"].clone();
+                        }
+                    }
                     let answer = match (served.lock().unwrap().get(&id), parts.next()) {
                         (Some((_, messages)), Some("messages")) => Value::from(messages.clone()),
                         (Some((meta, _)), None) => meta.clone(),
@@ -2534,5 +2572,54 @@ mod tests {
         }
         assert_eq!(fake.round(&Config::default()).len(), 3);
         assert_eq!(fake.round(&Config::default()).len(), 3);
+    }
+
+    /// More accounts than are connected: the closes run alone, without the dots round after them.
+    fn serve_closes(fake: &FakeThreads) {
+        run_pending_closes(&fake.db, &Config { accounts: usize::MAX, ..Config::default() }, "t", "default", &fake.home);
+    }
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn a_thread_closed_for_silence_is_used_again_by_the_same_work() {
+        let fake = FakeThreads::new("again");
+        let (id, asked) = (fake.thread(500, DONE), fake.thread(1, DONE));
+        fake.db.lock().unwrap().execute("INSERT INTO outbox(channel,chat,thread,text,origin,status,created,next_at) VALUES('discord','9',?1,'x','cron:j','sent',?2,0)", (&id, store::now_ms() - HOUR)).unwrap();
+        assert_eq!(fake.round(&Config::default()), [id.clone()]);
+        serve_closes(&fake);
+        let meta = |id: &str| fake.threads.lock().unwrap()[id].0.clone();
+        assert!(is_archived(&meta(&id)) && meta(&id)["name"].as_str().unwrap().starts_with("✅ "));
+        assert!(!was_closed(&fake.db, &id));
+        assert_eq!(crate::threads::of_work(&fake.db, "discord", "9", "cron:j", store::now_ms()), Some(id.clone()));
+
+        // the next message reopens it: the ✅ goes away and the day starts again
+        fake.edit(&id, |m| {
+            m["thread_metadata"]["archived"] = json!(false);
+            m["last_message_id"] = json!(snowflake(store::now_ms()));
+        });
+        fake.db.lock().unwrap().execute("UPDATE discord_dots SET fetched=0", []).unwrap();
+        assert_eq!(fake.round(&Config::default()), Vec::<String>::new());
+        assert!(!meta(&id)["name"].as_str().unwrap().starts_with('✅'), "{}", meta(&id)["name"]);
+
+        // a close asked for stays final, also on a thread the silence had closed before
+        // (days later in real life: the two renames per ten minutes are available again)
+        fake.db.lock().unwrap().execute("UPDATE discord_dots SET history='[]'", []).unwrap();
+        for id in [&id, &asked] {
+            assert!(!defer_close(&fake.db, id));
+            close(&fake.db, &Config { accounts: usize::MAX, ..Config::default() }, "t", "default", &fake.home, id).unwrap();
+            assert!(was_closed(&fake.db, id));
+        }
+    }
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn a_message_after_the_close_was_queued_keeps_the_thread_open() {
+        let fake = FakeThreads::new("late");
+        let id = fake.thread(500, DONE);
+        assert_eq!(fake.round(&Config::default()), [id.clone()]);
+        fake.edit(&id, |m| m["last_message_id"] = json!(snowflake(store::now_ms() + 1_000)));
+        serve_closes(&fake);
+        assert!(!is_archived(&fake.threads.lock().unwrap()[&id].0));
+        assert!(!is_closing(&fake.db, &id));
     }
 }
