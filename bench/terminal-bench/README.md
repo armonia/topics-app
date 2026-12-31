@@ -155,7 +155,8 @@ python3 -m unittest discover -s bench/terminal-bench && node --test bench/termin
   `output_tokens` = output. Topics reads them from `GET /api/usage/sessions`,
   summed over every session of the fresh server (sub-agents included); it counts
   what the server's own engine ran, and a trial with no count is left out of the
-  token numbers. A stream cut before its usage frame counts zero on every arm.
+  token numbers. Calls the server makes for itself (choosing the machine of a
+  card) are in no session: they are apart, in `side_tokens`. A stream cut before its usage frame counts zero on every arm.
 - `infra` per task flags failures that are not the model's answer: harness
   exceptions, a Topics turn that ended on a provider error, Claude Code API
   retries. The task still counts as failed in the pass rate.

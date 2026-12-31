@@ -58,6 +58,8 @@ def row(trial: dict) -> dict:
         "exception": exc,
         "infra": infra,
         "turn_end": meta.get("turnEnd"),
+        # What the server spent beside the session, already out of the tokens above.
+        "side_tokens": meta.get("sideTokens"),
         # Only a card: whether it was delivered, and how many files came back from its worktree.
         **({k: meta.get(k) for k in ("delivered", "carried", "nestedRepos", "queueSeconds")} if meta.get("arm") == "card" else {}),
     }
@@ -68,12 +70,14 @@ def summary(rows: list[dict]) -> dict:
         return {"value": value if n else None, "n": n}
 
     tokens = [r for r in rows if r["input_tokens"] is not None]
+    side = [r["side_tokens"] for r in rows if r["side_tokens"] is not None]
     times = [r["seconds"] for r in rows if r["seconds"] is not None]
     total = {k: sum(r[k] for r in tokens) for k in ("input_tokens", "cache_read_tokens", "output_tokens")}
     return {
         "passed": number(sum(r["passed"] for r in rows), len(rows)),
         "pass_rate": number(round(sum(r["passed"] for r in rows) / len(rows), 4) if rows else None, len(rows)),
         **{k: number(v, len(tokens)) for k, v in total.items()},
+        "side_tokens": number(sum(side), len(side)),
         "cache_read_share": number(round(total["cache_read_tokens"] / total["input_tokens"], 4) if total["input_tokens"] else None, len(tokens)),
         "seconds_median": number(round(statistics.median(times), 1) if times else None, len(times)),
         "seconds_mean": number(round(statistics.mean(times), 1) if times else None, len(times)),

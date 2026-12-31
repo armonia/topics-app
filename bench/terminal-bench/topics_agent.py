@@ -92,10 +92,6 @@ def server_env(arm: str, base_url: str, max_tokens: str | None = None) -> dict[s
         env |= {
             "TOPICS_AUTOMATION_GATE": "off", "TOPICS_HEAVY_SLOT_PRESSURE": "off",
             "IS_SANDBOX": "1", "DISABLE_AUTOUPDATER": "1",
-            "GIT_CONFIG_COUNT": "3",
-            "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "bench",
-            "GIT_CONFIG_KEY_1": "user.email", "GIT_CONFIG_VALUE_1": "bench@example.invalid",
-            "GIT_CONFIG_KEY_2": "safe.directory", "GIT_CONFIG_VALUE_2": "*",
         }
     else:
         env |= {"TOPICS_QUIET": "1", "TOPICS_QUIET_KEEP": "chat turn"}
@@ -171,6 +167,12 @@ class TopicsAgent(BaseAgent):
                 f" && bash /tmp/claude-install.sh {version}; rm -f /tmp/claude-install.sh;"
                 ' PATH="$HOME/.local/bin:$PATH" claude --version',
             )
+            # The board refuses a delivery that is not committed, and a commit needs an author.
+            await self._must(
+                environment, "git identity",
+                "git config --global --get user.email || { git config --global user.name bench"
+                " && git config --global user.email bench@example.invalid; }; git config --global --add safe.directory '*'",
+            )
         home = (await environment.exec("printf %s \"$HOME\"")).stdout or "/root"
         await environment.exec(f"mkdir -p {shlex.quote(home)}/.claude")
         await environment.upload_file(
@@ -220,7 +222,7 @@ class TopicsAgent(BaseAgent):
                     return
 
     async def _save_logs(self, environment) -> None:
-        for name in ("server.log", "driver.log", "chat.sse", "card.json"):
+        for name in ("server.log", "driver.log", "chat.sse", "card.json", "card-history.json"):
             try:
                 await environment.download_file(f"{ROOT}/out/{name}", Path(self.logs_dir) / f"topics-{name}")
             except Exception:

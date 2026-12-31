@@ -203,6 +203,7 @@ async function card(cfg, { json }) {
   // Landing is what puts the work where the check looks: a card that did not deliver lands nothing.
   const files = carry(prepared, delivered ? worktreeOf(cfg.cwd, task.deliveryBranch) : null);
   const history = task.assignedTopicId ? await json("GET", `/api/history/topic:${task.assignedTopicId.slice(0, 8)}`) : { messages: [] };
+  fs.writeFileSync(path.join(cfg.out, "card-history.json"), JSON.stringify(history));
   return { done: delivered, attempts: task.dispatchAttempts ?? 0, error: null, ...lastTurn(history), delivered,
     cardError: task.dispatchError ?? null, carried: files.length, nestedRepos: prepared.nested, queueSeconds };
 }
@@ -233,7 +234,10 @@ async function main(cfg) {
     clearInterval(ticker);
     // The server counts what its own engine runs. A card that fell back to the `claude` program has no count here.
     const measured = await measure();
-    write("done.json", { ...ended, unmeasured: !measured, seconds: seconds() });
+    // Calls the server makes for itself, such as choosing the machine of a card: paid, and in no session.
+    const side = (await api.json("GET", "/api/usage/projects")).sideCalls;
+    const sideTokens = side.byPurpose.reduce((n, p) => n + (p.tokens || 0), 0);
+    write("done.json", { ...ended, unmeasured: !measured, sideCalls: side.calls, sideTokens, seconds: seconds() });
   } catch (e) {
     clearInterval(ticker);
     await measure().catch(() => {});
