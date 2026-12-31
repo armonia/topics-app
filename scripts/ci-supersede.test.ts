@@ -9,7 +9,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { decide } from "./release-gate.ts";
 import { previousPushIsGreen } from "./ci-changes.ts";
-import { eventVerdict, inheritTargets, isSkipCi, main, measuredTip, queueProof, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
+import { eventVerdict, inheritTargets, isSkipCi, main, measuredTip, queueProof, queueProofRun, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
 
 const sha = (n: number) => String(n).padStart(40, "0");
 /** First-parent chain, tip first: commit n has parent n-1. */
@@ -429,10 +429,19 @@ describe("main does not rerun what the merge queue judged (queue-proof)", () => 
     expect(lines).toEqual(["proven=false"]);
   });
 
+  it("a proven commit names the run that proved it, never one that did not", async () => {
+    const runs = [7, 8].map((id) => ({ id, event: "merge_group", head_sha: S }));
+    expect(await queueProofRun("o/r", S, "t", api(runs, { 7: [{ name: "verdict", conclusion: "cancelled" }], 8: [green] }))).toBe(8);
+    expect(await queueProofRun("o/r", S, "t", api(runs, { 7: [green], 8: [{ name: "verdict", conclusion: "failure" }] }))).toBeNull();
+  });
+
   it("ci.yml: the queue proof skips proof and supersede and counts as proven", () => {
     const t = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
     expect(t).toContain('ci-supersede.ts queue-proof --sha "$GITHUB_SHA"');
     for (const out of ["e2e", "tauri", "process_groups", "proven"]) expect(t).toContain(`\n      ${out}: \${{ (steps.queue.outputs.proven == 'true' || `);
+    expect(t).toContain("queue_run: ${{ steps.queue.outputs.run }}");
+    // The living doc of such a push reads both reports from the run that proved the commit.
+    expect(t.split("run-id: ${{ needs.changes.outputs.queue_run || github.run_id }}").length - 1).toBe(2);
     const step = (name: string) => t.slice(t.indexOf(`id: ${name}\n`), t.indexOf("run:", t.indexOf(`id: ${name}\n`)));
     for (const id of ["proof", "supersede", "scope"]) expect(step(id)).toContain("steps.queue.outputs.proven != 'true'");
   });
