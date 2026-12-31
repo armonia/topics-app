@@ -29,7 +29,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { modelPrice } from "../../shared/model-pricing";
 import { usageFamily, type QuotaSurface, type UsageFamily } from "../../shared/usage-shapes";
-import { calculateCostWithCache } from "./pricing";
+import { calculateCostWithCache } from "../../scripts/lib/usage/pricing";
 import { HOUR_MS } from "./person-usage";
 import type { FolderResolver } from "./project-folders";
 import { CLAUDE_NEWEST } from "../../shared/claude-model-id";

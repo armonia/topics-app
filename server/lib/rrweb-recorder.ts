@@ -2,7 +2,7 @@
 // emit a second output, which breaks every `--outfile=/dev/null` run of the
 // server graph (the hot-reload gate, the shared-inputs probe). Text is inlined
 // in the bundle, so the compiled sidecar has it and from source it is the file.
-import recorderBundle from "../assets/rrweb.min.js" with { type: "text" };
+import recorderBundle from "../../runtime/assets/rrweb.min.js" with { type: "text" };
 
 let cachedRecorderSource: string | undefined;
 

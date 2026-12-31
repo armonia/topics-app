@@ -28,7 +28,7 @@ const savedEnv: Record<string, string | undefined> = {};
 function setEnv(k: string, v: string) { savedEnv[k] = process.env[k]; process.env[k] = v; }
 
 beforeAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "waits-cli-turn-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });
@@ -49,7 +49,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await stopOwnAiBridges();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* never opened */ }
   for (const [k, v] of Object.entries(savedEnv)) {
@@ -80,7 +80,7 @@ function recorder() {
 
 describe("a message sent while the CLI runs a turn of its own (real child, broker)", () => {
   test("is read by the CLI only after that turn's result, once", async () => {
-    const { initDatabase, getDatabase } = await import("../db");
+    const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
     initDatabase(REPO_ROOT);
     const now = new Date().toISOString();
     getDatabase().prepare(

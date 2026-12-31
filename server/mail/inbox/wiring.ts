@@ -3,9 +3,9 @@ import type { Database } from "bun:sqlite";
 import { readMailConfig, type MailAccount } from "../../lib/outbound-config";
 import type { OwnerAlert } from "../../schedule/deliver/owner-alert";
 import { getAppSettings } from "../../services/app-settings";
-import { commandListAdapter, commandWatchSource } from "./contract";
+import { commandListAdapter, commandWatchSource } from "../../../scripts/mail-adapters/lib/contract";
 import { createInbox, type InboxOptions } from "./inbox";
-import { mergeMailboxes, parseMailboxes, type Mailbox } from "./mailboxes";
+import { mergeMailboxes, parseMailboxes, type Mailbox } from "../../../scripts/mail-adapters/lib/mailboxes";
 
 /** The send-side environment still declares mailboxes; a broken or absent environment is no mailbox. */
 function envAccounts(): MailAccount[] {

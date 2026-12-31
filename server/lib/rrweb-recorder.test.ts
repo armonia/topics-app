@@ -38,7 +38,7 @@ test("a bundled server inlines the recorder text in a single output", async () =
   // Distinctive tokens of the vendored file that rrweb-recorder.ts itself never
   // mentions: they only reach the bundle if the text is inlined, not referenced
   // by path. The bundler re-quotes string literals, so no quotes in the needles.
-  const recorder = readFileSync(join(ROOT, "server", "assets", "rrweb.min.js"), "utf8");
+  const recorder = readFileSync(join(ROOT, "runtime", "assets", "rrweb.min.js"), "utf8");
   const bundled = await r.outputs[0].text();
   for (const token of ["var rrweb=function(", "__rrweb_original__", "mouseInteraction"]) {
     expect(recorder).toContain(token);

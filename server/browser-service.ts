@@ -12,7 +12,7 @@ import { loadStorageState, saveStorageState, debouncedSaver, saveLastUrl, loadLa
 import { withSharedSessions, publishSharedSessionsSafe } from "./browser-shared-sessions";
 import { seedSharedFromNative } from "./browser-session-handoff";
 import { toServableUrl } from "./browser-local-file-url";
-import { resolveAppDataDir } from "./lib/data-dir";
+import { resolveAppDataDir } from "../scripts/lib/state/data-dir";
 import {
   siteDataRecords as recordsFromState,
   forgetSilosInState,
@@ -245,7 +245,7 @@ const MAX_DOM_INCREMENTALS = 4000;
 const RECORDER_START_TIMEOUT_MS = 3_000;
 
 // ── T1 DOM co-browse: rrweb record injection (opt-in, default OFF) ────────────
-// The record UMD is vendored (server/assets/rrweb.min.js) at the SAME version as
+// The record UMD is vendored (runtime/assets/rrweb.min.js) at the SAME version as
 // the client's Replayer dependency, so capture and replay can never drift.
 // Injected into a page ONLY when a viewer requests DOM render mode — the default
 // JPEG/WebRTC pixel path is left completely untouched. Captured events (tiny JSON)

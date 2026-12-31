@@ -1,7 +1,7 @@
 import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
-import { findKeychainItem, keychainAccountsToTry, keychainEnabled } from './auth';
+import { findKeychainItem, keychainAccountsToTry, keychainEnabled } from '../../../scripts/lib/auth/auth';
 
 /** Finds Claude Code login metadata without reading its secret. */
 export function claudeLoginSource(): 'keychain' | 'file' | null {

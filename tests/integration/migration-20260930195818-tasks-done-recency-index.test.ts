@@ -22,11 +22,11 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import { PROJECT_ROOT } from "./helpers";
-import { initDatabase, closeDatabase, refreshPlannerStats } from "../../server/db";
+import { initDatabase, closeDatabase, refreshPlannerStats } from "../../scripts/lib/db/db";
 import { createTaskService } from "../../server/services/tasks";
 
 const NAME = "20260930195818-tasks-done-recency-index.sql";
-const MIGRATION_SQL = readFileSync(join(PROJECT_ROOT, "server/db/migrations", NAME), "utf-8");
+const MIGRATION_SQL = readFileSync(join(PROJECT_ROOT, "runtime/db/migrations", NAME), "utf-8");
 const FEED = { scope: "all", rootsOnly: true, includeOrphanSubtasks: true, doneLimit: 120 } as const;
 
 let tmpRoot: string | null = null;
@@ -49,9 +49,9 @@ function dbBefore(): Database {
   savedDataDir = process.env.DATA_DIR;
   delete process.env.DATA_DIR;
   tmpRoot = mkdtempSync(join(tmpdir(), "done-recency-index-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
-  const realMigDir = join(PROJECT_ROOT, "server", "db", "migrations");
+  const realMigDir = join(PROJECT_ROOT, "runtime", "db", "migrations");
   for (const f of readdirSync(realMigDir)) {
     if (f.endsWith(".sql") && f !== NAME) writeFileSync(join(migDir, f), readFileSync(join(realMigDir, f), "utf-8"));
   }

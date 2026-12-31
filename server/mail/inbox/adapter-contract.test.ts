@@ -4,9 +4,9 @@
  * `gws` answers (the mail inbox change, track E1: the adapter contract).
  */
 import { describe, expect, test } from "bun:test";
-import { parseListResponse, type ListAdapter } from "./contract";
-import { createGmailList, type GwsCall } from "./gmail-adapter";
-import { createImapList } from "./imap-adapter";
+import { parseListResponse, type ListAdapter } from "../../../scripts/mail-adapters/lib/contract";
+import { createGmailList, type GwsCall } from "../../../scripts/mail-adapters/lib/gmail-adapter";
+import { createImapList } from "../../../scripts/mail-adapters/lib/imap-adapter";
 import { message, recordedImap, scriptedAdapter, type ImapSeed } from "./inbox-test-support";
 
 const T1 = "2026-11-28T09:00:00.000Z";

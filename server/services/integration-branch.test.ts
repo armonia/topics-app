@@ -8,8 +8,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { spawnSync } from "child_process";
 import { tmpdir } from "os";
 import { join } from "path";
-import { integrationBranch, integrationBranchSync } from "./integration-branch";
-import { publishedMainRef } from "./branch-status";
+import { integrationBranch, integrationBranchSync } from "../../scripts/lib/git/integration-branch";
+import { publishedMainRef } from "../../scripts/lib/git/branch-status";
 import { resolveWorktreeBaseRef } from "./worktree-base-ref";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 

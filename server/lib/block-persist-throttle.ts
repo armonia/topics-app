@@ -48,7 +48,7 @@
  * file on 1.4.2), and at the server's shutdown the held window was lost.
  */
 
-import { onBeforeDatabaseClose } from "../db";
+import { onBeforeDatabaseClose } from "../../scripts/lib/db/db";
 import { isSqliteBusy } from "./sqlite-busy";
 
 /**

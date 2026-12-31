@@ -77,7 +77,7 @@ describe("searchTranscripts — SQLite messages", () => {
     const results = ctx.searchTranscripts("ghost");
     expect(results.length).toBe(0);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 });

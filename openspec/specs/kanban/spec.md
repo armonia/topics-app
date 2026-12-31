@@ -5257,7 +5257,7 @@ nota. Una vista scelta a mano vince.
 - tenere `path` alle regole di `gitDiffFilePatch`: relativo, senza `..`, senza
   NUL, letto con `--literal-pathspecs`;
 - su `worktree`, leggere dal disco solo se il `realpath` del file sta dentro il
-  `realpath` del worktree (`isInsideDir`, `server/lib/path-containment.ts:28`):
+  `realpath` del worktree (`isInsideDir`, `scripts/lib/bundle/path-containment.ts:28`):
   un symlink che esce SHALL essere `404`;
 - servire solo le estensioni della mappa condivisa, con il loro MIME; il resto
   `415`;

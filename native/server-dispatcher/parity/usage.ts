@@ -1,6 +1,6 @@
 /** Parity of `task-dispatcher-usage.ts`: the ledger, the live ticker, the machine note. */
 import { describe, test } from "bun:test";
-import { calculateCostWithCache, modelPrice } from "../../../server/usage/pricing";
+import { calculateCostWithCache, modelPrice } from "../../../scripts/lib/usage/pricing";
 import type { Driver } from "../driver";
 import { endsTable, same, type Scenario } from "./flow";
 

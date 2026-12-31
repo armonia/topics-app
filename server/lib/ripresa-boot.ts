@@ -403,7 +403,7 @@ export { answersPersonsMessage, compactionCarriedOut };
 import { machineRow } from "./answers-message";
 import { waitingAskStartedAt } from "./waiting-ask";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "./subagent-store";
-import type { ResumeRefusal } from "./quiet-mode";
+import type { ResumeRefusal } from "../../scripts/lib/db/quiet-mode";
 import { sweepRefused } from "./resume-gate";
 import { chatTakesTurns } from "./wake-adoption";
 

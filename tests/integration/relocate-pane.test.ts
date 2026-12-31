@@ -90,7 +90,7 @@ describe("moveTerminalPaneToProject", () => {
     const mem2 = readUi(db, membershipKey)!;
     expect(mem2.value.nonChatPanes).toHaveLength(1);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 });
@@ -138,7 +138,7 @@ describe("moveTopicToProject", () => {
     expect(mem2.value.openChatTopicIds).toEqual([topicId]);
     expect(mem2.value.nonChatPanes).toHaveLength(1);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 
@@ -164,7 +164,7 @@ describe("moveTopicToProject", () => {
     expect(mem.value.openChatTopicIds).toEqual([topicId]);
     expect(mem.value.nonChatPanes).toEqual([]);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 });

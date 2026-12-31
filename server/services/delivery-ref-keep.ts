@@ -45,7 +45,7 @@
  * unknown), never `false` and never «drop it». Nothing here may ever throw into
  * a delivery: a hiccup of git must not refuse work that was really done.
  */
-import { defaultRunGit, type GitRunResult } from "./own-commits";
+import { defaultRunGit, type GitRunResult } from "../../scripts/lib/git/own-commits";
 
 /** The namespace, spelled once. Everything else derives from it. */
 export const DELIVERY_REF_PREFIX = "refs/consegne";

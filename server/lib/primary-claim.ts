@@ -31,12 +31,12 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import "./sqlite-changes";
+import "../../scripts/lib/db/sqlite-changes";
 import {
   commitIncoming, DB_NAME, discardIncoming, INCOMING_DIR, type ReceiveChecks, type RowCounts, sha256File,
   type SwitchManifest, verifyDatabaseFile,
 } from "./primary-switch";
-import type { PrimaryRole } from "./primary-role";
+import type { PrimaryRole } from "../../scripts/lib/db/primary-role";
 import { RENEW_EVERY_MS } from "./primary-lease";
 import type { ClaimOutcome, LeaseTransfer } from "./primary-lease-claim";
 import { createMachineStore } from "../services/machine-store";

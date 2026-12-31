@@ -1690,6 +1690,15 @@
       "WSUIStateInitMessage",
       "WSUIStateUpdatedMessage"
     ],
+    "runtime/lib/moondream-client.ts": [
+      "MoondreamCaptionResponse",
+      "MoondreamPointError",
+      "MoondreamPointResponse",
+      "MoondreamPointResult",
+      "MoondreamQueryResponse",
+      "MoondreamVisionResult",
+      "resetMoondreamCounter"
+    ],
     "scripts/ai-bridge-replay-bench.ts": [
       "acc",
       "buf",
@@ -1719,12 +1728,6 @@
       "dec",
       "tls"
     ],
-    "scripts/board-arms.ts": [
-      "rec",
-      "resummarise",
-      "summarise",
-      "xhigh"
-    ],
     "scripts/board-baseline.ts": [
       "buf",
       "cov",
@@ -1733,10 +1736,6 @@
       "meds",
       "quantile",
       "rng"
-    ],
-    "scripts/board-cases.ts": [
-      "assenti",
-      "disp"
     ],
     "scripts/board-doctor.test.ts": [
       "assente",
@@ -1777,25 +1776,9 @@
       "soglia",
       "vecchie"
     ],
-    "scripts/board-vs-chat.test.ts": [
-      "agg",
-      "brk"
-    ],
-    "scripts/board-vs-chat.ts": [
-      "apcValues",
-      "boardTaskStmt",
-      "fmtTok",
-      "ident",
-      "multi",
-      "rewritten"
-    ],
     "scripts/branch-audit.ts": [
       "deletable",
       "occupied"
-    ],
-    "scripts/browser-orphan-dryrun.ts": [
-      "condannati",
-      "verdetto"
     ],
     "scripts/changelog-lib.test.ts": [
       "boundaries"
@@ -1989,33 +1972,6 @@
       "proj",
       "regen"
     ],
-    "scripts/dispatch-brake-bench.ts": [
-      "AGENTI",
-      "AUTO_SPEGNIMENTO_S",
-      "BRUCIATORI",
-      "PAVIMENTO",
-      "WARMUP_DEFAULT_S",
-      "aRiposo",
-      "altrui",
-      "attesa",
-      "bruciatori",
-      "caricoAltrui",
-      "caricoNostro",
-      "esiti",
-      "fai1",
-      "fai2",
-      "guardiano",
-      "libero",
-      "misure",
-      "nostriCore",
-      "nostro",
-      "perAgente",
-      "premessaGamba2",
-      "riga",
-      "strutturale",
-      "tettoVecchio",
-      "warmup"
-    ],
     "scripts/e2e-plan-shards.test.ts": [
       "dur"
     ],
@@ -2047,27 +2003,6 @@
     "scripts/fix-node-pty-exec-bit.ts": [
       "prebuilds"
     ],
-    "scripts/handoff-evidence.ts": [
-      "esito",
-      "pausa"
-    ],
-    "scripts/job-quota-live-demo.ts": [
-      "AMBIENTE",
-      "RADICE",
-      "SESSIONE",
-      "atteso4",
-      "atteso6",
-      "colore",
-      "compila",
-      "congelato",
-      "finisce",
-      "finta",
-      "nasce",
-      "riga",
-      "righe",
-      "rotte",
-      "scritti"
-    ],
     "scripts/landed-lib.ts": [
       "reverseApplies"
     ],
@@ -2076,6 +2011,309 @@
       "esplicito",
       "pidPiuPesante",
       "regioni"
+    ],
+    "scripts/lib/auth/auth-lock.test.ts": [
+      "credPath",
+      "tok"
+    ],
+    "scripts/lib/auth/auth.ts": [
+      "acct",
+      "creds"
+    ],
+    "scripts/lib/auth/claude-models.ts": [
+      "buf"
+    ],
+    "scripts/lib/bridge/ai-bridge-client.test.ts": [
+      "priv",
+      "scritture",
+      "vero"
+    ],
+    "scripts/lib/bridge/ai-bridge-client.ts": [
+      "muto"
+    ],
+    "scripts/lib/bridge/ndjson-lines.test.ts": [
+      "buf",
+      "riga",
+      "righe",
+      "taglio",
+      "testo"
+    ],
+    "scripts/lib/db/db.ts": [
+      "normalizzate"
+    ],
+    "scripts/lib/git/landing-verdict.test.ts": [
+      "codice",
+      "consegna",
+      "creati",
+      "impronte",
+      "indice",
+      "prosa",
+      "repoSquashLandato",
+      "scrivi"
+    ],
+    "scripts/lib/git/landing-verdict.ts": [
+      "CommitSuperante",
+      "DiffRaccolto",
+      "LandingEsito",
+      "RIGA_DISTINTIVA_MIN",
+      "RIGHE_MINIME",
+      "aggiunte",
+      "assentiSuMain",
+      "candidati",
+      "cercaSupersessione",
+      "commitDopo",
+      "contaSostanza",
+      "contenutoGiaNellAlbero",
+      "dentroPerContenuto",
+      "esistenti",
+      "gia",
+      "impronte",
+      "indice",
+      "indiceRigheMain",
+      "isRigaDiSostanza",
+      "isRigaDistintiva",
+      "landabile",
+      "mancanti",
+      "nudo",
+      "passa",
+      "presenti",
+      "quali",
+      "quanti",
+      "riga",
+      "righe",
+      "sostanza",
+      "superatoDa",
+      "tocco",
+      "tuttiIFileIdentici"
+    ],
+    "scripts/lib/git/own-commits.ts": [
+      "senzaResidui"
+    ],
+    "scripts/lib/git/trash.test.ts": [
+      "cestino",
+      "presi",
+      "sotto"
+    ],
+    "scripts/lib/git/trash.ts": [
+      "quando",
+      "sistema",
+      "tentativo"
+    ],
+    "scripts/lib/git/worktree-residue.ts": [
+      "IN_CORSO",
+      "nuovo"
+    ],
+    "scripts/lib/git/worktree-slim.ts": [
+      "isSlimmableDirName",
+      "toPosix"
+    ],
+    "scripts/lib/licenza.test.ts": [
+      "CaricoGettone",
+      "IID",
+      "MotivoLicenza",
+      "altro",
+      "attesi",
+      "carico",
+      "casi",
+      "chiavi",
+      "der",
+      "dopo",
+      "esito",
+      "eventi",
+      "firma",
+      "firmaGrezza",
+      "interrogata",
+      "itSenzaRoot",
+      "manomesso",
+      "motivi",
+      "nuovaCoppia",
+      "ogniModoDiAndareMale",
+      "permessi",
+      "pieno",
+      "scaduta",
+      "servizio",
+      "storto"
+    ],
+    "scripts/lib/licenza.ts": [
+      "CHIAVI_INTEGRATE",
+      "CaricoGettone",
+      "EntitlementSulFilo",
+      "Esito",
+      "Interruttore",
+      "OpzioniServizio",
+      "POSTI_GRATUITI",
+      "POSTI_MAX",
+      "Richiesta",
+      "SPKI_ED25519",
+      "ServizioLicenza",
+      "acceso",
+      "aggiorna",
+      "baseUrlConcesso",
+      "buona",
+      "caricaChiavi",
+      "carico",
+      "chiave",
+      "chiavi",
+      "consentito",
+      "creaInterruttoreLicenza",
+      "creaServizioLicenza",
+      "firma",
+      "firmato",
+      "grezze",
+      "grezzo",
+      "leggiCarico",
+      "leggiGettoneGrezzo",
+      "membri",
+      "orologio",
+      "percorsoGettone",
+      "pezzi",
+      "pianoGratuito",
+      "riga",
+      "stato",
+      "sulFilo",
+      "verificaGettone",
+      "vuole"
+    ],
+    "scripts/lib/orgs.ts": [
+      "puntata",
+      "ripiego"
+    ],
+    "scripts/lib/relay-client.ts": [
+      "ATTESE",
+      "ApriSocketLocale",
+      "ChiusuraWs",
+      "FrameTubo",
+      "Intestazioni",
+      "LinkCondivisione",
+      "MAX_IN_VOLO",
+      "MessaggioRelay",
+      "MotivoStream",
+      "RISERVA_DEVICE",
+      "RuoloSessione",
+      "WS_TROPPO_ARRETRATO",
+      "aperto",
+      "apriSocket",
+      "apriSocketLocale",
+      "attesa",
+      "busta",
+      "canale",
+      "cePosto",
+      "chiaro",
+      "chiudiSocket",
+      "chiusuraDallOspite",
+      "codice",
+      "collega",
+      "confermato",
+      "coppie",
+      "corpo",
+      "creaProxyTubo",
+      "dato",
+      "dichiaraChiusura",
+      "emetti",
+      "esito",
+      "ferma",
+      "fermaVolo",
+      "fermato",
+      "finito",
+      "flusso",
+      "gestisci",
+      "intestazioni",
+      "lettore",
+      "manda",
+      "maxInVolo",
+      "maxSessioni",
+      "motivo",
+      "normalizza",
+      "opzioni",
+      "ospiteEntrato",
+      "ospiteUscito",
+      "pendente",
+      "richiesta",
+      "rifiuta",
+      "riprova",
+      "riservaDevice",
+      "rispondiSubito",
+      "risposta",
+      "scarta",
+      "scelto",
+      "senzaCorpo",
+      "servi",
+      "sessioni",
+      "tentativo"
+    ],
+    "scripts/lib/state/daemon-state.ts": [
+      "obj"
+    ],
+    "scripts/lib/state/port-squatter.test.ts": [
+      "NOSTRA",
+      "visti"
+    ],
+    "scripts/lib/state/port-squatter.ts": [
+      "comando",
+      "risposta"
+    ],
+    "scripts/lib/stripe.test.ts": [
+      "CORPO",
+      "SEGRETO",
+      "alterato",
+      "chiamate",
+      "corpo",
+      "evento",
+      "posti",
+      "serializzato",
+      "tardi"
+    ],
+    "scripts/lib/stripe.ts": [
+      "POSTI_MAX_CHECKOUT",
+      "STATI_FINITI",
+      "TOLLERANZA_MS",
+      "atteso",
+      "corpo",
+      "dato",
+      "firme",
+      "grezzo",
+      "interpretaEvento",
+      "leggiConfigStripe",
+      "leggiInstallationId",
+      "oggetto",
+      "pezzo",
+      "posti",
+      "risposta",
+      "stato",
+      "statoPubblico",
+      "stringa",
+      "valore",
+      "verificaFirmaWebhook"
+    ],
+    "scripts/lib/usage/context-window.test.ts": [
+      "NUDO",
+      "entrambe",
+      "stretta"
+    ],
+    "scripts/lib/usage/fleet-usage.test.ts": [
+      "ferma",
+      "senza",
+      "sessioni"
+    ],
+    "scripts/lib/usage/fleet-usage.ts": [
+      "buf"
+    ],
+    "scripts/lib/usage/machine-cores.test.ts": [
+      "primo"
+    ],
+    "scripts/lib/usage/machine-cores.ts": [
+      "letto",
+      "migliore"
+    ],
+    "scripts/lib/usage/pricing.ts": [
+      "findPricing",
+      "pricing"
+    ],
+    "scripts/lib/usage/transcript-usage.ts": [
+      "buf"
+    ],
+    "scripts/lib/usage/turn-usage.test.ts": [
+      "casi"
     ],
     "scripts/licenza.ts": [
       "CHIAVI_INTEGRATE",
@@ -2091,82 +2329,6 @@
       "posti",
       "priv",
       "scadenza"
-    ],
-    "scripts/mcp-cap-bench/bench.ts": [
-      "atteso",
-      "buf",
-      "cred",
-      "dentro"
-    ],
-    "scripts/mcp-cap-bench/compact-bench.ts": [
-      "SOGLIA",
-      "attesa",
-      "attesi",
-      "blocco",
-      "buf",
-      "compattazioni",
-      "conta",
-      "corpo",
-      "cred",
-      "dTok",
-      "perche",
-      "primoTurno",
-      "pulito",
-      "tok",
-      "turnConRitenti"
-    ],
-    "scripts/mcp-cap-bench/compact-sim.ts": [
-      "dTok",
-      "scarto"
-    ],
-    "scripts/mcp-cap-bench/decompose.ts": [
-      "misure",
-      "prefisso",
-      "sonda",
-      "sonde"
-    ],
-    "scripts/mcp-cap-bench/fake-web-mcp.ts": [
-      "buf",
-      "parti"
-    ],
-    "scripts/mcp-cap-bench/fetch-pages.ts": [
-      "buf"
-    ],
-    "scripts/mcp-cap-bench/prefix-ladder.ts": [
-      "MINIMO",
-      "TOOL_ESSENZIALI",
-      "appaiata",
-      "basi",
-      "cred",
-      "misure",
-      "mosso",
-      "nuovi",
-      "righe",
-      "rumore",
-      "scelti",
-      "sotto",
-      "spariti"
-    ],
-    "scripts/mcp-cap-bench/prefix-probe.ts": [
-      "MINIMO",
-      "buf",
-      "cred",
-      "nota"
-    ],
-    "scripts/mcp-cap-bench/real-context-curve.ts": [
-      "med",
-      "riassunti",
-      "sidechainRequests",
-      "sidechainTotal",
-      "tagli"
-    ],
-    "scripts/measure-task-tab-teardown.ts": [
-      "censimento",
-      "dopo",
-      "dopo2",
-      "grassi",
-      "simula",
-      "stampa"
     ],
     "scripts/mem-growth.ts": [
       "Campione",
@@ -2210,11 +2372,6 @@
       "daPulire",
       "eseguiCancello",
       "voci"
-    ],
-    "scripts/retitle-review-cards.ts": [
-      "migliore",
-      "prov",
-      "righe"
     ],
     "scripts/scrub-history.ts": [
       "PUBBLICO",
@@ -2482,9 +2639,6 @@
     "server/context/snapshots.ts": [
       "arr"
     ],
-    "server/db.ts": [
-      "normalizzate"
-    ],
     "server/db/activity-log.test.ts": [
       "stmt"
     ],
@@ -2511,15 +2665,6 @@
       "dst",
       "exp",
       "pfx"
-    ],
-    "server/integrations/moondream-client.ts": [
-      "MoondreamCaptionResponse",
-      "MoondreamPointError",
-      "MoondreamPointResponse",
-      "MoondreamPointResult",
-      "MoondreamQueryResponse",
-      "MoondreamVisionResult",
-      "resetMoondreamCounter"
     ],
     "server/lib/account.test.ts": [
       "IDENTITA",
@@ -2566,14 +2711,6 @@
       "buf",
       "errore",
       "rumore"
-    ],
-    "server/lib/ai-bridge-client.test.ts": [
-      "priv",
-      "scritture",
-      "vero"
-    ],
-    "server/lib/ai-bridge-client.ts": [
-      "muto"
     ],
     "server/lib/ask-user-bridge.ts": [
       "buf"
@@ -2716,14 +2853,6 @@
       "obj",
       "sidechain"
     ],
-    "server/lib/fleet-usage.test.ts": [
-      "ferma",
-      "senza",
-      "sessioni"
-    ],
-    "server/lib/fleet-usage.ts": [
-      "buf"
-    ],
     "server/lib/gateway-sse-consumer.test.ts": [
       "enc"
     ],
@@ -2829,82 +2958,8 @@
       "inVolo",
       "reso"
     ],
-    "server/lib/licenza.test.ts": [
-      "CaricoGettone",
-      "IID",
-      "MotivoLicenza",
-      "altro",
-      "attesi",
-      "carico",
-      "casi",
-      "chiavi",
-      "der",
-      "dopo",
-      "esito",
-      "eventi",
-      "firma",
-      "firmaGrezza",
-      "interrogata",
-      "itSenzaRoot",
-      "manomesso",
-      "motivi",
-      "nuovaCoppia",
-      "ogniModoDiAndareMale",
-      "permessi",
-      "pieno",
-      "scaduta",
-      "servizio",
-      "storto"
-    ],
-    "server/lib/licenza.ts": [
-      "CHIAVI_INTEGRATE",
-      "CaricoGettone",
-      "EntitlementSulFilo",
-      "Esito",
-      "Interruttore",
-      "OpzioniServizio",
-      "POSTI_GRATUITI",
-      "POSTI_MAX",
-      "Richiesta",
-      "SPKI_ED25519",
-      "ServizioLicenza",
-      "acceso",
-      "aggiorna",
-      "baseUrlConcesso",
-      "buona",
-      "caricaChiavi",
-      "carico",
-      "chiave",
-      "chiavi",
-      "consentito",
-      "creaInterruttoreLicenza",
-      "creaServizioLicenza",
-      "firma",
-      "firmato",
-      "grezze",
-      "grezzo",
-      "leggiCarico",
-      "leggiGettoneGrezzo",
-      "membri",
-      "orologio",
-      "percorsoGettone",
-      "pezzi",
-      "pianoGratuito",
-      "riga",
-      "stato",
-      "sulFilo",
-      "verificaGettone",
-      "vuole"
-    ],
     "server/lib/loopback-probe.test.ts": [
       "srv"
-    ],
-    "server/lib/machine-cores.test.ts": [
-      "primo"
-    ],
-    "server/lib/machine-cores.ts": [
-      "letto",
-      "migliore"
     ],
     "server/lib/media-ownership.test.ts": [
       "ALTRUI",
@@ -2922,13 +2977,6 @@
     "server/lib/message-author.ts": [
       "autoreDaIdentita",
       "etichettaAutore"
-    ],
-    "server/lib/ndjson-lines.test.ts": [
-      "buf",
-      "riga",
-      "righe",
-      "taglio",
-      "testo"
     ],
     "server/lib/nome-installazione.test.ts": [
       "dopo",
@@ -2955,10 +3003,6 @@
       "mia",
       "proprietario",
       "vecchio"
-    ],
-    "server/lib/orgs.ts": [
-      "puntata",
-      "ripiego"
     ],
     "server/lib/os-open-path.ts": [
       "vcsRoots"
@@ -2995,14 +3039,6 @@
     "server/lib/plan-approval.test.ts": [
       "altro",
       "rec"
-    ],
-    "server/lib/port-squatter.test.ts": [
-      "NOSTRA",
-      "visti"
-    ],
-    "server/lib/port-squatter.ts": [
-      "comando",
-      "risposta"
     ],
     "server/lib/principals.test.ts": [
       "RADICE",
@@ -3129,39 +3165,6 @@
     "server/lib/slash-command-source.test.ts": [
       "segreto"
     ],
-    "server/lib/stripe.test.ts": [
-      "CORPO",
-      "SEGRETO",
-      "alterato",
-      "chiamate",
-      "corpo",
-      "evento",
-      "posti",
-      "serializzato",
-      "tardi"
-    ],
-    "server/lib/stripe.ts": [
-      "POSTI_MAX_CHECKOUT",
-      "STATI_FINITI",
-      "TOLLERANZA_MS",
-      "atteso",
-      "corpo",
-      "dato",
-      "firme",
-      "grezzo",
-      "interpretaEvento",
-      "leggiConfigStripe",
-      "leggiInstallationId",
-      "oggetto",
-      "pezzo",
-      "posti",
-      "risposta",
-      "stato",
-      "statoPubblico",
-      "stringa",
-      "valore",
-      "verificaFirmaWebhook"
-    ],
     "server/lib/stt.test.ts": [
       "Chiamata",
       "chiamate",
@@ -3222,16 +3225,6 @@
     ],
     "server/lib/transcript-fork.ts": [
       "buf"
-    ],
-    "server/lib/trash.test.ts": [
-      "cestino",
-      "presi",
-      "sotto"
-    ],
-    "server/lib/trash.ts": [
-      "quando",
-      "sistema",
-      "tentativo"
     ],
     "server/lib/tunnel.test.ts": [
       "finto",
@@ -3389,9 +3382,6 @@
     "server/providers/claude-code.ts": [
       "ClaudeCliCompat"
     ],
-    "server/providers/claude-models.ts": [
-      "buf"
-    ],
     "server/providers/claude/args.test.ts": [
       "agente",
       "lista",
@@ -3454,14 +3444,6 @@
       "buf",
       "causa",
       "prosaDelGiro"
-    ],
-    "server/providers/native/auth-lock.test.ts": [
-      "credPath",
-      "tok"
-    ],
-    "server/providers/native/auth.ts": [
-      "acct",
-      "creds"
     ],
     "server/providers/native/compaction.test.ts": [
       "copia",
@@ -4048,9 +4030,6 @@
       "Corsa",
       "corsa"
     ],
-    "server/services/daemon-state.ts": [
-      "obj"
-    ],
     "server/services/db-snapshot.ts": [
       "stmt"
     ],
@@ -4146,51 +4125,6 @@
     "server/services/landing-audit.ts": [
       "classifyLandingEsito"
     ],
-    "server/services/landing-verdict.test.ts": [
-      "codice",
-      "consegna",
-      "creati",
-      "impronte",
-      "indice",
-      "prosa",
-      "repoSquashLandato",
-      "scrivi"
-    ],
-    "server/services/landing-verdict.ts": [
-      "CommitSuperante",
-      "DiffRaccolto",
-      "LandingEsito",
-      "RIGA_DISTINTIVA_MIN",
-      "RIGHE_MINIME",
-      "aggiunte",
-      "assentiSuMain",
-      "candidati",
-      "cercaSupersessione",
-      "commitDopo",
-      "contaSostanza",
-      "contenutoGiaNellAlbero",
-      "dentroPerContenuto",
-      "esistenti",
-      "gia",
-      "impronte",
-      "indice",
-      "indiceRigheMain",
-      "isRigaDiSostanza",
-      "isRigaDistintiva",
-      "landabile",
-      "mancanti",
-      "nudo",
-      "passa",
-      "presenti",
-      "quali",
-      "quanti",
-      "riga",
-      "righe",
-      "sostanza",
-      "superatoDa",
-      "tocco",
-      "tuttiIFileIdentici"
-    ],
     "server/services/machine-store.ts": [
       "stmts"
     ],
@@ -4222,12 +4156,6 @@
       "rotto",
       "senza",
       "strano"
-    ],
-    "server/services/own-commits.ts": [
-      "senzaResidui"
-    ],
-    "server/services/pane-retirement-cascade.ts": [
-      "rec"
     ],
     "server/services/preview-manager.test.ts": [
       "attesa",
@@ -4268,69 +4196,6 @@
       "parti",
       "righe",
       "servita"
-    ],
-    "server/services/relay-client.ts": [
-      "ATTESE",
-      "ApriSocketLocale",
-      "ChiusuraWs",
-      "FrameTubo",
-      "Intestazioni",
-      "LinkCondivisione",
-      "MAX_IN_VOLO",
-      "MessaggioRelay",
-      "MotivoStream",
-      "RISERVA_DEVICE",
-      "RuoloSessione",
-      "WS_TROPPO_ARRETRATO",
-      "aperto",
-      "apriSocket",
-      "apriSocketLocale",
-      "attesa",
-      "busta",
-      "canale",
-      "cePosto",
-      "chiaro",
-      "chiudiSocket",
-      "chiusuraDallOspite",
-      "codice",
-      "collega",
-      "confermato",
-      "coppie",
-      "corpo",
-      "creaProxyTubo",
-      "dato",
-      "dichiaraChiusura",
-      "emetti",
-      "esito",
-      "ferma",
-      "fermaVolo",
-      "fermato",
-      "finito",
-      "flusso",
-      "gestisci",
-      "intestazioni",
-      "lettore",
-      "manda",
-      "maxInVolo",
-      "maxSessioni",
-      "motivo",
-      "normalizza",
-      "opzioni",
-      "ospiteEntrato",
-      "ospiteUscito",
-      "pendente",
-      "richiesta",
-      "rifiuta",
-      "riprova",
-      "riservaDevice",
-      "rispondiSubito",
-      "risposta",
-      "scarta",
-      "scelto",
-      "senzaCorpo",
-      "servi",
-      "sessioni",
-      "tentativo"
     ],
     "server/services/relay-config.ts": [
       "leggiInstallationId",
@@ -4808,9 +4673,6 @@
       "ereditati",
       "tok"
     ],
-    "server/services/transcript-usage.ts": [
-      "buf"
-    ],
     "server/services/ui-state-backup.ts": [
       "filename"
     ],
@@ -4843,16 +4705,8 @@
       "awaitMaterialisation",
       "materialiseOnDisk"
     ],
-    "server/services/worktree-residue.ts": [
-      "IN_CORSO",
-      "nuovo"
-    ],
     "server/services/worktree-root.test.ts": [
       "casa"
-    ],
-    "server/services/worktree-slim.ts": [
-      "isSlimmableDirName",
-      "toPosix"
     ],
     "server/services/worktree-store.ts": [
       "stmt",
@@ -4863,11 +4717,6 @@
     ],
     "server/spa-fallback.test.ts": [
       "pathname"
-    ],
-    "server/usage/context-window.test.ts": [
-      "NUDO",
-      "entrambe",
-      "stretta"
     ],
     "server/usage/cost-probe.test.ts": [
       "atteso",
@@ -4885,13 +4734,6 @@
       "giusto",
       "misto",
       "sbagliato"
-    ],
-    "server/usage/pricing.ts": [
-      "findPricing",
-      "pricing"
-    ],
-    "server/usage/turn-usage.test.ts": [
-      "casi"
     ],
     "server/utils-compact-discard.test.ts": [
       "domanda",
@@ -5018,6 +4860,9 @@
     "shared/os-open-path.ts": [
       "VCS_MARKERS",
       "deepestContaining"
+    ],
+    "shared/pane-retirement-cascade.ts": [
+      "rec"
     ],
     "shared/parked-question.test.ts": [
       "SECONDA",

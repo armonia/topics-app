@@ -15,7 +15,7 @@ export function seedNotifications(): NotificationEntry[] {
   if (report) {
     out.push({ id: 'seed-report', at: report.arrivedAt, tone: 'warn', title: `Segnalazione urgente: ${report.title}`, body: report.proposal, path: P.inbox(report.id) }); // allow-italian: fixture data, shown as written
   }
-  out.push({ id: 'seed-run', at: `${DEMO_TODAY}T09:50:00+01:00`, tone: 'error', title: 'Esecuzione ferma: il robot non entra in Halley', body: 'Dopo il cambio della password del 05/11. Topics ha riprovato 3 volte.', path: P.flowRun('pec', 'e-0412') }); // allow-italian: fixture data, shown as written
+  out.push({ id: 'seed-run', at: `${DEMO_TODAY}T09:50:00+01:00`, tone: 'error', title: 'Esecuzione ferma: il robot non entra in ProtocolloPro', body: 'Dopo il cambio della password del 05/11. Topics ha riprovato 3 volte.', path: P.flowRun('pec', 'e-0412') }); // allow-italian: fixture data, shown as written
   out.push({ id: 'seed-procedure', at: `${DEMO_TODAY}T08:40:00+01:00`, tone: 'info', title: 'Procedura da approvare: Concessione di attraversamento', body: "Scritta dall'AI da 6 pratiche e dal R.D. 368/1904.", path: P.procedure('concessione-attraversamento') }); // allow-italian: fixture data, shown as written
   out.push({ id: 'seed-test', at: '2026-11-05T18:00:00+01:00', tone: 'info', title: 'Collaudo della versione 5 del flusso PEC: giorno 4 di 7', body: 'Nessuna differenza sui casi di ieri.', path: P.flowTest('pec') }); // allow-italian: fixture data, shown as written
   out.push({ id: 'seed-quarantine', at: '2026-11-05T15:25:00+01:00', tone: 'warn', title: 'Dato in quarantena: IBAN del fornitore cambiato', body: 'La fattura resta ferma finché qualcuno non conferma.', path: P.qualityItem('q-iban') }); // allow-italian: fixture data, shown as written
@@ -28,7 +28,7 @@ export function seedNotifications(): NotificationEntry[] {
   }
   const call = CASES.find((c) => c.org === 'orbit');
   if (call) {
-    out.push({ id: 'seed-orbit', at: call.arrivedAt, tone: 'info', title: `ORBIT: ${call.title}`, body: call.proposal, path: P.orbitRecord(call.id) });
+    out.push({ id: 'seed-orbit', at: call.arrivedAt, tone: 'info', title: `VERDEA: ${call.title}`, body: call.proposal, path: P.orbitRecord(call.id) });
   }
   return out;
 }

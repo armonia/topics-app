@@ -22,7 +22,7 @@
 import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { homeDir } from "../../lib/broad-cwd";
-import { isInsideDir } from "../../lib/path-containment";
+import { isInsideDir } from "../../../scripts/lib/bundle/path-containment";
 import { isProtectedRoot } from "../../lib/protected-app-data";
 import { isTopicsSecretPath } from "../../lib/topics-secret-path";
 

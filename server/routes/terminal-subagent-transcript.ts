@@ -1,8 +1,8 @@
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { warnThrottled } from "../lib/warn-throttled";
 import fs from "fs";
 import { liveClaudeSessionId } from "../lib/claude-live-session";
-import { claudeTranscriptPath } from "../lib/claude-transcript-path";
+import { claudeTranscriptPath } from "../../scripts/lib/usage/claude-transcript-path";
 import { discoverClaudeSubAgentSessionId } from "../lib/claude-subagent-transcript";
 import { setSubagentSessionId } from "../lib/subagent-store";
 import { type ChildRef } from "../lib/subagent-runtime";

@@ -13,7 +13,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { githubPort, type GithubPort } from "./ci-evidence";
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
 import { changedBy, defaultGit, mainRefOf, probeMerge, refreshBase, sameWork, type ChangedBy, type Git, MIGRATIONS_MANIFEST } from "./conflict-git";
 import { isPersonWord, type RedBounceComment } from "./red-bounce";
 import { parseStatusEvent } from "../../shared/board-base";

@@ -9,8 +9,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createThawGuard } from "../lib/thaw-guard";
-import { readEnvOrigin } from "../lib/detached-lineage";
+import { createThawGuard } from "../../runtime/lib/thaw-guard";
+import { readEnvOrigin } from "../../scripts/lib/bridge/detached-lineage";
 import { readProcessStates, readStartTimes } from "../lib/process-snapshot";
 import { ofPersonalShell, parseProcRows, readOrphanTable, sweepOrphans } from "./orphan-thaw";
 

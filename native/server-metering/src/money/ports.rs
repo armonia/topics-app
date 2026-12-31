@@ -48,7 +48,7 @@ pub trait Workspace: Send + Sync {
     /// The project of the board card this session works, `None` when it is not
     /// a card's (`boardTaskForSession`, `server/services/agent-census.ts`).
     fn board_project_for_session(&self, db: &Connection, session_key: &str) -> rusqlite::Result<Option<String>>;
-    /// People born from a channel only (`server/lib/person-identities.ts`).
+    /// People born from a channel only (`scripts/lib/person-identities.ts`).
     fn channel_only_people(&self, db: &Connection) -> rusqlite::Result<HashSet<String>>;
     /// Whether a topic icon names a messaging channel (`shared/channel-origin.ts`).
     fn is_channel_icon(&self, icon: &str) -> bool;

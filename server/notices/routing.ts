@@ -7,7 +7,7 @@
  * switch, the sound switch, "also on the open chat", Do Not Disturb.
  */
 import { DEFAULT_NOTICE_CHOICE, type DecideAgainMinutes, type NoticeRoute, type NoticeSound, type NoticeType } from "../../shared/notice-routing";
-import { isQuietNow, type QuietHours } from "../schedule/deliver/settings";
+import { isQuietNow, type QuietHours } from "../../server/schedule/deliver/settings";
 
 export interface NoticePreference {
   mac: boolean;

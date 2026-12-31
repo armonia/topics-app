@@ -44,7 +44,7 @@ import { apiFetch } from '../../lib/shell/net';
  * Only frames matching one of these types can reach the handler.
  */
 // Review-round-12 B5: `ui-state:patch` MUST be on this whitelist — the server
-// broadcasts it from bulk PUT (server/routes/ui-state.ts finding #11) and
+// broadcasts it from bulk PUT (ui-state route, finding #11) and
 // syncWS narrows on it at runtime. Without it in the whitelist, the frame bus
 // filters patches out before they ever reach the middleware, so bulk PUTs from
 // other tabs never hydrate this tab until the next full reconnect.

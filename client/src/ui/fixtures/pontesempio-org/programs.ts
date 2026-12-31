@@ -1,12 +1,12 @@
 /**
  * The programs the Consorzio works in: the list of the software study of
- * 04-05/11 (`DATI-VERI.md`, «Programmi in uso») plus SEND, adopted in 05/2026.
+ * example list of programs, plus SEND.
  * For each one: what Topics reads there, what it writes and which person
  * confirms first, how it connects, and the steps of a connection test.
  *
  * `flowName` is the name the flows use (`PONTESEMPIO_OPS_FLOWS[].programs` and the
  * program steps), so the flows a program serves are counted from the flows,
- * never written twice. The programs are real; how each one is connected, the
+ * never written twice. The programs are examples; how each one is connected, the
  * accounts, the folders, the times and the history are examples, coherent with
  * the old preview (`../programs.ts`). An agent never writes in a program
  * without the confirmation of a person.
@@ -22,8 +22,8 @@ const at = (day: string, time: string) => `2026-${day}T${time}:00+01:00`;
 
 export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
   {
-    id: 'halley', name: 'Halley', sub: 'protocollo, atti, albo', monogram: 'H', color: '#1d4ed8', group: 'office', flowName: 'Halley', link: 'browser', // allow-italian: fixture data, shown as written
-    how: "Robot nel browser sul server di Topics: entra in Halley con un utente di servizio e ripete i passi del Protocollo, come farebbe una persona.", // allow-italian: fixture data, shown as written
+    id: 'comunepro', name: 'ContaPro', sub: 'protocollo, atti, albo', monogram: 'H', color: '#1d4ed8', group: 'office', flowName: 'ContaPro', link: 'browser', // allow-italian: fixture data, shown as written
+    how: "Robot nel browser sul server di Topics: entra in ContaPro con un utente di servizio e ripete i passi del Protocollo, come farebbe una persona.", // allow-italian: fixture data, shown as written
     account: 'utente di servizio robot.protocollo', // allow-italian: fixture data, shown as written
     every: 'ogni mattina alle 06:00 e quando un flusso lo chiede', // allow-italian: fixture data, shown as written
     gist: { reads: "protocolli, fascicoli, titolario, delibere e albo", writes: "protocollo, fascicoli e pubblicazioni all'albo" }, // allow-italian: fixture data, shown as written
@@ -38,16 +38,16 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
       { what: "Pubblica una determina all'albo dopo la firma della direzione", confirmedBy: 'cn-dg' }, // allow-italian: fixture data, shown as written
     ],
     lastRead: at('11-06', '10:22'),
-    test: ['Raggiunge Halley', "Entra con l'utente di servizio", 'Legge i protocolli di oggi', "Controlla il permesso di protocollare e di aprire un fascicolo"], // allow-italian: fixture data, shown as written
+    test: ['Raggiunge ContaPro', "Entra con l'utente di servizio", 'Legge i protocolli di oggi', "Controlla il permesso di protocollare e di aprire un fascicolo"], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-27', '09:30'), who: 'cn-dg', kind: 'connect', what: "Ha collegato Halley con l'utente di servizio del Protocollo" }, // allow-italian: fixture data, shown as written
+      { at: at('10-27', '09:30'), who: 'cn-dg', kind: 'connect', what: "Ha collegato ContaPro con l'utente di servizio del Protocollo" }, // allow-italian: fixture data, shown as written
       { at: at('11-03', '08:15'), who: 'cn-protocollo', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
-      { at: at('11-06', '06:00'), who: 'program:halley', kind: 'read', what: 'Registro di ieri letto: 41 protocolli, nessuna differenza' }, // allow-italian: fixture data, shown as written
+      { at: at('11-06', '06:00'), who: 'program:comunepro', kind: 'read', what: 'Registro di ieri letto: 41 protocolli, nessuna differenza' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
-    id: 'prunes', name: 'Prunes', sub: 'Advanced Systems: catasto, ruoli, riscossione', monogram: 'P', color: '#92400e', group: 'office', flowName: 'Prunes', link: 'api', // allow-italian: fixture data, shown as written
-    how: 'Lettura diretta dal database con un utente di sola lettura: contribuenti, immobili, avvisi e ruoli, senza aprire il programma. Topics non scrive: le modifiche restano a chi usa Prunes.', // allow-italian: fixture data, shown as written
+    id: 'visurepro', name: 'CatastoPro', sub: 'gestionale: catasto, ruoli, riscossione', monogram: 'P', color: '#92400e', group: 'office', flowName: 'CatastoPro', link: 'api', // allow-italian: fixture data, shown as written
+    how: 'Lettura diretta dal database con un utente di sola lettura: contribuenti, immobili, avvisi e ruoli, senza aprire il programma. Topics non scrive: le modifiche restano a chi usa CatastoPro.', // allow-italian: fixture data, shown as written
     account: 'utente topics_lettura, 7 tabelle su 214', // allow-italian: fixture data, shown as written
     every: 'ogni notte alle 06:00 e quando un flusso lo chiede', // allow-italian: fixture data, shown as written
     gist: { reads: "contribuenti, immobili, avvisi, ruoli e utenze irrigue" }, // allow-italian: fixture data, shown as written
@@ -59,16 +59,16 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
     ],
     writes: [],
     lastRead: at('11-06', '06:00'),
-    test: ['Raggiunge il database di Prunes', "Entra con l'utente di sola lettura", 'Legge un contribuente di esempio con i suoi immobili', 'Controlla di non poter scrivere'], // allow-italian: fixture data, shown as written
+    test: ['Raggiunge il database di CatastoPro', "Entra con l'utente di sola lettura", 'Legge un contribuente di esempio con i suoi immobili', 'Controlla di non poter scrivere'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-27', '10:10'), who: 'cn-dg', kind: 'connect', what: "Ha collegato Prunes con l'utente di sola lettura" }, // allow-italian: fixture data, shown as written
+      { at: at('10-27', '10:10'), who: 'cn-dg', kind: 'connect', what: "Ha collegato CatastoPro con l'utente di sola lettura" }, // allow-italian: fixture data, shown as written
       { at: at('11-04', '07:40'), who: 'cn-catasto', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
-      { at: at('11-06', '06:00'), who: 'program:prunes', kind: 'read', what: 'Lettura notturna di avvisi e ruoli: nessuna differenza' }, // allow-italian: fixture data, shown as written
+      { at: at('11-06', '06:00'), who: 'program:visurepro', kind: 'read', what: 'Lettura notturna di avvisi e ruoli: nessuna differenza' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
-    id: 'teamsystem', name: 'TeamSystem', sub: 'contabilità e registrazione delle fatture', monogram: 'T', color: '#0f766e', group: 'office', flowName: 'TeamSystem', link: 'screen', // allow-italian: fixture data, shown as written
-    how: "Non ha API: un agente sul PC della Ragioneria apre TeamSystem e usa le sue schermate come farebbe una persona, con la sua utenza.", // allow-italian: fixture data, shown as written
+    id: 'pagapro', name: 'PersonalePro', sub: 'contabilità e registrazione delle fatture', monogram: 'T', color: '#0f766e', group: 'office', flowName: 'PersonalePro', link: 'screen', // allow-italian: fixture data, shown as written
+    how: "Non ha API: un agente sul PC della Ragioneria apre PersonalePro e usa le sue schermate come farebbe una persona, con la sua utenza.", // allow-italian: fixture data, shown as written
     account: "utente dell'agente sul PC PC-RAGIONERIA-02", // allow-italian: fixture data, shown as written
     every: 'quando serve, dalle 07:00 alle 19:00', // allow-italian: fixture data, shown as written
     gist: { reads: "fatture registrate, fornitori, impegni e determine", writes: "liquidazioni e mandati di pagamento" }, // allow-italian: fixture data, shown as written
@@ -82,15 +82,15 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
       { what: 'Prepara il mandato di pagamento di una fattura o di un rimborso', confirmedBy: 'cn-ragioneria' }, // allow-italian: fixture data, shown as written
     ],
     lastRead: at('11-06', '10:28'),
-    test: ['Trova acceso il PC PC-RAGIONERIA-02', "Apre TeamSystem con l'utenza dell'agente", "Legge la registrazione di una fattura d'esempio", 'Chiude TeamSystem senza salvare'], // allow-italian: fixture data, shown as written
+    test: ['Trova acceso il PC PC-RAGIONERIA-02', "Apre PersonalePro con l'utenza dell'agente", "Legge la registrazione di una fattura d'esempio", 'Chiude PersonalePro senza salvare'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-28', '14:20'), who: 'cn-dg', kind: 'connect', what: "Ha installato l'agente sul PC della Ragioneria e collegato TeamSystem" }, // allow-italian: fixture data, shown as written
+      { at: at('10-28', '14:20'), who: 'cn-dg', kind: 'connect', what: "Ha installato l'agente sul PC della Ragioneria e collegato PersonalePro" }, // allow-italian: fixture data, shown as written
       { at: at('11-05', '08:05'), who: 'cn-ragioneria', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
-    id: 'publisys', name: 'Publisys', sub: 'paghe e cedolini', monogram: 'U', color: '#be185d', group: 'staff', flowName: 'Publisys', link: 'file', // allow-italian: fixture data, shown as written
-    how: "File: il PC del Personale ha un sistema troppo vecchio per l'agente, quindi Publisys deposita contratti, visite e cedolini in una cartella condivisa e Topics li legge da lì.", // allow-italian: fixture data, shown as written
+    id: 'publisys', name: 'PaghePro', sub: 'paghe e cedolini', monogram: 'U', color: '#be185d', group: 'staff', flowName: 'PaghePro', link: 'file', // allow-italian: fixture data, shown as written
+    how: "File: il PC del Personale ha un sistema troppo vecchio per l'agente, quindi PaghePro deposita contratti, visite e cedolini in una cartella condivisa e Topics li legge da lì.", // allow-italian: fixture data, shown as written
     account: 'cartella condivisa del Personale, sola lettura', // allow-italian: fixture data, shown as written
     every: 'ogni mattina alle 07:00', // allow-italian: fixture data, shown as written
     gist: { reads: "contratti a termine, visite, certificati e cedolini" }, // allow-italian: fixture data, shown as written
@@ -108,7 +108,7 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
     ],
   },
   {
-    id: 'palegal', name: 'PA Legal', sub: 'contenzioso', monogram: 'L', color: '#7c3aed', group: 'office', flowName: 'PA Legal', link: 'browser', // allow-italian: fixture data, shown as written
+    id: 'palegal', name: 'LegalePro', sub: 'contenzioso', monogram: 'L', color: '#7c3aed', group: 'office', flowName: 'LegalePro', link: 'browser', // allow-italian: fixture data, shown as written
     how: 'Robot nel browser sul server di Topics: apre la scheda di un ricorso e ne legge udienze ed esiti. Non scrive.', // allow-italian: fixture data, shown as written
     account: 'utente di sola lettura del Legale', // allow-italian: fixture data, shown as written
     every: 'ogni mattina alle 07:30 e su richiesta', // allow-italian: fixture data, shown as written
@@ -120,14 +120,14 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
     ],
     writes: [],
     lastRead: at('11-06', '07:30'),
-    test: ['Apre PA Legal', "Entra con l'utente di sola lettura", 'Legge i ricorsi aperti con la prossima udienza', 'Esce senza modificare niente'], // allow-italian: fixture data, shown as written
+    test: ['Apre LegalePro', "Entra con l'utente di sola lettura", 'Legge i ricorsi aperti con la prossima udienza', 'Esce senza modificare niente'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-29', '11:30'), who: 'cn-dg', kind: 'connect', what: "Ha collegato PA Legal con l'utente di sola lettura" }, // allow-italian: fixture data, shown as written
+      { at: at('10-29', '11:30'), who: 'cn-dg', kind: 'connect', what: "Ha collegato LegalePro con l'utente di sola lettura" }, // allow-italian: fixture data, shown as written
       { at: at('11-06', '07:30'), who: 'program:palegal', kind: 'read', what: 'Giro del mattino: nessuna udienza nuova' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
-    id: 'traspare', name: 'Traspare', sub: 'gare telematiche', monogram: 'G', color: '#0369a1', group: 'tenders', flowName: 'Traspare', link: 'browser', // allow-italian: fixture data, shown as written
+    id: 'traspare', name: 'GarePro', sub: 'gare telematiche', monogram: 'G', color: '#0369a1', group: 'tenders', flowName: 'GarePro', link: 'browser', // allow-italian: fixture data, shown as written
     how: "Robot nel browser: entra nella piattaforma con l'utenza del Consorzio, legge le procedure e scarica i documenti. Non carica mai un atto di gara.", // allow-italian: fixture data, shown as written
     account: 'utenza del Legale e gare sulla piattaforma', // allow-italian: fixture data, shown as written
     every: 'ogni mattina alle 07:45 e su richiesta', // allow-italian: fixture data, shown as written
@@ -141,12 +141,12 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
     lastRead: at('11-06', '07:45'),
     test: ['Apre la piattaforma di gara', "Entra con l'utenza del Consorzio", 'Legge le procedure in corso', 'Esce senza scaricare niente'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-29', '12:00'), who: 'cn-dg', kind: 'connect', what: "Ha collegato Traspare con l'utenza del Consorzio" }, // allow-italian: fixture data, shown as written
+      { at: at('10-29', '12:00'), who: 'cn-dg', kind: 'connect', what: "Ha collegato GarePro con l'utenza del Consorzio" }, // allow-italian: fixture data, shown as written
       { at: at('11-06', '07:45'), who: 'program:traspare', kind: 'read', what: 'Giro del mattino: 2 procedure in corso, nessuna scadenza nei prossimi 3 giorni' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
-    id: 'qgis', name: 'QGIS', sub: 'mappe, particelle e reticolo dei canali', monogram: 'Q', color: '#15803d', group: 'territory', flowName: 'QGIS', link: 'api', // allow-italian: fixture data, shown as written
+    id: 'qgis', name: 'MappePro', sub: 'mappe, particelle e reticolo dei canali', monogram: 'M', color: '#15803d', group: 'territory', flowName: 'MappePro', link: 'api', // allow-italian: fixture data, shown as written
     how: "MCP open source sul PC del Tecnico: risponde con foglio, particella e canale più vicino. Sola lettura.", // allow-italian: fixture data, shown as written
     account: 'PC-TECNICO-04, progetto del comprensorio, sola lettura', // allow-italian: fixture data, shown as written
     every: 'quando un flusso lo chiede', // allow-italian: fixture data, shown as written
@@ -157,14 +157,14 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
     ],
     writes: [],
     lastRead: at('11-06', '10:20'),
-    test: ['Raggiunge il PC-TECNICO-04', 'Apre il progetto del comprensorio', 'Cerca una particella di Castel San Giorgio e il canale più vicino', 'Controlla di non poter salvare il progetto'], // allow-italian: fixture data, shown as written
+    test: ['Raggiunge il PC-TECNICO-04', 'Apre il progetto del comprensorio', 'Cerca una particella di Castel Prova e il canale più vicino', 'Controlla di non poter salvare il progetto'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-30', '10:40'), who: 'cn-dg', kind: 'connect', what: 'Ha collegato QGIS sul PC del Tecnico' }, // allow-italian: fixture data, shown as written
+      { at: at('10-30', '10:40'), who: 'cn-dg', kind: 'connect', what: 'Ha collegato il programma delle mappe sul PC del Tecnico' }, // allow-italian: fixture data, shown as written
       { at: at('11-05', '16:10'), who: 'cn-tecnico', kind: 'use', what: 'Ha guardato sulla mappa il tracciato di una richiesta di concessione' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
-    id: 'autocad', name: 'AutoCAD', sub: 'tavole tecniche in DWG', monogram: 'A', color: '#475569', group: 'territory', flowName: 'AutoCAD', link: 'file', // allow-italian: fixture data, shown as written
+    id: 'autocad', name: 'DisegnoPro', sub: 'tavole tecniche in DWG', monogram: 'A', color: '#475569', group: 'territory', flowName: 'DisegnoPro', link: 'file', // allow-italian: fixture data, shown as written
     how: 'File: Topics legge i DWG dalla cartella tavole del Tecnico, senza aprire il programma.', // allow-italian: fixture data, shown as written
     account: 'cartella tavole del Tecnico su PC-TECNICO-04, sola lettura', // allow-italian: fixture data, shown as written
     every: 'ogni 30 minuti', // allow-italian: fixture data, shown as written
@@ -203,7 +203,7 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
     ],
   },
   {
-    id: 'pec-aruba', name: 'PEC Aruba', sub: 'la casella PEC del protocollo', monogram: 'P', color: '#2563eb', group: 'office', flowName: 'PEC Aruba', link: 'mailbox', // allow-italian: fixture data, shown as written
+    id: 'pec-aruba', name: 'PEC il gestore', sub: 'la casella PEC del protocollo', monogram: 'P', color: '#2563eb', group: 'office', flowName: 'PEC il gestore', link: 'mailbox', // allow-italian: fixture data, shown as written
     how: 'Legge la casella; ogni PEC che esce dal Consorzio la prepara Topics e la invia una persona, con la ricevuta di consegna.', // allow-italian: fixture data, shown as written
     account: 'protocollo@pec.pontesempio.example', // allow-italian: fixture data, shown as written
     every: 'ogni 2 minuti', // allow-italian: fixture data, shown as written
@@ -227,7 +227,7 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
   {
     id: 'send', name: 'SEND', sub: 'notifiche a valore legale', monogram: 'S', color: '#0e7490', group: 'public', flowName: 'SEND', link: 'public', // allow-italian: fixture data, shown as written
     how: "Servizi della piattaforma, con le credenziali dell'ente: Topics prepara la notifica e la invia solo dopo la firma della direzione, poi legge l'esito.", // allow-italian: fixture data, shown as written
-    account: "credenziali dell'ente mittente, adottate a maggio 2026", // allow-italian: fixture data, shown as written
+    account: "credenziali dell'ente mittente, adottate a marzo 2026", // allow-italian: fixture data, shown as written
     every: 'a ogni notifica firmata', // allow-italian: fixture data, shown as written
     external: 'sistema pubblico nazionale', // allow-italian: fixture data, shown as written
     gist: { reads: "stato e perfezionamento delle notifiche", writes: "notifiche firmate di verbali e provvedimenti" }, // allow-italian: fixture data, shown as written
@@ -239,7 +239,7 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
       { what: 'Invia la notifica firmata di un verbale o di un provvedimento', confirmedBy: 'cn-dg' }, // allow-italian: fixture data, shown as written
     ],
     lastRead: at('11-05', '16:45'),
-    source: { label: 'pontesempio.example, notizie', url: 'https://www.pontesempio.example/2026/05/il-consorzio-adotta-send-per-le-notifiche-a-valore-legale/' }, // allow-italian: fixture data, shown as written
+    source: { label: 'pontesempio.example, notizie', url: 'https://www.pontesempio.example/notizie/esempio-2/' }, // allow-italian: fixture data, shown as written
     test: ['Raggiunge la piattaforma', "Controlla le credenziali dell'ente", "Legge lo stato dell'ultima notifica", 'Non invia niente: la prova non manda notifiche'], // allow-italian: fixture data, shown as written
     history: [
       { at: at('10-29', '15:00'), who: 'cn-dg', kind: 'connect', what: "Ha caricato le credenziali dell'ente mittente" }, // allow-italian: fixture data, shown as written

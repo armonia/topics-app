@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { DEFAULT_CLOSE_PHRASES } from "../../shared/close-phrase";
 import { createCloseStates, type CloseStates } from "../close-state/service";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { callCancelPrWait, callWaitForPr } from "../mcp/board-tools";
 import { callDeclareCloseState } from "../mcp/close-state-tools";
 import { createPrWaits, type PrSnapshot } from "../pr-waits/service";

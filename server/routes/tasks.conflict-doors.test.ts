@@ -20,9 +20,9 @@ import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
 import { nodeRunDelivery } from "../services/node-run-head";
 import { MAX_AUTO_BOUNCES, RED_BOUNCE_NOTE } from "../services/red-bounce";
 import { MAX_ROUNDS } from "../services/bounce-rounds";
-import { deliveryPointer } from "../services/own-commits";
+import { deliveryPointer } from "../../scripts/lib/git/own-commits";
 import { strayBranches } from "../services/stray-branches";
-import { defaultRunGit as runGit } from "../services/own-commits";
+import { defaultRunGit as runGit } from "../../scripts/lib/git/own-commits";
 
 afterAll(dropRepos);
 
@@ -307,7 +307,7 @@ describe("the cap of send backs, met on a conflict", () => {
     /** The route tests' schema is reduced: the reconciler's two tables come from their migrations. */
     const switchOn = (card: ReturnType<typeof atTheDoor>) => {
       for (const file of ["20261223100000-reconciler.sql", "20261224200000-reconciler-review.sql"]) {
-        card.db.run(readFileSync(join(import.meta.dir, "../db/migrations", file), "utf8"));
+        card.db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations", file), "utf8"));
       }
       card.db.run("INSERT INTO reconciler_boards (project_id, mode, updated_at) VALUES ('pX', 'on', 0)");
     };

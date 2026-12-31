@@ -159,7 +159,7 @@ describe("createBranchPartialMessage — branch allocation", () => {
     expect(thread.map(m => m.id)).toEqual(["al-u1", partial.id]);
     expect(thread[1].siblingCount).toBe(2);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 });

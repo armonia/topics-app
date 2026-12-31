@@ -1,5 +1,5 @@
 import type { AppContext } from "../types";
-import { registerFleetScriptSource } from "../lib/fleet-usage";
+import { registerFleetScriptSource } from "../../scripts/lib/usage/fleet-usage";
 import { listSessionCliPids } from "../providers/session-pids";
 import { type FileTail } from "../lib/file-tail";
 import { type UnresolvedReason } from "../lib/command-redirect";

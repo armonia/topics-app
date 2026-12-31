@@ -1,4 +1,4 @@
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import type { Database } from "bun:sqlite";
 import type { FileNode } from "../../shared/file-tree";
 import { loadNativeModule, nativeModuleLoadError } from "./native-addon";

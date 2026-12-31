@@ -3,7 +3,7 @@
  * and the samples the cures read.
  */
 import { Database } from "bun:sqlite";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { createTaskService } from "./tasks";
 import { createCures } from "./topics-check-cures";
 import { DEFAULT_THRESHOLDS, type Sample, type StuckCard } from "./topics-check";

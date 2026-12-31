@@ -37,7 +37,7 @@ beforeAll(async () => {
   // and the mute test only needs the window to be finite. Four ack windows x 1.5 s saved.
   setEnv("TOPICS_AI_BRIDGE_ATTACH_ACK_MS", "1500");
   setEnv("TOPICS_AI_BRIDGE_STALL_TICK_MS", "250");
-  const { __resetAiBridgeClientForTests } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "reattach-final-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });
@@ -55,7 +55,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try { const { getProvider } = await import("../../server/providers"); (getProvider("claude-code") as { stop?: () => void } | undefined)?.stop?.(); } catch { /* gone */ }
-  const { __resetAiBridgeClientForTests } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   // The daemon this file started, by its own socket path: nothing else has it.
   const found = Bun.spawnSync(["pgrep", "-f", join(tempDir, "ai-bridge.sock")]).stdout.toString().trim();
@@ -81,7 +81,7 @@ async function bench(name: string) {
   }
   const { createTopicsRouter } = await import("../../server/routes/topics");
   const { registerProvider, removeProvider } = await import("../../server/providers");
-  const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
   for (const f of ["finish-turn", "got-delayed", "bg-done", "woken-done", "fx-done", "lt-done", "w1-finish", "bg2-done", "w2-finish", "tail-mb"]) rmSync(join(tempDir, f), { force: true });
   const ctx = await createTestAppContext();
   const frames: Array<{ type?: string }> = [];
@@ -186,7 +186,7 @@ describe("a turn that ended while the server was away is written whole at the ne
     b.shutdown();
     // Order, not duration: the turn must still be in flight when the boot replays it, so `finish()` waits
     // for the attach replay to come back (same hook the mute test uses), instead of a fixed second.
-    const { getAiBridgeClient } = await import("../../server/lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const replayClient = getAiBridgeClient() as unknown as { attach: (id: string, from: number) => Promise<unknown> };
     const realAttach = replayClient.attach.bind(replayClient);
     let replayDone = false;
@@ -397,7 +397,7 @@ describe("a turn that ended while the server was away is written whole at the ne
     b.shutdown(finish);
     await waitFor("the store's tail", () => existsSync(join(tempDir, "lt-done")) && has(b.store(), '"result":"LT-WAKE.'), 60_000);
     b.bootProvider();
-    const { getAiBridgeClient } = await import("../../server/lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const client = getAiBridgeClient() as unknown as { attach: (id: string, from: number) => Promise<unknown> };
     const attach = client.attach.bind(client);
     let replayDone = 0;

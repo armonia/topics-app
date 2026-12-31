@@ -12,9 +12,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { landingFiles, referencedByTheJudge } from "./landing-files";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import { classifyDelivery } from "./auto-land";
-import { RESIDUE_SUBJECT } from "./worktree-residue";
+import { RESIDUE_SUBJECT } from "../../scripts/lib/git/worktree-residue";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { slackMs } from "../../tests/helpers/time-slack";
 

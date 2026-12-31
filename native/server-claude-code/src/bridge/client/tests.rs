@@ -330,8 +330,8 @@ fn the_watchdog_takes_our_stalls_off_the_silence() {
 
 #[test]
 fn the_daemon_is_launched_with_our_own_executable() {
-    let checkout = ai_bridge_daemon_launch("/repo/server/lib", "/bin/bun", |p| p == "/repo/server/ai-bridge.mjs");
-    assert_eq!(checkout, Launch { cmd: "/bin/bun".into(), args: vec!["/repo/server/ai-bridge.mjs".into()] });
+    let checkout = ai_bridge_daemon_launch("/repo/server/lib", "/bin/bun", |p| p == "/repo/runtime/bridges/ai-bridge.mjs");
+    assert_eq!(checkout, Launch { cmd: "/bin/bun".into(), args: vec!["/repo/runtime/bridges/ai-bridge.mjs".into()] });
     let bundled = ai_bridge_daemon_launch("/$bunfs/root", "/app/topics-server", |_| false);
     assert_eq!(bundled, Launch { cmd: "/app/topics-server".into(), args: vec![AI_BRIDGE_DAEMON_FLAG.into()] });
 }

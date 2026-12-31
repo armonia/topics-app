@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "os";
 import { join } from "path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
-import { runGit } from "../lib/run-git";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { discardWorktree } from "../lib/worktree-discard";
 import { createNodeProver, createWorktreeLending, type NodeProofDeps, type NodeProofOptions } from "./node-delivery-proof";
 import { scratchDir, sweepScratch } from "./worktree-scratch";

@@ -23,7 +23,7 @@
 import { existsSync, readFileSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
-import { runBounded } from "../lib/bounded-spawn";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
 import { readIdentity, registryHome } from "../agents/registry";
 import { readJson as readJsonFile, safeWrite } from "../agents/config-files";
 import { assemblePersona } from "../agents/persona";

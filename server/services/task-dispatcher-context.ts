@@ -4,7 +4,7 @@
  * function owned by another without importing it (the parts call each other in
  * both directions). It is filled once, in order, by createTaskDispatcher.
  */
-import { type SessionUsage } from "./transcript-usage";
+import { type SessionUsage } from "../../scripts/lib/usage/transcript-usage";
 import { type SessionLedger } from "./task-dispatcher-spend-cap";
 import { type NodeSlot } from "./task-dispatcher-remote-node";
 import type { createDispatcherCore } from "./task-dispatcher-core";

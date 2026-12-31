@@ -12,8 +12,8 @@
  * Qui dentro non si importa niente del progetto. Solo `Bun` e `process`, che il
  * runtime ha gia' globali.
  */
-import { SPAWN_TIMEOUT, spawnBounded } from "./bounded-spawn";
-import { recordServerSpawn } from "./spawn-metrics";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
+import { recordServerSpawn } from "../../scripts/lib/bridge/spawn-metrics";
 
 // Cached process table (ppid → child pids). ONE `ps` snapshot replaces the old
 // recursive `pgrep -P` storm, which spawned one process per tree node, per

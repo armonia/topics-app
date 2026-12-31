@@ -1,4 +1,4 @@
-//! The one HTTP call the bridge tools make (`server/mcp/topics-http.ts`).
+//! The one HTTP call the bridge tools make (`scripts/lib/topics-http.ts`).
 
 use std::path::Path;
 use std::time::Duration;

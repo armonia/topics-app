@@ -8,8 +8,8 @@ use super::*;
 use crate::resume::open_questions::close_questions_answered_by;
 
 const REAL_REPORT: &str = "**Esito:** 7 minuti attivi.\n\nNon chiuderla: aspetta il sì sulla prossima mossa.\n\nProssima mossa (cura, da decidere): correggo i 15 e2e in una PR? (consigliata: sì)";
-const MIGRATION: &str = include_str!("../../../../../server/db/migrations/20261217105259-open-questions.sql");
-const ON_CARDS: &str = include_str!("../../../../../server/db/migrations/20261229123029-open-questions-on-cards.sql");
+const MIGRATION: &str = include_str!("../../../../../runtime/db/migrations/20261217105259-open-questions.sql");
+const ON_CARDS: &str = include_str!("../../../../../runtime/db/migrations/20261229123029-open-questions-on-cards.sql");
 const LATER_MS: i64 = 4_000_000_000_000;
 
 struct NoPictures;

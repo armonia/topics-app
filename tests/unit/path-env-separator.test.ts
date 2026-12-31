@@ -23,14 +23,14 @@
 import { describe, expect, it } from "bun:test";
 
 /** Re-import `path-env` with `process.platform` simulated, then restore it. */
-async function withPlatform<T>(platform: string, fn: (m: typeof import("../../server/utils/path-env")) => T): Promise<T> {
+async function withPlatform<T>(platform: string, fn: (m: typeof import("../../scripts/lib/path-env")) => T): Promise<T> {
   const original = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { value: platform, configurable: true });
   try {
     // A different query string bypasses the module cache: the separator and the
     // list are constants computed at import time, so an already-loaded module
     // would carry the previous platform with it.
-    const mod = await import(`../../server/utils/path-env?platform=${platform}-${Math.random()}`);
+    const mod = await import(`../../scripts/lib/path-env?platform=${platform}-${Math.random()}`);
     return fn(mod);
   } finally {
     Object.defineProperty(process, "platform", original);

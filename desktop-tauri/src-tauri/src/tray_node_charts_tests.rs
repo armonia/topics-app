@@ -220,7 +220,7 @@ fn tray_nodes_v2_fixture_images() {
     std::fs::create_dir_all(&dir).unwrap();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
     let board = r#"{"machines":[
- {"id":"local","name":"MacBook Pro di Attilio","state":"sotto sforzo","level":1,"lines":["CPU intasata: troppi lavori aspettano il loro turno"],"metrics":[{"key":"cpu","pct":61,"level":2,"note":"lavori in coda"},{"key":"gpu","pct":87,"level":2,"note":"picco 24 h 87%"},{"key":"mem","pct":57,"level":1,"note":"swap 5,5/7 GB"},{"key":"disk","pct":94,"level":2,"note":"57,3 GB liberi"}]},
+ {"id":"local","name":"Portatile di esempio","state":"sotto sforzo","level":1,"lines":["CPU intasata: troppi lavori aspettano il loro turno"],"metrics":[{"key":"cpu","pct":61,"level":2,"note":"lavori in coda"},{"key":"gpu","pct":87,"level":2,"note":"picco 24 h 87%"},{"key":"mem","pct":57,"level":1,"note":"swap 5,5/7 GB"},{"key":"disk","pct":94,"level":2,"note":"57,3 GB liberi"}]},
  {"id":"hetzner","name":"Server Hetzner","state":"lavora","level":0,"lines":["srv-fixed"],"metrics":[{"key":"cpu","pct":25,"level":0,"note":"4,0 di 16 core"},{"key":"mem","pct":23,"level":0,"note":"adesso"},{"key":"disk","pct":20,"level":0,"note":"230 GB liberi"},{"key":"spend","name":"Spesa","value":"8,44/60 €","level":0,"note":"server a consumo questo mese, tetto 60 €"}]},
  {"id":"pc","name":"PC Windows","state":"lavora","level":0,"lines":["Collegato al Mac (4 connessioni)"],"metrics":[{"key":"cpu","pct":6,"level":0,"note":"adesso"},{"key":"mem","pct":24,"level":0,"note":"adesso"},{"key":"disk","pct":98,"level":2,"note":"20,0 GB liberi"}]}]}"#;
     // year, month and day of month of `now`, to give the spend days of this month

@@ -31,9 +31,9 @@
  */
 import { existsSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import type { RelocateAction, RelocateCheckPayload, RelocateRefusal, RelocateResultPayload, RelocateWarning } from "../../shared/worktree-plan";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { canonicalProjectFor } from "./project-path-resolver";
 import { canonicalPath, listRepoWorktrees, worktreeAdminDir, writeOwnerMarker, type ListedWorktree } from "./worktree-owner";
 import { indexListedWorktrees, nameForAdopted, quarantineGhostFolder, type KnownProject } from "./worktree-root-gc";

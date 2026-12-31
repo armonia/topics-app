@@ -3,7 +3,7 @@
  * Null while nothing is configured, so a fresh install adds no tool schema
  * to any session.
  */
-import { readDaemonToken } from "../topics-http";
+import { readDaemonToken } from "../../../scripts/lib/topics-http";
 import { readGatewaySettings } from "./config";
 
 export interface GatewayServerSpec {

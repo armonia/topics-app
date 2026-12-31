@@ -25,7 +25,7 @@ const savedEnv: Record<string, string | undefined> = {};
 function setEnv(k: string, v: string) { savedEnv[k] = process.env[k]; process.env[k] = v; }
 
 beforeAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "command-answer-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });
@@ -44,7 +44,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await stopOwnAiBridges();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* never opened */ }
   for (const [k, v] of Object.entries(savedEnv)) {
@@ -72,7 +72,7 @@ function recorder() {
 
 describe.skipIf(process.platform === "win32")("a command's answer from a real CLI child (replayed lines)", () => {
   test("/compact on an empty session, /output-style and an ordinary message", async () => {
-    const { initDatabase, getDatabase } = await import("../db");
+    const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
     initDatabase(REPO_ROOT);
     const now = new Date().toISOString();
     getDatabase().prepare(

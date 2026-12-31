@@ -74,7 +74,7 @@ fn create_private_dir(dir: &Path) -> io::Result<()> {
 }
 
 /// Temp next to the file, then rename: a reader sees the old file or the new one
-/// (`server/lib/atomic-write.ts`, same temp name, mode 0600 before the rename).
+/// (`scripts/lib/state/atomic-write.ts`, same temp name, mode 0600 before the rename).
 fn write_private_file(path: &Path, data: &[u8]) -> io::Result<()> {
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)

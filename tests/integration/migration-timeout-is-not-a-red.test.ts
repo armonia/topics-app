@@ -33,7 +33,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const SQL = readFileSync(
-  resolve(import.meta.dir, "../../server/db/migrations/20260818120000-timeout-is-not-a-red.sql"),
+  resolve(import.meta.dir, "../../runtime/db/migrations/20260818120000-timeout-is-not-a-red.sql"),
   "utf8",
 );
 

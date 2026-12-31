@@ -36,7 +36,7 @@
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { writeFileAtomic } from "../lib/atomic-write";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 import { AGENT_COST_CEILING_MEM_GB } from "../../shared/board";
 import { CLI_AGENT_PEAK_GB } from "./dispatch-capacity";
 

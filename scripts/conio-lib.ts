@@ -10,7 +10,7 @@
  *
  * ── QUESTO CODICE NON CONCEDE NIENTE ────────────────────────────────────────
  * Firmare non è autorizzare. Il gettone che esce di qui viene RIVERIFICATO
- * dall'installazione con la chiave pubblica (`server/lib/licenza.ts`), che resta
+ * dall'installazione con la chiave pubblica (`scripts/lib/licenza.ts`), che resta
  * l'unica porta di ciò che è concesso. Se questo modulo sbaglia — carico storto,
  * installazione sbagliata, scadenza nel passato — il cliente finisce sul piano
  * gratuito con un motivo leggibile, non su un piano che non ha pagato.
@@ -24,7 +24,7 @@
  */
 import { createPrivateKey, sign, type KeyObject } from "node:crypto";
 
-/** Same shape as `NODE_LABEL` in `server/lib/licenza.ts`: the two files do not
+/** Same shape as `NODE_LABEL` in `scripts/lib/licenza.ts`: the two files do not
  *  import each other on purpose, and a test keeps them in agreement. */
 const NODE_LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 

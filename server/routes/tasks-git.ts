@@ -1,9 +1,9 @@
 /**
  * Bounded git helpers of the tasks routes: the capture runner and the files a task's own commits touched.
  */
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
-import { listOwnCommits, mergeNameStatus } from "../services/own-commits";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
+import { listOwnCommits, mergeNameStatus } from "../../scripts/lib/git/own-commits";
 import { type TaskFile } from "../../shared/task-labels";
 
 /**

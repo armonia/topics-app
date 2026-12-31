@@ -13,7 +13,7 @@ import { describe, expect, it } from "bun:test";
 import { mkdtempSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { envDataDir, stateDirTarget } from "../../server/lib/data-dir";
+import { envDataDir, stateDirTarget } from "../../scripts/lib/state/data-dir";
 import { releaseDeployArgv } from "../../server/lib/release-deploy";
 
 describe("TOPICS_STATE_ROOT", () => {

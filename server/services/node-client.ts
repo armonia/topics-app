@@ -23,7 +23,7 @@ import type { NodeAnswerOutcome } from "./node-questions";
 import type { ProvidersSnapshot } from "../../shared/types";
 import { CLAUDE_CODING_PROVIDERS } from "../../shared/task-coding-models";
 import { stripCtrl } from "../lib/strip-ctrl";
-import { getPrimaryRole, reportStaleAnswer } from "../lib/primary-role";
+import { getPrimaryRole, reportStaleAnswer } from "../../scripts/lib/db/primary-role";
 import { noteNodeAnswer } from "../lib/primary-boot-hold";
 import type { WorktreePlanEntryPayload } from "../../shared/worktree-plan";
 import type { WorktreePolicy, WorktreeSummary } from "../../shared/worktree-summary";

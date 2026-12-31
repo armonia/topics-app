@@ -56,7 +56,7 @@
  *   bun run scripts/check-bloat.ts --max-lines=200      -> 1
  *   bun run scripts/check-bloat.ts --max-lines=999999   -> 0
  */
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { lstatSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { loadBaseline, loadBaselineAtRef, makeBaseLines, type Baseline, type BaselineEntry } from "./bloat-baseline-io";
@@ -570,6 +570,8 @@ function main(): void {
   for (const p of paths) {
     let src: string;
     try {
+      // A link is a pointer to a tracked file that is measured at its own path.
+      if (lstatSync(join(opts.root, p)).isSymbolicLink()) continue;
       src = readFileSync(join(opts.root, p), "utf8");
     } catch {
       continue; // deleted between `git ls-files` and now

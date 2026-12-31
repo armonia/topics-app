@@ -189,7 +189,7 @@ dagli argomenti di `age`. Un file di identità leggibile dal gruppo o da altri
 SHALL essere rifiutato. I percorsi di default fuori dal Mac SHALL essere generici e
 configurabili, mai il percorso di una persona.
 
-MISURA: `bun test server/lib/secret-store.test.ts` verde.
+MISURA: `bun test scripts/lib/auth/secret-store.test.ts` verde.
 
 #### Scenario: nome fuori elenco
 - **GIVEN** un elenco consentito che non contiene `X`
@@ -233,7 +233,7 @@ MISURA: `bun test server/lib/primary-switch.test.ts server/lib/primary-switch-re
 
 `bun scripts/replica-doctor.ts` SHALL read the replica of the database (its newest generation, snapshots and WAL segments) and the service log, and SHALL exit 1 when the continuous copy has stopped even though snapshots still arrive, naming the cause it recognises. A generation that stores encrypted segments SHALL NOT be judged broken for being encrypted: `lz4: bad magic number` on an encrypted generation SHALL be reported as a service that cannot decrypt its own replica (no age identity in the configuration it loaded). A healthy replica SHALL exit 0. The command SHALL only read: it never writes to the replica nor to the live database.
 
-MISURA: `bun test server/lib/replica-health.test.ts` green.
+MISURA: `bun test scripts/lib/replica-health.test.ts` green.
 
 #### Scenario: encrypted generation, service without identity
 - **GIVEN** a generation whose segments start with the age header and a log repeating `cannot determine replica position: lz4: bad magic number`

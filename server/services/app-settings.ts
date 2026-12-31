@@ -20,7 +20,7 @@
  * all-null row that failed from one that was never touched.
  */
 
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { normalizePreJobAwakeMinutes } from "./power-schedule";
 import { warnDeprecatedEnv } from "../lib/env-alias";
 import { SUBAGENT_MODELS } from "../lib/subagent-launch";

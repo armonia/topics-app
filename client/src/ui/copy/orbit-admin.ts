@@ -1,7 +1,7 @@
 /**
- * ORBIT edition: «Programmi», «Squadra» (people, agents, permissions) and «Impostazioni». (allow-italian: quotes the Italian interface)
+ * VERDEA edition: «Programmi», «Squadra» (people, agents, permissions) and «Impostazioni». (allow-italian: quotes the Italian interface)
  * Values in `i18n-ui-orbit-admin-it.ts` and `i18n-ui-orbit-admin-en.ts`; only product words,
- * the words of ORBIT's work arrive with the data.
+ * the words of VERDEA's work arrive with the data.
  */
 export type OrbitProgramLinkWord = 'api' | 'file' | 'screen' | 'browser' | 'mailbox' | 'public';
 export type OrbitProgramGroupWord = 'territory' | 'staff' | 'office' | 'tenders' | 'public';

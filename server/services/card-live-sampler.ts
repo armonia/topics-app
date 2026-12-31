@@ -8,7 +8,7 @@
  * in the ledger: an UPPER bound of the measuring cost, since anything else the
  * event loop ran during the await is counted with it.
  */
-import { lastFleetTable } from "../lib/fleet-usage";
+import { lastFleetTable } from "../../scripts/lib/usage/fleet-usage";
 import type { CardLiveWeights } from "../lib/card-live-weight";
 import type { SessionConsumptionService } from "./session-consumption";
 

@@ -12,8 +12,8 @@
  */
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeFileAtomic } from "../lib/atomic-write";
-import { resolveStateDir } from "../lib/data-dir";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
+import { resolveStateDir } from "../../scripts/lib/state/data-dir";
 import { RUNTIME_STATE_FOLDER, runtimeStatePath } from "../lib/runtime-state";
 import { validateDirectEndpoint, type DirectEndpointConfig } from "../../shared/direct-endpoints";
 

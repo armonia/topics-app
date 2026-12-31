@@ -1,8 +1,8 @@
 /**
  * Fixture of ch01: the channels of the example organization, where its work
- * comes from and where it goes out. True: PEC is Aruba, mail and Teams are
- * Microsoft 365, the Consorzio adopted SEND in 05/2026 and has the site
- * pontesempio.example (DATI-VERI.md). Example: the state of each connection and
+ * comes from and where it goes out. All invented: PEC has a generic provider, mail and Teams are
+ * Microsoft 365, the Consorzio adopted SEND in 03/2026 and has the site
+ * pontesempio.example. Also example: the state of each connection and
  * the volumes. Volumes are the monthly estimates of the flows each channel
  * starts (`org/flows.ts`), so the overview and this table add up the same;
  * a channel that starts no flow shows no number rather than an invented one.
@@ -66,7 +66,7 @@ export const CHANNEL_VOLUME: Partial<Record<ChannelId, number>> = {
 
 export const CHANNELS: ChannelSeed[] = [
   {
-    id: 'pec', caseChannel: 'pec', name: 'PEC protocollo@', provider: 'Aruba', address: 'protocollo@', // allow-italian: fixture data, shown as written
+    id: 'pec', caseChannel: 'pec', name: 'PEC protocollo@', provider: 'il gestore', address: 'protocollo@', // allow-italian: fixture data, shown as written
     state: 'connected', entra: 'yes', esce: 'yes', flow: 'pec', beforeExit: 'firma del responsabile', // allow-italian: fixture data, shown as written
     policy: 'La PEC vale come raccomandata: ogni messaggio si protocolla e le ricevute si conservano.', // allow-italian: fixture data, shown as written
     rules: [
@@ -138,11 +138,11 @@ export const CHANNELS: ChannelSeed[] = [
 /**
  * One person reached on several channels (the right side of the overview):
  * the same taxpayer by PEC, WhatsApp and the telephone, recognised by tax code
- * and by the number in the Prunes registry. Example, as the case says.
+ * and by the number in the CatastoPro registry. Example, as the case says.
  */
 export const SAME_PERSON = {
   fallbackName: 'Azienda agricola (esempio)', // allow-italian: fixture data, shown as written
-  note: 'Riconosciuta dal codice fiscale e dal numero in anagrafica Prunes. Chi apre la pratica vede tutta la storia, in ordine.', // allow-italian: fixture data, shown as written
+  note: 'Riconosciuta dal codice fiscale e dal numero in anagrafica CatastoPro. Chi apre la pratica vede tutta la storia, in ordine.', // allow-italian: fixture data, shown as written
   items: [
     { channel: 'pec' as const, text: 'PEC dell\'avvocato · ricorso', day: '2026-11-05', caseId: '2418' }, // allow-italian: fixture data, shown as written
     { channel: 'whatsapp' as const, text: 'WhatsApp · «quando passa il turno?»', day: '2026-10-28' }, // allow-italian: fixture data, shown as written

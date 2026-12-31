@@ -24,7 +24,7 @@ function realDb(): Database {
   const db = new Database(":memory:");
   db.run("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT)");
   db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT)");
-  for (const m of MIGRATIONS) db.run(readFileSync(join(ROOT, "server", "db", "migrations", m), "utf8"));
+  for (const m of MIGRATIONS) db.run(readFileSync(join(ROOT, "runtime", "db", "migrations", m), "utf8"));
   db.exec(PROJECT_LINKS_DDL);
   db.run("ALTER TABLE projects ADD COLUMN permission_policy TEXT");
   db.run("ALTER TABLE projects ADD COLUMN permission_rules TEXT");

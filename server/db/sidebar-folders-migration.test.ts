@@ -10,14 +10,14 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectIdForPath } from "../../shared/board-base";
-import { runMigrations } from "../db";
+import { runMigrations } from "../../scripts/lib/db/db";
 
 const MIGRATIONS = join(import.meta.dir, "migrations");
 const FOLDERS = readdirSync(MIGRATIONS).find((f) => f.endsWith("-sidebar-folders.sql"))!;
 const root = mkdtempSync(join(tmpdir(), "folders-migration-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const into = join(root, "base", "server", "db", "migrations");
+const into = join(root, "base", "runtime", "db", "migrations");
 const copy = (keep: (file: string) => boolean) => {
   mkdirSync(into, { recursive: true });
   for (const f of readdirSync(MIGRATIONS)) if (f.endsWith(".sql") && keep(f)) copyFileSync(join(MIGRATIONS, f), join(into, f));

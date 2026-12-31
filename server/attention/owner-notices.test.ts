@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, test } from "bun
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { configureNotificationRegistry, __resetNotificationRegistry } from "../notification-registry";
 import { unseenSnapshot } from "../db/notification-log";
 import { recordSubjectNotice } from "./owner-notices";
@@ -18,7 +18,7 @@ import { configureAttentionStore, getAttention, litSubjectCount, markAttentionSe
 let tmpRoot: string;
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "attn-job-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const real = join(import.meta.dir, "..", "db", "migrations");
   for (const f of readdirSync(real)) if (f.endsWith(".sql")) writeFileSync(join(migDir, f), readFileSync(join(real, f), "utf-8"));

@@ -2,7 +2,7 @@ import { statSync } from "fs";
 import { appendFile as appendFileAsync, readFile as readFileAsync, writeFile as writeFileAsync } from "fs/promises";
 import { homedir } from "os";
 import { join } from "path";
-import { writeFileAtomic } from "../lib/atomic-write";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 import { appendToLogBuffer, flushLogBuffer } from "../lib/log-cursor";
 import { openTail, readTail, shrinkLog } from "../lib/file-tail";
 import { stdoutTargetOf } from "../lib/command-redirect";

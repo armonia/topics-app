@@ -39,7 +39,7 @@ test("the slow message files run in one round with Bun, the one where Rust serve
 test("the merge queue runs the two contracts when server/ or shared/ changed, and builds no other system", () => {
   const job = (name: string) => WORKFLOW.split(/^ {2}(?=[a-z0-9-]+:$)/m).find((part) => part.startsWith(`${name}:`)) ?? "";
   expect(WORKFLOW).toContain("merge_group:\n    types: [checks_requested]");
-  expect(job("scope")).toContain("grep -qE '^(server|shared)/'");
+  expect(job("scope")).toContain("grep -qE '^(server|runtime|shared)/'");
   expect(job("contract")).toContain("needs.scope.outputs.contract != 'false'");
   expect(job("contract")).toContain("part: [with-bun, without-bun]");
   expect(job("build")).toContain("if: github.event_name != 'merge_group'");
@@ -49,5 +49,5 @@ test("the merge queue runs the two contracts when server/ or shared/ changed, an
 test("a pull request on the server's sources starts the workflow the board asks about", () => {
   expect(WORKFLOW).toMatch(/^name: Rust server$/m);
   const paths = JSON.parse(WORKFLOW.match(/^ {2}pull_request:\n(?: {4}#.*\n)* {4}paths: (\[.+\])$/m)![1]!);
-  for (const path of ["native/**", "server-rs/**", "server/db/migrations/**", "tests/contract/**"]) expect(paths).toContain(path);
+  for (const path of ["native/**", "server-rs/**", "runtime/db/migrations/**", "tests/contract/**"]) expect(paths).toContain(path);
 });

@@ -1,5 +1,5 @@
 /**
- * What «Conoscenza» of ORBIT knows besides the fixture: which procedures a (allow-italian: quotes the Italian interface)
+ * What «Conoscenza» of VERDEA knows besides the fixture: which procedures a (allow-italian: quotes the Italian interface)
  * person approved, which ones an agent rewrote on request, which questions
  * were asked. On top of that, the pieces every place of the area shares: the
  * live text of a document (its versions and the state of a procedure), the
@@ -464,7 +464,7 @@ export function suggestionsFor(docId?: string): string[] {
   return [...about, ...all.filter((x) => !about.includes(x))].slice(0, 3).map((x) => x.question);
 }
 
-/** The copy the shared question box and answer read, with ORBIT's words in place of the generic ones. */
+/** The copy the shared question box and answer read, with VERDEA's words in place of the generic ones. */
 export function askCopy(copy: UiCopy, placeholder: string): UiCopy {
   const s = copy.orbitData.knowledge.ask;
   return {

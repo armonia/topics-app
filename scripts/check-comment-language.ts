@@ -55,6 +55,7 @@ const ALLOW = "allow-italian:";
 const ROOTS = [
   "client/src",
   "server",
+  "runtime",
   "shared",
   "scripts",
   "tests",

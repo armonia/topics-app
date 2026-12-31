@@ -17,7 +17,7 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, getDatabase } from "./db";
+import { closeDatabase, getDatabase } from "../scripts/lib/db/db";
 import { createAppContext } from "./utils";
 import { createTopicsRouter } from "./routes/topics";
 import { RESTART_INTERRUPTED_MARKER, runBootPartialSweep } from "./lib/boot-partial-sweep";
@@ -31,7 +31,7 @@ let ctx: AppContext;
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "send-chat-boot-sweep-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "db", "migrations");
   for (const f of readdirSync(realMigDir)) if (f.endsWith(".sql")) writeFileSync(join(migDir, f), readFileSync(join(realMigDir, f), "utf-8"));

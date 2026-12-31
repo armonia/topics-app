@@ -10,7 +10,7 @@ import type { DemoState } from '../../store/state';
 import { FLOW_NAME, mainDeadline, phasesOf, receiptsOf } from './adapters';
 import { daysFromToday, distanceLabel, distanceTone, formatAmount, formatDay, formatShortDay, historyAt, CLOSED } from './format';
 
-const PROGRAMS = ['Halley', 'Prunes', 'QGIS', 'TeamSystem', 'WinWaste', 'SharePoint'];
+const PROGRAMS = ['ProtocolloPro', 'CatastoPro', 'MappePro', 'ContabilePro', 'RifiutiPro', 'SharePoint'];
 
 export function kindOfWho(who: string, copy: UiCopy): SheetHistoryModel['kind'] {
   const w = copy.work.sheet;

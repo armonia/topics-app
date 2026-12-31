@@ -4,7 +4,9 @@ use std::collections::HashMap;
 
 use crate::ports::js_text;
 
-pub const MIGRATIONS_DIR: &str = "server/db/migrations";
+pub const MIGRATIONS_DIR: &str = "runtime/db/migrations";
+/// Where a base or a branch from before the move keeps them: read with [`MIGRATIONS_DIR`].
+pub const LEGACY_MIGRATIONS_DIR: &str = "server/db/migrations";
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Collision {

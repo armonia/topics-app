@@ -27,7 +27,7 @@ import { ClaudeCodeProvider } from "../providers/claude-code";
 import { SidechainTracker } from "../providers/claude/sidechain-tracker";
 import { recordedBackgroundSession, recordedSessionCron } from "../providers/claude/background-work.fixture";
 import { backgroundOfTurn } from "../services/goal-continuation";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { configureAttentionStore, getAttention, resetAttentionStore } from "../attention/store";
 import { topicSubject } from "../../shared/attention";
 import type { StreamHandler } from "../providers/types";

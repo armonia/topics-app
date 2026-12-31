@@ -1,5 +1,5 @@
 /**
- * The levels an admin sets by hand on the permissions page of the ORBIT
+ * The levels an admin sets by hand on the permissions page of the VERDEA
  * edition (slice `orbit.access`): per team or per person (an exception), for
  * a section, for a flow or for one of the four actions. This file holds the
  * shape of the slice and how a hand-set level reaches the permissions the
@@ -49,7 +49,7 @@ export function accessSlice(state: DemoState): AccessSlice {
   return { ...ACCESS_INITIAL, ...((state.slices[ACCESS_SLICE] as Partial<AccessSlice> | undefined) ?? {}) };
 }
 
-/** The team of a person of ORBIT; undefined for a person of the other edition. */
+/** The team of a person of VERDEA; undefined for a person of the other edition. */
 export const teamIdOf = (persona: Persona): OrbitTeamId | undefined => teamIdOfPerson(persona.id);
 
 /** The section level set by hand for a person (their exception first, then their team's), if any. */

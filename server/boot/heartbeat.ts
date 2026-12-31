@@ -21,7 +21,7 @@ import {
 import { realOffloadDeps, sweepOffloadOrphans } from "../lib/offload-orphans";
 import { startDevBundleReload } from "../lib/dev-bundle-reload";
 import { startBundleProbe } from "../lib/bundle-probe";
-import { quietSkip } from "../lib/quiet-mode";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterRouters2 } from "./scope";
 

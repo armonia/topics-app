@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Mailbox adapter for any IMAP folder (a PEC, a hosted mailbox), on imapflow. Run by the inbox round as the command of
-// a mailbox: JSON request on stdin, JSON answer on stdout (see server/mail/inbox/contract.ts). `list` answers once;
+// a mailbox: JSON request on stdin, JSON answer on stdout (see scripts/mail-adapters/lib/contract.ts). `list` answers once;
 // `watch` stays up and writes one `{"changed":true}` line per EXISTS, over IMAP IDLE. Read only: the folder is opened with EXAMINE and headers are fetched with BODY.PEEK.
 //
 // Configuration, from the mailbox's `adapter.env`:
@@ -14,9 +14,9 @@
 import { readFileSync } from "node:fs";
 import { ImapFlow } from "imapflow";
 import { verifyPecEnvelope } from "./pec-verify";
-import { runImapWatch } from "../../server/mail/inbox/imap-watch";
-import { createImapWatchConnector } from "../../server/mail/inbox/imap-watch-connection";
-import { createImapList, IMAP_HEADER_FIELDS, type ImapSession } from "../../server/mail/inbox/imap-adapter";
+import { runImapWatch } from "./lib/imap-watch";
+import { createImapWatchConnector } from "./lib/imap-watch-connection";
+import { createImapList, IMAP_HEADER_FIELDS, type ImapSession } from "./lib/imap-adapter";
 
 const env = (name: string) => process.env[name]?.trim() ?? "";
 function fail(message: string): never {

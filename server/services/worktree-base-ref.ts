@@ -37,8 +37,8 @@
  * defect than a dispatch that does not start.
  */
 
-import { integrationBranch } from "./integration-branch";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { integrationBranch } from "../../scripts/lib/git/integration-branch";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 
 export interface WorktreeBaseRef {
   /** Il ref da passare a `worktreeManager.create({ baseRef })`. */

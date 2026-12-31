@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-const DIR = join(import.meta.dir, "../../server/db/migrations");
+const DIR = join(import.meta.dir, "../../runtime/db/migrations");
 
 /** The project_quota schema as the live database has it: the table, then the additive column. */
 export const PROJECT_QUOTA_SCHEMA =
