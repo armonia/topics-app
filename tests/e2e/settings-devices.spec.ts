@@ -116,7 +116,7 @@ test("SETPAGE-11a: rename, move, revoke with the question, and the revoked keep 
   await expect(page.getByTestId("device-connect-steps")).toBeVisible();
 });
 
-test("SETPAGE-11a: on a phone Revoke is in the row's menu, and asks the same way", async ({ page }) => {
+test("SETPAGE-11e: on a phone Revoke is in the row's menu, and asks the same way", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const state = await stage(page);
   await goToApp(page);
