@@ -1,0 +1,26 @@
+{
+  "chat": {
+    "first_request": 15673,
+    "input_tokens": 2232527,
+    "uncached_tokens": 51128,
+    "prefix_breaks": 0,
+    "start_ms": 114.0,
+    "between_ms": 193.0
+  },
+  "channel": {
+    "first_request": 34857,
+    "input_tokens": 2241678,
+    "uncached_tokens": 64138,
+    "prefix_breaks": 0,
+    "start_ms": 96.0,
+    "between_ms": 232.0
+  },
+  "card": {
+    "first_request": 19927,
+    "input_tokens": 803996,
+    "uncached_tokens": 34990,
+    "prefix_breaks": 0,
+    "start_ms": 6484.0,
+    "between_ms": 136.0
+  }
+}
