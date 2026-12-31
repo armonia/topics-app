@@ -14,6 +14,8 @@ import {
   type ProjectRootContext,
   type ProjectRootSources,
 } from '../lib/projectRoot';
+import { topicList } from '../lib/topicList';
+import type { Topic } from '../types';
 
 const STORAGE_KEY = 'topics-project-roots';
 const MAX_REMEMBERED = 1000;
@@ -63,7 +65,18 @@ export function projectRootOf(path: string): string {
   return resolveProjectRoot(path, getProjectRoots());
 }
 
-/** Same, for a folder that may sit inside a worktree (a terminal's cwd). */
+/**
+ * The project folders the topics work in, each once. The folders first, resolved once
+ * each: this runs at every topic change, and a root per topic was thousands of regex
+ * matches and arrays on a long archive.
+ */
+export function topicRoots(topics: Record<string, Topic>): string[] {
+  const folders = new Set<string>();
+  for (const t of topicList(topics)) if (t.projectPath) folders.add(t.projectPath);
+  return [...new Set(Array.from(folders, projectRootOf))];
+}
+
+/** `projectRootOf` for a folder that may sit inside a worktree (a terminal's cwd). */
 export function projectFolderOf(path: string): string {
   return resolveProjectFolder(path, getProjectRoots());
 }

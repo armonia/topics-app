@@ -45,6 +45,7 @@ import { utilityPanelId, type UtilityPanelType } from '../state/pane/adapters/ut
 import { useProjectFocusStore } from '../state/projectFocus';
 import { onServerHydrated } from '../state/pane/middleware/serverHydrated';
 import { isDetachedWindow } from './windowRole';
+import { REVEAL_LINKED_EVENT } from './revealLinked';
 
 /** Il messaggio dell'unico esito negativo possibile. Uno solo, perché
  *  all'utente la differenza fra «il progetto non si è montato» e «nessuna
@@ -134,6 +135,8 @@ export interface OpenTabOptions {
    * disarma appena qualcosa è partito davvero.
    */
   onRouted?: () => void;
+  /** `false`: this opening repeats one already made, so on a phone it leaves the column where the finger put it (`useRevealLinked`). */
+  reveal?: boolean;
   /** Solo per i test: accorcia il retry di mount della finestra di progetto. */
   retry?: { attempts?: number; intervalMs?: number };
   /** Solo per i test: sostituisce il lettore dei layout di progetto. */
@@ -537,14 +540,11 @@ export function openTabInApp(target: TabTarget, opts?: OpenTabOptions): void {
     emit('topics:tab-opened', { paneId: intentPaneId, dead: true } satisfies TabOpenedDetail);
     opts?.notify?.(message);
   };
-  // I rami che notificano da dentro (il retry di mount) passano di qui.
   const routeOpts: OpenTabOptions = { ...opts, notify: deadEnd };
-  /** Instradato: da qui in poi l'apertura si OSSERVA, non si spera. */
   const routed = () => {
-    // `onRouted` PRIMA dell'ack, e fuori dal `if`: vale anche per i rami che non
-    // hanno un pane id deterministico da osservare (file/diff), che sono proprio
-    // quelli che possono aprire a metà e poi dichiarare il vicolo cieco.
+    // Before the ack and outside the `if`: a file or a diff has no pane id to observe, and can still end dead.
     opts?.onRouted?.();
+    if (opts?.reveal !== false) emit(REVEAL_LINKED_EVENT, undefined);
     if (intentPaneId) cancelAck = scheduleOpenAck(intentPaneId, opts);
   };
 

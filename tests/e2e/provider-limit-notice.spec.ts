@@ -41,7 +41,7 @@ for (const mobile of [false, true]) {
         await page.goto(`/topic/${topicId}`);
         const input = page.getByTestId('chat-message-input');
         await expect(input).toBeVisible();
-        if (mobile) await page.getByRole('treeitem', { name: /Provider limit preview/ }).tap();
+        // On the phone too the link shows its chat: the column steps aside by itself.
         await input.click({ trial: true });
         await expect.poll(() => page.locator('html').evaluate((el) => el.classList.contains('dark'))).toBe(theme === 'dark');
 

@@ -138,18 +138,18 @@ impl Commands {
         }
         let me = self.me.clone();
         let id = process_id.clone();
-        std::thread::spawn(move || {
+        std::thread::Builder::new().name("script-end".into()).spawn(move || {
             let code = child.wait().ok().map(exit_code_of);
             if let Some(commands) = me.upgrade() {
                 commands.script_exited(&id, code);
             }
-        });
+        }).expect("a thread starts");
         Ok(Started { process_id, script_name: o.name, pid, started_at, wake: false })
     }
 
     fn drain(&self, mut stream: impl Read + Send + 'static, id: String, tty: bool) {
         let me = self.me.clone();
-        std::thread::spawn(move || {
+        std::thread::Builder::new().name("script-output".into()).spawn(move || {
             let mut chunk = [0u8; 16 * 1024];
             let mut held = Vec::new();
             loop {
@@ -175,7 +175,7 @@ impl Commands {
                     commands.notify_script_output(state, &id);
                 });
             }
-        });
+        }).expect("a thread starts");
     }
 
     fn script_exited(&self, id: &str, code: Option<i64>) {

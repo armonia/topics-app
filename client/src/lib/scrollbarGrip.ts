@@ -19,12 +19,15 @@ const CLICK_SLOP_PX = 3;
 
 interface Bar { rail: HTMLElement; scroller: HTMLElement; thumb: DOMRect; onThumb: boolean }
 
+// By class name first: the engine keeps that short list between two changes of the page, while a selector walks
+// every node of every open chat, and this is asked at each move of the mouse on the strip.
 const rails = (): HTMLElement[] =>
-  Array.from(document.querySelectorAll<HTMLElement>('[data-sidebar] .scroll-rail[data-overflows]'));
+  Array.from(document.getElementsByClassName('scroll-rail') as HTMLCollectionOf<HTMLElement>)
+    .filter((rail) => rail.matches('[data-sidebar] .scroll-rail[data-overflows]'));
 
 /** The scrollbar at this height, the one of a pinned strip before the column's. */
-function barAt(y: number): Bar | null {
-  for (const rail of rails()) {
+function barAt(y: number, among = rails()): Bar | null {
+  for (const rail of among) {
     const box = rail.getBoundingClientRect();
     const thumb = rail.firstElementChild?.getBoundingClientRect();
     if (!thumb || y < box.top || y > box.bottom) continue;
@@ -106,9 +109,10 @@ export function edgeStripHandlers(startResize: (e: ReactPointerEvent<HTMLElement
     // Two quick pages are not a double click on the edge.
     onDoubleClick: (e: ReactMouseEvent) => { if (!barInMargin(e) && !barAt(e.clientY)?.onThumb) toggleColumn(); },
     onMouseMove: (e: ReactMouseEvent<HTMLElement>) => {
-      const bar = barAt(e.clientY);
+      const all = rails();
+      const bar = barAt(e.clientY, all);
       e.currentTarget.toggleAttribute('data-on-thumb', !!bar?.onThumb);
-      for (const rail of rails()) rail.toggleAttribute('data-hovered', rail === bar?.rail);
+      for (const rail of all) rail.toggleAttribute('data-hovered', rail === bar?.rail);
     },
     onMouseLeave: () => { for (const rail of rails()) rail.removeAttribute('data-hovered'); },
   };

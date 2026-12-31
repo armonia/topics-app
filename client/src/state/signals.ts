@@ -614,7 +614,7 @@ export function deriveSessionActivity(
     };
   };
   // Chats — keyed by topicId via sessionKey.
-  for (const t of Object.values(topics)) {
+  for (const t of topicList(topics)) {
     const st = t.sessionKey ? claudeSessions.get(t.sessionKey) : undefined;
     if (!st) continue;
     const sig = signalFor(st);
@@ -652,7 +652,7 @@ export function deriveSessionLastActivity(
   const out = new Map<string, number>();
   const lastTouchedAt = (st: ClaudeSessionState): number => st.phaseUpdatedAt || st.updatedAt;
   // Chats — keyed by topicId via sessionKey.
-  for (const t of Object.values(topics)) {
+  for (const t of topicList(topics)) {
     const st = t.sessionKey ? claudeSessions.get(t.sessionKey) : undefined;
     if (!st) continue;
     out.set(t.id, lastTouchedAt(st));
@@ -675,6 +675,21 @@ export function terminalBelongsToProject(cwd: string, projectPath: string): bool
 }
 
 // ---- Loading facade --------------------------------------------------------
+
+/**
+ * The project's chats with a turn open, live or hydrated. It starts from the
+ * open turns, which are a handful, and not from the topics, which are thousands
+ * and mostly archive: every project row of the sidebar asks at every live push,
+ * and thirty walks of the whole map held the main thread for half a second,
+ * in the middle of whatever was moving on the screen.
+ */
+export function openChatsOfProject(projectPath: string, topics: Record<string, Topic>, live: ReadonlySet<string>, hydrated: ReadonlySet<string>): string[] {
+  const out: string[] = [];
+  const add = (id: string) => { if (isInProject(topics[id]?.projectPath, projectPath)) out.push(id); };
+  for (const id of live) add(id);
+  for (const id of hydrated) if (!live.has(id)) add(id);
+  return out;
+}
 
 /**
  * WHAT THE CHILDREN OF A PROJECT ARE DOING, split by the loader's states:
@@ -703,10 +718,7 @@ export function projectWorkFrom(
   sig: { live: ReadonlySet<string>; hydrated: ReadonlySet<string>; term: Set<string>; phaseActive: Set<string>; phaseResting?: Set<string> },
   attention: AttentionRows,
 ): { active: string[]; pending: boolean } {
-  const active: string[] = [];
-  for (const t of topicList(topics)) {
-    if (isInProject(t.projectPath, projectPath) && (sig.live.has(t.id) || sig.hydrated.has(t.id))) active.push(t.id);
-  }
+  const active = openChatsOfProject(projectPath, topics, sig.live, sig.hydrated);
   for (const ts of terminalSessions) {
     if (ts.type === 'shell') continue;
     if (!ts.cwd || !terminalBelongsToProject(ts.cwd, projectPath)) continue;
@@ -786,9 +798,8 @@ export function useProjectWorkStart(projectPath: string | undefined): number | u
       if (typeof at !== 'number' || !Number.isFinite(at) || at <= 0) return;
       if (oldest === undefined || at < oldest) oldest = at;
     };
-    for (const t of topicList(topics)) {
-      if (isInProject(t.projectPath, projectPath)) consider(t.id);
-    }
+    // From the sessions that have an activity, not from every topic (`openChatsOfProject`).
+    for (const id of activity.keys()) if (isInProject(topics[id]?.projectPath, projectPath)) consider(id);
     for (const ts of terminalSessions) {
       if (ts.type === 'shell') continue;
       if (!ts.cwd || !terminalBelongsToProject(ts.cwd, projectPath)) continue;

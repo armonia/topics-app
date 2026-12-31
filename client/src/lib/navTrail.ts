@@ -5,10 +5,12 @@
  * window, stays in the list and is stepped over, so reopening it gives it back.
  */
 
-/** A tab of the row, or a tab inside a project's window. */
+/** A tab of the row, or a tab inside a project's window; on a board, the card
+ *  it has open too. */
 export interface Place {
   paneId: string;
   inner?: string;
+  card?: string;
 }
 export interface Trail {
   places: readonly Place[];
@@ -25,14 +27,28 @@ const PLACES_MAX = 50;
  *  the one that was asked for: that moment is not a place one has been to. */
 const PASSING_MS = 400;
 
-export const placeKey = (p: Place): string => (p.inner ? `${p.paneId}\n${p.inner}` : p.paneId);
+const tabKey = (p: Place): string => (p.inner ? `${p.paneId}\n${p.inner}` : p.paneId);
+export const placeKey = (p: Place): string => (p.card ? `${tabKey(p)}\ncard:${p.card}` : tabKey(p));
 export const samePlace = (a: Place | undefined, b: Place | undefined): boolean => !!a && !!b && placeKey(a) === placeKey(b);
+
+/** The card in front was closed by hand. That is the same step back would have
+ *  made: to the board it was opened from, with the card still ahead. A card a
+ *  link opened has no board before it, and the board takes its place. */
+function closeCard(trail: Trail, board: Place): Trail {
+  let first = trail.at;
+  while (first > 0 && trail.places[first - 1].card && tabKey(trail.places[first - 1]) === tabKey(board)) first--;
+  if (samePlace(trail.places[first - 1], board)) return { places: trail.places, at: first - 1 };
+  return { places: [...trail.places.slice(0, first), board, ...trail.places.slice(trail.at + 1)], at: first };
+}
 
 /** `sinceLast`: how long the current place has been on screen, in ms. */
 export function visit(trail: Trail, place: Place, sinceLast = Infinity): Trail {
   const here = trail.places[trail.at];
   if (samePlace(here, place)) return trail;
-  const passing = !!here && here.paneId === place.paneId
+  const sameTab = !!here && tabKey(here) === tabKey(place);
+  if (sameTab && here.card && !place.card) return closeCard(trail, place);
+  // A card is always chosen, however soon after its board came in front.
+  const passing = !!here && !sameTab && here.paneId === place.paneId
     && (!here.inner || (!!trail.arriving && sinceLast < PASSING_MS));
   const before = trail.places.slice(0, passing ? trail.at : trail.at + 1);
   // What it passed through may have hidden that this is where it already was.

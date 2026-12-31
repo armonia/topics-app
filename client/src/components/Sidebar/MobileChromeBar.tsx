@@ -356,21 +356,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           so its radius is the standard one. Alive at zero too (A5): with an
           empty queue it opens the Inbox's Now instead of stepping. */}
       <div ref={(n) => { slotRefs.current[3] = n; }} className="flex flex-1 min-w-0" style={{ marginBottom: forma(3).alzata }}>
-        <BottoneFila
-          etichetta={tr('sidebar.waitingDoor')}
-          onClick={onNextWaiting}
-          testId="mobile-chrome-waiting"
-          forma={forma(3)}
-          titolo={waitingCount === 0 ? tr('inbox.title') : tr('sidebar.waitingDoorTitle')}
-          // The number is only drawn (the badge), so the name has to say it:
-          // the label and the count, zero included when nothing waits.
-          accessibleName={tr('sidebar.waitingDoorName', { n: waitingCount })}
-        >
-          <span className="relative flex">
-            <STATUS_ICON.wait {...BAR_GLYPH} aria-hidden="true" />
-            <NotificationBadge count={waitingCount} className="absolute -top-1.5 left-full -ml-2" />
-          </span>
-        </BottoneFila>
+        <WaitingDoor waitingCount={waitingCount} onClick={onNextWaiting} forma={forma(3)} />
       </div>
 
       {/* Il profilo è l'ULTIMA porta, quindi è lui a prendere la curva dell'angolo
@@ -379,7 +365,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
           guardando da che bordo dista meno — e per questo aggiungere una porta
           non ha richiesto di toccare l'arco. */}
       <div ref={(n) => { slotRefs.current[4] = n; }} className="flex flex-1 min-w-0" style={{ marginBottom: forma(4).alzata }}>
-        <PortaProfilo onClick={onOpenProfile} forma={forma(4)} />
+        <PortaProfilo onClick={onOpenProfile} forma={forma(4)} saidBeside={waitingCount === 0} />
       </div>
     </div>
     </>
@@ -393,6 +379,36 @@ function LoadSampler() {
 }
 
 /**
+ * THE ⌘J DOOR SAYS WHERE IT GOES. With chats stopped it takes you to the next
+ * one, under their name and their number. With none it opens the bell's sheet
+ * (A5), so it carries the bell's name and the bell's number: five things to look
+ * at behind an empty button read as nothing.
+ */
+function WaitingDoor({ waitingCount, onClick, forma }: { waitingCount: number; onClick: () => void; forma: FormaScatola }) {
+  const tr = useT();
+  const { badge } = useInboxBadge();
+  const bell = waitingCount === 0;
+  const count = bell ? badge.count : waitingCount;
+  return (
+    <BottoneFila
+      etichetta={tr(bell ? 'inbox.title' : 'sidebar.waitingDoor')}
+      onClick={onClick}
+      testId="mobile-chrome-waiting"
+      forma={forma}
+      titolo={tr(bell ? 'inbox.title' : 'sidebar.waitingDoorTitle')}
+      // The number is only drawn (the badge), so the name has to say it:
+      // the label and the count, zero included when nothing waits.
+      accessibleName={tr(bell ? 'inbox.button.total' : 'sidebar.waitingDoorName', { n: count })}
+    >
+      <span className="relative flex">
+        <STATUS_ICON.wait {...BAR_GLYPH} aria-hidden="true" />
+        <NotificationBadge count={count} variant={bell ? 'needsYou' : 'default'} className="absolute -top-1.5 left-full -ml-2" />
+      </span>
+    </BottoneFila>
+  );
+}
+
+/**
  * LA PORTA DEL PROFILO — la faccia, e dietro l'account.
  *
  * È un componente a parte, e non due righe dentro la barra, per una ragione che
@@ -401,13 +417,14 @@ function LoadSampler() {
  * affatto (`return null` arriva DOPO gli hook). Montato solo qui, la domanda si
  * fa solo dove la risposta si vede.
  */
-function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaScatola }) {
+function PortaProfilo({ onClick, forma, saidBeside }: { onClick: () => void; forma: FormaScatola; /** The door beside carries the bell's number (`WaitingDoor`). */ saidBeside: boolean }) {
   const tr = useT();
   const { nome, avatarUrl } = useProfileIdentity();
   const sigla = nome ? iniziali(nome) : '';
   const title = nome ? tr('sidebar.profileDoorTitleNamed', { nome }) : tr('sidebar.profileDoorTitle');
   // THE BELL LIVES BEHIND THIS DOOR, so the door speaks for it, from the bell's own reading: in amber only what waits for
   // the person, the same number the bell says. With nothing to decide and something to read, a neutral dot at most.
+  // Drawn ONCE: the same number on two doors side by side reads as two lots of things.
   const { badge, other } = useInboxBadge();
   const waits = badge.count;
   const name = [title, waits > 0 && tr('sidebar.profileDoorWaits', { n: waits }), other > 0 && tr('sidebar.profileDoorOther', { n: other })].filter(Boolean).join(', ');
@@ -436,7 +453,7 @@ function PortaProfilo({ onClick, forma }: { onClick: () => void; forma: FormaSca
         ) : (
           <CircleUser {...BAR_GLYPH} aria-hidden="true" />
         )}
-          <NotificationBadge count={waits} variant="needsYou" className="absolute -top-1.5 left-full -ml-2" testId="mobile-chrome-profile-count" />
+          <NotificationBadge count={saidBeside ? 0 : waits} variant="needsYou" className="absolute -top-1.5 left-full -ml-2" testId="mobile-chrome-profile-count" />
           {waits === 0 && other > 0 && <span aria-hidden="true" data-testid="mobile-chrome-profile-dot" className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-app-text-tertiary" />}
         </span>
       </span>
