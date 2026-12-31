@@ -29,7 +29,7 @@ test("without the migrations folder, in a fresh process, the schema is built fro
   const root = mkdtempSync(join(tmpdir(), "embedded-fresh-"));
   try {
     const script = `
-      const { initDatabase, closeDatabase } = await import(${JSON.stringify(join(import.meta.dir, "..", "db.ts"))});
+      const { initDatabase, closeDatabase } = await import(${JSON.stringify(join(import.meta.dir, "../../scripts/lib/db/db.ts"))});
       let applied = -1, error = null;
       try {
         const db = initDatabase(${JSON.stringify(join(root, "bundle"))}, ${JSON.stringify(root)});
@@ -38,7 +38,7 @@ test("without the migrations folder, in a fresh process, the schema is built fro
       } catch (e) { error = String(e && e.message || e).slice(0, 200); }
       // The order case of the unit suite: a static import of the manifest AFTER
       // the require, in the same process, reads the module cache the require filled.
-      const { EMBEDDED_MIGRATIONS } = await import(${JSON.stringify(join(import.meta.dir, "migrations-embedded.ts"))});
+      const { EMBEDDED_MIGRATIONS } = await import(${JSON.stringify(join(import.meta.dir, "../../scripts/lib/db/migrations-embedded.ts"))});
       const notSql = EMBEDDED_MIGRATIONS.filter((m) => typeof m.sql !== "string" || m.sql.trim().endsWith(".sql")).length;
       console.log(JSON.stringify({ applied, error, notSql }));
     `;

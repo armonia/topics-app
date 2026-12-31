@@ -26,7 +26,7 @@ const HEARTBEAT_MODULES = [
   "providers/claude-cloud/keychain-status.ts",
   // The snapshot the beat broadcasts: refresh → plan labels.
   "providers/snapshot-manager.ts",
-  "providers/claude/subscription.ts",
+  "../scripts/lib/auth/subscription.ts",
 ];
 
 describe("heartbeat with a system command that does not answer for 30 s", () => {

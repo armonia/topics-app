@@ -61,7 +61,7 @@ test("a kill between the temp write and the rename leaves the old content whole"
   const preload = join(import.meta.dir, "..", "..", "tests", "integration", "helpers", "kill-on-rename.ts");
   const child = Bun.spawnSync(
     ["bun", "--preload", preload, "-e",
-      `const { writeFileAtomic } = await import(${JSON.stringify(join(import.meta.dir, "atomic-write.ts"))});
+      `const { writeFileAtomic } = await import(${JSON.stringify(join(import.meta.dir, "../../scripts/lib/state/atomic-write.ts"))});
        writeFileAtomic(${JSON.stringify(f)}, '{"new":true}');`],
     { env: { ...process.env, KILL_ON_RENAME_OF: "state.json" }, stderr: "pipe" },
   );

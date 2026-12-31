@@ -22,7 +22,7 @@ export interface OrbitFlowRowModel {
   onOpen: () => void;
 }
 
-/** The flows of VERDEA as a list (the way into w07): filter by area, search, open one. */
+/** The flows of ORBIT as a list (the way into w07): filter by area, search, open one. */
 export function OrbitFlowsList({ rows, areas, area, onArea, query, onQuery, onNew, newTitle, onClear, copy }: {
   rows: OrbitFlowRowModel[];
   areas: Array<{ value: string; label: string }>;
