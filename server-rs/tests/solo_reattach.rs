@@ -114,7 +114,7 @@ impl Install {
     fn new(name: &str) -> Self {
         let root = std::env::temp_dir().join(format!("reattach-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for dir in ["home/.claude", "topics", "data", "app", "public", "server", "work"] {
+        for dir in ["home/.claude", "topics", "data", "app", "public", "runtime/bridges", "work"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
         let credentials = json!({"claudeAiOauth":{"accessToken":"stub-token","refreshToken":"stub-refresh","expiresAt":4102444800000u64}});
