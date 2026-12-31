@@ -47,19 +47,6 @@ export const TERMINAL_INPUT_DROPPED = "input-dropped";
 export const TERMINAL_WS_CLOSE_DORMANT = 4001;
 
 /**
- * WebSocket close code for an attach whose scrollback the PTY bridge did not
- * hand over: not connected, or no answer within the wait.
- *
- * It is NOT a verdict, and that is the point. The client takes a claude pane
- * whose replay carried zero bytes as a PTY that is gone and offers Resume, so
- * an empty replay sent in place of a missing one put a live session under the
- * `terminal.dormant.title` veil (2026-10-15, load1 above 150, `[LAG]` stops of
- * 1.3-1.7 s on the server). Closing instead lands in the client's ordinary reconnect
- * path, which retries for as long as the session is listed.
- */
-export const TERMINAL_WS_CLOSE_REPLAY_UNANSWERED = 4002;
-
-/**
  * Response header of `GET /api/terminal/sessions`: `"1"` when the roster has
  * been compared with the PTY bridge, so an EMPTY list means "no session" and
  * not "you asked before the reconcile finished".
@@ -97,16 +84,6 @@ export const ROSTER_RECONCILED_HEADER = "X-Roster-Reconciled";
  * on a short backoff.
  */
 export const TERMINAL_ROSTER_WARMING_CODE = "terminal-roster-warming";
-
-/**
- * `Retry-After` on that 503, in seconds.
- *
- * One second, not the window's width: the reconcile usually answers on its
- * first `list` (the 8-attempt ladder is the bridge-is-down path), so telling
- * every caller to wait 24s would make the common case slow to fix itself. The
- * client's own backoff is what covers the long tail.
- */
-export const TERMINAL_ROSTER_WARMING_RETRY_AFTER_S = 1;
 
 /**
  * The exit code, carried on the WebSocket CLOSE REASON.

@@ -36,7 +36,7 @@ const ARTIFACTS: Record<string, string> = {
  * system: the tests on Linux and the two contracts. A red or lost Windows or
  * other Mac build holds no release back on this machine.
  */
-export const JOBS_EVERY_SYSTEM_NEEDS = ["build (ubuntu-latest)", "contract (with-bun)", "contract (without-bun)"];
+export const JOBS_EVERY_SYSTEM_NEEDS = ["build (ubuntu-latest)", "contract (without-bun)"];
 
 /** The job that compiles the program of each system (the Linux artifact is uploaded by the contract). */
 export const BUILD_JOBS: Record<string, string> = {

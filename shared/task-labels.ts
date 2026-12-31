@@ -50,7 +50,6 @@ export type TaskLabel = (typeof TASK_LABELS)[number];
 
 const LABEL_SET: ReadonlySet<string> = new Set<string>(TASK_LABELS);
 const CLOSER_SET: ReadonlySet<string> = new Set<string>(CLOSER_LABELS);
-const KIND_SET: ReadonlySet<string> = new Set<string>(KIND_LABELS);
 
 export function isTaskLabel(value: unknown): value is TaskLabel {
   return typeof value === 'string' && LABEL_SET.has(value);
@@ -58,10 +57,6 @@ export function isTaskLabel(value: unknown): value is TaskLabel {
 
 export function isCloserLabel(value: unknown): value is CloserLabel {
   return typeof value === 'string' && CLOSER_SET.has(value);
-}
-
-export function isKindLabel(value: unknown): value is KindLabel {
-  return typeof value === 'string' && KIND_SET.has(value);
 }
 
 /**

@@ -173,7 +173,6 @@
     "scripts/prep-lane.test.sh": "shell",
     "scripts/primary-precopy.sh": "shell",
     "scripts/primary-update.sh": "shell",
-    "scripts/prova-ciclo-di-vita": "shell",
     "scripts/prove-live-checkout-fallback.sh": "shell",
     "scripts/qa-gate.sh": "shell",
     "scripts/release-boot-check.sh": "shell",

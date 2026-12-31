@@ -24,11 +24,6 @@ const unknownModels = new Set<string>();
 /** Models priced by resemblance (a partial match or the family fallback), warned once each. */
 const approximatedModels = new Set<string>();
 
-/** Model names that have no price in the table. Empty = everything priced. */
-export function unknownPricedModels(): string[] {
-  return [...unknownModels];
-}
-
 /**
  * `modelPrice` plus the two registries. "Free" looks exactly like a turn that
  * really cost nothing, so it has to be SAID; and a price found by resemblance
@@ -49,13 +44,6 @@ function findPricing(model: string): ModelPrice | null {
     console.warn(`[usage] Model priced by resemblance: "${model}" has no row of its own in shared/model-pricing.ts.`);
   }
   return price;
-}
-
-export function calculateCost(model: string, inputTokens: number, outputTokens: number, fastMode = false): number {
-  const pricing = findPricing(model);
-  if (!pricing) return 0;
-  const rates = ratesForPrompt(pricing, inputTokens, fastMode);
-  return (inputTokens * rates.input + outputTokens * rates.output) / 1_000_000;
 }
 
 /**
@@ -178,20 +166,3 @@ export function apiCallCostUsd(
   }], model);
 }
 
-/**
- * Da "totale dei token di prompt" (fresco + scrittura + rilettura, che è come
- * lo consegna il provider) alle tre quote separate. Non va mai sotto zero: un
- * provider che riporta quote incoerenti deve produrre un costo basso, non un
- * credito.
- */
-export function splitPromptTokens(args: {
-  promptTokensTotal: number;
-  cacheReadTokens?: number;
-  cacheCreationTokens?: number;
-}): { fresh: number; cacheRead: number; cacheCreation: number } {
-  const n = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
-  const cacheRead = n(args.cacheReadTokens);
-  const cacheCreation = n(args.cacheCreationTokens);
-  const fresh = Math.max(0, n(args.promptTokensTotal) - cacheRead - cacheCreation);
-  return { fresh, cacheRead, cacheCreation };
-}

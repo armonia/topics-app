@@ -39,7 +39,7 @@ pub async fn stand_in() -> Result<u16, Error> {
     Ok(port)
 }
 
-/// What Bun serves, read off its routers by `scripts/rust-port/bun-routes.ts`.
+/// What the Bun server served, read off its routers before it was removed.
 const BUN_ROUTES: &str = include_str!("bun-routes.txt");
 
 enum Shape {

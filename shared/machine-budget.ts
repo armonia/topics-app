@@ -266,20 +266,6 @@ export interface AgentCost {
 export const ADMISSION_WARM_UP_MS = 90_000;
 
 /**
- * THE RAMP, as a spacing between two admissions, dispatcher-wide.
- *
- * `admit` answers for one card, and the caller asks again once the measure can
- * include it. That used to be counted per `tick(projectId)`, so three boards
- * admitted three in one round, three overlapping reconcile passes claimed three,
- * and a resume did not count at all: a boot with sixteen cut turns started
- * twelve at the same instant. A spacing on the wall clock covers every door at
- * once. Nine seconds and not the ten of the poll: two passes ten seconds apart
- * reach their claim a few milliseconds early or late, and a spacing equal to
- * the poll would turn the ramp into one card every twenty seconds at random.
- */
-export const ADMISSION_SPACING_MS = 9_000;
-
-/**
  * What the admitted agents are holding at the estimate, on the two axes.
  *
  * `admittedAt` is the epoch-ms launch instant of every LOCAL turn in flight.

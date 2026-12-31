@@ -111,14 +111,6 @@ export function answersText(answers: readonly { question: string; answer: string
   return answers.map((a) => `${a.question}${ANSWER_MARK}${a.answer}`).join("\n\n");
 }
 
-/** The answers back out of `answersText`, in the order of the questions; null when the text is anything else. */
-export function readAnswersText(text: string, count: number): string[] | null {
-  const parts = text.split(ANSWER_MARK).slice(1);
-  if (parts.length !== count) return null;
-  // Every answer but the last is followed by a blank line and the next question.
-  return parts.map((p, i) => (i < count - 1 ? p.slice(0, Math.max(0, p.lastIndexOf("\n\n"))) : p).trim());
-}
-
 /**
  * Does this parsed block ASK the human something, or is it a DELIVERY that
  * merely offers the next board action as a button?
@@ -315,31 +307,6 @@ export function showsLandingDebt(task: {
 }
 
 /**
- * THE CARD HAS ALREADY PRODUCED WHAT IT WAS ASKED FOR.
- *
- * A card waiting to START and a card that has already DELIVERED are two
- * different things, and the board has three independent marks that say the
- * second one: the delivery snapshot (`deliveryCommit`), the landing verdict
- * (`landingState === 'landed'`), and the column itself (`review` = handed to a
- * human). Any one of them is enough.
- *
- * Measured on 28/08 on a landed parent: closing its last subtask released it as
- * if it were a peer blocker, and the parent went back to `in_progress` with an
- * agent on top of work that was already on main. Two damages, and the second is
- * the silent one: re-queueing wipes `landingState`, so the card stops saying it
- * landed while git still says it did.
- */
-export function hasDeliveredWork(task: {
-  status?: TaskStatus | string | null;
-  landingState?: string | null;
-  deliveryCommit?: string | null;
-}): boolean {
-  if (task.landingState === 'landed') return true;
-  if (task.deliveryCommit) return true;
-  return task.status === 'review';
-}
-
-/**
  * ITS WORK IS ON MAIN, and that is a fact about git, not about the card cycle.
  *
  * Narrower than `hasDeliveredWork` on purpose: sending a delivered card back to
@@ -380,10 +347,6 @@ export function canSendToAgent(task: {
  *  literal union everywhere it is used (`Task.deployState`, this function's
  *  parameter): nothing validates it against a runtime list yet, so a named
  *  type here would be a second declaration nobody imports. */
-
-/** The button's text — a reserved quick-reply, executed by the server and
- *  never by the agent (same treatment as `LAND_ACTION_LABEL` above). */
-export const DEPLOY_ACTION_LABEL = 'Deploya ora';
 
 /**
  * THE SAME PILL as `showsLandingDebt`, for deploy: persisted, not derived from

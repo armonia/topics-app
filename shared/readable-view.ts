@@ -366,20 +366,3 @@ export function leafPaths(value: unknown, prefix = '', depth = 0, out: Array<{ p
   return out;
 }
 
-/**
- * The view as it grows: cumulative prefixes of a table, list or field set, so
- * a client that reads a stream line by line can draw the first rows while the
- * rest is still on the wire. A view with no parts to grow is one chunk.
- */
-export function viewChunks(view: ReadableView, size = 10): ReadableView[] {
-  const prefixes = <T,>(items: T[]): T[][] => {
-    const out: T[][] = [];
-    for (let n = size; n < items.length; n += size) out.push(items.slice(0, n));
-    out.push(items);
-    return out;
-  };
-  if (view.kind === 'table') return prefixes(view.rows).map((rows) => ({ ...view, rows }));
-  if (view.kind === 'list') return prefixes(view.items).map((items) => ({ ...view, items }));
-  if (view.kind === 'kv') return prefixes(view.fields).map((fields) => ({ ...view, fields }));
-  return [view];
-}
