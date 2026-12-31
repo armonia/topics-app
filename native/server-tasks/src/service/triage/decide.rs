@@ -16,6 +16,8 @@ const MAX_PLACED: usize = 20;
 const MAX_REFERENCES: usize = 200;
 /// The newest open cards that tell what a version is about.
 const VERSION_SAMPLES: usize = 6;
+/// The newest placed cards that tell where new work is going now.
+const CURRENT_WINDOW: usize = 10;
 
 #[derive(Debug, Clone)]
 pub struct Asked {
@@ -78,25 +80,27 @@ fn language(svc: &TaskService, project: &str) -> Result<String> {
     Ok(found.and_then(|r| truthy_text(&r, "language")).unwrap_or_else(|| "Italian".into()))
 }
 
-/// The open versions with what each holds, and the one most open cards sit in. A
-/// bare title ("2.0") says nothing: the model then answers no version at all.
+/// The open versions with what each holds, and the one the newest cards go in. A
+/// bare title ("2.0") says nothing: the model then answers no version at all. The
+/// fullest one is not the current one: a list closed to new cards stays the fullest.
 fn version_lines(versions: &[Version], open: &[Row], placing: &[Asked]) -> (Vec<String>, Option<String>) {
-    let mut current: Option<(usize, &str)> = None;
-    let mut lines = Vec::new();
-    for version in versions {
-        let held: Vec<String> = open
-            .iter()
-            .filter(|r| text(r, "id").is_some_and(|id| version.cards.contains(&id) && !placing.iter().any(|c| c.id == id)))
-            .map(|r| line(&text(r, "text").unwrap_or_default(), 80))
-            .collect();
-        if held.len() > current.map_or(0, |(most, _)| most) {
-            current = Some((held.len(), &version.title));
-        }
-        let newest = held[held.len().saturating_sub(VERSION_SAMPLES)..].join("; ");
-        let about = if newest.is_empty() { newest } else { format!(": {newest}") };
-        lines.push(format!("- {} | {} open cards{about}", version.title, held.len()));
+    let mut held: Vec<Vec<String>> = vec![Vec::new(); versions.len()];
+    let mut placed: Vec<usize> = Vec::new();
+    for row in open {
+        let Some(id) = text(row, "id").filter(|id| !placing.iter().any(|c| &c.id == id)) else { continue };
+        let Some(at) = versions.iter().position(|v| v.cards.contains(&id)) else { continue };
+        held[at].push(line(&text(row, "text").unwrap_or_default(), 80));
+        placed.push(at);
     }
-    (lines, current.map(|(_, title)| format!("- {title}")))
+    let newest = &placed[placed.len().saturating_sub(CURRENT_WINDOW)..];
+    // The last of equals wins: the one the newest card sits in.
+    let current = newest.iter().max_by_key(|at| newest.iter().filter(|other| other == at).count());
+    let lines = versions.iter().zip(&held).map(|(version, held)| {
+        let sample = held[held.len().saturating_sub(VERSION_SAMPLES)..].join("; ");
+        let about = if sample.is_empty() { sample } else { format!(": {sample}") };
+        format!("- {} | {} open cards{about}", version.title, held.len())
+    });
+    (lines.collect(), current.map(|at| format!("- {}", versions[*at].title)))
 }
 
 pub(super) fn request(svc: &TaskService, project: &str, ids: &[String], reread: bool) -> Result<Request> {
@@ -153,7 +157,7 @@ pub(super) fn request(svc: &TaskService, project: &str, ids: &[String], reread: 
     let mut prompt = vec![
         "You place the cards of a task board. For EACH card under CARDS TO PLACE answer one JSON object; reply with ONE JSON array and nothing else.".to_string(),
         r#"Fields: {"id": string, "version": {"name": string, "why": string} | null, "branch": {"name": string, "why": string} | null, "theme": {"name": string, "why": string} | null, "waitFor": [{"id": string, "why": string}], "duplicateOf": {"id": string, "why": string} | null}."#.into(),
-        "- version: one of OPEN VERSIONS, its name only. The cards it already holds say what it is about. Work on what the board already builds, a defect or an improvement, belongs to the version that fits best, and to the CURRENT VERSION when no other fits better. Null only for a subject none of them holds.".into(),
+        "- version: one of OPEN VERSIONS, its name only. The cards it already holds say what it is about. Work on what the board already builds, a defect or an improvement, goes in the CURRENT VERSION, where the newest cards are going, unless another version is about that very subject. When two versions hold the same kind of work, choose the CURRENT VERSION, even if the other holds more cards. Null only for a subject none of them holds.".into(),
         "- theme: only when version is null: the short name of the version that would hold the card. Give the same name to the cards of one theme, and reuse one of PROPOSED VERSIONS when it fits.".into(),
         "- branch: one of BRANCHES.".into(),
         "- waitFor: cards under OPEN CARDS that must be finished before this one can start. Usually none.".into(),

@@ -139,6 +139,18 @@ fn the_model_reads_what_each_version_holds_and_which_one_is_current() {
     assert!(!versions.contains("finished"), "{versions}");
     assert!(versions.contains("- Later | 1 open cards: elsewhere"), "{versions}");
     assert_eq!(section("CURRENT VERSION", "PROPOSED VERSIONS"), "- Next");
+    // A list closed to new cards stays the fullest: the newest ones say where work goes.
+    for n in 0..14 {
+        let (id, version) = (format!("filler{n}"), if n < 8 { "m" } else { "early" });
+        add(&db, &id, "todo");
+        sql(&db, &format!(
+            "UPDATE tasks SET created_at = '2099-01-01T00:00:{n:02}.000Z' WHERE id = '{id}';
+             INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES ('{id}', '{version}', '{T0}');"
+        ));
+    }
+    let prompt = TaskService::new(&db, &ports).triage_request("p", &["new".into()], false).unwrap().prompt;
+    assert!(prompt.contains("- Next | 10 open cards") && prompt.contains("- Later | 7 open cards"), "{prompt}");
+    assert!(prompt.contains("CURRENT VERSION\n- Later\n"), "{prompt}");
 }
 
 #[test]
