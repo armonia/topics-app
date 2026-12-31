@@ -417,17 +417,17 @@ impl ChatMoveHost for Ports<'_> {
         self.host.read(|db| Ok(subagent_store::pending_results_of(db, row_id).len())).unwrap_or(0)
     }
     fn release_subagent(&self, row_id: &str) -> Result<(), String> {
-        let id = row_id.to_string();
+        let (id, waiters) = (row_id.to_string(), Waiters::of(&self.host.app));
         self.host.write(move |db| {
-            subagent_store::release_subagent_row(db, &NoWaiters, &id);
+            subagent_store::release_subagent_row(db, &waiters, &id);
             Ok(())
         });
         self.host.failure().map_or(Ok(()), |(_, why)| Err(why))
     }
     fn reparent_subagent(&self, row_id: &str, parent_session_key: &str) -> Result<(), String> {
-        let (id, parent) = (row_id.to_string(), parent_session_key.to_string());
+        let (id, parent, waiters) = (row_id.to_string(), parent_session_key.to_string(), Waiters::of(&self.host.app));
         self.host.write(move |db| {
-            subagent_store::reparent_subagent(db, &NoWaiters, &id, &parent);
+            subagent_store::reparent_subagent(db, &waiters, &id, &parent);
             Ok(())
         });
         self.host.failure().map_or(Ok(()), |(_, why)| Err(why))
@@ -441,21 +441,24 @@ impl ChatMoveHost for Ports<'_> {
             cwd: chat.cwd.clone(),
             adopted_by: chat.adopted_by.clone(),
         };
-        self.host.write(move |db| Ok(subagent_store::adopt_chat(db, &NoWaiters, &chat, &now_iso()))).unwrap_or(false)
+        let waiters = Waiters::of(&self.host.app);
+        self.host.write(move |db| Ok(subagent_store::adopt_chat(db, &waiters, &chat, &now_iso()))).unwrap_or(false)
     }
 }
 
-/// Nobody waits on a sub-agent's state in this process yet: the sidebar's
-/// "waiting for a sub-agent" is not refreshed by a move.
-struct NoWaiters;
+/// The chat that waits on a sub-agent: its waits are read again, on a thread of their own.
+struct Waiters(std::sync::Weak<crate::App>, tokio::runtime::Handle);
 
-impl SubagentWaitEvents for NoWaiters {
+impl Waiters {
+    fn of(app: &Arc<crate::App>) -> Self {
+        Self(Arc::downgrade(app), tokio::runtime::Handle::current())
+    }
+}
+
+impl SubagentWaitEvents for Waiters {
     fn note_subagent_wait_changed(&self, parent_session_key: Option<&str>) {
-        if let Some(parent) = parent_session_key {
-            // The listener of Bun (`boot/tracker.ts`) rewrites the chat's background
-            // task map; no crate of this process offers it.
-            eprintln!("[solo] not wired: server-attention::sync_chat_background_tasks, {parent} keeps its waiting state");
-        }
+        let Some((app, parent)) = self.0.upgrade().zip(parent_session_key.map(str::to_string)) else { return };
+        self.1.spawn_blocking(move || crate::wire::agents_around::sync_waits(&app, &parent));
     }
 }
 
