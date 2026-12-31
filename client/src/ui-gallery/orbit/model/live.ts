@@ -1,5 +1,5 @@
 /**
- * The ORBIT world as the reader changed it, on top of the fixtures:
+ * The VERDEA world as the reader changed it, on top of the fixtures:
  *  · the cards of the kanban, with the moves made by hand (drag, «Sposta in…», (allow-italian: quotes the Italian interface)
  *    a check, an approval), who took a card in hand, and the cards added in
  *    the preview (a new variation of a contract starts one);

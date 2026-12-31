@@ -1,8 +1,8 @@
 /**
  * n16: people, roles and connections. The connections are the programs the
- * Consorzio uses (`DATI-VERI.md`) with how each is connected and how it is
+ * Consorzio uses (invented) with how each is connected and how it is
  * doing; «Ricollega» and «Collega» are jobs with visible progress (the portal (allow-italian: quotes the Italian interface)
- * of Traspare refuses the first attempt, to show the failure and the retry),
+ * of GarePro refuses the first attempt, to show the failure and the retry),
  * «Scollega» asks first and says which flows stop. The state lives in the
  * slice `connections`, which the test of a robot (c02) reads.
  */
@@ -81,8 +81,8 @@ export function connectionsScreen(_p: Record<string, string>, ctx: ScreenCtx): R
           return;
         }
         setConns((prev) => ({ ...prev, states: { ...prev.states, [x.id]: { state: 'connected', at: ctx.now, by: ctx.persona.id } } }));
-        // Reconnecting Halley puts the robot's new login in the vault: the stopped run and Programmi read it from there.
-        const went = x.id === 'halley' ? saveHalleyPassword(ctx, { resume: true }) : 0;
+        // Reconnecting ProtocolloPro puts the robot's new login in the vault: the stopped run and Programmi read it from there.
+        const went = x.id === 'comunepro' ? saveHalleyPassword(ctx, { resume: true }) : 0;
         ctx.log(was === 'todo' ? c.log.connected(x.name) : c.log.reconnected(x.name), 'setting', P.settings('persone'));
         ctx.toast({ tone: 'ok', title: c.reconnectedToast(x.name), body: `${c.receipt(x.name)} ${went > 0 ? c.reconnectedResumed : c.reconnectedBody}`, action: { label: ctx.copy.team.common.open, path: P.testAll() } });
       },
@@ -131,7 +131,7 @@ export function connectionsScreen(_p: Record<string, string>, ctx: ScreenCtx): R
   /* The detail of the one picked. */
   const job = ctx.job(`conn:${selected.id}`);
   const st = stateOf(selected);
-  // A failed attempt stops showing once the connection is on again (the Halley password saved elsewhere).
+  // A failed attempt stops showing once the connection is on again (the ProtocolloPro password saved elsewhere).
   const jobModel: JobCardModel | undefined = job && (job.status === 'running' || (job.status === 'failed' && st !== 'connected'))
     ? {
       title: st === 'todo' ? c.job.connect(selected.name) : c.job.reconnect(selected.name),

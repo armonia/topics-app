@@ -1,11 +1,11 @@
 /**
- * Fixture of w07, s03 and s04: ORBIT, the second example organization.
- * Facts come from the training questionnaire of 26-28/10 (14 answers): the
- * areas (Contabilità, Personale, Customer service, Tecnica), the programs (allow-italian: quotes the Italian interface)
- * (Excel, Word, PEC, SAP, Enviro, WinWaste, Zucchetti, the tender portals) and
- * the repetitive activities (AMA and private-user reports, FIR/RENTRI, the
+ * Fixture of w07, s03 and s04: VERDEA, the second example organization.
+ * All of it is invented: the areas (Contabilità, Personale, Customer service, (allow-italian: invented names)
+ * Tecnica), the programs (allow-italian: quotes the Italian interface)
+ * (Excel, Word, PEC, OrdiniPro, AmbientePro, RifiutiPro, PresenzePro, the tender portals) and
+ * the repetitive activities (Città Pulita and private-user reports, FIR/RENTRI, the (allow-italian: invented names)
  * leaves service report, supplier invoices, fixed-term deadlines, tender
- * screening). Volumes, addresses, callers and times are examples; volumes say
+ * screening). Volumes, minutes, addresses, callers and times are examples; volumes say
  * «stima». Counts that other screens print are computed from these lists.
  */
 import type { FlowModel, FlowPathModel, FlowStepModel } from '../flows/model';
@@ -16,7 +16,7 @@ import type { CollectedDataModel } from '../flows/model';
 export interface OrbitFlowSeed {
   id: string;
   name: string;
-  /** The area of the questionnaire that owns it. */
+  /** The area that owns it. */
   area: string;
   /** What starts it, in plain words. */
   trigger: string;
@@ -26,7 +26,7 @@ export interface OrbitFlowSeed {
   /** Share decided by a person, 0..100, an estimate. */
   toPerson: number;
   errors: number;
-  /** Minutes a person spent by hand per item, declared in the questionnaire: an estimate. */
+  /** Minutes a person spent by hand per item: an invented estimate. */
   manualMinutes: number;
   /** Items waiting for a person in a place that is not the call center queue. */
   stuck?: { place: string; count: number };
@@ -41,12 +41,12 @@ const dots = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const sumPaths = Object.values(REPORTS_PATH_VOLUMES).reduce((a, b) => a + b, 0);
 
 export const ORBIT_FLOWS: OrbitFlowSeed[] = [
-  { id: 'orbit-segnalazioni', name: 'Segnalazioni AMA e utenze → intervento', area: 'Customer service', trigger: 'arriva una segnalazione (mail AMA, portale utenze, telefonata)', version: 2, perMonth: sumPaths, toPerson: 31, errors: 3, manualMinutes: 4 }, // allow-italian: fixture data, shown as written
-  { id: 'orbit-fatture', name: 'Fattura passiva → riconciliazione', area: 'Contabilità', trigger: 'arriva una fattura dal fornitore', version: 1, perMonth: 240, toPerson: 7, errors: 1, manualMinutes: 9, stuck: { place: 'Contabilità', count: 3 } }, // allow-italian: fixture data, shown as written
-  { id: 'orbit-fir', name: 'Formulario FIR → registrazione', area: 'Customer service', trigger: 'si chiude un ritiro con formulario', version: 1, perMonth: 180, toPerson: 4, errors: 0, manualMinutes: 6 }, // allow-italian: fixture data, shown as written
-  { id: 'orbit-scadenze', name: 'Scadenze tempi determinati', area: 'Personale', trigger: 'ogni lunedì mattina', version: 1, perMonth: 48, toPerson: 100, errors: 0, manualMinutes: 15 }, // allow-italian: fixture data, shown as written
-  { id: 'orbit-foglie', name: 'Rendiconto servizio foglie', area: 'Customer service', trigger: 'a fine mese', version: 1, perMonth: 1, toPerson: 0, errors: 0, manualMinutes: 240 }, // allow-italian: fixture data, shown as written
-  { id: 'orbit-gara', name: 'Gara → valutazione preliminare', area: 'Tecnica', trigger: 'una nuova gara sul portale', version: 1, perMonth: 6, toPerson: 100, errors: 0, manualMinutes: 160, stuck: { place: 'Tecnica', count: 1 } }, // allow-italian: fixture data, shown as written
+  { id: 'orbit-segnalazioni', name: 'Segnalazioni Città Pulita e utenze → intervento', area: 'Customer service', trigger: 'arriva una segnalazione (mail Città Pulita, portale utenze, telefonata)', version: 2, perMonth: sumPaths, toPerson: 31, errors: 3, manualMinutes: 5 }, // allow-italian: fixture data, shown as written
+  { id: 'orbit-fatture', name: 'Fattura passiva → riconciliazione', area: 'Contabilità', trigger: 'arriva una fattura dal fornitore', version: 1, perMonth: 240, toPerson: 7, errors: 1, manualMinutes: 8, stuck: { place: 'Contabilità', count: 3 } }, // allow-italian: fixture data, shown as written
+  { id: 'orbit-fir', name: 'Formulario FIR → registrazione', area: 'Customer service', trigger: 'si chiude un ritiro con formulario', version: 1, perMonth: 180, toPerson: 4, errors: 0, manualMinutes: 7 }, // allow-italian: fixture data, shown as written
+  { id: 'orbit-scadenze', name: 'Scadenze tempi determinati', area: 'Personale', trigger: 'ogni lunedì mattina', version: 1, perMonth: 48, toPerson: 100, errors: 0, manualMinutes: 12 }, // allow-italian: fixture data, shown as written
+  { id: 'orbit-foglie', name: 'Rendiconto servizio foglie', area: 'Customer service', trigger: 'a fine mese', version: 1, perMonth: 1, toPerson: 0, errors: 0, manualMinutes: 210 }, // allow-italian: fixture data, shown as written
+  { id: 'orbit-gara', name: 'Gara → valutazione preliminare', area: 'Tecnica', trigger: 'una nuova gara sul portale', version: 1, perMonth: 6, toPerson: 100, errors: 0, manualMinutes: 130, stuck: { place: 'Tecnica', count: 1 } }, // allow-italian: fixture data, shown as written
 ];
 
 /** The flow whose paths the overview counts as «doppioni evitati». */
@@ -63,7 +63,7 @@ const F = {
   aperti: { kind: 'number', name: 'Servizi aperti' }, // allow-italian: fixture data, shown as written
   turno: { kind: 'number', name: 'Turno' }, // allow-italian: fixture data, shown as written
   mezzo: { kind: 'number', name: 'Mezzo' }, // allow-italian: fixture data, shown as written
-  ordine: { kind: 'file', name: 'Ordine SAP' }, // allow-italian: fixture data, shown as written
+  ordine: { kind: 'file', name: 'Ordine OrdiniPro' }, // allow-italian: fixture data, shown as written
   fir: { kind: 'legal', name: 'FIR' },
   rendiconto: { kind: 'file', name: 'Rendiconto' }, // allow-italian: fixture data, shown as written
   collegata: { kind: 'link', name: 'Segnalazione collegata' }, // allow-italian: fixture data, shown as written
@@ -78,7 +78,7 @@ const PATH_A: FlowPathModel = {
   steps: [
     step({ id: 'a', marker: 'a', actors: [{ kind: 'rule' }], title: 'Propone turno e mezzo del cantiere di zona', produces: [F.turno, F.mezzo] }), // allow-italian: fixture data, shown as written
     step({ id: 'b', marker: 'b', actors: [{ kind: 'person' }], title: 'Il call center conferma', due: 'entro 2 h', opens: 'Call center' }), // allow-italian: fixture data, shown as written
-    step({ id: 'c', marker: 'c', actors: [{ kind: 'program', name: 'SAP', tone: 'blue' }], title: "Apre l'ordine di servizio", produces: [F.ordine] }), // allow-italian: fixture data, shown as written
+    step({ id: 'c', marker: 'c', actors: [{ kind: 'program', name: 'OrdiniPro', tone: 'blue' }], title: "Apre l'ordine di servizio", produces: [F.ordine] }), // allow-italian: fixture data, shown as written
     step({ id: 'd', marker: 'd', actors: [{ kind: 'ai' }], title: 'Avvisa il cliente con la data' }), // allow-italian: fixture data, shown as written
   ],
 };
@@ -90,7 +90,7 @@ const PATH_B: FlowPathModel = {
   steps: [
     step({ id: 'a', marker: 'a', actors: [{ kind: 'rule' }], title: 'Mette priorità alta e cerca il mezzo più vicino al giro saltato', produces: [F.turno, F.mezzo] }), // allow-italian: fixture data, shown as written
     step({ id: 'b', marker: 'b', actors: [{ kind: 'person' }], title: 'Il call center conferma il recupero', due: 'entro 1 h', opens: 'Call center' }), // allow-italian: fixture data, shown as written
-    step({ id: 'c', marker: 'c', actors: [{ kind: 'program', name: 'WinWaste', tone: 'green' }], title: 'Aggiunge il giro di recupero' }), // allow-italian: fixture data, shown as written
+    step({ id: 'c', marker: 'c', actors: [{ kind: 'program', name: 'RifiutiPro', tone: 'green' }], title: 'Aggiunge il giro di recupero' }), // allow-italian: fixture data, shown as written
     step({ id: 'd', marker: 'd', actors: [{ kind: 'ai' }], title: 'Avvisa il cliente con la nuova data' }), // allow-italian: fixture data, shown as written
   ],
 };
@@ -102,7 +102,7 @@ const PATH_C: FlowPathModel = {
   steps: [
     step({ id: 'a', marker: 'a', actors: [{ kind: 'rule' }], title: 'Controlla che ci sia la foto, altrimenti la chiede', uses: [F.foto] }), // allow-italian: fixture data, shown as written
     step({ id: 'b', marker: 'b', actors: [{ kind: 'ai' }], title: 'Riconosce il tipo di rifiuto dalla foto', produces: [F.tipo] }), // allow-italian: fixture data, shown as written
-    step({ id: 'c', marker: 'c', actors: [{ kind: 'program', name: 'Enviro', tone: 'green' }], title: 'Prepara il formulario di identificazione', produces: [F.fir] }), // allow-italian: fixture data, shown as written
+    step({ id: 'c', marker: 'c', actors: [{ kind: 'program', name: 'AmbientePro', tone: 'green' }], title: 'Prepara il formulario di identificazione', produces: [F.fir] }), // allow-italian: fixture data, shown as written
     step({ id: 'd', marker: 'd', actors: [{ kind: 'person' }], title: 'Il responsabile controlla e firma il FIR', due: 'entro 4 h', opens: 'Call center' }), // allow-italian: fixture data, shown as written
   ],
 };
@@ -110,11 +110,11 @@ const PATH_C: FlowPathModel = {
 const PATH_D: FlowPathModel = {
   id: 'pD', letter: 'D', kind: 'calendar',
   title: 'Servizio foglie', // allow-italian: fixture data, shown as written
-  meta: `${REPORTS_PATH_VOLUMES.pD} al mese · rendiconto ad AMA`, // allow-italian: fixture data, shown as written
+  meta: `${REPORTS_PATH_VOLUMES.pD} al mese · rendiconto ad Città Pulita`, // allow-italian: fixture data, shown as written
   steps: [
     step({ id: 'a', marker: 'a', actors: [{ kind: 'rule' }], title: 'Assegna la zona al servizio foglie del comune', uses: [F.indirizzo] }), // allow-italian: fixture data, shown as written
     step({ id: 'b', marker: 'b', actors: [{ kind: 'person' }], title: 'Il call center conferma il passaggio', due: 'entro 4 h', opens: 'Call center' }), // allow-italian: fixture data, shown as written
-    step({ id: 'c', marker: 'c', actors: [{ kind: 'program', name: 'WinWaste', tone: 'green' }], title: 'Registra il passaggio della squadra' }), // allow-italian: fixture data, shown as written
+    step({ id: 'c', marker: 'c', actors: [{ kind: 'program', name: 'RifiutiPro', tone: 'green' }], title: 'Registra il passaggio della squadra' }), // allow-italian: fixture data, shown as written
     step({ id: 'd', marker: 'd', actors: [{ kind: 'ai' }], title: 'Aggiunge la riga al rendiconto del mese', produces: [F.rendiconto] }), // allow-italian: fixture data, shown as written
   ],
 };
@@ -139,11 +139,11 @@ export const REPORTS_COLLECTED: Record<string, CollectedDataModel> = {
     description: 'Quello che ogni segnalazione porta con sé, da qualunque canale arrivi.', // allow-italian: fixture data, shown as written
     sections: [
       { label: 'Dalla segnalazione', rows: [ // allow-italian: fixture data, shown as written
-        { field: F.segnalazione, label: 'canale', value: 'mail AMA' }, // allow-italian: fixture data, shown as written
+        { field: F.segnalazione, label: 'canale', value: 'mail Città Pulita' }, // allow-italian: fixture data, shown as written
         { label: 'ricevuta', value: 'oggi 10:26' }, // allow-italian: fixture data, shown as written
       ] },
       { label: 'Passo 1', rows: [ // allow-italian: fixture data, shown as written
-        { field: F.indirizzo, label: 'via', value: 'Via Roma 12, Salerno (esempio)' }, // allow-italian: fixture data, shown as written
+        { field: F.indirizzo, label: 'via', value: 'Via Metropoli 12, Borgoprova (esempio)' }, // allow-italian: fixture data, shown as written
         { field: { kind: 'folder', name: 'Tipo' }, label: 'rifiuto', value: 'ingombranti' }, // allow-italian: fixture data, shown as written
       ] },
     ],
@@ -155,11 +155,11 @@ export const REPORTS_COLLECTED: Record<string, CollectedDataModel> = {
     description: 'Ingombranti: il turno e il mezzo si propongono da soli, il call center conferma.', // allow-italian: fixture data, shown as written
     sections: [
       { label: 'Dalla segnalazione', rows: [ // allow-italian: fixture data, shown as written
-        { field: F.segnalazione, label: 'canale', value: 'mail AMA' }, // allow-italian: fixture data, shown as written
+        { field: F.segnalazione, label: 'canale', value: 'mail Città Pulita' }, // allow-italian: fixture data, shown as written
         { label: 'ricevuta', value: 'oggi 10:26' }, // allow-italian: fixture data, shown as written
       ] },
       { label: 'Passo 1', rows: [ // allow-italian: fixture data, shown as written
-        { field: F.indirizzo, label: 'via', value: 'Via Roma 12, Salerno (esempio)' }, // allow-italian: fixture data, shown as written
+        { field: F.indirizzo, label: 'via', value: 'Via Metropoli 12, Borgoprova (esempio)' }, // allow-italian: fixture data, shown as written
         { field: { kind: 'folder', name: 'Tipo' }, label: 'rifiuto', value: 'ingombranti' }, // allow-italian: fixture data, shown as written
       ] },
       { label: 'Passo a', rows: [ // allow-italian: fixture data, shown as written
@@ -199,7 +199,7 @@ export const REPORTS_COLLECTED: Record<string, CollectedDataModel> = {
   pD: {
     tag: 'Dati del servizio', // allow-italian: fixture data, shown as written
     title: 'Cosa si raccoglie, percorso D', // allow-italian: fixture data, shown as written
-    description: 'Servizio foglie: ogni passaggio finisce nel rendiconto mensile per AMA.', // allow-italian: fixture data, shown as written
+    description: 'Servizio foglie: ogni passaggio finisce nel rendiconto mensile per Città Pulita.', // allow-italian: fixture data, shown as written
     sections: [
       { label: 'Passo a', rows: [{ field: F.indirizzo, label: 'zona', value: 'della squadra del comune' }] }, // allow-italian: fixture data, shown as written
       { label: 'Passo d', rows: [{ field: F.rendiconto, label: 'riga', value: 'una per passaggio' }] }, // allow-italian: fixture data, shown as written
@@ -223,7 +223,7 @@ export const REPORTS_FLOW: FlowModel = {
   trigger: {
     id: 'trigger', actors: [{ kind: 'trigger' }],
     title: 'Arriva una segnalazione', // allow-italian: fixture data, shown as written
-    note: `${dots(sumPaths)} al mese, stima · mail AMA · portale utenze · telefonata`, // allow-italian: fixture data, shown as written
+    note: `${dots(sumPaths)} al mese, stima · mail Città Pulita · portale utenze · telefonata`, // allow-italian: fixture data, shown as written
     produces: [F.segnalazione, F.foto],
   },
   steps: [
@@ -261,7 +261,7 @@ export const PLAIN_FLOWS: Record<string, PlainFlow> = {
       status: { text: 'Attivo · v1', tone: 'green' }, // allow-italian: fixture data, shown as written
       trigger: { id: 'trigger', actors: [{ kind: 'trigger' }], title: 'Ogni lunedì mattina', note: '48 al mese, stima', produces: [{ kind: 'calendar', name: 'Scadenze' }] }, // allow-italian: fixture data, shown as written
       steps: [
-        step({ id: 's1', marker: '1', actors: [{ kind: 'program', name: 'Zucchetti', tone: 'blue' }], title: 'Legge i contratti a tempo determinato' }), // allow-italian: fixture data, shown as written
+        step({ id: 's1', marker: '1', actors: [{ kind: 'program', name: 'PresenzePro', tone: 'blue' }], title: 'Legge i contratti a tempo determinato' }), // allow-italian: fixture data, shown as written
         step({ id: 's2', marker: '2', actors: [{ kind: 'rule' }], title: 'Calcola le scadenze entro 60 giorni', produces: [{ kind: 'calendar', name: 'Scadenza' }] }), // allow-italian: fixture data, shown as written
         step({ id: 's3', marker: '3', actors: [{ kind: 'person' }], title: 'Il Personale decide: rinnovo, proroga o chiusura', due: 'entro 3 gg' }), // allow-italian: fixture data, shown as written
       ],
@@ -274,9 +274,9 @@ export const PLAIN_FLOWS: Record<string, PlainFlow> = {
       status: { text: 'Attivo · v1', tone: 'green' }, // allow-italian: fixture data, shown as written
       trigger: { id: 'trigger', actors: [{ kind: 'trigger' }], title: 'A fine mese', note: '1 al mese', produces: [{ kind: 'file', name: 'Rendiconto' }] }, // allow-italian: fixture data, shown as written
       steps: [
-        step({ id: 's1', marker: '1', actors: [{ kind: 'program', name: 'WinWaste', tone: 'green' }], title: 'Raccoglie i passaggi del mese' }), // allow-italian: fixture data, shown as written
+        step({ id: 's1', marker: '1', actors: [{ kind: 'program', name: 'RifiutiPro', tone: 'green' }], title: 'Raccoglie i passaggi del mese' }), // allow-italian: fixture data, shown as written
         step({ id: 's2', marker: '2', actors: [{ kind: 'ai' }], title: 'Compone il rendiconto per zona e lo confronta con i passaggi previsti' }), // allow-italian: fixture data, shown as written
-        step({ id: 's3', marker: '3', actors: [{ kind: 'rule' }], title: 'Lo invia ad AMA e lo archivia' }), // allow-italian: fixture data, shown as written
+        step({ id: 's3', marker: '3', actors: [{ kind: 'rule' }], title: 'Lo invia ad Città Pulita e lo archivia' }), // allow-italian: fixture data, shown as written
       ],
       collected: collected('Cosa si raccoglie', 'Un rendiconto al mese, composto dai passaggi.', [[[{ kind: 'file', name: 'Rendiconto' }], 'rendiconto', 'uno al mese']]), // allow-italian: fixture data, shown as written
     },
@@ -321,18 +321,18 @@ export interface QueueItemSeed {
 /** The four items of the queue (the number the overview shows as «Call center»). */
 export const QUEUE: QueueItemSeed[] = [
   {
-    id: 'q-ingombranti', title: 'Ingombranti, Via Roma 12, Salerno (esempio)', // allow-italian: fixture data, shown as written
-    summary: 'Proposta: giovedì mattina, Salerno Est', chip: { text: 'mail AMA', tone: 'neutral' }, ageMin: 4, // allow-italian: fixture data, shown as written
-    asked: { text: "Ritiro di un divano e due materassi davanti al civico 12, segnalato da AMA per conto dell'utente. Nessuna urgenza indicata.", source: 'mail AMA 10:26' }, // allow-italian: fixture data, shown as written
-    service: { turn: 'giovedì 12/11, mattina', site: 'Salerno Est', vehicle: 'costipatore 7,5 t', notice: 'mail ad AMA + SMS' }, // allow-italian: fixture data, shown as written
+    id: 'q-ingombranti', title: 'Ingombranti, Via Metropoli 12, Borgoprova (esempio)', // allow-italian: fixture data, shown as written
+    summary: 'Proposta: giovedì mattina, Borgoprova Est', chip: { text: 'mail Città Pulita', tone: 'neutral' }, ageMin: 4, // allow-italian: fixture data, shown as written
+    asked: { text: "Ritiro di un divano e due materassi davanti al civico 12, segnalato da Città Pulita per conto dell'utente. Nessuna urgenza indicata.", source: 'mail Città Pulita 10:26' }, // allow-italian: fixture data, shown as written
+    service: { turn: 'giovedì 12/11, mattina', site: 'Borgoprova Est', vehicle: 'costipatore 7,5 t', notice: 'mail ad Città Pulita + SMS' }, // allow-italian: fixture data, shown as written
     checked: ['Nessun doppione negli ultimi 7 giorni', 'il turno di giovedì ha ancora 6 posti', 'indirizzo trovato nello stradario'], // allow-italian: fixture data, shown as written
     order: '4500182231',
   },
   {
-    id: 'q-foglie', title: 'Foglie, Viale Europa, Pontecagnano (esempio)', // allow-italian: fixture data, shown as written
+    id: 'q-foglie', title: 'Foglie, Viale Europa, Pontelungo (esempio)', // allow-italian: fixture data, shown as written
     summary: 'Possibile doppione di ieri', chip: { text: 'doppione?', tone: 'amber' }, ageMin: 12, // allow-italian: fixture data, shown as written
     asked: { text: 'Foglie e ramaglie sul marciapiede di Viale Europa, davanti al civico 40. Una segnalazione simile era arrivata ieri.', source: 'portale utenze 09:33' }, // allow-italian: fixture data, shown as written
-    service: { turn: 'venerdì 13/11, mattina', site: 'Pontecagnano', vehicle: 'squadra foglie', notice: 'SMS' }, // allow-italian: fixture data, shown as written
+    service: { turn: 'venerdì 13/11, mattina', site: 'Pontelungo', vehicle: 'squadra foglie', notice: 'SMS' }, // allow-italian: fixture data, shown as written
     checked: ['Un servizio aperto ieri a meno di 50 m: da collegare o no', "l'indirizzo è nello stradario"], // allow-italian: fixture data, shown as written
     order: '4500182232',
   },
@@ -345,11 +345,11 @@ export const QUEUE: QueueItemSeed[] = [
     order: '4500182233',
   },
   {
-    id: 'q-fir', title: 'FIR mancante, cantiere Battipaglia (esempio)', // allow-italian: fixture data, shown as written
+    id: 'q-fir', title: 'FIR mancante, cantiere Pratofiorito (esempio)', // allow-italian: fixture data, shown as written
     summary: 'Formulario non caricato su RENTRI', chip: { text: 'RENTRI', tone: 'red' }, ageMin: 190, overdue: true, // allow-italian: fixture data, shown as written
-    asked: { text: 'Il ritiro del cantiere è chiuso ma il formulario non risulta caricato su RENTRI.', source: 'WinWaste 06:20' }, // allow-italian: fixture data, shown as written
-    service: { turn: 'oggi, entro le 14', site: 'Battipaglia', vehicle: 'nessun mezzo: carica Enviro', notice: 'mail al responsabile' }, // allow-italian: fixture data, shown as written
-    checked: ['La pesata esiste in WinWaste', 'il formulario è pronto in Enviro, manca la firma'], // allow-italian: fixture data, shown as written
+    asked: { text: 'Il ritiro del cantiere è chiuso ma il formulario non risulta caricato su RENTRI.', source: 'RifiutiPro 06:20' }, // allow-italian: fixture data, shown as written
+    service: { turn: 'oggi, entro le 14', site: 'Pratofiorito', vehicle: 'nessun mezzo: carica AmbientePro', notice: 'mail al responsabile' }, // allow-italian: fixture data, shown as written
+    checked: ['La pesata esiste in RifiutiPro', 'il formulario è pronto in AmbientePro, manca la firma'], // allow-italian: fixture data, shown as written
     order: '4500182234',
   },
 ];
@@ -359,11 +359,11 @@ export const TURN_CHOICES = ['giovedì 12/11, mattina', 'giovedì 12/11, pomerig
 
 /** The street index the address check searches (an example: the real one is the municipality's). */
 export const STREET_INDEX: Array<{ street: string; city: string; max: number }> = [
-  { street: 'Via Roma', city: 'Salerno', max: 120 },
-  { street: 'Via dei Mille', city: 'Salerno', max: 64 }, // allow-italian: fixture data, shown as written
-  { street: 'Viale Europa', city: 'Pontecagnano', max: 90 }, // allow-italian: fixture data, shown as written
-  { street: 'Via Verdi', city: 'Battipaglia', max: 48 }, // allow-italian: fixture data, shown as written
-  { street: 'Via Mazzini', city: 'Salerno', max: 80 }, // allow-italian: fixture data, shown as written
+  { street: 'Via Metropoli', city: 'Borgoprova', max: 120 },
+  { street: 'Via dei Mille', city: 'Borgoprova', max: 64 }, // allow-italian: fixture data, shown as written
+  { street: 'Viale Europa', city: 'Pontelungo', max: 90 }, // allow-italian: fixture data, shown as written
+  { street: 'Via Verdi', city: 'Pratofiorito', max: 48 }, // allow-italian: fixture data, shown as written
+  { street: 'Via Mazzini', city: 'Borgoprova', max: 80 }, // allow-italian: fixture data, shown as written
 ];
 
 export type CallField = 'kind' | 'street' | 'number' | 'city' | 'urgency' | 'contact';
@@ -394,7 +394,7 @@ export const INCOMING_CALL: CallSeed = {
     { who: 'operator', text: 'Buongiorno, servizio ambiente, come posso aiutarla?' }, // allow-italian: fixture data, shown as written
     { who: 'caller', text: 'Buongiorno, avrei un divano da far ritirare, ingombranti.', fills: { kind: 'Ingombranti' } }, // allow-italian: fixture data, shown as written
     { who: 'operator', text: 'Certo. Mi dice via e numero civico?' }, // allow-italian: fixture data, shown as written
-    { who: 'caller', text: 'Via dei Mille 8, a Salerno.', fills: { street: 'Via dei Mille', number: '8', city: 'Salerno' } }, // allow-italian: fixture data, shown as written
+    { who: 'caller', text: 'Via dei Mille 8, a Borgoprova.', fills: { street: 'Via dei Mille', number: '8', city: 'Borgoprova' } }, // allow-italian: fixture data, shown as written
     { who: 'operator', text: 'Il divano è già fuori dal portone?' }, // allow-italian: fixture data, shown as written
     { who: 'caller', text: 'Sì, da stamattina, sul marciapiede. Se potete passare presto meglio.', fills: { urgency: 'normale, entro la settimana' } }, // allow-italian: fixture data, shown as written
     { who: 'operator', text: 'Un recapito per avvisarla del giorno?' }, // allow-italian: fixture data, shown as written
@@ -415,7 +415,7 @@ export const RECENT_CALLS: CallSeed[] = [
     ],
   },
   {
-    id: 'c-2', caller: 'Cantiere di Battipaglia (esempio)', at: 'oggi 09:48', seconds: 95, ticket: 'q-fir', // allow-italian: fixture data, shown as written
+    id: 'c-2', caller: 'Cantiere di Pratofiorito (esempio)', at: 'oggi 09:48', seconds: 95, ticket: 'q-fir', // allow-italian: fixture data, shown as written
     transcript: [
       { who: 'caller', text: 'Il camion è ripartito ma il formulario non è partito per RENTRI.', fills: { kind: 'FIR mancante' } }, // allow-italian: fixture data, shown as written
       { who: 'operator', text: 'Controllo subito la pesata.' }, // allow-italian: fixture data, shown as written
@@ -444,7 +444,7 @@ export function defaultService(kind: string, city: string): QueueItemSeed['servi
   const bulky = kind.toLowerCase().startsWith('ingombranti'); // allow-italian: fixture data, shown as written
   return {
     turn: TURN_CHOICES[0],
-    site: city === 'Salerno' ? 'Salerno Est' : city || 'da assegnare', // allow-italian: fixture data, shown as written
+    site: city === 'Borgoprova' ? 'Borgoprova Est' : city || 'da assegnare', // allow-italian: fixture data, shown as written
     vehicle: bulky ? 'costipatore 7,5 t' : 'squadra di zona', // allow-italian: fixture data, shown as written
     notice: 'SMS',
   };
@@ -453,7 +453,7 @@ export function defaultService(kind: string, city: string): QueueItemSeed['servi
 /** The example order number of the nth report opened in the preview (after the four of the queue). */
 export const orderNumber = (n: number) => `45001822${34 + n}`;
 
-/** The words of the four tiles of s04: what is counted is ORBIT's own vocabulary. */
+/** The words of the four tiles of s04: what is counted is VERDEA's own vocabulary. */
 export const ORBIT_OVERVIEW_WORDS = {
   reports: { label: 'Segnalazioni al mese, stima', detail: 'da mail, telefono e portale' }, // allow-italian: fixture data, shown as written
   duplicates: { label: 'Doppioni evitati, stima', detail: 'uscite di mezzi risparmiate' }, // allow-italian: fixture data, shown as written

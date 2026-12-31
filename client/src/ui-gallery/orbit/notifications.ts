@@ -1,5 +1,5 @@
 /**
- * The notifications the ORBIT edition starts with, built from its example
+ * The notifications the VERDEA edition starts with, built from its example
  * world so each one opens the thing it talks about: the oldest stopped card,
  * the last card an agent handed to a person, the variations waiting for an
  * approval, the obligations past their date and the nearest notice of a

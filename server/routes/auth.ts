@@ -547,7 +547,7 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
       // il gettone. È la separazione che rende innocuo il resto.
       // `from` NEXT TO `ip`, not instead of it: the address stays for whoever
       // wants to look, but the CHOICE the approver makes rests on a fact told
-      // in words. `192.168.1.7` and `95.253.69.40` read the same, and telling
+      // in words. `192.168.1.7` and `203.0.113.40` read the same, and telling
       // them apart must not be a skill required to decide whether to let
       // somebody in.
       ctx.broadcast?.({

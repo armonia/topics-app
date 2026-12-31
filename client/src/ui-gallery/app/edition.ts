@@ -3,7 +3,7 @@
  * reads, what it notifies at the start and where it keeps its state. The
  * container (`Container.tsx`) is the same for every edition; `app.html` runs
  * the multi-organization one (`NOCERA_EDITION`), `orbit.html` the one where
- * ORBIT is the only organization (`client/src/ui-gallery/orbit/edition.ts`).
+ * VERDEA is the only organization (`client/src/ui-gallery/orbit/edition.ts`).
  */
 import { CalendarCheck, Inbox, Kanban, Menu as MenuIcon, Search, Sun, type LucideIcon } from 'lucide-react';
 import type { NavKind, SidebarModel } from '../../ui/types';

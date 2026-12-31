@@ -1,6 +1,6 @@
 /**
  * The world the screens of this folder read: the example data and the words of
- * one organization. ORBIT is the default; an entry that runs another
+ * one organization. VERDEA is the default; an entry that runs another
  * organization calls `setWorld()` before it imports the app, so the constants
  * the modules compute when they load already read the right world.
  *
@@ -45,7 +45,7 @@ export function teamIdOfPerson(personaId: string): string | undefined {
 /** The people of a team. */
 export const teamMembers = (id: string): OrbitPersona[] => world().people.personas.filter((p) => teamIdOfPerson(p.id) === id);
 
-/** The town a card's place belongs to: `Roma (AMA, Smart Leaf)` is Rome. */
+/** The town a card's place belongs to: `Metropoli (Città Pulita, Foglie Pulite)` is Rome. (allow-italian: invented names) */
 export function townOfPlace(place: string | undefined): OrbitTown | undefined {
   if (!place) return undefined;
   return world().towns.find((t) => place === t.name || place.startsWith(`${t.place ?? t.name} (`) || place === t.place);

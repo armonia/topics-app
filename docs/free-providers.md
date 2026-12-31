@@ -26,7 +26,7 @@ finché l'endpoint `free-router` in Impostazioni e la base OpenAI-compatibile di
 | 6 | nim-nemotron-super | NVIDIA NIM · Nemotron 3 Super | ~7 | come riga 3 | n.d. | come riga 3 | sì | 128K | sì | già in uso |
 | 7 | mercury-2.5 | Inception · Mercury 2.5 | ~7 | 100M una tantum (non giornalieri) | — | No | sì | 128K | sì | già in uso |
 | 8 | groq-gpt-oss-120b | Groq · openai/gpt-oss-120b | 4 | 30 RPM, 1.000 RPD, 200K TPD (quota separata dalla riga 2) | 0,2M | No | sì (provato) | 131K | sì | come riga 2 |
-| 9 | cf-gpt-oss-120b | Cloudflare Workers AI · @cf/openai/gpt-oss-120b (`cloudflare/agenti`) | 4 | 10.000 neuroni/giorno; l'account Armonia è Workers Paid, oltre si paga: il router si ferma a 9.000 stimati | ~0,1-0,3M | No | sì (provato) | 128K | sì | developers.cloudflare.com/workers-ai/platform/pricing (19/11) |
+| 9 | cf-gpt-oss-120b | Cloudflare Workers AI · @cf/openai/gpt-oss-120b (`cloudflare/agenti`) | 4 | 10.000 neuroni/giorno; col piano a pagamento oltre si paga: il router si ferma a 9.000 stimati | ~0,1-0,3M | No | sì (provato) | 128K | sì | developers.cloudflare.com/workers-ai/platform/pricing (19/11) |
 | 10 | glm-4.7-flash | Z.ai · GLM-4.7-Flash (`zai`) | n.d. | gratis, concorrenza 1; il 07/12 sempre 503 «overloaded», prova coi tool non ancora superata (in coda solo come ultima riserva) | n.d. | No (API terms §IV.7) | sì | 200K | sì | docs.z.ai pricing (19/11) |
 | 11 | glm-4.5-flash | Z.ai · GLM-4.5-Flash | n.d. | come sopra | n.d. | No | sì | 128K | sì | già in uso |
 

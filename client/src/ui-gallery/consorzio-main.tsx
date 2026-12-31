@@ -1,6 +1,6 @@
 /**
  * The Consorzio edition of the preview (`consorzio.html`): the same app as
- * `orbit.html`, with the Consorzio di Bonifica Integrale Comprensorio Sarno as
+ * `orbit.html`, with the Consorzio di Bonifica di Pontesempio as
  * the only organization. `?theme=dark` and `?lang=en` work as there; the state
  * is kept apart from the other previews.
  *

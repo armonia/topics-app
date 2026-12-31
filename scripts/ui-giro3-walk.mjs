@@ -55,8 +55,8 @@ process.on("unhandledRejection", (e) => { console.error(`${SCRIPT}: errore non g
 
 /** What each entry must show in its sidebar, and what it must never show: one organization, the right one. */
 const ORG = {
-  orbit: { has: /ORBIT/, not: /Consorzio/i },
-  consorzio: { has: /Consorzio/i, not: /ORBIT/ },
+  orbit: { has: /VERDEA/, not: /Consorzio/i },
+  consorzio: { has: /Consorzio/i, not: /VERDEA/ },
 }[ENTRY];
 if (!ORG) {
   console.error(`${SCRIPT}: --entry must be orbit or consorzio`);
@@ -484,11 +484,11 @@ async function p7(page) {
   await shot(page, "p7-ricerca-vuota");
 
   /* A place both organizations work in: the results come in several groups at once, each with the place marked. */
-  await typeSlow(page, "Sarno");
+  await typeSlow(page, "Rioprova");
   await page.waitForSelector("[data-global-search] [data-search-result]");
   await beat(page, 300);
   const groups = await page.evaluate(() => [...document.querySelectorAll("[data-global-search] [data-search-group]")].map((g) => g.getAttribute("data-search-group")).filter((g) => g !== "recenti" && g !== "suggeriti"));
-  if (groups.length < 3) problems.push(`«Sarno» trova ${groups.length} gruppi (${groups.join(", ")}), attesi almeno 3`);
+  if (groups.length < 3) problems.push(`«Rioprova» trova ${groups.length} gruppi (${groups.join(", ")}), attesi almeno 3`);
   await shot(page, "p7-ricerca-gruppi");
   await page.locator("[data-global-search-field]").fill("");
   await beat(page, 200);

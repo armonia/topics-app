@@ -1,6 +1,6 @@
 /**
  * The windows the agent and the remote session draw: the accounting mask the
- * agent fills step by step, the Halley user form of the remote session, and
+ * agent fills step by step, the ProtocolloPro user form of the remote session, and
  * the small windows of the other PCs.
  */
 import type { UiCopy } from '../../../../ui/copy/types';
@@ -51,7 +51,7 @@ export function accountingMask(cursor: number, invoice: InvoiceExample, register
   };
 }
 
-/** The Halley user form of the remote session; the password is typed by whoever holds the keyboard. */
+/** The ProtocolloPro user form of the remote session; the password is typed by whoever holds the keyboard. */
 export function halleyMask(copy: UiCopy, password: string, typing: ((v: string) => void) | undefined, buttons: MaskModel['buttons']): MaskModel {
   const m = copy.programs.remote.maskHalley;
   return {
@@ -63,7 +63,7 @@ export function halleyMask(copy: UiCopy, password: string, typing: ((v: string) 
       { id: 'expiry', label: m.expiry, value: m.expiryValue },
     ],
     buttons,
-    taskbarLeft: ['Halley'],
+    taskbarLeft: ['ProtocolloPro'],
   };
 }
 

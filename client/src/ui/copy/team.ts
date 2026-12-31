@@ -505,7 +505,7 @@ export interface TeamCopy {
     failedRetry: string;
     reconnectedToast: (name: string) => string;
     reconnectedBody: string;
-    /** Halley reconnected: the runs it had stopped went on. */
+    /** ComunePro reconnected: the runs it had stopped went on. */
     reconnectedResumed: string;
     failedToast: (name: string) => string;
     disconnectTitle: (name: string) => string;

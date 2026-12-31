@@ -46,7 +46,7 @@ const HOME = realHome();
  * ENTRY IN HALF at its drive letter, and joining the pieces back with `:`
  * produces one long string the OS reads as a single, nonexistent directory.
  * Measured on Windows 11 on 2026-08-26: the child's PATH came out holding
- * `C:\Users\zorah/.local/bin:...:/sbin:C:\WINDOWS\system32;...`, so
+ * `C:\Users\dev/.local/bin:...:/sbin:C:\WINDOWS\system32;...`, so
  * `C:\WINDOWS\system32` was no longer an entry of its own and `ping` — a plain
  * system command — answered "not recognized" inside a Topics terminal.
  */

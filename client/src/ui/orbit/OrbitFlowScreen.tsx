@@ -13,7 +13,7 @@ import type { CollectedDataModel, FlowModel, FlowView } from '../flows/model';
 const VIEWS: FlowView[] = ['steps', 'byOffice', 'runs', 'tests', 'versions', 'log'];
 
 /**
- * A ORBIT flow (w07), drawn by the one canvas of a flow: what starts it, the
+ * A VERDEA flow (w07), drawn by the one canvas of a flow: what starts it, the
  * steps every report takes, then one lane per type of report side by side with
  * all its steps, and a last step that runs whatever the type. A flow without a
  * branch (`branch` has no paths) is the same column of steps. The side panel
