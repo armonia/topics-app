@@ -2,7 +2,7 @@
  * Shell fixtures: the four organizations of the "organizzazioni" scenario
  * (`client/src/demo/scenarios/organizzazioni-data.ts`), seen by an Armonia
  * operator (all of them) and by an employee of the Consorzio (only their own
- * steps). Names and colours of the organizations are real; counts and ages are
+ * steps). The organizations are invented; counts and ages are
  * an example, and the fixture keeps the values together.
  */
 import type { OrgModel, SidebarModel, TabModel } from '../types';
@@ -11,7 +11,7 @@ import type { OrgModel, SidebarModel, TabModel } from '../types';
  * has to stay legible at 9px. */
 const CONSORTIUM: Pick<OrgModel, 'id' | 'name' | 'monogram' | 'color'> = { id: 'org-pontesempio', name: 'Consorzio di Pontesempio', monogram: 'CN', color: '#15803d' };
 const OTHERS: OrgModel[] = [
-  { id: 'org-orbit', name: 'ORBIT', monogram: 'SA', color: '#b45309', attention: 'needs-you', age: '4m', count: 4 },
+  { id: 'org-orbit', name: 'VERDEA', monogram: 'SA', color: '#b45309', attention: 'needs-you', age: '4m', count: 4 },
   { id: 'org-armonia', name: 'Armonia', monogram: 'A', color: '#1f2937', age: '1g', count: 3 },
   { id: 'org-euro', name: 'Impianti Modello', monogram: 'EI', color: '#c53030', age: '1g' },
 ];
@@ -26,8 +26,8 @@ export function adminSidebar(activeId: AdminSurface): SidebarModel {
     pinned: [
       { id: 'pin-m365', label: 'Microsoft 365', monogram: 'M', color: '#c2410c' },
       { id: 'pin-pec', label: 'PEC', kind: 'mail' },
-      { id: 'pin-halley', label: 'Halley', monogram: 'H', color: '#1d4ed8' },
-      { id: 'pin-prunes', label: 'Prunes', monogram: 'P', color: '#92400e' },
+      { id: 'pin-comunepro', label: 'ProtocolloPro', monogram: 'H', color: '#1d4ed8' },
+      { id: 'pin-visurepro', label: 'CatastoPro', monogram: 'P', color: '#92400e' },
     ],
     pinnedChats: [{ id: 'chat-pa', title: 'Piano commerciale PA' }], // allow-italian: fixture data, shown as written
     orgs: [

@@ -38,9 +38,9 @@ const setEnv = (values: Record<string, string | undefined>) => {
 };
 setEnv(ENV);
 
-const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../lib/ai-bridge-client");
+const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../../scripts/lib/bridge/ai-bridge-client");
 const { NativeProvider } = await import("./provider");
-const { closeDatabase, getDatabase, initDatabase } = await import("../../db");
+const { closeDatabase, getDatabase, initDatabase } = await import("../../../scripts/lib/db/db");
 const { insertChatTools } = await import("../../lib/chat-tools");
 const { insertSubagent } = await import("../../lib/subagent-store");
 const { createMcpRouter } = await import("../../routes/mcp");

@@ -27,7 +27,7 @@
  */
 
 import { isNodeSessionKey } from "./task-dispatcher-remote-node";
-import { quietSkip } from "../lib/quiet-mode";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 import { currentDispatchBlock, MACHINE_HOT } from "./dispatch-block-signal";
 import { effectiveSlots, type OverflowMachine } from "./dispatch-overflow";
 import type { DispatcherDeps, TaskDispatcher } from "./task-dispatcher-types";

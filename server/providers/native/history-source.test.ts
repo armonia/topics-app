@@ -16,7 +16,7 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase } from "../../db";
+import { closeDatabase } from "../../../scripts/lib/db/db";
 import { createAppContext } from "../../utils";
 import { nativeHistorySource, nativePersonRows } from "./history-source";
 import { personWordsOfThread } from "./compaction-user-words";
@@ -31,7 +31,7 @@ const SK = "topic:nativehist01";
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "native-history-source-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "..", "..", "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

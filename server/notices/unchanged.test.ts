@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configureAttentionStore, openHold, resetAttentionStore, setSocketFocus, turnEnded, turnStarted } from "../attention/store";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { sendNotice } from "../push-service";
 
 let root = "";
@@ -23,7 +23,7 @@ const savedDataDir = process.env.TOPICS_DATA_DIR;
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "notice-unchanged-"));
   process.env.TOPICS_DATA_DIR = root;
-  const target = join(root, "server", "db", "migrations");
+  const target = join(root, "runtime", "db", "migrations");
   mkdirSync(target, { recursive: true });
   const real = join(import.meta.dir, "..", "db", "migrations");
   for (const f of readdirSync(real)) if (f.endsWith(".sql")) writeFileSync(join(target, f), readFileSync(join(real, f), "utf-8"));

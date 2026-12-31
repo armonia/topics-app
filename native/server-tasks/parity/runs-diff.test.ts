@@ -9,10 +9,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { listOwnCommits, otherLocalBranches } from "../../../server/services/own-commits";
+import { listOwnCommits, otherLocalBranches } from "../../../scripts/lib/git/own-commits";
 import { deliveryCommitRange, landedMergeRange, resolveTaskDiffRange, revsOfRange } from "../../../server/services/task-diff-range";
 import { gitDiffFilePatch, serveDiffBlob } from "../../../server/services/task-diff-file";
-import { defaultRunGit } from "../../../server/services/own-commits";
+import { defaultRunGit } from "../../../scripts/lib/git/own-commits";
 import { previewTypeOf } from "../../../shared/preview-kind";
 import { startRust } from "./harness";
 

@@ -30,7 +30,7 @@ const MIGRATIONS = [
 ];
 
 function withGrants(db: Database): void {
-  for (const m of MIGRATIONS) db.run(readFileSync(join(ROOT, "server/db/migrations", m), "utf8"));
+  for (const m of MIGRATIONS) db.run(readFileSync(join(ROOT, "runtime/db/migrations", m), "utf8"));
 }
 
 function withAgentStart(db: Database): void {

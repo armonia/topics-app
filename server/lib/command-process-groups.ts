@@ -2,9 +2,9 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { warnThrottled } from "./warn-throttled";
-import { writeFileAtomic } from "./atomic-write";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 import { readJsonStateFile } from "./state-file";
-import { resolveStateDir, stateDirTarget } from "./data-dir";
+import { resolveStateDir, stateDirTarget } from "../../scripts/lib/state/data-dir";
 
 export const COMMAND_GROUP_TERM_GRACE_MS = 10_000;
 export const COMMAND_GROUP_CONFIRM_MS = 1_500;

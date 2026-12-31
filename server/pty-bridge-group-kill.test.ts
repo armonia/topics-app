@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveNodeBin, nodeMancanteMessage } from "./lib/test-node-bin";
 
-const BRIDGE = join(import.meta.dir, "pty-bridge.mjs");
+const BRIDGE = join(import.meta.dir, "../runtime/bridges/pty-bridge.mjs");
 const cleanups: Array<() => void> = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 

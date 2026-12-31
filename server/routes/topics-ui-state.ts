@@ -2,7 +2,7 @@ import type { AppContext } from "../types";
 import type { ReopenTopicDeps } from "../services/archive-topic";
 import { purgeTopicBrowserState } from "../services/topic-browser-teardown";
 import { clearRetirement } from "../services/retirement";
-import { datePaneCloses, markPaneClosed, retractPaneClose } from "../lib/pane-close-marks";
+import { datePaneCloses, markPaneClosed, retractPaneClose } from "../../scripts/lib/db/pane-close-marks";
 
 /**
  * Remove a topic id from every ui_state record's `openChatTopicIds` array,

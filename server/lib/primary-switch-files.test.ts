@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPrimaryRole } from "./primary-role";
+import { createPrimaryRole } from "../../scripts/lib/db/primary-role";
 import { localReceiver } from "./primary-switch-test-support";
 import {
   applyPendingPrimaryChange, collectAttachmentFiles, DB_NAME, isSafeBundleName, writeIncomingChunk,
@@ -61,7 +61,7 @@ async function move(from: Computer, to: Computer): Promise<number> {
     CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT);
     CREATE TABLE messages (id INTEGER PRIMARY KEY, topic_id TEXT, body TEXT);
     CREATE TABLE claude_code_sessions (session_key TEXT PRIMARY KEY, claude_session_id TEXT);`);
-  db.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8"));
+  db.exec(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8"));
   db.query("INSERT INTO topics (id, session_key) VALUES ('topic-1', 'topic:topic-1')").run();
   db.query("INSERT INTO claude_code_sessions VALUES ('topic:topic-1', ?)").run(SESSION);
   const role = createPrimaryRole({ db, stateFile: join(from.appDataDir, "primary-state.json"), localMachineId: () => "m-old", log: () => {} });
@@ -248,7 +248,7 @@ describe("primary switch: MACHINE-24 — only the working set of `media/` travel
     write(join(mediaDir, "old-agent-render.png"), png, now - FOUR_DAYS);
     write(join(mediaDir, "yesterday.png"), png, now - ONE_DAY);
     const db = dbWithTasks(from.dbPath);
-    db.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8"));
+    db.exec(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8"));
     db.query("INSERT INTO topics (id, session_key) VALUES ('topic-1', 'topic:topic-1')").run();
     db.query("INSERT INTO messages (id, session_key, content) VALUES (1, 'topic:topic-1', ?)")
       .run(`here is the shot\nMEDIA:${join(mediaDir, "cited.png")}\n`);

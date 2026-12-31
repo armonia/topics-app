@@ -13,8 +13,8 @@ import { Table } from '../../../../ui/primitives/Table';
 import { CONNECTORS, IP_RANGES, PASSKEYS, REGIONS, ROBOTS, SECURITY_START, SESSIONS, STEP_SPEED } from '../../../../ui/fixtures/settings';
 import { adminGate, dayText, isCidr, isRunning, stamp } from './helpers';
 import { JobStatus } from './shared';
-import { halleyPasswordSavedAt, vaultSlice } from '../../store/vault';
-import { saveHalleyPassword } from '../programs/halley-password';
+import { registryPasswordSavedAt, vaultSlice } from '../../store/vault';
+import { saveRegistryPassword } from '../programs/registry-password';
 
 interface SecurityState {
   twoFactor: boolean;
@@ -186,7 +186,7 @@ export function SecurityPage({ ctx }: { ctx: ScreenCtx }) {
       steps: s.robots.job.steps.map((label) => ({ label, ms: 700 })),
       onDone: (ok) => {
         if (!ok) return;
-        saveHalleyPassword(ctx, { resume: true });
+        saveRegistryPassword(ctx, { resume: true });
         log(s.robots.job.title);
         ctx.toast({ tone: 'ok', title: s.robots.job.done });
       },
@@ -196,8 +196,8 @@ export function SecurityPage({ ctx }: { ctx: ScreenCtx }) {
   const sessions = SESSIONS.filter((x) => st.sessions.includes(x.id));
   const others = sessions.filter((x) => !x.current);
   const robotName = ROBOTS[0].name;
-  // The robot here is Halley's: its password is the one in the vault every screen reads (the stopped run, Programmi, the sidebar).
-  const halleySaved = halleyPasswordSavedAt(vaultSlice(ctx)[0]);
+  // The robot here is ProtocolloPro's: its password is the one in the vault every screen reads (the stopped run, Programmi, the sidebar).
+  const registrySaved = registryPasswordSavedAt(vaultSlice(ctx)[0]);
 
   const checking = isRunning(ctx, 'security-check');
 
@@ -344,7 +344,7 @@ export function SecurityPage({ ctx }: { ctx: ScreenCtx }) {
           <SettingRow label={s.robots.injection} control={<Chip tone="green">{c.common.on}</Chip>} />
           <SettingRow
             label={s.robots.password(robotName)}
-            description={halleySaved ? s.robots.renewed(stamp(halleySaved)) : s.robots.expired(stamp(SECURITY_START.robotRenewedAt))}
+            description={registrySaved ? s.robots.renewed(stamp(registrySaved)) : s.robots.expired(stamp(SECURITY_START.robotRenewedAt))}
             control={<Button variant="secondary" icon={KeyRound} onClick={isRunning(ctx, 'robot-renew') ? false : ctx.allow('admin', renewPassword)} title={isRunning(ctx, 'robot-renew') ? ctx.copy.app.jobs.running : gate.title}>{s.robots.renew}</Button>}
           />
           <JobStatus job={ctx.job('robot-renew')} />

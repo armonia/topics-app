@@ -16,7 +16,7 @@
  * `--no-renames` so a rename shows both paths; `null` = git could not answer,
  * and a land that does not know what it changes does not happen.
  */
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 
 const HEX_SHA = /^[0-9a-f]{7,64}$/i;
 

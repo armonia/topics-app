@@ -22,7 +22,7 @@ let current: Date;
 
 beforeEach(() => {
   db = freshDb();
-  for (const file of MIGRATIONS) db.run(readFileSync(join(import.meta.dir, "../db/migrations", file), "utf8"));
+  for (const file of MIGRATIONS) db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations", file), "utf8"));
   db.run("INSERT INTO topics (id) VALUES ('topic-worker')");
   db.query("INSERT OR IGNORE INTO projects (id, path) VALUES (?, 'board-dir')").run(PID);
   current = new Date("2026-10-19T06:00:00.000Z");

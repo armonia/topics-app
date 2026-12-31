@@ -85,7 +85,7 @@ describe("delegated agent start capability", () => {
     db.run("CREATE TABLE devices (id TEXT PRIMARY KEY)");
     db.run("CREATE TABLE machines (id TEXT PRIMARY KEY)");
     db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY)");
-    db.run(readFileSync(join(import.meta.dir, "../db/migrations/20260912115225-delegated-agent-start.sql"), "utf8"));
+    db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20260912115225-delegated-agent-start.sql"), "utf8"));
     expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'delegated_run_audit'").get())
       .toEqual({ name: "delegated_run_audit" });
     expect((db.query("PRAGMA table_info(tasks)").all() as Array<{ name: string }>).map((column) => column.name))

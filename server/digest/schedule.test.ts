@@ -1,6 +1,6 @@
 /** @covers HOLD-44, HOLD-40 */
 import { describe, expect, test } from "bun:test";
-import { parseDeliverySettings } from "../schedule/deliver/settings";
+import { parseDeliverySettings } from "../../server/schedule/deliver/settings";
 import { dueNow } from "./schedule";
 import type { DigestState } from "./state";
 

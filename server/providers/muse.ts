@@ -45,7 +45,7 @@ import { museBridgeEntry, stageMuseConfig, type MuseMcpServer } from "./muse/mcp
 import { topicsMcpBridgeSpec } from "./claude-code";
 import { readMuseModels, readMuseConfiguredModel, museDefaultModel, museContextWindows, museModelInfo } from "./muse/models";
 import type { ModelInfo } from "../../shared/types";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { applyJobQuota } from "../services/agent-job-quota";
 import { demoteAgentCli } from "./agent-cli-priority";
 import { freshSessionPreamble } from "./handoff";

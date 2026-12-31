@@ -15,7 +15,7 @@
  * @covers GIT-DEADLINE-01
  */
 import { describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -23,7 +23,7 @@ const SERVER = join(ROOT, "server");
 
 /** Calls that have NO deadline by choice. `snippet` is a piece of the call's line. */
 const LONG_LIVED: Array<{ file: string; snippet: string; why: string }> = [
-  { file: "server/mail/inbox/contract.ts", snippet: "Bun.spawn([resolved, ...adapter.argv.slice(1)], { env, stdin: new TextEncoder().encode(JSON.stringify({ op: \"watch\"", why: "the mail watch process: lives as long as the mailbox is watched, stopped by the abort signal and relaunched with backoff" },
+  { file: "scripts/mail-adapters/lib/contract.ts", snippet: "Bun.spawn([resolved, ...adapter.argv.slice(1)], { env, stdin: new TextEncoder().encode(JSON.stringify({ op: \"watch\"", why: "the mail watch process: lives as long as the mailbox is watched, stopped by the abort signal and relaunched with backoff" },
   { file: "server/lib/person-key-store.ts", snippet: "(options) => Bun.spawn(options)", why: "the default starter of the administrator prompt, see the call below" },
   { file: "server/services/keep-awake.ts", snippet: "spawn(c.cmd, c.args", why: "the sleep-inhibit helper: held for as long as a turn is in flight, released by us or by its own pid watch when the server dies" },
   { file: "server/lib/disk-scanner.ts", snippet: "const child = Bun.spawn(command, { stdin: \"pipe\"", why: "the process of a disk round: it waits while the computer is hot, so no total limit; `expectAnswer` kills it after `silenceMs` without the line it owes" },
@@ -40,25 +40,25 @@ const LONG_LIVED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/providers/native/turn-host-harness.ts", snippet: "const child = Bun.spawn(opts.cmd ?? HOST_CMD", why: "the turn host under test (test helper, never on a request path): it ends when the test closes its stdin, and every wait on it has its own `until` deadline" },
   { file: "server/providers/native/mcp-client.ts", snippet: "spawn(this.command", why: "an MCP server: lives as long as the session" },
   { file: "server/lib/release-deploy.ts", snippet: "spawn(argv[0], argv.slice(1)", why: "release.sh deploy, detached and unref'd: it restarts this very server, so it must outlive it" },
-  { file: "server/ai-bridge-pool.mjs", snippet: "spawn(cliPath", why: "the shared turn host: a long-lived child by design" },
-  { file: "server/ai-bridge.mjs", snippet: "spawn(cliPath", why: "the AI bridge: a long-lived child by design" },
-  { file: "server/lib/ai-bridge-client.ts", snippet: "spawn(", why: "start of the ai-bridge daemon and the session `spawn` method, not a short process" },
+  { file: "runtime/bridges/ai-bridge-pool.mjs", snippet: "spawn(cliPath", why: "the shared turn host: a long-lived child by design" },
+  { file: "runtime/bridges/ai-bridge.mjs", snippet: "spawn(cliPath", why: "the AI bridge: a long-lived child by design" },
+  { file: "scripts/lib/bridge/ai-bridge-client.ts", snippet: "spawn(", why: "start of the ai-bridge daemon and the session `spawn` method, not a short process" },
   { file: "server/routes/terminal-bridge-socket.ts", snippet: "spawn(cmd, [...baseArgs", why: "start of the pty-bridge daemon" },
   { file: "server/browser-chromium-sidecar.ts", snippet: "spawn(engine.executablePath", why: "the browser: lives as long as the pane" },
   { file: "server/services/preview-manager.ts", snippet: "spawn(cmd: string[]", why: "a type declaration, not a call" },
-  { file: "server/schedule/deliver/adapter.ts", snippet: "const child = Bun.spawn(call.argv", why: "the deadline is `createSpawnAdapter` itself: Promise.race on `timeoutMs`, then the group is killed" },
+  { file: "scripts/mail-adapters/lib/delivery-adapter.ts", snippet: "const child = Bun.spawn(call.argv", why: "the deadline is `createSpawnAdapter` itself: Promise.race on `timeoutMs`, then the group is killed" },
   { file: "server/routes/processes-commands.ts", snippet: "proc = Bun.spawn(argv, { cwd: o.cwd", why: "run_command: the user stops it (Stop), its duration is the command's own" },
   { file: "server/routes/processes.ts", snippet: "const proc = Bun.spawn(argv, {", why: "project script launched from the panel: lives until the user stops it" },
   { file: "server/services/review-checks.ts", snippet: "proc = Bun.spawn(lowPriorityArgv", why: "pre-review checks have their own cap and tree kill (`killCheckTree`)" },
   { file: "server/lib/worktree-install-deps.ts", snippet: "runBounded(installArgv(dir)", why: "`install` of the user's package manager: lasts as long as the network, in the worktree queue (shared by the agent worktree and the node delivery checkout)" },
   { file: "server/reasoning-translation/apple-adapter.ts", snippet: "spawn(path, [], {", why: "the translation helper: stays up while reasoning is being translated, every request has its own deadline and it stops after 5 idle minutes" },
   { file: "server/lib/low-priority.ts", snippet: "spawn(cmd, args, { stdio: \"ignore\" })", why: "renice fired and forgotten: nobody waits for its result" },
-  { file: "server/lib/fleet-usage.ts", snippet: "Bun.spawn([\"ps\"", why: "deadline in `snapshot()` with Promise.race (21/09)" },
-  { file: "server/lib/fleet-usage.ts", snippet: "const proc = spawn();", why: "the injected `ps` above: the deadline is in the same function" },
+  { file: "scripts/lib/usage/fleet-usage.ts", snippet: "Bun.spawn([\"ps\"", why: "deadline in `snapshot()` with Promise.race (21/09)" },
+  { file: "scripts/lib/usage/fleet-usage.ts", snippet: "const proc = spawn();", why: "the injected `ps` above: the deadline is in the same function" },
   { file: "server/lib/listening-ports.ts", snippet: "Bun.spawn(command", why: "deadline in `readProcessProbe` with Promise.race" },
   { file: "server/lib/browser-remote-pc.ts", snippet: "spawn(pwRemote, [", why: "pw-remote holds the PC browser for its whole life: the deadline is the endpoint wait in `connectBrowserOnPc`, the end is the browser's disconnect" },
   { file: "server/mcp/gateway/builtins.ts", snippet: "const child = spawn(join(d.dir, \"run\")", why: "distilled workflow: the timer on the next lines kills it after `timeoutMs`" },
-  { file: "server/lib/thaw-guard.ts", snippet: "Bun.spawn([\"/bin/sh\", \"-c\", GUARD_SCRIPT", why: "the guard of a freeze: detached to outlive the server, it ends when the record is removed, the owner dies or the ten minute cap passes" },
+  { file: "runtime/lib/thaw-guard.ts", snippet: "Bun.spawn([\"/bin/sh\", \"-c\", GUARD_SCRIPT", why: "the guard of a freeze: detached to outlive the server, it ends when the record is removed, the owner dies or the ten minute cap passes" },
   { file: "server/lib/bounded-capture.ts", snippet: "Bun.spawn(argv", why: "it is the deadline: `captureWithDeadline`" },
   { file: "server/lib/outbound-cli.ts", snippet: "Bun.spawn([opts.file", why: "deadline in `runCli` with Promise.race" },
   { file: "server/services/turn-checkpoints.ts", snippet: "Bun.spawn([\"git\", ...args]", why: "deadline in `runGit` with Promise.race" },
@@ -80,6 +80,7 @@ function walk(dir: string, out: string[]): void {
     if (name === "node_modules" || name === "migrations") continue;
     if (name === "bounded-spawn.ts") continue; // it IS the deadline
     const p = join(dir, name);
+    if (lstatSync(p).isSymbolicLink()) continue;
     if (statSync(p).isDirectory()) walk(p, out);
     else if (/\.(ts|mjs)$/.test(name) && !/\.(test|fixture|harness)\.ts$/.test(name)) out.push(p);
   }
@@ -178,6 +179,7 @@ export function callsWithoutDeadline(source: string): number[] {
 describe("external processes in the server", () => {
   const files: string[] = [];
   walk(SERVER, files);
+  walk(join(ROOT, "runtime"), files);
   const unbounded: string[] = [];
   const usedAllow = new Set<number>();
 

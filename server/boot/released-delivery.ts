@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { branchStatusFromRepo, commitIsAncestor } from "../services/branch-status";
+import { branchStatusFromRepo, commitIsAncestor } from "../../scripts/lib/git/branch-status";
 
 // Review gate helper: may a card whose worktree was released after the land go to review?
 // Yes only when the delivery is already on main AND every worktree still on that

@@ -15,7 +15,7 @@ import { Database } from "bun:sqlite";
 import type { Machine } from "../../shared/types";
 import type { MachineWorktreeReport, WorktreeSummary } from "../../shared/worktree-summary";
 import type { WorktreePlanPayload } from "../../shared/worktree-plan";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { createNodeClient, NodeError, type FetchLike, type NodeClient } from "./node-client";
 import { createNodeProbe } from "./node-heartbeat";
 import { createMachineStore } from "./machine-store";

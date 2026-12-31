@@ -9,7 +9,7 @@
  */
 import { readFileSync } from "node:fs";
 import { statfs } from "node:fs/promises";
-import { spawnBounded } from "./bounded-spawn";
+import { spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 
 export interface VolumeNow {
   mount: string;

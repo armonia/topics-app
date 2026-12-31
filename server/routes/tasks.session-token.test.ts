@@ -25,9 +25,9 @@ import { createTasksRouter } from "./tasks";
 import { call, freshDb, makeCtx, rawCall } from "./tasks-test-support";
 import {
   mintSessionToken, readSessionToken, resetSessionSigningCache, SESSION_KEY_HEADER, SESSION_TOKEN_HEADER, sessionHeaders, sessionTokenPath,
-} from "../lib/session-token";
-import { topicsHome, writeState } from "../services/daemon-state";
-import { bridgeAuthHeaders } from "../mcp/topics-http";
+} from "../../scripts/lib/bridge/session-token";
+import { topicsHome, writeState } from "../../scripts/lib/state/daemon-state";
+import { bridgeAuthHeaders } from "../../scripts/lib/topics-http";
 import { topicsMcpBridgeSpec } from "../providers/claude-code";
 import { AGENT_AUTHOR } from "../../shared/comment-author";
 

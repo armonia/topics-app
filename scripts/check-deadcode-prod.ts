@@ -19,8 +19,7 @@
  * and reports zero): 241 are `client/src/ui-gallery/**`, 354 are
  * `client/src/ui/**` (the design-system components, copy and demo fixtures
  * the gallery renders — a work in progress, last touched the same day),
- * and 1 is `server/agents/persona-migrate.ts`, reached only by
- * `scripts/migrate-principal-soul.ts` (a hand-run script, so not a `!` entry).
+ * and 1 was a module only a hand-run script reached.
  * None of the 596 is an orphan nobody imports: every one is live through the
  * gallery, its fixtures, or a test, which is why there is nothing here to
  * delete today without breaking that work. The count falls only as pieces of

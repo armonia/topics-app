@@ -72,6 +72,16 @@ up, pushes the plan usage of the serving accounts to the node every minute, and
 removes itself when the unit is gone. Usage that cannot be read, or older than
 30 minutes, is not pushed, so the node's guard stops the run.
 
+## The other arms
+
+`BENCH_ARMS=jcode` runs jcode (`jcode_agent.py`, `JCODE_BENCH_DIR` is the
+unpacked Linux release) with the same model and effort. `BENCH_ARMS=codex` runs
+Harbor's Codex agent with `CODEX_AUTH_JSON_PATH` and an OpenAI model in
+`TOPICS_BENCH_MODEL`: it cannot run the Claude model, so its number is not a
+like for like one. An arm run alone gets its own report. `quota-probe.sh` (the
+account serving now) and `quota-codex.py` (the ChatGPT plan) are the
+`QUOTA_COMMAND` of the two.
+
 ## How the Topics arm runs
 
 Inside each task container the adapter unpacks a tarball of the server repo
@@ -105,8 +115,10 @@ only those tasks.
 
 ## Definitions and limits
 
-- Dataset: `terminal-bench@2.0` (89 tasks). There is no `terminal-bench@4.1.0`
-  in the Harbor registry; 2.0 is the current official version.
+- Dataset: `terminal-bench@2.0` (89 tasks). It is no longer the current one:
+  the leaderboard moved to 4.1 (`terminal-bench/terminal-bench@4.1.0`, GPU
+  tasks), see "Entering a public leaderboard" in `bench/README.md`. 2.0 is kept
+  here so that every arm runs the same tasks.
 - n = 20 tasks. The pilot took one sample each, the full run 3: in both a
   difference of one or two is noise.
 - Effort: Harbor's `--effort` for Claude Code (`CLAUDE_CODE_EFFORT_LEVEL`);

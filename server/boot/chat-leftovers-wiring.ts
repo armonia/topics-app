@@ -2,13 +2,13 @@
 import { join } from "node:path";
 import type { AppContext } from "../types";
 import { LEFTOVER_IDLE_MS, sweepLeftoverPreviews, type LeftoverState } from "../lib/chat-leftover-previews";
-import { detachedSessionPids, getFleetUsage, lastFleetTable, procCwd } from "../lib/fleet-usage";
+import { detachedSessionPids, getFleetUsage, lastFleetTable, procCwd } from "../../scripts/lib/usage/fleet-usage";
 import { readTcpTable } from "../lib/tcp-watch";
 import { captureWithDeadline } from "../lib/bounded-capture";
 import { killProcessTree } from "../lib/process-tree";
 import { readJsonStateFile } from "../lib/state-file";
-import { writeFileAtomic } from "../lib/atomic-write";
-import { resolveStateDir } from "../lib/data-dir";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
+import { resolveStateDir } from "../../scripts/lib/state/data-dir";
 import { listRunningScriptPids } from "../routes/processes-snapshot";
 import { previewPortRange } from "../services/preview-manager";
 

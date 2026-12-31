@@ -4074,7 +4074,7 @@ mod resume_tests {
         q.query_map([], |r| r.get(0)).unwrap().filter_map(Result::ok).collect()
     }
 
-    /// EI20, 04/11: un turno fallito per un guasto passeggero riprende da solo quando il motore riparte, una volta.
+    /// cliente, 04/11: un turno fallito per un guasto passeggero riprende da solo quando il motore riparte, una volta.
     #[tokio::test]
     async fn a_failed_turn_resumes_once_when_the_engine_restarts() {
         let _one = crate::engine::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());

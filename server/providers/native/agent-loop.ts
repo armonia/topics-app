@@ -20,8 +20,8 @@
  */
 
 import { isBlankForApi } from "./blank-text";
-import { AllAccountsExhaustedError, switchAccountAfterExhaustion, getAccessToken, recoverAfter401 } from "./auth";
-import { claudeCliUserAgent } from "./cli-user-agent";
+import { AllAccountsExhaustedError, switchAccountAfterExhaustion, getAccessToken, recoverAfter401 } from "../../../scripts/lib/auth/auth";
+import { claudeCliUserAgent } from "../../../scripts/lib/auth/cli-user-agent";
 import {
   ApiHeadersTimeoutError, ApiHttpError, ApiStreamError, ApiTransportError, parseRetryAfter, retryRound,
   DEFAULT_RETRY_POLICY, type RetryPolicy,

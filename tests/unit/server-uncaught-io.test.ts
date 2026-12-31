@@ -27,7 +27,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readServerSource } from "../helpers/server-source";
 
-const DB_MODULE = join(import.meta.dir, "..", "..", "server", "db.ts");
+const DB_MODULE = join(import.meta.dir, "..", "..", "scripts", "lib", "db", "db.ts");
 const dir = mkdtempSync(join(process.env.JCODE_SCRATCH_DIR ?? tmpdir(), "uncaught-"));
 // An `afterAll`, not `process.on("exit")`: `bun test` never calls an exit
 // handler, and on 28/09 this file had left 211 `uncaught-*` folders in the
@@ -45,7 +45,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
  */
 function runChild(code: string | null, message = "boom", fenced = false): { status: number | null; out: string } {
   const file = join(dir, `child-${code ?? "nocode"}${fenced ? "-fenced" : ""}.ts`);
-  // The handler asks the REAL `isFencedWriteError` of server/db.ts; only the log line is stubbed.
+  // The handler asks the REAL `isFencedWriteError` of scripts/lib/db/db.ts; only the log line is stubbed.
   writeFileSync(
     file,
     `import { isFencedWriteError, setDatabaseReadOnly } from ${JSON.stringify(DB_MODULE)};

@@ -17,7 +17,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MachinePayment } from "../../shared/usage-amount";
 import { registeredProviders } from "./index";
-import { hasCredentials } from "./native/auth";
+import { hasCredentials } from "../../scripts/lib/auth/auth";
 import { anthropicBaseUrl, DEFAULT_ANTHROPIC_BASE_URL } from "./native/base-url";
 
 export interface EngineView { readonly name: string; readonly connected: boolean; readonly capabilities: ReadonlySet<string> }

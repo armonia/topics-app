@@ -44,7 +44,7 @@ beforeAll(async () => {
   setEnv("TOPICS_AI_BRIDGE", "1");
   setEnv("TOPICS_AI_BRIDGE_SOCKET", SOCK);
 
-  const { initDatabase, getDatabase } = await import("../db");
+  const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
   initDatabase(REPO_ROOT);
   seedTopic = (sessionKey, id) => {
     const now = new Date().toISOString();
@@ -55,16 +55,16 @@ beforeAll(async () => {
   const { ClaudeCodeProvider } = await import("./claude-code");
   ProviderCtor = ClaudeCodeProvider;
   // Drop any singleton a prior broker test file created with a different socket.
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
 });
 
 afterAll(async () => {
   // Dispose the client FIRST so killing the daemon doesn't trigger auto-reconnect.
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* best-effort: DB may not have been opened */ }
   try {
@@ -114,7 +114,7 @@ printf '{"type":"result","result":"final-answer","usage":{"input_tokens":1,"outp
     // has actually landed in the daemon store (endOffset grows past 0). The CLI
     // sleeps 2s before the result, so this poll resolves well inside the
     // mid-generation window on any machine — no reliance on wall-clock timing.
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const bridge = getAiBridgeClient();
     await waitFor(async () => ((await bridge.list()).find((s) => s.id === sessionKey)?.endOffset ?? 0) > 0, 8000);
 
@@ -154,7 +154,7 @@ sleep 30`));
     const hA = makeHandler();
     provA.sendChat(sessionKey, "hello", hA.handler).catch(() => { /* A muore al riavvio */ });
 
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const bridge = getAiBridgeClient();
     await waitFor(async () => ((await bridge.list()).find((s) => s.id === sessionKey)?.endOffset ?? 0) > 0, 8000);
 
@@ -213,7 +213,7 @@ printf '{"type":"result","result":"already-done","usage":{"input_tokens":1,"outp
     const sessionKey = "topic:reattach-bridge-muto";
     seedTopic(sessionKey, "t-bridge-muto");
 
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const bridge = getAiBridgeClient() as unknown as {
       attach: (id: string, off: number) => Promise<unknown>;
     };
@@ -251,7 +251,7 @@ printf '{"type":"result","result":"already-done","usage":{"input_tokens":1,"outp
 done`));
     const sessionKey = "topic:reattach-daemon-death";
     seedTopic(sessionKey, "t-daemon-death");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const bridge = getAiBridgeClient();
 
     const provA = new ProviderCtor({ type: "claude-code", defaultWorkspace: tempDir });

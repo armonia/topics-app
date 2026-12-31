@@ -1,5 +1,5 @@
-import { getDatabase } from "../db";
-import { registerFleetSessionSource, type FleetSessionRef } from "../lib/fleet-usage";
+import { getDatabase } from "../../scripts/lib/db/db";
+import { registerFleetSessionSource, type FleetSessionRef } from "../../scripts/lib/usage/fleet-usage";
 import { resolveSessionProjects } from "../lib/session-project-map";
 import { listSessionCliPids } from "../providers/session-pids";
 import { renderScreen, screenToText } from "../lib/terminal-screen";

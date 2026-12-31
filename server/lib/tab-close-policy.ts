@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 
 /**
  * Whether closing a tab archives the chat in it: the `closeArchives` option of

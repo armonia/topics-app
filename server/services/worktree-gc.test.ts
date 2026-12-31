@@ -6,7 +6,7 @@
  * @covers WORKTREE-09, WORKTREE-14, WORKTREE-STD-04
  */
 import { describe, test, it, expect, beforeEach, afterEach } from "bun:test";
-import { branchStatusFromRepo } from "./branch-status";
+import { branchStatusFromRepo } from "../../scripts/lib/git/branch-status";
 import { createMergedBranchReader, type MergedPrLookup } from "./merged-pr-files";
 import { squashRepo, type SquashRepo } from "./merged-pr.harness";
 import { decidePostLandReap, decideWorktreeReap, normalizeKeepReason, REVIEW_ON_MAIN_REASON, shouldSlimOnKeep, sweepWorktrees, type GcWorktree, type WorktreeGcDeps } from "./worktree-gc";

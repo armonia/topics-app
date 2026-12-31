@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { createRequire } from "module";
 import { homedir, loadavg, tmpdir } from "os";
 import { join } from "path";
-import { machineCores } from "../lib/machine-cores";
+import { machineCores } from "../../scripts/lib/usage/machine-cores";
 import { turnCeilingDefaults } from "../services/turn-ceiling";
 import { captureConsole, findInspectorSocket, type ConsoleCapture } from "./ios-inspector";
 

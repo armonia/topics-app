@@ -8,8 +8,8 @@
  */
 import { hasCodeToLand } from "../../shared/board";
 import { LAND_ACTION_LABEL, isBoardActionLabel } from "../../shared/board-parking";
-import { HttpAnswerError, httpJson } from "./topics-http";
-import type { ParsedArgs } from "./topics-http";
+import { HttpAnswerError, httpJson } from "../../scripts/lib/topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 
 type ReviewedCard = Parameters<typeof hasCodeToLand>[0] & {
   id: string;

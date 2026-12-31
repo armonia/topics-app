@@ -83,7 +83,7 @@ let dbSeq = 0;
 beforeAll(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "parity-int-")));
   driver = startDriver();
-  const { initDatabase, closeDatabase, getDatabase } = await import("../../server/db");
+  const { initDatabase, closeDatabase, getDatabase } = await import("../../scripts/lib/db/db");
   initDatabase(join(import.meta.dir, "../.."), join(root, "seed"));
   getDatabase().run("PRAGMA wal_checkpoint(TRUNCATE)");
   const file = getDatabase().filename;
@@ -118,7 +118,7 @@ const dump = (path: string | Database, sql: string) => {
 
 describe("decisions and texts", () => {
   test("decide-yourself", async () => {
-    const { decideYourselfQuestion } = await import("../../server/lib/decide-yourself");
+    const { decideYourselfQuestion } = await import("../../scripts/lib/decide-yourself");
     const cases = [
       "", "Done.", "Which library should I use?", "Fatto. Uso la A o la B?", "Should I push to production?", "Spendo 20€ per questo?",
       "Il costo è $ 5. Procedo?", "Ho capito che vuoi X: giusto?", "## Da decidere\n1. A\n2. B\nQuale?", "text «should I?»", "Is it `ok?`",
@@ -326,7 +326,7 @@ describe("git work", () => {
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim();
 
   test("change undone, whole and hunk by hunk", async () => {
-    const { changeUndoneOn, someHunkUndoneOn, splitIntoHunks } = await import("../../server/services/change-undone");
+    const { changeUndoneOn, someHunkUndoneOn, splitIntoHunks } = await import("../../scripts/lib/git/change-undone");
     const repo = join(root, "undone");
     mkdirSync(repo);
     git(repo, "init", "-q", "-b", "main");

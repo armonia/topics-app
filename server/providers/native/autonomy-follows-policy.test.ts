@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setGlobalPolicy } from "../../../tests/helpers/permission-policy-db";
-import { closeDatabase, getDatabase, initDatabase } from "../../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../../scripts/lib/db/db";
 import type { StreamHandler } from "../types";
 import { NativeProvider } from "./provider";
 

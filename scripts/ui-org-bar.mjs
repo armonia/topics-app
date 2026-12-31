@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * scripts/ui-org-bar.mjs - the whole bar of the two demos (ORBIT and the
+ * scripts/ui-org-bar.mjs - the whole bar of the two demos (VERDEA and the
  * Consorzio di Pontesempio) in one command, the same every time: static gates, the
  * two word/native gates with a mutation that must turn each of them red, then
  * the browser suites on both entries, one browser at a time.

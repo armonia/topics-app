@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import type { Database } from "bun:sqlite";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { lotsOf, movedValue, planCodex, runModelFollow, splitPin, type CodexRow, type FollowDeps, type LiveRow, type Move } from "./model-follow";
 import { announce, type ModelFollowWiring } from "./model-follow-wiring";
 
@@ -23,7 +23,7 @@ let db: Database;
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "model-follow-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const real = join(import.meta.dir, "..", "db", "migrations");
   for (const f of readdirSync(real)) if (f.endsWith(".sql")) writeFileSync(join(migDir, f), readFileSync(join(real, f), "utf-8"));

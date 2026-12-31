@@ -19,11 +19,11 @@
  * interrupted rebase/merge/cherry-pick, a branch already in the base (checked
  * after a fetch), a different or unknown base, any git error.
  */
-import { githubGate, isGithubCall } from "./github-gate";
+import { githubGate, isGithubCall } from "../../scripts/lib/git/github-gate";
 import { existsSync } from "fs";
 import { join } from "path";
 import type { TaskAttempt, TaskAttemptStore } from "./task-attempts";
-import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
+import { runBounded, SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
 
 export interface CarriedWorktree {
   worktreeId: string;

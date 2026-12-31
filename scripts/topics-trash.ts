@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * What Topics keeps in its own Trash (`server/services/topics-trash.ts`), and the way back.
+ * What Topics keeps in its own Trash (`scripts/lib/git/topics-trash.ts`), and the way back.
  *
  *   bun run scripts/topics-trash.ts list
  *   bun run scripts/topics-trash.ts restore <id>
@@ -10,8 +10,8 @@
  */
 import { existsSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { defaultRunGit } from "../server/services/own-commits";
-import { listTopicsTrash, topicsTrashDir, trashRef, type TopicsTrashEntry } from "../server/services/topics-trash";
+import { defaultRunGit } from "./lib/git/own-commits";
+import { listTopicsTrash, topicsTrashDir, trashRef, type TopicsTrashEntry } from "./lib/git/topics-trash";
 
 async function git(cwd: string, args: string[]): Promise<void> {
   const r = await defaultRunGit(cwd, args);

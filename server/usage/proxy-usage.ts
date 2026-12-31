@@ -5,7 +5,7 @@
  * Windows start at the user's midnight: «Oggi» is today, not the last 24 hours,
  * and a week is today plus the six days before, as the board's own numbers.
  */
-import { calculateCostWithCache } from "./pricing";
+import { calculateCostWithCache } from "../../scripts/lib/usage/pricing";
 import { startOfDayMs } from "../lib/device-time-zone";
 import { costTokens } from "../../shared/token-cost";
 import {

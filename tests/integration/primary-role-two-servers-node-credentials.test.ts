@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { gitEnv } from "../setup/bun-test-preload";
-import { restrictMachineLikeDevices } from "../../server/lib/node-scope";
+import { restrictMachineLikeDevices } from "../../scripts/lib/db/node-scope";
 import {
   EPOCH_HEADER,
   MACHINE_HEADER,

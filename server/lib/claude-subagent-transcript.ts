@@ -40,7 +40,7 @@
 import { homedir } from 'os';
 import { join } from 'path';
 import { existsSync, openSync, readSync, closeSync, readdirSync, statSync } from 'fs';
-import { claudeProjectDirName } from './claude-transcript-path';
+import { claudeProjectDirName } from '../../scripts/lib/usage/claude-transcript-path';
 import { contentText, parseEvent, promptText } from './subagent-result';
 
 /** ~/.claude/projects — where claude-code writes per-session transcripts. */

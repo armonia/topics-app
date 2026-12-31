@@ -62,7 +62,7 @@ function db084(): Database {
   )`);
   db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, updated_at INTEGER)");
   for (const m of MIGRAZIONI) {
-    db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+    db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
   }
   db.run("INSERT INTO topics (id, name, updated_at) VALUES ('c1','La chat condivisa',1)");
   db.run("INSERT INTO topics (id, name, updated_at) VALUES ('c2','La chat PRIVATA',2)");

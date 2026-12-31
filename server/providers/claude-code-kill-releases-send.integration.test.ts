@@ -33,7 +33,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 beforeAll(async () => {
   // The ai-bridge client is a process-wide singleton bound to the socket it
   // first saw: drop whatever an earlier file left behind.
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "kill-releases-send-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });
@@ -52,7 +52,7 @@ beforeAll(async () => {
   chmodSync(fake, 0o755);
   setEnv("TOPICS_CLAUDE_CLI_PATH", fake);
 
-  const { initDatabase, getDatabase } = await import("../db");
+  const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
   initDatabase(REPO_ROOT);
   const now = new Date().toISOString();
   const insert = getDatabase().prepare(
@@ -73,10 +73,10 @@ beforeAll(async () => {
 afterAll(async () => {
   // Dispose the client FIRST, so killing the daemon does not trigger a
   // reconnect that respawns it.
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* never opened */ }
   try {
@@ -116,7 +116,7 @@ async function waitFor(cond: () => boolean, timeoutMs: number): Promise<boolean>
 
 /** Every stdin write for one session, whichever child it goes to. */
 async function spyWrites(sk: string) {
-  const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+  const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
   const client = getAiBridgeClient() as any;
   const writes: string[] = [];
   const realWrite = client.write.bind(client);
@@ -214,7 +214,7 @@ describe("a killed child and the session queue (real broker, real child)", () =>
   test("a send stopped while queued is never written to the CLI and never calls its handler", async () => {
     const sk = "topic:queued-send-stopped";
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const provider = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     const log: { at: number; ev: string }[] = [];
 
@@ -266,7 +266,7 @@ describe("a killed child and the session queue (real broker, real child)", () =>
     test(`a ${trigger} during a re-adoption does not leave an unhandled rejection`, async () => {
       const sk = `topic:reattach-killed-${trigger}`;
       const { ClaudeCodeProvider } = await import("./claude-code");
-      const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+      const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
       const unhandled: string[] = [];
       const onUnhandled = (e: unknown) => { unhandled.push(String((e as Error)?.message ?? e)); };
       process.on("unhandledRejection", onUnhandled);
@@ -373,7 +373,7 @@ describe("a killed child and the session queue (real broker, real child)", () =>
     // (PR #134 review, round 2; red on fe5d829d0 only).
     const sk = "topic:dead-between-turns";
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const provider = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     const p = provider as any;
     const log: { at: number; ev: string }[] = [];

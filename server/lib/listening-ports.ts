@@ -8,7 +8,7 @@
 
 import { existsSync } from "node:fs";
 import { listenUrl, reachableFromNetwork, type ListenAddress } from "../../shared/background-work";
-import { recordServerSpawn } from "./spawn-metrics";
+import { recordServerSpawn } from "../../scripts/lib/bridge/spawn-metrics";
 
 export type ListeningPort = { port: number; pid: number; command: string; host: string };
 

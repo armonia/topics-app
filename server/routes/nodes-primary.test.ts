@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initPrimaryRole } from "../lib/primary-role";
+import { initPrimaryRole } from "../../scripts/lib/db/primary-role";
 import { countRows, INCOMING_DIR, sha256File, snapshotDatabase, type SwitchManifest } from "../lib/primary-switch";
 import { RESTORE_STATUS_FILE } from "../lib/primary-switch-markers";
 import {
@@ -17,7 +17,7 @@ import {
 } from "./nodes-primary";
 import type { AppContext } from "../types";
 
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const roots: string[] = [];
 /** The one-time secret of a commit, as the sender holds it. */
 const SECRET = "a".repeat(64);

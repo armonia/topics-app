@@ -1,7 +1,7 @@
 import { mkdirSync } from "fs";
 import { join } from "path";
-import { writeFileAtomic } from "../lib/atomic-write";
-import { resolveStateDir, stateDirTarget } from "../lib/data-dir";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
+import { resolveStateDir, stateDirTarget } from "../../scripts/lib/state/data-dir";
 import { type PersistedScript, type ScriptProcess, forgottenEnds, recentScripts, runningScripts, setScriptsResponseCache } from "./processes-state";
 
 // ── Persistence ──────────────────────────────────────────────────────────────

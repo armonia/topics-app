@@ -77,7 +77,7 @@ describe("Phase C · TOPIC-IM-01 — initial message", () => {
     expect(userRows()).toEqual(["ciao"]);
     expect(sends.length).toBe(1);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 
@@ -88,7 +88,7 @@ describe("Phase C · TOPIC-IM-01 — initial message", () => {
     expect(userRows()).toEqual([]);
     expect(sends.length).toBe(0);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 
@@ -134,7 +134,7 @@ describe("Phase C · TOPIC-IM-01 — initial message", () => {
     const patched = (await patchResp!.json()) as { initialMessage?: string | null };
     expect(patched.initialMessage ?? null).toBeNull();
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 
@@ -157,7 +157,7 @@ describe("Phase C · TOPIC-IM-01 — initial message", () => {
     );
     expect(resp?.status).toBe(400);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 
@@ -168,7 +168,7 @@ describe("Phase C · TOPIC-IM-01 — initial message", () => {
     expect(await until(() => userRows().length > 0)).toBe(true);
     expect(userRows()).toEqual(["Step 1:\n\tlist files"]);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 });

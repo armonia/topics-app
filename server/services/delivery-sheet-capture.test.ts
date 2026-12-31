@@ -11,8 +11,8 @@ import { createTaskService } from "./tasks";
 import { freshDb, PID } from "./tasks-test-db";
 import { createDeliveryCapture } from "./task-delivery-capture";
 import { resolveDeliveryReference } from "./task-delivery-reference";
-import { deliveryPointer, resolveMainRef } from "./own-commits";
-import { worktreeDiffStat } from "./branch-status";
+import { deliveryPointer, resolveMainRef } from "../../scripts/lib/git/own-commits";
+import { worktreeDiffStat } from "../../scripts/lib/git/branch-status";
 import { makeSheetWriter, renderDeliverySheet } from "./delivery-sheet";
 
 const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };

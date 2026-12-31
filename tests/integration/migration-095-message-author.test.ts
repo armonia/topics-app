@@ -1,7 +1,7 @@
 /**
  * `095-message-author.sql` — l'autore sui messaggi.
  *
- * Il file si prova PRIMA che esista sotto `server/db/migrations/`: il server di
+ * Il file si prova PRIMA che esista sotto `runtime/db/migrations/`: il server di
  * produzione gira con `bun --watch`, e salvare lì dentro applica il file al DB
  * VIVO — che qui è l'archivio delle conversazioni vere — nel giro di secondi.
  *
@@ -21,7 +21,7 @@ import path from "node:path";
 import { PROJECT_ROOT } from "./helpers";
 
 const read = (name: string) =>
-  fs.readFileSync(path.join(PROJECT_ROOT, "server/db/migrations", name), "utf-8");
+  fs.readFileSync(path.join(PROJECT_ROOT, "runtime/db/migrations", name), "utf-8");
 
 const MIGRATION_SQL = read("095-message-author.sql");
 

@@ -16,7 +16,7 @@
 
 import { test, expect, describe } from "bun:test";
 import { Database } from "bun:sqlite";
-import { EMBEDDED_MIGRATIONS } from "./migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import {
   TERMINAL_SESSION_TYPES,
 } from "../../shared/terminal-session-types";

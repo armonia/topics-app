@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { SUITE_ROOTS } from "../../scripts/test-unit-shards";
-import { runGit } from "../lib/run-git";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { readReviewCi } from "./review-ci-gate";
 import { reviewScheduled, type InspectionReport, type ScheduledReviewCard, type ScheduledReviewDeps } from "./scheduled-review";
 import { CI_UNIT_ROOTS, inspectDelivery } from "./scheduled-review-inspect";

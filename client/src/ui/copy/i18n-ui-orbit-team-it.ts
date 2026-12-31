@@ -5,7 +5,7 @@ const W = orgWords();
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
 
-/** Italian words of the ORBIT teams and permissions. */
+/** Italian words of the VERDEA teams and permissions. */
 export const ORBIT_TEAM_COPY_IT: OrbitTeamCopy = {
   title: 'Squadra',
   navLabel: 'Parti della squadra',

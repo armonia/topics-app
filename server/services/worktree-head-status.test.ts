@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { headStatusOfCheckout } from "./worktree-head-status";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const row = (absPath: string) => ({ absPath, branchName: null, mode: "detached" as const });

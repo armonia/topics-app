@@ -14,7 +14,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { quietSkip } from "../lib/quiet-mode";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 
 /** Parses `TOPICS_OWNER_ALERT_COMMAND`: a JSON array of non-empty strings, or `null` (no alert configured). */
 export function parseOwnerAlertCommand(env: NodeJS.ProcessEnv = process.env): string[] | null {

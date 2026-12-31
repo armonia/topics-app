@@ -19,7 +19,7 @@ import { PROJECT_ROOT, cleanupTestDataDir, createTestAppContext, setupTestDataDi
 import { createForkRouter } from "../../server/routes/fork";
 import { ClaudeCodeProvider } from "../../server/providers/claude-code";
 import { nativeHistorySource } from "../../server/providers/native/history-source";
-import { claudeTranscriptCandidates } from "../../server/lib/claude-transcript-path";
+import { claudeTranscriptCandidates } from "../../scripts/lib/usage/claude-transcript-path";
 import { consumeFork, pendingForkSessions, readForkOrigin } from "../../server/lib/chat-fork-store";
 import { nativeSubagentToolPolicy, toolAllowedByPolicy } from "../../server/lib/subagent-tool-policy";
 import { registerProvider, removeProvider } from "../../server/providers";

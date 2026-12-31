@@ -1,5 +1,5 @@
 //! Arbitrary byte chunks folded into NDJSON lines, in linear time
-//! (`server/lib/ndjson-lines.ts`).
+//! (`scripts/lib/bridge/ndjson-lines.ts`).
 
 /// Offsets are counted on the decoded text, as the source does: a byte that is
 /// not UTF-8 becomes U+FFFD and counts three.

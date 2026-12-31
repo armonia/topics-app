@@ -26,9 +26,9 @@ import type { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { findClaudeTranscript } from "../lib/claude-transcript-path";
+import { findClaudeTranscript } from "../../scripts/lib/usage/claude-transcript-path";
 import { readTranscript } from "./transcript-calls";
-import { channelOnlyPeople } from "../lib/person-identities";
+import { channelOnlyPeople } from "../../scripts/lib/person-identities";
 import type { PeopleUsage, PeopleUsageMeta, PersonRequestRow, PersonUsageDetail, PersonUsageRow } from "../../shared/person-usage";
 
 export type { PeopleUsage } from "../../shared/person-usage";

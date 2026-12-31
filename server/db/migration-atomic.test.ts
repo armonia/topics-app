@@ -9,9 +9,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runMigrations } from "../db";
-import { MIGRATION_STEPS } from "./migration-steps";
-import { splitSql } from "./split-sql";
+import { runMigrations } from "../../scripts/lib/db/db";
+import { MIGRATION_STEPS } from "../../scripts/lib/db/migration-steps";
+import { splitSql } from "../../scripts/lib/db/split-sql";
 
 const BASE = join(import.meta.dir, "..", "..");
 const MIGRATIONS = join(import.meta.dir, "migrations");
@@ -29,7 +29,7 @@ const schema = (db: Database) => db.query("SELECT type, name, tbl_name, sql FROM
 
 describe("a migration that fails halfway", () => {
   test("the disk filling up while the prompts are copied leaves column, prompts and registry as they were", () => {
-    const before = join(root, "base", "server", "db", "migrations");
+    const before = join(root, "base", "runtime", "db", "migrations");
     mkdirSync(before, { recursive: true });
     for (const f of readdirSync(MIGRATIONS)) if (f.endsWith(".sql") && parseInt(f, 10) < parseInt(MOVE, 10)) copyFileSync(join(MIGRATIONS, f), join(before, f));
     const db = open("full.db");

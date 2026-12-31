@@ -31,7 +31,7 @@ import type { Database } from "bun:sqlite";
 import { hashToken, readSessionCookie, type DeviceRecord } from "./device-auth";
 import { resolvePrincipals, type Principals } from "./principals";
 import type { Principal } from "./grants-query";
-import { isNodeDevice } from "./node-scope";
+import { isNodeDevice } from "../../scripts/lib/db/node-scope";
 
 type Db = Pick<Database, "query">;
 

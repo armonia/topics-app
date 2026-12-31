@@ -2,7 +2,7 @@
  * A robot that can enter its program again: the run that stopped and the
  * runs waiting behind it on the same step go on together, as the run's
  * banner promises. The run's retry calls it at the end of its job; every
- * place that saves the Halley robot's password calls it at once, so the
+ * place that saves the ProtocolloPro robot's password calls it at once, so the
  * runs, the sidebar and the program never disagree on whether it is stopped.
  */
 import type { ScreenCtx } from '../../kit';

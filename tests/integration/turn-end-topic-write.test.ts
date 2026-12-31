@@ -101,7 +101,7 @@ describe("fine turno: il bump di attività non riscrive la riga intera", () => {
     // E il bump ha comunque fatto il suo lavoro.
     expect(dopo.updatedAt >= fresh.updatedAt).toBe(true);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 });

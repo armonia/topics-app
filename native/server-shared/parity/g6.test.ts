@@ -22,8 +22,8 @@ Object.assign(process.env, { HOME: root, TOPICS_HOME: root, DATA_DIR: root, TZ: 
 
 // ── fakes of what other cards own ───────────────────────────────────────────
 let currentDb: Database | null = null;
-const realDb = await import("../../../server/db");
-mock.module("../../../server/db", () => ({ ...realDb, getDatabase: () => { if (!currentDb) throw new Error("no database"); return currentDb; } }));
+const realDb = await import("../../../scripts/lib/db/db");
+mock.module("../../../scripts/lib/db/db", () => ({ ...realDb, getDatabase: () => { if (!currentDb) throw new Error("no database"); return currentDb; } }));
 // `projectIdForPath` is the board's (`ports::BoardIds`): the same stand-in on both sides.
 const realBoard = await import("../../../shared/board");
 const boardIds = { ...realBoard, projectIdForPath: (p: string) => `board:${p}` };
@@ -76,7 +76,7 @@ const template = join(root, "template.db");
 beforeAll(() => {
   driver = startDriver();
   // The real schema, made by Bun's own migrations in a throwaway folder.
-  const made = spawnSync("bun", ["-e", `const {initDatabase,closeDatabase}=require(${JSON.stringify(join(REPO, "server/db.ts"))});
+  const made = spawnSync("bun", ["-e", `const {initDatabase,closeDatabase}=require(${JSON.stringify(join(REPO, "scripts/lib/db/db.ts"))});
     const db=initDatabase(${JSON.stringify(join(REPO, "server"))}, process.env.DATA_DIR); db.run("PRAGMA wal_checkpoint(TRUNCATE)"); db.run("PRAGMA journal_mode=DELETE"); closeDatabase();`], { env: process.env, stdio: "pipe" });
   if (made.status !== 0) throw new Error(made.stderr.toString());
   copyFileSync(join(root, "topics.db"), template);

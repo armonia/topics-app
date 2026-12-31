@@ -104,7 +104,7 @@ export function spawnCardState(i: {
   return i.isRunning ? 'starting' : 'ended';
 }
 
-/** The spawn route's answer to a call it refused, as the MCP bridge words it (`server/mcp/topics-http.ts`). */
+/** The spawn route's answer to a call it refused, as the MCP bridge words it (`scripts/lib/topics-http.ts`). */
 const REFUSAL_ANSWER = /^HTTP (?:400|429): /;
 /**
  * The spawn route's own refusal texts (`server/routes/terminal.ts`, its limits

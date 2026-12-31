@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Ogni notte misura la cartella dati contro il DB vivo e la pota (vedi
-  scripts/disk-budget-check.ts e server/lib/disk-budget.ts). Un rosso nel log
+  scripts/disk-budget-check.ts e scripts/lib/retention/disk-budget.ts). Un rosso nel log
   è il segnale: niente qui cancella altro che i log scaduti.
   È un MODELLO: i segnaposto __BUN__ __REPO__ __HOME__ __LOG__ li riempie
   l'installatore (perche' un modello e non il file vero: vedi il plist del backup).

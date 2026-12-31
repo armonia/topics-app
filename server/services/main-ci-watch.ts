@@ -17,8 +17,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CI_CONFIG_PATH, conditionalApi, githubPort, spawnCapped } from "./ci-evidence";
-import { runGit } from "../lib/run-git";
-import { CI_STATE_FETCH } from "./ci-queue-red-hold";
+import { runGit } from "../../scripts/lib/git/run-git";
+import { CI_STATE_FETCH } from "../../scripts/lib/ci/ci-queue-red-hold";
 import { alarms, MAX_AGE_DAYS, MAX_HOLD_HOURS, parseState, queueAlarms, RELEASE_AFTER_GREENS, type QueueRed, type RunnerKind } from "../../shared/ci-quarantine";
 import { newestClaudeId } from "../providers/native/model-catalog";
 

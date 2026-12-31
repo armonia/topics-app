@@ -22,7 +22,7 @@ import { join, relative } from "node:path";
  * Tests, fixtures and the UI gallery are out: different zones there are the point.
  */
 const ROOT = join(import.meta.dir, "..", "..");
-const ROOTS = ["server", "shared", "client/src"];
+const ROOTS = ["server", "runtime", "shared", "client/src"];
 const SKIP_DIRS = new Set(["node_modules", "tests", "test", "fixtures", "__snapshots__", "ui-gallery", ".git", "dist", "public"]);
 const SOURCE = /\.(ts|tsx|js|mjs|cjs)$/;
 const TEST_FILE = /(\.test\.|\.spec\.|-test\.|\.fixture\.)/;

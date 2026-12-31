@@ -11,9 +11,9 @@
  * Exit 0 = nothing is going to waste; 1 = alarm; 2 = not measured (server or
  * cloud row unreadable), which is never a pass.
  */
-import { readDaemonToken } from "../server/mcp/topics-http";
-import { topicsHome } from "../server/services/daemon-state";
-import { ACCOUNT_QUOTA_THRESHOLD } from "../server/providers/claude-cloud/accounts";
+import { readDaemonToken } from "./lib/topics-http";
+import { topicsHome } from "./lib/state/daemon-state";
+import { ACCOUNT_QUOTA_THRESHOLD } from "./lib/auth/accounts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 

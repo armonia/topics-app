@@ -33,7 +33,7 @@
 
 import { realpathSync } from "fs";
 import { basename, relative, sep } from "path";
-import { isInsideDir } from "./path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 
 export interface PorcelainEntry {
   /** Il path corrente (per un rename: quello NUOVO). */

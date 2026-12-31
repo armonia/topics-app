@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { createInbox } from "./inbox";
-import { createImapList, decodeWords, type ImapListOptions } from "./imap-adapter";
+import { createImapList, decodeWords, type ImapListOptions } from "../../../scripts/mail-adapters/lib/imap-adapter";
 import { clock, mailbox, recordedImap, withFileDatabases, type ImapSeed } from "./inbox-test-support";
 import { senderVerified } from "../waits/store";
 

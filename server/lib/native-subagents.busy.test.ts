@@ -16,7 +16,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { adoptNativeChildrenAtBoot, configureNativeSubagents, _resetNativeSubagents, type NativeSubagentDeps } from "./native-subagents";
 import type { Topic } from "../types";
 import { getSubagent, insertSubagent, releaseSubagentRow } from "./subagent-store";

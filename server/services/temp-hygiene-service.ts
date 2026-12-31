@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getPrimaryRole } from "../lib/primary-role";
+import { getPrimaryRole } from "../../scripts/lib/db/primary-role";
 
 interface TempHygieneTarget {
   /** Folder whose direct children are judged. */

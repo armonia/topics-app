@@ -13,7 +13,7 @@ import { OPEN_IN_APP_PATH } from "../../shared/desktop-handoff";
 import { isViaTunnel } from "../lib/tunnel";
 import { peerAddress } from "../lib/front-channel";
 import { VOICE_BRIDGE_PATH } from "../services/voice-call/bridge";
-import { currentRouteFault, applyRouteFault } from "../lib/route-fault";
+import { currentRouteFault, applyRouteFault } from "../../scripts/lib/route-fault";
 import type { WSData } from "../types";
 import { createDaemonControl } from "./daemon-control";
 import { createAccessGate } from "./access-gate";
@@ -75,7 +75,7 @@ export function createFrontDoor(scope: AfterHttp) {
       // Guasto SINTETICO su una rotta: e' cio' che permette di vedere ROSSO il
       // cancello sulle latenze (`bun run check:rotte`) senza barare sulla soglia.
       // Spento ovunque tranne che nel server di prova, e solo se glielo si chiede
-      // (vedi `server/lib/route-fault.ts`: vuole TOPICS_E2E=1 *e* un ritardo).
+      // (vedi `scripts/lib/route-fault.ts`: vuole TOPICS_E2E=1 *e* un ritardo).
       // Qui, da spento, e' il confronto con `null` di una variabile di modulo.
       const routeFault = currentRouteFault();
       if (routeFault && isApiRequest) await applyRouteFault(pathname, routeFault);

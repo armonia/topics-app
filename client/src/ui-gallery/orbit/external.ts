@@ -1,6 +1,6 @@
 /**
- * Opening a public page from the ORBIT edition (a law on normattiva.it, a
- * page of alfaimpianti.it, a town on the ARERA portal): first a confirm that
+ * Opening a public page from the VERDEA edition (a law on normattiva.it, a
+ * page of verdea.example, a town on the ARERA portal): first a confirm that
  * says where it goes, then a new window. One function for every area, so a
  * source link behaves the same in «Dati», «Conoscenza», «Programmi» and (allow-italian: quotes the Italian interface)
  * «Impostazioni». (allow-italian: quotes the Italian interface)

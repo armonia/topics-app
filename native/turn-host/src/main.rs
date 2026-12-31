@@ -1,5 +1,5 @@
 //! Rust turn host (card 735db2e7). With `--pool` it speaks the broker's pool
-//! protocol (`server/ai-bridge-pool.mjs`, `detached-turn.ts`): tagged
+//! protocol (`runtime/bridges/ai-bridge-pool.mjs`, `detached-turn.ts`): tagged
 //! stdin/stdout lines, `\x01kill`, `\x01exit <code>`, the journal. Without it,
 //! one turn per process (a broker with no pool). Every native turn of the server
 //! runs here (`turn-host-binary.ts`); its contract is `turn-host-contract.test.ts`.

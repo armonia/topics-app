@@ -2,7 +2,7 @@
  * THE SIZE OF A PICTURE THE PERSON SENDS, read from the file in the composer.
  *
  * The bubble of a send is drawn before the server has its row, so it has no
- * `mediaSizes` from the server (`server/lib/media-size.ts`): its picture was
+ * `mediaSizes` from the server (`media-size`): its picture was
  * zero pixels tall until its bytes came back from `/api/media`, then grew to
  * 320 px under the reader's eyes (CLS 0.0488 measured on
  * `chat-image-box.spec.ts`, T7b). The file is already here, so its size is

@@ -17,11 +17,14 @@
 # machine too, and this script copies it: the witness lives there.
 set -euo pipefail
 
-HOST="${1:-user@198.51.100.74}"
+HOST="${1:-${TOPICS_WIN_HOST:-}}"
+[ -n "$HOST" ] || { echo "!! no Windows machine: pass user@host as the first argument or set TOPICS_WIN_HOST" >&2; exit 2; }
+WIN_USER="${TOPICS_WIN_USER:-$(case "$HOST" in *@*) echo "${HOST%@*}";; esac)}"
+[ -n "$WIN_USER" ] || { echo "!! no Windows user: use user@host or set TOPICS_WIN_USER" >&2; exit 2; }
 LABEL="${2:-typed}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REMOTE='C:/Users/user/topics-win-check'
-REMOTE_WIN='C:\Users\user\topics-win-check'
+REMOTE="C:/Users/$WIN_USER/topics-win-check"
+REMOTE_WIN="C:\Users\\$WIN_USER\topics-win-check"
 OUT="$ROOT/tools/out/win/probe"
 mkdir -p "$OUT"
 

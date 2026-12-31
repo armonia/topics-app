@@ -5,12 +5,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "f
 import { randomBytes } from "crypto";
 import type { ClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { type HookPayload } from "../lib/claude-session-state";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { autoNameClaudeSession, noteClaudeHookSession, noteSubAgentStopHook } from "./terminal";
 import { endBashToolCall, forgetBashRecords, noteBashToolCall } from "../lib/background-bash-record";
 import { delegationHookPath, hookScriptPath, worktreeBinPath, worktreeHookPath, WORKTREE_HOOK_SCRIPT, writeHookScript } from "../lib/topics-hook-script";
 import { delegationHookScript } from "../lib/delegation-policy";
-import { writeFileAtomic } from "../lib/atomic-write";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 import { turnHostBinary } from "../providers/native/turn-host-binary";
 import { hookEventTime } from "../lib/hook-order";
 import { bearerMatches, isLoopbackHostRequest } from "../lib/hook-auth";

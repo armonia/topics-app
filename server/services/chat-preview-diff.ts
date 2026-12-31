@@ -1,7 +1,7 @@
 // Does a chat's worktree touch interface files? Decides whether a live preview
 // starts by itself at the end of a turn. Generic on purpose: extensions and
 // folders common to any web project, nothing tied to one repo.
-import { gitOut } from "./branch-status";
+import { gitOut } from "../../scripts/lib/git/branch-status";
 
 const INTERFACE_EXT = /\.(tsx|jsx|vue|svelte|astro|css|scss|sass|less|html|htm)$/i;
 const INTERFACE_DIR = /(^|\/)(client|frontend|web|ui|public|static|landing)\/(src\/)?/i;

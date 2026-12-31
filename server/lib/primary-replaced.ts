@@ -13,7 +13,7 @@
  * DBs are never merged: whatever this server wrote since the last replica stays
  * in that file, for a person to read.
  */
-import { onStaleAnswer, type PrimaryRole, STALE_EPOCH_CODE } from "./primary-role";
+import { onStaleAnswer, type PrimaryRole, STALE_EPOCH_CODE } from "../../scripts/lib/db/primary-role";
 import { readRetired, type RetiredState, writeRetired } from "./primary-switch-markers";
 import { setPrimaryFence } from "./primary-fence";
 

@@ -27,7 +27,7 @@ describe("bridgeImplementationFromProcess", () => {
   const SOCK = "--socket /tmp/topics-pty-bridge-9ec57b11.sock --parent-pid 88275";
 
   test("a runtime running pty-bridge.mjs is the Node bridge", () => {
-    expect(bridgeImplementationFromProcess("/opt/homebrew/bin/node", `node /Users/x/server/pty-bridge.mjs ${SOCK}`)).toBe("node");
+    expect(bridgeImplementationFromProcess("/opt/homebrew/bin/node", `node /Users/x/runtime/bridges/pty-bridge.mjs ${SOCK}`)).toBe("node");
   });
 
   test("the pty-bridge binary is the Rust bridge, full path or the 15 characters Linux keeps", () => {
@@ -53,7 +53,7 @@ describe("identifyBridgeProcess, with the tools answering as they do", () => {
       "lsof -t /s.sock": "4242\n98046\n",
       "ps -p 98046 -o etime=": "08-13:47:48\n",
       "ps -p 98046 -o comm=": "/opt/homebrew/bin/node\n",
-      "ps -p 98046 -o command=": "node /Users/x/server/pty-bridge.mjs --socket /s.sock\n",
+      "ps -p 98046 -o command=": "node /Users/x/runtime/bridges/pty-bridge.mjs --socket /s.sock\n",
     });
     const info = await identifyBridgeProcess("/s.sock", { run, selfPid: 4242, now: () => NOW, platform: "darwin" });
     expect(info).toEqual({ pid: 98046, implementation: "node", startedAt: "2026-10-07T13:12:12.000Z" });
@@ -67,7 +67,7 @@ describe("identifyBridgeProcess, with the tools answering as they do", () => {
       "ps -p 8917 -o command=": "python3 probe.py /s.sock\n",
       "ps -p 27332 -o etime=": "08-13:47:48\n",
       "ps -p 27332 -o comm=": "/opt/homebrew/bin/node\n",
-      "ps -p 27332 -o command=": "node /Users/x/server/pty-bridge.mjs /s.sock\n",
+      "ps -p 27332 -o command=": "node /Users/x/runtime/bridges/pty-bridge.mjs /s.sock\n",
     });
     const info = await identifyBridgeProcess("/s.sock", { run, selfPid: 4242, now: () => NOW, platform: "darwin" });
     expect(info?.pid).toBe(27332);

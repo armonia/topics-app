@@ -20,7 +20,7 @@
  *  6. the script lives under TOPICS_HOME, next to the token, and no longer in
  *     `~/.claude/topics-hooks/`: install points every entry there and removes
  *     the old copy, uninstall leaves the TOPICS_HOME one to the server;
- *  7. the entries are the ones of `server/lib/topics-hooks.ts`, the same
+ *  7. the entries are the ones of `scripts/lib/topics-hooks.ts`, the same
  *     definition the spawns pass through `--settings`.
  *
  *  8. `install --worktrees` adds the synchronous WorktreeCreate / WorktreeRemove
@@ -39,7 +39,7 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, statSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { TOPICS_HOOK_EVENTS, topicsHookEntry } from "../../server/lib/topics-hooks";
+import { TOPICS_HOOK_EVENTS, topicsHookEntry } from "../../scripts/lib/topics-hooks";
 
 const SCRIPT = join(import.meta.dir, "../../scripts/install-claude-hooks.ts");
 

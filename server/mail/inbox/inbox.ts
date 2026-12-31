@@ -18,8 +18,8 @@
  * to one per scope and day).
  */
 import type { Database } from "bun:sqlite";
-import { AdapterError, LIST_LIMIT, LIST_TIMEOUT_MS, type ListAdapter, type WatchSource } from "./contract";
-import { isOwnAddress, isReadable, type Mailbox } from "./mailboxes";
+import { AdapterError, LIST_LIMIT, LIST_TIMEOUT_MS, type ListAdapter, type WatchSource } from "../../../scripts/mail-adapters/lib/contract";
+import { isOwnAddress, isReadable, type Mailbox } from "../../../scripts/mail-adapters/lib/mailboxes";
 import { commitRound, readState, recordBell, recordFailure, releaseLease, takeLease, type StoredMessage } from "./store";
 
 export const CADENCE_MS = 60_000;

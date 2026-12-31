@@ -18,7 +18,7 @@ import {
   budgetedDiff, buildSystemPrompt, buildUserPrompt, isProviderError, rulesFallback, splitDiffByFile, stagedEntries, usableMessage,
 } from "../../server/lib/commit-message";
 import { gitDiffBundle, gitDiffStat } from "../../server/lib/git-diff-stat";
-import { repoIdentity } from "../../server/lib/git-identity";
+import { repoIdentity } from "../../scripts/lib/git/git-identity";
 import { parsePorcelainZ } from "../../server/lib/git-porcelain";
 import {
   claimGitStatusBroadcast, gitStatusGeneration, invalidateGitCache, readGitStatusCache, setGitStatusFileWatcher, writeGitStatusCache,

@@ -1,5 +1,5 @@
 /**
- * Planner statistics on `tasks` (`refreshPlannerStats`, server/db.ts).
+ * Planner statistics on `tasks` (`refreshPlannerStats`, scripts/lib/db/db.ts).
  *
  * Without `sqlite_stat1` SQLite treats every index as equally selective and
  * reads the children of a card through `idx_tasks_archived`, i.e. almost the
@@ -15,7 +15,7 @@ import type { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase, refreshPlannerStats } from "./db";
+import { initDatabase, closeDatabase, refreshPlannerStats } from "../scripts/lib/db/db";
 import { createTaskService } from "./services/tasks";
 import { readDispatchBinding } from "./services/agent-job-quota";
 
@@ -41,7 +41,7 @@ function captureSql(re: RegExp, fn: () => void): string[] {
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "planner-stats-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

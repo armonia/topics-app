@@ -111,7 +111,7 @@ import {
   writeSync,
 } from "node:fs";
 import { basename, join } from "node:path";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 
 /** An attachment as it exists AFTER the freeze: a copy, with its fingerprint. */
 export interface FrozenAttachment {
