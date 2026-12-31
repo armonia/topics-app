@@ -3,6 +3,9 @@
  * History. Fake data only: the hub is helpers/fake-hub.ts and nothing real is
  * ever closed. The one number (pill, tab, sections) is asserted in every state,
  * and each state is shot at 1440 and 390.
+ * The silent hub (band, «+» on the number, silent from the start of a window) is
+ * checked without a browser: `InboxPanel.hubSilent.test.tsx` and
+ * `useBellHub.recovery.test.tsx`; its arrival in an open panel in `hub-off.spec.ts`.
  *
  * @covers HUBBR-06
  */
@@ -72,12 +75,11 @@ async function shoot(page: Page, name: string, ready: string, out: (file: string
   await page.emulateMedia({ colorScheme: "dark" });
 }
 
-test("five on top, groups, «Other», still-valid closed by hand, 200 rows, silent hub", async ({ page, request }, testInfo) => {
+test("five on top, groups, «Other», still-valid closed by hand, 200 rows", async ({ page, request }, testInfo) => {
   const out = (file: string) => testInfo.outputPath(file);
   const hub = await startFakeHub();
   const boardId = boardIdFor(`${canonicalTmpRoot()}/e2e-bell-panel/acme-web`);
   const cards: string[] = [];
-  let up = true;
   try {
     hub.items.splice(0, hub.items.length, item(1, 1), item(2, 2), item(3, 3), item(8, 20), item(9, 30));
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -138,24 +140,8 @@ test("five on top, groups, «Other», still-valid closed by hand, 200 rows, sile
     await expect(recent.locator("li")).toHaveCount(Number(await recent.getAttribute("data-count")));
     await page.keyboard.press("Escape");
     await shoot(page, "two-hundred", "bell-group-recent", out);
-
-    // The hub goes silent: it says so, and the number is marked as partial.
-    await page.goto("/");
-    await open(page);
-    await hub.close();
-    up = false;
-    await expect(panel(page).getByTestId("bell-hub-down")).toBeVisible({ timeout: 90_000 });
-    await expect(panel(page).getByTestId("inbox-now-count")).toContainText("+");
-    await expect(panel(page).getByTestId("inbox-empty")).toHaveCount(0);
-    await oneNumber(page);
-    // Silent from the start: a reload reads nothing from the hub, and still says so.
-    await page.goto("/");
-    await open(page);
-    await expect(panel(page).getByTestId("bell-hub-down")).toBeVisible({ timeout: 90_000 });
-    await expect(panel(page).getByTestId("inbox-now-count")).toContainText("+");
-    await page.screenshot({ path: out("hub-silent-1440-dark.png") });
   } finally {
-    if (up) await hub.close();
+    await hub.close();
     // The 200 rows would wait in the bell of every spec that runs after this one.
     await forgetHubItems();
     for (const id of cards) await deleteTask(request, boardId, id).catch(() => {});
