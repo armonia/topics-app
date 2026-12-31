@@ -11,9 +11,10 @@ import { installFakeWindow, uninstallFakeWindow } from '../../test/fakeWindow';
 import { mount, type RenderPass } from '../../test/reactHarness';
 import type { BellEntry } from '../../lib/bellGroups';
 import type { InboxItem } from '../../lib/inboxModel';
-import * as tabNotifications from '../../hooks/useTabNotifications';
+import { TabNotificationProvider, useTabNotifications } from '../../hooks/useTabNotifications';
 
-const realModule = { ...tabNotifications };
+// Held in constants: the live bindings follow the mock, these keep the real ones.
+const realModule = { TabNotificationProvider, useTabNotifications };
 let answering = false;
 
 const entry = (n: number): BellEntry => ({
