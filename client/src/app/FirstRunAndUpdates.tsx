@@ -1,4 +1,4 @@
-import { Suspense, type ComponentType } from 'react';
+import type { ComponentType } from 'react';
 import { HomePanelHost } from '../components/Settings/HomePanelHost';
 import { DevBundleToast } from '../components/DevBundleToast';
 import { PersonKeyNotice } from '../components/PersonKeyNotice';
