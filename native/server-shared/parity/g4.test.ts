@@ -41,7 +41,7 @@ const LOGIN = "/from/login:/bin";
 
 /** What the Bun server answered (`g4.cases.json`); this run's folders are stored by name. */
 const places: Record<string, string> = { root: ROOT, dashed: ROOT.replace(/[^a-zA-Z0-9]/g, "-"), repo: REPO };
-if (!homedir().startsWith(ROOT)) places.userhome = homedir();
+if (!homedir().startsWith(ROOT)) places.userHome = homedir();
 const cases = recordedCases(import.meta.path, places);
 const was = <T = any>(key: string, compute?: () => T): T => cases.take<T>(key, compute);
 
