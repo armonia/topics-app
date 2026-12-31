@@ -61,16 +61,26 @@ afterAll(() => {
 const DAY = 24 * 60 * 60_000;
 const INSTANT = /\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?Z?/g;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+/** A day with no time of day next to it. */
+const DATE_ALONE = /\d{4}-\d\d-\d\d(?![T\d-]| \d\d:)/g;
 /** The day in the key of the quarantine alarm is the day of the run. */
 const ALARM_DAY = /(ci-quarantine-alarm:[\w-]+:)\d{4}-\d\d-\d\d/g;
 const millis = (text: string) => Date.parse(`${text.replace(" ", "T").replace(/Z$/, "")}Z`);
 
-/** Every instant within two days of `at` moved by `by`, in text, in seconds or in milliseconds. */
-function moved(value: Json, at: number, by: number): Json {
+/**
+ * Every instant within `span` of `at` moved by `by`, in text, in seconds or in
+ * milliseconds. A phase call runs on the clock of the run and ages its rows by
+ * months (a quarantine counts its days); the other calls carry clocks of their
+ * own, set days away from the run, and only what is next to it moves.
+ */
+function moved(value: Json, at: number, by: number, span: number): Json {
   if (typeof value === "string") {
-    return value.replace(INSTANT, (text) => {
+    // A day written alone goes by as many days as the calendar turned since the tape.
+    const days = Math.floor((at + by) / DAY) - Math.floor(at / DAY);
+    const dated = value.replace(DATE_ALONE, (text) => (Math.abs(millis(`${text} 00:00:00`) - at) > span ? text : new Date(millis(`${text} 00:00:00`) + days * DAY).toISOString().slice(0, 10)));
+    return dated.replace(INSTANT, (text) => {
       const then = millis(text);
-      if (Math.abs(then - at) > 2 * DAY) return text;
+      if (Math.abs(then - at) > span) return text;
       let out = new Date(then + by).toISOString();
       if (!text.includes(".")) out = out.replace(/\.\d+Z$/, "Z");
       if (!text.endsWith("Z")) out = out.slice(0, -1);
@@ -78,12 +88,12 @@ function moved(value: Json, at: number, by: number): Json {
     });
   }
   if (typeof value === "number") {
-    if (Math.abs(value - at) <= 2 * DAY) return value + by;
-    if (Math.abs(value * 1000 - at) <= 2 * DAY) return value + Math.round(by / 1000);
+    if (Math.abs(value - at) <= span) return value + by;
+    if (Math.abs(value * 1000 - at) <= span) return value + Math.round(by / 1000);
     return value;
   }
-  if (Array.isArray(value)) return value.map((v) => moved(v, at, by));
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, moved(v, at, by)]));
+  if (Array.isArray(value)) return value.map((v) => moved(v, at, by, span));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, moved(v, at, by, span)]));
   return value;
 }
 
@@ -117,7 +127,7 @@ const anyFolder = (args: Json[]) => {
 
 async function replay(kept: Json, where: string): Promise<void> {
   const { at } = kept;
-  const call = moved(local(kept), at, Date.now() - at);
+  const call = moved(local(kept), at, Date.now() - at, kept.method === "world" ? 100 * DAY : 2 * DAY);
   if (call.schema !== undefined) call.schema = local(schemas[kept.schema]);
   for (const [path, tree] of Object.entries(call.files as Json)) plant(path, tree as never);
   if (call.tools) rmSync(join(call.tools, "ctl/log"), { recursive: true, force: true }), mkdirSync(join(call.tools, "ctl/log"), { recursive: true });
