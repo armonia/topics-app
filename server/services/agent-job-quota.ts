@@ -440,6 +440,56 @@ function apici(s: string): string {
 }
 
 /**
+ * `build.jobs` as cargo's own config states it, in POSIX `sh`: the nearest
+ * `.cargo/config[.toml]` above the current directory, then `CARGO_HOME`. It runs
+ * at invocation time because only then is the directory known. Only the two
+ * plain spellings (`[build] jobs = N`, `build.jobs = N`) with a positive integer
+ * are read: inline tables and negative values do not cap.
+ */
+const SHIM_CARGO_CONFIG_JOBS = [
+  "config_jobs() {",
+  "  f=$1/config",
+  "  [ -f \"$f\" ] || f=$1/config.toml",
+  "  [ -f \"$f\" ] || return 0",
+  String.raw`  awk '{ sub(/#.*/, ""); gsub(/[ \t\r]/, "") } /^\[/ { s = $0; next } (s == "" && sub(/^build\.jobs=/, "")) || (s == "[build]" && sub(/^jobs=/, "")) { if ($0 ~ /^[0-9]+$/) print; exit }' "$f" 2>/dev/null`,
+  "}",
+  "c=$j",
+  "d=$PWD",
+  "while :; do",
+  "  n=$(config_jobs \"$d/.cargo\")",
+  "  [ -n \"$n\" ] && break",
+  "  case \"$d\" in */*) ;; *) break ;; esac",
+  "  [ \"$d\" = / ] && break",
+  "  d=${d%/*}",
+  "  d=${d:-/}",
+  "done",
+  "[ -n \"$n\" ] || n=$(config_jobs \"${CARGO_HOME:-$HOME/.cargo}\")",
+  "[ -n \"$n\" ] && [ \"$n\" -ge 1 ] && [ \"$n\" -lt \"$c\" ] 2>/dev/null && c=$n",
+];
+
+/**
+ * The same `build.jobs`, for the environment frozen at launch: only `CARGO_HOME`,
+ * the one config whose place is known before anything runs. `null`: no cap.
+ */
+function cargoHomeJobs(cargoHome: string): number | null {
+  let file = join(cargoHome, "config");
+  if (!existsSync(file)) file = join(cargoHome, "config.toml");
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return null; }
+  let section = "";
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/#.*/, "").replace(/[ \t\r]/g, "");
+    if (line.startsWith("[")) { section = line; continue; }
+    const key = section === "" ? "build.jobs=" : section === "[build]" ? "jobs=" : null;
+    if (!key || !line.startsWith(key)) continue;
+    const value = line.slice(key.length);
+    const n = /^[0-9]+$/.test(value) ? Number(value) : 0;
+    return n >= 1 ? n : null;
+  }
+  return null;
+}
+
+/**
  * Lo shim: legge il numero AL MOMENTO DELL'INVOCAZIONE e passa il testimone al
  * binario vero. Non tocca gli argomenti — passa per le stesse variabili
  * d'ambiente dello spawn, quindi un `cargo build -j8` scritto a mano continua a
@@ -447,6 +497,10 @@ function apici(s: string): string {
  *
  * Un file assente, vuoto o non numerico NON è un errore: si esegue il binario e
  * vale l'ambiente congelato allo spawn, cioè il recinto di prima.
+ *
+ * The quota can only tighten: `CARGO_BUILD_JOBS` outranks cargo's config, so it
+ * carries the lower of the quota and `build.jobs`. `MAKEFLAGS` keeps the quota.
+ * The `make` shim clamps too, for a Makefile that calls cargo by absolute path.
  */
 export function quotaShimScript(fileJobs: string, reale: string): string {
   return [
@@ -460,7 +514,8 @@ export function quotaShimScript(fileJobs: string, reale: string): string {
     `  ''|*[!0-9]*) exec ${apici(reale)} "$@" ;;`,
     "esac",
     `[ "$j" -ge 1 ] 2>/dev/null || exec ${apici(reale)} "$@"`,
-    `CARGO_BUILD_JOBS="$j" MAKEFLAGS="-j$j" exec ${apici(reale)} "$@"`,
+    ...SHIM_CARGO_CONFIG_JOBS,
+    `CARGO_BUILD_JOBS="$c" MAKEFLAGS="-j$j" exec ${apici(reale)} "$@"`,
     "",
   ].join("\n");
 }
@@ -517,13 +572,15 @@ export function installQuotaShims(
 export function applyJobQuota(db: Database, sessionKey: string, env: Record<string, string>): number | null {
   const congelato = resolveJobQuotaEnv(db, sessionKey);
   if (!congelato) return null;
+  const jobs = Number(congelato.CARGO_BUILD_JOBS);
   Object.assign(env, congelato);
+  const configured = cargoHomeJobs(env.CARGO_HOME || join(env.HOME || os.homedir(), ".cargo"));
+  if (configured !== null && configured < jobs) env.CARGO_BUILD_JOBS = String(configured);
   // One Rust build directory per project (`worktree-for-agent.ts`): `target/` is
   // the one weight a worktree clone does not share. A directory the person
   // already chose (their shell profile, a per-project setting) is never replaced.
   if (!env.CARGO_TARGET_DIR) Object.assign(env, worktreeCargoEnv(db, sessionKey));
   claimChannelRoot(db);
-  const jobs = Number(congelato.CARGO_BUILD_JOBS);
   writeLiveQuota(sessionKey, jobs);
   const shim = installQuotaShims(sessionKey, env.PATH || process.env.PATH || "");
   if (shim) env.PATH = shim.path;

@@ -476,8 +476,9 @@ export const PROJECT_ISLAND = `${ISLAND_BOX}mx-1.5 my-[3px]`;
 /**
  * A folder open inside a folder: the same box on its parent's card, one step in
  * ({@link SIDEBAR_INDENT_STEP}), ending where the cards beside it end (`--row-base-end`).
+ * Open, it stands a row's gap off the card above: two coloured grounds must not touch.
  */
-export const NESTED_ISLAND = `${ISLAND_BOX}ml-4 mr-(--row-base-end)`;
+export const NESTED_ISLAND = `${ISLAND_BOX}ml-4 mr-(--row-base-end) data-project-island:mt-(--row-gap)`;
 /** Indent added per nesting level for sidebar child rows (px). */
 export const SIDEBAR_INDENT_STEP = 16;
 

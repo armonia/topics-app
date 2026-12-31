@@ -1,0 +1,52 @@
+[
+  {
+    "component": "client/src/components/Sidebar/SidebarFolders.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "The same column in grey (folder-icons): same boxes and rows, the ground now in the colour of the folder glyph."
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectShell.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "The grey card of an open folder, still what a folder with no colour gets (\u00abPlain\u00bb)."
+  },
+  {
+    "component": "client/src/components/Sidebar/TintedProjectShell.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "The pinned tile of a project, which takes its colour from the same icon."
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "The rows as they were: only the ground under them changes."
+  },
+  {
+    "component": "client/src/components/Sidebar/PinnedTile.tsx",
+    "widths": {
+      "375": "column-375.jpg",
+      "768": "column-768.jpg",
+      "1440": "column-1440.jpg",
+      "3440": "column-3440.jpg"
+    },
+    "reference": "No visible change: its icon colour moved to a shared hook."
+  }
+]

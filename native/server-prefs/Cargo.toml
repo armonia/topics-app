@@ -23,6 +23,8 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # The check and renew commands of the connections; `rt` for the flush of a streamed line.
 tokio = { version = "1", features = ["process", "time", "io-util", "rt"] }
+# The close marks of the panes, one rule with the pane store.
+topics-server-core = { path = "../server-core" }
 # `shared/views-format.ts`: the price of a view in any currency.
 topics-server-shared = { path = "../server-shared" }
 url = "2"

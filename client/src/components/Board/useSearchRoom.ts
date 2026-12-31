@@ -21,6 +21,7 @@ interface RowWidths {
  * WHO GIVES WAY WHEN THE BAR IS FULL. A hint is a help, a project filter is a command with its number, so the first
  * filter comes before the long hint; the short hint is there for that. The other filters come after both. Where not
  * even the short one leaves room for a filter, the filter is in the menu anyway and the long hint may come back.
+ * With no filter in the row nobody else wants the room: the field takes it all, whichever hint it shows.
  */
 export function fitSearch({ room, picker, pickerWithFirst, long, short }: RowWidths): { hint: 'long' | 'short'; empty: number; filled: number } {
   const floor = Math.max(FIELD_MIN, short);
@@ -28,7 +29,8 @@ export function fitSearch({ room, picker, pickerWithFirst, long, short }: RowWid
   const alone = room - picker;
   const hint = beside >= long || (beside < floor && alone >= long) ? 'long' : 'short';
   const most = beside >= floor ? beside : alone;
-  return { hint, empty: hint === 'long' ? long : floor, filled: Math.max(floor, Math.min(FIELD_MAX, Math.floor(most))) };
+  const empty = hint === 'long' ? long : pickerWithFirst ? floor : Math.max(floor, Math.floor(room));
+  return { hint, empty, filled: Math.max(floor, Math.min(FIELD_MAX, Math.floor(most))) };
 }
 
 const px = (...values: string[]) => values.reduce((sum, v) => sum + (parseFloat(v) || 0), 0);

@@ -287,12 +287,17 @@ export const diffFocusPath = (focus: string | null | undefined): string | null =
   focus?.startsWith(DIFF_FOCUS_PREFIX) ? focus.slice(DIFF_FOCUS_PREFIX.length) : null;
 
 /**
- * A chip of the task composer, when its container is under 448px (a phone, a narrow pane): the glyph on top and one short
- * word under it, so four choices fit in one row and each says what it is. They were bare glyphs there, two of them the same.
+ * A chip of the task composer, whenever the composer is not at its full width (a phone, a tablet, a narrow pane): the glyph
+ * on top and one short word under it, so four choices fit in one row and each says what it is. The whole phrases need the
+ * full width (42rem): on a tablet they cut the first choice, halved the third and pushed the fourth out of sight.
  * On the container and not the viewport: a pane can be far narrower than any `sm:` breakpoint.
  */
-export const CHIP_STACK = '@max-md:min-w-0 @max-md:max-w-16 @max-md:flex-1 @max-md:shrink @max-md:flex-col @max-md:justify-center @max-md:gap-0.5 @max-md:px-0.5';
-export const CHIP_CHEVRON = 'h-3 w-3 shrink-0 text-app-text-muted @max-md:hidden';
+export const CHIP_STACK = '@max-[41rem]:min-w-0 @max-[41rem]:max-w-24 @max-[41rem]:flex-1 @max-[41rem]:shrink @max-[41rem]:flex-col @max-[41rem]:justify-center @max-[41rem]:gap-0.5 @max-[41rem]:px-0.5';
+export const CHIP_CHEVRON = 'h-3 w-3 shrink-0 text-app-text-muted @max-[41rem]:hidden';
+/** The two ways a chip says itself: the phrase beside the glyph, or the short word under it. */
+export const CHIP_PHRASE = 'truncate @max-[41rem]:hidden';
+export const CHIP_WORD = 'hidden w-full truncate text-center text-mini leading-none @max-[41rem]:block';
+export const CHIP_DOT = 'h-1.5 w-1.5 shrink-0 rounded-full @max-[41rem]:my-0.75';
 
 /**
  * Da quanti caratteri in su il riassunto di una card in review si RIPIEGA.

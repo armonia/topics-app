@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { projectPanesKey } from "../../shared/project-keys";
+import { datePaneCloses, markPaneClosed } from "./pane-close-marks";
 
 const APP_KEY = "pane-store-v2";
 
@@ -112,14 +113,10 @@ export function relocateIntoProject(
       }
       // Durable removal marker — see the header. Shape mirrors the client's
       // `tombstones: Record<paneId, closedAt-ms>`; newest wins on merge.
-      const tombs = (app.tombstones && typeof app.tombstones === "object"
-        ? app.tombstones
-        : {}) as Record<string, number>;
       const now = Date.now();
       // Solo cio' che c'era davvero: una tombstone su una pane mai aperta
       // qui non ripara niente e vieterebbe una futura apertura standalone.
-      for (const id of spliceIds) if (captured.has(id)) tombs[id] = now;
-      app.tombstones = tombs;
+      for (const id of spliceIds) if (captured.has(id)) markPaneClosed(app, id, now);
       writes.push({ key: APP_KEY, value: app });
     }
 
@@ -151,6 +148,7 @@ export function relocateIntoProject(
     for (const w of writes) {
       const { maxSeq } = db.query("SELECT COALESCE(MAX(server_seq), 0) AS maxSeq FROM ui_state").get() as { maxSeq: number };
       const seq = maxSeq + 1;
+      if (w.key === APP_KEY) datePaneCloses(w.value, seq);
       db.run(
         `INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at)
          VALUES (?, ?, 2, ?, datetime('now'))
