@@ -134,6 +134,8 @@ export function takeForTurn(
         const own: WaitingMessage = line.own ?? { id: key, key, text: lead.text, author: lead.author, sender: lead.sender, body: lead.body };
         bindWaiting(sessionKey, { ...own, row: lead.rowId }, line.after[0]?.key);
         held.push(own.key);
+        // Sent again by the machine ceiling, nobody else says its row to whoever asks about its 202.
+        if (line.own) waitingCarried(sessionKey, own.id, lead.rowId);
       }
       // Those that arrived after this message are written after its row.
       line.after.forEach(write);
