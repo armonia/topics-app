@@ -4750,8 +4750,8 @@ html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); --bar-pane: var(-
   z-index: 19;
   pointer-events: none;
   opacity: 0;
+  /* With no fade: it is the page's own colour, so it comes unseen, and a half-clear one is what the lines were read through. */
   background-color: var(--bar-pane);
-  transition: opacity 120ms ease;
 }
 [data-content-under]:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { opacity: 1; }
 [data-content-under='app']:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { background-color: var(--bar-ground); }
@@ -4761,7 +4761,7 @@ html.native-frost [data-content-under]:has(> .pane-chrome-bar :is(.tab-as-title,
 html.native-frost [data-content-under]:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row])) > .pane-chrome-bar ~ * { clip-path: inset(var(--chrome-bar-h) 0 0); }
 /* The strip of tabs has no ground: each tab is a card of its own. The page's
  * commands beside them get one too, while something passes behind. */
-[data-command-row='strip'] .strip-commands { border-radius: 8px; transition: background-color 120ms ease; }
+[data-command-row='strip'] .strip-commands { border-radius: 8px; }
 [data-content-under] > .pane-chrome-bar [data-command-row='strip'] .strip-commands:not(:empty) {
   background-color: var(--bar-pane);
 }

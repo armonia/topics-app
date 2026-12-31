@@ -12,7 +12,7 @@ import { test, expect, type APIRequestContext, type Locator, type Page } from "@
 import { createTerminalSession, createTopic, deleteTerminalSession, deleteTopic, resetPaneStore, seedPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { behindTheBar } from "./helpers/behind-bar";
 import { AA_TESTO } from "./helpers/contrast";
-import { sweepChromeLabels, setTheme, BACKDROP_SPREAD_FLOOR } from "./helpers/chrome-contrast";
+import { sweepChromeLabels, setTheme, ONE_LEVEL } from "./helpers/chrome-contrast";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { longChat } from "./helpers/long-chat";
@@ -352,8 +352,6 @@ for (const width of [1440, 834]) for (const dark of [false, true]) {
     expect(clip.width, "bare bar to look at").toBeGreaterThan(80);
     const shot = async (top: number) => {
       const at = await behindTheBar(page, top);
-      // The ground comes in over 120ms.
-      await page.locator("[data-split-card]").first().evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
       return { behind: at.behind.length, png: (await page.screenshot({ clip, animations: "disabled" })).toString("base64") };
     };
     /** The widest step of any channel between two pictures. */
@@ -411,7 +409,7 @@ for (const dark of [true, false]) {
       });
       console.log(`[TITLE ${pane.type} ${dark ? "dark" : "light"}] worst ${sweep.worst!.ratio.toFixed(2)}:1, spread ${sweep.spread.toFixed(4)}, bar ${sweep.spreadBarra.toFixed(4)}, ${sweep.card}`);
       // The ground is whole: what passes is behind it, and not a pixel of it comes through, under the letters or beside them.
-      expect(Math.max(sweep.spread, sweep.spreadBarra), `${pane.type}: something is read through the bar`).toBeLessThanOrEqual(BACKDROP_SPREAD_FLOOR);
+      expect(sweep.moving, `${pane.type}: something is read through the bar`).toBeLessThan(ONE_LEVEL);
       expect(sweep.worst!.ratio, `${pane.type}: the title keeps AA`).toBeGreaterThanOrEqual(AA_TESTO);
     }
   });
