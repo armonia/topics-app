@@ -427,7 +427,7 @@ test.describe("while an answer is arriving", () => {
     await expectLanded(page, 12);
     // Every frame from here to the end of the turn: longer than the two seconds
     // a jump used to be protected for, with the answer still growing.
-    const live = page.getByTestId("live-turn-dock");
+    const live = page.getByTestId("chat-streaming-indicator");
     await expect(live).toBeVisible();
     await page.evaluate((text) => {
       const w = window as unknown as { __rest: { from: number; ms: number; moved: number } };

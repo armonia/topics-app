@@ -1,10 +1,8 @@
 /**
- * Open or closed, per project folder, across reloads (TOPIC-FOLDER-01).
+ * Open or closed, per project, across reloads: as the person left it (LAYOUT-50, TOPIC-FOLDER-01).
  *
- * The expanded projects are otherwise rebuilt from the open panes, so a folder
- * opened by its arrow came back closed and one closed over an open pane came
- * back open. Only folders are remembered here. Local to this device, like the
- * collapsed groups.
+ * A project nobody touched follows its open pane. Rebuilt from the panes alone, one shut by hand
+ * opened again at the next tab and at every reload. Local to this device, like the collapsed groups.
  */
 const STORAGE_KEY = 'topics-project-folders';
 

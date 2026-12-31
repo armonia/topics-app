@@ -1,0 +1,5 @@
+# The state of a row stands by its name, pills and times end on one line, parents sum their rows (LAYOUT-46, LAYOUT-47).
+visual-desktop/chat.png
+visual-desktop/home.png
+visual-phone/home.png
+visual-phone/home-square.png

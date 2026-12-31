@@ -26,6 +26,7 @@ const COLUMN_IT: Dict = {
   'notices.more': 'Altri {n} avvisi',
   'notices.hold': 'Scritture ferme',
   'notices.hold.unconfirmed': 'Scrivo senza conferma di {names}',
+  'notices.hold.stopped': 'Qui non parte più niente da solo',
   'notices.hold.for': 'Scritture ferme · aspetto {names}',
   'notices.degraded': 'Il server non parte da solo',
   'notices.server.busy': 'C’è ancora un altro server di Topics acceso',

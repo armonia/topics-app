@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { expect, type APIRequestContext, type Page, type WebSocketRoute } from "@playwright/test";
 import type { AttentionSnapshot } from "../../../shared/attention";
 import { projectIdForPath } from "../../../shared/board";
-import { createTerminalSession, createTopic, deleteTask, deleteTerminalSession, deleteTopic, resetPaneStore, seedProjectInnerPanes, seedProjectPane } from "./api-fixtures";
+import { createTerminalSession, createTopic, deleteTask, deleteTerminalSession, deleteTopic, putAgentOnCard, resetPaneStore, seedProjectInnerPanes, seedProjectPane } from "./api-fixtures";
 import { attentionUpdated, sessionKeyOf } from "./attention";
 import { canonicalTmpDir, removeTmpDir } from "./file-project";
 import { seedMessage } from "./seed-messages";
@@ -89,6 +89,16 @@ export async function seedRowScene(request: APIRequestContext): Promise<RowScene
   return scene;
 }
 
+/** A card of the shop with its agent on it: in progress with nobody on it is not at work for any count. */
+export async function cardAtWork(request: APIRequestContext, scene: RowScene, text: string): Promise<{ board: string; id: string }> {
+  const board = projectIdForPath(scene.path(SHOP));
+  const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status: "in_progress" } });
+  expect(made.status(), await made.text()).toBe(201);
+  const { id } = (await made.json()) as { id: string };
+  await putAgentOnCard(request, id);
+  return { board, id };
+}
+
 export async function dropRowScene(request: APIRequestContext, scene: RowScene): Promise<void> {
   for (const [board, id] of scene.cards) await deleteTask(request, board, id).catch(() => {});
   if (scene.terminal) await deleteTerminalSession(request, scene.terminal).catch(() => {});
@@ -123,9 +133,10 @@ export function sceneStates(scene: RowScene, now = Date.now()): ReturnType<typeo
 /**
  * Opens the app on the scene. The attention frames of the server are held back:
  * a card in review wakes its chat, and a real state would take a staged one's
- * place in the middle of a picture. `extra` frames follow the states.
+ * place in the middle of a picture. `extra` frames follow the states;
+ * `states` are more of them, sent again with every first list.
  */
-export async function openRowScene(page: Page, request: APIRequestContext, scene: RowScene, opts: { width?: number; extra?: object[]; settings?: Record<string, unknown> } = {}): Promise<{ send(frame: object): void; /** The link goes, and no new socket opens. */ drop(): void }> {
+export async function openRowScene(page: Page, request: APIRequestContext, scene: RowScene, opts: { width?: number; extra?: object[]; states?: object[]; settings?: Record<string, unknown> } = {}): Promise<{ send(frame: object): void; /** The link goes, and no new socket opens. */ drop(): void }> {
   let socket: WebSocketRoute | null = null;
   let down = false;
   await page.routeWebSocket(/\/ws(?:\?|$)/, (ws) => {
@@ -143,7 +154,7 @@ export async function openRowScene(page: Page, request: APIRequestContext, scene
         return;
       }
       ws.send(JSON.stringify({ ...JSON.parse(text), rows: [] }));
-      for (const frame of sceneStates(scene)) ws.send(JSON.stringify(frame));
+      for (const frame of [...sceneStates(scene), ...(opts.states ?? [])]) ws.send(JSON.stringify(frame));
     });
   });
   // The last touch of each chat, spread over the day as a used column has it.

@@ -281,3 +281,39 @@ async fn a_chat_on_the_folder_of_topics_opens_none_of_its_keys() {
         assert_eq!(b.content(&format!("topics-home/{key}")), 400, "{key}");
     }
 }
+
+/// The same of the folder of Claude, and a key copied into a project stays closed,
+/// in whatever case it is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_folder_of_claude_and_the_keys_of_the_agents_stay_closed() {
+    let b = bench("claude-keys").await;
+    for file in [
+        ".claude/notes.md", ".claude/topics-hook-token", ".claude/helper/a.txt", ".claude/helper/.credentials.json",
+        "work/known/daemon-state.json", "work/known/Session-Signing.KEY", "work/known/id_ed25519", "work/known/session-tokens/one", "work/known/.env",
+    ] {
+        let at = b.home.join(file);
+        std::fs::create_dir_all(at.parent().expect("parent")).expect("folder");
+        std::fs::write(at, "text").expect("file");
+    }
+    let (own, helper) = (b.at(".claude"), b.at(".claude/helper"));
+    b.app.ctx.db.write(move |db| {
+        db.execute("INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES ('h', 'h', 'h', 'topic:h', ?1, 'x', 'x')", [&helper])?;
+        db.execute("UPDATE topics SET project_path = ?1, archived = 1 WHERE id = 't'", [&own])
+    }).await.expect("rows");
+    for open in [".claude/helper/a.txt", "work/known/.env", "work/known/src/a.txt"] {
+        assert_eq!(b.content(open), 200, "{open}");
+    }
+    for shut in [
+        ".claude/notes.md", ".claude/topics-hook-token", ".claude/helper/.credentials.json",
+        "work/known/daemon-state.json", "work/known/Session-Signing.KEY", "work/known/id_ed25519", "work/known/session-tokens/one",
+    ] {
+        assert_eq!(b.content(shut), 400, "{shut}");
+    }
+    // A picture of the interface that names the folder still syncs, and opens nothing.
+    let pane = json!({ "nodes": [format!("project:{}", b.at(".claude"))] });
+    assert_eq!(b.send(true, "PUT", "/api/ui-state/proof-nodes", &pane).await.0, 200);
+    assert_eq!(b.content(".claude/notes.md"), 400);
+    let keys = json!({ "nodes": [format!("project:{}", b.at(".claude/keys"))] });
+    std::fs::create_dir_all(b.home.join(".claude/keys")).expect("folder");
+    assert_eq!(b.send(true, "PUT", "/api/ui-state/proof-nodes", &keys).await.0, 400, "a folder inside, that nothing records");
+}

@@ -126,7 +126,12 @@ export function addBrowserTombstone(contextId: string): void {
   notifyTombstoneChange('browser');
 }
 
+/** When a page was opened again here: a close older than that is not about it. */
+const browserReopenedAt = new Map<string, number>();
+export const reopenedSince = (contextId: string, closedAt: number): boolean => (browserReopenedAt.get(contextId) ?? 0) > closedAt;
+
 export function clearBrowserTombstone(contextId: string): void {
+  browserReopenedAt.set(contextId, Date.now());
   writeBrowserTombstones(readBrowserTombstones().filter(t => t.contextId !== contextId));
   notifyTombstoneChange('browser');
 }

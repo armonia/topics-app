@@ -140,8 +140,8 @@ const MARKERS: [&str; 15] = [
 ];
 
 /// Real paths, without home or anything above it, and the projects of the workspace.
-/// The folder of Topics itself is no root either: it holds the keys, and what lives
-/// inside it (worktrees, agents, media) is recorded or served on its own.
+/// The folders that hold keys are no root either: what lives inside them (worktrees,
+/// agents, media) is recorded or served on its own.
 fn known_dirs(recorded: Vec<String>, home: &Path, topics_home: &Path, workspace: &Path) -> Vec<PathBuf> {
     let workspace_projects = std::fs::read_dir(workspace).into_iter().flatten().flatten().filter_map(|entry| {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -149,7 +149,7 @@ fn known_dirs(recorded: Vec<String>, home: &Path, topics_home: &Path, workspace:
             && MARKERS.iter().any(|m| entry.path().join(m).exists());
         project.then(|| entry.path())
     });
-    let (home, topics_home) = (paths::real_or_same(home), paths::real_or_same(topics_home));
+    let home = paths::real_or_same(home);
     let mut seen = std::collections::HashSet::new();
     let mut out = std::collections::BTreeSet::new();
     for path in recorded.into_iter().map(PathBuf::from).chain(workspace_projects) {
@@ -162,7 +162,7 @@ fn known_dirs(recorded: Vec<String>, home: &Path, topics_home: &Path, workspace:
         }
         let Ok(real) = paths::real(&path) else { continue };
         // A root at home or above it is no boundary at all.
-        if real.parent().is_none() || paths::is_inside(&home, &real) || paths::is_inside(&topics_home, &real) {
+        if real.parent().is_none() || paths::is_inside(&home, &real) || paths::is_above_keys(&real, &home, topics_home) {
             continue;
         }
         out.insert(real);

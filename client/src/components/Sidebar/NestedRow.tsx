@@ -5,13 +5,14 @@ import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { cn } from '../../lib/utils';
 import { ROW_CARD, ROW_GAP, ROW_ONE, ROW_LEAD_SLOT, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
 import { RowButton } from '@/ui/primitives/Button';
+import { RowTitle } from './RowEnd';
 
 /**
  * A card or a page under the chat it belongs to: the row every other child has,
  * icon in the arrow's column, name, end. A press opens what it names; the
  * right-click and the long press offer the same, and its link.
  */
-export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openLabel, linkOf, under, beside, end, ...rest }: {
+export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openLabel, linkOf, sign, under, beside, end, ...rest }: {
   icon: LucideIcon;
   name: string;
   title?: string;
@@ -21,6 +22,8 @@ export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openL
   openLabel: string;
   /** Its address, asked for when it is copied. */
   linkOf: () => string;
+  /** The sign of its state, one step after the name. */
+  sign?: ReactNode;
   under?: ReactNode;
   beside?: ReactNode;
   end?: ReactNode;
@@ -47,7 +50,7 @@ export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openL
     >
       <span className={ROW_LEAD_SLOT}><Icon size={13} aria-hidden="true" className="text-app-text-tertiary" /></span>
       <RowButton className="relative flex h-full min-w-0 flex-1 items-center hover:bg-transparent! coarse:min-h-0!">
-        <span data-row-name="nested" className="truncate">{name}</span>
+        <RowTitle><span data-row-name="nested" className="truncate">{name}</span>{sign}</RowTitle>
         {under}
       </RowButton>
       {beside}

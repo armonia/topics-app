@@ -37,6 +37,11 @@ export type BrowserTitleSource = 'auto' | 'agent' | 'user' | undefined;
 /** What a pane with no title and no address is called. */
 export const NEW_TAB_LABEL = 'New tab';
 
+/** A row's or a tile's name as the person reads it: the constant above is a mark, not a word. */
+export function shownTabName(name: string, tr: (key: 'newTab.title') => string): string {
+  return name === NEW_TAB_LABEL ? tr('newTab.title') : name;
+}
+
 export interface BrowserTabLabelInput {
   /** The persisted pane title (the live page title, or a decided name). */
   title?: string;

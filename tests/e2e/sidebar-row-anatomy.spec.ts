@@ -1,6 +1,6 @@
 /**
- * A ROW OF THE COLUMN HAS ONE SHAPE, measured: every row is as tall as the others, what follows the name stands on
- * the row's own middle, the arrows stand in one column, the
+ * A ROW OF THE COLUMN HAS ONE SHAPE, measured: every row is as tall as the others, the sign stands on its name's
+ * middle, pills and time on the row's own, the arrows stand in one column, the
  * name keeps sixteen letters, one row says one state, and its two lines slide
  * together from any point of it.
  *
@@ -36,26 +36,28 @@ const anatomy = (page: Page) => page.evaluate(() => {
   return [...document.querySelectorAll('[aria-label="Topics sidebar"] .row-card:has(> .row-end)')].map((el) => {
     const name = el.querySelector("[data-row-name]")!;
     const arrow = el.querySelector("[data-fold-arrow] svg")?.getBoundingClientRect();
-    const sign = el.querySelector(".state-sign")?.getBoundingClientRect();
+    const sign = el.querySelector(".state-sign:not([data-quiet])")?.getBoundingClientRect();
     const end = el.querySelector(".row-end")!;
     const time = end.querySelector(".row-end-time");
-    const lines = name.parentElement!.classList.contains("flex-col") ? [...name.parentElement!.children] : [name];
+    const lines = [name, ...el.querySelectorAll(".row-second")];
+    const nameEnd = Math.min(words(name).right, name.getBoundingClientRect().right);
     const box = el.getBoundingClientRect();
     return {
       name: name.textContent ?? "", middle: mid(el),
       // The height that is drawn: inside an open project a row also owns a transparent edge above and below.
       height: box.height - 2 * (parseFloat(getComputedStyle(el).getPropertyValue("--row-hair")) || 0),
       tile: el.closest("[data-pinned-tile]") !== null,
-      off: [...el.querySelectorAll(":scope > .row-counts, :scope > .row-end, .state-sign, .row-end > *")]
+      off: [...el.querySelectorAll(":scope > .row-counts, :scope > .row-end, .row-end > *")]
         // A time that left the row for want of room has no box, or lies on the line the row hides.
         .filter((x) => x.getClientRects().length > 0 && x.getBoundingClientRect().top < box.bottom && !hidden(x, end)).map((x) => Math.abs(mid(x) - mid(el))),
-      signs: el.querySelectorAll(".state-sign").length,
+      signOff: sign ? Math.abs((sign.top + sign.bottom) / 2 - mid(name)) : 0,
+      // A row may repeat, quietly, how many work under it.
+      signs: el.querySelectorAll(".state-sign:not([data-quiet])").length,
       arrow: arrow && { left: arrow.left - 0, width: arrow.width },
       sign: sign && sign.left + sign.width / 2,
       timed: time !== null && time.getClientRects().length > 0 && !hidden(time, end),
       cut: name.scrollWidth > name.clientWidth + 1,
-      // The moving mark has air of its own, the room of a pill.
-      gap: sign && time && time.getClientRects().length > 0 && !hidden(time, end) && (end as HTMLElement).dataset.rowState !== "working" ? time.getBoundingClientRect().left - sign.right : null,
+      gap: sign ? sign.left - nameEnd : null,
       endRight: end.getBoundingClientRect().right,
       above: Math.min(...lines.map((l) => words(l).top)) - box.top,
       below: box.bottom - Math.max(...lines.map((l) => words(l).bottom)),
@@ -98,6 +100,7 @@ for (const view of [
       expect(rows.filter((r) => !r.tile && Math.abs(r.height - tall) > 0.5).map((r) => `«${r.name}» ${r.height}px`), `rows that are not ${tall}px`).toEqual([]);
       for (const r of rows) {
         for (const off of r.off) expect(off, `«${r.name}»: something is off the middle of its row`).toBeLessThan(0.1);
+        expect(r.signOff, `«${r.name}»: the sign is off the middle of its name`).toBeLessThanOrEqual(0.6);
         expect(Math.abs(r.above - r.below), `«${r.name}»: the air above and below its text`).toBeLessThanOrEqual(2);
         expect(r.signs, `«${r.name}» says more than one state`).toBeLessThanOrEqual(1);
       }
@@ -108,11 +111,12 @@ for (const view of [
       expect(arrows.length).toBeGreaterThanOrEqual(6);
       expect(new Set(arrows.map((a) => a.width.toFixed(1))).size).toBe(1);
       expect(Math.max(...arrows.map((a) => a.left)) - Math.min(...arrows.map((a) => a.left))).toBeLessThan(0.1);
-      // The ends finish on one line (`right` differs by the card's own edge), and a time stands one step after its sign,
-      // however short it is.
-      const inShop = rows.filter((r) => r.state && r.timed && r.sign && !([SHOP, STUDIO, RECIPES, PHOTOS] as string[]).includes(r.name));
+      // The times finish on one line (`right` differs by the card's own edge), and a sign stands one step after its name,
+      // however long it is.
+      const inShop = rows.filter((r) => r.state && r.timed && !([SHOP, STUDIO, RECIPES, PHOTOS] as string[]).includes(r.name));
+      expect(inShop.length).toBeGreaterThan(1);
       expect(Math.max(...inShop.map((r) => r.endRight)) - Math.min(...inShop.map((r) => r.endRight))).toBeLessThan(0.1);
-      for (const r of rows) if (r.gap !== null) expect(Math.abs(r.gap - 6), `«${r.name}»: from the sign to the time`).toBeLessThan(0.6);
+      for (const r of rows) if (r.gap !== null) expect(Math.abs(r.gap - 6), `«${r.name}»: from the name to its sign`).toBeLessThan(0.6);
       // The name first: sixteen letters whatever the row counts. Linux draws with a wider font than any device the app runs on.
       const linux = await page.evaluate(() => /Linux/.test(navigator.platform));
       for (const name of Object.values(ROWS)) {

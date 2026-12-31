@@ -374,6 +374,35 @@ Un riferimento a una cartella SPARITA NON SHALL far fallire la scrittura: non
 aggiunge nessuna radice, e rifiutarlo bloccherebbe la sincronizzazione di un
 dispositivo per una fotografia vecchia.
 
+La cartella di Topics (`~/.topics`) e quella di Claude (`~/.claude`) contengono
+chiavi: in sé NON SHALL mai essere una radice, qualunque discorso o progetto vi
+sia stato aperto sopra, archiviato o no. Una cartella che vi sta DENTRO e che è
+registrata per suo conto — una copia di lavoro, la cartella di un agente — SHALL
+restare apribile.
+
+I file con cui Topics e gli agenti si presentano (il gettone del server, quello
+degli agganci, le credenziali di Claude e di git, le chiavi private di SSH) NON
+SHALL aprirsi dalle porte dei file, dovunque stiano e comunque siano scritti in
+maiuscolo o minuscolo. I file che un progetto tiene per sé, come il suo `.env`,
+restano della persona.
+
+Un collegamento dentro le cartelle dei media SHALL essere seguito solo se porta
+alla copia nello stesso posto o dentro un progetto conosciuto, con la stessa
+regola per ogni porta: `/api/media`, `/media/`, `/uploads/` e le immagini messe
+dentro un documento.
+
+**Limite noto.** Una cartella già accettata che DOPO diventa un collegamento, per
+esempio cambiando ramo git, viene seguita: la radice è il percorso vero del
+momento in cui si legge. Chi può farlo scrive già in quel progetto.
+
+#### Scenario: un discorso archiviato aperto sulla cartella delle chiavi
+- **GIVEN** un discorso archiviato su `~/.claude` o su `~/.topics`, e un altro su una cartella al suo interno
+- **THEN** i file della prima SHALL essere rifiutati e quelli della seconda SHALL aprirsi, tranne le credenziali
+
+#### Scenario: un'immagine di un documento passa da un collegamento
+- **GIVEN** un collegamento nelle cartelle dei media che porta a una cartella qualunque del disco
+- **THEN** l'immagine NON SHALL entrare nel documento
+
 #### Scenario: un dispositivo appaiato registra la cartella delle chiavi
 - **GIVEN** un percorso fuori da ogni progetto conosciuto
 - **THEN** SHALL essere rifiutato, e il file dentro quella cartella SHALL restare irraggiungibile
@@ -665,6 +694,13 @@ The existing invariants SHALL hold: one probe per path at a time, an UNVERIFIED 
 ### Requirement: PROJECT-15 — Archiving or deleting a project drops its sidebar pin
 
 When a project is archived (`POST /api/projects/:id/archive`) or deleted (`DELETE /api/projects/:id`), the server SHALL remove that project's `project:<path>` pin from the saved sidebar state and SHALL broadcast the new pin list, so the sidebar does not keep a row for a project that no longer lives there. Pins of other projects SHALL stay untouched.
+
+Deleting a project SHALL also stop the turns its chats have in progress; the chats stay. Archiving its row SHALL NOT stop them.
+
+#### Scenario: A project is deleted while a chat works
+- **GIVEN** a project with a chat in the middle of a turn, and a chat of another project that works too
+- **WHEN** the first project is deleted
+- **THEN** its chat SHALL be there with its turn stopped, and the other SHALL go on
 
 #### Scenario: A pinned project is archived
 - **GIVEN** a project pinned in the sidebar

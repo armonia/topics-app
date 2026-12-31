@@ -257,13 +257,18 @@ function applyProxyWrite(hub: FakeHub, path: string, body: Record<string, unknow
   }
 }
 
+/** Two hours from now, or the last minute of today: «by tomorrow 00:02» is a longer label, and from 22:00 it left less room to the words beside it. */
+function laterToday(now: number): number {
+  return Math.min(now + 2 * HOUR, new Date(now).setHours(23, 59, 0, 0));
+}
+
 export function defaultFakeHubItems(now = Date.now()): FakeHubItem[] {
   return [
     // A «why» longer than its line: the row unfolds it, the hover shows it whole.
     { id: "e2e-decide", tipo: "decisione", title: "Rilasciare Topics 0.48 su stable", why: "il fix è su main da ieri sera, la suite è verde su chromium e webkit, il canale beta lo usa da due giorni senza segnalazioni: resta solo da decidere se uscire oggi o aspettare lunedì", link: "https://example.com/release", from: "guardiano", at: now - 26 * HOUR },
     // A link to one automation: Open shows Topics' own view of it, on every device.
     { id: "e2e-look", tipo: "vista", title: "Slide del corso, lezione 4 sul telefono", from: "sessione corso", link: "#automations/gh%3Adocs-reindex", due: now + 20 * HOUR, at: now - 3 * HOUR },
-    { id: "e2e-spend", tipo: "spesa", title: "Passare studio-x al piano Launch", why: "19 EUR al mese", from: "claude", due: now + 2 * HOUR, at: now - HOUR },
+    { id: "e2e-spend", tipo: "spesa", title: "Passare studio-x al piano Launch", why: "19 EUR al mese", from: "claude", due: laterToday(now), at: now - HOUR },
   ];
 }
 
@@ -347,7 +352,7 @@ function answers(items: FakeHubItem[], devPids: number[] = [], proxy: FakeProxy 
     },
     "automations/summary": { needsYou: 0, broken: 1, ok: 81, hidden: 0, runsToday: 412, calendar: { count: 3, next: { title: "Backup of the Mac", at: now + HOUR } } },
     automations: {
-      broken: [{ key: "gh:docs-reindex", title: "Reindex dell'indice documenti", reason: "ha fallito alle 21:26", last: { at: now - HOUR, outcome: "error" } }],
+      cards: {}, broken: [{ key: "gh:docs-reindex", provider: "github", title: "Reindex dell'indice documenti", level: "rotto", reason: "ha fallito alle 21:26", since: now - HOUR, last: { at: now - HOUR, outcome: "error" }, history: [{ at: now - HOUR, outcome: "error" }] }],
       ...(jobs.on ? { ...jobsAutomations(now), cards: {}, reminders: jobsReminders() } : {}),
     },
     contesto: { contradictions: { at: now - HOUR, items: [{ a: { file: "~/rules-a.md", text: "x" }, b: { file: "~/rules-b.md", text: "y" }, why: "una chiede i commenti in inglese, l'altra in italiano" }] } },

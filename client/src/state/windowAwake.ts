@@ -16,10 +16,23 @@ import { isDocumentVisible, subscribeDocumentVisibility } from './documentVisibi
  * animazioni si fermano e i poll no, si è solo spostato il costo.
  */
 
+/** Fired by the desktop shell when `__topicsWindowUnseen` changes. */
+const UNSEEN_EVENT = 'topics:window-unseen';
+
+/**
+ * The desktop shell says no pixel of the window can be seen (screen locked,
+ * display off, fully covered). Only it can tell: while an agent holds a
+ * background page, WebKit is told to count the window as visible, so
+ * `document.hidden` stays false and the whole app would keep painting (IDLE-08).
+ */
+export function isWindowUnseen(): boolean {
+  return (globalThis as { __topicsWindowUnseen?: boolean }).__topicsWindowUnseen === true;
+}
+
 /** Il predicato, sincrono. Usabile anche fuori da React. */
 export function isWindowAwake(): boolean {
   if (typeof document === 'undefined') return true;
-  if (!isDocumentVisible()) return false;
+  if (!isDocumentVisible() || isWindowUnseen()) return false;
   // Fail OPEN se l'API non c'è (embedder vecchi, doppioni nei test): un poll che
   // smette di girare in silenzio è peggio di uno che gira di troppo.
   if (typeof document.hasFocus !== 'function') return true;
@@ -56,7 +69,7 @@ export function isWindowAwake(): boolean {
  */
 export function isWindowFocused(): boolean {
   if (typeof document === 'undefined') return true;
-  if (!isDocumentVisible()) return false;
+  if (!isDocumentVisible() || isWindowUnseen()) return false;
   if (typeof document.hasFocus !== 'function') return true;
   return document.hasFocus();
 }
@@ -71,10 +84,12 @@ export function onWindowAwakeChange(onChange: () => void): () => void {
   const stopVisibility = subscribeDocumentVisibility(onChange);
   window.addEventListener('focus', onChange);
   window.addEventListener('blur', onChange);
+  window.addEventListener(UNSEEN_EVENT, onChange);
   return () => {
     stopVisibility();
     window.removeEventListener('focus', onChange);
     window.removeEventListener('blur', onChange);
+    window.removeEventListener(UNSEEN_EVENT, onChange);
   };
 }
 

@@ -473,6 +473,8 @@
     "tests/unit/ws-outbound-schema.test.ts": 946
   },
   "exceptions": {
+    "client/src/ui/fixtures/pontesempio-org/cards.ts": {"why": "2026-12-31: a folder rename only, the file is unchanged; main still knows it by the old folder name. Splitting it is its own change.", "expires": "2027-01-15"},
+    "client/src/ui/fixtures/pontesempio-org/knowledge.ts": {"why": "2026-12-31: a folder rename only, the file is unchanged; main still knows it by the old folder name. Splitting it is its own change.", "expires": "2027-01-15"},
     "scripts/lib/auth/auth.ts": {
       "why": "2026-12-31: moved unchanged out of the Bun server folder, which the step that removes the old server deletes; main still knows it by its old path. Splitting it is its own change.",
       "expires": "2027-01-15"

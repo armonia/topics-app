@@ -19,6 +19,7 @@ import { unfoldProfile } from "./helpers/profile-panel";
 import type { ProvidersSnapshot, ProviderSnapshotEntry } from "../../shared/types";
 import { videoIfAllowed } from "./helpers/recording";
 import { clickModel, modelDoor } from "./helpers/chat-work";
+import IT from "../../client/src/lib/i18n-it";
 
 hermetic(test);
 test.use({ video: videoIfAllowed("on") });
@@ -129,7 +130,7 @@ test.describe("session profile pill", () => {
     if (!fastWasOn) await fast.click();
     await page.keyboard.press("Escape");
 
-    await expect(pill.getByTestId("session-profile-pill-effort")).toHaveText(tier, { ignoreCase: true });
+    await expect(pill.getByTestId("session-profile-pill-effort")).toHaveText(IT[`effort.${tier}`]!);
     await expect(pill).toHaveAttribute("data-effort", tier);
     if (!fastWasOn) {
       await expect(pill.getByTestId("session-profile-pill-fast")).toBeVisible();

@@ -2,22 +2,19 @@
  * HOW MUCH WORK SITS BEHIND A BOARD TAB, by state of work.
  *
  * The three numbers (`boardWorkCounts` in `lib/boardTabCounts`): what needs
- * you (the lit cards of the attention state, `useBoardAttention`, ATTN-16),
- * what works and what waits on something that is not you. The tab, the
- * sidebar's Board tile and a project's board chip read the same hooks. The
+ * you, what works and what waits on something that is not you, by the same rule
+ * as the board's own squares (ATTN-16). The tab, the sidebar's Board tile and a
+ * project's board chip read the same hooks. The
  * tasks come from `boardTasksStore`, the same list the sidebar reads: tab bars
  * are one per split group, so a fetch per reader would mean N fetches.
  */
 import { useEffect, useMemo } from 'react';
-import { boardWorkCounts, type WorkCount } from '../../lib/boardTabCounts';
+import { boardWaitGroups, boardWorkCounts, type WorkCount } from '../../lib/boardTabCounts';
 import { useBoardTasks, useBoardTasksLoaded } from '../../lib/boardTasksStore';
 import { summarizeRunning, type RunningSummary } from '../../../../shared/work-measure';
 import { useSharedNow } from '../../state/useSharedNow';
 import { useBoardFamilies, useBoardProjects } from '../../lib/boardProjectsStore';
-import { rollupAttention, useLitAttentionRows } from '../../state/attention';
-import { askedOf, boardLitCards } from '../../state/attentionRollups';
-import { trayLitGroups, type TrayGroup } from '../../../../shared/tray-board';
-import type { AttentionTier } from '../../types';
+import type { TrayGroup } from '../../../../shared/tray-board';
 
 /** Un percorso confrontabile: la stessa cartella non deve diventare due
  *  progetti diversi per via di uno slash finale. */
@@ -75,51 +72,32 @@ function useBoardFamilyIds(projectId: string | null): string | readonly string[]
   }, [families, projectId]);
 }
 
-export interface BoardAttention {
-  tier: AttentionTier | null;
-  count: number;
-  /** The same lit cards by why they wait: what the tooltip says the number is made of. */
-  groups: TrayGroup[];
-}
+const NOTHING_WAITS: TrayGroup[] = [];
 
-const NOTHING_LIT: BoardAttention = { tier: null, count: 0, groups: [] };
-
-/**
- * THE NUMBER of a board tab (ATTN-16): the lit `task:` subjects of the
- * project's board, every board for the general one. Review, parked, and a card
- * whose agent asks something mid-turn, from the same rows the inbox and the
- * Dock count, steps included. A project tab whose path is not resolved yet
- * says nothing rather than every board's total.
- */
-export function useBoardAttention(projectPath?: string): BoardAttention {
-  const rows = useLitAttentionRows();
+/** The cards of a board that wait for you, by why: what the needs-you number is made of. */
+export function useBoardWaitGroups(projectPath?: string): TrayGroup[] {
   const tasks = useBoardTasks();
   const ownId = useBoardProjectId(projectPath);
   const projectId = useBoardFamilyIds(ownId);
-  return useMemo(() => {
-    if (projectPath && !ownId) return NOTHING_LIT;
-    const lit = boardLitCards(rows, tasks, projectId);
-    const views = lit.map((c) => c.attention);
-    return { tier: rollupAttention(views).tier, count: askedOf(views), groups: trayLitGroups(lit.map((c) => ({ ...c, projectId: c.projectId ?? '' }))) };
-  }, [rows, tasks, projectId, ownId, projectPath]);
+  return useMemo(() => (projectPath && !ownId ? NOTHING_WAITS : boardWaitGroups(tasks, projectId)), [tasks, projectId, ownId, projectPath]);
 }
 
 const WORK_CACHE_PREFIX = 'topics-board-work-counts:';
 
 /**
- * The three numbers of a board (`boardWorkCounts`): needs you (`lit`, the
- * caller's rollup of the attention state), working, pending. The tab, the
- * global tile and a project's board chip read this one hook, so the same board
+ * The three numbers of a board (`boardWorkCounts`). The tab, the global tile, a
+ * project's board chip and the new tab page read this one hook, so the same board
  * cannot say two numbers in two places. Remembered on this device, so a
- * reload does not blink the trail away before the feed arrives.
+ * reload does not blink the trail away before the feed arrives. A project tab
+ * whose path is not resolved yet says nothing rather than every board's total.
  */
-export function useBoardWorkCounts(projectPath: string | undefined, lit: number): WorkCount[] {
+export function useBoardWorkCounts(projectPath?: string): WorkCount[] {
   const tasks = useBoardTasks();
   const ownId = useBoardProjectId(projectPath);
   const projectId = useBoardFamilyIds(ownId);
   const live = useMemo(
-    () => (projectPath && !ownId ? [] : boardWorkCounts(tasks, projectId, lit)),
-    [tasks, projectId, ownId, projectPath, lit],
+    () => (projectPath && !ownId ? [] : boardWorkCounts(tasks, projectId)),
+    [tasks, projectId, ownId, projectPath],
   );
   // Live only once BOTH inputs exist: the feed, and, for a project tab, its
   // board id. Before that the live value is an empty list that means «not yet»,
