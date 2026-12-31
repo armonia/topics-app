@@ -49,7 +49,7 @@ import { MOD, shortcut } from '../../lib/shortcutLabel';
 import { useClosedTabs } from '../../state/pane/adapters';
 import { normalizeTerminalAgent, TERMINAL_AGENT_LABELS } from '../../lib/terminalAgents';
 import { TERMINAL_AGENT_TYPES, type TerminalAgentType } from '../../../../shared/terminal-session-types';
-import { useBoardWorkCounts } from '../Layout/BoardTabCounts';
+import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { agentPagesHidden, forgetSite, rankSites, siteKeyOf, sitesSnapshot, subscribeSites } from '../../state/browserSiteHistory';
 import { openSeenPage } from '../../lib/openSeenPage';
 import { addCatalogue } from '../../lib/i18n';
@@ -164,8 +164,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const lastClosed = useClosedTabs().closedTabs[0];
   const messages = useMessageSearch(text, !!over && !asked);
   const { isMobile } = useMobile();
+  const lit = useBoardAttention(projectPath).count;
   // The count kept on the device until the board has answered.
-  const waitingCards = useBoardWorkCounts(projectPath).find((c) => c.kind === 'needsYou')?.n ?? 0;
+  const waitingCards = useBoardWorkCounts(projectPath, lit).find((c) => c.kind === 'needsYou')?.n ?? 0;
   const sites = useSyncExternalStore(subscribeSites, sitesSnapshot, sitesSnapshot);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const agentBox = useRef<HTMLDivElement>(null);

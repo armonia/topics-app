@@ -335,20 +335,20 @@ for (const [width, height, touch] of [[834, 1112, true], [1440, 900, false]] as 
   test.describe(`wide ${width}`, () => {
     test.use({ viewport: { width, height }, hasTouch: touch, isMobile: false });
 
-    test(`the words over «+», empty, with the caret and with words (${width})`, async ({ page }) => {
+    test(`one row with the caret and with words, as before (${width})`, async ({ page }) => {
       await fakeMicrophone(page);
       await openChat(page);
       const field = page.getByTestId("chat-message-input");
       const add = page.getByTestId("composer-add-menu");
-      const stacked = async () => {
+      const sameRow = async () => {
         const [f, a] = [(await field.boundingBox())!, (await add.boundingBox())!];
-        expect(f.y + f.height, "«+» stands under the words").toBeLessThanOrEqual(a.y + 1);
+        expect(Math.abs(f.y + f.height - a.y - a.height), "the words and «+» share a row").toBeLessThan(4);
       };
-      await stacked();
+      await sameRow();
       await field.click();
-      await stacked();
+      await sameRow();
       await field.fill("Ciao");
-      await stacked();
+      await sameRow();
       await shot(page, "largo");
     });
   });

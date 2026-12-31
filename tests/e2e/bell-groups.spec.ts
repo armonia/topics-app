@@ -162,8 +162,6 @@ async function buildScene(request: APIRequestContext, root: string): Promise<Sce
   const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Sign release builds", status: "review" } });
   expect(created.ok(), await created.text()).toBe(true);
   const cardId = ((await created.json()) as { id: string }).id;
-  const asked = await request.patch(`${E2E_BASE}/api/boards/${boardId}/tasks/${cardId}`, { data: { human_ask: "Do I sign the release builds?", human_ask_class: "decision" } });
-  expect(asked.ok(), await asked.text()).toBe(true);
 
   return { question, done, chat, sessionKey, toolCallId, decided, cardId, boardId, dir: root };
 }
@@ -289,7 +287,7 @@ test.describe("the bell in groups", () => {
       }
       await expect(decideRows.nth(withTopics ? 4 : 2)).toHaveAttribute("data-source", "account");
       // The last wait of the hub has no deadline: under «Then», one click away.
-      if (withTopics) await panel(page).getByTestId("bell-group-decisions").getByTestId("bell-fold").click();
+      if (withTopics) await panel(page).getByTestId("bell-group-recent").getByTestId("bell-fold").click();
 
       // A hub item says who opened it and how long it has waited, also beside a deadline.
       const release = panel(page).locator('[data-testid="bell-row"]').filter({ hasText: "Rilasciare Topics 0.48" });
@@ -450,7 +448,7 @@ test.describe("the bell in groups", () => {
     await goToApp(page);
     await openMainChat(page, shot!);
     await page.getByTestId("inbox-button").click();
-    await expect(panel(page).getByTestId("bell-group-decisions").or(panel(page).getByTestId("inbox-waiting")).first()).toBeVisible({ timeout: 15_000 });
+    await expect(panel(page).getByTestId("bell-group-recent").or(panel(page).getByTestId("inbox-waiting")).first()).toBeVisible({ timeout: 15_000 });
 
     await hub!.close();
     await waitForHubDown(request);

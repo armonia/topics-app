@@ -18,8 +18,8 @@ annotazioni `spec` dei test, non nei titoli.
 ### Requirement: MOBILE-CHROME-07 — La home non ha la riga in alto, i suoi comandi stanno nel Profilo
 
 Sotto i 768px la home SHALL NOT avere una riga in alto (dal 09/12, Attilio: come
-l'app di Claude). La lista SHALL partire a `--sat`, con le due porte 6 px sotto
-(44 px di bersaglio) perché non tocchino l'orologio, e, scorrendo, le righe SHALL passare sotto la safe area, dietro il vetro
+l'app di Claude). La lista SHALL partire a `--sat`, con le due porte a filo
+(44 px di bersaglio con l'aria dentro) e, scorrendo, le righe SHALL passare sotto la safe area, dietro il vetro
 (`MOBILE-CHROME-15`). Nessun comando di quella riga SHALL sparire:
 - il menu «Topics» (`sidebar-topics-menu`) e la campanella (`inbox-button`)
   SHALL stare in testa alla pane Profilo (`profile-home-tools`);

@@ -92,13 +92,10 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
       clip.style.overflow = animation ? 'hidden' : '';
       animation?.addEventListener('finish', () => { clip.style.overflow = ''; });
     }
-    if (open) return;
-    // Ended or taken away, a shut body leaves the tree: waiting for the end alone, one whose motion was cancelled, or never
-    // began, stayed drawn. Only the last close speaks: a cancel is reported a frame late.
-    closeAnimationRef.current = animation;
-    const leave = () => { if (!closeAnimationRef.current || closeAnimationRef.current === animation) setClosing(false); };
-    if (!animation) leave();
-    else for (const end of ['finish', 'cancel']) animation.addEventListener(end, leave);
+    if (!open && animation) {
+      closeAnimationRef.current = animation;
+      animation.addEventListener('finish', () => setClosing(false));
+    }
   }, [open, onMotion]);
 
   // The close animation fills `both` so the body holds its last frame until it

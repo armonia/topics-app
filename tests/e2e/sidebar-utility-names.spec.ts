@@ -99,7 +99,7 @@ test.describe("sidebar utility names", () => {
       await expect(page.getByTestId("sidebar-agents")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId("sidebar-board-generale")).toBeVisible({ timeout: 20_000 });
       // The tail carries the count in any form: the row must have something to give up.
-      await expect(page.getByTestId("sidebar-agents-waiting")).toContainText("5", { timeout: 20_000 });
+      await expect(page.getByTestId("sidebar-agents-waiting")).toContainText("4", { timeout: 20_000 });
 
       const auto = await readName(page, "sidebar-agents", '[data-row-name="agents"]');
       const board = await readName(page, "sidebar-board-generale", '[data-row-name="board"]');
@@ -138,11 +138,11 @@ test.describe("sidebar utility names", () => {
       // The full sentence never disappears: the pointer gets it as a title and
       // a screen reader as text, and the count stays inside the tile.
       const tail = page.getByTestId("sidebar-agents-waiting");
-      await expect(tail).toHaveAttribute("title", "5 da sistemare");
-      await expect(tail).toHaveAttribute("aria-label", "5 da sistemare");
+      await expect(tail).toHaveAttribute("title", "4 da sistemare");
+      await expect(tail).toHaveAttribute("aria-label", "4 da sistemare");
       // What is painted is the count alone, on the glyph's corner.
       await expect(tail).toBeVisible();
-      await expect(tail).toHaveText("5");
+      await expect(tail).toHaveText("4");
       const tailOut = await tail.evaluate((el) => {
         const row = el.closest('[data-testid="sidebar-agents"]')!.getBoundingClientRect();
         const r = el.getBoundingClientRect();

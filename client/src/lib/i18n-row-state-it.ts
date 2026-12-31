@@ -16,12 +16,6 @@ const ROW_STATE_IT: Dict = {
   'rowState.ask.review': 'Ti chiede di guardare:',
   'rowState.ask.parked': 'Aspetta te:',
   'rowState.ask.bare': 'Aspetta una tua risposta',
-  'rowState.inside.ask.one': '1 chiede',
-  'rowState.inside.ask.many': '{n} chiedono',
-  'rowState.inside.unread.one': '1 da leggere',
-  'rowState.inside.unread.many': '{n} da leggere',
-  'rowState.inside.failed.one': '1 errore',
-  'rowState.inside.failed.many': '{n} errori',
   'rowState.cardsWait': '{n} da guardare',
 };
 

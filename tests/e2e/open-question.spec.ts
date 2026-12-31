@@ -289,9 +289,6 @@ test.describe("Open question pinned in chat", () => {
     await expect(row).toHaveCount(1, { timeout: 10_000 });
     await expect(row.getByTestId("bell-open-question-chat")).toContainText(topicName);
     await page.screenshot({ path: "test-results/open-question-hub.png" });
-    // One line until the person answers: the choices open under it.
-    await expect(row.getByTestId("open-question-option")).toHaveCount(0);
-    await row.getByTestId("bell-answer").click();
     await row.getByTestId("open-question-option").filter({ hasText: "EU" }).click();
     await expect(row).toHaveCount(0, { timeout: 10_000 });
     await expect(page.getByTestId("open-question")).toHaveCount(0);

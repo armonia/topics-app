@@ -173,12 +173,10 @@ test("the commands of a hovered row cover none of its counts", async ({ page, re
     await row.hover();
     const commands = [row.getByTestId("topic-row-stop"), row.getByTestId("topic-row-close")];
     for (const command of commands) await expect(command).toBeVisible({ timeout: 15_000 });
-    // A command is never over a count, and no count goes out for one (LAYOUT-46).
-    for (const count of await row.locator(".row-count").all()) {
-      const a = (await count.boundingBox())!;
-      const over = (await Promise.all(commands.map((c) => c.boundingBox()))).some((b) => b!.x < a.x + a.width - 0.5 && b!.x + b!.width > a.x + 0.5);
-      expect(over, "a command over a count").toBe(false);
-      await expect(count).toHaveCSS("opacity", "1");
+    for (const command of commands) {
+      const [a, b] = [await chip.boundingBox(), await command.boundingBox()];
+      expect(a && b, "both boxes are drawn").toBeTruthy();
+      expect(Math.round(a!.x + a!.width - b!.x), "pixels of the count under a command").toBeLessThanOrEqual(0);
     }
     await row.screenshot({ path: test.info().outputPath("row-hovered.png") });
   } finally {

@@ -87,8 +87,9 @@ test.describe("a run_command in the chat", () => {
       await expect(page.getByText("STARTED").first()).toBeVisible({ timeout: 30_000 });
       await expect(command.getByTestId("live-work-wakes")).toHaveAttribute("aria-label", /^(When this command ends, the chat wakes up and carries on by itself|Quando questo comando finisce, la chat si sveglia e va avanti da sola)$/);
       await expect(page.locator(STOP).first()).toBeVisible();
-      // The line over the composer says what the turn does, and names who works besides it.
-      await expect(page.locator(WORK_LINE).getByTestId("chat-work-names")).toContainText("CMDWATCH-JOB");
+      // Named once, by its own row: the line over the composer counts it and does not name it again.
+      await expect(page.locator(WORK_LINE)).toContainText("1 comando in corso");
+      await expect(page.locator(WORK_LINE)).not.toContainText("CMDWATCH-JOB");
 
       // The turn ends; the command still runs, its row has its own Stop, and
       // the composer offers none that would stop nothing.

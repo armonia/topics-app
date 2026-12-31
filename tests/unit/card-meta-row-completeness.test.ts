@@ -81,7 +81,6 @@ describe("la fascia dei chip conosce tutti i suoi chip", () => {
       "card-assignee": "task.assignedTo",
       "card-delivery-stat": "deliveryStat",
       "card-due-date": "dueChip",
-      "card-page-in-use": "pageInUse",
       "card-scheduled": "plannedChip",
       "card-wake-at": "wakeChipValue",
       // Un ramo senza un solo commit (18/08): non e' una consegna piccola, e'

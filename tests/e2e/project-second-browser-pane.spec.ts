@@ -81,8 +81,6 @@ test.describe.serial("Due pane browser nello stesso gruppo", () => {
     await addBrowser(page, "project");
     await expect(browserTabsIn(page, "project")).toHaveCount(1, { timeout: 10_000 });
 
-    // An empty one is enough in a project (NEWTAB-ARC-07): with an address begun in it, the next «+» makes another.
-    await page.getByTestId("browser-new-tab-input").filter({ visible: true }).fill("example.com");
     await addBrowser(page, "project");
     await expect(browserTabsIn(page, "project")).toHaveCount(2, { timeout: 10_000 });
   });

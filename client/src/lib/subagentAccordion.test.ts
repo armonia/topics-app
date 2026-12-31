@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import type { SidebarItem } from './buildSidebarItems';
-import { summarizeSubagents, toggledAccordions } from './subagentAccordion';
+import { isAccordionOpen, summarizeSubagents, toggledAccordions } from './subagentAccordion';
 
 const item = (id: string, subAgents?: SidebarItem[]): SidebarItem =>
   ({ id, type: 'chat', name: id, icon: '', lastActivity: 0, notificationCount: 0, archived: false, ...(subAgents ? { subAgents } : {}) }) as SidebarItem;
@@ -16,11 +16,13 @@ describe('sub-agents accordion', () => {
   test('closed by default: nothing opened, nothing focused', () => {
     const s = summarizeSubagents(tree, () => false, () => false);
     expect(s).toEqual({ count: 3, working: false, holdsFocus: false, needsYou: false });
+    expect(isAccordionOpen('parent', new Set(), s)).toBe(false);
   });
 
   test('a working grandchild lights the header dot, without opening it', () => {
     const s = summarizeSubagents(tree, (i) => i.id === 'a1', () => false);
     expect(s.working).toBe(true);
+    expect(isAccordionOpen('parent', new Set(), s)).toBe(false);
   });
 
   // Review of 05/10: a child's question or permission sat behind a closed
@@ -28,11 +30,13 @@ describe('sub-agents accordion', () => {
   test('a grandchild waiting on the person marks the closed header, without opening it', () => {
     const s = summarizeSubagents(tree, () => false, () => false, (i) => i.id === 'a1');
     expect(s.needsYou).toBe(true);
+    expect(isAccordionOpen('parent', new Set(), s)).toBe(false);
   });
 
-  test('opens on a click and shuts on the next, whoever is in front', () => {
-    expect(toggledAccordions(new Set(), 'parent').has('parent')).toBe(true);
+  test('opens on a click, and while a child is the row in front', () => {
+    expect(isAccordionOpen('parent', toggledAccordions(new Set(), 'parent'), { holdsFocus: false })).toBe(true);
     expect(toggledAccordions(new Set(['parent']), 'parent').has('parent')).toBe(false);
-    expect(summarizeSubagents(tree, () => false, (i) => i.id === 'b').holdsFocus).toBe(true);
+    const focused = summarizeSubagents(tree, () => false, (i) => i.id === 'b');
+    expect(isAccordionOpen('parent', new Set(), focused)).toBe(true);
   });
 });

@@ -38,17 +38,6 @@ const build = (extra: Partial<Parameters<typeof buildSidebarItems>[0]> = {}): Si
   buildSidebarItems({ ...base, openPanels: [createPaneId('project', SITE)], ...extra });
 const rows = (items: SidebarItem[]) => (items[0]?.children ?? []).map((c) => [c.id, c.type, c.name]);
 
-/** @covers SIDEBAR-PAGE-01 */
-test('the row of a page says which folder has it and its address, with nothing but the saved tabs', () => {
-  const url = 'https://docs.example.com/start';
-  save([{ ...PAGE, url }]);
-  const row = () => build({ browserContexts: [] })[0]!.children!.find((c) => c.id === PAGE.id)!;
-  expect(row().browser).toMatchObject({ id: 'b1', folder: SITE, url });
-  // The server has a context it has not followed yet: the address is still the saved one.
-  const known = build({ browserContexts: [{ id: 'b1', url: 'about:blank', title: '', lastActivity: 1 }] })[0]!.children!;
-  expect(known.find((c) => c.id === PAGE.id)!.browser).toMatchObject({ folder: SITE, url });
-});
-
 describe('a file open in a project has a row under it', () => {
   test('with the name of its tab, and a process log like it, after the pages', () => {
     save([NOTES, LOG, PAGE]);

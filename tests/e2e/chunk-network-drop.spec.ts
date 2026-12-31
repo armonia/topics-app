@@ -9,7 +9,7 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page, type Route, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { exportsOf } from "../../client/src/lib/freshModule";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
@@ -143,23 +143,6 @@ for (const view of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await expect(input(page)).toBeVisible({ timeout: 30_000 });
       await expect(page.getByRole("heading", { name: OFFLINE })).toHaveCount(0);
       expect(await page.evaluate(() => (window as unknown as { __mark?: number }).__mark), "the same document").toBe(1);
-    });
-
-    test("BUNDLE-TOAST-03g: the server was away with the wifi on: when its link opens again the chat returns with no press", async ({ page }) => {
-      const links: WebSocketRoute[] = [];
-      await page.routeWebSocket(/\/ws(?:\?|$)/, (ws) => { ws.connectToServer(); links.push(ws); });
-      const away = (route: Route) => route.abort("connectionrefused");
-      await page.route(CHAT_CHUNK, away);
-      await page.goto(`/topic/${topicId}`);
-      const offline = page.getByRole("heading", { name: OFFLINE });
-      await expect(offline).toBeVisible({ timeout: 45_000 });
-      await page.unroute(CHAT_CHUNK, away);
-      // The chunk is there again, and nothing has said so yet.
-      await page.waitForTimeout(1_500);
-      await expect(offline).toBeVisible();
-      await links.at(-1)!.close({ code: 4000, reason: "the server restarts" });
-      await expect(input(page)).toBeVisible({ timeout: 45_000 });
-      await expect(offline).toHaveCount(0);
     });
 
     test("BUNDLE-TOAST-03f: a chunk the server no longer has is an old build, said at once", async ({ page }) => {

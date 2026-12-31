@@ -1,34 +1,29 @@
-### Requirement: CHAT-FIELD-02 — Il testo ha una riga sua, i comandi quella sotto
+### Requirement: CHAT-FIELD-02 — Il campo della chat è una riga sola
 
-Da 768 px in su la card del campo SHALL stare su due righe, vuota e piena, in ogni chat e a ogni
-larghezza del riquadro: sopra il testo, a tutta larghezza; sotto «+» a sinistra e, a destra, il modello se non è il solito,
-l'anello del contesto (col numero solo vicino al limite) e il posto di microfono, invio e «ferma».
-Fuori dalla card NON SHALL esserci un'altra riga. Sotto i 768 px la stessa card si ripiega su una riga
-solo da vuota e senza cursore (CHAT-FIELD-03).
+Sotto la card del campo NON SHALL esserci un'altra riga. L'anello del contesto SHALL stare
+dentro la card, prima del microfono, col numero solo vicino al limite. Sotto i 768 px la card
+è una riga solo da vuota e senza cursore: altrimenti vale CHAT-FIELD-03. In cima al «+» SHALL
+esserci il modello con il valore in uso, la modalità veloce e, se la chat si scosta dai permessi
+soliti, i permessi con il ritorno al solito; in quel caso il «+» è acceso.
 
-In cima al «+» SHALL esserci quattro righe, ognuna col suo valore e con ciò che la cambia: Modello,
-Impegno, Permessi («Come il progetto» se non sono cambiati) e Veloce («acceso», «spento»). Ognuna ha la sua
-icona, nella stessa colonna delle voci sotto. Un livello d'impegno si dice in parole («Molto alto»), mai col nome
-che gli dà il motore. Un valore
-che si scosta dal solito è in colore; con permessi diversi dal solito il «+» è acceso.
-
-Sulla riga dei comandi il modello SHALL esserci solo quando non è quello abituale (o cambiano sforzo,
-velocità o strada). `/model`, `/effort` e la scorciatoia aprono lo stesso
-pannello di prima.
+Il modello SHALL comparire nella card solo quando non è quello abituale (o cambiano sforzo,
+velocità o strada) e la card è larga almeno 30rem. `/model`, `/effort` e la scorciatoia aprono lo
+stesso pannello di prima.
 
 Microfono e invio SHALL dividersi un posto solo, l'ultimo della riga: a campo vuoto c'è il microfono,
 appena c'è qualcosa da mandare (testo, file, immagine) c'è l'invio, e cancellando torna il microfono.
-Un turno aperto col campo vuoto mostra solo «ferma»; a turno chiuso «ferma» NON SHALL esserci, anche se
-in sottofondo resta del lavoro: quello si ferma dall'elenco dei lavori (CHAT-WORK-01). Con del testo già scritto la voce resta raggiungibile
+Un turno aperto col campo vuoto mostra solo «ferma»; se in sottofondo resta del lavoro e nessun turno è
+aperto, «ferma» SHALL stare accanto al microfono. Con del testo già scritto la voce resta raggiungibile
 con la dettatura, nel «+».
 
-Vuoto, il campo SHALL essere alto una riga a ogni larghezza e in ogni lingua: il segnaposto NON SHALL
-andare a capo. Sul telefono, su una riga sola, il modello SHALL cedere spazio per primo (senza il segno
-della strada, il nome accorciato ma leggibile); se non basta, il segnaposto si accorcia sulla sua riga.
+Vuoto, il campo SHALL essere alto una riga a ogni larghezza e in ogni lingua: il segnaposto (messaggio,
+risposta, progetto) NON SHALL andare a capo, qualunque cosa gli stia accanto. Su una card più stretta di
+32rem il modello SHALL cedere spazio per primo (senza il segno della strada, il nome accorciato ma
+leggibile); se non basta, il segnaposto si accorcia sulla sua riga.
 
 #### Scenario: il modello abituale
 - **GIVEN** una chat col modello predefinito
-- **THEN** da 768 px la card mostra il testo sopra e, sotto, «+», l'anello e il microfono
+- **THEN** la card mostra «+», il testo, l'anello e il microfono
 - **AND** il «+» dice il nome del modello, e da lì si apre il pannello che lo cambia
 
 #### Scenario: microfono o invio

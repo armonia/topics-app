@@ -60,10 +60,6 @@ async function card(request: APIRequestContext, text: string, status = "backlog"
   expect(res.ok(), await res.text()).toBe(true);
   const { id } = (await res.json()) as { id: string };
   cards.push(id);
-  if (status === "review") {
-    const asks = await request.patch(`${E2E_BASE}/api/boards/${BOARD}/tasks/${id}`, { data: { human_ask: `${text}?`, human_ask_class: "decision" } });
-    expect(asks.ok(), await asks.text()).toBe(true);
-  }
   return id;
 }
 
@@ -186,10 +182,8 @@ test.describe("the bell with a hub", () => {
         await (await inboxBell(page)).click();
         const rows = page.getByTestId("inbox-panel").getByTestId("inbox-waiting").locator("li");
         await expect(rows).toHaveCount(5, { timeout: 20_000 });
-        // The menu's own button stays in sight after them, one a row: it is not one of the row's actions.
-        await expect(rows.getByTestId("bell-row-more")).toHaveCount(5);
         const read = () => rows.evaluateAll((els) => els.map((el) => {
-          const seen = [...el.querySelectorAll("button, a")].filter((b) => !b.hasAttribute("data-inbox-row") && b.getAttribute("data-testid") !== "bell-row-more" && b.getBoundingClientRect().width > 0);
+          const seen = [...el.querySelectorAll("button, a")].filter((b) => !b.hasAttribute("data-inbox-row") && b.getBoundingClientRect().width > 0);
           return { buttons: seen.length, right: Math.round(seen.at(-1)!.getBoundingClientRect().right), left: Math.round(seen.at(-1)!.getBoundingClientRect().left) };
         }));
         const rest = await read();
@@ -198,7 +192,7 @@ test.describe("the bell with a hub", () => {
         const price = rows.filter({ hasText: "Passare studio-x al piano Launch" }).getByTestId("bell-why");
         await expect(price).toHaveText("19 EUR al mese");
         // It used to be cut to its first digit. Not «whole»: the fallback font of a test machine is wider than the app's.
-        expect(await price.evaluate((el) => el.clientWidth / el.scrollWidth), "the price is read").toBeGreaterThan(0.6);
+        expect(await price.evaluate((el) => el.clientWidth / el.scrollWidth), "the price is read").toBeGreaterThan(0.7);
         if (size === PHONE) return;
         // The pointer on a row brings the others out on the left, and the main one does not move from under it.
         const i = await rows.evaluateAll((els) => els.findIndex((el) => el.querySelector('[data-testid="bell-open"]') && el.querySelector('[data-testid="bell-done"]')));
@@ -207,7 +201,7 @@ test.describe("the bell with a hub", () => {
         const under = (await read())[i]!;
         expect(under.buttons).toBeGreaterThan(1);
         expect([under.left, under.right]).toEqual([rest[i]!.left, rest[i]!.right]);
-        await expect(rows.nth(i).locator('button:not([data-testid="bell-row-more"]):visible, a:visible').last()).toHaveAttribute("data-testid", "bell-open");
+        await expect(rows.nth(i).locator("button:visible, a:visible").last()).toHaveAttribute("data-testid", "bell-open");
       } finally { await close(page); }
     });
 

@@ -3,7 +3,7 @@
  * loaded and threw is a bug, not a stale bundle; and a failed chunk can be
  * asked for again under a fresh URL.
  *
- * @covers BUNDLE-TOAST-02, BUNDLE-TOAST-03
+ * @covers BUNDLE-TOAST-02
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -11,10 +11,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BUNDLE_STALE_EVENT } from './devBundleReload';
-import { CHUNK_FAILURE_REASON, CHUNK_RECOVERED_EVENT, findChunkHref, initChunkReloadGuard, isChunkUnreachable, onNetworkBack, probeChunk, refetchChunks, reimportChunk, reportLoadFailure, retryingChunk, retryingNamed, type ChunkFate } from './chunkReloadGuard';
+import { CHUNK_FAILURE_REASON, CHUNK_RECOVERED_EVENT, findChunkHref, initChunkReloadGuard, isChunkUnreachable, probeChunk, refetchChunks, reimportChunk, reportLoadFailure, retryingChunk, retryingNamed, type ChunkFate } from './chunkReloadGuard';
 import { exportsOf, relinked, staticImports } from './freshModule';
 import { warm } from './lazyWarm';
-import { dispatchLifecycle } from './wsFrameBus';
 
 // The message WebKit gives a dynamic import that 404s (measured in Playwright
 // WebKit, 2026-09-29), and the one Chromium gives.
@@ -238,26 +237,6 @@ describe('retryingChunk: the network', () => {
     for (let i = 0; i < 10; i++) await Promise.resolve();
     (g.window as EventTarget).dispatchEvent(new Event('online'));
     await expect(loading).resolves.toEqual({ value: 2 });
-  });
-
-  // A server or a modem down with the wifi on: the browser never says `online`.
-  test('the link with the server opening again cuts the wait short, and says nothing after the stop', async () => {
-    const cut = failing(1);
-    const load = retryingChunk('Chat', () => Promise.reject(CHROMIUM_404), [60_000], cut.reimport, async () => 'away');
-    const loading = load();
-    while (cut.tries() < 1) await Promise.resolve();
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-    dispatchLifecycle('close');
-    expect(cut.tries()).toBe(1);
-    dispatchLifecycle('open');
-    await expect(loading).resolves.toEqual({ value: 2 });
-
-    let heard = 0;
-    const stop = onNetworkBack(() => { heard += 1; });
-    dispatchLifecycle('open');
-    stop();
-    dispatchLifecycle('open');
-    expect(heard).toBe(1);
   });
 
   // The signal used to be heard only between two tries.

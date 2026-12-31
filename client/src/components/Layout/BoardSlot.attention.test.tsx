@@ -1,15 +1,18 @@
 /**
- * THE BOARD TAB AND THE BOARD ROW DRAW THE BOARD'S OWN NUMBERS (ATTN-16).
+ * THE BOARD TAB AND THE BOARD ROW DRAW THE LIT CARDS (ATTN-16, CHROME-COUNT-01).
  *
- * These tests mount the two surfaces that must draw them, the board tab and the
- * sidebar's Board row, with an attention state that says something else: a
- * closed card still lit, a card that waits with no lit row.
+ * `boardAttention` counts the lit `task:` subjects; these tests mount the two
+ * surfaces that must draw it, the board tab and the sidebar's Board row. Before, the tab counted the cards whose column
+ * is review from the board list (with a local cache), so a parked card lit the
+ * inbox and the Dock and not the tab.
  *
  * @covers ATTN-16
  */
 import { test, expect, beforeEach } from 'bun:test';
 import { mount } from '../../test/reactHarness';
 import { attentionActions, useAttentionStore } from '../../state/attention';
+import { chromeAttentionSubjects } from '../../state/attentionTotal';
+import { inboxModel } from '../../lib/inboxModel';
 import { BoardTileBadge } from '../Sidebar/BoardTileCounts';
 import { setBoardTasks, __resetBoardTasks } from '../../lib/boardTasksStore';
 import { TabSlot } from './TabSlot';
@@ -25,35 +28,38 @@ const row = (id: string, reason: string) => ({
 (useAttentionStore as unknown as { getInitialState: unknown }).getInitialState = useAttentionStore.getState;
 
 const tasks = [
-  { id: 'r1', projectId: 'p1', status: 'review', text: 'Review me', waitOnPerson: { reason: 'review' } },
-  { id: 'w1', projectId: 'p1', status: 'backlog', text: 'Which plan do we buy?', waitOnPerson: { reason: 'waits' } },
-  { id: 'd1', projectId: 'p1', status: 'done', text: 'Closed, its row still lit' },
-  { id: 'a1', projectId: 'p1', status: 'in_progress', dispatchState: 'working', text: 'An agent is on it' },
-  { id: 'q1', projectId: 'p1', status: 'in_progress', dispatchState: 'queued', text: 'In line' },
+  { id: 'r1', projectId: 'p1', status: 'review', text: 'Review me' },
+  // A parked card is a backlog card whose dispatch failed.
+  { id: 'k1', projectId: 'p1', status: 'backlog', text: 'Parked', dispatchState: 'failed' },
 ] as unknown as BoardTask[];
-const lit = [row('r1', 'review'), row('d1', 'review')];
 
 beforeEach(() => { attentionActions.reset(); __resetBoardTasks(); });
 
-/** The amber and the blue number of a mounted surface. */
-function numbers(ui: Parameters<typeof mount>[0], prefix: string): (string | null)[] {
-  const h = mount(ui);
-  const read = ['count-review', 'count-in_progress'].map((id) => h.last().hosts.find((n) => n.props['data-testid'] === `${prefix}-${id}`));
-  h.unmount();
-  return read.map((n) => (n ? String(n.props['data-notification-count'] ?? n.props['data-count']) : null));
-}
-const tab = () => numbers(<PendingActionProvider><TabSlot paneId="__board__" type={'board' as never} label="Board" freeze={null} attention={0} onFill={false} closable={false} onClose={() => {}} /></PendingActionProvider>, 'tab-board');
-const tile = () => numbers(<BoardTileBadge className="" />, 'board');
-
-test('the tab and the row say the cards that wait on the board, not the lit rows, and the agents at work now', () => {
-  attentionActions.applyInit(lit);
+test('one card in review and one parked: the general board tab says 2, as the inbox and the Dock', () => {
+  attentionActions.applyInit([row('r1', 'review'), row('k1', 'parked')]);
   setBoardTasks(tasks);
-  expect(tab()).toEqual(['2', '1']);
-  expect(tile()[0]).toBe('2');
+  const h = mount(<PendingActionProvider><TabSlot paneId="__board__" type={'board' as never} label="Board" freeze={null} attention={0} onFill={false} closable={false} onClose={() => {}} /></PendingActionProvider>);
+  const badge = h.last().hosts.find((n) => n.props['data-testid'] === 'tab-board-count-review');
+  h.unmount();
+  const rows = useAttentionStore.getState().rows;
+  const inbox = inboxModel(rows, {}, [], [{ id: 'r1', text: 'Review me' }, { id: 'k1', text: 'Parked' }]).waiting.length;
+  expect(String(badge?.props['data-notification-count'])).toBe('2');
+  expect(inbox).toBe(2);
+  expect(chromeAttentionSubjects(rows, {}, []).length).toBe(2);
 });
 
-test('the card is closed: one is left, whatever its row still says', () => {
-  attentionActions.applyInit(lit);
-  setBoardTasks(tasks.map((t) => (t.id === 'r1' ? { ...t, status: 'done' as const } : t)));
-  expect([tab()[0], tile()[0]]).toEqual(['1', '1']);
+/** The number the Board tile's badge draws (`board-count-review`), or null. */
+function boardRowNumber(): string | null {
+  const h = mount(<BoardTileBadge className="" />);
+  const host = h.last().hosts.find((n) => n.props['data-testid'] === 'board-count-review');
+  h.unmount();
+  return host ? String(host.props['data-notification-count']) : null;
+}
+
+test('the Board row in the sidebar says 2 too, and 1 once the parked card is put back in the queue', () => {
+  attentionActions.applyInit([row('r1', 'review'), row('k1', 'parked')]);
+  setBoardTasks(tasks);
+  expect(boardRowNumber()).toBe('2');
+  attentionActions.applyUpdated({ ...row('k1', 'parked'), state: 'idle', reason: null, lit: false });
+  expect(boardRowNumber()).toBe('1');
 });

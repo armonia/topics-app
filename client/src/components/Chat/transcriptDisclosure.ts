@@ -47,12 +47,13 @@ export interface TranscriptDisclosure {
    */
   toggled(anchor: Element, opts?: DisclosureOptions): void;
   /**
-   * The live bubble gives back the height it kept (`useLiveFloor`), and `giveBack`
-   * is how. Said by the bubble and not read from a clock: in the window that sent
-   * the message it turns into a finished one only when the history is read again,
-   * seconds after the stream's end on a loaded machine.
+   * The live bubble is letting go of the height it kept (`useLiveFloor`): what
+   * is lost below becomes room, as during the turn. Said by the bubble and not
+   * read from a clock: in the window that sent the message it turns into a
+   * finished one only when the history is read again, seconds after the
+   * stream's end on a loaded machine.
    */
-  roomLeft?(giveBack: () => void): void;
+  turnSettling?(): void;
   /** A bubble starts keeping its height; the list that moves the view under it calls `floor`. Returns the way out. */
   keepsHeight?(floor: LiveFloor): () => void;
 }
@@ -65,6 +66,8 @@ export interface LiveFloor {
    * difference (54-123 px). What the view follows, the bubble keeps.
    */
   measure(): void;
+  /** The reader scrolled: room left by a finished turn goes when it is below `viewBottom`. */
+  letGoUnseen(viewBottom: number): void;
 }
 
 export interface DisclosureOptions {

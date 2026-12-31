@@ -214,20 +214,15 @@ test("none, one and twelve, at the four widths in both themes", async ({ page })
   }
 });
 
-/** What the column gives a row: its shape, where its time ends, and how far its sign is from its name. */
+/** What the column gives a row: its shape, and where its sign and its time end. */
 const shapeAndEnd = (l: Locator) => l.evaluate((el) => {
   const r = el.getBoundingClientRect();
   const css = getComputedStyle(el);
   const clip = el.querySelector(":scope > .row-end")!.getBoundingClientRect();
   const box = (s: string) => { const b = el.querySelector(`:scope > .row-end ${s}`)?.getBoundingClientRect(); return b && b.width > 0 && b.top < clip.bottom - 1 && b.bottom > clip.top + 1 ? b : null; };
-  const time = box(".row-end-time");
-  const sign = el.querySelector(".state-sign")?.getBoundingClientRect();
-  const name = el.querySelector("[data-row-name]")!;
-  const words = document.createRange();
-  words.selectNodeContents(name);
-  const nameEnd = Math.min(words.getBoundingClientRect().right, name.getBoundingClientRect().right);
+  const [count, time] = [box(".state-sign"), box(".row-end-time")];
   const edge = r.right - parseFloat(css.paddingRight) - parseFloat(css.borderRightWidth);
-  return { height: r.height, radius: css.borderRadius, right: r.right, endOff: time ? Math.round(edge - time.right) : 0, step: sign ? sign.left - nameEnd : null };
+  return { height: r.height, radius: css.borderRadius, right: r.right, endOff: Math.round(edge - ((time ?? count)?.right ?? 0)), ordered: !count || !time || count.right <= time.left };
 });
 
 for (const view of [
@@ -255,8 +250,8 @@ for (const view of [
       for (const id of [counted, chat]) {
         const seen = await shapeAndEnd(row(page, id));
         expect({ height: seen.height, radius: seen.radius, right: seen.right }, id).toEqual({ height: view.touch ? 44 : 34, radius: ofChat.radius, right: ofChat.right });
-        expect(Math.abs(seen.endOff), `${id}: the time ends at the right edge`).toBeLessThanOrEqual(1);
-        if (id === counted) expect(Math.abs(seen.step! - 6), "the sign, one step after the name").toBeLessThanOrEqual(0.6);
+        expect(Math.abs(seen.endOff), `${id}: the last of the row ends at the right edge`).toBeLessThanOrEqual(1);
+        expect(seen.ordered, "the sign, then the time").toBe(true);
       }
       await expectEvenRhythm(shell(page, "bosco").locator(".row-card"), projectStep(view.touch), `the rows of a project with channels (${view.name})`);
       for (const colorScheme of ["light", "dark"] as const) {
@@ -313,18 +308,7 @@ test("the service gone: the rows stay and say so; a reload draws them from the d
   chmodSync(dirname(DB), 0o555);
   await expect(row(page, "800").getByTestId("row-end")).toHaveText("Non collegato", { timeout: 20_000 });
   await expect(row(page, "800")).toHaveText(/#lancio/);
-  // Its project counts it as an error and says it with the same red, open and shut (LAYOUT-47).
-  const parent = page.locator(".row-card").filter({ has: page.getByTestId("project-toggle-acquario") });
-  const sign = parent.locator('.state-sign:not([data-state="working"])');
-  await expect(sign).toHaveAttribute("data-state", "error");
-  await expect(sign).toHaveAttribute("title", /error/);
   await page.screenshot({ path: `${SHOTS}/channel-rows-down-1440.png` });
-  const said = await sign.textContent();
-  await expand(page, "acquario", false);
-  await expect(parent.locator("> .row-end")).toHaveAttribute("data-fill", "error");
-  await expect(sign).toHaveText(said!);
-  await page.screenshot({ path: `${SHOTS}/channel-rows-down-shut-1440.png` });
-  await expand(page, "acquario");
 
   // The server never answers this time: what is on screen comes from the device.
   await page.route((url) => url.pathname === "/api/agent-channels/column", () => {});

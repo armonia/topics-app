@@ -30,7 +30,6 @@ import { usePaneStore, findPaneLocation } from '../store';
 import {
   exportTombstones,
   importTombstones,
-  reopenedSince,
   setTombstoneChangeListener,
   type TombstoneEntry,
   type TombstoneKind,
@@ -38,9 +37,6 @@ import {
 import { tracePaneAttach } from '../../../lib/paneAttachTrace';
 import { apiFetch } from '../../../lib/shell/net';
 import { isNestedInTopicsPane } from '../../../lib/shell/nestedPane';
-
-/** A page was closed on another device or window: the project window that has it lets it go. */
-export const PAGE_CLOSED_ELSEWHERE_EVENT = 'topics:page-closed-elsewhere';
 
 // Only a close within this window drives a LIVE eviction (mirrors the tombstone
 // store's own TTL). Bounds the blast radius: a stale marker can't reach across
@@ -68,12 +64,7 @@ function evictRemotelyClosedBrowserPanes(entries: TombstoneEntry[]): void {
     if (now - e.ts >= EVICT_WINDOW_MS) continue;
     const paneId = `browser:${e.id}`;
     const pane = store.panes[paneId];
-    if (!pane) {
-      // Not a tab of the app's own rows: a project's window may hold it, and would
-      // save it back into the record the other device took it out of.
-      if (!reopenedSince(e.id, e.ts)) globalThis.window?.dispatchEvent?.(new CustomEvent(PAGE_CLOSED_ELSEWHERE_EVENT, { detail: { contextId: e.id } }));
-      continue;
-    }
+    if (!pane) continue;
     if (typeof pane.openedAt === 'number' && pane.openedAt > e.ts) continue; // re-opened after the close
     const loc = findPaneLocation(store, paneId);
     if (!loc) continue;

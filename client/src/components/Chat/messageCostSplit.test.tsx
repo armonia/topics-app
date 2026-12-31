@@ -58,7 +58,7 @@ describe('the cost split uses the message model', () => {
       partial: true,
       toolCalls: [{ id: 'ask-1', name: 'AskUserQuestion', args: {}, status: 'waiting_for_input' }],
     } as Partial<ChatMessage>);
-    expect(waiting).toContain('data-testid="message-meta-footer"');
+    expect(waiting).toContain('lavorato');
     expect(waiting).toContain('title="Opus 5.5"');
   });
 });

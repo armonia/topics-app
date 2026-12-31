@@ -48,9 +48,7 @@ export const BAND_OWN_PROPERTY = '--mobile-band-own-h';
 
 /** Where a list that runs under the composer is cut: one corner's radius above the field's lower edge, which hides the line. */
 const BEHIND_FIELD_PX = 16;
-/** From the pane's foot to the top of the panel over the field, on the chat's own root while there is one: the panel has no ground of its own, so the text ends above it. */
-export const CHAT_STATUS_CUT_PROPERTY = '--chat-status-cut';
-export const CUT_BEHIND_FIELD = `inset(0 0 max(var(${BAND_OWN_PROPERTY}, 0px) + max(var(--composer-gap), var(--sab) - var(--mobile-chrome-h, 0px)) + ${BEHIND_FIELD_PX}px, var(${CHAT_STATUS_CUT_PROPERTY}, 0px)))`;
+export const CUT_BEHIND_FIELD = `inset(0 0 calc(var(${BAND_OWN_PROPERTY}, 0px) + max(var(--composer-gap), var(--sab) - var(--mobile-chrome-h, 0px)) + ${BEHIND_FIELD_PX}px))`;
 
 /**
  * The phone's notices («Reconnecting…», unsent messages) float above the

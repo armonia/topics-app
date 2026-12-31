@@ -63,13 +63,12 @@ export function useBellDiary(enabled: boolean): { rows: DiaryEntry[]; readAt: nu
  * token of the Claude proxy. Each answers null or the reason of the refusal.
  */
 export function useBellActions(): {
-  /** Closed for good, or put away until `until` (ms): then the item comes back by itself. */
-  closeWaiting: (id: string, until?: number) => Promise<string | null>;
+  closeWaiting: (id: string) => Promise<string | null>;
   fix: (key: string) => Promise<string | null>;
   renew: (profile: string) => Promise<string | null>;
 } {
-  const closeWaiting = useCallback(async (id: string, until?: number) => {
-    const failure = await post('/api/hub/attesa', closeWaitingBody(id, until)); // allow-italian: the hub's own path
+  const closeWaiting = useCallback(async (id: string) => {
+    const failure = await post('/api/hub/attesa', closeWaitingBody(id)); // allow-italian: the hub's own path
     if (failure === null) await refreshHubLive();
     return failure;
   }, []);
