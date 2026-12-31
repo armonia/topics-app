@@ -34,7 +34,7 @@ const read = (p: string) => readFileSync(resolve(ROOT, p), "utf8");
 
 const CONF = JSON.parse(read("desktop-tauri/src-tauri/tauri.conf.json"));
 const HOOKS = read("desktop-tauri/src-tauri/installer-hooks.nsh");
-const WIX = read("desktop-tauri/src-tauri/wix/close-sidecars.wxs");
+const INSTALLER_FRAGMENT = read("desktop-tauri/src-tauri/wix/close-sidecars.wxs");
 const RUST_CONF = JSON.parse(read("desktop-tauri/src-tauri/tauri.rust-server.conf.json"));
 const BUILD_RS = read("desktop-tauri/src-tauri/build.rs");
 const INTEGRITY_RS = read("desktop-tauri/src-tauri/src/sidecar_integrity.rs");
@@ -81,8 +81,8 @@ describe("the MSI installer stops the sidecars too", () => {
 
   it("stops every sidecar of both builds before the install folder is checked", () => {
     const all = [...SIDECARS, ...(RUST_CONF.bundle.externalBin as string[]).map((p) => p.split("/").pop()!)];
-    for (const name of all) expect(WIX).toContain(`/IM ${name}.exe`);
-    expect(WIX).toContain('Before="InstallValidate"');
+    for (const name of all) expect(INSTALLER_FRAGMENT).toContain(`/IM ${name}.exe`);
+    expect(INSTALLER_FRAGMENT).toContain('Before="InstallValidate"');
   });
 });
 
