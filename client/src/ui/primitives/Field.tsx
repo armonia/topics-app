@@ -20,7 +20,10 @@ const CONTROL_SIZE = {
 } as const;
 
 /** Four forms ask for a date: the calendar stays out of the file every start downloads. */
-const DatePicker = lazy(() => import('./DatePicker').then((m) => ({ default: m.DatePicker })));
+const DatePicker = lazy(async () => {
+  const { DatePicker: Calendar } = await import('./DatePicker');
+  return { default: Calendar };
+});
 
 /** The box of a text control: a hairline on the surface, a ring on focus. */
 const CONTROL = clsx(
