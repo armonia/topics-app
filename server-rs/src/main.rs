@@ -44,8 +44,8 @@ fn main() {
         return;
     }
     // Any other option asks something and never starts the server: `--version` opened the database
-    // of the computer it was asked on.
-    if let Some(option) = std::env::args().nth(1).filter(|arg| arg.starts_with('-')) {
+    // of the computer it was asked on. `--started-by=` is no option: it names a test server in the process list.
+    if let Some(option) = std::env::args().nth(1).filter(|arg| arg.starts_with('-') && !arg.starts_with("--started-by=")) {
         if matches!(option.as_str(), "--version" | "-V") {
             println!("topics-server-rs {}", topics_server_rs::program::identity());
             return;
