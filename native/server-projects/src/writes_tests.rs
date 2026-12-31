@@ -49,6 +49,7 @@ fn world(name: &str) -> World {
          CREATE TABLE topics (id TEXT, project_path TEXT, permission_policy TEXT, autonomy_level TEXT);
          CREATE TABLE terminal_sessions (cwd TEXT);
          CREATE TABLE app_settings (id INTEGER, quota_default_limit REAL, quota_default_unit TEXT);
+         CREATE TABLE sidebar_folder_items (item_key TEXT PRIMARY KEY, folder_id TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0);
          CREATE TABLE project_quota (project_id TEXT PRIMARY KEY, limit_24h_pct REAL, limit_none INTEGER NOT NULL DEFAULT 0, limit_unit TEXT,
             paused_at TEXT, continued_until_pct REAL, hold_until INTEGER, updated_at TEXT);
          INSERT INTO installation_owners VALUES ('boss', 1);",
@@ -229,6 +230,41 @@ fn patch_validates_and_changes_families() {
     assert!(w.ask("PATCH", &one, json!({})).reply.body["parentId"].is_null());
 }
 
+/// Each filed directory with its folder and position, in the order of the folders.
+fn filed(w: &World) -> Vec<(String, String, i64)> {
+    let mut asked = w.db.prepare("SELECT item_key, folder_id, position FROM sidebar_folder_items ORDER BY folder_id, position").unwrap();
+    let rows = asked.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?))).unwrap();
+    rows.map(|row| row.unwrap()).map(|(key, folder, at)| (key.rsplit('/').next().unwrap().to_owned(), folder, at)).collect()
+}
+
+// @covers PROJECT-FILING-01
+#[test]
+fn a_parent_takes_the_folder_place_of_the_child_merged_into_it() {
+    let w = world("filing");
+    // The shape reported: «Oscilloscope» filed in the lab, then «Arte» made around it.
+    let scope = w.folder("arte/scope");
+    let child = w.project("Scope", &scope);
+    w.db.execute("INSERT INTO sidebar_folder_items VALUES ('project:' || ?1, 'lab', 5)", [&scope]).unwrap();
+    let parent = w.project("Arte", &w.folder("arte"));
+    let join = |id: &str, parent: &str, mode: &str| w.ask("PATCH", &format!("/api/projects/{id}"), json!({ "parentId": parent, "mergeMode": mode })).reply.status;
+    assert_eq!(join(&child, &parent, "accorpa"), 200);
+    assert_eq!(filed(&w), [("arte".to_owned(), "lab".to_owned(), 5)]);
+
+    // A parent the person already filed stays where it is, and so does the next child.
+    let dark = w.folder("arte/dark");
+    let second = w.project("Dark", &dark);
+    w.db.execute("INSERT INTO sidebar_folder_items VALUES ('project:' || ?1, 'personal', 0)", [&dark]).unwrap();
+    assert_eq!(join(&second, &parent, "accorpa"), 200);
+    assert_eq!(filed(&w), [("arte".to_owned(), "lab".to_owned(), 5), ("dark".to_owned(), "personal".to_owned(), 0)]);
+
+    // A child that keeps its own row keeps its own place.
+    let apart = w.folder("apart");
+    let third = w.project("Apart", &apart);
+    w.db.execute("INSERT INTO sidebar_folder_items VALUES ('project:' || ?1, 'work', 1)", [&apart]).unwrap();
+    let other = w.project("Other", &w.folder("other"));
+    assert_eq!(join(&third, &other, "separa"), 200);
+    assert_eq!(filed(&w).last().unwrap(), &("apart".to_owned(), "work".to_owned(), 1));
+}
 #[test]
 fn archive_drops_the_pin_with_a_new_sequence() {
     let w = world("pin");

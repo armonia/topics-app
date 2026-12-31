@@ -422,7 +422,25 @@ fn set_family(db: &Connection, id: &str, parent: Option<Option<&str>>, mode: Opt
         "UPDATE projects SET parent_id = ?, merge_mode = ?, updated_at = ? WHERE id = ?",
         params![next_parent, next_mode, js::now_iso(), id],
     )?;
+    hand_folder_place_to_parent(db, id);
     Ok(None)
+}
+
+/// PROJECT-FILING-01: a filed project merged into an unfiled parent hands it its
+/// place in the sidebar's folders. Left alone, the child is drawn in the folder,
+/// pulled out of the parent's row, and the parent stays outside. A failure is
+/// logged: joining a family must not depend on it.
+fn hand_folder_place_to_parent(db: &Connection, child: &str) {
+    let moved = db.execute(
+        "UPDATE sidebar_folder_items SET item_key = 'project:' || (SELECT p.path FROM projects c JOIN projects p ON p.id = c.parent_id WHERE c.id = ?1)
+         WHERE item_key = (SELECT 'project:' || c.path FROM projects c JOIN projects p ON p.id = c.parent_id WHERE c.id = ?1 AND c.merge_mode = 'accorpa')
+           AND NOT EXISTS (SELECT 1 FROM sidebar_folder_items i JOIN projects p ON i.item_key = 'project:' || p.path
+                           JOIN projects c ON c.parent_id = p.id WHERE c.id = ?1)",
+        [child],
+    );
+    if let Err(error) = moved {
+        eprintln!("[projects] the parent did not take the folder place of its child: {error}");
+    }
 }
 
 fn patch(db: &Connection, request: &Request, id: &str, gate: PersonGate) -> rusqlite::Result<Outcome> {
