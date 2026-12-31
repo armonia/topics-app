@@ -442,6 +442,8 @@ export interface WSPresenceAnnounceMessage {
    *  una finestra sua" e di portarcela davanti invece di commutare. */
   spaceId?: string;
   topicIds: string[];
+  /** The chats with a box in the layout: `topicIds` also holds the tabs behind. */
+  shownTopicIds?: string[];
   focusedTopicId?: string;
   /** Every tab, not just the chats — see PresenceTab. Optional so an older
    *  client still announces successfully. */

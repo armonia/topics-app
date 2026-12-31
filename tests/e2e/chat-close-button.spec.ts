@@ -157,6 +157,23 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     await archiveAndUndo(page, request, chat, button(page));
   });
 
+  test("una chat archiviata dal server con la sua tab aperta si ritrova in cronologia", async ({ page, request }) => {
+    const gone = await seedChat(request, "Consegnato.");
+    const kept = await seedChat(request, "Ancora qui.");
+    await openChat(page, kept, "Ancora qui.", [gone]);
+    const res = await request.delete(`${E2E_BASE}/api/topics/${gone.id}`, { data: { archived: true }, ignoreHTTPSErrors: true });
+    expect(res.ok()).toBe(true);
+    await expect.poll(() => isArchived(request, gone.id)).toBe(true);
+    const palette = page.getByTestId("command-palette");
+    await expect(async () => {
+      await page.keyboard.press("Meta+k");
+      await expect(palette).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await palette.getByTestId("browser-new-tab-input").fill("cronologia");
+    await palette.locator('[data-testid="new-tab-row"][data-kind="history-all"]').click();
+    await expect(palette.getByRole("option", { name: new RegExp(gone.name) })).toBeVisible();
+  });
+
   test("«Non chiuderla: aspetta X» mostra cosa aspetta e non il tasto", async ({ page, request }) => {
     await seeded(page, request, "Non chiuderla: aspetta la CI.");
     await expect(waitingRow(page)).toBeVisible();

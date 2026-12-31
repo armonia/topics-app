@@ -38,7 +38,7 @@ export function chatIsOnScreen(
   for (const ws of clients) {
     if (ws.readyState !== 1) continue;
     const focus = focusOf(ws.data.id);
-    if (focus?.awake && (focus.subject === topicSubject(topicId) || ws.data.presenceTopicIds?.includes(topicId))) return true;
+    if (focus?.awake && (focus.subject === topicSubject(topicId) || (ws.data.shownTopicIds ?? ws.data.presenceTopicIds)?.includes(topicId))) return true;
   }
   return false;
 }

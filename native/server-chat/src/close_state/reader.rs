@@ -46,6 +46,11 @@ impl OpenCards {
         self.by_id.get(id).map(|at| &self.list[*at])
     }
 
+    /// The wait keys of the cards that carry their own work.
+    pub fn carried(&self) -> HashSet<String> {
+        self.list.iter().filter(|c| c.carries_itself).map(|c| card_wait_key(&c.id)).collect()
+    }
+
     /// The chats a card not finished runs in: the board closes those.
     pub fn chats(&self) -> HashMap<&str, &CardRow> {
         self.list.iter().flat_map(|c| [&c.topic_id, &c.assigned_topic_id].into_iter().flatten().filter(|t| !t.is_empty()).map(move |t| (t.as_str(), c))).collect()

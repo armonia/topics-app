@@ -27,6 +27,41 @@
  * chat open in this window" for the other windows.
  */
 
+/**
+ * The chats with a box in this window's layout: `presenceTopicIds` also holds the
+ * tabs behind another, and the server must not take those for watched.
+ */
+const shown = new Set<{ id: string }>();
+const shownSubs = new Set<() => void>();
+let shownSnapshot: readonly string[] = [];
+
+function publishShown(): void {
+  const next = Array.from(new Set(Array.from(shown, (h) => h.id))).sort();
+  if (next.join('\n') === shownSnapshot.join('\n')) return;
+  shownSnapshot = next;
+  for (const fn of shownSubs) fn();
+}
+
+export function holdShownTopic(topicId: string): () => void {
+  const hold = { id: topicId };
+  shown.add(hold);
+  publishShown();
+  return () => {
+    if (shown.delete(hold)) publishShown();
+  };
+}
+
+export function getShownTopicIds(): readonly string[] {
+  return shownSnapshot;
+}
+
+export function subscribeShownTopics(fn: () => void): () => void {
+  shownSubs.add(fn);
+  return () => {
+    shownSubs.delete(fn);
+  };
+}
+
 /** How many holders per topic. A key exists only while its count is > 0. */
 const counts = new Map<string, number>();
 const subs = new Set<() => void>();
@@ -94,4 +129,7 @@ export function __resetTopicSubscriptions(): void {
   counts.clear();
   subs.clear();
   snapshot = [];
+  shown.clear();
+  shownSubs.clear();
+  shownSnapshot = [];
 }

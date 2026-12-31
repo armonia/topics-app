@@ -141,6 +141,8 @@ pub struct CloseFacts<'a> {
     pub pending: Vec<Pending>,
     /// Keys of the pull requests ended and of the cards done.
     pub settled: &'a HashSet<String>,
+    /// Keys of the open cards that carry their own work (SQL `CARRIES_ITSELF`).
+    pub carried: &'a HashSet<String>,
     pub now: i64,
 }
 
@@ -150,6 +152,8 @@ pub struct Verdict {
     pub waits: Vec<CloseWait>,
     /// Somebody said the chat can go, and nothing newer took it back.
     pub explicit: bool,
+    /// The declaration is what says so: closable, or waiting only for carried cards.
+    pub declared: bool,
 }
 
 /// Does this wait end by itself, and has it?
@@ -163,7 +167,9 @@ fn is_settled(wait: &CloseWait, settled: &HashSet<String>, now: i64) -> bool {
 
 /// - A fact in the tables always counts, except two kinds of card against a closing
 ///   statement: a parked one and one that carries its own work.
-/// - A declared wait leaves only by settling; once the person has written, a
+/// - A declared wait on a card that carries its own work holds nothing: with no
+///   other declared wait left, the declaration says the chat can go.
+/// - Any other declared wait leaves only by settling; once the person has written, a
 ///   closing statement also ends the declared waits nobody can check.
 /// - "It can be closed" holds only while nothing but the end-of-work turn
 ///   follows it, the last turn ended well and no question is left.
@@ -171,11 +177,16 @@ fn is_settled(wait: &CloseWait, settled: &HashSet<String>, now: i64) -> bool {
 pub fn close_verdict(facts: CloseFacts) -> Verdict {
     let CloseFacts { declaration, text, .. } = &facts;
     let wrote = text.stands && !text.questions && text.verdict == Some(Said::Closable);
-    let declared = declaration.is_some_and(|d| d.closable) && facts.declaration_stands && !text.questions;
+    let carried = |w: &CloseWait| w.kind == WaitKind::Card && facts.carried.contains(&w.key);
+    // Waiting, but only for what comes from a card by itself (the rest is over already).
+    let released = declaration.filter(|d| !d.closable).is_some_and(|d| {
+        d.waits.iter().any(carried) && d.waits.iter().all(|w| carried(w) || (w.checkable() && is_settled(w, facts.settled, facts.now)))
+    });
+    let declared = (declaration.is_some_and(|d| d.closable) || released) && facts.declaration_stands && !text.questions;
     let mut said: Vec<CloseWait> = Vec::new();
     let mut stated: Vec<&CloseWait> = Vec::new();
     if let Some(d) = declaration.filter(|d| !d.closable) {
-        said.extend(d.waits.iter().filter(|w| !(facts.person_wrote_since && wrote) || w.checkable()).cloned());
+        said.extend(d.waits.iter().filter(|w| !carried(w) && (!(facts.person_wrote_since && wrote) || w.checkable())).cloned());
         if facts.declaration_stands {
             stated.extend(&d.waits);
         }
@@ -226,5 +237,5 @@ pub fn close_verdict(facts: CloseFacts) -> Verdict {
     } else {
         Phase::Undeclared
     };
-    Verdict { phase, waits, explicit }
+    Verdict { phase, waits, explicit, declared }
 }

@@ -478,6 +478,7 @@ export function createWsMessage(scope: Pick<AfterHttp, "broadcast" | "broadcastP
             ws.data.detached = data.detached;
             ws.data.presenceSpaceId = data.spaceId;
             ws.data.presenceTopicIds = data.topicIds;
+            ws.data.shownTopicIds = data.shownTopicIds;
             ws.data.presenceFocusedTopicId = data.focusedTopicId;
             ws.data.presenceTabs = data.tabs;
             broadcastPresence();

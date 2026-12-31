@@ -15,6 +15,8 @@ import {
   getExtraTopicIds,
   holdTopic,
   subscribeExtraTopics,
+  getShownTopicIds,
+  holdShownTopic,
 } from './topicSubscriptions';
 
 beforeEach(() => {
@@ -88,5 +90,18 @@ describe('the subscribers', () => {
     stop();
     holdTopic('t2');
     expect(woke).toBe(2);
+  });
+});
+
+describe('the chats with a box in the layout', () => {
+  test('held while any of its panes has one, apart from the extra set', () => {
+    const first = holdShownTopic('a');
+    const second = holdShownTopic('a');
+    first();
+    first();
+    expect(getShownTopicIds()).toEqual(['a']);
+    expect(getExtraTopicIds()).toEqual([]);
+    second();
+    expect(getShownTopicIds()).toEqual([]);
   });
 });

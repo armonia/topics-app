@@ -280,6 +280,25 @@ async fn the_routes_answer_as_bun() {
     assert_eq!(call(Method::DELETE, "/api/topics/a/close-handoff/none", json!({})).await, (404, json!({ "error": "no such hand-over", "code": "not_found" })));
 }
 
+/// The real case of 31/12: the chat had declared a wait on the card it planned.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_declared_wait_on_a_card_that_carries_its_own_work_does_not_hold_the_chat() {
+    let mut w = World::new("declared-carried");
+    w.card("0b8c1f2a-0000-4222-8333-000000000001", None, "todo");
+    w.card("0b8c1f2b-0000-4222-8333-000000000002", None, "todo");
+    w.run("UPDATE tasks SET description = 'Measure it', bar = 'The number is on the card' WHERE id LIKE '0b8c1f2a%'", []);
+    let carried = json!({ "kind": "card", "task_id": "0b8c1f2a" });
+    let bare = json!({ "kind": "card", "task_id": "0b8c1f2b" });
+    let person = json!({ "kind": "person", "who": "the client" });
+    for (id, waits) in [("alone", json!([carried])), ("both", json!([carried, person])), ("bare", json!([bare]))] {
+        w.chat(id, &[("user", "x"), ("assistant", "Delivered, the measure is on its card.")]);
+        w.declare(id, json!({ "state": "waiting", "reason": "measure", "waits": waits })).unwrap();
+    }
+    assert_eq!(w.of("alone"), json!({ "phase": "closable", "waits": [], "handoff": null }));
+    assert_eq!((kinds(&w.of("both")), kinds(&w.of("bare"))), (vec!["person"], vec!["card"]));
+    assert_eq!(w.swept(), ["alone"]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_that_carries_its_own_work_does_not_hold_the_chat_that_opened_it() {
     let mut w = World::new("carries");

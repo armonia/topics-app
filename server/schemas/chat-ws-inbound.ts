@@ -122,6 +122,7 @@ const presenceAnnounceSchema = z.object({
   detached: z.boolean().optional(),
   spaceId: z.string().optional(),
   topicIds: z.array(z.string()),
+  shownTopicIds: z.array(z.string()).optional(),
   focusedTopicId: z.string().optional(),
   tabs: z.array(presenceTabSchema).max(200).optional(),
 });

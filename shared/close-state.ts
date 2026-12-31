@@ -114,6 +114,8 @@ export interface CloseFacts {
   pending: readonly PendingFact[];
   /** Keys of the pull requests merged or closed and of the cards done. */
   settled: ReadonlySet<string>;
+  /** Keys of the open cards that carry their own work. */
+  carried: ReadonlySet<string>;
   now: number;
 }
 
@@ -122,6 +124,8 @@ export interface CloseVerdict {
   waits: CloseWait[];
   /** Somebody SAID the chat can go (declaration or words), and nothing newer took it back. */
   explicit: boolean;
+  /** The declaration is what says so: closable, or waiting only for carried cards. */
+  declared: boolean;
 }
 
 export const prWaitKey = (repo: string, prNumber: number): string => `pr:${repo.toLowerCase()}#${prNumber}`;
@@ -140,7 +144,9 @@ export function isSettled(wait: CloseWait, facts: Pick<CloseFacts, "settled" | "
  * - A fact in the tables always counts, whatever anybody said; the exceptions are
  *   two kinds of card, which a closing statement outranks: one parked in the
  *   backlog, and one that carries its own work.
- * - A declared wait leaves only by settling, never because a recap was written
+ * - A declared wait on a card that carries its own work holds nothing: with no
+ *   other declared wait left, the declaration says the chat can go.
+ * - Any other declared wait leaves only by settling, never because a recap was written
  *   after it. Once the person has written, a closing statement also ends the
  *   declared waits nobody can check (a person, a moment).
  * - "It can be closed", declared or written, holds only while nothing but the
@@ -151,11 +157,16 @@ export function isSettled(wait: CloseWait, facts: Pick<CloseFacts, "settled" | "
 export function closeVerdict(facts: CloseFacts): CloseVerdict {
   const { declaration, text } = facts;
   const wrote = text.stands && !text.questions && text.verdict === "closable";
-  const declared = declaration?.state === "closable" && facts.declarationStands && !text.questions;
+  const checkable = (w: CloseWait) => w.kind === "pr" || w.kind === "card";
+  const carried = (w: CloseWait) => w.kind === "card" && facts.carried.has(w.key);
+  // Waiting, but only for what comes from a card by itself (the rest is over already).
+  const released = declaration?.state === "waiting" && declaration.waits.some(carried)
+    && declaration.waits.every((w) => carried(w) || (checkable(w) && isSettled(w, facts)));
+  const declared = (declaration?.state === "closable" || released) && facts.declarationStands && !text.questions;
   const said: CloseWait[] = [];
   const stated: CloseWait[] = [];
   if (declaration?.state === "waiting") {
-    said.push(...declaration.waits.filter((w) => !(facts.personWroteSince && wrote) || w.kind === "pr" || w.kind === "card"));
+    said.push(...declaration.waits.filter((w) => !carried(w) && (!(facts.personWroteSince && wrote) || checkable(w))));
     if (facts.declarationStands) stated.push(...declaration.waits);
   }
   const keepsOpen = text.verdict === "keep-open" && (!declaration || facts.personWroteSince || declaration.state === "closable");
@@ -176,11 +187,12 @@ export function closeVerdict(facts: CloseFacts): CloseVerdict {
   for (const { parked, carriesItself, ...fact } of facts.pending) if (!((parked || carriesItself) && explicit)) waits.set(fact.key, fact);
   for (const w of said) if (!waits.has(w.key) && !isSettled(w, facts)) waits.set(w.key, w);
   // What the chat said it waited for is over, and it named nothing else. A moment that passed proves nothing was done.
-  const waitedThrough = stated.length > 0 && stated.every((w) => w.kind === "pr" || w.kind === "card") && !text.questions;
+  const waitedThrough = stated.length > 0 && stated.every(checkable) && !text.questions;
   return {
     phase: facts.working ? "working" : waits.size ? "waiting" : explicit || waitedThrough ? "closable" : "undeclared",
     waits: [...waits.values()],
     explicit,
+    declared,
   };
 }
 

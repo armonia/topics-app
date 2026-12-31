@@ -106,6 +106,21 @@ describe("a card that carries its own work does not hold the chat that opened it
     expect(w.sweep()).toEqual([]);
   });
 
+  test("a declared wait on such a card does not hold the chat; on a person, or a bare card, it does", () => {
+    const w = world();
+    w.card("0b8c1f2a-0000-4222-8333-000000000001", {});
+    w.card("0b8c1f2b-0000-4222-8333-000000000002", { bar: null });
+    const carried = { kind: "card", task_id: "0b8c1f2a" };
+    const cases: Array<[string, object[]]> = [["alone", [carried]], ["both", [carried, { kind: "person", who: "the client" }]], ["bare", [{ kind: "card", task_id: "0b8c1f2b" }]]];
+    for (const [id, waits] of cases) {
+      w.closableChat(id);
+      w.states.declare(`sk-${id}`, { state: "waiting", reason: "measure", waits });
+    }
+    expect(w.of("alone")).toEqual({ phase: "closable", waits: [], handoff: null });
+    expect([w.of("both")?.waits.map((x) => x.kind), w.of("bare")?.waits.map((x) => x.kind)]).toEqual([["person"], ["card"]]);
+    expect(w.sweep()).toEqual(["alone"]);
+  });
+
   test("an open question keeps the chat open and is named", () => {
     const w = world();
     w.closableChat("a");
@@ -146,6 +161,9 @@ test("on screen is an awake window with the chat in front or in a pane: not a sl
   expect(sees([], { subject: "topic:b", awake: true })).toBe(false);
   expect(sees(["a"], undefined)).toBe(false);
   expect(sees(["a"], { subject: "topic:a", awake: true }, 3)).toBe(false);
+  // A client that says what has a box: a tab of the window behind another is not on screen.
+  const behind = { readyState: 1, data: { id: "w", presenceTopicIds: ["a", "b"], shownTopicIds: ["b"] } } as never;
+  expect(chatIsOnScreen([behind], "a", () => ({ subject: "topic:b", awake: true }))).toBe(false);
 });
 
 test("a person writing into a chat the sweep closed reopens it; one a person closed is left as it was", () => {

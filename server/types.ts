@@ -149,6 +149,8 @@ export interface WSData {
   /** The Space (group) this window hosts on its own (`?space=`). */
   presenceSpaceId?: string;
   presenceTopicIds?: string[];
+  /** The chats with a box in the window's layout, when the client says. */
+  shownTopicIds?: string[];
   presenceFocusedTopicId?: string;
   /** Every tab this window holds (chats, terminals, projects, browsers), as it
    *  describes them. `presenceTopicIds` stays the chat-only set that drives

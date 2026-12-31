@@ -10,7 +10,7 @@ import type { Database } from "bun:sqlite";
 import { topicIdOfSubject } from "../../shared/attention";
 import { allExternalWaits, readExternalWaits } from "../attention/external-waits";
 import {
-  closeVerdict, type CloseDeclaration, type CloseHandoffOffer, type CloseState, type CloseVerdict, type CloseWait, type WSCloseStateUpdatedMessage,
+  cardWaitKey, closeVerdict, type CloseDeclaration, type CloseHandoffOffer, type CloseState, type CloseVerdict, type CloseWait, type WSCloseStateUpdatedMessage,
 } from "../../shared/close-state";
 import { HandoffRefused, recordHandoff, undoHandoff, type HandoffEnd } from "./handoff";
 import {
@@ -180,6 +180,7 @@ export function createCloseStates(deps: CloseStateDeps) {
     const unfollowed = new Set<string>();
     const hooked = deps.closingHook?.() ?? (() => "none" as const);
     const followers = new Map<string, Set<string>>();
+    const carried = new Set([...cards.values()].filter((c) => c.carriesItself).map((c) => cardWaitKey(c.id)));
     for (const { topic, tail, declaration, textWaits } of inputs) {
       const facts = pendingFacts.get(topic.id) ?? [];
       const asked = deps.asking?.(topic.id) ?? null;
@@ -190,14 +191,14 @@ export function createCloseStates(deps: CloseStateDeps) {
         text: { verdict: tail.phrase.verdict, stands: tail.stands, asks: tail.asks, questions: tail.questions, waits: textWaits },
         unanswered: tail.unanswered, cutShort: tail.cutShort,
         pending: asked === null ? facts : [...facts, { key: "question:on-screen", kind: "question", label: asked }],
-        settled, now: at.getTime(),
+        settled, carried, now: at.getTime(),
       });
-      const declared = declaration?.state === "closable" && declarationStands;
+      const declared = verdict.declared;
       const ended = verdict.explicit && verdict.phase === "closable";
       const hook = ended ? hooked(topic) : "none";
       let followedUp = hook === "none";
       if (hook === "declared") {
-        followedUp = readFollowUp(db, topic.sessionKey, declared ? declaration.declaredAt : null, phrases) === "done";
+        followedUp = readFollowUp(db, topic.sessionKey, declared ? declaration!.declaredAt : null, phrases) === "done";
         const graceEnds = Date.parse(tail.lastAt) + FOLLOW_UP_GRACE_MS;
         if (!followedUp && graceEnds > at.getTime()) wakeAt = Math.min(wakeAt, graceEnds);
         else if (!followedUp) unfollowed.add(topic.id);

@@ -114,6 +114,8 @@ function answer(declared: "closable" | "waiting", sent: DeclaredWait[], state: C
     return state.phase === "working" ? "Declared: it shows once this turn ends." : "Declared: the chat can be closed.";
   }
   if (state.phase === "closable") return "Declared, but nothing you listed is still pending: the chat can be closed.";
+  // Cards only, and none left while the turn runs: they are over, or each carries its own work.
+  if (state.phase === "working" && !pending && sent.every((w) => w.kind === "card")) return "Declared: nothing you listed holds this chat, it can be closed once this turn ends.";
   return `Declared: waiting for ${pending || sent.map(describeDeclared).join(", ")}.${later}`;
 }
 

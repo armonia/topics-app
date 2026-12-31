@@ -549,7 +549,7 @@ impl LocalHub {
             .by_seq
             .values()
             .filter(|s| !s.closing)
-            .map(|s| (s.visitor.id.clone(), s.window.as_ref().is_some_and(|w| w.topic_ids.iter().any(|t| t == topic_id))))
+            .map(|s| (s.visitor.id.clone(), s.window.as_ref().is_some_and(|w| w.shown_topic_ids.as_ref().unwrap_or(&w.topic_ids).iter().any(|t| t == topic_id))))
             .collect()
     }
 

@@ -228,6 +228,7 @@ impl CloseStates {
         }
         let named = inputs.iter().flat_map(|i| i.waits.iter().chain(declarations.get(&i.topic.id).into_iter().flat_map(|d| &d.waits)));
         let settled = read_settled(db, named, &cards)?;
+        let carried = cards.carried();
 
         self.wake_at = None;
         let mut verdicts = IndexMap::new();
@@ -263,9 +264,10 @@ impl CloseStates {
                 cut_short: tail.cut_short,
                 pending: facts,
                 settled: &settled,
+                carried: &carried,
                 now: pass.now,
             });
-            let declared = declaration.filter(|d| d.closable && stands);
+            let declared = declaration.filter(|_| verdict.declared);
             let ended = verdict.explicit && verdict.phase == Phase::Closable;
             let followed = match if ended { (pass.hook)(topic) } else { ClosingHook::None } {
                 ClosingHook::None => true,

@@ -51,7 +51,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react';
-import { getExtraTopicIds, subscribeExtraTopics, withExtraTopics } from '../state/topicSubscriptions';
+import { getExtraTopicIds, subscribeExtraTopics, withExtraTopics, getShownTopicIds, subscribeShownTopics } from '../state/topicSubscriptions';
 import { subscribeThreadReconcile } from './threadReconcile';
 import type { CreateTopicRequest, PaneType, PanelTab, TerminalSessionInfo, Topic, WSMessage } from '../types';
 import type { ChatStreamHandlers, TerminalOps } from './appHookTypes';
@@ -760,6 +760,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // setOpenPanels call below — so the removal lands in the store and
       // the outbound sync clears ui_state on the server too.
       const orphanTopicIdsToPurge: string[] = [];
+      const archivedTopicIds: string[] = [];
       const validPanels = openPanels.filter(id => {
         // An archived chat's browser tab restored from this window's saved
         // store: drop it and purge it, so it is not synced back (TOPIC-PURGE-01).
@@ -791,6 +792,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
           // left in the store comes back with every store change and is evicted
           // again, until React stops the app ("Maximum update depth exceeded").
           if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
+          // Archived by somebody else (the server on its own, another client):
+          // closed like a tab, so the history has it and reopening finds its place.
+          if (!topic.isGlobalOrchestrator) archivedTopicIds.push(id);
           return false;
         }
         // A project-bound chat lives INSIDE its project window: convert the
@@ -841,6 +845,13 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // store already free of the orphan — no spurious REORDER_PANES).
         if (orphanTopicIdsToPurge.length > 0) {
           const dispatch = usePaneStore.getState().dispatch;
+          // A no-op for a tab that is gone already: a close of the person left its own record.
+          for (const archivedId of archivedTopicIds) {
+            const group = Object.entries(usePaneStore.getState().groups).find(([, g]) => g.paneIds.includes(archivedId));
+            // The history row is read from the pane: it carries the chat's name.
+            if (group) dispatch({ type: 'UPDATE_PANE', payload: { id: archivedId, updates: { title: topics[archivedId]?.name } } });
+            if (group) dispatch({ type: 'CLOSE_PANE', payload: { id: archivedId, groupId: group[0], groupIndex: group[1].paneIds.indexOf(archivedId) } });
+          }
           for (const orphanId of orphanTopicIdsToPurge) {
             dispatch({ type: 'PURGE_ORPHAN_PANE', payload: { id: orphanId } });
           }
@@ -3073,6 +3084,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // `sendWS` drops what it cannot send, so calling this while the socket is
   // still opening costs nothing; the open below is what actually lands it.
   // Full-snapshot semantics make both frames idempotent, so a repeat is free.
+  const shownTopicIds = useSyncExternalStore(subscribeShownTopics, getShownTopicIds, getShownTopicIds);
   const announcePresence = useCallback(() => {
     sendWS({
       type: 'presence:announce',
@@ -3081,10 +3093,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       detached: isDetached,
       spaceId: spaceWindowId() ?? undefined,
       topicIds: presenceTopicIds,
+      shownTopicIds: [...shownTopicIds],
       focusedTopicId: focusedTopicForPresence,
       tabs: presenceTabs,
     });
-  }, [windowId, isDetached, presenceTopicIds, focusedTopicForPresence, presenceTabs, sendWS]);
+  }, [windowId, isDetached, presenceTopicIds, shownTopicIds, focusedTopicForPresence, presenceTabs, sendWS]);
   // Same triggers, WIDER set: declare the open topics for per-token delta
   // routing (server → WSData.openTopicIds), plus the ones a non-pane surface
   // is holding; a window that never sends this still receives everything
