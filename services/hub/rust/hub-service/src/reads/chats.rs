@@ -127,9 +127,9 @@ mod tests {
     fn a_session_id_becomes_its_chat() {
         let dir = std::env::temp_dir().join(format!("hub-chats-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("sessions.json"), r#"{"discord:1:222222222222222222":"a","whatsapp:123456789@s.whatsapp.net:":"b","agent:x:cron:00000000-0000-0000-0000-000000000001":"c","discord:999999999999994321:":"d","agent:x:subagent:1":"e"}"#).unwrap();
+        std::fs::write(dir.join("sessions.json"), r#"{"discord:1:2222222222222222":"a","whatsapp:123456789\u0040s.whatsapp.net:":"b","agent:x:cron:00000000-0000-0000-0000-000000000001":"c","discord:9999999999994321:":"d","agent:x:subagent:1":"e"}"#).unwrap();
         std::fs::write(dir.join("jobs.json"), r#"[{"id":"00000000-0000-0000-0000-000000000001","name":"Night round"}]"#).unwrap();
-        std::fs::write(dir.join("tree.json"), r#"{"channels":{"222222222222222222":{"name":"general"}}}"#).unwrap();
+        std::fs::write(dir.join("tree.json"), r#"{"channels":{"2222222222222222":{"name":"general"}}}"#).unwrap();
         let c = Chats::read(&dir, &json!({ "channelsHome": dir.to_string_lossy() }), &dir.join("tree.json"));
         let got: Vec<String> = ["a", "b", "c", "d", "e"].iter().map(|s| c.bucket(Some(s))).collect();
         assert_eq!(got, ["jarvis/discord:#general", "jarvis/whatsapp-diretta", "jarvis/cron:Night round", "jarvis/discord:canale-4321", "jarvis/sub:senza-etichetta"]);
