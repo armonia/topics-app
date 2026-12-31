@@ -18,7 +18,8 @@ export function useSoundWaves(): ReadonlyMap<string, Wave> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const next = () => {
       const id = NOTICE_SOUND_IDS.find((sound) => !drawn.has(sound));
-      if (!id) return;
+      // Two readers share the work: the last waveforms may be the other's.
+      if (!id) { setWaves(new Map(drawn)); return; }
       drawn.set(id, waveOf(noticeSoundSamples(id)));
       setWaves(new Map(drawn));
       timer = setTimeout(next, 0);
