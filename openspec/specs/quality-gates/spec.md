@@ -1610,6 +1610,10 @@ dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando i
 - **WHEN** `ci-state` non esiste
 - **THEN** la lettura SHALL lasciare la copia nel checkout e la scrittura SHALL creare il ramo
 
+#### Scenario: script lanciato a mano
+- **WHEN** `ci-state-file.sh`, `ci-quarantine-commit.sh` o `e2e-shadow-commit.sh` girano fuori dalla CI su un clone intero
+- **THEN** il clone SHALL restare intero: `--depth=1` si usa solo in CI, dove il clone è già corto
+
 #### Scenario: il bump spinge solo a coda vuota
 - **WHEN** `auto-bump.yml` sta per spingere il bump
 - **THEN** con gruppi nella merge queue di `main` `scripts/bot-push-main.sh` SHALL non spingere e uscire 4 (il tick dopo riprova, il job resta verde); a coda vuota SHALL spingere; con la coda illeggibile SHALL uscire 1 con un `::error::`, senza spingere. Non SHALL aspettare: la coda si svuota quando l'ultimo gruppo entra in `main`, e un push dopo l'attesa sarebbe comunque rifiutato

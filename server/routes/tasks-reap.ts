@@ -161,8 +161,10 @@ export function createTasksReap(core: TasksCore) {
     if (!cwd) return;
     const close = opts?.closeDelivery ?? ((i: CloseCiDraftInput) => closeCiDraft(i));
     const did: string[] = [];
+    const keepBranch = !!(core.db.prepare("SELECT keep_remote_branch AS keep FROM tasks WHERE id = ?")
+      .get(taskId) as { keep?: number } | null)?.keep;
     for (const branch of branches) {
-      const done = await close({ cwd, branch, reason, closePr: branch !== landed }).catch((err) => {
+      const done = await close({ cwd, branch, reason, closePr: branch !== landed, keepBranch }).catch((err) => {
         console.warn(`[land] remote cleanup threw for ${taskId} on ${branch}:`, err);
         return null;
       });
@@ -171,6 +173,8 @@ export function createTasksReap(core: TasksCore) {
       const half = [
         done.pr ? `chiusa la bozza #${done.pr.number}` : null,
         done.branchDeleted ? `cancellato il ramo \`${branch}\` su origin` : null,
+        // Said only next to a close that happened: it names which branch that pull request came from.
+        keepBranch && done.pr ? `il ramo \`${branch}\` resta su origin` : null,
       ].filter(Boolean).join(" e ");
       if (half) did.push(half);
     }

@@ -9,6 +9,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use topics_server_agents_around::terminals::fleet_summary as summary;
 use topics_server_core::rusqlite::Connection;
+use topics_server_fleet::api::commands::Commands;
+use topics_server_native_agent::host::NativeAgent;
 use topics_server_core::{dirs, Ctx};
 use topics_server_metering::api::{
     set_active_budget_governor, start_external_limit_resume, BudgetGovernor, Fleet, HostSystem, JobQuota, QuotaSweep,
@@ -319,6 +321,17 @@ fn agent_sessions(app: &App) -> Vec<Value> {
     sessions
 }
 
+/// What the agents launched, the third axis (`routes/processes-state.ts`): the
+/// running commands of the registry, and under every agent CLI and turn host
+/// whatever it started. The CLI and the host themselves stay Topics' own.
+fn script_roots(app: &App) -> Vec<Value> {
+    let commands = app.services.find::<Commands>().map(|c| c.list_running_script_pids()).unwrap_or_default();
+    let clis = topics_server_providers::core::procs::list_session_cli_pids().into_values();
+    let hosts = app.services.find::<NativeAgent>().map(|a| a.turn_host_pids()).unwrap_or_default();
+    let children = clis.chain(hosts).map(|pid| json!({ "pid": pid, "childrenOnly": true }));
+    commands.into_iter().map(|pid| json!({ "pid": pid })).chain(children).collect()
+}
+
 pub fn install(app: &Arc<App>) {
     let fleet = Arc::new(Fleet::new(Arc::new(FleetMachine)));
     // Foreign processes are pinned on a project by their folder.
@@ -334,6 +347,8 @@ pub fn install(app: &Arc<App>) {
     // The agents' trees: panes first, then the chats. No project is named here.
     let weak = Arc::downgrade(app);
     fleet.register_session_source(move || weak.upgrade().map_or_else(Vec::new, |app| agent_sessions(&app)));
+    let weak = Arc::downgrade(app);
+    fleet.register_script_source(move || weak.upgrade().map_or_else(Vec::new, |app| script_roots(&app)));
     app.services.put(fleet);
     app.services.put(Arc::new(JobQuota::new(Arc::new(Quota { app: Arc::downgrade(app) }), &app.ctx.home.to_string_lossy())));
     app.services.put(Arc::new(BudgetGovernor::new(Arc::new(Governed::new(app)))));
@@ -417,3 +432,7 @@ pub fn start(app: &Arc<App>) {
 #[cfg(test)]
 #[path = "sweep_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "scripts_axis_tests.rs"]
+mod scripts_axis_tests;
