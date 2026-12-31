@@ -35,7 +35,7 @@ export function RemotePage({ ctx }: { ctx: ScreenCtx }) {
   const [slice, update] = ctx.slice('programs', INITIAL_PROGRAMS);
   const st = withDefaults(slice);
   const rem = st.remote;
-  // What is typed into Halley's mask stays in this page: a password is never written to the preview's saved state.
+  // What is typed into ProtocolloPro's mask stays in this page: a password is never written to the preview's saved state.
   const [typed, setTyped] = useState('');
   const live = rem.status === 'live';
   const now = useTick(live);
@@ -115,9 +115,9 @@ export function RemotePage({ ctx }: { ctx: ScreenCtx }) {
     { id: 'cancel', label: r.live.cancelMask, onPress: clearPassword },
     { id: 'save', label: r.live.save, primary: true, onPress: savePassword },
   ];
-  if (reason.window === 'halley') mask = halleyMask(ctx.copy, typed, armonia && canSave ? setTyped : undefined, buttons);
-  else if (reason.window === 'teamsystem') mask = accountingMask(st.agent.cursor, invoiceAt(st.agent.invoice));
-  else if (reason.window === 'qgis') mask = plainMask(ctx.copy, 'QGIS', c.masks.qgisRows);
+  if (reason.window === 'comunepro') mask = halleyMask(ctx.copy, typed, armonia && canSave ? setTyped : undefined, buttons);
+  else if (reason.window === 'pagapro') mask = accountingMask(st.agent.cursor, invoiceAt(st.agent.invoice));
+  else if (reason.window === 'qgis') mask = plainMask(ctx.copy, 'MappePro', c.masks.qgisRows);
   else mask = plainMask(ctx.copy, c.masks.explorer, []);
 
   const windowName = r.desktopWindows[reason.window];
@@ -163,7 +163,7 @@ export function RemotePage({ ctx }: { ctx: ScreenCtx }) {
         note: r.live.passwordNote,
         keyboardLabel: armonia ? r.live.keyboardPerson : r.live.keyboardArmonia,
         keyboardChip: r.live.keyboard(armonia ? r.who.armonia : r.who.person),
-        passwordSaved: rem.passwordAt && reason.window === 'halley' ? r.live.saved(rem.passwordAt) : undefined,
+        passwordSaved: rem.passwordAt && reason.window === 'comunepro' ? r.live.saved(rem.passwordAt) : undefined,
       } : undefined}
       onClose={ctx.allow('edit:structure', () => ctx.confirm({
         title: r.live.closeTitle(pc),

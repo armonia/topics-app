@@ -6,7 +6,7 @@
  *                            cards in one board, each with its chip.
  *   Organizzazioni        -> the four project windows in a 2x2 grid, each
  *                            open on its two chats.
- * The data and the rule on what is true and what is an example live in
+ * The invented data and how its cases are marked live in
  * organizzazioni-data.ts. */
 import type { LandingScenario } from "../scenario";
 import type { HistoryMessage, Pane, ToolCall } from "../../types";
@@ -137,7 +137,7 @@ export function createOrganizationsScenario(): LandingScenario {
       })),
       machines: [],
       worktrees: [],
-      // No usage numbers: there is no measured base for them (DATI-VERI).
+      // No usage numbers: there is no measured base for them.
       kpis: { throughputDay: 0, throughputWeek: 0, avgCycleTimeHours: 0, wipCount: 0, errorRate: 0, tokenSpendDay: 0, tokenSpendWeek: 0, approvalTurnaroundHours: 0, pendingApprovals: 0 },
       timeseries: () => [],
       packageScripts: { scripts: [], found: [], looked: [] },

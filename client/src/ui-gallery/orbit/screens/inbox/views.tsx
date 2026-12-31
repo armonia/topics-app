@@ -1,5 +1,5 @@
 /**
- * The three views of «Da fare» in the ORBIT edition (allow-italian: quotes the Italian interface): the
+ * The three views of «Da fare» in the VERDEA edition (allow-italian: quotes the Italian interface): the
  * list of the cards by flow (first, and the page the app opens on), the kanban,
  * and the table of flows against stages. They share one header: the view
  * switch on the right of the crumbs and, under it, the filter bar with the four

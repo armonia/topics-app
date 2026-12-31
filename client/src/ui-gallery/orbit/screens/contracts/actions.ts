@@ -283,7 +283,7 @@ export function draftVariant(ctx: ScreenCtx, c: Contract, answers: { reason: str
   ctx.go(SP.compare(c.id, base.n, n));
 }
 
-/** The value of a version in words: `11.111.111,12 €`. */
+/** The value of a version in words: `10.628.400,00 €`. */
 export const moneyOf = (ctx: ScreenCtx, c: Contract, n: number) => ctx.copy.contracts.common.euro(formatMoney(versionValue(c, n)));
 
 /**

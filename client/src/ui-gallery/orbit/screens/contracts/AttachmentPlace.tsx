@@ -22,7 +22,7 @@ import { attachmentKind, attachmentsOf } from './view';
 import { fingerprint, stamp } from './model';
 
 /**
- * The signers of a signed version: who signed for ORBIT and the other side.
+ * The signers of a signed version: who signed for VERDEA and the other side.
  * The chain on file is the one of the latest version: only that version takes
  * its signer and its dates; an older signed copy keeps the date it carries.
  */

@@ -5,7 +5,7 @@
  * Direzione, Protocollo e segreteria, Ragioneria, Catasto e ruoli, Tecnico e
  * manutenzione, Polizia idraulica, Irrigazione, Legale e gare, Personale.
  * Nobody here is a real person: every one is a role marked as an example
- * (`DATI-VERI.md`: «Nomi di dipendenti: ruoli, non nomi inventati»). allow-italian: quotes the words on screen
+ * (employees appear as roles, never as names).
  *
  * The agents are the workers of Topics that prepare and check: they never sign,
  * send or approve for a person. Same shape as `../orbit-org/people.ts`.

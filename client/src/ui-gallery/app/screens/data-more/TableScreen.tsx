@@ -103,7 +103,7 @@ export function TableScreen({ ctx, table, viewId }: { ctx: ScreenCtx; table: str
   };
   const peekRowId = (id: string) => { setPeekId(id); if (activeView !== 'table') setView('table'); };
   const openCell = (rowId: string, col: string) => {
-    if (col === 'protocollo') ctx.go(programPath('halley'));
+    if (col === 'protocollo') ctx.go(programPath('comunepro'));
     else if (col === 'contribuente' || col === 'codice') ctx.go(programPath(PROGRAM_OF_HOME.prunes));
     else if (col === 'programma') ctx.go(programPath(PROGRAM_OF_HOME.teamsystem));
     else openRow(rowId);
@@ -358,7 +358,7 @@ export function TableScreen({ ctx, table, viewId }: { ctx: ScreenCtx; table: str
           )}
           <p className="mt-3 text-compact text-app-text-tertiary">
             {meta.total ? d.footer.shownOf(shown.length, new Intl.NumberFormat(d.format.locale).format(meta.total)) : d.footer.shown(shown.length)}
-            {' · '}{caseTable ? d.footer.links(Object.values({ prunes: 'Prunes', halley: 'Halley' })) : meta.summary}
+            {' · '}{caseTable ? d.footer.links(Object.values({ visurepro: 'CatastoPro', comunepro: 'ProtocolloPro' })) : meta.summary}
           </p>
         </section>
         {peek && activeView === 'table' && (
@@ -370,7 +370,7 @@ export function TableScreen({ ctx, table, viewId }: { ctx: ScreenCtx; table: str
             onOpenLinked={(id) => {
               if (id.startsWith('case:')) ctx.go(P.record(id.slice(5)));
               else if (id === 'quarantine') ctx.go(P.qualityItem('q-iban'));
-              else if (id === 'counterpart') ctx.go(P.program('prunes'));
+              else if (id === 'counterpart') ctx.go(P.program('visurepro'));
               else if (peekRow?.caseId) ctx.go(P.record(peekRow.caseId));
             }}
           />

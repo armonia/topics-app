@@ -3391,7 +3391,7 @@ pub(crate) mod tests {
         assert_eq!(finish_text("Ciao ⚠️ occhio".into()).unwrap(), "Ciao ⚠️ occhio", "il simbolo conta solo in apertura");
     }
 
-    /// EI20, 04/11: il turno chiuso da Topics con un motivo diverso da `done` è un guasto anche se ha del testo.
+    /// cliente, 04/11: il turno chiuso da Topics con un motivo diverso da `done` è un guasto anche se ha del testo.
     #[test]
     fn a_message_not_ended_as_done_is_a_failure() {
         let msg = |reason: Value| json!({"content": "Ecco l'elenco che chiedevi", "partial": false, "endReason": reason});

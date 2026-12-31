@@ -1,7 +1,7 @@
 {
   "files": {
     "client/src/components/Auth/PairingApproval.tsx": {
-      "ip": 2
+      "ip": 1
     },
     "client/src/demo/scenarios/acme-terminals.ts": {
       "ip": 1
@@ -24,14 +24,8 @@
     "client/src/ui/copy/i18n-ui-team-it.ts": {
       "account": 2
     },
-    "deploy/permanent-node/ci-governor.py": {
-      "account": 3
-    },
     "deploy/permanent-node/ci-runners.sh": {
       "ip": 1
-    },
-    "deploy/permanent-node/test-job-cleanup.sh": {
-      "account": 2
     },
     "scripts/backup-offsite.ts": {
       "account": 2
@@ -44,10 +38,6 @@
     },
     "scripts/set-discord-app.sh": {
       "longId": 1
-    },
-    "scripts/windows-ui-verify.sh": {
-      "home": 13,
-      "ip": 1
     },
     "server/browser-framing.ts": {
       "ip": 11
@@ -65,13 +55,13 @@
       "ip": 4
     },
     "server/lib/provenienza.ts": {
-      "ip": 3
+      "ip": 1
     },
     "server/providers/claude-cloud/origin.ts": {
       "account": 3
     },
     "server/routes/auth.ts": {
-      "ip": 2
+      "ip": 1
     },
     "server/routes/public-profile.ts": {
       "ip": 3
