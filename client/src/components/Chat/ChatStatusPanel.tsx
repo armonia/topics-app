@@ -11,7 +11,7 @@ import { AlertTriangle, Archive, Bot, ChevronDown, ChevronUp, Clock, FileDiff, G
 import type { CloseState, CloseWait } from '../../../../shared/close-state';
 import { useLocale, useT } from '../../hooks/useT';
 import type { WorkLayout } from '../../lib/chatWorkLayout';
-import { CHAT_ROW_RISE_PROPERTY } from '../../lib/selectionStyles';
+import { CHAT_ROW_RISE_PROPERTY, CHAT_STATUS_CUT_PROPERTY } from '../../lib/selectionStyles';
 import { STATUS_ICON, STATUS_INK, type StatusTone } from '../../lib/statusVisual';
 import { useTopicAction } from '../../state/agentActionHooks';
 import type { OwnWait } from '../../state/chatOwnWaits';
@@ -31,6 +31,7 @@ import { SystemNoticeBar } from '../System/SystemNoticeBar';
 import { isToday, requestArchive, waitText, waitTime } from './closeWaits';
 import { TurnTime, TurnUsage } from './TurnFigures';
 import type { TurnNow } from './turnNow';
+import { COMPOSER_HEIGHT_PROPERTY } from './useComposerDock';
 import { useTurnPulse } from './useTurnPulse';
 
 export interface WorkCounts {
@@ -139,8 +140,13 @@ function useRowRise(shape: string) {
     const chat = place.current?.closest<HTMLElement>('[data-chat-topic-id]');
     const row = place.current?.firstElementChild;
     if (!shape || !chat || !row) return;
-    chat.style.setProperty(CHAT_ROW_RISE_PROPERTY, `${Math.max(0, Math.round(row.getBoundingClientRect().height - place.current!.getBoundingClientRect().height))}px`);
-    return () => { chat.style.removeProperty(CHAT_ROW_RISE_PROPERTY); };
+    const rise = Math.max(0, Math.round(row.getBoundingClientRect().height - place.current!.getBoundingClientRect().height));
+    chat.style.setProperty(CHAT_ROW_RISE_PROPERTY, `${rise}px`);
+    chat.style.setProperty(CHAT_STATUS_CUT_PROPERTY, `calc(var(${COMPOSER_HEIGHT_PROPERTY}, 0px) + ${rise}px)`);
+    return () => {
+      chat.style.removeProperty(CHAT_ROW_RISE_PROPERTY);
+      chat.style.removeProperty(CHAT_STATUS_CUT_PROPERTY);
+    };
   }, [shape]);
   return place;
 }
@@ -213,12 +219,12 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
   );
   return (
     <div ref={place} data-testid="chat-work-place" data-quiet={speaks ? undefined : ''} className={inFlow ? inFlowPlace(two) : PLACE}>
-      {/* Opaque: it stands over the last lines of whoever reads further up. */}
-      <div data-testid="chat-work-row" data-rows={two ? 2 : 1} data-standing={running ? 'working' : said?.kind} data-stale={counts.silentMs > 0 || undefined} className={`absolute bottom-0 right-0 rounded-lg bg-surface ${speaks ? 'left-0' : ''}`}>
-        <div className={`group/work @container relative flex items-center gap-1 rounded-lg border pr-1 text-compact text-app-text ${two ? 'h-12' : 'h-8 coarse:h-11'} ${!speaks ? 'border-transparent' : asks && !counts.questionInView ? 'border-amber-500/40 bg-amber-500/10' : 'border-app-border/60 bg-app-hover/40'}`}>
+      {/* No ground and no edge: it is a line of the chat, and the text ends above it (`CHAT_STATUS_CUT_PROPERTY`). */}
+      {drawn && <div data-testid="chat-work-row" data-rows={two ? 2 : 1} data-standing={running ? 'working' : said?.kind} data-stale={counts.silentMs > 0 || undefined} className={`absolute bottom-0 right-0 ${speaks ? 'left-0' : ''}`}>
+        <div className={`group/work @container relative flex items-center gap-1 pr-1 text-compact text-app-text ${two ? 'h-12' : 'h-8 coarse:h-11'}`}>
           {/* The whole panel is the way in, under the words: those can hold links and buttons of their own. */}
           {hasContent && <RowButton data-testid="chat-work-toggle" aria-expanded={open} title={way} aria-label={[way, ...chips.map((c) => `${c.text} ${c.name}`)].join(', ')} onClick={onToggle} className="absolute inset-0 rounded-lg" />}
-          <div className={`pointer-events-none relative flex min-w-0 flex-1 flex-col justify-center gap-0.5 pl-2.5 ${speaks ? '' : 'items-end'}`}>
+          <div className={`pointer-events-none relative flex min-w-0 flex-1 flex-col justify-center gap-0.5 pl-2 max-md:pl-0 ${speaks ? '' : 'items-end'}`}>
             {speaks && (
               <div className="flex h-4.5 min-w-0 items-center gap-2">
                 {turn || elsewhere
@@ -247,7 +253,7 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
           )}
           {hasContent && <span aria-hidden="true" className={`pointer-events-none relative flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-md text-app-text-secondary group-hover/work:text-app-text ${open && mode !== 'sheet' ? 'bg-app-hover text-app-text' : ''}`}><Toggle size={14} /></span>}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
