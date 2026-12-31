@@ -10,7 +10,9 @@ runs:
     - uses: Swatinem/rust-cache@v2
       with:
         workspaces: server-rs
-        key: test-server
+        # One entry for every job that starts the server: the job name in the key made five of
+        # them, each a cold build of 13 to 18 minutes.
+        shared-key: test-server
         cache-on-failure: true
         # A pull request reads main's entry and saves none (GATE-45).
         save-if: ${{ github.event_name == 'push' }}

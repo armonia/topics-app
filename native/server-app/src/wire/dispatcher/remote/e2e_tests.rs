@@ -343,6 +343,16 @@ fn a_card_asking_for_linux_runs_on_the_node_and_comes_back_with_branch_and_commi
     assert_eq!(node.creates().len(), 1);
 }
 
+/// @covers LAND-23
+#[test]
+fn a_run_on_a_node_says_the_branch_the_repository_works_on() {
+    let node = FakeNode::start(Mode::Works);
+    let world = World::new(&[("pc", &node)]);
+    git(&world.folder.0.join("project"), &["config", "topics.mainBranch", "trunk"]);
+    world.until("launch on the node", |_| !node.creates().is_empty());
+    assert_eq!(node.creates()[0]["workBranch"], "trunk", "{}", node.creates()[0]);
+}
+
 #[test]
 fn a_node_that_falls_puts_the_card_back_in_the_queue_and_says_why() {
     let node = FakeNode::start(Mode::Works);

@@ -287,6 +287,7 @@ async fn the_review_sweep_measures_a_delivery_that_has_no_worktree_here() {
     assert_eq!(status_of_card(&card.app), "review");
 }
 
+/// @covers LAND-20+WORKTREE-STD-02
 #[tokio::test(flavor = "multi_thread")]
 async fn the_boot_removes_the_checkouts_a_dead_process_left_and_a_quiet_copy_none() {
     let folder = Folder::new("node-leftover");
