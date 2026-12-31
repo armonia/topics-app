@@ -29,18 +29,35 @@ export interface CardAsks {
   owedAnswers?: OwedAnswer[];
 }
 
-/** The answers a delivery offers beside its `human_ask`. */
+/**
+ * What is asked of the person: a choice (the default), free words, a password, something on their phone, something
+ * with their hands, or news with nothing to decide (one answer, «I read it», and no place in the counts).
+ */
+export const ASK_KINDS = ["choice", "open", "password", "phone", "hands", "news"] as const;
+export type AskKind = (typeof ASK_KINDS)[number];
+
+/** How a card's question to a person is said, beside its long text. Written by the asker, never read out of it. */
 export interface AskAnswers {
-  /** The asker's pick marked. Absent = none offered. */
+  /** The question in one sentence. */
+  humanAskShort?: string;
+  /** What a yes does, in one sentence. A choice only. */
+  humanAskYes?: string;
+  humanAskKind?: AskKind;
+  /** Questions with the same key are shown together. */
+  humanAskTopic?: string;
+  /** The answers of a choice, the asker's pick marked. */
   humanAskOptions?: string[];
+  /** Who wrote these fields. */
+  humanAskBy?: string;
 }
 
-/** The same, as a write carries them. */
+/** The same, as a write carries them: sent in the same call as the `humanAsk` they say, replaced with it. */
 export interface AskAnswersPatch {
-  /** Sent in the same call as the `humanAsk` they answer, replaced with it; null clears. */
+  humanAskShort?: string | null;
+  humanAskYes?: string | null;
+  humanAskKind?: string | null;
+  humanAskTopic?: string | null;
   humanAskOptions?: string[] | null;
-  /** «Only free words can answer it»: read by the patch reader, never written. */
-  humanAskOpen?: boolean;
 }
 
 /** Fewest answers a question on a card offers: with one there is nothing to choose. */

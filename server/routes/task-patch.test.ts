@@ -118,10 +118,10 @@ describe("parseTaskPatch: a restart question never reaches a person", () => {
     expect(parse({ human_ask: "Ok al riavvio con la variabile?" }).ok).toBe(false); // allow-italian: agent words
   });
   test("a router restart passes", () => {
-    expect(parse({ human_ask: "Riavvio il router?", human_ask_class: "irreversible", human_ask_options: ["Sì", "No"] }).ok).toBe(true); // allow-italian: agent words
+    expect(parse({ human_ask: "Riavvio il router?", human_ask_class: "irreversible", human_ask_options: ["Sì", "No"], human_ask_short: "Procedo?", human_ask_yes: "Si fa." }).ok).toBe(true); // allow-italian: agent words
   });
   test("a real irreversible ask passes", () => {
-    expect(parse({ human_ask: "Cancello i dati del cliente?", human_ask_class: "irreversible", human_ask_options: ["Sì", "No"] }).ok).toBe(true); // allow-italian: agent words
+    expect(parse({ human_ask: "Cancello i dati del cliente?", human_ask_class: "irreversible", human_ask_options: ["Sì", "No"], human_ask_short: "Procedo?", human_ask_yes: "Si fa." }).ok).toBe(true); // allow-italian: agent words
   });
 });
 

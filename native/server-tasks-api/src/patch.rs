@@ -105,8 +105,14 @@ const FIELDS: &[(&str, &str, Kind, bool)] = &[
     ("human_ask_class", "humanAskClass", Kind::AskClassOrNull, true),
     ("humanAskOptions", "humanAskOptions", Kind::OptionListOrNull, true),
     ("human_ask_options", "humanAskOptions", Kind::OptionListOrNull, true),
-    ("humanAskOpen", "humanAskOpen", Kind::Boolean, true),
-    ("human_ask_open", "humanAskOpen", Kind::Boolean, true),
+    ("humanAskShort", "humanAskShort", Kind::StringOrNull, true),
+    ("human_ask_short", "humanAskShort", Kind::StringOrNull, true),
+    ("humanAskYes", "humanAskYes", Kind::StringOrNull, true),
+    ("human_ask_yes", "humanAskYes", Kind::StringOrNull, true),
+    ("humanAskKind", "humanAskKind", Kind::StringOrNull, true),
+    ("human_ask_kind", "humanAskKind", Kind::StringOrNull, true),
+    ("humanAskTopic", "humanAskTopic", Kind::StringOrNull, true),
+    ("human_ask_topic", "humanAskTopic", Kind::StringOrNull, true),
 ];
 
 /// Fields a card has that this route does not change: the refusal says where.
@@ -214,7 +220,7 @@ impl Reader<'_> {
                     }
                 }
             }
-            // The answers beside a `human_ask`; `ask_options_refusal` judges how many and how long.
+            // The answers beside a `human_ask`; the rule of the question judges how many and how long.
             Kind::OptionListOrNull => {
                 if raw.is_null() || raw.as_array().is_some_and(|list| list.iter().all(Value::is_string)) {
                     Ok(raw.clone())
@@ -284,23 +290,7 @@ fn js_entries(map: &Map<String, Value>) -> Vec<(&String, &Value)> {
     indexed
 }
 
-const MIN_ASK_OPTIONS: usize = 2;
-const MAX_ASK_OPTIONS: usize = 6;
 /// UTF-16 units, as `String.length` counts them.
-const MAX_ASK_OPTION_CHARS: usize = 200;
-
-/// `askOptionsRefusal`: why these options cannot be kept. `ask` is the `human_ask` of the same call.
-fn ask_options_refusal(options: Option<&Value>, ask: Option<&Value>) -> Option<String> {
-    let options = options.and_then(Value::as_array)?;
-    if ask.and_then(Value::as_str).is_none_or(|a| js_trim(a).is_empty()) {
-        return Some("options answer a question: send `human_ask` in the same call".into());
-    }
-    if !(MIN_ASK_OPTIONS..=MAX_ASK_OPTIONS).contains(&options.len()) {
-        return Some(format!("expected {MIN_ASK_OPTIONS} to {MAX_ASK_OPTIONS} answers, got {}", options.len()));
-    }
-    let unfit = |o: &str| js_trim(o).is_empty() || o.contains('\n') || o.encode_utf16().count() > MAX_ASK_OPTION_CHARS;
-    options.iter().filter_map(Value::as_str).any(unfit).then(|| format!("each answer is one line, not empty, at most {MAX_ASK_OPTION_CHARS} characters"))
-}
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Scope {
@@ -367,17 +357,9 @@ pub(crate) fn parse(
             if truthy(&restart) {
                 errors.push(("human_ask".into(), crate::call::string(&restart)));
             }
-            if let Some(reason) = ask_options_refusal(patch.get("humanAskOptions"), patch.get("humanAsk")) {
-                errors.push(("human_ask_options".into(), reason));
-            }
-            // A declaration to this reader, not a fact about the card.
-            let open = patch.remove("humanAskOpen").unwrap_or(Value::Null);
-            if scope == Scope::Agent {
-                let said = |key: &str| patch.get(key).cloned().unwrap_or(Value::Null);
-                let unanswered = ports.unanswered_ask_refusal(said("humanAsk"), said("humanAskClass"), said("humanAskOptions"), open)?;
-                if truthy(&unanswered) {
-                    errors.push(("human_ask_options".into(), crate::call::string(&unanswered)));
-                }
+            let errors_of_ask = ports.ask_patch_errors(scope == Scope::Agent, Value::Object(patch.clone()))?;
+            for error in errors_of_ask.as_array().into_iter().flatten() {
+                errors.push((crate::call::string(&error["field"]), crate::call::string(&error["reason"])));
             }
         }
     }

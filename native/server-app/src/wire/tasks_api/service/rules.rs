@@ -156,8 +156,9 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "is_reminder_sync_source" => json!(agent_card_contract::is_reminder_sync_source(said)),
         "ask_class_refusal" => ask_class_refusal(first, arg(args, 1), arg(args, 2)),
         "restart_ask_refusal" => restart_ask_refusal(first),
-        "unanswered_ask_refusal" => json!(topics_server_tasks::unanswered_ask_refusal(first, arg(args, 1), arg(args, 2), arg(args, 3))),
-        "unanswered_comment_refusal" => json!(topics_server_tasks::unanswered_comment_refusal(first, arg(args, 1), arg(args, 2), arg(args, 3))),
+        "ask_patch_errors" => topics_server_tasks::ask_patch_errors(first == &json!(true), arg(args, 1)),
+        "delivery_ask_refusal" => json!(topics_server_tasks::delivery_ask_refusal(first)),
+        "comment_ask_refusal" => json!(topics_server_tasks::comment_ask_refusal(first)),
         "parse_ask_class" => json!(ask_class(first)),
         "parse_requires" => match topics_server_fleet::machine::capabilities::parse_requires(first) {
             Ok(value) => json!({ "ok": true, "value": value }),

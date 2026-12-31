@@ -205,6 +205,14 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
             let witnessed = first["witnessed"] == json!(true);
             write(env, move |s| s.record_landing_state(&task, &state, &at, witnessed).map(|()| Value::Null))
         }
+        "store_comment_ask" => {
+            let (body, by) = (arg(args, 1).clone(), text(args, 2));
+            write(env, move |s| topics_server_tasks::store_comment_ask(s.db, &id, &body, &by).map(|()| Value::Null))
+        }
+        "write_ask_fields" => {
+            let (body, by) = (arg(args, 1).clone(), text(args, 2));
+            write(env, move |s| topics_server_tasks::write_ask_fields(s.db, &id, &body, &by))
+        }
         "questions_answered" => {
             let given = card_questions::read_given_answers(arg(args, 1)).unwrap_or_default();
             read(env, |s| Ok(card_questions::questions_answered(s.db, &id, &given).map_or(Value::Null, Value::Array)))

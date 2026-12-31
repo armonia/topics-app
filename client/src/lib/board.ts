@@ -767,6 +767,12 @@ export interface BoardTask extends CardWorkFields, CardAsks {
   humanAsk?: string;
   /** The answers offered beside `humanAsk`: a card draws them as buttons. */
   humanAskOptions?: string[];
+  /** The question in one sentence, what a yes does, what kind of thing it is and what it goes with (`AskAnswers`). */
+  humanAskShort?: string;
+  humanAskYes?: string;
+  humanAskKind?: import('../../../shared/open-questions').AskKind;
+  humanAskTopic?: string;
+  humanAskBy?: string;
   /** The class it was asked under (`shared/ask-class.ts`); `system` is the board's own. */
   humanAskClass?: string | null;
   /** Who decided the work goes to main ('human' | 'auto'): the card is in, or will return to, the CI phase. */

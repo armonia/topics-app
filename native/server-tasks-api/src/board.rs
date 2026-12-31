@@ -954,6 +954,26 @@ fn waits_for_a_yes(call: &Call, card: &Value) -> Result<bool, PortError> {
         && !truthy(&card["archived"]))
 }
 
+/// The door that fills in how an already open question is said, without moving the card or commenting on it: no status
+/// change, no turn woken. `human_ask` is the question as read, so a question rewritten in the meantime is not filled.
+fn ask_fields(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Routed {
+    let body = call.body();
+    let by = if truthy(&call.ports.is_person_by_interface(call.headers())?) { "user" } else { "agent" };
+    call.tried(|call| {
+        if call.task(task_id, Some(project_id))?.is_none() {
+            return task_not_found();
+        }
+        let written = call.ports.write_ask_fields(json!(task_id), body.clone(), json!(by))?;
+        if written["ok"] != json!(true) {
+            let code = written["status"].as_u64().unwrap_or(400) as u16;
+            return status(code, json!({ "error": written["error"], "code": written["code"] }));
+        }
+        let task = call.task(task_id, Some(project_id))?;
+        call.task_updated(project_id, task.clone().unwrap_or(Value::Null))?;
+        ok(task)
+    })
+}
+
 /// A person's approval (`approvalIsPersons`) is theirs alone at every door that approves or merges.
 fn persons_approval(call: &mut Call, project_id: &str, task_id: &str) -> Result<Option<(u16, Value)>, PortError> {
     let card = call.task(task_id, Some(project_id))?.unwrap_or(Value::Null);
@@ -1021,10 +1041,9 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
             }
         }
         if !is_person {
-            let said = |key: &str| body.get(key).cloned().unwrap_or(Value::Null);
-            let unanswered = call.ports.unanswered_comment_refusal(said("content"), said("forPerson"), said("options"), said("openQuestion"))?;
+            let unanswered = call.ports.comment_ask_refusal(body.clone())?;
             if truthy(&unanswered) {
-                return status(400, json!({ "error": unanswered, "code": "ask_without_answers" }));
+                return status(400, json!({ "error": unanswered, "code": "ask_incomplete" }));
             }
         }
         let mentions = body.get("mentions").filter(|m| m.is_array()).cloned();
@@ -1041,6 +1060,9 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
             ("quiet", Some(json!(quiet))),
             ("agentNote", Some(json!(!is_person && body.get("forPerson") != Some(&json!(true))))),
         ]))?;
+        if !is_person {
+            call.ports.store_comment_ask(json!(task_id), body.clone(), json!(author))?;
+        }
         let task = call.task(task_id, Some(project_id))?;
         call.task_updated(project_id, task.clone().unwrap_or(Value::Null))?;
         let answered = |delivery: &str| spread(&saved, json!({ "delivery": delivery }));
@@ -1475,6 +1497,7 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
     card_route!("/api/boards/:projectId/tasks/:taskId/preview", m == "POST", |project, task| preview(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/retitle", m == "POST", |project, task| retitle(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/answers", m == "POST", |project, task| crate::card_answers::answer(call, &board, project, task));
+    card_route!("/api/boards/:projectId/tasks/:taskId/ask-fields", m == "PUT", |project, task| ask_fields(call, &board, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/comments", m == "POST", |project, task| comment(call, &board, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId", true, |project, task| match m {
         "GET" => get_card(call, project, task),

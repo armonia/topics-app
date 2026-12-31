@@ -22,7 +22,7 @@ import { TASK_STATUSES } from "../../shared/board";
 import { ASK_CLASSES, askClassRefusal, parseAskClass, restartAskRefusal, type AskClass } from "../../shared/ask-class";
 import type { UpdateTaskPatch } from "../services/tasks";
 import { parseRequires } from "../services/machine-capabilities";
-import { askOptionsRefusal, unansweredAskRefusal } from "../services/tasks/ask-options";
+import { askFieldErrors, deliveryAskErrors, sentAnyAskField } from "../services/tasks/ask-fields";
 
 /**
  * I DOMINI CHIUSI, detti a parole, in un posto solo.
@@ -67,7 +67,7 @@ const asAskClassOrNull = (raw: unknown): FieldRead => {
   return cls ? ok(cls) : no(`expected one of: ${ASK_CLASSES.join(", ")}`);
 };
 
-/** The answers beside a `human_ask` (`ask-options.ts`, which judges how many and how long), or null to clear them. */
+/** The answers beside a `human_ask` (`ask-fields.ts`, which judges how many and how long), or null to clear them. */
 const asOptionListOrNull = (raw: unknown): FieldRead =>
   raw === null ? ok(null)
     : Array.isArray(raw) && raw.every((o) => typeof o === "string") ? ok(raw)
@@ -168,6 +168,13 @@ interface FieldSpec {
  * uno solo riaprirebbe il buco dal lato del nome, che è esattamente come
  * `previewImage` si era già perso una volta.
  */
+/** How a `human_ask` is said (`ask-fields.ts`), under either spelling. */
+const ASK_FIELD_SPECS: Record<string, FieldSpec> = Object.fromEntries(
+  ([["humanAskShort", "human_ask_short", asStringOrNull], ["humanAskYes", "human_ask_yes", asStringOrNull], ["humanAskKind", "human_ask_kind", asStringOrNull],
+    ["humanAskTopic", "human_ask_topic", asStringOrNull], ["humanAskOptions", "human_ask_options", asOptionListOrNull]] as const)
+    .flatMap(([camel, snake, read]) => [[camel, { to: camel, read }], [snake, { to: camel, read }]]),
+);
+
 const HUMAN_FIELDS: Record<string, FieldSpec> = {
   status: { to: "status", read: asStatus },
   priority: { to: "priority", read: asPriority },
@@ -228,10 +235,7 @@ const HUMAN_FIELDS: Record<string, FieldSpec> = {
   human_ask: { to: "humanAsk", read: asStringOrNull },
   humanAskClass: { to: "humanAskClass", read: asAskClassOrNull },
   human_ask_class: { to: "humanAskClass", read: asAskClassOrNull },
-  humanAskOptions: { to: "humanAskOptions", read: asOptionListOrNull },
-  human_ask_options: { to: "humanAskOptions", read: asOptionListOrNull },
-  humanAskOpen: { to: "humanAskOpen", read: asBoolean },
-  human_ask_open: { to: "humanAskOpen", read: asBoolean },
+  ...ASK_FIELD_SPECS,
 };
 
 /**
@@ -267,10 +271,7 @@ const AGENT_FIELDS: Record<string, FieldSpec> = {
   human_ask: { to: "humanAsk", read: asStringOrNull },
   humanAskClass: { to: "humanAskClass", read: asAskClassOrNull },
   human_ask_class: { to: "humanAskClass", read: asAskClassOrNull },
-  humanAskOptions: { to: "humanAskOptions", read: asOptionListOrNull },
-  human_ask_options: { to: "humanAskOptions", read: asOptionListOrNull },
-  humanAskOpen: { to: "humanAskOpen", read: asBoolean },
-  human_ask_open: { to: "humanAskOpen", read: asBoolean },
+  ...ASK_FIELD_SPECS,
   // The one exception to the narrower agent surface above: a future step is a
   // card wired with `blockedByTaskId`, never a promise in a comment
   // (`buildKickoff`, docs/board-protocol.md). Without this an agent could
@@ -353,13 +354,10 @@ export function parseTaskPatch(
   if (noClass) errors.push({ field: "human_ask_class", reason: noClass });
   const restartAsk = restartAskRefusal(patch.humanAsk);
   if (restartAsk) errors.push({ field: "human_ask", reason: restartAsk });
-  const badOptions = askOptionsRefusal(patch.humanAskOptions as string[] | null | undefined, patch.humanAsk as string | null | undefined);
-  if (badOptions) errors.push({ field: "human_ask_options", reason: badOptions });
-  // A person writing a question on the board is asking themselves or an agent: only an agent's is held to it.
-  const unanswered = scope === "agent" ? unansweredAskRefusal(patch.humanAsk, patch.humanAskClass, patch.humanAskOptions, patch.humanAskOpen) : null;
-  if (unanswered) errors.push({ field: "human_ask_options", reason: unanswered });
-  // A declaration to this reader, not a fact about the card.
-  delete patch.humanAskOpen;
+  // A person writing a question on the board is asking themselves or an agent: only an agent's must be whole.
+  const sent = { options: patch.humanAskOptions, short: patch.humanAskShort, yes: patch.humanAskYes, kind: patch.humanAskKind, topic: patch.humanAskTopic };
+  errors.push(...(scope === "agent" ? deliveryAskErrors(patch.humanAsk, patch.humanAskClass, sent)
+    : sentAnyAskField(sent) && !patch.humanAsk ? [{ field: "human_ask", reason: "these fields say a question: send `human_ask` in the same call" }] : askFieldErrors(sent, false)));
   if (errors.length) return { ok: false, errors };
   return { ok: true, patch: patch as UpdateTaskPatch };
 }

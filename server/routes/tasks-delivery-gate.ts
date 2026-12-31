@@ -11,7 +11,7 @@ import { createEntryCiGate, entryCiRefusal, type EntryCi } from "../services/ent
 import { REVIEW_CI_NOTE_PREFIX } from "../services/review-ci-gate";
 import { sqliteReviewWaitStore } from "../services/node-review-gate";
 import { checksLanes } from "./tasks-checks-delivery";
-import { unansweredAskRefusal } from "../services/tasks/ask-options";
+import { askErrorText, deliveryAskErrors, sentFromBody } from "../services/tasks/ask-fields";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 
 /** Ceiling for a delivery step that has no poll leg of its own (user hook, worktree probe). */
@@ -436,10 +436,8 @@ export function createReviewDeliveryGate(core: TasksCore, late: TasksLate) {
   async function reviewDeliveryGate(...args: Parameters<typeof reviewDeliveryGateNow>): Promise<Response | null> {
     const [taskId, projectId, body, legMs, pathname] = args;
     // Said before any check runs: a delivery accepted «in the background» and refused after it wakes nobody in time.
-    const unanswered = body?.status === "review"
-      ? unansweredAskRefusal(body.human_ask ?? body.humanAsk, body.human_ask_class ?? body.humanAskClass, body.human_ask_options ?? body.humanAskOptions, body.human_ask_open ?? body.humanAskOpen)
-      : null;
-    if (unanswered) return json({ error: `human_ask_options: ${unanswered}`, code: "ask_without_answers" }, 400);
+    const errors = body?.status === "review" ? deliveryAskErrors(body.human_ask ?? body.humanAsk, body.human_ask_class ?? body.humanAskClass, sentFromBody(body)) : [];
+    if (errors.length) return json({ error: askErrorText(errors), code: "ask_incomplete" }, 400);
     if (body?.status !== "review" || late.isReissue()) return reviewDeliveryGateNow(...args);
     // Every pending answer says whether a refusal will wake the agent.
     const pending = (payload: object) => json({ ...payload, wakes: late.wakesOnRefusal(taskId) }, 202);

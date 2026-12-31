@@ -337,7 +337,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        question: { type: "string", description: "The question, one or two sentences, self-contained: the person may read it hours later." },
+        question: { type: "string", description: "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions." },
         class: USER_ASK_CLASS_SCHEMA,
         images: QUESTION_IMAGES_PROPERTY,
         options: {

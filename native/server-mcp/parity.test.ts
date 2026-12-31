@@ -281,14 +281,15 @@ add("comment_task", [
   { args: { task_id: "t", content: "c", mentions: ["a"], for_person: true, media: ["/a.png", "rel.png", 3], options: ["yes", ""] }, replies: [ok({ id: "m", taskTitle: "T" })] },
   { args: { task_id: "t", content: "look at the screenshot", options: ["yes"] } },
   { args: { task_id: "t", content: "plain" } },
+  { args: { task_id: "t", content: "send it?", for_person: true, human_ask_short: "s?", human_ask_yes: "y", human_ask_options: ["A", "B"], human_ask_kind: "choice", human_ask_topic: "t" }, replies: [ok({ id: "m" })] },
 ]);
 add("update_task", [
   { args: {} }, { args: { task_id: "t" } },
-  { args: { task_id: "t", status: "review", summary: "s", priority: 1, assignee: "a", output_url: "u", text: "x", description: "d", bar: "b", source: "src", previewImage: "/p", human_ask: "q", human_ask_class: "c", human_ask_options: ["A", "B"], blockedByTaskId: "", requires: [] }, replies: [ok({ pending: true }), ok({ status: "review", text: "Title" })] },
+  { args: { task_id: "t", status: "review", summary: "s", priority: 1, assignee: "a", output_url: "u", text: "x", description: "d", bar: "b", source: "src", previewImage: "/p", human_ask: "q", human_ask_class: "c", human_ask_options: ["A", "B"], human_ask_short: "s?", human_ask_yes: "y", human_ask_kind: "choice", human_ask_topic: "t", blockedByTaskId: "", requires: [] }, replies: [ok({ pending: true }), ok({ status: "review", text: "Title" })] },
   { args: { task_id: "t", summary: "s", priority: 2 } },
   { args: { task_id: "t", status: "done" }, replies: [refuse(403, { error: "people only" })] },
 ]);
-add("update_global_task", [{ args: {} }, { args: { task_id: "t", human_ask: "q", human_ask_class: "c", human_ask_options: ["A", "B"], bar: "b" }, replies: [ok({ status: "review" })] }, { args: { task_id: "t", status: "todo" }, replies: [ok({ status: "todo" })] }]);
+add("update_global_task", [{ args: {} }, { args: { task_id: "t", human_ask: "q", human_ask_class: "c", human_ask_options: ["A", "B"], human_ask_short: "s?", human_ask_kind: "open", bar: "b" }, replies: [ok({ status: "review" })] }, { args: { task_id: "t", status: "todo" }, replies: [ok({ status: "todo" })] }]);
 add("review_task", [
   { args: {} }, { args: { task_id: "t" } }, { args: { task_id: "t", decision: "send_back" } }, { args: { task_id: "t", decision: "send_back", reason: "Landa su main" } },
   { args: { task_id: "t", decision: "merge", reason: "good" }, replies: [ok({ task: card() }), ok({ task: card() }), ok({ status: "done" })] },

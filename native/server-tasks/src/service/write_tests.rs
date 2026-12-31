@@ -98,7 +98,7 @@ fn the_last_card_of_a_version_with_no_area_takes_its_conversation_to_nobody_else
 }
 
 #[test]
-fn the_answers_of_a_question_are_read_back_and_drop_with_another_question() {
+fn the_fields_of_a_question_are_read_back_and_drop_with_another_question() {
     let db = database();
     db.execute_batch(&format!(
         "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('card', 'p', 'card', 'review', '{T0}', '{T0}');"
@@ -108,17 +108,18 @@ fn the_answers_of_a_question_are_read_back_and_drop_with_another_question() {
     let svc = TaskService::new(&db, &ports);
     let update = |patch: serde_json::Value| {
         let args = serde_json::from_value(serde_json::json!({ "taskId": "card", "actor": "agent", "by": "agent", "patch": patch })).unwrap();
-        svc.update(&args).unwrap().human_ask_options
+        svc.update(&args).unwrap().ask_fields
     };
-    let stored = || db.query_row("SELECT human_ask_options FROM tasks WHERE id = 'card'", [], |r| r.get::<_, Option<String>>(0)).unwrap();
+    let stored = || db.query_row("SELECT human_ask_fields FROM tasks WHERE id = 'card'", [], |r| r.get::<_, Option<String>>(0)).unwrap();
 
-    let asked = update(serde_json::json!({ "humanAsk": "A or B?", "humanAskOptions": [" A (recommended) ", "B"] }));
-    assert_eq!(asked, Some(vec!["A (recommended)".to_string(), "B".to_string()]));
-    assert_eq!(stored().as_deref(), Some(r#"{"ask":"A or B?","options":["A (recommended)","B"]}"#));
+    let asked = update(serde_json::json!({ "humanAsk": "A or B?", "humanAskOptions": [" A (recommended) ", "B"], "humanAskShort": "A o B?", "humanAskYes": "Parte A." }));
+    assert_eq!(asked["humanAskOptions"], serde_json::json!(["A (recommended)", "B"]));
+    assert_eq!(asked["humanAskShort"], serde_json::json!("A o B?"));
+    assert_eq!(stored().as_deref(), Some(r#"{"ask":"A or B?","options":["A (recommended)","B"],"short":"A o B?","yes":"Parte A.","kind":"choice","by":"agent"}"#));
     // A writer that does not know the column: the old buttons are not read under its question.
     db.execute_batch("UPDATE tasks SET human_ask = 'something else?'").unwrap();
-    assert_eq!(update(serde_json::json!({ "priority": 1 })), None);
+    assert!(update(serde_json::json!({ "priority": 1 })).is_empty());
     // A new question without answers empties the column.
-    assert_eq!(update(serde_json::json!({ "humanAsk": "open question?" })), None);
+    assert!(update(serde_json::json!({ "humanAsk": "open question?" })).is_empty());
     assert_eq!(stored(), None);
 }

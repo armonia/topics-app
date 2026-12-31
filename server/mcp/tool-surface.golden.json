@@ -1020,7 +1020,7 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions."
             },
             "class": {
               "type": "string",
@@ -1298,6 +1298,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "blocked_by_task_id": {
               "type": "string",
@@ -1765,7 +1796,31 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
             }
           },
           "required": [
@@ -4050,7 +4105,7 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions."
             },
             "class": {
               "type": "string",
@@ -4328,6 +4383,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "blocked_by_task_id": {
               "type": "string",
@@ -4795,7 +4881,31 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
             }
           },
           "required": [
@@ -7004,7 +7114,7 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions."
             },
             "class": {
               "type": "string",
@@ -7163,6 +7273,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "blocked_by_task_id": {
               "type": "string",
@@ -7630,7 +7771,31 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
             }
           },
           "required": [
@@ -9581,7 +9746,7 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions."
             },
             "class": {
               "type": "string",
@@ -9740,6 +9905,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "blocked_by_task_id": {
               "type": "string",
@@ -10207,7 +10403,31 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
             }
           },
           "required": [
@@ -12196,7 +12416,7 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions."
             },
             "class": {
               "type": "string",
@@ -12355,6 +12575,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "blocked_by_task_id": {
               "type": "string",
@@ -12822,7 +13073,31 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
             }
           },
           "required": [
@@ -14689,7 +14964,7 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions."
             },
             "class": {
               "type": "string",
@@ -14848,6 +15123,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "blocked_by_task_id": {
               "type": "string",
@@ -15315,7 +15621,31 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
             }
           },
           "required": [
@@ -16473,6 +16803,37 @@
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
             },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
+            },
             "bar": {
               "type": "string",
               "description": "Executable acceptance bar (a command or a test); add it to a card that was flagged incomplete."
@@ -16686,6 +17047,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "bar": {
               "type": "string",

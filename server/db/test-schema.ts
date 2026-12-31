@@ -249,8 +249,8 @@ export const TASKS_TABLE_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   -- 20261224131445: the ceiling of the wait before review of a node delivery.
   review_wait_key TEXT,
   review_wait_until TEXT,
-  -- 20261231121420: the answers offered beside human_ask, with the question they belong to (JSON).
-  human_ask_options TEXT
+  -- 20261231163000: how the question for a person is said, with the question it belongs to (JSON).
+  human_ask_fields TEXT
 )`;
 
 /** `task_work_marks`, verbatim from its migration: every turn a harness runs writes here. */

@@ -28,7 +28,7 @@ import { agentBarSql, agentBarred, isHeld } from "../step-owners";
 import { AUTO_MERGE_INTENT_VALUES } from "../../../shared/step-owners";
 import { reportClosesItself } from "../../schedule/recurring-report";
 import { waitNote, waitedOutNote } from "../../../shared/person-copy";
-import { encodeAskOptions } from "./ask-options";
+import { nextAskFields } from "./ask-fields";
 
 /**
  * A run that holds no seat on its machine: in progress, and its chip says it
@@ -892,7 +892,8 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         put("human_ask_class", humanAsk ? (cls ?? (serverWrote ? SYSTEM_ASK_CLASS : null)) : null);
         put("human_ask_by", agentWrote ? "agent" : null);
         // Written only when there is something to write or to drop, so a reduced schema keeps working.
-        if (patch.humanAskOptions?.length || row.human_ask_options != null) put("human_ask_options", encodeAskOptions(humanAsk, patch.humanAskOptions));
+        const fields = nextAskFields(row.human_ask_fields, humanAsk, patch, by);
+        if (fields !== undefined) put("human_ask_fields", fields);
       } else if (row.human_ask != null && patch.status !== undefined && patch.status !== "review" && patch.status !== "done") {
         put("human_ask", null);
         put("human_ask_class", null);

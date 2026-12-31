@@ -161,6 +161,10 @@ async fn pin_question(app: Arc<App>, ctx: Ctx, Path(key): Path<String>, bytes: B
         if question.is_empty() {
             return Ok(Reply::error(400, "question required"));
         }
+        // The rule of every question for a person (`ask_fields`): here the question itself is the one sentence.
+        if let Some(unreadable) = topics_server_tasks::sentence_refusal(&Value::from(question), topics_server_tasks::MAX_ASK_SHORT_CHARS) {
+            return Ok(Reply::error(400, &format!("question: {unreadable} The rest goes in the options' descriptions.")));
+        }
         let Some(class) = parse_person_ask_class(&body["class"]) else { return Ok(Reply::error(400, USER_ASK_REFUSAL)) };
         let extras = QuestionBody {
             class: Some(class),

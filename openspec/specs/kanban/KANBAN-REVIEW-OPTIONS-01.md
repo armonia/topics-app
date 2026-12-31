@@ -1,8 +1,10 @@
 ### Requirement: KANBAN-REVIEW-OPTIONS-01: A delivery that asks for a choice carries the choices
 
-A delivery SHALL be able to send, with its `human_ask`, the answers that question takes (`human_ask_options`): 2 to 6, one line each, the asker's pick marked. The server SHALL refuse options sent without a question, fewer than two, more than six or a line past 200 characters, saying what is wrong. The options SHALL be kept with the question they belong to: a `human_ask` rewritten by anybody SHALL drop them. The card and the task's page SHALL draw them as the answers of that question, the recommended one first, and an answer that names one of the card's own actions SHALL run it. The instructions an agent delivers with SHALL ask for them when the question is a choice.
+A question for a person SHALL be said, beside its `human_ask`, by its asker: in one sentence of at most 90 characters (`human_ask_short`); by what kind of thing it is (`human_ask_kind`: `choice` if not said, `open`, `password`, `phone`, `hands`, `news`); for a choice, by its answers (`human_ask_options`: 2 to 6, one line each, the asker's pick marked) and by what a yes does, at most 140 characters (`human_ask_yes`); and, if wanted, by the key of the questions shown with it (`human_ask_topic`). Nothing of this SHALL be read out of the long text.
 
-The server SHALL refuse an agent's question for a person that comes with nothing to press, saying how to send the answers: a `human_ask` that is a person's (`askNeedsPerson`), in a delivery or alone, and a comment marked for the person that ends by asking. It SHALL take it when it is declared one only free words answer (`human_ask_open`, `open_question`). A technical question SHALL NOT be refused: it goes back to an agent.
+The server SHALL refuse an agent's question for a person that lacks what its kind needs, in a delivery or alone, and a comment marked for the person that ends by asking, saying what to send. It SHALL refuse a sentence that holds a card or pull request number, a hash or id, a path beginning with `/` or `~/`, a file with a code extension or a command in backticks, naming the form found and rewriting an example. A date, a version, a site name and «e/o» SHALL NOT be refused. A technical question SHALL NOT be refused: it goes back to an agent. `news` SHALL carry no answers: it has one, «I read it».
+
+The fields SHALL be kept with the question they belong to: a `human_ask` rewritten by anybody SHALL drop them. A card already asking SHALL be fillable through `PUT /api/boards/:projectId/tasks/:taskId/ask-fields`, which names the `human_ask` as read, SHALL refuse when the card asks something else, and SHALL NOT move the card, comment on it, wake its agent, answer or approve; who filled it in SHALL be kept (`humanAskBy`). The card and the task's page SHALL draw the answers as the answers of that question, the recommended one first, and an answer that names one of the card's own actions SHALL run it. The instructions an agent delivers with SHALL ask for all of it.
 
 A filled answer is the asker's own pick and nothing else: it SHALL be read from the answers it sent (the one marked), never from the wording of its question. A question without its own answers SHALL offer «Approve» and «Reply» with neither filled.
 
@@ -16,4 +18,4 @@ A filled answer is the asker's own pick and nothing else: it SHALL be read from 
 - **WHEN** the card is drawn
 - **THEN** neither «Approve» nor «Reply» SHALL be filled
 
-> Tests: `server/services/tasks.ask-options.test.ts`, `client/src/components/Board/cardAsk.test.ts`, `tests/e2e/board-asks-with-answers.spec.ts`.
+> Tests: `server/services/tasks.ask-fields.test.ts`, `client/src/components/Board/cardAsk.test.ts`, `tests/e2e/board-asks-with-answers.spec.ts`.

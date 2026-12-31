@@ -313,9 +313,10 @@ ports! {
     fn ask_class_refusal(ask, raw_class, reserved);
     /// `restartAskRefusal(text)`.
     fn restart_ask_refusal(text);
-    /// `unansweredAskRefusal` and `unansweredCommentRefusal` (`tasks/ask-options.ts`).
-    fn unanswered_ask_refusal(ask, ask_class, options, open);
-    fn unanswered_comment_refusal(content, for_person, options, open);
+    /// The rule of a question for a person (`tasks/ask-fields.ts`), on a PATCH, a delivery and a comment's body.
+    fn ask_patch_errors(agent, patch);
+    fn delivery_ask_refusal(body);
+    fn comment_ask_refusal(body);
     fn parse_ask_class(raw);
     fn parse_requires(raw);
     /// `Date.parse(s)` in ms, `null` for NaN.
@@ -326,6 +327,9 @@ ports! {
 
     // ── Board services ──
     fn confirm_card_origin(input);
+    /// `storeCommentAsk` and `writeAskFields` (`tasks/ask-fields.ts`).
+    fn store_comment_ask(task_id, body, by);
+    fn write_ask_fields(task_id, body, by);
     fn absorb_repeated_request(input, opts);
     fn gate_automation_card(input);
     // `card-cure-project.ts`: a fault card is born where its cure is.

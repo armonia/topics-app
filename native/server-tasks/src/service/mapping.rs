@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{json, Value};
 use topics_server_core::step_owners;
 
-use super::ask_options::decode_ask_options;
+use super::ask_fields::fields_of_row;
 use super::asking::{awaiting_answer_for, questions_of};
 use super::core::*;
 use super::deps;
@@ -768,7 +768,7 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
         channel: channel_of(svc, r, b),
         stage: truthy_text(r, "stage"),
         human_ask_class: human_ask.as_ref().and_then(|_| truthy_text(r, "human_ask_class")),
-        human_ask_options: decode_ask_options(text(r, "human_ask_options"), text(r, "human_ask")),
+        ask_fields: fields_of_row(text(r, "human_ask_fields").as_deref(), text(r, "human_ask").as_deref(), b.comments.get(&id)),
         human_ask,
         land_intent: truthy_text(r, "land_intent"),
         land_intent_commit: truthy_text(r, "land_intent_commit"),

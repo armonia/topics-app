@@ -354,11 +354,9 @@ pub(crate) fn review_delivery_gate(
 ) -> Result<Option<Reply>, PortError> {
     // Said before any check runs: a delivery accepted «in the background» and refused after it wakes nobody in time.
     if str_of(body, "status") == Some("review") {
-        let said = |snake: &str, camel: &str| body.get(snake).filter(|v| !v.is_null()).or_else(|| body.get(camel)).cloned().unwrap_or(Value::Null);
-        let unanswered = call.ports.unanswered_ask_refusal(said("human_ask", "humanAsk"), said("human_ask_class", "humanAskClass"), said("human_ask_options", "humanAskOptions"), said("human_ask_open", "humanAskOpen"))?;
+        let unanswered = call.ports.delivery_ask_refusal(body.clone())?;
         if truthy(&unanswered) {
-            let error = format!("human_ask_options: {}", crate::call::string(&unanswered));
-            return Ok(Some(reply(&json!({ "error": error, "code": "ask_without_answers" }), 400)));
+            return Ok(Some(reply(&json!({ "error": unanswered, "code": "ask_incomplete" }), 400)));
         }
     }
     if str_of(body, "status") != Some("review") || call.req.header(crate::delivery::REISSUE_HEADER).is_some() {
@@ -635,7 +633,7 @@ pub(crate) fn patch_global_orchestrator_task(
     if let Some(refusal) = reject_delivery_patch(&body) {
         return Ok(Some(refusal));
     }
-    const ALLOWED: &[&str] = &["status", "priority", "assignee", "text", "description", "summary", "legMs", "stage", "human_ask", "humanAsk", "human_ask_class", "humanAskClass", "human_ask_options", "humanAskOptions", "human_ask_open", "humanAskOpen", "bar", "source", "createdSource", "created_source"];
+    const ALLOWED: &[&str] = &["status", "priority", "assignee", "text", "description", "summary", "legMs", "stage", "human_ask", "humanAsk", "human_ask_class", "humanAskClass", "human_ask_options", "humanAskOptions", "human_ask_short", "humanAskShort", "human_ask_yes", "humanAskYes", "human_ask_kind", "humanAskKind", "human_ask_topic", "humanAskTopic", "bar", "source", "createdSource", "created_source"];
     if let Some(refusal) = reject_unexpected_global_fields(&body, ALLOWED) {
         return Ok(Some(refusal));
     }

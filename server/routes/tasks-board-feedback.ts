@@ -4,7 +4,7 @@
  * unchanged; the two routes stay two handlers so the router keeps asking them
  * at the places they were matched.
  */
-import { unansweredCommentRefusal } from "../services/tasks/ask-options";
+import { commentAskRefusal, storeCommentAsk, writeAskFields } from "../services/tasks/ask-fields";
 import { refuseArchived } from "./tasks-archived";
 import { isLandedWork, pressedADeadQuickReply } from "../../shared/board";
 import { landedOnMain } from "./tasks-ci-phase";
@@ -435,6 +435,20 @@ export function createBoardFeedbackRoutes(deps: BoardFeedbackRouteDeps) {
       } catch (e) { return fail(e); }
     }
 
+    // How an open question is said, filled in without moving the card, commenting on it or waking its agent.
+    const bAsk = matchRoute(pathname, "/api/boards/:projectId/tasks/:taskId/ask-fields");
+    if (bAsk && method === "PUT") {
+      try {
+        const body = await readJSON(req);
+        if (!svc.get(bAsk.taskId, { projectId: bAsk.projectId })) return json({ error: "task not found" }, 404);
+        const written = writeAskFields(ctx.db, bAsk.taskId, body, signer === PERSON_SIGNER ? "user" : "agent");
+        if (!written.ok) return json({ error: written.error, code: written.code }, written.status);
+        const task = svc.get(bAsk.taskId, { projectId: bAsk.projectId })?.task;
+        broadcastToAll({ type: "task:updated", projectId: bAsk.projectId, task });
+        return json(task);
+      } catch (e) { return fail(e); }
+    }
+
     const bComments = matchRoute(pathname, "/api/boards/:projectId/tasks/:taskId/comments");
     if (bComments && method === "POST") {
       const body = (await readJSON(req)) as any;
@@ -468,8 +482,8 @@ export function createBoardFeedbackRoutes(deps: BoardFeedbackRouteDeps) {
           if (!sightOkWanted && got?.task.status === "review") sightOkWanted = "plain yes";
         }
         // An agent that comes through the board's door is held to the same rule as one in its own session.
-        const unanswered = commentAuthor !== PERSON_SIGNER ? unansweredCommentRefusal(body?.content, body?.forPerson, body?.options, body?.openQuestion) : null;
-        if (unanswered) return json({ error: unanswered, code: "ask_without_answers" }, 400);
+        const incomplete = commentAuthor !== PERSON_SIGNER ? commentAskRefusal(body) : null;
+        if (incomplete) return json({ error: incomplete, code: "ask_incomplete" }, 400);
         const comment = svc.addComment({
           taskId: bComments.taskId, author: commentAuthor, content: body?.content,
           mentions: Array.isArray(body?.mentions) ? body.mentions : undefined,
@@ -488,6 +502,7 @@ export function createBoardFeedbackRoutes(deps: BoardFeedbackRouteDeps) {
           // must read them (`forPerson`) or it asks with options.
           agentNote: commentAuthor !== PERSON_SIGNER && body?.forPerson !== true,
         });
+        if (commentAuthor !== PERSON_SIGNER) storeCommentAsk(ctx.db, bComments.taskId, body, commentAuthor);
         const task = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
         broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task });
         // `quiet` = the comment is an ANNOTATION, not a delivery to the agent.

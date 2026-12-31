@@ -34,6 +34,7 @@ import {
   normalizeOptions,
 } from "../services/open-questions";
 import { parsePersonAskClass, USER_ASK_REFUSAL } from "../../shared/ask-class";
+import { MAX_ASK_SHORT_CHARS, sentenceRefusal } from "../services/tasks/ask-fields";
 import {
   isGlobalOrchestratorSession,
   isGlobalOrchestratorTopic,
@@ -120,6 +121,9 @@ export function createGoalsRouter(ctx: AppContext): RouteHandler {
         const body = await readJSON(req);
         const question = typeof body?.question === "string" ? body.question.trim() : "";
         if (!question) return errorResponse(400, "question required");
+        // The rule of every question for a person (`ask-fields.ts`): here the question itself is the one sentence.
+        const unreadable = sentenceRefusal(question, MAX_ASK_SHORT_CHARS);
+        if (unreadable) return errorResponse(400, `question: ${unreadable} The rest goes in the options' descriptions.`);
         const askClass = parsePersonAskClass(body?.class);
         if (!askClass) return errorResponse(400, USER_ASK_REFUSAL);
         const options = normalizeOptions(body?.options);

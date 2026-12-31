@@ -680,8 +680,17 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         let class = class.or_else(|| server_wrote.then(|| "system".to_string())).filter(|_| has_ask(&human_ask));
         sets.put("human_ask_class", sql_text(class));
         sets.put("human_ask_by", sql_text(agent_wrote.then_some("agent")));
-        if let Some(kept) = crate::service::ask_options::write_ask_options(&patch.human_ask_options, row.get("human_ask_options").is_some_and(|v| !v.is_null()), human_ask.as_deref()) {
-            sets.put("human_ask_options", sql_text(kept));
+        let value = |p: &Patch<String>| match p { Patch::Set(v) => Value::from(v.as_str()), _ => Value::Null };
+        let sent = crate::service::ask_fields::Sent {
+            options: match &patch.human_ask_options { Patch::Set(v) => Value::from(v.clone()), _ => Value::Null },
+            short: value(&patch.human_ask_short),
+            yes: value(&patch.human_ask_yes),
+            kind: value(&patch.human_ask_kind),
+            topic: value(&patch.human_ask_topic),
+        };
+        let kept = row.get("human_ask_fields").and_then(Value::as_str);
+        if let Some(next) = crate::service::ask_fields::next_ask_fields(kept, human_ask.as_deref(), &sent, actor) {
+            sets.put("human_ask_fields", sql_text(next));
         }
     } else if row.get("human_ask").is_some_and(|v| !v.is_null()) && to.is_some_and(|t| t != "review" && t != "done") {
         sets.null("human_ask");
