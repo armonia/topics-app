@@ -66,10 +66,6 @@ impl Assets {
         if !tokio::fs::metadata(&file).await.is_ok_and(|m| m.is_file()) {
             return None;
         }
-        // Bun compresses a JSON answer toward a remote caller on its own terms.
-        if path.ends_with(".json") && headers.contains_key(header::ACCEPT_ENCODING) {
-            return None;
-        }
         let accepted = headers.get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok()).unwrap_or("");
         let mut body = None;
         let mut encoding = None;
@@ -292,6 +288,20 @@ mod tests {
         std::fs::write(dir.join("index.html"), r#"<head><script src="/assets/index-b.js"></script>"#).unwrap();
         let shell = Assets::new(dir.clone(), 3333).shell(&HeaderMap::new(), false).await.unwrap();
         assert_eq!(shell.headers().get("x-bundle-rev").unwrap(), "/assets/index-b.js");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Every browser sends `Accept-Encoding`: the changelog and the manifest were a 404.
+    #[tokio::test]
+    async fn a_json_of_the_bundle_is_served_to_a_browser() {
+        let dir = std::env::temp_dir().join(format!("root-json-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("changelog.json"), "[]").unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("gzip, deflate, br"));
+        let answer = Assets::new(dir.clone(), 3333).answer(&Method::GET, "/changelog.json", None, &headers).await.unwrap();
+        assert_eq!(answer.headers().get("content-type").unwrap(), "application/json; charset=utf-8");
+        assert_eq!(answer.headers().get("cache-control").unwrap(), "no-cache");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
