@@ -398,7 +398,8 @@ is a Topics chat that the channels service creates and writes to.
 
 ## Entering a public leaderboard
 
-Checked on 2026-12-30. **Topics cannot be entered today.**
+Checked on 2026-12-30 and 31. **Terminal-Bench cannot be entered today; SWE-bench
+Lite and Full can, by pull request.**
 
 - Terminal-Bench 2.0: the submission repository says `SUBMISSIONS CLOSED`
   ([README](https://huggingface.co/datasets/harborframework/terminal-bench-2-leaderboard)).
@@ -409,7 +410,33 @@ Checked on 2026-12-30. **Topics cannot be entered today.**
   only floats, for later, supported non-custom agents.
 - SWE-bench Verified accepts only entries with a public paper or report and an
   author at an academic institution or established lab; Lite and Full are open to
-  everyone ([registry](https://github.com/SWE-bench/experiments)).
+  everyone ([registry](https://github.com/SWE-bench/experiments)). The newest
+  folder under `evaluation/lite/` is dated 2025-09-11, the newest under
+  `evaluation/test/` (Full) 2025-12-19.
+
+### Entering SWE-bench Lite or Full
+
+From the registry's README; none of these steps has been run here.
+
+1. Write a SWE-bench runner for Topics: `bench/terminal-bench/` has none. One
+   submitted patch per task, no web lookup of the solutions, no use of the test
+   names or hints.
+2. Grade the patches with the SWE-bench harness (Docker, or `sb-cli`).
+3. Publish a **public** repository with `submission.yaml`, a `README.md` and one
+   folder per task (`report.json`, `patch.diff`, trajectory). The trajectory must
+   be written while the task runs; a task with no folder counts as failed.
+4. From a clone of the registry: `uv sync`, then
+   `uv run experiments check <repo> --split lite --entry evaluation/lite/<YYYYMMDD_name>`
+   (`--split test` and `evaluation/test/` for Full).
+5. Push the repository with the `_stats/` the check writes, then open a pull
+   request to the registry with the entry folder.
+
+Plan cost, a transposition and not a measure (no SWE-bench task has been run
+here): at the terminal-bench ceiling below, 19 weekly points over 68 trials, one
+attempt per task comes to **about 85% of one account's weekly quota for Lite
+(300 tasks) and about 640% for Full (2294 tasks)**, more than six weeks.
+
+### Terminal-Bench
 
 What can be done without anyone's approval: run 4.1 ourselves and publish the
 numbers, or `harbor upload` the job (private by default). The documented command
