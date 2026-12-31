@@ -178,6 +178,31 @@ async fn the_store_reads_the_persons_words_and_dates_off_the_database() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// @covers CHAT-QUEUE-10
+#[tokio::test]
+async fn a_message_still_in_line_is_not_history_until_it_is_the_one_being_sent() {
+    let dir = std::env::temp_dir().join(format!("topics-waiting-history-{}", std::process::id()));
+    let options = OpenOptions { data_dir: dir.clone(), migrations: MigrationSource::Embedded, retired: false, fenced: false };
+    let database = Database::open(&options, &SystemEnv).expect("database");
+    let insert = "INSERT INTO messages (id, session_key, role, content, timestamp, sort_order, parent_id, branch_index) VALUES (?1, 's', ?2, ?3, ?4, ?5, ?6, 0)";
+    for (i, (role, content)) in [("user", "before"), ("assistant", "noted"), ("user", "held"), ("user", "asked")].into_iter().enumerate() {
+        let parent = (i > 0).then(|| format!("m{}", i - 1));
+        database.connection().execute(insert, (format!("m{i}"), role, content, minute(i), i as i64, parent)).expect("row");
+    }
+    let wait = "INSERT INTO waiting_messages (session_key, message_key, id, text, sender, body, row_id) VALUES ('s', ?1, ?1, '', '{}', '{}', ?1)";
+    for row in ["m2", "m3"] {
+        database.connection().execute(wait, [row]).expect("in line");
+    }
+    let path = database.opened().path.clone();
+    let threads = Threads(topics_server_core::Db::new(Some(path), Vec::new()));
+    let read: Vec<Value> = threads.load_active_thread("s").expect("rows").iter().map(|m| m["content"].clone()).collect();
+    assert_eq!(read, ["before", "noted", "asked"]);
+    let words = threads.person_words("s").expect("rows");
+    assert_eq!(words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), ["before", "asked"]);
+    drop(database);
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// The row of `the envelope is opened whatever the words open like` in `compaction-recovers-user-words.test.ts`.
 #[test]
 fn a_marked_person_whose_words_open_like_an_errand_is_quoted_without_the_recent_chat() {
