@@ -86,7 +86,7 @@ impl SwitchServer for Live {
     /// Runs on the TARGET die with its restart, so they are waited for like local
     /// turns; a launch still on its way to any machine has no run id in the
     /// database yet, so it is waited for too.
-    fn still_working(&self) -> Vec<Work> {
+    fn still_working(&self) -> Result<Vec<Work>, String> {
         let mut seen = HashSet::new();
         let mut work: Vec<Work> = self
             .dispatcher
@@ -105,13 +105,10 @@ impl SwitchServer for Live {
                 .map(|turn| Work { session_key: turn.session_key, ..Work::default() }),
         );
         let runs = self.app.ctx.db.read_blocking(|db| Ok(in_flight_runs(db))).map_err(|e| e.to_string()).and_then(|r| r);
-        match runs {
-            Ok(runs) => work.extend(
-                runs.into_iter().map(|(run, job)| Work { task_id: None, scheduled_job_id: Some(job), session_key: format!("scheduled-run:{run}") }),
-            ),
-            Err(error) => eprintln!("[primary] the scheduled runs in flight could not be read: {error}"),
-        }
-        work
+        // A run left out would be started again by the new primary: nothing moves unread.
+        let runs = runs.map_err(|error| format!("the scheduled runs in flight could not be read: {error}"))?;
+        work.extend(runs.into_iter().map(|(run, job)| Work { task_id: None, scheduled_job_id: Some(job), session_key: format!("scheduled-run:{run}") }));
+        Ok(work)
     }
 
     async fn park(&self, work: &Work, note: &str) -> Result<(), String> {
