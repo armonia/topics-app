@@ -33,12 +33,12 @@ export function useAsked(here: readonly string[]): { n: number; first: string | 
   return { n: open + blocking, first: chats[0] };
 }
 
-/** Cards as the board counts them: the ones that wait for the person when there are any, else all the open ones. */
+/** The open cards, all of them, so a parent's number is the sum of the ones under it. The words say how many wait for the person. */
 export function cardsSegment(tr: ReturnType<typeof useT>, cards: readonly BoardTask[]): Omit<RowSegment, 'testId'> {
   const review = cards.filter((c) => taskCardPhase(c) === 'review').length;
   const all = cards.length === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards.length });
   return {
-    id: 'cards', icon: Kanban, n: review || cards.length, urgent: review > 0,
+    id: 'cards', icon: Kanban, n: cards.length, urgent: review > 0,
     working: cards.some((c) => taskCardPhase(c) === 'working'),
     label: review > 0 ? `${tr('rowState.cardsWait', { n: review })} · ${all}` : all,
   };
@@ -98,8 +98,8 @@ export function useChatCounts({ topicId, here, state, subagents, cards, pages, s
   if (cards) out.push({ ...cardsSegment(tr, cards.cards), onPress: cards.onToggle, expanded: cards.open, testId: 'topic-cards-chip' });
   if (pages) {
     out.push({
-      id: 'pages', icon: Globe, n: pages.pages.length, onPress: pages.onToggle, expanded: pages.open, testId: 'topic-pages-chip',
-      label: pages.pages.length === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: pages.pages.length }),
+      id: 'pages', icon: Globe, n: pages.total, onPress: pages.onToggle, expanded: pages.open, testId: 'topic-pages-chip',
+      label: pages.total === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: pages.total }),
     });
   }
   const up = serversSegment(tr, servers);

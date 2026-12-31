@@ -187,7 +187,11 @@ test("the board on the row of a project that is in the main window", async ({ co
   expect(made.ok(), await made.text()).toBe(true);
   const task = (await made.json()) as { id: string };
   try {
-    const { main, torn } = await askProjectFromTorn(context, (page) => page.getByTestId("project-board-studio").click());
+    const { main, torn } = await askProjectFromTorn(context, async (page) => {
+      // With a mouse the row's circle takes the place of its last pill: the board is in the menu.
+      await page.getByTestId("project-toggle-studio").click({ button: "right" });
+      await page.getByTestId("project-open-board").click();
+    });
     expect((await calls(torn, "window_show_pane"))[0]).toMatchObject({ data: { type: "kanban" } });
     await expect(studioWindow(main).locator('[data-pane-id^="kanban"][data-active="true"], [data-pane-id*="kanban"][data-active="true"]').first()).toBeVisible({ timeout: 15_000 });
   } finally {
