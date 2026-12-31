@@ -86,6 +86,10 @@ impl Engine {
                 }
             }
             let Ok(delegated) = self.delegated_of(&task) else {
+                // A revoked card keeps saying so: why it cannot start is already written.
+                if text(&task, "dispatchError") == Some("delegated_capability_revoked") {
+                    continue;
+                }
                 // Fail closed even if the chip cannot be written.
                 if let Ok(updated) = self.ports.set_dispatch_state(json!({ "taskId": id, "state": null, "error": "delegated_capability_invalid" })) {
                     self.emit(&updated);

@@ -304,7 +304,8 @@ impl IntakePort for Ports {
     }
 
     fn resolve_project_ref(&self, arg: &str) -> Option<String> {
-        around::resolve_ref(self, arg, true)
+        // From a paired device, only a folder inside a known project.
+        around::resolve_ref(self, arg, true).filter(|dir| self.device.is_none() || self.agent_auth_ok() || crate::wire::files::device_may_name(&self.app, dir))
     }
 
     fn workspace_projects(&self) -> Vec<String> {
