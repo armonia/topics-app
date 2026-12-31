@@ -15,9 +15,9 @@
  *  - device: la shell e i suoi processi WKWebView (da perf_metrics Tauri, footprint)
  *  - server: il lato server e i sidecar (da fleet, footprint o rss con label)
  *  - scripts: il lavoro lanciato dagli agenti (da fleet.scriptsMB, terzo asse)
- * La somma di tutti e tre e' il "totale Topics": il numero in barra conta ogni
- * processo, comandi degli agenti compresi. L'asse `scripts` esiste per dire nel
- * dettaglio quanto e' Topics e quanto sono gli agenti (decisione del 31/12/2026).
+ * The "Topics total" is the sum of all three: the number in the bar counts every
+ * process, the agents' commands included. The `scripts` axis is there to say in
+ * the detail how much is Topics and how much is the agents (decision, 31/12/2026).
  *
  * `null` NON E' ZERO, ed e' la regola che regge tutto il resto: una meta' non
  * misurata non vale zero, vale "non lo so". Se nessuna delle due e' misurata il
@@ -27,9 +27,9 @@
  * SMORZAMENTO:
  * Un agente che lancia `pnpm install` puo' far oscillare il totale di 700 MB in
  * 20 secondi. Si applica un EMA (Exponential Moving Average) con alpha=0.25
- * agli assi server e scripts (quelli volatili), ciascuno per conto suo: l'EMA e'
- * lineare, quindi la somma dei due e' quella del lato server smorzato insieme, e
- * le righe del dettaglio tornano col totale. Il device si mostra al valore attuale.
+ * to the server and scripts axes (the volatile ones), each on its own: the EMA
+ * is linear, so their sum equals smoothing the two together, and the detail rows
+ * add up to the total. The device is shown at its current value.
  *
  * SUL TELEFONO:
  * il lato dispositivo e' `null` (nessuna shell nativa, il browser non espone i
@@ -61,7 +61,7 @@ export interface TopicsUsageInput {
   serverCpu: number | null;
   scriptsMB: number;
   scriptsProcessCount: number;
-  /** CPU dei comandi degli agenti, stessa scala 0-100 di `serverCpu`. */
+  /** CPU of the agents' commands, on the same 0-100 scale as `serverCpu`. */
   scriptsCpu: number;
   /** Identita' del campione (es. `status.timestamp`). Serve allo smorzamento:
    *  l'EMA avanza solo su un campione NUOVO, cosi' due superfici che leggono lo
@@ -91,16 +91,16 @@ export interface TopicsFootprint {
    *  'rss' = stima alta (conta pagine condivise piu' volte),
    *  'mixed' = copertura parziale. */
   serverMetric: ServerMemMetric;
-  /** Memoria del lavoro lanciato dagli agenti (terzo asse, dentro il totale).
-   *  es. npm install, build, test avviati dall'agente. */
+  /** Memory of what the agents launched (third axis, inside the total),
+   *  e.g. an install, a build or a test run started by an agent. */
   scriptsMB: number;
   scriptsProcessCount: number;
-  /** Totale Topics (device + server + scripts). `null` quando nessuna delle due meta' e'
-   *  misurata: non e' zero, e' "non lo so". */
+  /** Topics total (device + server + scripts). `null` when neither half is
+   *  measured: that is not zero, it is "unknown". */
   totalMB: number | null;
-  /** Processi coperti dal totale (dispositivo + server + comandi). */
+  /** Processes the total covers (device + server + commands). */
   totalProcessCount: number;
-  /** Totale CPU (device + server + scripts) sulla stessa scala 0-100. `null` come sopra. */
+  /** Total CPU (device + server + scripts), same 0-100 scale. `null` as above. */
   totalCpu: number | null;
   /** Il totale di memoria copre una meta' sola (o la sola shell): va detto. */
   memPartial: boolean;
@@ -135,7 +135,7 @@ function somma(a: number | null, b: number | null): number | null {
   return (a ?? 0) + (b ?? 0);
 }
 
-/** Un passo dell'EMA; il primo campione vale se stesso. */
+/** One EMA step; the first sample stands for itself. */
 function smooth(previous: number | null, sample: number): number {
   return previous === null ? sample : EMA_ALPHA * sample + (1 - EMA_ALPHA) * previous;
 }
@@ -150,7 +150,7 @@ export function computeTopicsFootprint(input: TopicsUsageInput): TopicsFootprint
     scriptsMB, scriptsProcessCount, scriptsCpu, sampleKey,
   } = input;
 
-  // Smorzamento EMA sul lato server e sui comandi (quelli che oscillano). Una lettura mancante
+  // EMA smoothing of the server side and of the commands (the ones that swing). Una lettura mancante
   // non entra nell'EMA: smorzare contro zero farebbe scendere il valore come se
   // il server si fosse alleggerito, mentre e' solo il campione a mancare.
   const newSample = sampleKey === undefined || sampleKey !== _lastSampleKey;

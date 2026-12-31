@@ -137,8 +137,8 @@ export interface SystemStatus {
        *  tiene il bridge in tutto, questo quanto ne tiene ciascuna sessione.
        *  `cpuPercent: null` = non ancora misurata, che non è zero. */
       sessions: FleetSessionRow[];
-      /** Memoria dei processi-script (lavoro degli agenti): fuori da `memoryMB`,
-       *  la UI la somma nel totale e la mostra anche da sola. */
+      /** Memory of the script processes (the agents' work): outside `memoryMB`,
+       *  the UI adds it to the total and also shows it alone. */
       scriptsMB: number;
       scriptsProcessCount: number;
       scriptsCpuPercent: number;
