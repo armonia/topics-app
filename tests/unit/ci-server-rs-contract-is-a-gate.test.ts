@@ -39,7 +39,7 @@ test("the slow message files run in one round with Bun, the one where Rust serve
 test("the merge queue runs the two contracts when server/ or shared/ changed, and builds no other system", () => {
   const job = (name: string) => WORKFLOW.split(/^ {2}(?=[a-z0-9-]+:$)/m).find((part) => part.startsWith(`${name}:`)) ?? "";
   expect(WORKFLOW).toContain("merge_group:\n    types: [checks_requested]");
-  expect(job("scope")).toContain("grep -qE '^(server|shared)/'");
+  expect(job("scope")).toContain("grep -qE '^(server|runtime|shared)/'");
   expect(job("contract")).toContain("needs.scope.outputs.contract != 'false'");
   expect(job("contract")).toContain("part: [with-bun, without-bun]");
   expect(job("build")).toContain("if: github.event_name != 'merge_group'");
