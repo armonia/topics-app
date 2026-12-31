@@ -499,6 +499,7 @@ fn appended(port: &FakePort) -> Vec<Value> {
     port.recorded().iter().filter(|e| e[0] == "append").map(|e| e[1]["content"].clone()).collect()
 }
 
+/// @covers CHAT-QUEUE-10
 #[test]
 fn a_persons_turn_carries_what_the_pause_holds_once() {
     let shelf = std::sync::Arc::new(Shelf::default());
@@ -527,6 +528,7 @@ fn a_persons_turn_carries_what_the_pause_holds_once() {
     assert_eq!(next.turn_user_content, "and now?");
 }
 
+/// @covers CHAT-QUEUE-10
 #[test]
 fn a_held_message_survives_a_restart() {
     let shelf = std::sync::Arc::new(Shelf::default());
@@ -542,6 +544,7 @@ fn a_held_message_survives_a_restart() {
     assert_eq!(appended(&port), [json!(ASKED)]);
 }
 
+/// @covers CHAT-QUEUE-10
 #[test]
 fn a_held_message_sent_again_into_the_pause_is_still_one_row() {
     let shelf = std::sync::Arc::new(Shelf::default());
