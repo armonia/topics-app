@@ -25,6 +25,7 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { openProfileMenu } from "./helpers/open-perf-panel";
 import { openOrganizationPage, openOwnProfile, openSettingsFromMenu } from "./helpers/user-menu";
+import { openDeviceMenu, pickInDeviceMenu } from "./helpers/device-menu";
 
 hermetic(test);
 
@@ -198,15 +199,19 @@ test.describe("i dispositivi si gestiscono dove si vedono", () => {
     const rows = level.getByTestId("device-row");
     await expect(rows).toHaveCount(2, { timeout: 10_000 });
 
-    // The computer has neither pencil nor bin.
-    await expect(rows.first().getByTestId("device-rename")).toHaveCount(0);
+    // The computer has neither menu nor bin.
+    await expect(rows.first().getByTestId("device-more")).toHaveCount(0);
     await expect(rows.first().getByTestId("device-revoke")).toHaveCount(0);
     // One person: no «whose is it».
-    await expect(level.getByTestId("device-whose")).toHaveCount(0);
-
     const phone = rows.nth(1);
+    const menu = await openDeviceMenu(phone);
+    await expect(menu.getByRole("menuitem", { name: "Rinomina" })).toBeVisible();
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+
     // Escape cancels the rename and leaves the page there.
-    await phone.getByTestId("device-rename").click();
+    await pickInDeviceMenu(phone, "Rinomina");
     const field = level.getByTestId("device-rename-field");
     await expect(field).toBeFocused();
     await field.fill("Nome che non resta");
@@ -216,7 +221,7 @@ test.describe("i dispositivi si gestiscono dove si vedono", () => {
     await expect(phone.getByTestId("device-name")).toHaveText("Telefono di prova");
 
     // Enter saves.
-    await phone.getByTestId("device-rename").click();
+    await pickInDeviceMenu(phone, "Rinomina");
     await level.getByTestId("device-rename-field").fill("Telefono di Anna");
     await page.keyboard.press("Enter");
     await expect(level.getByTestId("device-name")).toHaveText("Telefono di Anna", { timeout: 10_000 });
@@ -227,8 +232,7 @@ test.describe("i dispositivi si gestiscono dove si vedono", () => {
     await openSettingsFromMenu(page, "appearance");
     level = await openSettingsFromMenu(page, "devices");
     await expect(level.getByTestId("device-owner")).toContainText("Proprietario", { timeout: 10_000 });
-    await level.getByTestId("device-whose").click();
-    await page.getByRole("option", { name: "Collega" }).click();
+    await pickInDeviceMenu(level.getByTestId("device-row").nth(1), "Collega");
     await expect(level.getByTestId("device-owner")).toContainText("Collega", { timeout: 10_000 });
     expect(calls).toContainEqual({ method: "PATCH", body: { personId: "p-2" } });
 
@@ -271,7 +275,8 @@ test.describe("i dispositivi si gestiscono dove si vedono", () => {
     await expect(failed).toHaveCount(0, { timeout: 10_000 });
     const away = level.getByTestId("device-row").nth(1);
     await expect(away.getByTestId("device-name")).toHaveText("Telefono lontano");
-    await expect(away.getByTestId("device-seen")).toHaveText("visto 3 h fa · da 192.168.1.4");
+    await expect(away.getByTestId("device-seen")).toHaveText("da 192.168.1.4");
+    await expect(away.getByTestId("device-when")).toHaveText("3 h fa");
 
     await level.getByTestId("devices-revoked-level").click();
     const revoked = level.getByTestId("devices-revoked").getByTestId("device-revoked-row");
@@ -413,17 +418,18 @@ test.describe("sul telefono il menu del titolo è il menu utente", () => {
 
     // Rename and revoke from the Devices page, with no target under 44px (USERMENU-07).
     const level = await openSettingsFromMenu(page, "devices");
-    await expect(level.getByTestId("device-rename")).toBeVisible({ timeout: 10_000 });
+    const mine = level.getByTestId("device-row").nth(1);
+    await expect(mine.getByTestId("device-more")).toBeVisible({ timeout: 10_000 });
     const small = await level.evaluate((el) => Array.from(
       el.querySelectorAll<HTMLElement>('button, input, [role="spinbutton"], [role="radio"], [role="combobox"]'),
     ).filter((b) => b.getBoundingClientRect().height > 0 && b.getBoundingClientRect().height < 44)
       .map((b) => `${b.getAttribute("data-testid") ?? b.getAttribute("aria-label") ?? b.textContent}: ${Math.round(b.getBoundingClientRect().height)}`));
     expect(small).toEqual([]);
-    await level.getByTestId("device-rename").click();
+    await pickInDeviceMenu(mine, "Rinomina");
     await level.getByTestId("device-rename-field").fill("Telefono rinominato");
     await page.keyboard.press("Enter");
     await expect(level.getByTestId("device-row").getByText("Telefono rinominato")).toBeVisible({ timeout: 10_000 });
-    await level.getByTestId("device-revoke").click();
+    await pickInDeviceMenu(mine, "Revoca");
     await level.getByTestId("device-revoke-confirm").click();
     await expect(level.getByTestId("device-row")).toHaveCount(1, { timeout: 10_000 });
     expect(calls.map((c) => c.method)).toEqual(["PATCH", "DELETE"]);

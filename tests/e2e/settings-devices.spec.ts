@@ -9,6 +9,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { pickInDeviceMenu } from "./helpers/device-menu";
 import { goToApp } from "./helpers";
 import { json, measureSection, openPlace, WIDTHS } from "./helpers/settings-section";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
@@ -90,8 +91,7 @@ test("SETPAGE-11a: rename, move, revoke with the question, and the revoked keep 
   const phone = row(page, "iPhone");
   await expect(phone.getByTestId("device-seen")).toContainText("192.168.1.4");
 
-  await phone.getByTestId("device-more").getByRole("button").click();
-  await page.getByRole("menuitem", { name: "Rinomina" }).click();
+  await pickInDeviceMenu(phone, "Rinomina");
   const field = page.getByTestId("device-rename-field");
   await field.fill("Telefono di Anna Prova");
   await field.press("Enter");
@@ -126,8 +126,7 @@ test("SETPAGE-11e: on a phone Revoke is in the row's menu, and asks the same way
   // State and menu stand on the line of the name, not under it.
   const [name, more] = await Promise.all([phone.getByTestId("device-name").boundingBox(), phone.getByTestId("device-more").boundingBox()]);
   expect(more!.y).toBeLessThan(name!.y + name!.height);
-  await phone.getByTestId("device-more").getByRole("button").click();
-  await page.getByRole("menuitem", { name: "Revoca" }).click();
+  await pickInDeviceMenu(phone, "Revoca");
   await expect(page.getByTestId("device-revoke-cancel")).toBeFocused();
   await page.getByTestId("device-revoke-confirm").click();
   await expect.poll(() => state.devices[0]!.revokedAt).not.toBeNull();

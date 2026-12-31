@@ -205,7 +205,7 @@ const MOVED: ReadonlyArray<{ was: string; press: readonly string[]; search: [str
   { was: "friends", press: ["account-identity"], search: ["amici", "friends"], palette: ["Amici", "friends"], there: "settings-friend-p2" },
   { was: "organizations", press: ["account-identity"], search: ["organizzazioni", "organizations"], palette: ["Organizzazioni", "organizations"], there: "settings-org-o1" },
   { was: "live terminals", press: ["menu-system-status", "settings-system-jump-terminals"], search: ["terminali", "terminals"], palette: ["", ""], there: "settings-terminals" },
-  { was: "devices", press: ["topics-menu-settings-row", "settings-nav-devices"], search: ["dispositivi", "devices"], palette: ["Macchine", "home-machines"], there: "settings-this-device" },
+  { was: "devices", press: ["topics-menu-settings-row", "settings-nav-devices"], search: ["dispositivi", "devices"], palette: ["Macchine", "machines"], there: "settings-this-device" },
   { was: "agents and jobs", press: ["menu-system-status", "settings-system-jump-agentsJobs"], search: ["lavori", "agentsJobs"], palette: ["", ""], there: "agents-jobs-filter" },
   { was: "signing in", press: ["account-identity"], search: ["accedi", "profileCard"], palette: ["", ""], there: "account-email" },
   { was: "restart and news", press: ["menu-version"], search: ["riavvia", "restart"], palette: ["", ""], there: "settings-changelog-all" },
