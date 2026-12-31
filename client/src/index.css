@@ -2821,14 +2821,15 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   .row-card:has(> .row-counts) > .row-actions button { width: 20px; left: calc(6px + var(--lane)); position: relative; }
   .row-card > [data-worktree-chip] { transition: opacity 100ms ease; }
   .row-card:is(:hover, :focus-visible, :has(:focus-visible), :has(> .row-actions[data-pending="true"])) {
-    &:has(> .row-counts):has(> .row-actions):not(:has(.state-sign)) > :is(.row-words, .row-room) { mask-image: linear-gradient(to left, transparent 14px, #000 24px); }
+    &:has(> .row-counts):has(> .row-actions):not(:has(.state-sign)) > :is(.row-words, .row-room) { --cut: linear-gradient(to left, transparent 14px, #000 24px); mask-image: var(--cut); }
     /* No pills and the coloured number at the very end (`--number`, measured when the row is pointed at: AppSidebar): the circle is
-     * before it, and of the two lines only the number is left there. Never with CSS anchors: WebKit crashed on them. */
+     * before it, and of the two lines only the number is left there. Never with CSS anchors: WebKit crashed on them.
+     * `--cut`: the build writes a mask four times, a variable once. */
     &[data-number-last] {
       > .row-actions { right: var(--number); }
-      > :is(.row-words, .row-room) { mask: linear-gradient(to left, transparent var(--fade), #000 calc(var(--fade) + 8px)), linear-gradient(#000 0 0) top right / calc(var(--number) - 5px) 20px no-repeat; }
+      > :is(.row-words, .row-room) { --cut: linear-gradient(to left, transparent var(--fade), #000 calc(var(--fade) + 8px)), linear-gradient(#000 0 0) top right / calc(var(--number) - 5px) 20px no-repeat; mask: var(--cut); }
     }
-    &:has(> .row-add):not(:has(.state-sign)) > .row-room { mask-image: linear-gradient(to left, transparent calc(40px - var(--lane)), #000 calc(48px - var(--lane))); }
+    &:has(> .row-add):not(:has(.state-sign)) > .row-room { --cut: linear-gradient(to left, transparent calc(40px - var(--lane)), #000 calc(48px - var(--lane))); mask-image: var(--cut); }
     &:has(> .row-actions) > .row-room > .row-trail, &:has(> .row-actions) > [data-worktree-chip]:not(:has(~ .row-counts)),
     &:has(> .row-counts):has(> .row-actions) .state-sign[data-state="working"] { opacity: 0; }
     > .row-add { opacity: 1; pointer-events: auto; }
