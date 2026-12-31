@@ -178,7 +178,10 @@ mod tests {
              INSERT INTO waiting_messages VALUES ('s', 'c'), ('s', 'd');",
         )
         .expect("schema");
-        let said: Vec<String> = active_branch(&db, "s").expect("rows").into_iter().map(|t| t.content).collect();
-        assert_eq!(said, ["before", "noted"]);
+        let said = || active_branch(&db, "s").expect("rows").into_iter().map(|t| t.content).collect::<Vec<_>>();
+        assert_eq!(said(), ["before", "noted"]);
+        // Delivered, it is history; the newest row is the message being sent.
+        db.execute("DELETE FROM waiting_messages WHERE row_id = 'c'", []).expect("delivered");
+        assert_eq!(said(), ["before", "noted", "held"]);
     }
 }
