@@ -1,5 +1,5 @@
 /**
- * orbit-program: one program of ORBIT. What Topics reads there (on its own)
+ * orbit-program: one program of VERDEA. What Topics reads there (on its own)
  * and what it writes (only after the named person confirms, said once in that section), the flows that
  * use it and the steps done inside it, the open cards that go through it, and
  * on the side how it is connected, the controls to test, connect and

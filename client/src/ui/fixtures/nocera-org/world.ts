@@ -1,5 +1,5 @@
 /**
- * The Consorzio di Bonifica Integrale Comprensorio Sarno as a world: the data
+ * The Consorzio di Bonifica di Pontesempio as a world: the data
  * of this folder assembled in the shape the screens of
  * `client/src/ui-gallery/orbit/` read (`../world-types.ts`), plus the words,
  * ids and samples that belong to the Consorzio and not to the screens. Same
@@ -7,7 +7,7 @@
  * `setWorld()` before it imports the app.
  *
  * Words of the Consorzio that are facts (the figures, the laws, the comuni)
- * come from the public sources named in `organization.ts`; what is an example
+ * are the invented ones of `organization.ts`; what is an example
  * (people, amounts, dates of the cases) is marked as such where it is written.
  */
 import type { OrgWords } from '../../copy/org-words';
@@ -27,21 +27,21 @@ import { NOCERA_PROGRAMS } from './programs';
 import { NOCERA_STEP_DATA } from './step-data';
 
 export const NOCERA_WORDS: OrgWords = {
-  name: 'Consorzio di Nocera', // allow-italian: fixture data, shown as written
-  articled: { the: 'il Consorzio di Nocera', of: 'del Consorzio di Nocera', from: 'dal Consorzio di Nocera', for: 'per il Consorzio di Nocera', inAll: 'in tutto il Consorzio' }, // allow-italian: fixture data, shown as written
-  legalName: 'Consorzio di Bonifica Integrale Comprensorio Sarno', // allow-italian: fixture data, shown as written
+  name: 'Consorzio di Pontesempio', // allow-italian: fixture data, shown as written
+  articled: { the: 'il Consorzio di Pontesempio', of: 'del Consorzio di Pontesempio', from: 'dal Consorzio di Pontesempio', for: 'per il Consorzio di Pontesempio', inAll: 'in tutto il Consorzio' }, // allow-italian: fixture data, shown as written
+  legalName: 'Consorzio di Bonifica di Pontesempio', // allow-italian: fixture data, shown as written
   slug: 'consorzio', // allow-italian: file name prefix, shown as written
   refPrefix: 'CONS',
-  registryName: 'Halley',
+  registryName: 'ContaPro',
   it: {
     townsLabel: 'Comuni del comprensorio', // allow-italian: fixture data, shown as written
-    townsAbout: "I comuni del comprensorio Alto e Basso, dal Libro dell'anno 2025", // allow-italian: fixture data, shown as written
+    townsAbout: "I comuni del comprensorio Alto e Basso, dal Rapporto annuale 2025", // allow-italian: fixture data, shown as written
     servedTitle: (n) => `${n} comuni del comprensorio`, // allow-italian: fixture data, shown as written
-    servedBody: "Sono quelli del Libro dell'anno 2025: 11 del comprensorio Alto e 10 del Basso. Il Libro non dice dal quando né quale servizio per comune.", // allow-italian: fixture data, shown as written
-    numbersBody: "Le cifre del Libro dell'anno 2025 e del conto economico 2024, ciascuna con la sua fonte.", // allow-italian: fixture data, shown as written
+    servedBody: "Sono quelli del Rapporto annuale 2025: 11 del comprensorio Alto e 10 del Basso. Il Rapporto non dice dal quando né quale servizio per comune.", // allow-italian: fixture data, shown as written
+    numbersBody: "Le cifre del Rapporto annuale 2025 e del conto economico 2024, ciascuna con la sua fonte.", // allow-italian: fixture data, shown as written
     organizationKeywords: 'codice fiscale sede nocera inferiore pec telefono comprensorio bacini comuni ettari rete idraulica pozzi vasche dipendenti', // allow-italian: fixture data, shown as written
     sendExamples: 'ai Comuni, ai consorziati, ai fornitori, alla Regione', // allow-italian: fixture data, shown as written
-    programsExamples: 'una registrazione in TeamSystem, un protocollo in Halley, un avviso in Prunes', // allow-italian: fixture data, shown as written
+    programsExamples: 'una registrazione in PersonalePro, un protocollo in ContaPro, un avviso in CatastoPro', // allow-italian: fixture data, shown as written
     flowEditExample: 'al passo 4 aggiungi chi avvisa il tecnico del bacino se il turno slitta', // allow-italian: fixture data, shown as written
     approveExamples: 'pagamenti con differenze, proroghe dei contratti a termine, determine', // allow-italian: fixture data, shown as written
     variantReasonExample: 'Es. proroga del noleggio degli escavatori fino a dicembre', // allow-italian: fixture data, shown as written
@@ -63,18 +63,18 @@ export const NOCERA_WORDS: OrgWords = {
       personale: { label: 'Personale', about: 'Contratti a termine, visite mediche, certificati e comunicazioni obbligatorie' }, // allow-italian: fixture data, shown as written
       gare: { label: 'Gare e incarichi', about: 'Una riga per gara, determina o incarico del flusso Contratti, gare e incarichi' }, // allow-italian: fixture data, shown as written
       contratti: { label: 'Contratti', about: 'Ogni contratto con la versione in vigore, il valore e le scadenze' }, // allow-italian: fixture data, shown as written
-      comuni: { label: 'Comuni del comprensorio', about: "I comuni del comprensorio Alto e Basso, dal Libro dell'anno 2025" }, // allow-italian: fixture data, shown as written
+      comuni: { label: 'Comuni del comprensorio', about: "I comuni del comprensorio Alto e Basso, dal Rapporto annuale 2025" }, // allow-italian: fixture data, shown as written
     },
   },
   en: {
     townsLabel: 'Towns of the district',
-    townsAbout: "The towns of the Alto and Basso districts, from the Libro dell'anno 2025", // allow-italian: quotes the title of the book
+    townsAbout: "The towns of the Alto and Basso districts, from the Rapporto annuale 2025", // allow-italian: quotes the title of the book
     servedTitle: (n) => `${n} towns of the district`,
-    servedBody: "These are the ones in the Libro dell'anno 2025: 11 of the Alto district and 10 of the Basso. The book gives neither a start date nor the service for each town.", // allow-italian: quotes the title of the book
-    numbersBody: "The figures of the Libro dell'anno 2025 and of the 2024 income statement, each with its source.", // allow-italian: quotes the title of the book
+    servedBody: "These are the ones in the Rapporto annuale 2025: 11 of the Alto district and 10 of the Basso. The book gives neither a start date nor the service for each town.", // allow-italian: quotes the title of the book
+    numbersBody: "The figures of the Rapporto annuale 2025 and of the 2024 income statement, each with its source.", // allow-italian: quotes the title of the book
     organizationKeywords: 'tax code registered office nocera inferiore certified mail phone district basins towns hectares hydraulic network wells tanks staff',
     sendExamples: 'to the towns, the members, suppliers, the Region',
-    programsExamples: 'a registration in TeamSystem, a protocol entry in Halley, a notice in Prunes',
+    programsExamples: 'a registration in PersonalePro, a protocol entry in ContaPro, a notice in CatastoPro',
     flowEditExample: 'at step 4 add who tells the basin technician when the turn slips',
     approveExamples: 'payments with differences, extensions of fixed-term contracts, determinations',
     variantReasonExample: 'E.g. excavator rental extended to December',
@@ -96,15 +96,15 @@ export const NOCERA_WORDS: OrgWords = {
       personale: { label: 'Staff', about: 'Fixed-term contracts, medical visits, certificates and compulsory notices' },
       gare: { label: 'Tenders and appointments', about: 'One row per tender, determination or appointment of the contracts, tenders and appointments flow' },
       contratti: { label: 'Contracts', about: 'Every contract with the version in force, its value and its dates' },
-      comuni: { label: 'Towns of the district', about: "The towns of the Alto and Basso districts, from the Libro dell'anno 2025" }, // allow-italian: quotes the title of the book
+      comuni: { label: 'Towns of the district', about: "The towns of the Alto and Basso districts, from the Rapporto annuale 2025" }, // allow-italian: quotes the title of the book
     },
   },
 };
 
 export const NOCERA_WORLD: OrgWorld = {
   key: 'nocera',
-  name: 'Consorzio di Nocera', // allow-italian: fixture data, shown as written
-  shortName: 'Consorzio di Nocera', // allow-italian: fixture data, shown as written
+  name: 'Consorzio di Pontesempio', // allow-italian: fixture data, shown as written
+  shortName: 'Consorzio di Pontesempio', // allow-italian: fixture data, shown as written
   monogram: 'CN',
   color: '#15803d',
   words: NOCERA_WORDS,
@@ -128,7 +128,7 @@ export const NOCERA_WORLD: OrgWorld = {
       'rd-523-1904': '2026-09-25',
       'lr-13-1983': '2026-09-25',
       'regolamento-polizia-idraulica': '2026-09-25',
-      'piano-classifica-1996': '2026-09-30',
+      'piano-classifica-1998': '2026-09-30',
       'dlgs-546-1992': '2026-09-25',
       'dlgs-33-2013': '2026-09-25',
       'libro-anno-2025': '2026-03-31',
@@ -229,6 +229,6 @@ export const NOCERA_WORLD: OrgWorld = {
     dataTables: ['segnalazioni', 'contratti', 'comuni', 'fatture'], // allow-italian: address segments, not shown
     dataBoards: ['segnalazioni', 'contratti'], // allow-italian: address segments, not shown
     dataCharts: ['segnalazioni', 'contratti'], // allow-italian: address segments, not shown
-    dataRows: [['segnalazioni', 'SG-2420'], ['contratti', 'ct-ingegneria-lotto1'], ['comuni', 'siano'], ['verbali', 'VP-2395']], // allow-italian: address segments, not shown
+    dataRows: [['segnalazioni', 'SG-2420'], ['contratti', 'ct-ingegneria-lotto1'], ['comuni', 'solata'], ['verbali', 'VP-2395']], // allow-italian: address segments, not shown
   },
 };

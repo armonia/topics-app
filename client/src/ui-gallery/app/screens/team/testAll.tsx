@@ -109,7 +109,7 @@ function thingRows(tests: TestsSlice, conns: ConnectionsSlice, ctx: ScreenCtx): 
     const run = lastRunOf(tests, thing.id);
     const conn = thing.connection ? connectionOf(thing.connection) : undefined;
     const offline = conn ? connectionState(conn, conns, vaultSlice(ctx)[0]) !== 'connected' : false;
-    // A connection that was broken and is on again (Halley after its new password): the robot's test is to redo, not its connection.
+    // A connection that was broken and is on again (ProtocolloPro after its new password): the robot's test is to redo, not its connection.
     const repaired = Boolean(conn && conn.state === 'error' && !offline && !run);
     const rowState: RowState = state === 'attivo' ? 'active' : state === 'collaudo' ? 'testing' : 'redo'; // allow-italian: state value compared by value, not shown
     return {

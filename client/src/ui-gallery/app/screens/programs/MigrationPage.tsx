@@ -28,7 +28,7 @@ export function MigrationPage({ ctx }: { ctx: ScreenCtx }) {
   const mig = migrationOf(seed.id) ?? MIGRATIONS[0];
   const computers = liveComputers(st);
   const state = programState(seed, st, computers);
-  // A finished test whose result the new Halley password cleared no longer describes the program: it is not shown.
+  // A finished test whose result the new ProtocolloPro password cleared no longer describes the program: it is not shown.
   const testJob = jobView(ctx.job(testJobId(seed.id)));
   const shownTest = testJob && (testJob.status === 'running' || st.checks[seed.id]) ? testJob : undefined;
   const researchDay = st.researched[seed.id] ?? mig.research.date;

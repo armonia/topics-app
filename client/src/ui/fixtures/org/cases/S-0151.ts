@@ -1,13 +1,13 @@
 /**
  * Case S-0151: the FIR of a leaf collection trip, back with a weight at
- * destination lower than the estimate, to register in WinWaste and RENTRI.
- * ORBIT, flow `orbit-fir`, office `servizi`.
+ * destination lower than the estimate, to register in RifiutiPro and RENTRI.
+ * VERDEA, flow `orbit-fir`, office `servizi`.
  *
- * Real: FIR/RENTRI and the leaf service are ORBIT's repetitive work, WinWaste
- * its waste program (training questionnaire, DATI-VERI.md); EER 20 02 01 is
- * the code of biodegradable waste from gardens and parks. An example: the
- * FIR number, the producer, the plant, the weights, the 2-day rule (declared
- * as an internal example).
+ * All invented: the FIR number, the producer, the plant, the weights and the
+ * 2-day rule. EER 20 02 01 is the code of biodegradable waste from gardens and
+ * parks.
+ *
+ *
  */
 import type { CaseSeed } from '../types';
 import { original } from './originals';
@@ -45,7 +45,7 @@ export const CASE_S0151: CaseSeed = {
   ],
   deadlines: [
     {
-      id: 'registrazione', label: 'Registrazione in WinWaste e RENTRI', // allow-italian: fixture data, shown as written
+      id: 'registrazione', label: 'Registrazione in RifiutiPro e RENTRI', // allow-italian: fixture data, shown as written
       from: '2026-11-04', days: 2, date: '2026-11-06', rollsOver: true,
       rule: 'regola interna di esempio: entro 2 giorni dal rientro del FIR', // allow-italian: fixture data, shown as written
       calc: 'Copia firmata rientrata il 04/11/2026: registrare entro venerdì 06/11/2026.', // allow-italian: fixture data, shown as written
@@ -53,7 +53,7 @@ export const CASE_S0151: CaseSeed = {
     },
   ],
   steps: [
-    { id: 'emesso', label: 'FIR emesso', flowStep: 's1', state: 'done', at: '2026-11-03 07:20', by: 'WinWaste' }, // allow-italian: fixture data, shown as written
+    { id: 'emesso', label: 'FIR emesso', flowStep: 's1', state: 'done', at: '2026-11-03 07:20', by: 'RifiutiPro' }, // allow-italian: fixture data, shown as written
     { id: 'trasporto', label: 'Trasporto', flowStep: 's2', state: 'done', at: '2026-11-03 11:10', by: 'Squadra foglie (esempio)' }, // allow-italian: fixture data, shown as written
     { id: 'rientro', label: 'Rientro con il peso', flowStep: 's3', state: 'done', at: '2026-11-04 09:20', by: 'Servizi' }, // allow-italian: fixture data, shown as written
     { id: 'registrazione', label: 'Registrazione', flowStep: 's4', state: 'current' }, // allow-italian: fixture data, shown as written
@@ -69,18 +69,18 @@ export const CASE_S0151: CaseSeed = {
     },
   ],
   history: [
-    { at: '2026-11-03 07:20', who: 'WinWaste', what: 'FIR emesso e vidimato con RENTRI' }, // allow-italian: fixture data, shown as written
+    { at: '2026-11-03 07:20', who: 'RifiutiPro', what: 'FIR emesso e vidimato con RENTRI' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-04 09:20', who: 'Servizi', what: 'Copia firmata rientrata e scansionata', doc: 'd-fir' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-04 09:22', who: 'AI', what: 'Peso a destino 4.820 kg, 380 kg sotto la stima' }, // allow-italian: fixture data, shown as written
   ],
   primaryAction: {
-    label: 'Registra in WinWaste e RENTRI', // allow-italian: fixture data, shown as written
+    label: 'Registra in RifiutiPro e RENTRI', // allow-italian: fixture data, shown as written
     kind: 'deposit',
     receipt: {
       title: 'Registrazione eseguita', // allow-italian: fixture data, shown as written
       lines: [
         'Registro cronologico: scarico di 4.820 kg, EER 20 02 01', // allow-italian: fixture data, shown as written
-        'FIR RXFT 004812 KP chiuso in WinWaste', // allow-italian: fixture data, shown as written
+        'FIR RXFT 004812 KP chiuso in RifiutiPro', // allow-italian: fixture data, shown as written
         'Dati trasmessi a RENTRI il 06/11/2026 alle 10:37', // allow-italian: fixture data, shown as written
       ],
     },

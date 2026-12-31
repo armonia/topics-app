@@ -1,5 +1,5 @@
 /**
- * The work on the kanban of «Da fare» in the ORBIT edition: the columns and (allow-italian: quotes the Italian interface)
+ * The work on the kanban of «Da fare» in the VERDEA edition: the columns and (allow-italian: quotes the Italian interface)
  * every card, each on the flow that moves it, with its history, who has it in
  * hand, who checks it, its originals and the values read on them.
  *
@@ -23,10 +23,10 @@ const personWorker = (id: string, doing: string, since: string): Worker => ({ ki
 const paper = (id: string, name: string, kind: CardOriginal['kind'], from: string, when: string, lines: string[]): CardOriginal => ({ id, name, kind, from, at: when, lines });
 const read = (label: string, value: string, doc: string, quote: string, confidence: number): CardValue => ({ label, value, doc, quote, confidence });
 
-/** The lines every invoice to ORBIT and every form ORBIT carries repeat (public data of S.A.R.I.M. SRL). */
-const BUYER = 'Cessionario/committente: S.A.R.I.M. SRL, P.IVA 02596800652';
-const CARRIER = 'Trasportatore: S.A.R.I.M. SRL, iscrizione Albo Gestori Ambientali NA00165';
-const CALL_LINE = 'numero verde 800.983850'; // allow-italian: fixture data, shown as written
+/** The lines every invoice to VERDEA and every form VERDEA carries repeat (sample data of VERDEA S.r.l.). */
+const BUYER = 'Cessionario/committente: VERDEA S.r.l., P.IVA 00000000001';
+const CARRIER = 'Trasportatore: VERDEA S.r.l., iscrizione Albo Gestori Ambientali XX00000';
+const CALL_LINE = 'numero verde 800.000000'; // allow-italian: fixture data, shown as written
 
 /* ---------- columns ---------- */
 
@@ -38,44 +38,44 @@ export const ORBIT_STAGES: Stage[] = [
   { id: 'fatto', label: 'Fatto', hint: 'Chiuso negli ultimi 7 giorni' }, // allow-italian: fixture data, shown as written
 ];
 
-/* ---------- segnalazioni: AMA, utenze, servizio foglie (14) ---------- */
+/* ---------- segnalazioni: Città Pulita, utenze, servizio foglie (14) ---------- (allow-italian: invented names) */
 
 const REPORTS: OrbitCard[] = [
   {
     id: 'SG-4131', flow: 'orbit-segnalazioni', step: 's1',
     title: 'Mancato ritiro organico, utenza non domestica', // allow-italian: fixture data, shown as written
-    detail: 'Roma, Municipio V · Via Prenestina 312 · segnalazione AMA 18452', place: 'Roma (AMA)', // allow-italian: fixture data, shown as written
+    detail: 'Metropoli, Zona Est · Via delle Prove 10 · segnalazione Città Pulita 18452', place: 'Metropoli (Città Pulita)', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:14'), 'agent:ag-segnalazioni')],
-    worker: agentWorker('ag-segnalazioni', 'legge la mail AMA e cerca il giro saltato di giovedì', at('11-06', '10:14')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-segnalazioni', 'legge la mail Città Pulita e cerca il giro saltato di giovedì', at('11-06', '10:14')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-callcenter', due: '2026-11-06', priority: 'alta',
     originals: [
-      paper('mail-ama', 'Mail AMA, segnalazione 18452', 'mail', 'mail AMA', at('11-06', '10:13'), [ // allow-italian: fixture data, shown as written
+      paper('mail-ama', 'Mail Città Pulita, segnalazione 18452', 'mail', 'mail Città Pulita', at('11-06', '10:13'), [ // allow-italian: fixture data, shown as written
         'Oggetto: segnalazione n. 18452 del 06/11/2026, mancato ritiro utenza non domestica', // allow-italian: fixture data, shown as written
-        'Municipio V, Via Prenestina 312, utenza non domestica codice UND-05-04471 (bar).', // allow-italian: fixture data, shown as written
+        'Zona Est, Via delle Prove 10, utenza non domestica codice UND-05-04471 (bar).', // allow-italian: fixture data, shown as written
         'Frazione: organico. Ritiro previsto: giovedì 05/11/2026, giro serale.', // allow-italian: fixture data, shown as written
         "L'utente segnala il contenitore pieno e non svuotato. Si chiede il recupero in giornata.", // allow-italian: fixture data, shown as written
-        'AMA S.p.A., servizio utenze non domestiche', // allow-italian: fixture data, shown as written
+        'Città Pulita S.p.A., servizio utenze non domestiche', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Indirizzo', 'Via Prenestina 312, Roma', 'mail-ama', 'Municipio V, Via Prenestina 312', 97), // allow-italian: fixture data, shown as written
+      read('Indirizzo', 'Via delle Prove 10, Metropoli', 'mail-ama', 'Zona Est, Via delle Prove 10', 97), // allow-italian: fixture data, shown as written
       read('Utenza', 'UND-05-04471, bar', 'mail-ama', 'codice UND-05-04471 (bar)', 95), // allow-italian: fixture data, shown as written
       read('Frazione', 'organico', 'mail-ama', 'Frazione: organico', 98), // allow-italian: fixture data, shown as written
       read('Giro saltato', 'giovedì 05/11, serale', 'mail-ama', 'giovedì 05/11/2026, giro serale', 93), // allow-italian: fixture data, shown as written
     ],
-    proposal: "Recupero oggi nel giro del pomeriggio del cantiere Roma Est, e risposta ad AMA con l'ora del passaggio.", // allow-italian: fixture data, shown as written
+    proposal: "Recupero oggi nel giro del pomeriggio del cantiere Metropoli Est, e risposta ad Città Pulita con l'ora del passaggio.", // allow-italian: fixture data, shown as written
   },
   {
     id: 'SG-4132', flow: 'orbit-segnalazioni', step: 's1',
     title: "Ritiro ingombranti prenotato dall'app", // allow-italian: fixture data, shown as written
-    detail: 'Agropoli · Via Piave 18 · prenotazione 7731', place: 'Agropoli', // allow-italian: fixture data, shown as written
+    detail: 'Marinella · Via Piave 18 · prenotazione 7731', place: 'Marinella', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '09:58'), 'agent:ag-segnalazioni')],
-    worker: agentWorker('ag-segnalazioni', 'cerca il primo turno ingombranti libero ad Agropoli', at('11-06', '09:59')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-segnalazioni', 'cerca il primo turno ingombranti libero ad Marinella', at('11-06', '09:59')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-callcenter', priority: 'normale',
     originals: [
-      paper('prenotazione', 'Prenotazione 7731, app Alfa Impianti', 'form', 'app Alfa Impianti', at('11-06', '09:57'), [ // allow-italian: fixture data, shown as written
-        'App Alfa Impianti, prenotazione ritiro ingombranti n. 7731', // allow-italian: fixture data, shown as written
-        'Comune: Agropoli', // allow-italian: fixture data, shown as written
+      paper('prenotazione', 'Prenotazione 7731, app Verdea', 'form', 'app Verdea', at('11-06', '09:57'), [ // allow-italian: fixture data, shown as written
+        'App Verdea, prenotazione ritiro ingombranti n. 7731', // allow-italian: fixture data, shown as written
+        'Comune: Marinella', // allow-italian: fixture data, shown as written
         'Indirizzo: Via Piave 18, ritiro a bordo strada', // allow-italian: fixture data, shown as written
         'Cosa: 1 materasso matrimoniale, 1 rete a doghe, 2 sedie', // allow-italian: fixture data, shown as written
         'Giorno preferito: martedì mattina', // allow-italian: fixture data, shown as written
@@ -83,57 +83,57 @@ const REPORTS: OrbitCard[] = [
       ]),
     ],
     values: [
-      read('Comune', 'Agropoli', 'prenotazione', 'Comune: Agropoli', 99), // allow-italian: fixture data, shown as written
+      read('Comune', 'Marinella', 'prenotazione', 'Comune: Marinella', 99), // allow-italian: fixture data, shown as written
       read('Indirizzo', 'Via Piave 18', 'prenotazione', 'Via Piave 18, ritiro a bordo strada', 96), // allow-italian: fixture data, shown as written
       read('Materiali', 'materasso, rete, 2 sedie', 'prenotazione', '1 materasso matrimoniale, 1 rete a doghe, 2 sedie', 94), // allow-italian: fixture data, shown as written
       read('Giorno preferito', 'martedì mattina', 'prenotazione', 'Giorno preferito: martedì mattina', 91), // allow-italian: fixture data, shown as written
     ],
-    proposal: "Ritiro martedì 10/11 mattina con il turno ingombranti di Agropoli, conferma all'utente nell'app.", // allow-italian: fixture data, shown as written
+    proposal: "Ritiro martedì 10/11 mattina con il turno ingombranti di Marinella, conferma all'utente nell'app.", // allow-italian: fixture data, shown as written
   },
   {
     id: 'SG-4134', flow: 'orbit-segnalazioni', step: 's1',
     title: 'Mancato ritiro del multimateriale', // allow-italian: fixture data, shown as written
-    detail: 'Albanella · località Matinella · segnalazione Enviro 3308', place: 'Albanella', // allow-italian: fixture data, shown as written
+    detail: 'Albereto · località Pianella · segnalazione AmbientePro 3308', place: 'Albereto', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:21'), 'agent:ag-segnalazioni')],
     worker: agentWorker('ag-segnalazioni', 'consulta il calendario di raccolta della zona', at('11-06', '10:22')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-callcenter', priority: 'normale',
     originals: [
-      paper('enviro', 'Segnalazione Enviro 3308', 'form', 'Enviro, segnalazioni dei cittadini', at('11-06', '10:20'), [ // allow-italian: fixture data, shown as written
-        'Enviro, segnalazione n. 3308, Comune di Albanella', // allow-italian: fixture data, shown as written
+      paper('enviro', 'Segnalazione AmbientePro 3308', 'form', 'AmbientePro, segnalazioni dei cittadini', at('11-06', '10:20'), [ // allow-italian: fixture data, shown as written
+        'AmbientePro, segnalazione n. 3308, Comune di Albereto', // allow-italian: fixture data, shown as written
         'Tipo: mancato ritiro', // allow-italian: fixture data, shown as written
-        'Indirizzo: località Matinella, Via dei Pini 4', // allow-italian: fixture data, shown as written
+        'Indirizzo: località Pianella, Via dei Pini 4', // allow-italian: fixture data, shown as written
         'Frazione: multimateriale (plastica e metalli)', // allow-italian: fixture data, shown as written
         'Nota del cittadino: «il sacchetto è fuori da mercoledì sera»', // allow-italian: fixture data, shown as written
         'Foto allegata: no', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Indirizzo', 'Via dei Pini 4, Matinella', 'enviro', 'località Matinella, Via dei Pini 4', 92), // allow-italian: fixture data, shown as written
+      read('Indirizzo', 'Via dei Pini 4, Pianella', 'enviro', 'località Pianella, Via dei Pini 4', 92), // allow-italian: fixture data, shown as written
       read('Frazione', 'multimateriale', 'enviro', 'multimateriale (plastica e metalli)', 96), // allow-italian: fixture data, shown as written
       read('Fuori da', 'mercoledì sera', 'enviro', 'fuori da mercoledì sera', 78), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Recupero sabato 07/11 mattina con il giro del multimateriale di Albanella, risposta al cittadino su Enviro.', // allow-italian: fixture data, shown as written
+    proposal: 'Recupero sabato 07/11 mattina con il giro del multimateriale di Albereto, risposta al cittadino su AmbientePro.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'SG-4128', flow: 'orbit-segnalazioni', step: 's3', lane: 'pD',
     title: 'Foglie non raccolte dopo lo spazzamento', // allow-italian: fixture data, shown as written
-    detail: 'Roma, Municipio XII · Viale dei Colli Portuensi · segnalazione AMA 18437', place: 'Roma (AMA, Smart Leaf)', // allow-italian: fixture data, shown as written
+    detail: 'Metropoli, Zona Ovest · Viale dei Modelli · segnalazione Città Pulita 18437', place: 'Metropoli (Città Pulita, Foglie Pulite)', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-06', '08:46'), 'agent:ag-segnalazioni'),
       entry('lavorazione', at('11-06', '08:52'), 'agent:ag-segnalazioni'),
     ],
-    worker: agentWorker('ag-segnalazioni', 'cerca in WinWaste il passaggio della squadra foglie di mercoledì', at('11-06', '08:52')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-segnalazioni', 'cerca in RifiutiPro il passaggio della squadra foglie di mercoledì', at('11-06', '08:52')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-callcenter', due: '2026-11-08', priority: 'normale',
     originals: [
-      paper('mail-ama', 'Mail AMA, segnalazione 18437', 'mail', 'mail AMA', at('11-06', '08:45'), [ // allow-italian: fixture data, shown as written
+      paper('mail-ama', 'Mail Città Pulita, segnalazione 18437', 'mail', 'mail Città Pulita', at('11-06', '08:45'), [ // allow-italian: fixture data, shown as written
         'Oggetto: segnalazione n. 18437 del 06/11/2026, servizio foglie', // allow-italian: fixture data, shown as written
-        'Municipio XII, Viale dei Colli Portuensi, tratto fra i civici 180 e 240.', // allow-italian: fixture data, shown as written
+        'Zona Ovest, Viale dei Modelli, tratto fra i civici 180 e 240.', // allow-italian: fixture data, shown as written
         'Dopo lo spazzamento di mercoledì 04/11 restano cumuli di foglie lungo il marciapiede lato parco.', // allow-italian: fixture data, shown as written
         'Si chiede la verifica del passaggio e un intervento entro 48 ore.', // allow-italian: fixture data, shown as written
-        'AMA S.p.A., servizio raccolta foglie', // allow-italian: fixture data, shown as written
+        'Città Pulita S.p.A., servizio raccolta foglie', // allow-italian: fixture data, shown as written
       ]),
       { ...paper('schermo-pc', 'Schermo del PC dell\'agente: il tratto sulla mappa', 'screen', 'PC dell\'agente', at('11-06', '08:57'), [ // allow-italian: fixture data, shown as written
-        'Viale dei Colli Portuensi, Municipio XII: l\'agente ha aperto la mappa per riconoscere il tratto fra i civici 180 e 240 prima di cercare il passaggio della squadra.', // allow-italian: fixture data, shown as written
+        'Viale dei Modelli, Zona Ovest: l\'agente ha aperto la mappa per riconoscere il tratto fra i civici 180 e 240 prima di cercare il passaggio della squadra.', // allow-italian: fixture data, shown as written
       ]), image: 'originali/sg-4128-schermo-pc.jpg' },
     ],
     values: [
@@ -141,12 +141,12 @@ const REPORTS: OrbitCard[] = [
       read('Passaggio contestato', 'mercoledì 04/11', 'mail-ama', 'spazzamento di mercoledì 04/11', 94), // allow-italian: fixture data, shown as written
       read('Termine', 'entro 48 ore', 'mail-ama', 'un intervento entro 48 ore', 97), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Se il passaggio di mercoledì risulta in WinWaste, ripasso con la squadra foglie del Municipio XII sabato 07/11 alle 6:00 e foto ad AMA a lavoro fatto.', // allow-italian: fixture data, shown as written
+    proposal: 'Se il passaggio di mercoledì risulta in RifiutiPro, ripasso con la squadra foglie del Zona Ovest sabato 07/11 alle 6:00 e foto ad Città Pulita a lavoro fatto.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'SG-4129', flow: 'orbit-segnalazioni', step: 's3', lane: 'pC',
     title: 'Abbandono di rifiuti da demolizione, con foto', // allow-italian: fixture data, shown as written
-    detail: "Pontecagnano Faiano · area di sosta della strada per Faiano · mail dell'ufficio ambiente", place: 'Pontecagnano Faiano', // allow-italian: fixture data, shown as written
+    detail: "Pontenuovo Marina · area di sosta della strada per Fontanile · mail dell'ufficio ambiente", place: 'Pontenuovo Marina', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-06', '09:40'), 'agent:ag-segnalazioni'),
       entry('lavorazione', at('11-06', '09:47'), 'agent:ag-segnalazioni'),
@@ -155,7 +155,7 @@ const REPORTS: OrbitCard[] = [
     reviewer: 'orbit-callcenter', due: '2026-11-09', priority: 'normale',
     originals: [
       paper('mail', "Mail dell'ufficio ambiente", 'mail', "mail dell'ufficio ambiente", at('11-06', '09:38'), [ // allow-italian: fixture data, shown as written
-        'Oggetto: abbandono di rifiuti, area di sosta della strada per Faiano', // allow-italian: fixture data, shown as written
+        'Oggetto: abbandono di rifiuti, area di sosta della strada per Fontanile', // allow-italian: fixture data, shown as written
         'Segnaliamo un cumulo di calcinacci e mattonelle lasciato nella notte, circa un metro cubo.', // allow-italian: fixture data, shown as written
         'In allegato la foto. Chiediamo la rimozione entro lunedì.', // allow-italian: fixture data, shown as written
         'Ufficio ambiente del Comune', // allow-italian: fixture data, shown as written
@@ -171,12 +171,12 @@ const REPORTS: OrbitCard[] = [
       read('Rifiuti pericolosi', 'nessuno visibile', 'foto', 'nessun rifiuto pericoloso visibile', 72), // allow-italian: fixture data, shown as written
       read('Termine', 'entro lunedì 09/11', 'mail', 'Chiediamo la rimozione entro lunedì', 95), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Rimozione lunedì 09/11 con il mezzo con gru del cantiere di Pontecagnano; il formulario si prepara dopo il sopralluogo.', // allow-italian: fixture data, shown as written
+    proposal: 'Rimozione lunedì 09/11 con il mezzo con gru del cantiere di Pontelungo; il formulario si prepara dopo il sopralluogo.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'SG-4126', flow: 'orbit-segnalazioni', step: 's4', lane: 'pC',
     title: 'Abbandono segnalato al numero verde, senza foto', // allow-italian: fixture data, shown as written
-    detail: 'Capaccio Paestum · località Licinella · telefonata al numero verde', place: 'Capaccio Paestum', // allow-italian: fixture data, shown as written
+    detail: 'Capofonte Antica · località Lidoprova · telefonata al numero verde', place: 'Capofonte Antica', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-06', '08:31'), 'agent:ag-segnalazioni'),
       entry('lavorazione', at('11-06', '08:40'), 'orbit-callcenter'),
@@ -187,13 +187,13 @@ const REPORTS: OrbitCard[] = [
     originals: [
       paper('telefonata', 'Telefonata al numero verde', 'call', CALL_LINE, at('11-06', '08:29'), [ // allow-italian: fixture data, shown as written
         'Telefonata delle 08:27, durata 3 minuti, operatrice del call center', // allow-italian: fixture data, shown as written
-        'Il cittadino segnala sacchi neri e un frigorifero lasciati vicino alla pineta, località Licinella.', // allow-italian: fixture data, shown as written
+        'Il cittadino segnala sacchi neri e un frigorifero lasciati vicino alla pineta, località Lidoprova.', // allow-italian: fixture data, shown as written
         'Non sa dire il numero civico; manderà una foto con la posizione.', // allow-italian: fixture data, shown as written
         'Richiamare allo stesso numero se servono dettagli.', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Luogo', 'pineta di Licinella', 'telefonata', 'vicino alla pineta, località Licinella', 76), // allow-italian: fixture data, shown as written
+      read('Luogo', 'pineta di Lidoprova', 'telefonata', 'vicino alla pineta, località Lidoprova', 76), // allow-italian: fixture data, shown as written
       read('Rifiuti', 'sacchi neri, un frigorifero', 'telefonata', 'sacchi neri e un frigorifero', 90), // allow-italian: fixture data, shown as written
       read('Foto', 'promessa, non arrivata', 'telefonata', 'manderà una foto con la posizione', 88), // allow-italian: fixture data, shown as written
     ],
@@ -202,7 +202,7 @@ const REPORTS: OrbitCard[] = [
   {
     id: 'SG-4127', flow: 'orbit-segnalazioni', step: 's4', lane: 'pB',
     title: 'Mancato ritiro della carta', // allow-italian: fixture data, shown as written
-    detail: 'Castellabate · Santa Maria · portale utenze', place: 'Castellabate', // allow-italian: fixture data, shown as written
+    detail: 'Castelmodello · Baia Alta · portale utenze', place: 'Castelmodello', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-06', '09:12'), 'agent:ag-segnalazioni'),
       entry('lavorazione', at('11-06', '09:20'), 'agent:ag-segnalazioni'),
@@ -212,23 +212,23 @@ const REPORTS: OrbitCard[] = [
     originals: [
       paper('portale', 'Segnalazione 5512 dal portale utenze', 'form', 'portale utenze', at('11-06', '09:11'), [ // allow-italian: fixture data, shown as written
         'Portale utenze, segnalazione n. 5512', // allow-italian: fixture data, shown as written
-        'Comune: Castellabate, frazione Santa Maria', // allow-italian: fixture data, shown as written
+        'Comune: Castelmodello, frazione Baia Alta', // allow-italian: fixture data, shown as written
         'Indirizzo: Via Marina', // allow-italian: fixture data, shown as written
         'Tipo: mancato ritiro carta e cartone del giovedì', // allow-italian: fixture data, shown as written
         'Telefono per essere richiamati: indicato', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Comune', 'Castellabate, Santa Maria', 'portale', 'Comune: Castellabate, frazione Santa Maria', 98), // allow-italian: fixture data, shown as written
+      read('Comune', 'Castelmodello, Baia Alta', 'portale', 'Comune: Castelmodello, frazione Baia Alta', 98), // allow-italian: fixture data, shown as written
       read('Indirizzo', 'Via Marina, civico mancante', 'portale', 'Indirizzo: Via Marina', 70), // allow-italian: fixture data, shown as written
       read('Frazione', 'carta e cartone', 'portale', 'carta e cartone del giovedì', 95), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Con il civico: recupero sabato 07/11 con il giro della carta di Santa Maria.', // allow-italian: fixture data, shown as written
+    proposal: 'Con il civico: recupero sabato 07/11 con il giro della carta di Baia Alta.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'SG-4124', flow: 'orbit-segnalazioni', step: 's5', lane: 'pA',
     title: 'Ingombranti lasciati accanto ai contenitori', // allow-italian: fixture data, shown as written
-    detail: 'Sarno · Via Matteotti 41 · telefonata al numero verde', place: 'Sarno', // allow-italian: fixture data, shown as written
+    detail: 'Rioprova · Via Matteotti 41 · telefonata al numero verde', place: 'Rioprova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-06', '08:05'), 'agent:ag-segnalazioni'),
       entry('lavorazione', at('11-06', '08:11'), 'agent:ag-segnalazioni'),
@@ -244,16 +244,16 @@ const REPORTS: OrbitCard[] = [
       ]),
     ],
     values: [
-      read('Indirizzo', 'Via Matteotti 41, Sarno', 'telefonata', 'Via Matteotti 41', 95), // allow-italian: fixture data, shown as written
+      read('Indirizzo', 'Via Matteotti 41, Rioprova', 'telefonata', 'Via Matteotti 41', 95), // allow-italian: fixture data, shown as written
       read('Materiali', 'divano, lavatrice', 'telefonata', 'un divano e una lavatrice', 93), // allow-italian: fixture data, shown as written
       read('Da quando', 'martedì 03/11', 'telefonata', 'sono lì da martedì', 80), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Ritiro lunedì 09/11 mattina con il turno ingombranti di Sarno: costipatore e mezzo con sponda per la lavatrice.', // allow-italian: fixture data, shown as written
+    proposal: 'Ritiro lunedì 09/11 mattina con il turno ingombranti di Rioprova: costipatore e mezzo con sponda per la lavatrice.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'SG-4130', flow: 'orbit-segnalazioni', step: 's5', lane: 'pE',
     title: 'Doppione: gli stessi ingombranti di Via Matteotti', // allow-italian: fixture data, shown as written
-    detail: "Sarno · Via Matteotti 39 · mail di un'utente", place: 'Sarno', // allow-italian: fixture data, shown as written
+    detail: "Rioprova · Via Matteotti 39 · mail di un'utente", place: 'Rioprova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-06', '10:02'), 'agent:ag-segnalazioni'),
       entry('lavorazione', at('11-06', '10:03'), 'agent:ag-segnalazioni'),
@@ -269,7 +269,7 @@ const REPORTS: OrbitCard[] = [
       ]),
     ],
     values: [
-      read('Indirizzo', 'Via Matteotti 39, Sarno', 'mail', 'davanti al civico 39 di Via Matteotti', 94), // allow-italian: fixture data, shown as written
+      read('Indirizzo', 'Via Matteotti 39, Rioprova', 'mail', 'davanti al civico 39 di Via Matteotti', 94), // allow-italian: fixture data, shown as written
       read('Materiali', 'divano, lavatrice', 'mail', 'un divano e una lavatrice', 95), // allow-italian: fixture data, shown as written
     ],
     proposal: 'È la stessa segnalazione di SG-4124, a 20 metri: collegarla e rispondere che il ritiro è già in programma lunedì 09/11.', // allow-italian: fixture data, shown as written
@@ -278,7 +278,7 @@ const REPORTS: OrbitCard[] = [
   {
     id: 'SG-4119', flow: 'orbit-segnalazioni', step: 's5',
     title: 'Contenitore rotto da sostituire, utenza non domestica', // allow-italian: fixture data, shown as written
-    detail: 'Roma, Municipio V · Via dei Castani 88 · segnalazione AMA 18391', place: 'Roma (AMA)', // allow-italian: fixture data, shown as written
+    detail: 'Metropoli, Zona Est · Via dei Tigli di Prova 88 · segnalazione Città Pulita 18391', place: 'Metropoli (Città Pulita)', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-05', '11:20'), 'agent:ag-segnalazioni'),
       entry('lavorazione', at('11-05', '11:24'), 'agent:ag-segnalazioni'),
@@ -287,12 +287,12 @@ const REPORTS: OrbitCard[] = [
     worker: personWorker('orbit-callcenter', 'deve confermare la consegna del contenitore nuovo', at('11-05', '14:10')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-callcenter', priority: 'normale',
     originals: [
-      paper('mail-ama', 'Mail AMA, segnalazione 18391', 'mail', 'mail AMA', at('11-05', '11:19'), [ // allow-italian: fixture data, shown as written
+      paper('mail-ama', 'Mail Città Pulita, segnalazione 18391', 'mail', 'mail Città Pulita', at('11-05', '11:19'), [ // allow-italian: fixture data, shown as written
         'Oggetto: segnalazione n. 18391 del 05/11/2026, contenitore danneggiato', // allow-italian: fixture data, shown as written
-        'Municipio V, Via dei Castani 88, utenza non domestica codice UND-05-02218 (ristorante).', // allow-italian: fixture data, shown as written
+        'Zona Est, Via dei Tigli di Prova 88, utenza non domestica codice UND-05-02218 (ristorante).', // allow-italian: fixture data, shown as written
         'Il carrellato da 240 litri per il vetro ha una ruota rotta e il coperchio staccato.', // allow-italian: fixture data, shown as written
         'Si chiede la sostituzione al prossimo passaggio.', // allow-italian: fixture data, shown as written
-        'AMA S.p.A., servizio utenze non domestiche', // allow-italian: fixture data, shown as written
+        'Città Pulita S.p.A., servizio utenze non domestiche', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
@@ -305,7 +305,7 @@ const REPORTS: OrbitCard[] = [
   {
     id: 'SG-4121', flow: 'orbit-segnalazioni', step: 's6',
     title: 'Pulizia straordinaria dopo una manifestazione', // allow-italian: fixture data, shown as written
-    detail: 'Bellizzi · piazza e vie del centro · PEC del Comune', place: 'Bellizzi', // allow-italian: fixture data, shown as written
+    detail: 'Bellaprova · piazza e vie del centro · PEC del Comune', place: 'Bellaprova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-05', '07:50'), 'agent:ag-segnalazioni'),
       entry('lavorazione', at('11-05', '07:55'), 'agent:ag-segnalazioni'),
@@ -331,19 +331,19 @@ const REPORTS: OrbitCard[] = [
   },
   {
     id: 'SG-F10', flow: 'orbit-foglie', step: 's4',
-    title: 'Rendiconto foglie di ottobre per AMA', // allow-italian: fixture data, shown as written
-    detail: 'Roma, Smart Leaf · ottobre 2026 · 1.251 passaggi su 1.284', place: 'Roma (AMA, Smart Leaf)', // allow-italian: fixture data, shown as written
+    title: 'Rendiconto foglie di ottobre per Città Pulita', // allow-italian: fixture data, shown as written
+    detail: 'Metropoli, Foglie Pulite · ottobre 2026 · 1.251 passaggi su 1.284', place: 'Metropoli (Città Pulita, Foglie Pulite)', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-02', '06:00'), 'agent:ag-segnalazioni'),
       entry('lavorazione', at('11-02', '06:05'), 'agent:ag-segnalazioni'),
       entry('verifica', at('11-04', '12:30'), 'agent:ag-segnalazioni'), // allow-italian: stage id, compared by value
       entry('approvazione', at('11-06', '09:15'), 'orbit-callcenter'),
     ],
-    worker: personWorker('orbit-tecnico', "rilegge il rendiconto prima dell'invio ad AMA", at('11-06', '09:15')), // allow-italian: fixture data, shown as written
+    worker: personWorker('orbit-tecnico', "rilegge il rendiconto prima dell'invio ad Città Pulita", at('11-06', '09:15')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-tecnico', due: '2026-11-10', priority: 'alta',
     originals: [
-      paper('winwaste', 'Passaggi di ottobre da WinWaste', 'sheet', 'WinWaste', at('11-02', '06:00'), [ // allow-italian: fixture data, shown as written
-        'WinWaste, servizio foglie Roma, dal 01/10/2026 al 31/10/2026', // allow-italian: fixture data, shown as written
+      paper('winwaste', 'Passaggi di ottobre da RifiutiPro', 'sheet', 'RifiutiPro', at('11-02', '06:00'), [ // allow-italian: fixture data, shown as written
+        'RifiutiPro, servizio foglie Metropoli, dal 01/10/2026 al 31/10/2026', // allow-italian: fixture data, shown as written
         'Passaggi previsti: 1.284', // allow-italian: fixture data, shown as written
         'Passaggi registrati: 1.251', // allow-italian: fixture data, shown as written
         'Passaggi mancanti: 33, di cui 21 per la pioggia del 14 e 15/10', // allow-italian: fixture data, shown as written
@@ -363,56 +363,56 @@ const REPORTS: OrbitCard[] = [
       read('Recuperi', '29 su 33', 'rendiconto', 'Recuperi fatti entro la settimana: 29 su 33', 84), // allow-italian: fixture data, shown as written
       read('Foglie raccolte', '412,6 t', 'winwaste', 'Foglie raccolte: 412,6 tonnellate', 97), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Rendiconto pronto: 1.251 passaggi su 1.284, i 4 recuperi non fatti spiegati con la pioggia; da approvare e inviare ad AMA entro il 10/11.', // allow-italian: fixture data, shown as written
+    proposal: 'Rendiconto pronto: 1.251 passaggi su 1.284, i 4 recuperi non fatti spiegati con la pioggia; da approvare e inviare ad Città Pulita entro il 10/11.', // allow-italian: fixture data, shown as written
     links: { contract: 'c-smart-leaf', clause: 'art-8' },
   },
   {
     id: 'SG-F09', flow: 'orbit-foglie', step: 's5',
     title: 'Rendiconto foglie di settembre, riga doppia corretta', // allow-italian: fixture data, shown as written
-    detail: 'Roma, Smart Leaf · settembre 2026 · correzione chiesta da AMA', place: 'Roma (AMA, Smart Leaf)', // allow-italian: fixture data, shown as written
+    detail: 'Metropoli, Foglie Pulite · settembre 2026 · correzione chiesta da Città Pulita', place: 'Metropoli (Città Pulita, Foglie Pulite)', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-30', '11:40'), 'agent:ag-segnalazioni'),
       entry('lavorazione', at('10-30', '11:45'), 'agent:ag-segnalazioni'),
       entry('verifica', at('11-02', '10:00'), 'agent:ag-segnalazioni'), // allow-italian: stage id, compared by value
       entry('fatto', at('11-03', '09:20'), 'orbit-callcenter'), // allow-italian: stage id, compared by value
     ],
-    worker: personWorker('orbit-callcenter', 'ha inviato ad AMA il rendiconto corretto', at('11-03', '09:20')), // allow-italian: fixture data, shown as written
+    worker: personWorker('orbit-callcenter', 'ha inviato ad Città Pulita il rendiconto corretto', at('11-03', '09:20')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-tecnico', priority: 'normale',
     originals: [
-      paper('mail-ama', 'Mail AMA sul rendiconto di settembre', 'mail', 'mail AMA', at('10-30', '11:38'), [ // allow-italian: fixture data, shown as written
+      paper('mail-ama', 'Mail Città Pulita sul rendiconto di settembre', 'mail', 'mail Città Pulita', at('10-30', '11:38'), [ // allow-italian: fixture data, shown as written
         'Oggetto: rendiconto foglie di settembre, richiesta di correzione', // allow-italian: fixture data, shown as written
-        'Le righe 214 e 215 riportano lo stesso passaggio due volte, Municipio XIII.', // allow-italian: fixture data, shown as written
+        'Le righe 214 e 215 riportano lo stesso passaggio due volte, Zona Nord.', // allow-italian: fixture data, shown as written
         'Si chiede di inviare il rendiconto corretto.', // allow-italian: fixture data, shown as written
-        'AMA S.p.A., servizio raccolta foglie', // allow-italian: fixture data, shown as written
+        'Città Pulita S.p.A., servizio raccolta foglie', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
       read('Righe', '214 e 215', 'mail-ama', 'Le righe 214 e 215', 97), // allow-italian: fixture data, shown as written
-      read('Municipio', 'XIII', 'mail-ama', 'Municipio XIII', 95), // allow-italian: fixture data, shown as written
+      read('Municipio', 'XIII', 'mail-ama', 'Zona Nord', 95), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Togliere la riga 215, che ripete la 214, e rimandare ad AMA il rendiconto di settembre corretto.', // allow-italian: fixture data, shown as written
+    proposal: 'Togliere la riga 215, che ripete la 214, e rimandare ad Città Pulita il rendiconto di settembre corretto.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'SG-4118', flow: 'orbit-segnalazioni', step: 's7', lane: 'pB',
     title: 'Mancato ritiro del vetro, recuperato', // allow-italian: fixture data, shown as written
-    detail: 'Montecorvino Rovella · Via Roma 7 · telefonata al numero verde', place: 'Montecorvino Rovella', // allow-italian: fixture data, shown as written
+    detail: 'Montemodello Alto · Via Metropoli 7 · telefonata al numero verde', place: 'Montemodello Alto', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-05', '08:40'), 'agent:ag-segnalazioni'),
       entry('lavorazione', at('11-05', '08:45'), 'agent:ag-segnalazioni'),
       entry('verifica', at('11-05', '09:30'), 'agent:ag-segnalazioni'), // allow-italian: stage id, compared by value
       entry('fatto', at('11-05', '15:10'), 'agent:ag-segnalazioni'), // allow-italian: stage id, compared by value
     ],
-    worker: agentWorker('ag-segnalazioni', "ha aperto l'ordine di servizio in SAP dopo la conferma del call center", at('11-05', '15:10')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-segnalazioni', "ha aperto l'ordine di servizio in OrdiniPro dopo la conferma del call center", at('11-05', '15:10')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-callcenter', priority: 'normale',
     originals: [
       paper('telefonata', 'Telefonata al numero verde', 'call', CALL_LINE, at('11-05', '08:38'), [ // allow-italian: fixture data, shown as written
         'Telefonata delle 08:36, operatrice del call center', // allow-italian: fixture data, shown as written
-        'Il mastello del vetro di Via Roma 7 non è stato svuotato mercoledì.', // allow-italian: fixture data, shown as written
+        'Il mastello del vetro di Via Metropoli 7 non è stato svuotato mercoledì.', // allow-italian: fixture data, shown as written
         "L'utente chiede il recupero prima del fine settimana.", // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Indirizzo', 'Via Roma 7', 'telefonata', 'Via Roma 7', 96), // allow-italian: fixture data, shown as written
+      read('Indirizzo', 'Via Metropoli 7', 'telefonata', 'Via Metropoli 7', 96), // allow-italian: fixture data, shown as written
       read('Frazione', 'vetro', 'telefonata', 'Il mastello del vetro', 95), // allow-italian: fixture data, shown as written
       read('Giro saltato', 'mercoledì 04/11', 'telefonata', 'non è stato svuotato mercoledì', 88), // allow-italian: fixture data, shown as written
     ],
@@ -425,26 +425,26 @@ const REPORTS: OrbitCard[] = [
 const FORMS: OrbitCard[] = [
   {
     id: 'FIR-0941', flow: 'orbit-fir', step: 's1',
-    title: 'Formulario organico di Castellabate', // allow-italian: fixture data, shown as written
-    detail: 'Castellabate · EER 20 01 08 · compattatore FX 218 KP', place: 'Castellabate', // allow-italian: fixture data, shown as written
+    title: 'Formulario organico di Castelmodello', // allow-italian: fixture data, shown as written
+    detail: 'Castelmodello · EER 20 01 08 · compattatore XX 004 ZZ', place: 'Castelmodello', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:08'), 'agent:ag-fir')],
     worker: agentWorker('ag-fir', 'legge il formulario: codice EER, pesi, targa e destinatario', at('11-06', '10:08')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-callcenter', priority: 'normale',
     originals: [
-      paper('fir', 'FIR n. SRM 004521/26', 'form', "Enviro, foto dell'autista", at('11-06', '10:07'), [ // allow-italian: fixture data, shown as written
+      paper('fir', 'FIR n. SRM 004521/26', 'form', "AmbientePro, foto dell'autista", at('11-06', '10:07'), [ // allow-italian: fixture data, shown as written
         'Formulario di identificazione del rifiuto n. SRM 004521/26', // allow-italian: fixture data, shown as written
-        'Produttore: Comune di Castellabate, rifiuti urbani da raccolta differenziata', // allow-italian: fixture data, shown as written
+        'Produttore: Comune di Castelmodello, rifiuti urbani da raccolta differenziata', // allow-italian: fixture data, shown as written
         CARRIER,
         'Destinatario: Impianto di compostaggio (esempio)', // allow-italian: fixture data, shown as written
         'Codice EER 20 01 08, rifiuti biodegradabili di cucine e mense', // allow-italian: fixture data, shown as written
         'Quantità alla partenza: 6.850 kg (stima)', // allow-italian: fixture data, shown as written
-        'Mezzo: compattatore targa FX 218 KP, inizio trasporto 06/11/2026 ore 07:15', // allow-italian: fixture data, shown as written
+        'Mezzo: compattatore targa XX 004 ZZ, inizio trasporto 06/11/2026 ore 07:15', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
       read('Codice EER', '20 01 08', 'fir', 'Codice EER 20 01 08', 98), // allow-italian: fixture data, shown as written
       read('Quantità stimata', '6.850 kg', 'fir', 'Quantità alla partenza: 6.850 kg', 92), // allow-italian: fixture data, shown as written
-      read('Targa', 'FX 218 KP', 'fir', 'targa FX 218 KP', 89), // allow-italian: fixture data, shown as written
+      read('Targa', 'XX 004 ZZ', 'fir', 'targa XX 004 ZZ', 89), // allow-italian: fixture data, shown as written
       read('Destinatario', 'Impianto di compostaggio', 'fir', 'Destinatario: Impianto di compostaggio', 97), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Formulario completo: manca solo il peso a destino per preparare la registrazione.', // allow-italian: fixture data, shown as written
@@ -452,7 +452,7 @@ const FORMS: OrbitCard[] = [
   {
     id: 'FIR-0938', flow: 'orbit-fir', step: 's4',
     title: 'Peso a destino più alto della stima', // allow-italian: fixture data, shown as written
-    detail: 'Sarno · EER 20 03 01 · 8.420 kg contro 7.900 stimati', place: 'Sarno', // allow-italian: fixture data, shown as written
+    detail: 'Rioprova · EER 20 03 01 · 8.420 kg contro 7.900 stimati', place: 'Rioprova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-06', '09:05'), 'agent:ag-fir'),
       entry('lavorazione', at('11-06', '09:12'), 'agent:ag-fir'),
@@ -460,29 +460,29 @@ const FORMS: OrbitCard[] = [
     worker: agentWorker('ag-fir', 'prepara la registrazione con il peso a destino e segna la differenza del 6,6%', at('11-06', '09:12')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-callcenter', priority: 'normale',
     originals: [
-      paper('fir', 'FIR n. SRM 004509/26', 'form', 'Enviro', at('11-06', '09:04'), [ // allow-italian: fixture data, shown as written
+      paper('fir', 'FIR n. SRM 004509/26', 'form', 'AmbientePro', at('11-06', '09:04'), [ // allow-italian: fixture data, shown as written
         'Formulario di identificazione del rifiuto n. SRM 004509/26', // allow-italian: fixture data, shown as written
-        'Produttore: Comune di Sarno, rifiuti urbani', // allow-italian: fixture data, shown as written
+        'Produttore: Comune di Rioprova, rifiuti urbani', // allow-italian: fixture data, shown as written
         CARRIER,
         'Destinatario: Impianto di trattamento meccanico biologico (esempio)', // allow-italian: fixture data, shown as written
         'Codice EER 20 03 01, rifiuti urbani non differenziati', // allow-italian: fixture data, shown as written
         'Quantità alla partenza: 7.900 kg (stima)', // allow-italian: fixture data, shown as written
         'Peso verificato a destino: 8.420 kg', // allow-italian: fixture data, shown as written
-        'Mezzo: compattatore targa GB 506 TL, inizio trasporto 05/11/2026 ore 13:20', // allow-italian: fixture data, shown as written
+        'Mezzo: compattatore targa XX 009 ZZ, inizio trasporto 05/11/2026 ore 13:20', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
       read('Codice EER', '20 03 01', 'fir', 'Codice EER 20 03 01', 98), // allow-italian: fixture data, shown as written
       read('Quantità stimata', '7.900 kg', 'fir', 'Quantità alla partenza: 7.900 kg', 95), // allow-italian: fixture data, shown as written
       read('Peso a destino', '8.420 kg', 'fir', 'Peso verificato a destino: 8.420 kg', 96), // allow-italian: fixture data, shown as written
-      read('Targa', 'GB 506 TL', 'fir', 'targa GB 506 TL', 90), // allow-italian: fixture data, shown as written
+      read('Targa', 'XX 009 ZZ', 'fir', 'targa XX 009 ZZ', 90), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Registrare 8.420 kg, il peso a destino, e annotare la differenza del 6,6% rispetto alla stima.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'FIR-0936', flow: 'orbit-fir', step: 's2',
     title: 'Manca il peso verificato a destino', // allow-italian: fixture data, shown as written
-    detail: 'Rocca Priora · EER 15 01 07 · vetro', place: 'Rocca Priora', // allow-italian: fixture data, shown as written
+    detail: 'Rocca Modello · EER 15 01 07 · vetro', place: 'Rocca Modello', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-04', '16:30'), 'agent:ag-fir'),
       entry('lavorazione', at('11-04', '16:40'), 'agent:ag-fir'),
@@ -491,19 +491,19 @@ const FORMS: OrbitCard[] = [
     reviewer: 'orbit-callcenter', due: '2026-11-18', priority: 'alta',
     blocked: { reason: "manca il peso a destino: l'impianto non ha ancora rimandato la copia", since: at('11-05', '09:10') }, // allow-italian: fixture data, shown as written
     originals: [
-      paper('fir', 'FIR n. SRM 004488/26', 'form', 'Enviro', at('11-04', '16:29'), [ // allow-italian: fixture data, shown as written
+      paper('fir', 'FIR n. SRM 004488/26', 'form', 'AmbientePro', at('11-04', '16:29'), [ // allow-italian: fixture data, shown as written
         'Formulario di identificazione del rifiuto n. SRM 004488/26', // allow-italian: fixture data, shown as written
-        'Produttore: Comune di Rocca Priora, raccolta differenziata del vetro', // allow-italian: fixture data, shown as written
+        'Produttore: Comune di Rocca Modello, raccolta differenziata del vetro', // allow-italian: fixture data, shown as written
         CARRIER,
         'Destinatario: Piattaforma di selezione del vetro (esempio)', // allow-italian: fixture data, shown as written
         'Codice EER 15 01 07, imballaggi di vetro', // allow-italian: fixture data, shown as written
         'Quantità alla partenza: 4.300 kg (stima)', // allow-italian: fixture data, shown as written
         'Peso verificato a destino: (vuoto)', // allow-italian: fixture data, shown as written
-        'Mezzo: autocarro con gru targa FT 744 ZC, inizio trasporto 04/11/2026 ore 11:05', // allow-italian: fixture data, shown as written
+        'Mezzo: autocarro con gru targa XX 001 ZZ, inizio trasporto 04/11/2026 ore 11:05', // allow-italian: fixture data, shown as written
       ]),
       paper('mail', "Mail all'impianto", 'mail', 'posta del customer service', at('11-05', '09:10'), [ // allow-italian: fixture data, shown as written
         'Buongiorno, ci mandate la copia del formulario SRM 004488/26 con il peso verificato?', // allow-italian: fixture data, shown as written
-        'Ci serve per la registrazione. Grazie, customer service S.A.R.I.M.', // allow-italian: fixture data, shown as written
+        'Ci serve per la registrazione. Grazie, customer service VERDEA', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
@@ -515,8 +515,8 @@ const FORMS: OrbitCard[] = [
   },
   {
     id: 'FIR-0939', flow: 'orbit-fir', step: 's5',
-    title: 'Formulario carta e cartone di Agropoli', // allow-italian: fixture data, shown as written
-    detail: 'Agropoli · EER 20 01 01 · 5.140 kg', place: 'Agropoli', // allow-italian: fixture data, shown as written
+    title: 'Formulario carta e cartone di Marinella', // allow-italian: fixture data, shown as written
+    detail: 'Marinella · EER 20 01 01 · 5.140 kg', place: 'Marinella', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-05', '15:10'), 'agent:ag-fir'),
       entry('lavorazione', at('11-05', '15:15'), 'agent:ag-fir'),
@@ -525,28 +525,28 @@ const FORMS: OrbitCard[] = [
     worker: personWorker('orbit-callcenter', 'verifica codice e pesi prima della firma', at('11-06', '09:05')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-callcenter', priority: 'normale',
     originals: [
-      paper('fir', 'FIR n. SRM 004514/26', 'form', "Enviro, foto dell'autista", at('11-05', '15:09'), [ // allow-italian: fixture data, shown as written
+      paper('fir', 'FIR n. SRM 004514/26', 'form', "AmbientePro, foto dell'autista", at('11-05', '15:09'), [ // allow-italian: fixture data, shown as written
         'Formulario di identificazione del rifiuto n. SRM 004514/26', // allow-italian: fixture data, shown as written
-        'Produttore: Comune di Agropoli, raccolta differenziata', // allow-italian: fixture data, shown as written
+        'Produttore: Comune di Marinella, raccolta differenziata', // allow-italian: fixture data, shown as written
         CARRIER,
         'Destinatario: Piattaforma di selezione della carta (esempio)', // allow-italian: fixture data, shown as written
         'Codice EER 20 01 01, carta e cartone', // allow-italian: fixture data, shown as written
         'Quantità alla partenza: 5.000 kg (stima)', // allow-italian: fixture data, shown as written
         'Peso verificato a destino: 5.140 kg', // allow-italian: fixture data, shown as written
-        'Mezzo: compattatore targa FX 221 KP, inizio trasporto 05/11/2026 ore 12:40', // allow-italian: fixture data, shown as written
+        'Mezzo: compattatore targa XX 005 ZZ, inizio trasporto 05/11/2026 ore 12:40', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
       read('Codice EER', '20 01 01', 'fir', 'Codice EER 20 01 01', 98), // allow-italian: fixture data, shown as written
       read('Peso a destino', '5.140 kg', 'fir', 'Peso verificato a destino: 5.140 kg', 97), // allow-italian: fixture data, shown as written
-      read('Targa', 'FX 221 KP', 'fir', 'targa FX 221 KP', 64), // allow-italian: fixture data, shown as written
+      read('Targa', 'XX 005 ZZ', 'fir', 'targa XX 005 ZZ', 64), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Registrazione pronta con 5.140 kg; la targa si legge male nella foto, controllarla sul foglio targa.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'FIR-0935', flow: 'orbit-fir', step: 's5',
     title: 'Foglie con terra: quale codice EER', // allow-italian: fixture data, shown as written
-    detail: 'Roma, Smart Leaf · EER 20 03 03 · 2.960 kg', place: 'Roma (AMA, Smart Leaf)', // allow-italian: fixture data, shown as written
+    detail: 'Metropoli, Foglie Pulite · EER 20 03 03 · 2.960 kg', place: 'Metropoli (Città Pulita, Foglie Pulite)', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-03', '18:20'), 'agent:ag-fir'),
       entry('lavorazione', at('11-03', '18:25'), 'agent:ag-fir'),
@@ -555,15 +555,15 @@ const FORMS: OrbitCard[] = [
     worker: personWorker('orbit-callcenter', 'deve decidere se il codice EER va bene per foglie miste a terra', at('11-05', '15:00')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-callcenter', priority: 'alta',
     originals: [
-      paper('fir', 'FIR n. SRM 004476/26', 'form', 'Enviro', at('11-03', '18:19'), [ // allow-italian: fixture data, shown as written
+      paper('fir', 'FIR n. SRM 004476/26', 'form', 'AmbientePro', at('11-03', '18:19'), [ // allow-italian: fixture data, shown as written
         'Formulario di identificazione del rifiuto n. SRM 004476/26', // allow-italian: fixture data, shown as written
-        'Produttore: servizio foglie di Roma, squadra del Municipio XII', // allow-italian: fixture data, shown as written
+        'Produttore: servizio foglie di Metropoli, squadra del Zona Ovest', // allow-italian: fixture data, shown as written
         CARRIER,
         'Destinatario: Impianto di compostaggio (esempio)', // allow-italian: fixture data, shown as written
         'Codice EER 20 03 03, residui della pulizia stradale', // allow-italian: fixture data, shown as written
         "Note dell'autista: foglie con molta terra", // allow-italian: fixture data, shown as written
         'Peso verificato a destino: 2.960 kg', // allow-italian: fixture data, shown as written
-        'Mezzo: autocarro con vasca targa GC 902 BR, inizio trasporto 03/11/2026 ore 14:10', // allow-italian: fixture data, shown as written
+        'Mezzo: autocarro con vasca targa XX 010 ZZ, inizio trasporto 03/11/2026 ore 14:10', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
@@ -575,8 +575,8 @@ const FORMS: OrbitCard[] = [
   },
   {
     id: 'FIR-0933', flow: 'orbit-fir', step: 's6',
-    title: 'Ingombranti di Pontecagnano Faiano', // allow-italian: fixture data, shown as written
-    detail: 'Pontecagnano Faiano · EER 20 03 07 · 2.380 kg', place: 'Pontecagnano Faiano', // allow-italian: fixture data, shown as written
+    title: 'Ingombranti di Pontenuovo Marina', // allow-italian: fixture data, shown as written
+    detail: 'Pontenuovo Marina · EER 20 03 07 · 2.380 kg', place: 'Pontenuovo Marina', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-05', '12:10'), 'agent:ag-fir'),
       entry('lavorazione', at('11-05', '12:15'), 'agent:ag-fir'),
@@ -586,28 +586,28 @@ const FORMS: OrbitCard[] = [
     worker: personWorker('orbit-tecnico', 'deve firmare la registrazione', at('11-06', '09:50')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-tecnico', priority: 'normale',
     originals: [
-      paper('fir', 'FIR n. SRM 004511/26', 'form', 'Enviro', at('11-05', '12:09'), [ // allow-italian: fixture data, shown as written
+      paper('fir', 'FIR n. SRM 004511/26', 'form', 'AmbientePro', at('11-05', '12:09'), [ // allow-italian: fixture data, shown as written
         'Formulario di identificazione del rifiuto n. SRM 004511/26', // allow-italian: fixture data, shown as written
-        'Produttore: Comune di Pontecagnano Faiano, ritiro ingombranti a domicilio', // allow-italian: fixture data, shown as written
+        'Produttore: Comune di Pontenuovo Marina, ritiro ingombranti a domicilio', // allow-italian: fixture data, shown as written
         CARRIER,
         'Destinatario: Impianto di recupero ingombranti (esempio)', // allow-italian: fixture data, shown as written
         'Codice EER 20 03 07, rifiuti ingombranti', // allow-italian: fixture data, shown as written
         'Quantità alla partenza: 2.300 kg (stima)', // allow-italian: fixture data, shown as written
         'Peso verificato a destino: 2.380 kg', // allow-italian: fixture data, shown as written
-        'Mezzo: costipatore targa FY 330 LN, inizio trasporto 05/11/2026 ore 10:30', // allow-italian: fixture data, shown as written
+        'Mezzo: costipatore targa XX 006 ZZ, inizio trasporto 05/11/2026 ore 10:30', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
       read('Codice EER', '20 03 07', 'fir', 'Codice EER 20 03 07', 99), // allow-italian: fixture data, shown as written
       read('Peso a destino', '2.380 kg', 'fir', 'Peso verificato a destino: 2.380 kg', 98), // allow-italian: fixture data, shown as written
-      read('Targa', 'FY 330 LN', 'fir', 'targa FY 330 LN', 95), // allow-italian: fixture data, shown as written
+      read('Targa', 'XX 006 ZZ', 'fir', 'targa XX 006 ZZ', 95), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Registrazione di carico e scarico pronta con 2.380 kg: da firmare.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'FIR-0931', flow: 'orbit-fir', step: 's7',
-    title: 'Organico di Capaccio Paestum, registrato', // allow-italian: fixture data, shown as written
-    detail: 'Capaccio Paestum · EER 20 01 08 · 9.120 kg', place: 'Capaccio Paestum', // allow-italian: fixture data, shown as written
+    title: 'Organico di Capofonte Antica, registrato', // allow-italian: fixture data, shown as written
+    detail: 'Capofonte Antica · EER 20 01 08 · 9.120 kg', place: 'Capofonte Antica', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-04', '09:30'), 'agent:ag-fir'),
       entry('lavorazione', at('11-04', '09:35'), 'agent:ag-fir'),
@@ -618,14 +618,14 @@ const FORMS: OrbitCard[] = [
     worker: agentWorker('ag-fir', 'ha trasmesso a RENTRI la registrazione firmata', at('11-05', '17:20')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-tecnico', priority: 'normale',
     originals: [
-      paper('fir', 'FIR n. SRM 004495/26', 'form', 'Enviro', at('11-04', '09:29'), [ // allow-italian: fixture data, shown as written
+      paper('fir', 'FIR n. SRM 004495/26', 'form', 'AmbientePro', at('11-04', '09:29'), [ // allow-italian: fixture data, shown as written
         'Formulario di identificazione del rifiuto n. SRM 004495/26', // allow-italian: fixture data, shown as written
-        'Produttore: Comune di Capaccio Paestum, rifiuti urbani da raccolta differenziata', // allow-italian: fixture data, shown as written
+        'Produttore: Comune di Capofonte Antica, rifiuti urbani da raccolta differenziata', // allow-italian: fixture data, shown as written
         CARRIER,
         'Destinatario: Impianto di compostaggio (esempio)', // allow-italian: fixture data, shown as written
         'Codice EER 20 01 08, rifiuti biodegradabili di cucine e mense', // allow-italian: fixture data, shown as written
         'Peso verificato a destino: 9.120 kg', // allow-italian: fixture data, shown as written
-        'Mezzo: compattatore targa GA 117 MS, inizio trasporto 04/11/2026 ore 06:50', // allow-italian: fixture data, shown as written
+        'Mezzo: compattatore targa XX 008 ZZ, inizio trasporto 04/11/2026 ore 06:50', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
@@ -636,8 +636,8 @@ const FORMS: OrbitCard[] = [
   },
   {
     id: 'FIR-0929', flow: 'orbit-fir', step: 's7',
-    title: 'Multimateriale di Serre, registrato', // allow-italian: fixture data, shown as written
-    detail: 'Serre · EER 15 01 06 · 1.760 kg', place: 'Serre', // allow-italian: fixture data, shown as written
+    title: 'Multimateriale di Selvette, registrato', // allow-italian: fixture data, shown as written
+    detail: 'Selvette · EER 15 01 06 · 1.760 kg', place: 'Selvette', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-02', '11:00'), 'agent:ag-fir'),
       entry('lavorazione', at('11-02', '11:05'), 'agent:ag-fir'),
@@ -648,14 +648,14 @@ const FORMS: OrbitCard[] = [
     worker: personWorker('orbit-tecnico', 'ha firmato e chiuso la registrazione', at('11-03', '16:40')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-tecnico', priority: 'normale',
     originals: [
-      paper('fir', 'FIR n. SRM 004470/26', 'form', 'Enviro', at('11-02', '10:59'), [ // allow-italian: fixture data, shown as written
+      paper('fir', 'FIR n. SRM 004470/26', 'form', 'AmbientePro', at('11-02', '10:59'), [ // allow-italian: fixture data, shown as written
         'Formulario di identificazione del rifiuto n. SRM 004470/26', // allow-italian: fixture data, shown as written
-        'Produttore: Comune di Serre, raccolta differenziata', // allow-italian: fixture data, shown as written
+        'Produttore: Comune di Selvette, raccolta differenziata', // allow-italian: fixture data, shown as written
         CARRIER,
         'Destinatario: Piattaforma di selezione multimateriale (esempio)', // allow-italian: fixture data, shown as written
         'Codice EER 15 01 06, imballaggi in materiali misti', // allow-italian: fixture data, shown as written
         'Peso verificato a destino: 1.760 kg', // allow-italian: fixture data, shown as written
-        'Mezzo: costipatore targa FW 605 HG, inizio trasporto 02/11/2026 ore 08:20', // allow-italian: fixture data, shown as written
+        'Mezzo: costipatore targa XX 003 ZZ, inizio trasporto 02/11/2026 ore 08:20', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
@@ -698,8 +698,8 @@ const INVOICES: OrbitCard[] = [
   },
   {
     id: 'FT-2616', flow: 'orbit-fatture', step: 's1',
-    title: 'Energia elettrica di ottobre, sede di Eboli', // allow-italian: fixture data, shown as written
-    detail: 'Fornitore energia elettrica (esempio) · 7.493,85 euro', place: 'Eboli', // allow-italian: fixture data, shown as written
+    title: 'Energia elettrica di ottobre, sede di Colleverde', // allow-italian: fixture data, shown as written
+    detail: 'Fornitore energia elettrica (esempio) · 7.493,85 euro', place: 'Colleverde', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '09:20'), 'agent:ag-fatture')],
     worker: agentWorker('ag-fatture', 'legge consumi e importi della bolletta', at('11-06', '09:21')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-contabilita', due: '2026-11-24', priority: 'normale',
@@ -708,7 +708,7 @@ const INVOICES: OrbitCard[] = [
         'FatturaPA, tipo documento TD01, numero E-2026-118422, data 2026-11-04', // allow-italian: fixture data, shown as written
         'Cedente/prestatore: Fornitore energia elettrica (esempio)', // allow-italian: fixture data, shown as written
         BUYER,
-        'Fornitura: Eboli, Via Maestri del Lavoro, Area PIP, uffici, deposito e officina', // allow-italian: fixture data, shown as written
+        'Fornitura: Colleverde, Via dell’Officina, zona artigianale, uffici, deposito e officina', // allow-italian: fixture data, shown as written
         'Periodo: dal 01/10/2026 al 31/10/2026, consumo 28.400 kWh', // allow-italian: fixture data, shown as written
         'Imponibile 6.142,50, IVA 22% 1.351,35, totale documento 7.493,85', // allow-italian: fixture data, shown as written
         'Scadenza pagamento: 24/11/2026', // allow-italian: fixture data, shown as written
@@ -742,9 +742,9 @@ const INVOICES: OrbitCard[] = [
         'Riferimento ordine: 2026/0388 del 12/10/2026, DDT 1417 del 22/10/2026', // allow-italian: fixture data, shown as written
         'Scadenza pagamento: 31/12/2026', // allow-italian: fixture data, shown as written
       ]),
-      paper('ddt', 'DDT 1417 del 22/10', 'form', 'magazzino di Eboli', at('10-22', '11:30'), [ // allow-italian: fixture data, shown as written
+      paper('ddt', 'DDT 1417 del 22/10', 'form', 'magazzino di Colleverde', at('10-22', '11:30'), [ // allow-italian: fixture data, shown as written
         'Documento di trasporto n. 1417 del 22/10/2026', // allow-italian: fixture data, shown as written
-        'Destinazione: magazzino di Eboli, Via Maestri del Lavoro', // allow-italian: fixture data, shown as written
+        'Destinazione: magazzino di Colleverde, Via dell’Officina', // allow-italian: fixture data, shown as written
         'Merce: sacchetti compostabili 10 litri, 120.000 pezzi su 6 bancali', // allow-italian: fixture data, shown as written
         'Ricevuto dal magazziniere, firma leggibile', // allow-italian: fixture data, shown as written
       ]),
@@ -760,12 +760,12 @@ const INVOICES: OrbitCard[] = [
   {
     id: 'FT-2613', flow: 'orbit-fatture', step: 's3',
     title: 'Noleggio cassoni scarrabili di ottobre', // allow-italian: fixture data, shown as written
-    detail: 'Noleggio cassoni (esempio) · 1.474,98 euro · Castellabate', place: 'Castellabate', // allow-italian: fixture data, shown as written
+    detail: 'Noleggio cassoni (esempio) · 1.474,98 euro · Castelmodello', place: 'Castelmodello', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-06', '08:10'), 'agent:ag-fatture'),
       entry('lavorazione', at('11-06', '08:12'), 'agent:ag-fatture'),
     ],
-    worker: agentWorker('ag-fatture', 'conta i giorni di noleggio sul foglio del cantiere di Castellabate', at('11-06', '08:12')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-fatture', 'conta i giorni di noleggio sul foglio del cantiere di Castelmodello', at('11-06', '08:12')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-contabilita', due: '2026-12-02', priority: 'normale',
     originals: [
       paper('fattura', 'Fattura 210/2026', 'invoice', 'SDI', at('11-06', '08:09'), [ // allow-italian: fixture data, shown as written
@@ -773,7 +773,7 @@ const INVOICES: OrbitCard[] = [
         'Cedente/prestatore: Noleggio cassoni (esempio)', // allow-italian: fixture data, shown as written
         BUYER,
         'Riga 1: noleggio cassoni scarrabili 30 m³, 6 cassoni x 31 giorni x 6,50 = 1.209,00', // allow-italian: fixture data, shown as written
-        'Cantiere: Castellabate, isola ecologica', // allow-italian: fixture data, shown as written
+        'Cantiere: Castelmodello, isola ecologica', // allow-italian: fixture data, shown as written
         'Imponibile 1.209,00, IVA 22% 265,98, totale documento 1.474,98', // allow-italian: fixture data, shown as written
         'Scadenza pagamento: 02/12/2026', // allow-italian: fixture data, shown as written
       ]),
@@ -832,8 +832,8 @@ const INVOICES: OrbitCard[] = [
         'FatturaPA, tipo documento TD01, numero 2026/0417, data 2026-10-31', // allow-italian: fixture data, shown as written
         'Cedente/prestatore: Fornitore carburanti (esempio)', // allow-italian: fixture data, shown as written
         BUYER,
-        'Riga 1: gasolio autotrazione, consegna del 07/10/2026 al deposito di Eboli, 9.000 litri x 1,4120 = 12.708,00', // allow-italian: fixture data, shown as written
-        'Riga 2: gasolio autotrazione, consegna del 21/10/2026 al deposito di Eboli, 9.000 litri x 1,4120 = 12.708,00', // allow-italian: fixture data, shown as written
+        'Riga 1: gasolio autotrazione, consegna del 07/10/2026 al deposito di Colleverde, 9.000 litri x 1,4120 = 12.708,00', // allow-italian: fixture data, shown as written
+        'Riga 2: gasolio autotrazione, consegna del 21/10/2026 al deposito di Colleverde, 9.000 litri x 1,4120 = 12.708,00', // allow-italian: fixture data, shown as written
         'Totale litri consegnati: 18.000', // allow-italian: fixture data, shown as written
         'Imponibile 25.416,00, IVA 22% 5.591,52, totale documento 31.007,52', // allow-italian: fixture data, shown as written
         'Riferimento: accordo quadro gasolio', // allow-italian: fixture data, shown as written
@@ -872,9 +872,9 @@ const INVOICES: OrbitCard[] = [
         'Riferimento ordine: 2026/0371 del 05/10/2026', // allow-italian: fixture data, shown as written
         'Scadenza pagamento: 29/11/2026', // allow-italian: fixture data, shown as written
       ]),
-      paper('ddt', 'DDT 902 del 28/10', 'form', 'deposito di Eboli', at('10-28', '12:15'), [ // allow-italian: fixture data, shown as written
+      paper('ddt', 'DDT 902 del 28/10', 'form', 'deposito di Colleverde', at('10-28', '12:15'), [ // allow-italian: fixture data, shown as written
         'Documento di trasporto n. 902 del 28/10/2026', // allow-italian: fixture data, shown as written
-        'Destinazione: deposito di Eboli', // allow-italian: fixture data, shown as written
+        'Destinazione: deposito di Colleverde', // allow-italian: fixture data, shown as written
         'Merce: mastelli 40 litri, 380 pezzi; carrellati 240 litri, 50 pezzi', // allow-italian: fixture data, shown as written
         'Annotazione: 20 mastelli in consegna successiva', // allow-italian: fixture data, shown as written
       ]),
@@ -891,7 +891,7 @@ const INVOICES: OrbitCard[] = [
   {
     id: 'FT-2604', flow: 'orbit-fatture', step: 's6',
     title: 'Riparazione del compattatore riconsegnato in ritardo', // allow-italian: fixture data, shown as written
-    detail: 'Officina veicoli industriali (esempio) · 5.011,76 euro · mezzo FZ 318 KD', // allow-italian: fixture data, shown as written
+    detail: 'Officina veicoli industriali (esempio) · 5.011,76 euro · mezzo XX 007 ZZ', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-02', '09:30'), 'agent:ag-fatture'),
       entry('lavorazione', at('11-02', '09:35'), 'agent:ag-fatture'),
@@ -905,13 +905,13 @@ const INVOICES: OrbitCard[] = [
         'FatturaPA, tipo documento TD01, numero 318/2026, data 2026-10-30', // allow-italian: fixture data, shown as written
         'Cedente/prestatore: Officina veicoli industriali (esempio)', // allow-italian: fixture data, shown as written
         BUYER,
-        'Riga 1: riparazione impianto idraulico del compattatore targa FZ 318 KD, ricambi = 2.860,00', // allow-italian: fixture data, shown as written
+        'Riga 1: riparazione impianto idraulico del compattatore targa XX 007 ZZ, ricambi = 2.860,00', // allow-italian: fixture data, shown as written
         'Riga 2: manodopera, 26 ore x 48,00 = 1.248,00', // allow-italian: fixture data, shown as written
         'Imponibile 4.108,00, IVA 22% 903,76, totale documento 5.011,76', // allow-italian: fixture data, shown as written
         'Scadenza pagamento: 29/11/2026', // allow-italian: fixture data, shown as written
       ]),
-      paper('scheda', 'Scheda lavori del mezzo FZ 318 KD', 'sheet', "scheda di accettazione dell'officina", at('10-29', '17:30'), [ // allow-italian: fixture data, shown as written
-        'Mezzo FZ 318 KD, compattatore posteriore 23 m³, cantiere di Sarno', // allow-italian: fixture data, shown as written
+      paper('scheda', 'Scheda lavori del mezzo XX 007 ZZ', 'sheet', "scheda di accettazione dell'officina", at('10-29', '17:30'), [ // allow-italian: fixture data, shown as written
+        'Mezzo XX 007 ZZ, compattatore posteriore 23 m³, cantiere di Rioprova', // allow-italian: fixture data, shown as written
         'Ingresso in officina: 20/10/2026 ore 08:15', // allow-italian: fixture data, shown as written
         'Riconsegna: 29/10/2026 ore 17:30', // allow-italian: fixture data, shown as written
         'Lavori: sostituzione della pompa e di due tubi ad alta pressione', // allow-italian: fixture data, shown as written
@@ -1000,14 +1000,14 @@ const TENDERS: OrbitCard[] = [
   {
     id: 'GA-034', flow: 'orbit-gara', step: 's1',
     title: 'Spazzamento meccanizzato, Comune costiero (esempio)', // allow-italian: fixture data, shown as written
-    detail: 'provincia di Salerno · 2.180.000,00 euro · 36 mesi', place: 'Comune costiero (esempio)', // allow-italian: fixture data, shown as written
+    detail: 'provincia di Borgoprova · 2.180.000,00 euro · 36 mesi', place: 'Comune costiero (esempio)', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '09:10'), 'agent:ag-gare')],
     worker: agentWorker('ag-gare', 'legge bando e disciplinare', at('11-06', '09:10')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-tecnico', due: '2026-11-27', priority: 'normale',
     originals: [
       paper('bando', 'Bando di gara, spazzamento', 'tender', 'portale gare', at('11-05', '17:00'), [ // allow-italian: fixture data, shown as written
         'Bando di gara: procedura aperta per il servizio di spazzamento meccanizzato e manuale', // allow-italian: fixture data, shown as written
-        'Stazione appaltante: Comune costiero (esempio), provincia di Salerno', // allow-italian: fixture data, shown as written
+        'Stazione appaltante: Comune costiero (esempio), provincia di Borgoprova', // allow-italian: fixture data, shown as written
         'Importo a base di gara: 2.180.000,00 euro, IVA esclusa', // allow-italian: fixture data, shown as written
         'Durata: 36 mesi', // allow-italian: fixture data, shown as written
         'Termine per le offerte: 27/11/2026 ore 12:00', // allow-italian: fixture data, shown as written
@@ -1023,7 +1023,7 @@ const TENDERS: OrbitCard[] = [
   {
     id: 'GA-033', flow: 'orbit-gara', step: 's2',
     title: 'Raccolta porta a porta, Unione di comuni (esempio)', // allow-italian: fixture data, shown as written
-    detail: 'provincia di Salerno · 6.420.000,00 euro · 60 mesi', place: 'Unione di comuni (esempio)', // allow-italian: fixture data, shown as written
+    detail: 'provincia di Borgoprova · 6.420.000,00 euro · 60 mesi', place: 'Unione di comuni (esempio)', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-05', '11:40'), 'agent:ag-gare'),
       entry('lavorazione', at('11-05', '11:50'), 'agent:ag-gare'),
@@ -1033,7 +1033,7 @@ const TENDERS: OrbitCard[] = [
     originals: [
       paper('bando', 'Bando di gara, porta a porta', 'tender', 'portale gare', at('11-05', '11:30'), [ // allow-italian: fixture data, shown as written
         'Bando di gara: procedura aperta per la raccolta porta a porta e il trasporto dei rifiuti urbani di 4 comuni', // allow-italian: fixture data, shown as written
-        'Stazione appaltante: Unione di comuni (esempio), provincia di Salerno', // allow-italian: fixture data, shown as written
+        'Stazione appaltante: Unione di comuni (esempio), provincia di Borgoprova', // allow-italian: fixture data, shown as written
         'Importo a base di gara: 6.420.000,00 euro, IVA esclusa, di cui oneri per la sicurezza 64.200,00', // allow-italian: fixture data, shown as written
         'Durata: 60 mesi', // allow-italian: fixture data, shown as written
         'Criterio di aggiudicazione: offerta economicamente più vantaggiosa', // allow-italian: fixture data, shown as written
@@ -1087,18 +1087,18 @@ const TENDERS: OrbitCard[] = [
   {
     id: 'GA-030', flow: 'orbit-gara', step: 's4',
     title: 'Raccolta e trasporto dei rifiuti urbani, CUC (esempio) per 3 comuni', // allow-italian: fixture data, shown as written
-    detail: 'provincia di Salerno · 5.270.000,00 euro · 60 mesi', place: 'CUC (esempio)', // allow-italian: fixture data, shown as written
+    detail: 'provincia di Borgoprova · 5.270.000,00 euro · 60 mesi', place: 'CUC (esempio)', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-29', '09:00'), 'agent:ag-gare'),
       entry('lavorazione', at('10-29', '09:10'), 'agent:ag-gare'),
       entry('verifica', at('11-04', '17:00'), 'orbit-tecnico'), // allow-italian: stage id, compared by value
     ],
-    worker: personWorker('orbit-bruno', 'verifica garanzie, requisiti e clausola sociale', at('11-05', '09:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'orbit-bruno', due: '2026-11-16', priority: 'alta',
+    worker: personWorker('orbit-avvocato', 'verifica garanzie, requisiti e clausola sociale', at('11-05', '09:00')), // allow-italian: fixture data, shown as written
+    reviewer: 'orbit-avvocato', due: '2026-11-16', priority: 'alta',
     originals: [
       paper('bando', 'Bando di gara, raccolta e trasporto', 'tender', 'portale gare', at('10-28', '16:00'), [ // allow-italian: fixture data, shown as written
         'Bando di gara: procedura aperta per la raccolta e il trasporto dei rifiuti urbani', // allow-italian: fixture data, shown as written
-        'Stazione appaltante: CUC (esempio) per 3 comuni della provincia di Salerno', // allow-italian: fixture data, shown as written
+        'Stazione appaltante: CUC (esempio) per 3 comuni della provincia di Borgoprova', // allow-italian: fixture data, shown as written
         'Importo a base di gara: 5.270.000,00 euro, IVA esclusa', // allow-italian: fixture data, shown as written
         'Durata: 60 mesi, con opzione di proroga di 6 mesi', // allow-italian: fixture data, shown as written
         'Termine per le offerte: 16/11/2026 ore 12:00', // allow-italian: fixture data, shown as written
@@ -1123,26 +1123,26 @@ const TENDERS: OrbitCard[] = [
   },
   {
     id: 'GA-029', flow: 'orbit-gara', step: 's5',
-    title: 'Igiene urbana, Comune dei Castelli Romani (esempio)', // allow-italian: fixture data, shown as written
-    detail: 'città metropolitana di Roma · 9.800.000,00 euro · 84 mesi', place: 'Comune dei Castelli Romani (esempio)', // allow-italian: fixture data, shown as written
+    title: 'Igiene urbana, Comune di Collinaprova (esempio)', // allow-italian: fixture data, shown as written
+    detail: 'città metropolitana di Metropoli · 9.800.000,00 euro · 84 mesi', place: 'Comune di Collinaprova (esempio)', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-26', '10:00'), 'agent:ag-gare'),
       entry('lavorazione', at('10-26', '10:15'), 'agent:ag-gare'),
       entry('verifica', at('10-30', '12:00'), 'orbit-tecnico'), // allow-italian: stage id, compared by value
-      entry('approvazione', at('11-05', '18:00'), 'orbit-bruno'),
+      entry('approvazione', at('11-05', '18:00'), 'orbit-avvocato'),
     ],
     worker: personWorker('orbit-dg', 'decide se partecipare', at('11-05', '18:00')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-dg', due: '2026-11-19', priority: 'alta',
     originals: [
       paper('bando', 'Bando di gara, igiene urbana', 'tender', 'portale gare', at('10-26', '09:50'), [ // allow-italian: fixture data, shown as written
         'Bando di gara: procedura aperta per il servizio integrato di igiene urbana', // allow-italian: fixture data, shown as written
-        'Stazione appaltante: Comune dei Castelli Romani (esempio), città metropolitana di Roma', // allow-italian: fixture data, shown as written
+        'Stazione appaltante: Comune di Collinaprova (esempio), città metropolitana di Metropoli', // allow-italian: fixture data, shown as written
         'Importo a base di gara: 9.800.000,00 euro, IVA esclusa', // allow-italian: fixture data, shown as written
         'Durata: 84 mesi', // allow-italian: fixture data, shown as written
         'Termine per le offerte: 19/11/2026 ore 12:00', // allow-italian: fixture data, shown as written
       ]),
       paper('scheda', 'Scheda di valutazione', 'sheet', 'Word, scheda della Tecnica e del Legale', at('11-05', '17:40'), [ // allow-italian: fixture data, shown as written
-        'Distanza: 15 km dai cantieri di Rocca Priora e Grottaferrata', // allow-italian: fixture data, shown as written
+        'Distanza: 15 km dai cantieri di Rocca Modello e Fontechiara', // allow-italian: fixture data, shown as written
         'Margine stimato dalla Tecnica: 6,8%', // allow-italian: fixture data, shown as written
         'Parere del Legale: nessun ostacolo nei requisiti', // allow-italian: fixture data, shown as written
       ]),
@@ -1153,7 +1153,7 @@ const TENDERS: OrbitCard[] = [
       read('Scadenza offerte', '19/11/2026 ore 12:00', 'bando', 'Termine per le offerte: 19/11/2026 ore 12:00', 99), // allow-italian: fixture data, shown as written
       read('Margine stimato', '6,8%', 'scheda', 'Margine stimato dalla Tecnica: 6,8%', 88), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Partecipare: è a 15 km dai cantieri di Rocca Priora e Grottaferrata, margine stimato 6,8%, nessun ostacolo nei requisiti.', // allow-italian: fixture data, shown as written
+    proposal: 'Partecipare: è a 15 km dai cantieri di Rocca Modello e Fontechiara, margine stimato 6,8%, nessun ostacolo nei requisiti.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'GA-027', flow: 'orbit-gara', step: 's6',
@@ -1163,7 +1163,7 @@ const TENDERS: OrbitCard[] = [
       entry('arrivo', at('10-28', '09:00'), 'agent:ag-gare'),
       entry('lavorazione', at('10-28', '09:20'), 'agent:ag-gare'),
       entry('verifica', at('10-30', '10:00'), 'orbit-tecnico'), // allow-italian: stage id, compared by value
-      entry('approvazione', at('11-02', '12:00'), 'orbit-bruno'),
+      entry('approvazione', at('11-02', '12:00'), 'orbit-avvocato'),
       entry('fatto', at('11-04', '12:00'), 'orbit-dg'), // allow-italian: stage id, compared by value
     ],
     worker: personWorker('orbit-dg', 'ha deciso di non partecipare', at('11-04', '12:00')), // allow-italian: fixture data, shown as written
@@ -1194,19 +1194,19 @@ const TENDERS: OrbitCard[] = [
 const STAFF: OrbitCard[] = [
   {
     id: 'PE-121', flow: 'orbit-turni', step: 's1',
-    title: 'Ferie di Natale, cantiere di Agropoli', // allow-italian: fixture data, shown as written
-    detail: 'Agropoli · 6 richieste fra il 21/12 e il 04/01', place: 'Agropoli', // allow-italian: fixture data, shown as written
+    title: 'Ferie di Natale, cantiere di Marinella', // allow-italian: fixture data, shown as written
+    detail: 'Marinella · 6 richieste fra il 21/12 e il 04/01', place: 'Marinella', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:10'), 'agent:ag-personale')],
     worker: agentWorker('ag-personale', 'mette le richieste accanto ai turni di dicembre', at('11-06', '10:10')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-personale', due: '2026-11-30', priority: 'normale',
     originals: [
-      paper('zucchetti', 'Richieste di ferie da Zucchetti', 'sheet', 'Zucchetti', at('11-06', '10:09'), [ // allow-italian: fixture data, shown as written
-        'Zucchetti, richieste di ferie, cantiere di Agropoli', // allow-italian: fixture data, shown as written
-        'Matricola 0233, dal 21/12/2026 al 31/12/2026', // allow-italian: fixture data, shown as written
-        'Matricola 0241, dal 21/12/2026 al 27/12/2026', // allow-italian: fixture data, shown as written
+      paper('zucchetti', 'Richieste di ferie da PresenzePro', 'sheet', 'PresenzePro', at('11-06', '10:09'), [ // allow-italian: fixture data, shown as written
+        'PresenzePro, richieste di ferie, cantiere di Marinella', // allow-italian: fixture data, shown as written
+        'Matricola 0233, dal 15/12/2026 al 31/12/2026', // allow-italian: fixture data, shown as written
+        'Matricola 0241, dal 15/12/2026 al 27/12/2026', // allow-italian: fixture data, shown as written
         'Matricola 0256, dal 28/12/2026 al 04/01/2027', // allow-italian: fixture data, shown as written
         'Matricola 0260, dal 24/12/2026 al 04/01/2027', // allow-italian: fixture data, shown as written
-        'Matricola 0271, dal 21/12/2026 al 24/12/2026', // allow-italian: fixture data, shown as written
+        'Matricola 0271, dal 15/12/2026 al 24/12/2026', // allow-italian: fixture data, shown as written
         'Matricola 0288, dal 28/12/2026 al 31/12/2026', // allow-italian: fixture data, shown as written
         'Richieste aperte: 6', // allow-italian: fixture data, shown as written
       ]),
@@ -1219,30 +1219,30 @@ const STAFF: OrbitCard[] = [
   },
   {
     id: 'PE-122', flow: 'orbit-turni', step: 's1',
-    title: 'Fogli targa di giovedì, cantiere di Sarno', // allow-italian: fixture data, shown as written
-    detail: 'Sarno · 2 mezzi usciti senza foglio targa', place: 'Sarno', // allow-italian: fixture data, shown as written
+    title: 'Fogli targa di giovedì, cantiere di Rioprova', // allow-italian: fixture data, shown as written
+    detail: 'Rioprova · 2 mezzi usciti senza foglio targa', place: 'Rioprova', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '07:30'), 'agent:ag-personale')],
     worker: agentWorker('ag-personale', 'cerca nei turni di giovedì chi guidava i 2 mezzi', at('11-06', '07:31')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-flotta', priority: 'normale',
     originals: [
       paper('fogli', 'Fogli targa del 05/11', 'sheet', 'Excel, fogli targa del cantiere', at('11-06', '07:29'), [ // allow-italian: fixture data, shown as written
-        'Cantiere di Sarno, fogli targa di giovedì 05/11/2026', // allow-italian: fixture data, shown as written
+        'Cantiere di Rioprova, fogli targa di giovedì 05/11/2026', // allow-italian: fixture data, shown as written
         'Mezzi usciti: 14, fogli compilati: 12', // allow-italian: fixture data, shown as written
-        'Senza foglio: GB 506 TL (compattatore), FV 129 DS (porter)', // allow-italian: fixture data, shown as written
+        'Senza foglio: XX 009 ZZ (compattatore), XX 002 ZZ (porter)', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
       read('Mezzi usciti', '14', 'fogli', 'Mezzi usciti: 14', 98), // allow-italian: fixture data, shown as written
       read('Fogli compilati', '12', 'fogli', 'fogli compilati: 12', 98), // allow-italian: fixture data, shown as written
-      read('Senza foglio', 'GB 506 TL, FV 129 DS', 'fogli', 'GB 506 TL (compattatore), FV 129 DS (porter)', 93), // allow-italian: fixture data, shown as written
+      read('Senza foglio', 'XX 009 ZZ, XX 002 ZZ', 'fogli', 'XX 009 ZZ (compattatore), XX 002 ZZ (porter)', 93), // allow-italian: fixture data, shown as written
     ],
-    proposal: "Il compattatore GB 506 TL è anche nel formulario FIR-0938 delle 13:20: completare il foglio con l'autista di quel turno.", // allow-italian: fixture data, shown as written
+    proposal: "Il compattatore XX 009 ZZ è anche nel formulario FIR-0938 delle 13:20: completare il foglio con l'autista di quel turno.", // allow-italian: fixture data, shown as written
     links: { card: 'FIR-0938' },
   },
   {
     id: 'PE-118', flow: 'orbit-scadenze', step: 's3',
-    title: '3 contratti a termine del servizio estivo di Castellabate scadono il 30/11', // allow-italian: fixture data, shown as written
-    detail: 'Castellabate · 2 operatori ecologici e un autista · scadenza 30/11/2026', place: 'Castellabate', // allow-italian: fixture data, shown as written
+    title: '3 contratti a termine del servizio estivo di Castelmodello scadono il 30/11', // allow-italian: fixture data, shown as written
+    detail: 'Castelmodello · 2 operatori ecologici e un autista · scadenza 30/11/2026', place: 'Castelmodello', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-02', '07:00'), 'agent:ag-personale'),
       entry('lavorazione', at('11-05', '16:00'), 'agent:ag-personale'),
@@ -1250,11 +1250,11 @@ const STAFF: OrbitCard[] = [
     worker: agentWorker('ag-personale', 'prepara la scheda dei 3 contratti: mesi fatti e proroghe usate', at('11-06', '09:40')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-personale', due: '2026-11-30', priority: 'alta',
     originals: [
-      paper('zucchetti', 'Contratti a termine in scadenza', 'sheet', 'Zucchetti', at('11-02', '07:00'), [ // allow-italian: fixture data, shown as written
-        'Zucchetti, contratti a tempo determinato in scadenza entro 60 giorni', // allow-italian: fixture data, shown as written
-        'Matricola 0612, operatore ecologico, Castellabate, servizio estivo, scadenza 30/11/2026', // allow-italian: fixture data, shown as written
-        'Matricola 0618, operatore ecologico, Castellabate, servizio estivo, scadenza 30/11/2026', // allow-italian: fixture data, shown as written
-        'Matricola 0623, autista patente C, Castellabate, servizio estivo, scadenza 30/11/2026', // allow-italian: fixture data, shown as written
+      paper('zucchetti', 'Contratti a termine in scadenza', 'sheet', 'PresenzePro', at('11-02', '07:00'), [ // allow-italian: fixture data, shown as written
+        'PresenzePro, contratti a tempo determinato in scadenza entro 60 giorni', // allow-italian: fixture data, shown as written
+        'Matricola 0612, operatore ecologico, Castelmodello, servizio estivo, scadenza 30/11/2026', // allow-italian: fixture data, shown as written
+        'Matricola 0618, operatore ecologico, Castelmodello, servizio estivo, scadenza 30/11/2026', // allow-italian: fixture data, shown as written
+        'Matricola 0623, autista patente C, Castelmodello, servizio estivo, scadenza 30/11/2026', // allow-italian: fixture data, shown as written
         'Proroghe già usate: 0612 una, 0618 nessuna, 0623 una', // allow-italian: fixture data, shown as written
       ]),
     ],
@@ -1264,7 +1264,7 @@ const STAFF: OrbitCard[] = [
       read('Proroghe usate', '0612 una, 0618 nessuna, 0623 una', 'zucchetti', 'Proroghe già usate: 0612 una, 0618 nessuna, 0623 una', 86), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Proroga di un mese per i 3 contratti, fino al 31/12, per coprire le ferie di dicembre.', // allow-italian: fixture data, shown as written
-    links: { contract: 'c-td-castellabate', clause: 'art-2' },
+    links: { contract: 'c-td-castelmodello', clause: 'art-2' },
   },
   {
     id: 'PE-115', flow: 'orbit-turni', step: 's3',
@@ -1276,10 +1276,10 @@ const STAFF: OrbitCard[] = [
     ],
     worker: personWorker('orbit-personale', 'confronta presenze e cedolini delle 2 matricole', at('11-04', '15:00')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-personale', due: '2026-11-30', priority: 'alta',
-    blocked: { reason: 'aspetta da Zucchetti i cedolini corretti delle 2 matricole', since: at('11-04', '15:00') }, // allow-italian: fixture data, shown as written
+    blocked: { reason: 'aspetta da PresenzePro i cedolini corretti delle 2 matricole', since: at('11-04', '15:00') }, // allow-italian: fixture data, shown as written
     originals: [
-      paper('controllo', 'Controllo UniEmens di ottobre', 'sheet', 'Zucchetti', at('11-04', '08:00'), [ // allow-italian: fixture data, shown as written
-        'Zucchetti, controllo della denuncia UniEmens, competenza ottobre 2026', // allow-italian: fixture data, shown as written
+      paper('controllo', 'Controllo UniEmens di ottobre', 'sheet', 'PresenzePro', at('11-04', '08:00'), [ // allow-italian: fixture data, shown as written
+        'PresenzePro, controllo della denuncia UniEmens, competenza ottobre 2026', // allow-italian: fixture data, shown as written
         'Matricola 0517: ore lavorate in presenze 168, in cedolino 152', // allow-italian: fixture data, shown as written
         'Matricola 0544: ore lavorate in presenze 160, in cedolino 176', // allow-italian: fixture data, shown as written
         "Differenze da correggere prima dell'invio: 2", // allow-italian: fixture data, shown as written
@@ -1294,8 +1294,8 @@ const STAFF: OrbitCard[] = [
   },
   {
     id: 'PE-117', flow: 'orbit-scadenze', step: 's4',
-    title: '2 contratti a termine di Sarno scadono il 31/12', // allow-italian: fixture data, shown as written
-    detail: 'Sarno · 2 operatori ecologici · scadenza 31/12/2026', place: 'Sarno', // allow-italian: fixture data, shown as written
+    title: '2 contratti a termine di Rioprova scadono il 31/12', // allow-italian: fixture data, shown as written
+    detail: 'Rioprova · 2 operatori ecologici · scadenza 31/12/2026', place: 'Rioprova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-02', '07:00'), 'agent:ag-personale'),
       entry('lavorazione', at('11-02', '07:05'), 'agent:ag-personale'),
@@ -1304,14 +1304,14 @@ const STAFF: OrbitCard[] = [
     worker: personWorker('orbit-personale', 'decide fra rinnovo e chiusura', at('11-06', '09:00')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-personale', due: '2026-12-31', priority: 'normale',
     originals: [
-      paper('zucchetti', 'Contratti a termine in scadenza', 'sheet', 'Zucchetti', at('11-02', '07:00'), [ // allow-italian: fixture data, shown as written
-        'Zucchetti, contratti a tempo determinato in scadenza entro 60 giorni', // allow-italian: fixture data, shown as written
-        'Matricola 0587, operatore ecologico, Sarno, scadenza 31/12/2026, mesi già fatti: 10', // allow-italian: fixture data, shown as written
-        'Matricola 0590, operatore ecologico, Sarno, scadenza 31/12/2026, mesi già fatti: 22', // allow-italian: fixture data, shown as written
+      paper('zucchetti', 'Contratti a termine in scadenza', 'sheet', 'PresenzePro', at('11-02', '07:00'), [ // allow-italian: fixture data, shown as written
+        'PresenzePro, contratti a tempo determinato in scadenza entro 60 giorni', // allow-italian: fixture data, shown as written
+        'Matricola 0587, operatore ecologico, Rioprova, scadenza 31/12/2026, mesi già fatti: 10', // allow-italian: fixture data, shown as written
+        'Matricola 0590, operatore ecologico, Rioprova, scadenza 31/12/2026, mesi già fatti: 22', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Scadenza', '31/12/2026', 'zucchetti', 'Sarno, scadenza 31/12/2026', 99), // allow-italian: fixture data, shown as written
+      read('Scadenza', '31/12/2026', 'zucchetti', 'Rioprova, scadenza 31/12/2026', 99), // allow-italian: fixture data, shown as written
       read('Matricola 0587', '10 mesi fatti', 'zucchetti', 'mesi già fatti: 10', 95), // allow-italian: fixture data, shown as written
       read('Matricola 0590', '22 mesi fatti', 'zucchetti', 'mesi già fatti: 22', 95), // allow-italian: fixture data, shown as written
     ],
@@ -1320,7 +1320,7 @@ const STAFF: OrbitCard[] = [
   {
     id: 'PE-116', flow: 'orbit-turni', step: 's5',
     title: 'Fogli targa di ottobre: chilometri che non tornano', // allow-italian: fixture data, shown as written
-    detail: 'Albanella · 3 mezzi · 640 km in più del GPS', place: 'Albanella', // allow-italian: fixture data, shown as written
+    detail: 'Albereto · 3 mezzi · 640 km in più del GPS', place: 'Albereto', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-02', '08:00'), 'agent:ag-personale'),
       entry('lavorazione', at('11-02', '08:10'), 'agent:ag-personale'),
@@ -1330,7 +1330,7 @@ const STAFF: OrbitCard[] = [
     reviewer: 'orbit-flotta', priority: 'normale',
     originals: [
       paper('fogli', 'Riepilogo dei fogli targa di ottobre', 'sheet', 'Excel, fogli targa del cantiere', at('11-02', '08:00'), [ // allow-italian: fixture data, shown as written
-        'Cantiere di Albanella, fogli targa di ottobre 2026', // allow-italian: fixture data, shown as written
+        'Cantiere di Albereto, fogli targa di ottobre 2026', // allow-italian: fixture data, shown as written
         'FX 402 KP: 1.920 km sui fogli, 1.610 km dal GPS', // allow-italian: fixture data, shown as written
         'GA 233 RM: 1.455 km sui fogli, 1.270 km dal GPS', // allow-italian: fixture data, shown as written
         'FY 118 LN: 980 km sui fogli, 835 km dal GPS', // allow-italian: fixture data, shown as written
@@ -1346,7 +1346,7 @@ const STAFF: OrbitCard[] = [
   {
     id: 'PE-120', flow: 'orbit-turni', step: 's6',
     title: 'Assemblea delle RSU di giovedì 12/11: spostare i turni', // allow-italian: fixture data, shown as written
-    detail: 'sede di Eboli · dalle 10:30 alle 12:30 · turni del mattino', place: 'Eboli', // allow-italian: fixture data, shown as written
+    detail: 'sede di Colleverde · dalle 10:30 alle 12:30 · turni del mattino', place: 'Colleverde', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-05', '15:20'), 'agent:ag-personale'),
       entry('lavorazione', at('11-05', '15:25'), 'agent:ag-personale'),
@@ -1358,7 +1358,7 @@ const STAFF: OrbitCard[] = [
     originals: [
       paper('mail', 'Mail delle RSU', 'mail', 'posta del Personale', at('11-05', '15:18'), [ // allow-italian: fixture data, shown as written
         'Oggetto: convocazione di assemblea retribuita, giovedì 12/11/2026', // allow-italian: fixture data, shown as written
-        "Le RSU convocano l'assemblea dei lavoratori nella sede di Eboli, dalle 10:30 alle 12:30.", // allow-italian: fixture data, shown as written
+        "Le RSU convocano l'assemblea dei lavoratori nella sede di Colleverde, dalle 10:30 alle 12:30.", // allow-italian: fixture data, shown as written
         'Ordine del giorno: accordo integrativo su turni e reperibilità.', // allow-italian: fixture data, shown as written
         'Le RSU',
       ]),
@@ -1373,8 +1373,8 @@ const STAFF: OrbitCard[] = [
   },
   {
     id: 'PE-112', flow: 'orbit-scadenze', step: 's6',
-    title: 'Proroga di 2 contratti a termine, Pontecagnano Faiano', // allow-italian: fixture data, shown as written
-    detail: 'Pontecagnano Faiano · 2 operatori · prorogati al 28/02/2027', place: 'Pontecagnano Faiano', // allow-italian: fixture data, shown as written
+    title: 'Proroga di 2 contratti a termine, Pontenuovo Marina', // allow-italian: fixture data, shown as written
+    detail: 'Pontenuovo Marina · 2 operatori · prorogati al 28/02/2027', place: 'Pontenuovo Marina', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-26', '07:00'), 'agent:ag-personale'),
       entry('lavorazione', at('10-26', '07:05'), 'agent:ag-personale'),
@@ -1385,10 +1385,10 @@ const STAFF: OrbitCard[] = [
     worker: personWorker('orbit-personale', 'ha consegnato le lettere e inviato le comunicazioni obbligatorie', at('11-03', '12:00')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-personale', priority: 'normale',
     originals: [
-      paper('zucchetti', 'Contratti a termine in scadenza', 'sheet', 'Zucchetti', at('10-26', '07:00'), [ // allow-italian: fixture data, shown as written
-        'Zucchetti, contratti a tempo determinato in scadenza entro 60 giorni', // allow-italian: fixture data, shown as written
-        'Matricola 0534, operatore ecologico, Pontecagnano Faiano, scadenza 30/11/2026', // allow-italian: fixture data, shown as written
-        'Matricola 0539, operatore ecologico, Pontecagnano Faiano, scadenza 30/11/2026', // allow-italian: fixture data, shown as written
+      paper('zucchetti', 'Contratti a termine in scadenza', 'sheet', 'PresenzePro', at('10-26', '07:00'), [ // allow-italian: fixture data, shown as written
+        'PresenzePro, contratti a tempo determinato in scadenza entro 60 giorni', // allow-italian: fixture data, shown as written
+        'Matricola 0534, operatore ecologico, Pontenuovo Marina, scadenza 30/11/2026', // allow-italian: fixture data, shown as written
+        'Matricola 0539, operatore ecologico, Pontenuovo Marina, scadenza 30/11/2026', // allow-italian: fixture data, shown as written
       ]),
       paper('lettera', 'Lettera di proroga', 'letter', 'Word, firmata dalla direzione', at('11-02', '11:00'), [ // allow-italian: fixture data, shown as written
         'Oggetto: proroga del contratto a tempo determinato', // allow-italian: fixture data, shown as written
@@ -1396,15 +1396,15 @@ const STAFF: OrbitCard[] = [
       ]),
     ],
     values: [
-      read('Scadenza', '30/11/2026', 'zucchetti', 'Pontecagnano Faiano, scadenza 30/11/2026', 99), // allow-italian: fixture data, shown as written
+      read('Scadenza', '30/11/2026', 'zucchetti', 'Pontenuovo Marina, scadenza 30/11/2026', 99), // allow-italian: fixture data, shown as written
       read('Nuova scadenza', '28/02/2027', 'lettera', 'prorogato fino al 28/02/2027', 99), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Proroga di 3 mesi dei 2 contratti, fino al 28/02/2027.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'PE-113', flow: 'orbit-turni', step: 's7',
-    title: 'Presenze di ottobre chiuse, cantiere di Bellizzi', // allow-italian: fixture data, shown as written
-    detail: 'Bellizzi · 22 operatori · ottobre 2026', place: 'Bellizzi', // allow-italian: fixture data, shown as written
+    title: 'Presenze di ottobre chiuse, cantiere di Bellaprova', // allow-italian: fixture data, shown as written
+    detail: 'Bellaprova · 22 operatori · ottobre 2026', place: 'Bellaprova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-31', '13:00'), 'agent:ag-personale'),
       entry('lavorazione', at('10-31', '13:10'), 'agent:ag-personale'),
@@ -1412,11 +1412,11 @@ const STAFF: OrbitCard[] = [
       entry('approvazione', at('11-02', '11:00'), 'orbit-personale'),
       entry('fatto', at('11-02', '18:00'), 'agent:ag-personale'), // allow-italian: stage id, compared by value
     ],
-    worker: agentWorker('ag-personale', 'ha chiuso il mese in Zucchetti dopo il sì del Personale', at('11-02', '18:00')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-personale', 'ha chiuso il mese in PresenzePro dopo il sì del Personale', at('11-02', '18:00')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-personale', priority: 'normale',
     originals: [
-      paper('zucchetti', 'Chiusura presenze di ottobre', 'sheet', 'Zucchetti', at('10-31', '13:00'), [ // allow-italian: fixture data, shown as written
-        'Zucchetti, chiusura presenze di ottobre 2026, cantiere di Bellizzi', // allow-italian: fixture data, shown as written
+      paper('zucchetti', 'Chiusura presenze di ottobre', 'sheet', 'PresenzePro', at('10-31', '13:00'), [ // allow-italian: fixture data, shown as written
+        'PresenzePro, chiusura presenze di ottobre 2026, cantiere di Bellaprova', // allow-italian: fixture data, shown as written
         'Operatori: 22, giorni lavorati 506, ferie 31 giorni, malattia 9 giorni', // allow-italian: fixture data, shown as written
         'Straordinari approvati: 46 ore', // allow-italian: fixture data, shown as written
       ]),
@@ -1434,24 +1434,24 @@ const STAFF: OrbitCard[] = [
 const CONTRACT_CARDS: OrbitCard[] = [
   {
     id: 'CT-S02', flow: 'orbit-varianti', step: 's1',
-    title: 'Contratto di Vallo della Lucania scaduto, servizio proseguito', // allow-italian: fixture data, shown as written
-    detail: 'Vallo della Lucania · scaduto il 14/03/2025 · serve un atto', place: 'Vallo della Lucania', // allow-italian: fixture data, shown as written
+    title: 'Contratto di Valle di Prova scaduto, servizio proseguito', // allow-italian: fixture data, shown as written
+    detail: 'Valle di Prova · scaduto il 21/03/2025 · serve un atto', place: 'Valle di Prova', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '07:00'), 'agent:ag-contratti')],
     worker: agentWorker('ag-contratti', 'ha trovato il contratto scaduto e prepara il riepilogo', at('11-06', '07:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'orbit-bruno', priority: 'alta',
+    reviewer: 'orbit-avvocato', priority: 'alta',
     originals: [
       paper('scadenzario', 'Scadenzario dei contratti', 'sheet', 'Excel del Legale', at('11-06', '07:00'), [ // allow-italian: fixture data, shown as written
         'Scadenzario dei contratti, controllo del 06/11/2026', // allow-italian: fixture data, shown as written
-        'Vallo della Lucania, ATI ORBIT e Nappi Sud, contratto del 05/12/2017', // allow-italian: fixture data, shown as written
-        'Valore: 9.298.979,61 euro', // allow-italian: fixture data, shown as written
-        'Scadenza: 14/03/2025', // allow-italian: fixture data, shown as written
+        'Valle di Prova, ATI VERDEA e Servizi Esempio Sud, contratto del 12/12/2017', // allow-italian: fixture data, shown as written
+        'Valore: 8.150.000,00 euro', // allow-italian: fixture data, shown as written
+        'Scadenza: 21/03/2025', // allow-italian: fixture data, shown as written
         "Stato: servizio proseguito dopo la scadenza, nessun atto di proroga nell'archivio", // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Contratto', '05/12/2017', 'scadenzario', 'contratto del 05/12/2017', 98), // allow-italian: fixture data, shown as written
-      read('Valore', '9.298.979,61 euro', 'scadenzario', 'Valore: 9.298.979,61 euro', 98), // allow-italian: fixture data, shown as written
-      read('Scadenza', '14/03/2025', 'scadenzario', 'Scadenza: 14/03/2025', 99), // allow-italian: fixture data, shown as written
+      read('Contratto', '12/12/2017', 'scadenzario', 'contratto del 12/12/2017', 98), // allow-italian: fixture data, shown as written
+      read('Valore', '8.150.000,00 euro', 'scadenzario', 'Valore: 8.150.000,00 euro', 98), // allow-italian: fixture data, shown as written
+      read('Scadenza', '21/03/2025', 'scadenzario', 'Scadenza: 21/03/2025', 99), // allow-italian: fixture data, shown as written
       read('Stato', 'servizio proseguito, nessun atto', 'scadenzario', 'servizio proseguito dopo la scadenza', 92), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Preparare per il Legale il riepilogo e la scelta fra proroga tecnica e nuovo contratto, da chiedere al Comune.', // allow-italian: fixture data, shown as written
@@ -1460,17 +1460,17 @@ const CONTRACT_CARDS: OrbitCard[] = [
   {
     id: 'CT-N12', flow: 'orbit-varianti', step: 's3',
     title: 'Autorizzazione al subappalto del lavaggio contenitori', // allow-italian: fixture data, shown as written
-    detail: 'Castellabate · Subappaltatore lavaggio (esempio) · richiesta al RUP', place: 'Castellabate', // allow-italian: fixture data, shown as written
+    detail: 'Castelmodello · Subappaltatore lavaggio (esempio) · richiesta al RUP', place: 'Castelmodello', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-03', '11:00'), 'agent:ag-contratti'),
-      entry('lavorazione', at('11-04', '10:00'), 'orbit-bruno'),
+      entry('lavorazione', at('11-04', '10:00'), 'orbit-avvocato'),
     ],
-    worker: personWorker('orbit-bruno', 'scrive la richiesta di autorizzazione al RUP', at('11-05', '09:00')), // allow-italian: fixture data, shown as written
+    worker: personWorker('orbit-avvocato', 'scrive la richiesta di autorizzazione al RUP', at('11-05', '09:00')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-dg', priority: 'normale',
     blocked: { reason: 'manca il DURC aggiornato del subappaltatore', since: at('11-05', '09:00') }, // allow-italian: fixture data, shown as written
     originals: [
       paper('offerta', 'Offerta del subappaltatore', 'letter', 'posta del Legale', at('11-03', '10:40'), [ // allow-italian: fixture data, shown as written
-        'Oggetto: lavaggio e igienizzazione dei contenitori, Comune di Castellabate', // allow-italian: fixture data, shown as written
+        'Oggetto: lavaggio e igienizzazione dei contenitori, Comune di Castelmodello', // allow-italian: fixture data, shown as written
         'Servizio: 2 lavaggi al mese dei contenitori stradali e dei carrellati, da aprile a settembre', // allow-italian: fixture data, shown as written
         'Documenti allegati: visura camerale, dichiarazione dei requisiti, DURC', // allow-italian: fixture data, shown as written
       ]),
@@ -1554,72 +1554,72 @@ const CONTRACT_CARDS: OrbitCard[] = [
   {
     id: 'CT-V07', flow: 'orbit-varianti', step: 's6',
     title: 'Variante: spazzamento estivo nelle frazioni costiere', // allow-italian: fixture data, shown as written
-    detail: 'Castellabate · variante v3 · +4,2% del valore', place: 'Castellabate', // allow-italian: fixture data, shown as written
+    detail: 'Castelmodello · variante v3 · +4,2% del valore', place: 'Castelmodello', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-26', '10:30'), 'agent:ag-contratti'),
       entry('lavorazione', at('10-26', '11:00'), 'agent:ag-contratti'),
-      entry('verifica', at('10-30', '12:00'), 'orbit-bruno'), // allow-italian: stage id, compared by value
-      entry('approvazione', at('11-02', '15:00'), 'orbit-bruno'),
+      entry('verifica', at('10-30', '12:00'), 'orbit-avvocato'), // allow-italian: stage id, compared by value
+      entry('approvazione', at('11-02', '15:00'), 'orbit-avvocato'),
     ],
     worker: personWorker('orbit-dg', 'deve approvare la variante prima della firma', at('11-02', '15:00')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-dg', priority: 'alta',
     originals: [
-      paper('pec', 'PEC del Comune di Castellabate', 'mail', 'PEC del Comune', at('10-26', '10:20'), [ // allow-italian: fixture data, shown as written
-        'Oggetto: contratto di gestione integrata dei rifiuti e spazzamento, CIG B8B7C39D2A, richiesta di variante', // allow-italian: fixture data, shown as written
+      paper('pec', 'PEC del Comune di Castelmodello', 'mail', 'PEC del Comune', at('10-26', '10:20'), [ // allow-italian: fixture data, shown as written
+        'Oggetto: contratto di gestione integrata dei rifiuti e spazzamento, CIG X000000001, richiesta di variante', // allow-italian: fixture data, shown as written
         'Si chiede di estendere lo spazzamento estivo alle frazioni costiere dal 1 giugno al 30 settembre di ogni anno.', // allow-italian: fixture data, shown as written
         'Il RUP del contratto', // allow-italian: fixture data, shown as written
       ]),
       paper('variante', 'Bozza della variante', 'letter', 'Word, bozza del Legale', at('10-30', '11:40'), [ // allow-italian: fixture data, shown as written
-        'Atto di variante al contratto del 29/01/2026, CIG B8B7C39D2A', // allow-italian: fixture data, shown as written
+        'Atto di variante al contratto del 22/01/2026, CIG X000000001', // allow-italian: fixture data, shown as written
         'Oggetto: estensione dello spazzamento estivo nelle frazioni costiere', // allow-italian: fixture data, shown as written
         'Importo della variante: 477.761,29 euro, pari al 4,2% del valore del contratto', // allow-italian: fixture data, shown as written
         "Modifica l'art. 4 del contratto; le altre clausole restano invariate.", // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('CIG', 'B8B7C39D2A', 'variante', 'CIG B8B7C39D2A', 99),
+      read('CIG', 'X000000001', 'variante', 'CIG X000000001', 99),
       read('Importo della variante', '477.761,29 euro', 'variante', 'Importo della variante: 477.761,29 euro', 97), // allow-italian: fixture data, shown as written
       read('Quota del valore', '4,2%', 'variante', 'pari al 4,2% del valore del contratto', 97), // allow-italian: fixture data, shown as written
       read('Periodo', 'dal 1 giugno al 30 settembre', 'pec', 'dal 1 giugno al 30 settembre di ogni anno', 90), // allow-italian: fixture data, shown as written
       read('Clausola', 'art. 4', 'variante', "Modifica l'art. 4 del contratto", 95), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Variante di 477.761,29 euro, il 4,2% del valore: il Legale ha controllato la bozza, manca il sì della direzione prima della firma.', // allow-italian: fixture data, shown as written
-    links: { contract: 'c-castellabate', clause: 'art-4' },
+    links: { contract: 'c-castelmodello', clause: 'art-4' },
   },
   {
     id: 'CT-F01', flow: 'orbit-varianti', step: 's7',
-    title: 'Firma della versione 2 del contratto di Albanella', // allow-italian: fixture data, shown as written
-    detail: 'Albanella · firmata digitalmente il 04/11/2026', place: 'Albanella', // allow-italian: fixture data, shown as written
+    title: 'Firma della versione 2 del contratto di Albereto', // allow-italian: fixture data, shown as written
+    detail: 'Albereto · firmata digitalmente il 04/11/2026', place: 'Albereto', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-28', '09:00'), 'agent:ag-contratti'),
-      entry('lavorazione', at('10-28', '09:30'), 'orbit-bruno'),
-      entry('verifica', at('10-30', '11:00'), 'orbit-bruno'), // allow-italian: stage id, compared by value
-      entry('approvazione', at('11-02', '10:00'), 'orbit-bruno'),
+      entry('lavorazione', at('10-28', '09:30'), 'orbit-avvocato'),
+      entry('verifica', at('10-30', '11:00'), 'orbit-avvocato'), // allow-italian: stage id, compared by value
+      entry('approvazione', at('11-02', '10:00'), 'orbit-avvocato'),
       entry('fatto', at('11-04', '16:00'), 'orbit-dg'), // allow-italian: stage id, compared by value
     ],
     worker: personWorker('orbit-dg', 'ha firmato digitalmente la versione 2', at('11-04', '16:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'orbit-bruno', priority: 'normale',
+    reviewer: 'orbit-avvocato', priority: 'normale',
     originals: [
       paper('firma', 'Pagina delle firme, versione 2', 'letter', 'Word, firmato digitalmente', at('11-04', '16:00'), [ // allow-italian: fixture data, shown as written
-        'Contratto per il servizio di raccolta e trasporto dei rifiuti urbani e di igiene urbana, Comune di Albanella', // allow-italian: fixture data, shown as written
-        'CIG B6242F1551',
-        'Importo contrattuale: 7.559.582,25 euro, durata 7 anni con eventuale proroga di 12 mesi', // allow-italian: fixture data, shown as written
-        'Versione 2, firmata digitalmente per S.A.R.I.M. SRL il 04/11/2026', // allow-italian: fixture data, shown as written
+        'Contratto per il servizio di raccolta e trasporto dei rifiuti urbani e di igiene urbana, Comune di Albereto', // allow-italian: fixture data, shown as written
+        'CIG X000000002',
+        'Importo contrattuale: 6.840.000,00 euro, durata 7 anni con eventuale proroga di 12 mesi', // allow-italian: fixture data, shown as written
+        'Versione 2, firmata digitalmente per VERDEA S.r.l. il 04/11/2026', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('CIG', 'B6242F1551', 'firma', 'CIG B6242F1551', 99),
-      read('Importo', '7.559.582,25 euro', 'firma', 'Importo contrattuale: 7.559.582,25 euro', 99), // allow-italian: fixture data, shown as written
+      read('CIG', 'X000000002', 'firma', 'CIG X000000002', 99),
+      read('Importo', '6.840.000,00 euro', 'firma', 'Importo contrattuale: 6.840.000,00 euro', 99), // allow-italian: fixture data, shown as written
       read('Durata', '7 anni, più 12 mesi di proroga eventuale', 'firma', 'durata 7 anni con eventuale proroga di 12 mesi', 97), // allow-italian: fixture data, shown as written
-      read('Firma', '04/11/2026', 'firma', 'firmata digitalmente per S.A.R.I.M. SRL il 04/11/2026', 99), // allow-italian: fixture data, shown as written
+      read('Firma', '04/11/2026', 'firma', 'firmata digitalmente per VERDEA S.r.l. il 04/11/2026', 99), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Versione 2 firmata: inviarla al Comune via PEC e archiviarla come versione in vigore.', // allow-italian: fixture data, shown as written
-    links: { contract: 'c-albanella' },
+    links: { contract: 'c-albereto' },
   },
   {
     id: 'CT-T04', flow: 'orbit-varianti', step: 's7',
-    title: 'Verbale di passaggio degli 11 lavoratori della Castellabate Servizi', // allow-italian: fixture data, shown as written
-    detail: 'Castellabate · 11 lavoratori · verbale archiviato con le firme', place: 'Castellabate', // allow-italian: fixture data, shown as written
+    title: 'Verbale di passaggio degli 11 lavoratori della Castelmodello Servizi', // allow-italian: fixture data, shown as written
+    detail: 'Castelmodello · 11 lavoratori · verbale archiviato con le firme', place: 'Castelmodello', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-29', '10:00'), 'agent:ag-contratti'),
       entry('lavorazione', at('10-29', '10:10'), 'agent:ag-contratti'),
@@ -1630,18 +1630,18 @@ const CONTRACT_CARDS: OrbitCard[] = [
     reviewer: 'orbit-personale', priority: 'normale',
     originals: [
       paper('verbale', 'Verbale di accordo, copia firmata', 'letter', 'scansione del Personale', at('10-29', '09:50'), [ // allow-italian: fixture data, shown as written
-        'Verbale di accordo per il passaggio del personale, servizio di igiene urbana del Comune di Castellabate', // allow-italian: fixture data, shown as written
-        'S.A.R.I.M. SRL assume 11 lavoratori della Castellabate Servizi srl dal 01/04/2026, in applicazione del CCNL.', // allow-italian: fixture data, shown as written
-        'Firme: S.A.R.I.M. SRL, Castellabate Servizi srl, organizzazioni sindacali', // allow-italian: fixture data, shown as written
+        'Verbale di accordo per il passaggio del personale, servizio di igiene urbana del Comune di Castelmodello', // allow-italian: fixture data, shown as written
+        'VERDEA S.r.l. assume 11 lavoratori della Castelmodello Servizi srl dal 01/03/2026, in applicazione del CCNL.', // allow-italian: fixture data, shown as written
+        'Firme: VERDEA S.r.l., Castelmodello Servizi srl, organizzazioni sindacali', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Lavoratori', '11', 'verbale', 'assume 11 lavoratori della Castellabate Servizi srl', 99), // allow-italian: fixture data, shown as written
-      read('Dal', '01/04/2026', 'verbale', 'dal 01/04/2026', 96), // allow-italian: fixture data, shown as written
-      read('Firme', 'ORBIT, Castellabate Servizi, sindacati', 'verbale', 'Firme: S.A.R.I.M. SRL, Castellabate Servizi srl, organizzazioni sindacali', 93), // allow-italian: fixture data, shown as written
+      read('Lavoratori', '11', 'verbale', 'assume 11 lavoratori della Castelmodello Servizi srl', 99), // allow-italian: fixture data, shown as written
+      read('Dal', '01/03/2026', 'verbale', 'dal 01/03/2026', 96), // allow-italian: fixture data, shown as written
+      read('Firme', 'VERDEA, Castelmodello Servizi, sindacati', 'verbale', 'Firme: VERDEA S.r.l., Castelmodello Servizi srl, organizzazioni sindacali', 93), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Verbale completo di tutte le firme: archiviarlo con il contratto di Castellabate.', // allow-italian: fixture data, shown as written
-    links: { contract: 'c-accordo-castellabate' },
+    proposal: 'Verbale completo di tutte le firme: archiviarlo con il contratto di Castelmodello.', // allow-italian: fixture data, shown as written
+    links: { contract: 'c-accordo-castelmodello' },
   },
 ];
 

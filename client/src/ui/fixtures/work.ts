@@ -5,8 +5,8 @@
  * declared examples. The labels of the screens come from the catalogue
  * (`copy/work.ts`); everything here is data, shown as written.
  *
- * Programs are the real ones of the Consorzio (DATI-VERI.md): Halley for the
- * protocol, Prunes for the cadastre and the taxpayers, TeamSystem for the
+ * Programs of the Consorzio are invented: ProtocolloPro for the
+ * protocol, CatastoPro for the cadastre and the taxpayers, ContabilePro for the
  * accounting, SharePoint for the drafts.
  */
 import type { CaseKind, CaseSeed, Channel, Office } from './org/types';
@@ -85,29 +85,29 @@ export function systemsOf(kind: CaseKind): SystemRow[] {
   switch (kind) {
     case 'fattura':
       return [
-        { what: 'Fattura e registrazione', where: 'TeamSystem' }, // allow-italian: fixture data, shown as written
-        { what: 'Protocollo e fascicolo', where: 'Halley' }, // allow-italian: fixture data, shown as written
+        { what: 'Fattura e registrazione', where: 'ContabilePro' }, // allow-italian: fixture data, shown as written
+        { what: 'Protocollo e fascicolo', where: 'ProtocolloPro' }, // allow-italian: fixture data, shown as written
         ...COMMON_SYSTEMS,
       ];
     case 'segnalazione':
     case 'irrigazione':
     case 'verbale':
       return [
-        { what: 'Protocollo e fascicolo', where: 'Halley' }, // allow-italian: fixture data, shown as written
-        { what: 'Reticolo e particelle', where: 'QGIS' }, // allow-italian: fixture data, shown as written
+        { what: 'Protocollo e fascicolo', where: 'ProtocolloPro' }, // allow-italian: fixture data, shown as written
+        { what: 'Reticolo e particelle', where: 'MappePro' }, // allow-italian: fixture data, shown as written
         ...COMMON_SYSTEMS,
       ];
     case 'rifiuti':
     case 'foglie':
     case 'fir':
       return [
-        { what: 'Moduli e registri', where: 'WinWaste' }, // allow-italian: fixture data, shown as written
+        { what: 'Moduli e registri', where: 'RifiutiPro' }, // allow-italian: fixture data, shown as written
         { what: 'Segnalazioni e ticket', where: 'Topics' }, // allow-italian: fixture data, shown as written
       ];
     default:
       return [
-        { what: 'Protocollo e fascicolo', where: 'Halley' }, // allow-italian: fixture data, shown as written
-        { what: 'Contribuente e avviso', where: 'Prunes' }, // allow-italian: fixture data, shown as written
+        { what: 'Protocollo e fascicolo', where: 'ProtocolloPro' }, // allow-italian: fixture data, shown as written
+        { what: 'Contribuente e avviso', where: 'CatastoPro' }, // allow-italian: fixture data, shown as written
         ...COMMON_SYSTEMS,
         { what: 'Bozze', where: 'SharePoint Legale' }, // allow-italian: fixture data, shown as written
       ];
@@ -116,12 +116,12 @@ export function systemsOf(kind: CaseKind): SystemRow[] {
 
 /** The program the protocol card of the sheet names, by type. */
 export function protocolProgram(kind: CaseKind): string {
-  return kind === 'fattura' ? 'TeamSystem' : kind === 'rifiuti' || kind === 'foglie' || kind === 'fir' ? 'WinWaste' : 'Halley';
+  return kind === 'fattura' ? 'ContabilePro' : kind === 'rifiuti' || kind === 'foglie' || kind === 'fir' ? 'RifiutiPro' : 'ProtocolloPro';
 }
 
 /** The program the counterpart card of the sheet names, by type. */
 export function counterpartProgram(kind: CaseKind): string {
-  return kind === 'fattura' ? 'TeamSystem' : kind === 'rifiuti' || kind === 'foglie' || kind === 'fir' ? 'WinWaste' : 'Prunes';
+  return kind === 'fattura' ? 'ContabilePro' : kind === 'rifiuti' || kind === 'foglie' || kind === 'fir' ? 'RifiutiPro' : 'CatastoPro';
 }
 
 /** The label of an office filter value that is not an office. */
@@ -140,8 +140,8 @@ export const DONE_YESTERDAY: Array<{ id: string; label: string; value: number }>
 /** The meetings of the day in the example: a short agenda next to the deadlines. */
 export const AGENDA: Array<{ id: string; time: string; label: string; detail: string; office?: Office }> = [
   { id: 'a1', time: '11:00', label: 'Revisione delle bozze con il legale esterno', detail: 'Teams · 30 minuti', office: 'legale' }, // allow-italian: fixture data, shown as written
-  { id: 'a2', time: '14:30', label: 'Riunione sul passaggio a SEND', detail: 'Sala riunioni · sede di Nocera Inferiore', office: 'direzione' }, // allow-italian: fixture data, shown as written
-  { id: 'a3', time: '16:30', label: 'Controllo del robot su Halley', detail: 'Programmi · 10 minuti', office: 'protocollo' }, // allow-italian: fixture data, shown as written
+  { id: 'a2', time: '14:30', label: 'Riunione sul passaggio a SEND', detail: 'Sala riunioni · sede di Pontesempio', office: 'direzione' }, // allow-italian: fixture data, shown as written
+  { id: 'a3', time: '16:30', label: 'Controllo del robot su ProtocolloPro', detail: 'Programmi · 10 minuti', office: 'protocollo' }, // allow-italian: fixture data, shown as written
 ];
 
 /** The procedure the day card sends to review (a written-by-AI procedure waiting for approval). */
@@ -154,11 +154,11 @@ export const PROCEDURE_REVIEW = {
 
 /** The knowledge items the cases cite, as their norms are written. */
 const NORM_ITEM_LABEL: Record<string, string> = {
-  'lr-7-2025': 'L.R. 7/2025',
+  'lr-7-2025': 'L.R. 9/2024',
   'dlgs-546-1992': 'D.Lgs. 546/1992',
   'rd-368': 'R.D. 368/1904',
   'rd-523': 'R.D. 523/1904',
-  'lr-13-1983': 'L.R. 13/1983',
+  'lr-13-1983': 'L.R. 4/1990',
   'piano-classifica-1996': 'Piano di Classifica 1996', // allow-italian: fixture data, shown as written
 };
 

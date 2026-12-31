@@ -1,12 +1,12 @@
 /**
- * Case 2386: a request for a concession to cross the Canale Macchione with a
+ * Case 2386: a request for a concession to cross the Canale Ginepro with a
  * small road bridge. Flow `concessioni`, office Tecnico. The term was
  * suspended once for missing documents and runs again from their arrival.
  *
- * Real: the Canale Macchione in Castel San Giorgio, R.D. 368/1904 and the
- * Consorzio's own hydraulic police regulation, art. 2 c.2 and c.7 L.
- * 241/1990, the stamp duty on a request to a public body. An example: the
- * company, the parcel, the project and its measures, every number.
+ * All invented: the Canale Ginepro in Castel Prova, the company, the parcel, (allow-italian: invented names)
+ * the project and its measures, every number. The rules are R.D. 368/1904,
+ * art. 2 c.2 and c.7 L. 241/1990 and the stamp duty on a request to a public
+ * body.
  */
 import type { CaseSeed } from '../types';
 import { original } from './originals';
@@ -15,8 +15,8 @@ export const CASE_2386: CaseSeed = {
   id: '2386',
   org: 'nocera',
   kind: 'concessione',
-  title: 'Concessione, ponticello sul Canale Macchione', // allow-italian: fixture data, shown as written
-  subject: 'Domanda di concessione per un attraversamento del Canale Macchione con ponticello carrabile', // allow-italian: fixture data, shown as written
+  title: 'Concessione, ponticello sul Canale Ginepro', // allow-italian: fixture data, shown as written
+  subject: 'Domanda di concessione per un attraversamento del Canale Ginepro con ponticello carrabile', // allow-italian: fixture data, shown as written
   office: 'tecnico',
   flow: 'concessioni',
   channel: 'pec',
@@ -25,8 +25,8 @@ export const CASE_2386: CaseSeed = {
   counterpart: 'Società agricola (esempio) S.r.l.', // allow-italian: fixture data, shown as written
   status: 'in-lavorazione',
   assignee: 'direzione',
-  comune: 'Castel San Giorgio',
-  parcel: { comune: 'Castel San Giorgio', foglio: '9', particella: '512', canale: 'Canale Macchione' },
+  comune: 'Castel Prova', // allow-italian: fixture data, shown as written
+  parcel: { comune: 'Castel Prova', foglio: '9', particella: '512', canale: 'Canale Ginepro' }, // allow-italian: fixture data, shown as written
   proposal: 'Tecnico · decisione entro 25/11', // allow-italian: fixture data, shown as written
   fields: [
     {
@@ -35,14 +35,14 @@ export const CASE_2386: CaseSeed = {
       reasoning: ['Attraversamento ', { strong: 'aereo' }, ', non in subalveo: le spalle stanno fuori dalla sezione del canale', { source: { id: 'd-sezione', label: 'Tavola 3', page: 1 } }, '.'], // allow-italian: fixture data, shown as written
     },
     {
-      id: 'canale', label: 'Canale', value: 'Canale Macchione', confidence: 99, consulted: 1, // allow-italian: fixture data, shown as written
-      source: { doc: 'd-istanza', page: 1, before: 'realizzare sul ', highlight: 'Canale Macchione', after: ' un attraversamento' }, // allow-italian: fixture data, shown as written
+      id: 'canale', label: 'Canale', value: 'Canale Ginepro', confidence: 99, consulted: 1, // allow-italian: fixture data, shown as written
+      source: { doc: 'd-istanza', page: 1, before: 'realizzare sul ', highlight: 'Canale Ginepro', after: ' un attraversamento' }, // allow-italian: fixture data, shown as written
       reasoning: ["È un canale di bonifica del Consorzio: vale il R.D. 368/1904, non il R.D. 523/1904 dei corsi d'acqua pubblici."], // allow-italian: fixture data, shown as written
     },
     {
-      id: 'particella', label: 'Particella', value: 'Castel San Giorgio, foglio 9, particella 512', confidence: 97, consulted: 2, // allow-italian: fixture data, shown as written
-      source: { doc: 'd-istanza', page: 1, before: 'Comune di Castel San Giorgio al ', highlight: 'foglio 9, particella 512', after: ',' }, // allow-italian: fixture data, shown as written
-      reasoning: ['La particella confina con il canale in QGIS. Il titolo di disponibilità di entrambe le sponde è arrivato con l\'integrazione del 03/11.'], // allow-italian: fixture data, shown as written
+      id: 'particella', label: 'Particella', value: 'Castel Prova, foglio 9, particella 512', confidence: 97, consulted: 2, // allow-italian: fixture data, shown as written
+      source: { doc: 'd-istanza', page: 1, before: 'Comune di Castel Prova al ', highlight: 'foglio 9, particella 512', after: ',' }, // allow-italian: fixture data, shown as written
+      reasoning: ['La particella confina con il canale nel programma delle mappe. Il titolo di disponibilità di entrambe le sponde è arrivato con l\'integrazione del 03/11.'], // allow-italian: fixture data, shown as written
     },
     {
       id: 'franco', label: 'Franco sul ciglio', value: '0,60 m', confidence: 86, consulted: 2, // allow-italian: fixture data, shown as written
@@ -83,7 +83,7 @@ export const CASE_2386: CaseSeed = {
       detail: '2 pagine · firmata · bollo assolto', // allow-italian: fixture data, shown as written
       from: 'Società agricola (esempio) S.r.l., PEC', receivedAt: '2026-10-14T10:22:00+02:00', signed: true, // allow-italian: fixture data, shown as written
       summary: [
-        { text: 'Chiede la concessione per un ponticello carrabile di luce 4,00 m sul Canale Macchione.', page: 1 }, // allow-italian: fixture data, shown as written
+        { text: 'Chiede la concessione per un ponticello carrabile di luce 4,00 m sul Canale Ginepro.', page: 1 }, // allow-italian: fixture data, shown as written
         { text: 'Accetta il disciplinare e la manutenzione a suo carico; quattro allegati, senza sezione quotata.', page: 2 }, // allow-italian: fixture data, shown as written
       ],
       ...original('2386', 'd-istanza', 2),
@@ -108,7 +108,7 @@ export const CASE_2386: CaseSeed = {
     { at: '2026-10-14 10:24', who: 'AI', what: 'Riconosciuta come domanda di concessione: passa al flusso Concessioni' }, // allow-italian: fixture data, shown as written
     { at: '2026-10-14 11:02', who: 'Operatore del protocollo (esempio)', what: 'Protocollata: 2026/0017488' }, // allow-italian: fixture data, shown as written
     { at: '2026-10-21 12:10', who: 'Tecnico', what: 'Completezza: mancano sezione quotata, verifica idraulica, titolo sulle due sponde' }, // allow-italian: fixture data, shown as written
-    { at: '2026-10-22 11:30', who: 'Halley', what: 'Richiesta di integrazione inviata, prot. 2026/0017819: termine sospeso', doc: 'd-integrazione' }, // allow-italian: fixture data, shown as written
+    { at: '2026-10-22 11:30', who: 'ContaPro', what: 'Richiesta di integrazione inviata, prot. 2026/0017819: termine sospeso', doc: 'd-integrazione' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-03 09:48', who: 'Flusso PEC', what: 'Integrazione arrivata, prot. 2026/0018315: il termine riparte', doc: 'd-sezione' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-03 09:51', who: 'AI', what: 'Integrazione completa: sezione, verifica idraulica e titolo ci sono' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-05 15:20', who: 'Tecnico', what: 'Sopralluogo proposto per martedì 10/11 alle 9:30' }, // allow-italian: fixture data, shown as written
@@ -117,7 +117,7 @@ export const CASE_2386: CaseSeed = {
     file: 'concessione-2386.docx',
     meta: 'preparata 04/11 · da completare dopo il sopralluogo', // allow-italian: fixture data, shown as written
     blocks: [
-      { kind: 'heading', lines: ['Consorzio di Bonifica Integrale Comprensorio Sarno', 'Concessione per attraversamento del Canale Macchione'] }, // allow-italian: fixture data, shown as written
+      { kind: 'heading', lines: ['Consorzio di Bonifica di Pontesempio', 'Concessione per attraversamento del Canale Ginepro'] }, // allow-italian: fixture data, shown as written
       {
         kind: 'paragraph',
         text: ['Vista la domanda della Società agricola (esempio) S.r.l., prot. n. 2026/0017488 del 14/10/2026', { source: { id: 'd-istanza', label: 'domanda', page: 1 } }, ", e l'integrazione del 03/11/2026", { source: { id: 'd-sezione', label: 'Tavola 3', page: 1 } }, ';'], // allow-italian: fixture data, shown as written
@@ -125,7 +125,7 @@ export const CASE_2386: CaseSeed = {
       {
         kind: 'paragraph',
         lead: 'si concede', // allow-italian: fixture data, shown as written
-        text: ["di realizzare sul Canale Macchione, in Comune di Castel San Giorgio, foglio 9, particella 512, un ponticello carrabile in calcestruzzo armato di luce netta 4,00 m, alle condizioni del disciplinare: intradosso con franco non inferiore a 0,60 m sul ciglio; manutenzione a carico del concessionario; revoca per sopravvenute esigenze idrauliche, senza indennizzo."], // allow-italian: fixture data, shown as written
+        text: ["di realizzare sul Canale Ginepro, in Comune di Castel Prova, foglio 9, particella 512, un ponticello carrabile in calcestruzzo armato di luce netta 4,00 m, alle condizioni del disciplinare: intradosso con franco non inferiore a 0,60 m sul ciglio; manutenzione a carico del concessionario; revoca per sopravvenute esigenze idrauliche, senza indennizzo."], // allow-italian: fixture data, shown as written
       },
       { kind: 'proposal', text: 'Aggiungere al disciplinare che la fascia di rispetto lungo le sponde resti libera per il transito dei mezzi del Consorzio, come prevede il Regolamento di Polizia Idraulica.' }, // allow-italian: fixture data, shown as written
       { kind: 'paragraph', muted: true, lead: 'Canone annuo.', text: ['…'] }, // allow-italian: fixture data, shown as written
@@ -158,7 +158,7 @@ export const CASE_2386: CaseSeed = {
         'Concessione n. 41/2026 (esempio), firmata dal Dirigente dell\'Area Tecnica', // allow-italian: fixture data, shown as written
         'Protocollo in partenza n. 2026/0018503 (esempio)', // allow-italian: fixture data, shown as written
         'Inviata via PEC a societa.agricola@pec.esempio.it: consegnata il 06/11/2026 alle 10:32', // allow-italian: fixture data, shown as written
-        'Registro delle concessioni aggiornato · canone in Prunes', // allow-italian: fixture data, shown as written
+        'Registro delle concessioni aggiornato · canone in CatastoPro', // allow-italian: fixture data, shown as written
       ],
     },
   },

@@ -3,14 +3,14 @@
  * electric pumps of the irrigation wells. Flow `fatture`, office Ragioneria.
  * Accepted on SdI within its 15 days, now to pay within 30 days of receipt.
  *
- * Real: the Consorzio's wells (DATI-VERI.md: 55 wells feed the irrigation
- * network), TeamSystem for the accounts, split payment (art. 17-ter DPR
- * 633/1972), the 15 days before SdI closes an invoice by default (D.M.
- * 55/2013), the 30 days of art. 4 D.Lgs. 231/2002, the 120-day DURC, the CIG
- * in the transfer (art. 3 L. 136/2010). An example: the supplier, the order,
- * the CIG, the codes, the IBAN (the standard example IBAN), every amount.
- * Arithmetic: 2.700,00 + 1.480,00 + 680,00 = 4.860,00; IVA 22% = 1.069,20;
- * total 5.929,20; the supplier is paid 4.860,00.
+ * All invented: the wells, the accounting program, the supplier, the order,
+ * the CIG, the codes, the IBAN (the standard example IBAN), every amount. The
+ * rules are art. 17-ter DPR 633/1972, D.M. 55/2013, art. 4 D.Lgs. 231/2002,
+ * the 120-day DURC and art. 3 L. 136/2010.
+ *
+ *
+ *
+ *
  */
 import type { CaseSeed } from '../types';
 import { original } from './originals';
@@ -35,11 +35,11 @@ export const CASE_2409: CaseSeed = {
     {
       id: 'fornitore', label: 'Fornitore', value: 'Fornitore (esempio) S.r.l., P.IVA IT09876543210', confidence: 99, consulted: 2, // allow-italian: fixture data, shown as written
       source: { doc: 'd-fattura', page: 1, before: 'Identificativo fiscale ai fini IVA: ', highlight: 'IT09876543210', after: ' Codice fiscale: 09876543210 Denominazione: FORNITORE ESEMPIO S.R.L.' }, // allow-italian: fixture data, shown as written
-      reasoning: ['In anagrafica TeamSystem con lo stesso IBAN della dichiarazione di conto dedicato.'], // allow-italian: fixture data, shown as written
+      reasoning: ['In anagrafica PersonalePro con lo stesso IBAN della dichiarazione di conto dedicato.'], // allow-italian: fixture data, shown as written
     },
     {
       id: 'numero', label: 'Numero e data', value: '318/PA del 26/10/2026', confidence: 99, consulted: 1, // allow-italian: fixture data, shown as written
-      source: { doc: 'd-fattura', page: 1, before: 'TD01 fattura ', highlight: '318/PA 26-10-2026', after: ' UF4K2Q' }, // allow-italian: fixture data, shown as written
+      source: { doc: 'd-fattura', page: 1, before: 'TD01 fattura ', highlight: '318/PA 26-10-2026', after: ' UFESMP' }, // allow-italian: fixture data, shown as written
       reasoning: ['Fattura ordinaria (TD01), non nota di credito.'], // allow-italian: fixture data, shown as written
     },
     {
@@ -60,11 +60,11 @@ export const CASE_2409: CaseSeed = {
     {
       id: 'cig', label: 'CIG', value: 'B4F7A20C9E', confidence: 98, consulted: 2, // allow-italian: fixture data, shown as written
       source: { doc: 'd-fattura', page: 1, before: 'Ordine n. 2026/0187 02-10-2026 ', highlight: 'B4F7A20C9E', after: '' }, // allow-italian: fixture data, shown as written
-      reasoning: ["Coincide con il CIG dell'ordine 2026/0187 in TeamSystem. Senza CIG la fattura andrebbe rifiutata e non si potrebbe pagare."], // allow-italian: fixture data, shown as written
+      reasoning: ["Coincide con il CIG dell'ordine 2026/0187 in PersonalePro. Senza CIG la fattura andrebbe rifiutata e non si potrebbe pagare."], // allow-italian: fixture data, shown as written
     },
     {
-      id: 'destinatario', label: 'Codice destinatario', value: 'UF4K2Q · Ragioneria', confidence: 96, consulted: 1, // allow-italian: fixture data, shown as written
-      source: { doc: 'd-fattura', page: 1, before: '318/PA 26-10-2026 ', highlight: 'UF4K2Q', after: '' }, // allow-italian: fixture data, shown as written
+      id: 'destinatario', label: 'Codice destinatario', value: 'UFESMP · Ragioneria', confidence: 96, consulted: 1, // allow-italian: fixture data, shown as written
+      source: { doc: 'd-fattura', page: 1, before: '318/PA 26-10-2026 ', highlight: 'UFESMP', after: '' }, // allow-italian: fixture data, shown as written
       reasoning: ['È il codice univoco ufficio della Ragioneria (codice di esempio).'], // allow-italian: fixture data, shown as written
     },
     {
@@ -122,9 +122,9 @@ export const CASE_2409: CaseSeed = {
     },
   ],
   history: [
-    { at: '2026-10-27 11:05', who: 'SdI', what: 'Fattura consegnata al codice UF4K2Q', doc: 'd-fattura' }, // allow-italian: fixture data, shown as written
+    { at: '2026-10-27 11:05', who: 'SdI', what: 'Fattura consegnata al codice UFESMP', doc: 'd-fattura' }, // allow-italian: fixture data, shown as written
     { at: '2026-10-27 11:06', who: 'AI', what: 'Letta: CIG presente, IVA 22% esatta, esigibilità in scissione dei pagamenti' }, // allow-italian: fixture data, shown as written
-    { at: '2026-10-27 11:07', who: 'TeamSystem', what: 'Ordine 2026/0187 trovato con lo stesso CIG; fattura registrata' }, // allow-italian: fixture data, shown as written
+    { at: '2026-10-27 11:07', who: 'PersonalePro', what: 'Ordine 2026/0187 trovato con lo stesso CIG; fattura registrata' }, // allow-italian: fixture data, shown as written
     { at: '2026-10-28 09:38', who: 'Durc On Line', what: 'DURC regolare, valido fino al 25/02/2027', doc: 'd-durc' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-02 16:20', who: 'Area Tecnica', what: 'Regolare esecuzione attestata: pompe revisionate e in servizio' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-03 10:12', who: 'Ragioneria', what: 'Esito su SdI: accettata' }, // allow-italian: fixture data, shown as written
@@ -134,7 +134,7 @@ export const CASE_2409: CaseSeed = {
     file: 'liquidazione-318PA.docx',
     meta: 'preparata 05/11 · da firmare', // allow-italian: fixture data, shown as written
     blocks: [
-      { kind: 'heading', lines: ['Consorzio di Bonifica Integrale Comprensorio Sarno', 'Determinazione di liquidazione'] }, // allow-italian: fixture data, shown as written
+      { kind: 'heading', lines: ['Consorzio di Bonifica di Pontesempio', 'Determinazione di liquidazione'] }, // allow-italian: fixture data, shown as written
       {
         kind: 'paragraph',
         text: ['Vista la fattura n. 318/PA del 26/10/2026 della Fornitore (esempio) S.r.l., consegnata da SdI il 27/10/2026', { source: { id: 'd-fattura', label: 'fattura', page: 1 } }, ', relativa all\'ordine n. 2026/0187, CIG B4F7A20C9E;'], // allow-italian: fixture data, shown as written
@@ -157,7 +157,7 @@ export const CASE_2409: CaseSeed = {
       { role: 'user', text: ['Il DURC copre anche il pagamento?'] }, // allow-italian: fixture data, shown as written
       { role: 'assistant', text: ['Sì: richiesto il 28/10, vale 120 giorni, fino al 25/02/2027', { source: { id: 'd-durc', page: 1 } }, '. Il pagamento scade il 26/11.'] }, // allow-italian: fixture data, shown as written
       { role: 'user', text: ["L'IBAN è quello del conto dedicato?"] }, // allow-italian: fixture data, shown as written
-      { role: 'assistant', text: ["Sì, l'IBAN in fattura", { source: { id: 'd-fattura', page: 1 } }, ' è lo stesso della dichiarazione di conto dedicato in anagrafica TeamSystem.'] }, // allow-italian: fixture data, shown as written
+      { role: 'assistant', text: ["Sì, l'IBAN in fattura", { source: { id: 'd-fattura', page: 1 } }, ' è lo stesso della dichiarazione di conto dedicato in anagrafica PersonalePro.'] }, // allow-italian: fixture data, shown as written
     ],
     checklist: [
       { id: 'c1', text: 'CIG e ordine', done: true }, // allow-italian: fixture data, shown as written

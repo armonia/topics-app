@@ -38,8 +38,8 @@ const CHATS: Partial<Record<OrgKey, Array<{ id: string; title: string; age: stri
 const PINS = [
   { id: 'm365', label: 'Microsoft 365', monogram: 'M', color: '#c2410c' },
   { id: 'pec', label: 'PEC', kind: 'mail' as const },
-  { id: 'halley', label: 'Halley', monogram: 'H', color: '#1d4ed8' },
-  { id: 'prunes', label: 'Prunes', monogram: 'P', color: '#92400e' },
+  { id: 'halley', label: 'ProtocolloPro', monogram: 'H', color: '#1d4ed8' },
+  { id: 'prunes', label: 'CatastoPro', monogram: 'P', color: '#92400e' },
 ];
 
 export function pathOfSidebarRow(id: string): string | undefined {
@@ -55,9 +55,9 @@ export function pathOfSidebarRow(id: string): string | undefined {
 }
 
 /**
- * The live flows of an organization. ORBIT keeps its full list (six, all live) in its own fixtures and only three of
+ * The live flows of an organization. VERDEA keeps its full list (six, all live) in its own fixtures and only three of
  * them as step-by-step flows, so it is counted from that list: the sidebar, the Board and the Armonia page then agree
- * with the ORBIT screens.
+ * with the VERDEA screens.
  */
 export function liveFlowCount(org: OrgKey): number {
   if (org === 'orbit') return ORBIT_FLOWS.length;
@@ -95,7 +95,7 @@ export function sidebarModel(state: DemoState, persona: Persona, can: (p: Permis
   // Trials running now, counted by the rule c02 uses for its «In collaudo»: flows and new versions in test, plus pieces in test.
   const testing = trialsRunning((state.slices.tests as TestsSlice | undefined) ?? TESTS_INITIAL, persona.orgs);
   const role = ROLES.find((r) => r.id === persona.role);
-  // The Halley robot of Nocera stops on 05/11 (password changed in Halley, n11) and stays stopped until a new one is
+  // The ProtocolloPro robot of the Consorzio stops on 05/11 (password changed in ProtocolloPro, n11) and stays stopped until a new one is
   // in the vault, from whichever screen, or while someone disconnected it: the strip asks the connection, as n16 does.
   const halley = connectionOf('halley');
   const halleyNow = halley ? connectionState(halley, (state.slices.connections as ConnectionsSlice | undefined) ?? CONNECTIONS_INITIAL, (state.slices[VAULT_SLICE] as Vault | undefined) ?? {}) : 'connected';
@@ -109,7 +109,7 @@ export function sidebarModel(state: DemoState, persona: Persona, can: (p: Permis
     activeId,
     system: can('view:flows')
       ? halleyStopped
-        ? { tone: 'warn', headline: 'Robot Halley fermo', detail: halleyNow === 'todo' ? 'scollegato' : 'dalle 09:50', numbers } // allow-italian: fixture data, shown as written
+        ? { tone: 'warn', headline: 'Robot ProtocolloPro fermo', detail: halleyNow === 'todo' ? 'scollegato' : 'dalle 09:50', numbers } // allow-italian: fixture data, shown as written
         : { tone: 'ok', headline: 'Tutto ok', detail: `${live} flussi girano`, numbers } // allow-italian: fixture data, shown as written
       : undefined,
     identity: { name: persona.name, monogram: persona.monogram, color: persona.color, detail: role?.label ?? '' },

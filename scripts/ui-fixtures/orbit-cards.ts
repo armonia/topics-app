@@ -1,5 +1,5 @@
 /**
- * The ORBIT edition's cards agree with themselves and with the rest of its world
+ * The VERDEA edition's cards agree with themselves and with the rest of its world
  * (called by `scripts/ui-fixtures-check.ts`).
  *
  *  · every card names a flow that exists and a step of that flow whose column
@@ -24,8 +24,8 @@ export type Check = (ok: boolean, msg: string) => void;
 
 /** The contract ids the cards may link to until `contracts.ts` holds the contracts themselves. */
 const PLANNED_CONTRACTS = [
-  "c-castellabate", "c-albanella", "c-rocca-priora", "c-agropoli", "c-sarno", "c-smart-leaf", "c-vallo",
-  "c-sub-lavaggio", "c-carburante", "c-officina", "c-td-castellabate", "c-accordo-castellabate", "c-accordo-turni",
+  "c-castelmodello", "c-albereto", "c-rocca-modello", "c-marinella", "c-rioprova", "c-smart-leaf", "c-vallo",
+  "c-sub-lavaggio", "c-carburante", "c-officina", "c-td-castelmodello", "c-accordo-castelmodello", "c-accordo-turni",
 ];
 
 /** A week before the demo moment: the oldest a card in the last column may have been closed. */
@@ -53,21 +53,21 @@ export function checkOrbitCards(check: Check): void {
   /* ---- flows ---- */
   for (const f of ORBIT_OPS_FLOWS) {
     for (const s of f.steps) {
-      if (s.actor.kind === "agent") check(agents.has(s.actor.id), `ORBIT, flusso ${f.id} passo ${s.id}: l'agente ${s.actor.id} non esiste`);
-      if (s.actor.kind === "person") check(personas.has(s.actor.id), `ORBIT, flusso ${f.id} passo ${s.id}: la persona ${s.actor.id} non esiste`);
+      if (s.actor.kind === "agent") check(agents.has(s.actor.id), `VERDEA, flusso ${f.id} passo ${s.id}: l'agente ${s.actor.id} non esiste`);
+      if (s.actor.kind === "person") check(personas.has(s.actor.id), `VERDEA, flusso ${f.id} passo ${s.id}: la persona ${s.actor.id} non esiste`);
     }
-    check(new Set(f.steps.map((s) => s.id)).size === f.steps.length, `ORBIT, flusso ${f.id}: due passi con lo stesso id`);
+    check(new Set(f.steps.map((s) => s.id)).size === f.steps.length, `VERDEA, flusso ${f.id}: due passi con lo stesso id`);
   }
   for (const f of ORBIT_OPS_FLOWS) {
-    check(agents.has(f.agent), `ORBIT, flusso ${f.id}: l'agente ${f.agent} non esiste`);
-    check(f.stuckAfterHours > 0, `ORBIT, flusso ${f.id}: il tempo oltre cui una card è ferma (${f.stuckAfterHours} ore) non è positivo`);
-    check(f.source.trim().length > 0, `ORBIT, flusso ${f.id}: manca da dove entra`);
+    check(agents.has(f.agent), `VERDEA, flusso ${f.id}: l'agente ${f.agent} non esiste`);
+    check(f.stuckAfterHours > 0, `VERDEA, flusso ${f.id}: il tempo oltre cui una card è ferma (${f.stuckAfterHours} ore) non è positivo`);
+    check(f.source.trim().length > 0, `VERDEA, flusso ${f.id}: manca da dove entra`);
   }
 
   /* ---- cards ---- */
-  check(cardIds.size === ORBIT_CARDS.length, `ORBIT: ${ORBIT_CARDS.length} card ma ${cardIds.size} id diversi`);
+  check(cardIds.size === ORBIT_CARDS.length, `VERDEA: ${ORBIT_CARDS.length} card ma ${cardIds.size} id diversi`);
   for (const c of ORBIT_CARDS) {
-    const where = `ORBIT, card ${c.id}`;
+    const where = `VERDEA, card ${c.id}`;
     const flow = flows.get(c.flow);
     check(!!flow, `${where}: il flusso ${c.flow} non esiste`);
 
@@ -96,7 +96,7 @@ export function checkOrbitCards(check: Check): void {
     const w = c.worker;
     check(w.kind === "agent" ? agents.has(w.id) : personas.has(w.id), `${where}: chi la lavora (${w.kind} ${w.id}) non esiste`);
     check(time(w.since) <= now, `${where}: chi la lavora ha cominciato il ${w.since}, dopo il momento della demo`);
-    check(personas.has(c.reviewer), `${where}: chi la verifica (${c.reviewer}) non è una persona di ORBIT`);
+    check(personas.has(c.reviewer), `${where}: chi la verifica (${c.reviewer}) non è una persona di VERDEA`);
     if (c.blocked) check(time(c.blocked.since) <= now, `${where}: ferma dal ${c.blocked.since}, dopo il momento della demo`);
     if (c.due) check(/^\d{4}-\d{2}-\d{2}$/.test(c.due), `${where}: la scadenza «${c.due}» non è un giorno AAAA-MM-GG`);
 
@@ -136,10 +136,10 @@ export function checkOrbitCards(check: Check): void {
 
   /* ---- every flow has work, and every column holds some ---- */
   for (const f of ORBIT_OPS_FLOWS) {
-    check(ORBIT_CARDS.some((c) => c.flow === f.id), `ORBIT, flusso ${f.id}: nessuna card`);
+    check(ORBIT_CARDS.some((c) => c.flow === f.id), `VERDEA, flusso ${f.id}: nessuna card`);
   }
   for (const s of stages) {
     const n = ORBIT_CARDS.filter((c) => c.history[c.history.length - 1]?.stage === s).length;
-    check(n > 0, `ORBIT: nessuna card in «${s}»`);
+    check(n > 0, `VERDEA: nessuna card in «${s}»`);
   }
 }

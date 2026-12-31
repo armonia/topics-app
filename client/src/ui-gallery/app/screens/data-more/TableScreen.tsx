@@ -358,7 +358,7 @@ export function TableScreen({ ctx, table, viewId }: { ctx: ScreenCtx; table: str
           )}
           <p className="mt-3 text-compact text-app-text-tertiary">
             {meta.total ? d.footer.shownOf(shown.length, new Intl.NumberFormat(d.format.locale).format(meta.total)) : d.footer.shown(shown.length)}
-            {' · '}{caseTable ? d.footer.links(Object.values({ prunes: 'Prunes', halley: 'Halley' })) : meta.summary}
+            {' · '}{caseTable ? d.footer.links(Object.values({ prunes: 'CatastoPro', halley: 'ProtocolloPro' })) : meta.summary}
           </p>
         </section>
         {peek && activeView === 'table' && (

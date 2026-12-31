@@ -274,7 +274,7 @@ export const KIT_COPY_IT: KitCopy = {
       dismiss: 'Chiudi l\'avviso',
       palette: 'Cerca pratiche, norme, flussi, persone',
       paletteEmpty: 'Nessun risultato. Prova con un numero di pratica.',
-      paletteFooter: 'Consorzio di Nocera',
+      paletteFooter: 'Consorzio di Pontesempio',
       paletteGroups: [
         {
           label: 'Pratiche',

@@ -1,6 +1,6 @@
 /**
- * Example data of the Settings pages. Facts about the Consorzio come from
- * `DATI-VERI.md` and say where they come from; everything else (sessions,
+ * Example data of the Settings pages. Facts about the Consorzio are invented
+ * and name an invented source; everything else (sessions,
  * keys, estimates of speed, the state of each standard) is an example or a
  * declared estimate, and the pages say so. Words of the product are in
  * `copy/settings.ts`: here only ids, numbers and sector or customer words.
@@ -16,25 +16,25 @@ import { FLOWS } from './org/flows';
 /* ---------- general (set-general) ---------- */
 
 export const ORG_IDENTITY = {
-  fullName: 'Consorzio di Bonifica Integrale Comprensorio Sarno', // allow-italian: fixture data, shown as written
-  shortName: 'Consorzio di Nocera', // allow-italian: fixture data, shown as written
+  fullName: 'Consorzio di Bonifica di Pontesempio', // allow-italian: fixture data, shown as written
+  shortName: 'Consorzio di Pontesempio', // allow-italian: fixture data, shown as written
   legalForm: 'ente pubblico economico a carattere associativo', // allow-italian: fixture data, shown as written
-  legalSource: 'L.R. Campania 7 del 6/6/2025, art. 9 c.3', // allow-italian: fixture data, shown as written
-  seat: 'Nocera Inferiore', // allow-italian: fixture data, shown as written
-  factsSource: "Libro dell'anno 2025 del consorzio", // allow-italian: fixture data, shown as written
+  legalSource: 'L.R. Valdesempio 9 del 12/3/2024, art. 9 c.3', // allow-italian: fixture data, shown as written
+  seat: 'Pontesempio', // allow-italian: fixture data, shown as written
+  factsSource: "Relazione annuale 2025 del consorzio", // allow-italian: fixture data, shown as written
   timeZone: 'Europe/Rome',
   language: 'it',
 } as const;
 
 /** The facts of the Consorzio, each with its source; the label of each is in the copy. */
 export const ORG_FACTS: Array<{ id: OrgFactId; value: string }> = [
-  { id: 'founded', value: 'DPR 1/12/1952' },
-  { id: 'area', value: '43.054 ha' },
-  { id: 'network', value: '680 km' },
-  { id: 'basins', value: 'Sarno, Torrenti Vesuviani, Irno' },
-  { id: 'ponds', value: '24' },
-  { id: 'irrigation', value: '7 · 1.697 ha / 10.131 ha' },
-  { id: 'staff', value: '129 (3 + 30 + 96)' },
+  { id: 'founded', value: 'DPR 3/5/1955' },
+  { id: 'area', value: '38.500 ha' },
+  { id: 'network', value: '520 km' },
+  { id: 'basins', value: 'Rioprova, Torrenti Collinari, Valle Alta' },
+  { id: 'ponds', value: '18' },
+  { id: 'irrigation', value: '5 · 1.400 ha / 9.000 ha' },
+  { id: 'staff', value: '129 (4 + 37 + 88)' },
 ];
 
 export const TIME_ZONES = ['Europe/Rome', 'Europe/London', 'Europe/Berlin', 'UTC'] as const;
@@ -108,7 +108,7 @@ export const SECTOR_PACKAGES: SectorPackage[] = [
   {
     id: 'bonifica',
     name: 'Consorzio di bonifica', // allow-italian: fixture data, shown as written
-    org: 'Consorzio di Nocera', // allow-italian: fixture data, shown as written
+    org: 'Consorzio di Pontesempio', // allow-italian: fixture data, shown as written
     vocabulary: {
       case: 'pratica', party: 'contribuente', incoming: 'PEC', registration: 'protocollo', folder: 'fascicolo', charges: 'ruolo', office: 'ufficio', // allow-italian: fixture data, shown as written
     },
@@ -129,40 +129,40 @@ export const SECTOR_PACKAGES: SectorPackage[] = [
       { id: 'concessioni', label: 'Concessione o autorizzazione idraulica', flow: 'concessioni' }, // allow-italian: fixture data, shown as written
       { id: 'accesso', label: 'Accesso agli atti', flow: 'accesso' }, // allow-italian: fixture data, shown as written
     ],
-    connections: ['Halley (robot)', 'Prunes (database in lettura)', 'TeamSystem (agente sul PC)'], // allow-italian: fixture data, shown as written
-    norms: [{ label: 'R.D. 368/1904' }, { label: 'L.R. 7/2025', item: 'lr-7-2025' }],
+    connections: ['ProtocolloPro (robot)', 'CatastoPro (database in lettura)', 'ContabilePro (agente sul PC)'], // allow-italian: fixture data, shown as written
+    norms: [{ label: 'R.D. 368/1904' }, { label: 'L.R. 9/2024', item: 'lr-7-2025' }],
     standards: ['AgID', 'GDPR', 'NIS2'],
   },
   {
     id: 'ambiente',
     name: 'Servizi ambientali', // allow-italian: fixture data, shown as written
-    org: 'ORBIT',
+    org: 'VERDEA',
     vocabulary: {
-      case: 'segnalazione', party: 'utenza', incoming: 'mail, portale, telefonata', registration: 'ordine SAP, FIR', folder: 'fascicolo', charges: 'rendicontazione', office: 'area', // allow-italian: fixture data, shown as written
+      case: 'segnalazione', party: 'utenza', incoming: 'mail, portale, telefonata', registration: 'ordine OrdiniPro, FIR', folder: 'fascicolo', charges: 'rendicontazione', office: 'area', // allow-italian: fixture data, shown as written
     },
     caseTypes: [
-      { id: 'A', label: 'Segnalazione AMA' }, // allow-italian: fixture data, shown as written
+      { id: 'A', label: 'Segnalazione Città Pulita' }, // allow-italian: fixture data, shown as written
       { id: 'B', label: 'Segnalazione di un utente privato' }, // allow-italian: fixture data, shown as written
       { id: 'C', label: 'FIR e RENTRI' },
       { id: 'D', label: 'Rendicontazione del servizio foglie' }, // allow-italian: fixture data, shown as written
       { id: 'E', label: 'Fattura passiva' }, // allow-italian: fixture data, shown as written
     ],
     templates: [
-      { id: 'segnalazioni', label: 'Segnalazioni AMA e utenze → intervento', flow: 'orbit-segnalazioni' }, // allow-italian: fixture data, shown as written
+      { id: 'segnalazioni', label: 'Segnalazioni Città Pulita e utenze → intervento', flow: 'orbit-segnalazioni' }, // allow-italian: fixture data, shown as written
       { id: 'fatture', label: 'Fattura passiva → riconciliazione', flow: 'orbit-fatture' }, // allow-italian: fixture data, shown as written
       { id: 'fir', label: 'FIR e RENTRI' },
       { id: 'foglie', label: 'Rendicontazione del servizio foglie' }, // allow-italian: fixture data, shown as written
       { id: 'turni', label: 'Turni e scadenze dei tempi determinati' }, // allow-italian: fixture data, shown as written
       { id: 'gare', label: 'Valutazione preliminare delle gare' }, // allow-italian: fixture data, shown as written
     ],
-    connections: ['SAP', 'Enviro', 'RENTRI'],
+    connections: ['OrdiniPro', 'AmbientePro', 'RENTRI'],
     norms: [{ label: 'D.Lgs. 152/2006' }, { label: 'RENTRI' }],
     standards: ['ISO 9001', 'ISO 14001', 'ISO 45001'],
   },
   {
     id: 'impianti',
     name: 'Impiantistica', // allow-italian: fixture data, shown as written
-    org: 'Euro Impianti',
+    org: 'Impianti Modello',
     example: true,
     vocabulary: {
       case: 'intervento', party: 'cliente', incoming: 'mail, modulo, telefonata', registration: 'rapportino', folder: 'commessa', charges: 'preventivo', office: 'reparto', // allow-italian: fixture data, shown as written
@@ -265,9 +265,9 @@ export const INTERVIEWS_SCHEDULED_AT_START = 5;
 /* ---------- security and speed (g04) ---------- */
 
 export const SESSIONS: Array<{ id: string; device: string; place: string; minutesAgo: number; current?: boolean }> = [
-  { id: 'mac', device: 'Mac · Safari', place: 'Nocera Inferiore', minutesAgo: 0, current: true }, // allow-italian: fixture data, shown as written
-  { id: 'pc', device: 'PC Windows 10 · Edge', place: 'Nocera Inferiore', minutesAgo: 42 }, // allow-italian: fixture data, shown as written
-  { id: 'phone', device: 'iPhone · app Topics', place: 'Salerno', minutesAgo: 190 }, // allow-italian: fixture data, shown as written
+  { id: 'mac', device: 'Mac · Safari', place: 'Pontesempio', minutesAgo: 0, current: true }, // allow-italian: fixture data, shown as written
+  { id: 'pc', device: 'PC Windows 10 · Edge', place: 'Pontesempio', minutesAgo: 42 }, // allow-italian: fixture data, shown as written
+  { id: 'phone', device: 'iPhone · app Topics', place: 'Borgoprova', minutesAgo: 190 }, // allow-italian: fixture data, shown as written
 ];
 
 export const PASSKEYS: Array<{ id: string; name: string; createdOn: string }> = [
@@ -277,15 +277,15 @@ export const PASSKEYS: Array<{ id: string; name: string; createdOn: string }> = 
 
 /** Network ranges of the example. `192.0.2.0/24` and `198.51.100.0/28` are reserved for documentation (RFC 5737). */
 export const IP_RANGES: Array<{ id: string; cidr: string; note: string }> = [
-  { id: 'ip-seat', cidr: '192.0.2.0/24', note: 'Sede di Nocera Inferiore (esempio)' }, // allow-italian: fixture data, shown as written
+  { id: 'ip-seat', cidr: '192.0.2.0/24', note: 'Sede di Pontesempio (esempio)' }, // allow-italian: fixture data, shown as written
   { id: 'ip-vpn', cidr: '198.51.100.0/28', note: 'Accesso da remoto (esempio)' }, // allow-italian: fixture data, shown as written
 ];
 
-export const CONNECTORS = ['QGIS', 'Microsoft 365', 'Prunes (sola lettura)', 'Archivio PEC']; // allow-italian: fixture data, shown as written
+export const CONNECTORS = ['MappePro', 'Microsoft 365', 'CatastoPro (sola lettura)', 'Archivio PEC']; // allow-italian: fixture data, shown as written
 export const ROBOTS: Array<{ id: string; name: string }> = [
-  { id: 'halley', name: 'Halley' },
-  { id: 'prunes', name: 'Prunes' },
-  { id: 'teamsystem', name: 'TeamSystem' },
+  { id: 'halley', name: 'ProtocolloPro' },
+  { id: 'prunes', name: 'CatastoPro' },
+  { id: 'teamsystem', name: 'ContabilePro' },
 ];
 
 export const REGIONS: RegionId[] = ['it-mi', 'it-rm', 'eu-fra', 'eu-par'];
@@ -294,15 +294,15 @@ export const REGIONS: RegionId[] = ['it-mi', 'it-rm', 'eu-fra', 'eu-par'];
 export const STEP_SPEED: Array<{ id: string; label: string; median: number; p95: number; limit: number }> = [
   { id: 'prepare', label: 'Prepara gli allegati', median: 2.1, p95: 6.8, limit: 10 }, // allow-italian: fixture data, shown as written
   { id: 'classify', label: 'Riconosce il tipo (AI)', median: 4.0, p95: 9.1, limit: 15 }, // allow-italian: fixture data, shown as written
-  { id: 'prunes', label: 'Cerca in Prunes', median: 0.3, p95: 0.9, limit: 2 }, // allow-italian: fixture data, shown as written
-  { id: 'halley', label: 'Protocollo in Halley (robot)', median: 31, p95: 52, limit: 90 }, // allow-italian: fixture data, shown as written
+  { id: 'prunes', label: 'Cerca in CatastoPro', median: 0.3, p95: 0.9, limit: 2 }, // allow-italian: fixture data, shown as written
+  { id: 'halley', label: 'Protocollo in ProtocolloPro (robot)', median: 31, p95: 52, limit: 90 }, // allow-italian: fixture data, shown as written
   { id: 'open', label: 'Apertura «Da fare»', median: 0.3, p95: 0.6, limit: 1 }, // allow-italian: fixture data, shown as written
 ];
 
 export const SECURITY_START = {
   lastCheckAt: `${DEMO_TODAY}T03:00:00+01:00`,
   lastBackupAt: `${DEMO_TODAY}T03:00:00+01:00`,
-  // Renewed in the summer: Halley changed the password on 05/11 and the robot still has the old one (the stopped run, n11).
+  // Renewed in the summer: ProtocolloPro changed the password on 05/11 and the robot still has the old one (the stopped run, n11).
   robotRenewedAt: '2026-08-05T10:00:00+02:00',
   region: 'it-mi' as RegionId,
   backupRegion: 'it-rm' as RegionId,
@@ -328,7 +328,7 @@ export const PROTECTIONS: Array<{ id: ProtectionId; state: ProtectionState }> = 
 
 /** The text of the example, written the way a case reads: names, codes and amounts are invented. */
 export const ANON_SAMPLE =
-  "Ricorso dell'Azienda Agricola Esempio di Mario Rossi, C.F. RSSMRA85T10A562S, residente in via Esempio 1, Sarno, tel. 081 1234567, contro l'avviso 2025 di 1.248 €, foglio 12 particella 345. Rimborso su IBAN IT60 X054 2811 1010 0000 0123 456. Difeso dall'avv. Anna Esposito."; // allow-italian: fixture data, shown as written
+  "Ricorso dell'Azienda Agricola Esempio di Mario Rossi, C.F. RSSMRA85T10A562S, residente in via Esempio 1, Rioprova, tel. 081 1234567, contro l'avviso 2025 di 1.248 €, foglio 12 particella 345. Rimborso su IBAN IT60 X054 2811 1010 0000 0123 456. Difeso dall'avv. Anna Esposito."; // allow-italian: fixture data, shown as written
 
 /** A reply of the AI to the sample; `{PERSONA}` stands for the person it was given. */
 export const ANON_REPLY = 'Il ricorrente {PERSONA} contesta il beneficio e chiede il rimborso su {IBAN}.'; // allow-italian: fixture data, shown as written
@@ -383,12 +383,12 @@ export const STANDARDS: StandardSeed[] = [
 export const STARTUP_TEXT: Record<StartupStepId, { title: string; text: string; tasks: Record<string, string> }> = {
   connect: {
     title: 'Collegamenti', // allow-italian: fixture data, shown as written
-    text: 'PEC, Microsoft 365, Prunes in lettura, Halley con il robot, agente sul PC della ragioneria', // allow-italian: fixture data, shown as written
+    text: 'PEC, Microsoft 365, CatastoPro in lettura, ProtocolloPro con il robot, agente sul PC della ragioneria', // allow-italian: fixture data, shown as written
     tasks: {
       pec: 'Casella PEC collegata', // allow-italian: fixture data, shown as written
       m365: 'Microsoft 365 collegato', // allow-italian: fixture data, shown as written
-      prunes: 'Prunes in lettura', // allow-italian: fixture data, shown as written
-      halley: 'Robot di Halley provato', // allow-italian: fixture data, shown as written
+      prunes: 'CatastoPro in lettura', // allow-italian: fixture data, shown as written
+      halley: 'Robot di ProtocolloPro provato', // allow-italian: fixture data, shown as written
       agent: 'Agente sul PC della ragioneria', // allow-italian: fixture data, shown as written
     },
   },
@@ -458,8 +458,8 @@ export const SECTOR_STANDARD_TEXT: Partial<Record<StandardId, { about: string; h
   cad: { about: 'firma, PEC, copie informatiche', how: 'firme verificate sugli allegati, ricevute di consegna conservate con la pratica', proof: 'Registro delle verifiche di firma' }, // allow-italian: fixture data, shown as written
   'agid-seg': { about: 'scambio tra amministrazioni', how: 'il protocollo resta nel programma di protocollo; Topics non lo duplica', proof: 'robot: un numero solo per PEC' }, // allow-italian: fixture data, shown as written
   preservation: { about: 'chi fa conservazione a norma', how: "Topics non conserva: versa al conservatore qualificato dell'organizzazione", proof: 'ricevute di versamento' }, // allow-italian: fixture data, shown as written
-  rentri: { about: 'rifiuti, formulari, registri', how: 'FIR e RENTRI come passi dei flussi, scadenze nello scadenzario', proof: 'da concordare con ORBIT' }, // allow-italian: fixture data, shown as written
-  iso9001: { about: 'gestione della qualità', how: 'procedure approvate e versionate, registro delle modifiche', proof: 'da concordare con ORBIT' }, // allow-italian: fixture data, shown as written
-  iso14001: { about: 'gestione ambientale', how: 'dati di servizio tracciati per commessa', proof: 'da concordare con ORBIT' }, // allow-italian: fixture data, shown as written
-  iso45001: { about: 'salute e sicurezza sul lavoro', how: 'scadenze di formazione e idoneità nei turni', proof: 'da concordare con ORBIT' }, // allow-italian: fixture data, shown as written
+  rentri: { about: 'rifiuti, formulari, registri', how: 'FIR e RENTRI come passi dei flussi, scadenze nello scadenzario', proof: 'da concordare con VERDEA' }, // allow-italian: fixture data, shown as written
+  iso9001: { about: 'gestione della qualità', how: 'procedure approvate e versionate, registro delle modifiche', proof: 'da concordare con VERDEA' }, // allow-italian: fixture data, shown as written
+  iso14001: { about: 'gestione ambientale', how: 'dati di servizio tracciati per commessa', proof: 'da concordare con VERDEA' }, // allow-italian: fixture data, shown as written
+  iso45001: { about: 'salute e sicurezza sul lavoro', how: 'scadenze di formazione e idoneità nei turni', proof: 'da concordare con VERDEA' }, // allow-italian: fixture data, shown as written
 };

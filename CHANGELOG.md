@@ -3604,7 +3604,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **usage** · read transcripts as a stream, one line at a time, instead of holding them in memory
 
 ### Sotto il cofano
-- Replace real names in the client with fictitious ones, content (ORBIT, Alfa Impianti)
+- Replace real names in the client with fictitious ones, content
 - Nodo senza GitHub: il ramo della card che c'è solo su origin parte come bundle
 - bloat: the baseline only goes down; new or bigger entries need a written exception with expiry, total of offenders capped
 - bloat ratchet test: declare coverage and isolate git env
@@ -3634,7 +3634,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Re-measure the delivery under lower load
 - **restart-gate** · the wiring test reads the split stream count
 - **restart-gate** · English name for the vacuum test db
-- Replace real names in the client with fictitious ones (ORBIT, Alfa Impianti)
+- Replace real names in the client with fictitious ones
 
 ## 2.4.100 — 2026-11-25
 

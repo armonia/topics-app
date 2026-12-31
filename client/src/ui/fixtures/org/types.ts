@@ -8,7 +8,7 @@
  * (`client/src/ui-gallery/app/`) turns a seed plus the reader's actions into
  * the models the screens draw (queue, record, table row, deadline, card).
  *
- * Facts about the organization come from `DATI-VERI.md` only; people,
+ * Facts about the organization are invented, like the people,
  * taxpayers, case numbers and amounts are examples and every case says so
  * (`example: true`, counterpart labelled «esempio»). (allow-italian: quotes the Italian interface)
  */
@@ -182,7 +182,7 @@ export interface FlowStepSeed {
   id: string;
   label: string;
   kind: FlowStepKind;
-  /** The program a robot or program step works in (Halley, Prunes, ...). */
+  /** The program a robot or program step works in (ContaPro, CatastoPro, ...). */
   program?: string;
   office?: Office;
 }

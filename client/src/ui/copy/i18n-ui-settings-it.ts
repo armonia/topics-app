@@ -113,7 +113,7 @@ export const SETTINGS_COPY_IT: SettingsCopy = {
       flows: { name: 'Flussi', exists: 'board, colonne per progetto, domande con bottoni, cron, webhook', toBuild: 'passi in ordine, percorsi, dati tra i passi, versioni, prova', base: 'motore nostro sopra la board' },
       data: { name: 'Dati', exists: 'niente', toBuild: 'tabelle, campi, viste, storia di ogni riga', base: 'Postgres' },
       knowledge: { name: 'Conoscenza', exists: 'memoria della singola chat', toBuild: 'raccolte per organizzazione, articoli, permessi, approvazione', base: 'Postgres con pgvector' },
-      views: { name: 'Viste', exists: 'pannelli browser e documenti', toBuild: 'viste per caso (mappa, tavola), presentazioni condivisibili', base: 'QGIS via MCP' },
+      views: { name: 'Viste', exists: 'pannelli browser e documenti', toBuild: 'viste per caso (mappa, tavola), presentazioni condivisibili', base: 'MappePro via MCP' },
       channels: { name: 'Canali', exists: 'niente', toBuild: 'mail, PEC e WhatsApp come canali, orizzontali e verticali', base: 'nostra' },
       programs: { name: 'Programmi', exists: 'browser nel pannello, terminali', toBuild: 'ricerca dei programmi in uso, consiglio di migrazione', base: 'nostra' },
       anonymization: { name: 'Anonimizzazione', exists: 'niente', toBuild: "segnaposto prima dell'AI, ritorno dei valori veri in Topics", base: 'Presidio (MIT) con riconoscitori italiani' },
@@ -325,7 +325,7 @@ export const SETTINGS_COPY_IT: SettingsCopy = {
       region: 'Dove stanno i dati',
       backupRegion: 'Dove sta il backup',
       sameRegion: 'Il backup deve stare in una regione diversa da quella dei dati.',
-      regions: { 'it-mi': 'Italia, Milano', 'it-rm': 'Italia, Roma', 'eu-fra': 'UE, Francoforte', 'eu-par': 'UE, Parigi' },
+      regions: { 'it-mi': 'Italia, Milano', 'it-rm': 'Italia, Metropoli', 'eu-fra': 'UE, Francoforte', 'eu-par': 'UE, Parigi' },
       encryptedAtRest: 'Dati cifrati sul disco',
       encryptedInTransit: 'Dati cifrati in viaggio',
       backup: {
@@ -537,7 +537,7 @@ export const SETTINGS_COPY_IT: SettingsCopy = {
     fallbackReply: 'il ricorrente',
   },
   compliance: {
-    scopes: { nocera: 'Consorzio di Nocera', orbit: 'ORBIT', topics: 'Topics' },
+    scopes: { nocera: 'Consorzio di Pontesempio', orbit: 'VERDEA', topics: 'Topics' },
     groups: {
       documents: 'Documenti e archivio · dal pacchetto di settore',
       personal: 'Dati personali e sicurezza',

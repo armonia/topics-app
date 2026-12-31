@@ -31,11 +31,11 @@ export const CHECKS: CheckSeed[] = [
   { id: 'c-amount', dimension: 'accuracy', scope: 'field', label: 'Importi non negativi', where: 'Pratiche con un importo', evaluator: 'amount' }, // allow-italian: fixture data, shown as written
   { id: 'c-notified', dimension: 'accuracy', scope: 'field', label: 'Data di notifica non nel futuro', where: 'Scadenze: evento da cui decorre il termine', evaluator: 'notified' }, // allow-italian: fixture data, shown as written
   { id: 'c-required', dimension: 'completeness', scope: 'field', label: 'Ufficio, flusso, oggetto, controparte e responsabile compilati', where: 'Pratiche', evaluator: 'required' }, // allow-italian: fixture data, shown as written
-  { id: 'c-protocol', dimension: 'completeness', scope: 'field', label: 'Ogni pratica già confermata ha il numero di protocollo', where: 'Pratiche, Halley', evaluator: 'protocol' }, // allow-italian: fixture data, shown as written
+  { id: 'c-protocol', dimension: 'completeness', scope: 'field', label: 'Ogni pratica già confermata ha il numero di protocollo', where: 'Pratiche, ProtocolloPro', evaluator: 'protocol' }, // allow-italian: fixture data, shown as written
   { id: 'c-deadlines', dimension: 'consistency', scope: 'tables', label: 'Ogni scadenza torna: data = evento + giorni, spostata dopo i festivi', where: 'Scadenze, regole del percorso', evaluator: 'deadlines' }, // allow-italian: fixture data, shown as written
-  { id: 'c-duplicates', dimension: 'consistency', scope: 'tables', label: 'Un solo numero di protocollo per pratica, nessun doppione', where: 'Pratiche, Halley', evaluator: 'duplicates' }, // allow-italian: fixture data, shown as written
-  { id: 'c-invoice-amount', dimension: 'consistency', scope: 'programs', label: 'Importo della fattura uguale tra SdI, Topics e TeamSystem', where: 'Fatture', declaredPct: 99.6 }, // allow-italian: fixture data, shown as written
-  { id: 'c-reread', dimension: 'currentness', scope: 'programs', label: 'Contribuente riletto da Prunes da meno di 24 ore', where: 'Contribuenti', declaredPct: 99.8 }, // allow-italian: fixture data, shown as written
+  { id: 'c-duplicates', dimension: 'consistency', scope: 'tables', label: 'Un solo numero di protocollo per pratica, nessun doppione', where: 'Pratiche, ProtocolloPro', evaluator: 'duplicates' }, // allow-italian: fixture data, shown as written
+  { id: 'c-invoice-amount', dimension: 'consistency', scope: 'programs', label: 'Importo della fattura uguale tra SdI, Topics e ContabilePro', where: 'Fatture', declaredPct: 99.6 }, // allow-italian: fixture data, shown as written
+  { id: 'c-reread', dimension: 'currentness', scope: 'programs', label: 'Contribuente riletto da CatastoPro da meno di 24 ore', where: 'Contribuenti', declaredPct: 99.8 }, // allow-italian: fixture data, shown as written
   { id: 'c-outlier', dimension: 'currentness', scope: 'outliers', label: 'Importo entro il solito di quel fornitore', where: 'Fatture', declaredPct: 99.7 }, // allow-italian: fixture data, shown as written
   { id: 'c-confidence', dimension: 'credibility', scope: 'field', label: 'Valori letti dall\'AI con sicurezza di almeno 85, o confermati da una persona', where: 'Campi letti dai documenti', evaluator: 'confidence' }, // allow-italian: fixture data, shown as written
   { id: 'c-vat', dimension: 'credibility', scope: 'programs', label: 'IBAN e partita IVA confermati dall\'anagrafe dello SdI o dal fornitore via PEC', where: 'Fornitori', declaredPct: 98.9 }, // allow-italian: fixture data, shown as written
@@ -102,7 +102,7 @@ export const QUARANTINE: QuarantineSeed[] = [
     where: 'fattura 1201', // allow-italian: fixture data, shown as written
     summary: 'possibile frode o anagrafica doppia', // allow-italian: fixture data, shown as written
     headline: 'Due fornitori diversi con lo stesso IBAN', // allow-italian: fixture data, shown as written
-    why: 'La fattura 1201 di Idraulica Sud srl chiede il pagamento sull\'IBAN già registrato per Pompe Campania snc. Le fatture precedenti di Idraulica Sud andavano su un altro IBAN. Il pagamento è fermo finché qualcuno non conferma.', // allow-italian: fixture data, shown as written
+    why: 'La fattura 1201 di Idraulica Sud srl chiede il pagamento sull\'IBAN già registrato per Pompe Valdesempio snc. Le fatture precedenti di Idraulica Sud andavano su un altro IBAN. Il pagamento è fermo finché qualcuno non conferma.', // allow-italian: fixture data, shown as written
     risk: 'Un IBAN che cambia insieme a un fornitore diverso è il segnale più comune delle truffe sui pagamenti. Può anche essere una cessione del credito regolare, che però deve avere un atto notificato.', // allow-italian: fixture data, shown as written
     office: 'ragioneria',
     at: '2026-11-05T16:20:00+01:00',
@@ -126,8 +126,8 @@ export const QUARANTINE: QuarantineSeed[] = [
         { label: 'Fornitore', value: 'Idraulica Sud srl' }, // allow-italian: fixture data, shown as written
         { label: 'Partita IVA', value: 'valida, attiva' }, // allow-italian: fixture data, shown as written
         { label: 'IBAN in fattura', value: 'IT…3456', flag: true }, // allow-italian: fixture data, shown as written
-        { label: 'Già registrato per', value: 'Pompe Campania snc (dal 2019)', flag: true }, // allow-italian: fixture data, shown as written
-        { label: 'Legame con Pompe Campania', value: 'nessuno noto' }, // allow-italian: fixture data, shown as written
+        { label: 'Già registrato per', value: 'Pompe Valdesempio snc (dal 2019)', flag: true }, // allow-italian: fixture data, shown as written
+        { label: 'Legame con Pompe Valdesempio', value: 'nessuno noto' }, // allow-italian: fixture data, shown as written
       ],
     },
     held: { title: 'Solo questo pagamento', body: 'Il resto del flusso fatture va avanti. La fattura è registrata, il mandato no.' }, // allow-italian: fixture data, shown as written
@@ -154,7 +154,7 @@ export const QUARANTINE: QuarantineSeed[] = [
         subject: 'Conferma dell\'IBAN per la fattura 1201', // allow-italian: fixture data, shown as written
         body: 'Gentile fornitore, la fattura 1201 indica un IBAN diverso da quello usato finora. Vi chiediamo di confermare le coordinate con una PEC firmata dal legale rappresentante, o di allegare l\'atto di cessione del credito.', // allow-italian: fixture data, shown as written
         to: 'PEC del fornitore dall\'anagrafica', // allow-italian: fixture data, shown as written
-        steps: ['Prepara il messaggio', 'Firma e invia da PEC Aruba', 'Attende la ricevuta di consegna'], // allow-italian: fixture data, shown as written
+        steps: ['Prepara il messaggio', 'Firma e invia da PEC il gestore', 'Attende la ricevuta di consegna'], // allow-italian: fixture data, shown as written
         done: 'Richiesta inviata: il pagamento resta fermo finché il fornitore non risponde.', // allow-italian: fixture data, shown as written
       },
     },
@@ -235,13 +235,13 @@ export const QUARANTINE: QuarantineSeed[] = [
     where: 'fattura 1203', // allow-italian: fixture data, shown as written
     summary: '10 volte la media di quel fornitore', // allow-italian: fixture data, shown as written
     headline: 'Un importo dieci volte più alto del solito', // allow-italian: fixture data, shown as written
-    why: 'La fattura 1203 di Elettrica dell\'Agro srl è di 18.500 euro. Le ultime fatture dello stesso fornitore hanno una media di 1.850 euro. Può essere una fornitura straordinaria o uno zero di troppo.', // allow-italian: fixture data, shown as written
+    why: 'La fattura 1203 di Elettrica del Piano srl è di 18.500 euro. Le ultime fatture dello stesso fornitore hanno una media di 1.850 euro. Può essere una fornitura straordinaria o uno zero di troppo.', // allow-italian: fixture data, shown as written
     risk: 'Un importo che sbaglia di un ordine di grandezza arriva fino al mandato di pagamento se nessuno lo guarda: il controllo lo ferma prima e chiede a una persona.', // allow-italian: fixture data, shown as written
     office: 'ragioneria',
     at: '2026-11-05T11:05:00+01:00',
     left: {
       title: 'Le ultime fatture (esempio)', // allow-italian: fixture data, shown as written
-      tag: 'Elettrica dell\'Agro srl', // allow-italian: fixture data, shown as written
+      tag: 'Elettrica del Piano srl', // allow-italian: fixture data, shown as written
       detail: 'Media di 29 fatture dal 2021', // allow-italian: fixture data, shown as written
       rows: [
         { label: 'Media', value: '1.850 €' }, // allow-italian: fixture data, shown as written
@@ -251,7 +251,7 @@ export const QUARANTINE: QuarantineSeed[] = [
     },
     right: {
       title: 'Fattura 1203 (nuova)', // allow-italian: fixture data, shown as written
-      tag: 'Elettrica dell\'Agro srl', // allow-italian: fixture data, shown as written
+      tag: 'Elettrica del Piano srl', // allow-italian: fixture data, shown as written
       detail: 'Arrivata dallo SdI ieri alle 11:03', // allow-italian: fixture data, shown as written
       rows: [
         { label: 'Importo', value: '18.500 €', flag: true }, // allow-italian: fixture data, shown as written
@@ -283,7 +283,7 @@ export const QUARANTINE: QuarantineSeed[] = [
         subject: 'Conferma dell\'importo della fattura 1203', // allow-italian: fixture data, shown as written
         body: 'Gentile fornitore, la fattura 1203 è di 18.500 euro, molto sopra le vostre fatture abituali. Potete confermare l\'importo o inviare una nota di credito?', // allow-italian: fixture data, shown as written
         to: 'PEC del fornitore dall\'anagrafica', // allow-italian: fixture data, shown as written
-        steps: ['Prepara il messaggio', 'Firma e invia da PEC Aruba', 'Attende la ricevuta di consegna'], // allow-italian: fixture data, shown as written
+        steps: ['Prepara il messaggio', 'Firma e invia da PEC il gestore', 'Attende la ricevuta di consegna'], // allow-italian: fixture data, shown as written
         done: 'Richiesta inviata: il pagamento resta fermo finché il fornitore non risponde.', // allow-italian: fixture data, shown as written
       },
     },
@@ -300,7 +300,7 @@ export const QUARANTINE: QuarantineSeed[] = [
     summary: 'corretta dall\'anagrafica dello SdI, fonte certa', // allow-italian: fixture data, shown as written
     headline: 'Una cifra sbagliata nella partita IVA, corretta da sola', // allow-italian: fixture data, shown as written
     why: 'La partita IVA scritta in fattura non passava il controllo della cifra finale. L\'anagrafica dello SdI ha il valore giusto: è una fonte certa, quindi il sistema lo ha scritto da solo e ha lasciato il valore di prima nel Registro.', // allow-italian: fixture data, shown as written
-    risk: 'Le correzioni automatiche sono ammesse solo da una fonte certa (SdI, Prunes, IPA), e sempre con il valore di prima.', // allow-italian: fixture data, shown as written
+    risk: 'Le correzioni automatiche sono ammesse solo da una fonte certa (SdI, CatastoPro, IPA), e sempre con il valore di prima.', // allow-italian: fixture data, shown as written
     office: 'ragioneria',
     at: '2026-11-03T15:12:00+01:00',
     left: {

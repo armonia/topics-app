@@ -17,7 +17,7 @@ function blockingPc(seed: ProgramSeed): string | undefined {
 export function runTest(ctx: ScreenCtx, seed: ProgramSeed, connecting: boolean) {
   const c = ctx.copy.programs;
   const [, update] = ctx.slice('programs', INITIAL_PROGRAMS);
-  // Halley refuses the robot until the new password is saved: the login step (the second) fails, as in the stopped run (n11).
+  // ProtocolloPro refuses the robot until the new password is saved: the login step (the second) fails, as in the stopped run (n11).
   const passwordOld = seed.id === 'halley' && !halleyPasswordSavedAt(vaultSlice(ctx)[0]);
   const labels = connecting ? c.list.connectSteps[seed.connection] : c.list.steps[seed.connection];
   const blocked = connecting ? blockingPc(seed) : undefined;

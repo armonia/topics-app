@@ -1,7 +1,7 @@
 /**
- * ORBIT edition: «Oggi» (the day of a person) and «Flussi» (the flows and their steps). (allow-italian: quotes the Italian interface)
+ * VERDEA edition: «Oggi» (the day of a person) and «Flussi» (the flows and their steps). (allow-italian: quotes the Italian interface)
  * Values in `i18n-ui-orbit-work-it.ts` and `i18n-ui-orbit-work-en.ts`; only product words,
- * the words of ORBIT's work arrive with the data.
+ * the words of VERDEA's work arrive with the data.
  */
 export interface OrbitWorkCopy {
   title: string;
@@ -88,7 +88,7 @@ export interface OrbitWorkCopy {
       at: (when: string, who: string) => string;
     };
     step: {
-      /** The first two crumbs of a step: `ORBIT / Flussi`. (allow-italian: quotes the Italian interface) */
+      /** The first two crumbs of a step: `VERDEA / Flussi`. (allow-italian: quotes the Italian interface) */
       org: string;
       flows: string;
       crumb: (n: string) => string;

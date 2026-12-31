@@ -30,7 +30,7 @@ function Actor({ actor, copy }: { actor: LogActorModel; copy: UiCopy }) {
 }
 
 /**
- * The log of ORBIT that cannot be edited: what anybody or anything did, who,
+ * The log of VERDEA that cannot be edited: what anybody or anything did, who,
  * about what, with the fingerprint that chains each line to the one before.
  * The lines are narrowed with the one filter bar of every list (who, which
  * person or agent, what kind of action, which day), not with tabs; the

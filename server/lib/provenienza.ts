@@ -2,7 +2,7 @@
  * WHERE the knock comes from: the home network, or the internet.
  *
  * ── THE QUESTION THE CARD COULD NOT ASK ─────────────────────────────────────
- * The approval card shows the raw address: `192.168.1.7` or `95.253.69.40`.
+ * The approval card shows the raw address: `192.168.1.7` or `203.0.113.40`.
  * Those are two very different facts and they read the same, because telling
  * them apart requires knowing what `192.168.` means, which is not something a
  * Mac owner should have to know in order to decide whether to let somebody in.

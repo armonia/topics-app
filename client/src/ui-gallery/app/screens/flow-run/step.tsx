@@ -255,7 +255,7 @@ export function StepScreen({ ctx, flow, step }: { ctx: ScreenCtx; flow: FlowSeed
     );
   } else if (cfg.type === 'robot' && baseCfg.type === 'robot') {
     fill = true;
-    const credential = credentialOf(vault, cfg.program === 'Halley' ? HALLEY_VAULT : cfg.vault);
+    const credential = credentialOf(vault, cfg.program === 'ProtocolloPro' ? HALLEY_VAULT : cfg.vault);
     panel = (
       <>
         <RobotPanel
@@ -282,7 +282,7 @@ export function StepScreen({ ctx, flow, step }: { ctx: ScreenCtx; flow: FlowSeed
             onOpenRuns: () => ctx.go(P.flowRuns(flow.id)),
           }}
         />
-        <PasswordHost ctx={ctx} program={cfg.program} user={cfg.user} vault={cfg.program === 'Halley' ? HALLEY_VAULT : cfg.vault} />
+        <PasswordHost ctx={ctx} program={cfg.program} user={cfg.user} vault={cfg.program === 'ProtocolloPro' ? HALLEY_VAULT : cfg.vault} />
       </>
     );
   } else if (cfg.type === 'generic') {

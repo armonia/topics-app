@@ -20,7 +20,7 @@ export const CONNECTIONS_INITIAL: ConnectionsSlice = { states: {}, attempts: {} 
 export const connectionOf = (id: string): ConnectionSeed | undefined => CONNECTIONS.find((c) => c.id === id);
 
 /**
- * Halley's connection is in error from 05/11 (Halley changed the robot's password) until a new password is in the
+ * ProtocolloPro's connection is in error from 05/11 (ProtocolloPro changed the robot's password) until a new password is in the
  * vault, whichever screen saved it; what a reader did here afterwards (disconnect, reconnect) still wins.
  */
 export function connectionState(seed: ConnectionSeed, slice: ConnectionsSlice, vault: Vault): ConnectionStateId {

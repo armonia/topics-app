@@ -28,7 +28,7 @@
  */
 import { runWalk, theme, video } from "./ui-app/walk-runner.mjs";
 
-/** A sidebar row of the first organization (Consorzio di Nocera) by its label. */
+/** A sidebar row of the first organization (Consorzio di Pontesempio) by its label. */
 const nav = (label) => (p) => p.locator("nav [role=treeitem]", { hasText: new RegExp(`^${label}`) }).first();
 /** How many cases the sidebar says are waiting in «Da fare». */
 const queueCount = (p) => p.locator("nav [role=treeitem]", { hasText: /^Da fare/ }).first().innerText().then((t) => Number(t.replace(/\D/g, "") || 0));
@@ -75,12 +75,12 @@ const STEPS = [
   },
   { what: "Dati, dalla barra laterale", click: nav("Dati"), screen: "x01", prefix: "#/dati" },
   { what: "Conoscenza, dalla barra laterale", click: nav("Conoscenza"), screen: "n13", hash: "#/conoscenza" },
-  { what: "una legge, per commi", click: (p) => p.locator("[data-screen=n13] button", { hasText: "L.R. Campania 7/2025" }).first(), screen: "x03", prefix: "#/conoscenza/doc/lr-7-2025", shot: "giro-05-legge" },
+  { what: "una legge, per commi", click: (p) => p.locator("[data-screen=n13] button", { hasText: "L.R. Valdesempio 7/2025" }).first(), screen: "x03", prefix: "#/conoscenza/doc/lr-7-2025", shot: "giro-05-legge" },
   { what: "Viste, dalla barra laterale", click: nav("Viste"), screen: "a01", hash: "#/viste" },
   { what: "la verifica della particella", click: (p) => p.locator("[data-screen=a01] button", { hasText: /^Apri$/ }).first(), screen: "a02", prefix: "#/viste/particella/", shot: "giro-06-mappa" },
   { what: "Canali, dalla barra laterale", click: nav("Canali"), screen: "ch01", prefix: "#/canali" },
   { what: "Programmi, dalla barra laterale", click: nav("Programmi"), screen: "w06", hash: "#/programmi" },
-  { what: "un programma: Halley", click: (p) => p.locator("[data-screen=w06] [role=row]").getByText("Halley", { exact: true }).first(), prefix: "#/programmi/app/halley" },
+  { what: "un programma: ProtocolloPro", click: (p) => p.locator("[data-screen=w06] [role=row]").getByText("ProtocolloPro", { exact: true }).first(), prefix: "#/programmi/app/halley" },
   { what: "Panoramica, dalla barra laterale", click: nav("Panoramica"), screen: "n18", hash: "#/panoramica", shot: "giro-07-panoramica" },
   { what: "Impostazioni, dalla barra laterale", click: nav("Impostazioni"), screen: "set-general", prefix: "#/impostazioni" },
   { what: "Aspetto", click: (p) => p.locator("[data-screen] button", { hasText: /^Aspetto$/ }).first(), screen: "d02", hash: "#/impostazioni/aspetto" },
@@ -103,8 +103,8 @@ const STEPS = [
     keys: async (p) => { await p.click("button[aria-label^='Notifiche']"); await p.waitForTimeout(250); await p.locator("[role=dialog] button", { hasText: "Esecuzione ferma" }).first().click(); },
     screen: "n11", hash: "#/flussi/pec/esecuzioni/e-0412",
   },
-  { what: "la seconda organizzazione: ORBIT", click: (p) => p.locator("nav [role=treeitem]", { hasText: /^SA\s*ORBIT/ }).first(), expandOnly: true },
-  { what: "il call center di ORBIT", click: (p) => p.locator("nav [role=treeitem]", { hasText: /^Call center/ }).first(), screen: "s03", prefix: "#/orbit/call-center", shot: "giro-10-orbit" },
+  { what: "la seconda organizzazione: VERDEA", click: (p) => p.locator("nav [role=treeitem]", { hasText: /^SA\s*VERDEA/ }).first(), expandOnly: true },
+  { what: "il call center di VERDEA", click: (p) => p.locator("nav [role=treeitem]", { hasText: /^Call center/ }).first(), screen: "s03", prefix: "#/orbit/call-center", shot: "giro-10-orbit" },
   { what: "la Board", click: (p) => p.locator("nav [role=treeitem]", { hasText: /^Board/ }).first(), screen: "n17", prefix: "#/board" },
   { what: "indietro: il call center", back: true, screen: "s03", prefix: "#/orbit/call-center" },
   { what: "indietro: l'esecuzione ferma", back: true, screen: "n11", hash: "#/flussi/pec/esecuzioni/e-0412" },
