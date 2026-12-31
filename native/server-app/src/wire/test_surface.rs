@@ -108,6 +108,7 @@ mod tests {
         Handler::call(any_service(router), request, ()).await.status().as_u16()
     }
 
+    /// @covers E2E-GATE-03
     /// The routes wipe the database: without `TOPICS_E2E=1` they do not exist.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_test_routes_are_there_only_for_a_test_server() {

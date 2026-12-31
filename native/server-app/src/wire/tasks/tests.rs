@@ -451,6 +451,7 @@ fn waiting_on(branch: &str) -> Left {
     ("todo".into(), Some("waiting".into()), None, Some(branch.into()))
 }
 
+/// @covers WORKTREE-18
 /// @covers RUSTSRV-10
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]

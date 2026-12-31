@@ -196,6 +196,7 @@ fn own_commits_and_own_changes_leave_out_what_main_brought_in() {
     assert_eq!(own_commit_files(&ports, cwd, "main").unwrap(), None);
 }
 
+/// @covers KANBAN-BOARD-TARGET-01
 #[test]
 fn a_move_names_a_real_board_or_changes_nothing() {
     let moved: Calls = Calls::default();

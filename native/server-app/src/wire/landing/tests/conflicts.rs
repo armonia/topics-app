@@ -101,6 +101,7 @@ impl Bench {
 
 const STOPPED: &str = "Card ferma: il conflitto con main"; // allow-italian: the note on the card
 
+/// @covers KANBAN-CONFLICT-REBASE-01
 #[tokio::test(flavor = "multi_thread")]
 async fn a_conflicting_card_goes_back_to_its_author_with_the_files_the_card_and_the_rebase() {
     let b = Bench::new("sent-back");

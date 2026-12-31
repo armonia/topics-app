@@ -222,6 +222,7 @@ async fn a_socket_that_drops_ends_the_call() {
     Call { state, dialer, inbound: mpsc::channel(1).0, out, task, database, saw_close }.assert_ended().await;
 }
 
+/// @covers STT-03
 #[tokio::test(flavor = "multi_thread")]
 async fn transcription_asks_the_engine_and_drops_the_noise_of_silence() {
     let env: stt::EnvMap = [("GROQ_API_KEY".to_string(), "test-key".to_string()), ("STT_PROVIDER".to_string(), "groq".to_string())].into();

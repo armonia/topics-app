@@ -672,6 +672,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// @covers WORKTREE-14
     /// WORKTREE-14, against a real repository: two children, two folders, two branches, both from `main`.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn an_isolated_child_gets_a_worktree_of_the_project_of_its_folder() {

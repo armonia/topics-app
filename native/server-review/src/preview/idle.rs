@@ -305,6 +305,7 @@ mod tests {
         said
     }
 
+    /// @covers TURN-CEILING-04
     #[tokio::test(flavor = "multi_thread")]
     async fn a_preview_nobody_opens_sleeps_and_the_first_request_wakes_it_on_its_port() {
         let port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();

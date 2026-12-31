@@ -494,6 +494,7 @@ async fn a_card_in_review_with_no_verdict_is_measured_by_the_sweep() {
     assert_eq!(status_of_card(&app), "review");
 }
 
+/// @covers LAND-15
 #[tokio::test(flavor = "multi_thread")]
 async fn a_red_card_in_review_goes_back_to_its_agent() {
     let folder = Folder::new("sweep-red");

@@ -706,6 +706,7 @@ mod tests {
         });
     }
 
+    /// @covers BOARD-POLICY-02
     #[test]
     fn a_floor_episode_is_counted_and_logged_once() {
         with_engine(Fake::new(), |engine, fake| async move {
@@ -725,6 +726,7 @@ mod tests {
         });
     }
 
+    /// @covers KANBAN-97
     #[test]
     fn two_presses_of_start_anyway_start_one_agent() {
         with_engine(Fake::new(), |engine, fake| async move {

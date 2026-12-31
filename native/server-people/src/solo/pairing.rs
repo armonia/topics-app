@@ -213,6 +213,7 @@ mod tests {
         Entry { id: id.into(), code: String::new(), claim: String::new(), name: String::new(), ip: Some(ip.into()), created_at: at, state: State::Pending, token: None, machine_id: None, epoch: None, machine: false }
     }
 
+    /// @covers PAIRING-02
     #[test]
     fn a_full_queue_evicts_and_never_refuses() {
         let pairing = Pairing::default();

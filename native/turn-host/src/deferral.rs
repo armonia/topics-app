@@ -317,6 +317,7 @@ mod tests {
         tools.iter().map(|t| (t["name"].as_str().unwrap().to_string(), t["defer_loading"] == true)).collect()
     }
 
+    /// @covers MCPSRV-05
     #[test]
     fn mcp_schemas_go_deferred_behind_tool_search() {
         let out = offer(&spec(), &[]);
