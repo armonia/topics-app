@@ -1446,12 +1446,6 @@ pub enum ContentBlock {
         #[serde(flatten)]
         extra: Map<String, Value>,
     },
-    #[serde(rename = "held")]
-    Held {
-        reason: String,
-        #[serde(flatten)]
-        extra: Map<String, Value>,
-    },
     #[serde(rename = "agent-message")]
     AgentMessage {
         #[serde(flatten)]
