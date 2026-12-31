@@ -51,7 +51,6 @@ async fn the_owner_reads_where_a_request_comes_from() {
 
 /// Through the tunnel the peer is always this computer. When the relay does not
 /// say who asked, the address left is the loopback, and it is nobody's.
-#[ignore = "defect: a request through the tunnel with no declared address reads «from this computer» (read() in wire/people.rs hands over the loopback peer)"]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_through_the_tunnel_with_no_address_stays_unknown() {
     let app = crate::wire::nodes::test_app("pairing-origin-tunnel");
