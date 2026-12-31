@@ -123,9 +123,10 @@ export function sceneStates(scene: RowScene, now = Date.now()): ReturnType<typeo
 /**
  * Opens the app on the scene. The attention frames of the server are held back:
  * a card in review wakes its chat, and a real state would take a staged one's
- * place in the middle of a picture. `extra` frames follow the states.
+ * place in the middle of a picture. `extra` frames follow the states;
+ * `states` are more of them, sent again with every first list.
  */
-export async function openRowScene(page: Page, request: APIRequestContext, scene: RowScene, opts: { width?: number; extra?: object[]; settings?: Record<string, unknown> } = {}): Promise<{ send(frame: object): void; /** The link goes, and no new socket opens. */ drop(): void }> {
+export async function openRowScene(page: Page, request: APIRequestContext, scene: RowScene, opts: { width?: number; extra?: object[]; states?: object[]; settings?: Record<string, unknown> } = {}): Promise<{ send(frame: object): void; /** The link goes, and no new socket opens. */ drop(): void }> {
   let socket: WebSocketRoute | null = null;
   let down = false;
   await page.routeWebSocket(/\/ws(?:\?|$)/, (ws) => {
@@ -143,7 +144,7 @@ export async function openRowScene(page: Page, request: APIRequestContext, scene
         return;
       }
       ws.send(JSON.stringify({ ...JSON.parse(text), rows: [] }));
-      for (const frame of sceneStates(scene)) ws.send(JSON.stringify(frame));
+      for (const frame of [...sceneStates(scene), ...(opts.states ?? [])]) ws.send(JSON.stringify(frame));
     });
   });
   // The last touch of each chat, spread over the day as a used column has it.
