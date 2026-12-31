@@ -934,13 +934,6 @@ export interface WSMessageMediaMessage {
   mediaSizes?: Record<string, [number, number]>;
 }
 
-/** The project pause holds this row's message no longer. */
-export interface WSMessageUnheld {
-  type: 'message:unheld';
-  sessionKey: string;
-  messageId: string;
-}
-
 /** Server requests the client to drop a session's local message buffer. */
 export interface WSClearMessage {
   type: 'clear';
@@ -1417,7 +1410,6 @@ export type WSMessage =
   | WSTypingMessage
   | WSMessageNewMessage
   | WSMessageMediaMessage
-  | WSMessageUnheld
   | WSClearMessage
   | WSTerminalSessionsMessage
   | WSTerminalActivityMessage
