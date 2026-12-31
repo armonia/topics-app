@@ -11,6 +11,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { BellHub } from '../lib/bellGroups';
+import type { HubLook } from '../lib/agentsNeed';
 import type { JarvisLinks } from '../lib/hubSystem';
 import type { HubLiveTopic } from './hubLive';
 
@@ -25,6 +26,8 @@ export interface BellHubPart {
   /** The bell's topics that failed while the hub answers on others. */
   unread: HubLiveTopic[];
   jarvis: JarvisLinks | null;
+  /** The automations that wait or are broken, for the number of Agents. */
+  look: HubLook | null;
 }
 
 let part: BellHubPart | null = null;

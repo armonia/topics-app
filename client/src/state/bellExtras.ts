@@ -18,6 +18,8 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { readJson } from '../lib/readJson';
 import { startVisibleInterval } from './documentVisibility';
 import { setGateWaits } from './gateWaits';
+import type { HubLook } from '../lib/agentsNeed';
+import { hubLook } from '../lib/automationFaults';
 import { automationWaitsOf, type AutomationWait } from '../lib/hubGates';
 import { contradictions, failedJobs, jarvisLinks, type Contradiction, type FailedJob, type JarvisLinks } from '../lib/hubSystem';
 
@@ -26,9 +28,11 @@ export interface BellExtras {
   automations: AutomationWait[];
   contradictions: Contradiction[];
   jarvis: JarvisLinks | null;
+  /** The automations that wait or are broken, by the rule of «Now»; null until the list is read. */
+  look: HubLook | null;
 }
 
-export const NO_BELL_EXTRAS: BellExtras = { failed: [], automations: [], contradictions: [], jarvis: null };
+export const NO_BELL_EXTRAS: BellExtras = { failed: [], automations: [], contradictions: [], jarvis: null, look: null };
 
 /** The small reads (contradictions, links) are refreshed this often while a window is visible. */
 const SMALL_REFRESH_MS = 300_000;
@@ -80,11 +84,13 @@ export function refreshBellExtras(automationsKey: string | null, force = false):
     if (readAutomations && nothingToList) {
       next.failed = [];
       next.automations = [];
+      next.look = { count: 0, jobIds: [] };
       automationsReadFor = automationsKey;
       setGateWaits(0);
     } else if (automations !== undefined && automations !== null) {
       next.failed = failedJobs(automations);
       next.automations = automationWaitsOf(automations);
+      next.look = hubLook(automations);
       automationsReadFor = automationsKey;
       setGateWaits(next.automations.filter((a) => a.gate).length);
     }
