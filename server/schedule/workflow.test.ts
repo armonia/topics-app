@@ -243,6 +243,38 @@ describe("AUTO-05: what waits for the person, or failed, reaches the bell", () =
     expect(getAttention(jobSubject("release")).lit).toBe(false);
     resetAttentionStore();
   });
+
+  test("on the real bell: a job switched off takes its failure off, one never switched on is parked, a stopped step is a permission", () => {
+    resetAttentionStore();
+    configureAttentionStore({ db: () => null, recordRow: () => null, sendPush: () => {} });
+    const { engine, jobs } = build();
+    const automation = wireAutomations(db, { now: () => clock.now });
+    const onBell = (id: string) => { automation.syncBell(); return getAttention(jobSubject(id)); };
+    engine.tick();
+    end(0, 1);
+    engine.tick();
+    expect(onBell("release")).toMatchObject({ lit: true, outcome: "error" });
+    jobs.update("release", { enabled: false }, { signed: true });
+    expect(onBell("release").lit).toBe(false);
+
+    const { id } = jobs.create({ name: "By an agent", schedule: { kind: "every", minutes: 5 }, action: { kind: "workflow", steps: STEPS } }, { signed: true, author: "agent:abc" });
+    expect(onBell(id)).toMatchObject({ state: "needs-you", reason: "parked", detail: "By an agent" });
+
+    jobs.update("release", { enabled: true }, { signed: true });
+    jobs.runNow("release");
+    end(1, 0);
+    engine.tick();
+    engine.tick();
+    expect(onBell("release")).toMatchObject({ state: "needs-you", reason: "permission", detail: "release · Publish" });
+
+    // A one-time job is off because it ran: its failure is still news.
+    db.run("UPDATE scheduled_jobs SET enabled = 0, schedule_json = ? WHERE id = 'release'", [JSON.stringify({ kind: "at", at: "2026-12-01T09:00:00.000Z" })]);
+    db.run("UPDATE scheduled_job_runs SET status = 'error', bell_at = NULL WHERE job_id = 'release'");
+    const kept: string[] = [];
+    syncAutomationAttention(db, { ...bell, recovered: (jobId) => kept.push(jobId) }, clock.now);
+    expect(kept).not.toContain("release");
+    resetAttentionStore();
+  });
 });
 
 describe("AUTO-02: «run now» does not open a second round of a stopped workflow", () => {

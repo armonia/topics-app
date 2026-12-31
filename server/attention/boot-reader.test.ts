@@ -27,7 +27,7 @@ import { createTaskService } from "../services/tasks";
 import { toFeedTask } from "../../shared/board-feed";
 import { TRAY_LIT_REASONS, trayBoardGroups, type TrayGroup } from "../../shared/tray-board";
 import { boardWorkCounts } from "../../client/src/lib/boardTabCounts";
-import { boardAttention, boardLitCards } from "../../client/src/state/attentionRollups";
+import { boardLitCards } from "../../client/src/state/attentionRollups";
 import type { BoardTask } from "../../client/src/lib/board";
 import { attentionActions, useAttentionStore } from "../../client/src/state/attention";
 
@@ -180,7 +180,7 @@ describe("a plan to approve across a restart (B4)", () => {
 const trayAttention = (groups: readonly TrayGroup[]): number =>
   groups.filter((g) => (TRAY_LIT_REASONS as readonly string[]).includes(g.status)).reduce((n, g) => n + g.count, 0);
 
-describe("review parity: Kanban, tab, tray, attention and Plan count the same cards", () => {
+describe("review parity: tray, attention and Plan count the same cards, the board its own", () => {
   function parityDb(): Database {
     const db = freshDb();
     db.run(PLAN_HIERARCHY_DDL);
@@ -207,7 +207,7 @@ describe("review parity: Kanban, tab, tray, attention and Plan count the same ca
     return db;
   }
 
-  test("all say 5, and the project tabs add up to the Board row", () => {
+  test("tray and attention say 5 with the steps, the Board tile and tab say the 2 cards on the board", () => {
     const db = parityDb();
     const feed = createTaskService(db)
       .list({ scope: "all", rootsOnly: true, includeOrphanSubtasks: true })
@@ -227,20 +227,18 @@ describe("review parity: Kanban, tab, tray, attention and Plan count the same ca
     const rows = useAttentionStore.getState().rows;
     expect(rows.get("task:d1a")).toMatchObject({ projectId: "p2", cardTitle: "card d1a" });
     const lit = boardLitCards(rows, feed, null);
-    // The tab's «needs you» number: the lit cards (steps included), as the tab draws it.
-    const kanban = boardWorkCounts(feed, null, boardAttention(rows, feed, null).count).find((c) => c.kind === "needsYou")?.n ?? 0;
+    // The Board tile and the tab count the cards the board draws: a step in review is inside its card, not one more.
+    const yours = (project: string | null) => boardWorkCounts(feed, project).find((c) => c.kind === "needsYou")?.n ?? 0;
+    expect([yours(null), yours("p1"), yours("p2")]).toEqual([2, 1, 1]);
 
     // Tray: the review group is the lit cards, and the glyph sums them.
     const tray = trayBoardGroups(feed, { lit: lit.map((c) => ({ id: c.id, title: c.title, projectId: c.projectId ?? "", reason: c.reason })) });
     const trayReview = tray.find((g) => g.status === "review")?.count ?? 0;
 
-    expect({ kanban, attention: lit.length, tray: trayReview, glyph: trayAttention(tray) })
-      .toEqual({ kanban: 5, attention: 5, tray: 5, glyph: 5 });
-    // Per project the tab badges add up to the Board row (the steps light their own project).
-    const perProject = ["p1", "p2"].map((p) => boardAttention(rows, feed, p).count);
-    expect(perProject).toEqual([3, 2]);
-    expect(perProject[0]! + perProject[1]!).toBe(boardAttention(rows, feed, null).count);
-    expect(["p1", "p2"].map((p) => boardWorkCounts(feed, p, boardAttention(rows, feed, p).count).find((c) => c.kind === "needsYou")?.n ?? 0)).toEqual([3, 2]);
+    expect({ attention: lit.length, tray: trayReview, glyph: trayAttention(tray) })
+      .toEqual({ attention: 5, tray: 5, glyph: 5 });
+    // Per project they add up: the steps light their own project.
+    expect(["p1", "p2"].map((p) => boardLitCards(rows, feed, p).length)).toEqual([3, 2]);
   });
 });
 

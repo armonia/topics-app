@@ -16,7 +16,8 @@ import { registerReviewSignals } from "./review-signals";
 import { collectNeedsYou } from "../../attention/needs-you";
 import { attentionBootReader } from "../../attention/boot-reader";
 import { configureAttentionStore, listAttentionSnapshots, recomposeAttentionOnBoot, resetAttentionStore } from "../../attention/store";
-import { boardAttention, boardLitCards } from "../../../client/src/state/attentionRollups";
+import { boardLitCards } from "../../../client/src/state/attentionRollups";
+import { boardWorkCounts } from "../../../client/src/lib/boardTabCounts";
 import { taskWaitsOnPerson } from "../../../client/src/components/Board/boardLanes";
 import { NO_HUB, bellLayout } from "../../../client/src/lib/bellGroups";
 import type { BoardTask } from "../../../client/src/lib/board";
@@ -66,7 +67,7 @@ function counted(project: string | null) {
   const ids = (list: readonly string[]) => [...list].sort();
   const bellIds = [...bell.top, ...bell.groups.flatMap((g) => g.entries)].map((e) => e.key.replace("card:", ""));
   return {
-    badge: boardAttention(rows, feed, project).count,
+    badge: boardWorkCounts(feed, project).find((c) => c.kind === "needsYou")?.n ?? 0,
     badgeIds: ids(boardLitCards(rows, feed, project).map((c) => c.id)),
     // The rows alone, with no feed read yet: what the tab says in the first frames after a reload.
     rowIds: ids(boardLitCards(rows, null, project).map((c) => c.id)),

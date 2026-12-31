@@ -25,7 +25,7 @@ describe('what the agents ask you, from the bell', () => {
       waiting: [waiting('chat', 'prices', { detail: 'Do I publish the prices tonight?' }), waiting('job', 'to-switch-on', { reason: 'approval' as InboxItem['reason'] })],
       finished: [waiting('job', 'broken-round', { tier: 'error', reason: null })],
     },
-    cards: [card('asks', { humanAsk: 'Which of the two logos?', waitOnPerson: { reason: 'question' } as unknown as BellCard['waitOnPerson'], reviewPlace: { section: 'you', reason: { vars: { question: 'Which of the two logos?' } } } as unknown as BellCard['reviewPlace'] })],
+    cards: [card('asks', { humanAsk: 'Which of the two logos?', humanAskClass: 'visual', waitOnPerson: { reason: 'question' } as unknown as BellCard['waitOnPerson'], reviewPlace: { section: 'you', reason: { vars: { question: 'Which of the two logos?' } } } as unknown as BellCard['reviewPlace'] })],
     openQuestions: [question('q1', 'site', 'Keep the old address?')],
   });
 
@@ -36,8 +36,14 @@ describe('what the agents ask you, from the bell', () => {
   });
 
   test('a card is the Board’s in every way the bell lists it: in review, stopped, or asking while it works', () => {
-    const asking = { ...question('q2', 'site', 'Blue or green?'), card: { id: 'c1', projectId: 'p1' } };
-    const cards = bellLayout({ now: NOW, hub: NO_HUB, model: { waiting: [waiting('card', 'stopped', { detail: 'May I delete it?' })], finished: [] }, cards: [], openQuestions: [asking] });
+    const asked = question('q2', 'site', 'Blue or green?');
+    const asking = { ...asked, question: { ...asked.question, class: 'visual' as const }, card: { id: 'c1', projectId: 'p1' } };
+    // The bell counts a card by the board's own list, so both are in it.
+    const working = [
+      card('stopped', { status: 'in_progress', humanAskClass: 'irreversible', waitOnPerson: { reason: 'question', detail: 'May I delete it?' } }),
+      card('c1', { status: 'in_progress', waitOnPerson: { reason: 'question', detail: 'Blue or green?' }, openQuestions: [{ question: 'Blue or green?' }] }),
+    ];
+    const cards = bellLayout({ now: NOW, hub: NO_HUB, model: { waiting: [waiting('card', 'stopped', { detail: 'May I delete it?' })], finished: [] }, cards: working, openQuestions: [asking] });
     expect(cards.total).toBe(2);
     expect(asksOf(cards)).toEqual([]);
   });
