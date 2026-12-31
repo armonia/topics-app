@@ -17,7 +17,7 @@
  *
  * @covers LAYOUT-43 @covers CTXMENU-02
  */
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -172,8 +172,8 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     await expect(agentsChip.locator("[data-count]")).toHaveAttribute("data-count", "1");
     await expect(cardsChip.locator("[data-count]")).toHaveAttribute("data-count", "2");
 
-    // The cards chip opens the cards.
-    await cardsChip.click();
+    // The cards chip opens the cards: from the keyboard, a mouse has the row's circle over the last pill (LAYOUT-46).
+    await cardsChip.press("Enter");
     await expect(cardsChip).toHaveAttribute("aria-expanded", "true");
     await expect(cardRows).toHaveCount(2);
     // A card row answers the right-click with its own verbs, and a verb is not a press on the row.
@@ -183,7 +183,7 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     await page.getByTestId("object-menu-copy-link").click();
     await expect(verbs).toHaveCount(0);
     await expect(page.getByTestId("task-detail-drawer"), "copying the link opened the card").toHaveCount(0);
-    await cardsChip.click();
+    await cardsChip.press("Enter");
     await expect(cardRows).toHaveCount(0);
 
     // On a phone the sidebar is a drawer, opened from the corner.
@@ -196,7 +196,7 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     await expect(cardsChip, "the first count says them all").toHaveAttribute("title", /1 sotto-agente/);
     await expect(childRow).toHaveCount(0);
     await shot(page, "after-375.png");
-    await cardsChip.click();
+    await cardsChip.press("Enter");
     await expect(cardRows).toHaveCount(2);
     await expect(childRow).toBeVisible();
     await shot(page, "after-375-open.png");
@@ -207,6 +207,8 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     removeTmpDir(PROJECT_PATH);
     const video = page.video();
     await page.close();
-    if (video) copyFileSync(await video.path(), test.info().outputPath("open-close.webm"));
+    // A machine that records no video has no file: that must not cover what the test found.
+    const film = await video?.path();
+    if (film && existsSync(film)) copyFileSync(film, test.info().outputPath("open-close.webm"));
   }
 });

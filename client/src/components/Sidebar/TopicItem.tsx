@@ -39,6 +39,7 @@ import { openChatWithQuestions, NO_QUESTIONS, beyondQuestions, useQuestionsByCha
 import type { TopicCardsChipState } from './TopicCardsNest';
 import { RowCounts } from './RowCounts';
 import { RowSecondLine } from './RowSecondLine';
+import { RowLine } from './RowLine';
 import { useAsked, useChatCounts } from './useChatCounts';
 import { useWaitingWords } from '../Shared/useWaitingWords';
 import { RowEnd, RowSign, RowTitle } from './RowEnd';
@@ -407,7 +408,8 @@ export const TopicItem = memo(function TopicItem({
       data-tab-state={tab}
       {...{ [ROW_EXIT_ATTR]: topicRowExitKey(topic.id) }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        // On the row itself: a button of its own (its arrow, a pill, its circle) answers its own press.
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
           e.preventDefault();
           onClick(e as unknown as React.MouseEvent);
         }
@@ -578,7 +580,8 @@ export const TopicItem = memo(function TopicItem({
             "what is going on", and the name above keeps all its width. */}
         {swapFreeze
           ? <SwapFreezeLabel freeze={swapFreeze} variant="line" />
-          : second && <RowSecondLine topicId={topic.id} state={state} asking={here} />}
+          : second ? <RowSecondLine topicId={topic.id} state={state} asking={here} />
+            : state === 'working' && !saveName && <RowLine work={work} leads={Number(!!subagents || hasChildren || (depth > 0 && !channelMark)) + Number(!!channelMark)} />}
       </div>
 
       {/* Where it works: in words only where the row has room, always in its tooltip. */}

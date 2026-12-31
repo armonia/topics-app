@@ -180,7 +180,7 @@ test.describe("sidebar: one shape, one motion", () => {
       }
       await openColumn(page);
       const chip = page.getByTestId(`project-board-${TOP}`);
-      await expect(chip.locator("[data-count]").first()).toHaveAttribute("data-count", "24", { timeout: 20_000 });
+      await expect(chip).toHaveAttribute("data-total", "24", { timeout: 20_000 });
       await waitForLayoutSettled(page, SIDEBAR);
       const between = { fold: 0, open: 0 };
       for (let round = 0; round < 3; round++) {
@@ -357,9 +357,13 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
 
     // Over the thumb the strip is the scrollbar's, not the resize line's.
     await column(page).evaluate((el) => { el.scrollTop = 0; });
-    await page.mouse.move(edge - 2, rail.y + 12);
     const strip = page.locator(".edge-strip");
-    await expect(strip).toHaveAttribute("data-on-thumb", "");
+    // The thumb comes back up a frame after the scroll: a hand keeps moving, one jump can land before it.
+    await expect(async () => {
+      await page.mouse.move(edge - 2, rail.y + 14);
+      await page.mouse.move(edge - 2, rail.y + 12);
+      await expect(strip).toHaveAttribute("data-on-thumb", "", { timeout: 500 });
+    }).toPass({ timeout: 10_000 });
     await expect.poll(() => strip.evaluate((el) => getComputedStyle(el, "::after").opacity), { message: "no resize line" }).toBe("0");
     // The last pixel of a card still answers as the card.
     await column(page).evaluate((el) => { el.scrollTop = 0; });

@@ -39,12 +39,12 @@ export function RowSign({ state, count, label, waits, onPress, testId, fell, atW
     return <span className="state-sign" role="img" aria-label={label} title={label} data-testid="row-state" data-state="error" data-shape=""><TriangleAlert size={12} aria-hidden="true" /></span>;
   }
   if (state === 'working') return <StateSign state={state} count={atWork} figure label={label} waits={waits} testId={testId} />;
-  const work = atWork > 0 && <StateSign state="working" count={atWork} figure quiet label={tr('folders.working', { n: atWork })} testId="row-working" />;
+  const work = atWork > 0 && <StateSign state="working" count={atWork} figure quiet onFill={state !== 'still' && !open} label={tr('folders.working', { n: atWork })} testId="row-working" />;
   if (state === 'still') return work && open !== undefined ? work : null;
   return (
     <>
       <StateSign state={state} count={count} label={label} onPress={onPress} testId={testId} />
-      {/* The first thing to leave a tight row. */}
+      {/* It never leaves: the pills give way to it, and only then the name. */}
       {work && <span className="sign-after">{work}</span>}
     </>
   );
