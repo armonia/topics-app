@@ -1611,6 +1611,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // first-responder; yank it back to the chrome on pointer-down so the
             // tab switch isn't swallowed by the pane. No-op off Tauri / fire-and-forget.
             onPointerDown={() => { pointerOnTab.current = true; releaseNativeFocus(); }}
+            // The middle button closes, as in every browser; its press would start the autoscroll.
+            onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+            onAuxClick={(e) => { if (e.button === 1 && !nonClosablePaneIds?.has(pane.id)) { e.preventDefault(); handleTabClose(pane.id); } }}
             onPointerUp={() => { pointerOnTab.current = false; releasePressFocus(); }}
             // A finger the system took back. Not a mouse: a native drag starts
             // with a `pointercancel` too, and its focus waits for `dragend`.

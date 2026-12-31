@@ -100,7 +100,7 @@ describe("nessuna superficie ha una formula sua", () => {
   const SUPERFICI = [
     "client/src/components/Board/Card.tsx",
     "client/src/components/Chat/MessageMetaFooter.tsx",
-    "client/src/components/MessageParts.tsx",
+    "client/src/components/Chat/TurnFigures.tsx",
   ];
 
   for (const f of SUPERFICI) {

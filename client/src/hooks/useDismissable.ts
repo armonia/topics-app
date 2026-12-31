@@ -146,6 +146,9 @@ export function useDismissable({ open, onClose, refs, restoreFocus = true, resto
         // listener on the same node, so without this line an Escape on the
         // model picker also closed the dropdown hosting it.
         if (descendantPopoverNodes(self).length > 0) return;
+        // A menu at the cursor, opened from a row of this panel, has no trigger inside it: it is a declared sub-surface,
+        // and the key is its own. Without this an Escape on the row's menu closed the whole bell under it.
+        if (self.exclusive !== false && subSurfaceNodes().length > 0) return;
         e.stopPropagation();
         onCloseRef.current();
       }

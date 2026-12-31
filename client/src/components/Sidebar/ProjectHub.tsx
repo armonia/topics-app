@@ -24,14 +24,15 @@
  * answering drops its numbers (the live store keeps the error only), and the
  * row and the menu go back to what Topics alone shows.
  */
-import { useState } from 'react';
-import { ArrowDown, ArrowUp, Ban, Bot, Clock, Pause } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowDown, ArrowUp, Ban, Clock, Pause } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import PROJECT_HUB_IT from '../../lib/i18n-project-hub-it';
 import PROJECT_HUB_EN from '../../lib/i18n-project-hub-en';
 import { writeHubProjectSettings } from '../../lib/hubProjectSettings';
 import { refreshHubLive, useHubLive } from '../../state/hubLive';
+import { publishOutsideAgents } from '../../state/outsideAgents';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Segmented } from '../Shared/Segmented';
 import { PALLINO_ATTESA } from './chromeSignals';
@@ -71,11 +72,6 @@ function holdWords(p: HubProject, tr: Tr, locale: string): string | null {
   return null;
 }
 
-/** Agents at work, in words. */
-function agentsWords(n: number, tr: Tr): string {
-  return n === 1 ? tr('projectHub.agentsOne') : tr('projectHub.agents', { n });
-}
-
 /** A project nobody works on: since when, and who was last, as the hub's row says it. */
 function idleWords(p: HubProject, tr: Tr, locale: string): string | null {
   if (working(p) > 0 || p.hold !== null) return null;
@@ -95,14 +91,20 @@ export function ProjectHubMark({ projectPath }: { projectPath: string }) {
   const tr = useT();
   const locale = useLocale();
   const p = useHubProject(projectPath);
+  const busy = p ? working(p) : 0;
+  const outside = p ? workingOutside(p) : 0;
+  // Their number is a pill among the row's others (`ProjectRowTail`).
+  const words = outside > 0 ? tr('projectHub.outside', { n: outside }) : '';
+  useEffect(() => {
+    publishOutsideAgents(projectPath, words ? { n: outside, label: words } : null);
+    return () => publishOutsideAgents(projectPath, null);
+  }, [projectPath, outside, words]);
   if (!p) return null;
   const over = overBudget(p);
-  const busy = working(p);
   // Agents at work come before the brake, as on the hub's row: it holds new jobs, not the running ones.
   const hold = busy > 0 ? null : holdWords(p, tr, locale);
-  const outside = workingOutside(p);
   const priority = p.priority === 'normale' ? null : tr(`projectHub.priorityIs.${p.priority}`);
-  if (!over && !hold && outside <= 0 && !priority) return null;
+  if (!over && !hold && !priority) return null;
   return (
         <span
           data-testid="project-hub-mark"
@@ -124,12 +126,6 @@ export function ProjectHubMark({ projectPath }: { projectPath: string }) {
               title={`${tr('projectHub.over')}: ${weekWords(p, tr)}`}
               aria-label={tr('projectHub.over')}
             />
-          )}
-          {outside > 0 && (
-            <span data-testid="project-hub-working" className="flex flex-shrink-0 items-center gap-0.5 text-mini tabular-nums text-app-text-secondary" title={agentsWords(busy, tr)} aria-label={agentsWords(busy, tr)} role="img">
-              <Bot size={12} aria-hidden="true" />
-              <span aria-hidden="true">{outside}</span>
-            </span>
           )}
           {hold && (
             <span className="flex flex-shrink-0" title={hold} aria-label={hold} role="img">

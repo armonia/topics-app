@@ -2260,21 +2260,16 @@ Both SHALL be drawn in the form of CHAT-AGENTMSG-03.
 
 ### Requirement: CHAT-LIVEBAR-01 — The status of a running turn is always in sight
 
-While a turn runs, its status line (elapsed time, tokens, speed) SHALL be on
-screen without hovering: under the turn's live row when that row is in view,
-otherwise in a dock laid over the bottom of the transcript, above the composer.
-The dock SHALL be out of the flow, so showing and hiding it moves nothing, and
-SHALL not be drawn while the turn waits on a question to the person.
+While a turn runs, what it does and for how long SHALL be on screen without
+hovering, wherever the reader is: in the panel over the composer and nowhere
+else (CHAT-WORK-02). The transcript SHALL keep, empty, the place of the row the
+finished message will have, so the end of the turn moves nothing.
 
-#### Scenario: The live row is out of view
-- **GIVEN** a running turn whose live row is not on screen (scrolled away, or the last row is not the live one)
+#### Scenario: Scrolled away from the running turn
+- **GIVEN** a running turn and a reader further up the conversation
 - **WHEN** the chat renders
-- **THEN** the status dock SHALL be drawn with the turn's timer
-
-#### Scenario: The dock hides no part of a line
-- **GIVEN** the status dock drawn while the reader has scrolled away from the live row
-- **WHEN** a line of the transcript passes behind it
-- **THEN** the dock SHALL be an opaque band across the whole chat column, so the line passes under it whole, never with its first words hidden and the rest still readable
+- **THEN** the panel over the composer SHALL say what the turn does, with its timer
+- **AND** nothing else on screen SHALL say it
 
 ### Requirement: CHAT-QUEUE-01 — La coda del turno è durevole, la drena UNA finestra sola, e uno stop non fa partire niente
 
