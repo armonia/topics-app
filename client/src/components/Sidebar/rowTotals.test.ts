@@ -46,4 +46,11 @@ describe('the totals of a parent', () => {
     expect(cardsBeyond(all, new Set(['shop']))).toEqual({ open: 1, waiting: 1, working: 0 });
     expect(cardsBeyond(all, new Set(['shop', 'elsewhere']))).toEqual({ open: 0, waiting: 0, working: 0 });
   });
+
+  test('who waits and who works is the rule of the board: one that asks while its agent works is yours, one nobody is on does not work', () => {
+    const asks = { ...card('asks', 'elsewhere', 'in_progress'), dispatchState: 'working', waitOnPerson: { reason: 'question' } } as unknown as BoardTask;
+    const moved = card('moved', 'elsewhere', 'in_progress');
+    const runs = { ...card('runs', 'elsewhere', 'in_progress'), dispatchState: 'working' } as unknown as BoardTask;
+    expect(cardsBeyond([asks, moved, runs], new Set())).toEqual({ open: 3, waiting: 1, working: 1 });
+  });
 });

@@ -754,6 +754,7 @@ export default defineConfig({
         "**/bell-panel.spec.ts",
         // Links on the phone, the bell's rows and «back» on a board: the phone and the desktop shell are WebKit.
         "**/bell-and-back.spec.ts",
+        "**/bell-short.spec.ts",
         // The anatomy of a row, to the tenth of a point: the desktop shell, the iPad and the iPhone draw it with WebKit.
         "**/sidebar-row-anatomy.spec.ts",
         // Who gives way to a project's name, to the tenth of a point: same reason.

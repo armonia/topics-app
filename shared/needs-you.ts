@@ -9,6 +9,8 @@
  * and the PWA badge do when the `dockCount` setting is `needs-you`.
  */
 
+import { parseAskClass, PERSON_ASK_CLASSES } from "./ask-class";
+
 export type NeedsYouSource = "card" | "entry" | "chat";
 
 /** Why a row is there. Automation rows are not in the list: they are not a person's turn. */
@@ -65,9 +67,22 @@ export function isStaleWait(wait: { since: number | null; due: number | null }, 
   return wait.since !== null && now - wait.since > STALE_AFTER_MS && !(wait.due !== null && wait.due > now);
 }
 
-/** Is the row one of those the bell counts? A park nobody asked about and a stale entry are listed, not counted. */
-export const countsOnBell = (row: Pick<NeedsYouRow, "source" | "reason" | "since" | "due">, now: number): boolean =>
-  row.reason !== "parked" && !(row.source === "entry" && isStaleWait(row, now));
+/**
+ * WHOSE IS A CARD THAT WAITS, for the bell and for the badge of the phone. `person`: its question has a class only a
+ * person can answer. `old`: a decision asked more than seven days ago, still valid or not nobody knows. `sorted`: no
+ * question, a technical one, or one with no class: whoever runs the board sorts it, and the board still counts it.
+ */
+export function cardCallOf(askClass: string | null | undefined, since: number | null, now: number): "person" | "old" | "sorted" {
+  const cls = parseAskClass(askClass);
+  if (!cls || !(PERSON_ASK_CLASSES as readonly string[]).includes(cls)) return "sorted";
+  return cls === "decision" && isStaleWait({ since, due: null }, now) ? "old" : "person";
+}
+
+/** Is the row one of those the bell counts? The cards only a person can decide, the chats that ask, the entries not gone stale. */
+export function countsOnBell(row: Pick<NeedsYouRow, "source" | "reason" | "class" | "since" | "due">, now: number): boolean {
+  if (row.source === "card") return row.reason !== "parked" && cardCallOf(row.class, row.since, now) === "person";
+  return row.source !== "entry" || !isStaleWait(row, now);
+}
 
 /** What the badges count: the lit subjects (default) or the rows of the needs-you list. */
 export type DockCountMode = "lit" | "needs-you";
