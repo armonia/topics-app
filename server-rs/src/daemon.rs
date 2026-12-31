@@ -22,9 +22,11 @@ use topics_server_app::App;
 use topics_server_browser::socket::ShellLink;
 use topics_server_chat_around::api::SharedWait;
 use topics_server_core::js;
+use topics_server_fleet::machine::host::hostname;
 use topics_server_fleet::machine::inputs::query_value;
 use topics_server_fleet::primary::boot_hold::BootHold;
 use topics_server_fleet::primary::fence::Fence;
+use topics_server_fleet::primary::order::{order_fields, Order};
 use topics_server_fleet::primary::store::{lease_refusal, process_env};
 use topics_server_shared::services::daemon_state::{self, DaemonState};
 use topics_server_system_around::housekeeping::bundle::{bundle_breakage_reason, BundleProbe};
@@ -130,6 +132,12 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
             reply(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), answer)
         }
         (&Method::POST, "/__daemon/primary-switch") => by_the_person(&control, "/__daemon/primary-switch", req).await,
+        // What a switch or a reclaim would sign: nothing changes, so no signature.
+        (&Method::POST, "/__daemon/primary-order") => {
+            let body = axum::body::to_bytes(req.into_body(), 64 * 1024).await.unwrap_or_default();
+            let (status, answer) = topics_server_app::wire::primary_order(control.app.clone(), serde_json::from_slice(&body).unwrap_or_default()).await;
+            reply(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), answer)
+        }
         (&Method::POST, "/__daemon/worktree-gc") => worktree_gc(&control.app, req.uri().query()).await,
         _ => next.run(req).await,
     }
@@ -184,21 +192,29 @@ async fn by_the_person(control: &Control, target: &'static str, req: Request<Bod
     let mut headers = req.headers().clone();
     headers.remove(header::AUTHORIZATION);
     let body = axum::body::to_bytes(req.into_body(), 64 * 1024).await.unwrap_or_default();
+    // What the person signed, kept to show it to the other computers.
+    let said = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok()).map(str::to_string);
+    let order = Order {
+        target: target.to_string(),
+        body: String::from_utf8_lossy(&body).into_owned(),
+        signature: said("x-topics-person-signature"),
+        passkey: said("x-topics-passkey"),
+    };
     if let Some(refusal) = topics_server_app::wire::person_signed(control.app.clone(), target, headers, body.to_vec()).await {
         return reply(StatusCode::FORBIDDEN, refusal);
     }
     let body = serde_json::from_slice(&body).unwrap_or_default();
     let (status, answer) = match target {
-        "/__daemon/primary-reclaim" => return primary_reclaim(control).await,
+        "/__daemon/primary-reclaim" => return primary_reclaim(control, order).await,
         "/__daemon/primary-release" => return primary_release(&control.app),
-        "/__daemon/primary-claim" => topics_server_app::wire::primary_claim(control.app.clone(), body).await,
-        _ => topics_server_app::wire::primary_switch(control.app.clone(), body).await,
+        "/__daemon/primary-claim" => topics_server_app::wire::primary_claim(control.app.clone(), body, order).await,
+        _ => topics_server_app::wire::primary_switch(control.app.clone(), body, order).await,
     };
     reply(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), answer)
 }
 
 /// `handlePrimaryReclaim`: the way out of an uncertain switch.
-async fn primary_reclaim(control: &Control) -> Response<Body> {
+async fn primary_reclaim(control: &Control, order: Order) -> Response<Body> {
     if topics_server_app::wire::switch_running() {
         return reply(StatusCode::CONFLICT, json!({ "error": "a switch is running", "code": "switch_in_progress" }));
     }
@@ -208,6 +224,15 @@ async fn primary_reclaim(control: &Control) -> Response<Body> {
     let Some(fence) = control.app.services.find::<Fence>() else {
         return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": "the primary role is not wired on this server", "code": "unavailable" }));
     };
+    // The other computers take the new epoch only from an order that names it.
+    if let Some(epoch) = fence.reclaim_epoch() {
+        let (primary, host) = (fence.role().local_machine_id(), hostname());
+        if !order.names(epoch, &primary) || order.host().as_deref() != Some(host.as_str()) {
+            let error = "what was signed is not what this reclaim would do: ask again and confirm";
+            return reply(StatusCode::CONFLICT, json!({ "ok": false, "code": "order_outdated", "error": error, "order": order_fields(epoch, &primary, &host) }));
+        }
+        fence.role().record_order(&order);
+    }
     match tokio::task::spawn_blocking(move || fence.reclaim()).await {
         // The reclaim asks for the restart itself, a moment after this answer.
         Ok(Ok(epoch)) => reply(StatusCode::OK, json!({ "ok": true, "epoch": epoch })),

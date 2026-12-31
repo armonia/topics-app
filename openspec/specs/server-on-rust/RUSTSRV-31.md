@@ -14,6 +14,22 @@ can be asked: an agent writes it. The token of the state file alone SHALL get
 403 `person_only`: an agent reads it too. The key and its code SHALL stay
 writable during the boot wait.
 
+A node token is a file every process of the user reads, so an epoch above 1
+heard from another computer SHALL be taken only with the order the person
+signed for that move: the signed request of a claim, a switch or a reclaim,
+whose body names the epoch, the computer that takes it and its host name. A
+computer SHALL check it with its own key an administrator installed, with the
+keys of the person's other computers an administrator listed in `peer-keys`
+beside it (the root folder of macOS, `/etc/topics` of Linux), or with their
+passkey. This applies to the epoch declared under `/api/nodes/`, to the commit
+of a switch and to `stale_primary_epoch`. Without it the call SHALL raise no
+epoch, the commit SHALL get 403 `person_only`, the primary SHALL keep writing
+and the log SHALL say why. The order SHALL travel with the calls and the answers
+that declare the epoch. A command whose body names another move SHALL get
+`order_outdated` and change nothing; `POST /__daemon/primary-order` and the
+preview say what to sign. A pairing SHALL record epoch 1 only. The lease, where
+configured, remains its own authority.
+
 `POST /__daemon/primary-claim-preview` SHALL restore the replica aside, say
 `newestWrite`, the age of the copy and what is not in it (attachments,
 transcripts, node tokens), throw the restore away and change nothing. The tray
@@ -52,7 +68,7 @@ names another primary or a newer epoch keeps the wait until a person ends it. A
 node SHALL answer `stale_primary_epoch` to a call
 under `/api/nodes/` that declares an older epoch even when the copy it serves
 does not know the caller's credential; the caller steps down only when the
-answer comes from a node it paired.
+answer comes from a node it paired and carries an order it trusts.
 
 #### Scenario: The primary may be alive
 - **GIVEN** a secondary that never heard from its primary, or heard from it less than ten minutes ago
@@ -74,6 +90,16 @@ answer comes from a node it paired.
 - **GIVEN** a claim whose replica has no row for the credential of the old primary
 - **WHEN** the old primary calls at its old epoch
 - **THEN** it is answered 409 `stale_primary_epoch`
+
+#### Scenario: The node's token in an agent's hands
+- **GIVEN** a process holding the token the primary calls its node with
+- **WHEN** it declares epoch 999 to the node, or a node answers `stale_primary_epoch` with no order the primary trusts
+- **THEN** no epoch moves and the primary keeps writing
+
+#### Scenario: A claim signed on another computer
+- **GIVEN** a claim signed with a key the old primary has in `peer-keys`
+- **WHEN** the old primary comes back and calls a node that follows the claim
+- **THEN** it steps down
 
 #### Scenario: A primary that never moved
 - **GIVEN** a server with a paired node and no primary recorded

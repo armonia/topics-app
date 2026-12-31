@@ -167,6 +167,7 @@ const NOBODY_TO_ASK: &str = "the key is kept where only an administrator can wri
 
 /// Where the key sits on Linux: one file per user, in a folder of root.
 pub const LINUX_ANCHOR_DIR: &str = "/etc/topics";
+pub const PEER_KEYS_FILE: &str = "peer-keys";
 
 /// What a polkit agent is called: with none running, `pkexec` has nobody to ask.
 const POLKIT_AGENTS: [&str; 17] = [
@@ -344,17 +345,24 @@ pub struct PersonKeys {
     /// Off macOS only; never set together with `anchor`.
     pub admin: Option<AdminAnchor>,
     last_seen: Mutex<Option<Option<String>>>,
+    /// The public keys of the person's other computers, one per line, written by
+    /// an administrator: what they sign moves the primary here too.
+    pub peers: Option<PathBuf>,
 }
 
 impl PersonKeys {
     pub fn new(home: PathBuf, anchor: Option<PathBuf>, installer: Option<RootInstaller>) -> Self {
-        Self { home, anchor, trusted_owner: 0, installer, admin: None, last_seen: Mutex::default() }
+        let peers = anchor.as_deref().and_then(Path::parent).map(|folder| folder.join(PEER_KEYS_FILE));
+        Self { home, anchor, trusted_owner: 0, installer, admin: None, last_seen: Mutex::default(), peers }
     }
 
     /// The store of this machine.
     pub fn system(home: PathBuf, platform: &str) -> Self {
         let mut keys = Self::new(home, root_anchor_path(platform), system_root_installer(platform));
         keys.admin = system_admin_anchor(platform);
+        if platform == "linux" {
+            keys.peers = Some(Path::new(LINUX_ANCHOR_DIR).join(PEER_KEYS_FILE));
+        }
         keys
     }
 
@@ -393,6 +401,12 @@ impl PersonKeys {
                 self.home_key().filter(|_| !self.admin.as_ref().is_some_and(|a| a.can_ask))
             }),
         }
+    }
+
+    /// The other computers' keys, only from a file no process of the user writes.
+    pub fn peer_keys(&self) -> Vec<String> {
+        let listed = self.peers.as_ref().filter(|file| self.closed(file)).and_then(|file| read_trimmed(file));
+        listed.iter().flat_map(|text| text.lines()).map(js::trim).filter(|raw| is_public_key(raw)).map(str::to_string).collect()
     }
 
     /// The key only an administrator could have written: the root anchor of

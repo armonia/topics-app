@@ -14,7 +14,8 @@ use topics_server_dispatcher::api::Dispatch;
 use topics_server_dispatcher::engine::Handle as Dispatcher;
 use topics_server_fleet::machine::store::MachineStore;
 use topics_server_fleet::ports::machine::CpuGate;
-use topics_server_fleet::primary::role::PrimaryRole;
+use topics_server_fleet::primary::order::PRIMARY_PROOF_HEADER;
+use topics_server_fleet::primary::role::{PrimaryRole, PRIMARY_EPOCH_HEADER, PRIMARY_MACHINE_HEADER};
 use topics_server_nodes::ports::{BoardReply, CardError, Headers, Host, NewCard, NotWired, SettingError};
 use topics_server_nodes::Env;
 use topics_server_providers::registry::snapshot::SnapshotManager;
@@ -173,7 +174,7 @@ impl Host for NodeHost {
 
     fn guard_nodes_call(&self, headers: Headers, device: Option<&str>) -> Result<Option<(u16, Vec<(&'static str, &'static str)>, String)>, NotWired> {
         let role = self.service::<PrimaryRole>("fleet::PrimaryRole::guard_nodes_call")?;
-        let named = ["x-topics-primary-epoch", "x-topics-primary-machine"]
+        let named = [PRIMARY_EPOCH_HEADER, PRIMARY_MACHINE_HEADER, PRIMARY_PROOF_HEADER]
             .into_iter()
             .filter_map(|name| Some((name.to_string(), headers(name)?)))
             .collect();

@@ -12,6 +12,7 @@ use topics_server_core::{Ctx, Reply, Role};
 use topics_server_fleet::machine::host::hostname;
 use topics_server_fleet::machine::inputs::query_value;
 use topics_server_fleet::primary::markers::{clear_restore_status, confirms_restore, read_restore_status};
+use topics_server_fleet::primary::order::Order;
 use topics_server_fleet::primary::replica::replica_commands_from_env;
 use topics_server_fleet::primary::store::lease_refusal;
 use topics_server_fleet::primary::switch::{free_bytes_of, CommitLocal, CommitVerdict, ManifestFile, ReceiveChecks, Switch, DB_NAME};
@@ -147,6 +148,16 @@ async fn commit(Extension(m): St, ctx: Ctx, req: Request) -> Response {
     }
     let Ok(bytes) = axum::body::to_bytes(req.into_body(), CHUNK_LIMIT).await else { return Reply::error(413, "Payload Too Large") };
     let manifest = read_json(&bytes).unwrap_or_else(|| json!({}));
+    // The bundle replaces this database and names a primary: the node token that
+    // carried it is a file, so the person's own order must name this computer.
+    let order = manifest.get("proof").and_then(|p| serde_json::from_value::<Order>(p.clone()).ok());
+    let (epoch, primary) = (manifest["epoch"].as_i64().unwrap_or(0), manifest["toMachineId"].as_str().unwrap_or(""));
+    if !m.role.vouches(epoch, primary, order.as_ref()) || order.as_ref().and_then(Order::host) != Some(hostname()) {
+        let _ = Switch::discard_incoming(&m.state_dir);
+        let error = "this computer does not trust the signature of this switch: an administrator adds the public key of the sending computer to its peer-keys file";
+        eprintln!("[primary] commit refused: {error}");
+        return coded(403, "person_only", error);
+    }
     let taken = tokio::task::spawn_blocking(move || {
         let switch = m.switch.as_ref().ok_or("the switch is not available".to_string())?;
         let receive = receive_checks(&m);
@@ -158,6 +169,9 @@ async fn commit(Extension(m): St, ctx: Ctx, req: Request) -> Response {
                 let _ = Switch::discard_incoming(&m.state_dir);
             }
             CommitVerdict::Committed(_) => {
+                if let Some(order) = &order {
+                    m.role.record_order(order);
+                }
                 eprintln!(
                     "[primary] committed the primary at epoch {} from {}: restarting to restore it",
                     manifest["epoch"],

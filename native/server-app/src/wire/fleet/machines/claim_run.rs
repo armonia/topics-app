@@ -11,6 +11,7 @@ use topics_server_fleet::primary::claim::{claim_primary, claim_settings_from_env
 use topics_server_fleet::primary::holder::LEASE_HOLDER_FILE;
 use topics_server_fleet::primary::lease::{runtime_from_env, Runtime};
 use topics_server_fleet::primary::markers::RetiredPhase;
+use topics_server_fleet::primary::order::Order;
 use topics_server_fleet::primary::switch::Switch;
 
 use super::ports;
@@ -35,7 +36,7 @@ fn refused(status: u16, code: &str, error: &str) -> (u16, Value) {
 
 /// The claim runs on a task of its own: a caller that goes away must not leave
 /// the lease taken and the restore half done.
-pub async fn primary_claim(app: Arc<App>, body: HashMap<String, Value>) -> (u16, Value) {
+pub async fn primary_claim(app: Arc<App>, body: HashMap<String, Value>, order: Order) -> (u16, Value) {
     if RUNNING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
         return refused(409, "claim_in_progress", "a claim is running");
     }
@@ -43,7 +44,7 @@ pub async fn primary_claim(app: Arc<App>, body: HashMap<String, Value>) -> (u16,
     let force = body.get("force") == Some(&Value::Bool(true));
     let done = tokio::spawn(async move {
         let _running = running;
-        claim(app, force).await
+        claim(app, force, order).await
     });
     done.await.unwrap_or_else(|error| refused(500, "error", &format!("the claim stopped: {error}")))
 }
@@ -61,7 +62,7 @@ pub async fn primary_claim_preview(app: Arc<App>) -> (u16, Value) {
         if app.services.find::<Machines>().and_then(|m| m.fence.state()).is_some_and(|f| matches!(f.phase, RetiredPhase::Uncertain | RetiredPhase::Sent)) {
             return refused(409, "retired_uncertain", "a switch from this computer stayed uncertain: check the other one, then take the primary back (bun run primary reclaim)");
         }
-        let deps = match claim_deps(&app, None) {
+        let deps = match claim_deps(&app, None, None) {
             Ok(deps) => deps,
             Err(answer) => return answer,
         };
@@ -72,7 +73,7 @@ pub async fn primary_claim_preview(app: Arc<App>) -> (u16, Value) {
     done.await.unwrap_or_else(|error| refused(500, "error", &format!("the preview stopped: {error}")))
 }
 
-fn claim_deps(app: &Arc<App>, lease: Option<ClaimLease>) -> Result<ClaimDeps, (u16, Value)> {
+fn claim_deps(app: &Arc<App>, lease: Option<ClaimLease>, order: Option<Order>) -> Result<ClaimDeps, (u16, Value)> {
     let Some(m) = app.services.find::<Machines>() else {
         return Err(refused(503, "unavailable", "the primary role is not wired on this server"));
     };
@@ -95,10 +96,11 @@ fn claim_deps(app: &Arc<App>, lease: Option<ClaimLease>) -> Result<ClaimDeps, (u
         read_secret: Box::new(move |name| secrets.read(name)),
         restart: Box::new(move || fence.host().restart_server()),
         log: |line| eprintln!("{line}"),
+        order,
     })
 }
 
-async fn claim(app: Arc<App>, force: bool) -> (u16, Value) {
+async fn claim(app: Arc<App>, force: bool, order: Order) -> (u16, Value) {
     let Some(m) = app.services.find::<Machines>() else {
         return refused(503, "unavailable", "the primary role is not wired on this server");
     };
@@ -116,7 +118,7 @@ async fn claim(app: Arc<App>, force: bool) -> (u16, Value) {
         }
         Runtime::On { store, clocks } => Some(ClaimLease::new(store, clocks, holder_file)),
     };
-    let deps = match claim_deps(&app, lease) {
+    let deps = match claim_deps(&app, lease, Some(order)) {
         Ok(deps) => deps,
         Err(answer) => return answer,
     };

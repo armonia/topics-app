@@ -150,7 +150,7 @@ fn apply(app: &App, ctx: &Ctx, effects: Vec<Effect>) {
             Effect::RecordChannel { device_id, machine_id, epoch } => match app.services.find::<PrimaryRole>() {
                 Some(role) => {
                     match role.record_channel(&PairingClaim { device_id, machine_id: machine_id.clone(), epoch }) {
-                        Ok(()) => crate::wire::fleet::machines::paired_as_node(app, &role, &machine_id, epoch),
+                        Ok(()) => crate::wire::fleet::machines::paired_as_node(app, &role, &machine_id),
                         Err(error) => eprintln!("[primary] channel not recorded: {error}"),
                     }
                 }

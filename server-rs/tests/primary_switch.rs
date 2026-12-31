@@ -17,6 +17,7 @@ use support::Server;
 use topics_server_core::rusqlite::{params, Connection};
 use topics_server_fleet::machine::host::hostname;
 use topics_server_fleet::ports::primary::{InstanceEntry, InstanceFiles};
+use topics_server_fleet::primary::order::order_fields;
 use topics_server_fleet::primary::switch::{snapshot_database, verify_database_file, CommitLocal, CommitVerdict, ManifestFile, Switch};
 use topics_server_metering::machine::node_token::write_node_token;
 
@@ -190,6 +191,15 @@ fn node(mode: Node, dir: PathBuf, sender: Arc<AtomicU16>) -> (String, Arc<Mutex<
     (url, out)
 }
 
+/// `body` naming the move, as the app asks for it before the person signs.
+fn ordered(server: &Server, command: &str, mut body: Value) -> Value {
+    let order = server.api_daemon("/__daemon/primary-order", json!({ "command": command, "machine": body["machine"] }));
+    for key in ["epoch", "primary", "host"] {
+        body[key] = order[key].clone();
+    }
+    body
+}
+
 /// A started server that knows the fake node as a paired machine called `peer`.
 fn sender(name: &str, mode: Node) -> (Server, Arc<Mutex<Seen>>) {
     let mut server = Server::new(name, false);
@@ -228,7 +238,7 @@ fn a_switch_drains_ships_and_retires_this_server() {
         ))
         .unwrap();
 
-    let (status, report) = daemon(&server, "/__daemon/primary-switch", json!({ "machine": "peer", "drainTimeoutMs": 0 }));
+    let (status, report) = daemon(&server, "/__daemon/primary-switch", ordered(&server, "switch", json!({ "machine": "peer", "drainTimeoutMs": 0 })));
 
     assert_eq!((status, report["outcome"].as_str()), (200, Some("switched")), "{}\n{report}", server.log());
     assert_eq!(report["parked"], json!(["scheduled-run:run-1"]), "{report}");
@@ -255,7 +265,7 @@ fn a_switch_stops_when_the_scheduled_runs_cannot_be_read() {
     let (server, seen) = sender("switch-unread", Node::Takes);
     database(&server).execute_batch("ALTER TABLE scheduled_job_runs RENAME TO unread_runs").unwrap();
 
-    let (status, report) = daemon(&server, "/__daemon/primary-switch", json!({ "machine": "peer", "drainTimeoutMs": 0 }));
+    let (status, report) = daemon(&server, "/__daemon/primary-switch", ordered(&server, "switch", json!({ "machine": "peer", "drainTimeoutMs": 0 })));
 
     assert_eq!((status, report["outcome"].as_str()), (409, Some("refused")), "{}\n{report}", server.log());
     assert!(report["error"].as_str().is_some_and(|e| e.contains("the scheduled runs in flight could not be read")), "{report}");
@@ -269,7 +279,7 @@ fn a_switch_stops_when_the_scheduled_runs_cannot_be_read() {
 fn a_commit_with_no_answer_stays_fenced_until_a_reclaim() {
     let (mut server, _seen) = sender("switch-silent", Node::NeverAnswersTheCommit);
 
-    let (status, report) = daemon(&server, "/__daemon/primary-switch", json!({ "machine": "peer" }));
+    let (status, report) = daemon(&server, "/__daemon/primary-switch", ordered(&server, "switch", json!({ "machine": "peer" })));
 
     assert_eq!((status, report["outcome"].as_str()), (502, Some("uncertain")), "{}\n{report}", server.log());
     assert_eq!(marker_phase(&server).as_deref(), Some("uncertain"));
@@ -279,7 +289,7 @@ fn a_commit_with_no_answer_stays_fenced_until_a_reclaim() {
     let (status, refusal) = write_a_topic(server.port());
     assert_eq!((status, refusal["code"].as_str()), (409, Some("primary_moved")), "{refusal}\n{}", server.log());
 
-    let (status, reclaimed) = daemon(&server, "/__daemon/primary-reclaim", json!({}));
+    let (status, reclaimed) = daemon(&server, "/__daemon/primary-reclaim", ordered(&server, "reclaim", json!({})));
     assert_eq!((status, reclaimed["epoch"].as_i64()), (200, Some(2)), "{reclaimed}");
     assert_eq!(server.wait_exit(), Some(RESTART), "{}", server.log());
     server.start();
@@ -295,7 +305,7 @@ fn a_commit_with_no_answer_stays_fenced_until_a_reclaim() {
 fn a_restore_that_fails_on_the_node_leaves_this_server_the_primary() {
     let (server, seen) = sender("switch-undo", Node::FailsToRestore);
 
-    let (status, report) = daemon(&server, "/__daemon/primary-switch", json!({ "machine": "peer" }));
+    let (status, report) = daemon(&server, "/__daemon/primary-switch", ordered(&server, "switch", json!({ "machine": "peer" })));
 
     assert_eq!((status, report["outcome"].as_str(), report["step"].as_str()), (409, Some("refused"), Some("abandon")), "{}\n{report}", server.log());
     assert!(seen.lock().unwrap().dropped, "the node keeps no copy");
@@ -309,6 +319,7 @@ fn a_restore_that_fails_on_the_node_leaves_this_server_the_primary() {
 #[test]
 fn a_node_takes_a_commit_restarts_and_comes_back_as_the_primary() {
     let mut server = Server::new("switch-receive", false);
+    support::person::register(&mut server);
     // The sender comes from another machine: loopback would make it the owner, with no device.
     let tunnel = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     server.env.push(("TOPICS_TUNNEL_HTTP_PORT".into(), tunnel.to_string()));
@@ -343,9 +354,24 @@ fn a_node_takes_a_commit_restarts_and_comes_back_as_the_primary() {
     });
     let as_sender = format!("Cookie: topics_device={token}\r\n");
 
-    let (status, answer) = raw(tunnel, "PUT", "/api/nodes/primary/incoming?name=topics.db&offset=0", &as_sender, &bytes);
-    assert_eq!(status, 200, "{}\n{answer}", server.log());
-    let (status, answer) = raw(tunnel, "POST", "/api/nodes/primary/commit", &as_sender, manifest.to_string().as_bytes());
+    let commit = |proof: Value| {
+        let (status, answer) = raw(tunnel, "PUT", "/api/nodes/primary/incoming?name=topics.db&offset=0", &as_sender, &bytes);
+        assert_eq!(status, 200, "{}\n{answer}", server.log());
+        let mut manifest = manifest.clone();
+        manifest["proof"] = proof;
+        raw(tunnel, "POST", "/api/nodes/primary/commit", &as_sender, manifest.to_string().as_bytes())
+    };
+    let order = |scalar: u8, epoch: i64| {
+        let said = order_fields(epoch, &local, &hostname());
+        serde_json::to_value(support::person::order(scalar, "/__daemon/primary-switch", &said)).unwrap()
+    };
+    // The sender's token is a file: with it alone, or with a key nobody installed,
+    // or with the person's order for another epoch, this database is not replaced.
+    for (what, proof) in [("no order", Value::Null), ("an agent's key", order(9, 1)), ("another epoch", order(support::person::PERSON, 7))] {
+        let (status, refusal) = commit(proof);
+        assert_eq!((status, refusal["code"].as_str()), (403, Some("person_only")), "{what}: {refusal}\n{}", server.log());
+    }
+    let (status, answer) = commit(order(support::person::PERSON, 1));
     assert_eq!(status, 200, "{}\n{answer}", server.log());
     assert_eq!(server.wait_exit(), Some(RESTART), "{}", server.log());
 

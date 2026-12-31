@@ -35,11 +35,28 @@ fn refused(answer: Result<(u16, Value), String>) -> Option<String> {
     }
 }
 
+/// `body` with what the server says the order must name; a server that says
+/// nothing takes the body as it is.
+pub(crate) fn naming(mut body: Value, order: &Value) -> Value {
+    for key in ["epoch", "primary", "host"] {
+        if !order[key].is_null() {
+            body[key] = order[key].clone();
+        }
+    }
+    body
+}
+
+/// What a switch or a reclaim would do, as the server says it before the signature.
+fn order_of(ask: &Value) -> Value {
+    daemon_exchange("/__daemon/primary-order", ask, "").filter(|(status, _)| *status == 200).map_or(Value::Null, |(_, order)| order)
+}
+
 pub(crate) fn hand_over(app: &tauri::AppHandle, machine: &str, name: &str, confirm: &str) {
     if !ask(app, confirm, &format!("Passa a {name}")) {
         return;
     }
-    let answer = signed(app, "/__daemon/primary-switch", &json!({ "machine": machine }), &format!("Passa il principale a {name}"));
+    let order = order_of(&json!({ "command": "switch", "machine": machine }));
+    let answer = signed(app, "/__daemon/primary-switch", &naming(json!({ "machine": machine }), &order), &format!("Passa il principale a {name}"));
     if let Some(why) = refused(answer) {
         say(app, format!("Il passaggio a {name} non è riuscito.\n\n{why}"));
     }
@@ -76,7 +93,8 @@ pub(crate) fn take_over(app: &tauri::AppHandle) {
     if preview["code"] == "retired_uncertain" {
         let text = "Il passaggio è rimasto incerto. Riprendi il ruolo solo se hai controllato che l'altro computer NON è diventato principale.";
         if ask(app, text, "Riprendi") {
-            if let Some(why) = refused(signed(app, "/__daemon/primary-reclaim", &json!({}), "Riprendi il ruolo di principale")) {
+            let body = naming(json!({}), &order_of(&json!({ "command": "reclaim" })));
+            if let Some(why) = refused(signed(app, "/__daemon/primary-reclaim", &body, "Riprendi il ruolo di principale")) {
                 say(app, format!("Non è andata.\n\n{why}"));
             }
         }
@@ -91,7 +109,7 @@ pub(crate) fn take_over(app: &tauri::AppHandle) {
     if !ask(app, &question, "Prendi tu") {
         return;
     }
-    let body = if force { json!({ "force": true }) } else { json!({}) };
+    let body = naming(if force { json!({ "force": true }) } else { json!({}) }, &preview["order"]);
     if let Some(why) = refused(signed(app, "/__daemon/primary-claim", &body, "Prendi il ruolo di principale")) {
         say(app, format!("Non è andata: il principale resta dov'è.\n\n{why}"));
     }
@@ -100,6 +118,13 @@ pub(crate) fn take_over(app: &tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_signed_names_the_move_the_server_described() {
+        let order = json!({ "epoch": 2, "primary": "node", "host": "node.test", "ok": true });
+        assert_eq!(naming(json!({ "force": true }), &order), json!({ "force": true, "epoch": 2, "primary": "node", "host": "node.test" }));
+        assert_eq!(naming(json!({ "machine": "m" }), &Value::Null), json!({ "machine": "m" }));
+    }
 
     #[test]
     fn the_question_says_how_old_the_copy_is_and_what_is_missing_before_the_yes() {

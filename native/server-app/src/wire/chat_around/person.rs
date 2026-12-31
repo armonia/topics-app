@@ -1,6 +1,7 @@
 //! Is it the person who asks? `server/lib/person-signature.ts` with the signer
 //! rules of the shared crate and the key stores of the system crate behind its port.
 
+use topics_server_fleet::primary::order::Order;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::http::HeaderMap;
@@ -156,6 +157,23 @@ impl Person {
             Ok(person_signature::is_signed_with(&request, &context, self, installed.as_deref()))
         });
         verdict.unwrap_or(false)
+    }
+
+    /// A signature of the person over `order`, whenever it was made: by the key
+    /// an administrator installed here, by the keys of their other computers an
+    /// administrator listed, or by their passkey.
+    pub fn signed_order(&self, order: &Order) -> bool {
+        let mut headers = Headers::default();
+        if let Some(signature) = &order.signature {
+            headers.add(&person_signature::PERSON_SIGNATURE_HEADER.to_ascii_lowercase(), signature);
+        }
+        if let Some(passkey) = &order.passkey {
+            headers.add("x-topics-passkey", passkey);
+        }
+        let request = PersonRequest::new("POST", &format!("http://localhost{}", order.target), headers, Some(order.body.as_bytes().to_vec()), false);
+        let store = self.keys();
+        let keys: Vec<String> = store.installed().into_iter().chain(store.peer_keys()).collect();
+        person_signature::was_signed(&request, self, &keys)
     }
 
     /// `isSignedByThisApp`: the key of the app of this machine signed this very
