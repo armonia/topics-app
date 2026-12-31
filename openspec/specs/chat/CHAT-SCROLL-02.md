@@ -13,7 +13,8 @@ riporta giù. In dettaglio:
 - a turno finito la riga dell'ora nasce subito sotto il testo e lo spazio avanzato, sotto di lei, si
   chiude una volta sola: con un movimento breve (`MOTION.base`, immediato con movimento ridotto) per chi
   legge in fondo, senza spostare niente per chi ha scorso in su. Finito quello, fra la risposta e il
-  pannello sopra il campo NON SHALL restare più di una riga vuota. Se ne va anche se la colonna cambia
+  pannello sopra il campo NON SHALL restare più di una riga vuota. Se il turno non ha lasciato spazio suo e
+  sotto c'è al massimo una riga vuota di prima, non si muove niente. Se ne va anche se la colonna cambia
   larghezza o quando la persona clicca dentro la bolla;
 - ciò che si accorcia sotto l'ultima riga diventa spazio sotto di essa
   (`useSteadyTail`, lo stesso `--chat-anchor-slack` di CHAT-FOLD-01), che il

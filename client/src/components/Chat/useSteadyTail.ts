@@ -20,7 +20,7 @@ import { useCallback, useMemo, useRef, type RefObject } from 'react';
 import { animateEl, EASE, MOTION } from '../../lib/motion';
 import { BOTTOM_RELEASE_PX } from './scrollAuthority';
 import type { LiveFloor } from './transcriptDisclosure';
-import type { useDisclosureAnchor } from './useDisclosureAnchor';
+import { ANCHOR_SLACK_PROPERTY, type useDisclosureAnchor } from './useDisclosureAnchor';
 
 /** The end of a turn is still the turn: the live bubble lets go of its floor there. */
 const TURN_END_GRACE_MS = 1_000;
@@ -54,6 +54,14 @@ export function dropOf(before: number, now: number): number {
  */
 export function staysInSight(lastRowBottom: number, drop: number, viewHeight: number): boolean {
   return lastRowBottom - drop >= viewHeight / 2;
+}
+
+/** One empty line under the answer is allowed; more is closed at the end of the turn. */
+const EMPTY_LINE_PX = 24;
+
+/** A turn that left no room of its own, over at most a line of older room: closing that line would move the answer for nothing. */
+export function staysAsItIs(room: number, older: number): boolean {
+  return room < 1 && older <= EMPTY_LINE_PX;
 }
 
 export interface SteadyTail {
@@ -143,8 +151,10 @@ export function useTurnTail({ steadyTail, disclosure, scrollerElRef, liveFloorRe
         const from = el.scrollTop;
         const atEnd = followsTurn(true) && el.scrollHeight - from - el.clientHeight <= BOTTOM_RELEASE_PX;
         const top = last.getBoundingClientRect().top;
+        const tall = el.scrollHeight;
         giveBack();
         if (!atEnd) { if (el.scrollTop < from) disclosure.moveTo(el, from); return; }
+        if (staysAsItIs(tall - el.scrollHeight, parseFloat(getComputedStyle(el).getPropertyValue(ANCHOR_SLACK_PROPERTY)) || 0)) return;
         disclosure.clearSlack(el);
         el.scrollTop = el.scrollHeight;
         const drop = last.getBoundingClientRect().top - top;
