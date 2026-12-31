@@ -2,6 +2,7 @@ import type { AppContext } from "../types";
 import type { ReopenTopicDeps } from "../services/archive-topic";
 import { purgeTopicBrowserState } from "../services/topic-browser-teardown";
 import { clearRetirement } from "../services/retirement";
+import { datePaneCloses, markPaneClosed, retractPaneClose } from "../lib/pane-close-marks";
 
 /**
  * Remove a topic id from every ui_state record's `openChatTopicIds` array,
@@ -151,11 +152,8 @@ export function removeTopicFromUiStateValue(parsed: any, topicId: string): boole
   // (`openedAt > closedAt`) keeps a genuine later reopen alive, so stamping now
   // can't kill a tab the user re-opens afterwards.
   if (removedPaneIds.size > 0) {
-    if (!parsed.tombstones || typeof parsed.tombstones !== "object" || Array.isArray(parsed.tombstones)) {
-      parsed.tombstones = {};
-    }
     const closedAt = Date.now();
-    for (const pid of removedPaneIds) parsed.tombstones[pid] = closedAt;
+    for (const pid of removedPaneIds) markPaneClosed(parsed, pid, closedAt);
     // Mirror the client's TOMBSTONES_MAX cap (state/pane/types.ts) so a
     // long-lived DB can't grow the map without bound: keep the newest ids.
     const ids = Object.keys(parsed.tombstones);
@@ -163,7 +161,7 @@ export function removeTopicFromUiStateValue(parsed: any, topicId: string): boole
       const keep = new Set(
         ids.sort((a, b) => (parsed.tombstones[b] ?? 0) - (parsed.tombstones[a] ?? 0)).slice(0, TOMBSTONES_MAX),
       );
-      for (const id of ids) if (!keep.has(id)) delete parsed.tombstones[id];
+      for (const id of ids) if (!keep.has(id)) retractPaneClose(parsed, id);
     }
     changed = true;
   }
@@ -190,7 +188,7 @@ export function retractTopicTombstoneFromUiStateValue(parsed: any, topicId: stri
   let changed = false;
   for (const key of Object.keys(tomb)) {
     if (key === topicId || key.endsWith(`:${topicId}`)) {
-      delete tomb[key];
+      retractPaneClose(parsed, key);
       changed = true;
     }
   }
@@ -236,8 +234,9 @@ export function mutateAllUiState(
         let parsed: any;
         try { parsed = JSON.parse(row.value); } catch { continue; }
         if (!mutate(parsed, topicId, row.key)) continue;
-        const next = JSON.stringify(parsed);
         const nextSeq = maxSeq + (++i);
+        if (row.key === "pane-store-v2") datePaneCloses(parsed, nextSeq);
+        const next = JSON.stringify(parsed);
         db.run(
           `INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at)
            VALUES (?, ?, 2, ?, datetime('now'))

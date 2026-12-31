@@ -62,7 +62,7 @@ import { CUT_BEHIND_FIELD, aboveChatNotice } from '../../lib/selectionStyles';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY, type ComposerResizeHandler } from './useComposerDock';
 import { conversationViewKey } from '../../state/composerHandoff';
 import { useHiddenTurnReturn } from './useHiddenTurnReturn';
-import { arrivesAtBottom, endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap } from './bottomGap';
+import { arrivesAtBottom, endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap, pastEndTarget } from './bottomGap';
 import { visibleMessage } from './visibleMessage';
 import { PromptNav } from './PromptNav';
 import { promptLandingOffset } from './promptLanding';
@@ -1962,6 +1962,8 @@ export function MessageList({
       }
       settleTail(el);
       disclosure.consumeSlack(el);
+      const back = pastEndTarget(el); // CHAT-SCROLL-03: also for a reader who scrolled up, never under a hand (rubber band)
+      if (back !== null && Date.now() >= gestureUntilRef.current) el.scrollTop = back;
       syncArrow(el);
       if (entries.every((e) => e.target === lista?.nextElementSibling)) return; // the foot alone moves no view: the composer pins its own growth
       // L'ULTIMA crescita, quella che nessuno annuncia.

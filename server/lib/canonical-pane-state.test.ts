@@ -51,7 +51,7 @@ describe("canonicalPaneSnapshot", () => {
 
   it("the raw id gets a tombstone; existing tombstones stay where they are", () => {
     const { value } = canonicalPaneSnapshot(rawOnly(), canon, 1000) as { value: any };
-    expect(value.tombstones[rawId]).toEqual({ at: 1000, seq: 0 });
+    expect(value.tombstones[rawId]).toBe(1000);
     expect(value.tombstones["browser:b1"]).toEqual({ at: 5, seq: 3 });
     expect(value.tombstones[canonId]).toBeUndefined();
   });
@@ -67,7 +67,7 @@ describe("canonicalPaneSnapshot", () => {
     // One home per pane: the first group claiming the id keeps it.
     expect(value.groups["group:default"].paneIds).toEqual(["terminal:t1", canonId, projectPaneId(OTHER)]);
     expect(value.groups["group:split"].paneIds).toEqual([]);
-    expect(value.tombstones[rawId]).toEqual({ at: 1000, seq: 0 });
+    expect(value.tombstones[rawId]).toBe(1000);
   });
 
   it("an already canonical snapshot comes back untouched, same reference", () => {
