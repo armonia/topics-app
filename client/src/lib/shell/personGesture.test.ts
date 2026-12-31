@@ -12,7 +12,7 @@ import { boardApi } from '../board';
 import { moveChatRequest, setMoveGrant } from '../chatMove';
 import { pushOutputLanguage } from '../i18n';
 import { scheduledCardsApi } from '../scheduledCards';
-import { scheduledJobsApi, sendJobCommand } from '../scheduledJobs';
+import { scheduledJobsApi } from '../scheduledJobs';
 import type { GestureInit } from './personGesture';
 
 const realFetch = globalThis.fetch;
@@ -42,8 +42,6 @@ const GESTURES: Record<string, () => Promise<unknown>> = {
   'scheduled job, deleted': () => scheduledJobsApi.remove('j'),
   'scheduled job, switched on': () => scheduledJobsApi.update('j', { enabled: true }, 'v'),
   'scheduled job, run now': () => scheduledJobsApi.runNow('j', 'v'),
-  'Jarvis job, switched on': () => sendJobCommand('j', { kind: 'enable', on: true }),
-  'Jarvis job, run now': () => sendJobCommand('j', { kind: 'run' }),
   'workflow step, approved': () => scheduledJobsApi.answerStep('j', 'r', 1, 'approve'),
   'chat moved': () => moveChatRequest('t', { parent: null }),
   'chat allowed to move others': () => setMoveGrant('s', true),

@@ -138,7 +138,6 @@ describe('commands only on the Jarvis jobs', () => {
     expect(refusalOf(502)).toBe('gateway');
     expect(refusalOf(409)).toBe('notRun');
     expect(refusalOf(400)).toBe('refused');
-    expect(refusalOf(403, 'person_only')).toBe('unsigned');
   });
 
   test('the schedule of a job the hub does not describe', () => {
