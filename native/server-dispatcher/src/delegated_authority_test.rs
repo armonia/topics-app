@@ -182,7 +182,6 @@ fn a_live_authority_resumes_the_same_chat_and_a_revocation_stops_only_its_own_ca
 /// round of the queue rewrites its reason to `delegated_capability_invalid`,
 /// which the guest's inventory reads as "failed" instead of "cancelled".
 #[test]
-#[ignore = "GUEST-15 defect: a revoked queued card stays in todo and the next tick turns cancelled into failed"]
 fn a_revoked_queued_card_stays_cancelled_after_the_next_round() {
     with_engine(fleet(), |engine, fake| async move {
         engine.revoke_delegated_capability("cap").await;
