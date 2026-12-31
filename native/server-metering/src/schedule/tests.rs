@@ -15,8 +15,8 @@ use crate::schedule::chat_door::ChatDoor;
 use crate::schedule::cron::next_cron_occurrence;
 use crate::schedule::engine::{Engine, Executor, StartResult};
 use crate::schedule::jobs::{JobsEngine, JobsHooks, JobsService, NoHooks, StartVerdict, Verdict};
-use crate::schedule::ports::{ChatReply, ChatRuntime, NewCard, ScheduleHost, ScheduleRouteHost};
-use crate::schedule::routes::{RouteRequest, ScheduledJobsRouter};
+use crate::schedule::ports::{ChatReply, ChatRuntime, CronCli, CronCliError, NewCard, ScheduleHost, ScheduleRouteHost};
+use crate::schedule::routes::{CronRouter, RouteRequest, ScheduledJobsRouter};
 use crate::schedule::store::{Fail, Job, RunRow};
 use crate::schedule::time::{iso_time, parse_date};
 use crate::schedule::workflow::WorkflowAction;
@@ -541,6 +541,42 @@ fn the_gates_of_a_job_answer_in_buns_order() {
     let new = json!({ "name": "n", "schedule": { "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" }, "action": action });
     let created = ask("POST", "/api/scheduled-jobs", new);
     assert_eq!(created.0, 400, "{}", created.1);
+}
+
+/// The scheduler of the machine: it keeps what it is asked and says yes.
+#[derive(Default)]
+struct Scheduler(Mutex<Vec<String>>);
+
+impl CronCli for Scheduler {
+    fn call(&self, args: &[&str]) -> Result<String, CronCliError> {
+        self.0.lock().unwrap().push(args.join(" "));
+        Ok(r#"{"ok":true}"#.into())
+    }
+}
+
+/// Who asks decides before the scheduler hears anything; switching off stays open.
+///
+/// @covers PERSON-SIG-16
+#[test]
+fn a_job_of_the_scheduler_starts_only_for_the_person_and_stops_for_anyone() {
+    let (_path, db) = database("cron-person");
+    let ask = |host: &dyn ScheduleRouteHost, method: &str, path: &str, body: &str| {
+        let scheduler = Scheduler::default();
+        let answer = CronRouter { cli: &scheduler, publish: &|_| {}, host }.handle(&db, &RouteRequest { method, path, query: &[], body: body.as_bytes() }).unwrap().unwrap();
+        let asked = scheduler.0.lock().unwrap().first().cloned();
+        (answer.0, asked)
+    };
+    let person = Asking { signed: true, interface: true, signature: true };
+    for (method, path, body, command) in [
+        ("PATCH", "/api/cron/jobs/j", r#"{"enabled":true}"#, "enable --id j"),
+        ("POST", "/api/cron/jobs/j/run", "", "run --id j --json"),
+    ] {
+        for host in [&Unsigned as &dyn ScheduleRouteHost, &Agent(None)] {
+            assert_eq!(ask(host, method, path, body), (403, None), "{command}");
+        }
+        assert_eq!(ask(&person, method, path, body), (200, Some(command.to_string())));
+    }
+    assert_eq!(ask(&Unsigned, "PATCH", "/api/cron/jobs/j", r#"{"enabled":false}"#), (200, Some("disable --id j".to_string())));
 }
 
 struct Held(Mutex<Connection>);
