@@ -63,7 +63,7 @@ impl ProjectDirSources for Sources<'_> {
         self.column("SELECT DISTINCT cwd FROM terminal_sessions")
     }
     fn ui_state_values(&self) -> Result<Vec<Value>, ()> {
-        self.column("SELECT value FROM ui_state")
+        self.column("SELECT value FROM ui_state WHERE key NOT LIKE '%browser%'")
     }
     fn workspace_projects(&self) -> Result<Vec<String>, ()> {
         let workspace = app_data_dir(self.env).join("workspace");
@@ -83,6 +83,8 @@ impl ProjectDirSources for Sources<'_> {
     fn is_broad_cwd(&self, dir: &str, home: &str) -> bool {
         let dir_path = Path::new(dir);
         dir.is_empty() || dir_path.parent().is_none() || dir == home || (home.len() > 1 && paths::is_inside(Path::new(home), dir_path))
+            // The folder of Topics itself holds the keys.
+            || paths::is_inside(&paths::real_or_same(&self.env.topics_home), dir_path)
     }
 }
 
