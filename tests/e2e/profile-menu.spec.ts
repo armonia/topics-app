@@ -118,6 +118,10 @@ test.describe("il menu utente sono porte, non livelli", () => {
     const menu = await openProfileMenu(page);
     await menu.getByTestId("account-identity").focus();
     await page.keyboard.press("ArrowDown");
+    for (const id of ["menu-usage", "menu-people"]) {
+      await expect(menu.getByTestId(id)).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+    }
     await expect(menu.getByTestId("topics-menu-settings-row")).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(menu.getByTestId("menu-system-status")).toBeFocused();
