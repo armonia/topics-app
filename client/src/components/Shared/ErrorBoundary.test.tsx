@@ -23,7 +23,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement, type ReactElement } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
 import { BUNDLE_STALE_EVENT } from '../../lib/devBundleReload';
-import { CHUNK_FAILURE_REASON } from '../../lib/chunkReloadGuard';
+import { CHUNK_FAILURE_REASON, retryingChunk } from '../../lib/chunkReloadGuard';
 import IT from '../../lib/i18n-it';
 import EN from '../../lib/i18n-en';
 
@@ -124,6 +124,28 @@ describe('ErrorBoundary: the crash screen does not crash', () => {
  * multi-line message printed whole. The screen now draws the first line of
  * the reason, cut, and a button copies the whole detail, stack included.
  */
+describe('ErrorBoundary: a chunk the network did not bring', () => {
+  test('the screen says the connection, not a new version, and offers to try again', async () => {
+    withLocalStorage({ getItem: () => null });
+    const saved = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = new EventTarget();
+    try {
+      const missing = new TypeError('Importing a module script failed.');
+      // Given up on with nobody answering: the way every pane's chunk fails when the network is away.
+      const error = await retryingChunk('Chat', () => Promise.reject(missing), [], () => Promise.reject(new TypeError(missing.message)), async () => 'away')()
+        .catch((e: unknown) => e as Error);
+      const html = crashScreen('crash.pane', error as Error);
+      expect(html).toContain(IT['crash.offline.title']);
+      expect(html).toContain(IT['crash.generic.action']);
+      expect(html).not.toContain(IT['crash.staleBundle.title']);
+      expect(EN['crash.offline.title']).toBeTruthy();
+    } finally {
+      if (saved === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = saved;
+    }
+  });
+});
+
 describe('ErrorBoundary: the reason and the copyable detail', () => {
   test('a chunk that did not load shows its reason and the copy button', () => {
     withLocalStorage({ getItem: () => null });

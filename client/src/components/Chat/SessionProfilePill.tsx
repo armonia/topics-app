@@ -28,7 +28,7 @@ import { ModelSelector } from '../Shared/ModelSelector/ModelSelector';
 import { RoutingBand } from '../Shared/ModelSelector/RoutingBand';
 import { routeOf } from '../Shared/ModelSelector/routing';
 import { loadModelList, modelListReady } from '../Shared/ModelSelector/modelListLazy';
-import { isChunkLoadError } from '../../lib/chunkReloadGuard';
+import { isChunkLoadError, isChunkUnreachable } from '../../lib/chunkReloadGuard';
 import { EFFORT_TIERS, providerEffortTier, resolveEffectiveProvider } from '../../lib/effortTiers';
 import { effortBadgeLabel } from '../../lib/effortBadgeLabel';
 import type { FastModeUi } from '../../lib/fastMode';
@@ -165,10 +165,11 @@ export function SessionProfilePill({
   useEffect(() => { openNowRef.current = open; }, [open]);
   // Where the panel chunk stands, as far as this pill knows: a click that
   // waits shows it is working, a load that failed shows it on the pill.
-  // `failed` = the chunk did not arrive (a reload is the cure); `broken` = it
-  // arrived and threw, a bug a reload does not fix.
-  const [loadState, setLoadState] = useState<'idle' | 'loading' | 'failed' | 'broken'>('idle');
-  const onLoadError = (error: unknown) => setLoadState(isChunkLoadError(error) ? 'failed' : 'broken');
+  // `failed` = the chunk is not there (a reload is the cure); `offline` = nobody
+  // answered, and the next click tries again; `broken` = it arrived and threw, a
+  // bug a reload does not fix.
+  const [loadState, setLoadState] = useState<'idle' | 'loading' | 'failed' | 'offline' | 'broken'>('idle');
+  const onLoadError = (error: unknown) => setLoadState(isChunkUnreachable(error) ? 'offline' : isChunkLoadError(error) ? 'failed' : 'broken');
   const buttonRef = useRef<HTMLButtonElement>(null);
   const { snapshot } = useProvidersSnapshot();
   const { defaults } = useSessionDefaults(projectId);
@@ -298,7 +299,7 @@ export function SessionProfilePill({
     ? modelTriggerText(shownModel, { snapshot, tr, surface: 'chat' }).label
     : tr('ai.selector.chipNone');
   const modelName = climbed ? tr('ai.selector.auto.running', { model: shownName }) : shownName;
-  const failed = loadState === 'failed' || loadState === 'broken';
+  const failed = loadState === 'failed' || loadState === 'offline' || loadState === 'broken';
   const said = [modelName, effortDeparts ? effortBadgeLabel(effort) : null, fastDeparts && fastMode ? tr('chat.profile.fast') : null].filter(Boolean).join(' · ');
   useEffect(() => { onSaid?.(said); }, [onSaid, said]);
   // The usual model says nothing before sending: the pill stands in the card only for what departs from it.
@@ -307,6 +308,7 @@ export function SessionProfilePill({
   const usual = !!onSaid && !effortDeparts && !fastDeparts && route.via !== 'topics' && loadState === 'idle' && (!inUse?.model || inUse.model === usualModel || !(override?.model ?? pinnedModel));
   const pillTitle = loadState === 'failed'
     ? tr('chat.picker.menuFailed')
+    : loadState === 'offline' ? tr('chat.picker.menuOffline')
     : loadState === 'broken' ? tr('chat.picker.menuBroken') : tr('chat.profile.title');
 
   // Delegate to: the sub-agents' model, a field of the PROJECT's profile (the
