@@ -224,7 +224,7 @@ function TurnRow({ topicId, sessionKey, turn, provider, onMessage }: { topicId: 
         data-slow={how === 'slow' || undefined} data-retry={how === 'retry' || undefined} data-waiting={how === 'waiting' || undefined}
         className="flex min-w-0 items-center gap-2"
       >
-        {how === 'waiting' ? <Stopped size={13} aria-hidden="true" className={`shrink-0 ${ASKS.ink}`} />
+        {how === 'waiting' ? <span data-loader-state="waiting" title={tr('tool.awaitingYou')} className={`flex shrink-0 ${ASKS.ink}`}><Stopped size={13} aria-hidden="true" /></span>
           : <SparkLoader size={13} className="shrink-0" state={pending ? 'pending' : 'working'} activity={pending ? undefined : loaderActivityForAction(action)} />}
         <span data-testid={turn?.tool && how === 'working' ? 'turn-running-tool' : 'turn-phrase'} title={words} className={`min-w-0 truncate font-medium ${how === 'waiting' ? ASKS.ink : ''}`}>{words}</span>
         <TurnTime since={turn?.since} asks={!!turn?.asks} />

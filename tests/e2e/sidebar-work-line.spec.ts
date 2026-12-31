@@ -260,16 +260,16 @@ test.describe("the column with twenty pieces of work", () => {
         : [agent(child.id, topics[7], "working")] } }));
       const sidebar = await open(page, request, { working: false });
       await sidebar.locator(`[data-order-id="${topics[7]}"]`).getByTestId("subagents-accordion").click();
-      const row = sidebar.locator(".row-card", { hasText: "Revisore dei testi" });
+      const row = sidebar.getByRole("treeitem", { name: "Revisore dei testi", exact: true });
       await expect(row).toHaveAttribute("data-row-state", "working");
       await expect(row.getByTestId("row-work-time")).toHaveText("4 min");
       await sidebar.screenshot({ path: `${SHOTS}/column-sub-agent.png` });
 
-      // Its turn closed, it waits on work of its own: still at work, for whoever looks at the column.
+      // Its turn closed, it waits on an agent of its own: the hourglass, and never quiet (LAYOUT-50).
       waiting = true;
       const again = await open(page, request, { working: false });
       if (!(await row.isVisible())) await again.locator(`[data-order-id="${topics[7]}"]`).getByTestId("subagents-accordion").click();
-      await expect(row).toHaveAttribute("data-row-state", "working");
+      await expect(row).toHaveAttribute("data-row-state", "waiting");
       await sidebar.screenshot({ path: `${SHOTS}/column-sub-agent-waiting.png` });
     } finally {
       await deleteTopic(request, child.id).catch(() => {});

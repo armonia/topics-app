@@ -369,7 +369,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // mentre l'altra dice il vero — che è peggio di mentire e basta.
     await expect(waiting.first()).toBeVisible({ timeout: 10_000 });
     await expect(working).toHaveCount(0);
-    await expect(waiting.first()).toHaveAttribute("title", /in attesa di una tua risposta/);
+    await expect(waiting.first()).toHaveAttribute("title", /in attesa (di una|della) tua risposta/i);
 
     // A domanda chiusa si torna a lavorare, e con essa l'onda.
     ws.send({

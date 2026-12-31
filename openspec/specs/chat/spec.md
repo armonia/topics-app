@@ -6098,7 +6098,10 @@ Tre stati di lavoro, uno per significato, su OGNI superficie
   passa da solo;
 - **serve te** (`data-loader-state="waiting"`, ambra ferma): tocca alla persona.
 
-La chat col turno chiuso che aspetta il suo lavoro SHALL avere il loader
+Sulle superfici della tabella unica (LAYOUT-50: riga, tab, tessera, card, fondo della chat) **aspetta** SHALL essere la
+clessidra grigia ferma e **serve te** la campanella; un comando della chat ancora in corso è **lavora**.
+
+La chat col turno chiuso che aspetta il suo lavoro SHALL avere il segno
 **aspetta**; il lavoro dei FIGLI SHALL essere **lavora** sulle loro righe (dal
 20/12 sostituisce la regola del 23/11 «il lavoro che gira è lavoro», per cui una
 chat che aspettava un sottoagente si leggeva identica a una che scrive). Un

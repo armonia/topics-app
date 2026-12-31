@@ -46,7 +46,7 @@ export function RowSign({ state, count, label, waits, onPress, testId, fell, atW
     return (
       <>
         <StateSign state={inside.state} count={inside.n} label={inside.words} going={going} sign onPress={onPress} testId="row-inside" />
-        {state === 'waiting' && !led && <span className="sign-after"><StateSign state="waiting" shape label={waits?.text} testId={testId} /></span>}
+        {state === 'waiting' && !led && <span className="sign-after"><StateSign state="waiting" shape label={waits?.text} waits={waits} testId={testId} /></span>}
         {busy > 0 && <span className="sign-after"><StateSign state="working" count={busy} figure quiet label={label ?? (busy > 1 ? tr('folders.working', { n: busy }) : undefined)} waits={waits} testId={testId} /></span>}
       </>
     );
@@ -55,7 +55,7 @@ export function RowSign({ state, count, label, waits, onPress, testId, fell, atW
   const work = atWork > 0 && <StateSign state="working" count={atWork} figure quiet onFill={fillsRow(state) && !open} label={tr('folders.working', { n: atWork })} testId="row-working" />;
   if (state === 'still') return work && open !== undefined ? work : null;
   // What it waits for is quiet: its shape alone, and who works for it beside.
-  if (state === 'waiting') return <>{!led && <StateSign state={state} shape label={waits?.text ?? label} testId={testId} />}{work && <span className={led ? 'sign-lead' : 'sign-after'}>{work}</span>}</>;
+  if (state === 'waiting') return <>{!led && <StateSign state={state} shape label={waits?.text ?? label} waits={waits} testId={testId} />}{work && <span className={led ? 'sign-lead' : 'sign-after'}>{work}</span>}</>;
   return (
     <>
       <StateSign state={state} count={count} label={label} going={going} sign={!led} onPress={onPress} testId={testId} />

@@ -12,8 +12,9 @@ Un turno fermo su una domanda ha già quella riga, come un messaggio finito (CHA
   - turno chiuso: che cosa si aspetta, col nome e, se noto, fino a quando («Aspetta 2 agenti»,
     «Aspetta: PR #12», col link, «fino alle 03:00», «Riprende alle 02:55»);
   - altrimenti se è finita («Finita», con «Archivia») o perché è ferma («Ferma: nessuno al lavoro», con «Riprendi»).
-- I quadratini che si muovono SHALL esserci solo se qualcuno ci lavora: una card spostata a mano o una pagina
-  rimasta aperta hanno la clessidra ferma. Un turno finito in questa finestra è finito: l'elenco del server
+- Il segno SHALL essere quello della tabella unica (LAYOUT-50), lo stesso della riga nella colonna: la campanella se chiede da
+  ferma, i quadratini che si muovono con un turno o un comando della chat in corso, la clessidra se aspetta altro, agenti compresi.
+  Se aspetta per nome la persona dell'app SHALL dire «Ti chiede: …». Un turno finito in questa finestra è finito: l'elenco del server
   letto un attimo prima NON SHALL riportare la riga a «Ragiona».
 - Se non è scritto da nessuna parte che cosa si aspetta SHALL dire «In attesa», mai un testo inventato.
 - La seconda riga, più quieta, SHALL esserci solo se accanto alla chat lavora qualcuno: i nomi di agenti,
