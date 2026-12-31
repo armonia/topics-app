@@ -41,7 +41,7 @@ fn a_raw_pane_takes_the_canonical_id_once_and_leaves_a_tombstone() {
     let (first, pairs) = canonical_pane_snapshot(&value, canon, 9);
     assert_eq!(pairs.len(), 1);
     assert_eq!(first["panes"][project_pane_id("/r")]["projectPath"], "/r");
-    assert_eq!(first["tombstones"][project_pane_id("/l")], json!({ "at": 9, "seq": 0 }));
+    assert_eq!(first["tombstones"][project_pane_id("/l")], 9);
     let (second, pairs) = canonical_pane_snapshot(&first, canon, 10);
     assert!(pairs.is_empty());
     assert_eq!(first, second);

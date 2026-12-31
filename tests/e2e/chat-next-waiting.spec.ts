@@ -276,7 +276,7 @@ test.describe("the «Chat ferme» door, on the phone", () => {
       // a gesture that answers nothing, so with an empty queue it opens the
       // Inbox's Now instead of stepping.
       await expect(door(page)).toBeEnabled();
-      await expect(door(page), "zero is said, not left out").toHaveAccessibleName("Chat ferme ad aspettarti: 0");
+      await expect(door(page), "with no chat stopped it is the bell's door, and says the bell's number").toHaveAccessibleName(/^Da guardare: \d+$/);
 
       const widths = () => page.evaluate(() =>
         Array.from(document.querySelectorAll('[data-testid="mobile-chrome-bar"] button')).map((el) => {

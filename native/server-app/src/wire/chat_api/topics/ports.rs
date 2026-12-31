@@ -27,6 +27,7 @@ use topics_server_chat_around::project_ref::{self, ProjectRefCandidate};
 use topics_server_chat_around::utils::{self, store, topics as topic_rows};
 use topics_server_chat_around::waiting_ask;
 use topics_server_core::js::iso_time;
+use topics_server_core::pane_marks;
 use topics_server_attention::api::{topic_subject, AttentionStore};
 use topics_server_browser::{BrowserEngine, ChromiumEngine};
 use topics_server_chat::api::PermissionBridge;
@@ -401,6 +402,7 @@ impl TopicsPorts for Ports<'_> {
                 let mut out = Vec::new();
                 for (key, seen, next) in changed {
                     let seq = max + out.len() as i64 + 1;
+                    let next = pane_marks::dated_text(&key, &next, seq).unwrap_or(next);
                     // A record that moved since it was read is left to its writer.
                     let done = transaction.execute(
                         "UPDATE ui_state SET value = ?, payload_version = 2, server_seq = ?, updated_at = datetime('now') WHERE key = ? AND value = ?",

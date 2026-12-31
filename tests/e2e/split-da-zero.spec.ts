@@ -720,8 +720,9 @@ test.describe("split, from zero", () => {
         // The reference: an open tab has its ground, it is active. Since LAYOUT-43 a chat inside an open project's
         // card is drawn 4px in from the card, and those 4px come off its own padding (it was 8, with the row 6 + 16px
         // in), so its name stays on the project name's column. A chat at rest is one line of text (LAYOUT-47),
-        // 32 plus the card's hairline on each side.
-        tab: { h: 34, pl: "4px", pr: "4px", ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
+        // 32 plus the card's hairline on each side. At the right a chat with a sign or a time keeps 8: with the card's
+        // own 4px, its end stands on the line of every other row's.
+        tab: { h: 34, pl: "4px", pr: "8px", ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
         board: { h: 32, pl: "4px", pr: "4px", ground: NONE }, me: row(34, NONE), header: row(32, NONE),
         // A closed island is only its header, a row's 32 (LAYOUT-47): no ground of its own either.
         island: { h: 32, pl: "0px", pr: "0px", ground: NONE },
