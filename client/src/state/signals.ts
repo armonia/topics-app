@@ -613,7 +613,7 @@ export function deriveSessionActivity(
     };
   };
   // Chats — keyed by topicId via sessionKey.
-  for (const t of Object.values(topics)) {
+  for (const t of topicList(topics)) {
     const st = t.sessionKey ? claudeSessions.get(t.sessionKey) : undefined;
     if (!st) continue;
     const sig = signalFor(st);
@@ -651,7 +651,7 @@ export function deriveSessionLastActivity(
   const out = new Map<string, number>();
   const lastTouchedAt = (st: ClaudeSessionState): number => st.phaseUpdatedAt || st.updatedAt;
   // Chats — keyed by topicId via sessionKey.
-  for (const t of Object.values(topics)) {
+  for (const t of topicList(topics)) {
     const st = t.sessionKey ? claudeSessions.get(t.sessionKey) : undefined;
     if (!st) continue;
     out.set(t.id, lastTouchedAt(st));
