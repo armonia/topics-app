@@ -20,12 +20,11 @@ if (!work) {
 
 const RELEASES = /^\/[^/]+\/[^/]+\/releases\/(?:latest\/download|download\/[^/]+)\/([^/]+)$/;
 
-Bun.serve({
-  hostname: "127.0.0.1",
+const options = {
   port: 443,
   idleTimeout: 120,
   tls: { cert: readFileSync(certificate), key: readFileSync(key) },
-  async fetch(request) {
+  async fetch(request: Request) {
     const { pathname } = new URL(request.url);
     const name = basename(decodeURIComponent(RELEASES.exec(pathname)?.[1] ?? ""));
     const file = name && join(packages, name);
@@ -38,5 +37,12 @@ Bun.serve({
     bytes[bytes.length >> 1] ^= 0xff;
     return new Response(bytes);
   },
-});
-console.log("mirror on 127.0.0.1:443");
+};
+// Both loopbacks: an updater that asks for an IPv6 address must land here too.
+Bun.serve({ ...options, hostname: "127.0.0.1" });
+try {
+  Bun.serve({ ...options, hostname: "::1" });
+  console.log("mirror on 127.0.0.1:443 and [::1]:443");
+} catch (error) {
+  console.log(`mirror on 127.0.0.1:443 only, no IPv6 loopback here (${error})`);
+}

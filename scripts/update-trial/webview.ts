@@ -22,7 +22,7 @@ const DRIVER_PORT = 4444;
  * installer's too. In the machine's hive: an elevated app, as it is on a
  * hosted runner, ignores the variable and the person's own hive.
  */
-export function openWindowsDebugPort() {
+export function openWindowsInspectorPort() {
   const args = `--remote-debugging-port=${CDP_PORT}`;
   process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = args;
   for (const hive of ["HKLM", "HKCU"]) {
