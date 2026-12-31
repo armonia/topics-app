@@ -172,7 +172,10 @@ async function redirectGithub() {
   const [command, ...rest] = OS === "windows" || isRoot() ? args : ["sudo", ...args];
   mirror = spawn(command, rest, { stdio: ["ignore", out, out] });
   hostsBefore = readFileSync(HOSTS, "utf8");
-  writeHosts(`${hostsBefore}\n127.0.0.1 github.com\n::1 github.com\n`);
+  // Beside `localhost` on the same line: the arm64 Mac image ignores a line of its
+  // own for the IPv4 address, and keeps answering with the real github.com.
+  const names = OS === "macos" ? "localhost github.com" : "github.com";
+  writeHosts(`${hostsBefore}\n127.0.0.1 ${names}\n::1 ${names}\n`);
   // The Mac keeps answers it already had: without this the app can still reach the real github.com.
   if (OS === "macos") {
     asRoot(["dscacheutil", "-flushcache"]);
@@ -184,7 +187,8 @@ async function redirectGithub() {
     // Windows' own curl: the one of Git Bash reads a store of its own.
     spawnSync(OS === "windows" ? join(process.env.SystemRoot!, "System32", "curl.exe") : "curl", ["-fsS", "--noproxy", "*", ...(OS === "windows" ? ["--ssl-no-revoke"] : []), "-o", join(work, "probe.json"), "https://github.com/armonia/topics-app/releases/latest/download/latest.json"]).status === 0,
   );
-  ok("the mirror serves latest.json as github.com");
+  // The real github.com serves a latest.json too: only the mirror's own log says who answered.
+  check(requests().includes("/latest.json 200"), "the mirror serves latest.json as github.com");
 }
 
 /** What the system resolver of the Mac answers, the one the app asks. */
