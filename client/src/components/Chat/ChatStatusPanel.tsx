@@ -241,7 +241,7 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
       <div data-testid="chat-work-row" data-rows={two ? 2 : 1} data-standing={running ? 'working' : said?.kind} data-stale={counts.silentMs > 0 || undefined} className={`absolute bottom-0 right-0 ${speaks ? 'left-0' : ''}`}>
         <div className={`group/work ${speaks ? '@container' : ''} relative flex items-center gap-1 pr-1 text-compact text-app-text ${two ? 'h-12' : 'h-8 coarse:h-11'}`}>
           {/* The whole panel is the way in, under the words: those can hold links and buttons of their own. */}
-          {hasContent && <RowButton data-testid="chat-work-toggle" aria-expanded={open} title={way} aria-label={[way, ...chips.map((c) => `${c.text} ${c.name}`)].join(', ')} onClick={onToggle} className="absolute inset-0 rounded-lg" />}
+          {hasContent && <RowButton data-testid="chat-work-toggle" aria-expanded={open} title={way} aria-label={[way, ...chips.map((c) => `${c.text} ${c.name}`)].join(', ')} onClick={onToggle} className="absolute inset-0 rounded-lg hover:bg-transparent!" />}
           <div className={`pointer-events-none relative flex min-w-0 flex-1 flex-col justify-center gap-0.5 pl-2 max-md:pl-0 ${speaks ? '' : 'items-end'}`}>
             {speaks && (
               <div className="flex h-4.5 min-w-0 items-center gap-2">

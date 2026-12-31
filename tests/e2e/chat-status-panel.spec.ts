@@ -125,6 +125,11 @@ for (const [width, height] of WINDOWS) for (const colorScheme of ["dark", "light
       await oneState("at work, scrolled up");
       const bare = await panel.evaluate((el) => [el, el.firstElementChild!].every((n) => { const c = getComputedStyle(n); return c.backgroundColor === "rgba(0, 0, 0, 0)" && c.borderTopWidth === "0px"; }));
       expect(bare, "a line of the chat, not a box over it").toBe(true);
+      if (await panel.getByTestId("chat-work-toggle").count()) {
+        await panel.hover({ position: { x: 4, y: 4 } });
+        expect(await panel.getByTestId("chat-work-toggle").evaluate((el) => { for (const a of el.getAnimations()) a.finish(); return getComputedStyle(el).backgroundColor; }), "nor under the pointer").toBe("rgba(0, 0, 0, 0)");
+        await page.mouse.move(2, 2);
+      }
       await endsAbove("scrolled up");
       const said = await page.getByTestId("chat-message-list").filter({ visible: true }).getByText(/^La scheda \d+ è a posto\.$/).first().boundingBox();
       const sign = await panel.getByTestId("chat-streaming-indicator").boundingBox();
@@ -206,7 +211,8 @@ test.describe("the room of a finished turn", () => {
       try {
         await page.goto(`/?topic=${topic.id}`);
         const field = page.getByTestId("chat-message-input").filter({ visible: true });
-        if (!(await field.waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false))) await page.getByRole("treeitem", { name: /Schede a fine lavoro/ }).first().click();
+        // `?topic=` opens it by itself: on a phone the column is folded and has no row to click.
+        await expect(field).toBeVisible({ timeout: 30_000 });
         await field.fill("SCEN:tall vai");
         await field.press("Enter");
         await expect(page.getByTestId("chat-streaming-indicator")).toBeVisible({ timeout: 15_000 });
