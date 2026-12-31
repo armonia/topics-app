@@ -48,54 +48,45 @@
           "KANBAN-76",
           "WORKTREE-STD-01"
         ],
-        "reason": "The TypeScript test that named both sides left with the Bun server. The joint `@covers` on its Rust twin is still to be written: this waiver leaves with it.",
+        "reason": "No Rust test names both: the disk floor setting is proven alone (server-capacity) and the node run alone (dispatcher e2e, which sets the floor to 1 only to stay out of its way). Nothing shows a full disk, measured against the machine setting, holding a card that runs elsewhere.",
         "owner": "worktrees-maintainers",
-        "expires": "2027-01-14"
+        "expires": "2027-01-31"
       },
       {
         "pair": [
           "LAND-19",
           "WORKTREE-STD-02"
         ],
-        "reason": "The TypeScript test that named both sides left with the Bun server. The joint `@covers` on its Rust twin is still to be written: this waiver leaves with it.",
+        "reason": "No Rust test cuts the release of a scratch checkout half way (discard_worktree has no test of its own), so nothing meets the _scratch layout with a land that still goes through.",
         "owner": "worktrees-maintainers",
-        "expires": "2027-01-14"
-      },
-      {
-        "pair": [
-          "LAND-20",
-          "WORKTREE-STD-02"
-        ],
-        "reason": "The TypeScript test that named both sides left with the Bun server. The joint `@covers` on its Rust twin is still to be written: this waiver leaves with it.",
-        "owner": "worktrees-maintainers",
-        "expires": "2027-01-14"
+        "expires": "2027-01-31"
       },
       {
         "pair": [
           "WORKTREE-09",
           "WORKTREE-STD-03"
         ],
-        "reason": "The TypeScript test that named both sides left with the Bun server. The joint `@covers` on its Rust twin is still to be written: this waiver leaves with it.",
+        "reason": "The Rust tests run the root pass and the sweep each on its own facts: none has an orphan of the root registered and then judged by the sweep, the meeting the TypeScript test proved.",
         "owner": "worktrees-maintainers",
-        "expires": "2027-01-14"
+        "expires": "2027-01-31"
       },
       {
         "pair": [
           "TOPIC-WT-02",
           "WORKTREE-STD-05"
         ],
-        "reason": "The TypeScript test that named both sides left with the Bun server. The joint `@covers` on its Rust twin is still to be written: this waiver leaves with it.",
+        "reason": "No test runs both halves: the Rust side resolves an adopted worktree to its project, the sidebar is proven in the client alone, and the e2e spec creates its worktrees by API without passing through a path resolution.",
         "owner": "worktrees-maintainers",
-        "expires": "2027-01-14"
+        "expires": "2027-01-31"
       },
       {
         "pair": [
           "MACHINE-02",
           "WORKTREE-STD-11"
         ],
-        "reason": "The TypeScript test that named both sides left with the Bun server. The joint `@covers` on its Rust twin is still to be written: this waiver leaves with it.",
+        "reason": "The Rust heartbeat test stores the node summary with a stand-in client that ignores the credential: nothing shows the worktree calls carrying the node cookie and never a delegation.",
         "owner": "worktrees-maintainers",
-        "expires": "2027-01-14"
+        "expires": "2027-01-31"
       }
     ]
   },
