@@ -282,6 +282,8 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
     let mut watchdog = ServiceWatchdog::from_env();
     let started = Arc::new(AtomicBool::new(false));
     let stop = watch_signals(started.clone())?;
+    // Before the first connection: a primary switch fences the ones opened from here on.
+    topics_server_core::write_fence::arm();
     solo::refuse_newer_checkout(&config.root)?;
     let home = dirs::topics_home().to_string_lossy().into_owned();
     take_lock(&home)?;
@@ -301,6 +303,15 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
     let info = solo::gate_info(&database);
     let ctx = slices::sole_context(&config, database, upstream.port, &upstream.secret, fenced);
     let solo_app = topics_server_app::App::build(ctx, config.root.clone(), listeners.port);
+    let ask = stop.clone();
+    solo_app.services.put(Arc::new(topics_server_app::wire::restart::Restarter(Box::new(move || {
+        let ask = ask.clone();
+        // A moment from now, so that the answer in flight leaves first.
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            ask_end(&ask, End::Restart);
+        });
+    }))));
     let app = Arc::new(App {
         slices: None,
         proxy: proxy::Proxy::new(upstream.port, upstream.secret.clone()),
