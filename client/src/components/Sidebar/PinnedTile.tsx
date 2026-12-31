@@ -7,11 +7,14 @@ import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { AttentionTier } from '../../types';
 import { RESTING_SURFACE, ROW_CHEVRON_SLOT, ROW_CHEVRON_SLOT_BARE, ROW_GAP, ROW_PX, SELECTED_SURFACE, TAB_LABEL, WIDE_TILE_ONLY } from '../../lib/selectionStyles';
 import { useMobile } from '../../hooks/useMobile';
+import { useT } from '../../hooks/useT';
+import { shownTabName } from '../../lib/browserTabLabel';
 import { openContextMenuAt } from '../../hooks/useLongPress';
 import { useTouchDrag } from '../../hooks/useTouchDrag';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useProjectIcon } from '../Shared/projectIconStore';
-import { useTileNumbers } from './rowNumbers';
+import { useTileNumbers, useTileWanting } from './rowNumbers';
+import { tierWith, wantingWords } from './rowTotals';
 import { StateSign } from '../Shared/StateSign';
 import { useAsked } from './useChatCounts';
 import { fillsRow, rowState } from '../../lib/rowState';
@@ -178,6 +181,8 @@ export function PinnedTile({
   form?: PinnedForm;
 }) {
   useProjectNames();
+  const tr = useT();
+  const name = shownTabName(item.name, tr);
   const projectPath = item.type === 'project' ? (item.projectPath ?? '') : '';
   const icon = useProjectIcon(projectPath);
   const hasRealIcon = icon.status === 'has';
@@ -273,12 +278,13 @@ export function PinnedTile({
   );
   const tier = attention ?? topicTier ?? termTier;
   const { askingChats, shownCount } = useTileNumbers(item);
+  const wanting = useTileWanting(item);
   // The five states of a row, with the same sign: a tile and a row of the same thing never say two different things.
   const chatLoader = useTopicLoaderState(item.type === 'chat' ? item.id : undefined);
   const projectLoader = useProjectLoaderState(item.type === 'project' ? item.projectPath ?? undefined : undefined);
   const loader = chatLoader ?? projectLoader;
   const asked = useAsked(askingChats);
-  const state = rowState({ tier, working: loader !== null && loader !== 'waiting', asks: askingChats.length > 0, news: focused ? 0 : shownCount });
+  const state = rowState({ tier: tierWith(tier, wanting ?? []), working: loader !== null && loader !== 'waiting', asks: askingChats.length > 0 || !!wanting?.some((r) => r.wants === 'asks'), news: focused ? 0 : wanting?.length ?? shownCount });
 
   const folderId = folderIdOfPin(item.id);
   const Glyph = (item.type === 'utility' ? UTILITY_ICONS[item.icon] : undefined) ?? TYPE_ICONS[item.type];
@@ -330,7 +336,7 @@ export function PinnedTile({
   // state: the two widths, the observer and the first-paint timing live in
   // `pinnedLabelFit`, next to the box they read the name from.
   const { tileRef, measureRef, labelShown } = usePinnedLabelFit({
-    isRow, name: item.name, hasIcon: hasIdentityIcon, expandable: !!expandable,
+    isRow, name, hasIcon: hasIdentityIcon, expandable: !!expandable,
   });
 
   return (
@@ -338,7 +344,7 @@ export function PinnedTile({
       ref={tileRef}
       type="button"
       role="treeitem"
-      aria-label={item.name}
+      aria-label={name}
       aria-selected={focused}
       aria-expanded={expanded}
       data-pinned="true"
@@ -348,7 +354,7 @@ export function PinnedTile({
       // A pinned calendar page is the calendar's home (SETHOME-01): the
       // calendar form opens beside it, from its menu or from the palette.
       {...(item.type === 'browser' && isCalendarPageUrl(item.browser?.url) ? { [HOME_ANCHOR_ATTR]: 'calendar' } : {})}
-      title={item.name}
+      title={name}
       draggable={!isTouch}
       onDragStart={e => {
         // DUE tipi sullo stesso dataTransfer, di proposito: `PINNED_TILE` per la
@@ -373,7 +379,7 @@ export function PinnedTile({
         // mostra la sola icona, quindi il nome è proprio la cosa che sparisce
         // dallo schermo nel momento in cui la si prende in mano.
         startDragPreview(e, {
-          title: item.name,
+          title: name,
           // Per una tessera di PROGETTO il nome è già il nome della cartella:
           // sotto va il percorso intero, che è l'unica cosa che distingue due
           // progetti chiamati uguale.
@@ -601,14 +607,16 @@ export function PinnedTile({
           03/09 (card 058ea722) the owner reversed that trade for the whole
           sidebar: the name sits at the minimum distance and moves right only
           when there IS an icon (see `rowLeadGlyph.ts`). The probe placeholder
-          stays, for the one round trip in which the answer is in flight. */}
+          stays, for the one round trip in which the answer is in flight; not in
+          grid form, where what is drawn is centred: an empty box and its gap put
+          the name of a project with no icon 13px off, until the answer came. */}
       <span className={`relative ${
         // THE BOX COMES FROM THE FORM, and in row form it is the column's own
         // slot: sized on the glyph the tile's ink started 2px before the ink of
         // the row above it, because the column reserves 18px for every glyph
         // and the tile reserved 14 (measured by tests/e2e/sidebar-pinned-alignment).
         isRow ? PINNED_ALIGN.row.iconSlot : PINNED_ALIGN.grid.iconSlot
-      } ${hasIdentityIcon || iconProbing ? 'flex' : 'hidden'}`}>
+      } ${hasIdentityIcon || (iconProbing && isRow) ? 'flex' : 'hidden'}`}>
         {/* THE COLOUR THE PERSON CHOSE for a pinned chat (TOPIC-02), the same
             dot as its row and its tab. On the corner of the type glyph and out
             of the flow, like a marker on a favicon: in grid form the identity
@@ -635,7 +643,7 @@ export function PinnedTile({
 
       {/* THE MEASURING BOX (see `pinnedLabelFit`): the whole name in a box of
           no size, only in grid form, where the question is asked. */}
-      {!isRow && <PinnedLabelMeasure measureRef={measureRef} name={item.name} />}
+      {!isRow && <PinnedLabelMeasure measureRef={measureRef} name={name} />}
 
       {/* THE NAME LEAVES ONLY WHEN THERE IS ANOTHER IDENTITY TO READ.
           Below the threshold the tile is too narrow for the title to say
@@ -705,7 +713,7 @@ export function PinnedTile({
             }`
         }`}
       >
-        {item.name}
+        {name}
       </span>
 
       {/* IN ROW FORM IT IS IN LINE, IN GRID FORM IT LEAVES THE FLOW: in the middle of a row the sign is one more thing on
@@ -713,7 +721,7 @@ export function PinnedTile({
           icon. It goes under the pointer, where the «+» lands. */}
       {state !== 'still' && (
         <span className={`flex flex-shrink-0 items-center group-hover/cell:invisible ${isRow ? 'relative' : 'pinned-tile-count'}`}>
-          <StateSign state={state} count={state === 'needs-you' ? asked.n : item.type === 'project' ? shownCount : 1} />
+          <StateSign state={state} count={wanting?.length || (state === 'needs-you' ? asked.n : 1)} label={wanting?.length && state !== 'working' ? wantingWords(tr, wanting) : undefined} />
         </span>
       )}
 

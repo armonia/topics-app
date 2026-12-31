@@ -16,10 +16,13 @@ pub trait AutomationBell {
     fn waits(&self, job_id: &str, wait_id: &str, words: &str);
     /// Nothing of this job waits any more.
     fn clear(&self, job_id: &str);
-    /// A good round, or the job is gone: a failure still on the bell is over.
+    /// A good round, or the job is gone or switched off: a failure still on the bell is over.
     fn recovered(&self, job_id: &str);
     fn failed(&self, job_id: &str, turn_id: &str, words: &str);
 }
+
+/// The wait of a job nobody has switched on yet: nothing of it runs, so it is `parked`, not a turn stopped on a step.
+pub const SWITCH_ON: &str = "switch-on";
 
 const BAD: [&str; 4] = ["error", "timeout", "failed_to_start", "interrupted"];
 
@@ -54,14 +57,17 @@ pub fn sync_automation_attention(db: &Connection, bell: &dyn AutomationBell, now
     })?;
     for (id, name, enabled, awaiting_owner, deleted_at, schedule) in jobs {
         // A one-time job past its date: nobody can switch it on. An unreadable schedule is not called spent.
-        let spent = serde_json::from_str::<JobSchedule>(&schedule).is_ok_and(|s| s.is_spent_one_time(now));
+        let schedule = serde_json::from_str::<JobSchedule>(&schedule).ok();
+        let spent = schedule.as_ref().is_some_and(|s| s.is_spent_one_time(now));
         let deleted = deleted_at.is_some_and(|d| !d.is_empty());
         match asking.get(&id).filter(|_| !deleted) {
             Some((wait, title)) => bell.waits(&id, wait, &format!("{name} · {title}")),
-            None if !deleted && awaiting_owner == 1 && !spent => bell.waits(&id, "switch-on", &name),
+            None if !deleted && awaiting_owner == 1 && !spent => bell.waits(&id, SWITCH_ON, &name),
             None => bell.clear(&id),
         }
-        if deleted || last_outcome(db, &id)?.as_deref() == Some("ok") {
+        // A one-time job is off as soon as it has run: its failure is still news. Any other job that is off was put away.
+        let put_away = enabled != 1 && !matches!(schedule, Some(JobSchedule::At { .. }));
+        if deleted || put_away || last_outcome(db, &id)?.as_deref() == Some("ok") {
             bell.recovered(&id);
         }
         if deleted || enabled != 1 {

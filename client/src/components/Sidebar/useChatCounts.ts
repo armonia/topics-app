@@ -3,9 +3,10 @@ import { listenLabel, reachableFromNetwork, type RunningServiceSummary } from '.
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import type { RowState } from '../../lib/rowState';
-import { taskCardPhase } from '../../lib/taskCardState';
+import { cardsStanding } from '../../lib/boardTabCounts';
 import { sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { togglePageAudio, useAudiblePages } from '../../state/pageAudio';
+import { openUnattendedPage, useUnattendedPages, type UnattendedPage } from '../../state/unattendedPages';
 import type { RowSegment } from './RowCounts';
 import type { SubagentsToggleState } from './SubagentsToggle';
 import type { TopicCardsChipState } from './TopicCardsNest';
@@ -33,14 +34,14 @@ export function useAsked(here: readonly string[]): { n: number; first: string | 
   return { n: open + blocking, first: chats[0] };
 }
 
-/** Cards as the board counts them: the ones that wait for the person when there are any, else all the open ones. */
+/** The open cards, all of them, so a parent's number is the sum of the ones under it. The words say how many wait for the person. */
 export function cardsSegment(tr: ReturnType<typeof useT>, cards: readonly BoardTask[]): Omit<RowSegment, 'testId'> {
-  const review = cards.filter((c) => taskCardPhase(c) === 'review').length;
+  const { waiting, working } = cardsStanding(cards);
   const all = cards.length === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards.length });
   return {
-    id: 'cards', icon: Kanban, n: review || cards.length, urgent: review > 0,
-    working: cards.some((c) => taskCardPhase(c) === 'working'),
-    label: review > 0 ? `${tr('rowState.cardsWait', { n: review })} · ${all}` : all,
+    id: 'cards', icon: Kanban, n: cards.length, urgent: waiting > 0,
+    working: working > 0,
+    label: waiting > 0 ? `${tr('rowState.cardsWait', { n: waiting })} · ${all}` : all,
   };
 }
 
@@ -74,6 +75,25 @@ function useSoundSegment(topicId: string | undefined, pages: TopicPagesChipState
   };
 }
 
+/**
+ * The pages of a chat, all of them, as its parent adds them up. While an agent uses one with no window showing it
+ * the app is kept awake, so the pill says that instead: it opens that page, and it is among the last to give way (NATDEL-06).
+ */
+export function pagesSegment(tr: ReturnType<typeof useT>, pages: Pick<TopicPagesChipState, 'total' | 'open' | 'onToggle'> | undefined, inUse: readonly UnattendedPage[]): RowSegment | null {
+  const page = inUse[0];
+  if (page) {
+    return {
+      // A card's page is not among the chat's own.
+      id: 'page-in-use', icon: Globe, n: Math.max(inUse.length, pages?.total ?? 0), working: true, testId: 'pages-in-use-chip', onPress: () => { void openUnattendedPage(page); },
+      label: tr('sidebar.backgroundPages.tip', { sites: [...new Set(inUse.map((p) => p.site))].join(', ') }),
+    };
+  }
+  return pages ? {
+    id: 'pages', icon: Globe, n: pages.total, onPress: pages.onToggle, expanded: pages.open, testId: 'topic-pages-chip',
+    label: pages.total === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: pages.total }),
+  } : null;
+}
+
 /** The counts of a chat's row, in the order they would give way. */
 export function useChatCounts({ topicId, here, state, subagents, cards, pages, servers, onAsk }: {
   topicId?: string;
@@ -88,6 +108,7 @@ export function useChatCounts({ topicId, here, state, subagents, cards, pages, s
   const tr = useT();
   const asked = useQuestionSegment(here, state, onAsk);
   const sound = useSoundSegment(topicId, pages);
+  const inUse = useUnattendedPages({ topicId, taskIds: cards?.cards.map((c) => c.id) });
   const out: RowSegment[] = [sound, asked].filter((s) => s !== null);
   if (subagents && subagents.count > 0) {
     out.push({
@@ -96,12 +117,8 @@ export function useChatCounts({ topicId, here, state, subagents, cards, pages, s
     });
   }
   if (cards) out.push({ ...cardsSegment(tr, cards.cards), onPress: cards.onToggle, expanded: cards.open, testId: 'topic-cards-chip' });
-  if (pages) {
-    out.push({
-      id: 'pages', icon: Globe, n: pages.pages.length, onPress: pages.onToggle, expanded: pages.open, testId: 'topic-pages-chip',
-      label: pages.pages.length === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: pages.pages.length }),
-    });
-  }
+  const paged = pagesSegment(tr, pages, inUse);
+  if (paged) out.push(paged);
   const up = serversSegment(tr, servers);
   if (up) out.push(up);
   return out;

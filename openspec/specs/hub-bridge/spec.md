@@ -102,18 +102,36 @@ The client SHALL show nothing of the hub where the hub is absent or down: no sta
 
 ### Requirement: HUBBR-06 — The bell: five on top, folded groups, «Other»
 
-The bell («Da guardare» > Ora) SHALL show at most five rows on top with their actions («Prima queste»), the rest of what waits in groups closed to one line with their count («Poi»: stopped turns; money, people, public; steps with no undo; questions in chats; to see for yourself; card decisions; decisions of the last 7 days), and under it one closed line «Altro» with everything that asks nothing now. A group with no row SHALL not render. What COUNTS SHALL be: a chat, terminal or card stopped on a question, a permission or a plan, a workflow at a gate, and a login of an account only the person can give back (not a token refresh the proxy retries by itself); a card in review the server says is the person's (`reviewPlace`, KANBAN-REVIEW-PLACE-01), whatever the class of its question, the same cards the board tab counts; a question pinned in a chat that is not archived; a hub «waiting for you» item seven days old or less, or with a deadline ahead. The order SHALL be: a deadline within 48 hours (nearest first), stopped turns, expired logins, money, people, public, irreversible, chat questions, visual, the other cards in review that are the person's, hub items; inside one rank the longest wait. The same thing said by two sources (the same words in the same chat, or a hub item naming the card) SHALL count once. With `dockCount` at `needs-you` what counts SHALL be the rows of `/api/needs-you` and the pinned questions, laid out the same way.
+The bell («Da guardare» > Ora) SHALL show at most five rows on top with their actions («Prima queste»), the rest of what waits in at most four groups closed to one line with their count («Poi»: steps with no undo, which are money, people, the public and what cannot be taken back; questions in chats; to see for yourself; decisions of the last 7 days), and under it one closed line «Altro» with everything that asks nothing now, plus the items that sound like another one, which count. A group is what the answer costs, never who asks: a new source SHALL go in one of the four or under «Altro», not in a fifth. A group with no row SHALL not render.
 
-«Altro» SHALL hold, each as its own closed group: hub items older than seven days with no deadline ahead («still valid?»); the cards in review that go on by themselves; what is broken; the other automations that need you; warnings (Mac under strain, project budgets, contradictions); quotas and accounts; system problems. Nothing in it SHALL count. In «still valid?» an item SHALL be closed only when the person ticks it and presses the close button, by the same call «Done» makes. Finished chats SHALL not be in «Ora» nor in the number: every one of them SHALL be listed at the top of «Cronologia», with «mark seen» and «mark all».
+What COUNTS SHALL be a thing only the person can answer, each thing once: a card the board counts as the person's (`cardStanding`, ATTN-16), in whatever column, whose question has a class only a person answers (`cardCallOf`: money, people, public, irreversible, visual, decision), a `decision` only for seven days; a chat or a terminal stopped on a question, a permission or a plan, and a question pinned in a chat that is not archived; a card in work whose agent is stopped on a permission or a plan; a workflow stopped on a step; a login of an account only the person can give back (not a token refresh the proxy retries by itself); a hub «waiting for you» item seven days old or less, or with a deadline ahead. The Board's tile keeps counting every card that stands on the person: the two numbers answer two questions, and under the pointer the bell's number SHALL say its own («N things only you can answer»). No card the board counts SHALL be missing from the panel: the ones that do not count are under «Altro». A failed job, an automation nobody has switched on yet and what the agents wait for by themselves (a mail, a file, a job) SHALL not count.
+
+One thing SHALL be one row: a card, its questions, the turn its chat is stopped on and the hub item that names it are the card's row, which shows the first question; a question pinned in the chat stopped on it, and a hub item with the very words of another row, are one. Likeness is not sameness: a hub item that only sounds like a card or another item (three quarters of its words that count, and no two different numbers) SHALL never be dropped, it SHALL be listed under «Altro» in «Simili a una già in elenco» and SHALL be in the number. Two chats that ask with the same words are two. A hub item about a closed card SHALL leave by itself.
+
+The order SHALL be: a deadline within 48 hours (nearest first), chats and workflows stopped, expired logins, money, people, public, irreversible, chat questions, visual, decisions of cards, hub items; inside one rank the longest wait. With `dockCount` at `needs-you` what counts SHALL be the rows of `/api/needs-you` and the pinned questions, laid out the same way.
+
+A row SHALL say what is asked on its first line, up to two lines long, and where it comes from on the second. No row SHALL show a path of a disk, a file name, an address of a chat or Markdown: a folder is said by its name, a file is «a file». A sentence the server writes itself in English SHALL be shown in the language of the app. A pinned question SHALL be one row like the others until «Rispondi» opens its choices under it.
+
+«Altro» SHALL hold, each as its own closed group: the cards that stand on the person with no question, with a technical one or with one of no class («card decisions, sorted by whoever runs the board»); the decisions of cards and the hub items older than seven days with no deadline ahead («still valid?»); the cards in review that go on by themselves; what is broken, failed jobs included, by the one rule of the Agents page (`automationFaults`: one row per automation, with how many rounds failed, and none once it has recovered); automations that need you, the ones never switched on included; warnings (Mac under strain, project budgets, contradictions); quotas and accounts; system problems; what the agents wait for. Nothing in it SHALL count. In «still valid?» an item SHALL be closed only when the person ticks it and presses the close button, by the same call «Done» makes. Finished chats SHALL not be in «Ora» nor in the number: every one of them SHALL be listed at the top of «Cronologia», with «mark seen» and «mark all».
 
 The pill of the button and the «Ora» tab SHALL say one number, the top rows plus the groups of «Poi»; with `dockCount` at `lit` the Dock, the tray and the PWA badge say the same. With a hub this device has read before (even before this start) and silent now, the panel SHALL say so under a band with «Riprova» and SHALL mark the tab's number and the count of «Altro» with «+». Without the hub the bell SHALL work on Topics alone, and the client SHALL ask nothing of `/api/hub/` or `/api/switchboard/`. With nothing that counts the panel SHALL say that nothing waits, with a link to the History tab.
 
-A row whose subject has a place SHALL open it with its button; a row with none SHALL carry no such button. At rest a row's main button SHALL be an outline, so the names weigh more than the buttons; it SHALL be filled only on the row under the pointer or with the keyboard's focus. The main button SHALL be the last of its row, so down the list they end on one line; a row's other buttons SHALL come out on its left with the pointer or the keyboard's focus on the row, SHALL not move the main one, and SHALL be in the row's menu.
+A row whose subject has a place SHALL open it with its button; a row with none SHALL carry no such button. At rest a row's main button SHALL be an outline, so the names weigh more than the buttons; it SHALL be filled only on the row under the pointer or with the keyboard's focus. The main button SHALL be the last of its row before the menu's, so down the list they end on one line; a row's other buttons SHALL come out on its left with the pointer or the keyboard's focus on the row, SHALL not move the main one, and SHALL be in the row's menu. A row that asks SHALL show that menu's own button after the main one, on every width: it SHALL say «not needed any more» (a hub item is closed, a pinned question is answered so, a card is archived after a confirmation) and, for a hub item, «later», which brings it back the next morning.
 
 #### Scenario: Five on top
 - **GIVEN** seven cards in review with questions of different classes and hub items of different ages
 - **WHEN** the bell opens
 - **THEN** five rows SHALL be on top, the others in closed groups, and the pill SHALL say their sum
+
+#### Scenario: A full bell
+- **GIVEN** twelve cards the board counts, two of them outside Review, a chat with no card, a pinned question, seventy old notes, sixteen automations never switched on and three jobs that broke weeks ago
+- **WHEN** the bell opens
+- **THEN** five things to answer SHALL be on top, at most four groups under them, «Altro» closed, and every card the Board's tile counts SHALL be either counted or under «Altro»
+
+#### Scenario: One matter, three voices
+- **GIVEN** a card with a question, its chat stopped on it and a hub item about the same matter
+- **WHEN** the bell opens
+- **THEN** one row SHALL be listed
 
 #### Scenario: Quiet buttons
 - **GIVEN** five chats that ask, on top
@@ -126,6 +144,11 @@ A row whose subject has a place SHALL open it with its button; a row with none S
 - **THEN** each row SHALL show one button, and all SHALL end at the same x
 - **WHEN** the pointer goes on a row with more actions
 - **THEN** the others SHALL appear on the left of the main one, which SHALL not move
+
+#### Scenario: Two bills that differ only by the supplier
+- **GIVEN** two hub items, «Pay the invoice of the first host for December» and the same words with another host
+- **WHEN** the bell is read
+- **THEN** its number SHALL be 2, one row SHALL wait on top and the other SHALL be under «Altro», in «Simili a una già in elenco»
 
 #### Scenario: A finished chat
 - **GIVEN** a finished chat not seen yet
@@ -147,6 +170,13 @@ A row whose subject has a place SHALL open it with its button; a row with none S
 The bell's History tab SHALL merge seven days of the hub's diary into the Topics log by time, with a filter «Tutto», «Topics», «Automazioni e agenti» and a search over title, detail and who. The diary SHALL bring failed runs, the agents' work («Risolvi tu» included), workflows, the person's own actions and the lines other writers note (the Mac's brake, budgets, subscriptions), and SHALL leave out the runs of automations that went well or were skipped: those stay on the automation's card. Each line SHALL say its state in words (hover and screen reader), unfold its whole text, and open its automation in Automazioni when it is about one.
 
 The title of every row SHALL be the fact; who said it («Sistema» included) SHALL stay on the second line. The time of every row SHALL follow one rule, whatever its source: minutes under an hour, then the clock, the day being in the heading above.
+
+What a chat said SHALL be cleaned as in the column (`cleanPreviewText`): no Markdown, no mention written as a code, and never the word a turn with nothing to say ends with. A finished chat that said nothing SHALL be its name alone. On one line the name SHALL take its room first, and what was said the room left.
+
+#### Scenario: A chat that said nothing
+- **GIVEN** a finished chat whose last turn ended with `NO_REPLY`
+- **WHEN** History opens
+- **THEN** its row SHALL be the name and the time, with neither the word nor the number of its messages
 
 #### Scenario: One way to say the time
 - **GIVEN** an account switch 38 minutes ago, a diary line 90 minutes ago and a system warning just arrived
@@ -250,7 +280,7 @@ The System level of the menu with your name SHALL carry, below «Prestazioni», 
 
 ### Requirement: HUBBR-14 — The hub's automations in the one list, commands only on the jobs of Jarvis
 
-Where the hub is part of the installation, the badge of the «Agents» row SHALL include the hub's automations broken plus the ones waiting on you (`needsYou + broken` of `/api/automations/summary`, never the ones in order); once read, a hub that stops answering SHALL be said by the row and in «Now». There SHALL be no Cron panel (no Cron pane type, no «+» entry; a link to the old panel opens the automations). The hub's rows SHALL stand in the one list of automations (AGENTS-ONE-DOOR-02) with when, the last 24 hours one cell per hour, the last run with its exit, and the commands: only the Jarvis jobs `jarvis-channels` lists carry «Run now», on and off and delete (after a confirmation), through Topics' `/api/cron/jobs` routes; a job switched off, which the hub leaves out, SHALL be listed so it can be switched back on; launchd, GitHub, PC and workflow rows SHALL be read-only. The week of «Now» SHALL hold the hub's dated reminders and jobs, never an agent's prompt outside its own fold. The foot of the list SHALL say how fresh the hub's answer is, what each provider spent, each source with its time and the hidden jobs.
+Where the hub is part of the installation, the badge of the «Agents» row SHALL include the hub's automations broken plus the ones waiting on you, by the rule of «Now» (AGENTS-NOW-03) and, until the hub's list is read, `needsYou + broken` of `/api/automations/summary`, never the ones in order; once read, a hub that stops answering SHALL be said by the row and in «Now». There SHALL be no Cron panel (no Cron pane type, no «+» entry; a link to the old panel opens the automations). The hub's rows SHALL stand in the one list of automations (AGENTS-ONE-DOOR-02) with when, the last 24 hours one cell per hour, the last run with its exit, and the commands: only the Jarvis jobs `jarvis-channels` lists carry «Run now», on and off and delete (after a confirmation), through Topics' `/api/cron/jobs` routes; a job switched off, which the hub leaves out, SHALL be listed so it can be switched back on; launchd, GitHub, PC and workflow rows SHALL be read-only. The week of «Now» SHALL hold the hub's dated reminders and jobs, never an agent's prompt outside its own fold. The foot of the list SHALL say how fresh the hub's answer is, what each provider spent, each source with its time and the hidden jobs.
 
 #### Scenario: the hub and the gateway
 - **GIVEN** a hub with broken automations and one waiting on you, Jarvis jobs listed by `jarvis-channels` (one of them switched off), and launchd and GitHub jobs
@@ -287,7 +317,7 @@ A project the hub does not recognise, a hub never read and a hub that stopped an
 #### Scenario: Agents before the brake, the menu's facts
 - **GIVEN** a hub whose `acme-shop` is held by the quotas while one agent outside Topics works there, and whose `acme-web` has three agents, Opus among them, at 30% of the Claude week
 - **WHEN** the sidebar draws them and the menu of each opens
-- **THEN** `acme-shop` SHALL carry the agent's glyph with «1» and no pause, its menu «Fermo: Muse sopra ritmo · Codex esaurito» with the restart time; `acme-web`'s menu SHALL show Claude, Codex and Muse on bars, «3 agenti al lavoro» with the model mix and the pace, the three agents once unfolded, and the Opus advice
+- **THEN** `acme-shop` SHALL carry the count of agents outside Topics, a pill like the row's others with a glyph of its own, with «1» and no pause, its menu «Fermo: Muse sopra ritmo · Codex esaurito» with the restart time; `acme-web`'s menu SHALL show Claude, Codex and Muse on bars, «3 agenti al lavoro» with the model mix and the pace, the three agents once unfolded, and the Opus advice
 
 #### Scenario: A recognised project held by the brake
 - **GIVEN** a hub whose `studio-x` is at 25% of the Claude week with a 25% budget and held by the brake, and whose `acme-web` is at 30% of the Claude week (38% with Codex and Muse) with a 40% budget

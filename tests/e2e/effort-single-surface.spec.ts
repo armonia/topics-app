@@ -7,6 +7,7 @@ import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/
 import { hermetic } from "./fixtures/hermetic";
 import { unfoldProfile } from "./helpers/profile-panel";
 import { clickModel, modelDoor } from "./helpers/chat-work";
+import IT from "../../client/src/lib/i18n-it";
 
 hermetic(test);
 
@@ -135,7 +136,7 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
     await panel.getByTestId(`session-profile-effort-${target}`).click();
     await page.keyboard.press("Escape");
 
-    await expect(badge).toHaveText(target, { ignoreCase: true, timeout: 5_000 });
+    await expect(badge).toHaveText(IT[`effort.${target}`]!, { timeout: 5_000 });
     await expect(pill).toHaveAttribute("data-effort", target);
 
     // A click on the default tier goes back to following the default (effort null).
@@ -183,7 +184,7 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
       if ((await button.getAttribute("data-default")) === "true") { await page.keyboard.press("Escape"); continue; }
       await button.click();
       await page.keyboard.press("Escape");
-      await expect(pill.getByTestId("session-profile-pill-effort")).toHaveText(tier, { ignoreCase: true, timeout: 5_000 });
+      await expect(pill.getByTestId("session-profile-pill-effort")).toHaveText(IT[`effort.${tier}`]!, { timeout: 5_000 });
       expect(await geometry()).toEqual(before);
       const box = (await pill.boundingBox())!;
       right ??= box.x + box.width;
