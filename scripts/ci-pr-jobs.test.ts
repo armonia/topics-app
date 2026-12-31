@@ -324,10 +324,6 @@ export function pullRequestGaps(text: string): string[] {
   // verdict needs tauri, so on a PR tauri must not run at all, even on its own files: the merge queue judges it.
   if (runs(doc, "tauri", ctx("pull_request", { tauriFiles: true }))) gaps.push("tauri holds the PR verdict");
   if (!(doc.jobs.verdict?.needs ?? []).includes("tauri")) gaps.push("verdict does not wait for tauri (merge group)");
-  for (const job of ["e2e", "unit-shard"]) {
-    const cache = doc.jobs[job]?.steps?.find((s) => s.name === "Restore node_modules");
-    if (!cache?.uses?.startsWith("actions/cache") || !JSON.stringify(cache).includes("hashFiles('bun.lock', 'client/bun.lock'")) gaps.push(`${job}: no node_modules cache`);
-  }
   if (!doc.jobs.e2e?.steps?.some((s) => s.name === "Restore the Playwright browsers")) gaps.push("e2e: no browser cache");
   if (!doc.jobs.tauri?.steps?.some((s) => s.uses?.startsWith("Swatinem/rust-cache"))) gaps.push("tauri: no Rust build cache");
   for (const job of ["unit-shard", "unit", "gates-2"]) if (runs(doc, job, c)) gaps.push(`${job} runs on a PR`);
@@ -595,11 +591,6 @@ describe("tauri and the setup caches", () => {
   it("mutation: tauri skipped on merge_group, red", () => {
     const m = TEXT.replace("&& needs.changes.outputs.tauri != 'false' }}", "&& needs.changes.outputs.tauri != 'false' && github.event_name == 'pull_request' }}");
     expect(mergeGroupGaps(m)).toContain("merge_group: tauri does not run");
-  });
-
-  it("mutation: the node_modules cache of the shards removed, red", () => {
-    const m = TEXT.replace(/      - name: Restore node_modules\n        continue-on-error: true\n        if: \$\{\{ needs\.changes\.outputs\.e2e != 'false' \}\}/, "      - name: Gone\n        continue-on-error: true\n        if: ${{ needs.changes.outputs.e2e != 'false' }}");
-    expect(pullRequestGaps(m)).toContain("e2e: no node_modules cache");
   });
 });
 

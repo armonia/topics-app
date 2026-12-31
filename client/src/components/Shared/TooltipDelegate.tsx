@@ -29,7 +29,7 @@ import { createPortal } from 'react-dom';
 import { SAY_HINT } from '../../lib/sayHint';
 import { useExitGhost } from '../../lib/exitGhost';
 import { toFixed } from '../../lib/fixedFrame';
-import { addsNothing, borrowedHint, canScroll, cutLineAt, linesWith, NAMED_ROW, ROW } from '../../lib/hoverText';
+import { addsNothing, borrowedHint, canScroll, cutLineAt, disabledTitleUnder, linesWith, NAMED_ROW, ROW } from '../../lib/hoverText';
 import { lastPointerWasTouch, watchPointerType } from '../../lib/lastPointer';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
 import { startTextScrolls } from '../../lib/textScroll';
@@ -52,19 +52,6 @@ const NAVIGATION_KEYS = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'Ar
 function outOfReach(el: Element): boolean {
   const tag = el.tagName;
   return tag === 'IFRAME' || tag === 'OPTION' || tag === 'OPTGROUP';
-}
-
-/**
- * A disabled form control dispatches no mouse events: the `mouseover` arrives
- * with its CONTAINER as target, and walking up from there misses the button the
- * pointer is on. Those are the hints that matter most, they say why the button
- * is off. The hit test runs only when no title was found on the way up.
- */
-function disabledTitleUnder(e: MouseEvent): Element | null {
-  const hit = document.elementFromPoint(e.clientX, e.clientY);
-  if (!hit || hit === e.target) return null;
-  const el = hit.closest('[title]');
-  return el && !outOfReach(el) && el.matches(':disabled') ? el : null;
 }
 
 /** An element whose own menu is open: a hint would sit on the menu. */
