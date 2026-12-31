@@ -2,7 +2,7 @@
  * WHERE EACH NOTICE ARRIVES, AND ITS SOUND: the choices are made with the real
  * controls and read back after a reload, and nothing sounds unless pressed.
  *
- * @covers NOTIF-ROUTE-04, NOTIF-ROUTE-05
+ * @covers NOTIF-ROUTE-03, NOTIF-ROUTE-04, NOTIF-ROUTE-05, SETPAGE-01
  */
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
@@ -124,4 +124,61 @@ test("NOTIF-ROUTE-05: a file too long is refused with what to do, a short one st
   await expect(own.locator("svg rect")).toHaveCount(34);
   await own.click();
   await expect.poll(heard).toEqual({ contexts: 1, starts: 1 });
+});
+
+test("NOTIF-ROUTE-04b: the picture above shows the notice where the chosen type arrives", async ({ page }) => {
+  await goToApp(page);
+  await openNotifications(page);
+  const scene = page.getByTestId("notice-scene");
+  await expect(scene).toHaveAttribute("data-phone", "true");
+  await page.getByTestId("notice-pick-finished").click();
+  await expect(scene).toContainText(/Menu della settimana|Menu of the week/);
+  await page.getByTestId("notice-phone-finished").click();
+  await expect(scene).toHaveAttribute("data-phone", "false");
+  await expect(scene).toContainText(/Sul telefono non arriva|does not arrive on the phone/);
+  // All off at once: nothing arrives outside the bell, and the choices are kept.
+  await page.getByTestId("notif-enabled").click();
+  await expect(scene).toHaveAttribute("data-computer", "false");
+  await expect(page.getByTestId("notice-mac-finished")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("notice-test").getByRole("button")).toBeDisabled();
+  await page.getByTestId("notif-enabled").click();
+  await expect(scene).toHaveAttribute("data-computer", "true");
+});
+
+test("NOTIF-ROUTE-03b: a test goes to the kind of device picked and says how it went", async ({ page }) => {
+  const asked: unknown[] = [];
+  await page.route("**/api/notifications/test", async (route) => { asked.push(route.request().postDataJSON()); await route.continue(); });
+  await goToApp(page);
+  await openNotifications(page);
+  const says = page.getByTestId("notice-test-says");
+  const send = page.getByTestId("notice-test");
+  await expect(says).toHaveText(/solo ai tuoi dispositivi|only your own devices/);
+  await send.getByRole("button").click();
+  await send.getByRole("menuitem", { name: /telefono|phone/ }).click();
+  await expect(says).toHaveText(/Nessun telefono è iscritto|No phone is subscribed/);
+  expect(asked).toEqual([{ type: "decide", channel: "phone" }]);
+  // A channel off for this type cannot be picked.
+  await page.getByTestId("notice-phone-decide").click();
+  await send.getByRole("button").click();
+  await expect(send.getByRole("menuitem", { name: /telefono|phone/ })).toBeDisabled();
+  await expect(send.getByRole("menuitem", { name: /computer/ })).toBeEnabled();
+});
+
+test("SETPAGE-01j: on a phone there is one title, with the section's name and one arrow back to the index", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await goToApp(page);
+  await openNotifications(page);
+  const title = page.getByTestId("phone-title-row");
+  await expect(title.getByTestId("mobile-pane-title-text")).toHaveText(/^(Notifiche|Notifications)$/);
+  await expect(page.getByTestId("settings-back")).toHaveCount(1);
+  await expect(title.getByTestId("nav-back")).toHaveCount(0);
+  // The page's own heading stays for who listens to it, and takes no room.
+  const heading = await page.getByTestId("settings-pane").getByRole("heading", { level: 1 }).boundingBox();
+  expect(heading!.height).toBeLessThanOrEqual(1);
+  await title.getByTestId("settings-back").click();
+  await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", "index");
+  await expect(title.getByTestId("mobile-pane-title-text")).toHaveText(/^(Impostazioni|Settings)$/);
+  await expect(title.getByTestId("nav-back")).toHaveCount(1);
+  await page.getByTestId("settings-nav-devices").click();
+  await expect(title.getByTestId("mobile-pane-title-text")).toHaveText(/^(Dispositivi|Devices)$/);
 });

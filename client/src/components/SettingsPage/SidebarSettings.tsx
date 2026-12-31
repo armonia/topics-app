@@ -14,7 +14,7 @@ import { useSettingsPageState } from './settingsPageContext';
 import { usePreviewRows, usePreviewWords, useThemeOnScreen } from './usePreview';
 import { PREVIEW_CLOSE } from '../../ui/settings/previewLook';
 
-type Flag = 'showBoardRow' | 'closeArchives' | 'pinnedClosable';
+type Flag = 'showBoardRow' | 'closeArchives' | 'pinnedClosable' | 'footMemory' | 'footCpu' | 'footFps';
 
 export function SidebarSettings() {
   const tr = useT();
@@ -71,6 +71,14 @@ export function SidebarSettings() {
             changed={<Changed value={column.showArchived} initial={false} say={onOff(false)} onReset={column.onToggleArchived} />}
           />
         </SettingGroup>
+        {/* The phone has no card at the foot of its list. */}
+        {!isMobile && (
+          <SettingGroup title={tr('settingsPage.foot')} description={tr('settingsPage.foot.hint')}>
+            {flag('footMemory', 'footMemory', tr('settingsPage.footMemory.hint'))}
+            {flag('footCpu', 'footCpu', tr('settingsPage.footCpu.hint'))}
+            {flag('footFps', 'footFps', tr('settingsPage.footFps.hint'))}
+          </SettingGroup>
+        )}
         <SettingGroup title={tr('settingsPage.closing')}>
           {flag('closeArchives', 'closeArchives', tr(`settingsPage.closeArchives.${settings.closeArchives ? 'on' : 'off'}`))}
           {flag('pinnedClosable', 'pinnedClosable', tr(`settingsPage.pinnedClosable.${settings.pinnedClosable ? 'on' : 'off'}`))}
@@ -81,7 +89,8 @@ export function SidebarSettings() {
         className="order-1 h-80 overflow-hidden rounded-lg bg-black/10 px-5 pt-5 @3xl:sticky @3xl:top-[calc(var(--chat-gutter)+1rem)] @3xl:order-2 @3xl:h-140 dark:bg-black/30"
       >
         <div aria-hidden="true" className="mx-auto h-full max-w-66 overflow-hidden rounded-t-lg shadow-lg" style={{ fontSize: PREVIEW_CLOSE }}>
-          <PreviewColumn theme={theme} rows={tabs === 'top' ? rows.filter((r) => r.kind === 'project' || r.closed || r.kind === 'archived') : rows} words={words} board={settings.showBoardRow} width="100%" />
+          <PreviewColumn theme={theme} rows={tabs === 'top' ? rows.filter((r) => r.kind === 'project' || r.closed || r.kind === 'archived') : rows} words={words} board={settings.showBoardRow} width="100%"
+            foot={isMobile ? undefined : { name: tr('settingsPage.preview.name'), memory: settings.footMemory, cpu: settings.footCpu, fps: settings.footFps }} />
         </div>
       </div>
     </div>

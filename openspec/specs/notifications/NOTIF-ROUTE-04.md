@@ -3,6 +3,11 @@
 La pagina «Notifiche» SHALL avere una riga per ognuno dei cinque tipi, con il nome che usa la
 campanella: Computer acceso o spento, Telefono acceso o spento e il nome del suono scelto.
 Premere la riga SHALL scegliere il tipo di cui, sotto, si sceglie il suono.
+Ogni riga SHALL avere la sua icona e, dove c'è spazio, una frase che dice che cosa la accende.
+
+Sopra le righe la pagina SHALL disegnare l'avviso del tipo scelto com'è sul computer, sul
+telefono e nella campanella, con un esempio e mai un avviso vero, e SHALL dire dove non arriva.
+Un interruttore solo SHALL spegnerli tutti tenendo le scelte.
 
 Il blocco «Suono per «<tipo>»» SHALL offrire una scheda per ognuno dei nove suoni generati
 (Lume, Goccia, Legno, Carillon, Corda, Soffio, Faro, Passi, Classico) e una per «Nessuno», con

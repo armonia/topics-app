@@ -112,7 +112,7 @@ export async function closeProfileMenu(page: Page): Promise<void> {
 export async function pickSettingsSection(page: Page, section: SettingsSectionName): Promise<Locator> {
   const pane = page.getByTestId("settings-pane");
   await expect(pane).toBeVisible({ timeout: 15_000 });
-  const back = pane.getByTestId("settings-back");
+  const back = page.getByTestId("settings-back");
   if (await back.isVisible()) await back.click();
   await pane.getByTestId(`settings-nav-${section}`).click();
   const panel = page.getByTestId(`settings-section-${section}`);

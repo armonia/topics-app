@@ -403,15 +403,10 @@ test.describe("Context, Memory & Settings", () => {
     page,
   }) => {
     test.info().annotations.push({ type: "spec", description: "CMD-01" });
-    // The push block is the «This device» level of the Notifications level.
-    // Whatever the browser supports, the level says it: a status line, and the
+    // Whatever the browser supports, this device's row says it: a status line, and the
     // subscribe button only when pressing it can do something.
     const level = await openSettingsFromMenu(page, "notifications");
-    await level.getByTestId("notif-this-device").click();
-    const device = page.getByTestId("notif-this-device-menu");
-    await expect(device.getByTestId("push-status-headline")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(device).toHaveCount(0);
+    await expect(level.getByTestId("push-status-headline")).toBeVisible();
     await settingsPage.closeMenu();
 
     // In all cases, the appearance controls render correctly

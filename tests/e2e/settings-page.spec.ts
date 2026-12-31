@@ -68,8 +68,8 @@ test.describe("the page", () => {
     // The whole list, written out: a setting that leaves the page has to leave this list by hand.
     const PAGES = {
       appearance: ["theme", "fontSize", "density", "chatWidth", "language", "timeZone"],
-      sidebar: ["tabs", "order", "boardRow", "archived", "closeArchives", "pinnedClosable"],
-      notifications: ["notices", "noticeTypes", "dockCount", "finishedSeen"],
+      sidebar: ["tabs", "order", "boardRow", "archived", "closeArchives", "pinnedClosable", "footMemory", "footCpu", "footFps"],
+      notifications: ["notices", "noticeTypes", "noticeWhileOpen", "dockCount", "finishedSeen", "noticeAppClosed"],
       agents: [
         "providers", "defaultProvider", "defaultModel", "effort", "fast", "subagentModel",
         "runtime", "checkpoints", "keepAwake", "commandLimit", "readable", "mediaCleanup",
@@ -158,6 +158,29 @@ test.describe("the page", () => {
     await page.reload();
     await expect(closes).toHaveAttribute("aria-checked", "false");
     await expect(back).toHaveCount(0);
+  });
+
+  test("SETPAGE-04j: each figure at the foot of the column is put away by its switch, in the picture and in the app, and stays so", async ({ page }) => {
+    await goToApp(page);
+    await openSettings(page, "sidebar");
+    const card = page.getByTestId("identity-block");
+    const picture = page.getByTestId("settings-column-preview").locator("[data-preview-foot]");
+    await expect(picture).toContainText("60 fps");
+    for (const [id, figure, sample] of [["footMemory", "figure-memory", "402 MB"], ["footCpu", "figure-cpu", "5%"], ["footFps", "figure-fps", "60 fps"]] as const) {
+      await expect(card.getByTestId(figure)).toBeVisible({ timeout: 20_000 });
+      const put = saved(page, `"${id}":false`);
+      await page.getByTestId(`settings-${id}`).click();
+      await expect(card.getByTestId(figure)).toHaveCount(0);
+      await expect(picture).not.toContainText(sample);
+      await put;
+    }
+    await expect(card.getByTestId("identity-name")).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId("settings-footFps")).toHaveAttribute("aria-checked", "false");
+    await expect(card.getByTestId("figure-fps")).toHaveCount(0);
+    // The value it was born with is beside its name, one press away.
+    await setting(page, "footFps").getByRole("button").click();
+    await expect(card.getByTestId("figure-fps")).toBeVisible({ timeout: 20_000 });
   });
 
   test("SETPAGE-04c: the number on the Dock, the finished ones and the background command are kept by the server", async ({ page }) => {

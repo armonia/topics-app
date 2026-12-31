@@ -112,12 +112,10 @@ async function permissionRequests(page: import("@playwright/test").Page): Promis
   return page.evaluate(() => JSON.parse(sessionStorage.getItem("e2e.permissionRequests") ?? "[]") as boolean[]);
 }
 
-/** The push controls: the «This device» level of the user menu's Notifications
- *  level, where the Settings page's push card moved. */
+/** The push controls: this device's row of the Notifications page. */
 async function openThisDevicePush(page: import("@playwright/test").Page): Promise<void> {
   const level = await openSettingsFromMenu(page, "notifications");
-  await level.getByTestId("notif-this-device").click();
-  await expect(page.getByTestId("notif-this-device-menu")).toBeVisible({ timeout: 10_000 });
+  await expect(level.getByTestId("push-status")).toBeVisible({ timeout: 10_000 });
 }
 
 /** Is a service worker registered for this page right now? */

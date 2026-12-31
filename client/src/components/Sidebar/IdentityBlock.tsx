@@ -50,6 +50,7 @@ import { chipClass, meRowClass } from './identityChip';
 import { PALLINO_OK } from './chromeSignals';
 import { ProfileMenu, prefetchProfileMenu } from './profileMenuLazy';
 import { useIdentityMenuData, type IdentityMenuData } from '@/hooks/useIdentityMenuData';
+import { useAppFlag } from '@/hooks/useAppSetting';
 import { useUserMenuRequest } from '@/hooks/useUserMenuHost';
 import { useLoadSampler } from '@/hooks/useLoadSampler';
 import { friendChips, firstName } from './friendChips';
@@ -155,6 +156,9 @@ function UserCard({ identity }: { identity: IdentityMenuData }) {
   const tr = useT();
   const locale = useLocale();
   const { session, who } = identity;
+  const footMemory = useAppFlag('footMemory');
+  const footCpu = useAppFlag('footCpu');
+  const footFps = useAppFlag('footFps');
   const [open, setOpen] = useState(false);
   // How many times a door asked for the menu since the person last pressed the
   // card: each one puts the focus on the first row, the menu open or not.
@@ -232,8 +236,8 @@ function UserCard({ identity }: { identity: IdentityMenuData }) {
           data-testid="metrics-total"
           className="ml-auto flex flex-shrink-0 items-center gap-1 text-app-text-secondary tabular-nums"
         >
-          <LoadFigureChips load={load} onMemory={openProcesses} />
-          <FpsFigureChip />
+          <LoadFigureChips load={load} onMemory={openProcesses} memory={footMemory} cpu={footCpu} />
+          {footFps && <FpsFigureChip />}
         </span>
       </button>
 

@@ -163,7 +163,7 @@ test.describe("without the usage hub", () => {
     s.problems = [{ id: "x", type: "nuovo-tipo", severity: "warning", sentence: "Il motore Rust va guardato.", destination: { section: "performance" } }];
     await page.getByTestId("settings-health-recheck").click();
     await page.getByTestId("settings-health-open").click();
-    await expect(page.getByTestId("perf-rust-front")).toBeInViewport();
+    await expect(spot(page, "performance").locator("h2").first()).toBeInViewport();
   });
 
   test("SETPAGE-13h: without the hub the search has no Processes; a link to the jobs opens this page", async ({ page }) => {

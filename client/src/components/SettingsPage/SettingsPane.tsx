@@ -9,7 +9,8 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Bot, ChevronLeft, ChevronRight, LifeBuoy, MonitorSmartphone, Palette, PanelLeft, Plug, Search, ShieldCheck, User } from 'lucide-react';
-import { useMobile } from '../../hooks/useMobile';
+import { useLayoutMobile, useMobile } from '../../hooks/useMobile';
+import { usePhoneSettingsPlace } from '../../state/phoneSettingsPlace';
 import { useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import SETTINGS_IT from '../../lib/i18n-settings-page-it';
@@ -125,6 +126,14 @@ export function SettingsPane() {
     return () => { watch.disconnect(); clearTimeout(timer); };
   }, [setting, arrival]);
 
+  // One title on a phone, the shell's: it says the section, and its arrow comes back here.
+  const shellTitle = useLayoutMobile();
+  const titled = shellTitle && section ? tr(`settingsPage.section.${section}`) : null;
+  useEffect(() => {
+    usePhoneSettingsPlace.setState({ place: titled ? { title: titled, back: () => go(null) } : null });
+    return () => usePhoneSettingsPlace.setState({ place: null });
+  }, [titled, go]);
+
   const asking = usePendingMachineRequests(arrival);
   /** What waits behind a page, said in the index. */
   const waiting = (s: SettingsSection) => s === 'devices' && asking > 0 && (
@@ -185,7 +194,7 @@ export function SettingsPane() {
   if (indexOnly) {
     return (
       <div ref={root} data-testid="settings-pane" data-place="index" className="under-chrome under-chrome-scroll min-h-0 flex-1 overflow-y-auto bg-surface px-4 pb-10 pt-4">
-        <h1 className="mb-3 text-title font-semibold text-app-text">{tr('settingsPage.title')}</h1>
+        <h1 className={shellTitle ? 'sr-only' : 'mb-3 text-title font-semibold text-app-text'}>{tr('settingsPage.title')}</h1>
         {search}
         {results ?? (
           <nav aria-label={tr('settingsPage.index')} className="mt-3 divide-y divide-app-border border-y border-app-border">
@@ -243,8 +252,8 @@ export function SettingsPane() {
               const Body = BODY[s];
               return (
               <section key={s} aria-label={tr(`settingsPage.section.${s}`)} data-testid={`settings-section-${s}`} className="@container mx-auto w-full min-w-0 px-4 pb-16 pt-4 md:px-5 @4xl:px-8 @4xl:pt-5.5">
-                <div className="mb-4 flex items-center gap-1">
-                  {isMobile && (
+                <div className={shellTitle ? 'sr-only' : 'mb-4 flex items-center gap-1'}>
+                  {isMobile && !shellTitle && (
                     <PressArea data-testid="settings-back" aria-label={tr('settingsPage.back')} onClick={() => go(null)} className={`-ml-3 flex h-11 w-11 items-center justify-center rounded-lg text-app-text`}>
                       <ChevronLeft size={20} aria-hidden="true" />
                     </PressArea>

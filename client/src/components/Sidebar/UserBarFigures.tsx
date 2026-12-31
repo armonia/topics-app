@@ -58,15 +58,21 @@ function FigureChip({ figure, testId, icon: Icon, onOpen }: {
 }
 
 /** Memory and CPU of Topics, app and server. `onMemory`: the memory leads to what holds it, and its sentence says so. */
-export function LoadFigureChips({ load, onMemory }: { load: SystemLoad | null; onMemory?: () => void }) {
+export function LoadFigureChips({ load, onMemory, memory: showMemory, cpu: showCpu }: {
+  load: SystemLoad | null;
+  onMemory?: () => void;
+  /** The person can put each figure away («Column and tabs»). */
+  memory: boolean;
+  cpu: boolean;
+}) {
   const tr = useT();
   const held = memoryFigure(load, tr);
   const memory = held && onMemory ? { ...held, label: `${held.label}. ${tr('userBar.memoryOpens')}` } : held;
   const cpu = cpuFigure(load, tr);
   return (
     <>
-      {memory && <FigureChip figure={memory} testId="figure-memory" icon={MemoryStick} onOpen={onMemory} />}
-      {cpu && <FigureChip figure={cpu} testId="figure-cpu" icon={Cpu} />}
+      {showMemory && memory && <FigureChip figure={memory} testId="figure-memory" icon={MemoryStick} onOpen={onMemory} />}
+      {showCpu && cpu && <FigureChip figure={cpu} testId="figure-cpu" icon={Cpu} />}
     </>
   );
 }

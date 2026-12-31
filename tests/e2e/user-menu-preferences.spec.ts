@@ -154,9 +154,8 @@ test.describe("il menu utente: le preferenze sono le pagine delle Impostazioni",
     const level = page.getByTestId("settings-section-notifications");
     await expect(level).toBeVisible({ timeout: 10_000 });
     await expect(level.getByTestId("notif-enabled")).toHaveAttribute("role", "switch");
-    // The push block is two levels: this device always, the others when there are some.
-    await level.getByTestId("notif-this-device").click();
-    await expect(page.getByTestId("notif-this-device-menu").getByTestId("push-status")).toBeVisible({ timeout: 10_000 });
+    // This device always has its row, the others when there are some.
+    await expect(level.getByTestId("push-status")).toBeVisible({ timeout: 10_000 });
 
     // A muted project is listed there and comes back with one gesture.
     const before = await (await request.get("/api/ui-state/settings")).json() as unknown;
@@ -224,7 +223,7 @@ test.describe("i dispositivi si gestiscono dove si vedono", () => {
     await pickInDeviceMenu(phone, "Rinomina");
     await level.getByTestId("device-rename-field").fill("Telefono di Anna");
     await page.keyboard.press("Enter");
-    await expect(level.getByTestId("device-name")).toHaveText("Telefono di Anna", { timeout: 10_000 });
+    await expect(phone.getByTestId("device-name")).toHaveText("Telefono di Anna", { timeout: 10_000 });
     expect(calls).toContainEqual({ method: "PATCH", body: { name: "Telefono di Anna" } });
 
     // A second person: the row gains «whose is it», which moves the device.
