@@ -151,16 +151,15 @@ test.describe("sidebar: one shape, one motion", () => {
     expectOneMotion(await sampleFrames(follow, () => arrow(page, TOP).click(), { late: rows }), keys);
   });
 
-  test("a project in front folds to the chat it shows, in the same one motion", async ({ page }) => {
+  test("a project in front folds to its header alone, in the same one motion", async ({ page }) => {
     await openColumn(page);
     await page.locator(SIDEBAR).getByTestId(`project-toggle-${TOP}`).click();
     await waitForLayoutSettled(page, SIDEBAR);
     const follow = { box: { target: shell(page, TOP), read: "height" }, last: { target: chat(page, LAST), read: "top" }, arrow: { target: arrow(page, TOP).locator("[data-fold-arrow]"), read: "turn" } } as const;
     expectOneMotion(await sampleFrames(follow, () => arrow(page, TOP).click()), Object.keys(follow));
-    await expect(shell(page, TOP).locator(".project-front .row-card")).toHaveCount(1);
+    await expect(shell(page, TOP).locator(".row-card")).toHaveCount(1);
     await waitForLayoutSettled(page, SIDEBAR);
     expectOneMotion(await sampleFrames(follow, () => arrow(page, TOP).click()), Object.keys(follow));
-    await expect(shell(page, TOP).locator(".project-front")).toHaveCount(0);
   });
 
   test("the project's board chip keeps one shape while the project folds and opens", async ({ page, request }) => {
@@ -424,7 +423,7 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
     await setOpen(page, TOP, false);
     await setOpen(page, LOWER, false);
     await waitForLayoutSettled(page, SIDEBAR);
-    await expectEvenRhythm(page.locator(`${SIDEBAR} [data-testid="sidebar-timeline"] .row-card`), COLUMN_GAP, "closed projects, their chat in front, a lone chat");
+    await expectEvenRhythm(page.locator(`${SIDEBAR} [data-testid="sidebar-timeline"] .row-card`), COLUMN_GAP, "closed projects, a lone chat");
   });
 
   test("header and foot float over the rows, and nobody can tell until one is under them", async ({ page }) => {

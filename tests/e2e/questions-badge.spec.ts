@@ -283,8 +283,8 @@ test("a stopped agent says what it asks, and the closed project says the sum", a
   await expectAsked(header, 2);
   const left = await nameAt();
   await page.getByTestId(`project-chevron-${PROJECT}`).click();
-  // The chat in front stays in sight under the folded project, and says its own.
-  await expect(row(page, PINNED)).toBeVisible();
+  // Shut, nothing is left under it, the chat in front included (LAYOUT-50): the project says them all.
+  await expect(row(page, PINNED)).toHaveCount(0);
   await expect(row(page, STOPPED)).toHaveCount(0);
   await expectAsked(header, 2);
   await expect(sign(header)).toHaveAttribute("title", new RegExp(STOPPED));

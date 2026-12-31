@@ -2641,12 +2641,6 @@ input[type="range"]::-webkit-slider-thumb {
 /* «Show more» is a row of the first level: its words on the names' column. */
 .project-rows .archived-more-row { width: auto; margin-inline: calc(var(--row-base) + 16px) var(--row-base-end); padding-inline: var(--row-px, 8px); }
 
-/* FOLDED, the chat in front is a row of the column: as wide as the header, one gap under it, its name on the same
- * column. The shell's own margin is the gap after it. */
-.project-front { --row-base: -16px; --row-base-end: 0px; }
-.project-front .row-card { margin-right: 0; }
-.project-front .row-card { margin-block: var(--row-gap) 0; }
-
 /* A fold is a grid, and a grid's own column grows to its widest row: a long name pushed every row past the card. */
 [data-sidebar] [data-disclosure] { grid-template-columns: minmax(0, 1fr); }
 

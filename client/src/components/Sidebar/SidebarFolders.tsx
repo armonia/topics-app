@@ -57,6 +57,7 @@ interface Props {
   nodes: FolderNode[];
   renderRow: (item: SidebarItem) => ReactNode;
   countsOf: (items: SidebarItem[]) => FolderCounts;
+  holdsFront: (items: SidebarItem[]) => boolean;
   /** A search is on: every folder that matched is drawn open. */
   searching: boolean;
   /** The pinned keys; a folder's pin is a shortcut to it. */
@@ -73,7 +74,7 @@ export function SidebarFolders({ nodes, ...rest }: Props) {
   );
 }
 
-function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin }: Omit<Props, 'nodes'> & { node: FolderNode }) {
+function FolderBlock({ node, renderRow, countsOf, holdsFront, searching, pinned, onTogglePin }: Omit<Props, 'nodes'> & { node: FolderNode }) {
   const tr = useT();
   const confirm = useConfirm();
   const { setOpen, edit, remove } = useFolderActions();
@@ -85,6 +86,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
   const Shell = node.depth > 1 ? NestedFolderShell : ProjectShell;
   const pinKey = folderPinKey(folder.id);
   const counts = countsOf(node.items);
+  const front = !open && holdsFront(node.items);
   const { first } = useAsked(counts.chats);
   const { working: atWork, wanting } = counts.totals;
   const most = wantingState(wanting);
@@ -117,7 +119,8 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
           {...press.handlers}
           data-pressing={press.pressed || undefined}
           data-attention={counts.tier ?? undefined}
-          className={`group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_HEAD} ${ROW_PX} select-none ${sidebarRowCard({ inline: true })}`}
+          data-front={front || undefined}
+          className={`group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_HEAD} ${ROW_PX} select-none ${sidebarRowCard({ focused: front, inline: true })}`}
         >
           <DisclosureRowButton
             testId={`folder-chevron-${folder.name}`}
@@ -161,7 +164,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
           {() => (
             <div data-sidebar-folder-body="" className="flex flex-col">
               {node.entries.map((entry) => ('folder' in entry ? (
-                <FolderBlock key={entry.folder.folder.id} node={entry.folder} renderRow={renderRow} countsOf={countsOf} searching={searching} pinned={pinned} onTogglePin={onTogglePin} />
+                <FolderBlock key={entry.folder.folder.id} node={entry.folder} renderRow={renderRow} countsOf={countsOf} holdsFront={holdsFront} searching={searching} pinned={pinned} onTogglePin={onTogglePin} />
               ) : (
                 <div key={entry.item.id} data-folder-entry={entry.item.id} data-folder-id={folder.id} className="flex flex-col">
                   {entry.item.type === 'project' ? renderRow(entry.item) : <FolderRowShell>{renderRow(entry.item)}</FolderRowShell>}
