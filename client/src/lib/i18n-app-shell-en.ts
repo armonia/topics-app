@@ -65,6 +65,7 @@ const APP_SHELL_EN = {
   'app.primaryHold.waiting': 'This computer is waiting for the nodes to confirm it is still the primary: until they answer, or are taken as off after a minute, it does not write.',
   'app.primaryHold.missing': 'Missing: {names}.',
   'app.primaryHold.unconfirmed': 'This computer writes again, but {names} did not answer. If it took over meanwhile, what you write here will be set aside.',
+  'app.primaryHold.stopped': 'This computer takes {name} for the primary, and nobody ordered the move: cards, wakes and scheduled jobs do not start here. Check «Nodo principale» in the Topics menu.',
   'app.primaryHold.writeAnyway': 'Write anyway',
   'app.primaryHold.confirmTitle': 'Write anyway?',
   'app.primaryHold.confirmBody': 'If another node took over while this one was off, what is written here will be lost.',
