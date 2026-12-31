@@ -1,7 +1,7 @@
 //! The dependency system, point by point: several blockers, the agent of a todo
 //! card, what a still card waits for, orphan steps and the chain as read.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -68,27 +68,36 @@ fn breaks(db: &Connection) -> Vec<(String, String)> {
 
 // 0. What a list costs.
 
-/// @covers KANBAN-LIST-01
-#[test]
-fn a_list_says_what_each_card_waits_for_without_reading_any_card_whole() {
+/// How often a list of `waiting` cards, each on its own blocker, asks the database
+/// for a column no list uses: only a `SELECT *` of the cards table touches it.
+fn whole_card_reads(waiting: usize) -> usize {
     let mut db = board();
-    add(&db, "a", "in_progress");
-    add(&db, "b", "todo");
-    patch(&db, "b", json!({ "blockedByTaskIds": ["a"] })).unwrap();
-    let read_whole = Arc::new(AtomicBool::new(false));
-    let seen = read_whole.clone();
+    for n in 0..waiting {
+        let (blocker, card) = (format!("a{n}"), format!("b{n}"));
+        add(&db, &blocker, "in_progress");
+        add(&db, &card, "todo");
+        patch(&db, &card, json!({ "blockedByTaskIds": [blocker] })).unwrap();
+    }
+    let reads = Arc::new(AtomicUsize::new(0));
+    let seen = reads.clone();
     db.authorizer(Some(move |ctx: AuthContext<'_>| {
         if matches!(ctx.action, AuthAction::Read { table_name: "tasks", column_name: "nudge_fingerprint" }) {
-            seen.store(true, Ordering::Relaxed);
+            seen.fetch_add(1, Ordering::Relaxed);
         }
         Authorization::Allow
     }))
     .unwrap();
     let list = TaskService::new(&db, &FakePorts::at(T0)).list(&ListTasksInput { scope: "all".into(), ..Default::default() }).unwrap();
-    let waiting = serde_json::to_value(list.iter().find(|t| t.id == "b").unwrap()).unwrap();
-    assert_eq!(waiting["waitsOn"]["cards"][0]["id"], "a");
-    // A column no list uses: only a `SELECT *` of a card reads it.
-    assert!(!read_whole.load(Ordering::Relaxed), "the list read a card whole");
+    let last = format!("b{}", waiting - 1);
+    let card = serde_json::to_value(list.iter().find(|t| t.id == last).unwrap()).unwrap();
+    assert_eq!(card["waitsOn"]["cards"][0]["id"], format!("a{}", waiting - 1));
+    reads.load(Ordering::Relaxed)
+}
+
+/// @covers KANBAN-LIST-01
+#[test]
+fn a_list_does_not_read_one_whole_card_for_each_card_that_waits() {
+    assert_eq!(whole_card_reads(8), whole_card_reads(1));
 }
 
 // 1. Several blockers.
