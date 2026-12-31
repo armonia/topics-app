@@ -15,8 +15,8 @@ l'orario o l'ultima pillola: quella SHALL spegnersi finché il cerchio c'è, e t
 comandi (un turno da fermare) si spengono le ultime due. Una cartella non ha comandi e le sue pillole restano. Ciò che
 quella pillola apre SHALL essere anche nel menu della riga: la board di un progetto è la voce «Board di …». Il «+» di un
 progetto aperto SHALL comparire subito prima delle pillole, e la fine del nome che ci arriva sotto SHALL sfumare. Dalla
-tastiera i comandi SHALL comparire allo stesso modo; se il fuoco è su una pillola, quella SHALL restare in vista e il
-cerchio aspettare. Il fuoco lasciato da un clic NON SHALL tenerli accesi.
+tastiera i comandi SHALL comparire allo stesso modo; se il fuoco è su una pillola, quella SHALL restare in vista, il
+cerchio aspettare, e Invio SHALL aprire ciò che la pillola apre, non la riga. Il fuoco lasciato da un clic NON SHALL tenerli accesi.
 
 Un'età SHALL scriversi con lo spazio («5 min», «3 h»), da una funzione sola (`ageText`).
 

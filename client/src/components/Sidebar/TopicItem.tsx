@@ -408,7 +408,8 @@ export const TopicItem = memo(function TopicItem({
       data-tab-state={tab}
       {...{ [ROW_EXIT_ATTR]: topicRowExitKey(topic.id) }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        // On the row itself: a button of its own (its arrow, a pill, its circle) answers its own press.
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
           e.preventDefault();
           onClick(e as unknown as React.MouseEvent);
         }
