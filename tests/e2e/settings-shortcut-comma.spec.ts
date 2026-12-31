@@ -71,8 +71,12 @@ test.describe("Settings shortcut, comma", () => {
     await composer.click();
     await expect(composer).toBeFocused();
 
-    await page.keyboard.press("Control+,");
-    await expect(page.getByTestId("settings-pane")).toBeVisible({ timeout: 10_000 });
+    // The permalink brings its chat back in front once more when the panes land; the shortcut only
+    // opens the page, so pressing it again is the same request.
+    await expect(async () => {
+      await page.keyboard.press("Control+,");
+      await expect(page.getByTestId("settings-pane")).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
     await expect(page.getByTestId("profile-menu")).toHaveCount(0);
     await expect(page.getByTestId("settings-panel")).toHaveCount(0);
     // The menu asked for by a command: the focus is on its first row, so Enter

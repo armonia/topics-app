@@ -96,12 +96,15 @@ test.describe.serial("Terminali vivi", () => {
     await closeProfileMenu(page);
 
     const again = await openSettingsFromMenu(page, "view");
+    // The choice reaches the server a second later, and the next test reads it on another device.
+    const kept = page.waitForResponse((r) => r.url().includes("/api/ui-state/settings") && r.request().method() === "PUT" && (r.request().postData() ?? "").includes('"showLiveTerminals":true'));
     await again.getByTestId("settings-liveTerminals").click();
     await expect(again.getByTestId("settings-liveTerminals")).toHaveAttribute("aria-checked", "true");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await openSystemLevel(page);
     await expect(branch).toBeVisible();
+    await kept;
   });
 
   test("LIVETERM-04: on the phone the branch is in the Topics menu, under System", async ({ browser, request }) => {
