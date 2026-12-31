@@ -67,6 +67,6 @@ export function visibleCases(state: DemoState, persona: Persona, org?: OrgKey): 
 }
 
 /** What waits for a person to confirm: the queue of «Da fare». (allow-italian: quotes the Italian interface) */
-export function queueFor(state: DemoState, persona: Persona, org: OrgKey = 'nocera'): LiveCase[] {
+export function queueFor(state: DemoState, persona: Persona, org: OrgKey = 'pontesempio'): LiveCase[] {
   return visibleCases(state, persona, org).filter((c) => c.status === 'da-confermare');
 }

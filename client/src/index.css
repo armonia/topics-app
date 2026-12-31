@@ -2697,6 +2697,8 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
  * (`rowFill.test.ts`). `--fill-chip` darkens under white and under black alike: a lighter plate took white below it. */
 .row-card:has(> .row-end[data-fill]), [data-tile-fill] {
   --text-secondary: var(--fill-soft); --text-tertiary: var(--fill-soft); --text-muted: var(--fill-soft); --text-hover: var(--text);
+  /* The ground of a chip follows too: the theme's own stayed dark under the dark ink of amber, and a chip read as a black bar. */
+  --bg-hover: var(--fill-chip);
   background-color: var(--fill); color: var(--text);
 }
 .row-card:has(> .row-end[data-fill="needs-you"]), [data-tile-fill="needs-you"] {
@@ -4082,6 +4084,19 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
 .anims-paused *::before,
 .anims-paused *::after {
   animation-play-state: paused !important;
+}
+/* Nobody can see one pixel of the window, but WebKit counts it as visible
+ * because an agent holds a background page (IDLE-08): paint nothing. Layout,
+ * rects, scroll positions and the DOM stay, so nothing has to be rebuilt on the
+ * way back. `visibility` and not `display` or `content-visibility`, which move
+ * what the native panes and the virtual lists measure. The focused element is
+ * left visible: hiding it would blur it. */
+.window-unseen body,
+.window-unseen body *:not(:focus) {
+  visibility: hidden !important;
+}
+.window-unseen body *:focus {
+  visibility: visible !important;
 }
 /* The same for a looping animation whose element is off screen: scrolled out of
  * a list, a board column out to the side. `lib/pauseOffScreen.ts` sets the

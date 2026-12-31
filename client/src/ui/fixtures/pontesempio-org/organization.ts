@@ -7,7 +7,7 @@
  * Each fact keeps a source, so the screen can show where it would come from.
  *
  * The comuni are not here: they are the table «Comuni del comprensorio» of allow-italian: quotes the words on screen
- * «Dati» (`data.ts`, `NOCERA_TOWNS`), so the two pages count the same list.
+ * «Dati» (`data.ts`, `PONTESEMPIO_TOWNS`), so the two pages count the same list.
  * Same shape as `../orbit-org/organization.ts`.
  */
 import type { OrbitFact, SourceLink } from '../orbit-org/organization';
@@ -19,7 +19,7 @@ const BOOK: Omit<SourceLink, 'quote'> = {
 const HOME: Omit<SourceLink, 'quote'> = { label: 'pontesempio.example', url: 'https://www.pontesempio.example' };
 
 /** Who the Consorzio is: name, nature, law, seat, certified mail, phone, tax code, territory. */
-export const NOCERA_IDENTITY: OrbitFact[] = [
+export const PONTESEMPIO_IDENTITY: OrbitFact[] = [
   { id: 'name', label: 'Denominazione', value: 'Consorzio di Bonifica di Pontesempio', source: { ...BOOK, quote: 'l’ente si chiama oggi “Consorzio di Bonifica di Pontesempio”' } }, // allow-italian: fixture data, shown as written
   { id: 'founded', label: 'Costituzione', value: "12 marzo 1956, con DPR, come Consorzio di Bonifica dell'Agro di Pontesempio", source: { ...BOOK, quote: 'ente di diritto pubblico nato con DPR del 12 marzo 1956' } }, // allow-italian: fixture data, shown as written
   { id: 'nature', label: 'Natura giuridica', value: 'Ente pubblico economico a carattere associativo (L.R. Valdesempio 1 del 10 febbraio 2020, art. 9, comma 3)', source: { ...BOOK, quote: 'i Consorzi sono enti pubblici economici di natura associativa (art.9, comma 3)' } }, // allow-italian: fixture data, shown as written
@@ -33,20 +33,20 @@ export const NOCERA_IDENTITY: OrbitFact[] = [
 ];
 
 /** The example publishes no certification: the list stays empty on purpose. */
-export interface NoceraCertification {
+export interface PontesempioCertification {
   id: string;
   name: string;
   what: string;
   expires?: string;
 }
 
-export const NOCERA_CERTIFICATIONS: NoceraCertification[] = [];
+export const PONTESEMPIO_CERTIFICATIONS: PontesempioCertification[] = [];
 
 /** Where the empty list comes from: the example home page names none. */
-export const NOCERA_CERTIFICATIONS_SOURCE: SourceLink = { ...HOME, quote: '' };
+export const PONTESEMPIO_CERTIFICATIONS_SOURCE: SourceLink = { ...HOME, quote: '' };
 
 /** A figure of the Consorzio with its example source. */
-export interface NoceraNumber {
+export interface PontesempioNumber {
   id: string;
   label: string;
   value: string;
@@ -54,7 +54,7 @@ export interface NoceraNumber {
 }
 
 /** The figures «Organizzazione» prints, with invented values. */
-export const NOCERA_NUMBERS: NoceraNumber[] = [
+export const PONTESEMPIO_NUMBERS: PontesempioNumber[] = [
   { id: 'area', label: 'ettari di comprensorio', value: '37.260', source: { ...BOOK, quote: 'Il comprensorio in cui il Consorzio opera misura 37.260 ettari.' } }, // allow-italian: fixture data, shown as written
   { id: 'network', label: 'km di rete idraulica', value: '520', source: { ...BOOK, quote: 'la rete idraulica è di circa 520 km' } }, // allow-italian: fixture data, shown as written
   { id: 'basins', label: 'vasche assorbenti e laminanti', value: '18', source: { ...BOOK, quote: 'Sono in esercizio 18 vasche' } }, // allow-italian: fixture data, shown as written
@@ -65,7 +65,7 @@ export const NOCERA_NUMBERS: NoceraNumber[] = [
 ];
 
 /** The generic source of the figures, for the screens that print one link under all of them. */
-export const NOCERA_NUMBERS_SOURCE: SourceLink = { ...BOOK, quote: 'Il comprensorio in cui il Consorzio opera misura 37.260 ettari.' }; // allow-italian: fixture data, shown as written
+export const PONTESEMPIO_NUMBERS_SOURCE: SourceLink = { ...BOOK, quote: 'Il comprensorio in cui il Consorzio opera misura 37.260 ettari.' }; // allow-italian: fixture data, shown as written
 
 /** The towns and the table that lists them. */
-export const NOCERA_SERVED_SOURCE: SourceLink = { ...BOOK, quote: 'COMUNI DEL COMPRENSORIO ALTO' }; // allow-italian: fixture data, shown as written
+export const PONTESEMPIO_SERVED_SOURCE: SourceLink = { ...BOOK, quote: 'COMUNI DEL COMPRENSORIO ALTO' }; // allow-italian: fixture data, shown as written

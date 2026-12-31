@@ -25,9 +25,9 @@ const person = (id: string): OpsFlowStep['actor'] => ({ kind: 'person', id });
 const program = (name: string): OpsFlowStep['actor'] => ({ kind: 'program', name });
 const step = (id: string, stage: StageId, actor: OpsFlowStep['actor'], title: string): OpsFlowStep => ({ id, title, actor, stage });
 
-export const NOCERA_OPS_FLOWS: OpsFlow[] = [
+export const PONTESEMPIO_OPS_FLOWS: OpsFlow[] = [
   {
-    id: 'nocera-pec', name: 'PEC da protocollare', outcome: 'PEC protocollata e assegnata al team', area: 'protocollo', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-pec', name: 'PEC da protocollare', outcome: 'PEC protocollata e assegnata al team', area: 'protocollo', // allow-italian: fixture data, shown as written
     source: 'PEC sulla casella protocollo, da PEC il gestore', agent: 'ag-pec', stuckAfterHours: 24, // allow-italian: fixture data, shown as written
     trigger: 'arriva una PEC sulla casella protocollo', status: 'attivo', version: 4, perMonth: 1204, // allow-italian: fixture data, shown as written
     programs: ['PEC il gestore', 'CatastoPro', 'ContaPro'],
@@ -43,7 +43,7 @@ export const NOCERA_OPS_FLOWS: OpsFlow[] = [
     ],
   },
   {
-    id: 'nocera-fatture', name: 'Fattura passiva', outcome: 'pagamento', area: 'ragioneria', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-fatture', name: 'Fattura passiva', outcome: 'pagamento', area: 'ragioneria', // allow-italian: fixture data, shown as written
     source: 'fatture elettroniche dei fornitori, dallo SdI', agent: 'ag-fatture', stuckAfterHours: 48, // allow-italian: fixture data, shown as written
     trigger: 'arriva una fattura dallo SdI', status: 'attivo', version: 2, perMonth: 204, // allow-italian: fixture data, shown as written
     programs: ['PersonalePro'],
@@ -58,7 +58,7 @@ export const NOCERA_OPS_FLOWS: OpsFlow[] = [
     ],
   },
   {
-    id: 'nocera-irrigazione', name: 'Turno irriguo', outcome: 'turno assegnato', area: 'irrigazione', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-irrigazione', name: 'Turno irriguo', outcome: 'turno assegnato', area: 'irrigazione', // allow-italian: fixture data, shown as written
     source: 'richieste dal modulo sul sito dell\'ente', agent: 'ag-irrigazione', stuckAfterHours: 24, // allow-italian: fixture data, shown as written
     trigger: 'arriva una richiesta di turno dal modulo sul sito', status: 'attivo', version: 1, perMonth: 388, // allow-italian: fixture data, shown as written
     programs: ['CatastoPro'],
@@ -73,7 +73,7 @@ export const NOCERA_OPS_FLOWS: OpsFlow[] = [
     ],
   },
   {
-    id: 'nocera-segnalazioni', name: 'Segnalazione dal territorio', outcome: 'intervento', area: 'tecnica', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-segnalazioni', name: 'Segnalazione dal territorio', outcome: 'intervento', area: 'tecnica', // allow-italian: fixture data, shown as written
     source: 'WhatsApp, telefono e mail di cittadini e comuni', agent: 'ag-segnalazioni', stuckAfterHours: 12, // allow-italian: fixture data, shown as written
     trigger: 'arriva una segnalazione (WhatsApp, telefono, mail)', status: 'attivo', version: 1, perMonth: 64, // allow-italian: fixture data, shown as written
     programs: ['MappePro'],
@@ -88,7 +88,7 @@ export const NOCERA_OPS_FLOWS: OpsFlow[] = [
     ],
   },
   {
-    id: 'nocera-concessioni', name: 'Concessione idraulica', outcome: 'concessione o autorizzazione', area: 'tecnica', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-concessioni', name: 'Concessione idraulica', outcome: 'concessione o autorizzazione', area: 'tecnica', // allow-italian: fixture data, shown as written
     source: 'richieste di attraversamento o scarico in un canale consortile', agent: 'ag-concessioni', stuckAfterHours: 72, // allow-italian: fixture data, shown as written
     trigger: 'arriva una richiesta di attraversamento o scarico', status: 'collaudo', version: 1, perMonth: 10, // allow-italian: fixture data, shown as written
     programs: ['PEC il gestore', 'CatastoPro', 'MappePro', 'DisegnoPro', 'ContaPro'],
@@ -104,7 +104,7 @@ export const NOCERA_OPS_FLOWS: OpsFlow[] = [
     ],
   },
   {
-    id: 'nocera-polizia', name: 'Polizia idraulica', outcome: 'verbale notificato', area: 'polizia', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-polizia', name: 'Polizia idraulica', outcome: 'verbale notificato', area: 'polizia', // allow-italian: fixture data, shown as written
     source: "verbali dell'ufficiale idraulico e del sorvegliante", agent: 'ag-polizia', stuckAfterHours: 72, // allow-italian: fixture data, shown as written
     trigger: "arriva il verbale dell'ufficiale idraulico", status: 'collaudo', version: 1, perMonth: 6, // allow-italian: fixture data, shown as written
     programs: ['MappePro', 'ContaPro', 'SEND'],
@@ -120,7 +120,7 @@ export const NOCERA_OPS_FLOWS: OpsFlow[] = [
     ],
   },
   {
-    id: 'nocera-contributi', name: 'Istanza di sgravio', outcome: 'sgravio, rimborso o diniego', area: 'catasto', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-contributi', name: 'Istanza di sgravio', outcome: 'sgravio, rimborso o diniego', area: 'catasto', // allow-italian: fixture data, shown as written
     source: 'istanze di sgravio o rimborso dei contributi consortili', agent: 'ag-contributi', stuckAfterHours: 72, // allow-italian: fixture data, shown as written
     trigger: "arriva un'istanza di sgravio o di rimborso", status: 'collaudo', version: 1, perMonth: 38, // allow-italian: fixture data, shown as written
     programs: ['CatastoPro', 'Microsoft 365', 'SEND', 'PersonalePro'],
@@ -135,7 +135,7 @@ export const NOCERA_OPS_FLOWS: OpsFlow[] = [
     ],
   },
   {
-    id: 'nocera-personale', name: 'Scadenza del personale', outcome: 'rinnovo, proroga o chiusura', area: 'personale', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-personale', name: 'Scadenza del personale', outcome: 'rinnovo, proroga o chiusura', area: 'personale', // allow-italian: fixture data, shown as written
     source: 'contratti a termine, visite mediche e certificati da PaghePro', agent: 'ag-personale', stuckAfterHours: 24, // allow-italian: fixture data, shown as written
     trigger: 'ogni giorno alle 7', status: 'attivo', version: 1, perMonth: 105, // allow-italian: fixture data, shown as written
     programs: ['PaghePro', 'Microsoft 365'],
@@ -149,7 +149,7 @@ export const NOCERA_OPS_FLOWS: OpsFlow[] = [
     ],
   },
   {
-    id: 'nocera-contratti', name: 'Contratti, gare e incarichi', outcome: 'determina e scadenze', area: 'legale', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-contratti', name: 'Contratti, gare e incarichi', outcome: 'determina e scadenze', area: 'legale', // allow-italian: fixture data, shown as written
     source: 'capitolati, bandi, accordi quadro e richieste di incarico a un legale', agent: 'ag-contratti', stuckAfterHours: 72, // allow-italian: fixture data, shown as written
     trigger: "si apre una gara, un accordo quadro o un incarico", status: 'attivo', version: 1, perMonth: 9, // allow-italian: fixture data, shown as written
     programs: ['GarePro', 'LegalePro', 'Microsoft 365', 'ContaPro'],
@@ -184,9 +184,9 @@ const lanePath = (id: string, keep: string[], extra: Partial<FlowSplitLane> = {}
   return { ...path, expanded: true, meta: path.meta.replace(/ · \d+ passi/, '').replace(/ al mese(?!, stima)/, ' al mese, stima'), steps: path.steps?.filter((s) => keep.includes(s.id)) ?? [], ...extra }; // allow-italian: matches the fixture's own words
 };
 
-export const NOCERA_SPLITS: FlowSplitDef[] = [
+export const PONTESEMPIO_SPLITS: FlowSplitDef[] = [
   {
-    flow: 'nocera-pec', step: 's3', by: 'tipo di PEC', agent: 'ag-pec', // allow-italian: fixture data, shown as written
+    flow: 'pontesempio-pec', step: 's3', by: 'tipo di PEC', agent: 'ag-pec', // allow-italian: fixture data, shown as written
     lanes: [
       lanePath('pA', ['a', 'b'], { at: 'b' }),
       lanePath('pB', ['b1', 'b2'], { at: 'b2' }),

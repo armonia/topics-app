@@ -129,22 +129,33 @@ impl CardsService {
         self.view(db, &id)
     }
 
+    /// `input.byAgent`: the change is not the person's. What an approved card
+    /// creates, and when, is what they approved (PERSON-SIG-16): such a change is
+    /// saved, the card goes off and waits for them, and `approvalRemoved` says so.
     pub fn update(&self, db: &Connection, id: &str, project_id: &str, input: &Value) -> Outcome<Value> {
         let current = self.live(db, id, project_id)?;
         let value = self.validate(project_id, input)?;
+        let same = |stored: &str, asked: &str| serde_json::from_str::<Value>(stored).ok() == serde_json::from_str::<Value>(asked).ok();
+        let changed = !same(&current.schedule_json, &value.schedule_json) || !same(&current.action_json, &value.action_json);
+        let revoke = changed && current.awaiting_owner == 0 && input["byAgent"] == json!(true);
         let stamp = iso(self.host.now_ms())?;
-        let on = input["enabled"] == json!(true);
+        let on = !revoke && input["enabled"] == json!(true);
         // An edit that says nothing about `enabled` never switches the recurrence on.
         let enabled = match input.get("enabled") {
-            None => current.enabled,
-            Some(_) => i64::from(on),
+            None if !revoke => current.enabled,
+            _ => i64::from(on),
         };
+        let awaiting_owner = if revoke { 1 } else if on { 0 } else { current.awaiting_owner };
         store::run(
             db,
             "UPDATE scheduled_jobs SET name=?, schedule_json=?, action_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=? AND project_id=?",
-            params![js_head(&value.text, 120), value.schedule_json, value.action_json, enabled, if on { 0 } else { current.awaiting_owner }, iso(value.next)?, value.next_zone, stamp, id, project_id],
+            params![js_head(&value.text, 120), value.schedule_json, value.action_json, enabled, awaiting_owner, iso(value.next)?, value.next_zone, stamp, id, project_id],
         )?;
-        self.view(db, id)
+        let mut card = self.view(db, id)?;
+        if revoke {
+            card["approvalRemoved"] = json!(true);
+        }
+        Ok(card)
     }
 
     pub fn set_enabled(&self, db: &Connection, id: &str, project_id: &str, enabled: bool) -> Outcome<Value> {

@@ -208,7 +208,7 @@ export function squadScreen(_p: Record<string, string>, ctx: ScreenCtx): ReactNo
 export const SQUAD_SCREEN: ScreenDef = {
   id: 't01',
   path: '/impostazioni/squadra',
-  org: 'nocera',
+  org: 'pontesempio',
   nav: 'settings',
   needs: 'view:settings',
   samples: [P.settings('squadra')],

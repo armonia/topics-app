@@ -119,7 +119,7 @@ function addedCaseRow(a: AddedRow, persona: Persona): EngineRow {
 
 /** Rows of a table of the preview, for the person who looks. */
 export function buildRows(table: string, state: DemoState, persona: Persona, added: AddedRow[], read: string[], decisions: QuarantineDecisions): EngineRow[] {
-  const cases = visibleCases(state, persona, 'nocera');
+  const cases = visibleCases(state, persona, 'pontesempio');
   const kinds = TABLE_KINDS[table];
   if (isCaseTable(table)) {
     const rows = cases.filter((c) => !kinds || kinds.includes(c.kind)).map((c) => caseRow(c, table, read));

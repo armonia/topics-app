@@ -30,7 +30,7 @@ interface ComplianceState {
 }
 
 const GROUP_ORDER: StandardGroup[] = ['documents', 'sector', 'personal', 'data'];
-const SCOPES: ComplianceScope[] = ['nocera', 'orbit', 'topics'];
+const SCOPES: ComplianceScope[] = ['pontesempio', 'orbit', 'topics'];
 const OPEN_STATUSES: StandardStatus[] = ['in-progress', 'partial', 'to-certify', 'to-request'];
 
 type GeneralId = 'gdpr' | 'iso27001' | 'acn' | 'nis2' | 'iso25012' | 'iso8000' | 'aiact' | 'iso42001' | 'wcag';
@@ -40,7 +40,7 @@ export function CompliancePage({ ctx }: { ctx: ScreenCtx }) {
   const k = c.compliance;
   const gate = adminGate(ctx);
   const [st, setSt] = ctx.slice<ComplianceState>('compliance', { checks: {}, receipt: null });
-  const [scope, setScope] = ctx.ui<ComplianceScope>('conformita.scope', 'nocera');
+  const [scope, setScope] = ctx.ui<ComplianceScope>('conformita.scope', 'pontesempio');
   const [query, setQuery] = ctx.ui<string>('conformita.q', '');
   const [statusFilter, setStatusFilter] = ctx.ui<'all' | StandardStatus>('conformita.status', 'all');
   const [openId, setOpenId] = ctx.ui<StandardId | null>('conformita.open', null);

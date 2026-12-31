@@ -40,7 +40,7 @@ const VAT_NOTE = 'Esigibilità IVA: S (scissione dei pagamenti), art. 17-ter DPR
 
 /* ---------- columns ---------- */
 
-export const NOCERA_STAGES: Stage[] = [
+export const PONTESEMPIO_STAGES: Stage[] = [
   { id: 'arrivo', label: 'In arrivo', hint: "L'agente lo legge e lo prepara" }, // allow-italian: fixture data, shown as written
   { id: 'lavorazione', label: 'In lavorazione', hint: 'Ci lavora un agente o una persona' }, // allow-italian: fixture data, shown as written
   { id: 'verifica', label: 'Da verificare', hint: "Una persona verifica ciò che l'agente ha letto e proposto" }, // allow-italian: fixture data, shown as written
@@ -52,7 +52,7 @@ export const NOCERA_STAGES: Stage[] = [
 
 const PEC: OrbitCard[] = [
   {
-    id: 'PEC-2423', flow: 'nocera-pec', step: 's1', // allow-italian: fixture data, shown as written
+    id: 'PEC-2423', flow: 'pontesempio-pec', step: 's1', // allow-italian: fixture data, shown as written
     title: 'Richiesta di spurgo del Canale Rio Ginestra', // allow-italian: fixture data, shown as written
     detail: 'San Fittizio · PEC del Comune · tratto lungo la strada comunale', place: 'San Fittizio', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:02'), 'agent:ag-pec')], // allow-italian: fixture data, shown as written
@@ -77,7 +77,7 @@ const PEC: OrbitCard[] = [
     proposal: 'Tipo: richiesta di intervento di un Comune; team Tecnico e manutenzione, che la apre come segnalazione dal territorio.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'PEC-2422', flow: 'nocera-pec', step: 's3', lane: 'pB', // allow-italian: fixture data, shown as written
+    id: 'PEC-2422', flow: 'pontesempio-pec', step: 's3', lane: 'pB', // allow-italian: fixture data, shown as written
     title: "Contestazione dell'avviso 2026 per un capannone demolito", // allow-italian: fixture data, shown as written
     detail: 'Scalandra · avviso 2026/0071120/01 · 486,50 euro', place: 'Scalandra', // allow-italian: fixture data, shown as written
     history: [
@@ -88,7 +88,7 @@ const PEC: OrbitCard[] = [
     reviewer: 'cn-protocollo', due: '2026-12-07', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC di una società di Scalandra', 'mail', 'PEC della società', at('11-06', '09:20'), [ // allow-italian: fixture data, shown as written
-        'Da: impresa.scalandra@pec.esempio.it', // allow-italian: fixture data, shown as written
+        'Da: impresa.scalandra@pec.example.it', // allow-italian: fixture data, shown as written
         PEC_TO,
         "Oggetto: contestazione dell'avviso di pagamento n. 2026/0071120/01 e richiesta di annullamento in autotutela", // allow-italian: fixture data, shown as written
         'Il contributo 2026 di euro 486,50 è riferito a un capannone demolito nel 2024; si allega il certificato di demolizione.', // allow-italian: fixture data, shown as written
@@ -104,7 +104,7 @@ const PEC: OrbitCard[] = [
     proposal: 'Titolario Istanze dei contribuenti, team Catasto e ruoli: la card passa a Istanza di sgravio e la risposta è dovuta entro 07/12 (il 06/12 è domenica).', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'PEC-2421', flow: 'nocera-pec', step: 's2', // allow-italian: fixture data, shown as written
+    id: 'PEC-2421', flow: 'pontesempio-pec', step: 's2', // allow-italian: fixture data, shown as written
     title: 'Regione Valdesempio chiede i dati dei Consorzi per la L.R. 1/2020', // allow-italian: fixture data, shown as written
     detail: 'Regione Valdesempio · nota del 05/11/2026 · risposta entro 20 giorni', place: 'Regione Valdesempio', // allow-italian: fixture data, shown as written
     history: [
@@ -136,7 +136,7 @@ const PEC: OrbitCard[] = [
     proposal: 'Alla Direzione, che firma; ogni team porta il suo dato (rete al Tecnico, personale al Personale) e la risposta parte per PEC entro il 26/11.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'PEC-2418', flow: 'nocera-pec', step: 's6', lane: 'pA', // allow-italian: fixture data, shown as written
+    id: 'PEC-2418', flow: 'pontesempio-pec', step: 's6', lane: 'pA', // allow-italian: fixture data, shown as written
     title: 'Ricorso alla Corte di giustizia tributaria contro un avviso 2025', // allow-italian: fixture data, shown as written
     detail: 'Castel Prova · azienda agricola (esempio) · avviso 2025/0048213/01 · 1.248,00 euro', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
@@ -148,7 +148,7 @@ const PEC: OrbitCard[] = [
     reviewer: 'cn-legale', due: '2027-01-04', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con il ricorso', 'mail', 'PEC dello studio legale', at('11-05', '09:12'), [ // allow-italian: fixture data, shown as written
-        'Da: studio.legale@pec.esempio.it', // allow-italian: fixture data, shown as written
+        'Da: studio.legale@pec.example.it', // allow-italian: fixture data, shown as written
         PEC_TO,
         'Oggetto: Ricorso avverso avviso di pagamento 2025', // allow-italian: fixture data, shown as written
         'Il giorno 05/11/2026 alle ore 09:12:04 il messaggio «Ricorso avverso avviso di pagamento 2025» è stato consegnato nella casella di destinazione', // allow-italian: fixture data, shown as written
@@ -173,7 +173,7 @@ const PEC: OrbitCard[] = [
     proposal: 'Costituirsi entro il 04/01/2027 con le controdeduzioni (art. 23 D.Lgs. 546/1992), rispondendo anche sulla sospensione; Contenzioso, fascicolo Ricorsi 2025.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'PEC-2419', flow: 'nocera-pec', step: 's5', lane: 'pF', // allow-italian: fixture data, shown as written
+    id: 'PEC-2419', flow: 'pontesempio-pec', step: 's5', lane: 'pF', // allow-italian: fixture data, shown as written
     title: 'Accesso civico alle concessioni di due canali', // allow-italian: fixture data, shown as written
     detail: "Pontesempio · associazione (esempio) · Canale delle Noci e Canale Ginepro", place: 'Pontesempio', // allow-italian: fixture data, shown as written
     history: [
@@ -185,7 +185,7 @@ const PEC: OrbitCard[] = [
     reviewer: 'cn-protocollo', due: '2026-12-05', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC dell\'Associazione Esempio APS', 'mail', 'PEC dell\'associazione', at('11-05', '16:20'), [ // allow-italian: fixture data, shown as written
-        'Per conto di: associazione.esempio@pec.esempio.it', // allow-italian: fixture data, shown as written
+        'Per conto di: associazione.esempio@pec.example.it', // allow-italian: fixture data, shown as written
         PEC_TO,
         'Oggetto: POSTA CERTIFICATA: Richiesta di accesso agli atti, concessioni Canale delle Noci e Canale Ginepro', // allow-italian: fixture data, shown as written
         "si trasmette in allegato l'istanza di accesso civico generalizzato dell'Associazione Esempio APS, firmata digitalmente dal legale rappresentante", // allow-italian: fixture data, shown as written
@@ -207,7 +207,7 @@ const PEC: OrbitCard[] = [
     proposal: 'Titolario Accessi agli atti, team Protocollo e segreteria; i dati delle concessioni li fornisce il Tecnico, la risposta entro 05/12.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'PEC-2415', flow: 'nocera-pec', step: 's5', lane: 'pC', // allow-italian: fixture data, shown as written
+    id: 'PEC-2415', flow: 'pontesempio-pec', step: 's5', lane: 'pC', // allow-italian: fixture data, shown as written
     title: 'Conferenza di servizi sul Canale Salice', // allow-italian: fixture data, shown as written
     detail: 'Scalandra · convocazione del Comune · giovedì 12/11 ore 10:30', place: 'Scalandra', // allow-italian: fixture data, shown as written
     history: [
@@ -235,7 +235,7 @@ const PEC: OrbitCard[] = [
     proposal: 'Al Tecnico, che prepara il parere o manda un rappresentante entro giovedì 12/11; il Protocollo conferma il team.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'PEC-2412', flow: 'nocera-pec', step: 's7', lane: 'pA', // allow-italian: fixture data, shown as written
+    id: 'PEC-2412', flow: 'pontesempio-pec', step: 's7', lane: 'pA', // allow-italian: fixture data, shown as written
     title: 'Decreto ingiuntivo del Tribunale di Borgoprova, 18.420 euro', // allow-italian: fixture data, shown as written
     detail: 'Costruzioni Esempio S.r.l. · decreto 1487/2026 · opposizione entro 40 giorni', // allow-italian: fixture data, shown as written
     history: [
@@ -248,7 +248,7 @@ const PEC: OrbitCard[] = [
     reviewer: 'cn-dg', due: '2026-12-14', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con la notifica del decreto', 'mail', "PEC dello studio dell'avvocato", at('11-04', '15:48'), [ // allow-italian: fixture data, shown as written
-        'Da: avvocato.esempio@pec.esempio.it', // allow-italian: fixture data, shown as written
+        'Da: avvocato.esempio@pec.example.it', // allow-italian: fixture data, shown as written
         PEC_TO,
         'Oggetto: notifica del decreto ingiuntivo n. 1487/2026 del Tribunale di Borgoprova', // allow-italian: fixture data, shown as written
         'Il giorno 04/11/2026 alle ore 15:48 il decreto è stato notificato a mezzo PEC ai sensi della L. 53/1994.', // allow-italian: fixture data, shown as written
@@ -269,7 +269,7 @@ const PEC: OrbitCard[] = [
     links: { contract: 'ct-albo-legali' }, // allow-italian: fixture data, shown as written
   },
   {
-    id: 'PEC-2410', flow: 'nocera-pec', step: 's1', // allow-italian: fixture data, shown as written
+    id: 'PEC-2410', flow: 'pontesempio-pec', step: 's1', // allow-italian: fixture data, shown as written
     title: 'Diffida ad adempiere con allegato che non si apre', // allow-italian: fixture data, shown as written
     detail: 'Studio legale (esempio) · diffida con termine 05/11 · firma p7m non leggibile', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('10-30', '17:42'), 'agent:ag-pec')], // allow-italian: fixture data, shown as written
@@ -278,7 +278,7 @@ const PEC: OrbitCard[] = [
     blocked: { reason: "l'allegato firmato non si apre: chiesto il reinvio al mittente il 02/11", since: at('11-02', '09:10') }, // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con la diffida', 'mail', 'PEC dello studio legale', at('10-30', '17:42'), [ // allow-italian: fixture data, shown as written
-        'Da: studio.legale.esempio@pec.esempio.it', // allow-italian: fixture data, shown as written
+        'Da: studio.legale.esempio@pec.example.it', // allow-italian: fixture data, shown as written
         PEC_TO,
         'Oggetto: diffida ad adempiere nei confronti del Consorzio', // allow-italian: fixture data, shown as written
         'Si trasmette in allegato la diffida. Si prega di dare riscontro entro il 05/11/2026.', // allow-italian: fixture data, shown as written
@@ -293,7 +293,7 @@ const PEC: OrbitCard[] = [
     proposal: "Appena arriva il file leggibile: assegnare all'avvocato interno e rispondere; il termine del 05/11 è già passato, va scritto al mittente.", // allow-italian: fixture data, shown as written
   },
   {
-    id: 'PEC-2411', flow: 'nocera-pec', step: 's8', lane: 'pC', // allow-italian: fixture data, shown as written
+    id: 'PEC-2411', flow: 'pontesempio-pec', step: 's8', lane: 'pC', // allow-italian: fixture data, shown as written
     title: 'Certificato di collaudo della Vasca Santa Prova', // allow-italian: fixture data, shown as written
     detail: 'Pontesempio Alta · studio tecnico (esempio) · protocollo 2026/0018302', place: 'Pontesempio Alta', // allow-italian: fixture data, shown as written
     history: [
@@ -306,7 +306,7 @@ const PEC: OrbitCard[] = [
     reviewer: 'cn-protocollo', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con il certificato di collaudo', 'mail', 'PEC dello studio tecnico', at('10-30', '09:14'), [ // allow-italian: fixture data, shown as written
-        'Da: studio.tecnico.esempio@pec.esempio.it', // allow-italian: fixture data, shown as written
+        'Da: studio.tecnico.esempio@pec.example.it', // allow-italian: fixture data, shown as written
         PEC_TO,
         'Oggetto: trasmissione del certificato di collaudo, Vasca Santa Prova', // allow-italian: fixture data, shown as written
         'Si trasmette il certificato di collaudo statico della Vasca Santa Prova, in Comune di Pontesempio Alta.', // allow-italian: fixture data, shown as written
@@ -314,7 +314,7 @@ const PEC: OrbitCard[] = [
     ],
     values: [
       read('Tipo di PEC', 'certificato di collaudo', 'pec', 'certificato di collaudo statico', 96), // allow-italian: fixture data, shown as written
-      read('Mittente', 'studio tecnico (esempio)', 'pec', 'Da: studio.tecnico.esempio@pec.esempio.it', 92), // allow-italian: fixture data, shown as written
+      read('Mittente', 'studio tecnico (esempio)', 'pec', 'Da: studio.tecnico.esempio@pec.example.it', 92), // allow-italian: fixture data, shown as written
       read('Opera', 'Vasca Santa Prova, Pontesempio Alta', 'pec', 'Vasca Santa Prova, in Comune di Pontesempio Alta', 97), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Protocollata in ContaPro e assegnata al Tecnico: il certificato va nel fascicolo della vasca.', // allow-italian: fixture data, shown as written
@@ -325,7 +325,7 @@ const PEC: OrbitCard[] = [
 
 const INVOICES: OrbitCard[] = [
   {
-    id: 'FT-2414', flow: 'nocera-fatture', step: 's1', // allow-italian: fixture data, shown as written
+    id: 'FT-2414', flow: 'pontesempio-fatture', step: 's1', // allow-italian: fixture data, shown as written
     title: 'Fattura per il collaudo statico della Vasca Santa Prova', // allow-italian: fixture data, shown as written
     detail: 'Studio Tecnico Esempio · fattura 41/PA · 3.904,00 euro', place: 'Pontesempio Alta', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:11'), 'agent:ag-fatture')], // allow-italian: fixture data, shown as written
@@ -354,7 +354,7 @@ const INVOICES: OrbitCard[] = [
     links: { card: 'PEC-2411' }, // allow-italian: fixture data, shown as written
   },
   {
-    id: 'FT-2412', flow: 'nocera-fatture', step: 's3', // allow-italian: fixture data, shown as written
+    id: 'FT-2412', flow: 'pontesempio-fatture', step: 's3', // allow-italian: fixture data, shown as written
     title: 'Energia elettrica dei pozzi irrigui, ottobre', // allow-italian: fixture data, shown as written
     detail: 'Energia Esempio S.p.A. · fattura 2026/4471 · 29.743,60 euro · 32 punti di prelievo', // allow-italian: fixture data, shown as written
     history: [
@@ -389,7 +389,7 @@ const INVOICES: OrbitCard[] = [
     links: { contract: 'ct-energia-pozzi' }, // allow-italian: fixture data, shown as written
   },
   {
-    id: 'FT-2413', flow: 'nocera-fatture', step: 's5', // allow-italian: fixture data, shown as written
+    id: 'FT-2413', flow: 'pontesempio-fatture', step: 's5', // allow-italian: fixture data, shown as written
     title: 'Noleggio escavatori di ottobre, 8 ore in più dei fogli di lavoro', // allow-italian: fixture data, shown as written
     detail: 'Noleggi Esempio S.r.l. · fattura 96/E · 11.712,00 euro', // allow-italian: fixture data, shown as written
     history: [
@@ -429,7 +429,7 @@ const INVOICES: OrbitCard[] = [
     links: { contract: 'ct-noleggio-escavatori' }, // allow-italian: fixture data, shown as written
   },
   {
-    id: 'FT-2409', flow: 'nocera-fatture', step: 's5', // allow-italian: fixture data, shown as written
+    id: 'FT-2409', flow: 'pontesempio-fatture', step: 's5', // allow-italian: fixture data, shown as written
     title: 'Manutenzione delle elettropompe dei pozzi, fattura 318/PA', // allow-italian: fixture data, shown as written
     detail: 'Fornitore Esempio S.r.l. · ordine 2026/0187 · 5.929,20 euro · scissione dei pagamenti', // allow-italian: fixture data, shown as written
     history: [
@@ -472,7 +472,7 @@ const INVOICES: OrbitCard[] = [
     proposal: "Accettare la fattura allo SdI; liquidare 4.860,00 euro entro il 26/11, l'IVA di 1.069,20 euro la versa il Consorzio all'Erario (scissione dei pagamenti).", // allow-italian: fixture data, shown as written
   },
   {
-    id: 'FT-2410', flow: 'nocera-fatture', step: 's6', // allow-italian: fixture data, shown as written
+    id: 'FT-2410', flow: 'pontesempio-fatture', step: 's6', // allow-italian: fixture data, shown as written
     title: 'Gasolio per i mezzi della manutenzione, ottobre', // allow-italian: fixture data, shown as written
     detail: 'Carburanti Esempio S.r.l. · fattura 1190/2026 · 15.225,60 euro · serve il visto', // allow-italian: fixture data, shown as written
     history: [
@@ -506,7 +506,7 @@ const INVOICES: OrbitCard[] = [
     proposal: 'Fattura in regola con ordine e CIG: la Ragioneria ha verificato; con il tuo visto la liquidazione parte entro il 27/11.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'FT-2406', flow: 'nocera-fatture', step: 's2', // allow-italian: fixture data, shown as written
+    id: 'FT-2406', flow: 'pontesempio-fatture', step: 's2', // allow-italian: fixture data, shown as written
     title: 'Ricambi per le elettropompe senza CIG, scadenza già passata', // allow-italian: fixture data, shown as written
     detail: 'Ricambi Esempio S.n.c. · fattura 211 · 2.745,00 euro', // allow-italian: fixture data, shown as written
     history: [
@@ -539,7 +539,7 @@ const INVOICES: OrbitCard[] = [
     proposal: "Appena arriva la nuova fattura con il CIG: abbinarla all'ordine e pagarla subito, la scadenza del 01/11 è passata.", // allow-italian: fixture data, shown as written
   },
   {
-    id: 'FT-2405', flow: 'nocera-fatture', step: 's7', // allow-italian: fixture data, shown as written
+    id: 'FT-2405', flow: 'pontesempio-fatture', step: 's7', // allow-italian: fixture data, shown as written
     title: 'Svuotamento e pulizia della Vasca Pigne, liquidata', // allow-italian: fixture data, shown as written
     detail: 'Servizi Ambientali Esempio S.r.l. · fattura 156 · 8.906,00 euro · mandato emesso', place: 'Pievetta', // allow-italian: fixture data, shown as written
     history: [
@@ -592,7 +592,7 @@ const irrigationForm = (applicant: string, comune: string, parcel: string, basin
 
 const IRRIGATION: OrbitCard[] = [
   {
-    id: 'IR-2424', flow: 'nocera-irrigazione', step: 's1', // allow-italian: fixture data, shown as written
+    id: 'IR-2424', flow: 'pontesempio-irrigazione', step: 's1', // allow-italian: fixture data, shown as written
     title: 'Turno per il cavolfiore a Stradella', // allow-italian: fixture data, shown as written
     detail: 'Stradella · bacino n. 2 · 0,80 ha · lunedì 9 e martedì 10 novembre', place: 'Stradella', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:20'), 'agent:ag-irrigazione')], // allow-italian: fixture data, shown as written
@@ -613,7 +613,7 @@ const IRRIGATION: OrbitCard[] = [
     proposal: 'Controllare bacino e particella in CatastoPro, poi proporre lunedì 9 novembre alle 6 se il bacino è libero.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'IR-2423', flow: 'nocera-irrigazione', step: 's2', // allow-italian: fixture data, shown as written
+    id: 'IR-2423', flow: 'pontesempio-irrigazione', step: 's2', // allow-italian: fixture data, shown as written
     title: 'Turno per gli spinaci a Pievetta, particella di un altro', // allow-italian: fixture data, shown as written
     detail: 'Pievetta · bacino n. 6 · 1,00 ha · particella intestata a un altro nome', place: 'Pievetta', // allow-italian: fixture data, shown as written
     history: [
@@ -638,7 +638,7 @@ const IRRIGATION: OrbitCard[] = [
     proposal: 'Con la delega del proprietario: turno martedì 10 novembre dalle 12 alle 18, avviso al richiedente.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'IR-2422', flow: 'nocera-irrigazione', step: 's4', // allow-italian: fixture data, shown as written
+    id: 'IR-2422', flow: 'pontesempio-irrigazione', step: 's4', // allow-italian: fixture data, shown as written
     title: 'Turno per la lattuga a Scalandra', // allow-italian: fixture data, shown as written
     detail: 'Scalandra · bacino n. 5 · 0,60 ha · mercoledì 11 e giovedì 12 novembre', place: 'Scalandra', // allow-italian: fixture data, shown as written
     history: [
@@ -662,7 +662,7 @@ const IRRIGATION: OrbitCard[] = [
     proposal: 'Turno mercoledì 11 novembre dalle 6 alle 12 al pozzo del bacino; nessuno sovrapposto negli stessi giorni.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'IR-2421', flow: 'nocera-irrigazione', step: 's5', // allow-italian: fixture data, shown as written
+    id: 'IR-2421', flow: 'pontesempio-irrigazione', step: 's5', // allow-italian: fixture data, shown as written
     title: 'Turno per i broccoli a Ortolano sul Rio, in parte sovrapposto', // allow-italian: fixture data, shown as written
     detail: 'Ortolano sul Rio · bacino n. 4 · 1,40 ha · giovedì 12 novembre', place: 'Ortolano sul Rio', // allow-italian: fixture data, shown as written
     history: [
@@ -692,7 +692,7 @@ const IRRIGATION: OrbitCard[] = [
     proposal: 'Spostare il turno a giovedì 12 novembre dalle 10 alle 16, quando il pozzo è libero, e avvisare il richiedente.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'IR-2419', flow: 'nocera-irrigazione', step: 's6', // allow-italian: fixture data, shown as written
+    id: 'IR-2419', flow: 'pontesempio-irrigazione', step: 's6', // allow-italian: fixture data, shown as written
     title: 'Turno di domenica per una serra a Poggioprova', // allow-italian: fixture data, shown as written
     detail: 'Poggioprova · bacino n. 3 · 0,50 ha · domenica 8 novembre, fuori calendario', place: 'Poggioprova', // allow-italian: fixture data, shown as written
     history: [
@@ -717,7 +717,7 @@ const IRRIGATION: OrbitCard[] = [
     proposal: 'Il pozzo è libero domenica dalle 6 alle 10 e il tecnico del bacino ha verificato: serve solo la tua approvazione, i turni di domenica sono fuori calendario.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'IR-2415', flow: 'nocera-irrigazione', step: 's7', // allow-italian: fixture data, shown as written
+    id: 'IR-2415', flow: 'pontesempio-irrigazione', step: 's7', // allow-italian: fixture data, shown as written
     title: 'Turno per gli spinaci a Boscofinto, assegnato', // allow-italian: fixture data, shown as written
     detail: 'Boscofinto · bacino n. 7 · 0,90 ha · mercoledì 4 novembre', place: 'Boscofinto', // allow-italian: fixture data, shown as written
     history: [
@@ -743,7 +743,7 @@ const IRRIGATION: OrbitCard[] = [
     proposal: 'Turno assegnato come chiesto, mercoledì 4 novembre dalle 6 alle 12; SMS inviato al richiedente.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'IR-2414', flow: 'nocera-irrigazione', step: 's7', // allow-italian: fixture data, shown as written
+    id: 'IR-2414', flow: 'pontesempio-irrigazione', step: 's7', // allow-italian: fixture data, shown as written
     title: 'Turno per il finocchio a San Fittizio, assegnato', // allow-italian: fixture data, shown as written
     detail: 'San Fittizio · bacino n. 4 · 1,20 ha · pozzo n. 12 · 4 e 5 novembre', place: 'San Fittizio', // allow-italian: fixture data, shown as written
     history: [
@@ -774,7 +774,7 @@ const IRRIGATION: OrbitCard[] = [
 
 const REPORTS: OrbitCard[] = [
   {
-    id: 'SG-2424', flow: 'nocera-segnalazioni', step: 's1', // allow-italian: fixture data, shown as written
+    id: 'SG-2424', flow: 'pontesempio-segnalazioni', step: 's1', // allow-italian: fixture data, shown as written
     title: 'Rifiuti e ramaglie nel Canale Fosso del Mugnaio', // allow-italian: fixture data, shown as written
     detail: 'Pontesempio · mail della polizia locale · tratto accanto al parcheggio del mercato', place: 'Pontesempio', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:12'), 'agent:ag-segnalazioni')], // allow-italian: fixture data, shown as written
@@ -797,7 +797,7 @@ const REPORTS: OrbitCard[] = [
     proposal: 'Squadra di manutenzione domani mattina, prima del mercato; i rifiuti dei sacchi vanno poi al Comune.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'SG-2423', flow: 'nocera-segnalazioni', step: 's3', // allow-italian: fixture data, shown as written
+    id: 'SG-2423', flow: 'pontesempio-segnalazioni', step: 's3', // allow-italian: fixture data, shown as written
     title: 'Schiuma e pesci morti nel Canale Salice', // allow-italian: fixture data, shown as written
     detail: 'Scalandra · telefonata di un residente · vicino al ponte della ferrovia', place: 'Scalandra', // allow-italian: fixture data, shown as written
     history: [
@@ -823,7 +823,7 @@ const REPORTS: OrbitCard[] = [
     proposal: "Sopralluogo oggi del Tecnico con l'ufficiale idraulico: se è uno scarico, il verbale passa a Polizia idraulica.", // allow-italian: fixture data, shown as written
   },
   {
-    id: 'SG-2422', flow: 'nocera-segnalazioni', step: 's2', // allow-italian: fixture data, shown as written
+    id: 'SG-2422', flow: 'pontesempio-segnalazioni', step: 's2', // allow-italian: fixture data, shown as written
     title: 'Griglia del Canale Airone, seconda segnalazione', // allow-italian: fixture data, shown as written
     detail: 'Castel Prova · WhatsApp · stessa griglia di SG-2420', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
@@ -847,7 +847,7 @@ const REPORTS: OrbitCard[] = [
     links: { card: 'SG-2420' }, // allow-italian: fixture data, shown as written
   },
   {
-    id: 'SG-2418', flow: 'nocera-segnalazioni', step: 's4', // allow-italian: fixture data, shown as written
+    id: 'SG-2418', flow: 'pontesempio-segnalazioni', step: 's4', // allow-italian: fixture data, shown as written
     title: 'Vegetazione e detriti nel Torrente Mirtilla', // allow-italian: fixture data, shown as written
     detail: 'Mercatello di Sopra · mail della protezione civile comunale · a monte della Vasca Ciliegi', place: 'Mercatello di Sopra', // allow-italian: fixture data, shown as written
     history: [
@@ -875,7 +875,7 @@ const REPORTS: OrbitCard[] = [
     proposal: "Squadra con taglio della vegetazione e un escavatore lunedì 9 novembre, prima dell'allerta; priorità alta.", // allow-italian: fixture data, shown as written
   },
   {
-    id: 'SG-2420', flow: 'nocera-segnalazioni', step: 's5', // allow-italian: fixture data, shown as written
+    id: 'SG-2420', flow: 'pontesempio-segnalazioni', step: 's5', // allow-italian: fixture data, shown as written
     title: 'Griglia ostruita sul Canale Airone, acqua sulla strada', // allow-italian: fixture data, shown as written
     detail: 'Castel Prova · WhatsApp del Consorzio · ponticello sul Canale Airone', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
@@ -909,7 +909,7 @@ const REPORTS: OrbitCard[] = [
     proposal: 'Squadra di manutenzione sul posto oggi per liberare la griglia, senza aspettare domani mattina; priorità alta per il cortile allagato.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'SG-2419', flow: 'nocera-segnalazioni', step: 's6', // allow-italian: fixture data, shown as written
+    id: 'SG-2419', flow: 'pontesempio-segnalazioni', step: 's6', // allow-italian: fixture data, shown as written
     title: 'Frana di sponda sul Canale Tiglio, intervento fuori programma', // allow-italian: fixture data, shown as written
     detail: 'Castel Prova · rapporto del sorvegliante · 14.600,00 euro stimati', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
@@ -938,7 +938,7 @@ const REPORTS: OrbitCard[] = [
     links: { contract: 'ct-noleggio-escavatori' }, // allow-italian: fixture data, shown as written
   },
   {
-    id: 'SG-2416', flow: 'nocera-segnalazioni', step: 's4', // allow-italian: fixture data, shown as written
+    id: 'SG-2416', flow: 'pontesempio-segnalazioni', step: 's4', // allow-italian: fixture data, shown as written
     title: 'Cedimento di sponda del Torrente Sassoso, fondo privato', // allow-italian: fixture data, shown as written
     detail: 'Bracciolo · telefonata del Comune · intervento di difesa del suolo', place: 'Bracciolo', // allow-italian: fixture data, shown as written
     history: [
@@ -965,7 +965,7 @@ const REPORTS: OrbitCard[] = [
     links: { contract: 'ct-convenzione-difesa-suolo' }, // allow-italian: fixture data, shown as written
   },
   {
-    id: 'SG-2415', flow: 'nocera-segnalazioni', step: 's7', // allow-italian: fixture data, shown as written
+    id: 'SG-2415', flow: 'pontesempio-segnalazioni', step: 's7', // allow-italian: fixture data, shown as written
     title: 'Plastica e rami nel Canale delle Noci, ripulito', // allow-italian: fixture data, shown as written
     detail: 'Castel Prova · mail di un residente · squadra intervenuta il 04/11', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
@@ -997,7 +997,7 @@ const REPORTS: OrbitCard[] = [
 
 const CONCESSIONS: OrbitCard[] = [
   {
-    id: 'CO-2398', flow: 'nocera-concessioni', step: 's7', // allow-italian: fixture data, shown as written
+    id: 'CO-2398', flow: 'pontesempio-concessioni', step: 's7', // allow-italian: fixture data, shown as written
     title: 'Attraversamento del Canale Tiglio con una tubazione', // allow-italian: fixture data, shown as written
     detail: "Castel Prova · società (esempio) · canone 380,00 euro l'anno · parere favorevole", place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
@@ -1030,7 +1030,7 @@ const CONCESSIONS: OrbitCard[] = [
     proposal: "Firmare la concessione con la prescrizione del Tecnico e inviarla via PEC; il canone è di 380,00 euro l'anno.", // allow-italian: fixture data, shown as written
   },
   {
-    id: 'CO-2392', flow: 'nocera-concessioni', step: 's4', // allow-italian: fixture data, shown as written
+    id: 'CO-2392', flow: 'pontesempio-concessioni', step: 's4', // allow-italian: fixture data, shown as written
     title: 'Scarico di acque piovane nel Canale Fosso del Mugnaio', // allow-italian: fixture data, shown as written
     detail: 'Pontesempio · capannoni (esempio) · tavole DWG senza la quota di scarico', place: 'Pontesempio', // allow-italian: fixture data, shown as written
     history: [
@@ -1060,7 +1060,7 @@ const CONCESSIONS: OrbitCard[] = [
     proposal: 'Chiedere alla società la quota di scarico sul ciglio; il termine del procedimento resta sospeso fino a quando arriva.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'CO-2386', flow: 'nocera-concessioni', step: 's6', // allow-italian: fixture data, shown as written
+    id: 'CO-2386', flow: 'pontesempio-concessioni', step: 's6', // allow-italian: fixture data, shown as written
     title: 'Ponticello carrabile sul Canale Ginepro', // allow-italian: fixture data, shown as written
     detail: 'Castel Prova · società agricola (esempio) · foglio 9, particella 512 · integrazioni ricevute', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
@@ -1093,7 +1093,7 @@ const CONCESSIONS: OrbitCard[] = [
     proposal: 'Sopralluogo lunedì 9 novembre e parere entro la decisione del 25/11; con le integrazioni la domanda è completa.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'CO-2380', flow: 'nocera-concessioni', step: 's8', // allow-italian: fixture data, shown as written
+    id: 'CO-2380', flow: 'pontesempio-concessioni', step: 's8', // allow-italian: fixture data, shown as written
     title: 'Scarico nel Canale Mulino Vecchio, concessione rilasciata', // allow-italian: fixture data, shown as written
     detail: 'Mercatello di Sopra · impresa (esempio) · concessione 9/2026 · protocollo 2026/0018290', place: 'Mercatello di Sopra', // allow-italian: fixture data, shown as written
     history: [
@@ -1132,7 +1132,7 @@ const officerOpening = (day: string, hour: string, stream: string, comune: strin
 
 const POLICE: OrbitCard[] = [
   {
-    id: 'VP-2401', flow: 'nocera-polizia', step: 's4', // allow-italian: fixture data, shown as written
+    id: 'VP-2401', flow: 'pontesempio-polizia', step: 's4', // allow-italian: fixture data, shown as written
     title: 'Rifiuti in alveo, trasgressore senza indirizzo', // allow-italian: fixture data, shown as written
     detail: "Pievetta · verbale 40/2026 · Alveo Comune di Valle · notifica entro il 25/01/2027", place: 'Pievetta', // allow-italian: fixture data, shown as written
     history: [
@@ -1160,7 +1160,7 @@ const POLICE: OrbitCard[] = [
     proposal: "Notifica via SEND appena c'è l'indirizzo; senza domicilio digitale la notifica passa per posta e la scadenza del 25/01 resta quella.", // allow-italian: fixture data, shown as written
   },
   {
-    id: 'VP-2395', flow: 'nocera-polizia', step: 's6', // allow-italian: fixture data, shown as written
+    id: 'VP-2395', flow: 'pontesempio-polizia', step: 's6', // allow-italian: fixture data, shown as written
     title: 'Smovimento di terreno a 2 metri dal ciglio del Torrente Sassoso', // allow-italian: fixture data, shown as written
     detail: 'Bracciolo · verbale 37/2026 · impresa edile (esempio) · notifica entro il 18/01/2027', place: 'Bracciolo', // allow-italian: fixture data, shown as written
     history: [
@@ -1192,7 +1192,7 @@ const POLICE: OrbitCard[] = [
     proposal: 'Verbale completo di norma e termini: notifica via SEND entro il 18/01/2027; la sanzione la fissa la L.R. 3/1985.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'VP-2402', flow: 'nocera-polizia', step: 's7', // allow-italian: fixture data, shown as written
+    id: 'VP-2402', flow: 'pontesempio-polizia', step: 's7', // allow-italian: fixture data, shown as written
     title: 'Scarico non autorizzato nel Canale Quercia', // allow-italian: fixture data, shown as written
     detail: 'Ortolano sul Rio · verbale 41/2026 · officina (esempio) · notifica entro il 26/01/2027', place: 'Ortolano sul Rio', // allow-italian: fixture data, shown as written
     history: [
@@ -1223,7 +1223,7 @@ const POLICE: OrbitCard[] = [
     proposal: "L'ufficiale idraulico e il Legale hanno verificato: firma della notifica via SEND, che parte appena firmata.", // allow-italian: fixture data, shown as written
   },
   {
-    id: 'VP-2399', flow: 'nocera-polizia', step: 's8', // allow-italian: fixture data, shown as written
+    id: 'VP-2399', flow: 'pontesempio-polizia', step: 's8', // allow-italian: fixture data, shown as written
     title: 'Fascia di rispetto del Canale Airone occupata, notificata con SEND', // allow-italian: fixture data, shown as written
     detail: 'Castel Prova · verbale 35/2026 · impresa (esempio) · notifica del 03/11', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
@@ -1263,7 +1263,7 @@ const POLICE: OrbitCard[] = [
 
 const CONTRIBUTIONS: OrbitCard[] = [
   {
-    id: 'RC-2425', flow: 'nocera-contributi', step: 's1', // allow-italian: fixture data, shown as written
+    id: 'RC-2425', flow: 'pontesempio-contributi', step: 's1', // allow-italian: fixture data, shown as written
     title: 'Sgravio per un terreno espropriato', // allow-italian: fixture data, shown as written
     detail: 'Roccaprova · proprietario (esempio) · avviso 2026/0054410/01 · 96,30 euro', place: 'Roccaprova', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '09:40'), 'agent:ag-contributi')], // allow-italian: fixture data, shown as written
@@ -1286,7 +1286,7 @@ const CONTRIBUTIONS: OrbitCard[] = [
     proposal: "Cercare in CatastoPro il contribuente e la particella; se il decreto è anteriore all'avviso 2026, sgravio totale di 96,30 euro.", // allow-italian: fixture data, shown as written
   },
   {
-    id: 'RC-2422', flow: 'nocera-contributi', step: 's4', // allow-italian: fixture data, shown as written
+    id: 'RC-2422', flow: 'pontesempio-contributi', step: 's4', // allow-italian: fixture data, shown as written
     title: 'Sgravio parziale per una superficie sbagliata', // allow-italian: fixture data, shown as written
     detail: 'Fiorzano · avviso 2026/0028871/01 · 178,50 euro · superficie 0.32.00 ha invece di 0.52.00', place: 'Fiorzano', // allow-italian: fixture data, shown as written
     history: [
@@ -1317,7 +1317,7 @@ const CONTRIBUTIONS: OrbitCard[] = [
     proposal: 'Sgravio parziale di 68,65 euro sulla superficie corretta; la bozza del provvedimento è pronta per la verifica del Catasto e ruoli.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'RC-2416', flow: 'nocera-contributi', step: 's5', // allow-italian: fixture data, shown as written
+    id: 'RC-2416', flow: 'pontesempio-contributi', step: 's5', // allow-italian: fixture data, shown as written
     title: 'Sgravio 2026 per un terreno venduto nel 2025', // allow-italian: fixture data, shown as written
     detail: 'Mercatello di Sopra · Immobiliare Esempio S.r.l. · avviso 2026/0063390/01 · 217,40 euro', place: 'Mercatello di Sopra', // allow-italian: fixture data, shown as written
     history: [
@@ -1351,7 +1351,7 @@ const CONTRIBUTIONS: OrbitCard[] = [
     proposal: "Sgravio totale di 217,40 euro e voltura della partita all'acquirente: all'emissione dell'avviso 2026 la società non era più proprietaria.", // allow-italian: fixture data, shown as written
   },
   {
-    id: 'RC-2419', flow: 'nocera-contributi', step: 's6', // allow-italian: fixture data, shown as written
+    id: 'RC-2419', flow: 'pontesempio-contributi', step: 's6', // allow-italian: fixture data, shown as written
     title: 'Diniego di sgravio, fondo servito dal Canale Felce', // allow-italian: fixture data, shown as written
     detail: 'Rioprova · azienda agricola (esempio) · contributo 2025 · 284,00 euro confermati', place: 'Rioprova', // allow-italian: fixture data, shown as written
     history: [
@@ -1384,7 +1384,7 @@ const CONTRIBUTIONS: OrbitCard[] = [
     proposal: 'Diniego motivato: il fondo è nel perimetro di contribuenza e servito dal Canale Felce; il Catasto e ruoli ha verificato, serve la tua firma.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'RC-2404', flow: 'nocera-contributi', step: 's7', // allow-italian: fixture data, shown as written
+    id: 'RC-2404', flow: 'pontesempio-contributi', step: 's7', // allow-italian: fixture data, shown as written
     title: 'Rimborso notificato con SEND, contributo pagato due volte', // allow-italian: fixture data, shown as written
     detail: 'Pontesempio Alta · Impresa Esempio S.r.l. · 342,60 euro · notifica perfezionata il 12/11', place: 'Pontesempio Alta', // allow-italian: fixture data, shown as written
     history: [
@@ -1427,7 +1427,7 @@ const CONTRIBUTIONS: OrbitCard[] = [
 /** Every employee here is a matricola with a qualifica, never a name: they are examples. */
 const STAFF: OrbitCard[] = [
   {
-    id: 'PE-2406', flow: 'nocera-personale', step: 's1', // allow-italian: fixture data, shown as written
+    id: 'PE-2406', flow: 'pontesempio-personale', step: 's1', // allow-italian: fixture data, shown as written
     title: 'Visita medica periodica in scadenza, operaio', // allow-italian: fixture data, shown as written
     detail: 'Matricola 0388 · operaio addetto ai canali (esempio) · scadenza 28/11/2026', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '07:00'), 'agent:ag-personale')], // allow-italian: fixture data, shown as written
@@ -1448,7 +1448,7 @@ const STAFF: OrbitCard[] = [
     proposal: 'Prenotare la visita dal medico competente entro il 20/11 e mandare la lettera al dipendente.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'PE-2405', flow: 'nocera-personale', step: 's3', // allow-italian: fixture data, shown as written
+    id: 'PE-2405', flow: 'pontesempio-personale', step: 's3', // allow-italian: fixture data, shown as written
     title: 'Contratto a termine in scadenza il 30/11, operaio', // allow-italian: fixture data, shown as written
     detail: 'Matricola 0431 · operaio addetto ai canali (esempio) · 12 mesi di contratto', // allow-italian: fixture data, shown as written
     history: [
@@ -1474,7 +1474,7 @@ const STAFF: OrbitCard[] = [
     proposal: 'Scheda pronta per il Personale, che decide fra rinnovo, proroga o chiusura; la lettera segue la scelta.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'PE-2404', flow: 'nocera-personale', step: 's4', // allow-italian: fixture data, shown as written
+    id: 'PE-2404', flow: 'pontesempio-personale', step: 's4', // allow-italian: fixture data, shown as written
     title: 'Idoneità alla guida in scadenza, visita da prenotare', // allow-italian: fixture data, shown as written
     detail: 'Matricola 0215 · conducente di escavatore (esempio) · scadenza 20/11/2026', // allow-italian: fixture data, shown as written
     history: [
@@ -1503,7 +1503,7 @@ const STAFF: OrbitCard[] = [
     proposal: 'Rinnovo: prenotare la visita entro il 13/11 e consegnare la lettera; dopo il 20/11 il dipendente non può guidare il mezzo.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'PE-2402', flow: 'nocera-personale', step: 's5', // allow-italian: fixture data, shown as written
+    id: 'PE-2402', flow: 'pontesempio-personale', step: 's5', // allow-italian: fixture data, shown as written
     title: 'Proroga di sei mesi a un impiegato a termine', // allow-italian: fixture data, shown as written
     detail: 'Matricola 0507 · impiegato amministrativo (esempio) · da 12 a 18 mesi', // allow-italian: fixture data, shown as written
     history: [
@@ -1534,7 +1534,7 @@ const STAFF: OrbitCard[] = [
     proposal: 'Approvare la proroga fino al 31/05/2027: resta sotto il limite di 24 mesi e la lettera parte subito dopo.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'PE-2401', flow: 'nocera-personale', step: 's6', // allow-italian: fixture data, shown as written
+    id: 'PE-2401', flow: 'pontesempio-personale', step: 's6', // allow-italian: fixture data, shown as written
     title: 'Fine di un contratto a termine, comunicazione obbligatoria inviata', // allow-italian: fixture data, shown as written
     detail: 'Matricola 0377 · operaio (esempio) · cessazione del 31/10/2026 · comunicazione del 03/11', // allow-italian: fixture data, shown as written
     history: [
@@ -1568,7 +1568,7 @@ const STAFF: OrbitCard[] = [
 
 const TENDERS: OrbitCard[] = [
   {
-    id: 'CT-2398', flow: 'nocera-contratti', step: 's1', // allow-italian: fixture data, shown as written
+    id: 'CT-2398', flow: 'pontesempio-contratti', step: 's1', // allow-italian: fixture data, shown as written
     title: 'Schema di convenzione per la difesa del suolo a Solata', // allow-italian: fixture data, shown as written
     detail: 'Solata · Vallone Tufo e Vallone Castagno · convenzione di 3 anni · 120.000,00 euro', place: 'Solata', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '09:50'), 'agent:ag-contratti')], // allow-italian: fixture data, shown as written
@@ -1592,7 +1592,7 @@ const TENDERS: OrbitCard[] = [
     links: { contract: 'ct-convenzione-difesa-suolo' }, // allow-italian: fixture data, shown as written
   },
   {
-    id: 'CT-2403', flow: 'nocera-contratti', step: 's5', // allow-italian: fixture data, shown as written
+    id: 'CT-2403', flow: 'pontesempio-contratti', step: 's5', // allow-italian: fixture data, shown as written
     title: "Primo incarico del lotto 1 dell'accordo quadro di ingegneria", // allow-italian: fixture data, shown as written
     detail: 'Canale Tiglio · progettazione esecutiva del ripristino della sponda · 38.500,00 euro', // allow-italian: fixture data, shown as written
     history: [
@@ -1620,7 +1620,7 @@ const TENDERS: OrbitCard[] = [
     links: { contract: 'ct-ingegneria-lotto1' }, // allow-italian: fixture data, shown as written
   },
   {
-    id: 'CT-2397', flow: 'nocera-contratti', step: 's4', // allow-italian: fixture data, shown as written
+    id: 'CT-2397', flow: 'pontesempio-contratti', step: 's4', // allow-italian: fixture data, shown as written
     title: 'Gabbioni e geotessile per le sponde, CIG non ancora rilasciato', // allow-italian: fixture data, shown as written
     detail: 'Fornitura · 78.000,00 euro · richiesta di preventivi su GarePro', // allow-italian: fixture data, shown as written
     history: [
@@ -1646,7 +1646,7 @@ const TENDERS: OrbitCard[] = [
     proposal: 'Appena arriva il CIG: aprire la richiesta di preventivi su GarePro, con scadenza delle offerte dopo 10 giorni.', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'CT-2404', flow: 'nocera-contratti', step: 's7', // allow-italian: fixture data, shown as written
+    id: 'CT-2404', flow: 'pontesempio-contratti', step: 's7', // allow-italian: fixture data, shown as written
     title: "Incarico a un legale dell'albo, causa di lavoro", // allow-italian: fixture data, shown as written
     detail: "Tribunale di Borgoprova, sezione lavoro · compenso 6.800,00 euro · scelta dall'albo", // allow-italian: fixture data, shown as written
     history: [
@@ -1674,7 +1674,7 @@ const TENDERS: OrbitCard[] = [
     links: { contract: 'ct-albo-legali' }, // allow-italian: fixture data, shown as written
   },
   {
-    id: 'CT-2400', flow: 'nocera-contratti', step: 's8', // allow-italian: fixture data, shown as written
+    id: 'CT-2400', flow: 'pontesempio-contratti', step: 's8', // allow-italian: fixture data, shown as written
     title: "Rilievi del Torrente Brentella sul lotto 2 dell'accordo quadro", // allow-italian: fixture data, shown as written
     detail: 'Fiorzano · rilievo topografico e verifica idraulica · 24.900,00 euro', place: 'Fiorzano', // allow-italian: fixture data, shown as written
     history: [
@@ -1703,7 +1703,7 @@ const TENDERS: OrbitCard[] = [
     links: { contract: 'ct-ingegneria-lotto2' }, // allow-italian: fixture data, shown as written
   },
   {
-    id: 'CT-2390', flow: 'nocera-contratti', step: 's9', // allow-italian: fixture data, shown as written
+    id: 'CT-2390', flow: 'pontesempio-contratti', step: 's9', // allow-italian: fixture data, shown as written
     title: 'Determina per il noleggio degli escavatori di novembre e dicembre', // allow-italian: fixture data, shown as written
     detail: "Noleggi Esempio S.r.l. · 240 ore · 19.200,00 euro · pubblicata all'albo", // allow-italian: fixture data, shown as written
     history: [
@@ -1734,4 +1734,4 @@ const TENDERS: OrbitCard[] = [
   },
 ];
 
-export const NOCERA_CARDS: OrbitCard[] = [...PEC, ...INVOICES, ...IRRIGATION, ...REPORTS, ...CONCESSIONS, ...POLICE, ...CONTRIBUTIONS, ...STAFF, ...TENDERS];
+export const PONTESEMPIO_CARDS: OrbitCard[] = [...PEC, ...INVOICES, ...IRRIGATION, ...REPORTS, ...CONCESSIONS, ...POLICE, ...CONTRIBUTIONS, ...STAFF, ...TENDERS];
