@@ -4,15 +4,13 @@
 use serde::Serialize;
 use serde_json::Value;
 
-/// `STAGE_CI` of `shared/workflow.ts`.
-pub const STAGE_CI: &str = "ci";
+pub use topics_server_shared::shared::workflow::STAGE_CI;
 /// `SAME_TIP_BOUNCE_CAP` and `VISIBLE_PREVIEW_BOUNCE_CAP` of `tasks/shared-constants.ts`.
 pub const SAME_TIP_BOUNCE_CAP: i64 = 2;
 pub const VISIBLE_PREVIEW_BOUNCE_CAP: i64 = 2;
 /// `DEPLOY_ACTION_LABEL` of `shared/board-questions.ts`.
 pub const DEPLOY_ACTION_LABEL: &str = "Deploya ora"; // allow-italian: label of a button on the card
-/// `GUEST_AUTHOR_PREFIX` of `shared/comment-author.ts`.
-pub const GUEST_AUTHOR_PREFIX: &str = "guest:";
+pub use topics_server_shared::shared::comment_author::GUEST_AUTHOR_PREFIX;
 
 /// A change to a table the board owns. Values are final: an expression of the
 /// old row is worked out here, and `only_if` carries the condition that must

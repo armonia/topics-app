@@ -7,6 +7,8 @@ license = "MIT"
 description = "Machine, usage and dashboards of the Topics server (slice S7 of the Rust port), without a transport."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 form_urlencoded = "1"
 # The order of `localeCompare`, which is how Bun sorts model, account and folder names.
 icu_collator = "2"

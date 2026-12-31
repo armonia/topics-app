@@ -7,6 +7,8 @@ license = "MIT"
 description = "Cards of the board: creation, status changes, duplicates, dependencies, comments."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

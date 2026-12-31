@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{json, Value};
 
-use crate::shared::relay_http::{js_trim, parse_json};
+use crate::shared::wire_text::{js_trim, parse_json};
 
 pub const PERSON_ASK_CLASSES: [&str; 6] = ["visual", "money", "public", "people", "irreversible", "decision"];
 pub const ASK_CLASSES: [&str; 8] = ["visual", "money", "public", "people", "irreversible", "decision", "technical", "system"];

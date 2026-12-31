@@ -20,11 +20,9 @@ pub const ALREADY_ON_MAIN_NOTE: &str = "Già su main: la card si chiude senza ri
 pub const REALIGNED_MEASURED_NOTE: &str = "I check (comandi locali e righe CI) hanno misurato la consegna, non la fusione che sta atterrando: nessuno li ha rimisurati su quest'ultima."; // allow-italian: board comment text
 /// `shared/task-comment-service.ts`.
 pub const FRESH_SESSION_NOTE: &str = "Task in coda per una nuova sessione. Conversazione e feedback sono conservati."; // allow-italian: server-written service event
-/// `red-bounce.ts`.
-pub const REVIEWER_ANSWER_NOTE: &str = "Risposta del revisore alla tua domanda"; // allow-italian: wording the agent reads
-/// `rework-notes.ts`.
-pub const REALIGN_FAILED_NOTE: &str = "**Riallineamento su main fallito"; // allow-italian: wording the agent reads
-pub const MERGED_GATE_RED_NOTE: &str = "**Main fuso nel ramo"; // allow-italian: wording the agent reads
+pub use topics_server_shared::services::red_bounce::REVIEWER_ANSWER_NOTE;
+pub use topics_server_shared::services::rework_notes::REALIGN_FAILED_NOTE;
+pub use topics_server_shared::services::rework_notes::MERGED_GATE_RED_NOTE;
 /// `review-ask-classifier.ts`.
 pub const TECHNICAL_ASK_NOTE: &str = "Decidi tu, con la consigliata"; // allow-italian: wording the agent reads
 pub const MAX_TECHNICAL_BOUNCES: usize = 2;

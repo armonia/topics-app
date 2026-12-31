@@ -12,19 +12,19 @@ use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 pub const MAX_PERMISSION_RULES_CHARS: usize = 2000;
 
 /// From the tightest to the loosest.
-const LOOSENESS: [&str; 4] = ["ask", "review", "auto-apply", "yolo"];
-const DEFAULT_POLICY: &str = "review";
+pub const LOOSENESS: [&str; 4] = ["ask", "review", "auto-apply", "yolo"];
+pub const DEFAULT_POLICY: &str = "review";
 
 pub fn is_permission_policy(value: &str) -> bool {
     LOOSENESS.contains(&value)
 }
 
 /// First valid link of the chain wins.
-fn resolve_chain(chain: &[Option<&str>]) -> &'static str {
+pub fn resolve_chain(chain: &[Option<&str>]) -> &'static str {
     chain.iter().flatten().find_map(|link| LOOSENESS.into_iter().find(|p| p == link)).unwrap_or(DEFAULT_POLICY)
 }
 
-fn looseness(policy: &str) -> usize {
+pub fn looseness(policy: &str) -> usize {
     LOOSENESS.iter().position(|p| *p == policy).unwrap_or(0)
 }
 

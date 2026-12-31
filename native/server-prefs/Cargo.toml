@@ -7,6 +7,8 @@ license = "MIT"
 description = "Settings, notifications, calendar and views of the Topics server (part of slice S6 of the Rust port)."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 # For the one decision on how JSON numbers are read (`float_roundtrip`).
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = { version = "0.10", features = ["case-insensitive"] }

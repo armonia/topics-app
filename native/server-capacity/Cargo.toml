@@ -8,6 +8,8 @@ license = "MIT"
 # Free slots, wait reasons, queues and cloud overflow (slice "capacity" of the Rust port).
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

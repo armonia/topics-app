@@ -21,33 +21,7 @@ pub fn origin(tls: bool, host: &str) -> Option<String> {
 }
 
 /// `String(number)` of JavaScript.
-pub fn number(n: f64) -> String {
-    if !n.is_finite() {
-        return if n.is_nan() { "NaN".into() } else if n > 0.0 { "Infinity".into() } else { "-Infinity".into() };
-    }
-    if n == 0.0 {
-        return "0".into();
-    }
-    // `{:e}` gives the shortest digits that round-trip: what ECMA-262 asks for.
-    let sci = format!("{:e}", n.abs());
-    let (mantissa, exponent) = sci.split_once('e').unwrap_or((sci.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let k = digits.len() as i32;
-    let point = exponent.parse::<i32>().unwrap_or(0) + 1;
-    let body = if k <= point && point <= 21 {
-        format!("{digits}{}", "0".repeat((point - k) as usize))
-    } else if 0 < point && point <= 21 {
-        format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
-    } else if -6 < point && point <= 0 {
-        format!("0.{}{digits}", "0".repeat(-point as usize))
-    } else {
-        let e = point - 1;
-        let sign = if e < 0 { "-" } else { "+" };
-        let tail = if k == 1 { String::new() } else { format!(".{}", &digits[1..]) };
-        format!("{}{tail}e{sign}{}", &digits[..1], e.abs())
-    };
-    if n < 0.0 { format!("-{body}") } else { body }
-}
+pub use topics_server_js::number_text as number;
 
 /// Is this key an array index, which JavaScript lists before every other key?
 fn index_key(key: &str) -> Option<u32> {
@@ -111,51 +85,15 @@ fn write(value: &Value, out: &mut String) {
     }
 }
 
-/// The whitespace of `String.prototype.trim` and of `\s`.
-pub fn is_space(c: char) -> bool {
-    matches!(c, '\u{9}'..='\u{d}' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
+pub use topics_server_js::is_space;
 
-pub fn trim(text: &str) -> &str {
-    text.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
-/// `Number(text)` for the decimal forms a query string or a setting carries.
-pub fn to_number(text: &str) -> f64 {
-    let t = trim(text);
-    if t.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
-        if let Some(rest) = t.strip_prefix(prefix) {
-            return u64::from_str_radix(rest, radix).map(|v| v as f64).unwrap_or(f64::NAN);
-        }
-    }
-    match t {
-        "Infinity" | "+Infinity" => f64::INFINITY,
-        "-Infinity" => f64::NEG_INFINITY,
-        _ if t.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-')) => t.parse().unwrap_or(f64::NAN),
-        _ => f64::NAN,
-    }
-}
+pub use topics_server_js::string_to_number as to_number;
 
 /// `parseInt(text)` with the radix left to the text.
 pub fn parse_int(text: &str) -> f64 {
-    let t = text.trim_start_matches(is_space);
-    let (sign, t) = match t.as_bytes().first() {
-        Some(b'-') => (-1.0, &t[1..]),
-        Some(b'+') => (1.0, &t[1..]),
-        _ => (1.0, t),
-    };
-    let (radix, t) = match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
-        Some(rest) => (16, rest),
-        None => (10, t),
-    };
-    let digits: Vec<u32> = t.chars().map_while(|c| c.to_digit(radix)).collect();
-    if digits.is_empty() {
-        return f64::NAN;
-    }
-    sign * digits.iter().fold(0.0, |acc, d| acc * radix as f64 + f64::from(*d))
+    topics_server_js::parse_int(text, None)
 }
 
 /// `decodeURIComponent`; `None` where it throws.
@@ -195,29 +133,9 @@ pub fn encode_uri_component(text: &str) -> String {
 /// The largest instant a `Date` holds, in milliseconds.
 pub const MAX_DATE_MS: f64 = 8.64e15;
 
-/// Days since 1970-01-01 of a proleptic Gregorian date, `month` from 1 to 12.
-pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
+pub use topics_server_js::days_from_civil;
 
-/// The year, month (from 1) and day of a count of days since 1970-01-01.
-pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(month <= 2), month, day)
-}
+pub use topics_server_js::civil_from_days;
 
 /// `Date.UTC`, overflowing fields included; `month` here counts from 1.
 pub fn date_utc(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> i64 {
@@ -229,19 +147,13 @@ pub fn date_utc(year: i64, month: i64, day: i64, hour: i64, minute: i64, second:
 
 /// `new Date(ms).toISOString()`; `None` where it throws.
 pub fn iso(ms: f64) -> Option<String> {
-    if !ms.is_finite() || ms.abs() > MAX_DATE_MS {
+    if !ms.is_finite() {
         return None;
     }
-    let ms = ms.trunc() as i64;
-    let (year, month, day) = civil_from_days(ms.div_euclid(86_400_000));
-    let rest = ms.rem_euclid(86_400_000);
-    let year = if (0..=9999).contains(&year) { format!("{year:04}") } else { format!("{}{:06}", if year < 0 { '-' } else { '+' }, year.abs()) };
-    Some(format!("{year}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z", rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000))
+    topics_server_js::iso_checked(ms.trunc() as i64)
 }
 
-pub fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
-}
+pub use topics_server_js::now_ms;
 
 #[cfg(test)]
 mod tests {

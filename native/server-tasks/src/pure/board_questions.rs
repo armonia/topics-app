@@ -8,7 +8,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use super::board_parking::is_board_action_label;
-use super::comment_author::comment_author_label;
+use super::comment_author::{comment_author_label, CommentAuthorKind};
 use super::js_text::{collapse_spaces, pattern, trim};
 
 pub const DEPLOY_ACTION_LABEL: &str = "Deploya ora";
@@ -104,7 +104,7 @@ pub fn is_thread_speech(kind: Option<&str>) -> bool {
 }
 
 pub fn is_person_speech(kind: Option<&str>, author: Option<&str>, quiet: Option<bool>) -> bool {
-    is_thread_speech(kind) && quiet != Some(true) && matches!(comment_author_label(author).kind, "user" | "guest")
+    is_thread_speech(kind) && quiet != Some(true) && matches!(comment_author_label(author).kind, CommentAuthorKind::User | CommentAuthorKind::Guest)
 }
 
 /// The index of the comment whose question the thread still waits on.
@@ -124,7 +124,7 @@ pub fn pending_question_comment(comments: &[ThreadRow]) -> Option<usize> {
         if comment.kind.as_deref() != Some("delivery")
             || blank(&comment.message_id)
             || blank(&comment.author)
-            || comment_author_label(comment.author.as_deref()).kind != "agent"
+            || comment_author_label(comment.author.as_deref()).kind != CommentAuthorKind::Agent
             || comment.content.contains("```question")
         {
             return None;

@@ -10,7 +10,7 @@ use super::landing::{Landing, Planted};
 use super::*;
 use crate::core::parse_iso;
 
-const SERVER_RESTART_NOTE: &str = "Il server è ripartito mentre questa card girava su un nodo"; // allow-italian: the agent-facing wording is the data
+use topics_server_shared::services::rework_notes::SERVER_RESTART_NOTE;
 
 /// Minutes a closed delivery may sit in progress before the sweep concludes it.
 const STRANDED_DELIVERY_GRACE_MS: i64 = 5 * 60_000;
@@ -133,7 +133,7 @@ impl RemoteNodeLane {
             return self.park_node_card(task, &format!("La consegna del nodo non è in review: la card non ha registrato nessun ramo né commit, e ha già lavoro su {}. Controlla su origin qual è il ramo buono, poi rimandala.", branches.join(", "))); // allow-italian: card thread text
         }
         let bounced = self.ports.node_pre_review_bounces(&self.comments(task_id));
-        let result = if string(task, "checksState") == "fail" && bounced < MAX_AUTO_BOUNCES {
+        let result = if string(task, "checksState") == "fail" && bounced < MAX_AUTO_BOUNCES as i64 {
             self.host.release_and_emit(&requeue_args(task_id)).and_then(|_| {
                 let content = self.ports.node_pre_review_red_message(bounced + 1, "I check della consegna sono rossi: guarda il loro esito sulla card."); // allow-italian: card thread text
                 self.host.add_comment(&json!({ "taskId": task_id, "author": "system", "content": content }))

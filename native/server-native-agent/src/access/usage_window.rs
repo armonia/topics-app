@@ -51,84 +51,8 @@ pub struct PlanHold {
 /// `Date.parse` for the ISO forms the endpoint and the CLI write; anything else
 /// is no date.
 pub fn parse_iso(text: &str) -> Option<f64> {
-    // `t` and `z` are read like `T` and `Z`.
-    let upper = text.to_ascii_uppercase();
-    let bytes = upper.as_bytes();
-    let number = |from: usize, len: usize| -> Option<i64> {
-        let part = bytes.get(from..from + len)?;
-        part.iter().all(u8::is_ascii_digit).then(|| part.iter().fold(0, |n, b| n * 10 + i64::from(b - b'0')))
-    };
-    let is = |at: usize, c: u8| bytes.get(at) == Some(&c);
-    let (year, month, day) = (number(0, 4)?, number(5, 2)?, number(8, 2)?);
-    if !is(4, b'-') || !is(7, b'-') || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-    // Days from 1970-01-01 (Howard Hinnant).
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
-    let date_ms = days * 86_400_000;
-    if bytes.len() == 10 {
-        return Some(date_ms as f64);
-    }
-    if !(is(10, b'T') || is(10, b' ')) || !is(13, b':') {
-        return None;
-    }
-    let (hour, minute) = (number(11, 2)?, number(14, 2)?);
-    let (mut at, mut second, mut milli) = (16, 0, 0);
-    if is(at, b':') {
-        second = number(17, 2)?;
-        at = 19;
-        if is(at, b'.') {
-            let digits = bytes.get(at + 1..)?.iter().take_while(|b| b.is_ascii_digit()).count();
-            if digits == 0 {
-                return None;
-            }
-            for i in 0..3 {
-                milli = milli * 10 + if i < digits { number(at + 1 + i, 1)? } else { 0 };
-            }
-            at += 1 + digits;
-        }
-    }
-    if hour > 24 || minute > 59 || second > 59 || (hour == 24 && minute + second + milli > 0) {
-        return None;
-    }
-    let time = date_ms + hour * 3_600_000 + minute * 60_000 + second * 1000 + milli;
-    let offset = match bytes.get(at) {
-        // No offset is local time.
-        None => return local_offset_ms(time).map(|o| (time - o) as f64),
-        Some(b'Z') if at + 1 == bytes.len() => 0,
-        Some(sign @ (b'+' | b'-')) => {
-            let hours = number(at + 1, 2)?;
-            let minutes_at = if is(at + 3, b':') { at + 4 } else { at + 3 };
-            let minutes = number(minutes_at, 2)?;
-            if minutes_at + 2 != bytes.len() {
-                return None;
-            }
-            let ms = (hours * 60 + minutes) * 60_000;
-            if *sign == b'+' { ms } else { -ms }
-        }
-        _ => return None,
-    };
-    Some((time - offset) as f64)
-}
-
-#[cfg(unix)]
-fn local_offset_ms(utc_ms: i64) -> Option<i64> {
-    let seconds = utc_ms.div_euclid(1000) as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers refer to live locals.
-    let ok = unsafe { !libc::localtime_r(&seconds, &mut tm).is_null() };
-    // `tm_gmtoff` is a `c_long`, 32 bits wide on some targets.
-    #[allow(clippy::useless_conversion)]
-    ok.then(|| i64::from(tm.tm_gmtoff) * 1000)
-}
-
-#[cfg(not(unix))]
-fn local_offset_ms(_utc_ms: i64) -> Option<i64> {
-    Some(0)
+    let date = topics_server_js::parse_iso_day(text)?;
+    date.instant_or(topics_server_js::local_instant).map(|ms| ms as f64)
 }
 
 fn read_window(raw: Option<&Value>) -> Option<Window> {

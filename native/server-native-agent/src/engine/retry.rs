@@ -130,17 +130,9 @@ fn number_of(s: &str) -> Option<i64> {
     (!s.is_empty() && s.len() < 10 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok())?
 }
 
-/// Days from 1970-01-01 to a civil date (Howard Hinnant's algorithm).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
-}
+use topics_server_js::days_from_civil;
 
-/// The HTTP dates of a `retry-after` (IMF-fixdate, RFC 850) and ISO 8601 in
-/// UTC. `Date.parse` takes more shapes than these; no server sends them.
+/// The HTTP dates of a `retry-after` (IMF-fixdate, RFC 850) and ISO 8601. `Date.parse` takes more shapes than these; no server sends them.
 fn parse_date(s: &str) -> Option<i64> {
     let at = |y, mo: i64, d: i64, h: i64, mi: i64, sec: i64, ms: i64| {
         let valid = (1..=12).contains(&mo) && (1..=31).contains(&d) && h < 24 && mi < 60 && sec < 60;
@@ -150,14 +142,8 @@ fn parse_date(s: &str) -> Option<i64> {
         let mut parts = t.split(':');
         Some((number_of(parts.next()?)?, number_of(parts.next()?)?, number_of(parts.next().unwrap_or("0"))?))
     };
-    if let Some((date, time)) = s.split_once('T').filter(|_| s.starts_with(|c: char| c.is_ascii_digit())) {
-        let mut date = date.split('-');
-        let (y, mo, d) = (number_of(date.next()?)?, number_of(date.next()?)?, number_of(date.next()?)?);
-        let time = time.strip_suffix('Z')?;
-        let (time, fraction) = time.split_once('.').unwrap_or((time, "0"));
-        let millis = number_of(&format!("{:0<3}", fraction.get(..fraction.len().min(3))?))?;
-        let (h, mi, sec) = clock(time)?;
-        return at(y, mo, d, h, mi, sec, millis);
+    if let Some(date) = topics_server_js::parse_iso_day(s) {
+        return date.instant_or(topics_server_js::local_instant);
     }
     let words: Vec<&str> = s.split_once(", ")?.1.split([' ', '-']).collect();
     let [day, month, year, time, "GMT"] = words.as_slice() else { return None };

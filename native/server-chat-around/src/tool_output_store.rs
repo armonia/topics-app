@@ -22,40 +22,15 @@ pub(crate) mod text {
     use serde_json::Value;
     use topics_server_core::rusqlite::{types::Value as SqlValue, Connection};
 
-    pub(crate) fn is_js_space(c: char) -> bool {
-        matches!(c, '\t'..='\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}')
-    }
+    pub(crate) use topics_server_js::is_space as is_js_space;
 
-    /// `String.prototype.trim`.
-    pub(crate) fn js_trim(text: &str) -> &str {
-        text.trim_matches(is_js_space)
-    }
+    pub(crate) use topics_server_js::js_trim;
 
-    /// `text.length`.
-    pub(crate) fn utf16_len(text: &str) -> usize {
-        text.encode_utf16().count()
-    }
+    pub(crate) use topics_server_js::utf16_len;
 
-    pub(crate) fn truthy(value: Option<&Value>) -> bool {
-        match value {
-            None | Some(Value::Null) => false,
-            Some(Value::Bool(b)) => *b,
-            Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
-            Some(Value::String(s)) => !s.is_empty(),
-            Some(_) => true,
-        }
-    }
+    pub(crate) use topics_server_js::truthy_opt as truthy;
 
-    /// `String(value)` for the values a text field can hold.
-    pub(crate) fn js_string(value: Option<&Value>) -> String {
-        match value {
-            None => "undefined".into(),
-            Some(Value::String(s)) => s.clone(),
-            Some(Value::Number(n)) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-            Some(Value::Object(_)) => "[object Object]".into(),
-            Some(other) => other.to_string(),
-        }
-    }
+    pub(crate) use topics_server_js::string_or_undefined as js_string;
 
     pub(crate) fn sql_json(value: SqlValue) -> Value {
         match value {
@@ -137,8 +112,7 @@ pub(crate) mod text {
 /// A tool call moves only when this much text would leave it (UTF-16 units).
 pub const MIN_MOVED_CHARS: usize = 1024;
 
-/// The fields of `detail` the history wire blanks (`STRIP_FIELDS`).
-const STRIP_FIELDS: [&str; 3] = ["output", "content", "result"];
+use topics_server_shared::shared::lean_tool_call::STRIP_FIELDS;
 
 /// `MOVED_OUTPUT_MARK` of `shared/message-blob.ts`.
 const MOVED_OUTPUT_MARK: &str = "\"movedOutput\":";

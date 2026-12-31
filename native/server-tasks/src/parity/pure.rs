@@ -117,7 +117,7 @@ pub(crate) fn call(name: &str, args: &Value) -> Answer {
         "agentAuthor" => json!(comment_author::agent_author(s)),
         "canonicalAgentAuthor" => json!(comment_author::canonical_agent_author(s)),
         "commentAuthorLabel" => json!(comment_author::comment_author_label(s)),
-        "agentAuthorSql" => json!(comment_author::agent_author_sql(s.unwrap_or("author"))),
+        "agentAuthorSql" => json!(comment_author::agent_author_sql(s)),
         "parseClaudeModelId" => json!(claude_model_id::parse_claude_model_id(text(a))
             .map(|p| json!({ "family": p.family, "major": p.major, "minor": p.minor, "rank": p.rank }))),
 

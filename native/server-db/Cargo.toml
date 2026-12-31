@@ -14,6 +14,8 @@ name = "driver_db"
 path = "src/bin/driver.rs"
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 # Same major as `native/gate`: one `libsqlite3-sys` may be linked into the server.
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }

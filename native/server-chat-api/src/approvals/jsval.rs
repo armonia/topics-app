@@ -2,33 +2,11 @@
 
 use serde_json::Value;
 
-/// `if (v)`.
-pub fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+pub use topics_server_js::truthy;
 
-/// `String(v)`.
-pub fn string(v: &Value) -> String {
-    match v {
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Value::String(s) => s.clone(),
-        Value::Array(a) => a.iter().map(|x| if x.is_null() { String::new() } else { string(x) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-    }
-}
+pub use topics_server_js::string;
 
-/// `s.trim()`: the white space and line terminators of ECMAScript.
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `s.slice(0, units)`, counted in UTF-16 units. A split surrogate pair becomes U+FFFD.
 pub fn head(s: &str, units: usize) -> String {

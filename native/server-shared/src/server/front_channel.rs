@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::api::Env;
 use crate::server::outbound_gate::{constant_time_eq, random_bytes};
-use crate::shared::relay_http::{js_number, parse_json};
+use crate::shared::wire_text::{js_number, parse_json};
 
 pub const SECRET_HEADER: &str = "x-topics-front";
 pub const PEER_HEADER: &str = "x-topics-front-peer";
@@ -148,7 +148,7 @@ impl FrontChannel {
         if method != "POST" || !self.asked_by_front(headers, url, "/__front/publish") {
             return None;
         }
-        Some(match parse_json(&crate::shared::relay_http::decode_utf8(body)) {
+        Some(match parse_json(&crate::shared::wire_text::decode_utf8(body)) {
             Some(frame @ Value::Object(_)) => (204, Some(frame)),
             _ => (400, None),
         })

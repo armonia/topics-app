@@ -3,83 +3,10 @@
 
 use rusqlite::types::Value;
 
-/// `new Date(ms).toISOString()`; `None` where JavaScript throws `RangeError`.
-pub fn iso_from_millis(ms: i64) -> Option<String> {
-    if ms.unsigned_abs() > 8_640_000_000_000_000 {
-        return None;
-    }
-    let days = ms.div_euclid(86_400_000);
-    let rest = ms.rem_euclid(86_400_000);
-    // Days since the epoch to a proleptic Gregorian date (Howard Hinnant).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    let year = if (0..=9999).contains(&year) {
-        format!("{year:04}")
-    } else {
-        format!(
-            "{}{:06}",
-            if year < 0 { '-' } else { '+' },
-            year.unsigned_abs()
-        )
-    };
-    Some(format!(
-        "{year}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
-        rest / 3_600_000,
-        rest / 60_000 % 60,
-        rest / 1000 % 60,
-        rest % 1000
-    ))
-}
+pub use topics_server_js::iso_checked as iso_from_millis;
 
 /// `Number.prototype.toString` for a double.
-pub(crate) fn number_to_string(n: f64) -> String {
-    if n.is_nan() {
-        return "NaN".into();
-    }
-    if n == 0.0 {
-        return "0".into();
-    }
-    if n < 0.0 {
-        return format!("-{}", number_to_string(-n));
-    }
-    if n.is_infinite() {
-        return "Infinity".into();
-    }
-    // Rust prints the shortest digits that round-trip, as JavaScript does.
-    let sci = format!("{n:e}");
-    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let k = digits.len() as i32;
-    let point = exp.parse::<i32>().unwrap_or(0) + 1;
-    if k <= point && point <= 21 {
-        format!("{digits}{}", "0".repeat((point - k) as usize))
-    } else if 0 < point && point <= 21 {
-        format!(
-            "{}.{}",
-            &digits[..point as usize],
-            &digits[point as usize..]
-        )
-    } else if -6 < point && point <= 0 {
-        format!("0.{}{digits}", "0".repeat((-point) as usize))
-    } else {
-        let e = point - 1;
-        let sign = if e < 0 { '-' } else { '+' };
-        let dot = if k > 1 { "." } else { "" };
-        format!(
-            "{}{dot}{}e{sign}{}",
-            &digits[..1],
-            &digits[1..],
-            e.unsigned_abs()
-        )
-    }
-}
+pub(crate) use topics_server_js::number_text as number_to_string;
 
 /// `String(x)` on a value as `bun:sqlite` hands it over.
 pub(crate) fn to_string(v: &Value) -> String {
@@ -104,31 +31,9 @@ pub(crate) fn to_number(v: &Value) -> f64 {
     }
 }
 
-fn string_to_number(s: &str) -> f64 {
-    let t = s.trim_matches(is_space);
-    if t.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if t.len() > 2 && t.as_bytes()[..2].eq_ignore_ascii_case(prefix.as_bytes()) {
-            return u64::from_str_radix(&t[2..], radix).map_or(f64::NAN, |n| n as f64);
-        }
-    }
-    match t {
-        "Infinity" | "+Infinity" => f64::INFINITY,
-        "-Infinity" => f64::NEG_INFINITY,
-        _ if t.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) => {
-            t.parse().unwrap_or(f64::NAN)
-        }
-        _ => f64::NAN,
-    }
-}
+use topics_server_js::string_to_number;
 
-/// The set of `\s` and `String.prototype.trim`.
-pub(crate) fn is_space(c: char) -> bool {
-    matches!(c, '\u{9}'..='\u{d}' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}'
-        | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
+pub(crate) use topics_server_js::is_space;
 
 /// A parsed JSON value. Strings are UTF-16 code units, so that a lone
 /// surrogate survives a round trip as it does in JavaScript.

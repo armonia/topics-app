@@ -1,6 +1,6 @@
 /**
  * @covers RUSTSRV-05
- * Group g3 (relay crypto and transport, auth codes, signatures, principals,
+ * Group g3 (auth codes, signatures, principals,
  * orgs, outbound gate, front channel, path containment) against Bun: the same
  * inputs, refusals first.
  *
@@ -40,10 +40,6 @@ import { HUB_LIVE_TOPICS } from "../../../shared/hub-live";
 import { MOTIVI_LICENZA } from "../../../shared/licenza-motivi";
 import * as copy from "../../../shared/person-copy";
 import { presenceLines, presenceSummary } from "../../../shared/presence-phrase";
-import * as crypt from "../../../shared/relay-crypto";
-import * as http from "../../../shared/relay-http";
-import * as ident from "../../../shared/relay-identita";
-import * as ws from "../../../shared/relay-ws";
 import { bunSide, startDriver, type Answer } from "./harness";
 
 let driver: ReturnType<typeof startDriver>;
@@ -96,161 +92,6 @@ describe("string rules shared by the refusals", () => {
     const lists = ok(await driver.call("lists.all"));
     expect(lists).toEqual(JSON.parse(JSON.stringify({ auth: CODICI_AUTH, licence: MOTIVI_LICENZA, hub: HUB_LIVE_TOPICS, classes: askClass.ASK_CLASSES, schema: askClass.HUMAN_ASK_CLASS_SCHEMA, roles: orgs.ORG_ROLES })));
     for (const v of [...CODICI_AUTH, "", "UNKNOWN_DEVICE", "unknown_device ", "nope", 3, null]) await same("auth_codes.isCodiceAuth", () => isCodiceAuth(v), v);
-  });
-});
-
-describe("relay crypto", () => {
-  test("each side opens what the other sealed, for every key length", async () => {
-    for (const bytes of [16, 24, 32]) {
-      const key = crypt.aB64u(randomBytes(bytes));
-      for (const text of ["", "hello", "\ufeffbom first", "àèì 🇮🇹 " + "x".repeat(20_000)]) {
-        const fromBun = await crypt.sigilla(key, text);
-        expect(ok(await driver.call("relay_crypto.apri", key, fromBun))).toBe(await crypt.apri(key, fromBun));
-        const fromRust = ok(await driver.call("relay_crypto.sigilla", key, text));
-        expect(await crypt.apri(key, fromRust)).toBe(await crypt.apri(key, fromBun));
-        expect(fromRust.split(".")[1]).not.toBe(fromBun.split(".")[1]);
-      }
-    }
-  });
-
-  test("every way of failing is the same null", async () => {
-    const key = crypt.nuovaChiave();
-    const good = await crypt.sigilla(key, "transfer 10");
-    const [v, iv, ct] = good.split(".") as [string, string, string];
-    const flip = (s: string, at = 0) => { const b = crypt.daB64u(s); b[at] ^= 1; return crypt.aB64u(b); };
-    const envelopes = [
-      "", "x", "1.2", "1...", "9.abc.def", "1.zzz.zzz", `2.${iv}.${ct}`, `${v}.${flip(iv)}.${ct}`, `${v}.${iv}.${flip(ct)}`,
-      `${v}.${iv}.${flip(ct, crypt.daB64u(ct).length - 1)}`, `${v}.${iv}.${ct.slice(0, 10)}`, `${v}.${iv}.`, `${v}..${ct}`,
-      `${v}.${iv}.${ct}.`, `${good}.x`, `${v}.${crypt.aB64u(randomBytes(16))}.${ct}`, `${v}.${iv}!.${ct}`, `${v}.${iv}.${ct}=`,
-      // Spellings `Number` and the decoder accept: Bun opens them, so must Rust.
-      `01.${iv}.${ct}`, ` 1 .${iv}.${ct}`, `0x1.${iv}.${ct}`, `1e0.${iv}.${ct}`, `+1.${iv}.${ct}`, `1. ${iv}.${ct}`, `1.${iv}.${ct} `,
-      `1.${iv}.${ct}\n\n\n\n`, `1.${iv}=.${ct}`,
-    ];
-    for (const b of envelopes) expect({ b, r: ok(await driver.call("relay_crypto.apri", key, b)) }).toEqual({ b, r: await crypt.apri(key, b) });
-    for (const k of ["", "short", crypt.aB64u(randomBytes(31)), crypt.aB64u(randomBytes(33)), crypt.aB64u(randomBytes(32)), "!!!!", key.slice(1), `${key}=`, `${key} `, key.replace(/-/g, "+")]) {
-      expect({ k, r: ok(await driver.call("relay_crypto.apri", k, good)) }).toEqual({ k, r: await crypt.apri(k, good) });
-      const bunSeals = await crypt.sigilla(k, "t").then(() => true, () => false);
-      expect({ k, seals: !("error" in (await driver.call("relay_crypto.sigilla", k, "t"))) }).toEqual({ k, seals: bunSeals });
-    }
-  });
-
-  test("keys, base64url and the link", async () => {
-    const a = ok(await driver.call("relay_crypto.nuovaChiave"));
-    expect(crypt.daB64u(a).length).toBe(32);
-    expect(ok(await driver.call("relay_crypto.nuovaChiave"))).not.toBe(a);
-    for (const n of [0, 1, 2, 3, 31]) { const b = [...randomBytes(n)]; await same("relay_crypto.aB64u", () => crypt.aB64u(new Uint8Array(b)), b); }
-    const bases = ["https://topics.example.test", "https://topics.example.test/", "https://h.test/base/?q=1#old", "https://h.test:443/a//", "http://[::1]:80/x", "mailto:a@b", "not a url", "", "file:///tmp/x", "HTTPS://H.TEST/%7e"];
-    const parts = ["inst-1", "a/b?c#d", "é 🇮🇹", "..", "%2e", "", "!'()*-_.~", "#k", "a b\n<>\"`{}"];
-    for (const base of bases) for (const p of parts) await same("relay_crypto.componiLink", () => crypt.componiLink(base, p, "ref", p), base, p, "ref", p);
-  });
-});
-
-describe("relay http and ws heads", () => {
-  const headerNames = ["Accept", "Host", "HOST", "x-forwarded-for", "X-Real-IP", "cf-connecting-ip", "content-length", "content-encoding", "set-cookie", "Sec-WebSocket-Key", "a b", "a:b", "a\r\nb", "", "\u212a-eep", "İd", "x".repeat(256), "x".repeat(257), "proxy-authorization", "upgrade"];
-  const values = ["ok", "a\r\nInjected: 1", "tab\there", "nul\u0000", "del\u007f", "é", "\u0085", "v".repeat(8192), "v".repeat(8193), "😀".repeat(4096), "😀".repeat(4097), ""];
-  const pairs: [string, string][] = [...headerNames.map((n): [string, string] => [n, "ok"]), ...values.map((v): [string, string] => ["x-v", v])];
-
-  test("header filters", async () => {
-    for (const list of [[], pairs, Array.from({ length: 130 }, (_, i): [string, string] => [`h${i}`, "v"])]) {
-      await same("relay_http.intestazioniRichiesta", () => http.intestazioniRichiesta(list), list);
-      await same("relay_http.intestazioniRisposta", () => http.intestazioniRisposta(list), list);
-      await same("relay_ws.intestazioniUpgrade", () => ws.intestazioniUpgrade(list), list);
-    }
-  });
-
-  test("request, response and socket heads", async () => {
-    const h = [["a", "b"]];
-    const raws = [
-      "", "x", "null", "[]", "3", '"s"', "{}", "{", '{"m":"GET","p":"/"}', '{"m":"get","p":"/"}', '{"m":"CONNECT","p":"/"}', '{"m":"TRACE","p":"/"}',
-      '{"m":"GET","p":3}', '{"m":"GET"}', '{"m":"GET","p":"/","h":null}', '{"m":"GET","p":"/","h":{}}', '{"m":"GET","p":"/","h":[["a"]]}',
-      '{"m":"GET","p":"/","h":[["a",1]]}', '{"m":"GET","p":"/","h":[["a","b","c"]]}', '{"m":"GET","p":"/","h":[]}',
-      JSON.stringify({ m: "GET", p: "/", h: Array(100).fill(["a", "b"]) }), JSON.stringify({ m: "GET", p: "/", h: Array(101).fill(["a", "b"]) }),
-      JSON.stringify({ m: "POST", p: "/a", h, ip: "1.2.3.4", extra: 1 }), '{"m":"GET","p":"/","ip":"999.1.1.1"}', '{"m":"GET","p":"/","ip":5}',
-      '{"m":"GET","p":"/","x":1e999}', '{"m":"GET","p":"/","m":"PUT"}', '{"m":"GET","p":"/"} ', '\ufeff{"m":"GET","p":"/"}', '{"m":"GET","p":"/",}',
-      "{'m':'GET'}", '{"m":"GET","p":"/\\u0041\\n"}', '{"m":"GET","p":"/","x":01}', '{"m":"GET","p":"/","x":1.}', '{"m":"GET","p":"/\n"}',
-      JSON.stringify({ m: "GET", p: "/" + "x".repeat(16_384) }), JSON.stringify({ m: "GET", p: "/", x: "😀".repeat(8200) }),
-      '{"re":1,"s":200}', '{"re":-1,"s":200}', '{"re":1.5,"s":200}', '{"re":1.0,"s":101}', '{"re":1,"s":99}', '{"re":1,"s":600}', '{"re":"1","s":200}', '{"re":1,"s":404,"h":[["a","b"]]}', '{"re":1,"s":200,"h":3}',
-      '{"p":"/ws"}', '{"p":"/ws","h":[["cookie","a=1"]],"sp":["chat","v2"]}', '{"p":"/ws","sp":"chat"}', '{"p":"/ws","sp":["a b"]}', '{"p":"/ws","sp":["a,b"]}', '{"p":"/ws","sp":[""]}', '{"p":"/ws","sp":null}',
-      JSON.stringify({ p: "/", sp: Array(16).fill("a") }), JSON.stringify({ p: "/", sp: Array(17).fill("a") }), JSON.stringify({ p: "/", sp: ["a".repeat(129)] }),
-      '{"re":2,"s":101,"sp":"chat"}', '{"re":2,"s":101,"sp":""}', '{"re":2,"s":101,"sp":1}', '{"re":2,"s":101,"sp":"a b"}',
-      '{"w":3}', '{"w":-3}', '{"w":3.2}', '{"w":null}',
-      '{"c":1000,"r":""}', '{"c":999,"r":""}', '{"c":5000,"r":""}', '{"c":1006,"r":"x"}', '{"c":1000}', '{"c":"1000","r":""}', JSON.stringify({ c: 1000, r: "r".repeat(512) }), JSON.stringify({ c: 1000, r: "r".repeat(513) }),
-    ];
-    for (const raw of raws) {
-      await same("relay_http.leggiTestaRichiesta", () => http.leggiTestaRichiesta(raw), raw);
-      await same("relay_http.leggiTestaRisposta", () => http.leggiTestaRisposta(raw), raw);
-      await same("relay_ws.leggiTestaWs", () => ws.leggiTestaWs(raw), raw);
-      await same("relay_ws.leggiTestaWsAperto", () => ws.leggiTestaWsAperto(raw), raw);
-      await same("relay_ws.leggiTestaWsChiuso", () => ws.leggiTestaWsChiuso(raw), raw);
-      await same("relay_ws.leggiChiusuraWs", () => ws.leggiChiusuraWs(raw), raw);
-      await same("relay_ws.leggiChiusuraWs", () => ws.leggiChiusuraWs(new TextEncoder().encode(raw)), [...new TextEncoder().encode(raw)]);
-    }
-    const head = { m: "GET", p: "/a", h: [["a", "b"] as [string, string]], ip: "::1" };
-    await same("relay_http.scriviTesta", () => http.scriviTesta(head), head);
-    await same("relay_ws.scriviTestaWs", () => ws.scriviTestaWs({ re: 1, s: 101, sp: "a" }), { re: 1, s: 101, sp: "a" });
-    await same("relay_ws.scriviChiusuraWs", () => ws.scriviChiusuraWs({ c: 1000, r: "bye\n" }), 1000, "bye\n");
-    for (const c of [999, 1000, 1001, 1005, 1006, 2999, 3000, 4999, 5000, 1000.5]) await same("relay_ws.codiceInviabile", () => ws.codiceInviabile(c), c);
-  });
-
-  test("the address of whoever knocks", async () => {
-    const fixed = ["1.2.3.4", "255.255.255.255", "256.1.1.1", "1.2.3", "1.2.3.4.5", "::1", "::ffff:1.2.3.4", "fe80::1%eth0", "a:b", ":", "::::::", "1:2.3.4.5", ".1.2.3:", "g::1", "1.2.3.4\n", "١.2.3.4", "", "a".repeat(44) + ":", "a".repeat(45) + ":"];
-    for (const v of [...fixed, ...words(3, [..."0123459af:.", "g", " "], 1200, 12)]) await same("relay_http.ipAccettabile", () => http.leggiTestaRichiesta(JSON.stringify({ m: "GET", p: "/", ip: v }))?.ip !== undefined, v);
-  }, 60_000);
-
-  test("the path never picks the destination", async () => {
-    const fixed = ["/", "/a?b=1#c", "//evil.test/x", "http://evil.test/", "/\\evil.test", "\\\\evil", "/a b", "/a\tb", "/a\u0000", "/a\u00a0", "a", "", "/..//evil.test", "/%2e%2e/x", "/.//x", "/@evil.test", "/:80", "/é?è=ì", "/a|b^c`d{e}<f>\"g'h", "/%zz", "/?", "/#", "/a/./b/../c", "/" + "x".repeat(8191), "/" + "x".repeat(8192), "/%2F%2Fevil", "/\u0085", "/\u200b", "/a\u2028"];
-    const paths = [...fixed, ...words(4, [..."abc/.?#%2eE@:;&=|^`{}\"'<>[]!$*+,~-_", "é", "\\", " ", "%2e", "..", "//"], 500, 10).map((w) => `/${w}`)];
-    for (const port of [3000, 80, 443, 1, 65535, 0, 65536, 1.5, -1]) {
-      for (const tls of [false, true]) {
-        for (const p of port === 3000 ? paths : paths.slice(0, 8)) await same("relay_http.risolviUrlLocale", () => http.risolviUrlLocale(port, p, tls)?.toString() ?? null, port, p, tls);
-      }
-    }
-  }, 120_000);
-});
-
-describe("relay host proof", () => {
-  const b64u = (b: Buffer | Uint8Array) => Buffer.from(b).toString("base64url");
-  async function proofFor(segreto: string, publicKey: Buffer, id: string, at: number) {
-    const key = { key: Buffer.from(segreto, "base64url"), format: "der" as const, type: "pkcs8" as const };
-    return ident.encodeHostProof(at, publicKey, sign("sha256", ident.hostProofPayload(id, at), { ...key, dsaEncoding: "ieee-p1363" }));
-  }
-
-  test("Bun signs with a Rust identity, Rust and Bun agree on every proof", async () => {
-    const { createPublicKey, createPrivateKey } = await import("node:crypto");
-    for (const identity of [ok(await driver.call("relay_identita.createRelayIdentity")), await ident.createRelayIdentity()]) {
-      const privateKey = createPrivateKey({ key: Buffer.from(identity.segreto, "base64url"), format: "der", type: "pkcs8" });
-      const spki = createPublicKey(privateKey).export({ format: "der", type: "spki" }) as Buffer;
-      const id = identity.relayId as string;
-      expect(ident.relayIdFromDigest(createHash("sha256").update(spki).digest())).toBe(id);
-      const now = 1_700_000_000_000;
-      const good = await proofFor(identity.segreto, spki, id, now);
-      const [t, pk, sig] = good.split(".") as [string, string, string];
-      const flip = (s: string, at: number) => { const b = Buffer.from(s, "base64url"); b[at] ^= 1; return b64u(b); };
-      const withKey = (bytes: Buffer) => [`${t}.${b64u(bytes)}.${sig}`, ident.relayIdFromDigest(createHash("sha256").update(bytes).digest())] as const;
-      const resign = (bytes: Buffer): [string, string] => {
-        const rid = ident.relayIdFromDigest(createHash("sha256").update(bytes).digest());
-        return [ident.encodeHostProof(now, bytes, sign("sha256", ident.hostProofPayload(rid, now), { key: privateKey, dsaEncoding: "ieee-p1363" })), rid];
-      };
-      const hybrid = Buffer.from(spki); hybrid[26] = 0x06 | (spki[90]! & 1);
-      const s = Buffer.from(sig, "base64url");
-      const n = BigInt("0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
-      const highS = Buffer.concat([s.subarray(0, 32), Buffer.from((n - BigInt("0x" + s.subarray(32).toString("hex"))).toString(16).padStart(64, "0"), "hex")]);
-      const cases: Array<[string, string, number]> = [
-        [good, id, now], [good, id, now + 60_000], [good, id, now + 60_001], [good, id, now - 30_000], [good, id, now - 30_001],
-        [good, `${id}x`, now], [good, "short", now], [good, "", now], [`0${good}`, id, now], [`${t}.0.${sig}`, id, now], [`${good} `, id, now], [`${good}\n`, id, now],
-        [`${t}.${pk}.${sig}.x`, id, now], [`${t}.${pk}`, id, now], ["", id, now], [`${t}.${pk}.${flip(sig, 3)}`, id, now], [`${t}.${flip(pk, 60)}.${sig}`, id, now],
-        [`${Number(t) + 1}.${pk}.${sig}`, id, now], [`${t}.${pk}.${b64u(highS)}`, id, now], [`${t}.${pk}.${sig}AA`, id, now], [`${t}.${pk}.${sig.slice(0, -2)}`, id, now],
-        [`${t}.${pk}.${b64u(Buffer.alloc(64))}`, id, now], [`9999999999999999.${pk}.${sig}`, id, now], [`${t}.${pk}AAA.${sig}`, id, now],
-        [...resign(Buffer.concat([spki, Buffer.from([0])])), now], [...resign(hybrid), now], [...withKey(Buffer.alloc(91)), now], [...withKey(randomBytes(91)), now],
-      ];
-      for (const [p, rid, at] of cases) {
-        const bun = await ident.verifyHostProof(p, rid, at);
-        const rust = ok(await driver.call("relay_identita.verifyHostProof", p, rid, at));
-        expect({ p, rid, at, ok: rust }).toEqual({ p, rid, at, ok: bun });
-      }
-      expect(await ident.verifyHostProof(good, id, now)).toBe(true);
-    }
-    await same("relay_identita.hostProofPayload", () => new TextDecoder().decode(ident.hostProofPayload("abc", 5)), "abc", 5);
   });
 });
 

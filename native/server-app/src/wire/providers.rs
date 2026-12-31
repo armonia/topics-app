@@ -65,7 +65,7 @@ use topics_server_shared::server::provider_hold::ProviderHolds as SharedHolds;
 use crate::App;
 
 const BROADCAST_DEBOUNCE: Duration = Duration::from_millis(100);
-const DEFAULT_PERMISSION_MODE: &str = "bypassPermissions";
+use topics_server_shared::server::autonomy_mode::DEFAULT_PERMISSION_MODE;
 
 /// What this area keeps for its own routes.
 struct Providers {
@@ -561,13 +561,7 @@ async fn refresh(axum::Extension(area): Area, body: Bytes) -> Response {
 
 /// `Number(value)` for the values JSON holds.
 fn number(value: &Value) -> f64 {
-    match value {
-        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
-        Value::Bool(b) => f64::from(u8::from(*b)),
-        Value::String(s) if trim(s).is_empty() => 0.0,
-        Value::String(s) => trim(s).parse().unwrap_or(f64::NAN),
-        _ => f64::NAN,
-    }
+    topics_server_js::to_number(Some(value))
 }
 
 struct ApiConfig {
@@ -579,7 +573,7 @@ struct ApiConfig {
 /// `parseApiConfig`.
 fn parse_api_config(body: &Value) -> Result<ApiConfig, &'static str> {
     let body = body.as_object().ok_or("Invalid provider configuration.")?;
-    let spaced = |s: &str| s.chars().any(|c| c.is_whitespace() || c == '\u{feff}');
+    let spaced = |s: &str| s.chars().any(topics_server_js::is_space);
     let key = body.get("apiKey").and_then(Value::as_str).filter(|k| {
         !trim(k).is_empty() && k.encode_utf16().count() <= 8192 && !spaced(trim(k))
     });
@@ -671,9 +665,7 @@ fn person_only_body(what: &str) -> Value {
     crate::wire::chat_around::person::Person::only_body(what)
 }
 
-fn truthy(value: &Value) -> bool {
-    !matches!(value, Value::Null | Value::Bool(false)) && value.as_str() != Some("") && value.as_f64() != Some(0.0)
-}
+use topics_server_js::truthy;
 
 async fn configure_claude_code(axum::Extension(area): Area, body: Bytes) -> Response {
     let Some(body) = parse(&body) else { return refused(500, "Failed to parse JSON") };

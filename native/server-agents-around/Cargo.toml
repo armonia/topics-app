@@ -7,6 +7,8 @@ license = "MIT"
 description = "Sub-agents, provider blocks, deferred commands, live terminals and system skills of the Topics server, in Rust."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js", features = ["local-time"] }
 base64 = "0.22"
 indexmap = "2"
 md-5 = "0.10"

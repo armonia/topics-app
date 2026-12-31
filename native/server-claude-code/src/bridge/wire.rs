@@ -72,32 +72,9 @@ pub fn line(frame: &Value) -> Vec<u8> {
     out
 }
 
-/// `String(value)`, for the fields the daemon does not check.
-pub fn js_string(value: Option<&Value>) -> String {
-    match value {
-        None => "undefined".into(),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Null) => "null".into(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Number(n)) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|v| if v.is_null() { String::new() } else { js_string(Some(v)) })
-            .collect::<Vec<_>>()
-            .join(","),
-        Some(Value::Object(_)) => "[object Object]".into(),
-    }
-}
+pub use topics_server_js::string_or_undefined as js_string;
 
-pub fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
+pub use topics_server_js::truthy_opt as truthy;
 
 #[cfg(test)]
 mod tests {

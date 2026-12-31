@@ -33,7 +33,7 @@ fn thread_lines(comments: &[TaskComment]) -> Vec<ThreadLine> {
         let author = Some(c.author.as_str());
         if is_person_speech(Some(&c.kind), author, c.quiet) {
             Role::Person
-        } else if matches!(comment_author_label(author).kind, "user" | "guest" | "system" | "dispatcher" | "verifier") {
+        } else if matches!(comment_author_label(author).kind.as_str(), "user" | "guest" | "system" | "dispatcher" | "verifier") {
             Role::Other
         } else {
             Role::Agent

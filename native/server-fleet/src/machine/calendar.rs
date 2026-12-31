@@ -11,7 +11,7 @@ use crate::ports::machine::Calendar;
 
 /// `ms` of an ISO 8601 instant with its offset.
 pub fn parse_instant(text: &str) -> Option<i64> {
-    text.parse::<Timestamp>().ok().map(|t| t.as_millisecond())
+    topics_server_js::parse_iso_day(text)?.instant_or(|_| None)
 }
 
 /// `setting` returns the `time_zone` of the app settings.

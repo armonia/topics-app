@@ -1041,13 +1041,7 @@ fn mail_wait_create(call: &mut Call, session_key: &str, project_id: &str) -> Rou
 
 /// `String(value ?? "")`.
 fn js_string(value: Option<&Value>) -> String {
-    match value {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Array(items)) => items.iter().map(|i| js_string(Some(i))).collect::<Vec<_>>().join(","),
-        Some(Value::Object(_)) => "[object Object]".into(),
-        Some(other) => js::stringify(other),
-    }
+    value.filter(|v| !v.is_null()).map_or_else(String::new, topics_server_js::string)
 }
 
 /// `Number(value)`; `Null` stands for NaN.

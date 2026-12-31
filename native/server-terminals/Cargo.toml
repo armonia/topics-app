@@ -10,6 +10,8 @@ description = "Terminals of the Topics server (slice S5 of the Rust port): the r
 # the roster of the server without Bun: it owns the terminals and writes their rows.
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 base64 = "0.22"
 md-5 = "0.10"
 rusqlite = { version = "0.44", features = ["bundled"] }

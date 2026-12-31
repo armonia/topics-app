@@ -7,6 +7,8 @@ license = "MIT"
 description = "The chat routes of the Rust server."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 axum = { version = "0.8", default-features = false, features = ["query"] }
 rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
 serde = { version = "1", features = ["derive"] }

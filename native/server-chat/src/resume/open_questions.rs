@@ -117,17 +117,7 @@ pub fn normalize_options(images: &dyn AskImages, raw: &Value) -> Vec<Value> {
     out
 }
 
-/// `String(value)`.
-fn js_string(value: &Value) -> String {
-    match value {
-        Value::Null => "null".into(),
-        Value::String(s) => s.clone(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Value::Array(items) => items.iter().map(|i| if i.is_null() { String::new() } else { js_string(i) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-    }
-}
+use topics_server_js::string as js_string;
 
 fn open_rows(db: &Connection, images: &dyn AskImages, topic_id: Option<&str>) -> Result<Vec<Value>> {
     let filter = if topic_id.is_some() { "topic_id = ?1 AND " } else { "" };

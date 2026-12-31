@@ -10,6 +10,10 @@ name = "turn-host"
 path = "src/main.rs"
 
 [dependencies]
+# The rules the server and the turn host both apply.
+topics-server-rules = { path = "../server-rules" }
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 base64 = "0.22"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 futures-util = "0.3.34"

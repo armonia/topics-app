@@ -46,85 +46,11 @@ impl Budgets {
     }
 }
 
-fn number(s: &str, len: usize) -> Option<i64> {
-    (s.len() == len && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok())?
-}
-
 /// `Date.parse` for the ISO 8601 forms (`YYYY-MM-DD[THH:MM[:SS[.f]]][Z|±HH:MM]`).
 /// A date alone is UTC, a date with a time and no zone is local time. The looser
 /// forms JavaScript also reads ("December 3, 2026") give `None`: no brake.
 pub fn parse_iso(text: &str) -> Option<i64> {
-    if !text.is_ascii() {
-        return None;
-    }
-    let (date, time) = match text.find(['T', ' ']) {
-        Some(i) => (&text[..i], Some(&text[i + 1..])),
-        None => (text, None),
-    };
-    let mut parts = date.split('-');
-    let year = number(parts.next()?, 4)?;
-    let month = parts.next().map_or(Some(1), |p| number(p, 2))?;
-    let day = parts.next().map_or(Some(1), |p| number(p, 2))?;
-    if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-    let (mut hour, mut minute, mut second, mut milli, mut offset) = (0, 0, 0, 0, Some(0));
-    if let Some(time) = time {
-        let zone = time.find(['Z', '+', '-']).unwrap_or(time.len());
-        let (clock, zone) = time.split_at(zone);
-        let (clock, fraction) = clock.split_once('.').unwrap_or((clock, ""));
-        let mut c = clock.split(':');
-        hour = number(c.next()?, 2)?;
-        minute = number(c.next()?, 2)?;
-        second = c.next().map_or(Some(0), |s| number(s, 2))?;
-        if !fraction.bytes().all(|b| b.is_ascii_digit()) || c.next().is_some() {
-            return None;
-        }
-        milli = format!("{fraction:0<3}")[..3].parse().ok()?;
-        if hour > 24 || minute > 59 || second > 59 || (hour == 24 && (minute, second, milli) != (0, 0, 0)) {
-            return None;
-        }
-        offset = match zone {
-            "" => None,
-            "Z" => Some(0),
-            _ => {
-                let (sign, rest) = zone.split_at(1);
-                let (h, m) = rest.split_once(':').unwrap_or_else(|| rest.split_at(rest.len().min(2)));
-                let total = number(h, 2)? * 60 + number(m, 2)?;
-                Some(if sign == "-" { -total } else { total })
-            }
-        };
-    }
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
-    let ms = ((days * 24 + hour) * 60 + minute) * 60_000 + second * 1000 + milli;
-    Some(match offset {
-        Some(minutes) => ms - minutes * 60_000,
-        None => ms - local_offset_ms(ms),
-    })
-}
-
-#[cfg(unix)]
-fn local_offset_ms(ms: i64) -> i64 {
-    // The offset in force at that instant, read as if it were UTC: exact but for
-    // the hours around a clock change.
-    let secs = ms.div_euclid(1000) as libc::time_t;
-    // SAFETY: `localtime_r` writes only into `out`, which is a plain struct of integers and a pointer.
-    unsafe {
-        let mut out: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&secs, &mut out).is_null() {
-            return 0;
-        }
-        out.tm_gmtoff as i64 * 1000
-    }
-}
-
-#[cfg(not(unix))]
-fn local_offset_ms(_ms: i64) -> i64 {
-    0
+    topics_server_js::parse_iso(text)?.instant_or(topics_server_js::local_instant)
 }
 
 /// The end of the phase while it is on.

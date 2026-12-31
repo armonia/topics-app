@@ -196,13 +196,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// A JavaScript number in a request body (`NaN` is `null`).
-fn number_value(n: f64) -> Value {
-    if n.fract() == 0.0 && n.abs() < 9e15 {
-        Value::from(n as i64)
-    } else {
-        Value::from(n)
-    }
-}
+use topics_server_js::json_number as number_value;
 
 fn header<'a>(response: &'a HttpResponse, name: &str) -> Option<&'a str> {
     response.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
@@ -210,8 +204,7 @@ fn header<'a>(response: &'a HttpResponse, name: &str) -> Option<&'a str> {
 
 /// `parseFloat`.
 fn parse_float(text: &str) -> Option<f64> {
-    let found = Regex::new(r"^\s*[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?").ok()?.find(text)?.as_str().trim_start();
-    found.parse().ok()
+    Some(topics_server_js::parse_float(text)).filter(|n| !n.is_nan())
 }
 
 /// How long the SDK waits before trying again.

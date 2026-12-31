@@ -67,10 +67,16 @@ fn text(map: &mut Map<String, Value>, from: &Value, key: &str, max: usize) {
     }
 }
 
-fn mode_and_price(map: &mut Map<String, Value>, from: &Value) {
+fn mode(map: &mut Map<String, Value>, from: &Value) {
     if let Some(mode) = get(from, "mode").and_then(Value::as_str).filter(|m| STEP_MODES.contains(m)) {
         map.insert("mode".into(), mode.into());
     }
+}
+
+/// `detail`, `duration` and `price`, in the order Bun writes them.
+fn leg(map: &mut Map<String, Value>, from: &Value, detail_max: usize) {
+    text(map, from, "detail", detail_max);
+    text(map, from, "duration", 24);
     if let Some(price) = price_of(get(from, "price"), coalesce(get(from, "price_note"), get(from, "priceNote"))) {
         map.insert("price".into(), price);
     }
@@ -80,9 +86,8 @@ fn alternative(a: &Value) -> Option<Value> {
     let ar = as_record(Some(a));
     let mut alt = Map::new();
     alt.insert("title".into(), str(get(&ar, "title"), 80)?.into());
-    mode_and_price(&mut alt, &ar);
-    text(&mut alt, &ar, "detail", 160);
-    text(&mut alt, &ar, "duration", 24);
+    mode(&mut alt, &ar);
+    leg(&mut alt, &ar, 160);
     Some(Value::Object(alt))
 }
 
@@ -116,9 +121,8 @@ pub fn normalize_timeline(raw: &Value, errors: &mut Vec<String>) -> Option<Value
             }
             Ok(None) => {}
         }
-        mode_and_price(&mut step, &r);
-        text(&mut step, &r, "detail", 200);
-        text(&mut step, &r, "duration", 24);
+        mode(&mut step, &r);
+        leg(&mut step, &r, 200);
         if get(&r, "deadline") == Some(&Value::Bool(true)) {
             step.insert("deadline".into(), true.into());
         }

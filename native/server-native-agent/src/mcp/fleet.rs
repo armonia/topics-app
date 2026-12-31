@@ -9,7 +9,6 @@ use async_trait::async_trait;
 use futures_util::future::{join_all, BoxFuture, FutureExt, Shared};
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
-use topics_server_core::js;
 
 use super::client::{connect_mcp_server, McpAuthProvider, McpConnection, McpError, McpToolDescriptor};
 use super::oauth::McpOAuth;
@@ -57,18 +56,7 @@ fn locale_compare(a: &str, b: &str) -> Ordering {
     a.chars().map(weight).cmp(b.chars().map(weight)).then_with(|| case(a).cmp(&case(b)))
 }
 
-/// `String(value)`.
-fn js_string(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Object(_) => "[object Object]".into(),
-        Value::Array(items) => {
-            let part = |v: &Value| if v.is_null() { String::new() } else { js_string(v) };
-            items.iter().map(part).collect::<Vec<_>>().join(",")
-        }
-        other => js::stringify(other),
-    }
-}
+use topics_server_js::string as js_string;
 
 /// The API refuses a whole request for one schema without `properties`.
 fn normalize_schema(schema: Option<&Value>) -> Value {

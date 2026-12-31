@@ -2,11 +2,9 @@
 
 use crate::ports::primary::InstanceEntry;
 
-/// `ID_SEGMENT`.
-pub const ID_SEGMENT: &str = "[A-Za-z0-9_-]{1,128}";
+pub use topics_server_shared::server::instance_files::ID_SEGMENT;
 const TOPIC_ID: &str = "[A-Za-z0-9_:-]{1,128}";
-/// One segment of an attachment name: no separator, control character or leading dot.
-const FILE_SEGMENT: &str = r"[^/\\\x00-\x1f.][^/\\\x00-\x1f]{0,254}";
+use topics_server_shared::server::instance_files::FILE_SEGMENT;
 
 fn entry(kind: &str, prefix: &str, root: &str, base: &str, path: &str, accept: Vec<String>) -> InstanceEntry {
     InstanceEntry {

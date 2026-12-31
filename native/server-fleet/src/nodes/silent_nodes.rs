@@ -19,7 +19,7 @@ fn hours_text(h: f64) -> String {
     if h < 1.0 {
         "meno di un'ora".into()
     } else {
-        format!("{} h", (h + 0.5).floor())
+        format!("{} h", topics_server_js::round(h))
     }
 }
 

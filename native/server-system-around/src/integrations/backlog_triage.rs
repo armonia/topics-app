@@ -182,7 +182,7 @@ fn collapse_space(s: &str) -> String {
     let mut out = String::new();
     let mut in_space = false;
     for c in s.chars() {
-        if (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}' {
+        if topics_server_js::is_space(c) {
             if !in_space {
                 out.push(' ');
             }

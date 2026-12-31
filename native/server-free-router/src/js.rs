@@ -90,82 +90,15 @@ pub(crate) fn decode_utf8(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn is_space(c: char) -> bool {
-    matches!(c, '\t'..='\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}'
-        | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
 
-/// `String#trim`.
-pub(crate) fn trim(text: &str) -> &str {
-    text.trim_matches(is_space)
-}
+pub(crate) use topics_server_js::js_trim as trim;
 
-pub(crate) fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
+pub(crate) use topics_server_js::truthy_opt as truthy;
 
-/// `Number(value)`, `None` standing for `undefined`.
-pub(crate) fn number(value: Option<&Value>) -> f64 {
-    match value {
-        None => f64::NAN,
-        Some(Value::Null) => 0.0,
-        Some(Value::Bool(b)) => f64::from(u8::from(*b)),
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
-        Some(Value::String(s)) => string_number(s),
-        Some(Value::Array(items)) => match items.as_slice() {
-            [] | [Value::Null] => 0.0,
-            [Value::Bool(_)] => f64::NAN,
-            [only] => number(Some(only)),
-            _ => f64::NAN,
-        },
-        Some(Value::Object(_)) => f64::NAN,
-    }
-}
-
-fn string_number(text: &str) -> f64 {
-    let t = trim(text);
-    if t.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if t.get(..2).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
-            let digits = &t[2..];
-            if digits.is_empty() {
-                return f64::NAN;
-            }
-            return digits
-                .chars()
-                .try_fold(0.0, |acc, c| {
-                    c.to_digit(radix)
-                        .map(|d| acc * f64::from(radix) + f64::from(d))
-                })
-                .unwrap_or(f64::NAN);
-        }
-    }
-    match t {
-        "Infinity" | "+Infinity" => f64::INFINITY,
-        "-Infinity" => f64::NEG_INFINITY,
-        _ if t.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) => {
-            t.parse().unwrap_or(f64::NAN)
-        }
-        _ => f64::NAN,
-    }
-}
+pub(crate) use topics_server_js::to_number as number;
 
 /// A number as a JSON value that prints like JavaScript's: no `.0` on integers.
-pub(crate) fn num(f: f64) -> Value {
-    if f.fract() == 0.0 && f.abs() < 9.0e15 {
-        Value::from(f as i64)
-    } else {
-        Value::from(f) // non-finite becomes null, as in `JSON.stringify`
-    }
-}
+pub(crate) use topics_server_js::json_number as num;
 
 /// `JSON.parse` for what an upstream sends: a lone surrogate escape, which
 /// JavaScript accepts and serde refuses, reads as U+FFFD.

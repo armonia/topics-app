@@ -426,13 +426,7 @@ impl TurnRunner for RawHistory {
     }
 }
 
-fn number(n: f64) -> Value {
-    if n.fract() == 0.0 && n.abs() < 9e15 {
-        Value::from(n as i64)
-    } else {
-        Value::from(n)
-    }
-}
+use topics_server_js::json_number as number;
 
 fn cancelled(cause: StopCause) -> Value {
     json!({ "end": "cancelled", "cause": cause })

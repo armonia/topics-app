@@ -28,7 +28,7 @@ pub fn pick_victim<'a>(candidates: &[&'a FreezeCandidate], in_flight: Option<usi
     };
     heavy
         .into_iter()
-        .filter(|c| c.frozen_count < FREEZES_PER_TREE)
+        .filter(|c| c.frozen_count < i64::from(FREEZES_PER_TREE))
         .reduce(|a, b| if starts_later(a, b) { b } else { a })
         .ok_or("exhausted")
 }

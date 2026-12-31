@@ -37,9 +37,7 @@ enum Token {
 
 const KEYWORDS: [&str; 10] = ["{", "}", "!", "if", "then", "else", "elif", "while", "until", "do"];
 
-fn is_space(c: char) -> bool {
-    matches!(c, ' ' | '\t' | '\r')
-}
+use topics_server_js::is_space;
 
 fn ends_word(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\r' | '\n' | ';' | '&' | '|' | '(' | ')' | '<' | '>')

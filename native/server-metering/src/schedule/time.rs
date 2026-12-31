@@ -110,36 +110,8 @@ pub fn date_utc(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> Opti
 /// `Date.parse` of the ISO 8601 forms: a date alone is UTC, a date and time with
 /// no zone is the device's. Other spellings JavaScript guesses at are refused.
 pub fn parse_date(text: &str, device_zone: &str) -> Option<i64> {
-    static SHAPE: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
-    let re = SHAPE
-        .get_or_init(|| {
-            regex::Regex::new(
-                r"^([0-9]{4}|[+-][0-9]{6})(?:-([0-9]{2})(?:-([0-9]{2}))?)?(?:[Tt ]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?)?(Z|z|[+-][0-9]{2}:?[0-9]{2})?$",
-            )
-            .ok()
-        })
-        .as_ref()?;
-    let found = re.captures(text)?;
-    let number = |i: usize, fallback: u32| found.get(i).map_or(Some(fallback), |m| m.as_str().parse::<u32>().ok());
-    let year: i32 = found.get(1)?.as_str().parse().ok()?;
-    let (month, day) = (number(2, 1)?, number(3, 1)?);
-    let (hour, minute, second) = (number(4, 0)?, number(5, 0)?, number(6, 0)?);
-    let milli = found.get(7).map_or(0, |m| {
-        let digits: String = m.as_str().chars().chain("000".chars()).take(3).collect();
-        digits.parse::<i64>().unwrap_or(0)
-    });
-    // As JavaScript: 24:00 is the next midnight and the 30th of February rolls over.
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || minute > 59 || second > 59 || hour > 24 || (hour == 24 && (minute, second, milli) != (0, 0, 0)) {
-        return None;
-    }
-    let first = NaiveDate::from_ymd_opt(year, month, 1)?.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis();
-    let wall = first + i64::from(day - 1) * 86_400_000 + i64::from(hour) * 3_600_000 + i64::from(minute) * 60_000 + i64::from(second) * 1000 + milli;
-    match found.get(8).map(|m| m.as_str()) {
-        Some("Z" | "z") => Some(wall),
-        Some(offset) => Some(wall - i64::from(fixed_offset(offset)?.local_minus_utc()) * 1000),
-        None if found.get(4).is_none() => Some(wall),
-        None => Some(Zone::parse(device_zone).map_or(wall, |zone| zone.instant(wall))),
-    }
+    let date = topics_server_js::parse_iso(text)?;
+    date.instant_or(|wall| Some(Zone::parse(device_zone).map_or(wall, |zone| zone.instant(wall))))
 }
 
 /// A random UUID v4.
@@ -155,36 +127,10 @@ pub fn uuid() -> String {
     format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
 }
 
-/// `String.prototype.trim`.
-pub fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-}
+pub use topics_server_js::js_trim;
 
-/// `String.prototype.slice(0, units)`: counted in UTF-16 units, never splitting a character.
-pub fn js_head(text: &str, units: usize) -> &str {
-    let mut used = 0;
-    for (at, c) in text.char_indices() {
-        used += c.len_utf16();
-        if used > units {
-            return &text[..at];
-        }
-    }
-    text
-}
+pub use topics_server_js::utf16_head as js_head;
 
-/// `String.prototype.length`.
-pub fn js_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
+pub use topics_server_js::utf16_len as js_len;
 
-/// `text.slice(-units)` for an output tail.
-pub fn js_tail(text: &str, units: usize) -> &str {
-    let mut used = 0;
-    for (at, c) in text.char_indices().rev() {
-        used += c.len_utf16();
-        if used > units {
-            return &text[at + c.len_utf8()..];
-        }
-    }
-    text
-}
+pub use topics_server_js::utf16_tail as js_tail;

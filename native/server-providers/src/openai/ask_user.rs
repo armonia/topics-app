@@ -8,8 +8,7 @@ use super::ports::ApproveTaskIds;
 use super::text;
 use crate::api::UserInputSchema;
 
-/// The most pictures one question carries (`shared/ask-images.ts`).
-const MAX_QUESTION_IMAGES: usize = 4;
+use topics_server_shared::shared::ask_images::MAX_QUESTION_IMAGES;
 
 /// The form the tool asks for; `None` for a tool that needs no answer.
 pub fn detect_user_input_request(name: &str, input: &Value, approve: &dyn ApproveTaskIds) -> Option<UserInputSchema> {

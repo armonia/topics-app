@@ -2,14 +2,9 @@
 
 use serde_json::Value;
 
-fn is_js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
+use topics_server_js::is_space as is_js_space;
 
-/// `String.prototype.trim`.
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_js_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `value.slice(0, max)`, counted in UTF-16 units. A pair cut in half becomes U+FFFD.
 pub fn clip(s: &str, max: usize) -> String {
@@ -42,214 +37,32 @@ pub fn non_empty(v: Option<&Value>) -> Option<String> {
     v.and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// `String(v)`; `None` is `undefined`.
-pub fn string_of(v: Option<&Value>) -> String {
-    match v {
-        None => "undefined".into(),
-        Some(Value::Null) => "null".into(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Number(n)) => topics_server_core::js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Array(items)) => items.iter().map(|i| if i.is_null() { String::new() } else { string_of(Some(i)) }).collect::<Vec<_>>().join(","),
-        Some(Value::Object(_)) => "[object Object]".into(),
-    }
-}
+pub use topics_server_js::string_or_undefined as string_of;
 
-/// `Number(v)`; `None` is `undefined`.
-pub fn number_of(v: Option<&Value>) -> f64 {
-    match v {
-        None => f64::NAN,
-        Some(Value::Null) => 0.0,
-        Some(Value::Bool(b)) => f64::from(u8::from(*b)),
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
-        Some(Value::String(s)) => number_of_text(s),
-        Some(array @ Value::Array(_)) => number_of_text(&string_of(Some(array))),
-        Some(Value::Object(_)) => f64::NAN,
-    }
-}
+pub use topics_server_js::to_number as number_of;
 
-pub fn number_of_text(s: &str) -> f64 {
-    let t = trim(s);
-    if t.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if t.len() > 2 && t.get(..2).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
-            let digits = &t[2..];
-            return if digits.chars().all(|c| c.is_digit(radix)) {
-                digits.chars().fold(0.0, |n, c| n * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0)))
-            } else {
-                f64::NAN
-            };
-        }
-    }
-    let unsigned = t.strip_prefix(['+', '-']).unwrap_or(t);
-    if unsigned == "Infinity" {
-        return if t.starts_with('-') { f64::NEG_INFINITY } else { f64::INFINITY };
-    }
-    if !unsigned.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
-        return f64::NAN;
-    }
-    t.parse().unwrap_or(f64::NAN)
-}
+pub use topics_server_js::string_to_number as number_of_text;
 
 // ---- Date.parse ------------------------------------------------------------
 
 const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MAX_TIME: f64 = 8.64e15;
 
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
+use topics_server_js::days_from_civil;
 
 fn utc_ms(y: i64, m: i64, d: i64, h: i64, mi: i64, s: i64, ms: i64) -> i64 {
     days_from_civil(y, m, 1).saturating_add(d - 1) * 86_400_000 + h * 3_600_000 + mi * 60_000 + s * 1000 + ms
 }
 
-/// How far the machine's clock is ahead of UTC at `ms`.
-#[cfg(unix)]
-fn local_offset(ms: i64) -> i64 {
-    let secs = ms.div_euclid(1000) as libc::time_t;
-    // SAFETY: `tm` is plain data, and both calls only read and write what is passed.
-    unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&secs, &mut tm).is_null() {
-            return 0;
-        }
-        (tm.tm_gmtoff as i64) * 1000
-    }
-}
-
-/// A time with no zone is the server's local time. Around a clock change, an hour
-/// that happens twice is the first one and an hour that does not exist moves on.
-#[cfg(unix)]
-#[allow(clippy::too_many_arguments)]
+/// The ISO forms of the language specification.
 fn local_ms(y: i64, m: i64, d: i64, h: i64, mi: i64, s: i64, ms: i64) -> i64 {
     let wall = utc_ms(y, m, d, h, mi, s, ms);
-    let (before, after) = (local_offset(wall - 86_400_000), local_offset(wall + 86_400_000));
-    let (first, second) = (wall - before, wall - after);
-    if local_offset(first) != before && local_offset(second) == after {
-        second
-    } else {
-        first
-    }
+    topics_server_js::local_instant(wall).unwrap_or(wall)
 }
 
-#[cfg(not(unix))]
-#[allow(clippy::too_many_arguments)]
-fn local_ms(y: i64, m: i64, d: i64, h: i64, mi: i64, s: i64, ms: i64) -> i64 {
-    utc_ms(y, m, d, h, mi, s, ms)
-}
-
-fn digits(s: &[u8], at: &mut usize) -> Option<(i64, usize)> {
-    let start = *at;
-    let mut n: i64 = 0;
-    while let Some(c) = s.get(*at).filter(|c| c.is_ascii_digit()) {
-        n = n.saturating_mul(10).saturating_add(i64::from(c - b'0'));
-        *at += 1;
-    }
-    (*at > start).then(|| (n, *at - start))
-}
-
-fn fixed(s: &[u8], at: &mut usize, width: usize) -> Option<i64> {
-    let (n, got) = digits(s, at)?;
-    (got == width).then_some(n)
-}
-
-fn take(s: &[u8], at: &mut usize, c: u8) -> bool {
-    let hit = s.get(*at) == Some(&c);
-    if hit {
-        *at += 1;
-    }
-    hit
-}
-
-/// The ISO forms of the language specification.
-fn iso(s: &[u8]) -> Option<i64> {
-    let mut at = 0;
-    let year = match s.first() {
-        Some(sign @ (b'+' | b'-')) => {
-            at = 1;
-            let y = fixed(s, &mut at, 6)?;
-            if *sign == b'-' {
-                -y
-            } else {
-                y
-            }
-        }
-        _ => fixed(s, &mut at, 4)?,
-    };
-    let (mut month, mut day) = (1, 1);
-    if take(s, &mut at, b'-') {
-        month = fixed(s, &mut at, 2)?;
-        if take(s, &mut at, b'-') {
-            day = fixed(s, &mut at, 2)?;
-        }
-    }
-    // Like JavaScriptCore: a day up to 31 rolls into the next month.
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-    if at == s.len() {
-        return Some(utc_ms(year, month, day, 0, 0, 0, 0));
-    }
-    if !(take(s, &mut at, b'T') || take(s, &mut at, b't') || take(s, &mut at, b' ')) {
-        return None;
-    }
-    let hour = fixed(s, &mut at, 2)?;
-    if !take(s, &mut at, b':') {
-        return None;
-    }
-    let minute = fixed(s, &mut at, 2)?;
-    let (mut second, mut milli) = (0, 0);
-    if take(s, &mut at, b':') {
-        second = fixed(s, &mut at, 2)?;
-        if take(s, &mut at, b'.') {
-            let start = at;
-            digits(s, &mut at)?;
-            for i in 0..3 {
-                milli = milli * 10 + s.get(start + i).filter(|c| c.is_ascii_digit() && start + i < at).map_or(0, |c| i64::from(c - b'0'));
-            }
-        }
-    }
-    if hour > 24 || (hour == 24 && (minute, second, milli) != (0, 0, 0)) || minute > 59 || second > 59 {
-        return None;
-    }
-    if at == s.len() {
-        return Some(local_ms(year, month, day, hour, minute, second, milli));
-    }
-    let offset = if take(s, &mut at, b'Z') || take(s, &mut at, b'z') {
-        0
-    } else {
-        let sign = if take(s, &mut at, b'+') {
-            1
-        } else if take(s, &mut at, b'-') {
-            -1
-        } else {
-            return None;
-        };
-        let start = at;
-        let (n, width) = digits(s, &mut at)?;
-        let (h, m) = match width {
-            4 => (n / 100, n % 100),
-            2 if take(s, &mut at, b':') => (n, fixed(s, &mut at, 2)?),
-            _ => {
-                let _ = start;
-                return None;
-            }
-        };
-        if h > 23 || m > 59 {
-            return None;
-        }
-        sign * (h * 60 + m)
-    };
-    (at == s.len()).then(|| utc_ms(year, month, day, hour, minute, second, milli) - offset * 60_000)
+fn iso(text: &str) -> Option<i64> {
+    let date = topics_server_js::parse_iso(text)?;
+    date.instant_or(topics_server_js::local_instant)
 }
 
 /// The free forms, as mail headers write dates.
@@ -419,7 +232,7 @@ pub fn date_parse(text: &str) -> Option<i64> {
     if t.is_empty() || t.len() > 256 || !t.is_ascii() {
         return None;
     }
-    iso(t.as_bytes()).or_else(|| bare_number(t)).or_else(|| loose(t)).filter(|ms| (*ms as f64).abs() <= MAX_TIME)
+    iso(t).or_else(|| bare_number(t)).or_else(|| loose(t)).filter(|ms| (*ms as f64).abs() <= MAX_TIME)
 }
 
 pub use topics_server_core::js::{iso_time, stringify};

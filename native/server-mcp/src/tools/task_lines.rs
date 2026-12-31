@@ -65,31 +65,8 @@ fn waiting_on(tasks: &[Value], t: &Value, now: i64) -> Option<String> {
 
 /// `Date.parse` of the ISO instants the server writes, with `Z` or an offset.
 pub fn parse_iso(text: &str) -> Option<i64> {
-    let pattern = regex::Regex::new(r"^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d)(?::(\d\d)(?:\.(\d+))?)?(Z|[+-]\d\d:?\d\d)?)?$").ok()?;
-    let c = pattern.captures(text)?;
-    let n = |i: usize| c.get(i).map_or(Some(0), |m| m.as_str().parse::<i64>().ok());
-    let (y, m, d) = (n(1)?, n(2)?, n(3)?);
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return None;
-    }
-    // Days since 1970-01-01 (Howard Hinnant's algorithm).
-    let y2 = if m <= 2 { y - 1 } else { y };
-    let era = y2.div_euclid(400);
-    let yoe = y2 - era * 400;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
-    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
-    let millis = c.get(7).map_or(0, |f| format!("{:0<3}", f.as_str()).get(..3).and_then(|s| s.parse().ok()).unwrap_or(0));
-    let offset = match c.get(8).map(|m| m.as_str()) {
-        Some(z) if z != "Z" => {
-            let digits: String = z.chars().filter(char::is_ascii_digit).collect();
-            let v: i64 = digits.parse().ok()?;
-            let minutes = v / 100 * 60 + v % 100;
-            if z.starts_with('-') { -minutes } else { minutes }
-        }
-        // A time without a zone is local in JavaScript; the server writes none.
-        _ => 0,
-    };
-    Some((days * 86_400 + n(4)? * 3600 + n(5)? * 60 + n(6)? - offset * 60) * 1000 + millis)
+    // A time without a zone is local in JavaScript; the server writes none.
+    topics_server_js::parse_iso_day(text).map(|date| date.utc_ms())
 }
 
 pub fn filter_listed_tasks(tasks: &[Value], query: &str) -> Vec<Value> {

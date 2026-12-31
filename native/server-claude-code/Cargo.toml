@@ -7,6 +7,8 @@ license = "MIT"
 description = "Claude Code driven by the server: launch, stream, resume, sub-agents, session state and the ai-bridge."
 
 [dependencies]
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js", features = ["local-time"] }
 base64 = "0.22"
 indexmap = "2"
 # The wall clock of a named zone (`usage-limit.ts` uses `Intl`).
@@ -19,6 +21,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-chat = { path = "../server-chat" }
 topics-server-core = { path = "../server-core" }
+topics-server-shared = { path = "../server-shared" }
 # The transport to the Anthropic API.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "net", "io-util", "io-std", "process", "signal", "fs"] }
@@ -35,6 +38,3 @@ opt-level = 3
 lto = "thin"
 strip = true
 panic = "unwind"
-
-[dev-dependencies]
-topics-server-shared = { path = "../server-shared" }

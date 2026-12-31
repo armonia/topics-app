@@ -55,9 +55,7 @@ fn save_section(path: &Path, name: &str, section: Map<String, Value>) {
     let _ = std::fs::write(path, js::stringify(&Value::Object(all)));
 }
 
-fn num(v: f64) -> Value {
-    serde_json::Number::from_f64(v).map_or(Value::Null, Value::Number)
-}
+use topics_server_js::json_number as num;
 
 #[derive(Clone, Copy)]
 struct BreakerState {

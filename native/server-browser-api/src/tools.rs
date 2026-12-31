@@ -110,13 +110,7 @@ pub struct Act<'a> {
 }
 
 /// A JS number as `JSON.stringify` writes it: no `.0` on a whole one.
-pub(crate) fn number(n: f64) -> Value {
-    if n.fract() == 0.0 && n.abs() < 9e15 {
-        Value::from(n as i64)
-    } else {
-        Value::from(n)
-    }
-}
+pub(crate) use topics_server_js::json_number as number;
 
 fn act_result(action: &str, reference: Option<f64>) -> Map<String, Value> {
     let mut out = Map::new();

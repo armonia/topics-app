@@ -22,16 +22,7 @@ pub(crate) fn parse_done_limit(raw: Option<&str>) -> Option<u64> {
 
 /// `Number(text)` for a trimmed, non-empty text; `None` when it is not finite.
 pub(crate) fn js_number(text: &str) -> Option<f64> {
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if text.get(..2).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
-            let digits = &text[2..];
-            return (!digits.is_empty() && digits.chars().all(|c| c.is_digit(radix)))
-                .then(|| digits.chars().fold(0.0, |n, c| n * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0))));
-        }
-    }
-    // Rust also reads "inf", "nan" and "infinity", which `Number` does not or which are not finite.
-    let plain = text.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c));
-    plain.then(|| text.parse::<f64>().ok()).flatten().filter(|n| n.is_finite())
+    Some(topics_server_js::string_to_number(text)).filter(|n| n.is_finite())
 }
 
 pub(crate) struct ListQuery<'a> {

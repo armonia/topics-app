@@ -3,7 +3,6 @@
 
 pub mod format;
 pub mod html;
-pub mod spec;
 
 use std::path::Path;
 
@@ -11,6 +10,7 @@ use serde_json::{json, Map, Value};
 
 use crate::js;
 use html::Language;
+use topics_server_shared::shared::views::{normalize_view_spec, parse_view_spec};
 
 /// Hard cap on the request body: a view is data, not a page.
 pub const MAX_BODY_BYTES: u64 = 256 * 1024;
@@ -52,7 +52,7 @@ pub fn read(dir: &Path, id: &str) -> Result<Option<Stored>, NotOurs> {
     let Ok(bytes) = std::fs::read(dir.join(format!("{id}.json"))) else { return Ok(None) };
     let value: Value = serde_json::from_slice(&bytes).map_err(|_| NotOurs)?;
     let Value::Object(mut raw) = value else { return Ok(None) };
-    let Some(spec) = raw.get("spec").and_then(spec::parse) else { return Ok(None) };
+    let Some(spec) = raw.get("spec").and_then(parse_view_spec) else { return Ok(None) };
     raw.insert("spec".into(), spec);
     Ok(Some(Stored { raw }))
 }
@@ -119,7 +119,7 @@ pub struct Published {
 /// `POST /api/sessions/:sessionKey/views`, the body already parsed.
 #[allow(clippy::too_many_arguments)]
 pub fn publish(dir: &Path, body: &Value, topic_id: Option<&str>, origin: &str, language: Language, now: i64, local: Option<&mut html::LocalImage<'_>>) -> Result<Published, NotOurs> {
-    let spec = match spec::normalize(body)? {
+    let spec = match normalize_view_spec(body).map_err(|_| NotOurs)? {
         Ok(spec) => spec,
         Err(errors) => {
             return Ok(Published { status: 400, body: json!({ "error": format!("invalid view: {}", errors.join("; ")), "errors": errors }) });

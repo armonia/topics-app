@@ -143,7 +143,7 @@ impl ci::Claims for ReviewHost {
     fn words(&self, comments: &[Value]) -> String {
         let own: Vec<&str> = comments
             .iter()
-            .filter(|c| !NOT_A_WRITER.contains(&comment_author::comment_author_label(c["author"].as_str()).kind))
+            .filter(|c| !NOT_A_WRITER.contains(&comment_author::comment_author_label(c["author"].as_str()).kind.as_str()))
             .map(|c| c["content"].as_str().unwrap_or_default())
             .collect();
         own[own.len().saturating_sub(3)..].join("\n")

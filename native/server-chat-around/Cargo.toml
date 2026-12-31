@@ -10,6 +10,9 @@ description = "What surrounds a chat turn in the Topics server: questions to the
 # clock and the collaborators of `src/ports.rs`.
 
 [dependencies]
+topics-server-shared = { path = "../server-shared" }
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 # Re-exported for the wiring, which builds the header map of the signer rules.
 topics-gate = { path = "../gate" }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
@@ -17,7 +20,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
 topics-server-db = { path = "../server-db" }
-topics-server-shared = { path = "../server-shared" }
 topics-server-tasks = { path = "../server-tasks" }
 tokio = { version = "1", features = ["rt", "sync", "time", "macros", "process"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

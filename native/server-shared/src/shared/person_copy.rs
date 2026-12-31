@@ -3,11 +3,11 @@
 
 use std::sync::LazyLock;
 
-use crate::shared::relay_http::js_trim;
+use crate::shared::wire_text::js_trim;
 
 static FORBIDDEN: LazyLock<Vec<(&'static str, fancy_regex::Regex)>> = LazyLock::new(|| {
     // `\b` of these patterns is ASCII, `\s` is JavaScript's.
-    const SPACE: &str = r"\t-\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}";
+    use topics_server_js::SPACE;
     const START: &str = r"(?<![A-Za-z0-9_])";
     const END: &str = r"(?![A-Za-z0-9_])";
     [
@@ -33,9 +33,7 @@ fn slice_utf16(text: &str, max: usize) -> String {
 }
 
 /// `Math.round`.
-fn round(n: f64) -> f64 {
-    (n + 0.5).floor()
-}
+use topics_server_js::round;
 
 fn reason_or_unsaid(reason: Option<&str>) -> &str {
     reason.unwrap_or("motivo non dichiarato") // allow-italian

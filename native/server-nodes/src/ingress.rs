@@ -541,15 +541,7 @@ impl Nodes {
     }
 }
 
-/// JavaScript's `!body` on a parsed value.
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null | Value::Bool(false) => false,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy;
 
 /// The board's refusal, handed back as it came.
 fn passthrough(body: &Value, status: u16) -> Answer {

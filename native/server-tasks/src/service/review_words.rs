@@ -6,7 +6,7 @@ use topics_server_core::step_owners::StepOwners;
 
 use super::core::*;
 use crate::pure::board_questions::{is_person_speech, is_thread_speech, ThreadRow};
-use crate::pure::comment_author::comment_author_label;
+use crate::pure::comment_author::{comment_author_label, CommentAuthorKind};
 use crate::pure::js_text;
 
 /// A pass this many intervals late is not coming (`REVIEW_STALE_INTERVALS`).
@@ -64,7 +64,7 @@ pub(super) fn person_spoke_since_review(review_at: Option<&str>, thread: &[Word]
         .iter()
         .rev()
         .filter(|w| is_thread_speech(w.row.kind.as_deref()))
-        .find(|w| !matches!(comment_author_label(w.row.author.as_deref()).kind, "system" | "dispatcher" | "verifier"))
+        .find(|w| !matches!(comment_author_label(w.row.author.as_deref()).kind, CommentAuthorKind::System | CommentAuthorKind::Dispatcher | CommentAuthorKind::Verifier))
         .is_some_and(by_person)
 }
 

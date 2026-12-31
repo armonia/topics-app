@@ -59,9 +59,7 @@ pub struct LeaseObject {
 
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
-fn utf16_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
+use topics_server_js::utf16_len;
 
 /// `None` for a body that is not a lease: a failed read, never a free lease.
 pub fn parse_lease_object(text: &str) -> Option<LeaseObject> {

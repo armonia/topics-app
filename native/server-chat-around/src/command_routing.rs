@@ -1,27 +1,10 @@
 //! Which provider a slash command is routed by (`server/routes/commandRouting.ts`),
 //! and the small JavaScript text rules the routes of this crate share.
 
-/// Is `c` white space or a line terminator for JavaScript (`\s`, `trim`)?
-pub(crate) fn is_js_space(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-}
 
-/// `String.prototype.trim`.
-pub(crate) fn js_trim(text: &str) -> &str {
-    text.trim_matches(is_js_space)
-}
+pub(crate) use topics_server_js::js_trim;
 
-/// `text.slice(0, units)`, counted in UTF-16 units. A character cut in half is left out.
-pub(crate) fn utf16_head(text: &str, units: usize) -> &str {
-    let mut used = 0;
-    for (at, c) in text.char_indices() {
-        used += c.len_utf16();
-        if used > units {
-            return &text[..at];
-        }
-    }
-    text
-}
+pub(crate) use topics_server_js::utf16_head;
 
 /// The provider a topic declares, without falling back on the registry.
 pub fn declared_provider_name(topic_provider: Option<&str>, default_provider: Option<&str>) -> Option<String> {

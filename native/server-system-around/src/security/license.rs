@@ -53,13 +53,7 @@ pub struct Entitlement {
 }
 
 /// A JSON number written as JavaScript writes it: no `.0` on an integer.
-fn number(n: f64) -> Value {
-    if n.fract() == 0.0 && n.abs() < 9.007e15 {
-        json!(n as i64)
-    } else {
-        json!(n)
-    }
-}
+use topics_server_js::json_number as number;
 
 impl Entitlement {
     pub fn free(installation_id: &str, reason: Reason) -> Self {

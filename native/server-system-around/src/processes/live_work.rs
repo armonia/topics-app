@@ -12,8 +12,7 @@ use super::command_services::ListenAddress;
 use super::jsish;
 use super::ports::{ContextSize, SessionUsage, UsagePort};
 
-/// `LIVE_WORK_ENDED_TTL_MS` of `shared/live-work.ts`.
-pub const LIVE_WORK_ENDED_TTL_MS: i64 = 60_000;
+pub use topics_server_shared::shared::live_work::LIVE_WORK_ENDED_TTL_MS;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

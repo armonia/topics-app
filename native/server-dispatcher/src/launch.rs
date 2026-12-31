@@ -72,13 +72,7 @@ pub(crate) fn detach(future: impl Future<Output = ()> + 'static) {
 }
 
 /// A JSON number as JavaScript writes it: an integer without a decimal point.
-pub(crate) fn num(n: f64) -> Value {
-    if n.fract() == 0.0 && n.abs() < 9e15 {
-        json!(n as i64)
-    } else {
-        json!(n)
-    }
-}
+pub(crate) use topics_server_js::json_number as num;
 
 /// Adds `key` only when there is a value (`undefined` is not written).
 pub(crate) fn put(object: &mut Value, key: &str, value: Option<impl Into<Value>>) {

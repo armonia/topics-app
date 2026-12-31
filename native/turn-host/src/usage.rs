@@ -98,35 +98,8 @@ fn clear() {
 
 /// An RFC 3339 instant in epoch milliseconds, the shape `resets_at` comes in.
 pub fn instant_ms(s: &str) -> Option<u64> {
-    let digits = |from: usize, to: usize| s.get(from..to).filter(|d| d.bytes().all(|b| b.is_ascii_digit())).and_then(|d| d.parse::<i64>().ok());
-    let (year, month, day) = (digits(0, 4)?, digits(5, 7)?, digits(8, 10)?);
-    let (hour, minute, second) = (digits(11, 13)?, digits(14, 16)?, digits(17, 19)?);
-    let rest = s.get(19..)?;
-    let (fraction, zone) = match rest.strip_prefix('.') {
-        Some(f) => f.split_at(f.find(|c: char| !c.is_ascii_digit())?),
-        None => ("", rest),
-    };
-    let millis: i64 = format!("{fraction:0<3}")[..3].parse().ok()?;
-    let offset_min = match zone {
-        "Z" | "z" => 0,
-        _ => {
-            let sign = match zone.as_bytes().first()? {
-                b'+' => 1,
-                b'-' => -1,
-                _ => return None,
-            };
-            let (h, m) = zone.get(1..)?.split_once(':')?;
-            sign * (h.parse::<i64>().ok()? * 60 + m.parse::<i64>().ok()?)
-        }
-    };
-    // Days since the epoch from a civil date (Howard Hinnant's algorithm), the inverse of `iso_now`.
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
-    let secs = days * 86_400 + hour * 3_600 + (minute - offset_min) * 60 + second;
-    u64::try_from(secs * 1_000 + millis).ok()
+    let date = topics_server_js::parse_iso_day(s).filter(|date| date.has_time && date.offset_min.is_some())?;
+    u64::try_from(date.utc_ms()).ok()
 }
 
 /// `readWindow`: utilization and reset, null when unreadable.

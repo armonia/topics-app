@@ -77,14 +77,7 @@ fn stamp_ms(stamp: &str) -> i64 {
         year += 1900;
     }
     let (year, month) = (year + month0.div_euclid(12), month0.rem_euclid(12) + 1);
-    // Days from civil (Howard Hinnant), day 1 of the month.
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468 + n(6, 8) - 1;
+    let days = topics_server_js::days_from_civil(year, month, 1) + n(6, 8) - 1;
     days * DAY_MS + n(8, 10) * 3_600_000 + n(10, 12) * 60_000 + n(12, 14) * 1000
 }
 

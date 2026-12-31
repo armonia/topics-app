@@ -80,34 +80,7 @@ fn normalize(value: &mut Value) {
 }
 
 /// `String(number)`.
-pub fn number(value: f64) -> String {
-    if !value.is_finite() {
-        return if value.is_nan() { "NaN" } else if value > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
-    }
-    if value == 0.0 {
-        return "0".to_owned();
-    }
-    let sign = if value < 0.0 { "-" } else { "" };
-    // The shortest digits that round-trip, as `d.ddde<exponent>`.
-    let scientific = format!("{:e}", value.abs());
-    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-    let digits = mantissa.replace('.', "");
-    let point = exponent.parse::<i32>().unwrap_or(0) + 1;
-    let count = digits.len() as i32;
-    let body = if (count..=21).contains(&point) {
-        format!("{digits}{}", "0".repeat((point - count) as usize))
-    } else if (1..=21).contains(&point) {
-        let (whole, rest) = digits.split_at(point as usize);
-        format!("{whole}.{rest}")
-    } else if (-5..=0).contains(&point) {
-        format!("0.{}{digits}", "0".repeat(-point as usize))
-    } else {
-        let (first, rest) = digits.split_at(1);
-        let dot = if rest.is_empty() { "" } else { "." };
-        format!("{first}{dot}{rest}e{}{}", if point > 0 { "+" } else { "-" }, (point - 1).abs())
-    };
-    format!("{sign}{body}")
-}
+pub use topics_server_js::number_text as number;
 
 /// `JSON.stringify(value)`.
 pub fn stringify(value: &Value) -> String {
@@ -123,22 +96,9 @@ pub fn stringify(value: &Value) -> String {
     }
 }
 
-/// `String(value)`.
-pub fn string(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Array(items) => {
-            items.iter().map(|v| if v.is_null() { String::new() } else { string(v) }).collect::<Vec<_>>().join(",")
-        }
-        Value::Object(_) => "[object Object]".to_owned(),
-        other => stringify(other),
-    }
-}
+pub use topics_server_js::string;
 
-/// `text.trim()`.
-pub fn trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `text.slice(0, units)`, counted in UTF-16 units. A pair is never cut.
 pub fn head(text: &str, units: usize) -> &str {

@@ -95,7 +95,7 @@ impl Round {
 
 /// Cuts a sentence to the contract maximum (UTF-16 units), with an ellipsis.
 pub fn clip(text: &str) -> String {
-    let joined = text.split(|c: char| c.is_whitespace() || c == '\u{feff}').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    let joined = text.split(topics_server_js::is_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
     let units: Vec<u16> = joined.encode_utf16().collect();
     if units.len() <= DETAIL_MAX {
         return joined;

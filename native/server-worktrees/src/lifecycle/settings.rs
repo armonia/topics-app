@@ -24,7 +24,7 @@ pub const DEFAULT_CLAUDE_WORKTREE_HOOK_MODE: &str = "topics";
 pub fn clamp_into(value: Option<f64>, bounds: Bounds) -> i64 {
     match value.filter(|v| v.is_finite()) {
         // `Math.round`: halves go up.
-        Some(v) => ((v + 0.5).floor() as i64).clamp(bounds.min, bounds.max),
+        Some(v) => (topics_server_js::round(v) as i64).clamp(bounds.min, bounds.max),
         None => bounds.default,
     }
 }

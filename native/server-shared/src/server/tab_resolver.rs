@@ -106,8 +106,8 @@ fn read_ui_state_like(db: &Connection, pattern: &str) -> Vec<(String, Value)> {
 }
 
 const APP_PANE_KEY: &str = "pane-store-v2";
-const TASK_TABS_PREFIX: &str = "task-browser-tabs:";
-const TASK_LAYOUT_PREFIX: &str = "task-browser-layout:";
+pub const TASK_TABS_PREFIX: &str = "task-browser-tabs:";
+pub const TASK_LAYOUT_PREFIX: &str = "task-browser-layout:";
 
 /// Every path the server really knows: the domain project hashes invert on.
 pub fn known_project_paths(db: &Connection) -> Vec<String> {

@@ -16,8 +16,7 @@ use crate::types::{text, PlanWait, TaskExt};
 
 /// How long `task_plan_wait` reuses a board's routing switch and the "a runtime is free" answer.
 pub const HOLD_READ_TTL_MS: i64 = 5_000;
-/// `BOARD_HOLD_KEY` of `lib/provider-hold.ts`.
-const BOARD_HOLD_KEY: &str = "claude-board";
+use topics_server_shared::server::provider_hold::BOARD_HOLD_KEY;
 /// `shared/provider-hold.ts`.
 const PLAN_CLIENT_MARGIN_AT: u32 = 70;
 const PLAN_PRIORITY_CARD_MIN: f64 = 3.0;

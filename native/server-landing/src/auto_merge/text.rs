@@ -2,14 +2,9 @@
 
 use crate::ports::Output;
 
-pub(super) fn is_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
+pub(super) use topics_server_js::is_space;
 
-/// `s.trim()`.
-pub(super) fn trim(s: &str) -> &str {
-    s.trim_matches(is_space)
-}
+pub(super) use topics_server_js::js_trim as trim;
 
 /// `s?.trim() || null`.
 pub(super) fn filled(s: Option<&str>) -> Option<&str> {
@@ -61,9 +56,7 @@ pub(super) fn count(s: &str) -> Option<i64> {
 
 /// `Number.parseInt(s, 10)`.
 pub(super) fn parse_int(s: &str) -> Option<i64> {
-    let s = trim(s);
-    let end = s.char_indices().find(|(i, c)| !(c.is_ascii_digit() || (*i == 0 && matches!(c, '-' | '+')))).map_or(s.len(), |(i, _)| i);
-    s.get(..end)?.parse().ok()
+    Some(topics_server_js::parse_int(s, Some(10))).filter(|n| !n.is_nan()).map(|n| n as i64)
 }
 
 /// The end of what a failed command said, or `fallback` when it said nothing.

@@ -17,7 +17,7 @@ use crate::shared::mention::{mentions_in, with_mention_note_of, MENTION_MAX};
 /// Characters of one cited file a pass with no tools is given.
 const CITED_FILE_MAX: usize = 10_000;
 /// `UNASSIGNED_PROJECT_ID`: the board of the cards without a project.
-const UNASSIGNED: &str = "_none";
+pub const UNASSIGNED: &str = "_none";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MentionWriter {

@@ -533,7 +533,7 @@ describe("retry decisions", () => {
 
   test("retry-after, backoff, the last message", async () => {
     const now = Date.parse("2026-01-01T00:00:00Z");
-    for (const h of [null, "", "0", "3", " 2.5 ", "0.0005", "9999", "Thu, 01 Jan 2026 00:00:07 GMT", "Wed, 31 Dec 2025 00:00:00 GMT", "Thursday, 01-Jan-26 00:00:09 GMT", "2026-01-01T00:00:12Z", "2026-01-01T00:00:12.5Z", "soon"]) {
+    for (const h of [null, "", "0", "3", " 2.5 ", "0.0005", "9999", "Thu, 01 Jan 2026 00:00:07 GMT", "Wed, 31 Dec 2025 00:00:00 GMT", "Thursday, 01-Jan-26 00:00:09 GMT", "2026-01-01T00:00:12Z", "2026-01-01T00:00:12.5Z", "2026-01-01T01:00:12+01:00", "2026-01-01T00:00:12", "2026-01-02", "2026-01-01+02:00", "soon"]) {
       expect(await rust("parseRetryAfter", h, now)).toBe(retry.parseRetryAfter(h, now));
     }
     const policy = { maxAttempts: 28, baseMs: 500, capMs: 30_000 };

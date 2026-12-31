@@ -16,9 +16,7 @@ use crate::spend_cap::{book_session_cost, SessionLedger};
 use crate::support::{self, RESUME_WAIT_OPENINGS};
 use crate::types::{text, FrameMark, LiveTurn, SessionUsage, TaskExt, TaskLedger};
 
-/// How long a question taken up after a restart holds the clock without its
-/// panel being back (`ASK_BUFFER_TTL_MS` of the ask bridge).
-const ASK_BUFFER_TTL_MS: i64 = 2 * 60 * 1000;
+use topics_server_shared::server::ask_user_bridge::ASK_BUFFER_TTL_MS;
 
 /// What holds a card is counted by source: a question and a freeze can overlap,
 /// and the clock goes on only when the last of them is gone. In memory on

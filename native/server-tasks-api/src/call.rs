@@ -185,15 +185,7 @@ pub(crate) fn task_not_found() -> Routed {
 
 // ── JavaScript readings ──
 
-pub(crate) fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
-    }
-}
+pub(crate) use topics_server_js::truthy;
 
 /// `value?.[key]` when it is a string.
 pub(crate) fn str_of<'v>(value: &'v Value, key: &str) -> Option<&'v str> {
@@ -239,10 +231,7 @@ pub(crate) fn spread(base: &Value, extra: Value) -> Value {
     Value::Object(out)
 }
 
-/// `.length` of a string: UTF-16 units.
-pub(crate) fn utf16_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
+pub(crate) use topics_server_js::utf16_len;
 
 /// `text.slice(0, n)` in UTF-16 units; a pair cut in half is dropped.
 pub(crate) fn utf16_head(text: &str, n: usize) -> String {

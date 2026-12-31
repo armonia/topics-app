@@ -13,9 +13,8 @@ use super::core::{one, rows, text};
 use super::owner_quote::{example_from, name_introduces, owner_speech_in, quotes_one_of, MIN_QUOTED_WORDS};
 use crate::api::*;
 
-const CREATED_BY_HUMAN: &str = "human";
-/// The gateway's context envelope: a user-role row that is not a prompt.
-const CONTEXT_PREFIX: &str = "[Chat messages since your last reply";
+use topics_server_shared::shared::created_by::CREATED_BY_HUMAN;
+use topics_server_shared::shared::prompt_number::CONTEXT_PREFIX;
 /// The kinds a machine writes into a row (`MACHINE_ROW_KINDS` in `shared/prompt-number.ts`).
 const MACHINE_ROW_KINDS: [&str; 9] = [
     "goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job",

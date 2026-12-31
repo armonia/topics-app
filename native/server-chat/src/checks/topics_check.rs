@@ -261,8 +261,7 @@ fn filled<'a>(r: &'a Value, key: &str) -> Option<&'a str> {
     text(r, key).filter(|s| !s.is_empty())
 }
 
-/// `INHERITED_RED_WAIT` of `services/red-bounce.ts`: the one declared wait with no date.
-const INHERITED_RED_WAIT: &str = "rosso ereditato da main: "; // allow-italian: the reason the board writes
+use topics_server_shared::services::red_bounce::INHERITED_RED_WAIT;
 
 struct Round<'a> {
     db: &'a Connection,

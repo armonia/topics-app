@@ -245,15 +245,7 @@ pub enum Declared {
     Somewhere(bool),
 }
 
-fn js_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy as js_truthy;
 
 pub fn declared_private(json: &Value) -> Option<Declared> {
     let entries: Vec<(&str, &Value)> = match json {

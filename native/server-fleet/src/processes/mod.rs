@@ -17,7 +17,4 @@ mod sys;
 pub mod tree;
 pub mod wait;
 
-/// `\s` of a JavaScript regular expression, and what `String.trim` drops.
-pub(crate) fn js_space(c: char) -> bool {
-    c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace())
-}
+pub(crate) use topics_server_js::is_space as js_space;

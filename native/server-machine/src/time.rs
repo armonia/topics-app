@@ -47,14 +47,10 @@ pub fn day_of(ms: i64, zone: &TimeZone) -> String {
 
 /// `new Date(ms).toISOString()`; `None` where JavaScript would throw.
 pub fn iso(ms: i64) -> Option<String> {
-    let z = zoned(ms, &TimeZone::UTC)?;
-    Some(format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
-        z.year(), z.month(), z.day(), z.hour(), z.minute(), z.second(), z.millisecond()
-    ))
+    topics_server_js::iso_checked(ms)
 }
 
 /// `Date.parse` of the ISO strings the server writes.
 pub fn parse_iso(text: &str) -> Option<i64> {
-    text.parse::<Timestamp>().ok().map(|t| t.as_millisecond())
+    topics_server_js::parse_iso_day(text)?.instant_or(|_| None)
 }

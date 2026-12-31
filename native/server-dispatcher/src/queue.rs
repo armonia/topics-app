@@ -22,8 +22,7 @@ use crate::types::{text, Pending, TaskExt};
 /// `DISPATCH_MEM_FLOOR_GB`, `DISPATCH_MEM_FLOOR_NATIVE_GB` of `dispatch-capacity.ts`.
 const MEM_FLOOR_GB: f64 = 12.0;
 const MEM_FLOOR_NATIVE_GB: f64 = 6.0;
-/// `HEAVY_FOUND_LATE_NOTE` of `rework-notes.ts`.
-const HEAVY_FOUND_LATE_NOTE: &str = "Questo task è PESANTE"; // allow-italian: the agent-facing wording is the data
+use topics_server_shared::services::rework_notes::HEAVY_FOUND_LATE_NOTE;
 
 #[derive(Default)]
 pub struct QueueState {

@@ -22,8 +22,7 @@ pub const RESERVE_REMAINING_PCT: i64 = 30;
 pub const RESERVE_PRIORITY: f64 = 4.0;
 /// `FALLBACK_ENGINES`: the built-in order.
 const FALLBACK_ENGINES: [&str; 3] = ["claude", "codex", "jcode"];
-/// `BOARD_HOLD_KEY` of `lib/provider-hold.ts`.
-const BOARD_HOLD_KEY: &str = "claude-board";
+use topics_server_shared::server::provider_hold::BOARD_HOLD_KEY;
 
 #[derive(Default)]
 pub struct FallbackState {

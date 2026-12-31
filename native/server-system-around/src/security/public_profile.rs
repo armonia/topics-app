@@ -21,9 +21,7 @@ fn escape(s: &str) -> String {
 }
 
 /// `Math.round`.
-fn round(n: f64) -> f64 {
-    (n + 0.5).floor()
-}
+use topics_server_js::round;
 
 fn plain(n: f64) -> String {
     topics_server_core::js::number(n)

@@ -13,8 +13,7 @@ use crate::api::{Result, TaskError};
 use crate::ports::{Completion, RunPorts};
 
 pub const TASK_CLASSIFIER_TIMEOUT_MS: u64 = 20_000;
-/// `shared/effort.ts`. TODO(pure).
-const EFFORT_TIERS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+use topics_server_shared::shared::effort::EFFORT_TIERS;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

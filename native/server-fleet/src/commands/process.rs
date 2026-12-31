@@ -134,9 +134,7 @@ pub fn command_group_argv(argv: &[String], stop_path: &str, platform: Platform) 
     out
 }
 
-fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
-}
+use topics_server_js::js_trim;
 
 /// `readExitCode`: `None` is «unknown», never success.
 pub fn read_exit_code(exit_path: &Path) -> Option<i64> {
@@ -157,41 +155,7 @@ fn mtime_ms(path: &Path) -> Option<f64> {
 
 /// `Date.parse` of the ISO instants the registry writes.
 pub(crate) fn parse_iso_ms(text: &str) -> Option<i64> {
-    let number = |from: usize, to: usize| -> Option<i64> {
-        let part = text.get(from..to)?;
-        part.bytes().all(|b| b.is_ascii_digit()).then(|| part.parse().ok()).flatten()
-    };
-    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
-    let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 24 || minute > 59 || second > 59 {
-        return None;
-    }
-    let mut rest = text.get(19..)?;
-    let mut millis = 0;
-    if let Some(fraction) = rest.strip_prefix('.') {
-        let digits: String = fraction.chars().take_while(char::is_ascii_digit).collect();
-        millis = format!("{:0<3}", digits.get(..digits.len().min(3))?).parse().ok()?;
-        rest = fraction.get(digits.len()..)?;
-    }
-    let offset_min = match rest {
-        "Z" => 0,
-        _ => {
-            let sign = match rest.chars().next()? {
-                '+' => 1,
-                '-' => -1,
-                _ => return None,
-            };
-            let (h, m) = rest.get(1..)?.split_once(':')?;
-            sign * (h.parse::<i64>().ok()? * 60 + m.parse::<i64>().ok()?)
-        }
-    };
-    // Days since 1970-01-01 (Howard Hinnant's algorithm).
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
-    Some((((days * 24 + hour) * 60 + minute - offset_min) * 60 + second) * 1000 + millis)
+    topics_server_js::parse_iso_day(text).filter(|date| date.has_time && date.offset_min.is_some()).map(|date| date.utc_ms())
 }
 
 /// `endedWhileAway`. `None` where Bun throws: no file and a `startedAt` that is

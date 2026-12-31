@@ -5,8 +5,8 @@ use super::js;
 use serde::Serialize;
 use serde_json::Value;
 
-pub const SUBAGENT_MODELS: [&str; 5] = ["inherit", "sonnet", "opus", "fable", "haiku"];
-pub const SUBAGENT_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+pub use topics_server_shared::shared::subagent_models::SUBAGENT_MODELS;
+pub use topics_server_shared::shared::subagent_models::SUBAGENT_EFFORTS;
 pub const MECHANICAL_AGENT_TYPES: [&str; 7] =
     ["scout", "explore", "explorer", "research", "researcher", "reader", "search"];
 pub const MECHANICAL_DEFAULT_MODEL: &str = "sonnet";

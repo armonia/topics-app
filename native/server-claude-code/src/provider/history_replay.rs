@@ -13,11 +13,11 @@ use super::js::trim;
 
 /// Turns replayed at most.
 const REPLAY_TURN_CAP: usize = 20;
-const CONTEXT_PREFIX: &str = "[Chat messages since your last reply";
+use topics_server_shared::shared::prompt_number::CONTEXT_PREFIX;
 const RESET_LINE: &str = "[The CLI session was reset and lost its memory. Recap of the conversation so far. Read it carefully, then respond to the new message that follows.]";
 
 static MARKERS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    let space = "[\\t-\\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]";
+    let space = topics_server_js::SPACE_CLASS;
     [
         "\\{\\{BROWSER:[^\n\r\u{2028}\u{2029}]*?\\}\\}".to_owned(),
         format!("\\{{\\{{TOPIC_SWITCH:[0-9A-Za-z_-]+\\}}\\}}{space}*"),

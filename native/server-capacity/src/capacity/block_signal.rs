@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use super::lock;
-use crate::js_compat::SPACE;
 use crate::overflow::queue_reason::{CloudRefusal, DispatchBlock, MemoryWait, NodeWaking};
 
 /// A note per card, dropped by writing `None`.
@@ -131,10 +130,7 @@ pub fn day_spend_sentence(day_spend_block: &str) -> String {
     )
 }
 
-fn trim_start(text: &str) -> &str {
-    static LEADING: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| crate::js_compat::fixed(&format!("^[{SPACE}]*")));
-    LEADING.find(text).map_or(text, |m| &text[m.end()..])
-}
+use topics_server_js::trim_start;
 
 #[cfg(test)]
 mod tests {

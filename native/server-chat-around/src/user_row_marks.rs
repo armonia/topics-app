@@ -183,7 +183,7 @@ pub fn repeated_row_marks(db: &Connection, codec: &dyn RowCodec, session_key: &s
 /// A warning sign and the spaces after it, then trimmed.
 fn bare(text: &str) -> &str {
     let text = match text.strip_prefix("⚠️") {
-        Some(rest) => rest.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}'),
+        Some(rest) => rest.trim_start_matches(topics_server_js::is_space),
         None => text,
     };
     crate::goals::js_trim(text)

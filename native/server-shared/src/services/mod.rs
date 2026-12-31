@@ -2,7 +2,7 @@ pub mod agent_census;
 pub mod app_settings;
 pub mod channels_db_path;
 pub mod daemon_state;
-pub mod image_shape;
+pub use topics_server_rules::image_shape;
 pub mod lifecycle_hooks;
 pub mod profile_stats;
 pub mod permission_policy;

@@ -9,6 +9,9 @@ license = "MIT"
 # with no transport: whoever listens hands over a `Request` and writes back the reply.
 
 [dependencies]
+topics-server-shared = { path = "../server-shared" }
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js" }
 form_urlencoded = "1"
 gethostname = "1"
 getrandom = "0.3"

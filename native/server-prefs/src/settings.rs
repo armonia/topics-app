@@ -140,8 +140,7 @@ pub fn update(db: &Connection, patch: &Map<String, Value>, now_iso: &str) -> rus
     Ok(())
 }
 
-/// `server/lib/subagent-launch.ts`.
-const SUBAGENT_MODELS: [&str; 5] = ["inherit", "sonnet", "opus", "fable", "haiku"];
+use topics_server_shared::shared::subagent_models::SUBAGENT_MODELS;
 
 /// `GET /api/session-defaults`: the global layer alone, so app and result are one.
 pub fn session_defaults(db: &Connection) -> rusqlite::Result<Value> {

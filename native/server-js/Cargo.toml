@@ -1,0 +1,17 @@
+[package]
+name = "topics-server-js"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "The one copy of what JavaScript does to text, numbers, dates and JSON values. A leaf: every other crate may build on it."
+
+[features]
+# The zone of the machine, for a date written without one. Off where nobody reads such dates.
+local-time = ["dep:jiff"]
+
+[dependencies]
+jiff = { version = "0.2", features = ["tzdb-bundle-always"], optional = true }
+# The number format of `String(n)`.
+ryu-js = "1"
+serde_json = { version = "1", features = ["preserve_order"] }

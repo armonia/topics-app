@@ -210,7 +210,7 @@ struct Checks {
 
 /// `Date.parse` of the times GitHub writes; `None` for `NaN`.
 fn millis(at: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(at).ok().map(|t| t.timestamp_millis())
+    topics_server_js::parse_iso_day(at)?.instant_or(|_| None)
 }
 
 impl GhEjection<'_> {

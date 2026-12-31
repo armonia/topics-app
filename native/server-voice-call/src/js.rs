@@ -3,14 +3,9 @@
 
 use serde_json::Value;
 
-/// White space as `String.prototype.trim` and `\s` see it.
-pub fn is_space(c: char) -> bool {
-    c != '\u{85}' && (c.is_whitespace() || c == '\u{feff}')
-}
+pub use topics_server_js::is_space;
 
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `s.split(/\s+/).filter(Boolean)`
 pub fn words(s: &str) -> Vec<&str> {
@@ -59,29 +54,10 @@ pub fn to_fixed2(x: f64) -> String {
 }
 
 /// A number as `String(x)` prints it, for the values that reach a message.
-pub fn number(x: f64) -> String {
-    if x.is_nan() {
-        "NaN".into()
-    } else if x.is_infinite() {
-        if x > 0.0 { "Infinity".into() } else { "-Infinity".into() }
-    } else if x == 0.0 {
-        "0".into()
-    } else if x.abs() >= 1e21 || x.abs() < 1e-6 {
-        let s = format!("{x:e}");
-        if s.contains("e-") { s } else { s.replace('e', "e+") }
-    } else {
-        format!("{x}")
-    }
-}
+pub use topics_server_js::number_text as number;
 
 /// A JSON number written the way `JSON.stringify` would: integers without `.0`, non-finite as null.
-pub fn num(x: f64) -> Value {
-    if x.fract() == 0.0 && x.abs() < 9.0e15 {
-        Value::from(x as i64)
-    } else {
-        serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
-    }
-}
+pub use topics_server_js::json_number as num;
 
 /// `JSON.stringify` (compact).
 pub fn stringify(v: &Value) -> String {
@@ -116,30 +92,7 @@ pub fn take_chars(s: &str, n: usize) -> &str {
     s.char_indices().nth(n).map_or(s, |(i, _)| &s[..i])
 }
 
-/// `Number(s)` for a string.
-pub fn parse_number(s: &str) -> f64 {
-    let t = trim(s);
-    if t.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if t.len() > 2 && t.get(..2).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
-            return t[2..]
-                .chars()
-                .try_fold(0.0, |a, c| c.to_digit(radix).map(|d| a * f64::from(radix) + f64::from(d)))
-                .unwrap_or(f64::NAN);
-        }
-    }
-    let unsigned = t.strip_prefix(['+', '-']).unwrap_or(t);
-    if unsigned == "Infinity" {
-        return if t.starts_with('-') { f64::NEG_INFINITY } else { f64::INFINITY };
-    }
-    // Rust also reads "inf" and "nan", which `Number` does not
-    if !unsigned.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
-        return f64::NAN;
-    }
-    t.parse().unwrap_or(f64::NAN)
-}
+pub use topics_server_js::string_to_number as parse_number;
 
 /// A compiled pattern kept for the life of the process; the patterns are constants of this crate.
 macro_rules! re {

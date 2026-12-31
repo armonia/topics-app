@@ -14,9 +14,8 @@ use super::registry::AgentRecord;
 use crate::jsx;
 use crate::ports::IndexBudget;
 
-/// `MEMORY_INDEX_MAX_LINES` and `..._CHARS` of `server/lib/native-parity.ts`.
-pub const MEMORY_INDEX_MAX_LINES: usize = 200;
-pub const MEMORY_INDEX_MAX_CHARS: usize = 25_000;
+pub use topics_server_shared::server::native_parity::MEMORY_INDEX_MAX_LINES;
+pub use topics_server_shared::server::native_parity::MEMORY_INDEX_MAX_CHARS;
 
 const INDEX_FILE: &str = "MEMORY.md";
 const ARCHIVE_FILE: &str = "ARCHIVE.md";

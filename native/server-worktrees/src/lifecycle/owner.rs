@@ -298,29 +298,9 @@ pub fn claude_code_lock_verdict(facts: &ClaudeCodeLockFacts) -> LockVerdict {
 fn parse_iso_ms(text: &str) -> Option<i64> {
     let whole_second = text.strip_suffix('Z').filter(|head| head.len() == 19).map(|head| format!("{head}.000Z"));
     let text = whole_second.as_deref().unwrap_or(text);
-    let bytes = text.as_bytes();
-    let shape = bytes.len() == 24 && bytes.iter().enumerate().all(|(i, b)| match i {
-        4 | 7 => *b == b'-',
-        10 => *b == b'T',
-        13 | 16 => *b == b':',
-        19 => *b == b'.',
-        23 => *b == b'Z',
-        _ => b.is_ascii_digit(),
-    });
-    if !shape {
-        return None;
-    }
-    let part = |from: usize, to: usize| text.get(from..to)?.parse::<i64>().ok();
-    let (year, month, day) = (part(0, 4)?, part(5, 7)?, part(8, 10)?);
-    // Days since 1970-01-01 (Howard Hinnant's algorithm).
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
-    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
-    let ms = (((days * 24 + part(11, 13)?) * 60 + part(14, 16)?) * 60 + part(17, 19)?) * 1000 + part(20, 23)?;
-    // A date that does not exist does not come back as it was written.
-    (topics_server_core::js::iso_time(ms) == text).then_some(ms)
+    let ms = topics_server_js::parse_iso(text)?.utc_ms();
+    // Only the written form comes back as it was: a date that does not exist, or any other shape, does not.
+    (topics_server_js::iso_time(ms) == text).then_some(ms)
 }
 
 /// The files first; git only when they already allow a lift, since this runs over every live session.

@@ -32,7 +32,7 @@ pub struct Message {
 
 /// In priority order. ASCII case folding and classes, JavaScript's `\s`.
 static PATTERNS: LazyLock<[Regex; 3]> = LazyLock::new(|| {
-    let s = r"[\t-\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]";
+    let s = topics_server_js::SPACE_CLASS;
     let path = r"(?-u:[A-Za-z0-9_./-])+";
     [
         format!(r"(?i-u:in|to|at|from|create|mkdir|cd){s}+(/(?i-u:tmp|users|home|var|opt|srv)/{path})"),

@@ -6,7 +6,7 @@ use regex::Regex;
 use serde_json::Value;
 
 /// `\s` of a JavaScript regex, as a class body.
-pub const SPACE: &str = r"\t\n\x0B\x0C\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}";
+pub use topics_server_js::SPACE;
 /// `.` of a JavaScript regex.
 pub const DOT: &str = r"[^\n\r\u{2028}\u{2029}]";
 
@@ -26,13 +26,9 @@ macro_rules! re {
 }
 pub(crate) use re;
 
-pub fn is_space(c: char) -> bool {
-    u16::try_from(c as u32).is_ok_and(crate::shell::js_space)
-}
+pub use topics_server_js::is_space;
 
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `String(value)`. `None` when JavaScript would throw.
 pub fn string(value: Option<&Value>) -> Option<String> {
@@ -60,16 +56,7 @@ fn element(value: &Value) -> Option<String> {
     })
 }
 
-/// JavaScript truthiness of a JSON value.
-pub fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
+pub use topics_server_js::truthy_opt as truthy;
 
 fn cwd() -> String {
     std::env::current_dir().map_or_else(|_| "/".into(), |p| p.to_string_lossy().into_owned())

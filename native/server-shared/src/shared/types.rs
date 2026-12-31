@@ -46,31 +46,16 @@ pub(crate) fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> R
     T::deserialize(d).map(Some)
 }
 
-/// What JavaScript's `\s` and `String.prototype.trim` call white space.
-pub(crate) fn is_js_space(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
-    )
-}
+pub(crate) use topics_server_js::is_space as is_js_space;
 
 /// The same set, as a character class for a regular expression.
-pub(crate) const JS_SPACE: &str = r"[\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]";
+pub(crate) use topics_server_js::SPACE_CLASS as JS_SPACE;
 
-pub(crate) fn js_trim(text: &str) -> &str {
-    text.trim_matches(is_js_space)
-}
+pub(crate) use topics_server_js::js_trim;
 
-/// `text.length`.
-pub(crate) fn js_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
+pub(crate) use topics_server_js::utf16_len as js_len;
 
-/// `text.slice(0, end)`. A surrogate pair cut in half becomes U+FFFD.
-pub(crate) fn js_head(text: &str, end: usize) -> String {
-    let units: Vec<u16> = text.encode_utf16().take(end).collect();
-    String::from_utf16_lossy(&units)
-}
+pub(crate) use topics_server_js::utf16_head_lossy as js_head;
 
 wire_enum! {
     OutputLanguage {

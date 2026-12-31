@@ -79,15 +79,7 @@ pub fn write_agent_tools_settings(data_dir: &Path, next: &Value) -> io::Result<A
     Ok(merged)
 }
 
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy;
 
 /// One agent's filter, merged over the current settings.
 pub fn write_agent_tool_filter(data_dir: &Path, agent_id: &str, filter: &Value) -> io::Result<AgentToolsSettings> {

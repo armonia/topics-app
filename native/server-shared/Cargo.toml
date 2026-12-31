@@ -7,6 +7,10 @@ license = "MIT"
 description = "The files the whole Topics server shares: data folders, safe writes, settings, project identity, types."
 
 [dependencies]
+# The rules the server and the turn host both apply.
+topics-server-rules = { path = "../server-rules" }
+# What JavaScript does to text, numbers, dates and values, written once.
+topics-server-js = { path = "../server-js", features = ["local-time"] }
 uuid = { version = "1", features = ["v4"] }
 icu_collator = "2"
 serde = { version = "1", features = ["derive"] }
@@ -16,8 +20,6 @@ topics-server-files = { path = "../server-files" }
 # The access gate: headers as Bun presents them, principal types, session cookie.
 topics-gate = { path = "../gate" }
 # Relay envelopes, host proof and person signatures (RustCrypto / dalek).
-aes = "0.8"
-aes-gcm = "0.10"
 ed25519-dalek = "2"
 getrandom = "0.2"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }

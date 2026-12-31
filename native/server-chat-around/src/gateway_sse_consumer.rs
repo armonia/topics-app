@@ -45,15 +45,7 @@ pub struct GatewaySseProcessor<H: GatewayHost> {
     upstream_error: Option<String>,
 }
 
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy;
 
 /// `value[0]` of an array or an object.
 fn first(value: &Value) -> Option<&Value> {

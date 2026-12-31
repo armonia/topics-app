@@ -2,7 +2,6 @@
 
 use std::cmp::Ordering;
 
-use serde_json::Value;
 
 /// `String.prototype.length`.
 pub fn len(text: &str) -> usize {
@@ -22,59 +21,21 @@ pub fn head(text: &str, units: usize) -> &str {
 }
 
 /// A number as `JSON.stringify` writes it: no `.0` on a whole one.
-pub fn num(n: f64) -> Value {
-    if !n.is_finite() {
-        Value::Null
-    } else if n.fract() == 0.0 && n.abs() < 9e15 {
-        Value::from(n as i64)
-    } else {
-        Value::from(n)
-    }
-}
+pub use topics_server_js::json_number as num;
 
 /// `Math.round`.
-pub fn round(n: f64) -> f64 {
-    (n + 0.5).floor()
-}
+pub use topics_server_js::round;
 
 /// The order of `Array.prototype.sort` on strings.
 pub fn cmp(a: &str, b: &str) -> Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
 
-/// `String.prototype.trim`, which also strips the byte order mark.
-pub fn trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
-}
+pub use topics_server_js::js_trim as trim;
 
-/// `new Date().toISOString()`.
-pub fn iso(ms: i64) -> String {
-    let (days, rest) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
-    // Civil date from days since 1970 (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
-        rest / 3_600_000,
-        rest / 60_000 % 60,
-        rest / 1000 % 60,
-        rest % 1000
-    )
-}
+pub use topics_server_js::iso_time as iso;
 
-pub fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
+pub use topics_server_js::now_ms;
 
 /// `/api/x/:id` against a path: the raw segments under the `:` names, or `None`.
 pub fn route<'a>(path: &'a str, pattern: &str) -> Option<Vec<&'a str>> {

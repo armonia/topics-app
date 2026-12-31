@@ -58,11 +58,7 @@ fn next_order(svc: &TaskService, project_id: &str) -> Result<Sql> {
 
 /// A JavaScript number as Bun binds it.
 fn number(n: f64) -> Sql {
-    if n.fract() == 0.0 && n.abs() < 9.0e15 {
-        Sql::Integer(n as i64)
-    } else {
-        Sql::Real(n)
-    }
+    topics_server_js::whole(n).map_or(Sql::Real(n), Sql::Integer)
 }
 
 fn board_dispatch_machine_id(svc: &TaskService, project_id: &str) -> Option<String> {
@@ -509,28 +505,9 @@ pub(crate) fn derive_labels_from_diff(svc: &TaskService, task_id: &str, files: &
     mapping::task_by_id(svc, task_id).map(Some)
 }
 
-/// JavaScript truthiness.
-fn js_truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy as js_truthy;
 
-/// `String(v)`.
-fn js_string(v: &Value) -> String {
-    match v {
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(|i| if i.is_null() { String::new() } else { js_string(i) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-    }
-}
+use topics_server_js::string as js_string;
 
 /// `String(v ?? "").trim()`.
 fn trimmed_string(v: &Value) -> String {

@@ -169,17 +169,7 @@ fn text<'a>(body: &'a Value, key: &str) -> Option<&'a str> {
 
 /// `Number(param || fallback)`.
 fn number(query: &HashMap<String, String>, key: &str, fallback: f64) -> f64 {
-    match query.get(key).filter(|v| !v.is_empty()) {
-        None => fallback,
-        Some(v) => {
-            let v = v.trim_matches(topics_server_agents_around::machine::js_space);
-            if v.is_empty() {
-                0.0
-            } else {
-                v.parse().unwrap_or(f64::NAN)
-            }
-        }
-    }
+    query.get(key).filter(|v| !v.is_empty()).map_or(fallback, |v| topics_server_js::string_to_number(v))
 }
 
 fn is_builtin_agent_id(id: &str) -> bool {

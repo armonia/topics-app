@@ -25,7 +25,6 @@ const HARD_IMAGE_EDGE: f64 = 2000.0;
 const MAX_IMAGE_BASE64_CHARS: usize = 5 * 1024 * 1024;
 const JPEG_QUALITY: &str = "80";
 const SIPS_TIMEOUT: Duration = Duration::from_secs(20);
-const HEAD_BYTES: usize = 64 * 1024;
 pub const IMAGE_HISTORY_BYTE_BUDGET: usize = 20 * 1024 * 1024;
 pub const IMAGE_HISTORY_COUNT_BUDGET: usize = 20;
 const IMAGE_HISTORY_COUNT_TARGET: usize = 10;
@@ -37,144 +36,10 @@ pub struct RawImage {
     pub bytes: Vec<u8>,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct Shape {
-    pub width: f64,
-    pub height: f64,
-    pub vector: bool,
-    pub format: Option<&'static str>,
-}
-
-fn be32(b: &[u8], i: usize) -> u32 {
-    u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
-}
-fn be16(b: &[u8], i: usize) -> u32 {
-    u16::from_be_bytes([b[i], b[i + 1]]) as u32
-}
-fn le16(b: &[u8], i: usize) -> u32 {
-    u16::from_le_bytes([b[i], b[i + 1]]) as u32
-}
-fn le32(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
-}
-
-fn png(b: &[u8]) -> Option<(u32, u32)> {
-    if b.len() < 24 || !b.starts_with(b"\x89PNG\r\n\x1a\n") || &b[12..16] != b"IHDR" {
-        return None;
-    }
-    Some((be32(b, 16), be32(b, 20)))
-}
-
-fn gif(b: &[u8]) -> Option<(u32, u32)> {
-    if b.len() < 10 || !(b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a")) {
-        return None;
-    }
-    Some((le16(b, 6), le16(b, 8)))
-}
-
-fn jpeg(b: &[u8]) -> Option<(u32, u32)> {
-    if b.len() < 4 || b[0] != 0xff || b[1] != 0xd8 {
-        return None;
-    }
-    let mut i = 2;
-    while i + 9 < b.len() {
-        if b[i] != 0xff {
-            i += 1;
-            continue;
-        }
-        let marker = b[i + 1];
-        if marker == 0xff {
-            i += 1;
-            continue;
-        }
-        let is_sof = (0xc0..=0xcf).contains(&marker) && marker != 0xc4 && marker != 0xc8 && marker != 0xcc;
-        if is_sof {
-            return Some((be16(b, i + 7), be16(b, i + 5)));
-        }
-        if marker == 0xd8 || (0xd0..=0xd9).contains(&marker) {
-            i += 2;
-            continue;
-        }
-        if marker == 0xda {
-            return None;
-        }
-        let len = be16(b, i + 2) as usize;
-        if len < 2 {
-            return None;
-        }
-        i += 2 + len;
-    }
-    None
-}
-
-fn webp(b: &[u8]) -> Option<(u32, u32)> {
-    if b.len() < 30 || &b[0..4] != b"RIFF" || &b[8..12] != b"WEBP" {
-        return None;
-    }
-    match &b[12..16] {
-        b"VP8X" => {
-            let w = b[24] as u32 | (b[25] as u32) << 8 | (b[26] as u32) << 16;
-            let h = b[27] as u32 | (b[28] as u32) << 8 | (b[29] as u32) << 16;
-            Some((w + 1, h + 1))
-        }
-        b"VP8 " => {
-            if b[23] != 0x9d || b[24] != 0x01 || b[25] != 0x2a {
-                return None;
-            }
-            Some((le16(b, 26) & 0x3fff, le16(b, 28) & 0x3fff))
-        }
-        b"VP8L" => {
-            if b[20] != 0x2f {
-                return None;
-            }
-            let bits = le32(b, 21);
-            Some(((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1))
-        }
-        _ => None,
-    }
-}
-
-fn svg(b: &[u8]) -> Option<(f64, f64)> {
-    static OPEN: OnceLock<Regex> = OnceLock::new();
-    static VIEWBOX: OnceLock<Regex> = OnceLock::new();
-    let text = String::from_utf8_lossy(&b[..b.len().min(HEAD_BYTES)]).into_owned();
-    let tag = OPEN.get_or_init(|| Regex::new(r"(?i)<svg\b[^>]*>").unwrap()).find(&text)?.as_str().to_string();
-    let attr = |name: &str| -> Option<f64> {
-        let re = Regex::new(&format!(r#"(?i)\b{name}\s*=\s*["']\s*([0-9.]+)\s*(px)?\s*["']"#)).ok()?;
-        let v: f64 = re.captures(&tag)?.get(1)?.as_str().parse().ok()?;
-        (v.is_finite() && v > 0.0).then_some(v)
-    };
-    if let (Some(w), Some(h)) = (attr("width"), attr("height")) {
-        return Some((w, h));
-    }
-    let vb = VIEWBOX.get_or_init(|| Regex::new(r#"(?i)\bviewBox\s*=\s*["']\s*[-0-9.]+[,\s]+[-0-9.]+[,\s]+([0-9.]+)[,\s]+([0-9.]+)\s*["']"#).unwrap());
-    let c = vb.captures(&tag)?;
-    let (w, h): (f64, f64) = (c[1].parse().ok()?, c[2].parse().ok()?);
-    (w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0).then_some((w, h))
-}
-
-/// `imageShapeFromBuffer`: the format and size, read from the bytes.
-pub fn shape_of(b: &[u8]) -> Option<Shape> {
-    let detectors: [(&'static str, fn(&[u8]) -> Option<(u32, u32)>); 4] = [("png", png), ("gif", gif), ("webp", webp), ("jpeg", jpeg)];
-    for (format, detect) in detectors {
-        if let Some((w, h)) = detect(b) {
-            if w > 0 && h > 0 {
-                return Some(Shape { width: w as f64, height: h as f64, vector: false, format: Some(format) });
-            }
-        }
-    }
-    let (w, h) = svg(b)?;
-    Some(Shape { width: w, height: h, vector: true, format: None })
-}
+pub use topics_server_rules::image_shape::{image_shape_from_buffer as shape_of, ImageShape as Shape};
 
 /// A number the way JavaScript prints it: no trailing `.0`.
-fn num(v: f64) -> String {
-    if v.fract() == 0.0 {
-        format!("{}", v as i64)
-    } else {
-        v.to_string()
-    }
-}
+use topics_server_js::number_text as num;
 
 /// `imageCaption`: what `read_file` writes beside an image.
 pub fn caption(path: &str, shape: &Shape) -> String {

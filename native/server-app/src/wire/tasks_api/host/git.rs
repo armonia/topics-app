@@ -186,9 +186,7 @@ fn untracked_counts(path: &Path, attr: Option<&str>) -> (i64, i64) {
     count().unwrap_or((0, 0))
 }
 
-fn utf16_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
+use topics_server_js::utf16_len;
 
 pub(super) fn diff_bundle(cwd: &str, range: &str, include_untracked: bool) -> Value {
     let numstat = topics_server_worktrees::git::parse_numstat_z(&read_git(cwd, &["diff", "--numstat", "-z", range]));

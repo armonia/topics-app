@@ -46,7 +46,7 @@ const MEASURE_BEFORE_REVIEW_CEILING_MS: i64 = 90 * 60_000;
 const NODE_RETRY_MINUTES: i64 = 5;
 const PACE_HOLD_MS: i64 = 30 * 60_000;
 const MAX_NO_BRANCH_REQUEUES: usize = 3;
-const MAX_AUTO_BOUNCES: i64 = 3;
+use topics_server_shared::services::red_bounce::MAX_AUTO_BOUNCES;
 // Constants of other slices (`dispatch-overflow`, `dispatch-fleet-plan`, `node-run-stall`, `board-queue-reason`, `branch-on-origin`).
 const MODEL_SKIP_MS: i64 = 6 * 60 * 60_000;
 const STEAL_AFTER_MS: i64 = 10 * 60_000;

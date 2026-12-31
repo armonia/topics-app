@@ -1,64 +1,14 @@
 //! `Date.parse` and the wall clock of the machine.
 
-use std::sync::LazyLock;
-
-use regex::{Captures, Regex};
 use topics_server_core::rusqlite::Connection;
 
-use crate::js_compat::fixed;
-
 const DAY_MS: i64 = 86_400_000;
-
-static ISO: LazyLock<Regex> = LazyLock::new(|| {
-    fixed(r"^([+-][0-9]{6}|[0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2})(?:[Tt ]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?([Zz]|[+-][0-9]{2}:?[0-9]{2})?)?)?)?$")
-});
-
-fn field(found: &Captures<'_>, index: usize) -> Option<i64> {
-    found.get(index).and_then(|m| m.as_str().parse().ok())
-}
-
-/// Days from 1970-01-01 (Howard Hinnant's algorithm).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
-}
 
 /// `Date.parse` for ISO text and for what SQLite writes (`2026-08-12 10:00:00`,
 /// local time). Day 31 of a shorter month runs into the next one, as in Bun.
 /// The free forms (`Aug 12 2026`, `2026-8-1`) read as invalid here.
 pub fn parse(text: &str) -> Option<i64> {
-    let found = ISO.captures(text)?;
-    if found.get(1).is_some_and(|y| y.as_str() == "-000000") {
-        return None;
-    }
-    let year = field(&found, 1)?;
-    let (month, day) = (field(&found, 2).unwrap_or(1), field(&found, 3).unwrap_or(1));
-    let (hour, minute, second) = (field(&found, 4).unwrap_or(0), field(&found, 5).unwrap_or(0), field(&found, 6).unwrap_or(0));
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 24 || minute > 59 || second > 59 {
-        return None;
-    }
-    let milli: i64 = found.get(7).map_or("0".to_string(), |f| format!("{:0<3}", &f.as_str()[..f.len().min(3)])).parse().ok()?;
-    if hour == 24 && (minute, second, milli) != (0, 0, 0) {
-        return None;
-    }
-    let wall = days_from_civil(year, month, day) * DAY_MS + hour * 3_600_000 + minute * 60_000 + second * 1000 + milli;
-    match found.get(8).map(|z| z.as_str()) {
-        Some("Z" | "z") => Some(wall),
-        Some(zone) => {
-            let digits: String = zone.chars().filter(char::is_ascii_digit).collect();
-            let (h, m): (i64, i64) = (digits.get(..2)?.parse().ok()?, digits.get(2..)?.parse().ok()?);
-            if h > 23 || m > 59 {
-                return None;
-            }
-            let shift = (h * 60 + m) * 60_000;
-            Some(if zone.starts_with('-') { wall + shift } else { wall - shift })
-        }
-        None if found.get(4).is_some() => Some(from_wall(wall)),
-        None => Some(wall),
-    }
+    topics_server_js::parse_iso(text)?.instant_or(|wall| Some(from_wall(wall)))
 }
 
 thread_local! {

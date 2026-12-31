@@ -19,8 +19,8 @@ use topics_server_worktrees::lifecycle as worktrees;
 const CLAUDE_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 const CODEX_EFFORTS: &[&str] = &["none", "minimal", "low", "medium", "high", "xhigh", "ultra"];
 const UNITS: &[&str] = &["pct", "points", "currency"];
-const ASK_CLASSES: &[&str] = &["visual", "money", "public", "people", "irreversible", "decision", "technical", "system"];
-const DEFAULT_PERMISSION_MODE: &str = "bypassPermissions";
+use topics_server_shared::shared::ask_class::ASK_CLASSES;
+use topics_server_shared::server::autonomy_mode::DEFAULT_PERMISSION_MODE;
 
 /// What the validation reads of this computer.
 pub struct Machine {
@@ -137,7 +137,7 @@ fn fields() -> Vec<(&'static str, Rule)> {
 
 /// `Math.round`: halves go up.
 fn round(n: f64) -> i64 {
-    (n + 0.5).floor() as i64
+    topics_server_js::round(n) as i64
 }
 
 fn mem_dial(n: f64, default: f64, (min, max): (i64, i64)) -> i64 {

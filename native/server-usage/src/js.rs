@@ -1,18 +1,8 @@
 //! What JavaScript does to numbers, strings and dates, where an answer shows it.
 
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone};
-use serde_json::Value;
 
 /// A number as `JSON.stringify` writes it: no `.0` on whole values, `null` for NaN and infinities.
-pub fn num(x: f64) -> Value {
-    if !x.is_finite() {
-        Value::Null
-    } else if x.fract() == 0.0 && x.abs() < 9.007_199_254_740_992e15 {
-        Value::from(x as i64)
-    } else {
-        Value::from(x)
-    }
-}
+pub use topics_server_js::json_number as num;
 
 /// `Math.round`: halves go up, also below zero.
 pub fn round(x: f64) -> f64 {
@@ -24,14 +14,9 @@ pub fn round(x: f64) -> f64 {
     }
 }
 
-fn is_space(c: char) -> bool {
-    c.is_whitespace() || c == '\u{feff}'
-}
+use topics_server_js::is_space;
 
-/// `String.prototype.trim`.
-pub fn trim(s: &str) -> &str {
-    s.trim_matches(is_space)
-}
+pub use topics_server_js::js_trim as trim;
 
 /// `.replace(/\s+/g, " ")`.
 pub fn collapse_spaces(s: &str) -> String {
@@ -51,80 +36,18 @@ pub fn collapse_spaces(s: &str) -> String {
     out
 }
 
-/// `.slice(0, units)` in UTF-16 units; a pair cut in half is dropped whole.
-pub fn utf16_prefix(s: &str, units: usize) -> &str {
-    let mut used = 0;
-    for (at, c) in s.char_indices() {
-        used += c.len_utf16();
-        if used > units {
-            return &s[..at];
-        }
-    }
-    s
-}
+pub use topics_server_js::utf16_head as utf16_prefix;
 
-/// `Number(text)`.
-pub fn number(text: &str) -> f64 {
-    let t = trim(text);
-    if t.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
-        if let Some(digits) = t.strip_prefix(prefix) {
-            return u64::from_str_radix(digits, radix)
-                .ok()
-                .filter(|_| !digits.starts_with('+'))
-                .map_or(f64::NAN, |n| n as f64);
-        }
-    }
-    let unsigned = t.trim_start_matches(['+', '-']);
-    if unsigned == "Infinity" && t.len() - unsigned.len() <= 1 {
-        return if t.starts_with('-') { f64::NEG_INFINITY } else { f64::INFINITY };
-    }
-    // Rust reads "inf" and "nan" too, JavaScript does not.
-    if unsigned.chars().any(|c| !matches!(c, '0'..='9' | '.' | 'e' | 'E' | '+' | '-')) {
-        return f64::NAN;
-    }
-    t.parse().unwrap_or(f64::NAN)
-}
+pub use topics_server_js::string_to_number as number;
 
 /// `parseInt(text)` with no radix; `None` is NaN.
 pub fn parse_int(text: &str) -> Option<f64> {
-    let t = text.trim_start_matches(is_space);
-    let (sign, t) = match t.as_bytes().first() {
-        Some(b'-') => (-1.0, &t[1..]),
-        Some(b'+') => (1.0, &t[1..]),
-        _ => (1.0, t),
-    };
-    let (radix, t) = match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
-        Some(rest) => (16, rest),
-        None => (10, t),
-    };
-    let mut value = 0.0;
-    let mut digits = 0;
-    for c in t.chars() {
-        let Some(d) = c.to_digit(radix) else { break };
-        value = value * f64::from(radix) + f64::from(d);
-        digits += 1;
-    }
-    (digits > 0).then_some(sign * value)
+    Some(topics_server_js::parse_int(text, None)).filter(|n| !n.is_nan())
 }
 
 /// `Date.parse` of the ISO forms the database and the transcripts hold.
 pub fn date_parse(text: &str) -> Option<i64> {
-    if let Ok(at) = DateTime::parse_from_rfc3339(text) {
-        return Some(at.timestamp_millis());
-    }
-    // A date alone is UTC; a date and time with no zone is local time.
-    if let Ok(day) = NaiveDate::parse_from_str(text, "%Y-%m-%d") {
-        return Some(day.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis());
-    }
-    for form in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"] {
-        if let Ok(naive) = NaiveDateTime::parse_from_str(text, form) {
-            return Local.from_local_datetime(&naive).earliest().map(|d| d.timestamp_millis());
-        }
-    }
-    None
+    topics_server_js::parse_iso_day(text)?.instant_or(topics_server_js::local_instant)
 }
 
 /// `decodeURIComponent`; `None` where it throws `URIError`.
@@ -158,6 +81,7 @@ pub fn param(query: &str, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
     #[test]
     fn numbers_read_and_write_as_javascript_does() {

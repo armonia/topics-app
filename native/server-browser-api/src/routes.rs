@@ -109,42 +109,13 @@ pub(crate) async fn stateless(req: &Request, probe: &FramingProbe, db: &Database
     })
 }
 
-/// `!!value` of JS.
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy;
 
-/// `String(value)`, for what a body can hold.
-fn js_string(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(|i| if i.is_null() { String::new() } else { js_string(i) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-        other => other.to_string(),
-    }
-}
+use topics_server_js::string as js_string;
 
 /// `Number(body?.x)`, `None` where it is not finite.
 fn js_number(v: Option<&Value>) -> Option<f64> {
-    let n = match v? {
-        Value::Null => 0.0,
-        Value::Bool(b) => f64::from(u8::from(*b)),
-        Value::Number(n) => n.as_f64()?,
-        other => {
-            let text = js_string(other);
-            match text.trim() {
-                "" => 0.0,
-                t => t.parse().ok()?,
-            }
-        }
-    };
-    n.is_finite().then_some(n)
+    Some(topics_server_js::to_number(Some(v?))).filter(|n| n.is_finite())
 }
 
 /// The parameters of `matchRoute`: the segments after `/api/browsers/:id`.

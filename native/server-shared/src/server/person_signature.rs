@@ -15,8 +15,8 @@ use topics_server_core::rusqlite::Connection;
 
 use crate::ports::PersonPort;
 use crate::server::request_signer::{resolve_request_signer, RequestSigner};
-use crate::shared::relay_crypto::node_base64;
-use crate::shared::relay_http::js_trim;
+use crate::shared::wire_text::node_base64;
+use crate::shared::wire_text::js_trim;
 
 pub const PERSON_SIGNATURE_HEADER: &str = "X-Topics-Person-Signature";
 const SIGNATURE_WINDOW_MS: f64 = 60_000.0;

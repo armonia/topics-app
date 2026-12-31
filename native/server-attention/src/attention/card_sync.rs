@@ -21,8 +21,7 @@ pub const CARD_MOVING_METHODS: [&str; 29] = [
     "questionsChanged", "mirrorQuestions",
 ];
 
-/// `PARKED_WAITED_OUT` of `shared/board`.
-const PARKED_WAITED_OUT: &str = "waited_out";
+use topics_server_shared::shared::waits_on_person::PARKED_WAITED_OUT;
 
 fn ids_of(value: &Value, out: &mut Vec<String>) {
     let mut add = |v: &Value| {

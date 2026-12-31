@@ -20,8 +20,7 @@ pub const UNIT_CI_CMD: &str = "github-ci:unit";
 pub const GATES_CI_CMD: &str = "github-ci:gates";
 /// The exit code that says "I did not measure".
 pub const NOT_MEASURED_EXIT: i64 = 97;
-/// `tasks.stage` of a card in the CI phase (`shared/workflow.ts`).
-pub const STAGE_CI: &str = "ci";
+pub use topics_server_shared::shared::workflow::STAGE_CI;
 
 /// One declared check of a board.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

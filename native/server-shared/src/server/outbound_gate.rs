@@ -15,7 +15,7 @@ use topics_server_core::Db;
 use crate::ports::OutboundGatePort;
 use crate::server::ask_user_bridge::{Answers, AskUserBridge, AskUserBridgeOptions, AskWaitError};
 use crate::services::agent_census::board_task_for_session;
-use crate::shared::relay_http::{js_trim, parse_json};
+use crate::shared::wire_text::{js_trim, parse_json};
 
 /// The word that sends.
 pub const CONFIRM_LABEL: &str = "Conferma";
@@ -76,15 +76,7 @@ fn calls_from_column(raw: Option<&str>) -> Vec<Value> {
         .collect()
 }
 
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use topics_server_js::truthy;
 
 /// The same tool under three names: as written, bare, or behind another server.
 fn same_tool(name: &Value, tool_name: &str) -> bool {

@@ -10,7 +10,7 @@ use super::{js, Answer, Request};
 use crate::ports::{ArchiveOutcome, TopicsPorts};
 
 const LIMITED_CHAT_PROVIDER: &str = "topics";
-const EFFORT_TIERS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+use topics_server_shared::shared::effort::EFFORT_TIERS;
 const ARCHIVED_WORKTREE_ERROR_CODE: &str = "archived_worktree_unavailable";
 const AUTONOMY_LEVELS: [&str; 3] = ["ask", "auto-apply", "yolo"];
 

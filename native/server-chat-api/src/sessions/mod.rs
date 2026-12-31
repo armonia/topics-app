@@ -7,7 +7,7 @@ use axum::response::Response;
 use axum::routing::post;
 use axum::Router;
 use serde_json::{json, Map, Value};
-use topics_server_core::{js, paths, Ctx, Reply};
+use topics_server_core::{paths, Ctx, Reply};
 
 pub mod abort;
 pub mod chat_move;
@@ -65,73 +65,18 @@ pub(crate) fn new_uuid() -> String {
 
 // ------------------------------------------------------- JavaScript values ---
 
-/// `!!value`.
-pub(crate) fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+pub(crate) use topics_server_js::truthy;
 
-/// `String(value)`.
-pub(crate) fn js_string(value: &Value) -> String {
-    match value {
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(|v| if v.is_null() { String::new() } else { js_string(v) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-    }
-}
+pub(crate) use topics_server_js::string as js_string;
 
-fn is_js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
 
-/// `String.prototype.trim`.
-pub(crate) fn js_trim(text: &str) -> &str {
-    text.trim_matches(is_js_space)
-}
+pub(crate) use topics_server_js::js_trim;
 
 /// `Number(value)`.
 pub(crate) fn js_number(value: &Value) -> f64 {
-    match value {
-        Value::Null => 0.0,
-        Value::Bool(b) => f64::from(u8::from(*b)),
-        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
-        Value::String(s) => number_of_text(s),
-        Value::Array(_) => number_of_text(&js_string(value)),
-        Value::Object(_) => f64::NAN,
-    }
+    topics_server_js::to_number(Some(value))
 }
 
-fn number_of_text(text: &str) -> f64 {
-    let t = js_trim(text);
-    if t.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if let Some(digits) = t.get(..2).filter(|h| h.eq_ignore_ascii_case(prefix)).and_then(|_| t.get(2..)) {
-            if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
-                return f64::NAN;
-            }
-            return digits.chars().fold(0.0, |n, c| n * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0)));
-        }
-    }
-    let unsigned = t.strip_prefix(['+', '-']).unwrap_or(t);
-    if unsigned == "Infinity" {
-        return if t.starts_with('-') { f64::NEG_INFINITY } else { f64::INFINITY };
-    }
-    // Rust also reads "inf" and "nan", JavaScript does not.
-    if unsigned.chars().any(|c| !(c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-'))) {
-        return f64::NAN;
-    }
-    t.parse().unwrap_or(f64::NAN)
-}
 
 /// `decodeURIComponent`; `None` where it throws.
 pub(crate) fn decode_uri_component(text: &str) -> Option<String> {

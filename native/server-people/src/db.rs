@@ -27,20 +27,7 @@ pub fn number(value: &Value) -> f64 {
     }
 }
 
-/// `Number(text)` of a trimmed string: empty is 0, and `0x`, `0o`, `0b` are read.
-fn number_of_text(text: &str) -> f64 {
-    let radix = match text.get(..2) {
-        Some("0x" | "0X") => 16,
-        Some("0o" | "0O") => 8,
-        Some("0b" | "0B") => 2,
-        _ => return if text.is_empty() { 0.0 } else { text.parse().unwrap_or(f64::NAN) },
-    };
-    let digits = &text[2..];
-    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
-        return f64::NAN;
-    }
-    digits.chars().fold(0.0, |n, c| n * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0)))
-}
+use topics_server_js::string_to_number as number_of_text;
 
 /// A string column; anything else, NULL included, is empty.
 pub fn text(value: &Value) -> &str {
@@ -79,61 +66,7 @@ pub fn hash_token(token: &str) -> String {
 
 // ── Organisations (`orgs.ts`).
 
-pub fn installation_org_id(db: &Connection) -> Option<String> {
-    let pointed = first(
-        db,
-        "SELECT i.org_id AS id FROM installation i JOIN orgs o ON o.id = i.org_id
-          WHERE i.singleton = 1 AND o.revoked_at IS NULL",
-        [],
-    )
-    .ok()?;
-    let row = match pointed {
-        Some(row) => Some(row),
-        None => first(
-            db,
-            "SELECT o.id AS id
-               FROM installation_owners io
-               JOIN org_members m ON m.person_id = io.person_id
-               JOIN orgs o       ON o.id = m.org_id
-              WHERE m.revoked_at IS NULL AND m.local_blocked_at IS NULL AND o.revoked_at IS NULL
-              ORDER BY io.is_default DESC, o.created_at
-              LIMIT 1",
-            [],
-        )
-        .ok()?,
-    };
-    row?[0].as_str().map(str::to_string)
-}
-
-pub fn org_alive(db: &Connection, org_id: &str) -> Option<bool> {
-    exists(db, "SELECT 1 FROM orgs WHERE id = ? AND revoked_at IS NULL", [org_id]).ok()
-}
-
-pub fn live_member_count(db: &Connection, org_id: &str) -> i64 {
-    count(db, "SELECT COUNT(*) AS n FROM org_members WHERE org_id = ? AND revoked_at IS NULL AND local_blocked_at IS NULL", [org_id]).unwrap_or(0)
-}
-
-pub fn org_role(db: &Connection, org_id: &str, person_id: Option<&str>) -> Option<&'static str> {
-    let person_id = person_id.filter(|p| !p.is_empty())?;
-    let row = first(
-        db,
-        "SELECT role FROM org_members WHERE org_id = ? AND person_id = ? AND revoked_at IS NULL AND local_blocked_at IS NULL",
-        [org_id, person_id],
-    )
-    .ok()??;
-    ["owner", "admin", "member"].into_iter().find(|r| row[0].as_str() == Some(r))
-}
-
-pub fn acting_person_id(db: &Connection, device_id: Option<&str>) -> Option<String> {
-    let non_empty = |row: Vec<Value>| row[0].as_str().filter(|s| !s.is_empty()).map(str::to_string);
-    if let Some(device_id) = device_id.filter(|d| !d.is_empty()) {
-        let row = first(db, "SELECT person_id FROM devices WHERE id = ? AND revoked_at IS NULL", [device_id]).ok()?;
-        if let Some(person) = row.and_then(non_empty) {
-            return Some(person);
-        }
-    }
-    first(db, "SELECT person_id FROM installation_owners ORDER BY is_default DESC LIMIT 1", []).ok()??[0].as_str().map(str::to_string)
-}
+pub use topics_server_shared::server::orgs::{acting_person_id, installation_org_id, live_member_count, org_alive, org_role};
 
 // ── Principals (`principals.ts`).
 

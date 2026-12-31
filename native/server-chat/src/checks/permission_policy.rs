@@ -11,21 +11,10 @@ use std::collections::HashMap;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 
 pub const PERMISSION_POLICY_VALUES: [&str; 4] = ["review", "ask", "auto-apply", "yolo"];
-pub const DEFAULT_PERMISSION_POLICY: &str = "review";
-/// `ask < review < auto-apply < yolo`: a higher index leaves less control to the person.
-const LOOSENESS: [&str; 4] = ["ask", "review", "auto-apply", "yolo"];
+pub use topics_server_shared::services::permission_policy::{looseness as policy_looseness, resolve_chain as resolve_policy_chain, DEFAULT_POLICY as DEFAULT_PERMISSION_POLICY};
 
 pub fn permission_policy(value: &str) -> Option<&'static str> {
     PERMISSION_POLICY_VALUES.into_iter().find(|p| *p == value)
-}
-
-/// First valid link of the chain wins; anything unknown counts as "not set".
-pub fn resolve_policy_chain(chain: &[Option<&str>]) -> &'static str {
-    chain.iter().flatten().find_map(|link| permission_policy(link)).unwrap_or(DEFAULT_PERMISSION_POLICY)
-}
-
-pub fn policy_looseness(policy: &str) -> usize {
-    LOOSENESS.iter().position(|p| *p == policy).unwrap_or(0)
 }
 
 /// The level kept in step for readers that predate the policy.
@@ -80,8 +69,7 @@ pub fn project_id_for_path(db: &Connection, project_path: Option<&str>) -> Optio
     best_project(&projects, project_path).map(|p| p.id.clone())
 }
 
-/// Longest project rules text the reviewer is given, in UTF-16 units.
-pub const MAX_PERMISSION_RULES_CHARS: usize = 2000;
+pub use topics_server_shared::services::permission_policy::MAX_PERMISSION_RULES_CHARS;
 
 /// The plain-words rules of the project a path belongs to, trimmed and cut.
 pub fn rules_for_path(db: &Connection, project_path: Option<&str>) -> String {
@@ -148,43 +136,11 @@ pub fn session_row(db: &Connection, session_key: &str) -> Option<(Option<String>
     db.query_row(&sql, [session_key], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().ok().flatten()
 }
 
-/// What a chat needs to be judged.
-#[derive(Debug, Clone)]
-pub struct PolicyRow {
-    pub id: String,
-    pub policy: Option<String>,
-    pub project_path: Option<String>,
-}
-
-/// Every topic, archived ones too (a card's chat is born archived and keeps running).
-pub fn all_topic_rows(db: &Connection) -> Vec<PolicyRow> {
-    let read = || -> rusqlite::Result<Vec<PolicyRow>> {
-        let mut statement = db.prepare("SELECT id, permission_policy, project_path FROM topics")?;
-        let rows = statement.query_map([], |r| Ok(PolicyRow { id: r.get(0)?, policy: r.get(1)?, project_path: r.get(2)? }))?;
-        rows.collect()
-    };
-    read().unwrap_or_default()
-}
+pub use topics_server_shared::services::permission_policy::{all_topic_rows, widened_chats, PolicyRow};
 
 /// The effective policy of many chats at once.
 pub fn effective_policies(db: &Connection, rows: &[PolicyRow]) -> HashMap<String, &'static str> {
-    let projects = live_projects(db).unwrap_or_default();
-    let fallback = global_permission_policy(db);
-    rows.iter()
-        .map(|row| {
-            let own = best_project(&projects, row.project_path.as_deref()).and_then(|p| p.policy.as_deref());
-            (row.id.clone(), resolve_policy_chain(&[row.policy.as_deref(), own, Some(fallback)]))
-        })
-        .collect()
-}
-
-/// The chats whose effective policy got looser (a chat missing from either side is not judged).
-pub fn widened_chats(before: &HashMap<String, &'static str>, after: &HashMap<String, &'static str>) -> Vec<String> {
-    before
-        .iter()
-        .filter(|(id, was)| after.get(*id).is_some_and(|now| policy_looseness(now) > policy_looseness(was)))
-        .map(|(id, _)| id.clone())
-        .collect()
+    topics_server_shared::services::permission_policy::effective_policies(db, rows, &Default::default())
 }
 
 /// A write nobody can sign: it goes through, and every chat it would have loosened is pinned to the policy it had.

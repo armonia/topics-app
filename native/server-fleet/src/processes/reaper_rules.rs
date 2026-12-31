@@ -257,7 +257,7 @@ pub fn plan(f: &Facts, m: &Measured) -> Vec<Target> {
             let last = m.swap_samples.last().copied().flatten().unwrap_or(0.0);
             let detail = format!(
                 "swap {}% for {} passes, rss {} MB, no established TCP connection",
-                js::number((last + 0.5).floor()),
+                js::number(topics_server_js::round(last)),
                 f.settings.strikes,
                 js::number((pick.rss_kb as f64 / 1024.0 + 0.5).floor())
             );
