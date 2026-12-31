@@ -21,7 +21,7 @@ import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { landedRefSync } from "../services/integration-branch";
 import { commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
 import { createMergedBranchReader } from "../services/merged-pr-files";
-import { commitOutsideMain } from "../services/branch-outside-main";
+import { commitOutsideMain, outsidePublishedMain } from "../services/branch-outside-main";
 import { carriedByMain } from "../services/reconciler-topics-carried";
 import { runGit } from "../lib/run-git";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
@@ -351,8 +351,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       return (await carried(task.deliveryCommit))
         && (await commitOutsideMain(spawnCapped, repoPath, task.deliveryBranch, task.deliveryCommit, mainRef, carried)) === null;
     },
-    branchOutsideMain: async (repoPath, branch, commit) =>
-      commitOutsideMain(spawnCapped, repoPath, branch, commit, await publishedMainRef(repoPath)),
+    branchOutsideMain: (repoPath, branch, commit) => outsidePublishedMain(spawnCapped, repoPath, branch, commit),
     pushMainAfterLand: (repoPath) => pushMainToOrigin(repoPath),
     releaseAfterLand: (repoPath, commit) => { void late.releaseToProduction?.(repoPath, commit); },
     markLandPending: (taskId) => {

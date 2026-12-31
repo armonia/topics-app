@@ -96,7 +96,16 @@ impl ChatStream {
     }
 }
 
-/// The first event of the model settles the owed answers this turn carries.
+/// The person's Stop (and a turn closed from outside) is the end of the
+/// messages the turn holds: they are not sent again.
+fn stopped_outside(scope: &TurnScope, message: &TurnMessage) {
+    if let (TurnMessage::ExternalAbort, Some(batch)) = (message, &scope.batch) {
+        batch.confirm();
+    }
+}
+
+/// The first event of the model settles the owed answers this turn carries,
+/// and confirms the listed messages it holds.
 /// An error, an abort and a retry are not the model speaking.
 fn model_spoke(port: &impl IntakePort, scope: &TurnScope, heard: &mut bool, message: &TurnMessage) {
     let TurnMessage::Provider(event) = message else { return };
@@ -104,6 +113,9 @@ fn model_spoke(port: &impl IntakePort, scope: &TurnScope, heard: &mut bool, mess
         return;
     }
     *heard = true;
+    if let Some(batch) = &scope.batch {
+        batch.confirm();
+    }
     if let Some(carry) = &scope.carry {
         port.relay_heard(carry);
     }
@@ -152,6 +164,7 @@ pub async fn drive_turn(
             message = inbox.recv(), if open => match message {
                 Some(message) => {
                     let closing = matches!(message, TurnMessage::Shutdown(_));
+                    stopped_outside(&scope, &message);
                     model_spoke(port, &scope, &mut heard, &message);
                     stream.apply(message);
                     if closing {
@@ -165,6 +178,7 @@ pub async fn drive_turn(
                 let Some(end) = end else { return };
                 settled = true;
                 while let Ok(message) = inbox.try_recv() {
+                    stopped_outside(&scope, &message);
                     model_spoke(port, &scope, &mut heard, &message);
                     stream.apply(message);
                 }

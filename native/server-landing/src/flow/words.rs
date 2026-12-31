@@ -5,6 +5,14 @@ pub const CHECKS_RUNNING_STOP: &str = "checks are still running on the commit be
 pub const CHECKS_NO_CI_VERDICT_STOP: &str = "the CI gave no verdict on the commit being merged";
 pub const CHECKS_NEVER_MEASURED_STOP: &str = "la consegna non ha nessun check misurato (checks nullo) su una board che ne dichiara: non atterra finché la barra non gira sul suo commit"; // allow-italian: line on the card
 
+/// `tasks-land-proof.ts`: why a proven card stays open, and the line that says it.
+pub fn rest_reason(commit: &str) -> String {
+    format!("sul ramo c'è anche il commit {}, che non è su main", super::head(commit, 10)) // allow-italian: note on the card
+}
+pub fn stays_open_note(reason: &str) -> String {
+    format!("La card non si chiude: {reason}. Consegnala di nuovo, oppure approvala come superata.") // allow-italian: note on the card
+}
+
 /// `shared/person-copy.ts`.
 pub const CI_NO_VERDICT_NOTE: &str = "CI senza verdetto sulla consegna: la card resta in review e atterra da sola appena la CI dà un esito verde. Per fondere comunque, usa «Landa comunque» sulla card: «Approva comunque» chiude senza fondere."; // allow-italian: board comment text
 pub const CI_NO_VERDICT_LAND_NOTE: &str = "CI senza verdetto sulla consegna: il land aspetta che risponda. Una CI guasta non vale come verde, quindi niente è stato fuso; la decisione di atterrare è tenuta e la card atterra da sola appena la CI dà un esito verde. Per fondere comunque, usa «Landa comunque» sulla card."; // allow-italian: board comment text

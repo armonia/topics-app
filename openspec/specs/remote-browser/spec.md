@@ -2038,23 +2038,23 @@ né quando parte un download (la voce sta nel menu della tab, col conteggio).
 SHALL comparire solo su richiesta esplicita: la console o l'elenco dei download,
 che vi si agganciano.
 
-Il clic sulla tab browser attiva, ⌘L e la voce «Modifica indirizzo» del menu
-SHALL aprire un editor DENTRO la tab, al posto dell'etichetta: Invio va
-all'indirizzo, Esc o l'uscita restituiscono l'etichetta. Segnalato il
+Il clic sulla tab browser attiva e ⌘L SHALL rendere modificabile l'indirizzo
+dov'è scritto, sulla tab (`TABSHEET-01`): Invio va all'indirizzo, Esc o l'uscita
+restituiscono il testo di prima. Segnalato il
 03/09/2026: «la riga sotto compare quando faccio focus, ma non dovrebbe proprio
 esserci» — il clic che porta il fuoco sulla pane apriva l'editor nella riga.
 
 #### Scenario: clic sulla tab attiva
 - **GIVEN** una pane browser su una pagina caricata, la sua tab attiva
 - **WHEN** si clicca l'etichetta della tab
-- **THEN** compare un campo dentro la tab con l'indirizzo, e nessuna riga sotto la tab
+- **THEN** l'indirizzo diventa un campo sulla tab, e nessuna riga compare sotto
 
 #### Scenario: Invio nell'editor della tab
 - **GIVEN** l'editor aperto nella tab
 - **WHEN** si scrive un indirizzo e si preme Invio
 - **THEN** la pane va a quell'indirizzo e la tab lo scrive, senza riga sotto
 
-### Requirement: BROWSER-TAB-LABEL-01 — A browser tab SHALL write the page title, and the address SHALL open in a dropdown under it
+### Requirement: BROWSER-TAB-LABEL-01: A browser tab SHALL write the page title, and its address SHALL be edited on the tab
 
 A browser tab SHALL be labelled with the name of the page, the way every other
 browser labels one: a name somebody DECIDED first (a manual rename, or the name
@@ -2065,21 +2065,21 @@ active one: until 06/09/2026 the active tab wrote the address instead, so the
 one tab being worked in was the only one that did not name its page, and the
 label changed under the user every time focus moved.
 
-The address SHALL stay reachable from the tab, in two surfaces that cost the
-label nothing: the hover card (name on the first line, whole address on the
-second) and a DROPDOWN anchored under the tab. The tab label SHALL NOT be
-replaced by an input.
+The address SHALL stay reachable from the tab: in the hover card (name on the
+first line, whole address on the second), beside the name where there is room
+(BROWSER-TAB-ADDRESS-01), and as the FIELD the tab becomes when it is edited
+(TABSHEET-01). While the field is open the name SHALL still be written beside
+it wherever it fits.
 
-The dropdown SHALL open on the same triggers as before (a click on the tab
-already active, Cmd+L, the tab menu's "edit address", and a pane with nowhere to
-go), SHALL be seeded with the address of the page with its text selected, SHALL
+The field SHALL open on a click on the tab already active and on Cmd/Ctrl+L,
+SHALL be seeded with the address of the page with its text selected, SHALL
 navigate on Enter and SHALL close on Escape, on blur or on a click outside. It
 SHALL be drawn on the shared popover surface, which is what keeps it visible
 over a native browser view on the desktop app.
 
 A pane SHALL carry EXACTLY ONE address field: the navigation row under the tab
 appears only on an explicit console or downloads reveal (see
-BROWSER-CHROME-INLINE-01), so opening the dropdown SHALL never produce a second
+BROWSER-CHROME-INLINE-01), so editing on the tab SHALL never produce a second
 one.
 
 The first click on a browser tab that is NOT the active one SHALL only activate
@@ -2092,8 +2092,8 @@ it: reaching a tab is not asking for its address.
 #### Scenario: the click on the tab already active
 - **GIVEN** a browser pane on a loaded page, its tab active
 - **WHEN** the tab label is clicked
-- **THEN** a dropdown SHALL open under the tab seeded with the address, the label SHALL still name the page, and the pane SHALL have no second address field
-- **AND** Enter SHALL navigate to what was typed, Escape SHALL close the dropdown
+- **THEN** the address SHALL become a field on the tab, seeded and selected, and the pane SHALL have no second address field
+- **AND** Enter SHALL navigate to what was typed, Escape SHALL close the field and give the tab back as it was
 
 #### Scenario: a page with no title
 - **GIVEN** a browser pane on a page whose document declares no `<title>`
@@ -2102,14 +2102,13 @@ it: reaching a tab is not asking for its address.
 ### Requirement: BROWSER-TAB-LABEL-02 — Reaching a browser tab SHALL NOT open its address
 
 The first click on a browser tab that is not active SHALL only make it active:
-it SHALL NOT open the address dropdown. A click on the tab once it is active
-opens it, like the other ways the address is edited (Cmd/Ctrl+L, a pane with no
-address).
+it SHALL NOT open the address field. A click on the tab once it is active opens
+it, like Cmd/Ctrl+L.
 
 #### Scenario: the first click on another tab
 - **GIVEN** two panes in one tab bar, the browser one NOT active
 - **WHEN** its tab is clicked once
-- **THEN** the tab SHALL become active and no address dropdown SHALL open
+- **THEN** the tab SHALL become active and no address field SHALL open
 - **AND** a second click, on the tab now active, SHALL open it
 
 ### Requirement: BROWSER-TAB-LABEL-03 — A blank pane SHALL offer one field, its own
@@ -2756,16 +2755,15 @@ esistere una riga dell'indirizzo separata, un menu a tendina dei comandi, né un
 portale separato per modificare l'indirizzo. Il tasto destro sulla tab NON SHALL
 aprire un menu a tendina: apre lo stesso foglio (`TABSHEET-01`).
 
-Un clic sulla tab attiva, sui suoi tre puntini, oppure ⌘L SHALL aprire il **foglio
-della tab** dalla porta dell'indirizzo; il tasto destro, la pressione lunga,
-Shift+F10 e il tasto menu SHALL aprirlo dalla porta dei comandi (`TABSHEET-01`).
-Il foglio nasce dalla tab, che si espande in lui, e contiene, in quest'ordine,
-l'indirizzo (dalla porta dell'indirizzo in un campo già a fuoco e con il testo
-selezionato), i comandi di navigazione, i suggerimenti (solo dalla porta
-dell'indirizzo), e tutti i comandi della scheda raggiungibili senza un altro menu
-a tendina: al primo livello o in un livello del foglio stesso (`TABSHEET-02`,
-`TABSHEET-03`) — strumenti, zoom, dispositivo, sessione, dimentica sito, e lo
-spostamento tra finestra e tab.
+Un clic sulla tab attiva oppure ⌘L SHALL rendere modificabile l'indirizzo sulla tab
+stessa, con i suggerimenti sotto; i suoi tre puntini, il tasto destro, la pressione
+lunga, Shift+F10 e il tasto menu SHALL aprire il **foglio della tab**
+(`TABSHEET-01`). I due NON SHALL mai essere aperti insieme. Il foglio nasce dalla
+tab, che si espande in lui, e contiene, in quest'ordine, i comandi di navigazione e
+tutti i comandi della scheda raggiungibili senza un altro menu a tendina: al primo
+livello o in un livello del foglio stesso (`TABSHEET-02`, `TABSHEET-03`):
+strumenti, zoom, dispositivo, sessione, dimentica sito, e lo spostamento tra
+finestra e tab.
 
 Il foglio SHALL vivere nel sottoalbero React della sua tab e SHALL sparire quando
 quella tab sparisce. Il nodo DOM che lo ospita NON è vincolato: il vincolo è la
@@ -2794,9 +2792,9 @@ VITA del pannello, non il suo indirizzo nell'albero.
 > voci. I comandi restano nel foglio, a un livello di distanza; quello che resta
 > vietato è un SECONDO menu a tendina.
 
-Mentre il foglio copre la pagina, la pagina SHALL essere un fermo immagine. Invio
-SHALL navigare e chiudere; Esc e un clic fuori SHALL chiudere senza navigare. Alla
-chiusura la pagina SHALL tornare viva.
+Mentre il foglio o i suggerimenti coprono la pagina, la pagina SHALL essere un
+fermo immagine. Nel campo Invio SHALL navigare e chiudere; Esc e un clic fuori
+SHALL chiudere senza navigare. Alla chiusura la pagina SHALL tornare viva.
 
 La stessa regola SHALL valere per la finestra della topic (`TABSHEET-04`) e per una
 scheda in stato tab.
@@ -2804,14 +2802,13 @@ scheda in stato tab.
 #### Scenario: un clic sulla tab dà l'indirizzo pronto da riscrivere
 - **GIVEN** una scheda attiva su `https://example.com/a`
 - **WHEN** l'utente fa clic sulla tab
-- **THEN** il foglio è aperto, il campo indirizzo ha il fuoco e tutto il testo è selezionato
-- **AND** console, zoom e dispositivo stanno nei livelli Strumenti e Pagina dello stesso foglio, e aprirli non apre nessun menu a tendina
+- **THEN** l'indirizzo sulla tab è un campo a fuoco con tutto il testo selezionato, e nessun foglio è aperto
 
-#### Scenario: il tasto destro apre lo stesso foglio
+#### Scenario: i tre puntini e il tasto destro aprono lo stesso foglio
 - **GIVEN** una scheda su `https://example.com/a`
-- **WHEN** l'utente fa tasto destro sulla tab
-- **THEN** è aperto il foglio della tab con l'indirizzo visibile e senza fuoco
-- **AND** nessun altro pannello di comandi è aperto
+- **WHEN** l'utente fa clic sui tre puntini, oppure tasto destro sulla tab
+- **THEN** è aperto il foglio della tab, senza nessun campo dell'indirizzo, e nessun altro pannello di comandi
+- **AND** console, zoom e dispositivo stanno nei livelli Strumenti e Pagina dello stesso foglio, e aprirli non apre nessun menu a tendina
 
 #### Scenario: nessuna riga dell'indirizzo, mai
 - **GIVEN** una scheda su una pagina caricata, nei rami nativo, iframe e streaming
@@ -2819,9 +2816,9 @@ scheda in stato tab.
 - **THEN** non compare nessuna riga dell'indirizzo sopra la pagina
 
 #### Scenario: Esc non naviga
-- **GIVEN** il foglio aperto con l'indirizzo modificato ma non confermato
+- **GIVEN** il campo aperto con l'indirizzo modificato ma non confermato
 - **WHEN** l'utente preme Esc
-- **THEN** il foglio si chiude, la scheda resta sull'URL di prima e la pagina è di nuovo viva
+- **THEN** il campo si chiude, la scheda resta sull'URL di prima e la pagina è di nuovo viva
 
 ### Requirement: TOPIC-BROWSER-03 — Niente sopra la pagina: il tipo della scheda è un segno sulla favicon
 

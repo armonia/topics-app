@@ -86,9 +86,13 @@ export function describeChatView(pane: HTMLElement | null): Record<string, unkno
   };
 }
 
+/** The work panel and its sheet carry the chat's id so links opened there belong to it; neither is the chat. */
+const WORK_SURFACES = ['chat-work-panel', 'chat-work-sheet'];
+
 /** The pane of a chat: the innermost root on screen, or one kept without a box. */
 function paneOf(topicId: string): { pane: HTMLElement | null; onScreen: boolean } {
-  const all = typeof document === 'undefined' ? [] : [...document.querySelectorAll<HTMLElement>(`[data-chat-topic-id="${topicId}"]`)];
+  const all = typeof document === 'undefined' ? [] : [...document.querySelectorAll<HTMLElement>(`[data-chat-topic-id="${topicId}"]`)]
+    .filter((e) => !WORK_SURFACES.some((name) => e.closest(`[data-testid="${name}"]`)));
   const shown = all.filter((e) => drawn(e.getBoundingClientRect()));
   return { pane: shown.at(-1) ?? all.at(-1) ?? null, onScreen: shown.length > 0 };
 }

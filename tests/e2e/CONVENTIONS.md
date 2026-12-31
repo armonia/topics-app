@@ -97,7 +97,7 @@ catalogue and `FALLBACK_LOCALE` is `it` (deliberately: read the docstring above
 `resolveLocale` before touching it). When the UI strings moved into that layer on
 2026-08-15, eight `it` values had to be kept BYTE-IDENTICAL to their old literal
 because a spec asserts on them. They are debt, and this is the list, so whoever
-picks one up knows what to change — six left, one paid off, one gone with its feature:
+picks one up knows what to change — five left, two paid off, one gone with its feature:
 
 | frozen `it` value | key | spec holding it |
 |---|---|---|
@@ -105,7 +105,6 @@ picks one up knows what to change — six left, one paid off, one gone with its 
 | `Nessun manifest di script in questa cartella.` | `scripts.noManifest` | `project-scripts.spec.ts:117` |
 | `· {n} in attesa di una tua risposta` | `statusBar.agents.awaitingInput` | `turn-awaiting-input.spec.ts:300` |
 | `Chiudi {name}` / `Apri {name}` | `space.collapse`, `space.expand` | `sidebar-group-lifecycle.spec.ts:127` |
-| `Riavvia la sessione in-place (…)` | `terminal.reloadTitle` | `terminal-tab-reload.spec.ts:115,157` |
 
 The cure, one spec at a time: give the element a signal that does not speak a
 language and assert on THAT. `CommandPalette.tsx` is the worked example. Its

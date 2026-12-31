@@ -416,18 +416,6 @@ impl Ports {
         self.app.services.find::<TurnEnded>()
     }
 
-    /// The end of the stream the chat has now. No stream is no end: with a turn open on
-    /// the ledger alone, or no engine, the caller's timer paces its next try. Resolving
-    /// there made it ask without a pause.
-    pub async fn stream_closed(&self, key: &str) {
-        if self.prompt.streams().is_streaming(key).is_none() {
-            return std::future::pending().await;
-        }
-        while self.prompt.streams().is_streaming(key).is_some() {
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        }
-    }
-
     pub fn queue_sse(&self, chunk: Vec<u8>) {
         if let Some(sse) = &lock(&self.live).sse {
             // The reader is gone: the turn goes on, its row is what matters.

@@ -25,6 +25,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
+import { pressUserCard } from "./helpers/user-card";
 
 // The border between this file and the previous one: without it, this spec
 // inherits whatever the tests before it left in the shared DB.
@@ -127,7 +128,7 @@ async function stubIdentity(
 async function openMenu(page: Page) {
   const card = page.getByTestId("identity-me-profile");
   await expect(card).toBeVisible({ timeout: 20000 });
-  await card.click();
+  await pressUserCard(card);
   const menu = page.getByTestId("profile-menu");
   await expect(menu).toBeVisible({ timeout: 10000 });
   return menu;

@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use topics_server_core::{js, reconciler_mode, rusqlite, step_owners};
 
-use super::words::REVIEWER_ANSWER_NOTE;
+use super::words::{rest_reason, stays_open_note, REVIEWER_ANSWER_NOTE};
 use super::{filled, head, lock, owned, text, Flow};
 use crate::api::same_commit;
 use crate::auto_merge::{auto_land_verdict, person_spoke_since_review, scheduled_review_cmd, SCHEDULED_REVIEW_PREFIX};
@@ -272,6 +272,18 @@ impl Doors<'_> {
         }
     }
 
+    fn note_stays_open(&self, sha: &str) {
+        let (id, project) = (&self.scheduled.id, &self.scheduled.project_id);
+        if self.decided_since() {
+            return;
+        }
+        let content = stays_open_note(&rest_reason(sha));
+        match self.flow.ports.cards.add_comment(&FlowNote { task_id: id, author: "system", content: &content, once: true, ..FlowNote::default() }) {
+            Ok(()) => self.flow.publish(project, id),
+            Err(error) => self.flow.log(&format!("[scheduled-review] {} nota non scritta: {error}", head(id, 8))), // allow-italian: line of the server log
+        }
+    }
+
     fn marker(&self) -> String {
         format!("Ripasso a orario su `{}`", head(&self.commit, 8)) // allow-italian: the mark of a pass on the thread
     }
@@ -305,6 +317,14 @@ impl ScheduledDoors for Doors<'_> {
             Some(false) => Some(ScheduledOnMain::No),
             None => None,
         })
+    }
+    fn outside_main(&self) -> OutsideMain {
+        let Some(branch) = filled(self.card, "deliveryBranch") else { return OutsideMain::Nothing };
+        let outside = self.flow.ports.host.branch_outside_main(&self.repo, branch, &self.commit).unwrap_or(OutsideMain::Nothing);
+        if let OutsideMain::Commit(sha) = &outside {
+            self.note_stays_open(sha);
+        }
+        outside
     }
     fn bounced_before(&self) -> Option<String> {
         let marker = self.marker();

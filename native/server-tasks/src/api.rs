@@ -9,7 +9,7 @@ use serde_json::Value;
 use topics_server_core::rusqlite::Connection;
 
 use crate::ports::Ports;
-use crate::{WaitBranch, WaitSeat};
+use crate::{Sweep, WaitBranch, WaitSeat};
 
 /// `TaskServiceError`: `code` is what the routes map to an HTTP status.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -467,6 +467,8 @@ pub struct UpdateArgs {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AddCommentArgs {
+    /// The id it takes, when its caller already wrote it elsewhere.
+    pub id: Option<String>,
     pub task_id: String,
     pub author: String,
     pub content: String,
@@ -734,6 +736,10 @@ impl TaskService<'_> {
     }
     pub fn ask_parked_children(&self, task_id:&str, by:Option<&str>, even_if_live:bool) -> Result<Option<Task>> {
         crate::service::status::ask_parked_children(self, task_id, by, even_if_live)
+    }
+    /// The boards a timed sweep has a card on, read before asking anything about them.
+    pub fn sweep_boards(&self, sweep:Sweep) -> Result<Vec<String>> {
+        crate::service::status::sweep_boards(self, sweep)
     }
     pub fn sweep_parked_children(&self, by:Option<&str>, eligible:&dyn Fn(&str) -> bool) -> Result<Vec<Task>> {
         crate::service::status::sweep_parked_children(self, by, eligible)

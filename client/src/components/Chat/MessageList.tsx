@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, forwardRef, createContext, useContext, type ComponentProps, type MutableRefObject, type ReactNode } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, forwardRef, createContext, useContext, type ComponentProps, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { Topic, ChatMessage, WSMessage, CompactionMarker } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
@@ -16,6 +16,7 @@ import { partitionMarkers } from './partitionMarkers';
 import { loadSettings, SETTINGS_CHANGED_EVENT } from '../../lib/settings';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { MessageBubble } from './MessageBubble';
+import { settleRows } from './settleRows';
 import { LiveTurnDock } from './LiveTurnDock';
 import { LIVE_TURN_DOCK_CLEARANCE_PX } from './liveTurnRow';
 import { clampScrollOffset } from '../../state/pane/adapters';
@@ -38,8 +39,8 @@ import {
   type ScrollAuthorityState,
   type ScrollEvent,
 } from './scrollAuthority';
-import { coalesceToolRuns, itemHolds, type CoalescedMessage } from './coalesceToolRun';
-import { groupSessionRuns, replyCalls, type SessionRunItem } from './sessionRuns';
+import { itemHolds, type CoalescedMessage } from './coalesceToolRun';
+import { replyCalls, type SessionRunItem } from './sessionRuns';
 import { LateRows } from '../Shared/LateRows';
 import { SkeletonChatMessages } from '../Shared/Skeleton';
 import { PreviewTail } from './PreviewTail';
@@ -59,11 +60,11 @@ import { ROW_RESIZE_SLACK_MS, TranscriptRowResizeContext } from './transcriptRow
 import type { LiveFloor } from './transcriptDisclosure';
 import { ANCHOR_SLACK_PROPERTY, TranscriptDisclosureContext, useDisclosureAnchor } from './useDisclosureAnchor';
 import { useSteadyTail, useTurnTail } from './useSteadyTail';
-import { aboveChatNotice } from '../../lib/selectionStyles';
+import { CUT_BEHIND_FIELD, aboveChatNotice } from '../../lib/selectionStyles';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY, type ComposerResizeHandler } from './useComposerDock';
 import { conversationViewKey } from '../../state/composerHandoff';
 import { useHiddenTurnReturn } from './useHiddenTurnReturn';
-import { arrivesAtBottom, endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap } from './bottomGap';
+import { arrivesAtBottom, endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap, pastEndTarget } from './bottomGap';
 import { visibleMessage } from './visibleMessage';
 import { PromptNav } from './PromptNav';
 import { promptLandingOffset } from './promptLanding';
@@ -88,26 +89,16 @@ import { DropFilesOverlay } from './DropFilesOverlay';
  * (`ro.observe(lista)`, più sotto) usa per trovare questo elemento.
  */
 /**
- * LA FASCIA DIETRO L'INPUT NON È UN POSTO DOVE VA IL TESTO.
+ * THE TEXT ENDS BEHIND THE FIELD, and is never seen again below it.
  *
- * Il composer galleggia sopra il trascritto (`absolute bottom-0` in ChatPane) e
- * il trascritto ci passa sotto: è il punto dell'overlay. Il difetto era cosa
- * succedeva AL BORDO — la scatola opaca del composer tagliava di netto la riga
- * che gli scorreva dietro, e restava lì una mezza riga illeggibile: né presente
- * né assente.
- *
- * Qui il testo non viene tagliato: si SPEGNE. Una maschera sullo scroller porta
- * l'inchiostro a zero PRIMA del bordo superiore del composer, così la fascia
- * dietro l'input non contiene mai pittura — non è una tinta stesa sopra (che
- * dovrebbe indovinare il colore del vetro che ha dietro, e sbaglierebbe), è
- * l'alfa del contenuto stesso.
- *
- * La rampa vale ESATTAMENTE il varco che il Footer già riserva: da fermo, sotto
- * l'ultima riga, quei 24px sono vuoti per costruzione — quindi da fermo la
- * maschera non sbiadisce nulla, e si vede solo quando scorri. Allungarla
- * significherebbe scolorire l'ultima risposta di una chat ferma.
+ * The composer floats over the transcript and has a ground of its own, so the
+ * rows go behind it whole and nothing fades (30/12). What it does not cover is
+ * the strip under it, its margin and on a phone the home indicator's band:
+ * there the same rows would come out again as slices of text. So the list is
+ * cut on a line the field hides, one corner's radius above its lower edge.
  */
-const INK_FADE_RAMP_PX = CHAT_BOTTOM_GUTTER_PX;
+const LIST_STYLE: CSSProperties = { height: '100%', clipPath: CUT_BEHIND_FIELD };
+const LIST_STYLE_NO_FIELD: CSSProperties = { height: '100%' };
 
 const ChatList = forwardRef<HTMLDivElement, ComponentProps<'div'>>(
   function ChatList({ className, ...props }, ref) {
@@ -247,13 +238,12 @@ interface MessageListProps {
   onClearQueue?: () => void;
   /** Ferma il turno in volo e fa partire la coda adesso. */
   onSendQueueNow?: () => void;
+  onSteerQueued?: () => void;
   /** Un turno è in volo: solo allora «invia subito» ha qualcosa da anticipare. */
   queueBusy?: boolean;
   /** The chat's strips, drawn after the last row inside the scroll (`ChatFooter`). */
   footerStrips?: ReactNode;
 }
-
-const JUMP_BUTTON_BAND_PX = 48;
 
 export function MessageList({
   isMobile,
@@ -292,6 +282,7 @@ export function MessageList({
   onRemoveQueued,
   onClearQueue,
   onSendQueueNow,
+  onSteerQueued,
   queueBusy,
   footerStrips,
 }: MessageListProps) {
@@ -391,26 +382,8 @@ export function MessageList({
   }, []);
   const isCompact = settings.messageDensity === 'compact';
 
-  /**
-   * Lo stile dello SCROLLER, maschera compresa (vedi `INK_FADE_RAMP_PX`).
-   *
-   * La maschera sta sullo scroller e non sul contenuto perché il suo riquadro
-   * di riferimento è la scatola dell'elemento, non il contenuto: resta ferma in
-   * fondo alla viewport mentre i messaggi ci scorrono dentro. Sul contenitore
-   * esterno non si può: lì dentro vive anche il bottone «torna in fondo», che
-   * si spegnerebbe con lui.
-   *
-   * Niente maschera quando la fascia non esiste (composer al centro, altezza
-   * non ancora misurata): un `undefined` lascia lo scroller esattamente com'era.
-   */
-  const scrollerStyle = useMemo(() => {
-    // While the jump-to-bottom button is up, its row (button + margins) is part
-    // of the band: no readable text runs under it (CHAT-USAB-16).
-    const band = Math.round(inputAreaHeight) + (isScrolledUp ? JUMP_BUTTON_BAND_PX + (_currentStreaming ? LIVE_TURN_DOCK_CLEARANCE_PX : 0) : 0);
-    if (composerCentered || band <= 0) return { height: '100%' };
-    const mask = `linear-gradient(to bottom, #000 0, #000 calc(100% - ${band + INK_FADE_RAMP_PX}px), transparent calc(100% - ${band}px))`;
-    return { height: '100%', maskImage: mask, WebkitMaskImage: mask };
-  }, [inputAreaHeight, composerCentered, isScrolledUp, _currentStreaming]);
+  // A centred composer (an empty chat, or one on its way down) hides no line: no cut.
+  const scrollerStyle = composerCentered ? LIST_STYLE_NO_FIELD : LIST_STYLE;
 
   // What the Footer draws (`ChatFooterContext`). None of it changes per
   // streaming token: the queue comes from `useChatQueue`, which keeps the same
@@ -428,11 +401,12 @@ export function MessageList({
         onRemove={onRemoveQueued}
         onClear={onClearQueue}
         onSendNow={onSendQueueNow}
+        onSteer={onSteerQueued}
         busy={queueBusy}
         unsaved={queued.length > 0 && hasQueuePersistError(topic.sessionKey)}
       />
     </>
-  ), [queued, isMobile, onUpdateQueued, onRemoveQueued, onClearQueue, onSendQueueNow, queueBusy, topic.id, topic.sessionKey]);
+  ), [queued, isMobile, onUpdateQueued, onRemoveQueued, onClearQueue, onSendQueueNow, onSteerQueued, queueBusy, topic.id, topic.sessionKey]);
 
   /**
    * LA CODA VIVA SI SEPARA DAL RESTO — perché è l'unica cosa che cambia.
@@ -490,11 +464,7 @@ export function MessageList({
    * la corsa qui, il raggruppatore vede finalmente il gruppo e il vestito si
    * paga una volta. Vedi `coalesceToolRun.ts`.
    */
-  const { items: settledItems, carrierById } = useMemo(() => {
-    const runs = coalesceToolRuns(visibleMessages);
-    // Messages with one session, one after the other, are one item too.
-    return groupSessionRuns(runs.items, runs.carrierById);
-  }, [visibleMessages]);
+  const { items: settledItems, carrierById } = useMemo(() => settleRows(visibleMessages), [visibleMessages]);
 
   /**
    * La lista da renderizzare: il prefisso fuso più, in fondo, la bolla viva.
@@ -1997,6 +1967,8 @@ export function MessageList({
       }
       settleTail(el);
       disclosure.consumeSlack(el);
+      const back = pastEndTarget(el); // CHAT-SCROLL-03: also for a reader who scrolled up, never under a hand (rubber band)
+      if (back !== null && Date.now() >= gestureUntilRef.current) el.scrollTop = back;
       syncArrow(el);
       if (entries.every((e) => e.target === lista?.nextElementSibling)) return; // the foot alone moves no view: the composer pins its own growth
       // L'ULTIMA crescita, quella che nessuno annuncia.
@@ -2554,6 +2526,7 @@ export function MessageList({
               <CompactionHoistContext.Provider value={hoistOwnSummary}>
               <div
                 data-row-body
+                data-row-key={msg.id}
                 className={
                   (isMobile ? 'px-2' : 'pl-4 pr-[var(--chat-gutter-end,--spacing(4))]') +
                   (msg.id === jumpHighlightId ? ' chat-msg-jump-highlight' : '')

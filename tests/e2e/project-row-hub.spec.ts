@@ -50,6 +50,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { seedScene, type Scene } from "./helpers/shot-scene";
@@ -318,7 +319,7 @@ test.describe("project row with the hub", () => {
     const page = await ctx.newPage();
     try {
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       await expect(projectRow(page, "studio-x").getByTestId("project-hub-mark")).toBeVisible({ timeout: 20_000 });
       await expect(projectRow(page, "acme-api").getByTestId("project-hub-mark")).toHaveAttribute("data-hold", "queued");
       // The share of the week is in the menu, never on the row.

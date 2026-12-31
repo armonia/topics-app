@@ -231,7 +231,7 @@ test.describe.serial("Una tab, tre zone", () => {
     await stageAttention(ws, attentionUpdated(`topic:${childId}`, { state: "finished", unread: 13 }));
     // Pinned, through the tab's own menu.
     await projectTab.click({ button: "right" });
-    // The pin lives in the Tab level of the sheet (TABSHEET-03).
+    // The pin lives in the «This tab» level of the sheet (TABSHEET-03).
     await (await revealInTabSheet(page, "tab-menu-pin-tab")).click();
     await expect(projectTab, "the pin is said in the accessible name").toHaveAttribute("aria-label", /Fissato/, { timeout: 10_000 });
     await pointerAway(page);

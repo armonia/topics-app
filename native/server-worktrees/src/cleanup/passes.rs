@@ -25,6 +25,9 @@ pub struct GcSettings {
     pub abandon_days: f64,
     pub gc_foreign: GcForeign,
     pub max_per_project: usize,
+    /// Most disk the worktrees may hold together, in bytes of their own. `None`: no cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
     pub quarantine_days: i64,
     /// Work out the plan and log it, remove nothing.
     #[serde(default)]
