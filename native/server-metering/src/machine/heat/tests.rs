@@ -17,6 +17,9 @@ fn row(pid: i64, ppid: i64, command: &str, cpu_pct: f64) -> HeatRow {
 }
 
 /// A chat's build, a card's test run, a sub-agent's type check, a detached hobby job.
+///
+/// No path under `/home`: every name asks the disk, and on macOS that folder is an
+/// automount point, where one answer costs enough to time a whole test out.
 fn rows() -> Vec<HeatRow> {
     vec![
         row(100, 1, "bun server.ts", 5.0),
@@ -27,7 +30,7 @@ fn rows() -> Vec<HeatRow> {
         row(302, 301, "esbuild --service", 40.0),
         row(400, 100, "claude --resume sub", 2.0),
         row(401, 400, "node /w/app/node_modules/.bin/tsc --noEmit", 100.0),
-        row(500, 1, "bun /home/me/pawmart/night-queue.ts", 40.0),
+        row(500, 1, "bun /w/pawmart/night-queue.ts", 40.0),
         // The person's own work, born of no chat and no card: never touched.
         row(900, 1, "cargo build", 60.0),
     ]
@@ -120,7 +123,7 @@ fn bench() -> Bench {
             server_pid: 100,
             // 500 was left detached by a chat: the lineage still names it.
             sessions: vec![own("topic:chat", 200), own("topic:card", 300), own("topic:sub", 400), own("topic:night", 500)],
-            roots: vec!["/home/me/pawmart".into()],
+            roots: vec!["/w/pawmart".into()],
             personal: HashSet::new(),
             personal_jobs: HashSet::new(),
         },
@@ -393,7 +396,7 @@ fn what_a_person_starts_in_their_own_terminal_is_theirs() {
         server_pid: 100,
         sessions: vec![("topic:chat".into(), vec![200]), ("term:mine".into(), vec![600])],
         personal: HashSet::from(["term:mine".into()]),
-        roots: vec!["/home/me/app".into()],
+        roots: vec!["/w/app".into()],
         ..Default::default()
     };
     let table = [
@@ -404,7 +407,7 @@ fn what_a_person_starts_in_their_own_terminal_is_theirs() {
         row(600, 100, "-zsh", 0.0),
         row(601, 600, "cargo build", 90.0),
         // Their own terminal app, in a project Topics knows.
-        row(700, 1, "rustc /home/me/app/src/main.rs", 90.0),
+        row(700, 1, "rustc /w/app/src/main.rs", 90.0),
     ];
     assert_eq!(agent_processes(&table, &owners).iter().map(|p| p.pid).collect::<Vec<_>>(), [200, 201]);
 }
@@ -419,15 +422,15 @@ fn a_shell_stays_a_persons_after_it_closes_unless_an_agent_ran_in_it() {
 
 #[test]
 fn a_detached_job_of_a_hobby_project_passes_the_same_screen_as_the_commands() {
-    let table = [row(800, 1, "bun /home/me/app/dev-server.ts", 30.0), row(810, 1, "bun /home/me/app/night-queue.ts", 20.0), row(820, 1, "bun /w/other.ts", 20.0), row(830, 1, "cargo test", 20.0), row(840, 1, "make", 0.0), row(841, 840, "cargo build", 50.0)];
-    let owners = HeatOwners { sessions: vec![("topic:chat".into(), vec![800, 810, 820, 830, 840])], roots: vec!["/home/me/app".into()], ..Default::default() };
+    let table = [row(800, 1, "bun /w/app/dev-server.ts", 30.0), row(810, 1, "bun /w/app/night-queue.ts", 20.0), row(820, 1, "bun /w/other.ts", 20.0), row(830, 1, "cargo test", 20.0), row(840, 1, "make", 0.0), row(841, 840, "cargo build", 50.0)];
+    let owners = HeatOwners { sessions: vec![("topic:chat".into(), vec![800, 810, 820, 830, 840])], roots: vec!["/w/app".into()], ..Default::default() };
     let command = |pid: i32| crate::machine::governor::FreezableRun { id: format!("cmd:{pid}"), pid, ..Default::default() };
     let input = TargetsInput {
         rows: &table,
         processes: &agent_processes(&table, &owners),
         commands: vec![command(830), command(840)],
         detached: vec![vec![800, 810, 820]],
-        hobbies: &["/home/me/app".into()],
+        hobbies: &["/w/app".into()],
         launcher: "",
     };
     // 800 has somebody connected to it, 820 is no hobby, 830 holds a test run.
