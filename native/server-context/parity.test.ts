@@ -20,6 +20,8 @@ import { createInterface } from "node:readline";
 import { answer, openGolden } from "../../tests/contract/runner";
 import { writeFixtureRepo, type Case } from "../../tests/contract/cases";
 import { startTarget, type Target } from "../../tests/contract/target";
+import { recordedCases } from "../recorded";
+import { stableAnswers } from "../recorded-stable";
 import { cases } from "../../tests/contract/slices/s8";
 
 const DRIVER = process.env.TOPICS_CONTEXT_DRIVER
@@ -59,14 +61,26 @@ function startDriver(target: Target) {
   };
 }
 
+/** The server the fixtures are given to, and that answers what the driver leaves: Rust, without Bun. */
 let bun: Target;
+const recorded = recordedCases(import.meta.path);
+const STARTED = Date.now();
+// The database stamps whole seconds, which can fall before the start of the run.
+const stable = () => stableAnswers(STARTED - 60_000, () => ({ root: join(bun.home, ".."), encodedRoot: encodeURIComponent(join(bun.home, "..")) }));
 let repo: string;
 let driver: ReturnType<typeof startDriver>;
 let front: ReturnType<typeof Bun.serve>;
 const answeredByRust = new Set<string>();
 
 beforeAll(async () => {
-  bun = await startTarget();
+  const before = process.env.TOPICS_CONTRACT_SERVER_CMD;
+  process.env.TOPICS_CONTRACT_SERVER_CMD = JSON.stringify([join(import.meta.dir, "../../server-rs/target/release", process.platform === "win32" ? "topics-server-rs.exe" : "topics-server-rs")]);
+  try {
+    bun = await startTarget({ env: { TOPICS_RUST_SOLO: "1", TOPICS_RUST_GATE: "1", TZ: "UTC" } });
+  } finally {
+    if (before === undefined) delete process.env.TOPICS_CONTRACT_SERVER_CMD;
+    else process.env.TOPICS_CONTRACT_SERVER_CMD = before;
+  }
   repo = writeFixtureRepo(bun);
   driver = startDriver(bun);
   front = Bun.serve({
@@ -171,7 +185,7 @@ function transcript(session: string, answered: boolean): string {
   return `${lines.map((l) => JSON.stringify(l)).join("\n")}\nnot json\n`;
 }
 
-describe("reads, Rust and Bun on the same server", () => {
+describe("reads, held to what Bun answered", () => {
   let topic: { id: string; sessionKey: string };
 
   beforeAll(async () => {
@@ -251,9 +265,8 @@ describe("reads, Rust and Bun on the same server", () => {
         const res = await fetch(base + url());
         return `${res.status} ${await res.text()}`;
       };
-      const expected = await ask(bun.base);
       answeredByRust.clear();
-      expect(await ask(`http://127.0.0.1:${front.port}`)).toBe(expected);
+      expect(stable()(await ask(`http://127.0.0.1:${front.port}`))).toEqual(recorded.take(name));
       expect(answeredByRust.size, "answered by Rust").toBe(1);
     });
   }
@@ -273,7 +286,7 @@ describe("reads, Rust and Bun on the same server", () => {
       }
       return seen;
     };
-    expect(await run(`http://127.0.0.1:${front.port}`)).toEqual(await run(bun.base));
+    expect(stable()(await run(`http://127.0.0.1:${front.port}`))).toEqual(recorded.take("switch"));
   });
 
   test("an archive writes the same files", async () => {
@@ -286,6 +299,6 @@ describe("reads, Rust and Bun on the same server", () => {
       const res = await fetch(base + card, { method: "POST" });
       return { status: res.status, files: files() };
     };
-    expect(await run(`http://127.0.0.1:${front.port}`)).toEqual(await run(bun.base));
+    expect(stable()(await run(`http://127.0.0.1:${front.port}`))).toEqual(recorded.take("archive"));
   });
 });
