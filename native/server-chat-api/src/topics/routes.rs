@@ -9,6 +9,7 @@ use topics_server_core::js::iso_time;
 use super::list::{archived_wanted, get_topics};
 use super::update::{self, clean_initial_message, is_effort_tier};
 use super::{js, projects, project_archive, ui_state, Answer, Body, Request};
+use crate::intake::{mark_held_row, HELD_ROWS_SQL};
 use crate::ports::{AdoptedSession, DiffTarget, TopicChangeInputs, TopicsPorts};
 
 const LIMITED_CHAT_PROVIDER: &str = "topics";
@@ -616,7 +617,10 @@ fn messages(ports: &dyn TopicsPorts, db: &Connection, req: &Request, reference: 
         Some(v) => parse_int(v),
         None => Some(fallback),
     };
-    let (rows, total) = ports.thread_messages(js::text(&topic, "sessionKey").unwrap_or_default(), number("limit", 200), number("offset", 0));
+    let session_key = js::text(&topic, "sessionKey").unwrap_or_default();
+    let (mut rows, total) = ports.thread_messages(session_key, number("limit", 200), number("offset", 0));
+    let held = held_rows(db, session_key);
+    rows.iter_mut().for_each(|row| mark_held_row(row, &held));
     // `?fit=1`: the newest rows that fit one page (FEEDCOST-06).
     let rows = json!(rows);
     let rows = match rows.as_array() {
@@ -624,6 +628,12 @@ fn messages(ports: &dyn TopicsPorts, db: &Connection, req: &Request, reference: 
         _ => rows,
     };
     Ok(Answer::ok(json!({ "messages": rows, "total": total, "topicName": topic["name"] })))
+}
+
+/// The rows the project pause holds. Unread, the page goes out without the mark.
+fn held_rows(db: &Connection, session_key: &str) -> Vec<String> {
+    let read = db.prepare_cached(HELD_ROWS_SQL).and_then(|mut rows| rows.query_map([session_key], |r| r.get(0))?.collect());
+    read.unwrap_or_default()
 }
 
 fn message_by_id(ports: &dyn TopicsPorts, id: &str, message_id: &str) -> Answer {

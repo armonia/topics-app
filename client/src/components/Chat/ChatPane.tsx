@@ -712,7 +712,7 @@ function ChatPaneComponent({
   const handleRetry = useCallback(() => {
     const { topic, currentMessages, sendMessage, providerOverride, isGlobalOrchestrator } = gestureRef.current;
     // A row steered into a turn was already read by it: Retry resends what opened the turn.
-    const lastUserMsg = [...currentMessages].reverse().find(m => m.role === 'user' && !m.blocks?.some(b => b.kind === 'steered'));
+    const lastUserMsg = [...currentMessages].reverse().find(m => m.role === 'user' && !m.blocks?.some(b => b.kind === 'steered' || b.kind === 'held'));
     if (!lastUserMsg) return;
     const opts: SendMessageOptions = { retry: true };
     if (!isGlobalOrchestrator && providerOverride) {
