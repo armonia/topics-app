@@ -13,7 +13,7 @@ import { VIDEO_ON } from "./video-evidence";
 hermetic(test);
 test.use({ video: VIDEO_ON });
 
-const ENTRIES = ["version", "shortcuts", "firstRun", "support", "restart"] as const;
+const ENTRIES = ["version", "shortcuts", "transfer", "firstRun", "support", "restart"] as const;
 
 const line = (it: string) => ({ it, en: "", scope: null, breaking: false });
 const release = (version: string, fresh: string[]) => ({

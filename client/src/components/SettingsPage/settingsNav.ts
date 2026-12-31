@@ -12,6 +12,10 @@
 export const SETTINGS_SECTIONS = ['appearance', 'sidebar', 'notifications', 'agents', 'connections', 'devices', 'people', 'system', 'help'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
+/** «Changed» is a page without settings of its own: it lists those of the others, and is in the index only when there are some. */
+export const CHANGED_PAGE = 'changed';
+export type SettingsPageId = SettingsSection | typeof CHANGED_PAGE;
+
 /** The cleanup and folders block of the working copies, in the order it shows them. */
 export const CLEANUP_OPTIONS = ['copiesFolder', 'quarantineDays', 'otherCopies', 'rustBuild', 'deletableFolders', 'finishedPhrases'] as const;
 
@@ -36,13 +40,13 @@ export const SETTINGS: readonly SettingEntry[] = [
   ...of('devices', ['thisDevice', 'devices', 'machines', 'accesses']),
   ...of('people', ['profileCard', 'plan', 'friends', 'organizations', 'privacy', 'outside']),
   ...of('system', ['health', 'agentsJobs', 'performance', 'terminals', 'processes', 'diskSpace', 'agentTools']),
-  ...of('help', ['version', 'shortcuts', 'firstRun', 'support', 'restart']),
+  ...of('help', ['version', 'shortcuts', 'transfer', 'firstRun', 'support', 'restart']),
 ];
 
 const PREFIX = '#impostazioni'; // allow-italian: the address approved with the design, the same in both languages
 
 export interface SettingsPlace {
-  section: SettingsSection;
+  section: SettingsPageId;
   setting: string | null;
 }
 
@@ -55,18 +59,19 @@ export function settingsPlaceFromHash(hash: string): SettingsPlace | null {
     // A hand-typed address with a broken escape: not a place of this page.
     return null;
   }
+  if (parts[0] === CHANGED_PAGE) return { section: CHANGED_PAGE, setting: null };
   const section = SETTINGS_SECTIONS.find((s) => s === parts[0]);
   if (!section) return null;
   const setting = SETTINGS.find((s) => s.section === section && s.id === parts[1]);
   return { section, setting: setting?.id ?? null };
 }
 
-export function settingsHash(section: SettingsSection, setting?: string | null): string {
+export function settingsHash(section: SettingsPageId, setting?: string | null): string {
   return setting ? `${PREFIX}/${section}/${setting}` : `${PREFIX}/${section}`;
 }
 
 /** Writes the place without a history entry: walking the index must not fill «back». */
-export function writeSettingsPlace(section: SettingsSection, setting?: string | null): void {
+export function writeSettingsPlace(section: SettingsPageId, setting?: string | null): void {
   const hash = settingsHash(section, setting);
   if (window.location.hash === hash) return;
   const { pathname, search } = window.location;

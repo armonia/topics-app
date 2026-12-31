@@ -9,6 +9,7 @@ import { ShortcutsBlock } from './help/ShortcutsBlock';
 import { VersionBlock } from './help/VersionBlock';
 import { WhatsNew } from './help/WhatsNew';
 import { SettingSpot } from './SettingSpot';
+import { TransferBlock } from './values/TransferBlock';
 
 addCatalogue('it', HELP_IT);
 addCatalogue('en', HELP_EN);
@@ -18,6 +19,7 @@ export function HelpSettings() {
     <>
       <SettingSpot id="version" className="flex flex-col gap-7"><VersionBlock /><WhatsNew /></SettingSpot>
       <SettingSpot id="shortcuts"><ShortcutsBlock /></SettingSpot>
+      <SettingSpot id="transfer"><TransferBlock /></SettingSpot>
       <HelpRows />
     </>
   );

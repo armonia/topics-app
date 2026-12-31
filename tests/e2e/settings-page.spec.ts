@@ -81,7 +81,7 @@ test.describe("the page", () => {
       devices: ["thisDevice", "devices", "machines", "accesses"],
       people: ["profileCard", "plan", "friends", "organizations", "privacy", "outside"],
       system: ["health", "agentsJobs", "performance", "terminals", "diskSpace", "agentTools"],
-      help: ["version", "shortcuts", "firstRun", "support", "restart"],
+      help: ["version", "shortcuts", "transfer", "firstRun", "support", "restart"],
     };
     // Drawn only where they mean something: the desktop app, or an installation with a usage hub.
     // They sit on the same pages, so the same road holds for them too.

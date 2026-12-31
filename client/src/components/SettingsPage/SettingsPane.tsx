@@ -8,13 +8,15 @@
  * the phone the index as a screen of its own with a way back.
  */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Bot, ChevronLeft, ChevronRight, LifeBuoy, MonitorSmartphone, Palette, PanelLeft, Plug, Search, ShieldCheck, User } from 'lucide-react';
+import { Bell, Bot, ChevronLeft, ChevronRight, LifeBuoy, MonitorSmartphone, Palette, PanelLeft, Plug, Search, ShieldCheck, Undo2, User } from 'lucide-react';
 import { useLayoutMobile, useMobile } from '../../hooks/useMobile';
 import { usePhoneSettingsPlace } from '../../state/phoneSettingsPlace';
 import { useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import SETTINGS_IT from '../../lib/i18n-settings-page-it';
 import SETTINGS_EN from '../../lib/i18n-settings-page-en';
+import VALUES_IT from '../../lib/i18n-settings-values-it';
+import VALUES_EN from '../../lib/i18n-settings-values-en';
 import { shortcut } from '../../lib/shortcutLabel';
 import { registerFindFallback, useFindPaneId } from '../../state/findRegistry';
 import { useHubEverRead } from '../../state/hubLive';
@@ -25,11 +27,18 @@ import { AppearanceSettings } from './AppearanceSettings';
 import { NotificationSettings } from './NotificationSettings';
 import { nodeRequestsLabel } from '../Sidebar/formLevelTails';
 import { SidebarSettings } from './SidebarSettings';
-import { SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, writeSettingsPlace, type SettingHit, type SettingsPlace, type SettingsSection } from './settingsNav';
+import { CHANGED_PAGE, SETTINGS, SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, writeSettingsPlace, type SettingHit, type SettingsPageId, type SettingsPlace, type SettingsSection } from './settingsNav';
+import { ChangedSettings } from './values/ChangedSettings';
+import { SettingsValuesContext } from './values/context';
+import { useImport } from './values/importState';
+import { changedValues } from './values/registry';
+import { useSettingsValues } from './values/useSettingsValues';
 import { PressArea, SearchInput } from '../../ui/primitives/Bare';
 
 addCatalogue('it', SETTINGS_IT);
 addCatalogue('en', SETTINGS_EN);
+addCatalogue('it', VALUES_IT);
+addCatalogue('en', VALUES_EN);
 
 // Read when they are opened: each brings the bodies of a whole subject.
 const AgentSettings = lazy(async () => {
@@ -60,6 +69,7 @@ const HelpSettings = lazy(async () => {
 const BODY = {
   appearance: AppearanceSettings, sidebar: SidebarSettings, notifications: NotificationSettings, agents: AgentSettings,
   connections: ConnectionSettings, devices: DeviceSettings, people: PeopleSettings, system: SystemSettings, help: HelpSettings,
+  changed: ChangedSettings,
 } as const;
 
 const SECTION_ICON = { appearance: Palette, sidebar: PanelLeft, notifications: Bell, agents: Bot, connections: Plug, devices: MonitorSmartphone, people: User, system: ShieldCheck, help: LifeBuoy } as const;
@@ -68,7 +78,7 @@ const SECTION_ICON = { appearance: Palette, sidebar: PanelLeft, notifications: B
 const LIT_MS = 2400;
 
 /** The pages that sit side by side where there is room, and the width of the pane that is room enough for three. */
-const NEIGHBORS: readonly (readonly SettingsSection[])[] = [['appearance', 'sidebar', 'notifications'], ['agents'], ['connections', 'devices', 'people'], ['system', 'help']];
+const NEIGHBORS: readonly (readonly SettingsPageId[])[] = [['appearance', 'sidebar', 'notifications'], ['agents'], ['connections', 'devices', 'people'], ['system', 'help']];
 const ROOMY_PX = 2400;
 
 export function SettingsPane() {
@@ -83,7 +93,14 @@ export function SettingsPane() {
   const [cursor, setCursor] = useState(0);
   // Counts the arrivals, so asking twice for the same setting lights it twice.
   const [arrival, setArrival] = useState(0);
-  const section: SettingsSection | null = place?.section ?? (isMobile ? null : 'appearance');
+  const section: SettingsPageId | null = place?.section ?? (isMobile ? null : 'appearance');
+  const read = useSettingsValues();
+  // How many choices differ from the first values, in all and section by section.
+  const changed = changedValues(read.values).map(({ entry }) => SETTINGS.find((s) => s.id === entry.setting)!.section);
+  const changedIn = (s: SettingsSection) => changed.filter((of) => of === s).length;
+  const changedWords = (n: number) => tr(n === 1 ? 'settingsPage.changedOne' : 'settingsPage.changed', { n });
+  // An import or its undo writes behind the pages already on screen: those read again.
+  const imported = useImport((s) => s.revision);
   // Processes reads the usage hub: without it the page has no such row.
   const hub = useHubEverRead();
   const hits = useMemo(() => searchSettings(query, tr, hub ? [] : ['processes']), [query, tr, hub]);
@@ -207,18 +224,30 @@ export function SettingsPane() {
                     <span className="block text-body-lg text-app-text">{tr(`settingsPage.section.${s}`)}</span>
                     <span className="block text-compact text-app-text-secondary">{tr(`settingsPage.sectionHint.${s}`)}</span>
                   </span>
+                  {changedIn(s) > 0 && <span data-testid={`settings-nav-${s}-changed`} className="flex-none text-mini text-app-text-secondary">{changedWords(changedIn(s))}</span>}
                   {waiting(s)}
                   <ChevronRight size={16} aria-hidden="true" className="flex-none text-app-text-muted" />
                 </PressArea>
               );
             })}
+            {changed.length > 0 && (
+              <PressArea data-testid={`settings-nav-${CHANGED_PAGE}`} onClick={() => go({ section: CHANGED_PAGE, setting: null })} className="flex min-h-14 w-full items-center gap-3 px-0.5 text-left">
+                <Undo2 size={18} aria-hidden="true" className="flex-none text-app-text-secondary" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body-lg text-app-text">{tr(`settingsPage.section.${CHANGED_PAGE}`)}</span>
+                  <span className="block text-compact text-app-text-secondary">{tr(`settingsPage.sectionHint.${CHANGED_PAGE}`)}</span>
+                </span>
+                <span data-testid="settings-nav-changed-count" className="flex-none text-compact tabular-nums text-app-text-secondary">{changed.length}</span>
+                <ChevronRight size={16} aria-hidden="true" className="flex-none text-app-text-muted" />
+              </PressArea>
+            )}
           </nav>
         )}
       </div>
     );
   }
 
-  const current = section ?? 'appearance';
+  const current: SettingsPageId = section ?? 'appearance';
   const shown = roomy ? NEIGHBORS.find((group) => group.includes(current)) ?? [current] : [current];
   return (
     <div ref={root} tabIndex={-1} data-testid="settings-pane" data-place={current} className="under-chrome @container min-h-0 flex-1 overflow-hidden bg-surface outline-none">
@@ -238,10 +267,21 @@ export function SettingsPane() {
                     >
                       <Icon size={15} aria-hidden="true" className="flex-none text-app-text-secondary" />
                       <span className="truncate">{tr(`settingsPage.section.${s}`)}</span>
+                      {changedIn(s) > 0 && <span data-testid={`settings-nav-${s}-changed`} className="ml-auto flex-none whitespace-nowrap text-mini font-normal text-app-text-secondary">{changedWords(changedIn(s))}</span>}
                       {waiting(s)}
                     </PressArea>
                   );
                 })}
+                {changed.length > 0 && (
+                  <PressArea
+                    data-testid={`settings-nav-${CHANGED_PAGE}`} aria-current={current === CHANGED_PAGE ? 'page' : undefined} onClick={() => go({ section: CHANGED_PAGE, setting: null })}
+                    className={`flex min-h-8.5 min-w-0 items-center gap-2 rounded-lg px-2.5 text-compact transition-colors coarse:min-h-11 @4xl:gap-2.5 @4xl:text-prose ${current === CHANGED_PAGE ? 'bg-app-hover font-medium text-app-text' : 'text-app-text hover:bg-app-hover'}`}
+                  >
+                    <Undo2 size={15} aria-hidden="true" className="flex-none text-app-text-secondary" />
+                    <span className="truncate">{tr(`settingsPage.section.${CHANGED_PAGE}`)}</span>
+                    <span data-testid="settings-nav-changed-count" className="ml-auto flex-none text-mini font-normal tabular-nums text-app-text-secondary">{changed.length}</span>
+                  </PressArea>
+                )}
               </nav>
             )}
           </div>
@@ -251,7 +291,7 @@ export function SettingsPane() {
             {shown.map((s) => {
               const Body = BODY[s];
               return (
-              <section key={s} aria-label={tr(`settingsPage.section.${s}`)} data-testid={`settings-section-${s}`} className="@container mx-auto w-full min-w-0 px-4 pb-16 pt-4 md:px-5 @4xl:px-8 @4xl:pt-5.5">
+              <section key={s === current ? s : `${s}-${imported}`} aria-label={tr(`settingsPage.section.${s}`)} data-testid={`settings-section-${s}`} className="@container mx-auto w-full min-w-0 px-4 pb-16 pt-4 md:px-5 @4xl:px-8 @4xl:pt-5.5">
                 <div className={shellTitle ? 'contents' : 'mb-4 flex items-center gap-1'}>
                   {isMobile && !shellTitle && (
                     <PressArea data-testid="settings-back" aria-label={tr('settingsPage.back')} onClick={() => go(null)} className={`-ml-3 flex h-11 w-11 items-center justify-center rounded-lg text-app-text`}>
@@ -260,11 +300,13 @@ export function SettingsPane() {
                   )}
                   <h1 className={shellTitle ? 'sr-only' : 'text-title font-semibold text-app-text'}>{tr(`settingsPage.section.${s}`)}</h1>
                 </div>
-                <PageRowsContext.Provider value={{ lit: setting ? lit : null }}>
-                  <div className="flex flex-col gap-7">
-                    <Suspense fallback={<div className="h-96" />}><Body /></Suspense>
-                  </div>
-                </PageRowsContext.Provider>
+                <SettingsValuesContext.Provider value={read}>
+                  <PageRowsContext.Provider value={{ lit: setting ? lit : null }}>
+                    <div className="flex flex-col gap-7">
+                      <Suspense fallback={<div className="h-96" />}><Body /></Suspense>
+                    </div>
+                  </PageRowsContext.Provider>
+                </SettingsValuesContext.Provider>
               </section>
               );
             })}
