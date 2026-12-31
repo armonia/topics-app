@@ -226,9 +226,7 @@ test.describe('pannello prestazioni', () => {
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
       await expect.poll(readEnabled, { timeout: 10_000 }).toBe(false);
-      const stateHint = page.getByTestId('perf-native-git-status').locator('xpath=..');
-      await expect.poll(() => stateHint.innerText(), { timeout: 20_000 })
-        .toMatch(/Spento: si usa git|Off: using git/);
+      await expect(page.getByTestId('settings-section-system').getByText(/Spento: si usa git|Off: using git/)).toBeVisible({ timeout: 20_000 });
 
       await page.reload();
       await openPerfPanel(page);

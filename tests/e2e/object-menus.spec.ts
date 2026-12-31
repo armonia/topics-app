@@ -56,16 +56,15 @@ async function takeContextMenus(page: Page): Promise<boolean[]> {
   });
 }
 
-/** Right-click `target`, expect exactly our menu `testId` (beside `menusAround` hosts), inside the viewport. */
-async function openObjectMenu(page: Page, target: Locator, testId: string, menusAround = 0): Promise<Locator> {
+/** Right-click `target`, expect our menu `testId` and no other, inside the viewport. */
+async function openObjectMenu(page: Page, target: Locator, testId: string): Promise<Locator> {
   await takeContextMenus(page);
   await target.click({ button: "right" });
   const menu = page.getByTestId(testId);
   await expect(menu).toBeVisible();
   await expect(menu).toHaveAttribute("role", "menu");
   await expect(menu).toHaveCount(1);
-  // Ours, plus the popovers the object lives in (the user menu holding a device row).
-  await expect(page.getByRole("menu").filter({ has: page.getByRole("menuitem") })).toHaveCount(1 + menusAround);
+  await expect(page.getByRole("menu").filter({ has: page.getByRole("menuitem") })).toHaveCount(1);
   expect(await takeContextMenus(page), "the system menu was not asked for").toEqual([true]);
   const vp = page.viewportSize()!;
   const box = (await menu.boundingBox())!;
@@ -156,7 +155,7 @@ test.describe("Object menus (CTXMENU-02)", () => {
     await expect(row).toBeVisible({ timeout: 10_000 });
     await expect(level.getByTestId("machine-security-checks")).toHaveCount(0);
 
-    await openObjectMenu(page, row, "machine-row-menu", 1);
+    await openObjectMenu(page, row, "machine-row-menu");
     await page.getByTestId("machine-row-menu-checks").click();
     await expect(page.getByTestId("machine-row-menu")).toHaveCount(0);
     // The page that holds the row is where it was, and the row unfolded its checks.
