@@ -9,7 +9,7 @@ import { provideFieldDoors } from './lib/newTabLaunch';
 import { useGlobalBoard } from './hooks/useGlobalBoard';
 import { useWorktrees } from './hooks/useWorktrees';
 import { useProjectRootsSync } from './hooks/useProjectRootsSync';
-import { projectRootOf, useProjectRoots } from './state/projectRoots';
+import { projectRootOf, topicRoots, useProjectRoots } from './state/projectRoots';
 import { useTaskTopicIndex } from './hooks/useTaskTopicIndex';
 import { useMenuPreferences } from './hooks/useUserMenuHost';
 import { useSettingsPageHost } from './hooks/useSettingsPageHost';
@@ -607,7 +607,7 @@ function App() {
       .map((path) => projectRootOf(path!));
     const ordered = [...new Set([...(focusedProjectPath ? [focusedProjectPath] : []), ...open])];
     if (ordered.length > 0) return ordered;
-    return [...new Set(Object.values(topics).flatMap((t) => (t.projectPath ? [projectRootOf(t.projectPath)] : [])))];
+    return topicRoots(topics);
   }, [focusedProjectPath, openPanels, topics]);
 
   const handleStandaloneAddPane = useCallback((type: PaneType, subType?: string) => {
