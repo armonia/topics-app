@@ -27,6 +27,7 @@ import { NO_HUB, bellLayout, bellTone, questionsOfCards, questionsOfLiveChats, t
 import { useNeedsYou } from '../state/needsYou';
 import { dockNumber } from '../lib/dockCount';
 import { useAllOpenQuestions } from '../state/openQuestionsAll';
+import { useAsksByName } from '../state/chatStandsWaiting';
 import { useQuestionsToAnswer } from './useQuestionsToAnswer';
 import { ChatQuestionsContext, questionsByChat, type QuestionsByChat } from '../state/chatQuestions';
 import { useSystemHealth } from '../state/systemHealth';
@@ -161,15 +162,18 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   const needsYou = useNeedsYou();
   const openQuestions = useAllOpenQuestions();
   const asked = useQuestionsToAnswer(useMemo(() => [...questionsOfLiveChats(openQuestions, topics), ...questionsOfCards(boardTasks)], [openQuestions, topics, boardTasks]));
+  const named = useAsksByName();
+  // A chat with a question open is in the list with that question.
+  const byName = useMemo(() => new Map([...named].filter(([id]) => !asked.some((a) => a.question.topicId === id))), [named, asked]);
   // A string first: every attention frame rebuilds the count, and the rows wake only when a number changes.
-  const questionsKey = JSON.stringify([...questionsByChat(asked, attention, (id) => !!topics[id] && !topics[id].archived, boardTasks)]);
+  const questionsKey = JSON.stringify([...questionsByChat(asked, attention, (id) => !!topics[id] && !topics[id].archived, boardTasks, byName.keys())]);
   const questions = useMemo((): QuestionsByChat => new Map(JSON.parse(questionsKey)), [questionsKey]);
   // The agents' health problems: Topics' own, so they are listed with or without the hub.
   const { problems } = useSystemHealth();
   const projectNames = useProjectNames();
   const bell = useMemo((): BellLedger => {
     void projectNames;
-    const model = inboxModel(attention, topics, terminalSessions, boardTasks);
+    const model = inboxModel(attention, topics, terminalSessions, boardTasks, byName);
     const layout = bellLayout({
       model, hub: hubPart?.hub ?? NO_HUB, cards: boardTasks, openQuestions: asked, health: problems ?? [],
       needsYou: needsYou.mode === 'needs-you' ? needsYou.rows : null,
@@ -180,7 +184,7 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
         ? { present: hubPart.present, answering: hubPart.answering, downSince: hubPart.downSince, unread: hubPart.unread, jarvis: hubPart.jarvis }
         : NO_LEDGER.hub,
     };
-  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou, asked, problems, projectNames]);
+  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou, asked, byName, problems, projectNames]);
   const chromeCount = dockNumber(needsYou.mode, bell.total, needsYou.rows?.length ?? null);
   // The chat and terminal rows of the tray menu, from the subjects the glyph
   // counts, so the menu lists what the number says.
