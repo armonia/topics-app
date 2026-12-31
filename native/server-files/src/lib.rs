@@ -28,6 +28,9 @@ pub mod served;
 mod trash;
 pub mod watch;
 
+#[cfg(all(test, unix))]
+mod boundary_tests;
+
 use std::path::PathBuf;
 use std::sync::Mutex;
 
