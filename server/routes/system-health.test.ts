@@ -134,7 +134,7 @@ describe("the e2e reset and the cached health list", () => {
       const now = new Date().toISOString();
       db.run(
         "INSERT INTO scheduled_jobs (id, name, schedule_json, action_json, enabled, created_at, updated_at) VALUES ('left-behind', 'Digest', '{}', ?, 0, ?, ?)",
-        [JSON.stringify({ kind: "agent", prompt: "x" }), now, now],
+        [JSON.stringify({ kind: "agent", agentId: "gone", prompt: "x" }), now, now],
       );
       expect(await jobsWithoutAgent()).toBe(1);
 

@@ -37,7 +37,7 @@ describe("green card in review with no land order", () => {
     expect(s.stuck).toEqual([{ id: "c0", status: "review", hours: 3, cause: "green-unqueued" }]);
     const v = voices([s], settings)[0]!;
     expect(v.red).toBe(true);
-    expect(v.detail).toContain("1 verdi da unire");
+    expect(v.detail).toContain("1 verde da unire");
   });
 
   test("a delivery that only offers to land, or asks a bare ok, is still nobody's", () => {

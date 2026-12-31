@@ -11,6 +11,7 @@
  * live in the `topicsCheck` app setting (JSON), and the default is empty and
  * works.
  */
+import { counted, hourWords, lostWords } from "./topics-check-words";
 import type { RoundState, Voice } from "../../shared/topics-check";
 import { waitOnPerson } from "../../shared/waits-on-person";
 import { resolveOwnerNames } from "./app-settings";
@@ -425,7 +426,6 @@ export const CAUSE_TEXT: Record<StuckCause, string> = {
   unknown: "nessun turno vivo e nessuna domanda aperta",
 };
 
-const fmtHours = (h: number) => `${Math.round(h * 10) / 10} h`;
 const mostCommon = <T,>(xs: T[]): T | undefined => {
   const n = new Map<T, number>();
   for (const x of xs) n.set(x, (n.get(x) ?? 0) + 1);
@@ -461,16 +461,17 @@ export function voices(samples: readonly Sample[], settings: TopicsCheckSettings
   let cause: string | null = null;
   if (stuck.length) {
     const green = stuck.filter((c) => c.cause === "green-unqueued").length;
-    parts.push(green ? `${stuck.length} card ferme (${green} verdi da unire)` : `${stuck.length} card ferme`); // allow-italian: self-check row
+    const still = counted(stuck.length, "card ferma", "card ferme"); // allow-italian: self-check row
+    parts.push(green ? `${still} (${counted(green, "verde", "verdi")} da unire)` : still); // allow-italian: self-check row
     cause = CAUSE_TEXT[mostCommon(stuck.map((c) => c.cause))!];
   }
   if (bounces.length > 0) {
-    parts.push(`${bounces.length} rimbalzi`);
+    parts.push(counted(bounces.length, "rimbalzo", "rimbalzi")); // allow-italian: self-check row
     cause ??= bounces.filter((m) => m.silent).length * 2 > bounces.length ? "le card vengono mandate a una macchina spenta" : "le card rimbalzano fra i nodi: segnala «solo Mac»";
   }
   const cardsVoice: Voice = {
     id: "cards", red: parts.length > 0, hoursLost: stuckHours + bounceHours,
-    detail: parts.length ? `${parts.join(", ")}: ${fmtHours(stuckHours + bounceHours)} perse` : "le card avanzano",
+    detail: parts.length ? `${parts.join(", ")}: ${lostWords(stuckHours + bounceHours)}` : "le card avanzano",
     cause,
   };
 
@@ -497,7 +498,7 @@ export function voices(samples: readonly Sample[], settings: TopicsCheckSettings
   const seatsRed = seatHours >= t.seatsRedHours;
   const seatsVoice: Voice = {
     id: "seats", red: seatsRed, hoursLost: seatHours,
-    detail: seatsRed ? `${fmtHours(seatHours)} su ${t.seatsWindowHours} h` : "i nodi danno i posti promessi",
+    detail: seatsRed ? `${hourWords(seatHours)} su ${t.seatsWindowHours}` : "i nodi danno i posti promessi",
     cause: !seatsRed || !worst ? null : worst.off * 2 > worst.n ? "un nodo spento resta fra le macchine scelte" : "un nodo ha dichiarato posti e ne dà 0 mentre c'è coda",
   };
 
@@ -506,7 +507,7 @@ export function voices(samples: readonly Sample[], settings: TopicsCheckSettings
   const red = results.filter((r) => !r.ok);
   const proofsVoice: Voice = {
     id: "proofs", red: red.length > 0, hoursLost: 0,
-    detail: settings.checks.length === 0 ? "nessuna prova dichiarata" : red.length ? `${red.length} prove su ${results.length} rosse` : `${results.length} prove verdi`,
+    detail: settings.checks.length === 0 ? "nessuna prova dichiarata" : red.length ? `${red.length} ${red.length === 1 ? "prova" : "prove"} su ${results.length} ${red.length === 1 ? "rossa" : "rosse"}` : counted(results.length, "prova verde", "prove verdi"),
     cause: red.length ? `${red[0]!.name}: ${red[0]!.reason ?? "esce con errore"}` : null,
   };
   return [cardsVoice, seatsVoice, proofsVoice];

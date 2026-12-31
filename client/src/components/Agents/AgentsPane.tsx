@@ -14,7 +14,7 @@ import AGENTS_JOBS_EN from '../../lib/i18n-agents-jobs-en';
 import AUTOMATIONS_IT from '../../lib/i18n-automations-it';
 import AUTOMATIONS_EN from '../../lib/i18n-automations-en';
 import { apiFetch } from '../../lib/shell/net';
-import type { AgentSessionState } from '../../lib/agentSessions';
+import { registryIdOf, type AgentSessionState } from '../../lib/agentSessions';
 import { STATUS_INK } from '../../lib/statusVisual';
 import { RowButton } from '../../ui/primitives/Button';
 import { useScrollFade } from '../../ui/primitives/scrollEdges';
@@ -28,6 +28,7 @@ import type { ConfigureSection } from './configureSections';
 import { NewAgentForm } from './NewAgentForm';
 import { NowView } from './NowView';
 import { AGENTS_PLACE_EVENT, agentsRouteToHash, readAgentsRoute, writeAgentsRoute, type AgentsRoute } from './agentsNav';
+import { useAgentsNeed } from '../../state/agentsNeed';
 import { useOnScreen } from '../../hooks/useOnScreen';
 import { useAgentsPage, type AgentsPageData } from './useAgentsPage';
 
@@ -41,7 +42,9 @@ export function AgentsPane({ start }: { start?: AgentsRoute }) {
   const root = useRef<HTMLDivElement | null>(null);
   const page = useAgentsPage(useOnScreen(root));
   const { reg, registry, groups } = page;
-  const [route, setRoute] = useState<AgentsRoute>(() => start ?? readAgentsRoute());
+  const [place, setRoute] = useState<AgentsRoute>(() => start ?? readAgentsRoute());
+  // An address made from a session names the agent by its folder: the same agent, the same page.
+  const route: AgentsRoute = place.view === 'agent' ? { ...place, agentId: registryIdOf(place.agentId, reg?.agents ?? []) } : place;
   const scroller = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (start) return;
@@ -99,9 +102,9 @@ function PlacesNav({ page, agents, route, go }: { page: AgentsPageData; agents: 
   const [making, setMaking] = useState(false);
   const { attach, style, onScroll } = useScrollFade<HTMLElement>();
   const copy = useCopyWithToast();
-  const { items, toLook, channels, groups } = page;
+  const { items, channels, groups } = page;
   const current = agentsRouteToHash(route.view === 'agent' ? { view: 'agent', agentId: route.agentId, tab: 'activity' } : route);
-  const waiting = toLook.length + groups.reduce((n, g) => n + g.waiting, 0);
+  const { total: waiting } = useAgentsNeed();
   const place = (to: AgentsRoute, testId: string, Icon: LucideIcon, label: string, tail?: React.ReactNode, menuTarget?: object) => {
     const on = agentsRouteToHash(to) === current;
     return (
