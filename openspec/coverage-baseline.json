@@ -19,5 +19,6 @@
     "RUSTSRV-30"
   ],
   "ambigui": [],
-  "penzolanti": []
+  "penzolanti": [],
+  "_stato": "Sette debiti dichiarati: GITISO-03 dal test Rust di shallow.rs (2026-12-30); LOSSLESS-03 è provato da deploy/cloud-node/test_node_pool.py e LOSSLESS-07 da test Rust nel repo jarvis (2026-12-17); RECOMPOSE-01 dai test Rust di window_recompose.rs (2026-12-18); RUSTSRV-09 da server-rs/tests/newer_checkout.rs (2026-12-26); RUSTSRV-14 da db.rs e server-rs/tests/memory.rs (2026-12-30); RUSTSRV-30 dai test Rust di server-rs/tests (2026-12-31). Il conteggio legge i test ts/tsx e, sotto le radici dei test, i file Rust che sono test per nome (tests.rs, *_tests.rs, tests/*.rs); non i moduli sorgente né server-rs e desktop-tauri. Qualunque altra voce che compaia è un debito NUOVO."
 }
