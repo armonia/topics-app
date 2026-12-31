@@ -48,6 +48,13 @@ pub(crate) fn on_screen_rect(
     rect.filter(|r| current && r.0 > PARKED_X_THRESHOLD && r.2 >= 64.0 && r.3 >= 64.0)
 }
 
+/// The geometry commands run on the main thread: a rect read and applied there cannot be overtaken by one of them.
+fn on_main(wv: &tauri::Webview, step: impl FnOnce(&tauri::Webview) + Send + 'static) {
+    use tauri::Manager;
+    let view = wv.clone();
+    let _ = wv.app_handle().run_on_main_thread(move || step(&view));
+}
+
 pub(crate) fn after_visibility(wv: &tauri::Webview, id: &str, visible: bool) {
     let mine = turn(id, 1);
     if !visible {
@@ -58,15 +65,20 @@ pub(crate) fn after_visibility(wv: &tauri::Webview, id: &str, visible: bool) {
     let (wv, id) = (wv.clone(), id.to_string());
     std::thread::spawn(move || {
         std::thread::sleep(DELAY);
-        let Some(rect) = on_screen_rect(turn(&id, 0) == mine, last_rect(&id)) else {
-            return;
-        };
-        let _ = wv.set_size(tauri::LogicalSize::new(rect.2, rect.3 - SHRINK_PT));
+        let key = id.clone();
+        on_main(&wv, move |wv| {
+            if let Some(r) = on_screen_rect(turn(&key, 0) == mine, last_rect(&key)) {
+                let _ = wv.set_size(tauri::LogicalSize::new(r.2, r.3 - SHRINK_PT));
+            }
+        });
         std::thread::sleep(HOLD);
-        // The LAST rect asked for, not the one read above: the pane may have moved or parked meanwhile.
-        if let Some(now) = last_rect(&id) {
-            let _ = wv.set_size(tauri::LogicalSize::new(now.2.max(1.0), now.3.max(1.0)));
-        }
+        // Always, and to the LAST rect asked for: the pane may have moved or parked meanwhile.
+        let key = id.clone();
+        on_main(&wv, move |wv| {
+            if let Some(r) = last_rect(&key) {
+                let _ = wv.set_size(tauri::LogicalSize::new(r.2.max(1.0), r.3.max(1.0)));
+            }
+        });
         std::thread::sleep(CHECK);
         if on_screen_rect(turn(&id, 0) == mine, last_rect(&id)).is_none() {
             return;
