@@ -14,7 +14,7 @@ The notice SHALL say what it means for whoever reads it: how many chats resume b
 - **THEN** the notice SHALL name the browser
 
 > Born on 30/12/2026: the notice said «Helium», at 55% of a core, while Topics took twice that and could not be named.
-> Tests: `scripts/lib/usage/heat-jobs.test.ts`, `shared/machine-heat-words.test.ts`, `native/server-metering/src/machine/heat/tests.rs`, `tests/e2e/machine-heat.spec.ts`.
+> Tests: `shared/machine-heat-words.test.ts`, `native/server-metering/src/machine/heat/tests.rs`, `tests/e2e/machine-heat.spec.ts`.
 
 #### Scenario: when it goes on
 - **GIVEN** a busy Mac with chats held for it
