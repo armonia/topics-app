@@ -395,6 +395,43 @@ pub fn compute_git_status(repo_path: &str) -> Result<Option<GitStatus>, Box<dyn 
     Ok(Some(GitStatus { root, branch, ahead, behind, entries, last_commit }))
 }
 
+/// For each path, how many of its last components to take off to reach what git ignores
+/// whole: the path itself (0) or a folder above it with nothing tracked inside. `None`:
+/// the status of the repository may tell something about it.
+pub fn ignored_by_git(repo_path: &str, paths: &[&Path]) -> Result<Vec<Option<usize>>, Box<dyn std::error::Error + Send + Sync>> {
+    let repo = gix::discover(repo_path)?;
+    let worktree = repo.worktree().ok_or("repository has no working tree")?;
+    let root = std::fs::canonicalize(worktree.base())?;
+    let asked_root = std::fs::canonicalize(repo_path)?;
+    let index = worktree.index()?;
+    let mut excludes = worktree.excludes(None)?;
+    let mut look = |path: &Path| -> Option<usize> {
+        // Named from the real folder, or from the one the caller knows.
+        let real = path.strip_prefix(repo_path).map_or_else(|_| path.to_path_buf(), |below| asked_root.join(below));
+        let below = real.strip_prefix(&root).ok()?;
+        let count = below.components().count();
+        let mut at = std::path::PathBuf::new();
+        for (i, part) in below.components().enumerate() {
+            at.push(part);
+            let folder = i + 1 < count || std::fs::symlink_metadata(&real).is_ok_and(|m| m.is_dir());
+            let mode = if folder { gix::index::entry::Mode::DIR } else { gix::index::entry::Mode::FILE };
+            if !excludes.at_path(&at, Some(mode)).ok()?.is_excluded() {
+                continue;
+            }
+            let mut name = at.to_str()?.replace('\\', "/");
+            let tracked = index.entry_by_path(name.as_str().into()).is_some() || {
+                name.push('/');
+                index.prefixed_entries(name.as_str().into()).is_some_and(|found| !found.is_empty())
+            };
+            if !tracked {
+                return Some(count - i - 1);
+            }
+        }
+        None
+    };
+    Ok(paths.iter().map(|path| look(path)).collect())
+}
+
 fn path_string(path: &gix::bstr::BStr) -> String {
     path.to_string()
 }

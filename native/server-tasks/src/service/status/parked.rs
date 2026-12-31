@@ -10,7 +10,7 @@ use crate::service::core::*;
 use crate::service::{comments, mapping};
 
 /// `PARKED_CHILDREN_CANDIDATES_SQL` of `server/lib/task-timer-reads.ts`.
-const CANDIDATES_SQL: &str = "SELECT p.id, p.project_id FROM tasks p WHERE p.archived = 0 AND p.status IN ('backlog', 'todo') \
+pub(super) const CANDIDATES_SQL: &str = "SELECT p.id, p.project_id FROM tasks p WHERE p.archived = 0 AND p.status IN ('backlog', 'todo') \
      AND NOT (p.status = 'todo' AND p.dispatch_attempts = 0) \
      AND NOT (p.status = 'backlog' AND p.dispatch_attempts = 0 AND p.in_progress_at IS NULL \
      AND (p.delivered_by IS NULL OR COALESCE(p.delivered_reason, '') = 'parked_children') \
