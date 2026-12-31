@@ -58,7 +58,7 @@ function record(scroller: Locator, ms: number): Promise<{ samples: Sample[]; anc
         }
       }
       const a = anchorIdx === null ? null : el.querySelector<HTMLElement>(`[data-index="${anchorIdx}"]`);
-      out.push({ calls: document.querySelector('[data-testid="turn-multiplier"]')?.getAttribute("data-calls") ?? null, t: Math.round(performance.now() - t0), top: el.scrollTop, h: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth, bottom: el.scrollHeight - el.scrollTop - el.clientHeight, anchor: a ? a.getBoundingClientRect().top : null });
+      out.push({ calls: document.querySelector('[data-testid="turn-figures"]')?.getAttribute("data-calls") ?? null, t: Math.round(performance.now() - t0), top: el.scrollTop, h: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth, bottom: el.scrollHeight - el.scrollTop - el.clientHeight, anchor: a ? a.getBoundingClientRect().top : null });
       if (performance.now() - t0 < duration) requestAnimationFrame(tick); else done({ samples: out, anchorIndex: anchorIdx });
     };
     requestAnimationFrame(tick);
@@ -121,7 +121,8 @@ async function openScene(page: Page, request: APIRequestContext, chatPage: { mes
   await expect(page.getByTestId("chat-work-plan")).toHaveText("5 di 7", { timeout: 15_000 });
   await chatPage.sendMessage("scene 60 every 500");
   await expect(page.getByTestId("tool-call-row-toolu_silent").getByTestId("shell-silent-status")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("turn-usage").first()).toBeVisible({ timeout: 15_000 });
+  // In a narrow chat the figures give way to the words: there, but not drawn.
+  await expect(page.getByTestId("turn-usage").first()).toBeAttached({ timeout: 15_000 });
   return topic;
 }
 
