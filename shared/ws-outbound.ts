@@ -725,6 +725,12 @@ const messageMediaSchema = z.looseObject({
   media: z.unknown(),
 });
 
+const messageUnheldSchema = z.looseObject({
+  type: z.literal('message:unheld'),
+  sessionKey: z.string(),
+  messageId: z.string(),
+});
+
 // ---- Misc / domain-specific outbound --------------------------------------
 
 const browserNavigateSchema = z.looseObject({
@@ -1625,6 +1631,7 @@ const OUTBOUND_SCHEMAS = {
   'message': messageLegacySchema,
   'message:new': messageNewSchema,
   'message:media': messageMediaSchema,
+  'message:unheld': messageUnheldSchema,
   // Misc domain
   'browser:navigate': browserNavigateSchema,
   'browser:force-open': browserForceOpenSchema,
@@ -1769,6 +1776,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'message': 'topic',
   'message:media': 'topic',
   'message:new': 'global',
+  'message:unheld': 'global',
   'notice:test': 'global',
   'open-project': 'global',
   'open-tab': 'global',
