@@ -36,6 +36,7 @@ export function useLoadSampler(): SystemLoad {
     serverCpu: fleet?.cpuPercent ?? null,
     scriptsMB: fleet?.scriptsMB ?? 0,
     scriptsProcessCount: fleet?.scriptsProcessCount ?? 0,
+    scriptsCpu: fleet?.scriptsCpuPercent ?? 0,
     sampleKey: status?.timestamp,
   });
 

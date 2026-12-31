@@ -29,6 +29,7 @@ mod reap;
 mod routed_answer;
 mod router;
 mod delivery;
+mod feed;
 mod routes;
 mod settings;
 mod shared;

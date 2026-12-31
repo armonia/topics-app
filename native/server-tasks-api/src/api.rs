@@ -68,11 +68,12 @@ pub struct TasksApi {
     pub(crate) deliveries: Arc<crate::delivery::Deliveries>,
     pub(crate) ports: Arc<dyn Ports>,
     pub(crate) publish_cache: Arc<Mutex<Option<PublishCache>>>,
+    pub(crate) feed_walk: Arc<Mutex<Option<crate::feed::FeedWalk>>>,
 }
 
 impl TasksApi {
     pub fn new(ports: Arc<dyn Ports>) -> Self {
-        Self { ports, publish_cache: Arc::default(), deliveries: Arc::default() }
+        Self { ports, publish_cache: Arc::default(), feed_walk: Arc::default(), deliveries: Arc::default() }
     }
 
     /// `None`: not a route of this crate, so whoever asked goes on (to Bun).
