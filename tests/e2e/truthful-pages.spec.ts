@@ -9,7 +9,6 @@
  *
  * @covers USAGE-38
  * @covers STATUSLINE-04
- * @covers HUBBR-12
  */
 import { expect, type Page } from "@playwright/test";
 import type { ConsumptionNode, ConsumptionTreeAnswer } from "../../shared/consumption-tree";
