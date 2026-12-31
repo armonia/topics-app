@@ -457,13 +457,15 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
         }
         // The archived row is the palest thing the picture draws: it has to be read too.
         const archived = page.getByTestId("settings-archived");
-        if (place === "sidebar" && (await archived.getAttribute("aria-checked")) === "false") await archived.click();
+        const shown = place === "sidebar" && (await archived.getAttribute("aria-checked")) === "false";
+        if (shown) await archived.click();
         const sideways = await page.getByTestId("settings-body").evaluate((body) => body.scrollWidth - body.clientWidth);
         expect.soft(sideways, `${place} ${scheme}`).toBeLessThanOrEqual(1);
         const cut = await page.getByTestId("settings-body").locator('[role="combobox"] .truncate').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
         expect.soft(cut, `${place} ${scheme}`).toEqual([]);
         if (width === 3440 && !place.startsWith("agents")) await expect(page.locator('[data-testid^="settings-section-"]')).toHaveCount(3);
         expect.soft(await axeViolations(page), `${place} ${scheme}`).toEqual([]);
+        if (shown) await archived.click();
       }
     }
   });
