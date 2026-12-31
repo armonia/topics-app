@@ -1,8 +1,8 @@
-//! `shared/usage-amount.ts` as the card ceiling writes it: in Italian, and for
-//! work nobody pays per call (a share of an account's week, or tokens). The same
-//! words as `server-dispatcher`'s `spend_cap::words`.
+//! `shared/usage-amount.ts` as a spend ceiling writes it: in Italian, and for
+//! work nobody pays per call (a share of an account's week, or tokens). The words
+//! of the dispatcher's brake and of the card ceiling.
 
-use topics_server_core::js;
+use crate::js;
 
 /// `toLocaleString("it-IT")` with `min..=max` decimals.
 fn it_number(n: f64, min: usize, max: usize) -> String {

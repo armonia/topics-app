@@ -56,6 +56,7 @@
         "bench/server-memory-load.ts!", // run by hand: bun bench/server-memory-load.ts build|run
         "scripts/visual-expected.ts!", // run by the visual workflow: bun run scripts/visual-expected.ts <changed.txt> <expected.txt>
         "scripts/landing-path-report.ts!", // run by hand: bun run scripts/landing-path-report.ts [--days 7]
+        "scripts/measure-file-tree.ts!", // run by hand, to time the file tree in JS and in Rust
         "scripts/check-text-drafts.ts!", // run by gates: bun run check:text-drafts [entry.tsx]
         "scripts/transcript-dump.ts!", // run by hand: bun run scripts/transcript-dump.ts <provider> <file>
         "scripts/topics-trash.ts!", // run by hand on a node with no Trash: bun run scripts/topics-trash.ts list | restore <id>

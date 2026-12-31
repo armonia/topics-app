@@ -1,7 +1,7 @@
 import { resolve } from "path";
 import { loadNativeModule } from "../server/lib/native-addon";
 import { walkFileTreeJs } from "../server/lib/file-tree";
-import { percentile } from "./percentile";
+import { percentile } from "../native/percentile";
 
 const RUNS = 20;
 const DEPTHS = [3, 6];
