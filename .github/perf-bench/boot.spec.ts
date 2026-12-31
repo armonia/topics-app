@@ -45,10 +45,28 @@ for (let i = 0; i < 5; i++) {
         api: group((r) => r.name.includes("/api/")),
       };
     });
+    // Where the main thread's time goes (CDP, Chromium only).
+    const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : null;
+    await cdp?.send("Performance.enable");
     const t0 = Date.now();
     await goToApp(page);
     const coldWall = Date.now() - t0;
     const cold = await read();
+    if (cdp) {
+      const { metrics } = await cdp.send("Performance.getMetrics");
+      const ms = (name: string) => Math.round((metrics.find((m) => m.name === name)?.value ?? 0) * 1000);
+      Object.assign(cold, {
+        cpu: { task: ms("TaskDuration"), script: ms("ScriptDuration"), layout: ms("LayoutDuration"), style: ms("RecalcStyleDuration") },
+      });
+    }
+    if (i === 0) {
+      const list = await page.evaluate(() =>
+        (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).map(
+          (r) => `${Math.round(r.startTime)}-${Math.round(r.responseEnd)} ${Math.round(r.decodedBodySize / 1024)}kB ${r.name.replace(location.origin, "")}`,
+        ),
+      );
+      console.log(`RESOURCES ${browserName}\n${list.join("\n")}`);
+    }
     // Same context, HTTP cache warm: what somebody who already used the app pays.
     await page.reload();
     await page.locator('[aria-label="Topics sidebar"]').waitFor();

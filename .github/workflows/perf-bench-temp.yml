@@ -9,7 +9,7 @@ jobs:
   bench:
     name: pair ${{ matrix.pair }} (${{ matrix.order }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -56,4 +56,11 @@ jobs:
           if [ "$PAIR" = 1 ]; then
             npx playwright test $(grep -l gotoTerminalProject tests/e2e/*.spec.ts) --reporter=list || rc=1
           fi
+          bun run .github/perf-bench/sample.ts
+          bash .github/perf-bench/memory.sh || rc=1
           exit $rc
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.pair }}
+          path: bench/
