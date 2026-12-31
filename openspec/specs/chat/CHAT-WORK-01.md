@@ -4,7 +4,7 @@ Obiettivo, passi, agenti, comandi, attese, file cambiati e checkpoint SHALL star
 solo: un pannello a destra, accanto al testo se la CHAT è larga almeno 1.120 punti (`workLayout`,
 `client/src/lib/chatWorkLayout.ts`), sopra la destra della chat se è più stretta (un pannello dei file
 aperto, una chat divisa, un tablet): lì NON SHALL sfocare né bloccare niente, e lascia libero il campo.
-Solo sul telefono è un foglio dal basso. Conta la larghezza della chat, mai quella dello schermo. Sotto l'ultimo messaggio resta solo ciò che blocca la chat: le
+Esc lo chiude da ovunque, tranne da un campo in cui si scrive. Solo sul telefono è un foglio dal basso. Conta la larghezza della chat, mai quella dello schermo. Sotto l'ultimo messaggio resta solo ciò che blocca la chat: le
 domande.
 
 - Il pannello e il foglio SHALL aprirsi solo a mano. Un lavoro che parte o finisce NON SHALL
