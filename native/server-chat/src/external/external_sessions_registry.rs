@@ -35,6 +35,7 @@ pub fn default_providers(
                 window_ms: opts.window_ms,
                 limit: None,
                 candidate_paths: opts.candidate_paths.clone(),
+                listing_max_age: opts.listing_max_age,
             };
             Ok(scanner.scan(&scan, projects.as_ref()))
         }),

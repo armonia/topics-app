@@ -2260,21 +2260,16 @@ Both SHALL be drawn in the form of CHAT-AGENTMSG-03.
 
 ### Requirement: CHAT-LIVEBAR-01 — The status of a running turn is always in sight
 
-While a turn runs, its status line (elapsed time, tokens, speed) SHALL be on
-screen without hovering: under the turn's live row when that row is in view,
-otherwise in a dock laid over the bottom of the transcript, above the composer.
-The dock SHALL be out of the flow, so showing and hiding it moves nothing, and
-SHALL not be drawn while the turn waits on a question to the person.
+While a turn runs, what it does and for how long SHALL be on screen without
+hovering, wherever the reader is: in the panel over the composer and nowhere
+else (CHAT-WORK-02). The transcript SHALL keep, empty, the place of the row the
+finished message will have, so the end of the turn moves nothing.
 
-#### Scenario: The live row is out of view
-- **GIVEN** a running turn whose live row is not on screen (scrolled away, or the last row is not the live one)
+#### Scenario: Scrolled away from the running turn
+- **GIVEN** a running turn and a reader further up the conversation
 - **WHEN** the chat renders
-- **THEN** the status dock SHALL be drawn with the turn's timer
-
-#### Scenario: The dock hides no part of a line
-- **GIVEN** the status dock drawn while the reader has scrolled away from the live row
-- **WHEN** a line of the transcript passes behind it
-- **THEN** the dock SHALL be an opaque band across the whole chat column, so the line passes under it whole, never with its first words hidden and the rest still readable
+- **THEN** the panel over the composer SHALL say what the turn does, with its timer
+- **AND** nothing else on screen SHALL say it
 
 ### Requirement: CHAT-QUEUE-01 — La coda del turno è durevole, la drena UNA finestra sola, e uno stop non fa partire niente
 
@@ -6384,7 +6379,10 @@ quelle forme colpiscono processi altrui. La forma con le opzioni prima
 Il `bash` nativo SHALL controllare i bersagli di `kill` (builtin e `/bin/kill`,
 anche via `xargs` o `$(...)`), `pkill` e `killall` nel momento in cui il
 segnale parte, quando i pid sono noti. Un bersaglio SHALL essere ammesso solo
-se discende dalla shell del comando (senza tetto), se lo ha lasciato acceso
+se discende dalla shell del comando o dal processo che manda il segnale (senza
+tetto: uno script staccato ferma i propri figli anche quando la shell è uscita;
+non vale per la guardia che ha preso il posto della shell con `exec`, né se quel
+processo è il server o lo ospita, come `systemd --user`), se lo ha lasciato acceso
 la chat (CHAT-NTOOL-11) o se la sua cwd sta nel
 workspace (al più 20 pid così, regola spenta se il workspace è `/` o HOME).
 `command kill`, `builtin kill`, `unset -f kill` e `bash -c` figli SHALL passare
@@ -6421,6 +6419,16 @@ rifiutato.
 - **GIVEN** `sleep 300 & kill $!`
 - **WHEN** il `bash` nativo lo esegue
 - **THEN** il figlio termina e il comando riesce
+
+#### Scenario: uno script staccato ferma il proprio figlio
+- **GIVEN** uno script lanciato con `(nohup bash s.sh &)`, il cui padre è uscito, fuori dal workspace
+- **WHEN** lo script esegue `kill` sul figlio che ha acceso, e poi su un processo estraneo
+- **THEN** il figlio termina, il secondo `kill` fallisce con `refused` e l'estraneo è vivo
+
+#### Scenario: la guardia al posto della shell
+- **GIVEN** un processo estraneo
+- **WHEN** il `bash` nativo esegue `exec pkill` che lo prende
+- **THEN** fallisce e il processo è vivo
 
 #### Scenario: l'orfano di un test sparito
 - **GIVEN** un processo col padre 1 il cui script stava in una cartella `/tmp/topics-tt-*` non più esistente

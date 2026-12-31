@@ -1,11 +1,13 @@
 //! The real port: git and gh as argv calls, never a shell string.
 
+use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use async_trait::async_trait;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::Value;
+use topics_server_core::work_branch;
 
 use super::etag::{conditional_api, list_field};
 use super::fault::{pushed_non_fast_forward, PUSH_TIMEOUT_MS};
@@ -15,7 +17,6 @@ use super::js;
 use super::spawn::{argv, call, Spawn, CALL_TIMEOUT_MS};
 use crate::ports::ci::Got;
 
-pub const CI_BASE_BRANCH: &str = "main";
 /// The label `visual.yml` reads to regenerate the reference screenshots.
 pub const SCREENSHOT_LABEL: &str = "aggiorna-screenshot";
 
@@ -143,7 +144,8 @@ impl GithubPort for Gh {
         if let Some(open) = self.open_pull_request(cwd, repo, branch).await? {
             return Ok(open);
         }
-        let words = ["gh", "pr", "create", "--repo", repo, "--draft", "--base", CI_BASE_BRANCH, "--head", branch, "--title", title, "--body", body];
+        let base = work_branch::of(Path::new(cwd));
+        let words = ["gh", "pr", "create", "--repo", repo, "--draft", "--base", &base, "--head", branch, "--title", title, "--body", body];
         self.call(&words, cwd, |o| {
             let url = js::trim(o).rsplit('\n').next().unwrap_or_default();
             match NUMBER.captures(url).and_then(|m| m[1].parse().ok()).filter(|n| *n != 0) {

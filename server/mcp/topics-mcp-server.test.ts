@@ -628,6 +628,7 @@ describe("handleMessage", () => {
       "browser_verify",
       "cancel_local_wait",
       "cancel_mail_wait",
+      "cancel_pr_wait",
       "close_browser_pane",
       "close_goal",
       "comment_task",
@@ -765,6 +766,7 @@ describe("handleMessage", () => {
       "browser_verify", // writes: it reloads or navigates the page before reading it
       "cancel_local_wait",
       "cancel_mail_wait",
+      "cancel_pr_wait",
       "close_browser_pane",
       "close_goal",
       "comment_global_task",

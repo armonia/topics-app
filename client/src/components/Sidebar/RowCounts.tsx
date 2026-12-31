@@ -40,9 +40,9 @@ const morePx = (s: RowSegment) => figuresOf(s).slice(1).reduce((px, f) => px + H
 const BETWEEN = 4;
 /** Where each kind stands, from the left: the cards end the row, then the pages, then the agents, so an icon falls on one
  *  vertical down the column. */
-const PLACE = ['questions', 'sound', 'outside', 'servers', 'subagents', 'pages', 'cards'];
+const PLACE = ['questions', 'sound', 'outside', 'servers', 'subagents', 'pages', 'page-in-use', 'cards'];
 /** Who stays the longest on a tight row. The second figure of the cards leaves after those in `FIRST_OUT` and before all the others. */
-const STAYS = ['questions', 'sound', 'cards', 'subagents', 'pages', 'servers', 'outside'];
+const STAYS = ['questions', 'page-in-use', 'sound', 'cards', 'subagents', 'pages', 'servers', 'outside'];
 const FIRST_OUT = ['servers', 'outside'];
 
 /** The gap before the pills, and a hair for letters wider than the average. The sign is the row's to say (`--sign-room`); the

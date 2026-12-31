@@ -49,3 +49,8 @@ leaves, and the references rewritten.
 #### Scenario: A folder held before its archive script
 - **WHEN** a reason to keep the folder appears before the archive script starts
 - **THEN** the script SHALL NOT run
+
+#### Scenario: Origin was born again with a history of its own
+- **WHEN** a card with a previous branch starts again and the local base and origin's share no commit
+- **THEN** the resume checks, "already on main" and the merge of the base into the branch SHALL use the local base, and an origin that cannot be fetched SHALL NOT block the resume
+- **AND** with a shared history origin's base stays the judge, and a check that fails SHALL say what git said

@@ -49,8 +49,13 @@ pub trait Http: Send + Sync {
     fn send(&self, request: HttpRequest) -> Boxed<Result<HttpAnswer, String>>;
 }
 
-#[derive(Default)]
 pub struct Net(reqwest::Client);
+
+impl Default for Net {
+    fn default() -> Self {
+        Self(crate::outbound_client::client())
+    }
+}
 
 impl Http for Net {
     fn send(&self, request: HttpRequest) -> Boxed<Result<HttpAnswer, String>> {

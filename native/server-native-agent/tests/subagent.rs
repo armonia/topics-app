@@ -219,6 +219,24 @@ async fn a_turn_opened_while_the_task_is_in_line_reports_nothing() {
     assert_eq!(notices(&r).len(), 1);
 }
 
+/// A retired child resumed while every seat is taken: the caller is answered at once, so
+/// it has no reason to send the same task again.
+///
+/// @covers SUBAGENT-18
+#[tokio::test(start_paused = true)]
+async fn a_send_that_waits_its_place_is_answered_at_once() {
+    let (_d, r) = setup(Timings::default());
+    let key = spawn(&r, "queued-kid", "/w");
+    settle(10).await;
+    r.fake.finish(&key, TurnEnd::EndTurn, None, None);
+    settle(500).await;
+    lock(&r.fake.world).route = Route { mode: "line".into(), ..Route::default() };
+    let row = r.fake.store.get("queued-kid").unwrap();
+    let sent = tokio::time::timeout(Duration::from_secs(1), r.subagents.send_to_native_child(&row, "more", None)).await;
+    assert!(sent.expect("the send is answered while the task is in line").is_ok());
+    assert_eq!(lock(&r.fake.world).chat_calls, 2);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_spent_chat_starts_no_other_child() {
     let (_d, r) = setup(Timings::default());
@@ -250,10 +268,50 @@ async fn a_send_while_working_is_refused_and_a_refusal_leaves_the_child_as_it_wa
     lock(&r.fake.world).route = Route { mode: "turn".into(), ..Route::default() };
     let row = r.fake.store.get("send-kid-1").unwrap();
     let steering = json!({ "sessionKey": "topic:parent-chat", "sourceMessageId": "turn" });
-    assert_eq!(r.subagents.send_to_native_child(&row, "again", Some(&steering)).await, Ok(Sent { resumed: true }));
+    assert_eq!(r.subagents.send_to_native_child(&row, "again", Some(&steering)).await, Ok(Sent { resumed: true, queued: false }));
     // Every prompt of a child says which session wrote it (CHAT-AGENTMSG-02).
     let senders = lock(&r.fake.world).senders.clone();
     assert_eq!((&senders[0], senders.last()), (&Some(json!({ "sessionKey": "topic:parent-chat" })), Some(&Some(steering))));
+}
+
+/// A message that waits its place is answered at once (SUBAGENT-43): the caller
+/// does not read the wait as a failure and send it again.
+/// @covers SUBAGENT-43
+#[tokio::test(start_paused = true)]
+async fn a_send_over_the_machine_ceiling_is_answered_at_once_and_goes_out_once() {
+    for refused in [false, true] {
+        let (_d, r) = setup(Timings::default());
+        let key = spawn(&r, "queued-kid", "/w");
+        settle(10).await;
+        r.fake.finish(&key, TurnEnd::EndTurn, None, None);
+        settle(500).await;
+        let (place, line) = tokio::sync::oneshot::channel();
+        lock(&r.fake.world).line = Some(line);
+        let row = r.fake.store.get("queued-kid").unwrap();
+        // No place yet: the answer does not wait for one.
+        let sent = tokio::time::timeout(std::time::Duration::from_secs(45), r.subagents.send_to_native_child(&row, "more", None)).await;
+        assert_eq!(sent.expect("answered while still in line"), Ok(Sent { resumed: true, queued: true }));
+        assert_eq!(r.subagents.send_to_native_child(&row, "more", None).await.unwrap_err().0, 409);
+        assert_eq!(notices(&r).len(), 1);
+        if refused {
+            let no = topics_server_native_agent::ports::RouteResponse { status: 410, error: Some("gone".into()), stream: None };
+            assert!(place.send(Ok(Some(no))).is_ok());
+        } else {
+            let turn = lock(&r.fake.world).streams[&key].0.clone();
+            r.subagents.on_turn_start(&key, &turn, false, Some(&turn)).unwrap();
+            r.fake.engine_turn(&key, &turn, "more", 0.0);
+            let opened = topics_server_native_agent::ports::RouteResponse { status: 200, error: None, stream: None };
+            assert!(place.send(Ok(Some(opened))).is_ok());
+            let end = TurnEndInfo { end: TurnEnd::EndTurn, cause: None, detail: None, turn_id: Some(turn) };
+            r.subagents.on_turn_end(&key, &end);
+        }
+        settle(1_000).await;
+        let n = notices(&r);
+        assert_eq!(n.len(), 2, "the parent hears how the queued message ended");
+        assert_eq!(n[1]["outcome"]["status"], if refused { "failed" } else { "completed" });
+        // The spawn and the one message.
+        assert_eq!(lock(&r.fake.world).chat_calls, 2);
+    }
 }
 
 #[tokio::test(start_paused = true)]

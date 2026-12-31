@@ -334,6 +334,16 @@ impl Bridge {
         })
     }
 
+    pub(crate) async fn cancel_pr_wait(&self, args: &Value) -> Tool {
+        let id = need("cancel_pr_wait", "wait_id", args)?;
+        let res = self.call("DELETE", &self.session_path(&format!("/pr-waits/{}", js::encode(id))), None).await?;
+        Ok(if js::truthy(js::field(&res, "cancelled")) {
+            format!("Wait {id} cancelled: no wake will follow.")
+        } else {
+            format!("Wait {id} was not open any more (already completed or cancelled).")
+        })
+    }
+
     pub(crate) async fn cancel_mail_wait(&self, args: &Value) -> Tool {
         let id = need("cancel_mail_wait", "wait_id", args)?;
         let res = self.call("DELETE", &self.session_path(&format!("/mail-waits/{}", js::encode(id))), None).await?;

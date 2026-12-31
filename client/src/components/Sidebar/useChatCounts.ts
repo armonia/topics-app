@@ -6,6 +6,7 @@ import type { RowState } from '../../lib/rowState';
 import { cardsStanding } from '../../lib/boardTabCounts';
 import { sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { togglePageAudio, useAudiblePages } from '../../state/pageAudio';
+import { openUnattendedPage, useUnattendedPages, type UnattendedPage } from '../../state/unattendedPages';
 import type { RowSegment } from './RowCounts';
 import type { SubagentsToggleState } from './SubagentsToggle';
 import type { TopicCardsChipState } from './TopicCardsNest';
@@ -74,6 +75,25 @@ function useSoundSegment(topicId: string | undefined, pages: TopicPagesChipState
   };
 }
 
+/**
+ * The pages of a chat, all of them, as its parent adds them up. While an agent uses one with no window showing it
+ * the app is kept awake, so the pill says that instead: it opens that page, and it is among the last to give way (NATDEL-06).
+ */
+export function pagesSegment(tr: ReturnType<typeof useT>, pages: Pick<TopicPagesChipState, 'total' | 'open' | 'onToggle'> | undefined, inUse: readonly UnattendedPage[]): RowSegment | null {
+  const page = inUse[0];
+  if (page) {
+    return {
+      // A card's page is not among the chat's own.
+      id: 'page-in-use', icon: Globe, n: Math.max(inUse.length, pages?.total ?? 0), working: true, testId: 'pages-in-use-chip', onPress: () => { void openUnattendedPage(page); },
+      label: tr('sidebar.backgroundPages.tip', { sites: [...new Set(inUse.map((p) => p.site))].join(', ') }),
+    };
+  }
+  return pages ? {
+    id: 'pages', icon: Globe, n: pages.total, onPress: pages.onToggle, expanded: pages.open, testId: 'topic-pages-chip',
+    label: pages.total === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: pages.total }),
+  } : null;
+}
+
 /** The counts of a chat's row, in the order they would give way. */
 export function useChatCounts({ topicId, here, state, subagents, cards, pages, servers, onAsk }: {
   topicId?: string;
@@ -88,6 +108,7 @@ export function useChatCounts({ topicId, here, state, subagents, cards, pages, s
   const tr = useT();
   const asked = useQuestionSegment(here, state, onAsk);
   const sound = useSoundSegment(topicId, pages);
+  const inUse = useUnattendedPages({ topicId, taskIds: cards?.cards.map((c) => c.id) });
   const out: RowSegment[] = [sound, asked].filter((s) => s !== null);
   if (subagents && subagents.count > 0) {
     out.push({
@@ -96,12 +117,8 @@ export function useChatCounts({ topicId, here, state, subagents, cards, pages, s
     });
   }
   if (cards) out.push({ ...cardsSegment(tr, cards.cards), onPress: cards.onToggle, expanded: cards.open, testId: 'topic-cards-chip' });
-  if (pages) {
-    out.push({
-      id: 'pages', icon: Globe, n: pages.total, onPress: pages.onToggle, expanded: pages.open, testId: 'topic-pages-chip',
-      label: pages.total === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: pages.total }),
-    });
-  }
+  const paged = pagesSegment(tr, pages, inUse);
+  if (paged) out.push(paged);
   const up = serversSegment(tr, servers);
   if (up) out.push(up);
   return out;

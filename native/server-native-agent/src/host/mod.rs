@@ -179,7 +179,7 @@ impl NativeAgent {
         let detached = self.detached(Arc::new(session::Sessions(self.clone())));
         let tools = tool_deps(self.tool_ports(), self.guard_ports(), detached);
         let wiring = Wiring { access: self.access.clone(), fleet: None, tools, guards: self.guard_ports() };
-        let engine = crate::engine::Engine { host: Arc::new(engine::Host { holds: self.holds.clone() }), deps: Arc::new(wiring), client: reqwest::Client::new() };
+        let engine = crate::engine::Engine { host: Arc::new(engine::Host { holds: self.holds.clone() }), deps: Arc::new(wiring), client: crate::outbound_client::client() };
         crate::engine::request::probe_model(&engine, model, PROBE_TIMEOUT_MS).await
     }
 
@@ -217,6 +217,11 @@ impl NativeAgent {
     /// provider (`native/history-rehydrate.ts` and `native/compaction.ts`).
     pub fn handoff_source(self: &Arc<Self>) -> Arc<dyn HandoffSource> {
         Arc::new(engine::Handoff { db: self.db.clone(), host: engine::Host { holds: self.holds.clone() } })
+    }
+
+    /// The turn hosts running now, of every live provider.
+    pub fn turn_host_pids(&self) -> Vec<u32> {
+        crate::lock(&self.providers).iter().flat_map(NativeProvider::turn_host_pids).collect()
     }
 
     /// The live "topics" provider, for `/compact` and the like.

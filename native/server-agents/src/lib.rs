@@ -7,6 +7,8 @@
 //! Whatever needs Bun's memory (MCP fleet, provider registry, Claude session
 //! tracker) or calls a model is not claimed.
 
+#[path = "../../turn-host/src/outbound_client.rs"]
+mod outbound_client;
 pub mod channels;
 pub mod column;
 pub mod edit;

@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/Chat/ChatStatusPanel.tsx",
+    "widths": {
+      "375": "line-375.jpg",
+      "768": "line-768.jpg",
+      "1440": "line-1440.jpg",
+      "3440": "line-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/EffortBadge.tsx",
+    "widths": {
+      "375": "plus-375.jpg",
+      "768": "plus-768.jpg",
+      "1440": "plus-1440.jpg",
+      "3440": "plus-3440.jpg"
+    },
+    "reference": "plus-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/TurnFigures.tsx",
+    "widths": {
+      "375": "line-375.jpg",
+      "768": "line-768.jpg",
+      "1440": "line-1440.jpg",
+      "3440": "line-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  }
+]

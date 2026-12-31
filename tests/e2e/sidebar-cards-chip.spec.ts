@@ -27,6 +27,7 @@ import { goToApp } from "./helpers";
 import { videoAt } from "./video-evidence";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { MOTION } from "../../client/src/lib/motion";
 
 hermetic(test);
 const VIEWPORT = { width: 1440, height: 900 };
@@ -49,7 +50,10 @@ async function shot(page: Page, name: string) {
 
 const row = (page: Page, name: string) => page.getByRole("treeitem", { name, exact: true });
 
-interface Frame { radius: string; height: number }
+interface Frame { radius: string; height: number; at: number }
+
+/** Two frames further apart than this are not one after the other: the machine drew none in between, and the fold went on. */
+const NEXT_FRAME_MS = 40;
 
 /**
  * Presses the row's chevron and reads, once per frame for half a second, the
@@ -59,8 +63,8 @@ interface Frame { radius: string; height: number }
 async function toggleAndSample(parentRow: Locator): Promise<Frame[]> {
   return parentRow.evaluate(async (el) => {
     const group = el.parentElement!;
-    const frames: { radius: string; height: number }[] = [];
-    const read = () => frames.push({ radius: getComputedStyle(el).borderRadius, height: group.getBoundingClientRect().height });
+    const frames: { radius: string; height: number; at: number }[] = [];
+    const read = () => frames.push({ radius: getComputedStyle(el).borderRadius, height: group.getBoundingClientRect().height, at: performance.now() });
     read();
     (el.querySelector('[data-testid="subagents-accordion"]') as HTMLElement).click();
     const end = performance.now() + 500;
@@ -79,10 +83,15 @@ function expectSmooth(frames: Frame[], label: string) {
   const span = Math.abs(last - first);
   expect(span, `${label}: the group changes height`).toBeGreaterThan(40);
   const between = new Set(frames.map((f) => Math.round(f.height)).filter((h) => h > Math.min(first, last) + 1 && h < Math.max(first, last) - 1));
-  expect(between.size, `${label}: frames between the two heights ${JSON.stringify(frames.map((f) => Math.round(f.height)))}`).toBeGreaterThanOrEqual(3);
+  const drawn = JSON.stringify(frames.map((f) => [Math.round(f.at - frames[0].at), Math.round(f.height)]));
+  // At a normal pace the fold is some fourteen frames and three must be on the way; a machine that draws few owes fewer, never none.
+  const during = frames.filter((f) => f.at - frames[0].at <= MOTION.base).length;
+  expect(between.size, `${label}: frames between the two heights ${drawn}`).toBeGreaterThanOrEqual(Math.min(3, Math.max(1, Math.floor(during / 3))));
   let biggest = 0;
-  for (let i = 1; i < frames.length; i++) biggest = Math.max(biggest, Math.abs(frames[i].height - frames[i - 1].height));
-  expect(biggest, `${label}: no frame jumps more than half the way`).toBeLessThan(span / 2);
+  for (let i = 1; i < frames.length; i++) {
+    if (frames[i].at - frames[i - 1].at <= NEXT_FRAME_MS) biggest = Math.max(biggest, Math.abs(frames[i].height - frames[i - 1].height));
+  }
+  expect(biggest, `${label}: no frame jumps more than half the way ${drawn}`).toBeLessThan(span / 2);
   // The direction never turns back.
   const sign = Math.sign(last - first);
   for (let i = 1; i < frames.length; i++) expect(sign * (frames[i].height - frames[i - 1].height), `${label}: monotonic`).toBeGreaterThanOrEqual(-0.5);
@@ -136,7 +145,8 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
       const cs = getComputedStyle(el);
       return { h: el.getBoundingClientRect().height, radius: cs.borderRadius, font: cs.fontSize, bg: cs.backgroundColor, capsule: el.parentElement!.getAttribute("data-testid") };
     });
-    expect(await shape(agentsChip)).toEqual(await shape(cardsChip));
+    // Read again when they differ: the row may turn from unread to read between the two.
+    await expect(async () => expect(await shape(agentsChip)).toEqual(await shape(cardsChip))).toPass({ timeout: 5_000 });
     expect((await shape(cardsChip)).capsule).toBe("row-counts");
     await expect(cardsChip).toHaveAttribute("data-urgent", "true");
     // Both in the chat's row, on the line of its name, right of it.

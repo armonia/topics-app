@@ -15,7 +15,7 @@ import { handleMessage } from "../mcp/topics-mcp-server";
 import type { AppContext } from "../types";
 import { normalizeViewSpec, type ViewSpec } from "../../shared/views";
 import { doorToDoorTimeline, trainsTable } from "../../tests/e2e/fixtures/trip-views";
-import { staysCompare } from "../../tests/e2e/fixtures/sitges-compare";
+import { staysCompare } from "../../tests/e2e/fixtures/sample-compare";
 import { MCP_APP_MIME, VIEW_APP_URI, VIEW_META_KEY, documentOf, renderViewFragment } from "./view-html";
 
 const dir = mkdtempSync(join(tmpdir(), "views-mcp-"));
@@ -41,7 +41,7 @@ const ctx = {
   STATE_DIR: dir,
   json: (data: unknown, status = 200) => Response.json(data, { status }),
   matchRoute,
-  getTopicBySessionKey: () => ({ id: "64095902" }),
+  getTopicBySessionKey: () => ({ id: "11111111" }),
   isPathAllowed: (p: string) => p === photo,
 } as unknown as AppContext;
 const router = createViewsRouter(ctx, { dir: join(dir, "views") });
@@ -55,7 +55,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 }) as typeof fetch;
 afterAll(() => { globalThis.fetch = realFetch; });
 
-const args = { baseUrl: "https://127.0.0.1:3333", sessionKey: "topic:64095902" } as Parameters<typeof handleMessage>[1];
+const args = { baseUrl: "https://127.0.0.1:3333", sessionKey: "topic:11111111" } as Parameters<typeof handleMessage>[1];
 let seq = 0;
 const rpc = async (method: string, params?: unknown) => {
   const r = await handleMessage({ jsonrpc: "2.0", id: ++seq, method, params } as Parameters<typeof handleMessage>[0], args);
@@ -80,7 +80,7 @@ describe("show_view over MCP", () => {
     expect(result.structuredContent).toMatchObject({ view: "table" });
     const drawn = result._meta[VIEW_META_KEY] as { id: string; html: string };
     expect(drawn.id).toBe(result.structuredContent.id);
-    expect(drawn.html).toContain("Huesca → Barcelona Sants");
+    expect(drawn.html).toContain("Borgofinto → Portoprova Centrale");
     // Markup for the generic app to inject, not a second document inside its <main>.
     expect(drawn.html.startsWith('<div class="view"')).toBe(true);
     // The markup stays out of what the model reads.
@@ -104,7 +104,7 @@ describe("show_view over MCP", () => {
 
     const one = (await rpc("resources/read", { uri: `${VIEW_APP_URI}/${id}` })).result!.contents[0];
     expect(one.mimeType).toBe(MCP_APP_MIME);
-    expect(one.text).toContain("Volo easyJet U24212 dal T2");
+    expect(one.text).toContain("Volo VoloFinto XX 5678 dal T2");
     expect(one.text).toContain('href="https://127.0.0.1:3333/v/' + id + '"');
 
     expect((await rpc("resources/read", { uri: `${VIEW_APP_URI}/../../etc` })).error!.code).toBe(-32002);

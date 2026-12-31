@@ -2,7 +2,7 @@
  * Generative views: the agent sends DATA, Topics draws it.
  *
  * Why it exists. To show a comparison (three stays with photos, prices and
- * walking times, topic:64095902) an agent used to hand-write an HTML page under
+ * walking times, topic:11111111) an agent used to hand-write an HTML page under
  * `~/.topics/media/<something>/index.html` and open it in the browser pane: a
  * different design every time, invented CSS, no dark theme, no phone layout.
  * Here the contract is inverted: the agent calls `show_view` with typed data,

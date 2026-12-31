@@ -171,11 +171,14 @@ struct Inner {
     root: PathBuf,
     runs: Mutex<Vec<Arc<cp::FreezableRun>>>,
     stale_checks: checks_api::StaleChecksNoter,
+    photos: preview_api::PreviewBrowser<webkit::WebKit>,
 }
 
 impl ReviewHost {
     fn new(app: &Arc<App>) -> Self {
-        Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default(), stale_checks: Default::default() }))
+        let engine = webkit::WebKit::new(app.root.clone(), super::capacity::peaks::app_data_dir(app));
+        let photos = preview_api::PreviewBrowser::new(engine, Default::default());
+        Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default(), stale_checks: Default::default(), photos }))
     }
 
     fn find<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
@@ -612,7 +615,7 @@ impl cp::BounceDesk for ReviewHost {
 
 fn sweep_task(db: &Connection, id: &str) -> rusqlite::Result<Option<cp::SweepTask>> {
     db.query_row(
-        "SELECT id, project_id, delivery_commit, delivery_branch, human_ask, checks_state, checks_commit, created_at, land_intent FROM tasks WHERE id = ?1",
+        "SELECT id, project_id, delivery_commit, delivery_branch, human_ask, checks_state, checks_commit, created_at, land_intent, claude_task_id FROM tasks WHERE id = ?1",
         [id],
         |r| {
             Ok(cp::SweepTask {
@@ -625,6 +628,7 @@ fn sweep_task(db: &Connection, id: &str) -> rusqlite::Result<Option<cp::SweepTas
                 checks_commit: r.get(6)?,
                 created_at: r.get(7)?,
                 land_intent: r.get(8)?,
+                claude_task_id: r.get(9)?,
             })
         },
     )
@@ -675,14 +679,6 @@ impl cp::ReviewDesk for ReviewHost {
             host.phase()?.after_delivery(&project, &task).await
         })
     }
-    fn bounce_with_reason(&self, project_id: &str, task_id: &str, why: &str, no_outcome: bool) -> Result<bool, String> {
-        let phase = self.phase()?;
-        let how = if no_outcome { ci_api::BounceAs::NoOutcome } else { ci_api::BounceAs::Red };
-        let (project, task, why) = (project_id.to_string(), task_id.to_string(), why.to_string());
-        let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
-        let bounce = move || runtime.block_on(phase.bounce_with_reason(&project, &task, &why, how));
-        topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(bounce).join())).map_err(|_| "the bounce stopped".to_string())
-    }
     /// `None`: there is no repository to ask, or `gh` did not say.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> cp::BoxFuture<Option<String>> {
         let (host, task_id, branch) = (self.clone(), task_id.to_string(), branch.to_string());
@@ -702,8 +698,10 @@ impl cp::ReviewDesk for ReviewHost {
             .flatten()
         })
     }
-    fn reviewer_covers(&self, project_id: &str) -> bool {
-        cp::BounceDesk::reviewer_covers(self, project_id).is_ok_and(|covers| !covers.is_empty())
+    fn declares_bar(&self, project_id: &str) -> bool {
+        let project = project_id.to_string();
+        let Ok(board) = self.board() else { return false };
+        board.read(|svc| svc.get_board_settings(&project)).is_ok_and(|s| s["reviewChecks"].as_array().is_some_and(|c| !c.is_empty()))
     }
     /// False without a repository or an answer: nothing is taken for green.
     fn github_ci_green(&self, task: &cp::SweepTask) -> cp::BoxFuture<bool> {
@@ -766,6 +764,10 @@ impl cp::ReviewDesk for ReviewHost {
         self.0.ctx.events.publish(updated_frame(&asked));
         Ok(())
     }
+    fn add_note(&self, task_id: &str, content: &str) -> Result<(), String> {
+        let args = AddCommentArgs { task_id: task_id.into(), author: "system".into(), content: content.into(), kind: Some("service".into()), once: Some(true), ..Default::default() };
+        self.change(move |svc| svc.add_comment(&args).map(drop))
+    }
     fn task(&self, task_id: &str) -> Option<cp::SweepTask> {
         self.read_now(|db| sweep_task(db, task_id)).unwrap_or_else(|e| {
             eprintln!("[review] card {task_id} unreadable: {e}");
@@ -816,6 +818,7 @@ mod reconciler_doors;
 pub(crate) mod reconciler_reviews;
 pub(crate) mod reviewer_tools;
 mod rounds;
+mod webkit;
 pub(crate) use rounds::bounces_of;
 
 impl ci::Contract for ReviewHost {
@@ -1400,8 +1403,8 @@ impl ev::ProofTools for ReviewHost {
     async fn diff_names(&self, cwd: &Path, base_ref: &str) -> Vec<String> {
         evidence_api::git_diff_names(cwd, base_ref, "HEAD").await
     }
-    async fn screenshot(&self, _url: &str, _out: &Path, _width: u32, _quality: u8) -> ev::PortResult<bool> {
-        refuse(CAPTURE)
+    async fn screenshot(&self, url: &str, out: &Path, width: u32, quality: u8) -> ev::PortResult<bool> {
+        Ok(self.0.photos.screenshot(url, &out.to_string_lossy(), width, preview_api::ShotFormat::Jpeg(quality)).await)
     }
     async fn run_git(&self, cwd: &Path, args: &[String], timeout_ms: u64, identity: bool) -> ev::GitOutcome {
         let (cwd, args) = (cwd.to_path_buf(), args.to_vec());
@@ -1425,7 +1428,8 @@ impl ev::DeliveryFiles for ReviewHost {
         let (task_id, commit) = (task_id.to_string(), commit.to_string());
         self.desk(move |desk| {
             let repo = desk.delivery_ref(&task_id)?.repo_path;
-            landing_files(Git::land(desk.runner().as_ref()), &repo, &commit, "main")
+            let base = topics_server_core::work_branch::of(std::path::Path::new(&repo));
+            landing_files(Git::land(desk.runner().as_ref()), &repo, &commit, &base)
         })
         .await
     }
@@ -1463,7 +1467,6 @@ impl ev::AdmissionReadings for ReviewHost {
 
 // ---- ports::preview ----
 
-const CAPTURE: &str = "server-browser: no headless WebKit capture engine";
 const LSOF: [&str; 2] = ["lsof", "/usr/sbin/lsof"];
 const PAGE_CAP: usize = 200_000;
 
@@ -1609,7 +1612,8 @@ impl pv::PreviewHost for ReviewHost {
         Ok(self.read(move |db| topic_worktree(db, &id)).await?)
     }
     async fn touches_interface(&self, wt: &preview_api::PreviewWorktree) -> pv::HostResult<bool> {
-        Ok(preview_api::worktree_touches_interface(self, &wt.abs_path, "main").await)
+        let base = topics_server_core::work_branch::of(std::path::Path::new(&wt.abs_path));
+        Ok(preview_api::worktree_touches_interface(self, &wt.abs_path, &base).await)
     }
     fn resolve_command(&self, _source_id: &str, wt: &preview_api::PreviewWorktree) -> pv::HostResult<Option<preview_api::PreviewCommand>> {
         Ok(preview_api::resolve_preview_command(&wt.abs_path, &|name| std::env::var(name).ok(), self))
@@ -1747,18 +1751,20 @@ impl pv::PreviewHost for ReviewHost {
     fn ensure_media_dir(&self) -> pv::HostResult<()> {
         std::fs::create_dir_all(media_dir(&self.0.ctx)).map_err(|e| pv::HostError(e.to_string()))
     }
-    async fn screenshot(&self, _url: &str, _out_path: &str, _width: u32) -> pv::HostResult<bool> {
-        host_refuse(CAPTURE)
+    async fn screenshot(&self, url: &str, out_path: &str, width: u32) -> pv::HostResult<bool> {
+        Ok(self.0.photos.screenshot(url, out_path, width, preview_api::ShotFormat::Png).await)
     }
     fn screenshot_failure(&self) -> Option<String> {
-        Some(not_wired(CAPTURE))
+        self.0.photos.last_failure()
     }
-    /// True: a picture nobody can inspect is not shown as evidence.
-    fn blank_shot(&self, _path: &str) -> pv::HostResult<bool> {
-        Ok(true)
+    /// `blankShot`: a raster below 0.01 bytes per pixel shows nothing. A file that cannot be read is not judged.
+    fn blank_shot(&self, path: &str) -> pv::HostResult<bool> {
+        let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        let shape = topics_server_native_agent::tools::shape::shape_of_file(Path::new(path));
+        Ok(shape.is_some_and(|s| !s.vector && bytes > 0 && (bytes as f64) < 0.01 * s.width * s.height))
     }
-    async fn empty_app_shell(&self, _url: &str) -> bool {
-        false
+    async fn empty_app_shell(&self, url: &str) -> bool {
+        self.0.photos.empty_app_shell(url).await
     }
 
     async fn current_output_url(&self, task_id: &str) -> pv::HostResult<Option<String>> {
@@ -1830,11 +1836,13 @@ impl pv::PreviewHost for ReviewHost {
         evidence_api::holds_own_evidence(self, current, explain, evidence_api::preview_file_exists)
     }
     async fn needs_visual_proof(&self, task_id: &str, wt: &preview_api::PreviewWorktree) -> pv::HostResult<bool> {
-        let base = evidence_api::proof_base_ref(self.card_text(task_id, "base_branch").await?.as_deref());
+        let own = self.card_text(task_id, "base_branch").await?.filter(|b| !b.is_empty()).unwrap_or_else(|| topics_server_core::work_branch::of(Path::new(&wt.abs_path)));
+        let base = evidence_api::proof_base_ref(Some(&own));
         Ok(evidence_api::has_touched_ui_files(self, Path::new(&wt.abs_path), &base).await?)
     }
     async fn write_visual_proof(&self, request: preview_api::VisualProofRequest<'_>) -> pv::HostResult<Option<String>> {
-        let base_ref = evidence_api::proof_base_ref(self.card_text(request.task_id, "base_branch").await?.as_deref());
+        let own = self.card_text(request.task_id, "base_branch").await?.filter(|b| !b.is_empty()).unwrap_or_else(|| topics_server_core::work_branch::of(Path::new(&request.wt.abs_path)));
+        let base_ref = evidence_api::proof_base_ref(Some(&own));
         let proof = evidence_api::ProofRequest {
             cwd: PathBuf::from(&request.wt.abs_path),
             base_ref,
@@ -1898,53 +1906,6 @@ impl pv::TopicCommands for ReviewHost {
             Some(commands) => drop(commands.stop_topic_command_processes(topic_id)),
             None => eprintln!("[review] commands of {topic_id} not stopped: {}", not_wired("server-fleet::api::commands::Commands")),
         }
-    }
-}
-
-/// No WebKit driver: every way to a browser ends in the same refusal.
-pub(crate) enum NoBrowser {}
-
-impl pv::CaptureEngine for ReviewHost {
-    type Browser = NoBrowser;
-    async fn load(&self) -> pv::HostResult<()> {
-        host_refuse(CAPTURE)
-    }
-    async fn launch(&self) -> pv::HostResult<NoBrowser> {
-        host_refuse(CAPTURE)
-    }
-    async fn install(&self) -> pv::HostResult<i32> {
-        host_refuse(CAPTURE)
-    }
-}
-
-impl pv::CaptureBrowser for NoBrowser {
-    type Page = NoBrowser;
-    fn is_connected(&self) -> bool {
-        match *self {}
-    }
-    async fn new_context(&self, _width: u32, _height: u32) -> pv::HostResult<NoBrowser> {
-        match *self {}
-    }
-    async fn close(&self) -> pv::HostResult<()> {
-        match *self {}
-    }
-}
-
-impl pv::CapturePage for NoBrowser {
-    async fn open_page(&self) -> pv::HostResult<()> {
-        match *self {}
-    }
-    async fn goto(&self, _url: &str, _timeout_ms: u64) -> pv::HostResult<()> {
-        match *self {}
-    }
-    async fn screenshot(&self, _path: &str, _jpeg_quality: Option<u8>) -> pv::HostResult<()> {
-        match *self {}
-    }
-    async fn inner_text(&self) -> pv::HostResult<String> {
-        match *self {}
-    }
-    async fn close(&self) -> pv::HostResult<()> {
-        match *self {}
     }
 }
 

@@ -16,6 +16,8 @@ import { createTaskService, type TaskService } from "../services/tasks";
 import { freshDb } from "./tasks-test-support";
 import type { Task } from "../services/tasks";
 
+const DECLARED = { getBoardSettings: () => ({ reviewChecks: [{ name: "gates", cmd: "true" }] }) };
+
 const BASE = {
   id: "card-1", projectId: "p", deliveryCommit: "abc1234", deliveryBranch: "topics/x",
   checksCommit: null, humanAsk: null, landIntent: null,
@@ -29,7 +31,7 @@ function memoryStore() {
 function sweep(over: { nodeMeasures?: string[]; maxConcurrent?: number; runChecksGate?: Parameters<typeof createReviewSweep>[0]["runChecksGate"] } = {}) {
   const nodeMeasures = over.nodeMeasures ?? [];
   const { unmeasuredInReview, remeasureInReview, hasFreeSlot, isMeasuring } = createReviewSweep({
-    svc: { update: () => BASE, get: () => undefined } as unknown as Parameters<typeof createReviewSweep>[0]["svc"],
+    svc: { ...DECLARED, update: () => BASE, get: () => undefined } as unknown as Parameters<typeof createReviewSweep>[0]["svc"],
     broadcastToAll: () => undefined,
     // no worktree of its own: a node delivery, unless the test overrides it
     runChecksGate: over.runChecksGate ?? (async () => null),
@@ -37,7 +39,6 @@ function sweep(over: { nodeMeasures?: string[]; maxConcurrent?: number; runCheck
     nodeMeter: { measure: async (taskId: string) => { nodeMeasures.push(taskId); } },
     bounceRed: async () => false,
     afterDelivery: async () => undefined,
-    bounceWithReason: () => true,
     returnConflict: async () => true,
     maxConcurrent: over.maxConcurrent,
     remeasureStore: memoryStore(),
@@ -156,7 +157,7 @@ describe("a node measure in flight does not block a local card from the real swe
       releaseLocal = () => resolve(null);
     });
     const reviewSweep = createReviewSweep({
-      svc: { update: () => BASE, get: () => undefined } as unknown as Parameters<typeof createReviewSweep>[0]["svc"],
+      svc: { ...DECLARED, update: () => BASE, get: () => undefined } as unknown as Parameters<typeof createReviewSweep>[0]["svc"],
       broadcastToAll: () => undefined,
       // the node card's leg reports "no worktree" straight away; the local card's leg is the one left stuck
       runChecksGate: async (taskId: string) => (taskId === "card-node" ? null : (localStuck as never)),
@@ -164,8 +165,7 @@ describe("a node measure in flight does not block a local card from the real swe
       nodeMeter: { measure: () => nodeInFlight },
       bounceRed: async () => false,
       afterDelivery: async () => undefined,
-      bounceWithReason: () => true,
-      returnConflict: async () => true,
+        returnConflict: async () => true,
       maxConcurrent: 1,
       remeasureStore: memoryStore(),
     });
@@ -238,15 +238,14 @@ describe("remeasure count survives a restart", () => {
     const records = new Map<string, { commit: string; at: number; tries: number }>();
     const remeasureStore = { get: (id: string) => records.get(id), set: (id: string, rec: { commit: string; at: number; tries: number }) => { records.set(id, rec); } };
     const build = () => createReviewSweep({
-      svc: { update: () => BASE, get: () => undefined } as unknown as Parameters<typeof createReviewSweep>[0]["svc"],
+      svc: { ...DECLARED, update: () => BASE, get: () => undefined } as unknown as Parameters<typeof createReviewSweep>[0]["svc"],
       broadcastToAll: () => undefined,
       runChecksGate: async () => null,
       capturaConsegna: async () => false,
       nodeMeter: { measure: async () => undefined },
       bounceRed: async () => false,
       afterDelivery: async () => undefined,
-      bounceWithReason: () => true,
-      returnConflict: async () => true,
+        returnConflict: async () => true,
       remeasureStore,
     });
     const logs: string[] = [];
@@ -271,7 +270,7 @@ describe("remeasure count survives a restart", () => {
  */
 describe("an interrupted measure never consumes a try", () => {
   let db: Database; let svc: TaskService;
-  beforeEach(() => { db = freshDb(); svc = createTaskService(db); });
+  beforeEach(() => { db = freshDb(); svc = createTaskService(db); svc.updateBoardSettings("p1", DECLARED.getBoardSettings()); });
 
   function reviewCard(): Task {
     const t = svc.create({ projectId: "p1", text: "card" });
@@ -293,8 +292,7 @@ describe("an interrupted measure never consumes a try", () => {
       nodeMeter: { measure: async () => undefined },
       bounceRed: async () => false,
       afterDelivery: async () => undefined,
-      bounceWithReason: () => true,
-      returnConflict: async () => true,
+        returnConflict: async () => true,
       remeasureStore,
     });
     for (let round = 0; round < 3; round++) {
@@ -317,7 +315,7 @@ describe("an interrupted measure never consumes a try", () => {
  */
 describe("an interrupted measure still pauses the next attempt", () => {
   let db: Database; let svc: TaskService;
-  beforeEach(() => { db = freshDb(); svc = createTaskService(db); });
+  beforeEach(() => { db = freshDb(); svc = createTaskService(db); svc.updateBoardSettings("p1", DECLARED.getBoardSettings()); });
 
   function reviewCard(): Task {
     const t = svc.create({ projectId: "p1", text: "card" });
@@ -338,8 +336,7 @@ describe("an interrupted measure still pauses the next attempt", () => {
       nodeMeter: { measure: async () => undefined },
       bounceRed: async () => false,
       afterDelivery: async () => undefined,
-      bounceWithReason: () => true,
-      returnConflict: async () => true,
+        returnConflict: async () => true,
       remeasureStore: sqliteRemeasureStore(db),
     });
     await remeasureInReview(svc.get(card.id)!.task);
@@ -354,7 +351,7 @@ describe("an interrupted measure still pauses the next attempt", () => {
  */
 describe("the three-try cap still holds across paced, real measures", () => {
   let db: Database; let svc: TaskService;
-  beforeEach(() => { db = freshDb(); svc = createTaskService(db); });
+  beforeEach(() => { db = freshDb(); svc = createTaskService(db); svc.updateBoardSettings("p1", DECLARED.getBoardSettings()); });
 
   function reviewCard(): Task {
     const t = svc.create({ projectId: "p1", text: "card" });
@@ -364,7 +361,7 @@ describe("the three-try cap still holds across paced, real measures", () => {
     return svc.get(t.id)!.task;
   }
 
-  test("three measures 30 minutes apart with no outcome of their own reach human_ask on the fourth, when no agent can take the card", async () => {
+  test("three measures 30 minutes apart with no outcome leave one note on the fourth round, and the card stays in review", async () => {
     const card = reviewCard();
     const broadcasts: unknown[] = [];
     const originalNow = Date.now;
@@ -379,17 +376,18 @@ describe("the three-try cap still holds across paced, real measures", () => {
         nodeMeter: { measure: async () => undefined },
         bounceRed: async () => false,
         afterDelivery: async () => undefined,
-        bounceWithReason: () => false,
         returnConflict: async () => true,
         remeasureStore: sqliteRemeasureStore(db),
       });
-      for (let round = 0; round < 4; round++) {
+      for (let round = 0; round < 6; round++) {
         await remeasureInReview(svc.get(card.id)!.task);
         now += 31 * 60_000;
       }
     } finally { Date.now = originalNow; }
     const after = svc.get(card.id)!.task;
-    expect(after.humanAsk ?? null).not.toBeNull();
+    expect(after.status).toBe("review");
+    expect(after.humanAsk ?? null).toBeNull();
+    expect(svc.get(card.id)!.comments.filter((c) => c.content.includes("non ha dato un esito"))).toHaveLength(1); // allow-italian: the board note under test
     expect(broadcasts.length).toBeGreaterThan(0);
   });
 });
@@ -410,7 +408,7 @@ describe("sqliteRemeasureStore", () => {
 /** @covers KANBAN-REVIEW-PLACE-01 */
 describe("a green CI on GitHub is read again before a person is asked", () => {
   let db: Database; let svc: TaskService;
-  beforeEach(() => { db = freshDb(); svc = createTaskService(db); });
+  beforeEach(() => { db = freshDb(); svc = createTaskService(db); svc.updateBoardSettings("p1", DECLARED.getBoardSettings()); });
 
   function exhaustedCard(remeasureStore: ReturnType<typeof sqliteRemeasureStore>): Task {
     const t = svc.create({ projectId: "p1", text: "card" });
@@ -418,14 +416,13 @@ describe("a green CI on GitHub is read again before a person is asked", () => {
     remeasureStore.set(t.id, { commit: "abc1234", at: 0, tries: 3 });
     return svc.get(t.id)!.task;
   }
-  const build = (remeasureStore: ReturnType<typeof sqliteRemeasureStore>, green: boolean, gateCalls: string[], back: (why: string) => boolean = () => false) => createReviewSweep({
+  const build = (remeasureStore: ReturnType<typeof sqliteRemeasureStore>, green: boolean, gateCalls: string[]) => createReviewSweep({
     svc, broadcastToAll: () => undefined,
     runChecksGate: async (id) => { gateCalls.push(id); return null; },
     capturaConsegna: async () => false,
     nodeMeter: { measure: async () => undefined },
     bounceRed: async () => false,
     afterDelivery: async () => undefined,
-    bounceWithReason: (_project, _id, why) => back(why),
     returnConflict: async () => true,
     remeasureStore,
     githubCiGreen: async () => green,
@@ -440,39 +437,32 @@ describe("a green CI on GitHub is read again before a person is asked", () => {
     expect(store.get(card.id)!.tries).toBe(0);
   });
 
-  test("the commit goes back to the agent once, and nobody is asked", async () => {
-    const store = sqliteRemeasureStore(db);
-    const card = exhaustedCard(store);
-    const said: string[] = [];
-    const { remeasureInReview } = build(store, false, [], (why) => { said.push(why); return true; });
-    await remeasureInReview(card);
-    await remeasureInReview(svc.get(card.id)!.task);
-    expect(said).toHaveLength(1);
-    expect(said[0]).toContain("abc1234");
-    expect(svc.get(card.id)!.task.humanAsk ?? null).toBeNull();
-  });
+  const notes = (id: string) => svc.get(id)!.comments.filter((c) => c.content.includes("non ha dato un esito")); // allow-italian: the board note under test
 
-  test("a question an earlier sweep left is taken back with the card, a person's is not", async () => {
-    const store = sqliteRemeasureStore(db);
-    const card = exhaustedCard(store);
-    const ask = (humanAsk: string) => svc.update({ taskId: card.id, actor: "human", by: "system", projectId: "p1", patch: { humanAsk } });
-    let backs = 0;
-    const { remeasureInReview, unmeasuredInReview } = build(store, false, [], () => { backs++; return true; });
-    const theirs = ask("Spendo 20 euro?");
-    expect(unmeasuredInReview(theirs)).toBe(false);
-    await remeasureInReview(theirs);
-    expect([backs, svc.get(card.id)!.task.humanAsk]).toEqual([0, "Spendo 20 euro?"]);
-    const own = ask("La barra non dà un esito su `abc1234` dopo 3 misure: leggi l'ultima riga dei check."); // allow-italian: the server's question
-    expect(unmeasuredInReview(own)).toBe(true);
-    await remeasureInReview(own);
-    expect([backs, svc.get(card.id)!.task.humanAsk ?? null]).toEqual([1, null]);
-  });
-
-  test("without a green run on GitHub the question is asked when no agent can take the card", async () => {
+  test("without a green run on GitHub the card stays in review with one note, and nobody is asked", async () => {
     const store = sqliteRemeasureStore(db);
     const card = exhaustedCard(store);
     const { remeasureInReview } = build(store, false, []);
     await remeasureInReview(card);
-    expect(svc.get(card.id)!.task.humanAsk).toContain("non dà un esito");
+    await remeasureInReview(svc.get(card.id)!.task);
+    expect(notes(card.id)).toHaveLength(1);
+    expect(notes(card.id)[0]!.content).toContain("abc1234");
+    expect(svc.get(card.id)!.task.status).toBe("review");
+    expect(svc.get(card.id)!.task.humanAsk ?? null).toBeNull();
+  });
+
+  test("a question an earlier sweep left is turned into the note, a person's is not touched", async () => {
+    const store = sqliteRemeasureStore(db);
+    const card = exhaustedCard(store);
+    const ask = (humanAsk: string) => svc.update({ taskId: card.id, actor: "human", by: "system", projectId: "p1", patch: { humanAsk } });
+    const { remeasureInReview, unmeasuredInReview } = build(store, false, []);
+    const theirs = ask("Spendo 20 euro?");
+    expect(unmeasuredInReview(theirs)).toBe(false);
+    await remeasureInReview(theirs);
+    expect([notes(card.id).length, svc.get(card.id)!.task.humanAsk]).toEqual([0, "Spendo 20 euro?"]);
+    const own = ask("La barra non dà un esito su `abc1234` dopo 3 misure: leggi l'ultima riga dei check."); // allow-italian: the server's question
+    expect(unmeasuredInReview(own)).toBe(true);
+    await remeasureInReview(own);
+    expect([notes(card.id).length, svc.get(card.id)!.task.humanAsk ?? null]).toEqual([1, null]);
   });
 });

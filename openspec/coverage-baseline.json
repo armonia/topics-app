@@ -2,21 +2,27 @@
   "_perche": "Il debito di tracciabilita' NOTO al momento in cui il cancello e' nato. Non e' un permesso: e' una lista che deve scendere. Una voce che non e' piu' violata fa fallire il cancello, cosi' si toglie invece di restare.",
   "_quando": "2026-12-18",
   "motivi": {
+    "GITISO-03": "provato dal test Rust di native/server-app/src/wire/worktrees/shallow.rs (cargo test --manifest-path native/server-app/Cargo.toml --lib shallow); il conteggio legge solo test ts/tsx",
     "RECOMPOSE-01": "provato dagli 11 test Rust di desktop-tauri/src-tauri/src/window_recompose.rs (cargo test --lib window_recompose); il conteggio legge solo test ts/tsx",
     "RUSTSRV-09": "provato dal test Rust server-rs/tests/newer_checkout.rs, che avvia il binario vero (cargo test --manifest-path server-rs/Cargo.toml --test newer_checkout); il conteggio legge solo test ts/tsx",
     "RUSTSRV-14": "provato dai test Rust di native/server-core/src/db.rs (cargo test --manifest-path native/server-core/Cargo.toml db::) e server-rs/tests/memory.rs (solo Linux); il conteggio legge solo test ts/tsx",
+    "RUSTSRV-18": "provato dai test Rust server-rs/tests/primary_switch.rs, native/server-fleet/tests/primary_run.rs e native/server-core/src/write_fence.rs; il conteggio legge solo test ts/tsx",
+    "RUSTSRV-30": "provato dai test Rust server-rs/tests/external_proxy.rs e external_proxy_boot.rs (cargo test --manifest-path server-rs/Cargo.toml --test external_proxy); il conteggio legge solo test ts/tsx",
     "IDLE-06": "provato dai test Rust di native/server-system-around/tests/housekeeping.rs, native/server-files/src/ignored.rs e, in native/server-app, dispatcher/host_ports, jobs/placement e chat_around/close_state (cargo test --lib); il conteggio legge solo test ts/tsx"
   },
   "motiviPenzolanti": {},
   "scoperti": [
+    "GITISO-03",
     "IDLE-06",
     "LOSSLESS-03",
     "LOSSLESS-07",
     "RECOMPOSE-01",
     "RUSTSRV-09",
-    "RUSTSRV-14"
+    "RUSTSRV-14",
+    "RUSTSRV-18",
+    "RUSTSRV-30"
   ],
   "ambigui": [],
   "penzolanti": [],
-  "_stato": "Sei debiti dichiarati: IDLE-06 da test Rust di native/ (2026-12-30); LOSSLESS-03 è provato da deploy/cloud-node/test_node_pool.py e LOSSLESS-07 da test Rust nel repo jarvis (2026-12-17); RECOMPOSE-01 dai test Rust di window_recompose.rs (2026-12-18); RUSTSRV-09 da server-rs/tests/newer_checkout.rs (2026-12-26); RUSTSRV-14 da db.rs e server-rs/tests/memory.rs (2026-12-30). Il conteggio legge solo test ts/tsx, quindi non li vede. Qualunque altra voce che compaia è un debito NUOVO."
+  "_stato": "Nove debiti dichiarati: GITISO-03 dal test Rust di shallow.rs (2026-12-30); IDLE-06 da test Rust di native/ (2026-12-30); LOSSLESS-03 è provato da deploy/cloud-node/test_node_pool.py e LOSSLESS-07 da test Rust nel repo jarvis (2026-12-17); RECOMPOSE-01 dai test Rust di window_recompose.rs (2026-12-18); RUSTSRV-09 da server-rs/tests/newer_checkout.rs (2026-12-26); RUSTSRV-14 da db.rs e server-rs/tests/memory.rs (2026-12-30); RUSTSRV-18 e RUSTSRV-30 dai test Rust di server-rs/tests (2026-12-31). Il conteggio legge solo test ts/tsx, quindi non li vede. Qualunque altra voce che compaia è un debito NUOVO."
 }

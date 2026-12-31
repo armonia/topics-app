@@ -849,6 +849,10 @@ impl Subagents {
                 if sent.resumed {
                     out["resumed"] = true.into();
                 }
+                if sent.queued {
+                    out["queued"] = true.into();
+                    out["note"] = "It is in line for a place on the machine and starts by itself: do not send it again".into();
+                }
                 if owner != key {
                     out["wakes"] = owner.into();
                 }

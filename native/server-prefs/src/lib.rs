@@ -5,6 +5,8 @@
 //! in Bun is only read, and a request this cannot answer as Bun would goes to
 //! Bun. The writes are for the server without Bun, wired in `server-app`.
 
+#[path = "../../turn-host/src/outbound_client.rs"]
+mod outbound_client;
 pub mod calendar;
 pub mod client_trace;
 pub mod connections;

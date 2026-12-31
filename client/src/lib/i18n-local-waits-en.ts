@@ -11,7 +11,6 @@ const LOCAL_WAITS_EN: Dict = {
   'localWait.short.process': 'Waits for a job on this computer to end',
   'localWait.someChat': 'A chat',
   'localWait.times': 'Since {since}, expires {expires}',
-  'localWait.until': 'expires {expires}',
   'localWait.cancel': 'Cancel',
   'localWait.cancelAria': 'Cancel the wait for {target}',
   'localWait.cancelFailed': 'Could not cancel the wait. Try again.',

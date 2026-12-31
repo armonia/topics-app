@@ -218,7 +218,7 @@ pub(super) fn dispatcher(app: &Arc<App>) {
     app.services.put(Arc::new(topics_server_dispatcher::engine::Handle::spawn(Arc::new(host)).unwrap()));
 }
 
-fn turn(app: &Arc<App>, session_key: &str, on: bool) {
+pub(super) fn turn(app: &Arc<App>, session_key: &str, on: bool) {
     let ledger = app.services.get::<Mutex<topics_server_chat::api::TurnLedger>>();
     ledger.lock().unwrap().set(session_key, topics_server_chat::api::TurnSource::Route, on);
 }
@@ -332,25 +332,6 @@ async fn a_delegated_sight_ok_lands_a_visible_card() {
         let wait = if lands { LANDS } else { STAYS };
         assert_eq!(swept_onto_main(&app, &repo, wait).await, lands, "delegates={delegates}: {}", status_of_card(&app));
     }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_card_whose_chat_has_a_turn_open_is_not_merged() {
-    let folder = Folder::new("live-turn");
-    let app = app(&folder);
-    let repo = folder.0.join("repo");
-    repository(&repo);
-    green_card(&app, &repo);
-    dispatcher(&app);
-    sql(&app, "UPDATE tasks SET assigned_topic_id = 'abcdef12-topic' WHERE id = 't1';".into());
-    turn(&app, "topic:abcdef12", true);
-    let said = blocking(&desk(&app), |desk| desk.land_direct("p", "t1", false, "me").map(|_| ()).unwrap_err()).await;
-    assert!(said.starts_with("not wired: server-dispatcher::TaskDispatcher (a turn"), "{said}");
-    assert!(!swept_onto_main(&app, &repo, STAYS).await);
-    assert_eq!(status_of_card(&app), "review");
-    // The turn over, the next round lands it.
-    turn(&app, "topic:abcdef12", false);
-    assert!(swept_onto_main(&app, &repo, LANDS).await);
 }
 
 #[tokio::test(flavor = "multi_thread")]
