@@ -61,11 +61,11 @@ function draw(state: CloseState | null, counts: Partial<WorkCounts> = {}, open =
 
 describe('the row of a chat', () => {
   test('nothing to say keeps its place, empty', () => {
-    expect(draw(null).byId('chat-work-row')?.props['data-empty']).toBe('');
+    expect(draw(null).byId('chat-work-row')).toBeUndefined();
   });
   test('a chat that said nothing about being over has no row, and no way into an empty panel', () => {
     const quiet: CloseState = { phase: 'undeclared', waits: [], handoff: null };
-    expect(draw(quiet).byId('chat-work-row')?.props['data-empty']).toBe('');
+    expect(draw(quiet).byId('chat-work-row')).toBeUndefined();
     const withFiles = draw(quiet, { files: 3 });
     expect(withFiles.byId('chat-work-files')).toBeDefined();
     expect(withFiles.byId('chat-standing-archive')).toBeUndefined();
@@ -182,7 +182,7 @@ describe('the row of a chat', () => {
     expect(draw({ phase: 'working', waits: [], handoff: null }).says()).toContain('In attesa');
   });
   test('a message left without an answer is told by the field, not here', () => {
-    expect(draw(waiting([wait({ kind: 'answer' })])).byId('chat-work-row')?.props['data-empty']).toBe('');
+    expect(draw(waiting([wait({ kind: 'answer' })])).byId('chat-work-row')).toBeUndefined();
   });
   test('an hour it waits for is written as one, with the day when it is not today', () => {
     const today = new Date();

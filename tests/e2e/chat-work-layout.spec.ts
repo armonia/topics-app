@@ -173,6 +173,7 @@ for (const width of [1440, 390]) {
       const last = page.getByTestId("chat-scroll-container").getByTestId("virtuoso-item-list").getByText("Alle 14 a Tokyo", { exact: false });
       const card = page.getByTestId("composer-card");
       const place = page.getByTestId("chat-work-row");
+      const seat = page.getByTestId("chat-work-place");
       /** The chat open and at rest at its bottom. */
       const measure = async (shot: string) => {
         await page.goto(`/?topic=${quiet}`);
@@ -181,10 +182,10 @@ for (const width of [1440, 390]) {
         await expect.poll(() => page.locator('[data-testid="chat-message-list"]:visible').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
         if (rows.length) await expect(place).toContainText("Aspetta 2 agenti", { timeout: 20_000 });
         if (dir) await page.screenshot({ path: join(dir, `${shot}-${width}-${test.info().project.name}.png`) });
-        return { words: (await last.boundingBox())!, card: (await card.boundingBox())!, place: (await place.boundingBox())! };
+        return { words: (await last.boundingBox())!, card: (await card.boundingBox())!, place: (await (rows.length ? place : seat).boundingBox())! };
       };
       const without = await measure("senza-riga");
-      await expect(place).toHaveAttribute("data-empty", "");
+      await expect(place).toHaveCount(0);
       await expect(page.getByTestId("chat-work-toggle")).toHaveCount(0);
       expect(without.place.height, "a breath, not a hole").toBeLessThanOrEqual(12);
       const startedAt = new Date(Date.now() - 5 * 60_000).toISOString();

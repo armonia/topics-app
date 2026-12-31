@@ -81,6 +81,22 @@ for (const [width, height] of WINDOWS) for (const colorScheme of ["dark", "light
         expect((await panel.boundingBox())!.height, `${what}: two rows at most`).toBeLessThanOrEqual(48);
       };
 
+      // No ground of its own, and still no text behind it: the transcript ends right above, not higher.
+      const endsAbove = async (what: string) => expect(await panel.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const over = el.closest<HTMLElement>("[data-testid=chat-work-place]")!.parentElement!;
+        const kept = over.style.visibility;
+        over.style.visibility = "hidden";
+        const text = (y: number) => [0.1, 0.4, 0.7].filter((x) => document.elementFromPoint(box.left + box.width * x, y)?.closest("[data-testid=chat-message-list]")).length;
+        const seen = { above: text(box.top - 3), behind: text(box.top + 2) + text(box.top + box.height / 2) + text(box.bottom - 2) };
+        over.style.visibility = kept;
+        return seen;
+      }), what).toEqual({ above: 3, behind: 0 });
+      const wordsWhole = async (what: string) => {
+        const box = (await last.boundingBox())!;
+        expect((await panel.boundingBox())!.y, `${what}: the last words are whole`).toBeGreaterThanOrEqual(box.y + box.height - 1);
+      };
+
       // Agents alone: the chat waits for them, over the air and not over the words.
       live.rows = AGENTS();
       await page.reload();
@@ -89,7 +105,8 @@ for (const [width, height] of WINDOWS) for (const colorScheme of ["dark", "light
       await expect(panel).toContainText("Foto leggere delle schede");
       await oneState("agents at work");
       expect((await last.boundingBox())!.y, "the words stay where they were").toBeCloseTo(restingText.y, 0);
-      expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(restingText.y + restingText.height - 1);
+      await wordsWhole("agents at work");
+      await endsAbove("agents at work");
 
       // A turn: what it does, and who else works.
       turn = "streaming";
@@ -102,23 +119,27 @@ for (const [width, height] of WINDOWS) for (const colorScheme of ["dark", "light
       await oneState("at work");
       await list.evaluate((el) => { el.scrollTop -= 400; });
       await oneState("at work, scrolled up");
-      // No ground of its own, and still no text behind it: the transcript ends above.
-      const bare = await panel.evaluate((el) => {
-        const flat = [el, el.firstElementChild!].every((n) => { const s = getComputedStyle(n); return s.backgroundColor === "rgba(0, 0, 0, 0)" && s.borderTopWidth === "0px"; });
-        const box = el.getBoundingClientRect();
-        const over = el.closest<HTMLElement>("[data-testid=chat-work-place]")!.parentElement!;
-        const kept = over.style.visibility;
-        over.style.visibility = "hidden";
-        const behind = [0.1, 0.4, 0.7].flatMap((x) => [2, box.height / 2, box.height - 2].map((y) => document.elementFromPoint(box.left + box.width * x, box.top + y)?.closest("[data-testid=chat-message-list]")));
-        over.style.visibility = kept;
-        return { flat, text: behind.filter(Boolean).length };
-      });
-      expect(bare, "a line of the chat, not a box over it").toEqual({ flat: true, text: 0 });
+      const bare = await panel.evaluate((el) => [el, el.firstElementChild!].every((n) => { const c = getComputedStyle(n); return c.backgroundColor === "rgba(0, 0, 0, 0)" && c.borderTopWidth === "0px"; }));
+      expect(bare, "a line of the chat, not a box over it").toBe(true);
+      await endsAbove("scrolled up");
       const said = await page.getByTestId("chat-message-list").filter({ visible: true }).getByText(/^La scheda \d+ è a posto\.$/).first().boundingBox();
       const sign = await panel.getByTestId("chat-streaming-indicator").boundingBox();
       expect(Math.abs(sign!.x - said!.x), "it starts where the words of the chat start").toBeLessThanOrEqual(1);
       await expect(panel.getByTestId("turn-running-tool")).toBeVisible();
+      // A message of many lines: the field takes them, and the line and the cut ride on it.
+      const words = page.getByTestId("chat-message-input").filter({ visible: true });
+      await words.fill(Array.from({ length: 9 }, (_, i) => `Riga ${i + 1} del messaggio`).join("\n"));
+      await expect.poll(async () => (await field.boundingBox())!.height).toBeGreaterThan(restingField.height + 60);
+      await endsAbove("a tall field, scrolled up");
+      await words.fill("");
+      await expect.poll(async () => (await field.boundingBox())!.y).toBeCloseTo(restingField.y, 0);
       await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await words.fill(Array.from({ length: 9 }, (_, i) => `Riga ${i + 1} del messaggio`).join("\n"));
+      await expect.poll(async () => (await field.boundingBox())!.height).toBeGreaterThan(restingField.height + 60);
+      await expect.poll(async () => { const box = (await last.boundingBox())!; return (await panel.boundingBox())!.y - box.y - box.height; }, { message: "a tall field at the foot: the last words are whole" }).toBeGreaterThanOrEqual(-1);
+      await endsAbove("a tall field, at the foot");
+      await words.fill("");
+      await expect.poll(async () => (await field.boundingBox())!.y).toBeCloseTo(restingField.y, 0);
 
       // A question: the person's turn, with no clock beside it.
       turn = "waiting";
@@ -140,14 +161,16 @@ for (const [width, height] of WINDOWS) for (const colorScheme of ["dark", "light
       await expect(panel).toContainText("esito.txt", { timeout: 20_000 });
       await expect(panel.getByTestId("chat-standing-until")).toHaveText("fino alle 23:58");
       await oneState("a file");
+      await wordsWhole("a file");
+      await endsAbove("a file");
 
       // Nothing left: no panel, and nothing moved.
       waits = [];
       await page.reload();
-      const words = await show(page, chat.id, name);
+      const rested = await show(page, chat.id, name);
       await expect(panel).toHaveCount(0);
       expect((await field.boundingBox())!.y).toBeCloseTo(restingField.y, 0);
-      expect((await words.boundingBox())!.y).toBeCloseTo(restingText.y, 0);
+      expect((await rested.boundingBox())!.y).toBeCloseTo(restingText.y, 0);
     } finally { await deleteTopic(request, chat.id); }
   });
 }
