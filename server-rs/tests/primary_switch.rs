@@ -245,6 +245,22 @@ fn a_switch_drains_ships_and_retires_this_server() {
     assert_eq!((status, refusal["code"].as_str()), (409, Some("primary_moved")), "{refusal}");
 }
 
+/// A scheduled run that cannot be read would be started again by the new
+/// primary: the switch stops instead of moving without it.
+/// @covers RUSTSRV-18
+#[test]
+fn a_switch_stops_when_the_scheduled_runs_cannot_be_read() {
+    let (server, seen) = sender("switch-unread", Node::Takes);
+    database(&server).execute_batch("ALTER TABLE scheduled_job_runs RENAME TO unread_runs").unwrap();
+
+    let (status, report) = daemon(&server, "/__daemon/primary-switch", json!({ "machine": "peer", "drainTimeoutMs": 0 }));
+
+    assert_eq!((status, report["outcome"].as_str()), (409, Some("refused")), "{}\n{report}", server.log());
+    assert!(report["error"].as_str().is_some_and(|e| e.contains("the scheduled runs in flight could not be read")), "{report}");
+    assert!(seen.lock().unwrap().verdict.is_none(), "nothing was committed");
+    assert!(write_a_topic(server.port()).0 < 300, "this server stays the primary");
+}
+
 /// The new machine does not answer the commit: nothing is guessed, and the way back is a reclaim.
 /// @covers RUSTSRV-18
 #[test]

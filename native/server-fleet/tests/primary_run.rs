@@ -51,13 +51,14 @@ impl InstanceFiles for Instance {
     }
 }
 
-struct Idle;
+/// `Some`: the work in flight cannot be read.
+struct Idle(Option<&'static str>);
 
 impl SwitchServer for Idle {
     fn drain(&self, _: &str) {}
     fn undrain(&self, _: &str) {}
-    fn still_working(&self) -> Vec<Work> {
-        Vec::new()
+    fn still_working(&self) -> Result<Vec<Work>, String> {
+        self.0.map_or_else(|| Ok(Vec::new()), |error| Err(error.to_string()))
     }
     async fn park(&self, _: &Work, _: &str) -> Result<(), String> {
         Ok(())
@@ -81,11 +82,20 @@ impl Transport for Restarting {
     }
 }
 
-/// @covers RUSTSRV-18
-#[tokio::test(flavor = "multi_thread")]
-async fn a_commit_never_confirmed_gives_up_the_role_and_stays_fenced() {
+struct Set {
+    run: SwitchRun<Idle, Restarting>,
+    role: Arc<PrimaryRole>,
+    fence: Arc<Fence>,
+    dir: PathBuf,
+    database: PathBuf,
+    schema: Connection,
+    host: Arc<Database>,
+}
+
+/// A switch over folders of its own, with the role that must survive a refusal.
+fn switch_over(name: &str, server: Idle) -> Set {
     write_fence::arm();
-    let dir = std::env::temp_dir().join(format!("primary-run-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("primary-run-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let database = dir.join("topics.db");
@@ -103,7 +113,7 @@ async fn a_commit_never_confirmed_gives_up_the_role_and_stays_fenced() {
     let host = Arc::new(Database(database.clone(), AtomicBool::new(false)));
     let fence = Arc::new(Fence::new(role.clone(), hold, host.clone(), dir.clone()));
     let run = SwitchRun {
-        server: Idle,
+        server,
         transport: Restarting,
         fence: fence.clone(),
         switch: Switch::new(Arc::new(Instance)).unwrap(),
@@ -117,6 +127,13 @@ async fn a_commit_never_confirmed_gives_up_the_role_and_stays_fenced() {
         user_agent: "Topics/test".into(),
         timings: Timings { confirm: Duration::from_millis(30), poll: Duration::from_millis(5), ..Timings::default() },
     };
+    Set { run, role, fence, dir, database, schema, host }
+}
+
+/// @covers RUSTSRV-18
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_never_confirmed_gives_up_the_role_and_stays_fenced() {
+    let Set { run, role, fence, dir, database, schema, host } = switch_over("unconfirmed", Idle(None));
 
     let report = run.run().await;
 
@@ -128,4 +145,16 @@ async fn a_commit_never_confirmed_gives_up_the_role_and_stays_fenced() {
     assert!(write_fence::refused(&refused), "{refused}");
     write_fence::set(&database, false);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A run that cannot be read is not a run that ended: the new primary would
+/// start it a second time.
+/// @covers RUSTSRV-18
+#[tokio::test(flavor = "multi_thread")]
+async fn a_switch_that_cannot_read_the_work_in_flight_stops_and_says_so() {
+    let Set { run, role, .. } = switch_over("unread", Idle(Some("the scheduled runs in flight could not be read: no such table")));
+    let report = serde_json::to_value(run.run().await).unwrap();
+    assert_eq!(report["outcome"], "refused", "{report}");
+    assert!(report["error"].as_str().is_some_and(|e| e.contains("the scheduled runs in flight could not be read")), "{report}");
+    assert!(role.is_primary());
 }
