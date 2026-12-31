@@ -21,7 +21,7 @@ use topics_server_chat_around::utils::paths::find_new_media_files;
 use topics_server_chat_around::utils::Roots;
 use topics_server_chat_around::utils::topics as topic_rows;
 use topics_server_core::js::{iso_time, now_ms};
-use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
+use topics_server_core::rusqlite::{self, Connection};
 use topics_server_core::dirs;
 use topics_server_shared::ports::BoardIds;
 use topics_server_chat_around::saving_hold::{Intercept, SavingHold};
