@@ -19,7 +19,7 @@ use crate::pure::task_similarity::{find_neighbours, normalize_task_text, Neighbo
 /// The description head a list row carries instead of the whole text.
 const PREVIEW_SQL_CHARS: usize = 800;
 /// Columns nobody reads off a card of the board feed.
-const COLUMNS_WITH_NO_READER: [&str; 5] = ["interrupted_by", "interrupted_notified_at", "nudge_claimed_at", "nudge_fingerprint", "nudge_repeats"];
+pub(crate) const COLUMNS_WITH_NO_READER: [&str; 5] = ["interrupted_by", "interrupted_notified_at", "nudge_claimed_at", "nudge_fingerprint", "nudge_repeats"];
 
 fn cards(svc: &TaskService, found: &[Row]) -> Result<Vec<Task>> {
     with_subtask_counts(svc, rows_to_tasks(svc, found)?)

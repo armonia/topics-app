@@ -1,10 +1,14 @@
 //! The dependency system, point by point: several blockers, the agent of a todo
 //! card, what a still card waits for, orphan steps and the chain as read.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use serde_json::{json, Value};
+use topics_server_core::rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use topics_server_core::rusqlite::Connection;
 
-use crate::api::{CreateTaskInput, UpdateArgs};
+use crate::api::{CreateTaskInput, ListTasksInput, UpdateArgs};
 use crate::fake::FakePorts;
 use crate::service::write::tests::database;
 use crate::TaskService;
@@ -60,6 +64,31 @@ fn heal(db: &Connection) -> Vec<String> {
 
 fn breaks(db: &Connection) -> Vec<(String, String)> {
     TaskService::new(db, &FakePorts::at(T0)).chain_check().unwrap().into_iter().map(|b| (b.task_id, b.kind.to_string())).collect()
+}
+
+// 0. What a list costs.
+
+/// @covers KANBAN-LIST-01
+#[test]
+fn a_list_says_what_each_card_waits_for_without_reading_any_card_whole() {
+    let mut db = board();
+    add(&db, "a", "in_progress");
+    add(&db, "b", "todo");
+    patch(&db, "b", json!({ "blockedByTaskIds": ["a"] })).unwrap();
+    let read_whole = Arc::new(AtomicBool::new(false));
+    let seen = read_whole.clone();
+    db.authorizer(Some(move |ctx: AuthContext<'_>| {
+        if matches!(ctx.action, AuthAction::Read { table_name: "tasks", column_name: "nudge_fingerprint" }) {
+            seen.store(true, Ordering::Relaxed);
+        }
+        Authorization::Allow
+    }))
+    .unwrap();
+    let list = TaskService::new(&db, &FakePorts::at(T0)).list(&ListTasksInput { scope: "all".into(), ..Default::default() }).unwrap();
+    let waiting = serde_json::to_value(list.iter().find(|t| t.id == "b").unwrap()).unwrap();
+    assert_eq!(waiting["waitsOn"]["cards"][0]["id"], "a");
+    // A column no list uses: only a `SELECT *` of a card reads it.
+    assert!(!read_whole.load(Ordering::Relaxed), "the list read a card whole");
 }
 
 // 1. Several blockers.

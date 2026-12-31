@@ -9,6 +9,7 @@ use crate::api::{ChainBreak, ChainHeal, Result, TaskError, TaskService};
 use crate::pure::board::ACTIVE_DISPATCH_STATES;
 use crate::service::core::*;
 use crate::service::mapping;
+use crate::service::query::COLUMNS_WITH_NO_READER;
 
 /// The assignee a card takes when it reaches todo with nobody named.
 pub(crate) const AGENT_ASSIGNEE: &str = "agent";
@@ -147,32 +148,64 @@ fn older_than(row: &Row, now_ms: i64, ms: i64) -> bool {
     text(row, "updated_at").and_then(|u| ms_of(&u)).is_none_or(|u| now_ms - u >= ms)
 }
 
+/// What no verdict on a card reads: the long texts, which SQLite keeps on overflow pages,
+/// and the columns nobody reads at all.
+const UNJUDGED_COLUMNS: [&str; 2] = ["description", "checks_json"];
+
 /// What the reads of one pass share.
 pub(crate) struct Look<'a> {
     svc: &'a TaskService<'a>,
     now_ms: i64,
     auto_dispatch: bool,
     rows: HashMap<String, Option<Row>>,
+    /// The blockers already read for a whole list, so no card asks for its own.
+    blockers: HashMap<String, Vec<String>>,
+    /// The select list of `row`, built on the first read.
+    select: Option<String>,
 }
 
 impl<'a> Look<'a> {
     pub(crate) fn new(svc: &'a TaskService<'a>) -> Self {
-        Self { svc, now_ms: ms_of(&svc.ports.now()).unwrap_or(0), auto_dispatch: read_global_dispatch(svc.db), rows: HashMap::new() }
+        Self { svc, now_ms: ms_of(&svc.ports.now()).unwrap_or(0), auto_dispatch: read_global_dispatch(svc.db), rows: HashMap::new(), blockers: HashMap::new(), select: None }
     }
 
     fn row(&mut self, id: &str) -> Result<Option<Row>> {
-        if let Some(hit) = self.rows.get(id) {
-            return Ok(hit.clone());
+        if !self.rows.contains_key(id) {
+            self.read(&[id.to_string()])?;
         }
-        let found = get_task_row(self.svc, id)?;
-        self.rows.insert(id.to_string(), found.clone());
-        Ok(found)
+        Ok(self.rows.get(id).cloned().flatten())
+    }
+
+    /// Reads in one query the cards not read yet; an id with no card is remembered as such.
+    fn read(&mut self, ids: &[String]) -> Result<()> {
+        let missing: Vec<&String> = ids.iter().filter(|id| !self.rows.contains_key(*id)).collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let db = self.svc.db;
+        let select = self.select.get_or_insert_with(|| {
+            let mut names = columns(db, "tasks");
+            names.retain(|name| !UNJUDGED_COLUMNS.contains(&name.as_str()) && !COLUMNS_WITH_NO_READER.contains(&name.as_str()));
+            format!("SELECT {} FROM tasks WHERE id IN (SELECT value FROM json_each(?))", names.join(", "))
+        });
+        let found = rows(db, select, &[&id_param(&missing)])?;
+        self.rows.extend(missing.into_iter().map(|id| (id.clone(), None)));
+        for row in found {
+            if let Some(id) = text(&row, "id") {
+                self.rows.insert(id, Some(row));
+            }
+        }
+        Ok(())
     }
 
     /// Blockers that still hold, with their rows.
     fn open_blockers(&mut self, id: &str) -> Result<Vec<(String, Row)>> {
         let mut out = Vec::new();
-        for blocker in blocker_ids(self.svc, id)? {
+        let ids = match self.blockers.get(id) {
+            Some(known) => known.clone(),
+            None => blocker_ids(self.svc, id)?,
+        };
+        for blocker in ids {
             let Some(row) = self.row(&blocker)? else { continue };
             let landed = text(&row, "status").as_deref() == Some("review") && text(&row, "landing_state").as_deref() == Some("landed");
             if !truthy(&row, "archived") && text(&row, "status").as_deref() != Some("done") && !landed {
@@ -378,12 +411,17 @@ pub(crate) fn chain_of(svc: &TaskService, found: &[Row]) -> Result<Chain> {
         chain.blocking.entry(text(r, "of_id").unwrap_or_default()).or_default().push(edge(r));
     }
     let mut look = Look::new(svc);
-    for row in found {
-        let Some(id) = text(row, "id") else { continue };
-        // The answer may hold a projection of the row: judged on the whole one.
-        if text(row, "status").as_deref() == Some("done") || truthy(row, "archived") {
-            continue;
-        }
+    // The answer may hold a projection of the row: judged on every column a verdict reads.
+    let judged: Vec<String> =
+        found.iter().filter(|r| text(r, "status").as_deref() != Some("done") && !truthy(r, "archived")).filter_map(|r| text(r, "id")).collect();
+    for id in &judged {
+        let blockers = chain.blockers.get(id).into_iter().flatten().filter_map(|b| b["id"].as_str().map(str::to_string)).collect();
+        look.blockers.insert(id.clone(), blockers);
+    }
+    let mut wanted = judged.clone();
+    wanted.extend(judged.iter().filter_map(|id| look.blockers.get(id)).flatten().cloned());
+    look.read(&wanted)?;
+    for id in judged {
         let Some(full) = look.row(&id)? else { continue };
         if let Some(wait) = look.wait(&id, &full)? {
             chain.waits.insert(id, wait);
