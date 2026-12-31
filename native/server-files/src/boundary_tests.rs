@@ -173,14 +173,37 @@ fn the_known_folders_are_the_union_of_their_sources() {
     assert_eq!(recorded_paths(&db).unwrap(), ["/registered", "/chat", "/worktree", "/terminal", "/pane", "/sidebar"]);
 }
 
-/// The media folders are a boundary of their own, judged on the path as written.
-#[ignore = "defect: a link inside the workspace or media folder is served wherever it points (is_media_path in media.rs)"]
+/// The media folders are a boundary of their own: a link that leaves them opens
+/// only the mirror of the same place.
 #[test]
 fn a_link_in_a_media_folder_opens_nothing_outside() {
     let b = bench("media");
     let folder = b.home.join("app-data/workspace/run");
     fs::create_dir_all(&folder).unwrap();
     symlink(b.home.join(".ssh"), folder.join("out")).unwrap();
-    let path = paths::text(Path::new(&folder.join("out/a.txt")));
-    assert_eq!(b.ask("GET", "/api/media", &[("path", &path)], Value::Null).0, 403);
+    symlink(b.home.join(".ssh/a.txt"), folder.join("a.txt")).unwrap();
+    let media = |path: &Path| b.ask("GET", "/api/media", &[("path", &paths::text(path))], Value::Null).0;
+    assert_eq!((media(&folder.join("out/a.txt")), media(&folder.join("a.txt"))), (403, 403));
+}
+
+/// Old media moved to an archive and linked back, and a link that stays inside.
+#[test]
+fn a_link_to_the_mirror_of_the_same_place_still_opens() {
+    let b = bench("archive");
+    let media_dir = b.home.join("topics-home/media");
+    let archive = b.home.join("archive/topics/media");
+    for dir in [media_dir.join("own"), archive.join("moved"), archive.join("single")] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    for file in [media_dir.join("own/shot.png"), archive.join("moved/shot.png"), archive.join("single/shot.png")] {
+        fs::write(file, "png").unwrap();
+    }
+    symlink(archive.join("moved"), media_dir.join("moved")).unwrap();
+    fs::create_dir_all(media_dir.join("single")).unwrap();
+    symlink(archive.join("single/shot.png"), media_dir.join("single/shot.png")).unwrap();
+    symlink(media_dir.join("own/shot.png"), media_dir.join("again.png")).unwrap();
+    for path in ["moved/shot.png", "single/shot.png", "again.png"] {
+        let asked = paths::text(&media_dir.join(path));
+        assert_eq!(b.ask("GET", "/api/media", &[("path", &asked)], Value::Null).0, 200, "{path}");
+    }
 }
