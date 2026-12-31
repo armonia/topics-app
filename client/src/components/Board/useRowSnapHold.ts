@@ -79,14 +79,15 @@ export function useRowSnapHold(rowRef: RefObject<HTMLElement | null>, inHand: bo
     set(state.current);
     let still: ReturnType<typeof setTimeout> | undefined;
     let wheel = false;
-    const release = (byWheel: boolean) => { if (!carrying.current) { wheel = byWheel; set('hand'); } };
-    const settled = () => { if (state.current === 'hand') set(null); };
+    const settle = () => {
+      clearTimeout(still);
+      if (wheel) still = setTimeout(() => { if (state.current === 'hand') set(null); }, SETTLED_MS);
+    };
+    // Counted from the wheel too: one that finds the row at its end moves nothing.
+    const release = (byWheel: boolean) => { if (!carrying.current) { wheel = byWheel; set('hand'); settle(); } };
     row.addEventListener('wheel', (e) => { if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) release(true); }, { passive: true });
     row.addEventListener('touchmove', () => release(false), { passive: true });
-    row.addEventListener('scroll', () => {
-      clearTimeout(still);
-      if (state.current === 'hand' && wheel) still = setTimeout(settled, SETTLED_MS);
-    }, { passive: true });
+    row.addEventListener('scroll', settle, { passive: true });
   });
 
   return { hold };

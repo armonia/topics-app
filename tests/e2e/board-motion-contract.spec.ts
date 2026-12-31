@@ -455,7 +455,7 @@ test.describe("board motion contract", () => {
     await page.mouse.move(r.x + 200, r.y + 300);
     const snaps = page.evaluate(() => new Promise<string>((done) => {
       const row = document.querySelector<HTMLElement>('[data-testid="kanban-columns-row"]')!;
-      row.addEventListener("scroll", () => done(getComputedStyle(row).scrollSnapType), { once: true });
+      window.addEventListener("wheel", () => done(getComputedStyle(row).scrollSnapType), { once: true });
     }));
     await page.mouse.wheel(-90, 0);
     expect(await snaps, "a hand scrolls the row").toMatch(/^x/);
