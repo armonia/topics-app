@@ -168,7 +168,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
 
   test("«Puoi chiuderla» con una domanda in fondo aspetta una risposta e non mostra il tasto", async ({ page, request }) => {
     await seeded(page, request, "Puoi chiuderla.\n\nApro la card?");
-    await expect(waitingRow(page)).toContainText("una tua risposta");
+    await expect(waitingRow(page)).toContainText("Aspetta la tua risposta");
     await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
   });
 

@@ -4,6 +4,7 @@ Il pannello sopra il campo SHALL essere l'unico posto che dice che cosa fa o che
 chat, in vista anche quando si scorre. Nel testo NON SHALL esserci nessun altro segno del turno in
 corso: né sotto la risposta che si scrive, né sotto l'ultimo messaggio, né un'etichetta che segue.
 A risposta finita la riga di riepilogo del messaggio (ora, durata, token) resta al suo posto.
+Un turno fermo su una domanda ha già quella riga, come un messaggio finito (CHAT-WAIT-01).
 
 - La prima riga SHALL dire UNA cosa sola: segno, frase, da quanto o fino a quando.
   - turno aperto: che cosa fa («Scrive e lancia look.mjs»), «Scrive la risposta» o «Ragiona», col tempo;

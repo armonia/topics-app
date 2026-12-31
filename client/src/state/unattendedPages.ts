@@ -4,9 +4,13 @@
  * panel over its field all say so.
  */
 import { useMemo, useSyncExternalStore } from 'react';
+import { findByTaskRef } from '../../../shared/task-tool';
+import { getBoardTasks } from '../lib/boardTasksStore';
 import { openTopicInApp } from '../lib/deepLinkEntry';
+import { openTaskInApp } from '../lib/openTaskLink';
 import { tryHostname } from '../lib/path-utils';
 import { getUnattendedBrowserViews, subscribeUnattendedBrowserViews } from '../lib/shell/nativeBrowserRoster';
+import { createPaneId } from './pane/adapters/paneConfig';
 import { getOffScreenPages, type HeldPage } from './offScreenAgentPages';
 
 export interface UnattendedPage { contextId: string; topicId: string; url: string; site: string; /** A card's tab: no chat window holds it. */ card: boolean }
@@ -31,6 +35,9 @@ export function useUnattendedPages({ topicId, taskIds }: { topicId?: string; tas
 
 /** The page comes to the front, wherever it lives: its chat's window, or its card's tab. */
 export async function openUnattendedPage({ contextId, topicId, url, card }: UnattendedPage): Promise<void> {
+  // The card is named by its page: its own tabs may not be read yet, and asked for by the chat they would not be found.
+  const task = card ? findByTaskRef(getBoardTasks(), /^task-([^-]+)-/.exec(contextId)?.[1]) : undefined;
+  if (task) { openTaskInApp({ taskId: task.id }, createPaneId('browser', contextId)); return; }
   if (!card) openTopicInApp({ topicId });
   const { focusBrowserContextLive } = await import('../lib/focusBrowserContext');
   await focusBrowserContextLive({ contextId, url, reopen: true, ...(topicId ? { topicId } : {}) });

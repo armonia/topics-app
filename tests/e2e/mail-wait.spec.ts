@@ -254,7 +254,7 @@ test.describe("Attesa di una mail: si vede (P6)", () => {
         }
         // The hour is never the part that gets cut.
         const until = row.getByTestId("chat-standing-until");
-        await expect(until).toContainText(/^scade .+\d{2}:\d{2}$|^scade \d{2}:\d{2}$/);
+        await expect(until).toContainText(/^fino al .+\d{2}:\d{2}$|^fino alle \d{2}:\d{2}$/);
         expect(await until.evaluate((el) => el.scrollWidth <= el.clientWidth), "until when is whole").toBe(true);
         const untilBox = (await until.boundingBox())!;
         expect(untilBox.x + untilBox.width, "the row leaves the window").toBeLessThanOrEqual(width + 0.5);

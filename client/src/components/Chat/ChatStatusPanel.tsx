@@ -161,7 +161,9 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
   // The banner's reading speaks for its kinds: the same wait is not told again by the background list.
   const others = counts.waits.filter((w) => !counts.own.some((o) => o.kind === w.kind));
   const own = counts.own.filter((w) => !w.expired);
-  const said = running ? null : saidOf(tr, locale, state, counts, others);
+  // At rest with a page of its agent still open: it keeps the computer awake, so it is said (NATDEL-06).
+  const said: Said | null = running ? null : saidOf(tr, locale, state, counts, others)
+    ?? (counts.pages.length > 0 ? { kind: 'onItsOwn', text: tr('chat.now.pageOpen') } : null);
   const asks = turn?.asks || said?.kind === 'needsYou';
   /** Asked without stopping the turn: said beside it, and only where the question is out of sight. */
   const asksBeside = running && !turn?.asks && counts.questions > 0 && !counts.questionInView;
@@ -273,7 +275,7 @@ function TurnRow({ topicId, sessionKey, turn, provider, onMessage }: { topicId: 
         <span data-testid={turn?.tool && how === 'working' ? 'turn-running-tool' : 'turn-phrase'} title={words} className={`min-w-0 truncate font-medium ${how === 'waiting' ? STATUS_INK.wait : ''}`}>{words}</span>
         <TurnTime since={turn?.since} asks={!!turn?.asks} />
       </span>
-      {turn?.live && <span className="ml-auto flex shrink-0 text-mini"><TurnUsage live={turn.live} pulse={pulse} provider={provider} /></span>}
+      {turn?.live && !turn.asks && <span className="ml-auto flex shrink-0 text-mini"><TurnUsage live={turn.live} pulse={pulse} provider={provider} /></span>}
     </>
   );
 }
