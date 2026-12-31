@@ -219,6 +219,11 @@ impl NativeAgent {
         Arc::new(engine::Handoff { db: self.db.clone(), host: engine::Host { holds: self.holds.clone() } })
     }
 
+    /// The turn hosts running now, of every live provider.
+    pub fn turn_host_pids(&self) -> Vec<u32> {
+        crate::lock(&self.providers).iter().flat_map(NativeProvider::turn_host_pids).collect()
+    }
+
     /// The live "topics" provider, for `/compact` and the like.
     pub fn current(&self) -> Option<NativeProvider> {
         crate::lock(&self.providers).last().cloned()

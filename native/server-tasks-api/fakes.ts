@@ -47,6 +47,8 @@ export function fakeMailWaits() {
 
 export function fakePrWaits() {
   return {
+    get: (id: string) => (id === "pr-1" || id === "pr-other" ? { id, sessionKey: id === "pr-1" ? "s1" : "s2" } : null),
+    cancel: (_id: string) => true,
     create: (input: any) => {
       if (!input.repo) throw new PrWaitRefused("repo is required");
       return { id: "pr-1", expiresAt: input.expiresAt || "none", number: Number.isNaN(input.prNumber) ? "nan" : input.prNumber };

@@ -8,7 +8,7 @@ git config user.name "${QUARANTINE_GIT_NAME:?}"; git config user.email "${QUARAN
 state="${RUNNER_TEMP:-/tmp}/ci-state-shadow"
 for attempt in 1 2 3 4 5; do
   rm -rf "$state"
-  if git fetch --no-tags --depth=1 origin ci-state; then
+  if git fetch --no-tags ${CI:+--depth=1} origin ci-state; then
     git worktree add -f "$state" FETCH_HEAD
   else
     git worktree add -f --orphan -b ci-state "$state"

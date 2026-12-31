@@ -2,8 +2,8 @@
 //!
 //! The land a person asks for, the automatic one with its sweep of the review
 //! cards, and the delivery rounds (`checks.rs` has the gate and the runner). The
-//! scheduled review is in `scheduled.rs`. A card whose turn may be live is never
-//! merged, and its worktree is not reaped.
+//! scheduled review is in `scheduled.rs`. An open turn is waited for by the automatic
+//! land and cut by a person's one; a worktree whose turn may be live is not reaped.
 
 use crate::wire::tasks_api::ServerReissue;
 use topics_server_tasks_api::{Sweep, TasksApi};
@@ -17,10 +17,8 @@ use axum::http::Request;
 use tower::ServiceExt;
 
 use serde_json::{json, Value};
-use topics_server_core::js;
-use topics_server_core::{Caller, Role};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
-use topics_server_core::step_owners;
+use topics_server_core::{js, step_owners, Caller, Role};
 use topics_server_dispatcher::api::{Dispatch, Resume};
 use topics_server_dispatcher::engine::Handle;
 use topics_server_landing::api::{Flow, FlowOptions, FlowPorts, LandingState};
@@ -49,8 +47,10 @@ use super::super::review::{git_ports, hostname, on_board, Previews, ReviewHost, 
 use super::super::tasks::Board;
 use super::{live, records, LandingDesk};
 use crate::App;
+use topics_server_tasks::side::runs::attempts::{self, FinishAttemptPatch};
 
 mod conflicts;
+mod cut;
 mod phase;
 mod scheduled;
 mod thread_rules;
@@ -361,9 +361,10 @@ impl FlowAttempts for Host {
                 .collect()
         })
     }
-    /// A card with a running attempt never enters the flow, so nothing closes one.
-    fn finish(&self, _id: &str, _state: &str, _commit: Option<&str>, _error: &str) -> Result<(), String> {
-        Err(not_wired(NOT_DISPATCHER))
+    fn finish(&self, id: &str, state: &str, commit: Option<&str>, error: &str) -> Result<(), String> {
+        let (id, commit, error) = (id.to_string(), commit.map(str::to_string), Some(error.into()));
+        let patch = FinishAttemptPatch { state: state.into(), commit, error, ..Default::default() };
+        self.change(move |svc| attempts::finish(svc.db, svc.ports, &id, &patch).map(drop))
     }
 }
 
@@ -431,11 +432,11 @@ impl FlowHost for Host {
     fn capture_delivery(&self, task_id: &str) -> Result<(), String> {
         self.entered(|| self.desk()?.capture_delivery(task_id))
     }
-    fn kill_agent_tree(&self, _session_key: &str) {
-        said(NOT_DISPATCHER);
+    fn kill_agent_tree(&self, session_key: &str) {
+        cut::kill_agent_tree(self, session_key)
     }
-    fn abort_turn(&self, _session_key: &str, _cause: &str) {
-        said(NOT_DISPATCHER);
+    fn abort_turn(&self, session_key: &str, cause: &str) {
+        cut::abort_turn(self, session_key, cause)
     }
     fn mark_land_pending(&self, task_id: &str) -> Result<(), String> {
         let (id, at) = (task_id.to_string(), js::iso_time(js::now_ms()));
@@ -505,8 +506,9 @@ impl FlowHost for Host {
         let found = topics_server_tasks_api::own_commit_files(&git_ports(db), cwd, "main").map_err(|e| e.to_string())?;
         Ok(found.and_then(|files| files.as_array().map(Vec::len)))
     }
-    fn release_after_land(&self, _repo: &str, _commit: &str) {
-        said("server-system-around release to production after a land");
+    /// Nothing here: the hourly release job of the machine takes what was landed.
+    fn release_after_land(&self, _repo: &str, commit: &str) {
+        println!("[landing] {commit} is left to the hourly release to production");
     }
     fn release_main(&self, repo: &str, commit: Option<&str>) -> Result<Release, String> {
         let env = topics_server_shared::api::process_env();

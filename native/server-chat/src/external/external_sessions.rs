@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde::Serialize;
 use topics_server_core::{js, paths};
@@ -75,7 +76,11 @@ impl Inner {
         self.cache.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn scan(&self, t: i64) -> Result<Vec<ExternalSession>, String> {
+    fn ttl_ms(&self) -> i64 {
+        self.opts.ttl_ms.unwrap_or(10_000)
+    }
+
+    fn scan(&self, t: i64, force: bool) -> Result<Vec<ExternalSession>, String> {
         let opts = ScanOptions {
             projects_dir: Some(self.opts.projects_dir.clone()),
             known_session_ids: self.host.known_session_ids()?.into_iter().collect(),
@@ -84,6 +89,9 @@ impl Inner {
             window_ms: Some(self.opts.window_ms.unwrap_or(DEFAULT_WINDOW_MS)),
             active_ms: Some(self.opts.active_ms.unwrap_or(DEFAULT_ACTIVE_MS)),
             now_ms: Some(t as f64),
+            // Half of its life: of two censuses on the same beat, however far apart they
+            // fall, one always finds what the other has just read.
+            listing_max_age: if force { Duration::ZERO } else { Duration::from_millis((self.ttl_ms() / 2).max(0) as u64) },
         };
         let mut found = self.host.scan(&opts)?;
         for session in &mut found {
@@ -93,8 +101,8 @@ impl Inner {
     }
 
     /// A failed scan keeps the previous census: never "the repo is free" by mistake.
-    fn refresh_now(&self, t: i64) {
-        match self.scan(t) {
+    fn refresh_now(&self, t: i64, force: bool) {
+        match self.scan(t, force) {
             Ok(found) => {
                 let own = found
                     .iter()
@@ -123,7 +131,7 @@ impl ExternalSessionsService {
         {
             let mut cache = self.inner.cache();
             if !force && cache.at != 0 {
-                if t - cache.at < self.inner.opts.ttl_ms.unwrap_or(10_000) || cache.in_flight {
+                if t - cache.at < self.inner.ttl_ms() || cache.in_flight {
                     return;
                 }
                 cache.in_flight = true;
@@ -138,17 +146,17 @@ impl ExternalSessionsService {
                         }
                     }
                     let done = Done(inner);
-                    done.0.refresh_now(t);
+                    done.0.refresh_now(t, false);
                 });
                 if let Err(error) = spawned {
                     self.inner.host.log("census thread failed", &error.to_string());
                     self.inner.cache().in_flight = false;
-                    self.inner.refresh_now(t);
+                    self.inner.refresh_now(t, false);
                 }
                 return;
             }
         }
-        self.inner.refresh_now(t);
+        self.inner.refresh_now(t, force);
     }
 
     pub fn list(&self, force: bool) -> Vec<ExternalSession> {
@@ -211,6 +219,7 @@ mod tests {
         now: AtomicI64,
         scans: AtomicUsize,
         broken: AtomicBool,
+        ages: Mutex<Vec<Duration>>,
     }
 
     impl CensusHost for Arc<Fake> {
@@ -223,7 +232,8 @@ mod tests {
         fn project_id(&self, path: &str) -> String {
             path.to_string()
         }
-        fn scan(&self, _opts: &ScanOptions) -> Result<Vec<ExternalSession>, String> {
+        fn scan(&self, opts: &ScanOptions) -> Result<Vec<ExternalSession>, String> {
+            self.ages.lock().unwrap().push(opts.listing_max_age);
             self.scans.fetch_add(1, Ordering::SeqCst);
             if self.broken.load(Ordering::SeqCst) {
                 return Err("fs gone".into());
@@ -265,5 +275,46 @@ mod tests {
         settle(&service);
         assert_eq!(fake.scans.load(Ordering::SeqCst), 2);
         assert_eq!(service.list(false).len(), 1);
+    }
+
+    #[test]
+    fn only_a_forced_census_reads_every_date_by_itself() {
+        let fake = Arc::new(Fake { now: AtomicI64::new(1000), ..Default::default() });
+        let service = ExternalSessionsService::new(Box::new(fake.clone()), CensusOptions::default());
+        service.list(false);
+        service.list(true);
+        assert_eq!(*fake.ages.lock().unwrap(), [Duration::from_secs(5), Duration::ZERO]);
+    }
+
+    /// The two censuses of the server over the same folder: the second asks no date again.
+    #[test]
+    fn a_second_census_uses_the_dates_the_first_one_read() {
+        use crate::external::external_jcode_sessions::{JcodeScan, JcodeScanner};
+        struct Nobody;
+        impl crate::ports::SessionProjects for Nobody {
+            fn owning_project(&self, _cwd: &str, _candidates: &[String]) -> Option<String> {
+                None
+            }
+            fn project_id(&self, path: &str) -> String {
+                path.to_string()
+            }
+            fn is_alive(&self, _pid: f64) -> bool {
+                true
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("topics-two-censuses-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str| std::fs::write(dir.join(name), format!(r#"{{"id":"{name}","working_dir":"/w","status":"active","last_pid":1}}"#)).unwrap();
+        let ask = |age: Duration| {
+            let scan = JcodeScan { sessions_dir: dir.clone(), now_ms: js::now_ms() as f64, listing_max_age: age, ..Default::default() };
+            JcodeScanner::default().scan(&scan, &Nobody).len()
+        };
+        write("one.json");
+        let shared = Duration::from_secs(60);
+        assert_eq!(ask(shared), 1);
+        write("two.json");
+        assert_eq!(ask(shared), 1, "read again");
+        assert_eq!(ask(Duration::ZERO), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

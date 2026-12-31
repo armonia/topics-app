@@ -160,9 +160,9 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     scheduledCards: fakeScheduledCards(),
     stopCardProcesses: (id: string) => note("stopCardProcesses", id),
     stopSessionProcesses: (key: string) => note("stopSessionProcesses", key),
-    closeDelivery: async (i: { branch: string; closePr: boolean }) => {
-      note("closeDelivery", i.branch, i.closePr);
-      return { pr: i.closePr ? { number: 7 } : null, branchDeleted: true, problems: [] };
+    closeDelivery: async (i: { branch: string; closePr: boolean; keepBranch?: boolean }) => {
+      note("closeDelivery", i.branch, i.closePr, i.keepBranch);
+      return { pr: i.closePr ? { number: 7 } : null, branchDeleted: !i.keepBranch, problems: [] };
     },
     teardownPreview: async (id: string) => note("teardownPreview", id),
     preparePreview: async (id: string) => note("preparePreview", id),
@@ -194,6 +194,8 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     svc_update: (input) => svc.update(input),
     svc_add_comment: (input) => svc.addComment(input),
     svc_set_labels: (input) => svc.setLabels(input),
+    svc_record_landing_state: (input) => svc.recordLandingState(input),
+    svc_keep_remote_branch: (input) => void db.run("UPDATE tasks SET keep_remote_branch = ? WHERE id = ?", [input.keep ? 1 : 0, input.taskId]),
     svc_task_id_of_topic: (id) => svc.taskIdOfTopic(id),
     svc_get_global_auto_dispatch: () => svc.getGlobalAutoDispatch(),
     svc_set_global_auto_dispatch: (on) => svc.setGlobalAutoDispatch(on),
@@ -268,6 +270,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     task_unpublished_delivery: (id, project, summary) => svc.unpublishedDelivery(id, project, summary),
     task_worktree_dirt_probe: (id) => opts.taskWorktreeDirtProbe(id),
     task_has_branch_attempt: (id) => opts.taskHasBranchAttempt?.(id) === true,
+    task_left_nothing: () => false, // Rust only: the Bun router has no such gate.
     preview_forget: () => null,
     remember_delivery: () => null,
     settle_delivery: () => null,
@@ -294,6 +297,8 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     mail_waits_get: (id) => opts.mailWaits().get(id),
     mail_waits_cancel: (id) => opts.mailWaits().cancel(id),
     pr_waits_create: (input) => opts.prWaits().create({ ...input, prNumber: input.prNumber ?? Number.NaN }),
+    pr_waits_get: (id) => opts.prWaits().get(id),
+    pr_waits_cancel: (id) => opts.prWaits().cancel(id),
     mail_wait_screen_routes: async (method, pathname, query) => {
       const res = mailWaitScreenRoutes({
         req: new Request(`http://x${pathname}?${new URLSearchParams(query)}`), method, pathname, waits: opts.mailWaits?.() ?? null,
