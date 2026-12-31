@@ -31,7 +31,7 @@ const server = net.createServer((c: net.Socket) => {
 });
 await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(sock, resolve); });
 process.env.TOPICS_AI_BRIDGE_SOCKET = sock;
-const { AiBridgeClient } = await import("./ai-bridge-client");
+const { AiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
 
 const stall = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const client = new AiBridgeClient();

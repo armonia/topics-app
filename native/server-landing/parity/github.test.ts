@@ -14,7 +14,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { failedTestsOf, readApprovalCi } from "../../../server/services/approval-merge-group";
+import { failedTestsOf, readApprovalCi } from "../../../scripts/lib/ci/approval-merge-group";
 import { createApprovalCiGate } from "../../../server/services/approval-merge-group-gate";
 import { approveDeliveryGuard, createGitDeliveryProbe, createGitPriorWorkProbe, earlierBranchesOf, ghPullsOfBranch } from "../../../server/services/approve-delivery-guard";
 import { gateThenLoadBeforeLand, passQueueGate } from "../../../server/services/land-gate";
@@ -24,7 +24,7 @@ import { landViaPullRequest, MERGE_GROUP_RED_INSTRUCTION, requeueNote } from "..
 import { lastLook } from "../../../server/services/landing-last-look";
 import { classifyMergeGroup, groupRedReport, logTail } from "../../../server/services/merge-group-verdict";
 import { freshMergeQueueOn, ghMergeQueueQuery, mergeQueueOn, QUEUE_UNKNOWN_REASON, resetMergeQueueCache, setMergeQueueStore } from "../../../server/services/merge-queue";
-import { classifyEjection, decideEjection, failedTestFiles, ghEjectionEvidence, isSetupStep } from "../../../server/services/merge-queue-ejection";
+import { classifyEjection, decideEjection, failedTestFiles, ghEjectionEvidence, isSetupStep } from "../../../scripts/lib/ci/merge-queue-ejection";
 import { mergeQueuePort } from "../../../server/services/merge-queue-graphql";
 import { createNodeDeliveryMeter } from "../../../server/services/node-delivery-meter";
 import { createNodeProver, createWorktreeLending } from "../../../server/services/node-delivery-proof";

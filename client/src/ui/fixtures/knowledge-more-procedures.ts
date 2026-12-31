@@ -60,7 +60,7 @@ export const PROCEDURES: ProcedureSeed[] = [
     office: 'tecnico',
     who: 'Tecnico', // allow-italian: fixture data, shown as written
     timing: 'entro 30 giorni dall\'istanza (esempio)', // allow-italian: fixture data, shown as written
-    programs: ['Halley', 'QGIS'],
+    programs: ['ContaPro', 'MappePro'],
     caseKind: 'concessione',
     flow: 'concessioni',
     reviewer: 'Responsabile tecnico', // allow-italian: fixture data, shown as written
@@ -76,7 +76,7 @@ export const PROCEDURES: ProcedureSeed[] = [
       { id: 's3', text: 'Parere dell\'ufficio tecnico sul tratto: distanze dalle sponde, sezione idraulica, tipo di attraversamento', norm: 'rd-368/a134' }, // allow-italian: fixture data, shown as written
       { id: 's4', text: 'Se il corso d\'acqua è nel reticolo regionale, applicare anche la disciplina delle opere in alveo', norm: 'rd-523/a93' }, // allow-italian: fixture data, shown as written
       { id: 's5', text: 'Atto di concessione firmato dal responsabile del servizio, con le prescrizioni del parere' }, // allow-italian: fixture data, shown as written
-      { id: 's6', text: 'Comunicare l\'esito al richiedente via PEC e annotare il protocollo di uscita in Halley' }, // allow-italian: fixture data, shown as written
+      { id: 's6', text: 'Comunicare l\'esito al richiedente via PEC e annotare il protocollo di uscita in ContaPro' }, // allow-italian: fixture data, shown as written
     ],
     mistakes: 'Rispondere senza il parere dell\'ufficio tecnico · dimenticare che un tratto nel reticolo regionale segue anche il R.D. 523/1904 · non collegare la concessione alla particella, così la prossima richiesta sullo stesso canale non la trova.', // allow-italian: fixture data, shown as written
     comments: [],
@@ -89,7 +89,7 @@ export const PROCEDURES: ProcedureSeed[] = [
     office: 'legale',
     who: 'Legale', // allow-italian: fixture data, shown as written
     timing: '60 giorni dalla notifica del ricorso', // allow-italian: fixture data, shown as written
-    programs: ['PA Legal', 'PEC Aruba'],
+    programs: ['LegalePro', 'PEC il gestore'],
     caseKind: 'ricorso',
     flow: 'pec',
     reviewer: 'Avvocato interno', // allow-italian: fixture data, shown as written
@@ -97,16 +97,16 @@ export const PROCEDURES: ProcedureSeed[] = [
     writtenAt: '2026-11-03',
     base: [
       { norm: 'dlgs-546-1992/a23c1', label: 'D.Lgs. 546/1992, art. 23' },
-      { norm: 'piano-classifica-1996/riparto', label: 'Piano di Classifica 1996' }, // allow-italian: fixture data, shown as written
+      { norm: 'piano-classifica-1998/riparto', label: 'Piano di Classifica 1998' }, // allow-italian: fixture data, shown as written
     ],
     steps: [
       { id: 's1', text: 'Registrare il ricorso e calcolare il termine: 60 giorni dalla consegna della PEC, spostato al primo giorno lavorativo se cade di sabato, domenica o festivo', norm: 'dlgs-546-1992/a23c1', caseKind: 'ricorso' }, // allow-italian: fixture data, shown as written
       { id: 's2', text: 'Chiedere a Catasto e ruoli l\'avviso di contributo e la prova della sua notifica' }, // allow-italian: fixture data, shown as written
-      { id: 's3', text: 'Controllare che la classifica dell\'immobile e il riparto dell\'avviso siano quelli del Piano di Classifica', norm: 'piano-classifica-1996/riparto' }, // allow-italian: fixture data, shown as written
+      { id: 's3', text: 'Controllare che la classifica dell\'immobile e il riparto dell\'avviso solata quelli del Piano di Classifica', norm: 'piano-classifica-1998/riparto' }, // allow-italian: fixture data, shown as written
       { id: 's4', text: 'Scrivere le controdeduzioni: posizione sui motivi, prove, eccezioni e conclusioni', norm: 'dlgs-546-1992/a23c2' }, // allow-italian: fixture data, shown as written
       { id: 's5', text: 'Autorizzazione a costituirsi firmata dal responsabile e firma del legale' }, // allow-italian: fixture data, shown as written
       { id: 's6', text: 'Deposito telematico delle controdeduzioni con il fascicolo; conservare la ricevuta' }, // allow-italian: fixture data, shown as written
-      { id: 's7', text: 'Annotare scadenza e deposito in PA Legal' }, // allow-italian: fixture data, shown as written
+      { id: 's7', text: 'Annotare scadenza e deposito in LegalePro' }, // allow-italian: fixture data, shown as written
     ],
     mistakes: 'Contare i 60 giorni da una data diversa dalla consegna della PEC · depositare dopo la scadenza · dimenticare di prendere posizione su uno dei motivi del ricorso.', // allow-italian: fixture data, shown as written
     comments: [],
@@ -119,19 +119,19 @@ export const PROCEDURES: ProcedureSeed[] = [
     office: 'irrigazione',
     who: 'Irrigazione', // allow-italian: fixture data, shown as written
     timing: 'entro il giorno dopo (esempio)', // allow-italian: fixture data, shown as written
-    programs: ['Telecontrollo', 'Halley'],
+    programs: ['Telecontrollo', 'ContaPro'],
     caseKind: 'irrigazione',
     flow: 'irrigua',
     reviewer: 'Responsabile irrigazione', // allow-italian: fixture data, shown as written
     approver: 'Direzione', // allow-italian: fixture data, shown as written
     writtenAt: '2026-11-05',
     base: [
-      { norm: 'piano-classifica-1996/irrigazione', label: 'Piano di Classifica 1996' }, // allow-italian: fixture data, shown as written
-      { norm: 'libro-anno-2025/irrigazione', label: "Libro dell'anno 2025" }, // allow-italian: fixture data, shown as written
+      { norm: 'piano-classifica-1998/irrigazione', label: 'Piano di Classifica 1998' }, // allow-italian: fixture data, shown as written
+      { norm: 'libro-anno-2025/irrigazione', label: "Rapporto annuale 2025" }, // allow-italian: fixture data, shown as written
     ],
     steps: [
       { id: 's1', text: 'Registrare la richiesta con il bacino di irrigazione, gli ettari e la coltura', caseKind: 'irrigazione' }, // allow-italian: fixture data, shown as written
-      { id: 's2', text: 'Verificare che l\'utenza sia in uno dei sette bacini di irrigazione collettiva', norm: 'piano-classifica-1996/irrigazione' }, // allow-italian: fixture data, shown as written
+      { id: 's2', text: 'Verificare che l\'utenza sia in uno dei sette bacini di irrigazione collettiva', norm: 'piano-classifica-1998/irrigazione' }, // allow-italian: fixture data, shown as written
       { id: 's3', text: 'Guardare nel telecontrollo il livello delle vasche di accumulo e i pozzi disponibili', norm: 'libro-anno-2025/irrigazione' }, // allow-italian: fixture data, shown as written
       { id: 's4', text: 'Assegnare giorno e ora del turno e avvisare il personale di zona' }, // allow-italian: fixture data, shown as written
       { id: 's5', text: 'Confermare il turno al richiedente' }, // allow-italian: fixture data, shown as written
@@ -147,7 +147,7 @@ export const PROCEDURES: ProcedureSeed[] = [
     office: 'catasto',
     who: 'Ruoli e riscossione', // allow-italian: fixture data, shown as written
     timing: 'entro 30 giorni', // allow-italian: fixture data, shown as written
-    programs: ['Prunes', 'TeamSystem'],
+    programs: ['CatastoPro', 'PersonalePro'],
     caseKind: 'sgravio',
     flow: '',
     reviewer: 'Responsabile ruoli e riscossione', // allow-italian: fixture data, shown as written
@@ -157,13 +157,13 @@ export const PROCEDURES: ProcedureSeed[] = [
     alsoRead: '2 mail dell\'ufficio di settembre', // allow-italian: fixture data, shown as written
     base: [{ label: 'Regolamento di riscossione, articolo da collegare' }], // allow-italian: fixture data, shown as written
     steps: [
-      { id: 's1', text: 'Verificare in Prunes i due pagamenti sullo stesso avviso', caseKind: 'sgravio' }, // allow-italian: fixture data, shown as written
+      { id: 's1', text: 'Verificare in CatastoPro i due pagamenti sullo stesso avviso', caseKind: 'sgravio' }, // allow-italian: fixture data, shown as written
       { id: 's2', text: "Chiedere l'IBAN al contribuente se non è già in anagrafica" }, // allow-italian: fixture data, shown as written
       { id: 's3', text: 'Determina di rimborso firmata dal responsabile del servizio', added: true }, // allow-italian: fixture data, shown as written
-      { id: 's4', text: 'Mandato di pagamento in TeamSystem' }, // allow-italian: fixture data, shown as written
-      { id: 's5', text: "Annotare il rimborso sull'avviso in Prunes" }, // allow-italian: fixture data, shown as written
+      { id: 's4', text: 'Mandato di pagamento in PersonalePro' }, // allow-italian: fixture data, shown as written
+      { id: 's5', text: "Annotare il rimborso sull'avviso in CatastoPro" }, // allow-italian: fixture data, shown as written
     ],
-    mistakes: "Rimborsare senza controllare che il secondo pagamento non copra un altro anno · dimenticare l'annotazione in Prunes, che fa ripartire il sollecito.", // allow-italian: fixture data, shown as written
+    mistakes: "Rimborsare senza controllare che il secondo pagamento non copra un altro anno · dimenticare l'annotazione in CatastoPro, che fa ripartire il sollecito.", // allow-italian: fixture data, shown as written
     comments: [{ who: 'RU', text: "il passo 3 mancava, l'ho aggiunto io: senza determina la Ragioneria non paga.", at: '2026-11-02' }], // allow-italian: fixture data, shown as written
   },
   {
@@ -173,23 +173,23 @@ export const PROCEDURES: ProcedureSeed[] = [
     office: 'tecnico',
     who: 'Tecnico', // allow-italian: fixture data, shown as written
     timing: 'subito dopo il sopralluogo (esempio)', // allow-italian: fixture data, shown as written
-    programs: ['Halley', 'QGIS'],
+    programs: ['ContaPro', 'MappePro'],
     caseKind: 'verbale',
     flow: '',
     reviewer: 'Responsabile tecnico', // allow-italian: fixture data, shown as written
     approver: 'Direzione', // allow-italian: fixture data, shown as written
     writtenAt: '2026-09-18',
     base: [
-      { norm: 'lr-7-2025/a10c2', label: 'L.R. 7/2025, art. 10, comma 2' },
+      { norm: 'lr-9-2024/a10c2', label: 'L.R. 1/2020, art. 10, comma 2' },
       { norm: 'rd-368/a133', label: 'R.D. 368/1904, art. 133' },
-      { norm: 'lr-13-1983/sanzioni', label: 'L.R. 13/1983' },
+      { norm: 'lr-3-1980/sanzioni', label: 'L.R. 3/1985' },
     ],
     steps: [
-      { id: 's1', text: 'Il sorvegliante o l\'ufficiale idraulico accerta la violazione sul posto e la localizza sulla mappa', norm: 'libro-anno-2025/p447', caseKind: 'verbale' }, // allow-italian: fixture data, shown as written
+      { id: 's1', text: 'Il sorvegliante o l\'ufficiale idraulico accerta la violazione sul posto e la localizza sulla mappa', norm: 'libro-anno-2025/p215', caseKind: 'verbale' }, // allow-italian: fixture data, shown as written
       { id: 's2', text: 'Indicare la norma violata: R.D. 368/1904 per le opere di bonifica, R.D. 523/1904 per il reticolo regionale', norm: 'rd-368/a133' }, // allow-italian: fixture data, shown as written
-      { id: 's3', text: 'Redigere il verbale e contestarlo: il Consorzio lo fa da solo, come Autorità di Polizia Idraulica, senza aspettare la Regione', norm: 'lr-7-2025/a10c2' }, // allow-italian: fixture data, shown as written
-      { id: 's4', text: 'Applicare la sanzione amministrativa pecuniaria secondo la L.R. 13/1983', norm: 'lr-13-1983/sanzioni' }, // allow-italian: fixture data, shown as written
-      { id: 's5', text: 'Passare alla Ragioneria la destinazione dei proventi: gestione e manutenzione delle opere vigilate', norm: 'lr-7-2025/a10c2' }, // allow-italian: fixture data, shown as written
+      { id: 's3', text: 'Redigere il verbale e contestarlo: il Consorzio lo fa da solo, come Autorità di Polizia Idraulica, senza aspettare la Regione', norm: 'lr-9-2024/a10c2' }, // allow-italian: fixture data, shown as written
+      { id: 's4', text: 'Applicare la sanzione amministrativa pecuniaria secondo la L.R. 3/1985', norm: 'lr-3-1980/sanzioni' }, // allow-italian: fixture data, shown as written
+      { id: 's5', text: 'Passare alla Ragioneria la destinazione dei proventi: gestione e manutenzione delle opere vigilate', norm: 'lr-9-2024/a10c2' }, // allow-italian: fixture data, shown as written
     ],
     mistakes: 'Citare una sola norma quando il tratto è nel reticolo regionale · mandare il verbale alla Regione invece di contestarlo.', // allow-italian: fixture data, shown as written
     comments: [{ who: 'TEC', text: 'ok, è come lavoriamo.', at: '2026-09-18' }], // allow-italian: fixture data, shown as written
@@ -201,7 +201,7 @@ export const PROCEDURES: ProcedureSeed[] = [
     office: 'protocollo',
     who: 'Protocollo', // allow-italian: fixture data, shown as written
     timing: '30 giorni dall\'istanza', // allow-italian: fixture data, shown as written
-    programs: ['Halley', 'PEC Aruba'],
+    programs: ['ContaPro', 'PEC il gestore'],
     caseKind: 'accesso',
     flow: 'accesso',
     reviewer: 'Responsabile del protocollo', // allow-italian: fixture data, shown as written
@@ -227,7 +227,7 @@ export const PROCEDURES: ProcedureSeed[] = [
     office: 'ragioneria',
     who: 'Ragioneria', // allow-italian: fixture data, shown as written
     timing: '30 giorni dalla ricezione', // allow-italian: fixture data, shown as written
-    programs: ['TeamSystem'],
+    programs: ['PersonalePro'],
     caseKind: 'fattura',
     flow: 'fatture',
     reviewer: 'Responsabile della ragioneria', // allow-italian: fixture data, shown as written
@@ -238,7 +238,7 @@ export const PROCEDURES: ProcedureSeed[] = [
       { id: 's1', text: 'Registrare la fattura ricevuta dal Sistema di Interscambio e la data di ricevimento', caseKind: 'fattura' }, // allow-italian: fixture data, shown as written
       { id: 's2', text: 'Controllare che ordine, importo e fornitore corrispondano', }, // allow-italian: fixture data, shown as written
       { id: 's3', text: 'Calcolare la scadenza: trenta giorni dalla data di ricevimento della fattura', norm: 'dlgs-231-2002/a4c2' }, // allow-italian: fixture data, shown as written
-      { id: 's4', text: 'Mandato di pagamento in TeamSystem entro la scadenza' }, // allow-italian: fixture data, shown as written
+      { id: 's4', text: 'Mandato di pagamento in PersonalePro entro la scadenza' }, // allow-italian: fixture data, shown as written
     ],
     mistakes: 'Contare i trenta giorni dalla data della fattura invece che dalla sua ricezione.', // allow-italian: fixture data, shown as written
     comments: [],

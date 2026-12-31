@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { createTaskService, type TaskService } from "./tasks";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
 import { createWorktreeGcRunner, type WorktreeGcDeps } from "./worktree-gc-runner";
-import { ARCHIVE_REF_PREFIX } from "./worktree-archive";
+import { ARCHIVE_REF_PREFIX } from "../../scripts/lib/git/worktree-archive";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const PID = "topics-app-archive";

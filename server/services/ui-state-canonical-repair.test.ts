@@ -11,7 +11,7 @@ import { mkdtempSync, mkdirSync, symlinkSync, rmSync, realpathSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repairCanonicalPaneState } from "./ui-state-canonical-repair";
-import { projectPaneId } from "../lib/canonical-pane-state";
+import { projectPaneId } from "../../scripts/lib/db/canonical-pane-state";
 import { projectPanesKey } from "../../shared/project-keys";
 import { loadAllUiState, PANE_STORE_KEY } from "../routes/ui-state";
 

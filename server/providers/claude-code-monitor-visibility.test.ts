@@ -22,7 +22,7 @@ import { tmpdir } from "os";
 import { dirname, join } from "path";
 import { ClaudeCodeProvider } from "./claude-code";
 import { SidechainTracker } from "./claude/sidechain-tracker";
-import { claudeTranscriptPath } from "../lib/claude-transcript-path";
+import { claudeTranscriptPath } from "../../scripts/lib/usage/claude-transcript-path";
 import type { StreamHandler } from "./types";
 
 const FIXTURES = join(import.meta.dir, "..", "..", "tests", "fixtures");

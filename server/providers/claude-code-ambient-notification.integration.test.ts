@@ -24,7 +24,7 @@ function setEnv(k: string, v: string) { savedEnv[k] = process.env[k]; process.en
 beforeAll(async () => {
   // The ai-bridge client is a process-wide singleton bound to the data dir it
   // first saw: reset it so this file never inherits another file's dead store.
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "ambient-notif-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });
@@ -48,7 +48,7 @@ afterAll(async () => {
   // Resets the client and stops the daemon it started, which is detached.
   await stopOwnAiBridges();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* never opened */ }
   for (const [k, v] of Object.entries(savedEnv)) {
@@ -59,7 +59,7 @@ afterAll(async () => {
 
 describe("an idle notification with no turn of its own (whole chain, real child)", () => {
   test("the next /reset still ends on its empty result instead of hanging", async () => {
-    const { initDatabase, getDatabase } = await import("../db");
+    const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
     initDatabase(REPO_ROOT);
     const now = new Date().toISOString();
     getDatabase().prepare(

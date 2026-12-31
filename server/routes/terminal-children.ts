@@ -1,10 +1,10 @@
 import type { AppContext } from "../types";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { warnThrottled } from "../lib/warn-throttled";
 import { withoutSuspendKey } from "../lib/terminal-suspend-key";
 import fs from "fs";
-import { realHome } from "../utils/path-env";
-import { claudeTranscriptPath } from "../lib/claude-transcript-path";
+import { realHome } from "../../scripts/lib/path-env";
+import { claudeTranscriptPath } from "../../scripts/lib/usage/claude-transcript-path";
 import { normalizePromptSnippet, transcriptHasPrompt } from "../lib/claude-subagent-transcript";
 import { readAgentProfiles } from "../lib/agent-profiles";
 import { getSubagent, setSubagentState } from "../lib/subagent-store";

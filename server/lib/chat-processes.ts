@@ -16,7 +16,7 @@ import type { Database } from "bun:sqlite";
 import { execFile } from "node:child_process";
 import { closeSync, openSync, readdirSync, readFileSync, readlinkSync, readSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { getDatabase, isDatabaseOpen } from "../db";
+import { getDatabase, isDatabaseOpen } from "../../scripts/lib/db/db";
 
 const MARK_ENV = "TOPICS_PROC_CALL";
 export const KEEP_ENV = "TOPICS_KEEP";

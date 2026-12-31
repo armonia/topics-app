@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { loadNativeModule, type NativeGitStatus, type NativeModule } from "./native-addon";
 import { parseNumstatZ } from "./git-numstat";
-import { serverSpawnCounts } from "./spawn-metrics";
+import { serverSpawnCounts } from "../../scripts/lib/bridge/spawn-metrics";
 import { computeGitStatus, parseBranchHeader, splitBranchHeader } from "./git-status";
 import { parsePorcelainZ } from "./git-porcelain";
 import { nativeGitStatusEnabled, nativeGitStatusSnapshot, setNativeGitStatusTestOverrides } from "./native-git-status";

@@ -3,7 +3,7 @@
  * the keep-sets read from the database, the preview, the run and the periodic
  * job. The pure decisions live in `lib/media-cleanup.ts`.
  */
-import { getPrimaryRole } from "../lib/primary-role";
+import { getPrimaryRole } from "../../scripts/lib/db/primary-role";
 import type { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -19,7 +19,7 @@ import {
   type CleanupVerdict,
   type KeepContext,
 } from "../lib/media-cleanup";
-import { moveToTrash } from "../lib/trash";
+import { moveToTrash } from "../../scripts/lib/git/trash";
 
 export interface MediaCleanupPaths {
   /** The folder the cleanup judges. */

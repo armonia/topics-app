@@ -41,8 +41,8 @@ import { readAgents, registryHome, resolveAgentIdForWorkspace } from "../../agen
 import { compactAtTokensFor, readAgentEngineSettings } from "../../lib/agent-engine-settings";
 import { turnToolSpecsFor } from "../../agents/tool-filter";
 import { readAgentToolsSettings } from "../../lib/agent-tools-settings";
-import { hasCredentials, getAccessToken, readCredentialsOffLoop, unsavedCredentialsError } from "./auth";
-import { readClaudeSubscription, refreshClaudeSubscription, type ClaudeSubscription } from "../claude/subscription";
+import { hasCredentials, getAccessToken, readCredentialsOffLoop, unsavedCredentialsError } from "../../../scripts/lib/auth/auth";
+import { readClaudeSubscription, refreshClaudeSubscription, type ClaudeSubscription } from "../../../scripts/lib/auth/subscription";
 import { aiBridgeEnabled, topicsAppBaseUrl } from "../claude-code";
 import { providerHold } from "../../lib/provider-hold";
 import { getTopicWorkspaceForSession } from "../../lib/agent-workspace";
@@ -68,10 +68,10 @@ import { clampMaxTokens } from "../../lib/native-parity";
 import { defaultLifecycleHooks } from "../../services/lifecycle-hooks";
 import { cancelled, stopCauseFromSignal, type StopCause, type TurnEndInfo } from "../stop-reason";
 import { nativeModelId } from "../../../shared/task-coding-models";
-import { apiCallCostUsd } from "../../usage/pricing";
+import { apiCallCostUsd } from "../../../scripts/lib/usage/pricing";
 import { nativeSubagentToolPolicy, toolAllowedByPolicy } from "../../lib/subagent-tool-policy";
-import { topicsHome } from "../../services/daemon-state";
-import { issueSessionTokenFile } from "../../lib/session-token";
+import { topicsHome } from "../../../scripts/lib/state/daemon-state";
+import { issueSessionTokenFile } from "../../../scripts/lib/bridge/session-token";
 import {
   nativeDetachedEnabled,
   nativeTurnsInServer,
@@ -96,9 +96,9 @@ import { pingFromHost, runHostedCompletion } from "./hosted-calls";
 import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
 import { deliverStrayAnswer, finalTextOfHistory } from "../../lib/stray-turn-answer";
 import type { RoundUsage } from "./turn-journal";
-import { getAiBridgeClient } from "../../lib/ai-bridge-client";
+import { getAiBridgeClient } from "../../../scripts/lib/bridge/ai-bridge-client";
 import { createDelegationTracker, delegationPolicy } from "../../lib/delegation-policy";
-import { quietSkip } from "../../lib/quiet-mode";
+import { quietSkip } from "../../../scripts/lib/db/quiet-mode";
 import { CLAUDE_NEWEST } from "../../../shared/claude-model-id";
 import { cachedLiveModels, declaredWindows, liveModelIds, nativeCatalog, newestClaudeId, servedModelId } from "./model-catalog";
 
@@ -489,7 +489,7 @@ export class NativeProvider implements AIProvider {
   private topicEffort(sessionKey: string): string | null {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, not when the provider registers
-      const { getDatabase } = require("../../db");
+      const { getDatabase } = require("../../../scripts/lib/db/db");
       const row = getDatabase()
         .prepare("SELECT effort FROM topics WHERE session_key = ? LIMIT 1")
         .get(sessionKey) as { effort?: string | null } | undefined;
@@ -502,7 +502,7 @@ export class NativeProvider implements AIProvider {
   private topicsContext(sessionKey: string): TopicsToolContext | null {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, not when the provider registers
-      const { getDatabase } = require("../../db");
+      const { getDatabase } = require("../../../scripts/lib/db/db");
       const db = getDatabase();
       const row = db
         .prepare("SELECT mcp_policy FROM topics WHERE session_key = ? LIMIT 1")
@@ -547,7 +547,7 @@ export class NativeProvider implements AIProvider {
   private hasGlobalCoordinatorRole(sessionKey: string): boolean {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, not when the provider registers
-      const { getDatabase } = require("../../db");
+      const { getDatabase } = require("../../../scripts/lib/db/db");
       const db = getDatabase();
       return isGlobalOrchestratorSession(db, sessionKey);
     } catch {
@@ -1576,7 +1576,7 @@ export class NativeProvider implements AIProvider {
 function readMcpPolicy(sessionKey: string): string | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, not when the provider registers
-    const { getDatabase } = require("../../db");
+    const { getDatabase } = require("../../../scripts/lib/db/db");
     const row = getDatabase()
       .prepare("SELECT mcp_policy FROM topics WHERE session_key = ? LIMIT 1")
       .get(sessionKey) as { mcp_policy?: string | null } | undefined;
@@ -1589,7 +1589,7 @@ function readMcpPolicy(sessionKey: string): string | null {
 function readTopicAutonomy(sessionKey: string): string | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, not when the provider registers
-    const { getDatabase } = require("../../db");
+    const { getDatabase } = require("../../../scripts/lib/db/db");
     const row = getDatabase()
       .prepare("SELECT autonomy_level, permission_policy, project_path FROM topics WHERE session_key = ? LIMIT 1")
       .get(sessionKey) as { autonomy_level?: string | null; permission_policy?: string | null; project_path?: string | null } | undefined;

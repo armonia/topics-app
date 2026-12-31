@@ -29,7 +29,7 @@ import { PasswordHost } from './password';
 import { usePasswordDialog } from './password-state';
 import { buildTry, casesFor, type StoredTry } from './try';
 import { VIEWS, credentialOf, toJobView, useFlowSlice, viewPath } from './shared';
-import { HALLEY_VAULT, vaultSlice } from '../../store/vault';
+import { REGISTRY_VAULT, vaultSlice } from '../../store/vault';
 import { summarize } from './labels';
 
 const OPS = ['lt', 'gt', 'gte', 'eq', 'in'] as const;
@@ -255,7 +255,7 @@ export function StepScreen({ ctx, flow, step }: { ctx: ScreenCtx; flow: FlowSeed
     );
   } else if (cfg.type === 'robot' && baseCfg.type === 'robot') {
     fill = true;
-    const credential = credentialOf(vault, cfg.program === 'Halley' ? HALLEY_VAULT : cfg.vault);
+    const credential = credentialOf(vault, cfg.program === 'ProtocolloPro' ? REGISTRY_VAULT : cfg.vault);
     panel = (
       <>
         <RobotPanel
@@ -282,7 +282,7 @@ export function StepScreen({ ctx, flow, step }: { ctx: ScreenCtx; flow: FlowSeed
             onOpenRuns: () => ctx.go(P.flowRuns(flow.id)),
           }}
         />
-        <PasswordHost ctx={ctx} program={cfg.program} user={cfg.user} vault={cfg.program === 'Halley' ? HALLEY_VAULT : cfg.vault} />
+        <PasswordHost ctx={ctx} program={cfg.program} user={cfg.user} vault={cfg.program === 'ProtocolloPro' ? REGISTRY_VAULT : cfg.vault} />
       </>
     );
   } else if (cfg.type === 'generic') {

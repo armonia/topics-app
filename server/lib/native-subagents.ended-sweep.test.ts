@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import type { Topic } from "../types";
 import { archiveEndedChildChats, configureNativeSubagents, _resetNativeSubagents } from "./native-subagents";
 import { insertSubagent, recordTurnStarted, setSubagentState } from "./subagent-store";

@@ -21,7 +21,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "fs";
 import { join } from "path";
-import { instanceEntryPath, TOPIC_MEMORY } from "../lib/instance-files";
+import { instanceEntryPath, TOPIC_MEMORY } from "../../scripts/lib/instance-files";
 import { homedir } from "os";
 
 import type { ChatMessage } from "../providers/types";
@@ -38,7 +38,7 @@ import { languageDirective } from "../lib/topics-agent-prompt";
 import { nativeWorkingDir, readClaudeMemoryIndex, readUserRulesSource, skillsBlock } from "../lib/native-parity";
 import { skillDirs } from "../lib/slash-command-source";
 
-import { contextWindowFor } from "../usage/context-window";
+import { contextWindowFor } from "../../scripts/lib/usage/context-window";
 import type {
   ContextDiagnostics,
   ContextEnvelope,

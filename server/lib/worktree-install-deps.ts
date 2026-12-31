@@ -17,7 +17,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { runBounded } from "./bounded-spawn";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
 import { installArgv, missingPackageManager } from "./project-scripts";
 
 /** Ceiling on ALL the installs of one worktree (root plus `client/`), shared: a hung one would hold the repo's land chain for everybody. */

@@ -105,7 +105,7 @@ afterAll(async () => {
   _setPtyBridgeSocketPath(null);
   for (const s of bridgeSockets) s.destroy();
   await new Promise<void>((resolve) => bridgeServer.close(() => resolve()));
-  const { closeDatabase } = await import("../../server/db");
+  const { closeDatabase } = await import("../../scripts/lib/db/db");
   closeDatabase();
 });
 

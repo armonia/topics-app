@@ -49,13 +49,13 @@ const stripAtTop = (screen) => (p) => p.evaluate((name) => {
   const top = strip.getBoundingClientRect().top;
   return top >= 0 && top < 260 ? null : `la striscia delle pagine sta a ${Math.round(top)}px dall'alto: il contenuto è sotto la piega`;
 }, screen);
-/** The reason under a button that is off is written once, not twice (the button's own line on a touch screen, and the page's line for a mouse). `strict`: the button must be off (ORBIT's Castelmodello has a variant open); an organization whose first contract has none shows no reason at all. */
+/** The reason under a button that is off is written once, not twice (the button's own line on a touch screen, and the page's line for a mouse). `strict`: the button must be off (VERDEA's Marinella has a variant open); an organization whose first contract has none shows no reason at all. */
 const reasonOnce = (strict) => (p) => p.evaluate((mustHave) => {
   const found = [...document.querySelectorAll("[data-screen=orbit-contract] span")].filter((e) => /va chiusa prima di aprirne un'altra/.test(e.textContent ?? "") && !e.querySelector("span") && e.getClientRects().length > 0 && getComputedStyle(e).display !== "none");
   if (!found.length && !mustHave) return null;
   return found.length === 1 ? null : `il motivo sotto «Nuova variante» compare ${found.length} volte`;
 }, strict);
-/** The reason of a button that is off in the action box of a card is written once, under the button (touch) or in its tip (mouse), never both. `strict`: the card must have such a button (ORBIT's SG-4128 does). */
+/** The reason of a button that is off in the action box of a card is written once, under the button (touch) or in its tip (mouse), never both. `strict`: the card must have such a button (VERDEA's SG-4128 does). */
 const cardActionReasonOnce = (strict) => (p) => p.evaluate((mustHave) => {
   const box = document.querySelector("[data-screen=orbit-card] [data-card-next]");
   if (!box) return "il riquadro della prossima azione della card non c'è";
@@ -95,11 +95,11 @@ const STEPS = [
   { what: "una card in mano a un agente", go: "/da-fare/card/SG-4128", screen: "orbit-card", check: cardActionReasonOnce(true) },
   { what: "il suo originale", go: "/da-fare/card/SG-4129/originale/mail", screen: "orbit-card-original" },
   { what: "i contratti", go: "/conoscenza/contratti", screen: "orbit-contracts" },
-  { what: "un contratto", go: "/conoscenza/contratti/c-castelmodello", screen: "orbit-contract", check: async (p) => (await contractAtTop(p)) ?? (await reasonOnce(true)(p)) },
-  { what: "una clausola", go: "/conoscenza/contratti/c-castelmodello/clausola/art-9", screen: "orbit-contract" },
-  { what: "le versioni", go: "/conoscenza/contratti/c-castelmodello/versioni", screen: "orbit-versions", check: stripAtTop("orbit-versions") },
-  { what: "il confronto delle versioni", go: "/conoscenza/contratti/c-castelmodello/confronto/2/3", screen: "orbit-compare", check: stripAtTop("orbit-compare") },
-  { what: "le firme, con la tabella di chi può fare cosa", go: "/conoscenza/contratti/c-castelmodello/firme", screen: "orbit-signatures", check: async (p) => (await stripAtTop("orbit-signatures")(p)) ?? (await permissionsInView(p)) },
+  { what: "un contratto", go: "/conoscenza/contratti/c-marinella", screen: "orbit-contract", check: async (p) => (await contractAtTop(p)) ?? (await reasonOnce(true)(p)) },
+  { what: "una clausola", go: "/conoscenza/contratti/c-marinella/clausola/art-9", screen: "orbit-contract" },
+  { what: "le versioni", go: "/conoscenza/contratti/c-marinella/versioni", screen: "orbit-versions", check: stripAtTop("orbit-versions") },
+  { what: "il confronto delle versioni", go: "/conoscenza/contratti/c-marinella/confronto/2/3", screen: "orbit-compare", check: stripAtTop("orbit-compare") },
+  { what: "le firme, con la tabella di chi può fare cosa", go: "/conoscenza/contratti/c-marinella/firme", screen: "orbit-signatures", check: async (p) => (await stripAtTop("orbit-signatures")(p)) ?? (await permissionsInView(p)) },
   { what: "le scadenze dei contratti", go: "/conoscenza/contratti/scadenze", screen: "orbit-contract-deadlines" },
   { what: "i flussi", go: "/flussi", screen: "orbit-flows" },
   { what: "un flusso", go: "/flussi/orbit-varianti", screen: "orbit-flow" },

@@ -30,11 +30,11 @@ const setEnv = (values: Record<string, string | undefined>) => {
 };
 setEnv(settings);
 
-const { getAiBridgeClient, __resetAiBridgeClientForTests } = await import("../../lib/ai-bridge-client");
+const { getAiBridgeClient, __resetAiBridgeClientForTests } = await import("../../../scripts/lib/bridge/ai-bridge-client");
 const { NativeProvider } = await import("./provider");
 const { pingFromHost, runHostedCompletion } = await import("./hosted-calls");
 const { pingPromptCache } = await import("./agent-loop");
-const { getAccessToken } = await import("./auth");
+const { getAccessToken } = await import("../../../scripts/lib/auth/auth");
 const { CODING_TOOLS } = await import("./tools");
 const { topicsToolSpecs } = await import("./topics-tools");
 import type { AgentMessage, RoundRequestOptions } from "./agent-loop";

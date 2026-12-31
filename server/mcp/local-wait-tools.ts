@@ -1,5 +1,5 @@
 /** The waits for a local fact (file, process, launchd job), kept out of `tool-catalog.ts` (`check:bloat` counts its lines). */
-import { httpJson, type ParsedArgs } from "./topics-http";
+import { httpJson, type ParsedArgs } from "../../scripts/lib/topics-http";
 
 const WRITE_HINTS = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 

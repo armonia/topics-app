@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { CloudRepoAccessError, setCloudApiBase } from "./api";
-import { createCloudAccountRotation } from "./accounts";
+import { createCloudAccountRotation } from "../../../scripts/lib/auth/accounts";
 import { createCloudNodeClient } from "./node";
 
 beforeAll(() => setCloudApiBase("http://fake.test"));

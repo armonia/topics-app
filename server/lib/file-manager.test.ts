@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createFilesRouter } from "../routes/files";
 import { fileManagerCommand, fileManagerFailed, isPlainFolder } from "./file-manager";
-import { isInsideDir } from "./path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 
 /** Every extension macOS is known to start, install or load something from. */
 const NAMED = [

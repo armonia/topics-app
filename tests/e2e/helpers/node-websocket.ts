@@ -63,7 +63,7 @@ export function openSocket(url: string): NodeSocket {
  * The same choice, for a handshake that has to carry HEADERS.
  *
  * A spec that mounts server code in this Node process inherits that code's
- * runtime assumptions. `server/services/relay-client.ts` opens the socket
+ * runtime assumptions. `scripts/lib/relay-client.ts` opens the socket
  * towards the tunnel listener with a bare `new WebSocket(url, { headers })`,
  * which is right where it runs — the server is Bun, and Bun's `WebSocket` is
  * the only one that takes headers, i.e. the only way the guest's cookie reaches

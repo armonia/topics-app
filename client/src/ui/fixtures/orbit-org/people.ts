@@ -1,17 +1,14 @@
 /**
- * Who uses the ORBIT edition of the preview (`orbit.html`), and what each of
- * them may see and do. The areas are the ones of the internal questionnaire
- * (29/10, 14 answers): Contabile e Finanziaria, Personale, Customer service and
- * Call center, Tecnica, Flotta, Gare e Legale. The only real person is the one
- * the questionnaire names, Responsabile legale (esempio), head of the legal office; every
- * other person is a role marked as an example, as in the Pontesempio edition.
+ * Who uses the VERDEA edition of the preview (`orbit.html`), and what each of
+ * them may see and do. The areas and the people are invented: every person is a
+ * role marked as an example, as in the consorzio edition.
  *
  * The agents are the workers of Topics that prepare and check: they never sign,
  * send or approve for a person.
  */
 import type { Permission, Persona, RoleDef } from '../org/people';
 
-/** The id of an area (a team of the work), as the cards, the team page and the filters name it: any organization has its own (`ORBIT_AREA_LABEL` lists ORBIT's). */
+/** The id of an area (a team of the work), as the cards, the team page and the filters name it: any organization has its own (`ORBIT_AREA_LABEL` lists VERDEA's). */
 export type OrbitArea = string;
 
 export const ORBIT_AREA_LABEL: Record<OrbitArea, string> = {
@@ -24,7 +21,7 @@ export const ORBIT_AREA_LABEL: Record<OrbitArea, string> = {
   direzione: 'Direzione', // allow-italian: fixture data, shown as written
 };
 
-/** Every permission the ORBIT edition knows, in the order the team page lists them. */
+/** Every permission the VERDEA edition knows, in the order the team page lists them. */
 export const ORBIT_PERMISSIONS: Permission[] = [
   'view:inbox', 'view:flows', 'view:contracts', 'view:data', 'view:knowledge', 'view:programs', 'view:team', 'view:settings',
   'edit:data', 'edit:contracts', 'approve:contracts', 'sign:contracts', 'edit:structure', 'approve', 'run:tests', 'admin', 'export',
@@ -75,7 +72,7 @@ export const ORBIT_ROLES: RoleDef[] = [
   },
 ];
 
-/** A ORBIT person: a persona of the app plus the area of the questionnaire they work in. */
+/** A VERDEA person: a persona of the app plus the area they work in. */
 export interface OrbitPersona extends Persona {
   area: OrbitArea;
   /** The short name on a card, next to the avatar. */
@@ -84,7 +81,7 @@ export interface OrbitPersona extends Persona {
 
 export const ORBIT_PERSONAS: OrbitPersona[] = [
   { id: 'orbit-dg', name: 'Direttore generale (esempio)', short: 'Direttore gen.', monogram: 'DG', color: '#0f766e', role: 'orbit-direzione', area: 'direzione', orgs: ['orbit'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'orbit-avvocato', name: 'Responsabile legale (esempio)', short: 'Resp. legale', monogram: 'AB', color: '#7c3aed', role: 'orbit-legale', area: 'legale', orgs: ['orbit'], offices: [], home: '/da-fare', example: false },
+  { id: 'orbit-avvocato', name: 'Responsabile legale (esempio)', short: 'Resp. legale', monogram: 'RL', color: '#7c3aed', role: 'orbit-legale', area: 'legale', orgs: ['orbit'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
   { id: 'orbit-contabilita', name: 'Responsabile contabilità (esempio)', short: 'Resp. contabilità', monogram: 'CO', color: '#1d4ed8', role: 'orbit-contabilita', area: 'contabilita', orgs: ['orbit'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
   { id: 'orbit-personale', name: 'Responsabile del personale (esempio)', short: 'Resp. personale', monogram: 'PE', color: '#be185d', role: 'orbit-personale', area: 'personale', orgs: ['orbit'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
   { id: 'orbit-callcenter', name: 'Operatrice call center (esempio)', short: 'Op. call center', monogram: 'CC', color: '#b45309', role: 'orbit-customer', area: 'customer', orgs: ['orbit'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
@@ -100,13 +97,13 @@ export type OrbitTeamId = string;
 export interface OrbitTeam {
   id: OrbitTeamId;
   label: string;
-  /** The persona who leads the team (the people are examples, except Resp. legale). */
+  /** The persona who leads the team (the people are examples). */
   lead: string;
   /** What the team does, in one line. */
   does: string;
 }
 
-/** The teams in the order of the questionnaire; the six agents are a team of their own (`ORBIT_AGENTS_TEAM`). */
+/** The teams in the order the team page lists them; the six agents are a team of their own (`ORBIT_AGENTS_TEAM`). */
 export const ORBIT_TEAMS: OrbitTeam[] = [
   { id: 'direzione', label: 'Direzione', lead: 'orbit-dg', does: 'Vede tutto, approva e firma i contratti, decide chi può fare cosa.' }, // allow-italian: fixture data, shown as written
   { id: 'legale', label: 'Gare e Legale', lead: 'orbit-avvocato', does: 'Scrive e rivede contratti, varianti e gare; approva prima della firma.' }, // allow-italian: fixture data, shown as written

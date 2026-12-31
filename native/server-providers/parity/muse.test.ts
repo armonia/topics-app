@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeDatabase, getDatabase, initDatabase } from "../../../server/db";
+import { closeDatabase, getDatabase, initDatabase } from "../../../scripts/lib/db/db";
 import { writeAgentToolsSettings } from "../../../server/lib/agent-tools-settings";
 import { _resetMuseBinCache } from "../../../server/lib/muse-bin";
 import { freshSessionPreamble } from "../../../server/providers/handoff";

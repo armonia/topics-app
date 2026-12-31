@@ -7,7 +7,7 @@ import { readFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdir
 import { basename, dirname, extname, join, sep } from "node:path";
 import { tmpdir } from "node:os";
 import type { TaskService } from "./tasks";
-import { topicsHome } from "./daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { pickPreviewView } from "../../shared/preview-view";
 import { isDurablePreviewEvidence } from "./preview-own-evidence";
 import { selectSpecs } from "../../scripts/check-e2e-touched";

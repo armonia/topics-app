@@ -36,7 +36,7 @@ const swapoutPages = (run: () => string | null): number | null => {
   return out ? parseVmStat(out).swapouts : null;
 };
 import { GLOBAL_CAP_MAX, GLOBAL_CAP_MIN, GLOBAL_CAP_OFF, clampGlobalCap, isGlobalCapOff } from "../../shared/board";
-import type { FleetLoadReading } from "../lib/fleet-usage";
+import type { FleetLoadReading } from "../../scripts/lib/usage/fleet-usage";
 
 /** A fleet reading with only the two fields the count cap looks at written by
  *  hand: the budget terms default to "nothing else of ours, nobody else busy",
@@ -516,7 +516,7 @@ describe("computeDispatchCapacity — quale sonda comanda", () => {
   //
   // Non è pignoleria: con `os.cpus().length` questo blocco è caduto una volta
   // nella suite intera e mai da solo, perché underCeiling carico quella lettura sa
-  // tornare vuota (vedi `server/lib/machine-cores.ts`). Un test che chiede la
+  // tornare vuota (vedi `scripts/lib/usage/machine-cores.ts`). Un test che chiede la
   // stessa cosa da una porta diversa può rispondersi «un core» mentre il codice
   // underCeiling misura ne vede dodici, e allora il rosso non parla del codice: parla
   // di quanto era occupata la macchina che lo eseguiva.

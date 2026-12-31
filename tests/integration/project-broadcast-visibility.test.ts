@@ -125,10 +125,10 @@ describe("i frame di un progetto sanno chi hanno davanti", () => {
   let devGuest: string;   // dispositivo appaiato come ospite
 
   beforeAll(async () => {
-    // Il DB di `server/db.ts` è un singleton di processo: chiuderlo prima di
+    // Il DB di `scripts/lib/db/db.ts` è un singleton di processo: chiuderlo prima di
     // puntare DATA_DIR è l'unico modo per non ereditare quello aperto da un
     // altro file di test (e per non lasciare il mio a chi viene dopo).
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
     setupTestDataDir(TEST_DATA);
     for (const d of [SHARED_DIR, DIR_SECRET]) fs.mkdirSync(d, { recursive: true });
@@ -147,7 +147,7 @@ describe("i frame di un progetto sanno chi hanno davanti", () => {
   });
 
   afterAll(async () => {
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
     fs.rmSync(TEST_DATA, { recursive: true, force: true });
     for (const d of [SHARED_DIR, DIR_SECRET]) fs.rmSync(d, { recursive: true, force: true });

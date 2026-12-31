@@ -253,7 +253,7 @@ test("tool grants: the rule", async () => {
 });
 
 test("tool grants: the table", async () => {
-  const { initDatabase, closeDatabase, getDatabase } = await import("../../server/db");
+  const { initDatabase, closeDatabase, getDatabase } = await import("../../scripts/lib/db/db");
   const base = join(import.meta.dir, "../..");
   mkdirSync(join(root, "grants"), { recursive: true });
   closeDatabase();

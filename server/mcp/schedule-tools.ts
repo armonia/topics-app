@@ -11,7 +11,7 @@
  * In a module of its own, like the command tools: the bridge file is the
  * dispatcher and `check:bloat` counts its lines.
  */
-import { httpJson, type ParsedArgs } from "./topics-http";
+import { httpJson, type ParsedArgs } from "../../scripts/lib/topics-http";
 
 const JOBS_PATH = "/api/scheduled-jobs";
 const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };

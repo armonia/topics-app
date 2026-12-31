@@ -1,12 +1,12 @@
 /**
  * The windows the agent and the remote session draw: the accounting mask the
- * agent fills step by step, the Halley user form of the remote session, and
+ * agent fills step by step, the ProtocolloPro user form of the remote session, and
  * the small windows of the other PCs.
  */
 import type { UiCopy } from '../../../../ui/copy/types';
 import type { MaskFieldModel, MaskModel } from '../../../../ui/programs/model';
 import {
-  AGENT_MASK_FIELDS, AGENT_STEPS, AGENT_TASK, HALLEY_ROBOT_USER, INVOICES, type InvoiceExample,
+  AGENT_MASK_FIELDS, AGENT_STEPS, AGENT_TASK, REGISTRY_ROBOT_USER, INVOICES, type InvoiceExample,
 } from '../../../../ui/fixtures/programs';
 
 type Values = Record<string, string>;
@@ -51,19 +51,19 @@ export function accountingMask(cursor: number, invoice: InvoiceExample, register
   };
 }
 
-/** The Halley user form of the remote session; the password is typed by whoever holds the keyboard. */
-export function halleyMask(copy: UiCopy, password: string, typing: ((v: string) => void) | undefined, buttons: MaskModel['buttons']): MaskModel {
-  const m = copy.programs.remote.maskHalley;
+/** The ProtocolloPro user form of the remote session; the password is typed by whoever holds the keyboard. */
+export function registryMask(copy: UiCopy, password: string, typing: ((v: string) => void) | undefined, buttons: MaskModel['buttons']): MaskModel {
+  const m = copy.programs.remote.maskRegistry;
   return {
-    program: 'HALLEY',
+    program: 'REGISTRY',
     title: m.title,
     fields: [
-      { id: 'user', label: m.user, value: HALLEY_ROBOT_USER },
+      { id: 'user', label: m.user, value: REGISTRY_ROBOT_USER },
       { id: 'password', label: m.password, value: password, secret: true, active: true, onChange: typing, placeholder: '' },
       { id: 'expiry', label: m.expiry, value: m.expiryValue },
     ],
     buttons,
-    taskbarLeft: ['Halley'],
+    taskbarLeft: ['ProtocolloPro'],
   };
 }
 

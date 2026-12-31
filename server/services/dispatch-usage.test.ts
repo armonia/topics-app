@@ -11,7 +11,7 @@
 import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createDispatchUsageReader } from "./dispatch-usage";
-import { ZERO_USAGE, type SessionUsage } from "./transcript-usage";
+import { ZERO_USAGE, type SessionUsage } from "../../scripts/lib/usage/transcript-usage";
 import { createTaskService } from "./tasks";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
 

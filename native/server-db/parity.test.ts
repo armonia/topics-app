@@ -15,14 +15,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectIdForPath, TOPICS_APP_KICKOFF_RULES } from "../../shared/board-base";
 import { decodeCol } from "../../shared/message-blob";
-import * as dbModule from "../../server/db";
+import * as dbModule from "../../scripts/lib/db/db";
 import * as activity from "../../server/db/activity-log";
 import * as markers from "../../server/db/compaction-markers";
 import * as tree from "../../server/db/message-tree";
 import * as notifications from "../../server/db/notification-log";
 import * as sessions from "../../server/db/session-context";
-import { splitSql } from "../../server/db/split-sql";
-import { resolveDataDir } from "../../server/lib/data-dir";
+import { splitSql } from "../../scripts/lib/db/split-sql";
+import { resolveDataDir } from "../../scripts/lib/state/data-dir";
 import { startDriver } from "./driver";
 
 const REPO = join(import.meta.dir, "../..");

@@ -12,7 +12,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { createTaskAutoMerge, landFallout, type AutoMergeDeps } from "./task-automerge";
 import { parseCardPullRequest, type CardPullRequestReader } from "./card-pull-request";
-import type { EjectionEvidence } from "./merge-queue-ejection";
+import type { EjectionEvidence } from "../../scripts/lib/ci/merge-queue-ejection";
 import type { GithubJob, GithubPort } from "./ci-evidence";
 import { closeCardMergedOnGithub, settleMergedPullRequests } from "./merged-pr-settle";
 import { createTaskService } from "./tasks";

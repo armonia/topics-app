@@ -2,8 +2,8 @@ import { blocksForGuest } from "./lib/message-route";
 import { existsSync, mkdirSync, readFileSync } from "fs";
 import { limitedChatKeys, readChatTools } from "./lib/chat-tools";
 import { gunzipSync } from "zlib";
-import { readTranscriptJsonl } from "./lib/transcript-retention";
-import { writeFileAtomic } from "./lib/atomic-write";
+import { readTranscriptJsonl } from "../scripts/lib/retention/transcript-retention";
+import { writeFileAtomic } from "../scripts/lib/state/atomic-write";
 import { readdir as readdirAsync, stat as statAsync } from "fs/promises";
 import { timingSafeEqual } from "crypto";
 import { join, resolve, extname } from "path";
@@ -14,7 +14,7 @@ import { createStreamActionFeed } from "./lib/stream-action-feed";
 import type {
   WSData, GuestBroadcastFilter, Topic, TopicsData, TopicsFilter, UnreadData,
   ActiveStream, ErrorResponseOptions, AppContext, Project, ContentBlock } from "./types";
-import { initDatabase } from "./db";
+import { initDatabase } from "../scripts/lib/db/db";
 import { isGuestSocketData } from "./lib/grants";
 import { announceForEachPerson } from "./notices/person-announce";
 import { noticePersonOf } from "./notices/preferences";
@@ -23,15 +23,15 @@ import {
   type Osservatore, type TipoFrameProgetto,
 } from "./lib/project-visibility";
 import { readMutedProjects } from "./lib/muted-projects";
-import { appDataRoots, resolveAppDataDir, resolveStateDir } from "./lib/data-dir";
+import { appDataRoots, resolveAppDataDir, resolveStateDir } from "../scripts/lib/state/data-dir";
 import { migrateRootStateFiles } from "./lib/runtime-state";
-import { CONTEXT_FILES, instanceEntryPath } from "./lib/instance-files";
+import { CONTEXT_FILES, instanceEntryPath } from "../scripts/lib/instance-files";
 import { observeCardFrame, type CardFrame } from "./services/card-outcome-wake";
 import { noteExternalWaitFrame } from "./attention/external-waits";
 import { noteCloseStateFrame } from "./close-state/service";
 import { knownProjectDirs, isInsideKnownProject, topicProjectPathsOf } from "./services/known-project-dirs";
-import { isInsideDir } from "./lib/path-containment";
-import { realPathForNewEntry } from "./lib/real-path";
+import { isInsideDir } from "../scripts/lib/bundle/path-containment";
+import { realPathForNewEntry } from "../scripts/lib/bundle/real-path";
 import { isTopicsSecretPath } from "./lib/topics-secret-path";
 import { homeDir } from "./lib/broad-cwd";
 import { isTopicSilenced } from "./push-triggers";

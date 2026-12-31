@@ -173,7 +173,7 @@ fn what_a_person_must_see_is_told_by_place() {
     ] {
         assert_eq!(place(path).as_deref(), Some(why), "{path}");
     }
-    for path in ["server/a.ts", "shared/x.ts", "server/authors.ts", "server/auth.test.ts", "server/db/migrations/1.sql", "docs/a.md"] {
+    for path in ["server/a.ts", "shared/x.ts", "server/authors.ts", "server/auth.test.ts", "runtime/db/migrations/1.sql", "docs/a.md"] {
         assert_eq!(place(path), None, "{path}");
     }
     let board = [PersonPath { pattern: "site/**".into(), why: "the public site".into() }];

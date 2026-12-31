@@ -32,9 +32,9 @@
  * And the delete carries a lease on the tip it inspected: a branch that moved
  * since the read is left for the next pass.
  */
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
-import type { GitRunner } from "./own-commits";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 
 /** What the board says about a branch: `null` = no card knows it. */
 export type BranchLife = "open" | "finished" | null;

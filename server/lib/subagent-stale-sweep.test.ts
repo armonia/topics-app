@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { resetStaleSweep, sweepStaleResults } from "./subagent-stale-sweep";
 
-const DIR = resolve(import.meta.dir, "../db/migrations");
+const DIR = resolve(import.meta.dir, "../../runtime/db/migrations");
 // Only the sub-agent tables: a migration that merely mentions the word but alters another table (app_settings) must not be named "subagent-*".
 const SQL = readdirSync(DIR).filter((f) => /subagent/.test(f)).sort().map((f) => readFileSync(resolve(DIR, f), "utf8")).join("\n");
 const T0 = 1_000_000;

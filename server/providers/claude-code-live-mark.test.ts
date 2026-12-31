@@ -51,7 +51,7 @@ function writeCli(name: string, body: string): string {
   return p;
 }
 async function seedTopic(sessionKey: string, id: string) {
-  const { initDatabase, getDatabase } = await import("../db");
+  const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
   initDatabase(REPO_ROOT);
   const now = new Date().toISOString();
   getDatabase().prepare(
@@ -104,13 +104,13 @@ beforeAll(async () => {
   setEnv("HOME", tempDir);
   setEnv("TOPICS_AI_BRIDGE", "1");
   setEnv("TOPICS_AI_BRIDGE_SOCKET", SOCK);
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
 });
 afterAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
-  try { const { closeDatabase } = await import("../db"); closeDatabase(); } catch { /* */ }
+  try { const { closeDatabase } = await import("../../scripts/lib/db/db"); closeDatabase(); } catch { /* */ }
   try {
     const pidPath = SOCK.replace(/\.sock$/, ".pid");
     if (existsSync(pidPath)) process.kill(Number(readFileSync(pidPath, "utf8").trim()), "SIGTERM");
@@ -142,7 +142,7 @@ ${gated(turn1Rest)}
 ${gated(turn2)}
   fi
 done`));
-  const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+  const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
   const client: any = getAiBridgeClient();
   // Server 1: turn 1 in flight.
   const first = await newProvider();
@@ -269,8 +269,8 @@ describe("claude-code provider · a re-adoption refused past its scan", () => {
 
   test("a rewind capped after it dropped live frames owes them: the turn going on gets every number", async () => {
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
-const { BridgeAckStalled } = await import("../lib/ai-bridge-errors");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
+const { BridgeAckStalled } = await import("../../scripts/lib/bridge/ai-bridge-errors");
     const sessionKey = "topic:live-mark-rewind-capped";
     await seedTopic(sessionKey, "t-live-mark-rewind-capped");
     // Paced by a timer in the CLI's own process: a shell loop of `sleep 0.005` outlived the test's window on a loaded Mac.

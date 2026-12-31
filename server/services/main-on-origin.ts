@@ -14,11 +14,11 @@
  * two diverged, origin/main is merged into the local main and the push retried;
  * a conflicting merge is aborted and reported. Nothing is rewritten.
  */
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
-import { integrationBranch } from "./integration-branch";
-import { publishMainDisabled } from "./branch-status";
-import type { GitRunner } from "./own-commits";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
+import { integrationBranch } from "../../scripts/lib/git/integration-branch";
+import { publishMainDisabled } from "../../scripts/lib/git/branch-status";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import type { QueueMode } from "./merge-queue";
 
 export type MainPush =

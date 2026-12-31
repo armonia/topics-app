@@ -64,7 +64,7 @@ beforeAll(async () => {
 afterAll(async () => {
   writeFileSync(STOP, "");
   await Promise.all(shells.map((s) => s.exited));
-  const { closeDatabase } = await import("../../server/db");
+  const { closeDatabase } = await import("../../scripts/lib/db/db");
   closeDatabase();
   cleanupTestDataDir(ROOT);
 });

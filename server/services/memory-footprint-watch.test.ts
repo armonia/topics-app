@@ -6,9 +6,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { createTaskService } from "./tasks";
-import type { PsRow } from "../lib/fleet-summary";
+import type { PsRow } from "../../scripts/lib/usage/fleet-summary";
 import { classifyTopicsProcesses, MEMORY_WATCH_FINGERPRINT, runMemoryWatch, sampleOf, type FootprintSample } from "./memory-footprint-watch";
 
 const SCHEMA = (() => {

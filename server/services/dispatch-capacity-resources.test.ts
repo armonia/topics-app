@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { computeDispatchCapacity } from "./dispatch-capacity";
-import type { FleetLoadReading } from "../lib/fleet-usage";
+import type { FleetLoadReading } from "../../scripts/lib/usage/fleet-usage";
 
 const cores = computeDispatchCapacity(0, () => null).cores;
 const MAX_AUTO_CAP = 8;

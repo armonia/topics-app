@@ -7,11 +7,11 @@ use std::process::Command;
 fn a_checkout_ahead_of_the_binary_is_refused_and_nothing_is_touched() {
     let root = std::env::temp_dir().join(format!("newer-checkout-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    for dir in ["home", "topics", "data", "app", "server/db/migrations"] {
+    for dir in ["home", "topics", "data", "app", "runtime/db/migrations"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
     let ahead = "99990101000000-from-the-future.sql";
-    std::fs::write(root.join("server/db/migrations").join(ahead), "CREATE TABLE future (id TEXT);").unwrap();
+    std::fs::write(root.join("runtime/db/migrations").join(ahead), "CREATE TABLE future (id TEXT);").unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_topics-server-rs"));
     command.env_clear();
     // Windows opens no socket in a process that was not told where the system is.

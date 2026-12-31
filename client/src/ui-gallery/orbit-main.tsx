@@ -1,6 +1,6 @@
 /**
- * The ORBIT edition of the preview (`orbit.html`): the same app as `app.html`,
- * with ORBIT as the only organization. `?theme=dark` and `?lang=en` work as
+ * The VERDEA edition of the preview (`orbit.html`): the same app as `app.html`,
+ * with VERDEA as the only organization. `?theme=dark` and `?lang=en` work as
  * there; the state is kept apart from the multi-organization preview.
  */
 import { StrictMode } from 'react';

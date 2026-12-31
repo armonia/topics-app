@@ -15,20 +15,20 @@ const TEST_DATA = testTmpDir("phase-d-data");
 
 beforeAll(async () => {
   setupTestDataDir(TEST_DATA);
-  // `server/db.ts` keeps a module-level `_db` singleton. Other suites in the
+  // `scripts/lib/db/db.ts` keeps a module-level `_db` singleton. Other suites in the
   // same `bun test` run may have already called `initDatabase()` pointing at
   // a different DATA_DIR, leaving that singleton alive. If we don't close it
   // here, our first `createAppContext()` short-circuits and reuses the stale
   // handle — which then SQLITE_NOMEMs the moment we touch `worktreeStore` or
   // `machineStore` because the underlying file/db may have been closed by a
   // peer test's afterAll. Force a fresh handle bound to our DATA_DIR.
-  const { closeDatabase } = await import("../../server/db");
+  const { closeDatabase } = await import("../../scripts/lib/db/db");
   closeDatabase();
 });
 
 describe("Phase D · multi-machine", () => {
   // Each test in this describe block builds its own AppContext, but they
-  // all share the module-level `_db` singleton in `server/db.ts`. The
+  // all share the module-level `_db` singleton in `scripts/lib/db/db.ts`. The
   // previous test's `closeDatabase()` runs synchronously, but any promise
   // it kicked off (e.g. worktree materialisation chained via
   // `chainOnProjectQueue`) can still hold references to closed prepared
@@ -38,7 +38,7 @@ describe("Phase D · multi-machine", () => {
   // from the prior test by yielding one tick, and gives us a freshly
   // initialised handle.
   beforeEach(async () => {
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
     await new Promise((r) => setTimeout(r, 0));
   });
@@ -51,7 +51,7 @@ describe("Phase D · multi-machine", () => {
     expect(Date.parse(second.lastHeartbeatAt)).toBeGreaterThanOrEqual(Date.parse(first.lastHeartbeatAt));
     const all = ctx.machineStore.list();
     expect(all.length).toBe(1); // hostname-uniqueness enforced
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 
@@ -105,7 +105,7 @@ describe("Phase D · multi-machine", () => {
     );
     expect(delResp2?.status).toBe(200);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 
@@ -130,7 +130,7 @@ describe("Phase D · multi-machine", () => {
     const stillOnline = ctx.machineStore.get(local.id)!;
     expect(stillOnline.status).toBe("online");
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
   test("MACHINE-02: la stretta di mano scrive il gettone a 0600, crea la riga col base_url, e nessuna risposta lo espone", async () => {
@@ -223,7 +223,7 @@ describe("Phase D · multi-machine", () => {
     const again = await call("GET", `/api/machines/pair/${openedBody.pairingId}`);
     expect(JSON.parse(again.text)).toEqual({ state: "expired" });
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 
@@ -263,7 +263,7 @@ describe("Phase D · multi-machine", () => {
       codes.push((await res!.json()).code);
     }
     expect(codes).toEqual([...reasons]);
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 });

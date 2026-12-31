@@ -40,7 +40,7 @@ export const GIT_ISOLATION_MARKER = "TOPICS_GIT_ISOLATED";
  * a passphrase by a test suite, which then hangs until the timeout.
  *
  * The identity (`user.name` / `user.email`) deliberately stays OUT:
- * `server/lib/git-identity.test.ts` has to be able to simulate a machine
+ * `scripts/lib/git/git-identity.test.ts` has to be able to simulate a machine
  * without one, and keys passed through `GIT_CONFIG_*` beat the config file it
  * fakes. Whoever needs an identity passes it on the call.
  */

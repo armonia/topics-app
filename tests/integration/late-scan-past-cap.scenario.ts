@@ -1,6 +1,6 @@
 /**
  * The scenarios of `late-scan-past-cap.test.ts`, each run in a child `bun test` of its own: the ack caps
- * are read once per process, at import (`server/lib/ai-bridge-client.ts`). The cap is the real one, scaled
+ * are read once per process, at import (`scripts/lib/bridge/ai-bridge-client.ts`). The cap is the real one, scaled
  * down; the backlog is a real 20 MB store replayed by the real daemon. Every attach of a re-adoption sits
  * behind that backlog, so each must wait for its late ack. Found by the verifications of PR #268, one case
  * each (`LATE_SCAN_CASE`):
@@ -32,7 +32,7 @@ const SLOW = 600;
 const N = FAST + SLOW;
 
 beforeAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "late-scan-phase2-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });
@@ -75,7 +75,7 @@ done
 
 afterAll(async () => {
   try { const { getProvider } = await import("../../server/providers"); (getProvider("claude-code") as { stop?: () => void } | undefined)?.stop?.(); } catch { /* already gone */ }
-  const { __resetAiBridgeClientForTests } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   const pidFile = join(tempDir, "ai-bridge.pid");
   try { if (existsSync(pidFile)) process.kill(Number(readFileSync(pidFile, "utf8").trim()), "SIGTERM"); } catch { /* already gone */ }
@@ -100,7 +100,7 @@ describe(`a re-adoption past the ack cap (${CASE})`, () => {
     setupTestDataDir(dataRoot);
     const { createTopicsRouter } = await import("../../server/routes/topics");
     const { registerProvider, removeProvider } = await import("../../server/providers");
-    const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../server/lib/ai-bridge-client");
+    const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const ctx = await createTestAppContext();
     const frames: Array<{ type?: string; stopCause?: string }> = [];
     (ctx as { broadcastToAll: (m: unknown) => void }).broadcastToAll = (m) => frames.push(m as { type?: string });

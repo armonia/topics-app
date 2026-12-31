@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { closeDatabase } from "../db";
+import { closeDatabase } from "../../scripts/lib/db/db";
 import { executeTool } from "../providers/native/tools";
 import { createFilesRouter } from "../routes/files";
 import type { AppContext } from "../types";

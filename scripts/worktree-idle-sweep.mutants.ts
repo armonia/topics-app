@@ -14,7 +14,7 @@
 import { spawnSync } from "node:child_process";
 
 const SWEEP = "server/services/worktree-idle-sweep.ts";
-const SLIM = "server/services/worktree-slim.ts";
+const SLIM = "scripts/lib/git/worktree-slim.ts";
 const TESTS = ["server/services/worktree-idle-sweep.test.ts", "server/services/worktree-slim.test.ts", "server/services/worktree-session-reap.test.ts"];
 
 /** [name, file, line to switch off, the line that switches it off]. */

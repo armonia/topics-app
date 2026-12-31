@@ -8,7 +8,7 @@
 import { describe, it, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { isInsideDir } from "./path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { isInsideKnownProject, projectPathTokensIn } from "../services/known-project-dirs";
 import { isBroadCwd } from "./broad-cwd";
 

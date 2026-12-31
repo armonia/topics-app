@@ -16,7 +16,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { resolveAppDataDir } from "./data-dir";
+import { resolveAppDataDir } from "../../scripts/lib/state/data-dir";
 
 /** The exact version bun.lock resolves for `playwright-core` (a unit test checks it). */
 export const PLAYWRIGHT_CORE_VERSION = "1.60.0";

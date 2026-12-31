@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { detectUserInputForTool, finalizeToolArgs } from "./partial-input";
 import type { PersistentProcess } from "./persistent-process";
 import type { StreamHandler } from "../types";
-import { closeDatabase, getDatabase, initDatabase } from "../../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../../scripts/lib/db/db";
 import { insertSubagent } from "../../lib/subagent-store";
 
 function processRecord(): PersistentProcess {

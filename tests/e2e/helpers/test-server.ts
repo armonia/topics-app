@@ -30,7 +30,7 @@ import { existsSync, readFileSync, realpathSync, readdirSync } from "fs";
 import { homedir, tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 import { webkit } from "@playwright/test";
-import { mintSessionToken, SESSION_TOKEN_HEADER } from "../../../server/lib/session-token";
+import { mintSessionToken, SESSION_TOKEN_HEADER } from "../../../scripts/lib/bridge/session-token";
 import { IS_WINDOWS, processRows } from "./platform";
 import { defaultE2EPort, E2E_DEFAULT_PORT } from "./worktree-port";
 import { pickE2EPort, portIsFreeNow } from "./port-pick";
@@ -393,7 +393,7 @@ export function daemonAuthHeaders(port: number = E2E_PORT): Record<string, strin
 
 /**
  * The header a session's own bridge sends on `/api/sessions/:key/...`
- * (server/lib/session-token.ts): a spec that plays the agent of `sessionKey`
+ * (scripts/lib/bridge/session-token.ts): a spec that plays the agent of `sessionKey`
  * signs as that session, not as an anonymous caller. Minted from the signing
  * key in the test server's TOPICS_HOME, which the server creates at first use.
  */

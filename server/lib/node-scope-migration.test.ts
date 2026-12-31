@@ -4,14 +4,14 @@ import { Database } from "bun:sqlite";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isNodeDevice, markNodeDevice, mayDriveNodeRuns, ownsNodeRun, recordNodeRunCaller, restrictMachineLikeDevices, serverAgentHost } from "./node-scope";
-import { MIGRATION_STEPS } from "../db/migration-steps";
+import { isNodeDevice, markNodeDevice, mayDriveNodeRuns, ownsNodeRun, recordNodeRunCaller, restrictMachineLikeDevices, serverAgentHost } from "../../scripts/lib/db/node-scope";
+import { MIGRATION_STEPS } from "../../scripts/lib/db/migration-steps";
 import { deviceNameFromUserAgent } from "../routes/auth";
 import { hashToken } from "./device-auth";
 import { resolveIdentity } from "./identity";
 import { TASKS_DDL } from "../db/test-schema";
 
-const migrationsDir = join(import.meta.dir, "../db/migrations");
+const migrationsDir = join(import.meta.dir, "../../runtime/db/migrations");
 const sql = (file: string) => readFileSync(join(migrationsDir, file), "utf-8");
 const BEFORE = ["080-devices.sql", "082-task-shares.sql", "083-grants.sql", "084-people-orgs.sql", "20261109100000-screen-devices.sql", "20261118110000-primary-state.sql"];
 const NODE_DEVICES = "20261119100000-node-devices.sql";

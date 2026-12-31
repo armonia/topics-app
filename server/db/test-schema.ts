@@ -383,7 +383,7 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
 INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 0);`;
 
 /** The scheduled review's judgment ledger, read from its migration so the bench cannot drift. */
-const SCHEDULED_REVIEW_JUDGMENTS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261129180000-scheduled-review-judgments.sql"), "utf8");
+const SCHEDULED_REVIEW_JUDGMENTS_DDL = readFileSync(join(import.meta.dir, "..", "..", "runtime", "db", "migrations", "20261129180000-scheduled-review-judgments.sql"), "utf8");
 
 export const TASKS_FK_STUBS_DDL = `CREATE TABLE IF NOT EXISTS agent_profiles (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS topics (id TEXT PRIMARY KEY, name TEXT, icon TEXT);
@@ -424,10 +424,10 @@ CREATE TABLE IF NOT EXISTS installation_owners (
  * `messages` table of its own needs it as well. Read from the migration file
  * itself: there is no copy to drift.
  */
-export const RESEND_COUNTS_DDL = readFileSync(join(import.meta.dir, "migrations", "20260928170113-resend-counts.sql"), "utf8");
+export const RESEND_COUNTS_DDL = readFileSync(join(import.meta.dir, "..", "..", "runtime", "db", "migrations", "20260928170113-resend-counts.sql"), "utf8");
 
 /** The channels of a project and the refused proposals: `project-store.ts` reads the first for every project. */
-export const PROJECT_LINKS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261223183945-project-channels.sql"), "utf8").match(/CREATE TABLE[^;]+;/g)!.join("\n");
+export const PROJECT_LINKS_DDL = readFileSync(join(import.meta.dir, "..", "..", "runtime", "db", "migrations", "20261223183945-project-channels.sql"), "utf8").match(/CREATE TABLE[^;]+;/g)!.join("\n");
 
 /**
  * LE MIGRATION ARRIVATE DOPO, senza doverle rincorrere a mano.
@@ -450,7 +450,7 @@ export const PROJECT_LINKS_DDL = readFileSync(join(import.meta.dir, "migrations"
  * tabelle li' assenti non puo' rompere il banco.
  */
 export function alterMigrationsAfter(dopo: string, tabelle: string[], radice: string): string[] {
-  const dir = join(radice, "server", "db", "migrations");
+  const dir = join(radice, "runtime", "db", "migrations");
   const soloAlter = new RegExp(`ALTER\\s+TABLE\\s+(${tabelle.join("|")})\\b`, "i");
   return readdirSync(dir)
     .filter((f) => f.endsWith(".sql") && f > dopo)
@@ -463,27 +463,27 @@ export function alterMigrationsAfter(dopo: string, tabelle: string[], radice: st
  * itself so the test bench and production cannot drift.
  */
 export const PLAN_HIERARCHY_DDL = ["20261107200000-plan-hierarchy.sql", "20261224151301-plan-big-cards.sql", "20261227010000-plan-version-state.sql", "20261229090000-plan-version-comments.sql"]
-  .map((file) => readFileSync(join(import.meta.dir, "migrations", file), "utf8")).join("\n");
+  .map((file) => readFileSync(join(import.meta.dir, "..", "..", "runtime", "db", "migrations", file), "utf8")).join("\n");
 /** The Plan and the placement triage, whose triggers need the full `tasks` table. */
 export const PLAN_TRIAGE_DDL = `${PLAN_HIERARCHY_DDL}
 ${["20261114120000-board-workflow-rules.sql", "20261226160000-task-blockers.sql", "20261227020000-task-triage.sql", "20261228000000-triage-life-signs.sql"]
-  .map((f) => readFileSync(join(import.meta.dir, "migrations", f), "utf8")).join("\n")}`;
+  .map((f) => readFileSync(join(import.meta.dir, "..", "..", "runtime", "db", "migrations", f), "utf8")).join("\n")}`;
 
 /** Who reported each fault card: every automated PATCH reads it. */
-export const FAULT_REPORTERS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261226090000-task-fault-reporters.sql"), "utf8");
+export const FAULT_REPORTERS_DDL = readFileSync(join(import.meta.dir, "..", "..", "runtime", "db", "migrations", "20261226090000-task-fault-reporters.sql"), "utf8");
 
 /** The tables of "who does each step" (the migration's CREATE statements: the rest of it rebuilds a column). */
-export const STEP_OWNERS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261224040000-card-step-owners.sql"), "utf8")
+export const STEP_OWNERS_DDL = readFileSync(join(import.meta.dir, "..", "..", "runtime", "db", "migrations", "20261224040000-card-step-owners.sql"), "utf8")
   .replace(/^--.*$/gm, "")
   .split(";")
   .filter((statement) => /^\s*CREATE /.test(statement))
   .join(";");
 
 /** `open_questions` as its migrations make it: read from them, never copied. */
-export const OPEN_QUESTIONS_DDL = readdirSync(join(import.meta.dir, "migrations"))
+export const OPEN_QUESTIONS_DDL = readdirSync(join(import.meta.dir, "..", "..", "runtime", "db", "migrations"))
   .filter((file) => file.includes("-open-questions"))
   .sort()
-  .map((file) => readFileSync(join(import.meta.dir, "migrations", file), "utf8"))
+  .map((file) => readFileSync(join(import.meta.dir, "..", "..", "runtime", "db", "migrations", file), "utf8"))
   .join("\n");
 
 /** For a harness with chats and no board: the columns a question reads of the card that asked it. */

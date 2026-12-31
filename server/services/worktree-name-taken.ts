@@ -7,8 +7,8 @@
  * closed the live pull request whose head it was (15/12, PR #3678). The name
  * space (~250k pairs) is small enough to collide with the board's history.
  */
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { readBranchLives } from "./finished-branches-on-origin";
 import { generateWorktreeName } from "../utils/worktree-naming";
 

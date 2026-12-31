@@ -1,4 +1,4 @@
-//! `server/lib/primary-watchdog.ts`: the watchdog of the primary (MACHINE-18).
+//! `scripts/lib/primary-watchdog.ts`: the watchdog of the primary (MACHINE-18).
 //!
 //! Inside the server: `WATCHDOG=1` to systemd from a task of the runtime, so a
 //! server that stops turning is restarted (`deploy/primary/`). The rules of the

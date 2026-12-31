@@ -28,7 +28,7 @@ import { projectIdForPath } from "../../shared/board";
 import { PROJECT_ROOT } from "./helpers";
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations", "20260907132557-board-id-windows-path.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations", "20260907132557-board-id-windows-path.sql"),
   "utf-8",
 );
 

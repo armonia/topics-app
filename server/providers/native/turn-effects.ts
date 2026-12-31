@@ -29,7 +29,7 @@ import { registerNativeCommand } from "../../lib/native-command-registry";
 import type { PlanUsage } from "../../../shared/provider-hold";
 import { freezeWhy } from "../../../shared/freeze-cause";
 import type { JournalEvent } from "./turn-journal";
-import { recordEndedJob } from "../../lib/server-jobs";
+import { recordEndedJob } from "../../../scripts/lib/bridge/server-jobs";
 import { recordProcesses } from "../../lib/chat-processes";
 
 /** A control line the server sends to the host on stdin. */

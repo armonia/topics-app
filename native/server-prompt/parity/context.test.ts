@@ -21,15 +21,15 @@ import { adaptEnvelope, composeSystemMessages } from "../../../server/context/ad
 import { assembleTopicContext, capMemoryIndex } from "../../../server/context/assemble";
 import * as inline from "../../../server/context/inline-sent-state";
 import * as snapshots from "../../../server/context/snapshots";
-import { initDatabase, closeDatabase } from "../../../server/db";
-import { TOPIC_MEMORY, instanceEntryPath } from "../../../server/lib/instance-files";
+import { initDatabase, closeDatabase } from "../../../scripts/lib/db/db";
+import { TOPIC_MEMORY, instanceEntryPath } from "../../../scripts/lib/instance-files";
 import { nativeWorkingDir, readClaudeMemoryIndex, readUserRulesSource, skillsBlock } from "../../../server/lib/native-parity";
 import { skillDirs } from "../../../server/lib/slash-command-source";
 import { languageDirective } from "../../../server/lib/topics-agent-prompt";
 import { assembleTurnContext } from "../../../server/routes/chat-context";
 import { getActiveGoal, goalContextContent, goalToolsHintContent, replaceSteps, setGoal } from "../../../server/services/goals";
 import { askOpenQuestion, listOpenQuestions, openQuestionsContextContent } from "../../../server/services/open-questions";
-import { declaredWindowForModel } from "../../../server/usage/declared-windows";
+import { declaredWindowForModel } from "../../../scripts/lib/usage/declared-windows";
 import type { Topic } from "../../../server/types";
 import { startDriver } from "./run";
 import { evidenceFolderOfChat } from "../../../server/services/chat-evidence";

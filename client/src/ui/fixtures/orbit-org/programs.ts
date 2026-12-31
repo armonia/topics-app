@@ -1,16 +1,15 @@
 /**
- * The programs ORBIT works in, from the internal questionnaire (29/10): SAP in
- * the customer service, AmbientePro, WinWaste, Zucchetti, Excel, Word, mail and
- * PEC, the tender portals, plus RENTRI, the national registry ORBIT files to
- * (a public system, not ORBIT's own). For each one: what Topics reads there,
+ * The programs VERDEA works in, an invented set: OrdiniPro in
+ * the customer service, AmbientePro, RifiutiPro, PresenzePro, Excel, Word, mail and
+ * PEC, the tender portals, plus RENTRI, the national registry VERDEA files to
+ * (a public system, not VERDEA's own). For each one: what Topics reads there,
  * what it writes and which person confirms first, how it connects, and the
  * steps of a connection test.
  *
  * `flowName` is the name the flows use (`ORBIT_OPS_FLOWS[].programs` and the
  * program steps), so the flows a program serves are counted from the flows,
  * never written twice. Accounts, folders, times and the connection set-up are
- * examples; the facts with a source (AmbientePro at Albereto, SAP in the «Metodo (allow-italian: quotes the Italian interface)
- * Orbit», the PEC address) come from `DATI-VERI-ORBIT.md`.
+ * examples, the facts with a source included: everything is invented.
  *
  * An agent never writes in a program without the confirmation of a person.
  */
@@ -40,7 +39,7 @@ export interface OrbitProgram {
   /** Address segment (`/programmi/sap`) and the pin of the sidebar. (allow-italian: address segment) */
   id: string;
   name: string;
-  /** What it is for at ORBIT, one line. */
+  /** What it is for at VERDEA, one line. */
   sub: string;
   monogram: string;
   color: string;
@@ -58,7 +57,7 @@ export interface OrbitProgram {
   gist: { reads: string; writes?: string };
   reads: string[];
   writes: ProgramWrite[];
-  /** Set for a system that is not ORBIT's: who runs it, in words. */
+  /** Set for a system that is not VERDEA's: who runs it, in words. */
   external?: string;
   /** Last successful read (ISO). */
   lastRead: string;
@@ -66,7 +65,7 @@ export interface OrbitProgram {
   test: string[];
   /** A step that fails the first time the test runs (a shared file open by someone), and why. */
   firstFails?: { step: number; why: string };
-  /** A public source for what the page says about it. */
+  /** A sample source for what the page says about it. */
   source?: { label: string; url: string };
   history: ProgramEvent[];
 }
@@ -75,7 +74,7 @@ const at = (day: string, time: string) => `2026-${day}T${time}:00+01:00`;
 
 export const ORBIT_PROGRAMS: OrbitProgram[] = [
   {
-    id: 'sap', name: 'SAP', sub: 'gestionale del customer service', monogram: 'S', color: '#1d4ed8', group: 'territory', flowName: 'SAP', link: 'api', // allow-italian: fixture data, shown as written
+    id: 'sap', name: 'OrdiniPro', sub: 'gestionale del customer service', monogram: 'S', color: '#1d4ed8', group: 'territory', flowName: 'OrdiniPro', link: 'api', // allow-italian: fixture data, shown as written
     how: "API del gestionale con un utente tecnico di Topics: legge utenze e ordini e apre gli ordini di servizio.", // allow-italian: fixture data, shown as written
     account: 'utente tecnico TOPICS_CS, profilo customer service', // allow-italian: fixture data, shown as written
     every: 'ogni 5 minuti', // allow-italian: fixture data, shown as written
@@ -90,10 +89,10 @@ export const ORBIT_PROGRAMS: OrbitProgram[] = [
       { what: "Chiude l'ordine con l'ora del passaggio", confirmedBy: 'orbit-callcenter' }, // allow-italian: fixture data, shown as written
     ],
     lastRead: at('11-06', '10:25'),
-    test: ['Raggiunge il server SAP', "Entra con l'utente tecnico", "Legge un'utenza di prova di Marinella", 'Controlla il permesso sugli ordini di servizio'], // allow-italian: fixture data, shown as written
-    source: { label: 'alfaimpianti.it, il nostro metodo', url: 'https://alfaimpianti.it/il-nostro-metodo/' }, // allow-italian: fixture data, shown as written
+    test: ['Raggiunge il server OrdiniPro', "Entra con l'utente tecnico", "Legge un'utenza di prova di Marinella", 'Controlla il permesso sugli ordini di servizio'], // allow-italian: fixture data, shown as written
+    source: { label: 'verdea.example, il nostro metodo', url: 'https://verdea.example/il-nostro-metodo/' }, // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-27', '09:40'), who: 'orbit-dg', kind: 'connect', what: 'Ha collegato SAP con il profilo customer service' }, // allow-italian: fixture data, shown as written
+      { at: at('10-27', '09:40'), who: 'orbit-dg', kind: 'connect', what: 'Ha collegato OrdiniPro con il profilo customer service' }, // allow-italian: fixture data, shown as written
       { at: at('11-02', '08:30'), who: 'orbit-dg', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
       { at: at('11-06', '06:00'), who: 'program:sap', kind: 'read', what: 'Lettura completa delle utenze di stanotte: nessuna differenza' }, // allow-italian: fixture data, shown as written
     ],
@@ -101,7 +100,7 @@ export const ORBIT_PROGRAMS: OrbitProgram[] = [
   {
     id: 'enviro', name: 'AmbientePro', sub: 'segnalazioni e servizi sul territorio', monogram: 'E', color: '#15803d', group: 'territory', flowName: 'AmbientePro', link: 'api', // allow-italian: fixture data, shown as written
     how: "API della piattaforma: legge segnalazioni dei cittadini, passaggi dei mezzi e formulari dei ritiri; scrive solo l'esito di una segnalazione confermata.", // allow-italian: fixture data, shown as written
-    account: 'chiave API di ORBIT, lettura più esito delle segnalazioni', // allow-italian: fixture data, shown as written
+    account: 'chiave API di VERDEA, lettura più esito delle segnalazioni', // allow-italian: fixture data, shown as written
     every: 'ogni 10 minuti', // allow-italian: fixture data, shown as written
     gist: { reads: "segnalazioni, passaggi dei mezzi e formulari", writes: "stato delle segnalazioni" }, // allow-italian: fixture data, shown as written
     reads: [
@@ -113,17 +112,17 @@ export const ORBIT_PROGRAMS: OrbitProgram[] = [
       { what: 'Segna la segnalazione del cittadino come presa in carico, poi risolta', confirmedBy: 'orbit-callcenter' }, // allow-italian: fixture data, shown as written
     ],
     lastRead: at('11-06', '10:20'),
-    test: ['Raggiunge la piattaforma AmbientePro', 'Controlla la chiave API di ORBIT', 'Legge le segnalazioni di Albereto di oggi', 'Legge un formulario chiuso di prova'], // allow-italian: fixture data, shown as written
-    source: { label: 'alfaimpianti.it, igiene urbana ad Albereto', url: 'https://alfaimpianti.it/igiene-urbana-albereto-orbit/' }, // allow-italian: fixture data, shown as written
+    test: ['Raggiunge la piattaforma AmbientePro', 'Controlla la chiave API di VERDEA', 'Legge le segnalazioni di Albereto di oggi', 'Legge un formulario chiuso di prova'], // allow-italian: fixture data, shown as written
+    source: { label: 'verdea.example, igiene urbana ad Albereto', url: 'https://verdea.example/notizie/' }, // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-28', '11:15'), who: 'orbit-dg', kind: 'connect', what: 'Ha collegato AmbientePro con la chiave API di ORBIT' }, // allow-italian: fixture data, shown as written
+      { at: at('10-28', '11:15'), who: 'orbit-dg', kind: 'connect', what: 'Ha collegato AmbientePro con la chiave API di VERDEA' }, // allow-italian: fixture data, shown as written
       { at: at('11-04', '07:50'), who: 'orbit-dg', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
-    id: 'winwaste', name: 'WinWaste', sub: 'giri di raccolta, passaggi e pesate', monogram: 'W', color: '#0f766e', group: 'territory', flowName: 'WinWaste', link: 'screen', // allow-italian: fixture data, shown as written
-    how: 'Agente sul PC del customer service a Colleverde: apre WinWaste e usa le sue schermate come farebbe una persona, con la sua utenza.', // allow-italian: fixture data, shown as written
-    account: 'utente WinWaste del customer service, sul PC CS-COLLEVERDE-02', // allow-italian: fixture data, shown as written
+    id: 'winwaste', name: 'RifiutiPro', sub: 'giri di raccolta, passaggi e pesate', monogram: 'W', color: '#0f766e', group: 'territory', flowName: 'RifiutiPro', link: 'screen', // allow-italian: fixture data, shown as written
+    how: 'Agente sul PC del customer service a Colleverde: apre RifiutiPro e usa le sue schermate come farebbe una persona, con la sua utenza.', // allow-italian: fixture data, shown as written
+    account: 'utente RifiutiPro del customer service, sul PC CS-PC-02', // allow-italian: fixture data, shown as written
     every: 'quando serve, dalle 06:00 alle 22:00', // allow-italian: fixture data, shown as written
     gist: { reads: "giri, passaggi e pesate", writes: "giri di recupero e passaggi fuori giro" }, // allow-italian: fixture data, shown as written
     reads: [
@@ -136,16 +135,16 @@ export const ORBIT_PROGRAMS: OrbitProgram[] = [
       { what: 'Registra un passaggio fuori giro già approvato', confirmedBy: 'orbit-tecnico' }, // allow-italian: fixture data, shown as written
     ],
     lastRead: at('11-06', '10:12'),
-    test: ['Trova acceso il PC CS-COLLEVERDE-02', "Apre WinWaste con l'utenza del customer service", 'Legge i giri di oggi del cantiere di Marinella', 'Chiude WinWaste senza salvare'], // allow-italian: fixture data, shown as written
+    test: ['Trova acceso il PC CS-PC-02', "Apre RifiutiPro con l'utenza del customer service", 'Legge i giri di oggi del cantiere di Marinella', 'Chiude RifiutiPro senza salvare'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-29', '15:20'), who: 'orbit-dg', kind: 'connect', what: "Ha installato l'agente sul PC CS-COLLEVERDE-02 e collegato WinWaste" }, // allow-italian: fixture data, shown as written
+      { at: at('10-29', '15:20'), who: 'orbit-dg', kind: 'connect', what: "Ha installato l'agente sul PC CS-PC-02 e collegato RifiutiPro" }, // allow-italian: fixture data, shown as written
       { at: at('11-05', '08:10'), who: 'orbit-dg', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
-    id: 'zucchetti', name: 'Zucchetti', sub: 'presenze, turni, ferie e paghe', monogram: 'Z', color: '#b91c1c', group: 'staff', flowName: 'Zucchetti', link: 'file', // allow-italian: fixture data, shown as written
-    how: "File di export: ogni notte alle 02:00 Zucchetti mette timbrature, ferie e contratti a termine nella cartella condivisa, e Topics li legge alle 06:00. Le correzioni tornano in Zucchetti con un file che carica il Personale.", // allow-italian: fixture data, shown as written
-    account: 'cartella condivisa export/zucchetti, sola lettura', // allow-italian: fixture data, shown as written
+    id: 'zucchetti', name: 'PresenzePro', sub: 'presenze, turni, ferie e paghe', monogram: 'Z', color: '#b91c1c', group: 'staff', flowName: 'PresenzePro', link: 'file', // allow-italian: fixture data, shown as written
+    how: "File di export: ogni notte alle 02:00 PresenzePro mette timbrature, ferie e contratti a termine nella cartella condivisa, e Topics li legge alle 06:00. Le correzioni tornano in PresenzePro con un file che carica il Personale.", // allow-italian: fixture data, shown as written
+    account: 'cartella condivisa export/presenze, sola lettura', // allow-italian: fixture data, shown as written
     every: 'ogni notte, il file delle 02:00 alle 06:00', // allow-italian: fixture data, shown as written
     gist: { reads: "contratti a termine, timbrature, ferie e turni", writes: "file di import delle presenze" }, // allow-italian: fixture data, shown as written
     reads: [
@@ -159,7 +158,7 @@ export const ORBIT_PROGRAMS: OrbitProgram[] = [
     lastRead: at('11-06', '06:00'),
     test: ['Apre la cartella condivisa degli export', 'Trova il file di stanotte delle 02:00', 'Legge timbrature e contratti a termine', 'Confronta il numero di righe con ieri'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-26', '10:00'), who: 'orbit-dg', kind: 'connect', what: "Ha collegato la cartella degli export di Zucchetti" }, // allow-italian: fixture data, shown as written
+      { at: at('10-26', '10:00'), who: 'orbit-dg', kind: 'connect', what: "Ha collegato la cartella degli export di PresenzePro" }, // allow-italian: fixture data, shown as written
       { at: at('11-05', '06:00'), who: 'program:zucchetti', kind: 'read', what: 'Export di stanotte letto: timbrature, ferie e contratti a termine, nessun file mancante' }, // allow-italian: fixture data, shown as written
       { at: at('11-06', '06:00'), who: 'program:zucchetti', kind: 'read', what: 'Export di stanotte letto: timbrature, ferie e contratti a termine, nessun file mancante' }, // allow-italian: fixture data, shown as written
     ],
@@ -210,12 +209,12 @@ export const ORBIT_PROGRAMS: OrbitProgram[] = [
   },
   {
     id: 'posta', name: 'Posta e PEC', sub: 'mail Città Pulita, PEC aziendale e casella segnalazioni', monogram: 'P', color: '#475569', group: 'office', flowName: 'Posta e PEC', link: 'mailbox', // allow-italian: fixture data, shown as written
-    how: 'Legge le caselle; ogni mail o PEC che esce da ORBIT la prepara Topics e la manda una persona.', // allow-italian: fixture data, shown as written
-    account: 'info@pec.alfaimpianti.it e casella segnalazioni del customer service', // allow-italian: fixture data, shown as written
+    how: 'Legge le caselle; ogni mail o PEC che esce da VERDEA la prepara Topics e la manda una persona.', // allow-italian: fixture data, shown as written
+    account: 'info@pec.verdea.example e casella segnalazioni del customer service', // allow-italian: fixture data, shown as written
     every: 'ogni 2 minuti', // allow-italian: fixture data, shown as written
     gist: { reads: "mail di Città Pulita, fatture e ricevute SDI, risposte di comuni ed enti", writes: "bozze di risposta e di PEC" }, // allow-italian: fixture data, shown as written
     reads: [
-      'Mail di Città Pulita con le segnalazioni su Roma', // allow-italian: fixture data, shown as written
+      'Mail di Città Pulita con le segnalazioni su Metropoli', // allow-italian: fixture data, shown as written
       'Fatture elettroniche e ricevute dello SDI in PEC', // allow-italian: fixture data, shown as written
       'Risposte di comuni, fornitori, INPS, INAIL e sindacati', // allow-italian: fixture data, shown as written
     ],
@@ -225,20 +224,20 @@ export const ORBIT_PROGRAMS: OrbitProgram[] = [
     ],
     lastRead: at('11-06', '10:29'),
     test: ['Entra nella casella PEC', 'Entra nella casella segnalazioni', 'Legge le ultime 10 mail senza segnarle come lette', 'Controlla che nessun invio parta da solo'], // allow-italian: fixture data, shown as written
-    source: { label: 'Dichiarazione ambientale, PEC aziendale', url: 'https://alfaimpianti.it/wp-content/uploads/2026/07/DA-ORBIT-convalidato-RINA_29.06.2026.pdf' }, // allow-italian: fixture data, shown as written
+    source: { label: 'Dichiarazione ambientale, PEC aziendale', url: 'https://verdea.example/dichiarazione-ambientale.pdf' }, // allow-italian: fixture data, shown as written
     history: [
       { at: at('10-26', '09:30'), who: 'orbit-dg', kind: 'connect', what: 'Ha collegato la PEC aziendale e la casella segnalazioni' }, // allow-italian: fixture data, shown as written
       { at: at('11-03', '08:45'), who: 'orbit-dg', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
-    id: 'gare', name: 'Portali gare / Innova', sub: 'bandi, disciplinari e chiarimenti', monogram: 'G', color: '#7c3aed', group: 'tenders', flowName: 'Portali gare / Innova', link: 'browser', // allow-italian: fixture data, shown as written
-    how: "Robot nel browser: entra nei portali con l'utenza di ORBIT, legge i bandi nuovi e scarica i documenti. Non carica mai un'offerta.", // allow-italian: fixture data, shown as written
+    id: 'gare', name: 'Portali gare / PortaleGare', sub: 'bandi, disciplinari e chiarimenti', monogram: 'G', color: '#7c3aed', group: 'tenders', flowName: 'Portali gare / PortaleGare', link: 'browser', // allow-italian: fixture data, shown as written
+    how: "Robot nel browser: entra nei portali con l'utenza di VERDEA, legge i bandi nuovi e scarica i documenti. Non carica mai un'offerta.", // allow-italian: fixture data, shown as written
     account: "utenza dell'Ufficio gare e contratti sui portali", // allow-italian: fixture data, shown as written
     every: 'ogni mattina alle 07:30 e su richiesta', // allow-italian: fixture data, shown as written
     gist: { reads: "bandi, disciplinari, chiarimenti e scadenze di gara" }, // allow-italian: fixture data, shown as written
     reads: [
-      'Bandi nuovi di igiene urbana in Campania e Lazio', // allow-italian: fixture data, shown as written
+      'Bandi nuovi di igiene urbana in Valdesempio e Valdimezzo', // allow-italian: fixture data, shown as written
       'Disciplinare, capitolato e chiarimenti', // allow-italian: fixture data, shown as written
       'Scadenze della gara e del sopralluogo', // allow-italian: fixture data, shown as written
     ],
@@ -252,8 +251,8 @@ export const ORBIT_PROGRAMS: OrbitProgram[] = [
   },
   {
     id: 'rentri', name: 'RENTRI', sub: 'registro nazionale per la tracciabilità dei rifiuti', monogram: 'R', color: '#0369a1', group: 'public', flowName: 'RENTRI', link: 'public', // allow-italian: fixture data, shown as written
-    how: "Servizi di interoperabilità del registro, con il certificato di ORBIT: Topics prepara le registrazioni di carico e scarico e le trasmette solo dopo la firma del responsabile tecnico.", // allow-italian: fixture data, shown as written
-    account: 'certificato di interoperabilità di S.r.l.', // allow-italian: fixture data, shown as written
+    how: "Servizi di interoperabilità del registro, con il certificato di VERDEA: Topics prepara le registrazioni di carico e scarico e le trasmette solo dopo la firma del responsabile tecnico.", // allow-italian: fixture data, shown as written
+    account: 'certificato di interoperabilità di VERDEA S.r.l.', // allow-italian: fixture data, shown as written
     every: 'a ogni registrazione firmata', // allow-italian: fixture data, shown as written
     external: 'sistema pubblico nazionale', // allow-italian: fixture data, shown as written
     gist: { reads: "esiti delle trasmissioni e registro già trasmesso", writes: "registrazione di carico e scarico firmata" }, // allow-italian: fixture data, shown as written
@@ -265,9 +264,9 @@ export const ORBIT_PROGRAMS: OrbitProgram[] = [
       { what: 'Trasmette la registrazione di carico e scarico firmata', confirmedBy: 'orbit-tecnico' }, // allow-italian: fixture data, shown as written
     ],
     lastRead: at('11-05', '17:20'),
-    test: ['Raggiunge i servizi del registro', 'Controlla il certificato di ORBIT', "Legge l'esito dell'ultima trasmissione", 'Non trasmette niente: la prova non manda registrazioni al registro'], // allow-italian: fixture data, shown as written
+    test: ['Raggiunge i servizi del registro', 'Controlla il certificato di VERDEA', "Legge l'esito dell'ultima trasmissione", 'Non trasmette niente: la prova non manda registrazioni al registro'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-28', '16:00'), who: 'orbit-dg', kind: 'connect', what: 'Ha caricato il certificato di interoperabilità di ORBIT' }, // allow-italian: fixture data, shown as written
+      { at: at('10-28', '16:00'), who: 'orbit-dg', kind: 'connect', what: 'Ha caricato il certificato di interoperabilità di VERDEA' }, // allow-italian: fixture data, shown as written
       { at: at('11-05', '17:20'), who: 'program:rentri', kind: 'read', what: 'Registrazione FIR-0931 trasmessa dopo la firma: accettata' }, // allow-italian: fixture data, shown as written
     ],
   },

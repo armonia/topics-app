@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { parse, resolve } from "node:path";
 import { homedir } from "node:os";
-import { isInsideDir } from "./path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 
 /**
  * A cwd that is too broad to stand for a project.

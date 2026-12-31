@@ -1,8 +1,8 @@
 /**
  * The three choices change the REAL limit and the choice survives a restart.
  * "Real limit" = `effectiveDispatchCap`, the function the dispatcher reads;
- * "restart" = the cap written to the settings row and read back by the
- * server's own reader (`readGlobalCap`), then mapped back to a choice.
+ * "restart" = the cap written to the settings row and read back from its two
+ * columns (NULL auto means auto), then mapped back to a choice.
  *
  * @covers AICTRL-05
  */
@@ -10,7 +10,6 @@ import { describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { CAP_PRESETS, CAUTIOUS_CAP, PUSHED_CAP, gbLeftFor, replayCap, presetOf, presetPatch } from './capPresets';
 import { effectiveDispatchCap } from '../../lib/board';
-import { readGlobalCap } from '../../../../server/services/dispatch-capacity';
 
 const RECOMMENDED = 5;
 
@@ -21,7 +20,8 @@ function writeAndReadBack(patch: { auto?: boolean; max?: number }) {
   db.run("INSERT INTO board_settings (project_id, max_agents) VALUES ('*', 3)");
   if (patch.auto !== undefined) db.query("UPDATE board_settings SET max_agents_auto = ? WHERE project_id = '*'").run(patch.auto ? 1 : 0);
   if (patch.max !== undefined) db.query("UPDATE board_settings SET max_agents = ? WHERE project_id = '*'").run(patch.max);
-  return readGlobalCap(db);
+  const row = db.query("SELECT max_agents, max_agents_auto FROM board_settings WHERE project_id = '*'").get() as { max_agents: number; max_agents_auto: number | null };
+  return { auto: row.max_agents_auto === null ? true : !!row.max_agents_auto, max: row.max_agents };
 }
 
 describe('cap presets', () => {

@@ -25,7 +25,7 @@ const resumeCapNotice = (opts: { restarted: boolean; cause?: unknown }): string 
 const RESUME_CAP_MARKER = resumeCapNotice({ restarted: true });
 import { abortLogTitle, eCartelloDiInterruzione } from "./cancelled-notice";
 import { RESTART_INTERRUPTED_MARKER } from "./boot-partial-sweep";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { logStreamAborted } from "../db/activity-log";
 // `logStopPressed` is new: through the namespace, like the builders above.
 import * as activityLog from "../db/activity-log";

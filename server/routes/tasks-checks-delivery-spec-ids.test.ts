@@ -143,11 +143,11 @@ describe("il riallineamento rinumera l'id di spec duplicato del ramo", () => {
     commit(dir, "radice.txt", "radice\n", "radice");
 
     git(dir, "switch", "-q", "-c", BRANCH);
-    commit(dir, "server/db/migrations/089-ramo.sql", "-- ramo\n", "ramo: migration 089");
+    commit(dir, "runtime/db/migrations/089-ramo.sql", "-- ramo\n", "ramo: migration 089");
     const branchBefore = git(dir, "rev-parse", BRANCH).trim();
 
     git(dir, "switch", "-q", "main");
-    commit(dir, "server/db/migrations/089-main.sql", "-- main\n", "main: migration 089");
+    commit(dir, "runtime/db/migrations/089-main.sql", "-- main\n", "main: migration 089");
     const mainBefore = git(dir, "rev-parse", "main").trim();
 
     const res = await landOn(dir).realign("t1");

@@ -1,5 +1,5 @@
 //! The ways a request to the daemon fails, and which are worth a second attempt
-//! (`server/lib/ai-bridge-errors.ts`).
+//! (`scripts/lib/bridge/ai-bridge-errors.ts`).
 
 use std::fmt;
 

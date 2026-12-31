@@ -10,13 +10,13 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, readFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeDatabase, initDatabase } from "./db";
+import { closeDatabase, initDatabase } from "../scripts/lib/db/db";
 import { createAppContext } from "./utils";
 import { markGroupStopping, commandProcessGroupStopPath } from "./lib/command-process-groups";
 import { attachMediaOfTurn } from "./lib/attach-media-of-turn";
 import { drainOutput } from "./lib/drain-output";
 import { dispatchBridgeLine, killChildren, settleExitedSessionRow } from "./lib/terminal-guards";
-import { removeDirReporting } from "./lib/remove-dir-reporting";
+import { removeDirReporting } from "../scripts/lib/remove-dir-reporting";
 import { warnThrottled, warnThrottledSize } from "./lib/warn-throttled";
 
 const ENV_KEYS = ["DATA_DIR", "TOPICS_DATA_DIR", "APP_DATA_DIR", "TOPICS_HOME", "GATEWAY_TOKEN"] as const;

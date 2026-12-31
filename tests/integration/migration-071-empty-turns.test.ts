@@ -21,7 +21,7 @@ import type { AppContext } from "../../server/types";
 const TEST_DATA = testTmpDir("migration-071-data");
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/071-drop-empty-assistant-turns.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/071-drop-empty-assistant-turns.sql"),
   "utf-8",
 );
 

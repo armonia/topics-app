@@ -4,7 +4,7 @@ name: Posto degli shard e2e (PC, nodo permanente, GitHub)
 # e prenota i runner che servono; mode: delete li restituisce a fine run.
 #
 # Dall'11/11 (Attilio, Discord 10/11 23:31) i server Hetzner a richiesta non ci sono più: c'è UN
-# nodo permanente, topics-permanent-node (cx53, 16 vCPU, 32 GB, 29,49 €/mese), sempre acceso, che fa da
+# nodo permanente, topics-permanent-node (un server a canone fisso), sempre acceso, che fa da
 # runner della CI e da nodo di Topics. Sopra ci girano runner PERSISTENTI (deploy/permanent-node/ci-runners.sh):
 # 4 con l'etichetta `permanent` per gli shard e 1 `permanent-prep` per prepare-e2e. Topics ha la
 # precedenza (peso CPU e tetto di memoria del ci.slice).

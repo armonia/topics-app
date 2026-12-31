@@ -1,5 +1,5 @@
 /**
- * orbit-permissions: what each team of ORBIT may do, as a matrix. Rows are the
+ * orbit-permissions: what each team of VERDEA may do, as a matrix. Rows are the
  * sections, the eight flows and four actions; columns are the eight teams; a
  * cell is one of the four levels or, for an action, a yes or
  * no. Every change is real: it is written in the slice `orbit.access`, which

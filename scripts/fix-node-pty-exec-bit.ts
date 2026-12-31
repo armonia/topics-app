@@ -15,7 +15,7 @@
  * per cui somiglia a un guasto di sistema e non a un file col modo sbagliato.
  *
  * COSA ROMPEVA
- * Il ponte PTY del server (`server/pty-bridge.mjs`) fa un self-test proprio con
+ * Il ponte PTY del server (`runtime/bridges/pty-bridge.mjs`) fa un self-test proprio con
  * `pty.spawn('/bin/true')` prima di mettersi in ascolto, e su quel fallimento
  * esce. Quindi il server lo rispawnava, quello moriva, e ogni richiesta di
  * terminale rispondeva «Failed to connect to PTY bridge after spawning». Nel

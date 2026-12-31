@@ -5,7 +5,7 @@ import { currentMailboxes } from "../inbox/wiring";
 import { wakeCardFromWait, type CardRequeued } from "./card-wake";
 import { createMailWaits } from "./service";
 import type { MailWait } from "./store";
-import { quietSkip } from "../../lib/quiet-mode";
+import { quietSkip } from "../../../scripts/lib/db/quiet-mode";
 
 export interface WaitsWiring {
   db: Database;

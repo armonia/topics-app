@@ -11,7 +11,7 @@ import * as net from "net";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { insertSubagent } from "../lib/subagent-store";
 import { resetHeldChildSendsForTests } from "../lib/held-child-send";
 import { continueProject } from "../services/project-pause";

@@ -8,7 +8,7 @@
  *    folder; `heldNow` reads again, only for a folder that is about to go.
  */
 import { realpathSync } from "node:fs";
-import { anyInsideDir, isInsideDir } from "../lib/path-containment";
+import { anyInsideDir, isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { topicSessionKey } from "./agent-census";
 import { PROCESS_INSIDE_REASON } from "./worktree-gc";
 import type { ProcessRead } from "../lib/process-cwds";
