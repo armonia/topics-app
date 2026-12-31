@@ -362,6 +362,7 @@ const APP_WORKSPACE_IT = {
   'freshness.stale': 'fermo · {text}',
   'freshness.never': 'mai letto',
   'common.loading': 'Carico…',
+  'common.slowLoad': 'Ci mette più del solito: riprovo da solo.',
   // ── Editor: le schede e il file che non si è caricato.
   'editor.tab.close': 'Chiudi {name}',
   'editor.tab.menu.close': 'Chiudi',
@@ -493,6 +494,8 @@ const APP_WORKSPACE_IT = {
   'crash.staleBundle.title': 'Nuova versione disponibile',
   'crash.staleBundle.body': "L'app è stata aggiornata mentre era aperta. Ricarica per continuare.",
   'crash.staleBundle.action': 'Ricarica',
+  'crash.offline.title': 'Connessione assente',
+  'crash.offline.body': 'Questa parte di Topics non si è caricata. Controlla la rete e riprova.',
   'crash.sidebar': 'La barra laterale si è rotta',
   'crash.identityBand': 'La banda di identità si è rotta',
   'crash.transportBand': 'Lo stato della connessione si è rotto',

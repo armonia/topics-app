@@ -16,7 +16,7 @@ pub struct HttpTransport;
 
 fn client() -> Result<reqwest::Client, String> {
     static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-    CLIENT.get_or_init(|| reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().map_err(|e| e.to_string())).clone()
+    CLIENT.get_or_init(|| crate::outbound_client::client_builder().redirect(reqwest::redirect::Policy::none()).build().map_err(|e| e.to_string())).clone()
 }
 
 async fn send(push: PushRequest) -> Result<PushResponse, String> {

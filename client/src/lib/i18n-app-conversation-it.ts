@@ -340,6 +340,8 @@ const APP_CONVERSATION_IT = {
   'chat.queue.sendNowTitle': 'Interrompi il turno in corso e fai partire la coda adesso',
   'chat.queue.sendNowIdleTitle': 'Niente in corso: fai partire la coda adesso',
   'chat.queue.steered': 'lo legge dopo questo comando',
+  'chat.queue.handedOver': 'è sul server: parte a fine turno',
+  'chat.queue.unconfirmed': 'attende conferma dal server',
   'chat.queue.steeredNotStarted': 'il comando è in fila e non è partito: lo legge dopo',
   'chat.queue.commandWaits': 'è un comando /: parte a turno finito',
   'chat.queue.interruptSend': 'Interrompi e invia',

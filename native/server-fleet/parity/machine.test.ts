@@ -5,6 +5,7 @@
  *   bun test ./native/server-fleet/parity/machine.test.ts
  *
  * @covers RUSTSRV-01
+ * @covers MACHINE-86
  */
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
@@ -498,6 +499,17 @@ describe("the machines table", () => {
       }
     }
     db.close();
+  });
+
+  // Rust only: Bun rewrites the row at every call, and leaves the repo.
+  test("asking twice which machine this is leaves a fresh row alone", async () => {
+    const path = join(root, "fresh.db");
+    database(path).close();
+    const ask = () => driver.ask<any[]>("store", { db: path, baseDir: root, hostname: "me", ops: [{ op: "upsertLocal", args: [] }] });
+    const [first] = await ask();
+    await Bun.sleep(5);
+    const [second] = await ask();
+    expect(second.lastHeartbeatAt).toBe(first.lastHeartbeatAt);
   });
 
   // Known gap, to be closed where the writer guard lives (`server-core`): SQLite

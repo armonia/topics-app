@@ -10,7 +10,7 @@ import { projectIdForPath } from '../../../../shared/board';
 import type { AttentionSnapshot } from '../../../../shared/attention';
 import type { Topic } from '../../types';
 import { numberBeyondQuestions, rowsWithSomething } from './rowNumbers';
-import { boxOf, climbFrom, placeQuestions, rowOf, sectionKeyOf, spaceKey, tileKey, tileOf, type ColumnRow, type ColumnState } from './questionPlaces';
+import { boxOf, climbFrom, placeQuestions, rowOf, sectionKeyOf, spaceKey, tileKey, tileOf, type ColumnRow, type ColumnState, folderOf as filedIn } from './questionPlaces';
 
 const DAD = '/dad', KID = '/kid';
 const topic = (id: string, projectPath: string, adoptedBy?: string) => ({ id, name: id, sessionKey: `s:${id}`, archived: false, projectPath, adoptedBy }) as unknown as Topic;
@@ -138,4 +138,23 @@ test('every question once, in every combination', () => {
     seen += 1;
   }
   expect(seen).toBe(2 * 2 * 3 * 3 * 2 * 64);
+});
+
+test('a chat filed in a folder of the person asks from its own row while the folder is open, and from the folder alone while it is shut', () => {
+  const items = [project(DAD, [chat('asks', DAD)]), chat('loose', '')];
+  const topics = { asks: topic('asks', DAD) };
+  const filed = (open: boolean, innerOpen: boolean) => {
+    const folder = (id: string, isOpen: boolean) => ({ id, name: id, color: null, icon: null, parentId: null, open: isOpen, position: 0 });
+    const inner = { folder: folder('in', innerOpen), depth: 2, entries: [{ item: items[0]! }], items: [items[0]!] };
+    return { folder: folder('out', open), depth: 1, entries: [{ folder: inner }, { item: items[1]! }], items };
+  };
+  const st = state([`project:${DAD}`]);
+  const at = (open: boolean, innerOpen: boolean, searching = false) =>
+    [...placeQuestions([filedIn(filed(open, innerOpen), searching, (i) => rowOf(i, st))], ['asks', 'loose'], climbFrom(topics, () => undefined, () => undefined))];
+  expect(at(true, true)).toEqual([['asks', ['asks']], ['loose', ['loose']]]);
+  // Shut, a folder counts its chats by itself: no row below it is drawn, and none above answers for them.
+  expect(at(true, false)).toEqual([['loose', ['loose']]]);
+  expect(at(false, true)).toEqual([]);
+  // A search opens every folder it keeps.
+  expect(at(false, false, true)).toEqual([['asks', ['asks']], ['loose', ['loose']]]);
 });

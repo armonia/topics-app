@@ -303,7 +303,8 @@ pub fn collect_idle_facts(e: &WorktreeEntry, host: &dyn IdleHost, open_paths: Op
     let last_activity_ms = dates.fold((commit_seconds * 1000.0).max(mtime_ms(&Path::new(&git_dir).join("logs/HEAD"))), f64::max);
     // An unknown HEAD is never read as "in main".
     let Some(head) = commit_of(&e.path, "HEAD") else { return base };
-    let in_main = ["refs/remotes/origin/main", "refs/heads/main"].iter().any(|m| commit_of(&e.path, m).is_some() && is_ancestor(&e.path, &head, m));
+    let work = topics_server_core::work_branch::of(Path::new(&e.path));
+    let in_main = [format!("refs/remotes/origin/{work}"), format!("refs/heads/{work}")].iter().any(|m| commit_of(&e.path, m).is_some() && is_ancestor(&e.path, &head, m));
     let branch = e.branch.as_deref().filter(|b| !b.is_empty());
     let origin = branch.and_then(|b| commit_of(&e.path, &format!("refs/remotes/origin/{b}")));
     let same_as_origin = origin.as_deref() == Some(head.as_str());

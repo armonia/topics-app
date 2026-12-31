@@ -148,6 +148,7 @@ const CHAT_EN: Dict = {
   'chat.profile.more': 'More options',
   'chat.profile.delegateInherit': 'Same as chat',
   'chat.picker.menuFailed': 'The model menu did not load: reload the window',
+  'chat.picker.menuOffline': 'The model menu did not load: no connection, try again',
   'chat.picker.menuBroken': 'The model menu hit an error while opening',
   'chat.tokenRate.estimatedAria': 'Estimated generation speed: {rate} tokens per second',
   'chat.tokenRate.actualAria': 'Measured generation speed: {rate} tokens per second',

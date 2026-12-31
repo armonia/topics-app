@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GRAPH_ROOTS, MAX_REVIEW_TEST_FILES, buildGraph, changedFiles, exceedsReviewCap, isScriptsOnlyChange, shardsArgv, mergeBaseSha, pathLiterals, resolveSpecifier, selectTests, specifiersOf, treeWalkers, type Selection } from "./test-touched.ts";
+import { GRAPH_ROOTS, MAX_REVIEW_TEST_FILES, buildGraph, changedFiles, exceedsReviewCap, isScriptsOnlyChange, shardsArgv, mergeBaseSha, pathLiterals, refusedArgs, resolveSpecifier, selectTests, specifiersOf, treeWalkers, type Selection } from "./test-touched.ts";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
 // Spelled in two pieces so the module-mock scan does not read the fixture as a real mock.
@@ -234,5 +234,19 @@ describe("shardsArgv: where the selected tests run", () => {
     expect(shardsArgv(["a.test.ts"], { CI: "true" }, has)[0]).toBe("bun");
     expect(shardsArgv(["a.test.ts"], { TOPICS_TEST_LOCAL: "1" }, has)[0]).toBe("bun");
     expect(shardsArgv(["a.test.ts"], {}, () => null)[0]).toBe("bun");
+  });
+});
+
+describe("arguments that must not start a run", () => {
+  test("asking for help or misspelling an option runs nothing", () => {
+    expect(refusedArgs(["--help"])).toMatchObject({ code: 0 });
+    expect(refusedArgs(["-h"])).toMatchObject({ code: 0 });
+    expect(refusedArgs(["--lsit"])).toMatchObject({ code: 2 });
+    expect(refusedArgs(["server/a.test.ts"])).toMatchObject({ code: 2 });
+  });
+  test("every option in use is read", () => {
+    for (const argv of [[], ["--list"], ["--no-full"], ["--base", "origin/x", "--budget=600", "--no-full"], ["--base=origin/x", "--list"]]) {
+      expect(refusedArgs(argv)).toBeNull();
+    }
   });
 });

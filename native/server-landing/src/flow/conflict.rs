@@ -232,7 +232,7 @@ impl Flow {
                 step.sent(&back)
             }
             None => {
-                self.send_back_after_land(project, task, &conflict_instructions(&Instructions { files, who: &[], new_branch: None, node: false }));
+                self.send_back_after_land(project, task, &conflict_instructions(&Instructions { files, who: &[], new_branch: None, node: false, work: None }));
                 Ok(())
             }
         }

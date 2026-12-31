@@ -2,6 +2,7 @@
 //! (`server/services/scheduled-review-sense.ts`): the reviewer model and the
 //! git proofs about origin/main.
 
+use topics_server_core::work_branch;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -240,7 +241,7 @@ pub fn run_sense(prompt: &str, model: &str, cwd: &Path, nonce: &str, system: &(i
 
 /// The diff of the delivery from its merge-base with origin/main.
 pub fn delivery_diff(repo: &Path, commit: &str, system: &(impl ReviewSystem + ?Sized)) -> Option<String> {
-    let base = system.run_git(repo, &["merge-base", "origin/main", commit], QUERY_MS, &[]);
+    let base = system.run_git(repo, &["merge-base", &published(repo), commit], QUERY_MS, &[]);
     if base.code != 0 {
         return None;
     }
@@ -250,12 +251,17 @@ pub fn delivery_diff(repo: &Path, commit: &str, system: &(impl ReviewSystem + ?S
 }
 
 fn fetch_main(repo: &Path, system: &(impl ReviewSystem + ?Sized)) -> bool {
-    system.run_git(repo, &["fetch", "--quiet", "origin", "main"], WRITE_MS, &[("GIT_TERMINAL_PROMPT", "0")]).code == 0
+    system.run_git(repo, &["fetch", "--quiet", "origin", &work_branch::of(repo)], WRITE_MS, &[("GIT_TERMINAL_PROMPT", "0")]).code == 0
+}
+
+/// The reviewer's base: the published integration branch.
+fn published(repo: &Path) -> String {
+    format!("origin/{}", work_branch::of(repo))
 }
 
 /// Only a silent 1 is a real "no".
 fn is_ancestor_of_main(repo: &Path, commit: &str, system: &(impl ReviewSystem + ?Sized)) -> Option<bool> {
-    let r = system.run_git(repo, &["merge-base", "--is-ancestor", commit, "origin/main"], QUERY_MS, &[]);
+    let r = system.run_git(repo, &["merge-base", "--is-ancestor", commit, &published(repo)], QUERY_MS, &[]);
     match r.code {
         0 => Some(true),
         1 => js::trim(&r.stderr).is_empty().then_some(false),
@@ -356,7 +362,7 @@ pub fn commits_since_main(repo: &Path, commit: &str, system: &(impl ReviewSystem
     if !fetch_main(repo, system) {
         return None;
     }
-    let base = system.run_git(repo, &["merge-base", "origin/main", commit], QUERY_MS, &[]);
+    let base = system.run_git(repo, &["merge-base", &published(repo), commit], QUERY_MS, &[]);
     if base.code != 0 {
         return None;
     }

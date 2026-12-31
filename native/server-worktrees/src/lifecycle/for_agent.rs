@@ -10,6 +10,7 @@ use topics_server_files::paths;
 
 use super::{CreateWorktree, WorktreeError, WorktreeManager};
 use crate::api::{git, Worktree};
+use crate::branches::unrelated_origin;
 use crate::cleanup::Mode;
 use crate::ports::BaseRef;
 
@@ -82,7 +83,8 @@ pub struct Revived {
 /// A new folder on the branch a card already has, with `origin/<base>` merged in.
 /// A conflict is undone, and the undoing is checked.
 pub fn revive_agent_worktree(manager: &Arc<WorktreeManager>, project_id: &str, branch: &str, timeout: Duration, base_branch: &str) -> Result<Revived, WorktreeError> {
-    let base = format!("origin/{base_branch}");
+    let local_only = manager.ports.project(project_id).is_some_and(|p| unrelated_origin(Path::new(&p.path), base_branch));
+    let base = if local_only { base_branch.to_owned() } else { format!("origin/{base_branch}") };
     let named = |name: Option<&str>| CreateWorktree {
         project_id: project_id.to_owned(),
         name: name.map(str::to_owned),

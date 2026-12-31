@@ -14,6 +14,12 @@
 //!   cannot be measured lets turns through.
 //! - Who has a person waiting goes first, then who has waited longest.
 //!
+//! A chat cut mid-work (its last turn ended in error) does not queue like new
+//! work: it held a place when it fell. After `resume_wait_ms` it starts over a
+//! full machine, one every `resume_every_ms` and never past `resume_ceiling`, so
+//! many cuts at once still come back as a line. Memory and temperature hold it
+//! like the others.
+//!
 //! Progress is guaranteed: with nothing open the head of the line starts
 //! whatever the load says, and a waiter older than `max_wait_ms` starts whatever
 //! is full, still one every `pause_ms` on a busy machine. That age is counted from the first time the session got in
@@ -47,6 +53,12 @@ pub struct TurnCeilingConfig {
     pub wave_ms: i64,
     /// A waiter older than this starts over the ceiling or not, after the pause.
     pub max_wait_ms: i64,
+    /// The wait after which the resume of a cut chat starts over a full machine.
+    pub resume_wait_ms: i64,
+    /// Between two resumes started that way.
+    pub resume_every_ms: i64,
+    /// Turns open together from which not even a resume starts early.
+    pub resume_ceiling: usize,
     /// An admission not yet visible among the open turns holds its place this long.
     pub reservation_ms: i64,
     /// How often the line is looked at again while somebody waits.
@@ -67,6 +79,10 @@ pub fn turn_ceiling_defaults(cores: usize, asked: Option<&str>) -> TurnCeilingCo
         wave_size: ((c as f64 / 3.0).round() as usize).max(2),
         wave_ms: 30_000,
         max_wait_ms: 20 * 60_000,
+        resume_wait_ms: 60_000,
+        resume_every_ms: 60_000,
+        // A little room over ours; a number set by hand is not exceeded.
+        resume_ceiling: asked.map_or_else(|| 2 * c.max(2) + ((c as f64 / 3.0).round() as usize).max(2), |n| n.floor() as usize),
         reservation_ms: 60_000,
         poll_ms: 2_000,
     }
@@ -120,6 +136,10 @@ pub trait TurnCeilingHost: Send + Sync {
     }
     /// A session entered or left the line.
     fn on_queued(&self, _session_key: &str, _queued: bool) {}
+    /// The session's chat was cut mid-work, and this turn picks it up.
+    fn resumes_cut(&self, _session_key: &str) -> bool {
+        false
+    }
     /// When each session got in line, as a previous process left it on disk.
     fn line_marks(&self) -> Vec<(String, i64)> {
         Vec::new()
@@ -150,6 +170,7 @@ struct Look {
 struct Waiter {
     session_key: String,
     person: bool,
+    resumes: bool,
     since: i64,
     went: watch::Sender<bool>,
 }
@@ -164,6 +185,7 @@ struct State {
     waited: HashMap<String, i64>,
     wave: Vec<i64>,
     last_start: Option<i64>,
+    last_resume: Option<i64>,
     /// The waits a previous process left, until their session asks again.
     inherited: HashMap<String, i64>,
     /// When a waiter last looked at the line for everybody.
@@ -355,6 +377,16 @@ impl TurnCeiling {
         let _ = waiter.went.send(true);
     }
 
+    /// The cut chat that may start although the machine is full.
+    fn early_resume(&self, state: &State, taken: usize, heat: &HeatReading) -> Option<usize> {
+        let now = self.host.now_ms();
+        let spaced = state.last_resume.is_none_or(|at| now - at >= self.config.resume_every_ms);
+        if !spaced || heat.at_limit.is_some() || taken >= self.config.resume_ceiling {
+            return None;
+        }
+        state.line.iter().position(|w| w.resumes && now - w.since >= self.config.resume_wait_ms)
+    }
+
     /// Looks at the line again (a turn closed, the load moved).
     pub fn pump(&self) {
         // A chat already working (a person wrote in it) waits for nothing, wherever it
@@ -392,11 +424,21 @@ impl TurnCeiling {
                 // Over a full machine too, but one at a time: a long line all overdue
                 // would otherwise come back a group at a time.
                 let paused = state.last_start.is_some_and(|at| now - at < self.config.pause_ms);
-                if !self.wave_room(&mut state) || (self.held(&state, taken, look.load, &look.heat).is_some() && (!overdue || paused)) {
+                if !self.wave_room(&mut state) {
                     return;
                 }
-                // Overdue comes before a person waiting, or a line of those would hold it for ever.
-                let next = if overdue { 0 } else { state.line.iter().position(|w| w.person).unwrap_or(0) };
+                let next = if self.held(&state, taken, look.load, &look.heat).is_some() && (!overdue || paused) {
+                    let early = if paused { None } else { self.early_resume(&state, taken, &look.heat) };
+                    let Some(early) = early else { return };
+                    state.last_resume = Some(now);
+                    early
+                } else if overdue {
+                    // Overdue comes before a person waiting, or a line of those would hold it for ever.
+                    0
+                } else {
+                    let line = &state.line;
+                    line.iter().position(|w| w.person).or_else(|| line.iter().position(|w| w.resumes)).unwrap_or(0)
+                };
                 let Some(waiter) = state.line.remove(next) else { return };
                 self.grant(&mut state, &waiter.session_key);
                 state.waited.insert(waiter.session_key.clone(), now);
@@ -442,6 +484,7 @@ impl TurnCeiling {
         let went = placed.unwrap_or_else(|| {
             // Asked with the lock given back: the host reads the chat's rows.
             let person = self.host.person_waits(session_key);
+            let resumes = self.host.resumes_cut(session_key);
             let mut state = self.state();
             // Somebody else may have put it in line meanwhile.
             if let Some(waits) = Self::in_line(&state, session_key) {
@@ -451,7 +494,7 @@ impl TurnCeiling {
             let since = state.inherited.remove(session_key).unwrap_or_else(|| self.host.now_ms());
             // By age, not by arrival: after a restart the sessions come back in any order.
             let at = state.line.iter().position(|w| w.since > since).unwrap_or(state.line.len());
-            state.line.insert(at, Waiter { session_key: session_key.to_string(), person, since, went });
+            state.line.insert(at, Waiter { session_key: session_key.to_string(), person, resumes, since, went });
             entered_since = Some(since);
             Some(waits)
         });

@@ -307,7 +307,11 @@ export function mount(element: React.ReactNode, { node: makeNode, strict = false
       cursor = { fiber: child, index: 0 };
       let out: React.ReactNode;
       try {
-        out = (type as (p: unknown) => React.ReactNode)(props);
+        // A class (an error boundary) draws from a fresh instance: its state does not outlive the pass.
+        const drawn = type as { prototype?: { render?: unknown } };
+        out = drawn.prototype?.render
+          ? new (type as unknown as new (p: unknown) => { render(): React.ReactNode })(props).render()
+          : (type as (p: unknown) => React.ReactNode)(props);
       } finally {
         cursor = prevCursor;
       }

@@ -213,7 +213,7 @@ pub fn red_exhausted_message(round: usize, log: &str) -> String {
 }
 
 pub fn no_outcome_message(commit: &str, tries: usize) -> String {
-    format!("La barra non ha dato un esito su `{}` dopo {tries} misure. Leggi l'ultima riga dei check nel thread, correggi ciò che la blocca (o consegna un commit nuovo) e rimetti in review con update_task(status=\"review\").", js_text::slice(commit, 0, 8))
+    format!("La barra non ha dato un esito su `{}` dopo {tries} misure. La card resta in review: per misurarla ancora serve un commit nuovo.", js_text::slice(commit, 0, 8))
 }
 
 pub fn red_bounce_message(round: usize, checks_comment: &str, fail_lines: &[String]) -> String {
