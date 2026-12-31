@@ -25,7 +25,9 @@ hermetic(test);
 const STAMP = Date.now().toString(36);
 const GARDEN = `${canonicalTmpRoot()}/e2e-orto-${STAMP}`;
 const KITCHEN = `${canonicalTmpRoot()}/e2e-cucina-${STAMP}`;
+const ATTIC = `${canonicalTmpRoot()}/e2e-soffitta-${STAMP}`;
 const GARDEN_ID = boardIdFor(GARDEN);
+const ATTIC_ID = boardIdFor(ATTIC);
 const KITCHEN_ID = boardIdFor(KITCHEN);
 const LEVELS = ["projects", "versions", "title", "compact", "full"] as const;
 const AXE = resolve(__dirname, "../../node_modules/axe-core/axe.min.js");
@@ -33,9 +35,9 @@ const AXE = resolve(__dirname, "../../node_modules/axe-core/axe.min.js");
 type Req = import("@playwright/test").APIRequestContext;
 const made: { board: string; id: string }[] = [];
 
-async function createTask(request: Req, board: string, text: string, status: string): Promise<string> {
+async function createTask(request: Req, board: string, text: string, status: string, blockedByTaskId?: string): Promise<string> {
   await ensureBoardProject(request, board);
-  const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status } });
+  const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status, ...(blockedByTaskId ? { blockedByTaskId } : {}) } });
   expect(res.ok(), await res.text()).toBe(true);
   const { id } = (await res.json()) as { id: string };
   made.push({ board, id });
@@ -114,6 +116,7 @@ test.describe("From the whole board to the card", () => {
     for (const { board, id } of made) await deleteTask(request, board, id).catch(() => {});
     removeTmpDir(GARDEN);
     removeTmpDir(KITCHEN);
+    removeTmpDir(ATTIC);
   });
 
   test("every card keeps a form at every stop, and the way back is the same", async ({ page }) => {
@@ -260,6 +263,73 @@ test.describe("From the whole board to the card", () => {
     await goTo(page, "title");
     await expect(page.getByTestId("kanban-column-body-done").locator(`[data-task-card="${closed}"]`)).toBeVisible();
     await page.getByTestId("board-done-toggle").click();
+  });
+
+  test("a column that shows only its folded «Waiting» gives its room away, and stays a target that does not move", async ({ page, request }) => {
+    const first = await createTask(request, ATTIC_ID, "Svuotare gli scatoloni vecchi", "backlog");
+    const carried = await createTask(request, ATTIC_ID, "Misurare la finestra del tetto", "backlog");
+    await createTask(request, ATTIC_ID, "Dipingere le pareti", "todo", first);
+    await openBoard(page);
+    await goTo(page, "projects");
+    const attic = tile(page, ATTIC_ID);
+    await attic.getByTestId("board-project-tile-head").getByRole("button").click();
+    await settled(page);
+    const todo = attic.getByTestId("kanban-column-todo"), backlog = attic.getByTestId("kanban-column-backlog");
+    const width = async (l: Locator) => Math.round((await l.boundingBox())!.width);
+    await expect(todo).toHaveAttribute("data-slim", "true");
+    const [slim, beside] = [(await todo.boundingBox())!, await width(backlog)];
+    expect(slim.width).toBeLessThan(beside * 0.7);
+
+    // Carried over it, the columns stand still; the drop lands in it.
+    const card = (await attic.locator(`[data-task-card="${carried}"]`).boundingBox())!;
+    await page.mouse.move(card.x + 40, card.y + card.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(card.x + 52, card.y + card.height / 2 + 8, { steps: 4 });
+    await page.mouse.move(slim.x + slim.width / 2, slim.y + 50, { steps: 14 });
+    await expect(todo).toHaveAttribute("data-drop-active", "into");
+    const held = (await todo.boundingBox())!;
+    expect([Math.round(held.x), Math.round(held.width), await width(backlog)]).toEqual([Math.round(slim.x), Math.round(slim.width), beside]);
+    await page.mouse.up();
+    await expect.poll(async () => (await taskOf(request, ATTIC_ID, carried)).status).toBe("todo");
+
+    // Unfolded, it is a column as wide as the others.
+    const toggle = todo.getByTestId("kanban-todo-waiting-toggle");
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    await expect(todo).not.toHaveAttribute("data-slim", "true");
+    await expect.poll(() => width(todo)).toBeGreaterThan(200);
+  });
+
+  test("on a phone a row names the columns with their numbers: a tap goes to one, and it follows the scroll", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openBoard(page);
+    const tabs = page.getByTestId("board-column-tabs"), tab = (id: string) => page.getByTestId(`board-column-tab-${id}`);
+    const inMiddle = (scope: Locator, id: string) => expect.poll(async () => {
+      const b = await scope.getByTestId(`kanban-column-${id}`).boundingBox();
+      return b ? Math.abs(b.x + b.width / 2 - 195) : 999;
+    }, { message: `${id} is not the column on screen` }).toBeLessThan(24);
+    for (const level of ["title", "full"] as const) {
+      await goTo(page, level);
+      for (const id of ["backlog", "todo", "in_progress", "review"]) {
+        expect((await tab(id).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        await expect(tab(id)).toContainText((await row(page).getByTestId(`kanban-column-count-${id}`).textContent())!);
+      }
+      await expect(tab("review").locator("[data-waiting]")).toHaveCount(1);
+      await tab("review").click();
+      await inMiddle(row(page), "review");
+      await expect(tab("review")).toHaveAttribute("aria-current", "true");
+      // Scrolled by hand, the mark follows.
+      await row(page).evaluate((el) => { el.scrollTo({ left: 0, behavior: "instant" }); });
+      await expect(tab("backlog")).toHaveAttribute("aria-current", "true");
+    }
+    await goTo(page, "projects");
+    await expect(tabs).toHaveCount(0);
+    const garden = tile(page, GARDEN_ID);
+    await garden.getByTestId("board-project-tile-head").getByRole("button").click();
+    await settled(page);
+    await expect(tabs).toBeVisible();
+    await tab("review").click();
+    await inMiddle(garden, "review");
+    await expect(tab("review")).toHaveAttribute("aria-current", "true");
   });
 
   test("the whole path works from the keyboard, and a press leaves no focus ring", async ({ page }) => {

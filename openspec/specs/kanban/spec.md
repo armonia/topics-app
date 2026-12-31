@@ -5615,6 +5615,15 @@ SHALL pass over another. A flight SHALL begin with its first picture on the scre
 SHALL be spent while the page is still being built. Work that is not the flight (a live push, what a card downloads) SHALL NOT stop it midway. A project pressed at «Projects» or «Versions» SHALL open in place on its own columns, with its head
 where it was, and Escape SHALL go one step back.
 
+The number at the head of a column SHALL count every card of that column, the ones drawn inside a version or a folded
+group included: the number on the whole board is the sum of its projects'. A column that would show only its folded
+«Waiting» group SHALL be narrow and leave its room to the others; it SHALL stay a drop target, and no column SHALL
+change width while a card is carried. What opens and closes in place SHALL show one arrow, on the left (`>` closed, `v`
+open); a mark that does something else SHALL NOT be an arrow (priority is a flag). A version's date SHALL have a line of
+its own under how much is done, and SHALL say when the planned day has gone by; amber is never its colour. On a phone a
+row over the columns SHALL name them with their numbers, Review in amber when it waits for the person: a tap goes to
+the column, and the marked one follows the scroll, with a project open too.
+
 #### Scenario: every card has a form at every stop
 - **WHEN** the person goes through the five stops and back
 - **THEN** every card of the board SHALL be on the page as a card or as a square at each of them
@@ -5635,6 +5644,16 @@ where it was, and Escape SHALL go one step back.
 #### Scenario: a project opened on an ultrawide board
 - **GIVEN** a board wider than 1920 px with a project opened in place
 - **THEN** its columns SHALL share the whole width of the tile, and on the whole board they SHALL keep their reading width
+
+#### Scenario: a column with only its waiting cards folded
+- **GIVEN** a project open in place whose Todo holds only cards that wait, folded
+- **WHEN** a card is carried over Todo and dropped
+- **THEN** Todo SHALL be narrower than its neighbours, no column SHALL move until the drop, and the card SHALL land in Todo
+
+#### Scenario: the columns by name on a phone
+- **GIVEN** the board at «Titles» or «Full», or a project open, on a phone
+- **WHEN** the person taps «Review» in the row of the columns
+- **THEN** Review SHALL be the column on screen and the marked one in the row
 
 #### Scenario: only the keyboard
 - **WHEN** the person moves the slider with the arrows, opens a project with Enter and walks the squares with the arrows
