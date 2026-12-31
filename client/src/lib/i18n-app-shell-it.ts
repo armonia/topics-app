@@ -354,17 +354,13 @@ const APP_SHELL_IT = {
   // organisations, the friends. Every row shows a fact AND leads to the page
   // that governs it, so every row carries two texts: what it says, and where
   // the click takes you.
-  'statusBar.orgs.presence': '{n} di {tot} online adesso',
   // THE CHIP SIGNALS: on the row they are a glyph and a digit, here is the
   // word that glyph draws. The number stays inside the sentence because the
   // tooltip is read on its own, detached from the row that produced it.
   'statusBar.signals.working': '{n} sessioni al lavoro adesso',
-  'statusBar.signals.pending': '{n} sessioni in attesa del proprio lavoro',
-  'statusBar.signals.open': '{n} sessioni aperte',
   'statusBar.agents.title': 'Agenti attivi',
   'statusBar.system.title': 'Sistema',
   'statusBar.system.performance': 'Prestazioni',
-  'statusBar.version.title': 'Versione',
   // THE PANELS the three chips open. The chip gives the short answer, the
   // panel shows it in full and carries the actions: these are the only texts
   // that can afford a whole sentence, because in there the space exists.
@@ -378,22 +374,13 @@ const APP_SHELL_IT = {
   // The same machine seen from a phone: the one the server runs on, which is
   // not «this» one to whoever is holding the phone.
   'statusBar.me.hostComputer': 'Il computer',
-  'statusBar.orgs.manageOne': 'Gestisci questa organizzazione',
-  'statusBar.orgs.manageAll': 'Gestisci le organizzazioni',
   // THE SUBJECT AT ZERO. The chip stays even with no group at all, and this is
   // the only place that explains what an organisation is to somebody in none.
-  'statusBar.orgs.noneHint': 'Le organizzazioni raccolgono le persone con cui lavori. Entri in una quando qualcuno ti invita.',
   // THE ONE CARD holding every group. It is the panel title when the groups
   // are more than one: with a single group the title is that group's name,
   // because repeating the word over a card that holds one thing says nothing.
   'statusBar.orgs.title': 'Organizzazioni',
-  'statusBar.orgs.alone': 'Sei l’unico membro',
   'statusBar.friends.title': 'Amici',
-  'statusBar.friends.none': 'Non hai ancora amici',
-  'statusBar.friends.noneHint': 'Apri il profilo di una persona e chiedile l’amicizia: quando accetta, compare qui.',
-  'statusBar.friends.manage': 'Gestisci gli amici',
-  'statusBar.friends.count': '{n} di {tot} online',
-  'statusBar.friends.online': '{n} online',
   'statusBar.friends.pendingCount': '{n} da accettare',
   'statusBar.friends.pending': '{n} in attesa di una tua risposta',
   // ── The panel behind the left chip: the account, not "your profile".
@@ -401,7 +388,6 @@ const APP_SHELL_IT = {
   'statusBar.account.signIn': 'Accedi',
   // The group of absent people in the open list: their being there is not a
   // mistake, it is the reason the list gets opened at all.
-  'statusBar.presence.offlineGroup': 'Non online',
   // ── Sidebar rows.
   'sidebar.noTabs': 'Nessuna tab',
   'sidebar.closeBrowser': 'Chiudi browser',
@@ -420,7 +406,6 @@ const APP_SHELL_IT = {
   'userMenu.plan.rowTeam': 'Piano Team',
   'userMenu.plan.seats': '{n} posti',
   'userMenu.plan.seatsOne': '1 posto',
-  'statusBar.friends.noneOnline': 'Nessun amico online',
   'statusBar.me.thisDevice': 'Questo dispositivo',
   'userMenu.plan.team': 'Team · {n} posti',
   'userMenu.plan.teamOne': 'Team · 1 posto',
@@ -464,6 +449,8 @@ const APP_SHELL_IT = {
   'home.palette.tools': 'Server MCP e permessi, dal «+» del composer',
   'home.palette.calendar': 'Il feed iCal dell’agenda, dal menu della tessera del calendario',
   'home.palette.plan': 'Il piano di Topics e la licenza, sotto l’account',
+  'home.palette.friends': 'Chi hai fra gli amici, chi c’è adesso e le richieste',
+  'home.palette.organizations': 'I tuoi gruppi, con persone, ruoli e progetti',
   'home.palette.machines': 'Aggiungi un nodo e rispondi alle richieste, in Dispositivi',
   'home.palette.appearance': 'Tema, testo, larghezza della chat, lingua',
   'home.palette.notifications': 'Notifiche, suono, banner di sistema, dispositivi',

@@ -15,7 +15,7 @@
  * @covers STATUSLINE-01
  */
 import { describe, it, expect } from 'bun:test';
-import { presentiOra, facceOnline, gentePresenza, mergePeople, PRESENZA_MS } from './orgPresence';
+import { presentiOra, facceOnline, gentePresenza, PRESENZA_MS } from './orgPresence';
 
 const ADESSO = 1_700_000_000_000;
 const poco = ADESSO - 60_000;
@@ -93,21 +93,5 @@ describe('gentePresenza', () => {
 
   it('senza sapere chi sei non risponde: la prima riga saresti tu', () => {
     expect(gentePresenza(membri, rubrica, null, ADESSO)).toEqual([]);
-  });
-});
-
-describe('unisciGente', () => {
-  it('la stessa persona online in un gruppo e spenta nell' + '\u2019' + 'altro conta come presente', () => {
-    // Saying "offline" about somebody who is typing is the worse of the two
-    // mistakes: it is the one that makes people stop writing to them.
-    const spenta = { id: 'a', nome: 'Anna Rossi', avatarUrl: null, iniziali: 'AR', presente: false, vistoA: tanto };
-    const accesa = { id: 'a', nome: 'Anna Rossi', avatarUrl: null, iniziali: 'AR', presente: true, vistoA: poco };
-    expect(mergePeople([[spenta], [accesa]]).map((r) => r.presente)).toEqual([true]);
-  });
-
-  it('non ripete chi sta in due organizzazioni', () => {
-    const a = { id: 'a', nome: 'Anna Rossi', avatarUrl: null, iniziali: 'AR', presente: true, vistoA: poco };
-    const b = { id: 'b', nome: 'Bruno Verdi', avatarUrl: null, iniziali: 'BV', presente: false, vistoA: tanto };
-    expect(mergePeople([[a, b], [a]]).map((r) => r.id)).toEqual(['a', 'b']);
   });
 });

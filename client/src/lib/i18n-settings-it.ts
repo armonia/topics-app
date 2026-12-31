@@ -246,6 +246,8 @@ const SETTINGS_IT: Dict = {
   'profile.failedWhy': 'Motivo: {why}',
   'profile.back': 'Tuo profilo',
   'profile.people': 'Persone',
+  'profile.organizations': 'Organizzazioni',
+  'profile.online': 'Qui adesso',
   // -- THE ORGANISATION'S PROJECTS (Settings > Organisation). They were written
   //    by hand inside the component, so an English speaking user read Italian
   //    and no translator could ever see them. The six descriptions are keys too:

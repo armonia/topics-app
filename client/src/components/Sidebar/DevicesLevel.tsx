@@ -110,22 +110,18 @@ export function DevicesLevel({ devices, failed = false, onReadDevices, defaultOp
       testId="profile-menu-devices"
       onOpenChange={onOpenChange}
       defaultOpen={defaultOpen}
-      tail={active.length > 0 || remote > 0 ? (
-        <>
-          {active.length > 0 && (
-            <span data-testid="devices-count" className={`flex-shrink-0 tabular-nums ${activeOnline > 0 ? SEGNALE_OK : CHIP_INK_DIM}`}>
-              {tr('statusBar.me.devicesCount', { n: online, tot: listed })}
-            </span>
-          )}
-          {remote > 0 && (
-            <NotificationBadge
-              count={remote}
-              testId="devices-requests-badge"
-              ariaLabel={nodeRequestsLabel(remote, tr)}
-              title={nodeRequestsLabel(remote, tr)}
-            />
-          )}
-        </>
+      // One fact: a computer that asks to come in goes before who is connected.
+      tail={remote > 0 ? (
+        <NotificationBadge
+          count={remote}
+          testId="devices-requests-badge"
+          ariaLabel={nodeRequestsLabel(remote, tr)}
+          title={nodeRequestsLabel(remote, tr)}
+        />
+      ) : active.length > 0 ? (
+        <span data-testid="devices-count" className={`flex-shrink-0 tabular-nums ${activeOnline > 0 ? SEGNALE_OK : CHIP_INK_DIM}`}>
+          {tr('statusBar.me.devicesCount', { n: online, tot: listed })}
+        </span>
       ) : computer ? (
         <span data-testid="devices-this" className={`min-w-0 truncate ${CHIP_INK_DIM}`}>{tr('statusBar.me.thisDevice')}</span>
       ) : undefined}

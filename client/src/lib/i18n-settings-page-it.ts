@@ -11,6 +11,12 @@ const SETTINGS_PAGE_IT: Dict = {
   'settingsPage.search.noneHint': 'Prova con ciò che vuoi ottenere: buio, più grande, limite.',
   'settingsPage.search.word': '{section}, per «{word}»',
   'settingsPage.search.results': 'Risultati',
+  // Found by the search, and kept in another page.
+  'settingsPage.elsewhere.profile': 'Profilo',
+  'settingsPage.item.friends': 'Amici',
+  'settingsPage.words.friends': 'persone richieste amicizia accetta online',
+  'settingsPage.item.organizations': 'Organizzazioni',
+  'settingsPage.words.organizations': 'gruppo gruppi membri ruoli squadra team azienda',
   'settingsPage.index': 'Pagine delle impostazioni',
   'settingsPage.back': 'Torna all’indice',
   'settingsPage.reset': 'Torna a {value}',

@@ -9,6 +9,8 @@
  * page. A setting that is not listed here cannot be found, so the contract test
  * (`settingsContract.test.ts`) walks this same list.
  */
+import { apriProfilo } from '../../state/profileTarget';
+
 export const SETTINGS_SECTIONS = ['appearance', 'sidebar', 'notifications', 'agents'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
@@ -69,13 +71,29 @@ export function writeSettingsPlace(section: SettingsSection, setting?: string | 
   window.history.replaceState(window.history.state, '', pathname + search + hash);
 }
 
+/** Opens the page where it was left; the first time on its first section, on the phone on the index. */
+export function openSettings(): void {
+  window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'settings' } }));
+}
+
 /** Opens the page on one section, or on one setting, from anywhere in the app. */
 export function openSettingsPlace(section: SettingsSection, setting?: string | null): void {
   window.location.hash = settingsHash(section, setting);
   window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'settings' } }));
 }
 
-export interface SettingHit extends SettingEntry {
+/** What the search also finds, though it lives in another page of the app. */
+export const ELSEWHERE: ReadonlyArray<{ id: string; page: string; open: () => void }> = [
+  { id: 'friends', page: 'profile', open: () => apriProfilo('followers') },
+  { id: 'organizations', page: 'profile', open: () => apriProfilo('organization') },
+];
+
+export interface SettingHit {
+  id: string;
+  /** The page of the Settings it is on; null when it is one of `ELSEWHERE`. */
+  section: SettingsSection | null;
+  /** The name of the page it is on. */
+  where: string;
   /** The synonym that matched, when the name itself did not. */
   word: string | null;
 }
@@ -90,10 +108,14 @@ export function searchSettings(query: string, tr: (key: string) => string): Sett
   if (!q) return [];
   const words = q.split(/\s+/);
   const hits: Array<SettingHit & { rank: number }> = [];
-  for (const entry of SETTINGS) {
+  const places = [
+    ...SETTINGS.map(({ id, section }) => ({ id, section, where: tr(`settingsPage.section.${section}`) })),
+    ...ELSEWHERE.map(({ id, page }) => ({ id, section: null, where: tr(`settingsPage.elsewhere.${page}`) })),
+  ];
+  for (const entry of places) {
     const name = fold(tr(`settingsPage.item.${entry.id}`));
     const synonyms = tr(`settingsPage.words.${entry.id}`).split(/\s+/);
-    const section = fold(tr(`settingsPage.section.${entry.section}`));
+    const section = fold(entry.where);
     const matches = words.every((w) => name.includes(w) || section.includes(w) || synonyms.some((s) => fold(s).startsWith(w)));
     if (!matches) continue;
     const word = name.includes(q) ? null : synonyms.find((s) => fold(s).startsWith(words[0])) ?? null;

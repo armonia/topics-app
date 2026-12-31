@@ -9,7 +9,7 @@ import { useLocale, useT } from '../../hooks/useT';
 import { useHubEverRead, useHubLive, refreshHubLive } from '../../state/hubLive';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import { apiFetch } from '../../lib/shell/net';
-import { HOT_QUOTA_AT } from '../Sidebar/hotQuota';
+import { HOT_QUOTA_AT } from '../../lib/hotQuota';
 import { backgroundHold, commandRequest, hotDecision, meteredProviders, readProxyAccounts, readProxySettings } from '../../lib/accountQuotas';
 import { orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth, type ArchivedAccount } from '../../lib/accountInsights';
 import type { Run } from './accountCardParts';

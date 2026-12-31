@@ -1,10 +1,11 @@
 import '../../lib/i18n-settings-words';
 import { useCallback, useState } from 'react';
 import { type FriendPerson } from '@/lib/api';
-import { useFriendship } from '@/hooks/useFriendship';
+import { useFriendPresence } from '@/hooks/useFriendPresence';
 import { useT } from '@/hooks/useT';
 import { openPersonProfile } from '@/state/profileTarget';
 import { NotRead } from '../Shared/NotRead';
+import { PALLINO_OK } from '../Sidebar/chromeSignals';
 import { PersonAvatar } from './PersonAvatar';
 
 /**
@@ -31,7 +32,8 @@ export function FriendsTab() {
   // The polling, the hidden-window guard and the refresh-after-a-gesture all
   // live in the hook, which was written for this screen and until now had no
   // caller. This component only draws.
-  const { friends, incoming, outgoing, pronto, unread, reload, accept, decline, cancel } = useFriendship();
+  const { friends, incoming, outgoing, pronto, unread, reload, accept, decline, cancel, faces } = useFriendPresence();
+  const here = new Set(faces.map((f) => f.id));
   const [busy, setBusy] = useState<string | null>(null);
 
   const act = useCallback(async (id: string, what: 'accept' | 'decline' | 'cancel') => {
@@ -58,7 +60,10 @@ export function FriendsTab() {
         onClick={() => openPersonProfile(p.id)}
         className="flex min-w-0 flex-1 items-center gap-3 text-left coarse:min-h-11"
       >
-        <PersonAvatar github={p.github} size={32} />
+        <span className="relative flex-shrink-0">
+          <PersonAvatar github={p.github} size={32} />
+          {here.has(p.id) && <span data-testid={`friend-online-${p.id}`} role="img" aria-label={t('profile.online')} title={t('profile.online')} className={`absolute bottom-0 right-0 h-2 w-2 rounded-full ring-2 ring-app-surface ${PALLINO_OK}`} />}
+        </span>
         <span className="min-w-0 flex-1 truncate text-prose text-app-text">{p.displayName}</span>
       </button>
       {actions.map((a) => (

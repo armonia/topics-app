@@ -63,17 +63,23 @@ function FigureChip({ figure, testId, icon: Icon, labelled, onOpen }: {
 }
 
 /** Memory and CPU of Topics, app and server. `onMemory`: the memory leads to what holds it, and its sentence says so. */
-export function LoadFigureChips({ load, labelled = true, onMemory }: { load: SystemLoad | null; labelled?: boolean; onMemory?: () => void }) {
+export function LoadFigureChips({ load, onMemory }: { load: SystemLoad | null; onMemory?: () => void }) {
   const tr = useT();
   const held = memoryFigure(load, tr);
   const memory = held && onMemory ? { ...held, label: `${held.label}. ${tr('userBar.memoryOpens')}` } : held;
   const cpu = cpuFigure(load, tr);
   return (
     <>
-      {memory && <FigureChip figure={memory} testId="figure-memory" icon={MemoryStick} labelled={labelled} onOpen={onMemory} />}
-      {cpu && <FigureChip figure={cpu} testId="figure-cpu" icon={Cpu} labelled={labelled} />}
+      {memory && <FigureChip figure={memory} testId="figure-memory" icon={MemoryStick} labelled onOpen={onMemory} />}
+      {cpu && <FigureChip figure={cpu} testId="figure-cpu" icon={Cpu} labelled />}
     </>
   );
+}
+
+/** The memory alone, for a row that says one thing. Its host carries the tooltip. */
+export function MemoryFigureChip({ load }: { load: SystemLoad | null }) {
+  const figure = memoryFigure(load, useT());
+  return figure && <FigureChip figure={figure} testId="figure-memory" icon={MemoryStick} labelled={false} />;
 }
 
 const SPARK_W = 14;

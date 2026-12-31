@@ -172,7 +172,7 @@ export function SidebarHeader({
                 the identity band does not exist (width contract,
                 SIDEBAR-STATUS-01) and this button is the only way to archived,
                 view and settings. The rows are the SAME ones though, one
-                component (`TopicsMenuItems`), never a copy. */}
+                component (`UserMenuBody`), never a copy. */}
             <div
               className={`app-no-drag relative min-w-0 ${windowChrome === 'mac' ? TITLE_INSET_WITH_CONTROLS_MAC : windowChrome === 'windows' ? TITLE_INSET_WITH_CONTROLS_WINDOWS : ''}`}
               {...NO_DRAG_REGION}

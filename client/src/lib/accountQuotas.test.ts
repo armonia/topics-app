@@ -12,7 +12,6 @@ import {
   accountCount, backgroundHold, brakeClasses, capInput, commandRequest, elidesArticle, hotDecision, hubProse, keyMove, meteredProviders, oneDecimal,
   paceLines, planName, readProxyAccounts, readProxySettings, weekElapsedPct,
 } from './accountQuotas';
-import { highestQuota } from '../components/Sidebar/hotQuota';
 import { t } from './i18n';
 import ACCOUNTS_IT from './i18n-accounts-it';
 import ACCOUNTS_EN from './i18n-accounts-en';
@@ -300,31 +299,6 @@ describe('commandRequest', () => {
     expect(commandRequest({ kind: 'relock', provider: 'muse' })).toEqual({ path: '/api/hub/override?provider=muse', method: 'DELETE' });
     expect(commandRequest({ kind: 'hold', hours: 4 })).toMatchObject({ path: '/api/hub/hold', method: 'POST', body: { hours: 4 } });
     expect(commandRequest({ kind: 'release' })).toEqual({ path: '/api/hub/hold', method: 'DELETE' });
-  });
-});
-
-describe('highestQuota', () => {
-  const pace = [
-    { provider: 'claude', account: 'lavoro@example.com', active: true, used: 86, fiveHour: { used: 42 } },
-    { provider: 'claude', account: 'finito@example.com', active: false, used: 100 },
-    { provider: 'codex', account: 'codex@example.com', active: true, used: 30, fiveHour: { used: 91 } },
-  ];
-
-  test('the highest window of a plan in use, the five hours when they lead', () => {
-    expect(highestQuota(pace, it)).toEqual({
-      pct: 91,
-      text: 'Codex 91%',
-      title: 'Quota più calda: Codex codex@example.com, 5 ore 91%. Altri piani in uso: Claude lavoro@example.com 86%',
-    });
-  });
-
-  test('a spent account that is not in use is no signal', () => {
-    expect(highestQuota(pace.slice(0, 2), it)?.text).toBe('Claude 86%');
-  });
-
-  test('below 80% and without the hub the row says nothing', () => {
-    expect(highestQuota([{ provider: 'claude', active: true, used: 79, fiveHour: null }], it)).toBeNull();
-    expect(highestQuota(undefined, it)).toBeNull();
   });
 });
 

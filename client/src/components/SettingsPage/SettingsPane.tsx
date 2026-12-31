@@ -8,7 +8,7 @@
  * the phone the index as a screen of its own with a way back.
  */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Bot, ChevronLeft, ChevronRight, Palette, PanelLeft, Search } from 'lucide-react';
+import { Bell, Bot, ChevronLeft, ChevronRight, Palette, PanelLeft, Search, User } from 'lucide-react';
 import { useMobile } from '../../hooks/useMobile';
 import { useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
@@ -20,7 +20,7 @@ import { PageRowsContext } from '../Shared/rowLook';
 import { AppearanceSettings } from './AppearanceSettings';
 import { NotificationSettings } from './NotificationSettings';
 import { SidebarSettings } from './SidebarSettings';
-import { SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, writeSettingsPlace, type SettingHit, type SettingsPlace, type SettingsSection } from './settingsNav';
+import { ELSEWHERE, SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, writeSettingsPlace, type SettingHit, type SettingsPlace, type SettingsSection } from './settingsNav';
 import { PressArea, SearchInput } from '../../ui/primitives/Bare';
 
 addCatalogue('it', SETTINGS_IT);
@@ -113,6 +113,10 @@ export function SettingsPane() {
     return registerFindFallback(findPaneId, () => { searchField.current?.focus(); searchField.current?.select(); });
   }, [findPaneId]);
 
+  const pick = (hit: SettingHit) => {
+    if (hit.section) go({ section: hit.section, setting: hit.id });
+    else ELSEWHERE.find((p) => p.id === hit.id)?.open();
+  };
   const onSearchKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       if (!hits.length) return;
@@ -120,7 +124,7 @@ export function SettingsPane() {
       setCursor((c) => (c + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length);
     } else if (e.key === 'Enter' && hits[cursor]) {
       e.preventDefault();
-      go({ section: hits[cursor].section, setting: hits[cursor].id });
+      pick(hits[cursor]);
     } else if (e.key === 'Escape' && query) {
       e.preventDefault();
       e.stopPropagation();
@@ -141,7 +145,7 @@ export function SettingsPane() {
       {!isMobile && !query && <kbd className="kbd" aria-hidden="true">{shortcut('F')}</kbd>}
     </label>
   );
-  const results = query.trim() ? <SearchResults query={query} hits={hits} cursor={cursor} onPick={(h) => go({ section: h.section, setting: h.id })} /> : null;
+  const results = query.trim() ? <SearchResults query={query} hits={hits} cursor={cursor} onPick={pick} /> : null;
 
   if (indexOnly) {
     return (
@@ -238,8 +242,7 @@ function SearchResults({ query, hits, cursor, onPick }: { query: string; hits: S
   return (
     <div id="settings-search-results" role="listbox" aria-label={tr('settingsPage.search.results')} className="mt-2.5 flex flex-col gap-0.5">
       {hits.map((h, i) => {
-        const Icon = SECTION_ICON[h.section];
-        const where = tr(`settingsPage.section.${h.section}`);
+        const Icon = h.section ? SECTION_ICON[h.section] : User;
         return (
           <div
             key={h.id} id={`settings-hit-${h.id}`} role="option" aria-selected={i === cursor} data-testid={`settings-hit-${h.id}`} onClick={() => onPick(h)}
@@ -248,7 +251,7 @@ function SearchResults({ query, hits, cursor, onPick }: { query: string; hits: S
             <Icon size={15} aria-hidden="true" className="flex-none text-app-text-secondary" />
             <span className="min-w-0">
               <span className="block truncate text-prose text-app-text">{tr(`settingsPage.item.${h.id}`)}</span>
-              <span className="block truncate text-mini text-app-text-secondary">{h.word ? tr('settingsPage.search.word', { section: where, word: h.word }) : where}</span>
+              <span className="block truncate text-mini text-app-text-secondary">{h.word ? tr('settingsPage.search.word', { section: h.where, word: h.word }) : h.where}</span>
             </span>
           </div>
         );

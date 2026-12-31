@@ -40,7 +40,7 @@
  * It is the rule `mostraSezione` already applies in Settings, imported rather
  * than restated.
  */
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { KeyRound, LogIn, Mail, ShieldCheck } from 'lucide-react';
 import { useT } from '@/hooks/useT';
 import { useConfirm } from '@/hooks/useConfirm';
@@ -53,8 +53,10 @@ const FIELD = 'w-full min-w-0 rounded border border-app-border bg-app-bg px-2 py
 const PRIMARY = 'flex w-full items-center justify-center gap-1.5 rounded border border-primary bg-primary/10 px-2 py-1.5 text-compact font-medium text-primary hover:bg-primary/20 disabled:opacity-50';
 const QUIET = 'flex-shrink-0 rounded px-2 py-1 text-mini text-app-text-tertiary hover:bg-app-hover';
 
-export function AccountPanel({ who, onOpenProfile }: {
+export function AccountPanel({ who, tail, onOpenProfile }: {
   who: LabelIdentity;
+  /** What waits on you in your profile, at the end of the row. */
+  tail?: ReactNode;
   /** THE NAME ROW IS THE DOOR NOW. It used to sit next to a "Open your
    *  profile" row a few pixels below, which pointed at exactly what the
    *  face and the name already are - a person presses the name, not a
@@ -121,6 +123,7 @@ export function AccountPanel({ who, onOpenProfile }: {
             </span>
           )}
         </span>
+        {tail}
       </button>
 
       {/* 2. THE WAY IN. Only with a service to ask and nobody signed in: two

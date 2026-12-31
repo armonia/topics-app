@@ -6,7 +6,7 @@
  * notifications and the column are pages of the Settings, and a request for
  * one of them opens the page. The other forms live where they are used
  * (`lib/openHome`). Doors that land here: the bell's gear on Notifications,
- * ⌘, on the menu itself, and the palette's commands for the plan, the machines,
+ * and the palette's commands for the plan, the machines,
  * the look and the notifications. The menu is owned by two hosts (the user card on the desktop,
  * the title menu on the phone) that no caller can reach through props, so the
  * request is an event, in the same shape as `topics:open-utility`.
@@ -46,7 +46,7 @@ export interface OpenUserMenuDetail {
 }
 
 /** Open the user menu, with `level` already open when given. Without a level
- *  (⌘, and the palette) the focus lands on the menu's first row. */
+ *  the focus lands on the menu's first row. */
 export function openUserMenu(level?: UserMenuLevel): void {
   // The agents' tools and context are sections of the System page, not menu levels.
   if (level === 'tools' || level === 'context') {
@@ -69,7 +69,7 @@ export function openUserMenu(level?: UserMenuLevel): void {
 export interface UserMenuRequest {
   level: UserMenuLevel | null;
   n: number;
-  /** Asked from the keyboard without a level (⌘,): focus the first row. */
+  /** Asked for without a level: focus the first row. */
   focusFirst?: boolean;
   /**
    * Bumped by a request that arrives while the menu is ALREADY open. `n` then

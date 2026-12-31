@@ -10,7 +10,7 @@
  * @covers STATUSLINE-01
  */
 import { describe, expect, test } from 'bun:test';
-import { ORG_MARKS_IN_CHIP, chipClass, meRowClass } from './identityChip';
+import { chipClass, meRowClass } from './identityChip';
 import { ROW_GAP, ROW_H, ROW_PX, sidebarRowCard } from '../../lib/selectionStyles';
 
 describe('the chip box', () => {
@@ -59,11 +59,4 @@ describe('your own card is a row', () => {
 });
 
 describe('the marks inside the one group card', () => {
-  test('two, which is where overlapped discs stop being told apart', () => {
-    // Not a taste and not a layout accident: past two, the marks are
-    // twelve-pixel circles each as wide as the digit that would count them.
-    // The card carries the count from there on, and the panel carries the
-    // names.
-    expect(ORG_MARKS_IN_CHIP).toBe(2);
-  });
 });

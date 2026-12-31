@@ -1,8 +1,8 @@
 /**
- * THE IDENTITY BLOCK'S DATA: the session, the presence of groups and friends,
- * and the devices, read once per host.
+ * THE USER MENU'S DATA: the session, the friends and the devices, read once
+ * per host.
  *
- * Two hosts draw the same block (`Sidebar/IdentityMenuItems`): the user card at
+ * Two hosts draw the same block (`Sidebar/UserMenuBody`): the user card at
  * the foot of the desktop column, which also needs these values for the card
  * itself, and the title menu on the phone, which reads them only while it is
  * open. The hook lives apart from the block so the eager card does not pull
@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { etichettaIdentita, type LabelIdentity } from '@/components/Sidebar/identityLabel';
-import { useIdentityPresence, type OrgWithPresence } from './useIdentityPresence';
+import { useIdentityPresence } from './useIdentityPresence';
 import { useFriendPresence, type FriendPresence } from './useFriendPresence';
 import { getSession, subscribeSession, type SessionState } from '@/lib/auth/session';
 import { readDevices as fetchDevices, type DevicesSnapshot } from '@/lib/devicesRead';
@@ -19,7 +19,6 @@ import { readDevices as fetchDevices, type DevicesSnapshot } from '@/lib/devices
 export interface IdentityMenuData {
   session: SessionState;
   who: LabelIdentity;
-  orgs: OrgWithPresence[];
   friends: FriendPresence;
   /** `null` until the route has answered once. */
   devices: DevicesSnapshot | null;
@@ -68,7 +67,6 @@ export function useIdentityMenuData(): IdentityMenuData {
   return {
     session,
     who: etichettaIdentita(presence.io, session),
-    orgs: presence.orgs,
     friends,
     devices,
     devicesFailed,
