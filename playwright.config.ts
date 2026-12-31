@@ -722,6 +722,8 @@ export default defineConfig({
         "**/phone-for-you.spec.ts",
         "**/board-card-measure.spec.ts",
         "**/board-ask-while-working.spec.ts",
+        // A card answered from the board, and its words on where it goes: taps and measures on the engine that ships.
+        "**/board-asks-with-answers.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
         // The free answer under the question list: the phone is Safari.
         // An open command says what is happening, and the title row with no «+».
