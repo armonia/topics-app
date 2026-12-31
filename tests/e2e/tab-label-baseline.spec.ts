@@ -1,5 +1,6 @@
 /**
- * WHERE THE TEXT OF A TAB IS BORN, measured on the rendered element.
+ * WHERE THE TEXT OF A TAB IS BORN, and how tall the tab around it is, measured
+ * on the rendered element.
  *
  * The report this file answers: "some test tabs have the label not aligned
  * vertically" (28/08). A screenshot does not settle it and neither does a
@@ -35,6 +36,8 @@
  * from the top of its row, a terminal name at 8.5px against 9px for the browser
  * row next to it in the SAME list. The strip was already right, because there
  * the line height is DECLARED and even (`leading-5`, in `TAB_LABEL_TYPE`).
+ *
+ * @covers CHROME-03
  */
 import { test, expect, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
@@ -188,6 +191,22 @@ test.describe("The label of a tab", () => {
       Number.isInteger(births[0]),
       `the line of text is born ${births[0]}px from the top of the tab, i.e. on a fraction of a pixel`,
     ).toBe(true);
+  });
+
+  test("LABEL-4: in the strip every tab is as tall as the others, whatever it holds", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHROME-03" });
+    await resetPaneStore(request, [...topics.map((t) => t.id), "browser:label-geo", `terminal:${terminalId}`]);
+    await openApp(page);
+    await expect
+      .poll(async () => page.locator('[data-pane-id] [data-testid="pane-tab-label"]').count(), { timeout: 30000 })
+      .toBeGreaterThanOrEqual(5);
+
+    const strip = (await labels(page)).filter((l) => l.surface === "strip");
+    expect(strip.length, "tabs measured").toBeGreaterThanOrEqual(5);
+    expect(
+      [...new Set(strip.map((l) => l.cardH))],
+      `tabs of different heights: ${strip.map((l) => `${l.text}=${l.cardH}`).join(", ")}`,
+    ).toHaveLength(1);
   });
 
   test("LABEL-2: in the column the name is born on a whole pixel, centred alone or at one height over a subline", async ({ page, request }) => {

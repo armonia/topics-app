@@ -92,6 +92,8 @@ pub type RouteAnswer = Result<(), (u16, String)>;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Sent {
     pub resumed: bool,
+    /// The message waits its place on the machine: it goes out by itself.
+    pub queued: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -500,7 +502,7 @@ impl NativeSubagents {
             return Err((410, format!("sub-agent \"{}\" has no chat", row.name)));
         };
         self.restore_before_reopen(session_key).map_err(|e| (500, e.message))?;
-        let (answer, resumed) = {
+        let (answer, resumed, queued) = {
             let _turn = self.inner.runtime.turn();
             let working = {
                 let state = self.state();
@@ -528,10 +530,12 @@ impl NativeSubagents {
                     self.log(&format!("report {}: {error}", row.id));
                 }
             }
-            (self.drive(&row.id, input, false, false, sender), resumed)
+            let answer = self.drive(&row.id, input, false, false, sender);
+            let queued = self.state().task_in_line.contains(&row.id);
+            (answer, resumed, queued)
         };
         match answer.await {
-            Ok(Ok(())) => Ok(Sent { resumed }),
+            Ok(Ok(())) => Ok(Sent { resumed, queued }),
             Ok(Err(refused)) => Err(refused),
             Err(_) => Err((502, "the turn was not sent".into())),
         }
@@ -721,9 +725,8 @@ impl NativeSubagents {
             state.driving.insert(id.to_string());
             state.driven_keys.insert(id.to_string(), key.clone());
             state.stop_turns.remove(id);
-            if restarted {
-                state.task_in_line.insert(id.to_string());
-            }
+            // Written again by the host when this send has to wait its place.
+            state.task_in_line.remove(id);
         }
         self.store().set_state(id, "running");
         // Until the chat opens the turn: a restart sends it again.
@@ -738,7 +741,21 @@ impl NativeSubagents {
             Ok(_) => Ok(self.host().send_turn(&session_key, text, &driven.key, sender)),
             Err(error) => Err(error),
         };
-        let run = DrivenRun { driven, row_state: row.state, session_key, refusal_is_result, answered: Some(answered) };
+        let queued = {
+            let mut state = self.state();
+            let queued = state.task_in_line.contains(id);
+            if restarted {
+                state.task_in_line.insert(id.to_string());
+            }
+            queued
+        };
+        let mut run = DrivenRun { driven, row_state: row.state, session_key, refusal_is_result, answered: Some(answered) };
+        // Whoever sent the message is answered as soon as the task has to wait: a later
+        // refusal is the turn's result.
+        if queued && request.is_ok() {
+            run.answer(Ok(()));
+            run.refusal_is_result = true;
+        }
         match request {
             Ok(request) => {
                 let me = self.clone();
@@ -746,7 +763,6 @@ impl NativeSubagents {
             }
             // Refused here: said to the caller now, not a task later.
             Err(error) => {
-                let mut run = run;
                 self.store().set_queued_prompt(id, None);
                 if !refusal_is_result {
                     self.refused(&mut run, 0, error);

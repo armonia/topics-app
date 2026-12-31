@@ -47,5 +47,5 @@ pub async fn execute_mcp_tool(name: &str, input: &Map<String, Value>, on_output:
 /// The client of the Topics server itself, which serves https with a
 /// self-signed certificate on loopback (`mcp::client` of the turn host).
 pub(crate) fn client() -> Option<reqwest::Client> {
-    reqwest::Client::builder().danger_accept_invalid_certs(true).build().ok()
+    crate::outbound_client::client_builder().danger_accept_invalid_certs(true).build().ok()
 }

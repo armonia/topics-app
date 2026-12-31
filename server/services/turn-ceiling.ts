@@ -20,6 +20,12 @@
  *   be measured lets turns through.
  * - Who has a person waiting goes first, then who has waited longest.
  *
+ * A CHAT CUT MID-WORK (its last turn ended in error) does not queue like new
+ * work: it held a place when it fell. After `resumeWaitMs` it starts over a
+ * full machine, one every `resumeEveryMs` and never past `resumeCeiling`, so
+ * many cuts at once still come back as a line. Memory and temperature hold it
+ * like the others.
+ *
  * PROGRESS IS GUARANTEED: with nothing open the head of the line starts whatever
  * the load says (an outside load must not stall everything), and a waiter older
  * than `maxWaitMs` starts whatever is full (a parent blocked on its own child
@@ -48,6 +54,12 @@ export interface TurnCeilingConfig {
   waveMs: number;
   /** A waiter older than this starts over the ceiling or not, after the pause. */
   maxWaitMs: number;
+  /** The wait after which the resume of a cut chat starts over a full machine. */
+  resumeWaitMs: number;
+  /** Between two resumes started that way. */
+  resumeEveryMs: number;
+  /** Turns open together from which not even a resume starts early. */
+  resumeCeiling: number;
   /** An admission not yet visible among the open turns holds its place this long. */
   reservationMs: number;
   /** How often the line is looked at again while somebody waits. */
@@ -71,6 +83,10 @@ export function turnCeilingDefaults(cores: number, env: Record<string, string | 
     waveSize: Math.max(2, Math.round(c / 3)),
     waveMs: 30_000,
     maxWaitMs: 20 * 60_000,
+    resumeWaitMs: 60_000,
+    resumeEveryMs: 60_000,
+    // A little room over ours; a number set by hand is not exceeded.
+    resumeCeiling: limit ?? 2 * maxActive + Math.max(2, Math.round(c / 3)),
     reservationMs: 60_000,
     pollMs: 2_000,
   };
@@ -98,6 +114,8 @@ export interface TurnCeilingDeps {
   personWaits?: (sessionKey: string) => boolean;
   /** When each session got in line, on disk: the next server process counts from there. */
   lineMarks?: LineMarks;
+  /** The session's chat was cut mid-work, and this turn picks it up. */
+  resumesCut?: (sessionKey: string) => boolean;
   /** A session entered or left the line. */
   onQueued?: (sessionKey: string, queued: boolean) => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -134,7 +152,7 @@ export interface TurnCeiling {
   stop(): void;
 }
 
-interface Waiter { sessionKey: string; person: boolean; since: number; resolve: () => void; promise: Promise<void> }
+interface Waiter { sessionKey: string; person: boolean; resumes: boolean; since: number; resolve: () => void; promise: Promise<void> }
 
 export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConfig): TurnCeiling {
   const now = deps.now ?? (() => Date.now());
@@ -150,6 +168,7 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   const waited = new Map<string, number>();
   let wave: number[] = [];
   let lastStart: number | null = null;
+  let lastResume: number | null = null;
   let timer: unknown = null;
 
   /** A disk that fails costs a wait its age, never a turn. */
@@ -218,6 +237,13 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
     waiter!.resolve();
   }
 
+  /** The cut chat that may start although the machine is full, or -1. */
+  function earlyResume(): number {
+    if (lastResume != null && now() - lastResume < config.resumeEveryMs) return -1;
+    if (deps.heat?.()?.atLimit || takenPlaces().size >= config.resumeCeiling) return -1;
+    return line.findIndex((w) => w.resumes && now() - w.since >= config.resumeWaitMs);
+  }
+
   function pump(): void {
     // A chat already working (a person wrote in it) waits for nothing, wherever it stands: looked at
     // only at the head of the line, it said it was waiting while it worked.
@@ -233,9 +259,17 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
       const overdue = now() - line[0]!.since >= config.maxWaitMs;
       // Over a full machine too, but one at a time: a long line all overdue would otherwise come back a group at a time.
       const paused = lastStart != null && now() - lastStart < config.pauseMs;
-      if (!waveRoom() || (full() != null && (!overdue || paused))) break;
-      // Overdue comes before a person waiting, or a line of those would hold it for ever.
-      const next = overdue ? 0 : Math.max(0, line.findIndex((w) => w.person));
+      if (!waveRoom()) break;
+      let next: number;
+      if (full() != null && (!overdue || paused)) {
+        next = paused ? -1 : earlyResume();
+        if (next < 0) break;
+        lastResume = now();
+      } else {
+        // Overdue comes before a person waiting, or a line of those would hold it for ever.
+        const person = line.findIndex((w) => w.person);
+        next = overdue ? 0 : person >= 0 ? person : Math.max(0, line.findIndex((w) => w.resumes));
+      }
       grant(line[next]!.sessionKey);
       leave(next);
     }
@@ -286,7 +320,7 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
       inherited.delete(sessionKey);
       // By age, not by arrival: after a restart the sessions come back in any order.
       const later = line.findIndex((w) => w.since > since);
-      line.splice(later < 0 ? line.length : later, 0, { sessionKey, person: deps.personWaits?.(sessionKey) ?? false, since, resolve, promise });
+      line.splice(later < 0 ? line.length : later, 0, { sessionKey, person: deps.personWaits?.(sessionKey) ?? false, resumes: deps.resumesCut?.(sessionKey) ?? false, since, resolve, promise });
       marks((m) => m.put(sessionKey, since));
       deps.onQueued?.(sessionKey, true);
       arm();

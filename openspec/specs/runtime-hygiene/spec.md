@@ -728,8 +728,8 @@ lo ha chiuso una volta non ha detto «mai più».
 
 ### Requirement: BUNDLE-TOAST-02 — Un chunk che non si carica non è MAI muto
 
-Un caricamento lazy che fallisce perché il chunk non arriva (404 dopo una
-ricostruzione, server giù per un attimo) SHALL far comparire l'avviso di
+Un caricamento lazy che fallisce perché il chunk non esiste più (404 dopo una
+ricostruzione) SHALL far comparire l'avviso di
 ricarica, in produzione come in sviluppo, anche quando chi lo ha chiesto ne
 ingoia l'errore. Un chunk arrivato che lancia un errore NON è un pacchetto
 vecchio: SHALL finire nel log, senza proporre la ricarica come cura, né
@@ -748,14 +748,14 @@ la vita del documento, quindi il nuovo tentativo SHALL chiederlo con un URL
 nuovo.
 
 Un pannello il cui chunk non arriva SHALL guastarsi da solo: il resto
-dell'app, barra laterale compresa, SHALL restare. La sua «Ricarica», a server
-tornato, SHALL riportare la finestra con quel pannello aperto, anche in WebKit,
+dell'app, barra laterale compresa, SHALL restare. La sua «Ricarica» (o
+«Riprova», BUNDLE-TOAST-03), a server tornato, SHALL riportare la finestra con quel pannello aperto, anche in WebKit,
 che dopo un ricarico rifiuta ancora un chunk fallito se non lo si richiede
 prima.
 
 #### Scenario: un pannello mai aperto, col server giù
 - **GIVEN** un pannello mai aperto e il server spento
-- **WHEN** lo si apre, il server torna e si preme «Ricarica»
+- **WHEN** lo si apre, il server torna e si preme «Riprova», se non si è già ripreso da solo
 - **THEN** la barra laterale SHALL essere rimasta visibile e il pannello SHALL aprirsi
 
 #### Scenario: il chunk del menu risponde 404

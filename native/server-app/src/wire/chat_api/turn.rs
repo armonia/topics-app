@@ -666,8 +666,16 @@ async fn steer_route(app: Arc<App>, query: Option<String>) -> Response {
     if value("id").is_empty() {
         return Reply::json_status(200, json!({ "accepting": steer.takes(value("sessionKey")) }));
     }
-    match steer.state(value("sessionKey"), value("id")) {
-        Some(state) => Reply::json_status(200, state.to_json()),
+    let (key, id) = (value("sessionKey"), value("id"));
+    let state_of = |id: &str| steer.state(key, id).map(|state| state.to_json());
+    let followed = state_of(id).or_else(|| {
+        let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false)
+            .inspect_err(|error| eprintln!("[chat] {key}: the message cannot be looked up: {error}"))
+            .ok()?;
+        api::followed_by_key(&router_state(&app).intake.room, state_of, |id| ports.row_stored_under_key(key, id), key, id)
+    });
+    match followed {
+        Some(state) => Reply::json_status(200, state),
         None => Reply::json_status(404, json!({ "error": "unknown steer id", "code": "steer_unknown" })),
     }
 }

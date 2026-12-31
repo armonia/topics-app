@@ -328,11 +328,17 @@ fn a_live_checkout_reached_through_a_link_is_still_live() {
 #[test]
 fn reads_repairs_and_scratch_indexes_stay_allowed_in_a_live_checkout() {
     let (_root, live, _linked) = live();
+    // Git Bash keeps `/elsewhere` under its own install folder, which the guard cannot place: on
+    // Windows it refuses it, in doubt, so the folder outside is written with its drive.
+    let outside = if cfg!(windows) { "git checkout-index --prefix=C:/elsewhere/out/ -a" } else { "git checkout-index --prefix=/elsewhere/out/ -a" };
+    if cfg!(windows) {
+        assert!(live_checkout_refusal("git checkout-index --prefix=/elsewhere/out/ -a", &live, &live).is_some());
+    }
     let allowed = [
         "git status && git log", "git reset", "git reset -q HEAD -- a b", "git stash list",
         "git clean -nd", "git merge-tree --write-tree HEAD HEAD",
         "GIT_INDEX_FILE=$(mktemp) git read-tree HEAD", "export GIT_INDEX_FILE=/tmp/i && git read-tree --empty",
-        "git checkout-index --prefix=/elsewhere/out/ -a", "cat <<'EOF' > notes\ngit checkout card\nEOF", "cat <<-EOF\n\tgit stash\n\tEOF",
+        outside, "cat <<'EOF' > notes\ngit checkout card\nEOF", "cat <<-EOF\n\tgit stash\n\tEOF",
     ];
     for command in allowed {
         assert_eq!(hook(command, &live), None, "{command}");

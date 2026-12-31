@@ -16,6 +16,7 @@ pub mod markers;
 pub mod replaced;
 pub mod replica;
 pub mod role;
+pub mod run;
 pub mod store;
 pub mod switch;
 pub mod switch_files;

@@ -101,6 +101,19 @@ export function heatReading(heat: Pick<MachineHeat, "level" | "reading"> | null)
   };
 }
 
+/** A turn cut longer ago than this is not being resumed any more (the row's time is the turn's start). */
+export const CUT_RESUME_MS = 6 * 60 * 60_000;
+
+/** Did the chat's last turn end in error? A turn cut by a restart says so otherwise, and stays in line. */
+export function resumesCut(db: Pick<Database, "query">, sessionKey: string, now = Date.now()): boolean {
+  try {
+    const row = db.query(
+      "SELECT end_reason, timestamp FROM messages WHERE session_key = ?1 AND role = 'assistant' ORDER BY sort_order DESC, timestamp DESC LIMIT 1",
+    ).get(sessionKey) as { end_reason: string | null; timestamp: string } | null;
+    return row?.end_reason === "error" && row.timestamp > new Date(now - CUT_RESUME_MS).toISOString();
+  } catch { return false; } // unread, it waits its turn like the others
+}
+
 /**
  * One reading per chat per look at the line. Every waiter counts the places
  * again, and each count read the last message of every open chat: twenty in
@@ -146,6 +159,7 @@ export function wireTurnCeiling(deps: {
     // Windows reports a zero load average: not measured there, never a block.
     heat: () => heatReading(sharedMachineHeat()),
     personWaits: (sessionKey) => personWaits(deps.db, sessionKey),
+    resumesCut: (sessionKey) => resumesCut(deps.db, sessionKey),
     loadPerCore: () => { const l = os.loadavg()[0] ?? 0; return l > 0 ? l / Math.max(1, cores) : null; },
     onQueued: (sessionKey, queued) => {
       console.log(`[turn-ceiling] ${sessionKey}: ${queued ? "waits its place" : "starts"}`);

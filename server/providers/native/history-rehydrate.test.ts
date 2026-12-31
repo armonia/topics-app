@@ -471,7 +471,7 @@ describe("historyFromPersistedThread: an image caption whose path has spaces", (
 /**
  * A NAME RECORDED BY ANOTHER ENGINE IS NOT AN API NAME. An ACP turn stores the
  * row's title as the name; rebuilt as `tool_use.name` it made every later turn
- * a 400 (topic:64095902, 11/10).
+ * a 400 (topic:11111111, 11/10).
  */
 describe("historyFromPersistedThread — nomi e id dei tool come li vuole l'API", () => {
   const LONG = `"product-hunter": Find best prices and deals for products, transport, and services. ${"x".repeat(200)}`;

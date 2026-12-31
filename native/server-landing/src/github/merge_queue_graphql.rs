@@ -202,7 +202,12 @@ impl QueuePort for GithubQueue {
 
     fn queue_state(&self, cwd: &str, repo: &str, branch: &str) -> Got<Option<QueuedPullRequest>> {
         let [o, n] = owner_and_name(repo);
-        self.graphql(cwd, QUEUE_STATE_QUERY, &[o, n, ("-f", format!("b={branch}"))], parse_queue_state)
+        let mut state = self.graphql(cwd, QUEUE_STATE_QUERY, &[o, n, ("-f", format!("b={branch}"))], parse_queue_state)?;
+        // The repository's own integration branch wins over GitHub's default one.
+        if let (Some(pr), Some(work)) = (state.as_mut(), topics_server_core::work_branch::configured(std::path::Path::new(cwd))) {
+            pr.into_default = pr.base.as_ref().map(|base| *base == work);
+        }
+        Ok(state)
     }
 
     fn requeue_state(&self, cwd: &str, repo: &str, pr: u64) -> Got<RequeueFacts> {

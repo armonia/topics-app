@@ -44,7 +44,7 @@
  * HOW IT IS CALLED (ci.yml):
  *   bun run scripts/ci-supersede.ts check   --sha S   prints superseded=true|false (and the tip)
  *   bun run scripts/ci-supersede.ts inherit --sha S --needs '<toJSON(needs)>' --url U
- *   bun run scripts/ci-supersede.ts queue-proof --sha S   prints proven=true|false
+ *   bun run scripts/ci-supersede.ts queue-proof --sha S   prints proven=true|false (and run=<id> when true)
  *
  * THE QUEUE ALREADY JUDGED THIS SHA. With the merge queue main moves to the very
  * commit a merge_group run tested (gh-readonly-queue/main/pr-N-<sha> becomes main,
@@ -52,6 +52,8 @@
  * on exactly that SHA has its `verdict` job green, in some attempt, and no attempt
  * with `verdict` red. The run conclusion is not enough: the job is the required check.
  * Any doubt or API failure answers false, and main runs the full suite.
+ * `run` is that merge_group run: the push runs no test, so `living-doc` publishes the
+ * reports that run left.
  */
 import { appendFileSync } from "node:fs";
 
@@ -260,22 +262,27 @@ async function inheritStarted(repo: string, run: RunInfo, token: string, fetcher
 
 type Job = { name?: string; conclusion?: string | null };
 
-/** True only when a merge_group run of ci.yml on exactly `sha` has a green `verdict` job and none red. */
-export async function queueProof(repo: string, sha: string, token: string, fetcher: Fetcher): Promise<boolean> {
-  if (!/^[0-9a-f]{40}$/.test(sha)) return false;
+/** The merge_group run of ci.yml on exactly `sha` with a green `verdict` job; null when there is none, or one is red. */
+export async function queueProofRun(repo: string, sha: string, token: string, fetcher: Fetcher): Promise<number | null> {
+  if (!/^[0-9a-f]{40}$/.test(sha)) return null;
   const res = await fetcher(`${API}/repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=merge_group&per_page=20`, { headers: headers(token) });
-  if (!res.ok) return false;
+  if (!res.ok) return null;
   const runs = (((await res.json()) as { workflow_runs?: (RunInfo & { head_sha?: string })[] }).workflow_runs ?? []).filter((r) => r.event === "merge_group" && r.head_sha === sha);
-  let green = false;
+  let green: number | null = null;
   for (const run of runs) {
     // filter=all: every attempt, so a red attempt re-run green still counts as doubt.
     const jr = await fetcher(`${API}/repos/${repo}/actions/runs/${run.id}/jobs?filter=all&per_page=100`, { headers: headers(token) });
-    if (!jr.ok) return false;
+    if (!jr.ok) return null;
     const verdicts = (((await jr.json()) as { jobs?: Job[] }).jobs ?? []).filter((j) => j.name === "verdict");
-    if (verdicts.some((j) => j.conclusion === "failure")) return false;
-    if (verdicts.some((j) => j.conclusion === "success")) green = true;
+    if (verdicts.some((j) => j.conclusion === "failure")) return null;
+    if (verdicts.some((j) => j.conclusion === "success")) green ??= run.id;
   }
   return green;
+}
+
+/** True when the merge queue already judged `sha` green. */
+export async function queueProof(repo: string, sha: string, token: string, fetcher: Fetcher): Promise<boolean> {
+  return (await queueProofRun(repo, sha, token, fetcher)) !== null;
 }
 
 export type Settle = { state: State } | { next: string } | null;
@@ -376,8 +383,9 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
   };
   if (argv[0] === "queue-proof") {
-    const ok = repo && token && sha ? await queueProof(repo, sha, token, fetcher).catch(() => false) : false;
-    out(`proven=${ok}`);
+    const run = repo && token && sha ? await queueProofRun(repo, sha, token, fetcher).catch(() => null) : null;
+    out(`proven=${run !== null}`);
+    if (run !== null) out(`run=${run}`);
     return 0;
   }
 

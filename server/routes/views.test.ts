@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { createViewsRouter } from "./views";
 import { callShowView } from "../mcp/view-tools";
 import type { AppContext } from "../types";
-import { staysCompare } from "../../tests/e2e/fixtures/sitges-compare";
+import { staysCompare } from "../../tests/e2e/fixtures/sample-compare";
 
 const dir = mkdtempSync(join(tmpdir(), "views-route-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -34,7 +34,7 @@ const ctx = {
   STATE_DIR: dir,
   json: (data: unknown, status = 200) => Response.json(data, { status }),
   matchRoute,
-  getTopicBySessionKey: (key: string) => (key === "topic:64095902" ? { id: "64095902" } : null),
+  getTopicBySessionKey: (key: string) => (key === "topic:11111111" ? { id: "11111111" } : null),
   isPathAllowed: () => false,
 } as unknown as AppContext;
 
@@ -49,7 +49,7 @@ const call = (method: string, path: string, body?: unknown) =>
 
 describe("views router", () => {
   test("POST stores the normalized view, GET gives it back with its topic", async () => {
-    const res = (await call("POST", "/api/sessions/topic%3A64095902/views", staysCompare("/i")))!;
+    const res = (await call("POST", "/api/sessions/topic%3A11111111/views", staysCompare("/i")))!;
     expect(res.status).toBe(201);
     const body = (await res.json()) as { id: string; path: string };
     expect(body.id).toMatch(/^[0-9a-f]{16}$/);
@@ -59,8 +59,8 @@ describe("views router", () => {
     const got = (await call("GET", `/api/views/${body.id}`))!;
     expect(got.status).toBe(200);
     const view = (await got.json()) as { topicId: string; spec: { options: Array<{ title: string; recommended?: boolean }> } };
-    expect(view.topicId).toBe("64095902");
-    expect(view.spec.options.find((o) => o.recommended)?.title).toBe("Nautilus");
+    expect(view.topicId).toBe("11111111");
+    expect(view.spec.options.find((o) => o.recommended)?.title).toBe("Faro Finto");
   });
 
   test("a bad view is a 400 that lists what to fix, and nothing is stored", async () => {
@@ -90,7 +90,7 @@ describe("show_view bridge tool", () => {
     const res = await router(new Request(url, init), url, url.pathname, init?.method ?? "GET");
     return res ?? new Response("not found", { status: 404 });
   }) as typeof fetch;
-  const args = { baseUrl: "https://127.0.0.1:3333", sessionKey: "topic:64095902" };
+  const args = { baseUrl: "https://127.0.0.1:3333", sessionKey: "topic:11111111" };
 
   test("returns the page address, which the chat reads the view id from", async () => {
     const out = await callShowView(args, staysCompare("/i"), viaRouter);

@@ -31,6 +31,7 @@ use topics_server_system_around::security::small;
 use topics_server_tasks::pure::board_base::project_id_for_path;
 use topics_server_worktrees::api::{self as wt, is_valid_worktree_name, GcRunner, WorktreeError, WorktreeManager, WorktreeStore};
 
+use crate::wire::capacity::peaks::app_data_dir;
 use crate::App;
 
 mod collector;
@@ -39,6 +40,7 @@ pub(super) use gate::{cleanup_gate, trash_door};
 pub(crate) mod host;
 mod lifecycle;
 mod register;
+mod shallow;
 mod timers;
 #[cfg(test)]
 mod tests;
@@ -59,7 +61,10 @@ pub fn install(app: &Arc<App>) {
     app.services.put(WorktreeManager::new(store, Arc::new(lifecycle::Lifecycle(neighbours.clone()))));
     let collector = Arc::new(collector::Collector(neighbours.clone()));
     let checkouts = Arc::new(host::Checkouts(neighbours));
-    app.services.put(wt::CardCloser::new(collector.clone(), checkouts.clone(), app.ctx.db.clone(), dirs::app_data_dir(), wt::CloseWaits::default()));
+    let closer = wt::CardCloser::new(collector.clone(), checkouts.clone(), app.ctx.db.clone(), app_data_dir(app), wt::CloseWaits::default());
+    // Where an earlier release told chats to write: those folders still have to leave.
+    closer.also_clean(app.ctx.data_dir.clone());
+    app.services.put(closer);
     app.services.put(Arc::new(GcRunner::new(collector, checkouts, app.ctx.db.clone())));
 }
 
@@ -67,7 +72,7 @@ pub fn install(app: &Arc<App>) {
 /// and with a branch its tips too (`commitOutsideMain`). `None`: git cannot tell. Blocks.
 pub(crate) fn delivery_landed(app: &Arc<App>, repo: &Path, commit: &str, branch: Option<&str>) -> Option<bool> {
     let branches = host::Branches(host::Neighbours::new(app));
-    let landed = match wt::commit_status_from_repo(&branches, repo, Some(commit), "main") {
+    let landed = match wt::commit_status_from_repo(&branches, repo, Some(commit), &topics_server_core::work_branch::of(repo)) {
         wt::CommitStatus::Merged => true,
         wt::CommitStatus::Unmerged | wt::CommitStatus::Reverted => false,
         wt::CommitStatus::Gone | wt::CommitStatus::Empty => return None,
@@ -174,6 +179,9 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 pub fn start(app: &Arc<App>) {
     let quiet = quiet_skip("worktree GC and session reaper", &topics_server_shared::api::process_env());
     timers::arm(app, quiet, &gate::report_dir());
+    // Once per boot, off the boot's thread: git answers in its own time.
+    let app = app.clone();
+    std::thread::spawn(move || shallow::report(&app, &mut |line| eprintln!("{line}")));
 }
 
 /// `installWorktreeDeps` for a land, through the ports of the lifecycle. Blocks.

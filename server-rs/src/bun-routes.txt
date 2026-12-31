@@ -59,6 +59,7 @@ DELETE pattern /api/messages/:id
 DELETE pattern /api/nodes/delegated-requests/:id/owner-revoke
 DELETE pattern /api/plan/sources/:id
 DELETE pattern /api/sessions/:sessionKey/mail-waits/:waitId
+DELETE pattern /api/sessions/:sessionKey/pr-waits/:waitId
 DELETE pattern /api/terminal/:id
 DELETE pattern /api/tool-grants/:pattern
 DELETE pattern /api/topics/:id/close-handoff/:handoffId

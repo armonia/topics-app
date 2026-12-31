@@ -24,6 +24,9 @@ const READERS: usize = 4;
 const READER_CACHE_KIB: i64 = 4_000;
 /// The same for the pool that serves the chats, whose rows are the largest.
 const CHAT_READER_CACHE_KIB: i64 = 8_000;
+/// How many prepared statements a connection keeps. One read of the board is about forty
+/// different ones: with the sixteen of the library each pushed out the one asked next.
+const KEPT_STATEMENTS: usize = 64;
 /// How much of the database file a reader maps instead of copying into its cache.
 /// The mapped pages are the system's file cache: one copy for every reader, and
 /// the system takes them back when memory runs short.
@@ -123,6 +126,7 @@ impl Db {
     }
 
     fn with_reader_cache(path: Option<PathBuf>, owned: impl IntoIterator<Item = String>, reader_cache_kib: i64) -> Self {
+        crate::write_fence::arm();
         Self {
             inner: Arc::new(Inner {
                 path,
@@ -181,6 +185,7 @@ impl Db {
             let db = topics_gate::open_read_only(path)?;
             db.pragma_update(None, "cache_size", -inner.reader_cache_kib)?;
             db.pragma_update(None, "mmap_size", MAPPED_BYTES)?;
+            db.set_prepared_statement_cache_capacity(KEPT_STATEMENTS);
             borrowed.db = Some(db);
         }
         let Some(connection) = &borrowed.db else { return Err(DbError::Unavailable) };
@@ -283,6 +288,7 @@ fn open_writer(path: &PathBuf, owned: Arc<HashSet<String>>, refused: Arc<Mutex<O
     db.busy_timeout(BUSY_TIMEOUT)?;
     db.pragma_update(None, "foreign_keys", true)?;
     db.pragma_update(None, "synchronous", "NORMAL")?;
+    db.set_prepared_statement_cache_capacity(KEPT_STATEMENTS);
     // The lock is taken when a transaction begins. Deferred, one that reads first and writes
     // after another connection committed is refused at once, whatever the busy timeout says.
     db.set_transaction_behavior(TransactionBehavior::Immediate);
@@ -415,6 +421,28 @@ mod tests {
             .unwrap();
         assert_eq!(bytes, 80_000_000);
         assert!(cached < 4_000_000, "{cached} bytes of the file stayed in the cache of one reader");
+    }
+
+    /// One read of the board asks about forty different queries, then the same again.
+    #[test]
+    fn a_connection_keeps_the_statements_of_a_whole_board() {
+        let db = Db::new(Some(fixture("statements")), ["mine".to_string()]);
+        let kept = |c: &Connection| -> rusqlite::Result<usize> {
+            for n in 0..40 {
+                c.prepare_cached(&format!("SELECT v + {n} FROM mine"))?.query([])?.next()?;
+            }
+            let (mut kept, mut statement) = (0, std::ptr::null_mut());
+            loop {
+                // SAFETY: the handle lives as long as `c`, and nothing prepares or drops a statement meanwhile.
+                statement = unsafe { rusqlite::ffi::sqlite3_next_stmt(c.handle(), statement) };
+                if statement.is_null() {
+                    return Ok(kept);
+                }
+                kept += 1;
+            }
+        };
+        assert!(db.read_blocking(kept).unwrap() >= 40, "a reader");
+        assert!(db.write_blocking(kept).unwrap() >= 40, "the writer");
     }
 
     /// Every reader held by a query that waits to write, and the write that runs asks for
