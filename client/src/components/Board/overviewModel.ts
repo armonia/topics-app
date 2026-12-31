@@ -3,7 +3,7 @@
  * project, and where each tile sits. Pure (overviewModel.test.ts).
  */
 import type { BoardTask } from '../../lib/board';
-import { taskWaitsOnPerson } from './boardLanes';
+import { cardStanding } from '../../lib/boardTabCounts';
 import { laneProjectOf } from './boardGrouping';
 import { PROJECT_TILE_MIN, PROJECT_TILES_MAX, TILE_GAP, VERSION_TILE_MIN } from './boardGeometry';
 import type { Goal } from './goals';
@@ -14,8 +14,8 @@ type Toned = Pick<BoardTask, 'status' | 'archived' | 'dispatchState' | 'waitOnPe
 
 export function cardTone(task: Toned): CardTone {
   if (task.status === 'done') return 'done';
-  if (taskWaitsOnPerson(task)) return 'wait';
-  return task.status !== 'review' && (task.dispatchState === 'starting' || task.dispatchState === 'working') ? 'working' : 'idle';
+  const standing = cardStanding(task);
+  return standing === 'needsYou' ? 'wait' : standing === 'working' ? 'working' : 'idle';
 }
 
 const TONES: readonly CardTone[] = ['wait', 'working', 'idle', 'done'];

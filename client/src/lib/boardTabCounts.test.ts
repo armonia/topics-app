@@ -1,72 +1,83 @@
 import { describe, expect, test } from 'bun:test';
-import { boardWorkCounts, cardWorkKind } from './boardTabCounts';
+import { cardTone, type CardTone } from '../components/Board/overviewModel';
+import { taskWaitsOnPerson } from '../components/Board/boardLanes';
+import { boardWaitGroups, boardWorkCounts, cardStanding } from './boardTabCounts';
 import type { BoardTask, TaskStatus } from './board';
 
 /**
- * @covers KANBAN-06
+ * @covers KANBAN-06, KANBAN-108, ATTN-16
  */
 /** A card with the fields the work counts read: status, dispatch, checks, land, the person. */
+const waits = (reason: string) => ({ reason }) as BoardTask['waitOnPerson'];
+
 function card(status: TaskStatus, over: Partial<BoardTask> = {}, projectId = 'p'): BoardTask {
   return { projectId, status, dispatchState: null, checksState: null, ...over } as BoardTask;
 }
 
-describe('cardWorkKind: working, pending or neither (BGVIS-10)', () => {
-  test('a card in progress with its agent at work works', () => {
-    expect(cardWorkKind(card('in_progress', { dispatchState: 'working' }))).toBe('working');
-    expect(cardWorkKind(card('in_progress', { dispatchState: 'starting' }))).toBe('working');
+describe('cardStanding: it waits for you, an agent is on it, it waits on something else, or none (BGVIS-10)', () => {
+  test('an agent on it now, in progress or already started from Todo, is work', () => {
+    for (const state of ['working', 'starting'] as const) expect(cardStanding(card('in_progress', { dispatchState: state }))).toBe('working');
+    expect(cardStanding(card('in_progress', { dispatchState: 'working', checksState: 'running' }))).toBe('working');
   });
 
-  test('a Todo card deferred on a condition waits, a plain queued one is a queue', () => {
-    expect(cardWorkKind(card('todo', { dispatchState: 'waiting' }))).toBe('pending');
-    expect(cardWorkKind(card('todo', { dispatchState: 'queued' }))).toBeNull();
-    expect(cardWorkKind(card('todo'))).toBeNull();
+  test('a card that waits for the person is one of theirs, with its agent on it too, and in no other number', () => {
+    expect(cardStanding(card('in_progress', { dispatchState: 'working', waitOnPerson: waits('question') }))).toBe('needsYou');
+    expect(cardStanding(card('review', { waitOnPerson: waits('review'), checksState: 'running' }))).toBe('needsYou');
+    // Outside Review: a question in the backlog, a card given up.
+    expect(cardStanding(card('backlog', { waitOnPerson: waits('waits') }))).toBe('needsYou');
+    expect(cardStanding(card('todo', { waitOnPerson: waits('human_ask'), dispatchState: 'waiting' }))).toBe('needsYou');
   });
 
-  test('past its agent, a card waiting on its checks waits', () => {
-    expect(cardWorkKind(card('in_progress', { checksState: 'running' }))).toBe('pending');
+  test('a closed or archived card is nobody\'s, whatever it still says', () => {
+    expect(cardStanding(card('done', { waitOnPerson: waits('review') }))).toBeNull();
+    expect(cardStanding(card('review', { waitOnPerson: waits('review'), archived: true }))).toBeNull();
+  });
+
+  test('a queue is not work: in Todo or in progress, with no agent on it', () => {
+    for (const status of ['todo', 'in_progress'] as const) expect(cardStanding(card(status, { dispatchState: 'queued' }))).toBeNull();
+    expect(cardStanding(card('in_progress'))).toBeNull();
+    expect(cardStanding(card('backlog'))).toBeNull();
+  });
+
+  test('deferred on a condition, or past its agent and waiting on its checks: pending', () => {
+    expect(cardStanding(card('todo', { dispatchState: 'waiting' }))).toBe('pending');
+    expect(cardStanding(card('in_progress', { checksState: 'running' }))).toBe('pending');
     // The CI phase: in review, not waiting on a person.
-    expect(cardWorkKind(card('review', { checksState: 'running', reviewPlace: { section: 'moving', at: { key: 'board.review.at.checks' }, lands: true } }))).toBe('pending');
-  });
-
-  test('in progress with no wait known is still the work of its column', () => {
-    expect(cardWorkKind(card('in_progress'))).toBe('working');
-  });
-
-  test('an agent at work wins over checks running: the card works', () => {
-    expect(cardWorkKind(card('in_progress', { dispatchState: 'working', checksState: 'running' }))).toBe('working');
-  });
-
-  test('a review card that waits on a person is counted by the lit rollup, not here', () => {
-    expect(cardWorkKind(card('review', { waitOnPerson: { reason: 'review' } as BoardTask['waitOnPerson'], checksState: 'running' }))).toBeNull();
-    expect(cardWorkKind(card('done'))).toBeNull();
-    expect(cardWorkKind(card('backlog'))).toBeNull();
+    expect(cardStanding(card('review', { checksState: 'running', reviewPlace: { section: 'moving', at: { key: 'board.review.at.checks' }, lands: true } }))).toBe('pending');
   });
 });
 
-describe('boardWorkCounts: the three numbers, no zeros', () => {
+describe('boardWorkCounts: the numbers of the tile, the tab and the board are one', () => {
   const tasks = [
     card('in_progress', { dispatchState: 'working' }, 'a'),
     card('in_progress', { dispatchState: 'working' }, 'b'),
+    card('in_progress', { dispatchState: 'working', waitOnPerson: waits('question') }, 'b'),
     card('in_progress', { checksState: 'running' }, 'a'),
     card('todo', { dispatchState: 'waiting' }, 'b'),
     card('todo', {}, 'a'),
+    card('review', { waitOnPerson: waits('review') }, 'a'),
+    card('backlog', { waitOnPerson: waits('parked') }, 'a'),
+    card('done', { waitOnPerson: waits('review') }, 'a'),
   ];
+  const squares = (tone: CardTone) => tasks.filter((t) => cardTone(t) === tone).length;
 
-  test('needs you first, then working, then pending', () => {
-    expect(boardWorkCounts(tasks, null, 3)).toEqual([
-      { kind: 'needsYou', n: 3 }, { kind: 'working', n: 2 }, { kind: 'pending', n: 2 },
-    ]);
+  test('needs you first, then working, then pending; the amber and the blue are the squares\', the amber is the filter\'s too', () => {
+    expect(boardWorkCounts(tasks, null)).toEqual([{ kind: 'needsYou', n: 3 }, { kind: 'working', n: 2 }, { kind: 'pending', n: 2 }]);
+    expect([squares('wait'), squares('working')]).toEqual([3, 2]);
+    expect(tasks.filter((t) => t.status !== 'done' && taskWaitsOnPerson(t)).length).toBe(3);
   });
 
   test('one board, or a family of boards', () => {
-    expect(boardWorkCounts(tasks, 'a', 0)).toEqual([{ kind: 'working', n: 1 }, { kind: 'pending', n: 1 }]);
-    expect(boardWorkCounts(tasks, ['a', 'b'], 1)).toEqual([
-      { kind: 'needsYou', n: 1 }, { kind: 'working', n: 2 }, { kind: 'pending', n: 2 },
-    ]);
+    expect(boardWorkCounts(tasks, 'b')).toEqual([{ kind: 'needsYou', n: 1 }, { kind: 'working', n: 1 }, { kind: 'pending', n: 1 }]);
+    expect(boardWorkCounts(tasks, ['a', 'b'])).toEqual(boardWorkCounts(tasks, null));
+  });
+
+  test('the tooltip says what the number is made of', () => {
+    expect(boardWaitGroups(tasks.map((t, i) => ({ ...t, id: `${i}`, text: `card ${i}` })), null).map((g) => [g.status, g.count])).toEqual([['review', 1], ['parked', 1], ['question', 1]]);
   });
 
   test('a board with nothing open shows nothing', () => {
-    expect(boardWorkCounts([card('todo'), card('done')], null, 0)).toEqual([]);
-    expect(boardWorkCounts(null, null, 0)).toEqual([]);
+    expect(boardWorkCounts([card('todo'), card('done')], null)).toEqual([]);
+    expect(boardWorkCounts(null, null)).toEqual([]);
   });
 });
