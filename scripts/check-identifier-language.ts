@@ -86,6 +86,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // Invented product names of the sample programs in the UI preview.
+  "comunepro", "visurepro", "pagapro",
   // addon: the native Node library Topics loads (`server/lib/native-addon.ts`).
   "addon",
   // releasing: present participle of "release"; the dictionary has only the stem spelled with its "e".
