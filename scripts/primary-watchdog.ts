@@ -6,7 +6,7 @@
  *   bun scripts/primary-watchdog.ts <config.json>
  */
 import { readFileSync, writeFileSync } from "fs";
-import { alertFor, checkPrimary, parseWatchdogConfig, type AlertMemory } from "../server/lib/primary-watchdog";
+import { alertFor, checkPrimary, parseWatchdogConfig, type AlertMemory } from "./lib/primary-watchdog";
 
 const QUERY_TIMEOUT_MS = 10_000;
 

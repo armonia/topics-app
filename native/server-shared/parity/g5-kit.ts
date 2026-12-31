@@ -4,7 +4,7 @@ import { expect } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { initDatabase, closeDatabase, getDatabase } from "../../../server/db";
+import { initDatabase, closeDatabase, getDatabase } from "../../../scripts/lib/db/db";
 import { bunSide, startDriver, type Answer } from "./harness";
 
 export const REPO = resolve(import.meta.dir, "../../..");

@@ -3,7 +3,7 @@ import { readChatTools } from "../lib/chat-tools";
 import type { AppContext, RouteHandler } from "../types";
 import type { TerminalSessionType } from "../../shared/terminal-session-types";
 import { encodeExitReason, ROSTER_RECONCILED_HEADER, TERMINAL_INPUT_DROPPED, TERMINAL_WS_CLOSE_DORMANT, TERMINAL_WS_CLOSE_REPLAY_UNANSWERED } from "../../shared/terminal-messages";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { warnThrottled } from "../lib/warn-throttled";
 import { shouldCompressFrame, socketMayCompress } from "../lib/ws-compression";
 import { createIdempotencyCache } from "../lib/idempotency-cache";

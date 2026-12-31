@@ -38,7 +38,7 @@ function draftSteps(state: InvoiceState): ChatDraftStep[] {
     }
     if (s.question === 'registra' && a) {
       const x = INVOICE_CHAT.answerLabel.registra[a as keyof typeof INVOICE_CHAT.answerLabel.registra];
-      return { ...s, label: x.label, kind: x.kind, program: x.kind === 'robot' ? 'TeamSystem' : undefined, question: undefined };
+      return { ...s, label: x.label, kind: x.kind, program: x.kind === 'robot' ? 'ContabilePro' : undefined, question: undefined };
     }
     return s;
   });

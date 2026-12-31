@@ -9,12 +9,12 @@
 import type { Database } from "bun:sqlite";
 import { existsSync, readdirSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
-import { anyInsideDir, isInsideDir } from "../lib/path-containment";
+import { anyInsideDir, isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { createCleanupGate, type CleanupGate, type CleanupGateOptions } from "./cleanup-gate";
 import { cardAttachmentsDir, cardEvidenceDir, chatAttachmentsDir, chatEvidenceDir } from "./card-close";
 import { removeChatEvidence, sessionsWritingInto } from "./chat-evidence";
 import { removeCardEvidence } from "./card-evidence";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import type { GcRow, GcSettings } from "./worktree-gc-passes";
 import type { WorktreeGcDeps } from "./worktree-gc-runner";
 import { readOpenPaths, type CleanupFolder } from "./worktree-gc-saved";

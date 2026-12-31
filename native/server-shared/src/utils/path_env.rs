@@ -1,4 +1,4 @@
-//! `server/utils/path-env.ts`: the PATH of a spawned child, the pseudo-tty
+//! `scripts/lib/path-env.ts`: the PATH of a spawned child, the pseudo-tty
 //! wrapper and the cleaning of what a pty printed.
 
 use std::collections::HashSet;

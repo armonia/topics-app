@@ -16,7 +16,7 @@ import path from "node:path";
 import { PROJECT_ROOT } from "./helpers";
 import { chatHasCounts, noteResendCopy, recordResend, resendChainOf } from "../../server/lib/resend-count";
 
-const read = (name: string) => fs.readFileSync(path.join(PROJECT_ROOT, "server/db/migrations", name), "utf-8");
+const read = (name: string) => fs.readFileSync(path.join(PROJECT_ROOT, "runtime/db/migrations", name), "utf-8");
 const MIGRATION_SQL = read("20260928170113-resend-counts.sql");
 const SK = "topic:x";
 

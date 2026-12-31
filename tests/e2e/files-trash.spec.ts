@@ -9,7 +9,7 @@
  * Qui si prova il CABLAGGIO: che le rotte chiamino il cestino e non `rm`. Che
  * il cestino sia un cestino (il contenuto resta leggibile, i nomi non si
  * sovrascrivono, il .trashinfo c'e') lo provano i test unitari di
- * `server/lib/trash.ts`, dove la radice si puo' scegliere. Da qui non si puo':
+ * `scripts/lib/git/trash.ts`, dove la radice si puo' scegliere. Da qui non si puo':
  * su macOS leggere `~/.Trash` richiede Full Disk Access.
  *
  * @covers FILE-01

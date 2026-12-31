@@ -8,10 +8,10 @@
  * is never sent again. What an adapter wrote on stderr is kept as the detail of
  * a failure and goes nowhere else.
  */
-import { adapterCall, spawnAdapter, type AdapterRunner, type AdapterValues } from "./adapter";
+import { adapterCall, spawnAdapter, type AdapterRunner, type AdapterValues } from "../../../scripts/mail-adapters/lib/delivery-adapter";
 import type { DeliveryRegistry, DeliveryState } from "./registry";
-import type { AdapterConfig, DeliverySettings } from "./settings";
-import { quietSkip } from "../../lib/quiet-mode";
+import type { AdapterConfig, DeliverySettings } from "../../../server/schedule/deliver/settings";
+import { quietSkip } from "../../../scripts/lib/db/quiet-mode";
 
 export const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 2_000;

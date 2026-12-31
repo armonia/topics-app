@@ -50,7 +50,7 @@ afterAll(async () => {
   if (previousStateDir === undefined) delete process.env.TOPICS_DATA_DIR;
   else process.env.TOPICS_DATA_DIR = previousStateDir;
   try { removeProvider("openai"); } catch { /* already gone */ }
-  const { closeDatabase } = await import("../../server/db");
+  const { closeDatabase } = await import("../../scripts/lib/db/db");
   closeDatabase();
 });
 

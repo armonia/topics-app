@@ -5,7 +5,7 @@
  */
 import { basename, join, sep } from "node:path";
 import type { Task } from "../services/task-shapes";
-import { spawnBounded } from "./bounded-spawn";
+import { spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 
 export interface ProjectFolder { name: string; path: string }
 

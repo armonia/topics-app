@@ -4,7 +4,7 @@
  */
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { runMigrations } from "../../../server/db";
+import { runMigrations } from "../../../scripts/lib/db/db";
 import { scheduledReviewCmd } from "../../../shared/land-stops";
 import { insert, type Answers } from "./query-bench";
 

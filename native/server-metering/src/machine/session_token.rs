@@ -1,4 +1,4 @@
-//! The token that proves a call comes from a session (`server/lib/session-token.ts`).
+//! The token that proves a call comes from a session (`scripts/lib/bridge/session-token.ts`).
 //! Same signing key file and same bytes as Bun, both ways.
 
 use std::collections::HashMap;

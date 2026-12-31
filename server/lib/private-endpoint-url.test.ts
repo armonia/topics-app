@@ -15,7 +15,7 @@ const allowed: string[] = [
   "http://10.0.0.5:8000",
   "http://172.16.3.4:8000",
   "http://192.168.1.50:1234/v1",
-  "http://100.92.197.74:18080/v1", // tailnet
+  "http://100.64.0.74:18080/v1", // tailnet
   "http://[fd00::1]:8080",
   "http://[::1]:8080",
   // Mapping an address into IPv6 must not COST reach either: a llama-server on

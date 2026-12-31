@@ -6,7 +6,7 @@ import type { FlowSeed } from '../../../../ui/fixtures/org/types';
 import type { FlowViewId } from '../../../../ui/flowrun/model';
 import type { ScreenCtx } from '../../kit';
 import { P } from '../../paths';
-import { HALLEY_VAULT } from '../../store/vault';
+import { REGISTRY_VAULT } from '../../store/vault';
 import { RUNS_SLICE, initialSlice, type FlowRunSlice, type RunOverrides } from './data';
 
 export const VIEWS: FlowViewId[] = ['steps', 'byOffice', 'runs', 'tests', 'versions', 'log'];
@@ -42,7 +42,7 @@ export function useRunOverrides(ctx: ScreenCtx) {
 
 export function credentialOf(vault: Record<string, string>, ref: string): { state: 'valid' | 'expired'; updatedAt?: string } {
   if (vault[ref]) return { state: 'valid', updatedAt: vault[ref] };
-  return { state: ref === HALLEY_VAULT ? 'expired' : 'valid' };
+  return { state: ref === REGISTRY_VAULT ? 'expired' : 'valid' };
 }
 
 

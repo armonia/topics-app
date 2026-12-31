@@ -73,7 +73,7 @@ done
 }
 
 beforeAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "api-outage-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });
@@ -84,7 +84,7 @@ beforeAll(async () => {
   sock = join(tempDir, "ai-bridge.sock");
   setEnv("TOPICS_AI_BRIDGE_SOCKET", sock);
   setEnv("TOPICS_CLAUDE_CLI_PATH", writeFakeCli());
-  const { initDatabase, getDatabase } = await import("../db");
+  const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
   initDatabase(REPO_ROOT);
   const now = new Date().toISOString();
   const insert = getDatabase().prepare(
@@ -99,10 +99,10 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* never opened */ }
   try {

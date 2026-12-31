@@ -102,8 +102,8 @@ const realProbe: RepoProbe = {
       return true;
     } catch { return false; }
   }),
-  migrations: () => readdirSync(join(ROOT, "server/db/migrations")),
-  readMigration: (n) => readFileSync(join(ROOT, "server/db/migrations", n), "utf8"),
+  migrations: () => readdirSync(join(ROOT, "runtime/db/migrations")),
+  readMigration: (n) => readFileSync(join(ROOT, "runtime/db/migrations", n), "utf8"),
   fileMatches: (cit) => {
     const c = cit.replace(/^\.?\//, "");
     return tracked.some((f) => f === c || f.endsWith("/" + c));

@@ -5,7 +5,7 @@ import { join } from "path";
 import { createPrWaits, ghPrReader, type PrSnapshot, type PrWakeTarget } from "./service";
 
 // @covers PRWAIT-01
-const sql = readFileSync(join(import.meta.dir, "../db/migrations/20261221182438-pr-waits.sql"), "utf8");
+const sql = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261221182438-pr-waits.sql"), "utf8");
 const snap = (o: Partial<PrSnapshot>): PrSnapshot => ({ state: "OPEN", mergeCommit: null, inMergeQueue: false, queueState: null, queuePosition: null, ejectedReason: null, checks: "PENDING", ...o });
 
 function setup(initial: PrSnapshot) {

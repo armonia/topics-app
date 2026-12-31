@@ -15,7 +15,7 @@ const ROUTES = readdirSync(resolve(import.meta.dir, '../routes'))
   .filter((name) => /^terminal(-[a-z-]+)?\.ts$/.test(name))
   .map((name) => readFileSync(resolve(import.meta.dir, '../routes', name), 'utf8'))
   .join('\n');
-const BRIDGE = readFileSync(resolve(import.meta.dir, '../pty-bridge.mjs'), 'utf8');
+const BRIDGE = readFileSync(resolve(import.meta.dir, '../../runtime/bridges/pty-bridge.mjs'), 'utf8');
 const SERVER = readServerSource();
 
 function killMessages(): string[] {

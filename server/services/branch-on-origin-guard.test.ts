@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { ensureBranchOnOrigin, pushGuardFindings } from "./branch-on-origin";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 
 // The guard's real wording and layout, with made-up data.
 const REAL_OUTPUT = [

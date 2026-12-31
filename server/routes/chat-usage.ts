@@ -1,5 +1,5 @@
 import type { ProviderDoneMessage, ProviderUsage } from "../providers";
-import { calculateCostWithCache, callsCostUsd, splitPromptTokens } from "../usage/pricing";
+import { calculateCostWithCache, callsCostUsd, splitPromptTokens } from "../../scripts/lib/usage/pricing";
 import type { ChatTurnScope } from "./chat-turn-scope";
 
 /** The provider usage capture and the final-text helper of a streamed turn. */

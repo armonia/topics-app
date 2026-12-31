@@ -23,8 +23,8 @@
 import {
   attachRemoteJobs, attributeProcesses, jobOwners, type Attribution, type AttrRow, type AttrHead, type JobOwnerCandidate, type RemoteJob,
 } from "../lib/session-attribution";
-import type { DetachedLineage } from "../lib/detached-lineage";
-import { unitKeyOf, type ServerJob } from "../lib/server-jobs";
+import type { DetachedLineage } from "../../scripts/lib/bridge/detached-lineage";
+import { unitKeyOf, type ServerJob } from "../../scripts/lib/bridge/server-jobs";
 import { RATE_WINDOW_MS, createRateTracker } from "../lib/session-rate";
 import type { CardLoadSample } from "../lib/card-live-weight";
 import { topicSessionKey } from "./agent-census";

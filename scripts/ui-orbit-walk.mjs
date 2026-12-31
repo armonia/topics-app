@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * scripts/ui-orbit-walk.mjs - the whole tour of the ORBIT edition
+ * scripts/ui-orbit-walk.mjs - the whole tour of the VERDEA edition
  * (`orbit.html`), the way a person goes through it, failing on the first step
  * that lands wrong.
  *
@@ -9,7 +9,7 @@
  * app that starts at «Da fare» as a list grouped by flow, with one filter
  * component (search that suggests, filters as tokens), the kanban second,
  * «Contratti» and «Dati» under «Conoscenza», «Impostazioni» and «Squadra» in
- * the menu of ORBIT, the person's own menu at the bottom left, and every old
+ * the menu of VERDEA, the person's own menu at the bottom left, and every old
  * address landing on its new place. This walk goes through exactly that, plus
  * the contract path (compare, approve, sign: the card of the variant reaches
  * «Fatto»), a permission changed for a team that shows up in the log, the
@@ -44,11 +44,11 @@ const tokens = (p, screen) => p.locator(`[data-screen=${screen}] [role=search] [
 
 /** An address typed in the bar: the hash changes, the container answers a moved one with its new place. */
 const goTo = (path) => async (p) => { await p.evaluate((to) => { location.hash = to; }, path); };
-/** The row of ORBIT in the sidebar, and its menu (right click or the ⋯ button). */
-const orgRow = (p) => p.locator("nav [role=treeitem]").filter({ has: p.locator("button[aria-label='Menu di ORBIT']") }).first();
+/** The row of VERDEA in the sidebar, and its menu (right click or the ⋯ button). */
+const orgRow = (p) => p.locator("nav [role=treeitem]").filter({ has: p.locator("button[aria-label='Menu di VERDEA']") }).first();
 const orgMenu = async (p, item, how = "button") => {
   if (how === "right") await orgRow(p).click({ button: "right" });
-  else { await orgRow(p).hover(); await p.getByRole("button", { name: "Menu di ORBIT" }).first().click(); }
+  else { await orgRow(p).hover(); await p.getByRole("button", { name: "Menu di VERDEA" }).first().click(); }
   await p.locator("[role=menu] [role=menuitem]", { hasText: new RegExp(`^${item}`) }).first().click();
 };
 /** The person's menu at the bottom left. */
@@ -81,10 +81,10 @@ const STEPS = [
 
   /* One filter component: search that suggests, a suggestion as a token, a token built step by step. */
   {
-    what: "scrivo «Roma» nella ricerca: i suggerimenti",
+    what: "scrivo «Metropoli» nella ricerca: i suggerimenti",
     keys: async (p) => {
       await p.locator("[data-screen=orbit-list] [role=search] [role=combobox]").first().click();
-      await p.keyboard.type("Roma", { delay: video ? 110 : 0 });
+      await p.keyboard.type("Metropoli", { delay: video ? 110 : 0 });
     },
     screen: "orbit-list", hash: "#/da-fare",
     check: async (p) => {
@@ -195,11 +195,11 @@ const STEPS = [
   { what: "Conoscenza › Contratti", click: sub("Sezioni di Conoscenza", "Contratti"), screen: "orbit-contracts", hash: "#/conoscenza/contratti", shot: "conoscenza-contratti" },
 
   /* A contract: compare, approve, sign; its card reaches «Fatto». */
-  { what: "il contratto di Castellabate", click: (p) => p.locator("[data-screen=orbit-contracts] [data-contract=c-castellabate]").first(), screen: "orbit-contract", hash: "#/conoscenza/contratti/c-castellabate", shot: "contratto" },
+  { what: "il contratto di Marinella", click: (p) => p.locator("[data-screen=orbit-contracts] [data-contract=c-marinella]").first(), screen: "orbit-contract", hash: "#/conoscenza/contratti/c-marinella", shot: "contratto" },
   {
     what: "confronto delle versioni, parola per parola",
     click: (p) => p.locator("[data-screen=orbit-contract]").getByRole("button", { name: /^Confronta/ }).first(),
-    screen: "orbit-compare", prefix: "#/conoscenza/contratti/c-castellabate/confronto/",
+    screen: "orbit-compare", prefix: "#/conoscenza/contratti/c-marinella/confronto/",
     check: async (p) => {
       const scope = p.locator("[data-screen=orbit-compare]");
       const [added, removed, changed] = await Promise.all([scope.locator("[data-diff=add]").count(), scope.locator("[data-diff=del]").count(), scope.locator("[data-changed=true]").count()]);
@@ -207,11 +207,11 @@ const STEPS = [
       return added && removed ? null : `differenze: ${added} aggiunte, ${removed} tolte`;
     },
   },
-  { what: "indietro al contratto", back: true, screen: "orbit-contract", hash: "#/conoscenza/contratti/c-castellabate" },
+  { what: "indietro al contratto", back: true, screen: "orbit-contract", hash: "#/conoscenza/contratti/c-marinella" },
   {
     what: "la pagina Firme del contratto, con il livello di ogni team su Contratti",
     click: sub("Pagine del contratto", "Firme"),
-    screen: "orbit-signatures", hash: "#/conoscenza/contratti/c-castellabate/firme",
+    screen: "orbit-signatures", hash: "#/conoscenza/contratti/c-marinella/firme",
     check: async (p) => {
       /* The same levels as Squadra › Permessi: the direction manages, the board of auditors only sees. */
       const level = (team) => p.locator(`[data-screen=orbit-signatures] tr[data-team=${team}]`).first().innerText().then((t) => (/Gestisce|Lavora|Vede|Niente/.exec(t) ?? [""])[0]);
@@ -222,7 +222,7 @@ const STEPS = [
   {
     what: "la direzione approva la variante: tocca alla firma",
     click: (p) => p.locator("[data-screen=orbit-signatures]").getByRole("button", { name: /^Approva$/ }).first(),
-    screen: "orbit-signatures", hash: "#/conoscenza/contratti/c-castellabate/firme",
+    screen: "orbit-signatures", hash: "#/conoscenza/contratti/c-marinella/firme",
     check: async (p) => {
       const sign = await p.locator("[data-screen=orbit-signatures]").getByRole("button", { name: /^Firma digitalmente/ }).first().waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
       return sign ? null : "dopo l'approvazione non tocca alla firma";
@@ -231,7 +231,7 @@ const STEPS = [
   {
     what: "firma digitale: ricevuta",
     click: (p) => p.locator("[data-screen=orbit-signatures]").getByRole("button", { name: /^Firma digitalmente/ }).first(),
-    screen: "orbit-signatures", hash: "#/conoscenza/contratti/c-castellabate/firme",
+    screen: "orbit-signatures", hash: "#/conoscenza/contratti/c-marinella/firme",
     check: async (p) => {
       const receipt = await p.getByText(/repertorio/i).first().waitFor({ state: "visible", timeout: 20000 }).then(() => true, () => false);
       return receipt ? null : "nessuna ricevuta con il numero di repertorio";
@@ -265,12 +265,12 @@ const STEPS = [
   },
   { what: "Programmi, dalla barra laterale", click: nav("Programmi"), screen: "orbit-programs", hash: "#/programmi", shot: "programmi" },
 
-  /* The menu of ORBIT: right click and the ⋯ button. */
+  /* The menu of VERDEA: right click and the ⋯ button. */
   {
-    what: "tasto destro su ORBIT: il suo menu",
+    what: "tasto destro su VERDEA: il suo menu",
     keys: (p) => orgRow(p).click({ button: "right" }),
     expandOnly: true,
-    check: async (p) => ((await p.locator("[role=menu] [role=menuitem]", { hasText: /^Impostazioni/ }).first().isVisible()) ? null : "il menu di ORBIT non si apre"),
+    check: async (p) => ((await p.locator("[role=menu] [role=menuitem]", { hasText: /^Impostazioni/ }).first().isVisible()) ? null : "il menu di VERDEA non si apre"),
     shot: "menu-orbit",
   },
   {
@@ -280,7 +280,7 @@ const STEPS = [
   },
   { what: "Impostazioni › Agenti", click: sub("Impostazioni", "Agenti"), screen: "orbit-settings", hash: "#/impostazioni/agenti" },
   {
-    what: "⋯ su ORBIT › Squadra: i team, ognuno col responsabile",
+    what: "⋯ su VERDEA › Squadra: i team, ognuno col responsabile",
     keys: (p) => orgMenu(p, "Squadra"),
     screen: "orbit-team", hash: "#/squadra",
     check: async (p) => {
@@ -292,7 +292,7 @@ const STEPS = [
   },
   { what: "il team Gare e Legale", keys: goTo("/squadra/team/legale"), screen: "orbit-team-of", hash: "#/squadra/team/legale" },
   {
-    what: "⋯ su ORBIT › Permessi: Flotta passa a Vede su Contratti",
+    what: "⋯ su VERDEA › Permessi: Flotta passa a Vede su Contratti",
     keys: async (p) => {
       await orgMenu(p, "Permessi");
       await p.waitForSelector("[data-screen=orbit-permissions]", { timeout: 6000 });
@@ -342,20 +342,20 @@ const STEPS = [
 
   /* Search and a notification. */
   {
-    what: "la ricerca (Cmd+K): «Castellabate», Invio apre il primo risultato",
-    keys: async (p) => { await p.keyboard.press("Meta+k"); await p.keyboard.type("Castellabate", { delay: video ? 90 : 0 }); await p.waitForSelector("[data-global-search] [role=option]"); await p.waitForTimeout(250); await p.keyboard.press("Enter"); },
+    what: "la ricerca (Cmd+K): «Marinella», Invio apre il primo risultato",
+    keys: async (p) => { await p.keyboard.press("Meta+k"); await p.keyboard.type("Marinella", { delay: video ? 90 : 0 }); await p.waitForSelector("[data-global-search] [role=option]"); await p.waitForTimeout(250); await p.keyboard.press("Enter"); },
     prefix: "#/",
-    /* The palette ranks by kind (cards first): the first result is a card, a clause or a contract about Castellabate, so the place that opens must say so. */
+    /* The palette ranks by kind (cards first): the first result is a card, a clause or a contract about Marinella, so the place that opens must say so. */
     check: async (p) => {
       await p.waitForFunction(() => !document.querySelector("[data-global-search]"), undefined, { timeout: 4000 }).catch(() => {});
       if (await p.locator("[data-global-search]").count()) return "la ricerca non si chiude con Invio";
-      const about = await p.evaluate(() => /castellabate/i.test(decodeURIComponent(location.hash)) || /castellabate/i.test(document.querySelector("[data-screen]")?.textContent ?? ""));
-      return about ? null : "il primo risultato della ricerca non parla di Castellabate";
+      const about = await p.evaluate(() => /castelmodello/i.test(decodeURIComponent(location.hash)) || /castelmodello/i.test(document.querySelector("[data-screen]")?.textContent ?? ""));
+      return about ? null : "il primo risultato della ricerca non parla di Marinella";
     },
   },
   {
-    what: "una notifica: l'obbligo in ritardo con AMA",
-    keys: async (p) => { await p.click("button[aria-label^='Notifiche']"); await p.waitForTimeout(250); await p.locator("[role=dialog] button", { hasText: "AMA S.p.A." }).first().click(); },
+    what: "una notifica: l'obbligo in ritardo con Città Pulita",
+    keys: async (p) => { await p.click("button[aria-label^='Notifiche']"); await p.waitForTimeout(250); await p.locator("[role=dialog] button", { hasText: "Città Pulita S.p.A." }).first().click(); },
     screen: "orbit-contract", hash: "#/conoscenza/contratti/c-smart-leaf/clausola/art-8",
   },
 
@@ -382,9 +382,9 @@ const STEPS = [
     keys: async (p) => {
       await userMenu(p, "Entra come");
       await p.locator("[role=menu] [role=menuitemradio]", { hasText: "Collegio sindacale" }).first().click();
-      await goTo("/conoscenza/contratti/c-castellabate/firme")(p);
+      await goTo("/conoscenza/contratti/c-marinella/firme")(p);
     },
-    screen: "orbit-signatures", hash: "#/conoscenza/contratti/c-castellabate/firme",
+    screen: "orbit-signatures", hash: "#/conoscenza/contratti/c-marinella/firme",
     check: async (p, memo) => {
       const who = await p.locator("[data-sidebar-identity]").innerText();
       if (who === memo.who) return `in basso c'è ancora «${who.replace(/\s+/g, " ")}»`;
@@ -432,5 +432,5 @@ await runWalk({
   startScreen: "orbit-list",
   startWhat: "Da fare, in Elenco",
   steps: STEPS,
-  done: (n) => `ui-orbit-walk: ok, ${n} passi in tutte le sezioni di ORBIT, zero errori`,
+  done: (n) => `ui-orbit-walk: ok, ${n} passi in tutte le sezioni di VERDEA, zero errori`,
 });

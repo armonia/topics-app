@@ -1,7 +1,7 @@
 /**
  * The places of the `orgs` area: the Board of every organization (n17), the
- * direction overview (n18), ORBIT's flows, call center and overview (w07, s03,
- * s04), and the page of Armonia and of Euro Impianti. See `../kit.ts` for the
+ * direction overview (n18), VERDEA's flows, call center and overview (w07, s03,
+ * s04), and the page of Armonia and of Impianti Modello. See `../kit.ts` for the
  * contract; the wiring of each place is in `orgs/`.
  */
 import { Building2, Headset, Kanban, Workflow } from 'lucide-react';

@@ -18,7 +18,7 @@ mock.module(`${N}/detached-turn`, () => ({
   detachedTurnEnd: (result: { turnEnd: unknown }) => result.turnEnd,
 }));
 mock.module("../../server/providers/claude-code", () => ({ topicsAppBaseUrl: () => "http://127.0.0.1:1" }));
-mock.module("../../server/services/daemon-state", () => ({ topicsHome: () => "/topics-home" }));
+mock.module("../../scripts/lib/state/daemon-state", () => ({ topicsHome: () => "/topics-home" }));
 
 const { runHostedCompletion, pingFromHost } = await import(`${N}/hosted-calls`);
 

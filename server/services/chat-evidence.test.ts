@@ -18,7 +18,7 @@ import type { AppContext, Topic } from "../types";
 import { onChatArchived } from "./card-close";
 import { createCardCloseRoad } from "./card-close-cleanup";
 import { removeChatEvidence } from "./chat-evidence";
-import { defaultRunGit } from "./own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 
 const ROOT = testTmpDir("chat-evidence");
 beforeAll(() => setupTestDataDir(`${ROOT}/data`));

@@ -510,7 +510,7 @@ avere regole piu' vecchie.
 
    - **Tre classi, non due**, e la regola sta scritta una volta sola in
      `shared/task-labels.ts` (`deriveCloser`), applicata ai file dei commit
-     PROPRI del task (`server/services/own-commits.ts` — non `main...ramo`: un
+     PROPRI del task (`scripts/lib/git/own-commits.ts` — non `main...ramo`: un
      ramo che eredita il lavoro di un altro risponderebbe per conto suo):
      · **`visibile`** — tocca `client/src/**` fuori dai `*.test.*` ⇒ **la guarda
        un umano**. Basta UN file: una superficie che si vede si guarda, il peso

@@ -22,7 +22,7 @@
  */
 import { existsSync, readFileSync, realpathSync, writeFileSync, statSync } from "node:fs";
 import { dirname, join, posix, win32 } from "node:path";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import type { Worktree, WorktreeSource } from "../../shared/types";
 
 export interface CanonicalPathOptions {

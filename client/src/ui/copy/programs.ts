@@ -428,7 +428,7 @@ export interface ProgramsCopy {
       summary: { how: string; start: string; log: string };
     };
     who: { person: string; armonia: string };
-    maskHalley: { title: string; user: string; password: string; expiry: string; expiryValue: string };
+    maskRegistry: { title: string; user: string; password: string; expiry: string; expiryValue: string };
     toast: {
       asked: (pc: string) => string;
       askedBody: string;
@@ -454,7 +454,7 @@ export interface ProgramsCopy {
       keyboard: (pc: string, who: string) => string;
     };
     notify: { askedTitle: (pc: string) => string; askedBody: string; endedTitle: (pc: string) => string };
-    desktopWindows: Record<'teamsystem' | 'halley' | 'qgis' | 'desktop', string>;
+    desktopWindows: Record<'pagapro' | 'comunepro' | 'qgis' | 'desktop', string>;
   };
   /** The drawn windows of other programs (inert drawings). */
   masks: {

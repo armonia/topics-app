@@ -9,7 +9,7 @@
 import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import type { AppContext, RouteHandler } from "../types";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { createMachineStore } from "../services/machine-store";
 import { createTasksRouter } from "./tasks";
 import { call, makeCtx } from "./tasks-test-support";

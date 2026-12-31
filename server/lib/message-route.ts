@@ -12,9 +12,9 @@ import { decodeCol } from "../../shared/message-blob";
 import type { ContentBlock, MessageParty, MessageRoute } from "../../shared/types";
 import type { TaskComment } from "../../shared/board";
 import { AGENT_AUTHOR_PREFIX } from "../../shared/comment-author";
-import { topicsHome } from "../services/daemon-state";
-import { normalizeExternalId, type Sender } from "./person-identities";
-import { claimedSessionKey, sessionProof } from "./session-token";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
+import { normalizeExternalId, type Sender } from "../../scripts/lib/person-identities";
+import { claimedSessionKey, sessionProof } from "../../scripts/lib/bridge/session-token";
 
 const NAME_CAP = 200;
 

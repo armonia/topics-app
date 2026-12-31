@@ -1,4 +1,4 @@
-import { shouldRecycleSocket } from "./ai-bridge-client";
+import { shouldRecycleSocket } from "../../scripts/lib/bridge/ai-bridge-client";
 
 /** What the terminal bridge watchdog should do on this tick. */
 export type WatchdogAction = "ok" | "soft-reset" | "sigterm";

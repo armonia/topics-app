@@ -1,4 +1,4 @@
-//! `server/lib/data-dir.ts`: where the server keeps its mutable state.
+//! `scripts/lib/state/data-dir.ts`: where the server keeps its mutable state.
 //!
 //! `main` is Bun's `Bun.main`, the entry point, which tells a test run apart.
 //! The Rust server passes an empty string.

@@ -1,7 +1,7 @@
 /**
- * What each step of the ORBIT flows reads and what it produces, by flow id and
+ * What each step of the VERDEA flows reads and what it produces, by flow id and
  * step id (`flows.ts`). The step page of «Flussi» prints them as the same data (allow-italian: quotes the Italian interface)
- * chips the multi-organization edition uses; the names are the words ORBIT's
+ * chips the multi-organization edition uses; the names are the words VERDEA's
  * offices use for the paper and the values they handle. Examples, coherent
  * with the cards: a value a card shows (`Codice EER`, `Peso a destino`) is the
  * value the step that reads it names.
@@ -33,14 +33,14 @@ export const ORBIT_STEP_DATA: Record<string, Record<string, StepData>> = {
     s4: pair([person('Chi ha segnalato')], [file('Foto'), record('Numero civico')]), // allow-italian: fixture data, shown as written
     s5: pair([figure('Turno'), figure('Mezzo')], [bolt('Conferma')]), // allow-italian: fixture data, shown as written
     s6: pair([figure('Turno'), figure('Costo fuori giro')], [bolt('Approvazione')]), // allow-italian: fixture data, shown as written
-    s7: pair([bolt('Conferma')], [file('Ordine SAP'), calendar('Giro WinWaste'), mail('Avviso a chi ha segnalato')]), // allow-italian: fixture data, shown as written
+    s7: pair([bolt('Conferma')], [file('Ordine OrdiniPro'), calendar('Giro RifiutiPro'), mail('Avviso a chi ha segnalato')]), // allow-italian: fixture data, shown as written
   },
   'orbit-foglie': {
     s1: pair([], [calendar('Passaggi del mese')]), // allow-italian: fixture data, shown as written
-    s2: pair([calendar('Passaggi del mese'), file('Programma AMA')], [file('Rendiconto per zona'), figure('Passaggi mancanti')]), // allow-italian: fixture data, shown as written
+    s2: pair([calendar('Passaggi del mese'), file('Programma Città Pulita')], [file('Rendiconto per zona'), figure('Passaggi mancanti')]), // allow-italian: fixture data, shown as written
     s3: pair([figure('Passaggi mancanti')], [file('Rendiconto corretto')]), // allow-italian: fixture data, shown as written
     s4: pair([file('Rendiconto corretto')], [bolt('Approvazione')]), // allow-italian: fixture data, shown as written
-    s5: pair([file('Rendiconto corretto')], [mail('Invio ad AMA')]), // allow-italian: fixture data, shown as written
+    s5: pair([file('Rendiconto corretto')], [mail('Invio ad Città Pulita')]), // allow-italian: fixture data, shown as written
   },
   'orbit-fir': {
     s1: pair([legal('Formulario FIR'), file("Foto dell'autista")], [folder('Codice EER'), figure('Peso a partenza'), record('Targa'), record('Destinatario')]), // allow-italian: fixture data, shown as written

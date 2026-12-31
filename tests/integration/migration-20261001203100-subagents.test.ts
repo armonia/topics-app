@@ -8,7 +8,7 @@ import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const SQL = readFileSync(resolve(import.meta.dir, "../../server/db/migrations/20261001203100-subagents.sql"), "utf8");
+const SQL = readFileSync(resolve(import.meta.dir, "../../runtime/db/migrations/20261001203100-subagents.sql"), "utf8");
 
 function migrated(): Database {
   const db = new Database(":memory:");

@@ -19,7 +19,7 @@ import type { PrimaryHoldStatus } from "../../shared/primary-hold";
 import { releaseBootHoldForLease, startLeaseBootHold } from "./primary-boot-hold";
 import type { PrimaryLease, PrimaryLeaseDeps } from "./primary-lease";
 import { isProcessAlive, LEASE_HOLDER_FILE, predecessorNonce, recordLeaseHolder } from "./primary-lease-instance";
-import type { PrimaryRole } from "./primary-role";
+import type { PrimaryRole } from "../../scripts/lib/db/primary-role";
 import { primaryAcquired } from "./resume-gate";
 
 /** What the wiring hands to the lease it asks for. */

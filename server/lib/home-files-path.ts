@@ -14,11 +14,11 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { makeCopyFolder } from "./home-files-copies";
-import { isInsideDir } from "./path-containment";
-import { resolveSecretsDir, stateDirTarget } from "./data-dir";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
+import { resolveSecretsDir, stateDirTarget } from "../../scripts/lib/state/data-dir";
 import { inSecretFolder, isSecretName } from "../../shared/secret-names";
 import { HOME_STATE } from "./read-paths";
-import { realPathForNewEntry } from "./real-path";
+import { realPathForNewEntry } from "../../scripts/lib/bundle/real-path";
 import { renameExclusive } from "./rename-exclusive";
 import { bytesHoldSecret } from "./secret-content";
 import { isTopicsSecretPath } from "./topics-secret-path";

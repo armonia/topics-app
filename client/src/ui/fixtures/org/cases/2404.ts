@@ -3,11 +3,11 @@
  * the company through SEND and waiting for the notice to take effect. PEC
  * flow, path B, last steps (`b6` notice, `b7` refund), office Catasto e ruoli.
  *
- * Real: the Consorzio adopted SEND for notices with legal value in 05/2026
- * (DATI-VERI.md); a digital notice takes effect for the recipient on the
- * seventh day after delivery to its digital domicile, or when it opens SEND
- * first (art. 26 D.L. 76/2020). An example: the company, the IUN, the
- * amounts, the dates of the two payments, the protocol numbers.
+ * All invented: the company, the IUN, the amounts, the dates of the two
+ * payments, the protocol numbers. A digital notice takes effect for the
+ * recipient on the seventh day after delivery to its digital domicile, or when
+ * it opens SEND first (art. 26 D.L. 76/2020).
+ *
  */
 import type { CaseSeed } from '../types';
 import { original } from './originals';
@@ -27,7 +27,7 @@ export const CASE_2404: CaseSeed = {
   status: 'in-attesa',
   assignee: 'direzione',
   amount: 342.6,
-  comune: 'Nocera Superiore',
+  comune: 'Pontesempio Alta',
   proposal: 'Catasto e ruoli · notifica perfezionata il 12/11', // allow-italian: fixture data, shown as written
   fields: [
     {
@@ -43,7 +43,7 @@ export const CASE_2404: CaseSeed = {
     {
       id: 'importo', label: 'Rimborso', value: '342,60 €', confidence: 97, consulted: 2, // allow-italian: fixture data, shown as written
       source: { doc: 'd-provvedimento', page: 1, before: 'il rimborso di ', highlight: 'euro 342,60', after: ' a favore della Impresa Esempio S.r.l.' }, // allow-italian: fixture data, shown as written
-      reasoning: ['In Prunes l\'avviso 2025/0057104/01 risulta pagato il 14/04 e il 16/04/2026, 342,60 € ogni volta: si rimborsa il secondo versamento.'], // allow-italian: fixture data, shown as written
+      reasoning: ['In CatastoPro l\'avviso 2025/0057104/01 risulta pagato il 14/04 e il 16/04/2026, 342,60 € ogni volta: si rimborsa il secondo versamento.'], // allow-italian: fixture data, shown as written
     },
   ],
   deadlines: [
@@ -80,8 +80,8 @@ export const CASE_2404: CaseSeed = {
   history: [
     { at: '2026-10-26 10:40', who: 'Flusso PEC', what: 'Istanza di rimborso arrivata via PEC' }, // allow-italian: fixture data, shown as written
     { at: '2026-10-26 10:52', who: 'Operatore del protocollo (esempio)', what: 'Protocollata: 2026/0017983' }, // allow-italian: fixture data, shown as written
-    { at: '2026-11-02 15:30', who: 'Prunes', what: 'Due pagamenti dello stesso avviso: 14/04 e 16/04/2026' }, // allow-italian: fixture data, shown as written
-    { at: '2026-11-03 12:10', who: 'Halley', what: 'Provvedimento firmato, prot. 2026/0018318', doc: 'd-provvedimento' }, // allow-italian: fixture data, shown as written
+    { at: '2026-11-02 15:30', who: 'CatastoPro', what: 'Due pagamenti dello stesso avviso: 14/04 e 16/04/2026' }, // allow-italian: fixture data, shown as written
+    { at: '2026-11-03 12:10', who: 'ContaPro', what: 'Provvedimento firmato, prot. 2026/0018318', doc: 'd-provvedimento' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-04 15:22', who: 'SEND', what: 'Notifica presa in carico, IUN KQPT-WLZD-HRMV-202611-C-1' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-05 09:03', who: 'SEND', what: 'Consegnata al domicilio digitale', doc: 'd-send' }, // allow-italian: fixture data, shown as written
   ],
@@ -94,7 +94,7 @@ export const CASE_2404: CaseSeed = {
       lines: [
         'Mandato n. 1874/2026 (esempio) · beneficiario Impresa (esempio) S.r.l.', // allow-italian: fixture data, shown as written
         "Bonifico di 342,60 € sul conto indicato nell'istanza", // allow-italian: fixture data, shown as written
-        'Rimborso registrato in Prunes sull\'avviso 2025/0057104/01', // allow-italian: fixture data, shown as written
+        'Rimborso registrato in CatastoPro sull\'avviso 2025/0057104/01', // allow-italian: fixture data, shown as written
       ],
     },
   },

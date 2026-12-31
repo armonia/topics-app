@@ -33,7 +33,7 @@ import type { AppContext } from "../../server/types";
 const TEST_DATA = testTmpDir("migration-disjoint-cache-data");
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/20260813135636-disjoint-cache-creation.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/20260813135636-disjoint-cache-creation.sql"),
   "utf-8",
 );
 

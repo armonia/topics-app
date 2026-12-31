@@ -13,7 +13,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { stat } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
-import * as auth from "./auth";
+import * as auth from "../../../scripts/lib/auth/auth";
 import { NativeProvider } from "./provider";
 import { pingPromptCache, runAgentTurn, type AgentMessage } from "./agent-loop";
 import { CODING_TOOLS, type ToolSpec } from "./tools";

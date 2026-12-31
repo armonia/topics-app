@@ -44,7 +44,7 @@ function dbVero(): Database {
   const db = new Database(":memory:");
   db.run("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT)");
   for (const m of MIGRAZIONI) {
-    db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+    db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
   }
   return db;
 }
@@ -92,7 +92,7 @@ function turno(db: Database, personId: string | null, input: number, output: num
 
 const RISPOSTA_GITHUB = {
   login: "octocat", name: "Mona Octocat", avatar_url: "https://avatars.example/octocat.png",
-  html_url: "https://github.com/octocat", bio: "CTO", company: "Armonia", location: "Salerno",
+  html_url: "https://github.com/octocat", bio: "CTO", company: "Armonia", location: "Borgoprova",
   // The two fields GitHub prints UNDER the bio. `blog` arrives with no scheme
   // on purpose: over there it is free text, and the cache keeps it verbatim
   // instead of guessing.

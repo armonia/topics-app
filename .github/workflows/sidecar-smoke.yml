@@ -13,6 +13,7 @@ on:
   pull_request:
     paths:
       - "server/**"
+      - "runtime/**"
       - "shared/**"
       - "native/**"
       - "server-rs/**"
@@ -26,6 +27,7 @@ on:
     branches: [main]
     paths:
       - "server/**"
+      - "runtime/**"
       - "shared/**"
       - "native/**"
       - "server-rs/**"

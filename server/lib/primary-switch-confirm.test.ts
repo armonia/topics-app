@@ -24,7 +24,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPrimaryRole } from "./primary-role";
+import { createPrimaryRole } from "../../scripts/lib/db/primary-role";
 import { localReceiver, type LocalReceiverOptions } from "./primary-switch-test-support";
 import { DB_NAME, INCOMING_DIR, PRIMARY_STATE_FILE, readRestoreStatus, RETIRED_FILE, writeIncomingChunk } from "./primary-switch";
 import { runPrimarySwitch } from "../services/primary-switch-run";
@@ -59,7 +59,7 @@ async function attempt(receiverOpts: Partial<LocalReceiverOptions> & { abandon?:
   open.push(db);
   db.exec(`CREATE TABLE tasks (id TEXT PRIMARY KEY); CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT);
     CREATE TABLE messages (id INTEGER PRIMARY KEY, body TEXT); CREATE TABLE claude_code_sessions (session_key TEXT PRIMARY KEY, claude_session_id TEXT);`);
-  db.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8"));
+  db.exec(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8"));
   db.query("INSERT INTO messages (body) VALUES ('the data that moves')").run();
   // An attachment, so the restore writes into the receiver's media folder.
   mkdirSync(join(from.appDataDir, "media"), { recursive: true });
@@ -218,7 +218,7 @@ describe("the receiver's boot, after the commit", () => {
       open.push(db);
       db.exec(`CREATE TABLE tasks (id TEXT); CREATE TABLE topics (id TEXT, session_key TEXT); CREATE TABLE messages (id INTEGER);
         CREATE TABLE claude_code_sessions (session_key TEXT, claude_session_id TEXT);`);
-      db.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8"));
+      db.exec(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8"));
       const role = createPrimaryRole({ db, stateFile: join(from.appDataDir, PRIMARY_STATE_FILE), localMachineId: () => "m-old", log: () => {} });
       role.adopt({ primaryMachineId: "m-old", epoch: 1 });
       let restarts = 0;

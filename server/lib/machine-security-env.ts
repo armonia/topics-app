@@ -4,7 +4,7 @@
  * tests run on recorded output without touching the machine.
  */
 import { readFile, readdir, stat } from "node:fs/promises";
-import { spawnBounded } from "./bounded-spawn";
+import { spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 import { getAppSettings } from "../services/app-settings";
 import { parseMachineHealthSettings } from "./machine-health-settings";
 import { PROBE_TIMEOUT_MS, type ProbeEnv, type RunResult, type Runner } from "./machine-security";

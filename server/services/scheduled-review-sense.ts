@@ -9,9 +9,9 @@ import { randomBytes } from "node:crypto";
 import { isPersonSpeech, isThreadSpeech, REAL_DATA_RULE } from "../../shared/board";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import type { ThreadLine } from "./scheduled-review-nocode";
-import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
+import { runBounded, SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
 import { resolveClaudeBin } from "../lib/claude-bin";
-import { runGit } from "../lib/run-git";
+import { runGit } from "../../scripts/lib/git/run-git";
 import type { SenseOptions, SenseVerdict } from "./scheduled-review";
 import { newestClaudeId } from "../providers/native/model-catalog";
 

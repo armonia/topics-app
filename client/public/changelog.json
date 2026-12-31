@@ -16752,7 +16752,7 @@
       "perf": [],
       "internal": [
         {
-          "it": "Replace real names in the client with fictitious ones, content (ORBIT, Alfa Impianti)",
+          "it": "Replace real names in the client with fictitious ones, content",
           "en": "",
           "scope": null
         },
@@ -16888,7 +16888,7 @@
           "breaking": false
         },
         {
-          "it": "Replace real names in the client with fictitious ones (ORBIT, Alfa Impianti)",
+          "it": "Replace real names in the client with fictitious ones",
           "en": "",
           "scope": null
         }
@@ -24349,7 +24349,7 @@
           "breaking": false
         },
         {
-          "it": "Asia Enviro mockup with fake data (card 6fe51453)",
+          "it": "Sample environmental company mockup with fake data (card 6fe51453)",
           "en": "",
           "scope": null,
           "breaking": false

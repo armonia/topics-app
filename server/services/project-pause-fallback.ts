@@ -7,7 +7,7 @@
  */
 import type { DeliveryState } from "../schedule/deliver/registry";
 import type { Sender } from "../schedule/deliver/send";
-import type { DeliverySettings } from "../schedule/deliver/settings";
+import type { DeliverySettings } from "../../server/schedule/deliver/settings";
 
 export interface PauseFallbackDeps {
   sender: Sender | ((request: Parameters<Sender>[0]) => Promise<DeliveryState>);

@@ -29,10 +29,10 @@ import { describe, test, expect } from "bun:test";
 import { readFileSync, readdirSync, rmSync, statSync } from "fs";
 import { tmpdir } from "os";
 import { join, relative } from "path";
-import { envDataDir, resolveDataDir, resolveSecretsDir, resolveStateDir } from "../../server/lib/data-dir";
+import { envDataDir, resolveDataDir, resolveSecretsDir, resolveStateDir } from "../../scripts/lib/state/data-dir";
 
 const ROOT = join(import.meta.dir, "..", "..");
-const THE_DOOR = "server/lib/data-dir.ts";
+const THE_DOOR = "scripts/lib/state/data-dir.ts";
 
 /**
  * Any read of the two variables off any env object, comments included: plain

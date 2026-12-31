@@ -21,7 +21,7 @@
  */
 import { createHash, verify, type KeyObject } from "node:crypto";
 import type { Database } from "bun:sqlite";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { isInternalRequest } from "./abort-cause";
 import { codeChannelConfigured, consumePersonKeyCode } from "./person-key-code";
 import { announceEnrollRequest, consumePersonKeyApproval, mayAnnounceEnrollRequest } from "./person-key-approval";

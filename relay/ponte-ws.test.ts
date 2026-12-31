@@ -29,7 +29,7 @@ import { SessioneRelay } from "./src/relay-do";
 import {
   creaPonte, SID_PONTE, upgradeRifiutato, WS_PONTE_GIU, WS_PONTE_RIPARTITO,
 } from "./src/ponte";
-import { creaProxyTubo } from "../server/services/relay-client";
+import { creaProxyTubo } from "../scripts/lib/relay-client";
 import { leggiFramePayload, scriviFrame, type FrameTubo } from "../shared/relay-protocol";
 import { createRelayIdentity, HOST_PROOF_HEADER } from "../shared/relay-identita";
 import { createHostProof } from "./host-proof-test-helpers";

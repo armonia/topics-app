@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { resolveAppDataDir } from "../../lib/data-dir";
+import { resolveAppDataDir } from "../../../scripts/lib/state/data-dir";
 
 export interface GatewayChild {
   name: string;

@@ -18,8 +18,8 @@
  */
 
 import { StringDecoder } from "node:string_decoder";
-import { getAiBridgeClient, type SpawnOpts } from "../../lib/ai-bridge-client";
-import { BridgeSpawnRefused } from "../../lib/ai-bridge-errors";
+import { getAiBridgeClient, type SpawnOpts } from "../../../scripts/lib/bridge/ai-bridge-client";
+import { BridgeSpawnRefused } from "../../../scripts/lib/bridge/ai-bridge-errors";
 import type { StreamHandler } from "../types";
 import type { TurnEndInfo } from "../stop-reason";
 import { journalReader, type JournalEvent, type JournalReader, type RoundUsage } from "./turn-journal";
@@ -528,7 +528,7 @@ export function detachedTurnEnd(r: DetachedTurnResult): TurnEndInfo {
 export function openRowSince(sessionKey: string, db?: import("bun:sqlite").Database): number | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, as the provider does
-    const database = db ?? require("../../db").getDatabase();
+    const database = db ?? require("../../../scripts/lib/db/db").getDatabase();
     const row = database.query("SELECT timestamp FROM messages WHERE session_key = ? AND partial = 1 ORDER BY sort_order DESC LIMIT 1").get(sessionKey) as { timestamp?: string } | null;
     if (!row) return null;
     const t = Date.parse(String(row.timestamp ?? ""));

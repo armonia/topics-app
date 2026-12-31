@@ -25,7 +25,7 @@
  * frase» è collaudabile contro un repo vero.
  */
 import { existsSync } from "fs";
-import { branchExistsInRepo, countCommitsAhead } from "./branch-status";
+import { branchExistsInRepo, countCommitsAhead } from "../../scripts/lib/git/branch-status";
 
 /**
  * Esito della verifica sul ref, MAI una supposizione:

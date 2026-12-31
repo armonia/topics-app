@@ -3,7 +3,7 @@
  * @covers CHAT-DOING-01
  */
 import { describe, expect, test } from 'bun:test';
-import surface from '../server/mcp/tool-surface.golden.json';
+import surface from './tool-surface.golden.json';
 import EN from '../client/src/lib/i18n-doing-en';
 import IT from '../client/src/lib/i18n-doing-it';
 import { toolPhrase } from './tool-phrase';

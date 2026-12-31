@@ -29,7 +29,7 @@ import { readdir, lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { scratchDir, scratchId } from "./worktree-scratch";
 import { worktreeRepoOf } from "../lib/worktree-discard";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import { salvageCheckout } from "./worktree-gc-salvage";
 import type { CleanupGate } from "./cleanup-gate";
 import { isKeptByStatus } from "./worktree-gc-saved";

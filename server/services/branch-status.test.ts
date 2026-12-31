@@ -11,7 +11,7 @@ import {
   filterUniqueSourceFiles,
   worktreeDiffStat,
   branchContentWasOnMain,
-} from "./branch-status";
+} from "../../scripts/lib/git/branch-status";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";

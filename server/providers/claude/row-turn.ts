@@ -12,7 +12,7 @@
  *     longer ended on it, and the row stayed empty;
  *   - the turn ended between the boot's probe and the adoption.
  *
- * So the daemon marks the store (protocol 3 of server/ai-bridge.mjs): when it
+ * So the daemon marks the store (protocol 3 of runtime/bridges/ai-bridge.mjs): when it
  * writes a message to the CLI's stdin it first appends
  * `{"type":"topics_delivered","mark":<row id>}`, at a line boundary. A row's
  * turn runs from its mark to the first `result` after it, the one that closes

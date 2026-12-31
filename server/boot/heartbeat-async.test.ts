@@ -12,9 +12,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createCloudGate } from "../providers/claude-cloud/gate";
 import { cloudCredentialsProbeAsync } from "../providers/claude-cloud/keychain-status";
-import { runBounded } from "../lib/bounded-spawn";
-import { refreshClaudeSubscription, readClaudeSubscription, resetClaudeSubscriptionForTests } from "../providers/claude/subscription";
-import { setKeychainRunnerForTests, hasCredentials, resetKeychainPresenceForTests, refreshKeychainPresence } from "../providers/native/auth";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
+import { refreshClaudeSubscription, readClaudeSubscription, resetClaudeSubscriptionForTests } from "../../scripts/lib/auth/subscription";
+import { setKeychainRunnerForTests, hasCredentials, resetKeychainPresenceForTests, refreshKeychainPresence } from "../../scripts/lib/auth/auth";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -26,7 +26,7 @@ const HEARTBEAT_MODULES = [
   "providers/claude-cloud/keychain-status.ts",
   // The snapshot the beat broadcasts: refresh → plan labels.
   "providers/snapshot-manager.ts",
-  "providers/claude/subscription.ts",
+  "../scripts/lib/auth/subscription.ts",
 ];
 
 describe("heartbeat with a system command that does not answer for 30 s", () => {

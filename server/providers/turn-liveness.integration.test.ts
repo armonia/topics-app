@@ -21,7 +21,7 @@ import { mock } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import type { StreamHandler } from "./types";
 import type { ProviderTurnTimeoutOptions } from "../lib/turn-deadline";
 

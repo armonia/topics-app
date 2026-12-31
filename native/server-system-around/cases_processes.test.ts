@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { recordSessionContext } from "../../server/db/session-context";
-import { claudeProjectDirName } from "../../server/lib/claude-transcript-path";
+import { claudeProjectDirName } from "../../scripts/lib/usage/claude-transcript-path";
 import { cliChildWeight, nativeChildWeight } from "../../server/lib/child-weight";
 import { recordTurnUsage, resetNativeUsage } from "../../server/providers/native-usage-registry";
 

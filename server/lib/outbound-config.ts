@@ -27,23 +27,14 @@
  */
 
 /** Where the variables are written. Part of every error this module raises. */
+import type { MailAccount } from "../../scripts/mail-adapters/lib/mailboxes";
+
 export const ENV_FILE_HINT = "~/.topics-server-env (sourced by scripts/start-prod.sh)";
 
 /** An environment as this module reads it: a plain map, injected by the caller. */
 export type EnvMap = Record<string, string | undefined>;
 
-/** Which CLI carries a mailbox. `edm` is the Exchange box, which has its own. */
-export type MailTransport = "default" | "exchange";
-
-export interface MailAccount {
-  /** The label a person chose and an agent passes as `account`. */
-  name: string;
-  /** The sender address. Never logged, never put in an error message. */
-  address: string;
-  transport: MailTransport;
-  /** Absolute-or-resolvable path of the CLI that sends for this account. */
-  cli: string;
-}
+export type { MailAccount };
 
 export interface MailConfig {
   /** Declared accounts, in the order they were written. */

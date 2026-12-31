@@ -28,7 +28,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { creaGestoreConio, leggiConfigConio } from "../../scripts/conio-licenze";
 import { createBillingRouter } from "../../server/routes/billing";
-import { creaServizioLicenza } from "../../server/lib/licenza";
+import { creaServizioLicenza } from "../../scripts/lib/licenza";
 import type { AppContext } from "../../server/types";
 
 const IID = "0123456789abcdef01234567";

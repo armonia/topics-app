@@ -20,7 +20,7 @@ const sliceOf = (ctx: ScreenCtx): FlowsSlice => (ctx.state.slices.flows as Flows
 
 const flowName = (flow: string, ctx: ScreenCtx) => findFlow(sliceOf(ctx), flow)?.name ?? ctx.copy.flows.root;
 
-/** Every flow of the Nocera organization with a page: the examples first. */
+/** Every flow of the Consorzio with a page: the examples first. */
 const SAMPLE_FLOWS = FLOWS.filter((f) => f.org === 'nocera').map((f) => P.flow(f.id));
 
 const flowTab = (p: Record<string, string>, ctx: ScreenCtx) => ({ key: `flow:${p.flow}`, label: flowName(p.flow, ctx), kind: 'flows' as const });

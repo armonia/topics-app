@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { deliverPauseToOwner } from "./project-pause-fallback";
-import { parseDeliverySettings } from "../schedule/deliver/settings";
+import { parseDeliverySettings } from "../../server/schedule/deliver/settings";
 
 const configured = parseDeliverySettings(JSON.stringify({ adapter: { argv: ["/abs/send", "{chat}"] }, owner: { channel: "c", chat: "room", thread: "" } }), {});
 

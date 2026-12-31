@@ -21,7 +21,7 @@ import type {
   BrowserActAction,
   IndexedElement,
 } from "./browser-tools";
-import { pointObject, describeImage } from "./integrations/moondream-client";
+import { pointObject, describeImage } from "../runtime/lib/moondream-client";
 import { playwrightOps, type BrowserOps } from "./browser-ops-adapter";
 import { ALL_BROWSERS, listChromeCookieHosts, scanAllBrowsersDryRun } from "./integrations/chrome-cookies";
 import { toServableUrl, isMediaRef, getLocalFileServing, mediaRefOfOwnOrigin } from "./browser-local-file-url";
@@ -49,7 +49,7 @@ import {
 } from "../shared/browser-snapshot-core";
 import { writeFile, mkdir, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { topicsHome } from "./services/daemon-state";
+import { topicsHome } from "../scripts/lib/state/daemon-state";
 
 const observeCache = new Map<string, IndexedElement[]>();
 /** Last ref-based snapshot per context — powers incremental diffs in observe/act. */

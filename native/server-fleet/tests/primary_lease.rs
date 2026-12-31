@@ -98,7 +98,7 @@ fn folder(name: &str) -> PathBuf {
 
 fn role_in(dir: &std::path::Path) -> Arc<PrimaryRole> {
     let db = Connection::open(dir.join("t.db")).unwrap();
-    db.execute_batch(include_str!("../../../server/db/migrations/20261118110000-primary-state.sql")).unwrap();
+    db.execute_batch(include_str!("../../../runtime/db/migrations/20261118110000-primary-state.sql")).unwrap();
     let mut deps = RoleDeps::new(Arc::new(Mutex::new(db)), dir.join("primary-state.json"), || "me".to_string());
     deps.log = Box::new(|_| {});
     Arc::new(PrimaryRole::new(deps).unwrap())

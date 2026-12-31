@@ -603,7 +603,7 @@ export interface DispatchCapacity {
   /**
    * THE WHOLE MAC, as a percent of the machine (0-100): CPU busy over the last
    * interval between two readings (kernel tick counters, see
-   * `server/lib/machine-cpu.ts`), and memory in use (`1 - availableMemGB /
+   * `scripts/lib/bridge/machine-cpu.ts`), and memory in use (`1 - availableMemGB /
    * totalMemGB`). They are what a person is shown as "the Mac is X% busy"
    * (the larger of the two, `machineBusyPct` on the client); the gate never
    * reads them. `null` = not measured, never 0%. Optional because an older

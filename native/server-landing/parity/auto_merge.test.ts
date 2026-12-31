@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bundleBreakageReason } from "../../../server/lib/client-bundle";
+import { bundleBreakageReason } from "../../../scripts/lib/bundle/client-bundle";
 import { makeSerialQueue } from "../../../server/lib/serial-queue";
 import type { AutoLandBoard, AutoLandCard, AutoLandComment } from "../../../shared/land-stops";
 import { defaultRunGit, GENERATED_BASELINES, runRepoScript, type DeclaredDelivery, type GitRunResult, type LandSkipCode, type TaskMergeTarget } from "../../../server/services/task-automerge";

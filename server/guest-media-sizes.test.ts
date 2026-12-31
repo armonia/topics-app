@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
 import type { AppContext, WSData } from "./types";
-import { closeDatabase } from "./db";
+import { closeDatabase } from "../scripts/lib/db/db";
 import { createAppContext } from "./utils";
 import { frameResource, isGuestAllowedPath, isGuestSafeFrameType } from "./lib/grants";
 import { deviceP, hasGrant, putGrant } from "./lib/grants-query";

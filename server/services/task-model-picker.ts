@@ -26,7 +26,7 @@
 // - Deterministic mapping from the classifier's single-word tier to a concrete
 //   model id, so the prompt stays tiny and cheap.
 
-import { newestOfFamily, familyOf } from "../providers/claude-models";
+import { newestOfFamily, familyOf } from "../../scripts/lib/auth/claude-models";
 import { EFFORT_TIERS } from "../../shared/effort";
 import { TASK_WEIGHTS, type TaskWeight } from "../../shared/board";
 

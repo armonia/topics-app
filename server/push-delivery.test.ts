@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import webpush from "web-push";
 import { deliverPush, type DeliveryTarget, type VapidDetails } from "./push-delivery";
-import { initDatabase, closeDatabase, getDatabase } from "./db";
+import { initDatabase, closeDatabase, getDatabase } from "../scripts/lib/db/db";
 
 // The decryptor web-push itself is built on, resolved from web-push's own
 // location: it is what a receiving device does with the body.
@@ -196,7 +196,7 @@ describe("sendNotice: from the table to the wire", () => {
     tmpRoot = mkdtempSync(join(tmpdir(), "push-delivery-test-"));
     // VAPID keys land in the state dir: keep them out of the checkout.
     process.env.TOPICS_DATA_DIR = tmpRoot;
-    const migDir = join(tmpRoot, "server", "db", "migrations");
+    const migDir = join(tmpRoot, "runtime", "db", "migrations");
     mkdirSync(migDir, { recursive: true });
     const realMigDir = join(import.meta.dir, "db", "migrations");
     for (const f of readdirSync(realMigDir)) {

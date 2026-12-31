@@ -34,7 +34,7 @@ import { mayStartPayment, personOnlyBody } from "../lib/person-signature";
 import type { AppContext, RouteHandler } from "../types";
 import {
   leggiConfigStripe, statoPubblico, verificaFirmaWebhook, interpretaEvento, creaCheckout,
-} from "../lib/stripe";
+} from "../../scripts/lib/stripe";
 
 /** Posti chiesti quando il client non lo dice. Due e non uno: uno è già il
  *  piano gratuito, e un checkout che vende ciò che è gratis è una schermata di

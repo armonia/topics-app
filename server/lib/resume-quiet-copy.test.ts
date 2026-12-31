@@ -20,14 +20,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { riprendiTurniInterrotti } from "./ripresa-boot";
 import { primaryAcquired, serverResumeRefusal, whenResumeAllowed } from "./resume-gate";
-import { initPrimaryRole, releaseBootHold } from "./primary-role";
-import { QUIET_ENV } from "./quiet-mode";
+import { initPrimaryRole, releaseBootHold } from "../../scripts/lib/db/primary-role";
+import { QUIET_ENV } from "../../scripts/lib/db/quiet-mode";
 import { RESEND_COUNTS_DDL } from "../db/test-schema";
 import { RESTART_INTERRUPTED_MARKER } from "./boot-partial-sweep";
 import type { ContentBlock } from "../types";
 
 const SK = "topic:copia";
-const roleMigration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const roleMigration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const openDatabases: Database[] = [];
 
 function cutChat(): Database {

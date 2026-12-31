@@ -1,5 +1,5 @@
 /**
- * s04 «Panoramica» of ORBIT: four headline numbers and each flow's month,
+ * s04 «Panoramica» of VERDEA: four headline numbers and each flow's month,
  * computed from the flows (`orbit-model.ts`) and the call center's open queue,
  * so the numbers agree with the list of flows and with the queue.
  */

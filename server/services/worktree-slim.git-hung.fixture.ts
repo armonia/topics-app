@@ -5,7 +5,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { slimWorktree } from "./worktree-slim";
+import { slimWorktree } from "../../scripts/lib/git/worktree-slim";
 
 const root = process.argv[2]!;
 const result = await slimWorktree(root);

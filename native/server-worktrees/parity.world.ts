@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { moveToTrashDir } from "../../server/lib/trash";
+import { moveToTrashDir } from "../../scripts/lib/git/trash";
 import { startDriver } from "./driver";
 
 const bases: string[] = [];

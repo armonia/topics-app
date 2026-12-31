@@ -24,7 +24,7 @@ beforeAll(async () => {
   // first saw. Another integration file in the same `bun test` process leaves
   // one behind pointing at its own temp dir, deleted by its afterAll: without
   // this reset the spawn here lands on a dead store (ENOENT) and times out.
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "abort-send-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });
@@ -48,7 +48,7 @@ afterAll(async () => {
   // Resets the client and stops the daemon it started, which is detached.
   await stopOwnAiBridges();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* never opened */ }
   for (const [k, v] of Object.entries(savedEnv)) {
@@ -59,7 +59,7 @@ afterAll(async () => {
 
 describe("stop then send at once (whole chain, real child)", () => {
   test("the message sent right after a stop gets its own answer", async () => {
-    const { initDatabase, getDatabase } = await import("../db");
+    const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
     initDatabase(REPO_ROOT);
     const now = new Date().toISOString();
     getDatabase().prepare(

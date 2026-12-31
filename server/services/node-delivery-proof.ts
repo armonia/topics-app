@@ -32,8 +32,8 @@
  */
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import type { RunGitResult } from "../lib/run-git";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import type { RunGitResult } from "../../scripts/lib/git/run-git";
 import { discardWorktree, type DiscardDeps } from "../lib/worktree-discard";
 import { installWorktreeDeps } from "../lib/worktree-install-deps";
 import type { PreviewWorktree } from "./preview-manager";

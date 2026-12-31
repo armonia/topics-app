@@ -9,8 +9,8 @@ import type { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
 import { createTaskService, projectIdForPath } from "../services/tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
-import { mintSessionToken, SESSION_TOKEN_HEADER, sessionHeaders } from "../lib/session-token";
-import { topicsHome } from "../services/daemon-state";
+import { mintSessionToken, SESSION_TOKEN_HEADER, sessionHeaders } from "../../scripts/lib/bridge/session-token";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { resolveRequestSigner } from "../lib/request-signer";
 
 const REPO = "/repo";

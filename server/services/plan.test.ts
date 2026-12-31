@@ -106,7 +106,7 @@ describe("plan tree", () => {
 
   test("a sub-project merged (accorpa) under another keeps its own tile, headed «mother · child»", () => {
     db.run(`CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT, path TEXT, archived INTEGER NOT NULL DEFAULT 0)`);
-    db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261124110000-projects-parent-merge.sql"), "utf8"));
+    db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261124110000-projects-parent-merge.sql"), "utf8"));
     const childBoard = projectIdForPath("/w/nuvola");
     db.query(`INSERT INTO projects (id, name, path) VALUES ('mother', 'Sito Armonia', '/w/sito')`).run();
     db.query(`INSERT INTO projects (id, name, path) VALUES ('child', 'Nuvola', '/w/nuvola')`).run();

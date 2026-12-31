@@ -13,10 +13,10 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeDatabase, initDatabase } from "../db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 import type { PrimaryHoldStatus } from "../../shared/primary-hold";
 import { bootHoldRefusal, gatedRefusal, setPrimaryFence } from "./primary-fence";
-import { createPrimaryRole, fenceInternalWrites, initPrimaryRole, isThisServerPrimary, onStaleAnswer, type PrimaryRole } from "./primary-role";
+import { createPrimaryRole, fenceInternalWrites, initPrimaryRole, isThisServerPrimary, onStaleAnswer, type PrimaryRole } from "../../scripts/lib/db/primary-role";
 import { readRetired } from "./primary-switch";
 import { nodeForUrl, wireReplacedPrimary } from "./primary-replaced";
 import {
@@ -26,7 +26,7 @@ import {
 import { createNodeClient } from "../services/node-client";
 import { handlePrimaryHold } from "../routes/primary-hold";
 
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const PC = { id: "m-pc", name: "pc", baseUrl: "https://pc.example.test:3333" };
 const LINUX = { id: "m-linux", name: "linux", baseUrl: "https://linux.example.test:3333" };
 

@@ -19,7 +19,7 @@
 
 import { writeFileSync, rmSync } from "fs";
 import { join } from "path";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 
 export const RELOAD_DEFERRED_FILE = "reload-deferred";
 
