@@ -3,11 +3,12 @@
  * overviews draw) and the title, which gets the whole width. Under it, small and
  * only when there is something to say: the project where nothing around the card
  * names it, the channel it came from, the agent that follows it, a question
- * open. Priority is a mark, not a word. Everything else is one stop closer.
+ * open. Priority is a flag, full when urgent: an arrow in this board only ever
+ * folds. Everything else is one stop closer.
  */
 import '../../lib/i18n-card-words';
 import type { ReactNode } from 'react';
-import { ChevronsUp, ChevronUp } from 'lucide-react';
+import { Flag } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
@@ -33,7 +34,6 @@ export function CardTitleRow({ task, project, projectPath, owner, channel, quest
 }) {
   const tr = useT();
   const Mark = channel ? CHANNEL_MARKS[CHANNEL_NAME[channel.kind]] : undefined;
-  const Priority = task.priority >= 4 ? ChevronsUp : ChevronUp;
   const priority = tr('board.card.priorityTitle', { label: priorityLabel(tr, task.priority) ?? task.priority });
   return (
     <span data-testid="card-title-row" className="flex min-w-0 gap-2 coarse:py-1.5">
@@ -41,7 +41,7 @@ export function CardTitleRow({ task, project, projectPath, owner, channel, quest
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1">
           <span data-testid="card-title-text" className="min-w-0 flex-1 truncate text-prose leading-5">{task.text}</span>
-          {task.priority >= 3 && <span role="img" aria-label={priority} title={priority} className={`shrink-0 ${task.priority >= 4 ? 'text-app-text' : 'text-app-text-secondary'}`}><Priority className="h-3.5 w-3.5" aria-hidden /></span>}
+          {task.priority >= 3 && <span role="img" aria-label={priority} title={priority} className={`shrink-0 ${task.priority >= 4 ? 'text-app-text' : 'text-app-text-secondary'}`}><Flag className={`h-3 w-3 ${task.priority >= 4 ? 'fill-current' : ''}`} aria-hidden /></span>}
         </span>
         {(project !== null || !!Mark || owner || questions) && (
           <span data-testid="card-title-facts" className="flex h-4 min-w-0 items-center gap-1.5 text-mini text-app-text-secondary">
