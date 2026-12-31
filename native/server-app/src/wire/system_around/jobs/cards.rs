@@ -159,7 +159,7 @@ fn is_tooling_dir(path: &str) -> bool {
 
 /// `listSelectableProjectDirs`: the folders a board can be opened on.
 pub(super) fn project_dirs(app: &App) -> Vec<String> {
-    let workspace = app.ctx.data_dir.join("workspace");
+    let workspace = crate::wire::capacity::peaks::app_data_dir(app).join("workspace");
     let home = app.ctx.home.clone();
     let column = |sql: &str| -> Vec<String> {
         let rows = app.ctx.db.read_blocking(|db| db.prepare(sql)?.query_map([], |r| r.get::<_, Option<String>>(0))?.collect::<Result<Vec<_>, _>>());
