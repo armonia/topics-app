@@ -18,7 +18,7 @@ export function RowTitle({ children, className }: { children: ReactNode; classNa
 }
 
 /** The sign itself, alone where the name is a button of its own (a project, a folder). */
-export function RowSign({ state, count, label, waits, onPress, testId, fell, atWork = 0, open }: {
+export function RowSign({ state, count, label, waits, onPress, testId, fell, atWork = 0, open, inside }: {
   state: RowState;
   /** How many rows a folded one speaks for. */
   count?: number;
@@ -33,10 +33,21 @@ export function RowSign({ state, count, label, waits, onPress, testId, fell, atW
   atWork?: number;
   /** Its rows are in sight and say it themselves: the mark is quieter. */
   open?: boolean;
+  /** The rows under a parent with something for the person: said by its number whatever its own state, which keeps the colour of the row. */
+  inside?: { n: number; state: RowState; words: string };
 }) {
   const tr = useT();
   if (fell && state === 'error') {
     return <span className="state-sign" role="img" aria-label={label} title={label} data-testid="row-state" data-state="error" data-shape=""><TriangleAlert size={12} aria-hidden="true" /></span>;
+  }
+  if (inside && inside.n > 0 && !fillsRow(state)) {
+    const busy = state === 'working' ? Math.max(1, atWork) : atWork;
+    return (
+      <>
+        <StateSign state={inside.state} count={inside.n} label={inside.words} onPress={onPress} testId="row-inside" />
+        {busy > 0 && <span className="sign-after"><StateSign state="working" count={busy} figure quiet label={label ?? (busy > 1 ? tr('folders.working', { n: busy }) : undefined)} waits={waits} testId={testId} /></span>}
+      </>
+    );
   }
   if (state === 'working') return <StateSign state={state} count={atWork} figure label={label} waits={waits} testId={testId} />;
   const work = atWork > 0 && <StateSign state="working" count={atWork} figure quiet onFill={state !== 'still' && !open} label={tr('folders.working', { n: atWork })} testId="row-working" />;
