@@ -466,6 +466,7 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
       run(wrap, [{ ...frameOf(form.laid, from, b.radius, b.clip), opacity: seen[0] }, { ...frameOf(form.laid, to, a.radius, a.clip), opacity: seen[1] }]);
       if (other.kind === 'slot') continue;
       // The smaller form on top: the square's colour over the whole copy, a row as itself in the corner.
+      // Its change is short: while it lasts the same title is read twice, in two places.
       const square = other.kind === 'square';
       const cover = square ? document.createElement('span') : other.copy ?? copyOf(other.el);
       if (square) cover.className = other.look;
@@ -477,7 +478,7 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
       item.cover = cover;
       run(cover, form === a
         ? [{ opacity: b.cover ?? 1 }, { opacity: 0, offset: 0.4 }, { opacity: 0 }]
-        : [{ opacity: b.cover ?? 0 }, { opacity: b.cover ?? 0, offset: 0.55 }, { opacity: 1, offset: 0.9 }, { opacity: 1 }]);
+        : [{ opacity: b.cover ?? 0 }, { opacity: b.cover ?? 0, offset: 0.62 }, { opacity: 1, offset: 0.78 }, { opacity: 1 }]);
     }
     // What was in view and is nowhere now leaves by fading where it stands.
     for (const [key, b] of before) {
