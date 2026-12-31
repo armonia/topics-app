@@ -10,6 +10,7 @@ import { DANGER_TEXT } from '../../../lib/popoverStyles';
 import { groupLiveTerminals, liveTerminalDetail, liveTerminalLabel, type LiveTerminal } from '../../../lib/liveTerminals';
 import { PressArea } from '../../../ui/primitives/Bare';
 import { Button } from '../../../ui/primitives/Button';
+import { TextField } from '../../../ui/primitives/Field';
 import { FoldArrow } from '../../../ui/primitives/FoldArrow';
 import { SettingGroup } from '../../../ui/settings/SettingList';
 import { NotRead, PartialRead } from '../../Shared/NotRead';
@@ -101,14 +102,10 @@ function Screen({ id, seen }: { id: string; seen: boolean }) {
         className="flex items-center gap-2"
         onSubmit={(e) => { e.preventDefault(); if (!sending) void send(text); }}
       >
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={tr('liveTerminals.inputPlaceholder')}
-          aria-label={tr('liveTerminals.inputPlaceholder')}
-          className="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-2.5 py-1 font-mono text-compact text-app-text coarse:min-h-11"
-          disabled={gone}
-          data-testid="live-terminals-input"
+        <TextField
+          mono verbatim value={text} onChange={setText} disabled={gone} testId="live-terminals-input"
+          placeholder={tr('liveTerminals.inputPlaceholder')} ariaLabel={tr('liveTerminals.inputPlaceholder')}
+          className="min-w-0 flex-1 coarse:[&_input]:h-11"
         />
         {/* With an empty field it sends a bare Enter: confirms a prompt, wakes a shell. */}
         <Button variant="outline" size="compact" className="coarse:h-11" testId="live-terminals-enter" label={tr('liveTerminals.enter')} onClick={sending || gone ? false : () => { void send(text); }}>

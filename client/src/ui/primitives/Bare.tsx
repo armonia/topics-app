@@ -6,6 +6,17 @@ export function PressArea(props: Omit<ComponentPropsWithRef<'button'>, 'type'>) 
   return <button type="button" {...props} />;
 }
 
+/** The system's file picker behind a label that is drawn by the caller. */
+export function FileInput({ onFile, accept, disabled, testId }: { onFile: (file: File) => void; accept?: string; disabled?: boolean; testId?: string }) {
+  return (
+    <input
+      type="file" className="sr-only" accept={accept} disabled={disabled} data-testid={testId}
+      // Emptied, or picking the same file again would say nothing.
+      onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onFile(file); }}
+    />
+  );
+}
+
 /** The field of a search that drives a list (a combobox): its frame is the caller's, the browser's own cross is not drawn. */
 export function SearchInput({ className, ...rest }: Omit<ComponentPropsWithRef<'input'>, 'type'>) {
   return (

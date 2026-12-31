@@ -30,7 +30,7 @@ export function PairMachine({ onClose }: { onClose: () => void }) {
       {pair.phase === 'code' && pair.pairing && (
         <div data-testid="node-pair-code" className="flex flex-col items-start gap-2">
           <p>{t('settings.machines.pair.codeIntro')}</p>
-          <p className="font-mono text-headline tracking-[0.3em]">{pair.pairing.code}</p>
+          <p className="font-mono text-headline tracking-widest">{pair.pairing.code}</p>
           <p className="text-app-text-secondary">{t('settings.machines.pair.codeWait')}</p>
           <Button variant="outline" className={TOUCH} onClick={pair.restart}>{t('settings.machines.pair.cancel')}</Button>
         </div>

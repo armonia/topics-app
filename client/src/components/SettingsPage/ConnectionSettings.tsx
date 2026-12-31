@@ -105,7 +105,7 @@ export function ConnectionSettings() {
   return (
     <div className="@container flex min-w-0 flex-col gap-7">
       <div className="min-w-0">
-        <div className="min-w-0 rounded-lg border border-app-border bg-surface @2xl:grid @2xl:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="min-w-0 rounded-lg border border-app-border bg-surface @2xl:grid @2xl:grid-cols-[--spacing(64)_minmax(0,1fr)]">
           <div data-testid="connections-list-pane" className={`min-w-0 p-1.5 @2xl:border-r @2xl:border-app-border ${open ? 'hidden @2xl:block' : ''}`}>
             <SettingSpot id="mcpServers">
               <div className="flex items-center justify-between gap-2 pl-2.5">

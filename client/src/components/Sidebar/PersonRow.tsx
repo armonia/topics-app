@@ -9,6 +9,7 @@ import { mostraSezione as accountsExist } from '@/components/Settings/accountSta
 import { useAccountLink } from '@/hooks/useAccountLink';
 import type { IdentityMenuData } from '@/hooks/useIdentityMenuData';
 import { useT } from '@/hooks/useT';
+import { PressArea } from '../../ui/primitives/Bare';
 import { openSettingsPlace } from '../SettingsPage/settingsNav';
 import { SEGNALE_ATTESA } from './chromeSignals';
 
@@ -19,8 +20,7 @@ export function PersonRow({ data, onClose }: { data: IdentityMenuData; onClose: 
   const waiting = data.friends.incoming.length;
   const linked = !!account?.linked;
   return (
-    <button
-      type="button"
+    <PressArea
       onClick={() => { onClose(); openSettingsPlace('people', waiting > 0 ? 'friends' : null); }}
       data-testid="account-identity"
       // The row the user menu opens on when a command asks for it: once it has
@@ -52,6 +52,6 @@ export function PersonRow({ data, onClose }: { data: IdentityMenuData; onClose: 
           {tr('statusBar.friends.pendingCount', { n: waiting })}
         </span>
       )}
-    </button>
+    </PressArea>
   );
 }

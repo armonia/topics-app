@@ -12,7 +12,7 @@ import { playNoticeSound, previewSamples, stopPreviewedSound } from '../../lib/n
 import { noticeSoundSamples } from '../../lib/notify/noticeSoundSynth';
 import { readOwnSound, type OwnSoundProblem } from '../../lib/notify/ownSound';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
-import { PressArea } from '../../ui/primitives/Bare';
+import { FileInput, PressArea } from '../../ui/primitives/Bare';
 import { RadioMark } from '../../ui/settings/Appearance';
 import { SettingGroup } from '../../ui/settings/SettingList';
 import { walkRadios } from '../../ui/settings/walkRadios';
@@ -146,8 +146,7 @@ function OwnFile({ replaces, disabled, onFile }: {
 }) {
   const tr = useT();
   const [problem, setProblem] = useState<OwnSoundProblem | null>(null);
-  const read = async (file: File | undefined) => {
-    if (!file) return;
+  const read = async (file: File) => {
     setProblem(null);
     const result = await readOwnSound(file);
     if ('problem' in result) setProblem(result.problem);
@@ -155,11 +154,7 @@ function OwnFile({ replaces, disabled, onFile }: {
   };
   return (
     <label className={clsx('flex min-w-0 flex-col gap-2 rounded-lg bg-app-inset p-2.5 focus-within:focus-mark hover:bg-app-hover', disabled ? 'opacity-50' : 'cursor-pointer')}>
-      <input
-        type="file" accept="audio/*" className="sr-only" disabled={disabled} data-testid="notice-own-file"
-        // Emptied, or picking the same file again would say nothing.
-        onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; void read(file); }}
-      />
+      <FileInput accept="audio/*" disabled={disabled} testId="notice-own-file" onFile={(file) => void read(file)} />
       <span className={PICTURE}><Upload size={18} aria-hidden="true" /></span>
       <span className="min-w-0">
         <span className="block text-prose font-medium leading-4.5 text-app-text">{tr(replaces ? 'settingsPage.ownSound.replace' : 'settingsPage.ownSound.pick')}</span>

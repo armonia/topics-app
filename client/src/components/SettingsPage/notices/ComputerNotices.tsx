@@ -8,9 +8,10 @@ import { notificationPermissionAction } from '../../../lib/notificationPermissio
 import { focusGateState, FULL_DISK_ACCESS_URL, type FocusGateState } from '../../../lib/shell/focus';
 import { openExternalOnce } from '../../../lib/openExternal';
 import { useT } from '../../../hooks/useT';
+import { PressArea } from '../../../ui/primitives/Bare';
+import { Button } from '../../../ui/primitives/Button';
 
 const NOTE = 'flex items-start gap-2 px-3.5 py-2.5 text-compact leading-snug';
-const ACTION = 'mt-1.5 rounded-lg bg-primary px-2.5 py-1 text-compact font-medium text-on-primary hover:bg-primary-hover disabled:opacity-50 coarse:min-h-11 coarse:px-3';
 
 /**
  * The true state of the native banner chain, and the one action it allows.
@@ -65,13 +66,7 @@ export function NativeBannerStatus() {
           <div className="mt-0.5 break-all font-mono text-mini text-app-text-secondary">{status.logPath}</div>
         )}
         {action.kind !== 'none' && (
-          <button
-            type="button"
-            disabled={busy}
-            data-testid="notif-permission-action"
-            onClick={() => { void act(); }}
-            className={ACTION}
-          >{tr(action.labelKey)}</button>
+          <Button variant="primary" className="mt-1.5 coarse:h-11" testId="notif-permission-action" onClick={busy ? false : () => { void act(); }}>{tr(action.labelKey)}</Button>
         )}
       </div>
     </div>
@@ -104,11 +99,7 @@ export function FocusGateStatus() {
       <Moon size={12} className="mt-px shrink-0" />
       <div className="min-w-0">
         {tr('notif.focus.blurb')}{' '}
-        <button
-          type="button"
-          onClick={() => openExternalOnce(FULL_DISK_ACCESS_URL)}
-          className="underline underline-offset-2 hover:text-app-text"
-        >{tr('notif.focus.grant')}</button>
+        <PressArea onClick={() => openExternalOnce(FULL_DISK_ACCESS_URL)} className="underline underline-offset-2 hover:text-app-text coarse:min-h-11">{tr('notif.focus.grant')}</PressArea>
         {tr('notif.focus.thenRestart')}
       </div>
     </div>
