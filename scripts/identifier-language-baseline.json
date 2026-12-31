@@ -714,10 +714,8 @@
     ],
     "client/src/components/Sidebar/orgPresence.test.ts": [
       "ADESSO",
-      "accesa",
       "membri",
       "righe",
-      "spenta",
       "tanto"
     ],
     "client/src/components/Sidebar/orgPresence.ts": [
@@ -726,8 +724,6 @@
       "RigaRubrica",
       "facceOnline",
       "gentePresenza",
-      "gia",
-      "gruppo",
       "presentiOra"
     ],
     "client/src/components/Sidebar/pinnedLayout.test.ts": [
@@ -6402,8 +6398,7 @@
       "origine",
       "pannello",
       "parola",
-      "testi",
-      "voci"
+      "testi"
     ],
     "tests/e2e/settings-mobile.spec.ts": [
       "lista"
