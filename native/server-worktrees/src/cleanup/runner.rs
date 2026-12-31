@@ -31,6 +31,8 @@ use crate::branches::{branch_status_from_repo, BranchStatus, MergedBranchReader}
 use crate::lifecycle::{plan_over_cap, CapRow};
 use crate::ports::*;
 
+mod disk_cap;
+
 pub const GC_INTERVAL: Duration = Duration::from_secs(30 * 60);
 /// The dispatch settles before the first pass judges who is alive.
 pub const GC_BOOT_DELAY: Duration = Duration::from_secs(120);
@@ -176,18 +178,6 @@ impl GcRunner {
     /// One pass; `None` when it failed. A pass already running is shared.
     pub fn run_worktree_gc(&self) -> Option<GcRunSummary> {
         self.pass.run(|| self.sweep_once().map_err(|error| self.host.warn(&format!("[worktree-gc] sweep failed: {error}"))).ok()).flatten()
-    }
-
-    /// Frees what is over the cap, of one project or of all. Answers how many went.
-    pub fn enforce_cap(&self, project_id: Option<&str>) -> usize {
-        if self.host.settings().list_only {
-            return 0;
-        }
-        let pass = || self.cap_pass(project_id).unwrap_or_else(|error| {
-            self.host.warn(&format!("[worktree-gc] cap pass failed: {error}"));
-            0
-        });
-        self.cap.run(pass).unwrap_or(0)
     }
 
     /// What a pass would do, folder by folder; nothing is written.
