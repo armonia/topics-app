@@ -35,7 +35,7 @@ const N = 400;
 const LATE_MS = 3500;
 
 beforeAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   // A SHORT root, not `tmpdir()`: under the unit runner that is a long per-file scratch
   // path, and the bridge socket in it breaks the 104-character unix socket limit, so the
@@ -67,7 +67,7 @@ done
 
 afterAll(async () => {
   try { const { getProvider } = await import("../../server/providers"); (getProvider("claude-code") as { stop?: () => void } | undefined)?.stop?.(); } catch { /* already gone */ }
-  const { __resetAiBridgeClientForTests } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   const pidFile = join(tempDir, "ai-bridge.pid");
   try { if (existsSync(pidFile)) process.kill(Number(readFileSync(pidFile, "utf8").trim()), "SIGTERM"); } catch { /* already gone */ }
@@ -92,8 +92,8 @@ describe("a re-adoption's scan past the route's silence budget", () => {
     setupTestDataDir(dataRoot);
     const { createTopicsRouter } = await import("../../server/routes/topics");
     const { registerProvider, removeProvider } = await import("../../server/providers");
-    const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../server/lib/ai-bridge-client");
-const { BridgeAckStalled } = await import("../../server/lib/ai-bridge-errors");
+    const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
+const { BridgeAckStalled } = await import("../../scripts/lib/bridge/ai-bridge-errors");
     const ctx = await createTestAppContext();
     const frames: Array<{ type?: string; stopCause?: string }> = [];
     (ctx as { broadcastToAll: (m: unknown) => void }).broadcastToAll = (m) => frames.push(m as { type?: string });

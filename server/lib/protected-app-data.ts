@@ -1,6 +1,6 @@
 import { basename, join, resolve, sep } from "node:path";
 import { homeDir } from "./broad-cwd";
-import { isInsideDir } from "./path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { TOPICS_SECRET_FOLDER } from "./topics-secret-path";
 
 /**

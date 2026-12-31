@@ -179,7 +179,7 @@ describe("a row saved before the job left running became `working`", () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const db = new Database(":memory:");
-    db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261003214001-subject-attention.sql"), "utf8"));
+    db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261003214001-subject-attention.sql"), "utf8"));
     db.run(
       "INSERT INTO subject_attention (subject, state, since, background, updated_at) VALUES (?, ?, ?, ?, ?)",
       ["topic:old", "background", "2026-10-03T21:40:00.000Z", JSON.stringify({ b1: { kind: "bash", label: "sleep 40", startedAt: "2026-10-03T21:39:00.000Z" } }), "2026-10-03T21:40:00.000Z"],

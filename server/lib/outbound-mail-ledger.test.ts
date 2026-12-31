@@ -26,7 +26,7 @@ import { pickChatMailRow, answerMailFromChat, answerPendingMailFromThread, creat
 const root = realpathSync(mkdtempSync(join(tmpdir(), "mail-once-")));
 const LOG = join(root, "starts.log");
 const STAGING = join(root, "staging");
-const MIGRATIONS = join(import.meta.dir, "../db/migrations");
+const MIGRATIONS = join(import.meta.dir, "../../runtime/db/migrations");
 const SESSION = "topic:abcd1234";
 const CARD = { id: "task-1", project_id: "project-1", assigned_topic_id: "topic-abcd1234" };
 

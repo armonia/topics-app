@@ -15,6 +15,9 @@ flate2 = "1"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
 hyper = { version = "1", features = ["http1", "server", "client"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+# The address of the engine of accounts, the one the native engine uses.
+topics-server-native-agent = { path = "../native/server-native-agent" }
 hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", "http1", "server", "service"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = { version = "1", features = ["std"] }

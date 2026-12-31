@@ -28,7 +28,7 @@ import { gitEnv } from "../setup/bun-test-preload";
 
 /* DATA_DIR E' AMBIENTE CONDIVISO, e questo file lo scrive.
  *
- * `server/db.ts:17` risolve la cartella dati come `process.env.DATA_DIR ||
+ * `scripts/lib/db/db.ts:17` risolve la cartella dati come `process.env.DATA_DIR ||
  * join(dataRoot, "data")`: l'ambiente vince sull'argomento esplicito. Bun
  * carica piu' file di test nello STESSO processo, quindi una scrittura non
  * restituita decide dove finisce il database di tutti i file caricati dopo.
@@ -103,7 +103,7 @@ describe("Phase A · Project + Worktree domain", () => {
       expect(tableInfo("projects").map(c => c.name)).toContain("slug");
       expect(tableInfo("worktrees").map(c => c.name)).toContain("abs_path");
       expect(tableInfo("topics").map(c => c.name)).toContain("worktree_id");
-      const { closeDatabase } = await import("../../server/db");
+      const { closeDatabase } = await import("../../scripts/lib/db/db");
       closeDatabase();
     });
   });
@@ -122,7 +122,7 @@ describe("Phase A · Project + Worktree domain", () => {
       expect(ctx.projectStore.getBySlug("foo-proj")?.id).toBe(project.id);
       expect(ctx.projectStore.getByPath(TEST_REPO)?.id).toBe(project.id);
       expect(ctx.projectStore.list().length).toBeGreaterThan(0);
-      const { closeDatabase } = await import("../../server/db");
+      const { closeDatabase } = await import("../../scripts/lib/db/db");
       closeDatabase();
     });
 
@@ -134,7 +134,7 @@ describe("Phase A · Project + Worktree domain", () => {
       expect(() =>
         ctx.projectStore.create({ name: "Bar2", slug: "dup-slug", path: TEST_REPO }),
       ).toThrow(SlugConflictError);
-      const { closeDatabase } = await import("../../server/db");
+      const { closeDatabase } = await import("../../scripts/lib/db/db");
       closeDatabase();
     });
 
@@ -148,7 +148,7 @@ describe("Phase A · Project + Worktree domain", () => {
       expect(archived?.archived).toBe(true);
       const restored = ctx.projectStore.restore(project.id);
       expect(restored?.archived).toBe(false);
-      const { closeDatabase } = await import("../../server/db");
+      const { closeDatabase } = await import("../../scripts/lib/db/db");
       closeDatabase();
     });
   });
@@ -184,7 +184,7 @@ describe("Phase A · Project + Worktree domain", () => {
       expect(fs.existsSync(ready.absPath)).toBe(false);
       expect(ctx.worktreeStore.get(ready.id)).toBeNull();
 
-      const { closeDatabase } = await import("../../server/db");
+      const { closeDatabase } = await import("../../scripts/lib/db/db");
       closeDatabase();
     });
 
@@ -207,7 +207,7 @@ describe("Phase A · Project + Worktree domain", () => {
         ctx.worktreeManager.create({ projectId: nested.id, mode: "branch", baseRef: "main" }),
       ).rejects.toThrow(WorktreeRefusalError);
 
-      const { closeDatabase } = await import("../../server/db");
+      const { closeDatabase } = await import("../../scripts/lib/db/db");
       closeDatabase();
     });
   });
@@ -256,7 +256,7 @@ describe("Phase A · Project + Worktree domain", () => {
         .get(topicId) as { worktree_id: string | null };
       expect(after.worktree_id).toBeNull();
 
-      const { closeDatabase } = await import("../../server/db");
+      const { closeDatabase } = await import("../../scripts/lib/db/db");
       closeDatabase();
     });
 
@@ -285,7 +285,7 @@ describe("Phase A · Project + Worktree domain", () => {
       expect(ctx.resolveTopicCwd(unboundTopic)).toBe(TEST_REPO);
       expect(ctx.resolveTopicCwd(null)).toBeNull();
 
-      const { closeDatabase } = await import("../../server/db");
+      const { closeDatabase } = await import("../../scripts/lib/db/db");
       closeDatabase();
     });
   });
@@ -321,7 +321,7 @@ describe("Phase A · Project + Worktree domain", () => {
       expect(bad?.status).toBe(400);
 
       expect(captured.find(c => c.type === "project:new")).toBeDefined();
-      const { closeDatabase } = await import("../../server/db");
+      const { closeDatabase } = await import("../../scripts/lib/db/db");
       closeDatabase();
     });
 
@@ -386,7 +386,7 @@ describe("Phase A · Project + Worktree domain", () => {
         // contract (400 vs 202); the materialise path is covered elsewhere.
       }
 
-      const { closeDatabase } = await import("../../server/db");
+      const { closeDatabase } = await import("../../scripts/lib/db/db");
       closeDatabase();
     });
   });

@@ -1,5 +1,5 @@
 /**
- * The addresses of the ORBIT edition that moved (8/11: the old day page folded into the
+ * The addresses of the VERDEA edition that moved (8/11: the old day page folded into the
  * list of cards, contracts and data under the knowledge section, the groups of
  * the list became flows, the settings of the person went to the preferences):
  * each old address lands on the place that took its content, once, without a

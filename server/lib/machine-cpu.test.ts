@@ -4,7 +4,7 @@
  * @covers KANBAN-07
  */
 import { describe, expect, test } from "bun:test";
-import { busyPctBetween, createMachineCpuSampler, sumTicks } from "./machine-cpu";
+import { busyPctBetween, createMachineCpuSampler, sumTicks } from "../../scripts/lib/bridge/machine-cpu";
 import { computeDispatchCapacity, machinePercents } from "../services/dispatch-capacity";
 
 const core = (busy: number, idle: number) => ({ times: { user: busy, nice: 0, sys: 0, irq: 0, idle } });

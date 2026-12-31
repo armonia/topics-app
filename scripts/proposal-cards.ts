@@ -3,12 +3,12 @@
  * Opens one board card per line of a section of a proposals file (nightly
  * reflection follow-up):
  *   bun scripts/proposal-cards.ts <file> --section "Findings" --board <boardId> [--prefix p] [--dry-run]
- * Line shape and idempotency: see server/lib/proposal-cards.ts. Talks to the
+ * Line shape and idempotency: see scripts/lib/proposal-cards.ts. Talks to the
  * local server with its own token.
  */
 import { readFileSync } from "node:fs";
-import { parseProposalSection } from "../server/lib/proposal-cards";
-import { readState } from "../server/services/daemon-state";
+import { parseProposalSection } from "./lib/proposal-cards";
+import { readState } from "./lib/state/daemon-state";
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {

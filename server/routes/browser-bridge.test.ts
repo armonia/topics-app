@@ -402,8 +402,8 @@ describe("open-pane — one browser per chat, whatever the agent calls its tabs"
     const h = harness();
     h.addTopic("t1");
 
-    const a = await h.post("/api/topics/t1/browser/open-pane", { url: "https://a.test/", name: "Nautilus" });
-    const b = await h.post("/api/topics/t1/browser/open-pane", { url: "https://b.test/", name: "El Cid" });
+    const a = await h.post("/api/topics/t1/browser/open-pane", { url: "https://a.test/", name: "Faro Finto" });
+    const b = await h.post("/api/topics/t1/browser/open-pane", { url: "https://b.test/", name: "Segnaposto" });
 
     expect(((await a!.json()) as { contextId: string }).contextId).toBe("t1");
     expect(((await b!.json()) as { contextId: string }).contextId).toBe("t1");

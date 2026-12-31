@@ -16,12 +16,12 @@ import { buildFolderRows, withoutFiled } from "../../client/src/lib/sidebarFolde
 import { emptyProject } from "../../client/src/lib/sidebarProjectFamilies";
 import { paneReducer } from "../../client/src/state/pane/reducers/panes";
 import { blankPaneState, overTheWire } from "../../client/src/state/pane/testSupport";
-import { runMigrations } from "../../server/db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import { loadFolderTree } from "../../server/services/sidebar-folders";
-import { restoreSidebarFolders } from "../../server/services/sidebar-folder-restore";
-import { projectPaneId } from "../../server/lib/canonical-pane-state";
+import { restoreSidebarFolders } from "../../scripts/lib/sidebar-folder-restore";
+import { projectPaneId } from "../../scripts/lib/db/canonical-pane-state";
 
-const MIGRATIONS = join(import.meta.dir, "../../server/db/migrations");
+const MIGRATIONS = join(import.meta.dir, "../../runtime/db/migrations");
 const FOLDERS = readdirSync(MIGRATIONS).find((f) => f.endsWith("-sidebar-folders.sql"))!;
 const root = mkdtempSync(join(tmpdir(), "folders-conversion-"));
 let db: Database;
@@ -47,7 +47,7 @@ const paneSnapshot = () => ({
 const stored = (key: string) => JSON.parse((db.query("SELECT value FROM ui_state WHERE key = ?").get(key) as { value: string }).value);
 
 beforeAll(() => {
-  const into = join(root, "base/server/db/migrations");
+  const into = join(root, "base/runtime/db/migrations");
   mkdirSync(into, { recursive: true });
   const copy = (keepFile: (f: string) => boolean) => {
     for (const f of readdirSync(MIGRATIONS)) if (f.endsWith(".sql") && keepFile(f)) copyFileSync(join(MIGRATIONS, f), join(into, f));

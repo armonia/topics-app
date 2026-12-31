@@ -24,9 +24,9 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnCapped } from "./ci-evidence";
-import { writeFileAtomic } from "../lib/atomic-write";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 import { readJsonStateFile } from "../lib/state-file";
-import { resolveStateDir } from "../lib/data-dir";
+import { resolveStateDir } from "../../scripts/lib/state/data-dir";
 
 export type QueueMode = "on" | "off" | "unknown";
 export type QueueQuery = (cwd: string, repo: string) => Promise<boolean | null>;

@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { closeDatabase, getDatabase, initDatabase } from '../db';
+import { closeDatabase, getDatabase, initDatabase } from '../../scripts/lib/db/db';
 import { _resetCodexBinCache } from '../lib/codex-bin';
 import { clearActionFor } from '../routes/clearPolicy';
 import { CodexProvider } from './codex';

@@ -5,7 +5,7 @@ import { createStatusRouter, _setPtyBridgeHealthSocketForTest } from "./status";
 import { setRustFrontState } from "../lib/rust-front";
 import { HEALTH_SUBSYSTEMS } from "../../shared/system-health";
 import type { AppContext } from "../types";
-import { setKeychainRunnerForTests, type KeychainRunResult } from "../providers/native/auth";
+import { setKeychainRunnerForTests, type KeychainRunResult } from "../../scripts/lib/auth/auth";
 import { nativeFileTreeSnapshot, setNativeFileTreeTestOverrides } from "../lib/native-file-tree";
 
 function makeRouter(settings?: string) {

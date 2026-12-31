@@ -7,7 +7,7 @@
  * closes a node to new cards on this figure (`effectiveSlots`), and every card
  * it sends opens a worktree on THAT volume.
  */
-import { fullestWorktreeVolume, type StatFs } from "./worktree-disk";
+import { fullestWorktreeVolume, type StatFs } from "../../scripts/lib/git/worktree-disk";
 import { statfsSync } from "node:fs";
 
 export interface NodeVersionReport {

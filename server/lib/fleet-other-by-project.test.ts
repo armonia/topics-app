@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { fleetSlotBudget } from "../services/dispatch-capacity";
-import { projectForCwd, summarizeFleet, type PsRow } from "./fleet-summary";
+import { projectForCwd, summarizeFleet, type PsRow } from "../../scripts/lib/usage/fleet-summary";
 
 const row = (pid: number, ppid: number, cpu: number, mb: number, command: string): PsRow =>
   ({ pid, ppid, rssKB: mb * 1024, cpu, cpuSeconds: 0, command });

@@ -25,7 +25,7 @@ afterEach(() => {
 describe("daemon-state — lock lifecycle (DAEMON-01)", () => {
 
   test("acquireLock writes lock + state file with correct shape on a fresh start", async () => {
-    const { acquireLock, writeState } = await import("../../server/services/daemon-state");
+    const { acquireLock, writeState } = await import("../../scripts/lib/state/daemon-state");
     acquireLock();
     const state = writeState(3333);
 
@@ -43,7 +43,7 @@ describe("daemon-state — lock lifecycle (DAEMON-01)", () => {
   });
 
   test("state and lock files are mode 0600 (token is sensitive)", async () => {
-    const { acquireLock, writeState } = await import("../../server/services/daemon-state");
+    const { acquireLock, writeState } = await import("../../scripts/lib/state/daemon-state");
     acquireLock();
     writeState(3333);
     // Mask off file-type bits; only check the permission bits.
@@ -52,7 +52,7 @@ describe("daemon-state — lock lifecycle (DAEMON-01)", () => {
   });
 
   test("rejects a second acquire while a live lock is held (LiveLockError)", async () => {
-    const { acquireLock, LiveLockError } = await import("../../server/services/daemon-state");
+    const { acquireLock, LiveLockError } = await import("../../scripts/lib/state/daemon-state");
     // First lock is by the test process itself (pid alive).
     acquireLock();
     // A "second" attempt would normally come from another process. We
@@ -82,7 +82,7 @@ describe("daemon-state — lock lifecycle (DAEMON-01)", () => {
   });
 
   test("recovers a stale lock (dead pid → ESRCH) and overwrites", async () => {
-    const { acquireLock } = await import("../../server/services/daemon-state");
+    const { acquireLock } = await import("../../scripts/lib/state/daemon-state");
     fs.mkdirSync(TEST_HOME, { recursive: true });
     // 999_999 is virtually guaranteed to be unused on macOS.
     fs.writeFileSync(
@@ -95,7 +95,7 @@ describe("daemon-state — lock lifecycle (DAEMON-01)", () => {
   });
 
   test("recovers a stale lock whose pid is alive but predates the last boot (reboot pid-reuse)", async () => {
-    const { acquireLock } = await import("../../server/services/daemon-state");
+    const { acquireLock } = await import("../../scripts/lib/state/daemon-state");
     fs.mkdirSync(TEST_HOME, { recursive: true });
     // pid 1 (launchd/init) is always alive, but a lock "acquired" in 2020
     // necessarily predates this boot — i.e. the recorded pid was recycled by
@@ -110,7 +110,7 @@ describe("daemon-state — lock lifecycle (DAEMON-01)", () => {
   });
 
   test("releaseLock removes both files; idempotent when files are missing", async () => {
-    const { acquireLock, writeState, releaseLock } = await import("../../server/services/daemon-state");
+    const { acquireLock, writeState, releaseLock } = await import("../../scripts/lib/state/daemon-state");
     acquireLock();
     writeState(3333);
     expect(fs.existsSync(join(TEST_HOME, "daemon-process.lock"))).toBe(true);
@@ -123,7 +123,7 @@ describe("daemon-state — lock lifecycle (DAEMON-01)", () => {
   });
 
   test("readState returns null on missing or corrupt files", async () => {
-    const { readState } = await import("../../server/services/daemon-state");
+    const { readState } = await import("../../scripts/lib/state/daemon-state");
     expect(readState()).toBeNull();
     fs.mkdirSync(TEST_HOME, { recursive: true });
     fs.writeFileSync(join(TEST_HOME, "daemon-state.json"), "not json");
@@ -136,7 +136,7 @@ describe("daemon-state — lock lifecycle (DAEMON-01)", () => {
   });
 
   test("atomic write: tmp file gone after rename", async () => {
-    const { acquireLock, writeState } = await import("../../server/services/daemon-state");
+    const { acquireLock, writeState } = await import("../../scripts/lib/state/daemon-state");
     acquireLock();
     writeState(3333);
     // The temp is `<file>.tmp.<pid>.<epochMs>.<seq>` (lib/atomic-write.ts):
@@ -146,7 +146,7 @@ describe("daemon-state — lock lifecycle (DAEMON-01)", () => {
   });
 
   test("uptimeMsSince computes a non-negative duration", async () => {
-    const { uptimeMsSince } = await import("../../server/services/daemon-state");
+    const { uptimeMsSince } = await import("../../scripts/lib/state/daemon-state");
     const past = new Date(Date.now() - 1000).toISOString();
     expect(uptimeMsSince(past)).toBeGreaterThanOrEqual(900);
     const future = new Date(Date.now() + 5_000).toISOString();

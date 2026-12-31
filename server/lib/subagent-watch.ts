@@ -32,7 +32,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync, openSync, readSync, closeSync } from "fs";
 import { join } from "path";
-import { resolveAppDataDir } from "./data-dir";
+import { resolveAppDataDir } from "../../scripts/lib/state/data-dir";
 import type { ContentBlock, Topic, StoredMessage } from "../types";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { formatSubAgentExitMessage, formatSubAgentExitBody, subAgentResultOf, type ReportLanguage, type SubAgentExitInfo } from "../routes/subagent-exit";

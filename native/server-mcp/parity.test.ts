@@ -12,13 +12,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mintSessionToken, sessionTokenPath } from "../../server/lib/session-token";
+import { mintSessionToken, sessionTokenPath } from "../../scripts/lib/bridge/session-token";
 import { parseTranscriptDelta } from "../../server/lib/claude-transcript-import";
 import { parseJcodeJournal } from "../../server/lib/jcode-transcript-import";
 import { parseLsof, parseSs } from "../../server/lib/listening-ports";
 import { ownServerPort, portsInUse } from "../../server/lib/occupied-ports";
 import { checkPortOwnership, formatPortWarning } from "../../server/lib/port-project-owner";
-import { probePort, verdictMessage } from "../../server/lib/port-squatter";
+import { probePort, verdictMessage } from "../../scripts/lib/state/port-squatter";
 import { topicsMcpBridgeLaunch } from "../../server/lib/topics-mcp-bridge-argv";
 import { readTranscript } from "../../server/lib/transcript-import-run";
 import { gatewayNativeTools } from "../../server/mcp/gateway/builtins";
@@ -151,8 +151,7 @@ single("open_project", "ref", { projectPath: "/w/n" });
 single("move_session_to_project", "project_path", { paneId: "pane", projectPath: "/w/n" });
 single("resolve_tab", "ref", { kind: "chat", state: "open", n: 1.5, list: [], nested: { a: {} } });
 single("stop_agent", "agent_id", { branch: "topics/y" });
-single("cancel_mail_wait", "wait_id", { cancelled: true });
-single("cancel_local_wait", "wait_id", { cancelled: true });
+for (const tool of ["cancel_mail_wait", "cancel_local_wait", "cancel_pr_wait"]) single(tool, "wait_id", { cancelled: true });
 add("wait_for_local", [
   { args: { path: "/tmp/x" } },
   { args: { path: "/tmp/x", contains: "done", expires_in_minutes: 5 }, replies: [ok({ waitId: "w", status: "open", happened: null, expiresAt: "2030-01-01T00:00:00.000Z" })] },

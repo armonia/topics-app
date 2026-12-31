@@ -1,4 +1,4 @@
-//! `server/lib/transcript-retention.ts`: which session transcripts are old
+//! `scripts/lib/retention/transcript-retention.ts`: which session transcripts are old
 //! enough to be gzipped in place, and reading one that already was.
 
 use std::path::Path;

@@ -20,11 +20,11 @@
  * catalog is the hand list, as before. Never empty, never blocking a turn.
  */
 
-import { getAccessToken } from "./auth";
+import { getAccessToken } from "../../../scripts/lib/auth/auth";
 import { anthropicBaseUrl } from "./base-url";
-import { claudeCliUserAgent } from "./cli-user-agent";
+import { claudeCliUserAgent } from "../../../scripts/lib/auth/cli-user-agent";
 import { splitLongWindow } from "./long-window";
-import { isTestProcess } from "../../lib/data-dir";
+import { isTestProcess } from "../../../scripts/lib/state/data-dir";
 import { CLAUDE_NEWEST, parseClaudeModelId } from "../../../shared/claude-model-id";
 
 /**

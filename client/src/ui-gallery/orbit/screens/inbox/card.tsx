@@ -1,5 +1,5 @@
 /**
- * The page of one card of «Da fare» (allow-italian: quotes the Italian interface) in the ORBIT edition,
+ * The page of one card of «Da fare» (allow-italian: quotes the Italian interface) in the VERDEA edition,
  * and one of its originals opened large. On a desktop the cards of the flow
  * stay in view on the left, folded into one column; on a phone the card fills
  * the screen. Every action goes through `actions.ts`, so a card taken, moved,
@@ -49,8 +49,8 @@ const flowStepKey = (id: string) => `orbit.card.${id}.flowStep`;
 
 /**
  * An original as the card page and the large page draw it: «Fattura · SDI · 06/11 09:12». (allow-italian: quotes the Italian interface)
- * When the source already starts with the kind («mail AMA») the source is the (allow-italian: quotes the Italian interface)
- * label, so the line never reads «Mail · mail AMA». (allow-italian: quotes the Italian interface)
+ * When the source already starts with the kind («mail Città Pulita») the source is the (allow-italian: quotes the Italian interface)
+ * label, so the line never reads «Mail · mail Città Pulita». (allow-italian: quotes the Italian interface)
  */
 function originalModel(o: CardOriginal, ctx: ScreenCtx): OriginalModel {
   const kind = ctx.copy.kanban.original.kinds[o.kind];

@@ -21,9 +21,9 @@
  */
 import { fetchMergedPullRequests } from "./merged-pr-proof";
 import { githubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
-import { branchStatusFromRepo, publishedMainRef, type BranchStatus } from "./branch-status";
-import { commitIsIn, defaultRunGit, type GitRunner } from "./own-commits";
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
+import { branchStatusFromRepo, publishedMainRef, type BranchStatus } from "../../scripts/lib/git/branch-status";
+import { commitIsIn, defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
 
 export type MergedPrLookup = (repoPath: string, branch: string) => Promise<Got<QueuedPullRequest[]>>;
 

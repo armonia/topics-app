@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { parseSettings, sampleTopics, voices } from "./topics-check";
 import { setup, stuck, sample, ON_BOARD, T } from "./topics-check-cures.fixture";
 

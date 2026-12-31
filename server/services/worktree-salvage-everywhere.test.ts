@@ -6,7 +6,7 @@
  * @covers WORKTREE-09
  */
 import { fakeTrash } from "../../tests/helpers/fake-trash";
-import { moveToTrashDir, type MoveToTrash } from "../lib/trash";
+import { moveToTrashDir, type MoveToTrash } from "../../scripts/lib/git/trash";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +18,7 @@ import { createTasksReap } from "../routes/tasks-reap";
 import type { AppContext, Worktree } from "../types";
 import type { ProjectStore } from "./project-store";
 import { createFanOut } from "./task-dispatcher-fanout";
-import { defaultRunGit } from "./own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 import { salvageCheckout } from "./worktree-gc-salvage";
 import { createWorktreeManager } from "./worktree-manager";
 import { readLockOffDisk } from "./worktree-owner";

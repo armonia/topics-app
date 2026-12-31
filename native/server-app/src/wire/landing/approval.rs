@@ -81,9 +81,4 @@ impl LandingDesk {
         };
         Ok(gate.check(project_id, task_id, force))
     }
-
-    /// Why a land of this card would be refused at the desk, before anything is written.
-    pub(crate) fn land_blocker(&self, task_id: &str) -> Option<String> {
-        self.land_refusal(task_id)
-    }
 }

@@ -29,7 +29,7 @@
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createRelayIdentity } from "../../shared/relay-identita";
-import { resolveSecretsDir } from "../lib/data-dir";
+import { resolveSecretsDir } from "../../scripts/lib/state/data-dir";
 
 export interface RelayConfig {
   /** `null` = relay spento. */

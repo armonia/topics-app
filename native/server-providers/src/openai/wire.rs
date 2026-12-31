@@ -364,5 +364,5 @@ pub fn transport_message(error: &reqwest::Error) -> String {
 /// The client every request leaves from.
 pub(crate) fn http_client() -> reqwest::Client {
     // Fails only when the system has no usable TLS roots: the default client then reports it per request.
-    reqwest::Client::builder().build().unwrap_or_default()
+    crate::outbound_client::client_builder().build().unwrap_or_default()
 }

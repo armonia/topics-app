@@ -5,7 +5,7 @@ import type { AIProvider, ChatMessage, ProviderDoneMessage, StreamHandler } from
 import type { Carry } from "../lib/answer-relay";
 import type { ChatGoalLoop } from "../services/goal-continuation";
 import type { TurnEndInfo } from "../providers/stop-reason";
-import type { PricedCall } from "../usage/pricing";
+import type { PricedCall } from "../../scripts/lib/usage/pricing";
 import type { BrowserService } from "../browser-service";
 import type { ControlDispatchDeps } from "../control-tools";
 import type { ContextEnvelope } from "../context";
@@ -20,7 +20,7 @@ import type { Database } from "bun:sqlite";
 import type { HumanWaitLedger } from "../lib/human-wait";
 import type { LateAnswerLane } from "../lib/late-answer-lane";
 import type { TurnBodyPersist } from "../lib/turn-body-persist";
-import type { TurnUsage } from "../usage/turn-usage";
+import type { TurnUsage } from "../../scripts/lib/usage/turn-usage";
 import type { ChatDeps } from "./chat";
 import type { IdempotencyCache } from "../lib/idempotency-cache";
 

@@ -6,7 +6,7 @@
  * starts from main without the work already committed. Asynchronous: on a busy
  * machine three git reads take seconds, and the whole server would wait for them.
  */
-import { runGit } from "../lib/run-git";
+import { runGit } from "../../scripts/lib/git/run-git";
 
 async function git(cwd: string, args: string[]): Promise<string | null> {
   const r = await runGit(cwd, args, { timeoutMs: 5000, env: { GIT_TERMINAL_PROMPT: "0" } });

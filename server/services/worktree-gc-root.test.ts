@@ -24,7 +24,7 @@ import { createWorktreeGcRunner, type WorktreeGcDeps } from "./worktree-gc-runne
 import type { StoredWorktree } from "./worktree-gc-root-pass";
 import { lockOwned, writeOwnerMarker } from "./worktree-owner";
 import { folderOwned, markFolderOwned, OWNED_DIR, QUARANTINE_DIR, listQuarantine } from "./worktree-root-ledger";
-import { defaultRunGit } from "./own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const DAY = 24 * 3600_000;

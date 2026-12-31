@@ -40,7 +40,7 @@ def row(trial: dict) -> dict:
     if meta.get("turnEnd") == "error":
         infra.append(f"topics-turn-error:{meta.get('turnCause')}")
     if meta.get("error"):
-        infra.append("topics-driver-error")
+        infra.append("topics-driver-error" if "arm" in meta else "agent-error")
     log = os.path.join(os.path.dirname(trial.get("path") or ""), "agent", "claude-code.txt")
     if os.path.exists(log):
         with open(log, errors="replace") as f:

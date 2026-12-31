@@ -52,7 +52,7 @@ function handlerResolving(resolve: () => void, reject: (e: Error) => void, sink:
 }
 
 async function seedTopic(sessionKey: string, id: string) {
-  const { initDatabase, getDatabase } = await import("../db");
+  const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
   initDatabase(REPO_ROOT);
   const now = new Date().toISOString();
   getDatabase().prepare(
@@ -69,17 +69,17 @@ beforeAll(async () => {
   setEnv("HOME", tempDir);
   setEnv("TOPICS_AI_BRIDGE", "1");
   setEnv("TOPICS_AI_BRIDGE_SOCKET", SOCK);
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
 });
 
 afterAll(async () => {
   // Dispose the client FIRST: killing the daemon with a live client would trip
   // the auto-reconnect and respawn a daemon that outlives the test process.
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* not opened */ }
   try {
@@ -124,7 +124,7 @@ describe("claude-code provider · broker turns always reach the end", () => {
     await seedTopic(sessionKey, "t-resy");
     setEnv("TOPICS_CLAUDE_CLI_PATH", writeFakeCli("fake-claude-slow.sh", "1"));
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
 
     const provider = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     provider.start();
@@ -159,7 +159,7 @@ describe("claude-code provider · broker turns always reach the end", () => {
     await seedTopic(sessionKey, "t-child");
     setEnv("TOPICS_CLAUDE_CLI_PATH", writeFakeCli("fake-claude-child-death.sh", "30"));
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
 
     const provider = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     provider.start();
@@ -196,7 +196,7 @@ describe("claude-code provider · broker turns always reach the end", () => {
     await seedTopic(sessionKey, "t-spur");
     setEnv("TOPICS_CLAUDE_CLI_PATH", writeFakeCli("fake-claude-spurious-spawn.sh", "30"));
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
 
     const provider = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     provider.start();
@@ -263,7 +263,7 @@ describe("claude-code provider · broker turns always reach the end", () => {
     // again by itself: a paid turn for a failure that was the child's own.
     setEnv("TOPICS_CLAUDE_CLI_PATH", writeFakeCli("fake-claude-null-window.sh", "30"));
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
 
     const provider = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     provider.start();

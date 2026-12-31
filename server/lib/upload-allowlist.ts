@@ -31,7 +31,7 @@
  * e la decisione è la parte che va provata.
  */
 import { resolve, sep } from "path";
-import { isInsideDir } from "./path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 
 /** Un path è dentro una radice? Contenimento vero, non prefisso di stringa.
  *  The decision lives in `isInsideDir`: one shape for the whole server, and the

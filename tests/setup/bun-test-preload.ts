@@ -104,7 +104,7 @@ process.env.TOPICS_HOME ||= join(tmpdir(), `topics-test-no-home-${process.pid}`)
 (globalThis as Record<string, unknown>).__topicsTestNoRootAnchor = true;
 
 /**
- * The server's GitHub queue (server/services/github-gate.ts) paces every `gh`
+ * The server's GitHub queue (scripts/lib/git/github-gate.ts) paces every `gh`
  * and every git push/fetch/ls-remote at 1 per second by default. Tests push to
  * local bare repositories, never to GitHub: at that pace ci-evidence.test.ts
  * alone went from 4 s to 15 s. The suite runs with a wide bucket; the tests of
@@ -210,7 +210,7 @@ setDefaultTimeout(applicato);
  *
  * THE IDENTITY (`user.name` / `user.email`) DOES NOT GO IN HERE, and the first
  * version had put it there, breaking two tests.
- * `server/lib/git-identity.test.ts` simulates a machine WITHOUT an identity to
+ * `scripts/lib/git/git-identity.test.ts` simulates a machine WITHOUT an identity to
  * prove the fallback that unblocks the land: it does so with a fake
  * `GIT_CONFIG_GLOBAL` and `user.useConfigOnly`. The keys passed through
  * `GIT_CONFIG_*` beat that file, so an identity put here made the condition

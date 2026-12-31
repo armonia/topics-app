@@ -2,6 +2,7 @@
 //! files, which cards changed them, whether the mechanical cure is enough, and
 //! whether two commits carry the same work.
 
+use topics_server_core::work_branch;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
@@ -14,7 +15,7 @@ use crate::history::Git;
 use crate::ports::{timeouts, Output, Runner};
 
 /// Generated list: regenerated from its sources, never part of a card's own work.
-pub const MIGRATIONS_MANIFEST: &str = "server/db/migrations-embedded.ts";
+pub const MIGRATIONS_MANIFEST: &str = "scripts/lib/db/migrations-embedded.ts";
 const MANIFEST_SCRIPT: &str = "scripts/gen-migrations-manifest.ts";
 
 fn ask(runner: &dyn Runner, cwd: &str, args: &[&str]) -> Output {
@@ -42,10 +43,12 @@ fn said(out: &Output) -> String {
 
 /// `origin/main` when the repository has one, else the local `main`. A failed
 /// fetch compares against a stale copy.
-pub fn main_ref_of(runner: &dyn Runner, repo: &str) -> &'static str {
-    slow(runner, timeouts::WRITE, repo, &["fetch", "--quiet", "origin", "main"]);
-    let origin = ask(runner, repo, &["rev-parse", "--verify", "--quiet", "origin/main^{commit}"]);
-    if word(&origin).is_some() { "origin/main" } else { "main" }
+pub fn main_ref_of(runner: &dyn Runner, repo: &str) -> String {
+    let work = work_branch::of(Path::new(repo));
+    slow(runner, timeouts::WRITE, repo, &["fetch", "--quiet", "origin", &work]);
+    let published = format!("origin/{work}");
+    let origin = ask(runner, repo, &["rev-parse", "--verify", "--quiet", &format!("{published}^{{commit}}")]);
+    if word(&origin).is_some() { published } else { work }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

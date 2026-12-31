@@ -29,8 +29,8 @@ function db(): Database {
   d.run(TASKS_FK_STUBS_DDL);
   d.run("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, path TEXT, archived INTEGER NOT NULL DEFAULT 0)");
   d.run("CREATE TABLE subagents (id TEXT PRIMARY KEY, parent_session_key TEXT, cwd TEXT, session_key TEXT)");
-  d.run(readFileSync(join(import.meta.dir, "../db/migrations/20261206211712-hub-budget-overrides.sql"), "utf8"));
-  d.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261209040303-budget-pass-expiry.sql"), "utf8"));
+  d.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261206211712-hub-budget-overrides.sql"), "utf8"));
+  d.exec(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261209040303-budget-pass-expiry.sql"), "utf8"));
   d.run("INSERT INTO projects (id, name, path) VALUES ('p-zeno', 'zenocms', ?), ('p-jarvis', 'jarvis', ?)", [BOARD_DIR, AGENT_HOME]);
   return d;
 }

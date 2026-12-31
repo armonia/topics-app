@@ -11,8 +11,8 @@ import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { INTERFACE_MARK } from "../lib/person-signature-test-support";
-import { mintSessionToken, sessionHeaders } from "../lib/session-token";
-import { topicsHome } from "../services/daemon-state";
+import { mintSessionToken, sessionHeaders } from "../../scripts/lib/bridge/session-token";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { commandJob, openJobsHarness, push, type JobsHarness } from "../../tests/helpers/scheduled-job-harness";
 
 let h: JobsHarness;
@@ -215,7 +215,7 @@ describe("PERSON-SIG-16 the jobs already off when who switched them off starts t
     const db = new Database(":memory:");
     db.run("CREATE TABLE scheduled_jobs (id TEXT, enabled INTEGER)");
     db.run("INSERT INTO scheduled_jobs VALUES ('off', 0), ('on', 1)");
-    db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261224163314-scheduled-job-switched-off-by.sql"), "utf8"));
+    db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261224163314-scheduled-job-switched-off-by.sql"), "utf8"));
     expect(db.query("SELECT id, switched_off_by FROM scheduled_jobs ORDER BY id").all()).toEqual([{ id: "off", switched_off_by: "user" }, { id: "on", switched_off_by: null }]);
     db.close();
   });

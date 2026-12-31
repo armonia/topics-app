@@ -1,7 +1,7 @@
 /** @covers TURN-CEILING-05 */
 import { describe, expect, test } from "bun:test";
 import { cpuPercent, parseGpuPercent, parseThermalState } from "./heat-sensors";
-import { classifyCommand, toolName } from "./heat-jobs";
+import { classifyCommand, toolName } from "../../scripts/lib/usage/heat-jobs";
 
 describe("heat sensors", () => {
   test("parses the macOS tools, and a mute one is not zero", () => {

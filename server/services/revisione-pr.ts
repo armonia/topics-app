@@ -15,7 +15,7 @@
 import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { githubGate, isGithubCall } from "./github-gate";
+import { githubGate, isGithubCall } from "../../scripts/lib/git/github-gate";
 import { withGithubToken } from "./github-token";
 
 export const REVIEW_PR_MODEL = "claude-haiku-5-5";

@@ -8,7 +8,7 @@ import { EMPTY_FREEZE_STATE, FREEZE_SETTLE_MS, freezePlan } from "../../shared/m
 import { budgetSample, computeDispatchCapacity, governorRead, newOtherLoadState, smoothedOther } from "../services/dispatch-capacity";
 import { _resetFreezableRuns, createBudgetGovernor, registerFreezableRun } from "../services/budget-governor";
 import { setActiveSwapFreezer, swapFrozenCount } from "./swap-freeze-hold";
-import { _resetFleetUsageCache, _setChildrenCpuSource, _setMachineCpuSource, shortLivedCpuPercent, fleetLoadSync, getFleetUsage, type FleetLoadReading } from "./fleet-usage";
+import { _resetFleetUsageCache, _setChildrenCpuSource, _setMachineCpuSource, shortLivedCpuPercent, fleetLoadSync, getFleetUsage, type FleetLoadReading } from "../../scripts/lib/usage/fleet-usage";
 import { readServerSource } from "../../tests/helpers/server-source";
 
 const targets = [{ id: "a", kind: "check" as const, startedAt: 1 }, { id: "b", kind: "check" as const, startedAt: 2 }];

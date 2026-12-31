@@ -1,7 +1,7 @@
 /**
  * La tabella delle finestre e come si legge.
  *
- * `contextWindowFor` era già coperta da `server/usage/context-window.test.ts`,
+ * `contextWindowFor` era già coperta da `scripts/lib/usage/context-window.test.ts`,
  * che continua a girare sul modulo del server (ora un ri-export): quei test
  * restano dove sono, e coprono la stessa funzione da dove la usa il server.
  * Qui si guarda ciò che è nato con lo spostamento — il FORMATO — più le due

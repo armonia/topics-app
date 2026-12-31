@@ -7,7 +7,7 @@
  * server keeps next to it. Four of those were read by the server and carried by
  * nobody (topic memory, waiting items, cloud runs, the VAPID keys): the new
  * primary booted without them and every push it sent was refused. The list of
- * `server/lib/instance-files.ts` is now the one place that names them; this test
+ * `scripts/lib/instance-files.ts` is now the one place that names them; this test
  * is what fails when the server reads a state file the list does not know.
  *
  * Three claims:
@@ -24,10 +24,10 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import * as instanceFiles from "../../server/lib/instance-files";
+import * as instanceFiles from "../../scripts/lib/instance-files";
 import {
   CLAUDE_CLOUD_RUNS, INSTANCE_ENTRIES, instanceEntryPath, TOPIC_MEMORY, VAPID_KEYS, WAITING_ITEMS, type InstanceEntry,
-} from "../../server/lib/instance-files";
+} from "../../scripts/lib/instance-files";
 import {
   applyPendingPrimaryChange, collectAttachmentFiles, collectStateFiles, commitIncoming, DB_NAME, isSafeBundleName, sha256File,
   snapshotDatabase, writeIncomingChunk, type SwitchManifest,
@@ -89,7 +89,8 @@ const FOLDER = String.raw`(?:ctx\.)?(?:STATE_DIR|APP_DATA_DIR|SECRETS_DIR|DATA_D
 const JOINED_NAME = new RegExp(String.raw`\b(?:join|resolve)\(\s*(?:${FOLDER})\s*,\s*(["'\x60])([^"'\x60/\\]+)`, "g");
 const READ_THROUGH_LIST = /\b(?:instanceEntryPath|instanceBaseDir)\(\s*([A-Z][A-Z_]+)\b/g;
 
-const server = sourceFiles(join(ROOT, "server")).map((file) => ({ file: relative(ROOT, file), text: readFileSync(file, "utf-8") }));
+// `scripts/lib` holds modules the server imports, moved there for the tools that share them.
+const server = [...sourceFiles(join(ROOT, "server")), ...sourceFiles(join(ROOT, "scripts", "lib"))].map((file) => ({ file: relative(ROOT, file), text: readFileSync(file, "utf-8") }));
 
 /** First segment, under the instance folder, of every entry. */
 const listedNames = new Set(INSTANCE_ENTRIES.map((e) => join(e.base, e.path).split("/")[0]!));
@@ -132,7 +133,7 @@ describe("the server keeps its state in the folder the switch collects", () => {
   test("every fallback handed to resolveStateDir is the root of the app context", () => {
     const wrong: string[] = [];
     for (const { file, text } of server) {
-      if (file.split("\\").join("/") === "server/lib/data-dir.ts") continue;
+      if (file.split("\\").join("/") === "scripts/lib/state/data-dir.ts") continue;
       for (const m of text.matchAll(/\bresolveStateDir\(((?:[^()]|\([^()]*\))*)\)/g)) {
         const arg = m[1]!.trim();
         // `dirname(import.meta.dir)` is the repo root only for a module sitting directly in `server/`.

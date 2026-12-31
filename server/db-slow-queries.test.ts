@@ -13,7 +13,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { readFollowUp, readTail } from "./close-state/reader";
-import { closeDatabase, getDatabase, initDatabase } from "./db";
+import { closeDatabase, getDatabase, initDatabase } from "../scripts/lib/db/db";
 import { createRunDelivery } from "./schedule/deliver/run-delivery";
 
 let root = "";

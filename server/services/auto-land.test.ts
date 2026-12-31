@@ -3,7 +3,7 @@
  * The route-level cases live in `routes/tasks.autoland.test.ts`; here the
  * refusals that need no router: labels, bar coverage, commits, questions.
  *
- * @covers LAND-05, LAND-17
+ * @covers LAND-05, LAND-17, RUSTSRV-15
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -186,7 +186,7 @@ describe("mayLandAloneByPlace / classifyDelivery: technical code lands alone, a 
     "tests/unit/x.test.ts", "tests/integration/migration-071.test.ts", "tests/e2e/board.spec.ts", "tests/e2e/deep/a.spec.ts",
     // Technical code (owner's rule 09/11): it lands once the whole bar is green on the commit that lands.
     "server/lib/git-numstat.ts", "server/lib/serial-queue.ts", "server/services/task-dispatcher.ts", "server/routes/notes.ts",
-    "server/db/schema.ts", "server/db/migrations/20261109-x.sql", "shared/tool-detail.ts",
+    "server/db/schema.ts", "runtime/db/migrations/20261109-x.sql", "shared/tool-detail.ts",
     "server/services/project-store.ts", "newdir/anything.ts",
   ])("%s lands alone", (f) => {
     expect(mayLandAloneByPlace(f)).toBe(true);
@@ -200,9 +200,9 @@ describe("mayLandAloneByPlace / classifyDelivery: technical code lands alone, a 
     ["server/push-triggers.ts", "reaches a person"], ["server/presence.ts", "reaches a person"], ["server/services/discord-presence.ts", "reaches a person"],
     ["server/routes/notifications.ts", "reaches a person"], ["server/routes/agent-channels.ts", "reaches a person"], ["server/routes/voice.ts", "reaches a person"],
     // Security and money.
-    ["server/lib/authGate.ts", "security or money"], ["server/lib/agent-env.ts", "security or money"], ["server/lib/child-env.ts", "security or money"],
-    ["server/lib/session-token.ts", "security or money"], ["server/lib/stripe.ts", "security or money"], ["server/usage/pricing.ts", "security or money"],
-    ["server/services/relay-client.ts", "security or money"], ["server/lib/licenza.ts", "security or money"],
+    ["server/lib/authGate.ts", "security or money"], ["server/lib/agent-env.ts", "security or money"], ["scripts/lib/bridge/child-env.ts", "security or money"],
+    ["scripts/lib/bridge/session-token.ts", "security or money"], ["scripts/lib/stripe.ts", "security or money"], ["scripts/lib/usage/pricing.ts", "security or money"],
+    ["scripts/lib/relay-client.ts", "security or money"], ["scripts/lib/licenza.ts", "security or money"],
     // Dependencies and the runner, whatever the language.
     ["package.json", "dependencies or runner"], ["bun.lock", "dependencies or runner"], ["bunfig.toml", "dependencies or runner"],
     ["desktop-tauri/src-tauri/Cargo.toml", "dependencies or runner"], ["api/go.mod", "dependencies or runner"], ["requirements-dev.txt", "dependencies or runner"],

@@ -5,13 +5,13 @@
 // No "coding-tasks" among the capabilities: the cloud session has no Topics MCP bridge,
 // so it cannot update a card by itself. That way it does not show up in the task pickers.
 
-import { githubGate, isGithubCall } from "../../services/github-gate";
+import { githubGate, isGithubCall } from "../../../scripts/lib/git/github-gate";
 import type { AIProvider, ChatMessage, CompletionResult, ProviderCapability, ProviderDiagnostic, StreamHandler } from "../types";
 import { getTopicWorkspaceForSession } from "../../lib/agent-workspace";
 import { CloudApi } from "./api";
 import { credentialsFor } from "./creds";
 import { cloudModelFor, resolveGithubSlug } from "./node";
-import { runBounded } from "../../lib/bounded-spawn";
+import { runBounded } from "../../../scripts/lib/git/bounded-spawn";
 import { CloudSessionRunner } from "./session";
 
 export interface ClaudeCloudProviderConfig {

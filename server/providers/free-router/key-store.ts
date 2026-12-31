@@ -12,8 +12,8 @@
  */
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeFileAtomic } from "../../lib/atomic-write";
-import { resolveSecretsDir, resolveStateDir } from "../../lib/data-dir";
+import { writeFileAtomic } from "../../../scripts/lib/state/atomic-write";
+import { resolveSecretsDir, resolveStateDir } from "../../../scripts/lib/state/data-dir";
 import { FREE_CREDENTIAL_NAMES, type FreeCredentialName } from "./channels";
 
 const FILE = "free-router-keys.json";

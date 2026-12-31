@@ -8,7 +8,7 @@ import { getAppSettings, readAppSettings, updateAppSettings, resolveClaudeCodePe
 import { worktreeGcModeLoosens } from "../services/worktree-gc-mode";
 import { DEFAULT_PERMISSION_MODE } from "../lib/autonomy-mode";
 import { CODEX_MODE_RANK, claudeModeLoosens, modeRank } from "../lib/agent-guard-rank";
-import { parseDeliverySettings } from "../schedule/deliver/settings";
+import { parseDeliverySettings } from "../../server/schedule/deliver/settings";
 import { isPersonForOwnSetting, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { recomputeDefault, getDefaultProviderName, listProviders } from "../providers";
 import { getSnapshotManager } from "../providers/snapshot-manager";

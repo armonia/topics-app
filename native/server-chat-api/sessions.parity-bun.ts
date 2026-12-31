@@ -28,7 +28,7 @@ const marked = (row: any, key: string) => ({ ...row, [key]: true });
 const fake = (path: string, exports: Record<string, unknown>) => mock.module(at(path), () => exports);
 
 // ------------------------------------------------------------- the modules ---
-fake("server/lib/transcript-retention.ts", { readTranscriptJsonl: (path: string, fs: any) => (fs.existsSync(path) ? fs.readFileSync(path, "utf-8") : null) });
+fake("scripts/lib/retention/transcript-retention.ts", { readTranscriptJsonl: (path: string, fs: any) => (fs.existsSync(path) ? fs.readFileSync(path, "utf-8") : null) });
 fake("server/db/compaction-markers.ts", {
   getCompactionMarkersBySession: (_: unknown, key: string) => r("compaction_markers", key) ?? [],
   insertCompactionMarkerIfNew: (_: unknown, marker: unknown) => { log("insert_compaction_marker", marker); return r("stored_marker"); },

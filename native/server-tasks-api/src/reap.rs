@@ -99,6 +99,19 @@ fn open_cards_using(ports: &dyn Ports, task_id: &str, branches: &[String]) -> Op
     Some(used)
 }
 
+/// The card asked for its branches to stay on origin (LAND-36). Deleting them cannot
+/// be undone, so an unreadable database keeps them.
+fn keeps_remote_branch(ports: &dyn Ports, task_id: &str) -> bool {
+    let id = task_id.to_string();
+    let asked = ports.db().read_blocking(move |db| {
+        db.query_row("SELECT COUNT(*) FROM tasks WHERE id = ? AND keep_remote_branch = 1", [id], |row| row.get::<_, i64>(0))
+    });
+    asked.map(|n| n > 0).unwrap_or_else(|error| {
+        eprintln!("[land] keep-branch request unreadable for {task_id}, the branches stay: {error}");
+        true
+    })
+}
+
 /// What `sweepRemoteDelivery` may be told beyond the card itself.
 #[derive(Default)]
 pub struct Sweep {
@@ -153,9 +166,10 @@ pub fn sweep_remote_delivery(ports: &dyn Ports, project_id: &str, task_id: &str,
             }
         }
     };
+    let keep_branch = keeps_remote_branch(ports, task_id);
     let mut did: Vec<String> = Vec::new();
     for branch in branches {
-        let done = match ports.close_delivery(json!({ "cwd": cwd, "branch": branch, "reason": reason, "closePr": branch != landed })) {
+        let done = match ports.close_delivery(json!({ "cwd": cwd, "branch": branch, "reason": reason, "closePr": branch != landed, "keepBranch": keep_branch })) {
             Ok(done) if !done.is_null() => done,
             Ok(_) => continue,
             Err(error) => {
@@ -173,6 +187,10 @@ pub fn sweep_remote_delivery(ports: &dyn Ports, project_id: &str, task_id: &str,
         }
         if truthy(&done["branchDeleted"]) {
             half.push(format!("cancellato il ramo `{branch}` su origin")); // allow-italian
+        }
+        // Said only next to a close that happened: it names which branch that pull request came from.
+        if keep_branch && truthy(&done["pr"]) {
+            half.push(format!("il ramo `{branch}` resta su origin")); // allow-italian
         }
         if !half.is_empty() {
             did.push(half.join(" e ")); // allow-italian

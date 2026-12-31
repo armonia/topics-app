@@ -12,7 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { appDataRoots, resolveAppDataDir } from "./data-dir";
+import { appDataRoots, resolveAppDataDir } from "../../scripts/lib/state/data-dir";
 import { testTmpDir } from "../../tests/integration/helpers";
 
 /** A home that exists on disk but holds nothing. */

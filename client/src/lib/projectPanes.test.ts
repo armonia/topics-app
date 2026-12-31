@@ -1,6 +1,6 @@
 /** @covers WINDOW-06, WINDOW-09 */
 import { afterEach, describe, expect, test } from 'bun:test';
-import { computeCascade } from '../../../server/services/pane-retirement-cascade';
+import { computeCascade } from '../../../shared/pane-retirement-cascade';
 import { askInFront, asStray, canLeaveStore, findProjectPane, isProjectTabOut, isStrayProjectPane, paneIdInProject, registerProjectPanes, takeAskedInFront } from './projectPanes';
 import type { Pane } from '../types';
 

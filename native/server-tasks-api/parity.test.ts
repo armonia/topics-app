@@ -32,6 +32,8 @@ interface Step {
   keep?: string;
   /** Compare only the keys of the body (machine readings). */
   keys?: boolean;
+  /** Compare what the host was asked as a set: Bun starts the sweep before the reply, Rust after it. */
+  anyOrder?: boolean;
   guest?: string;
   /** Puts this side back where the other one started. */
   before?: (side: "bun" | "rust") => void;
@@ -372,6 +374,9 @@ const steps: Step[] = [
   { name: "mail waits listed without the withdrawn one", method: "GET", path: "/api/mail-waits" },
   { name: "pr wait", method: "POST", path: s("/pr-waits"), body: { repo: "a/b", number: "12", until: "merged", expires_at: "2030-01-01" } },
   { name: "pr wait refused", method: "POST", path: s("/pr-waits"), body: {} },
+  { name: "pr wait withdrawn", method: "DELETE", path: s("/pr-waits/pr-1") },
+  { name: "pr wait of another chat", method: "DELETE", path: s("/pr-waits/pr-other") },
+  { name: "pr wait unknown", method: "DELETE", path: s("/pr-waits/nothing") },
   // ── The delivery gates ──
   card("gated", "A card delivered through every gate"),
   { name: "hook refuses", method: "PATCH", path: s("/tasks/{gated}"), body: { status: "review", summary: "Done." }, before: gate({ hooks: { run: async () => ({ ok: false, reason: "the hook says no" }) } }) },
@@ -429,6 +434,12 @@ const steps: Step[] = [
   { name: "create keeper", method: "POST", path: p("/tasks"), body: { text: "Another one starting from that branch" }, headers: interfaceMark, keep: "keeper" },
   { name: "archive keeps a branch another open card uses", method: "DELETE", path: p("/tasks/{swept}"), before: both(branches, open) },
   { name: "the receipt of the sweep", method: "GET", path: p("/tasks/{swept}") },
+  // LAND-36: the pull request closes, the branch stays, and the request outlives the approval.
+  { name: "create kept", method: "POST", path: p("/tasks"), body: { text: "A delivery closed with its branch kept" }, headers: interfaceMark, keep: "kept" },
+  { name: "kept to review", method: "PATCH", path: p("/tasks/{kept}"), body: { status: "review" }, headers: interfaceMark },
+  { name: "superseded keeping the branch", anyOrder: true, method: "POST", path: p("/tasks/{kept}/review"), body: { decision: "approve", superseded: true, keepBranch: true, force: true }, headers: interfaceMark, before: (side) => void worlds[side].db.run("UPDATE tasks SET delivery_branch = 'topics/kept' WHERE id = ?", [kept[side].kept!]) },
+  { name: "the receipt of the kept branch", method: "GET", path: p("/tasks/{kept}") },
+  { name: "archive a card with a kept branch", method: "DELETE", path: p("/tasks/{kept}") },
   // ── Deploy ──
   { name: "set the deploy command", method: "PATCH", path: p("/settings"), body: { deployCommand: "echo shipped" } },
   { name: "create on the repo board", method: "POST", path: p("/tasks"), body: { text: "Ship the new header" }, headers: interfaceMark, keep: "ship" },
@@ -563,7 +574,7 @@ describe("task routes, Rust against Bun", () => {
           headers,
           body: normalize(side, step.keys ? keysOf(body) : body),
           events: normalize(side, worlds[side].broadcasts.splice(0)),
-          asked: normalize(side, worlds[side].log.splice(0)),
+          asked: normalize(side, step.anyOrder ? worlds[side].log.splice(0).map((entry) => JSON.stringify(entry)).sort() : worlds[side].log.splice(0)),
         };
       };
       expect(seenBy("rust", rust)).toEqual(seenBy("bun", bun) as never);
@@ -582,10 +593,11 @@ describe("task routes, Rust against Bun", () => {
 
   test("the paths meant to run did run, not only agree", () => {
     const said = (worlds.rust.db.query("SELECT content FROM task_comments").all() as { content: string }[]).map((c) => c.content).join("\n");
-    for (const line of ["Pulizia su GitHub", "chiusa la bozza #7", "topics/mine"]) expect(said).toContain(line);
+    for (const line of ["Pulizia su GitHub", "chiusa la bozza #7", "topics/mine", "`topics/kept` resta su origin"]) expect(said).toContain(line);
     const shipped = worlds.rust.db.query("SELECT * FROM tasks WHERE id = ?").get(kept.rust.ship!);
     expect(JSON.stringify(shipped)).toContain("echo shipped");
     expect(said).not.toContain("cancellato il ramo `topics/shared`");
+    expect(said).not.toContain("cancellato il ramo `topics/kept`");
   });
 
   test("the ETag of the feed is Bun's", async () => {

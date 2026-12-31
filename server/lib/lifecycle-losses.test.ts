@@ -12,7 +12,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { LAND_CARRY_PREFIX } from "../services/land-carry";
 import { USER_ABORT_LOG_TITLE } from "./cancelled-notice";
 import { LAST_RECENT_MESSAGES_AT_SQL, lastRecentMessages } from "./ripresa-boot";

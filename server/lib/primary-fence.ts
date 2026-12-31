@@ -11,15 +11,15 @@
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { rmSync } from "node:fs";
-import { resolveAppDataDir, resolveDataDir, resolveSecretsDir, resolveStateDir } from "./data-dir";
+import { resolveAppDataDir, resolveDataDir, resolveSecretsDir, resolveStateDir } from "../../scripts/lib/state/data-dir";
 import {
   applyPendingPrimaryChange, DB_NAME, isRefusedWhenRetired, movedResponse, readRetired, replicaCommandsFromEnv, RETIRED_FILE,
   type ReceiveChecks, type ReplicaCommands, type RetiredState,
 } from "./primary-switch";
-import { fenceInternalWrites, isBootHoldActive, type PrimaryRole } from "./primary-role";
+import { fenceInternalWrites, isBootHoldActive, type PrimaryRole } from "../../scripts/lib/db/primary-role";
 import { bootHoldStatus } from "./primary-boot-hold";
 import { PRIMARY_HOLD_RELEASE_PATH } from "../../shared/primary-hold";
-import { setDatabaseReadOnly, selectRetiredDatabaseFile } from "../db";
+import { setDatabaseReadOnly, selectRetiredDatabaseFile } from "../../scripts/lib/db/db";
 
 let fence: RetiredState | null = null;
 

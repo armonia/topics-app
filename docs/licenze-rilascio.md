@@ -9,7 +9,7 @@ uscire.**
 Le licenze sono gettoni Ed25519. La coppia è nata il 2026-08-10, `kid`
 `armonia-1`.
 
-- **La pubblica** è nel sorgente, in `server/lib/licenza.ts` → `CHIAVI_INTEGRATE`.
+- **La pubblica** è nel sorgente, in `scripts/lib/licenza.ts` → `CHIAVI_INTEGRATE`.
   Ci sta perché è pubblica: serve solo a *controllare* una firma, non a farla.
   Finché quella lista è vuota, `verificaGettone` risponde `no_verification_key`
   prima ancora di guardare la firma, e **ogni installazione spedita resta sul
@@ -192,7 +192,7 @@ Il servizio di conio se ne accorge da sé: un gettone firmato con un `kid` diver
 da quello configurato viene riconiato al primo evento utile, quindi i clienti
 attivi passano alla chiave nuova senza che nessuno tenga una lista.
 
-C'è un test che tiene onesto questo giro: `server/lib/licenza.test.ts` verifica
+C'è un test che tiene onesto questo giro: `scripts/lib/licenza.test.ts` verifica
 un **gettone testimone** — coniato una volta con la privata vera, per
 l'installazione `000000000000000000000000` che non esiste — con la sola chiave
 integrata. Se qualcuno sostituisce la pubblica senza avere la privata, o fa una
@@ -204,4 +204,4 @@ venduta (dove il sintomo sarebbe `bad_signature` su un gettone emesso da noi).
 Nessun esito di licenza spegne una macchina: gettone assente, storto, di un
 altro, scaduto, o nessuna chiave con cui controllarlo — si finisce sul piano
 gratuito con un motivo leggibile, e l'uso locale resta intero. È una proprietà
-fissata da `server/lib/licenza.test.ts`, non una buona intenzione.
+fissata da `scripts/lib/licenza.test.ts`, non una buona intenzione.

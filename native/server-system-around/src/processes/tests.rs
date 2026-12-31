@@ -8,9 +8,9 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::bridge::{Beat, BridgeCreateAcks};
-use super::live_terminals::{Runner, SystemRunner};
+use super::live_terminals::{ChangeLog, LiveTerminal, LiveTerminals, Outside, RunError, Runner, SystemRunner};
 use super::live_work::{cli_child_weight, native_child_weight};
-use super::ports::{ContextSize, SessionUsage, UsagePort};
+use super::ports::{ContextSize, SessionUsage, TopicsTerminalsPort, UsagePort};
 use super::probes::{append_frozen_note, capture_with_deadline};
 use super::system_load::LoadTopReporter;
 
@@ -103,4 +103,82 @@ fn the_load_line_is_written_once_per_interval_above_the_threshold() {
     assert!(reporter.report(30.0, 0, &mut ps, &[]).is_some());
     assert!(reporter.report(30.0, 299_999, &mut ps, &[]).is_none());
     assert!(reporter.report(30.0, 300_000, &mut ps, &[]).is_some());
+}
+
+/// A Mac whose `ps` answers `ps` and counts how often Terminal.app is asked.
+struct Mac {
+    ps: String,
+    asked: usize,
+}
+
+impl Runner for Mac {
+    fn run(&mut self, file: &str, _: &[&str], _: u64) -> Result<String, RunError> {
+        match file {
+            "ps" => Ok(self.ps.clone()),
+            "osascript" => {
+                self.asked += 1;
+                Ok("/dev/ttys001\tbuild\n".into())
+            }
+            _ => Ok(String::new()),
+        }
+    }
+}
+
+struct Quiet;
+
+impl ChangeLog for Quiet {
+    fn changed(&mut self, _: &str, _: Option<&str>) {}
+    fn log(&mut self, _: &str) {}
+}
+
+impl TopicsTerminalsPort for Quiet {
+    fn topics(&self) -> Option<Vec<LiveTerminal>> {
+        Some(Vec::new())
+    }
+    fn topics_screen(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn topics_send(&self, _: &str, _: &str) -> bool {
+        false
+    }
+}
+
+/// The rows of one poll, the deferred read included, as the server's job runs it.
+fn poll(list: &mut LiveTerminals, mac: &mut Mac, now: i64) -> usize {
+    let mut log = Quiet;
+    let mut out = Outside { runner: mac, topics: &Quiet, log: &mut log, now };
+    list.list(true, &mut out);
+    if list.refresh_due {
+        list.refresh_terminal_app(&mut out);
+    }
+    list.list(false, &mut out).len()
+}
+
+const TERMINAL_OPEN: &str = "500 1 ?? 0 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n\
+                             600 500 s001 600 login\n";
+
+/// @covers LIVETERM-05
+#[test]
+fn a_closed_terminal_app_is_never_asked() {
+    let mut list = LiveTerminals::new(false, true, None);
+    let mut mac = Mac { ps: "1 0 ?? 0 /sbin/launchd\n".into(), asked: 0 };
+    for minute in 1..=10 {
+        assert_eq!(poll(&mut list, &mut mac, minute * 60_000), 0);
+    }
+    assert_eq!(mac.asked, 0);
+}
+
+#[test]
+fn terminal_app_is_asked_again_only_when_its_ttys_change_or_the_titles_are_old() {
+    let mut list = LiveTerminals::new(false, true, None);
+    let mut mac = Mac { ps: TERMINAL_OPEN.into(), asked: 0 };
+    for minute in 1..=10 {
+        assert_eq!(poll(&mut list, &mut mac, minute * 60_000), 1);
+    }
+    assert_eq!(mac.asked, 1);
+    mac.ps.push_str("700 500 s002 700 login\n");
+    poll(&mut list, &mut mac, 11 * 60_000);
+    assert_eq!(mac.asked, 2);
+    poll(&mut list, &mut mac, 21 * 60_000);
+    assert_eq!(mac.asked, 3);
 }

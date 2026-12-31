@@ -14,7 +14,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { dirname, join } from "path";
 import { homedir, tmpdir } from "os";
 import { slackMs } from "../../tests/helpers/time-slack";
-import { claudeTranscriptCandidates } from "../lib/claude-transcript-path";
+import { claudeTranscriptCandidates } from "../../scripts/lib/usage/claude-transcript-path";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..");
 let tempDir = "";
@@ -25,7 +25,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const NOW = new Date().toISOString();
 
 beforeAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "forced-close-history-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });
@@ -42,15 +42,15 @@ beforeAll(async () => {
   // `homedir()` is fixed at process start in Bun: the server looks there, whatever HOME says now.
   writeFileSync(join(tempDir, "transcript-home"), homedir());
 
-  const { initDatabase } = await import("../db");
+  const { initDatabase } = await import("../../scripts/lib/db/db");
   initDatabase(REPO_ROOT);
 });
 
 afterAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* never opened */ }
   try {
@@ -68,7 +68,7 @@ afterAll(async () => {
 
 /** A chat with a mandate and a verdict already in it, and no CLI session yet. */
 async function chatWithHistory(id: string) {
-  const { getDatabase } = await import("../db");
+  const { getDatabase } = await import("../../scripts/lib/db/db");
   const db = getDatabase();
   const sk = `topic:${id}`;
   db.prepare("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, id, id, sk, NOW, NOW);

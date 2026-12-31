@@ -23,7 +23,7 @@
  */
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync, existsSync } from "fs";
 import { dirname } from "path";
-import { createThawGuard, type ThawGuard } from "../lib/thaw-guard";
+import { createThawGuard, type ThawGuard } from "../../runtime/lib/thaw-guard";
 
 export interface LedgerPidRef {
   pid: number;

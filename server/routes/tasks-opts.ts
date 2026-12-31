@@ -1,7 +1,7 @@
 /**
  * The options the tasks router is built with (host wiring and test seams).
  */
-import type { MoveToTrash } from "../lib/trash";
+import type { MoveToTrash } from "../../scripts/lib/git/trash";
 import type { AIProvider } from "../providers";
 import type { ProvidersSnapshot } from "../../shared/types";
 import { type CheckRun } from "../../shared/board";
@@ -194,7 +194,7 @@ export interface TasksRouterOpts {
   /** A commit of the delivered branch that is not on main (null = none, undefined = cannot tell): a proof on main does not close over it. */
   branchOutsideMain?: (repoPath: string, branch: string, commit: string) => Promise<string | null | undefined>;
   /** Tests: replaces the `gh` calls the approval makes to read the merge queue (`approval-merge-group.ts`). */
-  approvalCiPorts?: import("../services/approval-merge-group").ApprovalCiPorts;
+  approvalCiPorts?: import("../../scripts/lib/ci/approval-merge-group").ApprovalCiPorts;
   /** Tests: replaces the probe that looks for a card's earlier code not on main (earlier branch, `prior_commit`, PR). */
   priorWorkProbe?: import("../services/approve-delivery-guard").PriorWorkProbe;
   taskDeliveryRef?: (taskId: string) => Promise<{

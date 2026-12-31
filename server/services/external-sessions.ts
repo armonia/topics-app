@@ -12,7 +12,7 @@
  */
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { scanAllExternalSessions } from "../lib/external-sessions-registry";
 import type { CensusRequest } from "../lib/external-sessions-worker";
 import {

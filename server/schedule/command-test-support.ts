@@ -8,7 +8,7 @@ import type { CommandLife } from "./command-life";
 import { freshDb } from "../services/tasks-test-db";
 import type { RunRow } from "./store";
 
-const MIGRATIONS = join(import.meta.dir, "../db/migrations");
+const MIGRATIONS = join(import.meta.dir, "../../runtime/db/migrations");
 
 /** `without`: a migration left out, for a test that applies it on a database already filled. */
 export function migratedDb({ without = "" }: { without?: string } = {}): Database {

@@ -62,8 +62,8 @@ describe("kickoffRules seed migration", () => {
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
-    const { initDatabase, closeDatabase } = await import("../db");
-    const { seedTopicsAppKickoffRules } = await import("../db/migration-steps");
+    const { initDatabase, closeDatabase } = await import("../../scripts/lib/db/db");
+    const { seedTopicsAppKickoffRules } = await import("../../scripts/lib/db/migration-steps");
     const { projectIdForPath } = await import("../../shared/board");
     const dir = mkdtempSync(join(tmpdir(), "kickoff-rules-"));
     try {

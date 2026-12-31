@@ -12,7 +12,7 @@ import { snapshotParentAsBundle } from "./subagent-bundle";
 import { pickNodeForChild, startRemoteChildRun, type ChildNodeCandidate } from "./subagent-remote-run";
 import type { CreateRunBody } from "../services/node-client";
 import { isPlainBranchName } from "../services/branch-on-origin";
-import { longVariantOf, newestOfFamily } from "../providers/claude-models";
+import { longVariantOf, newestOfFamily } from "../../scripts/lib/auth/claude-models";
 
 export interface RemoteChildSpawnInput {
   id: string;

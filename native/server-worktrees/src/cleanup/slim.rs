@@ -1,4 +1,4 @@
-//! `server/services/worktree-slim.ts`: the folder of a worktree stays, what can
+//! `scripts/lib/git/worktree-slim.ts`: the folder of a worktree stays, what can
 //! be built again goes. A folder goes only when its NAME is a known artifact, git
 //! ignores it, and git tracks nothing inside.
 

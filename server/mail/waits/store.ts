@@ -11,9 +11,9 @@
  */
 import { wakeStored } from "./wake-batch";
 import type { Database } from "bun:sqlite";
-import { isWholeAddress, type Mailbox } from "../inbox/mailboxes";
+import { isWholeAddress, type Mailbox } from "../../../scripts/mail-adapters/lib/mailboxes";
 import type { StoredMessage } from "../inbox/store";
-import { domainOf, senderAddressOf } from "../address";
+import { domainOf, senderAddressOf } from "../../../scripts/mail-adapters/lib/address";
 import { wakeText } from "./wake-text";
 
 export const MAX_WAIT_DAYS = 30;
@@ -99,7 +99,7 @@ export function senderFits(criterion: string, from: string): boolean {
  * `authserv-id` is the one the mailbox trusts, and only with `dmarc=pass` for the domain of the sender that matched
  * (`header.from=`): a line another server wrote proves nothing, and a pass for another domain vouches for that one.
  * `pec=pass` counts the same: the IMAP adapter writes it, under the PEC mailbox's own authserv-id, only for a message
- * its provider certified (`server/mail/inbox/imap-adapter.ts`).
+ * its provider certified (`scripts/mail-adapters/lib/imap-adapter.ts`).
  */
 export function senderVerified(authResults: string | null, trustedAuthserv: string, from: string): { ok: boolean; why: string } {
   if (!trustedAuthserv) return { ok: false, why: "the mailbox names no trusted authserv-id" };

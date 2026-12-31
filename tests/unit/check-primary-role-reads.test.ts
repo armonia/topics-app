@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import { findRoleReads } from "../../scripts/check-primary-role-reads";
 
 const OTHER = "server/routes/machines.ts";
-const ROLE = "server/lib/primary-role.ts";
+const ROLE = "scripts/lib/db/primary-role.ts";
 const DATA_READER = "server/lib/primary-boot-hold.ts";
 
 const CASES: Array<{ rule: string; text: string; owner: string }> = [

@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { callDeleteScheduledJob, callListScheduledJobs, callPauseScheduledJob } from "./schedule-tools";
-import type { ParsedArgs } from "./topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 
 const args: ParsedArgs = { baseUrl: "http://x", sessionKey: "s1" };
 const job = (id: string, shadow: boolean) => ({ id, name: id, enabled: true, shadow, schedule: { kind: "every", minutes: 5 }, nextRunAt: null, lastRun: null });

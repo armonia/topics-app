@@ -18,7 +18,7 @@ import {
   sweepGit,
   type BranchLife,
 } from "./finished-branches-on-origin";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import { freshDb } from "./tasks-test-db";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 

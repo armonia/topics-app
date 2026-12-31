@@ -1,5 +1,5 @@
 /**
- * The sections of the ORBIT settings and of the person's preferences, with
+ * The sections of the VERDEA settings and of the person's preferences, with
  * their icons and addresses. The organization's (`/impostazioni/<section>`, allow-italian: address segment):
  * Organization, Agents, Log. The person's (`/preferenze/<section>`, open to
  * everyone): Appearance, Notifications.

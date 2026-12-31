@@ -17,7 +17,7 @@ import { clearProviderHold, setProviderHold } from "../lib/provider-hold";
 import { ciRedMessage } from "../services/review-ci-gate";
 import { UNIT_CI_CHECK } from "../../shared/board-contract";
 import { call, freshDb, makeCtx } from "./tasks-test-support";
-import { runMigrations } from "../db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import { createTaskService } from "../services/tasks";
 import { createLedger } from "../services/reconciler/ledger";
 import { createReconcilerPass } from "../services/reconciler/pass";

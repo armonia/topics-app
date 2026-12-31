@@ -7,7 +7,7 @@ import { freshDb, svc } from "../../services/tasks-test-db";
 import { mailbox, message, withFileDatabases } from "../inbox/inbox-test-support";
 import { commitRound } from "../inbox/store";
 import type { InboxAlert } from "../inbox/inbox";
-import type { Mailbox } from "../inbox/mailboxes";
+import type { Mailbox } from "../../../scripts/mail-adapters/lib/mailboxes";
 import { createMailRules } from "./engine";
 import { MAILWATCH_CLASSES, classRuleId, seedMailwatchClasses } from "./mailwatch-classes";
 import { actionHistory, listRules } from "./store";

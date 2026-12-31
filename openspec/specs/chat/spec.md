@@ -5252,7 +5252,7 @@ madre), scelta 4 (il 409 `turn_in_progress`).
 Per un ramo con runtime `claude-cli`, alla creazione la rotta SHALL leggere
 l'id di sessione della madre (`claude_code_sessions`) e il suo transcript,
 dovunque la CLI l'abbia archiviato (`findClaudeTranscript`,
-`server/lib/claude-transcript-path.ts`: prima sotto la cwd attuale della
+`scripts/lib/usage/claude-transcript-path.ts`: prima sotto la cwd attuale della
 madre, poi in ogni cartella di `~/.claude/projects`; una madre spostata di
 progetto dopo i suoi turni ha il transcript sotto la cwd di prima, e la CLI la
 riprende lo stesso), prendere
@@ -6384,7 +6384,10 @@ quelle forme colpiscono processi altrui. La forma con le opzioni prima
 Il `bash` nativo SHALL controllare i bersagli di `kill` (builtin e `/bin/kill`,
 anche via `xargs` o `$(...)`), `pkill` e `killall` nel momento in cui il
 segnale parte, quando i pid sono noti. Un bersaglio SHALL essere ammesso solo
-se discende dalla shell del comando (senza tetto), se lo ha lasciato acceso
+se discende dalla shell del comando o dal processo che manda il segnale (senza
+tetto: uno script staccato ferma i propri figli anche quando la shell è uscita;
+non vale per la guardia che ha preso il posto della shell con `exec`, né se quel
+processo è il server o lo ospita, come `systemd --user`), se lo ha lasciato acceso
 la chat (CHAT-NTOOL-11) o se la sua cwd sta nel
 workspace (al più 20 pid così, regola spenta se il workspace è `/` o HOME).
 `command kill`, `builtin kill`, `unset -f kill` e `bash -c` figli SHALL passare
@@ -6421,6 +6424,16 @@ rifiutato.
 - **GIVEN** `sleep 300 & kill $!`
 - **WHEN** il `bash` nativo lo esegue
 - **THEN** il figlio termina e il comando riesce
+
+#### Scenario: uno script staccato ferma il proprio figlio
+- **GIVEN** uno script lanciato con `(nohup bash s.sh &)`, il cui padre è uscito, fuori dal workspace
+- **WHEN** lo script esegue `kill` sul figlio che ha acceso, e poi su un processo estraneo
+- **THEN** il figlio termina, il secondo `kill` fallisce con `refused` e l'estraneo è vivo
+
+#### Scenario: la guardia al posto della shell
+- **GIVEN** un processo estraneo
+- **WHEN** il `bash` nativo esegue `exec pkill` che lo prende
+- **THEN** fallisce e il processo è vivo
 
 #### Scenario: l'orfano di un test sparito
 - **GIVEN** un processo col padre 1 il cui script stava in una cartella `/tmp/topics-tt-*` non più esistente

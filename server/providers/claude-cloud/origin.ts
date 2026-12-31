@@ -1,6 +1,6 @@
 /** What an origin URL names on GitHub, and the companion repositories a card cites. */
 import type { CloudSource } from "./api";
-import { runBounded } from "../../lib/bounded-spawn";
+import { runBounded } from "../../../scripts/lib/git/bounded-spawn";
 
 /**
  * Repositories a card works on besides its own: the cloud VM clones only what the launch lists,

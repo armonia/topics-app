@@ -23,9 +23,9 @@ import { mkdtempSync, writeFileSync, rmSync, existsSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { sweepWorktrees, decideWorktreeReap, type GcWorktree, type TaskStatus, type WorktreeGcDeps } from "./worktree-gc";
-import { commitWorktreeResidue } from "./worktree-residue";
+import { commitWorktreeResidue } from "../../scripts/lib/git/worktree-residue";
 import { worktreeDirtProbe } from "./task-automerge";
-import { branchStatusFromRepo } from "./branch-status";
+import { branchStatusFromRepo } from "../../scripts/lib/git/branch-status";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 function git(cwd: string, ...args: string[]): { code: number; out: string } {

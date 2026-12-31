@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * One tick of the stuck-loop watchdog (server/lib/loop-watchdog.ts). A launchd
+ * One tick of the stuck-loop watchdog (scripts/lib/loop-watchdog.ts). A launchd
  * job runs it every minute (scripts/launchd/com.armonia.topics-server-watchdog.plist.in,
  * installed with `bun scripts/install-db-snapshot.ts --job server-watchdog`).
  *
@@ -17,9 +17,9 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readState } from "../server/services/daemon-state";
+import { readState } from "./lib/state/daemon-state";
 import { sampleProcess } from "./process-sample";
-import { DEFAULT_WATCHDOG_CONFIG, watchdogTick, type WatchdogDeps, type WatchdogState } from "../server/lib/loop-watchdog";
+import { DEFAULT_WATCHDOG_CONFIG, watchdogTick, type WatchdogDeps, type WatchdogState } from "./lib/loop-watchdog";
 
 const dryRun = process.argv.includes("--dry-run");
 const logDir = process.env.TOPICS_WATCHDOG_LOG_DIR || join(homedir(), ".topics", "logs", "server-watchdog");

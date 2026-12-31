@@ -97,7 +97,8 @@ impl ProofPorts for Ports {
 
     /// An unreadable diff counts as touching: nobody can tell the proof was not due.
     fn touches_ui(&self, task_id: &str, repo: &str, branch: &str) -> bool {
-        let base = topics_server_review::evidence::api::proof_base_ref(self.field(task_id, "baseBranch").as_deref());
+        let own = self.field(task_id, "baseBranch").filter(|b| !b.is_empty()).unwrap_or_else(|| topics_server_core::work_branch::of(std::path::Path::new(repo)));
+        let base = topics_server_review::evidence::api::proof_base_ref(Some(&own));
         let Ok(desk) = self.desk() else { return true };
         let changed = desk.runner().git(repo, &["diff", "--name-only", &format!("{base}...refs/heads/{branch}")], timeouts::QUERY);
         changed.code != 0 || changed.stdout.lines().any(|f| f.ends_with(".tsx"))

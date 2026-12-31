@@ -185,7 +185,7 @@ pub trait ProofTools: Send + Sync {
     fn diff_names(&self, cwd: &Path, base_ref: &str) -> impl Future<Output = Vec<String>> + Send;
     /// `PreviewBrowser.screenshot` (group `preview`), JPEG.
     fn screenshot(&self, url: &str, out: &Path, width: u32, quality: u8) -> impl Future<Output = PortResult<bool>> + Send;
-    /// `runGit` (`server/lib/run-git.ts`); `identity` gives git a committer where the machine has none.
+    /// `runGit` (`scripts/lib/git/run-git.ts`); `identity` gives git a committer where the machine has none.
     fn run_git(&self, cwd: &Path, args: &[String], timeout_ms: u64, identity: bool) -> impl Future<Output = GitOutcome> + Send;
     fn log(&self, message: &str, error: Option<&str>);
 }

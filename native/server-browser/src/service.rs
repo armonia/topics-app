@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 use crate::cdp::{err, lock, Connection, Event};
 use crate::context::*;
 use crate::engine::*;
-use crate::launch::Launched;
+use crate::launch::{self, Launched};
 use crate::remote_pc::RemotePc;
 use crate::nav::{NavFlights, Publish};
 use crate::page::{utf16_cut, NavSignal, Page};
@@ -37,7 +37,7 @@ const RECORD_START: &str = include_str!("../page-js/record-start.js");
 const RECORD_STOP: &str = include_str!("../page-js/record-stop.js");
 const STORAGE_SCRIPT: &str = include_str!("../vendor/storage-script.js");
 /// The recorder the server ships, at the version of the client's replayer.
-const RRWEB: &str = include_str!("../../../server/assets/rrweb.min.js");
+const RRWEB: &str = include_str!("../../../runtime/assets/rrweb.min.js");
 
 const FOCUS_TIMEOUT: Duration = Duration::from_millis(700);
 const RECORDER_TIMEOUT: Duration = Duration::from_secs(3);
@@ -78,7 +78,7 @@ impl EngineConfig {
             evict_idle: Duration::from_secs(10 * 60),
             cleanup_interval: Duration::from_secs(60),
             inactivity_timeout: Duration::from_secs(30 * 60),
-            browser_idle_timeout: Duration::from_secs(5 * 60),
+            browser_idle_timeout: launch::idle_browser_grace(cfg!(target_os = "macos")),
             rest_after: Duration::from_secs(30),
             default_viewport: Viewport { width: 1280, height: 720 },
             screenshot_quality: 70,

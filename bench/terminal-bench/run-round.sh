@@ -12,13 +12,15 @@
 #                    seen from inside the task containers
 #   TOPICS_BENCH_BUNDLE, TOPICS_BENCH_CREDENTIALS, TOPICS_BENCH_BASE_URL
 #                    for the Topics arms (see topics_agent.py)
-# Optional: BENCH_ARMS ("topics-chat topics-card topics-channel claude-code"),
+# Optional: BENCH_ARMS ("topics-chat topics-card topics-channel claude-code"; also
+#   jcode, see jcode_agent.py, and codex, which takes CODEX_AUTH_JSON_PATH and an
+#   OpenAI model name in TOPICS_BENCH_MODEL),
 #   BENCH_SAMPLES (1), BENCH_TASK_LIST (space separated names) or BENCH_TASKS (20:
 #   the first names of the dataset), BENCH_ARMS_AT_ONCE (2), QUOTA_MAX (80),
 #   BENCH_STOP_FILE (<round>/STOP: touch it to stop before the next group),
 #   BENCH_DATASET (terminal-bench@2.0, or a folder of tasks), BENCH_TASK_DIR,
 #   BENCH_JOBS ($PWD/jobs), BENCH_OUT, BENCH_EFFORT (medium), BENCH_MAX_OUTPUT
-#   (output cap per call on every arm; empty: each its own), TOPICS_BENCH_MODEL.
+#   (output cap per call on the Topics and Claude Code arms; empty: each its own), TOPICS_BENCH_MODEL.
 #
 # Exit: 0 every trial done · 1 some trial never came to a check · 3 stopped by the brake
 set -euo pipefail
@@ -39,7 +41,7 @@ export TOPICS_BENCH_MAX_TOKENS="$MAX_OUT" PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHO
 read -ra ARMS <<< "${BENCH_ARMS:-topics-chat topics-card topics-channel claude-code}"
 for arm in "${ARMS[@]}"; do
   case "$arm" in
-    topics-chat | topics-card | topics-channel | claude-code) ;;
+    topics-chat | topics-card | topics-channel | claude-code | jcode | codex) ;;
     *) echo "unknown arm: $arm" >&2; exit 2 ;;
   esac
 done
@@ -68,13 +70,15 @@ brake() { # true when the next group may start
 }
 
 trial() { # trial <sample> <task> <arm>
-  local agent=(-a claude-code)
+  local agent=(-a claude-code) vendor=anthropic
   case "$3" in
     topics-*) agent=(-a topics_agent:TopicsAgent --ak "arm=${3#topics-}") ;;
+    jcode) agent=(-a jcode_agent:JcodeAgent) ;;
+    codex) agent=(-a codex) vendor=openai ;;
     *) [ -z "$MAX_OUT" ] || agent+=(--ae "CLAUDE_CODE_MAX_OUTPUT_TOKENS=$MAX_OUT") ;;
   esac
   harbor run "${SOURCE[@]}" -i "$2" -n 1 -y -q -o "$JOBS/s$1/$3/$2" \
-    -m "anthropic/$MODEL" --effort "$EFFORT" "${agent[@]}" >> "$JOBS/s$1-$3-$2.log" 2>&1 || true
+    -m "$vendor/$MODEL" --effort "$EFFORT" "${agent[@]}" >> "$JOBS/s$1-$3-$2.log" 2>&1 || true
 }
 
 stopped=0

@@ -6,7 +6,7 @@
 import type { Database } from "bun:sqlite";
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, extname, join, relative } from "node:path";
-import type { MoveToTrash } from "../lib/trash";
+import type { MoveToTrash } from "../../scripts/lib/git/trash";
 
 const KEPT_TEXT = new Set([".md", ".markdown", ".txt", ".prompt"]);
 

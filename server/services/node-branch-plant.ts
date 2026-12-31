@@ -23,9 +23,9 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { GIT_TIMEOUT_CODE } from "../lib/run-git";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { GIT_TIMEOUT_CODE } from "../../scripts/lib/git/run-git";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import { nodeBaseMissingReason, nodeBranchCreateFailedReason } from "../../shared/person-copy";
 
 export interface PlantBranchInput {

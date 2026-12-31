@@ -274,7 +274,7 @@ export const KIT_COPY_EN: KitCopy = {
       dismiss: 'Dismiss',
       palette: 'Search cases, laws, flows, people',
       paletteEmpty: 'No results. Try a case number.',
-      paletteFooter: 'Consorzio di Nocera',
+      paletteFooter: 'Consorzio di Pontesempio',
       paletteGroups: [
         {
           label: 'Cases',
@@ -286,7 +286,7 @@ export const KIT_COPY_EN: KitCopy = {
         {
           label: 'Laws',
           items: [
-            { title: 'Regional law 4/2003, art. 13', detail: 'Land reclamation levy' },
+            { title: 'Regional law 4/1990, art. 13', detail: 'Land reclamation levy' },
           ],
         },
         {

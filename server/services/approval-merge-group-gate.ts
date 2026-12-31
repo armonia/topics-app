@@ -10,7 +10,7 @@ import type { Database } from "bun:sqlite";
 import { landedOnMain } from "../routes/tasks-ci-phase";
 import { recordPathEvent } from "./landing-path";
 import { spawnCapped, githubPort } from "./ci-evidence";
-import { readApprovalCi, type ApprovalCiPorts, type MergeGroupRed } from "./approval-merge-group";
+import { readApprovalCi, type ApprovalCiPorts, type MergeGroupRed } from "../../scripts/lib/ci/approval-merge-group";
 import type { TaskService } from "./tasks";
 import type { AppContext } from "../types";
 

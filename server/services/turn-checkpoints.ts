@@ -58,7 +58,7 @@
  * pure read of the worktree plus a write of loose objects.
  */
 
-import { isOwnGitRoot } from "../lib/git-own-root";
+import { isOwnGitRoot } from "../../scripts/lib/git/git-own-root";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

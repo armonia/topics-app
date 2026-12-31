@@ -1,19 +1,19 @@
 import { test, expect } from "./fixtures/test-fixtures";
 import type { Page } from "@playwright/test";
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE, E2E_DATA_DIR } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
-import { STAY_PHOTOS, staysCompare } from "./fixtures/sitges-compare";
+import { STAY_PHOTOS, staysCompare } from "./fixtures/sample-compare";
 
 hermetic(test);
 
 /**
  * THE AGENT SENDS DATA, TOPICS DRAWS IT (GENUI-01..04).
  *
- * The comparison of topic:64095902 (three stays in Sitges) used to be a page
+ * The comparison of topic:11111111 (three stays in Lidofinto) used to be a page
  * the agent hand-wrote and opened in the browser pane. Here the same content
  * goes through the real route `show_view` calls (`POST /api/sessions/:key/views`),
  * the turn is seeded the way the server stores it, and what is checked is
@@ -25,23 +25,17 @@ hermetic(test);
  */
 
 const AXE_PATH = resolve(__dirname, "../../node_modules/axe-core/axe.min.js");
-// The agent's downloads, when this machine has them; generated stand-ins otherwise.
-const REAL_PHOTOS = join(process.env.HOME ?? "", ".topics/media/sitges-alloggi/img");
 // Under the test server's own media root (TOPICS_HOME/media): served by /api/media.
-const STAGED = join(E2E_DATA_DIR, ".topics-home", "media", "genui-sitges");
+const STAGED = join(E2E_DATA_DIR, ".topics-home", "media", "genui-stays");
 
 function stagePhotos(): void {
   mkdirSync(STAGED, { recursive: true });
-  const all = [...STAY_PHOTOS.bh, ...STAY_PHOTOS.naut, ...STAY_PHOTOS.cid];
-  for (const f of all) {
-    const src = join(REAL_PHOTOS, f);
-    if (existsSync(src)) copyFileSync(src, join(STAGED, f));
-    else writeFileSync(join(STAGED, f), STAND_IN_JPEG);
-  }
+  const all = [...STAY_PHOTOS.casa, ...STAY_PHOTOS.faro, ...STAY_PHOTOS.segno];
+  for (const f of all) writeFileSync(join(STAGED, f), STAND_IN_JPEG);
 }
 
 /**
- * A flat 64x48 JPEG tile, where the real photo is missing (CI). A real JPEG:
+ * A flat 64x48 JPEG tile standing in for each photo. A real JPEG:
  * the files are served as image/jpeg by name, and an SVG under that type
  * does not decode (naturalWidth 0, the red of the first CI run).
  */
@@ -120,8 +114,8 @@ test.describe("chat generative view", () => {
     });
     const row = (role: "user" | "assistant", content: string, blocks?: unknown[]) =>
       request.post(`${E2E_BASE}/api/test/topics/${topicId}/session-row`, { data: { role, content, ...(blocks ? { blocks } : {}) }, ignoreHTTPSErrors: true });
-    await row("user", "quindi cosa è meglio fra Beach Haven, Nautilus ed El Cid?");
-    await row("assistant", "Il Nautilus.", [
+    await row("user", "quindi cosa è meglio fra Casa Campione, Faro Finto e Segnaposto?");
+    await row("assistant", "Il Faro Finto.", [
       bash("b1"), bash("b2"), bash("b3"),
       {
         kind: "tool",
@@ -133,7 +127,7 @@ test.describe("chat generative view", () => {
           result: `shown in chat · compare · 3 options · page https://127.0.0.1:3333/v/${viewId}`,
         },
       },
-      { kind: "text", text: "Il Nautilus: suite vostra, in centro, e sul balcone si fuma." },
+      { kind: "text", text: "Il Faro Finto: suite vostra, in centro, e sul balcone si mangia." },
     ]);
   });
   test.afterAll(async ({ request }) => {
@@ -157,9 +151,9 @@ test.describe("chat generative view", () => {
     const block = page.getByTestId("view-block");
     await expect(block).toBeVisible();
     await expect(block).toHaveAttribute("data-view-id", viewId);
-    await expect(block.getByTestId("compare-option-title")).toHaveText(["Beach Haven", "Nautilus", "Hotel El Cid"]);
-    await expect(block.locator('[data-recommended="true"]').getByTestId("compare-option-title")).toHaveText("Nautilus");
-    await expect(block.getByTestId("compare-verdict")).toContainText("Nautilus");
+    await expect(block.getByTestId("compare-option-title")).toHaveText(["Casa Campione", "Faro Finto", "Hotel Segnaposto"]);
+    await expect(block.locator('[data-recommended="true"]').getByTestId("compare-option-title")).toHaveText("Faro Finto");
+    await expect(block.getByTestId("compare-verdict")).toContainText("Faro Finto");
     await expect(block.getByTestId("compare-price").first()).toContainText("184");
 
     // Who wins a metric is marked, the worst too (walking minutes: lower wins).
@@ -203,8 +197,8 @@ test.describe("chat generative view", () => {
       await page.setViewportSize({ width: 1280, height: 860 });
       await page.goto(`${E2E_BASE}/v/${viewId}`);
       const view = page.getByTestId("view-page");
-      await expect(view.getByTestId("compare-option-title")).toHaveText(["Beach Haven", "Nautilus", "Hotel El Cid"], { timeout: 15_000 });
-      await expect(page).toHaveTitle("Sitges, lun 19 - mer 21 ottobre");
+      await expect(view.getByTestId("compare-option-title")).toHaveText(["Casa Campione", "Faro Finto", "Hotel Segnaposto"], { timeout: 15_000 });
+      await expect(page).toHaveTitle("Lidofinto, lun 13 - mer 15 maggio");
       expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(scheme === "dark");
 
       // Desktop: one row, three equal columns, nothing overflowing the page.

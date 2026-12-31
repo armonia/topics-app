@@ -20,7 +20,7 @@ import {
   resolveTaskDiffRange,
   revsOfRange,
 } from "./task-diff-range";
-import { defaultRunGit } from "./own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 
 /** The live range of a worktree, through the public resolver (no repo path: the live anchor answers). */
 async function worktreeOwnRange(cwd: string, opts: { branch?: string | null; mainRef?: string } = {}) {

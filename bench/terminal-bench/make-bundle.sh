@@ -15,7 +15,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$(realpath -m "$4")"
 WORK="$(mktemp -d /tmp/topics-bundle.XXXXXX)"
 trap 'find "$WORK" -delete' EXIT
-mkdir -p "$WORK/bin" "$WORK/lib" "$WORK/app/server"
+mkdir -p "$WORK/bin" "$WORK/lib" "$WORK/app"
 install -m 755 "$1" "$WORK/bin/topics-server-rs"
 install -m 755 "$2" "$WORK/bin/turn-host"
 install -m 755 "$3" "$WORK/bin/node"
@@ -29,11 +29,11 @@ for bin in "$WORK"/bin/*; do
 done
 
 # The server looks for its broker beside itself first: the script of the checkout, under the node of the bundle.
-printf '#!/bin/sh\nexec %s/bin/node %s/app/server/ai-bridge.mjs "$@"\n' "$ROOT" "$ROOT" > "$WORK/bin/topics-ai-bridge"
+printf '#!/bin/sh\nexec %s/bin/node %s/app/runtime/bridges/ai-bridge.mjs "$@"\n' "$ROOT" "$ROOT" > "$WORK/bin/topics-ai-bridge"
 chmod 755 "$WORK/bin/topics-ai-bridge"
 
 # Of the checkout the server reads the broker and the files beside it: no client, no tests, no Bun side.
-(cd "$REPO" && git ls-files -z server/*.mjs server/agents/base scripts/claude-hooks package.json) \
+(cd "$REPO" && git ls-files -z runtime/bridges runtime/agents/base scripts/claude-hooks package.json) \
   | (cd "$REPO" && tar --null -T - -cf -) | tar -xf - -C "$WORK/app"
 tar -C "$WORK" -czf "$OUT" bin lib app program.json
 echo "$OUT $(du -h "$OUT" | cut -f1) $(cat "$WORK/program.json")"

@@ -123,7 +123,7 @@ describe("un sotto-agente nasce nel suo worktree", () => {
     expect(git(TEST_REPO, ["status", "--porcelain"])).toBe("");
 
     for (const wt of [first, second]) await ctx.worktreeManager.delete(wt.id);
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   }, 60_000);
 
@@ -164,7 +164,7 @@ describe("un sotto-agente nasce nel suo worktree", () => {
     expect(refused.refusal).toContain(`${TEST_REPO}-nowhere`);
 
     await ctx.worktreeManager.delete(wt.id);
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   }, 60_000);
 });

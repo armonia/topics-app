@@ -135,8 +135,8 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
             </span>
             <span className={`truncate row-name-steady ${lit ? 'font-semibold text-app-text' : ''}`} data-row-name="folder">{folder.name}</span>
           </DisclosureRowButton>
-          {/* The empty stretch between the name and the counts answers like the name. */}
-          <span aria-hidden="true" className="flex-1 self-stretch min-w-0 -mx-2" onClick={toggle} />
+          {/* The empty stretch between the name and the counts answers like the name, and keeps the same air as on a project. */}
+          <span aria-hidden="true" className="flex-1 self-stretch min-w-2 -mx-2" onClick={toggle} />
           <RowCounts segments={segments} name={folder.name} lead={38} />
           <RowEnd
             state={state}

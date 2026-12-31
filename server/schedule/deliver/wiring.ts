@@ -5,7 +5,7 @@ import { createOwnerAlert } from "./owner-alert";
 import { createDeliveryRegistry } from "./registry";
 import { createRunDelivery } from "./run-delivery";
 import { createSender } from "./send";
-import { parseDeliverySettings, type DeliverySettings } from "./settings";
+import { parseDeliverySettings, type DeliverySettings } from "../../../server/schedule/deliver/settings";
 
 export function createScheduleDelivery(db: Database, now: () => Date) {
   /** Read at every use: the person changes the setting while the app runs. */

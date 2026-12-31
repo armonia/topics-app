@@ -152,7 +152,9 @@ fn bun_not_found() -> Response {
 /// A checkout with migrations this binary does not carry has a newer schema than
 /// the code here reads and writes: refused before anything is touched.
 pub fn refuse_newer_checkout(root: &Path) -> Result<(), Error> {
-    let dir = root.join("server/db/migrations");
+    // A checkout from before the move keeps its migrations under `server/`.
+    let current = root.join("runtime/db/migrations");
+    let dir = if current.is_dir() { current } else { root.join("server/db/migrations") };
     let unknown = unknown_migrations(&dir).map_err(|e| format!("migrations of {}: {e}", dir.display()))?;
     if unknown.is_empty() {
         return Ok(());
