@@ -193,17 +193,34 @@ export async function probeChunk(chunkName: string): Promise<ChunkFate> {
   }
 }
 
-/** `ms`, or less if the network comes back first. */
-function waitForNetwork(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      window.removeEventListener('online', done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    window.addEventListener('online', done);
-  });
+/**
+ * Hears the network come back: the browser says so, or another part loaded. It listens for as long as a chunk is being
+ * retried, tries included: a signal that came during the last try was lost, and the pane stayed on «No connection» with
+ * the network there.
+ */
+function watchNetwork() {
+  let back = false;
+  let wake = () => {};
+  const onBack = () => { back = true; wake(); };
+  window.addEventListener('online', onBack);
+  window.addEventListener(CHUNK_RECOVERED_EVENT, onBack);
+  return {
+    /** Whether it came back since the last time this was asked. */
+    cameBack(): boolean {
+      const said = back;
+      back = false;
+      return said;
+    },
+    /** `ms`, or less if it comes back first. */
+    wait: (ms: number) => new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      wake = () => { clearTimeout(timer); resolve(); };
+    }),
+    stop() {
+      window.removeEventListener('online', onBack);
+      window.removeEventListener(CHUNK_RECOVERED_EVENT, onBack);
+    },
+  };
 }
 
 /** The failures nobody answered for: the network, not an old build. */
@@ -254,21 +271,35 @@ export function retryingChunk<M>(
         firstFailure = error;
       }
     }
-    const started = Date.now();
+    const network = watchNetwork();
+    try {
+      return await retry(firstFailure, network);
+    } finally {
+      network.stop();
+    }
+  };
+  const retry = async (cause: unknown, network: ReturnType<typeof watchNetwork>): Promise<M> => {
+    let started = Date.now();
     for (let attempt = 0; ; attempt++) {
+      network.cameBack();
       try {
-        return await reimport(chunkName, firstFailure);
+        return await reimport(chunkName, cause);
       } catch (error) {
         // `reimportChunk` rethrows the cause itself when there is no URL to
         // retry (dev server): waiting would not change that.
-        if (error === firstFailure || !isChunkLoadError(error)) throw error;
+        if (error === cause || !isChunkLoadError(error)) throw error;
         const fate = await probe(chunkName);
         if (fate === 'gone') throw error;
+        if (network.cameBack()) {
+          attempt = -1;
+          started = Date.now();
+          continue;
+        }
         if (attempt >= delays.length || Date.now() - started > CHUNK_RETRY_BUDGET_MS) {
           if (fate === 'away') unreachable.add(error as object);
           throw error;
         }
-        await waitForNetwork(delays[attempt]!);
+        await network.wait(delays[attempt]!);
       }
     }
   };

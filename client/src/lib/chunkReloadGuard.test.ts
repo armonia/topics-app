@@ -239,6 +239,18 @@ describe('retryingChunk: the network', () => {
     await expect(loading).resolves.toEqual({ value: 2 });
   });
 
+  // The signal used to be heard only between two tries.
+  test('the network coming back during the last try starts the tries again', async () => {
+    let tries = 0;
+    const load = retryingChunk('Chat', () => Promise.reject(CHROMIUM_404), [], async () => {
+      tries += 1;
+      if (tries > 1) return { value: tries };
+      (g.window as EventTarget).dispatchEvent(new Event('online'));
+      throw new TypeError(CHROMIUM_404.message);
+    }, async () => 'away');
+    await expect(load()).resolves.toEqual({ value: 2 });
+  });
+
   test('two callers share one load, and later ones the module it brought', async () => {
     const cut = failing(1);
     const load = retryingChunk('Chat', () => Promise.reject(CHROMIUM_404), [0], cut.reimport, async () => 'here');
