@@ -152,6 +152,14 @@
     "windows": {
       "nsis": {
         "installerHooks": "installer-hooks.nsh"
+      },
+      "wix": {
+        "fragmentPaths": [
+          "wix/close-sidecars.wxs"
+        ],
+        "componentGroupRefs": [
+          "CloseSidecarsGroup"
+        ]
       }
     },
     "icon": [

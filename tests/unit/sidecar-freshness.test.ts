@@ -16,6 +16,7 @@
  * these tests keep them tied to each other:
  *   . `desktop-tauri/src-tauri/installer-hooks.nsh` closes the sidecars before
  *     the copy and, afterwards, fails when one is still locked;
+ *   . `desktop-tauri/src-tauri/wix/close-sidecars.wxs` closes them in the MSI;
  *   . the shell compares, at startup, the fingerprints of the binaries beside it
  *     with the ones the build shipped, and the version popover says so.
  *
@@ -33,6 +34,8 @@ const read = (p: string) => readFileSync(resolve(ROOT, p), "utf8");
 
 const CONF = JSON.parse(read("desktop-tauri/src-tauri/tauri.conf.json"));
 const HOOKS = read("desktop-tauri/src-tauri/installer-hooks.nsh");
+const WIX = read("desktop-tauri/src-tauri/wix/close-sidecars.wxs");
+const RUST_CONF = JSON.parse(read("desktop-tauri/src-tauri/tauri.rust-server.conf.json"));
 const BUILD_RS = read("desktop-tauri/src-tauri/build.rs");
 const INTEGRITY_RS = read("desktop-tauri/src-tauri/src/sidecar_integrity.rs");
 const LIB_RS = readTauriShellSource();
@@ -67,6 +70,19 @@ describe("l'installer Windows non puo' saltare un sidecar in silenzio", () => {
     expect(HOOKS).toContain("!macro NSIS_HOOK_POSTINSTALL");
     expect(HOOKS).toContain("TopicsVerifySidecar");
     expect(HOOKS).toMatch(/SetErrorLevel\s+[1-9]/);
+  });
+});
+
+describe("the MSI installer stops the sidecars too", () => {
+  it("links the fragment into the package", () => {
+    expect(CONF.bundle.windows?.wix?.fragmentPaths).toContain("wix/close-sidecars.wxs");
+    expect(CONF.bundle.windows?.wix?.componentGroupRefs).toContain("CloseSidecarsGroup");
+  });
+
+  it("stops every sidecar of both builds before the install folder is checked", () => {
+    const all = [...SIDECARS, ...(RUST_CONF.bundle.externalBin as string[]).map((p) => p.split("/").pop()!)];
+    for (const name of all) expect(WIX).toContain(`/IM ${name}.exe`);
+    expect(WIX).toContain('Before="InstallValidate"');
   });
 });
 
