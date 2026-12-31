@@ -37,6 +37,7 @@ import { ProviderRows } from './agents/ProviderRows';
 import { WorkCopies } from './agents/WorkCopies';
 import { PressArea } from '../../ui/primitives/Bare';
 import { JumpBar } from './JumpBar';
+import { showPart } from './system/jumpToPart';
 import { SettingSpot } from './SettingSpot';
 import { useNow } from './useNow';
 
@@ -65,7 +66,8 @@ export function AgentSettings() {
   const signIn = (command: string) => window.dispatchEvent(new CustomEvent('topics:open-terminal-with-command', { detail: { command } }));
   const jump = (id: string) => {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document.getElementById(agentPartId(id))?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+    const part = document.getElementById(agentPartId(id));
+    if (part) showPart(part, still ? 'auto' : 'smooth');
   };
   return (
     <>

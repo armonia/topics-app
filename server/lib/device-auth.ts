@@ -56,7 +56,14 @@ export interface DeviceRecord {
   createdAt: number;
   lastSeenAt: number | null;
   firstIp: string | null;
+  /** What it last showed of itself; the page says it as «Safari, iOS». */
+  userAgent?: string | null;
   revokedAt: number | null;
+}
+
+/** A user agent as it is kept: null when there is none, and never longer than a real one. */
+export function storedUserAgent(ua: string | null): string | null {
+  return ua?.trim().slice(0, 400) || null;
 }
 
 /** Come si è presentata la richiesta: è l'asse del TRASPORTO. */

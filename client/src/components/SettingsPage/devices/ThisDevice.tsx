@@ -9,6 +9,7 @@ import { useActiveLocale, useT } from '../../../hooks/useT';
 import { useDeviceEdit, type RunDeviceGesture } from '../../../hooks/useDeviceEdit';
 import { getSession, subscribeSession } from '../../../lib/auth/session';
 import type { DevicesSnapshot, PairedDevice } from '../../../lib/devicesRead';
+import { systemOf } from '../../../lib/deviceKind';
 import { deviceSeenLine } from '../../../lib/deviceAudit';
 import { apiFetch } from '../../../lib/shell/net';
 import { healthOf, useMachineHealth } from '../../../state/machineHealthStore';
@@ -22,16 +23,6 @@ import { TOUCH } from '../EntryRow';
 import { DeviceEditRow } from './DeviceName';
 
 const OS: Record<string, string> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' };
-
-/** The system of this browser, for a device the server knows only by name. */
-function browserOs(): string | null {
-  const ua = navigator.userAgent;
-  if (/iPhone|iPad/.test(ua)) return 'iOS';
-  if (/Android/.test(ua)) return 'Android';
-  if (/Mac OS X/.test(ua)) return 'macOS';
-  if (/Windows/.test(ua)) return 'Windows';
-  return /Linux/.test(ua) ? 'Linux' : null;
-}
 
 export function ThisDevice({ devices, run }: { devices: DevicesSnapshot | null; run: RunDeviceGesture }) {
   const tr = useT();
@@ -53,7 +44,7 @@ export function ThisDevice({ devices, run }: { devices: DevicesSnapshot | null; 
   const mine = devices?.devices.find((d) => d.current && d.revokedAt === null) ?? null;
   const host = ('installationName' in session ? session.installationName : null) || local?.name || null;
   const name = onComputer ? host ?? tr('statusBar.me.thisComputer') : mine?.name ?? tr('statusBar.me.thisDevice');
-  const os = onComputer ? (local ? OS[local.platform] ?? local.platform : browserOs()) : browserOs();
+  const os = onComputer ? (local ? OS[local.platform] ?? local.platform : systemOf(navigator.userAgent)) : systemOf(navigator.userAgent);
   const about = [
     version ? tr(os ? 'sdev.version' : 'sdev.versionOnly', { v: version, os: os ?? '' }) : '',
     onComputer ? tr('sdev.dataHere') : host ? tr('sdev.dataThere', { name: host }) : tr('sdev.dataElsewhere'),

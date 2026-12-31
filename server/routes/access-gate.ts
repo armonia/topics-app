@@ -10,6 +10,7 @@ import { hasGrant, holdsGrantOnTaskPreview, deviceP } from "../lib/grants-query"
 import { resolveDelegatedCredential, resolveIdentity } from "../lib/identity";
 import { isScreenAllowedRequest } from "../lib/screen-scope";
 import { isNodeAllowedRequest, markNodeDevice, shouldLearnNodeDevice } from "../lib/node-scope";
+import { storedUserAgent } from "../lib/device-auth";
 import { isBillingWebhookPath } from "../routes/billing";
 import { isPrimaryConfirmPath } from "../routes/nodes-primary";
 import { evaluateAuth, isLoopbackAddress, isOriginGatedPath, resolveAllowedOrigins } from "../lib/auth-gate";
@@ -21,10 +22,10 @@ import type { AfterHttp } from "../boot/scope";
 
 export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx" | "identityByRequest">) {
   const { corsAllowOrigin, ctx, identityByRequest } = scope;
-  function touchDevice(deviceId: string): void {
+  function touchDevice(deviceId: string, req: Request): void {
     // Skipped under the primary switch fence (`bestEffortWrite`): the DB is read-only there and the
     // front door must still answer `primary_moved`.
-    bestEffortWrite(() => { ctx.db.query("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(Date.now(), deviceId); });
+    bestEffortWrite(() => { ctx.db.query("UPDATE devices SET last_seen_at = ?, user_agent = COALESCE(?, user_agent) WHERE id = ?").run(Date.now(), storedUserAgent(req.headers.get("user-agent")), deviceId); });
   }
 
   function learnNode(deviceId: string): void {
@@ -42,7 +43,7 @@ export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx
   }
 
   function applyFrontVerdict(req: Request, front: FrontVerdict): Response | undefined {
-    if (front.touch) touchDevice(front.touch);
+    if (front.touch) touchDevice(front.touch, req);
     if (front.markNode) learnNode(front.markNode);
     if (front.identity) identityByRequest.set(req, front.identity);
     const no = front.refusal;
@@ -120,7 +121,7 @@ export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx
             // sorgente di I/O. Un'ora di granularita' basta a dire «visto
             // l'ultima volta…».
             if (r.ok && r.as === "device" && device && (Date.now() - (device.lastSeenAt ?? 0)) > 3_600_000) {
-              touchDevice(device.id);
+              touchDevice(device.id, req);
             }
             if (r.ok) {
               // I PRINCIPALI di questo dispositivo: sé stesso, la sua persona,

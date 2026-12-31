@@ -38,8 +38,7 @@ export function deviceSeenLine(
   return address ? `${seen} · ${address}` : seen;
 }
 
-/** «from 192.168.1.4», the address the device paired from. */
-export function deviceAddress(d: Pick<PairedDevice, 'firstIp'>, t: Translate): string {
+function deviceAddress(d: Pick<PairedDevice, 'firstIp'>, t: Translate): string {
   return d.firstIp ? t('devices.fromIp', { ip: d.firstIp.replace(/^::ffff:/, '') }) : '';
 }
 

@@ -1507,7 +1507,8 @@
       "name": "string"
      },
      "revokedAt": "null",
-     "role": "string"
+     "role": "string",
+     "userAgent": "string"
     }
    ],
    "people": [

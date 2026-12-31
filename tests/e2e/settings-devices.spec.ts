@@ -9,7 +9,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
-import { pickInDeviceMenu } from "./helpers/device-menu";
+import { openDeviceMenu, pickInDeviceMenu } from "./helpers/device-menu";
 import { goToApp } from "./helpers";
 import { json, measureSection, openPlace, WIDTHS } from "./helpers/settings-section";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
@@ -28,11 +28,11 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await hub?.close(); });
 
-interface Device { id: string; name: string; revokedAt: number | null; connected: boolean; current: boolean; lastSeenAt: number; firstIp: string; person: { id: string; name: string } }
+interface Device { id: string; name: string; revokedAt: number | null; connected: boolean; current: boolean; lastSeenAt: number; firstIp: string; userAgent: string | null; person: { id: string; name: string } }
 
 async function stage(page: Page, options: { devices?: "ok" | "empty" | "broken" } = {}) {
   const owner = { id: "p1", name: "Anna Prova" };
-  const device = (id: string, name: string, extra: Partial<Device> = {}): Device => ({ id, name, revokedAt: null, connected: false, current: false, lastSeenAt: Date.now() - 3 * HOUR, firstIp: "192.168.1.4", person: owner, ...extra });
+  const device = (id: string, name: string, extra: Partial<Device> = {}): Device => ({ id, name, revokedAt: null, connected: false, current: false, lastSeenAt: Date.now() - 3 * HOUR, firstIp: "192.168.1.4", userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1", person: owner, ...extra });
   const state = {
     broken: options.devices === "broken",
     devices: options.devices === "empty" ? [] : [
@@ -89,7 +89,10 @@ test("SETPAGE-11a: rename, move, revoke with the question, and the revoked keep 
   await goToApp(page);
   await openPlace(page, "devices/devices");
   const phone = row(page, "iPhone");
-  await expect(phone.getByTestId("device-seen")).toContainText("192.168.1.4");
+  await expect(phone.getByTestId("device-kind")).toHaveText("Safari, iOS");
+  await expect(phone).not.toContainText("192.168");
+  await expect((await openDeviceMenu(phone)).getByRole("menuitem", { name: "Primo accesso da 192.168.1.4" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await pickInDeviceMenu(phone, "Rinomina");
   const field = page.getByTestId("device-rename-field");

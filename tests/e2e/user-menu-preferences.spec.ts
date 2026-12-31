@@ -274,7 +274,10 @@ test.describe("i dispositivi si gestiscono dove si vedono", () => {
     await expect(failed).toHaveCount(0, { timeout: 10_000 });
     const away = level.getByTestId("device-row").nth(1);
     await expect(away.getByTestId("device-name")).toHaveText("Telefono lontano");
-    await expect(away.getByTestId("device-seen")).toHaveText("da 192.168.1.4");
+    // Paired before Topics kept what a device is: the line waits for its next use.
+    await expect(away.getByTestId("device-kind")).toHaveCount(0);
+    await expect((await openDeviceMenu(away)).getByRole("menuitem", { name: "Primo accesso da 192.168.1.4" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(away.getByTestId("device-when")).toHaveText("3 h fa");
 
     await level.getByTestId("devices-revoked-level").click();

@@ -10,7 +10,8 @@ import { useLayoutMobile } from '../../../hooks/useMobile';
 import { useDeviceEdit, type RunDeviceGesture } from '../../../hooks/useDeviceEdit';
 import { moveDevice } from '../../../lib/devicesApi';
 import type { DevicePerson, DevicesSnapshot, PairedDevice } from '../../../lib/devicesRead';
-import { deviceAddress, deviceRevokedLine, deviceWhen } from '../../../lib/deviceAudit';
+import { deviceKind } from '../../../lib/deviceKind';
+import { deviceRevokedLine, deviceWhen } from '../../../lib/deviceAudit';
 import { isAppLoopbackOrigin } from '../../../lib/shell/net';
 import { SettingGroup } from '../../../ui/settings/SettingList';
 import { Button } from '../../../ui/primitives/Button';
@@ -122,7 +123,8 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
   });
   if (edit.mode !== 'read') return <DeviceEditRow device={d} edit={edit} />;
   const owner = people.length > 1 ? d.person ?? null : null;
-  const address = deviceAddress(d, tr);
+  const kind = deviceKind(d.userAgent, tr('sdev.kind.app'));
+  const address = d.firstIp?.replace(/^::ffff:/, '');
   return (
     <EntryRow
       {...menu.target}
@@ -137,8 +139,8 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
       )}
       sub={(
         <>
-          {address && <span data-testid="device-seen">{address}</span>}
-          {owner && <>{address && ' · '}<span data-testid="device-owner">{tr('devices.ofPerson', { nome: owner.name })}</span></>}
+          {kind && <span data-testid="device-kind">{kind}</span>}
+          {owner && <>{kind && ' · '}<span data-testid="device-owner">{tr('devices.ofPerson', { nome: owner.name })}</span></>}
         </>
       )}
     >
@@ -157,6 +159,10 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
               { id: 'whose', label: tr('devices.whose'), heading: true },
               ...people.map((p) => ({ id: `person:${p.id}`, label: p.owner ? `${p.name} ${tr('devices.you')}` : p.name, checked: p.id === d.person?.id })),
             ] : []),
+            ...(address ? [
+              { id: 'details', label: tr('sdev.details'), heading: true },
+              { id: 'copy-address', label: tr('sdev.address', { ip: address }), icon: Copy, title: tr('sdev.address.copy') },
+            ] : []),
             ...(narrow ? [
               { id: 'line', label: '', separator: true },
               { id: 'revoke', label: tr('devices.revokeShort'), icon: Trash2, danger: true },
@@ -165,6 +171,7 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
           onSelect={(id) => {
             if (id === 'rename') edit.startRename();
             else if (id === 'revoke') edit.setMode('confirm');
+            else if (id === 'copy-address') void copy(address!);
             else void run(moveDevice(d.id, id.slice('person:'.length)));
           }}
         />

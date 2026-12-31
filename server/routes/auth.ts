@@ -4,6 +4,7 @@ import {
   buildSessionCookie, buildClearedSessionCookie,
   readSessionCookie, PAIRING_CODE_TTL_MS,
   type DeviceRecord,
+  storedUserAgent,
 } from "../lib/device-auth";
 import { isLoopbackAddress } from "../lib/auth-gate";
 import { publicUrl } from "../lib/front-channel";
@@ -74,6 +75,8 @@ interface PendingPairing {
    */
   claim: string;
   name: string;
+  /** What it showed when it asked: kept with the device, to say what it is. */
+  userAgent: string | null;
   ip: string | null;
   createdAt: number;
   state: "pending" | "approved" | "denied";
@@ -368,6 +371,7 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
     createdAt: Number(r.created_at),
     lastSeenAt: r.last_seen_at === null ? null : Number(r.last_seen_at),
     firstIp: r.first_ip === null ? null : String(r.first_ip),
+    userAgent: r.user_agent === null ? null : String(r.user_agent),
     revokedAt: r.revoked_at === null ? null : Number(r.revoked_at),
     role: resolvePrincipals(db as never, String(r.id)).confined ? 'guest' : 'owner',
   });
@@ -398,7 +402,7 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
   };
 
   const listDevices = (): DeviceRecord[] =>
-    (db.query(`SELECT id, name, token_hash, created_at, last_seen_at, first_ip, revoked_at
+    (db.query(`SELECT id, name, token_hash, created_at, last_seen_at, first_ip, revoked_at, user_agent
         FROM devices ORDER BY revoked_at IS NOT NULL, last_seen_at DESC, created_at DESC`).all() as Record<string, unknown>[])
       .map(rowToDevice);
 
@@ -513,7 +517,7 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
       const machineId = /^[\w-]{1,128}$/.test(declaredMachine) ? declaredMachine : null;
       const declaredEpoch = req.headers.get(PRIMARY_EPOCH_HEADER)?.trim() ?? "";
       const entry: PendingPairing = {
-        id, code: mintPairingCode(), name, ip, createdAt: now, state: "pending", token: null,
+        id, code: mintPairingCode(), name, userAgent: storedUserAgent(ua), ip, createdAt: now, state: "pending", token: null,
         machineId,
         machine: machineId !== null || isTopicsServerAgent(ua),
         machineEpoch: /^\d{1,15}$/.test(declaredEpoch) ? Number(declaredEpoch) : null,
@@ -669,8 +673,8 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
         ? (pers.owner ? "owner" : "guest")
         : (body?.role === "guest" ? "guest" : "owner");
       db.query(
-        "INSERT INTO devices (id, name, token_hash, created_at, last_seen_at, first_ip, revoked_at, role) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)",
-      ).run(deviceId, entry.name, hashToken(token), now, now, entry.ip, role);
+        "INSERT INTO devices (id, name, token_hash, created_at, last_seen_at, first_ip, revoked_at, role, user_agent) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+      ).run(deviceId, entry.name, hashToken(token), now, now, entry.ip, role, entry.userAgent);
       if (screen) db.query("INSERT INTO screen_devices (device_id, created_at) VALUES (?, ?)").run(deviceId, now);
       // A server pairing this one as its node gets the fleet's routes, never an owner's session:
       // with that, through the tunnel, it could run a command here and approve from loopback.
@@ -707,7 +711,7 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
         devices: listDevices().map((d) => ({
           id: d.id, name: d.name, role: isNodeDevice(db as never, d.id) ? "node" : d.role, createdAt: d.createdAt,
           person: personaDi(d.id),
-          lastSeenAt: d.lastSeenAt, firstIp: d.firstIp, revokedAt: d.revokedAt,
+          lastSeenAt: d.lastSeenAt, firstIp: d.firstIp, userAgent: d.userAgent ?? null, revokedAt: d.revokedAt,
           // CONNESSO adesso, che non e' «autorizzato»: un dispositivo puo' essere
           // autorizzato da settimane e spento da ieri.
           connected: (liveSockets.get(d.id) ?? 0) > 0,

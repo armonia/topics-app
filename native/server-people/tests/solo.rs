@@ -99,6 +99,7 @@ fn a_device_is_paired_and_its_token_is_delivered_once() {
 
     let listed = bench.send("GET", "/api/auth/devices", Value::Null);
     assert_eq!(listed.body["devices"][0]["role"], "owner");
+    assert_eq!(listed.body["devices"][0]["userAgent"], "Mozilla/5.0 (iPhone)");
 
     // Logging out with that cookie revokes the device and clears it.
     let token = cookie.split(['=', ';']).nth(1).unwrap().to_string();

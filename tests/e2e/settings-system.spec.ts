@@ -139,6 +139,19 @@ test.describe("without the usage hub", () => {
     await expect(page.getByTestId("settings-open-features")).toHaveCount(0);
   });
 
+  test("SETPAGE-13i: a link to the first part shows the whole title of the page, under the bar", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await stage(page, false);
+    await goToApp(page);
+    await openSystem(page, "health");
+    await expect(spot(page, "health")).toHaveAttribute("data-lit", "true");
+    await expect(spot(page, "health")).not.toHaveAttribute("data-lit", "true");
+    const heading = page.getByTestId("settings-pane").getByRole("heading", { level: 1 });
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    // On top of it there is the heading itself, not the bar.
+    expect(await heading.evaluate((el) => { const b = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(b.left + 8, b.top + 2)); })).toBe(true);
+  });
+
   test("SETPAGE-13b: health says each problem, leads there, and in one line when there is none", async ({ page }) => {
     const s = await stage(page, false);
     s.unpriced = ["modello-e2e"];

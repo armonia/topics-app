@@ -13,6 +13,8 @@ export interface PairedDevice {
   createdAt?: number;
   lastSeenAt?: number | null;
   firstIp?: string | null;
+  /** What it last showed of itself; null until its next use for one paired before it was kept. */
+  userAgent?: string | null;
   revokedAt: number | null;
   /** Holds a live socket right now. */
   connected: boolean;
