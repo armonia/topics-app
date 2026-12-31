@@ -18,7 +18,7 @@ import json
 import os
 import statistics
 
-from round_rules import INFRA_EXCEPTIONS, over, trials
+from round_rules import broken, over, trials
 
 
 def seconds(span: dict | None) -> float | None:
@@ -35,7 +35,7 @@ def row(trial: dict) -> dict:
     exc = (trial.get("exception_info") or {}).get("exception_type")
     # Failures that are not the model's answer. The trial still counts as failed.
     infra = []
-    if exc in INFRA_EXCEPTIONS:
+    if broken(trial):
         infra.append(f"exception:{exc}")
     if meta.get("turnEnd") == "error":
         infra.append(f"topics-turn-error:{meta.get('turnCause')}")

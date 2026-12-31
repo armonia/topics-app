@@ -33,7 +33,7 @@ def put_trial(root, sample, task, arm, *, reward=None, exc=None, tokens=None, me
         "task_name": task, "started_at": stamp, "agent_result": agent,
         "verifier_result": None if reward is None else {"rewards": {"reward": reward}},
         "exception_info": exc and {"exception_type": exc},
-        "agent_execution": {"started_at": "2027-01-02T10:00:00Z", "finished_at": f"2027-01-02T10:{secs // 60:02}:{secs % 60:02}Z"}}))
+        "agent_execution": secs and {"started_at": "2027-01-02T10:00:00Z", "finished_at": f"2027-01-02T10:{secs // 60:02}:{secs % 60:02}Z"}}))
 
 
 class Brake(unittest.TestCase):
@@ -84,13 +84,14 @@ class Resume(unittest.TestCase):
         self.root = tmp.name
 
     def test_only_what_is_over_is_skipped(self):
-        arms = ["passed", "failed", "timed-out", "cut", "broken", "never"]
+        arms = ["passed", "failed", "timed-out", "cut", "broken", "no-setup", "never"]
         put_trial(self.root, 1, "t", "passed", reward=1)
         put_trial(self.root, 1, "t", "failed", reward=0)
         put_trial(self.root, 1, "t", "timed-out", exc="AgentTimeoutError")
         put_trial(self.root, 1, "t", "cut", exc="CancelledError")
         put_trial(self.root, 1, "t", "broken", exc="RuntimeError")
-        self.assertEqual(rules.pending(self.root, 1, "t", arms), ["cut", "broken", "never"])
+        put_trial(self.root, 1, "t", "no-setup", exc="NonZeroAgentExitCodeError", secs=None)
+        self.assertEqual(rules.pending(self.root, 1, "t", arms), ["cut", "broken", "no-setup", "never"])
         self.assertEqual(rules.pending(self.root, 2, "t", arms), arms)
 
     def test_a_result_cut_in_half_is_not_a_result(self):

@@ -146,7 +146,9 @@ class TopicsAgent(BaseAgent):
         # they pull build tools with them: without the same step the arms
         # work on different machines. A card also needs git, for its worktree.
         packages = "curl nodejs npm procps" + (" git" if self.arm == "card" else "")
-        await environment.exec(
+        # An image that cannot install them fails here, as it fails on that arm.
+        await self._must(
+            environment, "package install",
             f"if command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get install -y {packages};"
             f" elif command -v apk >/dev/null 2>&1; then apk add --no-cache bash {packages}; fi",
             user="root",

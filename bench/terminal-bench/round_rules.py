@@ -79,12 +79,17 @@ def trials(root: str, sample: int, task: str, arm: str) -> list[dict]:
     return sorted(out, key=lambda r: r.get("started_at") or "")
 
 
+def broken(trial: dict) -> bool:
+    """The harness or the machine failed: a known exception, or any before the agent had started."""
+    exc = (trial.get("exception_info") or {}).get("exception_type")
+    return exc is not None and (exc in INFRA_EXCEPTIONS | CUT or not trial.get("agent_execution"))
+
+
 def over(trial: dict) -> bool:
     """Checked, or failed by the agent. A cut trial and one the machine broke run again."""
     if ((trial.get("verifier_result") or {}).get("rewards") or {}).get("reward") is not None:
         return True
-    exc = (trial.get("exception_info") or {}).get("exception_type")
-    return exc is not None and exc not in INFRA_EXCEPTIONS | CUT
+    return trial.get("exception_info") is not None and not broken(trial)
 
 
 def pending(root: str, sample: int, task: str, arms: list[str]) -> list[str]:
