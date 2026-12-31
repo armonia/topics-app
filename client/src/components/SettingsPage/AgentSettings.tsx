@@ -32,7 +32,6 @@ import { Select } from '../Shared/Select';
 import { Stepper } from '../Shared/Stepper';
 import { PreferenceRow } from '../Sidebar/PreferenceRow';
 import { TopSessionsSection } from '../Sidebar/TopSessionsSection';
-import { AccountAndComputer } from './agents/AccountAndComputer';
 import { ProjectLimits } from './agents/ProjectLimits';
 import { ProviderRows } from './agents/ProviderRows';
 import { WorkCopies } from './agents/WorkCopies';
@@ -49,7 +48,7 @@ const CAPS = [
   { id: 'parent', field: 'subagentParentCap', initial: 12 },
 ] as const;
 
-const JUMPS = ['providers', 'chats', 'limits', 'consumption', 'finished', 'worktrees', 'computer'] as const;
+const JUMPS = ['providers', 'chats', 'limits', 'consumption', 'finished', 'worktrees'] as const;
 
 export function AgentSettings() {
   const tr = useT();
@@ -67,7 +66,7 @@ export function AgentSettings() {
   };
   return (
     <>
-      <nav aria-label={tr('settingsPage.agents.jump')} className="sticky top-0 z-20 -mx-2 -mb-2 flex gap-1 overflow-x-auto border-b border-app-border bg-surface px-2 py-1.5">
+      <nav aria-label={tr('settingsPage.agents.jump')} className="sticky top-(--chat-gutter) z-20 -mx-2 -mb-2 flex gap-1 overflow-x-auto border-b border-app-border bg-surface px-2 py-1.5">
         {JUMPS.map((id) => (
           <PressArea key={id} onClick={() => jump(id)} className={`h-7 flex-none rounded-md px-2.5 text-compact text-app-text-secondary transition-colors hover:bg-app-hover hover:text-app-text coarse:h-11`}>
             {tr(`settingsPage.agents.jump.${id}`)}
@@ -165,10 +164,6 @@ export function AgentSettings() {
 
       <Part id="worktrees">
         <SettingSpot id="worktrees"><SettingGroup title={tr('settingsPage.item.worktrees')} description={tr('settingsPage.agents.worktrees.hint')}><WorkCopies /></SettingGroup></SettingSpot>
-      </Part>
-
-      <Part id="computer">
-        <AccountAndComputer />
       </Part>
     </>
   );

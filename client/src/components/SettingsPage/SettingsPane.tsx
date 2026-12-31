@@ -8,7 +8,7 @@
  * the phone the index as a screen of its own with a way back.
  */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Bot, ChevronLeft, ChevronRight, Palette, PanelLeft, Search, User } from 'lucide-react';
+import { Bell, Bot, ChevronLeft, ChevronRight, LifeBuoy, MonitorSmartphone, Palette, PanelLeft, Plug, Search, ShieldCheck, User } from 'lucide-react';
 import { useMobile } from '../../hooks/useMobile';
 import { useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
@@ -20,24 +20,50 @@ import { PageRowsContext } from '../Shared/rowLook';
 import { AppearanceSettings } from './AppearanceSettings';
 import { NotificationSettings } from './NotificationSettings';
 import { SidebarSettings } from './SidebarSettings';
-import { ELSEWHERE, SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, writeSettingsPlace, type SettingHit, type SettingsPlace, type SettingsSection } from './settingsNav';
+import { SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, writeSettingsPlace, type SettingHit, type SettingsPlace, type SettingsSection } from './settingsNav';
 import { PressArea, SearchInput } from '../../ui/primitives/Bare';
 
 addCatalogue('it', SETTINGS_IT);
 addCatalogue('en', SETTINGS_EN);
 
+// Read when they are opened: each brings the bodies of a whole subject.
 const AgentSettings = lazy(async () => {
   const { AgentSettings: Body } = await import('./AgentSettings');
   return { default: Body };
 });
+const ConnectionSettings = lazy(async () => {
+  const { ConnectionSettings: Body } = await import('./ConnectionSettings');
+  return { default: Body };
+});
+const DeviceSettings = lazy(async () => {
+  const { DeviceSettings: Body } = await import('./DeviceSettings');
+  return { default: Body };
+});
+const PeopleSettings = lazy(async () => {
+  const { PeopleSettings: Body } = await import('./PeopleSettings');
+  return { default: Body };
+});
+const SystemSettings = lazy(async () => {
+  const { SystemSettings: Body } = await import('./SystemSettings');
+  return { default: Body };
+});
+const HelpSettings = lazy(async () => {
+  const { HelpSettings: Body } = await import('./HelpSettings');
+  return { default: Body };
+});
 
-const SECTION_ICON = { appearance: Palette, sidebar: PanelLeft, notifications: Bell, agents: Bot } as const;
+const BODY = {
+  appearance: AppearanceSettings, sidebar: SidebarSettings, notifications: NotificationSettings, agents: AgentSettings,
+  connections: ConnectionSettings, devices: DeviceSettings, people: PeopleSettings, system: SystemSettings, help: HelpSettings,
+} as const;
+
+const SECTION_ICON = { appearance: Palette, sidebar: PanelLeft, notifications: Bell, agents: Bot, connections: Plug, devices: MonitorSmartphone, people: User, system: ShieldCheck, help: LifeBuoy } as const;
 
 /** How long the setting just reached stays lit: long enough to find it, gone before it is in the way. */
 const LIT_MS = 2400;
 
 /** The pages that sit side by side where there is room, and the width of the pane that is room enough for three. */
-const NEIGHBORS: readonly (readonly SettingsSection[])[] = [['appearance', 'sidebar', 'notifications'], ['agents']];
+const NEIGHBORS: readonly (readonly SettingsSection[])[] = [['appearance', 'sidebar', 'notifications'], ['agents'], ['connections', 'devices', 'people'], ['system', 'help']];
 const ROOMY_PX = 2400;
 
 export function SettingsPane() {
@@ -113,10 +139,7 @@ export function SettingsPane() {
     return registerFindFallback(findPaneId, () => { searchField.current?.focus(); searchField.current?.select(); });
   }, [findPaneId]);
 
-  const pick = (hit: SettingHit) => {
-    if (hit.section) go({ section: hit.section, setting: hit.id });
-    else ELSEWHERE.find((p) => p.id === hit.id)?.open();
-  };
+  const pick = (hit: SettingHit) => go({ section: hit.section, setting: hit.id });
   const onSearchKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       if (!hits.length) return;
@@ -149,7 +172,7 @@ export function SettingsPane() {
 
   if (indexOnly) {
     return (
-      <div ref={root} data-testid="settings-pane" data-place="index" className="h-full overflow-y-auto bg-surface px-4 pb-10 pt-4">
+      <div ref={root} data-testid="settings-pane" data-place="index" className="under-chrome under-chrome-scroll min-h-0 flex-1 overflow-y-auto bg-surface px-4 pb-10 pt-4">
         <h1 className="mb-3 text-title font-semibold text-app-text">{tr('settingsPage.title')}</h1>
         {search}
         {results ?? (
@@ -176,23 +199,23 @@ export function SettingsPane() {
   const current = section ?? 'appearance';
   const shown = roomy ? NEIGHBORS.find((group) => group.includes(current)) ?? [current] : [current];
   return (
-    <div ref={root} tabIndex={-1} data-testid="settings-pane" data-place={current} className="@container h-full overflow-hidden bg-surface outline-none">
+    <div ref={root} tabIndex={-1} data-testid="settings-pane" data-place={current} className="under-chrome @container min-h-0 flex-1 overflow-hidden bg-surface outline-none">
       <div className="flex h-full min-h-0 flex-col @4xl:flex-row">
         {!isMobile && (
-          <div className="flex-none px-5 pt-3 @4xl:w-58 @4xl:overflow-y-auto @4xl:border-r @4xl:border-app-border @4xl:px-2 @4xl:pb-3">
+          <div className="flex-none border-b border-app-border px-5 pb-2 pt-[calc(var(--chat-gutter)+0.75rem)] @4xl:w-58 @4xl:border-b-0 @4xl:overflow-y-auto @4xl:border-r @4xl:border-app-border @4xl:px-2 @4xl:pb-3">
             {search}
             {results ?? (
-              <nav aria-label={tr('settingsPage.index')} className="mt-2.5 flex gap-1 @4xl:flex-col @4xl:gap-0.5">
+              <nav aria-label={tr('settingsPage.index')} className="mt-2.5 flex flex-wrap gap-1 @4xl:flex-col @4xl:flex-nowrap @4xl:gap-0.5">
                 {SETTINGS_SECTIONS.map((s) => {
                   const Icon = SECTION_ICON[s];
                   const on = s === current;
                   return (
                     <PressArea
                       key={s} data-testid={`settings-nav-${s}`} aria-current={on ? 'page' : undefined} onClick={() => go({ section: s, setting: null })}
-                      className={`flex min-h-8.5 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-compact transition-colors @4xl:flex-none @4xl:flex-row @4xl:justify-start @4xl:gap-2.5 @4xl:py-0 @4xl:text-prose ${on ? 'bg-app-hover font-medium text-app-text' : 'text-app-text hover:bg-app-hover'}`}
+                      className={`flex min-h-8.5 min-w-0 items-center gap-2 rounded-lg px-2.5 text-compact transition-colors coarse:min-h-11 @4xl:gap-2.5 @4xl:text-prose ${on ? 'bg-app-hover font-medium text-app-text' : 'text-app-text hover:bg-app-hover'}`}
                     >
                       <Icon size={15} aria-hidden="true" className="flex-none text-app-text-secondary" />
-                      <span className="max-w-full text-center leading-tight @4xl:truncate @4xl:text-left">{tr(`settingsPage.section.${s}`)}</span>
+                      <span className="truncate">{tr(`settingsPage.section.${s}`)}</span>
                     </PressArea>
                   );
                 })}
@@ -200,9 +223,11 @@ export function SettingsPane() {
             )}
           </div>
         )}
-        <div data-testid="settings-body" className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div data-testid="settings-body" className={`under-chrome-scroll min-h-0 min-w-0 flex-1 overflow-y-auto ${isMobile ? '' : '@max-4xl:chat-gutter-none'}`}>
           <div className={shown.length > 1 ? 'grid min-h-full auto-cols-fr grid-flow-col divide-x divide-app-border' : 'mx-auto w-full max-w-250'}>
-            {shown.map((s) => (
+            {shown.map((s) => {
+              const Body = BODY[s];
+              return (
               <section key={s} aria-label={tr(`settingsPage.section.${s}`)} data-testid={`settings-section-${s}`} className="@container mx-auto w-full min-w-0 px-4 pb-16 pt-4 md:px-5 @4xl:px-8 @4xl:pt-5.5">
                 <div className="mb-4 flex items-center gap-1">
                   {isMobile && (
@@ -214,14 +239,12 @@ export function SettingsPane() {
                 </div>
                 <PageRowsContext.Provider value={{ lit: setting ? lit : null }}>
                   <div className="flex flex-col gap-7">
-                    {s === 'appearance' && <AppearanceSettings />}
-                    {s === 'sidebar' && <SidebarSettings />}
-                    {s === 'notifications' && <NotificationSettings />}
-                    {s === 'agents' && <Suspense fallback={<div className="h-96" />}><AgentSettings /></Suspense>}
+                    <Suspense fallback={<div className="h-96" />}><Body /></Suspense>
                   </div>
                 </PageRowsContext.Provider>
               </section>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>
@@ -242,7 +265,8 @@ function SearchResults({ query, hits, cursor, onPick }: { query: string; hits: S
   return (
     <div id="settings-search-results" role="listbox" aria-label={tr('settingsPage.search.results')} className="mt-2.5 flex flex-col gap-0.5">
       {hits.map((h, i) => {
-        const Icon = h.section ? SECTION_ICON[h.section] : User;
+        const Icon = SECTION_ICON[h.section];
+        const where = tr(`settingsPage.section.${h.section}`);
         return (
           <div
             key={h.id} id={`settings-hit-${h.id}`} role="option" aria-selected={i === cursor} data-testid={`settings-hit-${h.id}`} onClick={() => onPick(h)}
@@ -251,7 +275,7 @@ function SearchResults({ query, hits, cursor, onPick }: { query: string; hits: S
             <Icon size={15} aria-hidden="true" className="flex-none text-app-text-secondary" />
             <span className="min-w-0">
               <span className="block truncate text-prose text-app-text">{tr(`settingsPage.item.${h.id}`)}</span>
-              <span className="block truncate text-mini text-app-text-secondary">{h.word ? tr('settingsPage.search.word', { section: h.where, word: h.word }) : h.where}</span>
+              <span className="block truncate text-mini text-app-text-secondary">{h.word ? tr('settingsPage.search.word', { section: where, word: h.word }) : where}</span>
             </span>
           </div>
         );

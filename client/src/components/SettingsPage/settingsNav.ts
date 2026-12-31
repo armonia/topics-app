@@ -9,9 +9,7 @@
  * page. A setting that is not listed here cannot be found, so the contract test
  * (`settingsContract.test.ts`) walks this same list.
  */
-import { apriProfilo } from '../../state/profileTarget';
-
-export const SETTINGS_SECTIONS = ['appearance', 'sidebar', 'notifications', 'agents'] as const;
+export const SETTINGS_SECTIONS = ['appearance', 'sidebar', 'notifications', 'agents', 'connections', 'devices', 'people', 'system', 'help'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** The cleanup and folders block of the working copies, in the order it shows them. */
@@ -25,7 +23,7 @@ export interface SettingEntry {
 const of = (section: SettingsSection, ids: readonly string[]): SettingEntry[] => ids.map((id) => ({ id, section }));
 
 export const SETTINGS: readonly SettingEntry[] = [
-  ...of('appearance', ['theme', 'fontSize', 'density', 'chatWidth', 'language', 'openAtLogin', 'timeZone', 'floatingSplits', 'shortcuts', 'help']),
+  ...of('appearance', ['theme', 'fontSize', 'density', 'chatWidth', 'language', 'openAtLogin', 'timeZone', 'floatingSplits']),
   ...of('sidebar', ['tabs', 'order', 'boardRow', 'archived', 'liveTerminals', 'closeArchives', 'pinnedClosable']),
   ...of('notifications', ['notices', 'noticeTypes', 'dockCount', 'finishedSeen']),
   ...of('agents', [
@@ -33,8 +31,12 @@ export const SETTINGS: readonly SettingEntry[] = [
     'runtime', 'checkpoints', 'keepAwake', 'commandLimit', 'relaunch', 'readable', 'mediaCleanup',
     'projectLimit', 'subagentCaps', 'consumption', 'background', 'rotation', 'reserveKeys', 'brake', 'archivedAccounts',
     'worktrees', 'diskFloor', 'copiesPerProject', 'idleBranch', ...CLEANUP_OPTIONS,
-    'plan', 'agentTools', 'system', 'diskSpace',
   ]),
+  ...of('connections', ['mcpServers', 'calendar', 'mailRules']),
+  ...of('devices', ['thisDevice', 'devices', 'machines', 'accesses']),
+  ...of('people', ['profileCard', 'plan', 'friends', 'organizations', 'privacy', 'outside']),
+  ...of('system', ['health', 'agentsJobs', 'performance', 'terminals', 'processes', 'diskSpace', 'agentTools']),
+  ...of('help', ['version', 'shortcuts', 'firstRun', 'support', 'restart']),
 ];
 
 const PREFIX = '#impostazioni'; // allow-italian: the address approved with the design, the same in both languages
@@ -82,18 +84,7 @@ export function openSettingsPlace(section: SettingsSection, setting?: string | n
   window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'settings' } }));
 }
 
-/** What the search also finds, though it lives in another page of the app. */
-export const ELSEWHERE: ReadonlyArray<{ id: string; page: string; open: () => void }> = [
-  { id: 'friends', page: 'profile', open: () => apriProfilo('followers') },
-  { id: 'organizations', page: 'profile', open: () => apriProfilo('organization') },
-];
-
-export interface SettingHit {
-  id: string;
-  /** The page of the Settings it is on; null when it is one of `ELSEWHERE`. */
-  section: SettingsSection | null;
-  /** The name of the page it is on. */
-  where: string;
+export interface SettingHit extends SettingEntry {
   /** The synonym that matched, when the name itself did not. */
   word: string | null;
 }
@@ -108,14 +99,10 @@ export function searchSettings(query: string, tr: (key: string) => string): Sett
   if (!q) return [];
   const words = q.split(/\s+/);
   const hits: Array<SettingHit & { rank: number }> = [];
-  const places = [
-    ...SETTINGS.map(({ id, section }) => ({ id, section, where: tr(`settingsPage.section.${section}`) })),
-    ...ELSEWHERE.map(({ id, page }) => ({ id, section: null, where: tr(`settingsPage.elsewhere.${page}`) })),
-  ];
-  for (const entry of places) {
+  for (const entry of SETTINGS) {
     const name = fold(tr(`settingsPage.item.${entry.id}`));
     const synonyms = tr(`settingsPage.words.${entry.id}`).split(/\s+/);
-    const section = fold(entry.where);
+    const section = fold(tr(`settingsPage.section.${entry.section}`));
     const matches = words.every((w) => name.includes(w) || section.includes(w) || synonyms.some((s) => fold(s).startsWith(w)));
     if (!matches) continue;
     const word = name.includes(q) ? null : synonyms.find((s) => fold(s).startsWith(words[0])) ?? null;
