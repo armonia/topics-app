@@ -207,11 +207,11 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
         }
         "store_comment_ask" => {
             let (body, by) = (arg(args, 1).clone(), text(args, 2));
-            write(env, move |s| topics_server_tasks::store_comment_ask(s.db, &id, &body, &by).map(|()| Value::Null))
+            write(env, move |s| Ok(topics_server_tasks::store_comment_ask(s.db, &id, &body, &by).map(|()| Value::Null)?))
         }
         "write_ask_fields" => {
             let (body, by) = (arg(args, 1).clone(), text(args, 2));
-            write(env, move |s| topics_server_tasks::write_ask_fields(s.db, &id, &body, &by))
+            write(env, move |s| Ok(topics_server_tasks::write_ask_fields(s.db, &id, &body, &by)?))
         }
         "questions_answered" => {
             let given = card_questions::read_given_answers(arg(args, 1)).unwrap_or_default();
