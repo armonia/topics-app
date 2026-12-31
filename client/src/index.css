@@ -2756,7 +2756,7 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 
 /* THE STATE FOLLOWS THE NAME: its sign stands `--sign-step` after the last letter, on every kind of row, and after the
  * dots of a name that is cut. The name shrinks, the sign never does. */
-.row-card { --sign-step: 6px; --sign-room: 0px; --glyph-room: 0px; }
+.row-card { --sign-step: 6px; --sign-room: 0px; --glyph-room: 0px; --lane: 0px; }
 .row-card:has(.state-sign) { --sign-room: calc(22px + var(--sign-wide, 0px)); }
 .row-card:has([data-state="working"][data-count]) { --sign-room: calc(32px + var(--sign-wide, 0px)); }
 /* A full pill and, after it, the dots of who works; then with their number. */
@@ -2788,10 +2788,10 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 :is(.row-counts, [data-worktree-chip]) ~ .row-end { display: none; }
 .row-card > [data-worktree-chip] { order: 2; }
 
-/* THE COMMANDS MOVE NOTHING. The circle stands at the end of the row, where its time or its last pill is: that one goes
- * out as long as the circle is there. The keyboard's focus calls them too, never the one a click leaves behind: with
- * it the pill stayed out after the pointer had gone. The «+» of an open project comes before the pills, over the end of the name's
- * stretch, which fades under it. A pill reached from the keyboard stays in sight, and the circle waits. */
+/* A COMMAND IS NEVER OVER A PILL, AND MOVES NOTHING. On a row with pills the circle has a lane of its own before them, kept
+ * at rest too (`--lane`): a press meant for a pill never closes the row. On a row without, it takes the place of the time. A
+ * turn to stop goes over the mark of work, which goes out: it opens nothing. The «+» of an open project is before the
+ * lane, over the end of the name's stretch, which fades under it. */
 .row-add { display: none; }
 @media (hover: hover) {
   .row-add {
@@ -2802,15 +2802,14 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   .row-card:is(:hover, :focus-visible, :has(:focus-visible)) > .row-add { opacity: 1; pointer-events: auto; }
   .row-card:is(:hover, :focus-visible, :has(:focus-visible)):has(> .row-add) > .row-room { mask-image: linear-gradient(to left, transparent 26px, #000 34px); }
   .row-card:is(:hover, :focus-visible, :has(:focus-visible)):has(> .row-actions) > .row-room > .row-trail { opacity: 0; }
-  .row-count, .row-card > [data-worktree-chip] { transition: opacity 100ms ease; }
-  .row-card:has(> .row-counts > .row-count:focus-visible) > .row-actions:not([data-pending]) { opacity: 0; pointer-events: none; }
-  .row-card:not(:has(> .row-counts > .row-count:focus-visible)):is(:hover, :focus-visible, :has(:focus-visible), :has(> .row-actions[data-pending="true"])):has(> .row-actions) {
-    > .row-counts > .row-count:last-child, > [data-worktree-chip]:not(:has(~ .row-counts)) { opacity: 0; pointer-events: none; }
-    /* The pills after this one have left: it is the last in sight. */
-    > .row-counts > .row-count[data-after] { clip-path: inset(0 clamp(0px, calc((var(--after) - 100cqi) * 1000), 6rem) 0 0); }
+  .row-card:has(> .row-counts) > .row-actions {
+    --row-action-box: 20px; position: relative; inset: auto; transform: none; order: 1; flex: none; width: 0; justify-content: flex-end; margin: 0 14px 0 -8px;
   }
-  /* Two commands (a turn to stop) take the place of two. */
-  .row-card:is(:hover, :focus-visible, :has(:focus-visible)):has(> .row-actions[data-stop]) > .row-counts > .row-count:nth-last-child(2) { opacity: 0; pointer-events: none; }
+  .row-card:has(> .row-counts) > .row-actions button { width: 20px; left: 20px; position: relative; }
+  .row-card:has(> .row-counts):has(> .row-actions) { --lane: 14px; }
+  .row-card:hover:has(> .row-counts):has(> .row-actions[data-stop]) .state-sign[data-state="working"] { opacity: 0; }
+  .row-card > [data-worktree-chip] { transition: opacity 100ms ease; }
+  .row-card:is(:hover, :focus-visible, :has(:focus-visible), :has(> .row-actions[data-pending="true"])):has(> .row-actions) > [data-worktree-chip]:not(:has(~ .row-counts)) { opacity: 0; }
 }
 /* Under a finger the row in front keeps its circle in sight: at the very end, after its pills or its time. */
 @media (hover: none) { .row-card:not(.nav-tile) > .row-actions { order: 4; } }

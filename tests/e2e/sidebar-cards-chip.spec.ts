@@ -172,7 +172,7 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     await expect(agentsChip.locator("[data-count]")).toHaveAttribute("data-count", "1");
     await expect(cardsChip.locator("[data-count]")).toHaveAttribute("data-count", "2");
 
-    // The cards chip opens the cards: from the keyboard, a mouse has the row's circle over the last pill (LAYOUT-46).
+    // The cards chip opens the cards: from the keyboard, Enter is the pill's and not the row's (LAYOUT-46).
     await cardsChip.press("Enter");
     await expect(cardsChip).toHaveAttribute("aria-expanded", "true");
     await expect(cardRows).toHaveCount(2);

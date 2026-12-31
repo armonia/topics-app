@@ -188,7 +188,7 @@ test("the board on the row of a project that is in the main window", async ({ co
   const task = (await made.json()) as { id: string };
   try {
     const { main, torn } = await askProjectFromTorn(context, async (page) => {
-      // With a mouse the row's circle takes the place of its last pill: the board is in the menu.
+      // The board from the menu of the project.
       await page.getByTestId("project-toggle-studio").click({ button: "right" });
       await page.getByTestId("project-open-board").click();
     });
