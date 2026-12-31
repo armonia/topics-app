@@ -2,6 +2,8 @@
 //! verdict on ONE card count the same way, or they could contradict each other.
 //! Only the pass announces on the card; after a land the thread already says it.
 
+use std::path::Path;
+use topics_server_core::work_branch;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -126,7 +128,8 @@ impl AuditSources for Pass<'_> {
 
     fn local_only(&self, task: &AuditTask, repo: &str) -> bool {
         let Some(commit) = filled(task.delivery_commit.as_deref()) else { return false };
-        self.main_ref(repo) != "main" && self.wiring.repos.commit_status(repo, commit, "main") == CommitStatus::Merged
+        let work = work_branch::of(Path::new(repo));
+        self.main_ref(repo) != work && self.wiring.repos.commit_status(repo, commit, &work) == CommitStatus::Merged
     }
 
     fn on_main(&self, repo: &str, commit: &str) -> OnMain {

@@ -2,6 +2,8 @@
 //! that does not merge into origin's main goes back to its agent, not into review.
 //! Fails open: the land still refuses a branch that does not merge.
 
+use std::path::Path;
+use topics_server_core::work_branch;
 use serde_json::Value;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 
@@ -27,8 +29,10 @@ pub struct GateCard<'a> {
 /// delivery enters review, where the step stops the card.
 pub fn conflict_refusal_for_branch(runner: &dyn Runner, text: &dyn LandText, repo: &str, branch: &str, card: Option<&GateCard<'_>>) -> Option<String> {
     // A fetch that fails compares against the main this machine has: stale, never wrong.
-    Git { runner, timeout: timeouts::WRITE }.run(repo, &["fetch", "--quiet", "origin", "main"]);
-    let MergeProbe::Conflict(files) = probe_merge(runner, &|out| text.conflicted_files(out), repo, "origin/main", branch) else { return None };
+    let work = work_branch::of(Path::new(repo));
+    let main = format!("origin/{work}");
+    Git { runner, timeout: timeouts::WRITE }.run(repo, &["fetch", "--quiet", "origin", &work]);
+    let MergeProbe::Conflict(files) = probe_merge(runner, &|out| text.conflicted_files(out), repo, &main, branch) else { return None };
     // The land regenerates the baselines by itself.
     if !files.is_empty() && files.iter().all(|f| generated_baseline_script(f).is_some()) {
         return None;
@@ -39,7 +43,7 @@ pub fn conflict_refusal_for_branch(runner: &dyn Runner, text: &dyn LandText, rep
         let known = "SELECT id, text FROM tasks WHERE delivery_commit = ? LIMIT 1";
         card.and_then(|c| c.db.query_row(known, [sha], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok().flatten())
     };
-    let who = changed_by(runner, repo, "origin/main", commit, &files, &delivered);
+    let who = changed_by(runner, repo, &main, commit, &files, &delivered);
     let message = conflict_instructions(&Instructions { files: &files, who: &who, new_branch: None, node: true });
     match card.map(|card| take_round(card, commit)) {
         // Past the cap, or a round that could not be counted: never an uncounted send-back.

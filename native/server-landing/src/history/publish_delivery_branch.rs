@@ -2,6 +2,8 @@
 //! checks or lands it looks it up there by that name. The board publishes it, and
 //! refuses the review, with the reason, when it cannot.
 
+use std::path::Path;
+use topics_server_core::work_branch;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -12,8 +14,6 @@ use super::Git;
 use crate::ports::history::{BranchPublisher, DraftPullRequests, LandText, NodeMirrors, OtherRounds};
 use crate::ports::{timeouts, Output, Runner};
 
-/// `CI_BASE_BRANCH` of `ci-evidence.ts`.
-const BASE_BRANCH: &str = "main";
 
 /// `projects.publish_mode`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -166,8 +166,9 @@ pub fn open_draft_pull_request(
     };
     if let (Some(task_id), Some(tag)) = (task_id, tag) {
         let key = format!("{task_id}|{}", draft.number);
-        if branch != BASE_BRANCH && memory.claim_cleanup(&key) {
-            let cleanup = Cleanup { cwd: repo_path.into(), repo, branch: branch.into(), task_id: task_id.into(), tag, keep: draft.number };
+        let base_branch = work_branch::of(Path::new(repo_path));
+        if branch != base_branch && memory.claim_cleanup(&key) {
+            let cleanup = Cleanup { cwd: repo_path.into(), repo, branch: branch.into(), task_id: task_id.into(), tag, keep: draft.number, base_branch };
             let (github, forgetful) = (Arc::clone(github), memory.clone());
             // The answer never waits for the housekeeping; one that failed is retried.
             memory.track(std::thread::spawn(move || {
@@ -189,6 +190,7 @@ struct Cleanup {
     task_id: String,
     tag: String,
     keep: i64,
+    base_branch: String,
 }
 
 impl Cleanup {
@@ -205,7 +207,7 @@ impl Cleanup {
             repo: &self.repo,
             task_id: &self.task_id,
             branch: &self.branch,
-            base_branch: BASE_BRANCH,
+            base_branch: &self.base_branch,
             keep: self.keep,
             comment: &format!("Superseded by #{}: the card went to review again on `{}`.", self.keep, self.branch),
         })?;
@@ -262,7 +264,7 @@ impl Publisher<'_> {
         }
         if mode == PublishMode::PublishScript {
             // Published by the project's own script from the local main: never pushed here.
-            if ok(&["merge-base", "--is-ancestor", &local, "refs/heads/main"]) {
+            if ok(&["merge-base", "--is-ancestor", &local, &format!("refs/heads/{}", work_branch::of(Path::new(repo)))]) {
                 return nothing;
             }
             return PublishOutcome::refused(format!("the commits of `{branch}` are not on the local main, and this project is published from main. merge them there and run the project's publish script, THEN set status='review'"));
@@ -274,8 +276,9 @@ impl Publisher<'_> {
         if !has_origin() {
             return nothing;
         }
-        let origin_main = "refs/remotes/origin/main";
-        let base = if ok(&["rev-parse", "--verify", "--quiet", origin_main]) { origin_main } else { "refs/heads/main" };
+        let work = work_branch::of(Path::new(repo));
+        let (published, unpublished) = (format!("refs/remotes/origin/{work}"), format!("refs/heads/{work}"));
+        let base = if ok(&["rev-parse", "--verify", "--quiet", &published]) { &published } else { &unpublished };
         let own = self.git(repo, &["rev-list", "--count", &local, "--not", base]);
         if own.code == 0 && trim(&own.stdout).parse::<u64>() == Ok(0) {
             return nothing; // nothing beyond main can be lost
@@ -307,7 +310,7 @@ impl Publisher<'_> {
         let listed = self.git(repo, &["ls-remote", "--heads", "origin", &format!("refs/heads/{branch}")]);
         let origin_tip = words(&listed.stdout).next();
         let reaches = |target: &str| self.git(repo, &["merge-base", "--is-ancestor", commit, target]).code == 0;
-        if origin_tip.is_some_and(|tip| tip.starts_with(commit) || reaches(tip)) || reaches("refs/remotes/origin/main") {
+        if origin_tip.is_some_and(|tip| tip.starts_with(commit) || reaches(tip)) || reaches(&format!("refs/remotes/origin/{}", work_branch::of(Path::new(repo)))) {
             return None;
         }
         Some(format!("the delivery commit {} is not on origin (branch `{branch}`): publish it, THEN set status='review'", head(commit, 8)))

@@ -32,6 +32,7 @@ use topics_server_shared::api::Env;
 use topics_server_shared::server::{boot_timer_delay::boot_timer_delay, quiet_mode::quiet_skip};
 use topics_server_shared::services::project_path_resolver::is_selectable_project_dir;
 use topics_server_tasks::ports::Clock;
+use topics_server_core::work_branch;
 use topics_server_tasks::side::cards::pull_request::parse_card_pull_request;
 use topics_server_tasks::AddCommentArgs;
 use topics_server_worktrees::api as trees;
@@ -116,7 +117,7 @@ impl Sweeps {
         let parsed: Value = serde_json::from_str(&out.stdout).map_err(|e| format!("gh api graphql: unreadable answer ({e})"))?;
         let repository = &parsed["data"]["repository"];
         let Some(nodes) = repository["pullRequests"]["nodes"].as_array() else { return Err("gh api graphql: no pull requests in the answer".into()) };
-        let found = nodes.first().and_then(|n| parse_card_pull_request(n, repository["defaultBranchRef"]["name"].as_str()));
+        let found = nodes.first().and_then(|n| parse_card_pull_request(n, work_branch::pull_request_base(Path::new(cwd), repository["defaultBranchRef"]["name"].as_str()).as_deref()));
         Ok(found.map(|pr| {
             // A merge commit is told only for a merge into the default branch.
             let merged = pr.state == "MERGED" && pr.into_default != Some(false);
@@ -174,7 +175,7 @@ impl DeliverySources for Sweeps {
         trees::delivery_pointer(Path::new(repo), branch, &options).map(|p| OwnCommit { branch: p.branch, commit: p.commit })
     }
     fn diff_stat(&self, repo: &str, branch: &str) -> Option<DiffStat> {
-        let found = trees::worktree_diff_stat(Path::new(repo), Some(branch), "main")?;
+        let found = trees::worktree_diff_stat(Path::new(repo), Some(branch), &work_branch::of(Path::new(repo)))?;
         let count = |n: u64| i64::try_from(n).ok();
         Some(DiffStat { files: count(found.files_changed)?, insertions: count(found.insertions)?, deletions: count(found.deletions)? })
     }
