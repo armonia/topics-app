@@ -5,13 +5,13 @@ import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { reviewPlaceOf, reviewPlaceText } from '../../lib/reviewPlace';
 import { LandingMark } from './LandingMark';
-import { landsAlone } from './landingChoices';
+import { landsAlone, type Landing } from './landingChoices';
 import type { DecideWhen } from '../../../../shared/review-place';
 import { Button, RowButton } from '../../ui/primitives/Button';
 import type { ObjectMenuTarget } from '../Shared/ObjectMenu';
 import { Menu } from '../Shared/Menu';
 
-type Entry = Pick<BoardTask, 'id' | 'projectId' | 'text' | 'status' | 'reviewPlace'> & Partial<Pick<BoardTask, 'archived' | 'autoMergeIntent' | 'ownership'>>;
+type Entry = Pick<BoardTask, 'id' | 'projectId' | 'text' | 'status' | 'reviewPlace'> & Landing;
 
 /** «When do you want to decide?», where there is a setting to write: absent, the choice is not offered. */
 export interface DecideWhenControl { value: DecideWhen; onChange: (next: DecideWhen) => void; everyProject: boolean }
