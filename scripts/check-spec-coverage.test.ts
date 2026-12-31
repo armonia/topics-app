@@ -277,3 +277,17 @@ describe("check-spec-coverage: R8, an id ADDED twice", () => {
     expect(out).not.toContain(ruleHeader("R8"));
   });
 });
+
+describe("check-spec-coverage: Rust tests claim requirements too", () => {
+  test("a tag in a Rust test file covers its requirement, one in a source file does not", async () => {
+    const root = fixtureRoot();
+    write(root, "openspec/specs/demo/spec.md", PAIR_SPEC);
+    write(root, "native/demo/src/client/tests.rs", `//! ${COVERS_TAG} LEFT-01\n`);
+    write(root, "native/demo/src/client/mod.rs", `//! ${COVERS_TAG} RIGHT-01\n`);
+
+    const { out } = await run(root);
+    expect(out).toContain(ruleHeader("R2"));
+    expect(out).not.toContain("the left side");
+    expect(out).toContain("the right side");
+  });
+});

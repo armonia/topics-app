@@ -267,7 +267,8 @@ function readTests(): FileTest[] {
   const out: FileTest[] = [];
   for (const root of TEST_ROOTS) {
     for (const f of walk(join(ROOT, root))) {
-      if (!/\.(test|spec)\.(ts|tsx)$/.test(f)) continue;
+      // Rust: only the files that are tests by name, never a source module.
+      if (!/\.(test|spec)\.(ts|tsx)$|(\/tests\.rs|\/tests\/[^/]+\.rs|_tests\.rs)$/.test(f)) continue;
       const text = readFileSync(f, "utf8");
       // TWO channels, because the two runners do not have the same tool.
       //
