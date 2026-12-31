@@ -27,6 +27,7 @@ pub mod pane_marks;
 mod reply;
 pub mod other_base;
 pub mod playwright;
+pub mod readonly_origin;
 pub mod reconciler_mode;
 pub mod review_place;
 pub mod secret_cache;

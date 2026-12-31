@@ -11,6 +11,7 @@ use serde::Serialize;
 use super::support::{head_of, is_object_id, remote_git, tail_of, Scratch};
 use crate::api::GitResult;
 use crate::ports::BranchPorts;
+use topics_server_core::readonly_origin;
 use topics_server_files::exec::COMMIT;
 
 /// The branch a card's next run starts from: its live delivery, or the one it had
@@ -77,11 +78,17 @@ pub fn ensure_branch_on_origin(ports: &dyn BranchPorts, repo: Option<&Path>, bra
             return Ok(());
         }
     }
+    if readonly_origin::is_read_only(repo) {
+        return Err(not_there(readonly_origin::READ_ONLY_REASON));
+    }
     let push = run(&["push", "origin", &format!("{head}:{head}")]);
     if push.ok() || origin_contains(&run, branch) || publish_redone_branch(&run, branch) {
         return Ok(());
     }
     let output = if push.stderr.is_empty() { &push.stdout } else { &push.stderr };
+    if readonly_origin::note_refusal(repo, output) {
+        return Err(not_there(readonly_origin::READ_ONLY_REASON));
+    }
     Err(NotOnOrigin { reason: format!("push rifiutato: {}", push_refusal_reason(output, push.code)), guard: push_guard_findings(output) })
 }
 

@@ -302,7 +302,13 @@ fn delete_batch(repo: &Checkout, batch: &[(&str, &str)], out: &mut FinishedBranc
     args.extend(batch.iter().map(|(b, sha)| format!("--force-with-lease=refs/heads/{b}:{sha}")));
     args.push("origin".into());
     args.extend(batch.iter().map(|(b, _)| format!(":refs/heads/{b}")));
+    if readonly_origin::is_read_only(repo.path) {
+        return;
+    }
     let push = repo.run(&args.iter().map(String::as_str).collect::<Vec<_>>());
+    if !push.ok() && readonly_origin::note_refusal(repo.path, &push.stderr) {
+        return;
+    }
     let gone: HashSet<&str> = push
         .stdout
         .split('\n')
