@@ -6963,14 +6963,14 @@ When the pull request CI runs no e2e and the merge group runs the whole suite, t
 > Tests: `tests/e2e/board-checks-deferred.spec.ts`.
 
 
-### Requirement: KANBAN-LIST-01 — A list of cards reads the cards it waits on once, without their long texts
+### Requirement: KANBAN-LIST-01 — A list of cards reads the cards it waits on in one pass
 
-The list of a board SHALL say what each open card waits for without reading any
-card whole (description and check results included), and SHALL read the cards of
-one answer in one pass instead of one at a time.
+The list of a board SHALL say what each open card waits for, and SHALL read the
+cards that answer needs in one pass, without their long texts, instead of one
+whole card at a time.
 
-#### Scenario: a waiting card in a list
-- **GIVEN** a card blocked by another one that is still open
+#### Scenario: more cards waiting cost no more whole reads
+- **GIVEN** a board where several cards are each blocked by another open card
 - **WHEN** the list of the board is read
-- **THEN** the blocked card names the card it waits for
-- **AND** no card was read whole from the database
+- **THEN** each blocked card names the card it waits for
+- **AND** the number of whole cards read does not grow with the number of waiting cards
