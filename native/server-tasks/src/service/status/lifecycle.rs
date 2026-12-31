@@ -268,7 +268,8 @@ fn mail_wait_over(svc: &TaskService, wait_id: &str) -> Result<bool> {
 }
 
 /// One mail wait per card: the wake of a wait finds only a card parked on it, so parking a held
-/// card on a second wait would lose the mail of the first. Refuses, naming the wait that holds it.
+/// card on another wait, a second mail or a timed one (`wait_id` empty), would lose the mail of the
+/// first. Refuses, naming the wait that holds it.
 fn refuse_second_mail_wait(svc: &TaskService, task_id: &str, wait_id: &str) -> Result<()> {
     if one(svc.db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mail_waits'", &[])?.is_none() {
         return Ok(());
@@ -330,6 +331,7 @@ fn put_to_wait(svc: &TaskService, args: &Value, task_id: &str, branch: Option<&s
         to_todo(svc);
         return reread(svc, task_id);
     }
+    refuse_second_mail_wait(svc, task_id, "")?;
     // Before any write: a bad id is an error, not half a wait.
     let until_card = match said(args, "untilTaskId").filter(|u| !js_text::trim(u).is_empty()) {
         Some(reference) => Some(resolve_until_card(svc, task_id, reference)?),
