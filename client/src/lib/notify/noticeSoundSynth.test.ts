@@ -8,10 +8,10 @@ import { describe, expect, test } from 'bun:test';
 import { NOTICE_SAMPLE_RATE, NOTICE_SOUND_IDS } from '../../../../shared/notice-routing';
 import { level, noticeSoundSamples, PEAK_LIMIT, peaksOf } from './noticeSoundSynth';
 
-type Biquad = { b: [number, number, number]; a: [number, number] };
+type FilterStage = { b: [number, number, number]; a: [number, number] };
 
 /** The two filters of ITU-R BS.1770 («K-weighting»), at the sounds' own rate. */
-function kWeighting(): Biquad[] {
+function kWeighting(): FilterStage[] {
   const shelfK = Math.tan(Math.PI * 1681.974450955533 / NOTICE_SAMPLE_RATE), shelfQ = 0.7071752369554196;
   const high = 10 ** (3.999843853973347 / 20), mid = high ** 0.4996667741545416;
   const s0 = 1 + shelfK / shelfQ + shelfK ** 2;
