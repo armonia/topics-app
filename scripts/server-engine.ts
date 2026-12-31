@@ -499,6 +499,9 @@ export function programToRun(tree: string): string {
   }
   if (onHold(home, key, Date.now())) throw new Error(`the program ${key.slice(0, 10)} failed too often and there is no previous one: waiting`);
   if (key !== own) console.error(`[server-engine] running the program ${key.slice(0, 10)} of a previous version`);
+  // A later release with the same program, switched on by a release.sh of before the refusal:
+  // `current` goes back too, or the hourly round asks for a restart for ever.
+  if (own && key !== own && rejectedKeys(home).includes(own)) releaseGoesBack(own);
   if (readText(runningPath()) !== key) {
     forgetSignals(home);
     mkdirSync(home, { recursive: true });
