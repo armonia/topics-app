@@ -76,6 +76,9 @@ jobs:
       - name: Host migration script
         run: python3 services/channels/scripts/test_cron_host_migrate.py
 
+      - name: Reliability measure
+        run: python3 services/channels/scripts/test_reliability.py
+
       - name: publish.sh default resolves to origin/main and runs origin's copy
         run: sh services/channels/tools/publish-which-test.sh
 
