@@ -140,6 +140,7 @@ pub enum LandStop {
     NoVerdict,
     AsksPerson,
     BounceCap,
+    WaitsOnOwner,
     RunError,
     PersonSpoke,
     AgentAsks,
@@ -171,6 +172,7 @@ impl LandStop {
             Self::NoVerdict => "no independent review has cleared this commit",
             Self::AsksPerson => "the card asks the person something",
             Self::BounceCap => "the bounce cap left the card waiting for a person",
+            Self::WaitsOnOwner => "a waits line of the description leaves the card to a person",
             Self::RunError => "the run ended on an error: the delivery may be partial",
             Self::PersonSpoke => "a person wrote on the card after it entered review",
             Self::AgentAsks => "the agent's last word is a question",
@@ -188,6 +190,8 @@ pub struct LandReadings {
     pub own_ci: bool,
     pub asks_person: bool,
     pub bounce_cap: bool,
+    /// A waits line of the description names an owner of this install.
+    pub waits_on_owner: bool,
     pub person_spoke: bool,
     pub agent_asks: bool,
 }
@@ -246,6 +250,7 @@ pub fn land_stops(card: &AutoLandCard, board: &AutoLandBoard, read: &LandReading
     stop(board.require_verdict && !delegated && !(review_is_persons && person_reviewed) && !reviewed, NoVerdict);
     stop(read.asks_person, AsksPerson);
     stop(read.bounce_cap, BounceCap);
+    stop(read.waits_on_owner, WaitsOnOwner);
     stop(filled(card.dispatch_error.as_deref()).is_some(), RunError);
     stop(read.person_spoke, PersonSpoke);
     stop(read.agent_asks || card.open_questions.as_ref().is_some_and(|q| !q.is_empty()), AgentAsks);

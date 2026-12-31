@@ -33,7 +33,11 @@ const forward = (page: Page) => page.getByTestId("nav-forward").locator("visible
 const tab = (page: Page, id: string) => page.locator(`[data-testid^="pane-tab-"][data-pane-id="${id}"]`).locator("visible=true").first();
 const front = (page: Page, id: string) => expect(tab(page, id)).toHaveAttribute("data-focused", "true", { timeout: 10_000 });
 async function visit(page: Page, ...list: string[]) {
-  for (const id of list) { await tab(page, id).click(); await front(page, id); }
+  for (const id of list) {
+    // The tab already in front is a place reached: a click on it writes its path (TABSHEET-01).
+    if ((await tab(page, id).getAttribute("data-focused")) !== "true") await tab(page, id).click();
+    await front(page, id);
+  }
 }
 const boxes = (page: Page) => page.evaluate(() => Object.fromEntries(["sidebar-collapse", "inbox-button", "nav-back", "nav-forward", "new-tab-button"].map((id) => {
   const r = document.querySelector(`.sidebar-header [data-testid="${id}"]`)!.getBoundingClientRect();

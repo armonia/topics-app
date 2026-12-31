@@ -22,6 +22,7 @@ const APP_BOARD_IT = {
   'usage.open': 'Consumi',
   'usage.openHint': 'Token, quota della settimana, resa dei piani e consumo per progetto',
   'usage.todayTail': 'oggi {tokens} tok · {share} sett.',
+  'usage.todayTokens': 'oggi {tokens} tok',
   'accounts.hot.named': '{provider} {pct}%',
   'accounts.hot.others': 'Altri piani in uso: {list}',
   'accounts.hot.title': 'Quota più calda: {who}, {window} {pct}%',

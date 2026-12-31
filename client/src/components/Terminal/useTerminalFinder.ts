@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { Terminal } from '@xterm/xterm';
 import type { SearchAddon, ISearchOptions } from '@xterm/addon-search';
+import { publishPaneSheetChrome, retirePaneSheetChrome } from '../../state/paneSheetChrome';
 import { getFindState, registerFinder, reportFindResult, type PaneFinder } from '../../state/findRegistry';
 
 /** Decorations of the terminal's matches: the colours must be `#RRGGBB`. */
@@ -96,4 +97,24 @@ export function useTerminalFinder(
     const off = registerFinder(paneId, finder);
     return () => { off(); sub?.dispose(); };
   }, [paneId, termRef, searchRef]);
+
+  // «Copy the output» of the tab's sheet reads the same buffer (TABSHEET-03).
+  useEffect(() => {
+    publishPaneSheetChrome(paneId, { kind: 'terminal', output: () => (termRef.current ? wholeText(termRef.current.term) : '') });
+    return () => retirePaneSheetChrome(paneId);
+  }, [paneId, termRef]);
+}
+
+/** The buffer as text, a line folded at the edge given back whole. */
+function wholeText(term: Terminal): string {
+  const buffer = term.buffer.active;
+  const lines: string[] = [];
+  for (let i = 0; i < buffer.length; i++) {
+    const line = buffer.getLine(i);
+    if (!line) continue;
+    const text = line.translateToString(!buffer.getLine(i + 1)?.isWrapped);
+    if (line.isWrapped && lines.length > 0) lines[lines.length - 1] += text;
+    else lines.push(text);
+  }
+  return lines.join('\n').trimEnd();
 }

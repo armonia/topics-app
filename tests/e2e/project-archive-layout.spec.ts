@@ -1,6 +1,7 @@
 import { test } from "./fixtures/layout.fixture";
 import { expect } from "@playwright/test";
 import { goToApp } from "./helpers";
+import { cachedLiveTopics } from "./helpers/topics-cache";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectPane } from "./helpers/api-fixtures";
 import { mkdirSync, writeFileSync } from "fs";
 import { hermetic } from "./fixtures/hermetic";
@@ -365,10 +366,10 @@ test.describe("Project archive: the project, not only its chats", () => {
     }
     // The chats leave the client's live cache once it has taken the archive in.
     await expect
-      .poll(() => page.evaluate((wanted) => {
-        const live = localStorage.getItem("topics-cache") ?? "";
-        return wanted.some((id) => live.includes(id));
-      }, ids), { timeout: 15_000 })
+      .poll(async () => {
+        const live = await cachedLiveTopics(page);
+        return ids.some((id) => live.includes(id));
+      }, { timeout: 15_000 })
       .toBe(false);
   }
 

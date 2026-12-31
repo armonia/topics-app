@@ -158,6 +158,9 @@ pub trait Server: Send + Sync {
     fn hold_until_resumed(&self, _project_id: &str, _key: &str, _again: Box<dyn FnOnce() + Send>) -> bool {
         false
     }
+    /// Writes to the parent's chat what it must know. A parent that is a
+    /// terminal has no chat: it is only logged.
+    fn tell_parent(&self, _session_key: &str, _text: String) {}
     /// The children on paired nodes; `None`: the node client is not wired.
     fn remote_children(&self) -> Option<Arc<dyn RemoteChildren>> {
         None

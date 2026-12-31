@@ -18,7 +18,9 @@
  * asserted here is exactly that asymmetry. The rest of the chain (cue, entry,
  * size) is covered by the `browser-ws-streaming` E2E.
  *
- * @covers BROWSER-01
+ * The last case is the address door: a blank pane has a field of its own.
+ *
+ * @covers BROWSER-01 @covers TABSHEET-01
  */
 import { describe, it, expect } from 'bun:test';
 import { createElement, act } from 'react';
@@ -28,7 +30,7 @@ import { getBrowserPaneChrome } from '../../state/browserPaneChrome';
 
 const PANE = 'browser:ctx-test';
 
-interface Knobs { url: string; downloads: number; downloadsStarted: number }
+interface Knobs { url: string; downloads: number; downloadsStarted: number; focusBlankPage?: () => void }
 
 const DOWNLOADS = {
   items: [], activeCount: 0, startedCount: 0,
@@ -50,10 +52,34 @@ function drive(knobs: () => Knobs) {
       // empty section is not offered at all.
       downloadsMenu: { ...DOWNLOADS, startedCount: k.downloadsStarted },
       commands: {},
+      focusBlankPage: k.focusBlankPage,
     });
     return null;
   };
 }
+
+describe('asking for the address', () => {
+  it('goes to the field of a blank pane, and to the tab once there is a page', () => {
+    let blankFocus = 0;
+    const focusBlankPage = () => { blankFocus++; };
+    let knobs: Knobs = { url: 'about:blank', downloads: 0, downloadsStarted: 0, focusBlankPage };
+    const h = mount(createElement(drive(() => knobs)));
+    try {
+      const before = getBrowserPaneChrome(PANE)!.addressEditRequest;
+      act(() => { getBrowserPaneChrome(PANE)!.commands.editAddress!(); });
+      expect(blankFocus).toBe(1);
+      expect(getBrowserPaneChrome(PANE)!.addressEditRequest).toBe(before);
+
+      knobs = { ...knobs, url: 'https://example.com/' };
+      h.rerender();
+      act(() => { getBrowserPaneChrome(PANE)!.commands.editAddress!(); });
+      expect(blankFocus).toBe(1);
+      expect(getBrowserPaneChrome(PANE)!.addressEditRequest).toBe(before + 1);
+    } finally {
+      h.unmount();
+    }
+  });
+});
 
 describe('a download and the tab', () => {
   it('travels to the tab and opens nothing on its own', () => {

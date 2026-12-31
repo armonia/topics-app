@@ -105,6 +105,7 @@ export async function replayScheduledReview(inputs: readonly ReplayInput[], opts
       inspect: async () => ({ kind: "green", tested: [] }),
       falseMainClaims: async () => [],
       onMain: async () => false,
+      outsideMain: async () => null,
       bouncedBefore: () => null,
       sense: simulatedSense(c),
       covers: () => opts.covers,

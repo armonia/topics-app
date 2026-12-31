@@ -10,8 +10,6 @@ export const REBUILD_PANE_EVENT = 'browser:rebuild-pane';
  *
  * True when the tab moved; false when it was separate already, or where there is
  * no desktop shell to ask.
- *
- * @knipignore called by the tab's menu, which the tab-address work draws
  */
 export async function keepTabSeparate(contextId: string, invoke: typeof tauriInvoke = tauriInvoke): Promise<boolean> {
   const moved = await invoke<boolean>('browser_keep_separate', { id: contextId }).catch(() => false);

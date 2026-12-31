@@ -12,6 +12,7 @@ mod background;
 mod context_tests;
 pub(in crate::wire::chat_api) mod gateway;
 mod intake;
+mod line;
 mod ports;
 #[cfg(test)]
 mod sender_tests;
@@ -22,7 +23,7 @@ pub(crate) use stream::Columns;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -34,13 +35,14 @@ use axum::Router;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
-use topics_server_chat::api::{SteerItem as QueuedSteer, SteerSink, TurnSteer};
+use topics_server_chat::api::{SteerItem as QueuedSteer, SteerSink, TurnEnded, TurnLedger, TurnSteer};
 use topics_server_chat_api::api::{
     self, drive_turn, ChatRequest, ChatStream, DriveEnd, IntakeState, Outcome, ProviderEvent, Route, SendMode, SendPlan, TurnMessage, TurnScope, Windows,
 };
-use topics_server_chat_api::intake::{finish_scope, SteerMeta};
-use topics_server_chat_api::ports::StreamPorts;
+use topics_server_chat_api::intake::{finish_scope, restore_line, SteerMeta, Waiting, WaitingRoom};
+use topics_server_chat_api::ports::{IntakePort, StreamPorts};
 use topics_server_core::{Caller, Ctx, Reply, Role};
+use topics_server_prompt::service::PromptService;
 use topics_server_prompt::{assemble_turn_context, ProviderChatMessage, TurnInput as ContextInput};
 use topics_server_providers::{Handler, Provider, SendOptions, StreamEvent};
 
@@ -78,6 +80,8 @@ struct RouterState {
     navigated: Mutex<HashSet<String>>,
     /// The turns in flight, to tell them the server is stopping.
     turns: Mutex<Vec<(String, UnboundedSender<TurnMessage>)>>,
+    /// What was in line when the process stopped, and is still to send.
+    to_send: Mutex<Vec<(String, api::SteerItem)>>,
 }
 
 fn router_state(app: &App) -> Arc<RouterState> {
@@ -104,7 +108,9 @@ fn stop_live(app: &App, session_key: &str) {
 }
 
 pub(super) fn install(app: &Arc<App>) {
-    app.services.put(Arc::new(RouterState::default()));
+    let mut state = RouterState::default();
+    state.intake.room = WaitingRoom::stored(Arc::new(line::DbLine(Arc::downgrade(app))));
+    app.services.put(Arc::new(state));
 }
 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
@@ -121,6 +127,38 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
 pub(super) fn start(app: &Arc<App>) {
     if let Some(steer) = app.services.find::<TurnSteer>() {
         steer.set_sink(Some(Arc::new(SteeredRows(Arc::downgrade(app)))));
+    }
+    restore_stored_line(app);
+}
+
+/// What was in line when the process stopped goes back in line, before any request.
+fn restore_stored_line(app: &Arc<App>) {
+    let state = router_state(app);
+    let restored = restore_line(&state.intake, line::stored(app));
+    if let Some(steer) = app.services.find::<TurnSteer>() {
+        for (session_key, item) in &restored {
+            steer.in_line(session_key, &item.id);
+        }
+    }
+    state.to_send.lock().unwrap_or_else(PoisonError::into_inner).extend(restored);
+}
+
+/// And is sent, once the server knows which turns survived the restart.
+pub(crate) fn send_stored_line(app: &Arc<App>) {
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    let restored = std::mem::take(&mut *router_state(app).to_send.lock().unwrap_or_else(PoisonError::into_inner));
+    if restored.is_empty() {
+        return;
+    }
+    eprintln!("[chat] {} message(s) were waiting for a turn, sending them", restored.len());
+    for (session_key, item) in restored {
+        match Ports::new(app.clone(), HeaderMap::new(), None, false, false) {
+            Ok(ports) => {
+                let _inside = runtime.enter();
+                replay(app.clone(), ports, session_key, item);
+            }
+            Err(error) => eprintln!("[chat] {session_key}: the waiting message is not sent: {error}"),
+        }
     }
 }
 
@@ -143,12 +181,37 @@ impl SteerSink for SteeredRows {
         Ok(())
     }
 
+    fn held(&self, session_key: &str, item: &QueuedSteer) -> Result<(), String> {
+        let app = self.0.upgrade().ok_or("the server is stopping")?;
+        router_state(&app).intake.room.hold_for_stop(session_key, steer_item(item).key());
+        Ok(())
+    }
+
     fn returned(&self, session_key: &str, item: &QueuedSteer) -> Result<(), String> {
         let ports = self.ports()?;
         let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
         let _inside = runtime.enter();
+        // The turn that held it is over: it waits again.
+        router_state(&ports.app).intake.room.release(session_key, &[steer_item(item).key().to_string()]);
         replay(ports.app.clone(), ports, session_key.to_string(), steer_item(item));
         Ok(())
+    }
+
+    fn written(&self, session_key: &str, item: &QueuedSteer, uuid: &str) {
+        let Some(app) = self.0.upgrade() else { return };
+        router_state(&app).intake.room.bind_wire(session_key, steer_item(item).key(), json!({ "uuid": uuid, "meta": item.meta }));
+    }
+
+    fn claim(&self, session_key: &str) -> Vec<(String, QueuedSteer)> {
+        let Some(app) = self.0.upgrade() else { return Vec::new() };
+        let wired = router_state(&app).intake.room.claim_wired(session_key);
+        wired
+            .into_iter()
+            .filter_map(|w| {
+                let wire = w.wire?;
+                Some((wire["uuid"].as_str()?.to_owned(), QueuedSteer { id: w.id, text: w.text, meta: wire["meta"].clone() }))
+            })
+            .collect()
     }
 }
 
@@ -210,6 +273,15 @@ async fn run_chat(app: Arc<App>, request: ChatRequest, asked: Asked) -> Response
 pub(crate) struct Again(pub(crate) Arc<App>);
 
 impl Route for Again {
+    fn busy(&self, session_key: &str) -> bool {
+        let streaming = self.0.services.find::<PromptService>().is_some_and(|p| p.streams().is_streaming(session_key).is_some());
+        streaming || self.0.services.find::<Mutex<TurnLedger>>().is_some_and(|ledger| lock(&ledger).is_open(session_key, &[]))
+    }
+
+    async fn turn_ended(&self, session_key: &str) {
+        next_turn_end(&self.0, session_key).await
+    }
+
     /// `Err` when nobody took the message. The HTTP answer of a failure is for a
     /// client; whoever sends a message again has to know that it still holds it.
     async fn post(&self, request: ChatRequest) -> Result<api::Answer, String> {
@@ -235,6 +307,38 @@ impl Route for Again {
     }
 }
 
+/// The port of the chat route, for a test of what waits on it.
+#[cfg(test)]
+pub(crate) fn test_ports(app: &Arc<App>) -> impl IntakePort {
+    Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports")
+}
+
+/// Resolves at the next end of a turn of the chat. With none open it stays
+/// waiting: whoever asks has its own timer.
+pub(crate) async fn next_turn_end(app: &App, session_key: &str) {
+    let Some(ended) = app.services.find::<TurnEnded>() else { return std::future::pending().await };
+    let (heard, end) = oneshot::channel();
+    let (heard, key) = (Mutex::new(Some(heard)), session_key.to_string());
+    let listener = ended.on_turn_ended(move |session| {
+        if session == key {
+            if let Some(heard) = lock(&heard).take() {
+                let _ = heard.send(());
+            }
+        }
+    });
+    let _listening = Listening(ended, listener);
+    let _ = end.await;
+}
+
+/// Unsubscribed however the wait ends, a dropped one included.
+struct Listening(Arc<TurnEnded>, u64);
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.0.unsubscribe(self.1);
+    }
+}
+
 fn replay(app: Arc<App>, ports: Ports, session_key: String, item: api::SteerItem) {
     // A task, not a thread of its own: its waits are dropped with the runtime.
     tokio::spawn(async move {
@@ -251,7 +355,9 @@ fn context_input(scope: &TurnScope, lean: bool) -> ContextInput {
         topic_fast_mode: scope.matched_topic.as_ref().is_some_and(|t| t["fastMode"] == true),
         turn_user_content: scope.turn_user_content.as_str().unwrap_or_default().to_string(),
         last_user_message_id: None,
-        carried_row_ids: scope.carried.iter().map(|c| c.0.clone()).collect(),
+        // The turn's own row too: it is not the newest user row when others were
+        // written after it, or when a resume sends a stored one again.
+        carried_row_ids: scope.carried.iter().map(|c| c.0.clone()).chain(scope.lead_row.clone()).collect(),
         plan_mode: scope.plan_mode,
         body_fast_mode: scope.body["fastMode"] == true,
         body_lean: lean,
@@ -308,18 +414,25 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     }
     let state = router_state(&app);
     let session_key = request.body.as_ref().and_then(|b| b["sessionKey"].as_str()).unwrap_or_default().to_string();
+    let mut request = request;
     let outcome = loop {
         match api::intake(&ports, &state.intake, request.clone()) {
             // Nobody holds a socket for it: it waits here, and its sender keeps its own copy.
-            Outcome::WaitPlace(waiting) => {
+            Outcome::WaitPlace { session_key: waiting, key } => {
                 crate::wire::turn_ceiling::wait_place(&app, &waiting).await;
+                // Another turn of the chat may have carried it meanwhile: it is
+                // then found under its key.
+                if let Some(key) = key {
+                    request.idempotency_header = Some(key);
+                    request.from_waiting = true;
+                }
             }
             outcome => break outcome,
         }
     };
     let mut scope = match outcome {
         Outcome::Answer(reply) => return drop(answer.send(respond(reply))),
-        Outcome::WaitPlace(_) => unreachable!("the loop above waits it out"),
+        Outcome::WaitPlace { .. } => unreachable!("the loop above waits it out"),
         Outcome::Queued { answer: reply, item } => {
             let session_key = ports.topic_by_session_key(&session_key).and_then(|t| t["sessionKey"].as_str().map(str::to_string)).unwrap_or(session_key);
             let _ = answer.send(respond(reply));
@@ -389,13 +502,19 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     let input = stream_input(&ports, &scope);
     let stream = ChatStream::start(ports.clone() as Arc<dyn StreamPorts>, input, Windows::from_env());
     let row_id = stream.row_id().to_string();
+    // The stream is registered: the gate asks it from here on.
+    scope.opening = None;
     // The message that carries an owed answer has its stream.
     let carry = scope.carry.as_ref().and_then(super::approvals::relay::carry_of);
     if let (Some(relay), Some(carry)) = (ports.app.services.find::<topics_server_chat_around::answer_relay::AnswerRelay>(), carry) {
         relay.mark_turn_started(&carry);
     }
     let _ = answer.send(sse_response(api::sse_body(body)));
+    hold_send(&scope).await;
+    // A message sent again keeps its row: that is the turn's, whatever came after it.
+    let resumed_row = scope.body["resumeRow"].as_str().map(str::to_string);
     let turn_id = ports.db("turn id", |db| db.query_row("SELECT parent_id FROM messages WHERE id = ?", [&row_id], |r| r.get::<_, Option<String>>(0))).flatten();
+    let turn_id = resumed_row.or(turn_id);
     let plan = api::prepare_send(&*ports, &scope, &envelope, &row_id, turn_id.as_deref()).await;
     let handler = lock(&ports.live).handler.clone();
     // On a task of the runtime: whatever clocks the provider keeps die quietly
@@ -406,12 +525,26 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     ports.close_sse();
 }
 
+/// Test seam (`TOPICS_E2E`): while the named file exists, a turn that carries
+/// waiting messages stops between their rows and the send, so a test can kill
+/// the server there.
+async fn hold_send(scope: &TurnScope) {
+    let Some(file) = std::env::var_os("TOPICS_E2E_HOLD_SEND").filter(|_| std::env::var_os("TOPICS_E2E").is_some() && scope.batch.is_some()) else { return };
+    while std::path::Path::new(&file).exists() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 /// A provider without a live stream: one HTTP answer, piped or whole.
 async fn http_fallback(ports: Ports, scope: TurnScope, messages: Value) -> Response {
     // Tool events and a stop reach the piped reply through this inbox.
     let (inbox, received) = unbounded_channel();
     lock(&ports.live).inbox = Some(inbox);
     let answered = api::run_http_fallback(&ports, &scope, &messages).await;
+    // The model answered: the listed messages the turn holds reached it.
+    if let (Ok(_), Some(batch)) = (&answered, &scope.batch) {
+        batch.confirm();
+    }
     let (row, http) = {
         let mut live = lock(&ports.live);
         (live.gateway.take(), live.http.take())
@@ -451,6 +584,57 @@ fn stream_input(ports: &Ports, scope: &TurnScope) -> api::TurnInput {
     }
 }
 
+/// A message the machine ceiling held, listed again after a restart: the chat's
+/// next turn carries it with the others.
+pub(crate) fn hold_in_line(app: &App, session_key: &str, payload: &str, sender: Option<&Value>) {
+    let Ok(mut body) = serde_json::from_str::<Value>(payload) else { return };
+    let last = body["messages"].as_array().and_then(|m| m.last()).cloned().unwrap_or(Value::Null);
+    let (Some(text), Some(key)) = (last["content"].as_str().filter(|_| last["role"] == "user"), body["clientMessageId"].as_str()) else { return };
+    let (text, key) = (text.to_string(), key.to_string());
+    if text.trim().starts_with('/') || !body["questionAnswer"].is_null() || !body["scheduledJob"].is_null() || !body["hookNudge"].is_null() {
+        return;
+    }
+    if let Some(body) = body.as_object_mut() {
+        body.remove("messages");
+        body.remove("modelText");
+    }
+    let waiting = Waiting { id: key.clone(), key, text, author: None, sender: sender.cloned().unwrap_or_else(|| json!({})), body, volatile: true, ..Waiting::default() };
+    if let Some(steer) = app.services.find::<TurnSteer>() {
+        steer.in_line(session_key, &waiting.id);
+    }
+    // The ceiling keeps it on disk: this entry is only in memory.
+    let _ = router_state(app).intake.room.join(session_key, waiting);
+}
+
+/// A message the server holds is about to be sent: in line first, so a busy
+/// chat carries it with the others and nothing has to post it meanwhile. Not in
+/// a coordinator chat, whose turns take nobody along, nor while its project is
+/// paused, where the person's turn must not carry it.
+pub(crate) fn list_released(app: &Arc<App>, session_key: &str, payload: &str, sender: Option<&Value>) {
+    around::blocking(|| {
+        let Ok(ports) = Ports::new(app.clone(), HeaderMap::new(), None, false, false) else { return };
+        if let Some(topic) = ports.topic_by_session_key(session_key) {
+            if topic["id"].as_str().is_some_and(|id| ports.is_global_orchestrator_topic(id)) {
+                return;
+            }
+            let paused = ports.project_id_of_topic(topic["id"].as_str()).filter(|p| !p.is_empty()).is_some_and(|project| {
+                !ports.turn_gate_allowed(&json!({ "kind": "automation", "source": "agent-chat" }), &project)
+            });
+            if paused {
+                return;
+            }
+        }
+        hold_in_line(app, session_key, payload, sender);
+    });
+}
+
+/// A held message that is not going to be sent leaves the line too.
+pub(crate) fn drop_from_line(app: &App, session_key: &str, body: &Value) {
+    if let Some(key) = body["clientMessageId"].as_str() {
+        router_state(app).intake.room.leave(session_key, key);
+    }
+}
+
 async fn abort_route(app: Arc<App>, ctx: Ctx, req: Request) -> Response {
     let (head, body) = req.into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, 1024 * 1024).await else { return Reply::error(413, "body too large") };
@@ -478,6 +662,10 @@ async fn steer_route(app: Arc<App>, query: Option<String>) -> Response {
     let query = query.as_deref().map(url_pairs).unwrap_or_default();
     let value = |name: &str| query.iter().find(|p| p.0 == name).map_or("", |p| p.1.as_str());
     let Some(steer) = app.services.find::<TurnSteer>() else { return respond(api::Answer::Thrown("not wired: server-chat::TurnSteer".into())) };
+    // Without an id the question is whether the running turn takes messages at all.
+    if value("id").is_empty() {
+        return Reply::json_status(200, json!({ "accepting": steer.takes(value("sessionKey")) }));
+    }
     match steer.state(value("sessionKey"), value("id")) {
         Some(state) => Reply::json_status(200, state.to_json()),
         None => Reply::json_status(404, json!({ "error": "unknown steer id", "code": "steer_unknown" })),

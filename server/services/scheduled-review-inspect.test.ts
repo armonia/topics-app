@@ -106,6 +106,7 @@ async function passWith(inspect: ScheduledReviewDeps["inspect"]): Promise<{ outc
     inspect,
     falseMainClaims: async () => [],
     onMain: async () => false,
+    outsideMain: async () => null,
     bouncedBefore: () => null,
     sense: async () => ({ kind: "ok", note: "" }),
     turnIsLive: () => false,
