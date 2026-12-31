@@ -346,7 +346,7 @@ impl Landing<'_> {
             branch: self.branch.clone(),
             repo_path: self.repo.clone(),
             touched_client: touched(&|f| f.starts_with("client/")),
-            touched_server: touched(&|f| f.starts_with("server/") || f == "server.ts"),
+            touched_server: touched(&|f| f.starts_with("server/") || f.starts_with("runtime/") || f == "server.ts"),
             touched_native: touched(&|f| f.starts_with("desktop-tauri/")),
             landed_not_live: !live,
             checkout_branch: checkout_branch.to_owned(),

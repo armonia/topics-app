@@ -23,7 +23,7 @@ Writers to decide before switching on: `security::identities`, `security::revoca
 | TypeScript | Why |
 | --- | --- |
 | `server/lib/native-file-tree.ts` | `native/server-files` already serves the native walker |
-| `server/pty-bridge.mjs` | the daemon already exists in Rust (`desktop-tauri/pty-bridge`); the `.mjs` is the fallback of a checkout with that switch off (the two daemons were not compared here) |
+| `runtime/bridges/pty-bridge.mjs` | the daemon already exists in Rust (`desktop-tauri/pty-bridge`); the `.mjs` is the fallback of a checkout with that switch off (the two daemons were not compared here) |
 | `server/services/external-proxy.harness.ts` | test harness of `external-proxy`, a module of another card |
 | `server/services/swap-freeze.world.ts` | the fake world of Bun's tests, not server code |
 
@@ -31,7 +31,7 @@ Writers to decide before switching on: `security::identities`, `security::revoca
 
 | TypeScript | Why |
 | --- | --- |
-| `server/assets/rrweb.min.d.ts` | type declarations only |
+| `runtime/assets/rrweb.min.d.ts` | type declarations only |
 | `server/lib/native-addon.ts` | loads the Node addon, which a Rust server does not have |
 | `server/lib/sh-modules.d.ts` | type declarations only |
 

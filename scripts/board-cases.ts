@@ -1465,7 +1465,7 @@ async function build(only?: string): Promise<void> {
         "(c) le due colonne del consumo esistono e sono SEPARATE, con la data che le rende comparabili",
         "migration 048 + colonne sul task",
         () => {
-          const mig = resolve(ROOT, "server/db/migrations/048-task-agent-cache-read.sql");
+          const mig = resolve(ROOT, "runtime/db/migrations/048-task-agent-cache-read.sql");
           must(existsSync(mig), "la migration 048 non esiste");
           const sql = readFileSync(mig, "utf8");
           must(sql.includes("agent_cache_read_tokens"), "la colonna cache-read non è quella");

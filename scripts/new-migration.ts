@@ -14,7 +14,7 @@
  * perché nessuno dei due deve guardare cosa hanno preso gli altri.
  *
  *   bun run migration:new notification-log
- *   → server/db/migrations/20260812050317-notification-log.sql
+ *   → runtime/db/migrations/20260812050317-notification-log.sql
  *
  * PERCHÉ SOLE CIFRE e non `20260812T0500-`: ogni lettore delle migration filtra
  * con `/^\d+-.+\.sql$/` e ordina con `parseInt` (server/db.ts, il manifest, il
@@ -93,7 +93,7 @@ if (import.meta.main) {
   }
 
   const repoRoot = join(import.meta.dir, "..");
-  const dir = join(repoRoot, "server", "db", "migrations");
+  const dir = join(repoRoot, "runtime", "db", "migrations");
   if (!existsSync(dir)) {
     console.error(`✘ cartella migration assente: ${dir}`);
     process.exit(1);
@@ -108,5 +108,5 @@ if (import.meta.main) {
   }
   writeFileSync(path, template(stamp, slug));
 
-  console.log(`✓ server/db/migrations/${name}`);
+  console.log(`✓ runtime/db/migrations/${name}`);
 }

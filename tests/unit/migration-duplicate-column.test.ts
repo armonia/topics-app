@@ -12,7 +12,7 @@ import { join, resolve } from "node:path";
 import { closeDatabase, getDatabase, initDatabase } from "../../server/db";
 
 const MIGRATION = "012-ui-state-payload-version.sql";
-const SOURCE = resolve(import.meta.dir, "../../server/db/migrations", MIGRATION);
+const SOURCE = resolve(import.meta.dir, "../../runtime/db/migrations", MIGRATION);
 let fixtureRoot: string | undefined;
 let previousDataDir: string | undefined;
 
@@ -32,7 +32,7 @@ afterEach(() => {
 function fixture(extraColumns: string): { baseDir: string; dbPath: string } {
   const baseDir = mkdtempSync(join(tmpdir(), "migration-duplicate-column-"));
   fixtureRoot = baseDir;
-  const migrationsDir = join(baseDir, "server", "db", "migrations");
+  const migrationsDir = join(baseDir, "runtime", "db", "migrations");
   const dataDir = join(baseDir, "data");
   mkdirSync(migrationsDir, { recursive: true });
   mkdirSync(dataDir, { recursive: true });

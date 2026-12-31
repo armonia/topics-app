@@ -339,14 +339,14 @@ spawned with the same isolation + the standalone kill-switch by the shell
 Two things the sidecar needs that a naïve `--compile` drops, both handled:
 
 - **DB migrations** — in a compiled binary `import.meta.dir` is virtual, so the
-  on-disk `server/db/migrations/*.sql` don't exist. `server/db/migrations-embedded.ts`
+  on-disk `runtime/db/migrations/*.sql` don't exist. `server/db/migrations-embedded.ts`
   bakes them in: a Bun macro reads the folder while the module is transpiled, and
   `runMigrations` uses the result when the disk dir is absent. **There is nothing to
   regenerate** when you add, rename or edit a migration, and no list of migrations in
   git (two branches appending to one were a conflict on GitHub).
 
   **Never write the file name by hand — run `bun run migration:new <slug>`.** It
-  creates `server/db/migrations/<UTC timestamp>-<slug>.sql`.
+  creates `runtime/db/migrations/<UTC timestamp>-<slug>.sql`.
 
   **A data migration that has to read `messages.blocks` cannot be SQL alone**: above
   512 bytes that column is a zstd blob and `json_valid(blocks)` is 0 for it, so an

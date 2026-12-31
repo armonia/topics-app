@@ -33,7 +33,7 @@ const MIGRATION_NAME = "20260904110000-global-orchestrator-sessions.sql";
 const MIGRATION_VERSION = 20260904110000;
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations", MIGRATION_NAME),
+  path.join(PROJECT_ROOT, "runtime/db/migrations", MIGRATION_NAME),
   "utf-8",
 );
 

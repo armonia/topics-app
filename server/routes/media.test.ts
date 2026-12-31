@@ -273,7 +273,7 @@ describe("contro la tabella VERA del server, non contro lo stub", () => {
 
   beforeAll(async () => {
     const base = mkdtempSync(join(tmpdir(), "media-real-ctx-"));
-    const migDir = join(base, "server", "db", "migrations");
+    const migDir = join(base, "runtime", "db", "migrations");
     mkdirSync(migDir, { recursive: true });
     const realMigDir = join(import.meta.dir, "..", "db", "migrations");
     for (const f of readdirSync(realMigDir)) {

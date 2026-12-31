@@ -613,7 +613,7 @@ async function defaultRegenerateBaseline(cwd: string, file: string): Promise<Git
  * sorts (`resolveMigrations`), the gate does not forgive, and on 2026-09-04 card
  * 230bdc3f spent a turn regenerating it by hand after the realign.
  */
-const MIGRATIONS_SQL_DIR = "server/db/migrations";
+const MIGRATIONS_SQL_DIR = "runtime/db/migrations";
 const MIGRATIONS_MANIFEST = "server/db/migrations-embedded.ts";
 const MIGRATIONS_MANIFEST_SCRIPT = "scripts/gen-migrations-manifest.ts";
 
@@ -1362,7 +1362,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       return {
         status: "merged", commit: rev.stdout.trim(), branch, repoPath,
         touchedClient: files.some((f) => f.startsWith("client/")),
-        touchedServer: files.some((f) => f.startsWith("server/") || f === "server.ts"),
+        touchedServer: files.some((f) => f.startsWith("server/") || f.startsWith("runtime/") || f === "server.ts"),
         touchedNative: files.some((f) => f.startsWith("desktop-tauri/")),
         landedNotLive: !live, checkoutBranch,
         deliveryDrift: drift,

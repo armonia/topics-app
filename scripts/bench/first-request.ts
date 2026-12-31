@@ -150,7 +150,7 @@ export function buildArtefact(args: {
 /** An empty DB with the goals table, so a new chat reads "no goal" instead of logging a missing table. */
 function goalsDb(): Database {
   const db = new Database(":memory:");
-  db.exec(readFileSync(join(REPO_ROOT, "server/db/migrations/064-topic-goals.sql"), "utf8"));
+  db.exec(readFileSync(join(REPO_ROOT, "runtime/db/migrations/064-topic-goals.sql"), "utf8"));
   return db;
 }
 

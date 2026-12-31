@@ -129,7 +129,7 @@ NODE_CODE_PATHS = ("server/", "server.ts", "shared/", "services/", "native/", "s
 NODE_CODE_IGNORED = re.compile(r"(\.(test|e2e\.test|spec|fixture|harness)\.[cm]?[jt]sx?$)|(/fixtures?/)")
 # A change under these prefixes realigns at once, whatever the interval: the node is a destination of the
 # primary hand-over and its DB must not run on a schema older than the code that is about to write to it.
-NODE_URGENT_PATHS = ("server/db/migrations/",)
+NODE_URGENT_PATHS = ("runtime/db/migrations/",)
 
 
 def log(msg):

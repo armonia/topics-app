@@ -23,7 +23,7 @@ pub struct Server {
 }
 
 impl Server {
-    /// `checkout`: the server finds `server/ai-bridge.mjs`, the daemon that
+    /// `checkout`: the server finds `runtime/bridges/ai-bridge.mjs`, the daemon that
     /// keeps the CLI sessions, which needs `node`.
     pub fn new(name: &str, checkout: bool) -> Self {
         let tag = format!("rr-{name}-{}", std::process::id());

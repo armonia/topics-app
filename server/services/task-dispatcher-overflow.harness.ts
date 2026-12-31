@@ -48,7 +48,7 @@ function delegationTables(db: Database): void {
   db.run("CREATE TABLE orgs (id TEXT PRIMARY KEY, revoked_at INTEGER)");
   db.run("CREATE TABLE org_members (org_id TEXT, person_id TEXT, revoked_at INTEGER, local_blocked_at INTEGER)");
   db.run("CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT NOT NULL)");
-  const migration = readFileSync(join(import.meta.dir, "../db/migrations/20260912115225-delegated-agent-start.sql"), "utf8")
+  const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20260912115225-delegated-agent-start.sql"), "utf8")
     .split("\n").filter((line) => !line.startsWith("ALTER TABLE tasks")).join("\n");
   db.exec(migration);
   db.run("INSERT INTO people VALUES ('owner', 'Owner', NULL), ('person-a', 'Guest', NULL)");

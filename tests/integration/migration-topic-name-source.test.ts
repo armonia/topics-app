@@ -14,7 +14,7 @@ import path from "node:path";
 import { MIGRATION_STEPS } from "../../server/db/migration-steps";
 import { PROJECT_ROOT, createTestAppContext, setupTestDataDir, testTmpDir } from "./helpers";
 
-const DIR = path.join(PROJECT_ROOT, "server/db/migrations");
+const DIR = path.join(PROJECT_ROOT, "runtime/db/migrations");
 const FILE = readdirSync(DIR).find((f) => f.endsWith("-topic-name-source.sql"))!;
 const SQL = readFileSync(path.join(DIR, FILE), "utf-8");
 const NAMES = ["Rimborsi dicembre", "Potresti sistemare la pagina dei", "New website for Bari", "New Chat", "new chat", ""];

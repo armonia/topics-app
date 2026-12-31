@@ -307,7 +307,7 @@ describe("the cap of send backs, met on a conflict", () => {
     /** The route tests' schema is reduced: the reconciler's two tables come from their migrations. */
     const switchOn = (card: ReturnType<typeof atTheDoor>) => {
       for (const file of ["20261223100000-reconciler.sql", "20261224200000-reconciler-review.sql"]) {
-        card.db.run(readFileSync(join(import.meta.dir, "../db/migrations", file), "utf8"));
+        card.db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations", file), "utf8"));
       }
       card.db.run("INSERT INTO reconciler_boards (project_id, mode, updated_at) VALUES ('pX', 'on', 0)");
     };

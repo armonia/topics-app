@@ -17,7 +17,7 @@ const FOLDERS = readdirSync(MIGRATIONS).find((f) => f.endsWith("-sidebar-folders
 const root = mkdtempSync(join(tmpdir(), "folders-migration-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const into = join(root, "base", "server", "db", "migrations");
+const into = join(root, "base", "runtime", "db", "migrations");
 const copy = (keep: (file: string) => boolean) => {
   mkdirSync(into, { recursive: true });
   for (const f of readdirSync(MIGRATIONS)) if (f.endsWith(".sql") && keep(f)) copyFileSync(join(MIGRATIONS, f), join(into, f));

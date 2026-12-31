@@ -85,7 +85,7 @@ export interface RepoProbe {
    * when origin and GitHub both answered: no such branch there, no pull request.
    */
   shaOffMain?(sha: string): OffMain | null;
-  /** File names under `server/db/migrations`. */
+  /** File names under `runtime/db/migrations`. */
   migrations(): readonly string[];
   /**
    * Does any TRACKED file match this citation, by suffix?

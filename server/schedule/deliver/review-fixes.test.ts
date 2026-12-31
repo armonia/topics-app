@@ -17,7 +17,7 @@ import { createRunDelivery, textToSend } from "./run-delivery";
 import { createSender } from "./send";
 import { parseDeliverySettings, OWNER_ALERT_ENV, type DeliverySettings } from "./settings";
 
-const DELIVERY_SQL = readFileSync(join(import.meta.dir, "../../db/migrations/20261126100000-scheduled-delivery.sql"), "utf8").replace(/ALTER TABLE app_settings[^;]*;/g, "");
+const DELIVERY_SQL = readFileSync(join(import.meta.dir, "../../../runtime/db/migrations/20261126100000-scheduled-delivery.sql"), "utf8").replace(/ALTER TABLE app_settings[^;]*;/g, "");
 const ADAPTER = { argv: ["/bin/send", "--chat", "{chat}", "--key", "{key}"], env: {} };
 const OWNER = { channel: "chan", chat: "owner-chat", thread: "" };
 const settingsOf = (patch: Record<string, unknown> = {}, env: Record<string, string | undefined> = {}) => parseDeliverySettings(JSON.stringify({ adapter: ADAPTER, owner: OWNER, ...patch }), env);

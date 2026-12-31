@@ -94,7 +94,7 @@ describe("which daemons belong to a run", () => {
   test("only the daemons carrying the run's own marker, never another run's or production's", async () => {
     const daemon = spawn(
       process.execPath,
-      [join(ROOT, "server", "ai-bridge.mjs"), "--socket", socket, "--store-dir", join(dir, "store")],
+      [join(ROOT, "runtime", "bridges", "ai-bridge.mjs"), "--socket", socket, "--store-dir", join(dir, "store")],
       { detached: true, stdio: "ignore", env: { ...process.env, [TEST_RUN_ENV]: runId } },
     );
     daemon.unref();
@@ -112,7 +112,7 @@ describe("which daemons belong to a run", () => {
 
 describe("a test stops only the daemons it started", () => {
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  const daemonScript = join(ROOT, "server", "ai-bridge.mjs");
+  const daemonScript = join(ROOT, "runtime", "bridges", "ai-bridge.mjs");
 
   test("a daemon whose stale --parent-pid now names this process is left alone", async () => {
     // Production's daemon carries the pid of the server that spawned it, dead

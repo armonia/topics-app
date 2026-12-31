@@ -1,4 +1,4 @@
-//! Bakes `server/db/migrations/*.sql` into the crate, the counterpart of
+//! Bakes `runtime/db/migrations/*.sql` into the crate, the counterpart of
 //! `server/db/migrations-embedded.ts`. Reading the very same files means there
 //! is no second copy that can drift.
 
@@ -6,10 +6,10 @@ use std::{env, fs, path::PathBuf};
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
-    let dir = manifest.join("../../server/db/migrations");
+    let dir = manifest.join("../../runtime/db/migrations");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut names: Vec<String> = fs::read_dir(&dir)
-        .expect("server/db/migrations")
+        .expect("runtime/db/migrations")
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.ends_with(".sql"))
         .collect();

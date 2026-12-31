@@ -44,7 +44,7 @@ describe("two branches that add to the same lists", () => {
         cpSync(join(REPO_ROOT, path), join(dir, path));
       }
       commit({
-        "server/db/migrations/001-base.sql": "CREATE TABLE base (id INTEGER);\n",
+        "runtime/db/migrations/001-base.sql": "CREATE TABLE base (id INTEGER);\n",
         [`${QUEUE_CHANGES_DIR}/README.md`]: "one file per change\n",
       });
       git("update-ref", "refs/remotes/origin/main", "main");
@@ -58,7 +58,7 @@ describe("two branches that add to the same lists", () => {
         git("checkout", "-q", "-b", b.name, "main");
         commit({
           [`${QUEUE_CHANGES_DIR}/${b.name}.txt`]: `${b.drift}\n`,
-          [`server/db/migrations/${b.sql}`]: `CREATE TABLE ${b.name.replace("-", "_")} (id INTEGER);\n`,
+          [`runtime/db/migrations/${b.sql}`]: `CREATE TABLE ${b.name.replace("-", "_")} (id INTEGER);\n`,
         });
       }
 
@@ -74,7 +74,7 @@ describe("two branches that add to the same lists", () => {
         `console.log(JSON.stringify(EMBEDDED_MIGRATIONS.map((m) => [m.name, m.sql])));`], { cwd: dir });
       const names = ["001-base.sql", ...branches.map((b) => b.sql)];
       expect(JSON.parse(read.stdout.toString())).toEqual(
-        names.map((n) => [n, readFileSync(join(dir, "server/db/migrations", n), "utf8")]),
+        names.map((n) => [n, readFileSync(join(dir, "runtime/db/migrations", n), "utf8")]),
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -418,8 +418,8 @@ describe("task-automerge", () => {
       if (key === "ls-tree -r") {
         const ref = args[3];
         return ref === "main"
-          ? { code: 0, stdout: "server/db/migrations/089-retirements.sql\n", stderr: "" }
-          : { code: 0, stdout: "server/db/migrations/089-task-dispatch-weight.sql\n", stderr: "" };
+          ? { code: 0, stdout: "runtime/db/migrations/089-retirements.sql\n", stderr: "" }
+          : { code: 0, stdout: "runtime/db/migrations/089-task-dispatch-weight.sql\n", stderr: "" };
       }
       return { code: 0, stdout: "", stderr: "" };
     };
@@ -442,7 +442,7 @@ describe("task-automerge", () => {
       if (key === "symbolic-ref --short") return { code: 0, stdout: "main\n", stderr: "" };
       if (key === "status --porcelain") return { code: 0, stdout: "", stderr: "" };
       if (key === "rev-list --count") return { code: 0, stdout: "3\n", stderr: "" };
-      if (key === "ls-tree -r") return { code: 0, stdout: "server/db/migrations/089-retirements.sql\n", stderr: "" };
+      if (key === "ls-tree -r") return { code: 0, stdout: "runtime/db/migrations/089-retirements.sql\n", stderr: "" };
       if (key === "merge --no-ff") return { code: 0, stdout: "", stderr: "" };
       if (key === "rev-parse --short") return { code: 0, stdout: "abc1234\n", stderr: "" };
       return { code: 0, stdout: "", stderr: "" };
@@ -472,11 +472,11 @@ describe("task-automerge", () => {
           ? {
               code: 0,
               stdout:
-                "server/db/migrations/20260812094300-notification-log.sql\n" +
-                "server/db/migrations/20260812120000-preview-retired.sql\n",
+                "runtime/db/migrations/20260812094300-notification-log.sql\n" +
+                "runtime/db/migrations/20260812120000-preview-retired.sql\n",
               stderr: "",
             }
-          : { code: 0, stdout: "server/db/migrations/20260812094300-notification-log.sql\n", stderr: "" };
+          : { code: 0, stdout: "runtime/db/migrations/20260812094300-notification-log.sql\n", stderr: "" };
       }
       if (key === "merge --no-ff") return { code: 0, stdout: "", stderr: "" };
       if (key === "rev-parse --short") return { code: 0, stdout: "abc1234\n", stderr: "" };
@@ -507,8 +507,8 @@ describe("task-automerge", () => {
       if (key === "ls-tree -r") {
         const ref = args[3];
         return ref === "main"
-          ? { code: 0, stdout: "server/db/migrations/20260812094300-notification-log.sql\n", stderr: "" }
-          : { code: 0, stdout: "server/db/migrations/20260812094300-altra-cosa.sql\n", stderr: "" };
+          ? { code: 0, stdout: "runtime/db/migrations/20260812094300-notification-log.sql\n", stderr: "" }
+          : { code: 0, stdout: "runtime/db/migrations/20260812094300-altra-cosa.sql\n", stderr: "" };
       }
       if (key === "merge --no-ff") return { code: 0, stdout: "", stderr: "" };
       if (key === "rev-parse --short") return { code: 0, stdout: "abc1234\n", stderr: "" };

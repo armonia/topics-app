@@ -33,7 +33,7 @@ function dbVero(): Database {
   db.run("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT)");
   db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT)");
   for (const m of MIGRAZIONI) {
-    db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+    db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
   }
   db.exec(PROJECT_LINKS_DDL);
   db.run("ALTER TABLE projects ADD COLUMN permission_policy TEXT");

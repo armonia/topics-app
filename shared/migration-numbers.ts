@@ -21,7 +21,9 @@
  */
 
 /** Dove vivono le migration, relativo alla radice del repo. */
-export const MIGRATIONS_DIR = "server/db/migrations";
+export const MIGRATIONS_DIR = "runtime/db/migrations";
+/** Where a base or a branch from before the move keeps them: read with {@link MIGRATIONS_DIR}. */
+export const LEGACY_MIGRATIONS_DIR = "server/db/migrations";
 
 /** `089-retirements.sql` → sì; `README.md`, `.gitkeep`, `draft.sql` → no. */
 const MIGRATION_FILE = /^(\d+)-.+\.sql$/;
