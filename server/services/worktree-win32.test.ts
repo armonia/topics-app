@@ -6,7 +6,7 @@
  * @covers WORKTREE-STD-10
  */
 import { describe, expect, test } from "bun:test";
-import { anyInsideDir, isInsideDir } from "../lib/path-containment";
+import { anyInsideDir, isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { adminDirFromDotGit, canonicalPath, pathKey } from "./worktree-owner";
 import { removalMeansAlive, worktreeGitArgs } from "./worktree-platform";
 import { createWorktreesRouter } from "../routes/worktrees";

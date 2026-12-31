@@ -18,11 +18,11 @@ import {
   type NodeClient, type NodeFailureReason,
 } from "../services/node-client";
 import { SERVER_VERSION } from "../ws-capabilities";
-import { actingPersonId } from "../lib/orgs";
+import { actingPersonId } from "../../scripts/lib/orgs";
 import { normalizeRepositoryKey } from "../lib/delegated-agent-start";
 import { canonicalProjectIdentity } from "../lib/project-identity";
 import { createDelegatedRevocationRetry, type DelegatedRevocationRetry } from "../services/delegated-revocation-retry";
-import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 import { mintModelToken, revokeModelToken } from "../services/model-proxy";
 import { stripCtrl } from "../lib/strip-ctrl";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
@@ -34,7 +34,7 @@ import { createMachineSecurityRoute } from "./machine-security";
 import { createMachineHealthRoute } from "./machine-health";
 import { MACHINES_HEALTH_FILE, sharedToolingDir } from "../boot/machine-health";
 import { join } from "node:path";
-import { getPrimaryRole } from "../lib/primary-role";
+import { getPrimaryRole } from "../../scripts/lib/db/primary-role";
 
 const NAME_MAX = 200;
 /** Most cards a person may declare on a paired computer. */

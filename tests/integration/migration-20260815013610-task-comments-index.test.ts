@@ -23,7 +23,7 @@ import path from "node:path";
 import { PROJECT_ROOT } from "./helpers";
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/20260815013610-task-comments-author-kind-index.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/20260815013610-task-comments-author-kind-index.sql"),
   "utf-8",
 );
 

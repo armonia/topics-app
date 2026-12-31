@@ -3,7 +3,7 @@
  * it starts from until `configureAttentionStore` replaces them.
  */
 import type { Database } from "bun:sqlite";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { recordNotificationRow } from "../notification-registry";
 import { markGroupNotificationsSeen } from "../db/notification-log";
 import { sendNotice, type OutgoingPushPayload } from "../push-service";

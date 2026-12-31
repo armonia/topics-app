@@ -21,7 +21,7 @@ import {
 } from "./subagent-store";
 
 const SQL = ["20261001203100-subagents.sql", "20261004180000-subagents-native-runtime.sql", "20261115201418-subagent-remote-node.sql"]
-  .map((f) => readFileSync(resolve(import.meta.dir, "../db/migrations", f), "utf8")).join("\n");
+  .map((f) => readFileSync(resolve(import.meta.dir, "../../runtime/db/migrations", f), "utf8")).join("\n");
 
 function db(): Database {
   const d = new Database(":memory:");

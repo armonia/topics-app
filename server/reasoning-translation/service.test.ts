@@ -138,7 +138,7 @@ describe("a settled block", () => {
 });
 
 describe("the sentence cache table (migration 20261118120000)", () => {
-  const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118120000-reasoning-translations.sql"), "utf8");
+  const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118120000-reasoning-translations.sql"), "utf8");
 
   test("the migration creates the table on a bare database and is safe to run twice", () => {
     const db = new Database(":memory:");

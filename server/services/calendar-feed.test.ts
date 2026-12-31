@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, initDatabase } from "../db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { updateAppSettings } from "./app-settings";
 import { agendaFrom, getAgenda, normalizeFeedUrl, probeFeed, resetCalendarCache } from "./calendar-feed";
 
@@ -50,7 +50,7 @@ function stubFetch(answer: () => Response | Promise<Response>): { calls: () => n
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "calendar-feed-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "..", "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

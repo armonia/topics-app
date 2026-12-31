@@ -12,8 +12,8 @@ import { createCloseStateRouter } from "../routes/close-state";
 import { createTasksRouter } from "../routes/tasks";
 import { parseDeclaration, type CloseStates } from "../close-state/service";
 import { call, freshDb, makeCtx, rawCall, withOwnSessionToken } from "../routes/tasks-test-support";
-import { issueSessionTokenFile } from "../lib/session-token";
-import { topicsHome } from "../services/daemon-state";
+import { issueSessionTokenFile } from "../../scripts/lib/bridge/session-token";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { decideGrant } from "../lib/tool-grants";
 import { LAND_ACTION_LABEL } from "../../shared/board-parking";
 import {

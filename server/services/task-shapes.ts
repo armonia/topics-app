@@ -204,7 +204,7 @@ export interface Task extends CardWorkFields, CardAsks {
    * 49 USD depending on the model and on how much of it was a cache re-read, so
    * a client that multiplied tokens by a rate would print a number nobody can
    * reconcile with a bill. Priced once, server side, with the price list that
-   * already exists (server/usage/pricing.ts).
+   * already exists (scripts/lib/usage/pricing.ts).
    *
    * Zero can mean two different things and the difference matters: no work yet,
    * or work whose model has no price list. The second one is counted apart (see

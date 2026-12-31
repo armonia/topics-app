@@ -1,13 +1,13 @@
 /**
  * The relay client and the licence switch.
  */
-import { creaRelayClient } from "../services/relay-client";
+import { creaRelayClient } from "../../scripts/lib/relay-client";
 import { leggiRelayConfig, leggiRelaySegreto } from "../services/relay-config";
-import { creaInterruttoreLicenza, baseUrlConcesso } from "../lib/licenza";
+import { creaInterruttoreLicenza, baseUrlConcesso } from "../../scripts/lib/licenza";
 import { clientIpOf } from "../lib/tunnel";
 import { peerAddress } from "../lib/front-channel";
 import { setPhoneLinkSource } from "../lib/person-signature";
-import { quietSkip } from "../lib/quiet-mode";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 import type { AfterDeliveryAudit } from "./scope";
 import { late } from "./late";
 import { installationInviteUrl } from "../../shared/installation-invite";

@@ -12,8 +12,8 @@
  */
 import { Database } from "bun:sqlite";
 import type { AppContext, RouteHandler } from "../types";
-import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
-import { topicsHome } from "../services/daemon-state";
+import { mintSessionToken, SESSION_TOKEN_HEADER } from "../../scripts/lib/bridge/session-token";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { writeWorkflowRules } from "../services/board-workflow";
 import type { CiPhaseMode } from "../../shared/workflow";
 import { FAULT_REPORTERS_DDL, STEP_OWNERS_DDL, TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, TASK_WORK_MARKS_DDL } from "../db/test-schema";

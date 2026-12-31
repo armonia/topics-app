@@ -17,7 +17,7 @@ import type { AppContext } from "../../server/types";
 const TEST_DATA = testTmpDir("migration-topic-listed-backfill-data");
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/20261217031630-topic-listed-backfill.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/20261217031630-topic-listed-backfill.sql"),
   "utf-8",
 );
 

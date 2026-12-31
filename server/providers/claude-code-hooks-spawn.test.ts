@@ -20,7 +20,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TOPICS_HOOK_EVENTS, topicsHookCommand } from "../lib/topics-hooks";
+import { TOPICS_HOOK_EVENTS, topicsHookCommand } from "../../scripts/lib/topics-hooks";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..");
 const SK = "topic:hooks-spawn";
@@ -29,7 +29,7 @@ const savedEnv: Record<string, string | undefined> = {};
 function setEnv(k: string, v: string) { savedEnv[k] = process.env[k]; process.env[k] = v; }
 
 beforeAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempRoot = mkdtempSync(join(tmpdir(), "hooks-spawn-"));
   setEnv("DATA_DIR", join(tempRoot, "data"));
@@ -37,7 +37,7 @@ beforeAll(async () => {
   setEnv("TOPICS_HOME", join(tempRoot, "topics-home"));
   setEnv("TOPICS_AI_BRIDGE", "1");
   setEnv("TOPICS_AI_BRIDGE_SOCKET", join(tempRoot, "ai-bridge.sock"));
-  const { initDatabase, getDatabase } = await import("../db");
+  const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
   initDatabase(REPO_ROOT, tempRoot);
   const now = new Date().toISOString();
   getDatabase().prepare("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
@@ -45,11 +45,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   const { cleanupMcpConfigForSession } = await import("./claude-code");
   cleanupMcpConfigForSession(SK);
-  const { closeDatabase } = await import("../db");
+  const { closeDatabase } = await import("../../scripts/lib/db/db");
   try { closeDatabase(); } catch { /* never opened */ }
   for (const [k, v] of Object.entries(savedEnv)) {
     if (v === undefined) delete process.env[k]; else process.env[k] = v;
@@ -59,7 +59,7 @@ afterAll(async () => {
 
 test("the spawned argv has ONE --settings, with the seven hooks on the script under TOPICS_HOME", async () => {
   const { ClaudeCodeProvider, aiBridgeEnabled } = await import("./claude-code");
-  const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+  const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
   const { hookScriptPath } = await import("../lib/topics-hook-script");
   // The branch every macOS and Linux server takes (`TOPICS_AI_BRIDGE` unset).
   expect(aiBridgeEnabled()).toBe(true);
@@ -92,10 +92,10 @@ test("the spawned argv has ONE --settings, with the seven hooks on the script un
 
 test("the worktree pair follows claude_worktree_hooks on both spawn paths: off leaves it out, the default puts it in", async () => {
   const { ClaudeCodeProvider } = await import("./claude-code");
-  const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+  const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
   const { claudePaneArgs } = await import("../routes/claude-pane-args");
   const { updateAppSettings } = await import("../services/app-settings");
-  const { WORKTREE_HOOK_EVENTS } = await import("../lib/topics-hooks");
+  const { WORKTREE_HOOK_EVENTS } = await import("../../scripts/lib/topics-hooks");
 
   /** The hook events of the chat engine's one `--settings`, as the argv that reaches `client.spawn` carries them. */
   const engineEvents = (): string[] => {

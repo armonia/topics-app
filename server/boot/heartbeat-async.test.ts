@@ -12,9 +12,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createCloudGate } from "../providers/claude-cloud/gate";
 import { cloudCredentialsProbeAsync } from "../providers/claude-cloud/keychain-status";
-import { runBounded } from "../lib/bounded-spawn";
-import { refreshClaudeSubscription, readClaudeSubscription, resetClaudeSubscriptionForTests } from "../providers/claude/subscription";
-import { setKeychainRunnerForTests, hasCredentials, resetKeychainPresenceForTests, refreshKeychainPresence } from "../providers/native/auth";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
+import { refreshClaudeSubscription, readClaudeSubscription, resetClaudeSubscriptionForTests } from "../../scripts/lib/auth/subscription";
+import { setKeychainRunnerForTests, hasCredentials, resetKeychainPresenceForTests, refreshKeychainPresence } from "../../scripts/lib/auth/auth";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 

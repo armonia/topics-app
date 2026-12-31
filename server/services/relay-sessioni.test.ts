@@ -17,7 +17,7 @@
  * @covers RELAY-E2E-13
  */
 import { describe, expect, it } from "bun:test";
-import { creaProxyTubo, creaRelayClient, type ApriSocketLocale, type ProxyPipeDeps } from "./relay-client";
+import { creaProxyTubo, creaRelayClient, type ApriSocketLocale, type ProxyPipeDeps } from "../../scripts/lib/relay-client";
 import { leggiFramePayload, RELAY_PROTOCOL_VERSION, type FrameTubo } from "../../shared/relay-protocol";
 import { creaRelayFinto, SEGRETO_FINTO } from "../../shared/relay-fake";
 import { GENERE_RICHIESTA, scriviTesta } from "../../shared/relay-http";

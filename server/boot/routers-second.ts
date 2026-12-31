@@ -2,7 +2,7 @@
  * The second batch of API routers and the Claude hooks / session recovery they start.
  */
 import { applyPaneCascade, retiredIds } from "../services/retirement";
-import { computeCascade } from "../services/pane-retirement-cascade";
+import { computeCascade } from "../../shared/pane-retirement-cascade";
 import { createOpenRouter } from "../routes/open";
 import { projectIdForPath } from "../services/tasks";
 import { buildBranchInventory, scanBranchesOutsideBase, summarizeInventory } from "../services/branch-inventory";
@@ -26,7 +26,7 @@ import { createProjectLinksRouter } from "../routes/project-links";
 import { createAgentChannelsRouter } from "../routes/agent-channels";
 import { registryHome } from "../agents/registry";
 import { createChannelLive } from "../lib/channel-live";
-import { quietSkip } from "../lib/quiet-mode";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 import { feedSignature } from "../services/channel-feed";
 import { readChannelHealth } from "../services/channel-health";
 import { channelsDbPath } from "../services/channels-db-path";

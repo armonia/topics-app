@@ -79,7 +79,7 @@ export default defineConfig([
     // root by `bun run lint:server` (scripts/lint.ts), which passes this file
     // with --config, so these globs are relative to the root. The client's own
     // `eslint .` runs inside client/ and never matches them.
-    files: ['server/**/*.ts', 'shared/**/*.ts', 'server.ts'],
+    files: ['server/**/*.ts', 'runtime/**/*.ts', 'shared/**/*.ts', 'server.ts'],
     languageOptions: {
       globals: { ...globals.node },
     },

@@ -7,7 +7,7 @@
  */
 import { readdir, stat, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { SPAWN_TIMEOUT, runBounded } from "./bounded-spawn";
+import { SPAWN_TIMEOUT, runBounded } from "../../scripts/lib/git/bounded-spawn";
 
 /** A job folder is `<repo>_<hash>`; helper folders (`pw-srv`, caches) never match, so they are never touched. */
 const ROUND_NAME = /^.+_[0-9a-f]{6,}$/i;

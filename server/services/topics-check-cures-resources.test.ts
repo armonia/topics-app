@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { createTaskService } from "./tasks";
 import { createCures, cureDepsOf, memorySilenceReason, resourceFloorActiveNow } from "./topics-check-cures";
 import { WAITING_MEMORY_REASON } from "../../shared/board";

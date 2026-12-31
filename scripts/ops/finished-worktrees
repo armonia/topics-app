@@ -53,7 +53,7 @@ real_changes() {
 # `worktree remove --force` also deletes ignored files: dependencies and builds regenerate,
 # but .env*, settings.local.json, .claude-task-summary.md or a test DB do not. The first ignored file that
 # is not regenerable keeps the worktree alive.
-# Same list as DISPOSABLE_IGNORED and PRECIOUS_GLOBS in server/lib/own-ignored-file.ts:
+# Same list as DISPOSABLE_IGNORED and PRECIOUS_GLOBS in scripts/lib/git/own-ignored-file.ts:
 # change one, change the other.
 REGEN='(^|/)(node_modules|\.next|\.turbo|target|dist|build|out|coverage|test-results|playwright-report|\.venv|venv|__pycache__|\.pytest_cache|\.cache|\.parcel-cache|\.svelte-kit|\.astro|\.vercel|\.wrangler|\.open-next|generated/prisma|dist-[^/]+)(/|$)|test-results\.json$|\.DS_Store$|\.tsbuildinfo$|\.log$|\.pyc$'
 # Precious names: its own even inside a regenerable folder. status reports `!! build/` as a whole,

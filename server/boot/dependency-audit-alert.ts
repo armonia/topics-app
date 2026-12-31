@@ -15,7 +15,7 @@ import type { AppContext } from "../types";
 import { projectIdForPath } from "../../shared/board-base";
 import { ALERT_KEY_PREFIX } from "../lib/machine-security-alerts";
 import type { TaskService } from "../services/tasks-service-types";
-import { githubGate } from "../services/github-gate";
+import { githubGate } from "../../scripts/lib/git/github-gate";
 import { serverGithubToken } from "../services/github-token";
 
 export const DEPENDENCY_AUDIT_KEY = `${ALERT_KEY_PREFIX}dependency-audit`;

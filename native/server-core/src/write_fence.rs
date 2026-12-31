@@ -1,4 +1,4 @@
-//! The write fence of a primary switch (`setDatabaseReadOnly` of `server/db.ts`).
+//! The write fence of a primary switch (`setDatabaseReadOnly` of `scripts/lib/db/db.ts`).
 //!
 //! Bun has one handle and sets `query_only` on it. This server writes through
 //! many connections, some opened on the spot, so the refusal sits in SQLite

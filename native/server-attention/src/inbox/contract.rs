@@ -1,4 +1,4 @@
-//! `server/mail/inbox/contract.ts`: one command, JSON on stdin, JSON on stdout.
+//! `scripts/mail-adapters/lib/contract.ts`: one command, JSON on stdin, JSON on stdout.
 
 use std::process::Stdio;
 use std::sync::Arc;

@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { branchGit, bundleBranch, bundleBranchForNode, carriedBranch, carriedRef, ensureBranchOnOrigin, isPlainBranchName, plantCarriedBranch, pushRefusalReason } from "./branch-on-origin";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import { resolveBranchBaseRef } from "./worktree-for-agent";
 import { nodeRunBaseBranch } from "../routes/nodes";
 

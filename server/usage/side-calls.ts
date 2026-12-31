@@ -27,7 +27,7 @@
  */
 import type { Database } from "bun:sqlite";
 import type { AIProvider, CompletionOptions, CompletionResult } from "../providers/types";
-import { calculateCostWithCache, modelPrice } from "./pricing";
+import { calculateCostWithCache, modelPrice } from "../../scripts/lib/usage/pricing";
 
 let ledger: Database | null = null;
 

@@ -3,8 +3,8 @@
  */
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { resolveLandingBase, resolveWorktreeBaseRef } from "./worktree-base-ref";
-import { defaultRunGit } from "./own-commits";
-import type { GitRunResult } from "./own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
+import type { GitRunResult } from "../../scripts/lib/git/own-commits";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";

@@ -5,13 +5,13 @@
  * Run it as a command job right after the agent job that writes the brief text:
  *   bun scripts/brief-sections.ts [file]
  * File: argument, else $TOPICS_BRIEF_SECTIONS, else ~/.topics/brief-sections.json
- * (missing file = no output). Shape: see server/lib/brief-sections.ts.
+ * (missing file = no output). Shape: see scripts/lib/brief-sections.ts.
  */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { collectSections, parseSections, type SectionRunner } from "../server/lib/brief-sections";
+import { collectSections, parseSections, type SectionRunner } from "./lib/brief-sections";
 
 const file = process.argv[2] || process.env.TOPICS_BRIEF_SECTIONS || join(homedir(), ".topics", "brief-sections.json");
 if (!existsSync(file)) process.exit(0);

@@ -10,7 +10,7 @@ use serde_json::Value;
 pub const DECLARED_WINDOWS_PATH: &str = "/api/providers/snapshot";
 
 /// The windows the providers declare, by lower-case model name, out of Bun's
-/// snapshot answer (`server/usage/declared-windows.ts`).
+/// snapshot answer (`scripts/lib/usage/declared-windows.ts`).
 pub fn declared_windows(snapshot: &Value) -> HashMap<String, u64> {
     let mut out = HashMap::new();
     for provider in snapshot["providers"].as_array().into_iter().flatten() {

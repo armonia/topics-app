@@ -22,7 +22,7 @@ describe("byte NUL nei sorgenti", () => {
   });
 
   it("guarda solo i file di testo — i binari veri sono pieni di NUL per mestiere", () => {
-    expect(isTextSource("server/db.ts")).toBe(true);
+    expect(isTextSource("scripts/lib/db/db.ts")).toBe(true);
     expect(isTextSource("scripts/deploy.sh")).toBe(true);
     expect(isTextSource("public/favicon.ico")).toBe(false);
     expect(isTextSource("assets/logo.png")).toBe(false);

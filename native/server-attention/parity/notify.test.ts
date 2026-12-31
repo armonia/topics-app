@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import webpush from "web-push";
-import { closeDatabase, initDatabase } from "../../../server/db";
+import { closeDatabase, initDatabase } from "../../../scripts/lib/db/db";
 import { __resetNotificationRegistry, configureNotificationRegistry, recordNotificationRow } from "../../../server/notification-registry";
 import { deliverPush } from "../../../server/push-delivery";
 import { deviceLabelFromUserAgent, parseWhenOpen, toDeviceView } from "../../../server/push-devices";
@@ -30,7 +30,7 @@ import { resolveDockCount, resolveFinishedSeenAfterHours, resolveFinishedSession
 import { DEFAULT_FINISHED_PHRASES } from "../../../server/services/finished-session-archive";
 import { mergeMessageRefused, neutralizeRefusedMergeMessage, prePushVerdict } from "../../../server/services/land-prepush-message";
 import { settleUnpushedCards } from "../../../server/services/unpushed-lands-settle";
-import { commitIsAncestor, publishedMainRef } from "../../../server/services/branch-status";
+import { commitIsAncestor, publishedMainRef } from "../../../scripts/lib/git/branch-status";
 import { landedMergeRange } from "../../../server/services/task-diff-range";
 import { bunAnswer, startDriver, type Answer } from "./driver";
 

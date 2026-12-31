@@ -227,7 +227,7 @@ export async function stopOwnAiBridges(): Promise<void> {
   if (pids.length === 0) return;
   // The client first. Left connected, it takes the daemon's death for a crash
   // and spawns a new one.
-  const { __resetAiBridgeClientForTests } = await import("../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("./lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   await endAiBridges(pids);
 }

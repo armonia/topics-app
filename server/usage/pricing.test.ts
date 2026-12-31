@@ -4,7 +4,7 @@
  * @covers USAGE-01, USAGE-02
  */
 import { describe, test, expect } from "bun:test";
-import { calculateCost, calculateCostWithCache, callsCostUsd, splitPromptTokens, type PricedCall } from "./pricing";
+import { calculateCost, calculateCostWithCache, callsCostUsd, splitPromptTokens, type PricedCall } from "../../scripts/lib/usage/pricing";
 import { modelPrice, ownModelPrice } from "../../shared/model-pricing";
 import { NativeProvider, DEFAULT_MODEL } from "../providers/native/provider";
 import { engineModelOf } from "../lib/native-subagents";

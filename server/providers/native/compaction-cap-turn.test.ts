@@ -17,7 +17,7 @@ import { closeMcpFleet } from "./mcp-fleet";
 import type { StreamHandler } from "../types";
 import type { TurnSpec } from "./turn-spec";
 import { stopOwnAiBridges } from "../../../scripts/stray-ai-bridges";
-import { __resetAiBridgeClientForTests } from "../../lib/ai-bridge-client";
+import { __resetAiBridgeClientForTests } from "../../../scripts/lib/bridge/ai-bridge-client";
 
 const CAP = 30_000;
 

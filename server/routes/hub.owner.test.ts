@@ -11,7 +11,7 @@ import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { setRootAnchorForTests } from "../lib/person-key-store";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { createHubRouter } from "./hub";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

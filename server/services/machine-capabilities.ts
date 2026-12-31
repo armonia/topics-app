@@ -18,8 +18,8 @@
 import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createSecretStore, loadAllowlistFromStateDir } from "../lib/secret-store";
-import { resolveStateDir } from "../lib/data-dir";
+import { createSecretStore, loadAllowlistFromStateDir } from "../../scripts/lib/auth/secret-store";
+import { resolveStateDir } from "../../scripts/lib/state/data-dir";
 
 export type MachineOs = "macos" | "linux" | "windows";
 

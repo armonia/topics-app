@@ -1,7 +1,7 @@
 /**
  * Deploy and publish of a landed task: the proposal, the run and the push to origin.
  */
-import { SPAWN_TIMEOUT, runBounded } from "../lib/bounded-spawn";
+import { SPAWN_TIMEOUT, runBounded } from "../../scripts/lib/git/bounded-spawn";
 import { projectIdForPath, type Task } from "../services/tasks";
 import { runGitCap } from "./tasks-git";
 import type { TasksCore } from "./tasks-scope";

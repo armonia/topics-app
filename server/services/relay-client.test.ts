@@ -8,7 +8,7 @@
  * @covers GUEST-08, RELAY-04
  */
 import { describe, expect, it } from "bun:test";
-import { createHostProofSync, creaRelayClient, type LinkCondivisione } from "./relay-client";
+import { createHostProofSync, creaRelayClient, type LinkCondivisione } from "../../scripts/lib/relay-client";
 import { nuovaChiave, sigilla, apri } from "../../shared/relay-crypto";
 import { SEGRETO_FINTO } from "../../shared/relay-fake";
 import { createRelayIdentity, HOST_PROOF_HEADER, verifyHostProof } from "../../shared/relay-identita";

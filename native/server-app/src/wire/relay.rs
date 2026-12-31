@@ -157,7 +157,7 @@ fn serves_tls(app: &App, env: &HashMap<String, String>) -> bool {
     dir.join("fullchain.pem").is_file() && dir.join("key.pem").is_file()
 }
 
-/// `quietSkip` of `server/lib/quiet-mode.ts`: a copy of the server never dials out.
+/// `quietSkip` of `scripts/lib/db/quiet-mode.ts`: a copy of the server never dials out.
 fn quiet_skip(env: &HashMap<String, String>, what: &str) -> bool {
     let quiet = env.get("TOPICS_QUIET").is_some_and(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes"));
     if !quiet {

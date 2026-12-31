@@ -123,7 +123,7 @@ pub trait FinishedPhrases: Send + Sync {
 
 /// What the push sender needs from the server around it.
 pub trait PushPorts: Send + Sync {
-    /// `quietSkip` of `server/lib/quiet-mode.ts`.
+    /// `quietSkip` of `scripts/lib/db/quiet-mode.ts`.
     fn quiet_skip(&self, what: &str) -> bool;
     /// `instanceEntryPath(VAPID_KEYS, …)`.
     fn vapid_keys_path(&self) -> std::path::PathBuf;
@@ -155,14 +155,14 @@ pub struct HookOutput {
     pub spawn_error: Option<String>,
 }
 
-/// `runGit` (`server/lib/run-git.ts`) and `runBounded` (`server/lib/bounded-spawn.ts`).
+/// `runGit` (`scripts/lib/git/run-git.ts`) and `runBounded` (`scripts/lib/git/bounded-spawn.ts`).
 pub trait PrePushRunner: Send + Sync {
     /// `identity`: the commit identity of the repo goes in the environment.
     fn git(&self, cwd: &std::path::Path, args: &[&str], timeout: std::time::Duration, identity: bool) -> GitOutput;
     fn hook(&self, cwd: &std::path::Path, argv: &[String], stdin: &str, timeout: std::time::Duration) -> HookOutput;
 }
 
-/// `server/services/branch-status.ts` and `task-diff-range.ts`.
+/// `scripts/lib/git/branch-status.ts` and `task-diff-range.ts`.
 pub trait LandedState: Send + Sync {
     fn published_main_ref(&self, repo: &std::path::Path) -> String;
     fn commit_is_ancestor(&self, repo: &std::path::Path, commit: &str, main_ref: &str) -> Option<bool>;
@@ -184,7 +184,7 @@ pub mod inbox {
 
     pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-    /// `AdapterCall` of `server/schedule/deliver/adapter.ts`.
+    /// `AdapterCall` of `scripts/mail-adapters/lib/delivery-adapter.ts`.
     pub struct AdapterCall {
         pub argv: Vec<String>,
         pub env: Vec<(String, String)>,

@@ -19,7 +19,7 @@ import * as net from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { createTestAppContext, setupTestDataDir, testTmpDir } from "./helpers";
-import { TOPICS_HOOK_EVENTS, topicsHookCommand } from "../../server/lib/topics-hooks";
+import { TOPICS_HOOK_EVENTS, topicsHookCommand } from "../../scripts/lib/topics-hooks";
 
 const TEST_ROOT = testTmpDir("terminal-hooks");
 // Short on purpose: a unix socket path cannot exceed 104 characters.
@@ -90,7 +90,7 @@ afterAll(async () => {
   _resetClaudeBinCache();
   const { cleanupMcpConfigForSession } = await import("../../server/providers/claude-code");
   for (const c of creates) cleanupMcpConfigForSession(c.id);
-  const { closeDatabase } = await import("../../server/db");
+  const { closeDatabase } = await import("../../scripts/lib/db/db");
   closeDatabase();
   delete process.env.TOPICS_DISABLE_PTY_BRIDGE;
   for (const [k, v] of Object.entries(savedEnv)) {

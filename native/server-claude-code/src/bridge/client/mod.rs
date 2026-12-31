@@ -1,4 +1,4 @@
-//! The one client of the daemon (`server/lib/ai-bridge-client.ts`): requests
+//! The one client of the daemon (`scripts/lib/bridge/ai-bridge-client.ts`): requests
 //! paired with replies by `rid`, per-session handlers, and the rules that keep
 //! an old child's frames away from its successor.
 

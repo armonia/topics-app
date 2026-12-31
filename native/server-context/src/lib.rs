@@ -48,7 +48,7 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// The resolvers of `server/lib/data-dir.ts` and `server/memory/stores.ts`.
+    /// The resolvers of `scripts/lib/state/data-dir.ts` and `server/memory/stores.ts`.
     pub fn resolve(home: PathBuf, data_dir: PathBuf, env: impl Fn(&str) -> Option<String>) -> Self {
         let set = |name: &str| env(name).filter(|v| !v.is_empty());
         let trimmed = |name: &str| env(name).map(|v| js::trim(&v).to_string()).filter(|v| !v.is_empty());

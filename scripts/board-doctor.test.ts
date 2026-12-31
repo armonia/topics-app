@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deliveryPointer, listOwnCommits } from "../server/services/own-commits";
+import { deliveryPointer, listOwnCommits } from "./lib/git/own-commits";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 import {
   branchFacts,
@@ -891,7 +891,7 @@ describe("isReadOnlyProof", () => {
 /**
  * Il doctor si calcolava i commit propri per conto suo — `%(refname:short)`,
  * SHA abbreviati — mentre il land e la consegna li leggono da
- * `server/services/own-commits.ts`. Due copie della stessa domanda divergono, e
+ * `scripts/lib/git/own-commits.ts`. Due copie della stessa domanda divergono, e
  * il controllo 8 confronta proprio i due insiemi: la deriva sarebbe il falso
  * allarme prodotto dal controllo che esiste per non darne.
  *

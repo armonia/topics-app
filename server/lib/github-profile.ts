@@ -23,7 +23,7 @@
  * una credenziale in cambio di una decorazione.
  */
 import type { Database } from "bun:sqlite";
-import { githubGate } from "../services/github-gate";
+import { githubGate } from "../../scripts/lib/git/github-gate";
 
 type Db = Pick<Database, "query">;
 

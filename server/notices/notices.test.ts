@@ -18,7 +18,7 @@ import { hashToken } from "../lib/device-auth";
 import { setRootAnchorForTests } from "../lib/person-key-store";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import type { OutboundMessage } from "../../shared/ws-outbound";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { sendNotice } from "../push-service";
 import { createNotificationsRouter } from "../routes/notifications";
 import { createPushRouter } from "../routes/push";
@@ -63,7 +63,7 @@ beforeAll(() => {
       return new Response("", { status: path === "broken" ? 500 : 201 });
     },
   });
-  const target = join(root, "server", "db", "migrations");
+  const target = join(root, "runtime", "db", "migrations");
   mkdirSync(target, { recursive: true });
   const real = join(import.meta.dir, "..", "db", "migrations");
   const copy = (f: string) => writeFileSync(join(target, f), readFileSync(join(real, f), "utf-8"));

@@ -1,4 +1,4 @@
-//! `server/services/daemon-state.ts`: the lock and the state file of a running
+//! `scripts/lib/state/daemon-state.ts`: the lock and the state file of a running
 //! server, under the Topics home, and the bind of its port.
 //!
 //! `home` below is always the Topics home ([`topics_home`]). The token in the

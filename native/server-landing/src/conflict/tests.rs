@@ -97,7 +97,7 @@ fn names(out: &str) -> Vec<String> {
 }
 
 const GENERATOR: &str = "scripts/gen-migrations-manifest.ts";
-const MIGRATIONS: &str = "server/db/migrations";
+const MIGRATIONS: &str = "runtime/db/migrations";
 
 /// The generator of the list: one line per migration, in order.
 fn list(cwd: &str) -> bool {
@@ -107,13 +107,13 @@ fn list(cwd: &str) -> bool {
 }
 
 fn list_conflict() -> (Repo, String) {
-    let repo = Repo::new(&[(GENERATOR, "// generator\n"), ("server/db/migrations/1-base.sql", "a"), (MIGRATIONS_MANIFEST, "1-base.sql\n")]);
+    let repo = Repo::new(&[(GENERATOR, "// generator\n"), ("runtime/db/migrations/1-base.sql", "a"), (MIGRATIONS_MANIFEST, "1-base.sql\n")]);
     repo.git(&["switch", "-qc", "topics/m"]);
-    commit(&repo.work(), "server/db/migrations/3-mine.sql", "c", "mine");
+    commit(&repo.work(), "runtime/db/migrations/3-mine.sql", "c", "mine");
     let sha = commit(&repo.work(), MIGRATIONS_MANIFEST, "1-base.sql\n3-mine.sql\n", "list");
     repo.git(&["push", "-q", "origin", "topics/m"]);
     repo.git(&["switch", "-q", "main"]);
-    commit(&repo.work(), "server/db/migrations/2-theirs.sql", "b", "theirs");
+    commit(&repo.work(), "runtime/db/migrations/2-theirs.sql", "b", "theirs");
     repo.move_main(MIGRATIONS_MANIFEST, "1-base.sql\n2-theirs.sql\n", "list");
     (repo, sha)
 }

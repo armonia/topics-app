@@ -18,25 +18,6 @@ che nessun banco trova se si prova solo il caso che scatta.
 
 ## Requirements
 
-### Requirement: BENCH-01 — La replica dell'envelope si àncora al sorgente VERO, e i cache-read restano fuori dal lavoro
-
-La replica del messaggio di apertura usata dal banco è testo RICOPIATO da una
-funzione privata: le sue frasi-ancora SHALL essere cercate nel SORGENTE vero. Se
-l'originale cambia frase, la replica misura un messaggio che non esiste più, e il
-numero di quel braccio diventa una finzione senza che niente diventi rosso.
-
-Il conteggio del LAVORO SHALL comprendere ingresso, uscita e scrittura in
-memoria, e SHALL LASCIARE FUORI le riletture dalla memoria. Sommarle «per
-comodità» gonfia il totale di circa due volte e mezzo, e il confronto mente.
-
-#### Scenario: il messaggio di apertura cambia frase
-- **GIVEN** una frase-ancora non più presente nel sorgente
-- **THEN** il banco SHALL fallire
-
-#### Scenario: le riletture dalla memoria
-- **GIVEN** un consumo che le comprende
-- **THEN** NON SHALL entrare nel conteggio del lavoro
-
 ### Requirement: BENCH-02 — La statistica si verifica su valori calcolati A MANO
 
 Le funzioni statistiche del confronto SHALL essere verificate contro valori
@@ -59,28 +40,6 @@ condizioni diverse non si sottraggono.
 #### Scenario: una mediana
 - **GIVEN** un insieme di valori noti
 - **THEN** il risultato SHALL coincidere col valore calcolato a mano
-
-### Requirement: BENCH-03 — Le prove della matrice DEVONO poter diventare rosse
-
-Una matrice di casi limite SHALL essere FALSIFICABILE, e le tre trappole che la
-rendono un verde eterno SHALL essere pinzate da un banco proprio:
-
-Un'asserzione che verifica l'ASSENZA di qualcosa dentro un elenco che si accorcia
-da solo SHALL essere riconosciuta come tale: quando l'elenco si svuota
-l'asserzione passa sempre.
-
-Un filtro di selezione che NON seleziona NESSUN caso SHALL essere un errore, non
-un successo con zero esecuzioni.
-
-Un caso che nessuno esegue NON SHALL contare come superato.
-
-#### Scenario: un filtro che non seleziona niente
-- **GIVEN** un filtro senza corrispondenze
-- **THEN** SHALL essere un errore
-
-#### Scenario: un elenco che si è svuotato
-- **GIVEN** un'asserzione di assenza su un elenco vuoto
-- **THEN** NON SHALL contare come prova
 
 ### Requirement: BENCH-04 — Il confronto a bracci dichiara costo, azioni e fallimenti
 

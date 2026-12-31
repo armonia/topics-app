@@ -1,7 +1,7 @@
 /**
  * Task closure side effects: reaping worktrees and remote drafts, delivery capture, url probe.
  */
-import type { MoveToTrash } from "../lib/trash";
+import type { MoveToTrash } from "../../scripts/lib/git/trash";
 import { projectIdForPath } from "../services/tasks";
 import { decidePostLandReap, type BranchStatus, type LandOutcome } from "../services/worktree-gc";
 import { closeCiDraft, type CloseCiDraftInput } from "../services/ci-evidence";

@@ -17,7 +17,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runGit } from "./run-git";
+import { runGit } from "../../scripts/lib/git/run-git";
 
 let dir = "";
 let codes: Record<string, number | string> = {};

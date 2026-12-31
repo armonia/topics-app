@@ -15,7 +15,7 @@ import { describe, expect, test, beforeAll, afterAll, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase } from "./db";
+import { closeDatabase } from "../scripts/lib/db/db";
 import { createAppContext } from "./utils";
 import type { AppContext, Topic } from "./types";
 
@@ -47,7 +47,7 @@ function makeTopic(id: string, over: Partial<Topic> = {}): Topic {
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "search-transcripts-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

@@ -9,7 +9,7 @@
  */
 import { homedir } from "os";
 import { join } from "path";
-import { resolveAppDataDir } from "../lib/data-dir";
+import { resolveAppDataDir } from "../../scripts/lib/state/data-dir";
 import { createAgent, readAgents, registryHome } from "../agents/registry";
 import type { AppContext, RouteHandler } from "../types";
 

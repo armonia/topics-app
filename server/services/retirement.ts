@@ -34,7 +34,7 @@
  * riconcilio successivo.
  */
 import type { Database } from "bun:sqlite";
-import type { CascadeResult } from "./pane-retirement-cascade";
+import type { CascadeResult } from "../../shared/pane-retirement-cascade";
 import { paneTombstoned } from "../attention/wire";
 import { terminalSubject } from "../../shared/attention";
 

@@ -10,7 +10,7 @@
  */
 import { readFileSync, realpathSync, statSync } from "fs";
 import { resolve } from "path";
-import { isInsideDir } from "./path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 
 /** Rounds of the drain made once a second before it slows down: about half a minute. */
 export const DRAIN_FAST_ROUNDS = 30;

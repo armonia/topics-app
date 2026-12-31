@@ -35,7 +35,7 @@ const savedEnv: Record<string, string | undefined> = {};
 function setEnv(k: string, v: string) { savedEnv[k] = process.env[k]; process.env[k] = v; }
 
 beforeAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "slash-context-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });
@@ -59,7 +59,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await stopOwnAiBridges();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* never opened */ }
   for (const [k, v] of Object.entries(savedEnv)) {
@@ -112,7 +112,7 @@ function envelope(userContent: string): ContextEnvelope {
 
 describe("what the CLI child receives for a skill invocation (real child, broker)", () => {
   test("/vai goes bare as the last text block, the context in the block before it; other messages keep their shape", async () => {
-    const { initDatabase, getDatabase } = await import("../db");
+    const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
     initDatabase(REPO_ROOT);
     const now = new Date().toISOString();
     getDatabase().prepare(
@@ -158,7 +158,7 @@ describe("what the CLI child receives for a skill invocation (real child, broker
    */
   test("a skill only the CLI's own list names (bundled, plugin) goes bare once the CLI has said it", async () => {
     const BUNDLED_SESSION = "topic:slash-context-bundled";
-    const { getDatabase } = await import("../db");
+    const { getDatabase } = await import("../../scripts/lib/db/db");
     const now = new Date().toISOString();
     getDatabase().prepare(
       `INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,

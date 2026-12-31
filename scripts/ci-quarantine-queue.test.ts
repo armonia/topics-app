@@ -11,9 +11,8 @@ import fixture from "./ci-quarantine-queue.fixture.json";
 import { alarms, emptyState, MAX_HOLD_HOURS, parseState, queueAlarms, queueRedReturned, RELEASE_AFTER_GREENS, type QueueRun, type State } from "../shared/ci-quarantine.ts";
 import { applyEvents, type Event } from "./ci-quarantine-rules.ts";
 import { collect, reachedBy, type GroupJob, type GroupRun, type QueueSource, type Tree } from "./ci-quarantine-queue.ts";
-import { isRepairBranch, judgeQueueRed, repairClosedAt } from "../server/services/ci-queue-red-hold.ts";
-import { decideEjection, type EjectionDecision, type EjectionEvidence } from "../server/services/merge-queue-ejection.ts";
-import { quarantineCards } from "../server/services/main-ci-watch.ts";
+import { isRepairBranch, judgeQueueRed, repairClosedAt } from "./lib/ci/ci-queue-red-hold.ts";
+import { decideEjection, type EjectionDecision, type EjectionEvidence } from "./lib/ci/merge-queue-ejection.ts";
 
 const WEBVIEW = "scripts/ci-webview-deps-retry.test.ts";
 const RUNS = [...(fixture.runs as GroupRun[])].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id);
@@ -66,9 +65,10 @@ describe("the 11 merge groups of 26/12", () => {
     for (let i = 0; i < RUNS.length; i++) {
       const run = RUNS[i]!;
       state = await learn(state, RUNS.slice(0, i + 1));
-      for (const card of quarantineCards("p", JSON.stringify(state), NOW)) {
-        if (!cardKeys.has(card.fingerprint!)) born.push(run.id);
-        cardKeys.add(card.fingerprint!);
+      // The board opens one repair card per entry of this list (server-review, main_ci).
+      for (const red of state.queue ?? []) {
+        if (!cardKeys.has(red.id)) born.push(run.id);
+        cardKeys.add(red.id);
       }
       const decision = await eject(run, state, ejected.has(prOf(run)));
       ejected.add(prOf(run));
@@ -77,17 +77,12 @@ describe("the 11 merge groups of 26/12", () => {
     // 5745 (08:37) is the first clean red; 5753 alone on main (09:55) is the first group that shares
     // nothing with it. The groups in between are stacked on 5745 or hold 5756, which edits the test.
     expect(born).toEqual([51931184516]);
-    expect([...cardKeys]).toEqual([`ci-queue-red:p:${WEBVIEW}`]);
+    expect([...cardKeys]).toEqual([WEBVIEW]);
     // 5756 edits the test: its red blocks it as before, both times it fell. 5699 goes back at 10:54 only:
     // that group also carries a red `growth` job, which names no test and which no known red explains.
     expect([...new Set(sentBack)]).toEqual([5756, 5699]);
     expect(state.queueRuns!.filter((r) => r.unnamed).map((r) => [r.pr, r.at.slice(11, 16), r.unnamed])).toEqual([[5699, "09:18", ["e2e (0)"]], [5699, "10:54", ["growth"]]]);
 
-    const [card] = quarantineCards("p", JSON.stringify(state), NOW);
-    expect(card!.description).toContain("Cade solo su un tipo di runner");
-    expect(card!.description).toContain("solo sui runner nostri");
-    expect(card!.description).toContain("topics-permanent-node-merge-2");
-    expect(card!.description).toContain("Install Linux webview deps is bounded");
     // The queue red is not a quarantined file: nothing retries or spares it.
     expect(state.entries).toEqual([]);
   });
@@ -225,7 +220,6 @@ describe("a known red never covers the pull request's own, and the wait ends", (
     expect(queueAlarms(known, later(MAX_HOLD_HOURS - 0.1))).toEqual([]);
     expect(queueAlarms(known, later(MAX_HOLD_HOURS))).toHaveLength(1);
     expect(alarms(known, later(1000))).toEqual([]);
-    expect(quarantineCards("p", JSON.stringify(known), later(MAX_HOLD_HOURS)).map((c) => c.key.split(":")[0])).toEqual(["ci-queue-red", "ci-queue-red-stuck"]);
   });
 
   test("a red that came back after the close of its repair: two independent groups, not one", () => {

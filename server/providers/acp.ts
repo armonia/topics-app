@@ -49,7 +49,7 @@ import type {
   AbortReason,
 } from "./types";
 import { probeBinaryPath } from "../utils/executable";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { recordEngineCommands } from "../lib/slash-command-source";
 import { classifyTurnError, isAcpStopReason, type TurnEndInfo } from "./stop-reason";
 import { getTopicWorkspaceForSession } from "../lib/agent-workspace";

@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { runMigrations } from "../../server/db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest, type TestKey } from "../../server/lib/person-signature-test-support";
 import { createBoardSettingsRoutes, type BoardSettingsRouteDeps } from "../../server/routes/tasks-board-settings";
 

@@ -206,13 +206,13 @@ class RealignOnlyWhenNodeCodeChanged(unittest.TestCase):
         self.assertEqual(len(self.restarts()), 1)
 
     def test_prose_inside_the_node_paths_counts_because_the_server_reads_it(self):
-        """server/agents/base/SOUL.md is read at runtime (server/agents/persona.ts): ignoring every .md would miss it."""
-        self.changed = ["server/agents/base/SOUL.md"]
+        """runtime/agents/base/SOUL.md is read at runtime (server/agents/persona.ts): ignoring every .md would miss it."""
+        self.changed = ["runtime/agents/base/SOUL.md"]
         self.run_at(1000 + 3 * self.HOUR)
         self.assertEqual(len(self.restarts()), 1)
 
     def test_a_migration_realigns_inside_the_interval(self):
-        self.changed = ["server/db/migrations/20261218000000-x.sql"]
+        self.changed = ["runtime/db/migrations/20261218000000-x.sql"]
         self.run_at(1000 + 60)
         self.assertEqual(len(self.restarts()), 1)
         self.assertEqual(self.sl["aligned"], "new")

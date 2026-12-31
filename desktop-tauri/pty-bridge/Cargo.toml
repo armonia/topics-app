@@ -3,7 +3,7 @@ name = "pty-bridge"
 version = "0.1.0"
 edition = "2021"
 
-# Standalone PTY-bridge daemon — a Rust port of server/pty-bridge.mjs. Shipped as a
+# Standalone PTY-bridge daemon — a Rust port of runtime/bridges/pty-bridge.mjs. Shipped as a
 # Tauri externalBin sidecar (`binaries/pty-bridge-<triple>`) so the compiled Bun
 # server, which CANNOT run node-pty under Bun, can still spawn shell/claude-code PTYs
 # on a virgin install. Zero Node dependency, ~1–2 MB. Separate crate (like webrtc-bridge)

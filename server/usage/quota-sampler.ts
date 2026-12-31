@@ -10,7 +10,7 @@
  */
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { getAccessToken } from "../providers/native/auth";
+import { getAccessToken } from "../../scripts/lib/auth/auth";
 import { fetchUsage, type Usage } from "../providers/native/usage-window";
 import { readHistory, usageHistoryFile, type QuotaHistorySample } from "./person-usage";
 import { setActiveQuotaAccount } from "./active-quota-account";

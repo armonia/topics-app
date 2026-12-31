@@ -18,8 +18,8 @@
  * alive, as when `ps` failed or answered nothing.
  */
 import { readFileSync } from "node:fs";
-import { spawnBounded } from "./bounded-spawn";
-import { recordServerSpawn } from "./spawn-metrics";
+import { spawnBounded } from "../../scripts/lib/git/bounded-spawn";
+import { recordServerSpawn } from "../../scripts/lib/bridge/spawn-metrics";
 
 export interface PidLivenessDeps {
   /** `kill(pid, 0)`: throws when the pid does not exist (or is not ours to signal). */

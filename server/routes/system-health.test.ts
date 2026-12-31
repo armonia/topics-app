@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { RED_BOUNCE_NOTE } from "../services/red-bounce";
 import type { AppContext } from "../types";
 import { createE2eRouter } from "./e2e";
@@ -14,7 +14,7 @@ const saved: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "system-health-route-"));
-  const migrations = join(root, "server", "db", "migrations");
+  const migrations = join(root, "runtime", "db", "migrations");
   mkdirSync(migrations, { recursive: true });
   const real = join(import.meta.dir, "..", "db", "migrations");
   for (const f of readdirSync(real)) if (f.endsWith(".sql")) writeFileSync(join(migrations, f), readFileSync(join(real, f), "utf-8"));

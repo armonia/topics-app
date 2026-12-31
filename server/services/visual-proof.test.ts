@@ -7,7 +7,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { worktreeRealDirt } from "./task-automerge";
-import { resetGitIdentityCache } from "../lib/git-identity";
+import { resetGitIdentityCache } from "../../scripts/lib/git/git-identity";
 import { gitDiffNames, hasTouchedUiFiles, proofBaseRef, proofDirFor, writeVisualProof, type VisualProofDeps } from "./visual-proof";
 
 function git(cwd: string, ...args: string[]): string {

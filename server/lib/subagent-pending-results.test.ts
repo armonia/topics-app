@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parentHasPendingResults } from "./subagent-store";
 
-const SQL = readFileSync(resolve(import.meta.dir, "../db/migrations/20261001203100-subagents.sql"), "utf8");
+const SQL = readFileSync(resolve(import.meta.dir, "../../runtime/db/migrations/20261001203100-subagents.sql"), "utf8");
 
 function dbWith(state: string, pending: string | null): Database {
   const db = new Database(":memory:");

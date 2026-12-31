@@ -49,7 +49,7 @@ import { randomBytes } from "node:crypto";
 import { acquireSlot, slotDir, defaultNameMaxWaitMs, reclaimAfterStop, slotCount, GATE_HELD_ENV, slotAcquiredLine, type SlotHold } from "./gate-slot.ts";
 import { slotQueuedAgainLine, slotWaitingLine } from "../shared/slot-acquired.ts";
 import { shellInvocation } from "./shell-invocation.ts";
-import { createThawGuard } from "../server/lib/thaw-guard.ts";
+import { createThawGuard } from "../runtime/lib/thaw-guard.ts";
 import { join } from "node:path";
 
 /**

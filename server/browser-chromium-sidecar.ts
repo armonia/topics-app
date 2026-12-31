@@ -20,8 +20,8 @@ import { browserMarkArg, parseProcSnapshot, userDataDirOf } from "./lib/browser-
 import { existsSync } from "node:fs";
 import { cpus, homedir, loadavg } from "node:os";
 import { join } from "node:path";
-import { resolveAppDataDir } from "./lib/data-dir";
-import { recordServerSpawn } from "./lib/spawn-metrics";
+import { resolveAppDataDir } from "../scripts/lib/state/data-dir";
+import { recordServerSpawn } from "../scripts/lib/bridge/spawn-metrics";
 import { LSOF } from "./lib/system-bins";
 
 /** Opaque timer handle — normalises the DOM/Node `setTimeout` return-type union. */

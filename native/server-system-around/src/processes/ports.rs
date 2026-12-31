@@ -14,7 +14,7 @@ pub trait ProcessTreePort {
     fn read_proc_table_text(&self, argv: &[&str], timeout_ms: u64) -> Option<String>;
 }
 
-/// `server/lib/shell-exec-text.ts` (card "nodes"): the text a shell would execute.
+/// `scripts/lib/shell-exec-text.ts` (card "nodes"): the text a shell would execute.
 pub trait ShellTextPort {
     /// `None` when it throws: the command is then read as it is.
     fn shell_exec_text(&self, command: &str) -> Option<String>;
