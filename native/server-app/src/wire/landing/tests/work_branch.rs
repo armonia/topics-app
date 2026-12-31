@@ -34,6 +34,7 @@ word() { while [ $# -gt 1 ]; do if [ "$1" = --base ]; then echo "$2"; return; fi
 case "$1 $2" in
 'api graphql')
   case "$*" in
+    *'states:[MERGED]'*) echo '{"data":{"repository":{"defaultBranchRef":{"name":"main"},"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' ;;
     *pullRequests*) if [ -f '@OPENED@' ] && [ ! -f '@MERGED@' ]; then nodes="{\"number\":7,\"state\":\"OPEN\",\"baseRefName\":\"$(base)\",\"headRefOid\":\"$(tip)\",\"mergeCommit\":null}"; else nodes=; fi
       echo "{\"data\":{\"repository\":{\"defaultBranchRef\":{\"name\":\"main\"},\"pullRequests\":{\"pageInfo\":{\"hasNextPage\":false},\"nodes\":[$nodes]}}}}" ;;
     *) echo '{"data":{"repository":{"mergeQueue":null}}}' ;;
