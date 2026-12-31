@@ -89,7 +89,8 @@ pub fn sync_card(store: &mut AttentionStore, db: &Connection, tasks: &dyn CardTa
             _ => "failed",
         };
         let name = if truthy(row.get("text")) { row["text"].clone() } else { Value::Null };
-        json!({ "name": name, "projectId": row["projectId"], "question": question, "isAsk": is_ask, "parkState": park })
+        let silenced = row["projectId"].as_str().is_some_and(|id| tasks.board_muted(id));
+        json!({ "name": name, "silenced": silenced, "projectId": row["projectId"], "question": question, "isAsk": is_ask, "parkState": park })
     };
     let card = match (row["status"].as_str(), waits.as_deref()) {
         (Some("review"), Some(_)) => {

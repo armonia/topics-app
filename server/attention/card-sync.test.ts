@@ -6,6 +6,7 @@
  * `waitOnPerson` (shared/waits-on-person.ts): a review a scheduled reviewer
  * still holds, and a park whose cause is a machine, are not announced.
  * @covers HOLD-30
+ * @covers MUTE-03
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -68,6 +69,24 @@ describe("what the attention store announces for a card", () => {
     expect(stateOf(id).state).not.toBe("needs-you");
     svc.addComment({ taskId: id, author: "agent:abcdef12", content: "Which colour?", questionOptions: ["Red", "Blue"] });
     expect(stateOf(id).state).toBe("needs-you");
+  });
+
+  it("a card of a muted project is written and never announced", () => {
+    const announced: string[] = [];
+    resetAttentionStore();
+    configureAttentionStore({ db: () => null, broadcast: (f) => { if ("announce" in f && f.announce) announced.push(f.type); }, recordRow: () => null, sendPush: () => {}, graceMs: 60_000 });
+    db.exec("CREATE TABLE IF NOT EXISTS ui_state (key TEXT PRIMARY KEY, value TEXT)");
+    const mute = (folders: string[]) => db.query("INSERT OR REPLACE INTO ui_state (key, value) VALUES ('settings', ?)").run(JSON.stringify({ mutedProjects: folders }));
+    const folder = "/work/quiet";
+    db.query("INSERT OR IGNORE INTO projects (id, path) VALUES (?, ?)").run(PID, folder);
+    db.query("UPDATE projects SET path = ? WHERE id = ?").run(folder, PID);
+    mute([folder]);
+    const { id } = card("review", { review_at: new Date().toISOString() });
+    expect(stateOf(id)).toMatchObject({ state: "needs-you" });
+    expect(announced).toEqual([]);
+    mute(["/work/other"]);
+    card("review", { review_at: new Date().toISOString() });
+    expect(announced).toHaveLength(1);
   });
 
   it("writing a comment never loads the thread", () => {

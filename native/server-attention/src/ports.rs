@@ -56,6 +56,8 @@ pub trait CardTasks {
     /// `pendingQuestion(comments)` and whether the agent's last word asks
     /// (`commentAsksHuman` on the last `isThreadSpeech` comment).
     fn review_words(&self, task_id: &str) -> Result<(serde_json::Value, bool), String>;
+    /// `isBoardMuted`: the project of the card is among the muted ones.
+    fn board_muted(&self, board_id: &str) -> bool;
 }
 
 /// What the boot reader reads from topics, chats and the live registries

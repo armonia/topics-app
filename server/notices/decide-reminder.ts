@@ -6,9 +6,8 @@
  */
 import type { Database } from "bun:sqlite";
 import { taskIdOfSubject, topicIdOfSubject } from "../../shared/attention";
-import { projectIdForPath } from "../../shared/board-base";
 import type { OutboundMessage } from "../../shared/ws-outbound";
-import { readMutedProjects } from "../lib/muted-projects";
+import { isBoardMuted, readMutedProjects } from "../lib/muted-projects";
 import { quietSkip } from "../lib/quiet-mode";
 import { isTopicSilenced } from "../push-triggers";
 import { readNoticePreference } from "./preferences";
@@ -35,9 +34,8 @@ function isSilenced(deps: DecideReminderDeps, subject: string, muted: string[]):
   if (topicId) return isTopicSilenced(deps.topicOf(topicId), muted);
   const taskId = taskIdOfSubject(subject);
   if (!taskId || muted.length === 0) return false;
-  const card = deps.db.query("SELECT t.project_id AS id, p.path AS path FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?")
-    .get(taskId) as { id: string | null; path: string | null } | null;
-  return !!card && muted.some((path) => path === card.path || projectIdForPath(path) === card.id);
+  const card = deps.db.query("SELECT project_id AS id FROM tasks WHERE id = ?").get(taskId) as { id: string | null } | null;
+  return !!card?.id && isBoardMuted(deps.db, card.id, muted);
 }
 
 /** One look: at most one ring per person, whatever the number of open questions. */

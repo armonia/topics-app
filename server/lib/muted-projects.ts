@@ -15,6 +15,7 @@
  * notifica in più si ignora e una persa non si recupera.
  */
 import type { Database } from "bun:sqlite";
+import { projectIdForPath } from "../../shared/board-base";
 
 /** La chiave `ui_state` delle AppSettings (client: `SETTINGS_SERVER_KEY`). */
 const SETTINGS_KEY = "settings";
@@ -34,4 +35,11 @@ export function readMutedProjects(db: Database): string[] {
     // spegnimento: la push è best-effort e non deve mai buttare giù il broadcast.
     return [];
   }
+}
+
+/** Is the project of a card muted? A card knows its board, the setting keeps folders. */
+export function isBoardMuted(db: Database, boardId: string, muted = readMutedProjects(db)): boolean {
+  if (muted.length === 0) return false;
+  const row = db.query("SELECT path FROM projects WHERE id = ?").get(boardId) as { path: string | null } | null;
+  return muted.some((path) => path === row?.path || projectIdForPath(path) === boardId);
 }

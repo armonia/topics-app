@@ -177,6 +177,36 @@ fn muted_projects(db: &Connection) -> Vec<String> {
     parsed["mutedProjects"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
+/// `isBoardMuted`: a card knows its board, the setting keeps folders.
+pub(super) fn board_muted(db: &Connection, board_id: &str) -> bool {
+    let muted = muted_projects(db);
+    if muted.is_empty() {
+        return false;
+    }
+    let folder = db.query_row("SELECT path FROM projects WHERE id = ?", [board_id], |r| r.get::<_, Option<String>>(0)).optional().ok().flatten().flatten();
+    muted.iter().any(|path| Some(path) == folder.as_ref() || project_id_for_path(path) == board_id)
+}
+
+#[cfg(test)]
+mod muted_board_tests {
+    use super::*;
+
+    #[test]
+    fn a_board_is_muted_by_its_folder() {
+        let db = Connection::open_in_memory().unwrap();
+        assert!(!board_muted(&db, "b1"), "no settings, nothing muted");
+        db.execute_batch(
+            "CREATE TABLE ui_state (key TEXT, value TEXT); CREATE TABLE projects (id TEXT, path TEXT); \
+             INSERT INTO projects VALUES ('b1', '/work/quiet'), ('b2', '/work/loud'); \
+             INSERT INTO ui_state VALUES ('settings', '{\"mutedProjects\":[\"/work/quiet\",\"/work/unlisted\"]}')",
+        )
+        .unwrap();
+        assert!(board_muted(&db, "b1"));
+        assert!(!board_muted(&db, "b2"));
+        assert!(board_muted(&db, &project_id_for_path("/work/unlisted")));
+    }
+}
+
 impl AttentionPorts for StorePorts {
     fn with_db(&self, work: &mut dyn FnMut(&Connection)) -> bool {
         work(&locked(&self.db));

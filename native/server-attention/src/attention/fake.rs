@@ -142,6 +142,9 @@ impl CardTasks for FakeSources {
     fn review_words(&self, task_id: &str) -> Result<(Value, bool), String> {
         Ok((self.0["questions"][task_id].clone(), self.has("asks", task_id)))
     }
+    fn board_muted(&self, board_id: &str) -> bool {
+        self.has("mutedBoards", board_id)
+    }
 }
 
 impl BootSources for FakeSources {

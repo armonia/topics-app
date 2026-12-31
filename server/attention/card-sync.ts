@@ -11,6 +11,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { setCard } from "./store";
+import { isBoardMuted } from "../lib/muted-projects";
 import { keptStatement } from "../db/kept-statement";
 import { taskSubject } from "../../shared/attention";
 import { isThreadSpeech, PARKED_WAITED_OUT, pendingQuestion } from "../../shared/board";
@@ -95,7 +96,10 @@ export function withCardAttention(db: Database, service: TaskService, commentAsk
       } catch { question = null; isAsk = null; }
     }
     const parkState = row.dispatch_state === "blocked" ? "blocked" : row.dispatch_state === PARKED_WAITED_OUT ? "waited_out" : "failed";
-    return { name: row.text || null, projectId: row.project_id, question, isAsk, parkState };
+    // Best-effort too: a schema without projects mutes nothing.
+    let silenced = false;
+    try { silenced = isBoardMuted(db, row.project_id); } catch { /* a notice too many beats a lost one */ }
+    return { name: row.text || null, silenced, projectId: row.project_id, question, isAsk, parkState };
   }
   function asksNow(taskId: string): boolean {
     try { return !!keptStatement(db, "SELECT 1 FROM open_questions WHERE task_id = ? AND status = 'open' LIMIT 1").get(taskId); }

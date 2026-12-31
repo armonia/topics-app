@@ -114,6 +114,10 @@ impl CardTasks for Sources<'_> {
         });
         Ok((question, asks))
     }
+
+    fn board_muted(&self, board_id: &str) -> bool {
+        super::notices::board_muted(self.db, board_id)
+    }
 }
 
 impl BootSources for Sources<'_> {
