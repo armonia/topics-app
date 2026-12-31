@@ -153,7 +153,7 @@ fn a_live_authority_resumes_the_same_chat_and_a_revocation_stops_only_its_own_ca
         let (other, owned) = (fake.card("other"), fake.card("owned"));
         fake.state().broadcasts.clear();
 
-        assert_eq!(engine.revoke_delegated_capability("cap").await, 3);
+        assert_eq!(engine.revoke_delegated_capability("cap").await, Ok(3));
         settle().await;
 
         let mut aborted = calls(&fake, "abortTurn");
@@ -188,5 +188,14 @@ fn a_revoked_queued_card_stays_cancelled_after_the_next_round() {
         engine.tick("p").await;
         settle().await;
         assert_eq!(fake.card("queued")["dispatchError"], "delegated_capability_revoked");
+    });
+}
+
+#[test]
+fn a_revocation_that_cannot_read_the_cards_says_so() {
+    with_engine(fleet(), |engine, fake| async move {
+        fake.state().script["list"] = json!([{ "message": "database is locked" }]);
+        let said = engine.revoke_delegated_capability("cap").await.expect_err("never a count");
+        assert!(said.contains("database is locked"), "{said}");
     });
 }
