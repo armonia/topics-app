@@ -3,7 +3,7 @@
  *
  * PROBLEMA CHE RISOLVE:
  * Il codice precedente aveva due percorsi di calcolo separati:
- *  1. PerfSection.tsx sommava shell-footprint + server-RSS (due metriche diverse)
+ *  1. il pannello sommava shell-footprint + server-RSS (due metriche diverse)
  *  2. SidebarStatusBar.tsx mostrava le due meta' senza sommarle
  * Risultato: numeri diversi su due superfici, e la somma non aveva senso (unita' diverse).
  * La memoria e' poi stata unificata qui, ma la PERCENTUALE era rimasta fuori:

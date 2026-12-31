@@ -1,4 +1,4 @@
-/** Who you are, and the door to your Profile. Signing in and out stays in the user menu (USERMENU-05). */
+/** Who you are, the account behind it, and the door to your Profile. */
 import '../../../lib/i18n-settings-words';
 import { useEffect, useState } from 'react';
 import { mostraSezione as accountsExist } from '../../Settings/accountState';
@@ -11,12 +11,14 @@ import { SettingGroup } from '../../../ui/settings/SettingList';
 import type { SelfState } from '../../Profile/useSelf';
 import { etichettaIdentita } from '../../Sidebar/identityLabel';
 import { GroupNote, GroupNotRead } from '../GroupNote';
+import { AccountAccess } from './AccountAccess';
 
 export function ProfileCard({ self }: { self: SelfState }) {
   const tr = useT();
   const [session, setSession] = useState(getSession);
   useEffect(() => subscribeSession(setSession), []);
-  const { state: account } = useAccountLink();
+  const link = useAccountLink();
+  const account = link.state;
   const who = etichettaIdentita(self.me, session);
   const line = account?.linked ? tr('settingsPeople.signedInAs', { email: account.email ?? '' })
     : accountsExist(account) ? tr('settingsPeople.notSignedIn')
@@ -38,6 +40,7 @@ export function ProfileCard({ self }: { self: SelfState }) {
             <Button variant="outline" className="coarse:h-11" testId="settings-profile-edit" onClick={() => apriProfilo('profile')}>{tr('settingsPeople.edit')}</Button>
           </div>
         )}
+      <AccountAccess link={link} />
     </SettingGroup>
   );
 }

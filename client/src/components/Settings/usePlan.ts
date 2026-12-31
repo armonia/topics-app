@@ -9,14 +9,14 @@ import { openExternalOnce } from '../../lib/openExternal';
 import { apiFetch } from '../../lib/shell/net';
 import {
   chiaveErroreCheckout, chiaveMotivo, POSTI_MIN_ACQUISTO, postiValidi,
-  type StatoPagamento, type StatoPiano,
+  type PaymentState, type PlanState,
 } from './pianoState';
 
 export function usePlan() {
   const t = useT();
   const confirm = useConfirm();
-  const [plan, setPlan] = useState<StatoPiano | null>(null);
-  const [payment, setPayment] = useState<StatoPagamento | null>(null);
+  const [plan, setPlan] = useState<PlanState | null>(null);
+  const [payment, setPayment] = useState<PaymentState | null>(null);
   const [failed, setFailed] = useState(false);
   const [seats, setSeats] = useState(POSTI_MIN_ACQUISTO);
   const [token, setToken] = useState('');
@@ -31,7 +31,7 @@ export function usePlan() {
       return r.json();
     };
     try {
-      const [l, b] = await Promise.all([read('/api/license'), read('/api/billing')]) as [StatoPiano, StatoPagamento];
+      const [l, b] = await Promise.all([read('/api/license'), read('/api/billing')]) as [PlanState, PaymentState];
       setPlan(l);
       setPayment(b);
       setFailed(false);
@@ -84,7 +84,7 @@ export function usePlan() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: value }),
       });
-      const b = await r.json().catch(() => null) as (StatoPiano & { error?: string }) | null;
+      const b = await r.json().catch(() => null) as (PlanState & { error?: string }) | null;
       if (!r.ok || b?.error) {
         // The refusal carries its REASON, which is the useful part: a bare
         // «rejected» reads as a scam to somebody who has just paid.

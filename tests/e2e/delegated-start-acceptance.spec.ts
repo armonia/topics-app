@@ -10,7 +10,7 @@
  * @covers GUEST-20
  */
 import { openAddMenuItem } from "./helpers/add-menu";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "fs";
 import { join } from "path";
@@ -27,7 +27,7 @@ import {
   seedProjectPane,
 } from "./helpers/api-fixtures";
 import { clipDiConsegna } from "./helpers/clip";
-import { openOrganizationPage, requestUserMenuLevel } from "./helpers/user-menu";
+import { openOrganizationPage, requestSettings } from "./helpers/user-menu";
 import { beat, didascalia } from "./helpers/evidence";
 import { removeTmpDir } from "./helpers/file-project";
 import { ospite } from "./helpers/ospite";
@@ -60,17 +60,17 @@ async function openProjectBoard(page: Page, projectName: RegExp): Promise<void> 
 }
 
 /**
- * The requests from other computers, in the Machines section of the user
- * menu's Devices level.
+ * The requests from other computers, among the machines of the Devices page.
  *
- * The level is asked for on the event the Devices level and the bell use
- * (`requestUserMenuLevel`), retried until the app can hear it: `App` mounts
+ * The page is asked for by its address, the way a door of the app does
+ * (`requestSettings`), retried until the app can hear it: `App` mounts
  * well after `domcontentloaded` (`main.tsx` holds the first render until the
  * panes' chunks are warm), and a request sent before that is simply lost.
  */
-async function openNodesSettings(page: Page): Promise<void> {
-  const level = await requestUserMenuLevel(page, 'nodes');
-  await expect(level.getByTestId('remote-node-requests')).toBeVisible({ timeout: 15_000 });
+async function openNodesSettings(page: Page): Promise<Locator> {
+  const machines = (await requestSettings(page, 'devices/machines')).locator('[data-setting="machines"]');
+  await expect(machines.getByTestId('settings-page-nodes')).toBeVisible({ timeout: 15_000 });
+  return machines;
 }
 
 test("GUEST-20: owner grant, guest Start, local identity, and revoke stay hermetic", async ({ request }) => {
@@ -297,8 +297,7 @@ test("GUEST-21: an already-open empty node page receives, approves, and revokes 
       url: E2E_TUNNEL_BASE,
     }]);
     await page.goto(E2E_TUNNEL_BASE, { waitUntil: 'domcontentloaded' });
-    await openNodesSettings(page);
-    const surface = page.getByTestId('remote-node-requests');
+    const surface = await openNodesSettings(page);
     await expect(surface.getByTestId('remote-node-request')).toHaveCount(0);
 
     const opened = await request.post(`${E2E_BASE}/api/nodes/delegated-requests`, {
@@ -327,8 +326,8 @@ test("GUEST-21: an already-open empty node page receives, approves, and revokes 
     const authorization = surface.getByTestId('remote-node-authorization');
     await expect(authorization).toContainText('example.test/team/live-node');
     await expect(authorization).toContainText('15 min');
-    await expect(authorization.locator('p').first()).toHaveText(/Un altro computer.*example\.test\/team\/live-node/);
-    await expect(authorization.locator('p').nth(1)).toHaveText(/15 min.*attivazione/i);
+    await expect(authorization).toHaveText(/Un altro computer.*example\.test\/team\/live-node/);
+    await expect(authorization).toHaveText(/15 min.*attivazione/i);
     await expect(surface.getByTestId('remote-node-request')).toHaveCount(0);
 
     const claimed = await request.get(`${E2E_BASE}/api/nodes/delegated-requests/${nodeRequestId}/claim?claim=${encodeURIComponent(claim)}`);
@@ -338,7 +337,7 @@ test("GUEST-21: an already-open empty node page receives, approves, and revokes 
     const activated = await request.post(`${E2E_BASE}/api/nodes/delegated-requests/${nodeRequestId}/ack?claim=${encodeURIComponent(claim)}`);
     expect(activated.ok(), await activated.text()).toBeTruthy();
     await expect(authorization).toBeVisible();
-    await expect(authorization.locator('p').nth(1)).toHaveText(/15 min.*scade/);
+    await expect(authorization).toHaveText(/15 min.*scade/);
 
     const delegatedHeaders = {
       cookie: delegatedCookie,

@@ -22,7 +22,7 @@
  * migration 084, che per la stessa ragione scrive 'Proprietario' e non indovina).
  *
  * Le due superfici — la riga desktop (`DeviceIdentityRow`) e la voce del menu
- * sul telefono (`SidebarSystemMenu`) — chiamano QUESTA funzione. Erano due
+ * sul telefono (`PersonRow`) — chiamano QUESTA funzione. Erano due
  * copie della stessa decisione e già divergevano: il menu mostrava la persona,
  * la riga no.
  */

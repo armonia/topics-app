@@ -1,30 +1,15 @@
 /**
- * A LEVEL OF THE USER MENU THAT HOLDS A FORM, and the frame every form shares.
+ * THE FRAME OF A FORM that lives where it is used and is drawn by
+ * `Settings/HomePanelHost` (SETHOME-01), written once:
  *
- * Two forms are the account and its machines and stay in the user menu as
- * levels: the plan (a licence token) and the machines (an address, a code, the
- * requests from other computers). The others live where they are used and are
- * drawn by `Settings/HomePanelHost` in the same `FormPanelFrame` (SETHOME-01).
- * What makes a form work inside a menu is written here once:
- *
- *  · WIDER than a preference level: a key or an address is typed into a field
- *    you can read. `FORM_LEVEL_WIDTH`, never wider than the window minus its
- *    margins; the flip and the clamp at the edge are `SubmenuItem`'s.
- *  · A FIXED HEADER and a body that scrolls inside the level, under the same
- *    height cap as the menu, so a long page (AI providers) does not push the
- *    level off the screen and the name of where you are stays in sight. On the
- *    phone the level is a sheet: the header sticks to its top.
- *  · THE KEYS BELONG TO THE FIELD: the menu's arrows and the level's ArrowLeft
- *    step aside inside a field (`useMenuKeyboard`, `SubmenuItem`), Escape closes
- *    only this level, and Tab cycles inside it instead of leaving for the page
- *    behind.
- *
- * The body is passed in already lazy: the row and its tail are all the first
- * paint of the menu needs, and the forms load the first time a level opens.
+ *  · A FIXED HEADER and a body that scrolls under the menus' height cap, so a
+ *    long page (AI providers) stays on the screen and the name of where you are
+ *    in sight. On the phone it is a sheet: the header sticks to its top.
+ *  · THE KEYS BELONG TO THE FIELD: Escape closes only this panel, and Tab
+ *    cycles inside it instead of leaving for the page behind.
  */
 import { Suspense, useContext, useRef, type ReactNode } from 'react';
 import { ChevronLeft, X } from 'lucide-react';
-import { SubmenuItem } from '../Shared/SubmenuItem';
 import { ErrorBoundary } from '../Shared/ErrorBoundary';
 import { useCloseLevel } from '../Shared/levelClose';
 import { LevelInsideContext } from '../Shared/levelFrameContext';
@@ -35,44 +20,6 @@ import { useT } from '@/hooks/useT';
 
 export type Glyph = React.ComponentType<{ size?: number; className?: string }>;
 
-export function FormLevel({ icon, label, testId, tail, defaultOpen = false, onOpenChange, children }: {
-  icon: Glyph;
-  label: string;
-  /** The row; the level is `${testId}-menu`, its frame `${testId}-form`. */
-  testId: string;
-  tail?: ReactNode;
-  defaultOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  /** The form, usually a `lazy` component. */
-  children: ReactNode;
-}) {
-  return (
-    <SubmenuItem
-      icon={icon}
-      label={label}
-      testId={testId}
-      tail={tail}
-      width="panel"
-      defaultOpen={defaultOpen}
-      onOpenChange={onOpenChange}
-      // A form is not a list of menu items: the level is a dialog named after
-      // the level (`SubmenuItem` passes `label` as its aria-label).
-      levelRole="dialog"
-      ownBack
-    >
-      <FormPanelFrame icon={icon} label={label} testId={testId}>
-        {children}
-      </FormPanelFrame>
-    </SubmenuItem>
-  );
-}
-
-/**
- * THE FRAME OF A FORM: a fixed header (name and close), a body that scrolls,
- * Tab kept inside. The user menu's form levels draw it, and so does the host of
- * the forms that live where they are used (`Settings/HomePanelHost`): one frame,
- * so a form behaves the same in either place.
- */
 export function FormPanelFrame({ icon: Icon, label, testId, maxHeight, children }: {
   icon: Glyph;
   label: string;

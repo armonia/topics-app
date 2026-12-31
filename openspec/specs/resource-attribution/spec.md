@@ -350,7 +350,8 @@ Il pannello SHALL dire COSA tiene il numero, non solo QUANTO.
 Le due NATURE SHALL restare distinte: i conteggi e i megabyte NON SHALL
 mescolarsi in un totale.
 
-Il riepilogo SHALL leggersi anche dalla BARRA, senza aprire niente.
+Il riepilogo (memoria e CPU di Topics) SHALL leggersi anche dalla CARD dell'utente, senza aprire
+niente; cosa lo tiene sta in Sistema, Prestazioni.
 
 Senza flotta il pannello NON SHALL mostrare una sezione VUOTA di zeri: una
 sezione di zeri si legge come una misura.

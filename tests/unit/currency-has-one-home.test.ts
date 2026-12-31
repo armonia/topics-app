@@ -40,7 +40,6 @@ const REAL_MONEY_LINES: Record<string, { line: RegExp; why: string }> = {
 
 /** The same in the catalogues, by key: a file is too wide an exception there. */
 const REAL_MONEY_KEYS: Record<string, string> = {
-  "devices.hubSpend": "servers rented by the hour",
   "accounts.bonus.left": "prepaid API credits left on an account",
 };
 const keyOf = (line: string) => line.match(/'([\w.]+)':/)?.[1] ?? "";

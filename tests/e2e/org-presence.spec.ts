@@ -23,6 +23,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
+import { openSystemPart } from "./helpers/open-perf-panel";
 import { pressUserCard } from "./helpers/user-card";
 
 // The border between this file and the previous one: without it, this spec
@@ -137,10 +138,16 @@ async function openMenu(page: Page) {
   return menu;
 }
 
-/** From the menu to the organisation page: the account row, then the door on the profile. */
-async function openOrgs(page: Page) {
+/** From the menu to your Profile: your row, then the button of your card. */
+async function openProfile(page: Page) {
   const menu = await openMenu(page);
   await menu.getByTestId("account-identity").click();
+  await page.getByTestId("settings-profile-edit").click();
+}
+
+/** From the menu to the organisation page. */
+async function openOrgs(page: Page) {
+  await openProfile(page);
   await page.getByTestId("profile-organizations-open").click();
   const org = page.getByTestId("settings-page-organization");
   await expect(org).toBeVisible({ timeout: 20000 });
@@ -149,8 +156,7 @@ async function openOrgs(page: Page) {
 
 /** From the menu to the friends panel of the profile. */
 async function openFriends(page: Page) {
-  const menu = await openMenu(page);
-  await menu.getByTestId("account-identity").click();
+  await openProfile(page);
   await page.getByTestId("profile-friends-open").click();
   const panel = page.getByTestId("profile-friends-panel");
   await expect(panel).toBeVisible({ timeout: 20000 });
@@ -387,12 +393,12 @@ test.describe("presence dell'organizzazione, a schermo", () => {
     for (const id of seeded) await deleteTopic(request, id).catch(() => {});
   });
 
-  test("PRESENCE-09: il menu porta il NUMERO di chi lavora, quello del badge", async ({ page, request }) => {
+  test("PRESENCE-09: la pagina Sistema porta il NUMERO di chi lavora, quello delle righe che elenca", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "BGVIS-03" });
-    // THE WORKING NUMBER IS THE BADGE'S (BGVIS-03): it counts the rows of the
-    // agents level its row opens, not the presence route's `workingSessions`.
-    // So the work is on screen as two chats answering, served by the status
-    // snapshot the client polls, and the tail reads 2 against the route's 3.
+    // THE WORKING NUMBER COUNTS THE ROWS IT LISTS (BGVIS-03), not the presence
+    // route's `workingSessions`. So the work is on screen as two chats answering,
+    // served by the status snapshot the client polls, and the filter reads 2
+    // against the route's 3.
     const ora = Date.now();
     await stubIdentity(page, [membro("io", "Io", ora)]);
     await page.route("**/api/system/presence", (r) =>
@@ -407,12 +413,9 @@ test.describe("presence dell'organizzazione, a schermo", () => {
         r.fulfill({ status: 200, contentType: "application/json",
           body: JSON.stringify({ sessions: working.map((t) => ({ topicId: t.id, sessionKey: `k-${t.id}`, state: "streaming" })) }) }));
       await page.goto("/");
-      const menu = await openMenu(page);
-      await menu.getByTestId("menu-system-status").click();
-      const tail = page.getByTestId("menu-system-agents-tail");
-      await expect(tail).toHaveText("2 al lavoro", { timeout: 20000 });
+      const jobs = await openSystemPart(page, "agentsJobs");
+      await expect(jobs.getByTestId("agents-jobs-filter-running-count")).toHaveText("2", { timeout: 20000 });
       await page.screenshot({ path: join(SHOTS, "segnali-chip.png") });
-      await clipShot(page, menu, join(SHOTS, "fascia-identita.png"));
     } finally {
       for (const t of working) await deleteTopic(request, t.id).catch(() => {});
     }
@@ -500,20 +503,18 @@ test.describe("presence dell'organizzazione, a schermo", () => {
     await expect(menu.getByTestId("account-requests")).toHaveText("1 da accettare", { timeout: 20000 });
     await clipShot(page, menu, join(SHOTS, "pannello-amici.png"));
     await menu.getByTestId("account-identity").click();
-    const panel = page.getByTestId("profile-friends-panel");
-    await expect(panel.getByTestId("list-friends-incoming")).toContainText("Bruno Verdi", { timeout: 20000 });
-    await panel.getByTestId("friend-accept-b").click();
+    const request = page.getByTestId("settings-request-b");
+    await expect(request).toBeInViewport({ timeout: 20000 });
+    await expect(request).toContainText("Bruno Verdi");
+    await request.getByTestId("settings-friend-accept-b").click();
     await expect.poll(() => accepted).toBe(true);
   });
 
   /**
-   * THE ACCOUNT BLOCK, on an installation that has a service and no link.
-   *
-   * The two steps happen inside the menu: this is the whole point of the
-   * change, and until it landed the only way in was three clicks deep in
-   * Settings, on a page you had to already know about.
+   * SIGNING IN, on an installation that has a service and no link: your row says
+   * nobody is linked, and one press leads to the field, in sight.
    */
-  test("BAND-03: in testa al menu c'è l'account, e da lì si accede", async ({ page }) => {
+  test("BAND-03: in testa al menu c'è chi sei, e da lì si accede", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "STATUSLINE-01" });
     await stubIdentity(page, [membro("io", "Io", Date.now())], "io", [
       { id: "io", displayName: "Io", isMe: true },
@@ -542,17 +543,19 @@ test.describe("presence dell'organizzazione, a schermo", () => {
     await expect.soft(panel.getByText("Account", { exact: true })).toHaveCount(0);
     await expect(panel.getByText("Da questo dispositivo")).toHaveCount(0);
 
-    await panel.getByTestId("account-email").fill("qualcuno@example.test");
-    await panel.getByTestId("account-send-code").click();
-    await expect.poll(() => asked).toBe("qualcuno@example.test");
-    // Second step, in the same menu: the code field replaces the address one
-    // and the menu never closed.
-    await expect(panel.getByTestId("account-code")).toBeVisible();
-    // Back to step one for the shot: the address field is the state that shows
-    // what the menu now offers, and the code step only makes sense after it.
-    await panel.getByText("Annulla").click();
-    await expect(panel.getByTestId("account-email")).toBeVisible();
     await clipShot(page, panel, join(SHOTS, "pannello-account.png"));
+    await panel.getByTestId("account-identity").click();
+    const access = page.getByTestId("settings-section-people").getByTestId("account-signin");
+    await expect(access.getByTestId("account-email")).toBeInViewport({ timeout: 15_000 });
+    await access.getByTestId("account-email").fill("qualcuno@example.test");
+    await access.getByTestId("account-send-code").click();
+    await expect.poll(() => asked).toBe("qualcuno@example.test");
+    // Second step, in the same place: the code field replaces the address one,
+    // and the address stays in sight.
+    await expect(access.getByTestId("account-code")).toBeFocused();
+    await expect(access).toContainText("qualcuno@example.test");
+    await access.getByText("Annulla").click();
+    await expect(access.getByTestId("account-email")).toHaveValue("qualcuno@example.test");
   });
 
   /**
@@ -561,7 +564,7 @@ test.describe("presence dell'organizzazione, a schermo", () => {
    * The free plan is the product, not a mutilated version to apologise for in
    * a dropdown: no form, and no "not available here" either.
    */
-  test("BAND-04: senza servizio degli account il menu non ne parla", async ({ page }) => {
+  test("BAND-04: senza servizio degli account né il menu né la pagina ne parlano", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "STATUSLINE-01" });
     await stubIdentity(page, [membro("io", "Io", Date.now())], "io", [
       { id: "io", displayName: "Io", isMe: true },
@@ -575,13 +578,8 @@ test.describe("presence dell'organizzazione, a schermo", () => {
     await page.goto("/");
 
     const panel = await openMenu(page);
-    // The way to your own profile stays, which is what the panel had before.
-    // Asserted FIRST: the account block is a lazy chunk, so right after the
-    // menu opens it can still be empty, and a "no sign-in form" check on an
-    // empty block passes without looking. Once the profile door is there the
-    // block has rendered, and the absence below is a real absence.
     await expect(panel.getByTestId("account-identity")).toBeVisible();
-    await expect(panel.getByTestId("account-signin")).toHaveCount(0);
+    await expect(panel.getByTestId("account-line")).toHaveCount(0);
     // The name row IS that way: no second row under it saying «open your
     // profile» about what pressing the name already does.
     await expect(panel.getByText("Apri il tuo profilo")).toHaveCount(0);
@@ -593,5 +591,9 @@ test.describe("presence dell'organizzazione, a schermo", () => {
     // and nothing else.
     await expect(panel.getByTestId("account-identity")).toContainText("Io");
     await expect(panel.getByTestId("account-identity")).not.toContainText("Questo computer");
+    await panel.getByTestId("account-identity").click();
+    // The card first: an absence on a page not drawn yet proves nothing.
+    await expect(page.getByTestId("settings-profile-card")).toContainText("Io", { timeout: 15_000 });
+    await expect(page.getByTestId("account-signin")).toHaveCount(0);
   });
 });

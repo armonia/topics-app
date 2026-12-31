@@ -1,7 +1,7 @@
 import { test, expect } from "./fixtures/test-fixtures";
 import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
-import { openUserMenuLevel } from "./helpers/user-menu";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 
 hermetic(test);
 
@@ -25,7 +25,7 @@ test("the cloud row shows each account's pace and explains the amber one", async
   };
   await page.route("**/api/machines", (route) => route.fulfill({ json: { machines: [cloud] } }));
   await goToApp(page);
-  const panel = await openUserMenuLevel(page, "nodes");
+  const panel = await openSettingsFromMenu(page, "devices");
   const list = panel.getByTestId("node-cloud-pace-cloud-1");
   await expect(list).toBeVisible({ timeout: 15_000 });
   await expect(list).toContainText("acct-a");

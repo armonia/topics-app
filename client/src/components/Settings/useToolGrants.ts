@@ -12,7 +12,7 @@ export function useToolGrants() {
       setGrants(await toolGrantsApi.list());
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'non è stato possibile leggere le regole');
+      setError(e instanceof Error ? e.message : String(e));
       setGrants([]);
     }
   }, []);
@@ -25,7 +25,7 @@ export function useToolGrants() {
       setGrants(await toolGrantsApi.remove(pattern));
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'revoca non riuscita');
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }

@@ -24,7 +24,7 @@ hermetic(test);
 // tolti con esso. Quello che li sostituisce è AUTH-01..04: si raggiunge il server
 // sulla rete locale e si autorizza il dispositivo una volta.
 
-test.describe("System Status Panel", () => {
+test.describe("The state of this installation", () => {
   test("STATUS-04: PTY bridge failure is visible and recovers", async ({ page, infraPage, request }) => {
     test.info().annotations.push({ type: "spec", description: "SYSTEM-03" });
     const setBridge = async (enabled: boolean | null) => {
@@ -36,78 +36,46 @@ test.describe("System Status Panel", () => {
     await setBridge(false);
     try {
       await page.goto("/");
-      await infraPage.openSystemStatusPanel();
-      const row = page.getByTestId("system-health-pty-bridge");
-      await expect(row).toHaveAttribute("data-state", "error");
+      const health = await infraPage.openHealth();
+      const row = health.getByTestId("settings-health-service-pty-bridge");
+      await expect(row).toHaveAttribute("data-severity", "error");
       // The catalogue's words for `socket-missing` (it-IT, the e2e locale): the reason and the remedy.
-      await expect(row.getByText("Socket del bridge assente.")).toBeVisible();
+      await expect(row).toContainText("Socket del bridge assente.");
       await expect(row.getByText("Riavvia il bridge.")).toBeVisible();
 
       await setBridge(true);
-      await page.getByTestId("system-status-refresh").click();
-      await expect(row).toHaveAttribute("data-state", "ok", { timeout: 10_000 });
-      await expect(row.getByText("Il socket accetta connessioni.")).toBeVisible();
+      await health.getByTestId("settings-health-recheck").click();
+      const fine = health.getByTestId("settings-health-ok-pty-bridge");
+      await expect(fine).toHaveAttribute("data-state", "ok", { timeout: 10_000 });
+      await expect(fine).toContainText("Il socket accetta connessioni.");
+      await expect(row).toHaveCount(0);
     } finally {
       await setBridge(null);
     }
   });
 
-  test("STATUS-01: Panel renders all status rows", async ({
+  test("STATUS-01: the page says the open tabs and the archived chats, and nothing of the machine's services", async ({
     page,
     infraPage,
   }) => {
     test.info().annotations.push({ type: "spec", description: "SYSTEM-01" });
     await infraPage.mockSystemStatus();
     await page.goto("/");
-    await infraPage.openSystemStatusPanel();
-
-    // Scope every assertion to the dropdown: "Server" also labels the PerfSection
-    // RSS block in this same portal, "Online"/"2m" also appear in the sidebar
-    // status-bar + version block — a bare getByText hits 2 elements (strict-mode).
-    const statusPanel = page.getByTestId("system-status-panel");
-
-    // No Gateway, no server uptime, no Cron Jobs: the
-    // gateway and the server are services of the machine's Processes view, the
-    // jobs live in Automations. This panel keeps the facts of this window.
-    await expect(statusPanel.getByText(/Gateway|uptime|Cron Jobs/)).toHaveCount(0);
-
-    // Archiviati row: totalCount(12) − activeCount(5) = 7, detail "12 totali".
-    // (The old Memory / "256 MB" row was moved into the PerfSection block above
-    // this panel — SystemStatusPanel no longer repeats it.)
-    await expect(statusPanel.getByText("Archiviati")).toBeVisible();
-    await expect(statusPanel.getByText("12 totali")).toBeVisible();
-  });
-
-  test("STATUS-02: Panel shows the open-tabs and archive metric rows", async ({
-    page,
-    infraPage,
-  }) => {
-    test.info().annotations.push({ type: "spec", description: "SYSTEM-01" });
-    // The old WS/Streams/Topics "connections" row was removed by the panel
-    // redesign — it was server-wide plumbing the user couldn't act on and the
-    // two numbers contradicted each other. It was replaced by honest per-window
-    // metrics: "Tab aperti" (every open pane kind) and "Archiviati".
-    await infraPage.mockSystemStatus();
-    await page.goto("/");
-    await infraPage.openSystemStatusPanel();
-
-    // The panel opens INSIDE the «Topics» menu now, so it has its own testid:
-    // the menu is a ".glass-surface" with «Gateway» in it too.
-    const statusPanel = page.getByTestId("system-status-panel");
-
-    // Open-tabs row (paneStore-driven count).
-    await expect(statusPanel.getByText("Tab aperti")).toBeVisible();
-
-    // Archive row: 12 total − 5 active = 7 archived, detail "12 totali".
-    await expect(statusPanel.getByText("Archiviati")).toBeVisible();
-    await expect(statusPanel.getByText("12 totali")).toBeVisible();
+    const panel = await infraPage.openInstallation();
+    // No Gateway, no server uptime, no Cron Jobs: the gateway and the server
+    // are services of the machine's Processes view, the jobs live in Automations.
+    await expect(panel.getByText(/Gateway|uptime|Cron Jobs/)).toHaveCount(0);
+    // Archived: totalCount(12) − activeCount(5) = 7.
+    await expect(panel.getByTestId("settings-fact-archived")).toContainText("7 su 12");
+    // Open tabs: every kind of pane of this window (paneStore-driven count).
+    await expect(panel.getByTestId("settings-fact-tabs")).toHaveText(/Schede aperte\s*\d+/);
   });
 
   test("RUSTSRV-04: the access gate switch is off, and offered only behind the Rust front", async ({ page, infraPage }) => {
     test.info().annotations.push({ type: "spec", description: "RUSTSRV-04" });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
-    await infraPage.openSystemStatusPanel();
+    await infraPage.openInstallation();
     const front = page.getByTestId("perf-rust-front");
     const gate = page.getByTestId("perf-rust-gate");
     await expect(gate).toHaveCount(0);
@@ -125,17 +93,15 @@ test.describe("System Status Panel", () => {
     }
   });
 
-  test("STATUS-03: Nothing restarts from the panel", async ({
+  test("STATUS-03: Nothing restarts from the page", async ({
     page,
     infraPage,
   }) => {
     test.info().annotations.push({ type: "spec", description: "SYSTEM-01" });
     await infraPage.mockSystemStatus();
     await page.goto("/");
-    await infraPage.openSystemStatusPanel();
-
-    const statusPanel = page.getByTestId("system-status-panel");
-    await expect(statusPanel.getByText("Archiviati")).toBeVisible();
-    await expect(statusPanel.getByRole("button", { name: /Riavvia/ })).toHaveCount(0);
+    const panel = await infraPage.openInstallation();
+    await expect(panel.getByTestId("settings-fact-archived")).toBeVisible();
+    await expect(page.getByTestId("settings-section-system").getByRole("button", { name: /Riavvia/ })).toHaveCount(0);
   });
 });

@@ -69,15 +69,15 @@ Un valore che non è un oggetto SHALL essere restituito identico.
 ### Requirement: APPSET-03 — Due voci, due contenuti, e ogni porta arriva alla propria
 
 «Chi sei» e «che macchine hai» SHALL vivere in due superfici distinte: la tab
-Profilo e il livello Dispositivi del menu utente. Erano una voce sola:
+Profilo e la pagina Dispositivi delle Impostazioni. Erano una voce sola:
 l'identificativo diceva `devices` mentre l'etichetta diceva «Profilo».
 
 Ogni collegamento diretto SHALL atterrare sulla PROPRIA superficie:
-`openUserMenu('devices')` apre il menu utente sul livello Dispositivi,
+`openUserMenu('devices')` apre le Impostazioni sulla pagina Dispositivi,
 `apriProfilo('profile')` la tab Profilo.
 
 La superficie attiva SHALL essere leggibile dalla marcatura di accessibilità
-che già scrive (`aria-expanded` sulla riga del livello, la tab attiva).
+che già scrive (`aria-current` sulla sezione nell'indice, la tab attiva).
 
 #### Scenario: le due porte
 - **GIVEN** i due collegamenti diretti
@@ -220,7 +220,7 @@ lingua dell'interfaccia.
 Il banner da mettere in un documento condiviso SHALL essere copiabile, già
 pronto, dalla tab Profilo.
 
-I GRUPPI SHALL trovarsi dal menu utente (livello Gruppi) e amministrarsi dalla
+I GRUPPI SHALL trovarsi nella pagina «Profilo e piano» e amministrarsi dalla
 tab Profilo, pagina dell'organizzazione. Il menu utente NON SHALL averne una
 seconda copia.
 
@@ -331,27 +331,35 @@ nuovo nella stessa richiesta, senza che serva riavviare l'applicazione.
 - **GIVEN** una cartella che contiene la riga di comando dell'agente
 - **THEN** SHALL essere accettato il binario trovato dentro
 
-### Requirement: USERMENU-01 — Il menu utente ha quattro righe, e ognuna dice al massimo un fatto
+### Requirement: USERMENU-01 — Il menu utente ha quattro righe, e ognuna apre la sua pagina
 
-Sotto il blocco dell'account, che apre il Profilo, il menu utente SHALL avere
-quattro righe, in ordine: Impostazioni (SETPAGE-08), Sistema, Dispositivi con le
-Macchine, Aiuto e versione. In coda ogni riga SHALL dire un fatto solo, o niente:
-la scorciatoia; quanti problemi ha il Sistema, se ce ne sono; le richieste di
-altri computer, altrimenti quanti dispositivi sono connessi; l'aggiornamento
-pronto, altrimenti la versione. Nessun nome SHALL essere tagliato dal fatto che
-gli sta accanto. Sulla riga dell'account il fatto è chi aspetta una risposta alla
-sua richiesta di amicizia, e allora la riga apre gli amici.
+Il menu utente SHALL avere esattamente quattro righe, in ordine: la persona,
+Impostazioni (SETPAGE-08), Sistema, Aiuto e versione. Un clic su una riga SHALL
+aprire la sua pagina delle Impostazioni e chiudere il menu: «Profilo e piano»,
+la pagina dov'era rimasta, «Sistema», «Aiuto e versione». Il menu NON SHALL avere
+livelli, né frecce a destra. Senza un account la riga della persona SHALL esserci
+lo stesso: è la strada per accedere (USERMENU-05).
+
+In coda ogni riga SHALL dire un fatto solo, o niente: chi aspetta una risposta
+alla sua richiesta di amicizia, e allora la riga apre gli Amici; la scorciatoia;
+quanti problemi ha il Sistema, se ce ne sono; l'aggiornamento pronto, altrimenti
+la versione, in tono d'avviso quando il codice a schermo è più vecchio del server.
+Nessun nome SHALL essere tagliato dal fatto che gli sta accanto.
 
 Ciò che si guarda ogni tanto NON SHALL avere una riga sua, e SHALL stare a due
 clic dal menu aperto, col suo nome nella ricerca delle Impostazioni e nel campo
 (⌘K):
 
-- Account e quote, Consumi: Impostazioni, pagina «Modelli e account»;
-- Amici, Organizzazioni: Profilo, accanto a «Persone», con chi c'è adesso;
-- Terminali vivi, Agenti e lavori, Prestazioni, Contesto, Processi,
-  Funzionalità, la salute con strumenti e memorie: il livello Sistema;
-- Prima configurazione e supporto: il livello «Aiuto e versione», e in fondo alla
-  pagina «Aspetto».
+- Account e quote, Consumi: pagina «Modelli e account»;
+- Accesso, Piano, Amici, Organizzazioni: pagina «Profilo e piano»;
+- Terminali vivi, Agenti e lavori, Prestazioni, Processi, Spazio su disco, la
+  salute, e le porte di Contesto, Strumenti, Memorie e Funzionalità: «Sistema»;
+- Dispositivi e Macchine: pagina «Dispositivi»;
+- Prima configurazione, supporto, novità, riavvio: «Aiuto e versione».
+
+Chi chiede una di queste cose per nome (`openUserMenu(<nome>)`: la palette, la
+campanella, l'avviso del piano, il link `/lavori`) SHALL arrivare alla sua
+sezione, non al menu.
 
 I moduli che non sono l'account (Provider e chiavi, Strumenti MCP, Calendario)
 vivono dove si usano (SETHOME-01).
@@ -366,13 +374,20 @@ cambio, senza «Salva».
 - **THEN** la pagina ha la classe `dark`
 - **AND** `GET /api/ui-state/theme` rilegge `dark`
 
-#### Scenario: il menu corto
-- **WHEN** apro il menu utente, con o senza usage hub
-- **THEN** le righe sono, in ordine: Impostazioni, Sistema, Dispositivi, Aiuto e versione, e nessun'altra
+#### Scenario: quattro righe, quattro porte
+- **GIVEN** il desktop e un telefono a 390 px, con o senza usage hub
+- **WHEN** apro il menu utente e premo una riga
+- **THEN** le righe sono quattro e nessuna apre un livello
+- **AND** il menu è chiuso e la pagina è aperta su quella sezione
+
+#### Scenario: la stessa riga due volte dal telefono
+- **GIVEN** un telefono con la pagina tornata all'indice da «Sistema»
+- **WHEN** premo di nuovo «Sistema» nel menu
+- **THEN** la pagina è di nuovo su «Sistema»
 
 #### Scenario: una voce uscita dal menu
-- **GIVEN** il menu utente aperto
-- **WHEN** premo il mio nome e poi «Amici»
+- **GIVEN** una richiesta di amicizia in attesa e il menu utente aperto
+- **WHEN** premo la riga col mio nome
 - **THEN** ci sono gli amici, con un segno su chi c'è adesso, e le richieste con Accetta e Rifiuta
 
 ### Requirement: USERMENU-02 — La pagina «Colonna» dice lo stato che c'è, non quello che verrà
@@ -431,44 +446,45 @@ sul desktop e sul telefono.
 
 ### Requirement: USERMENU-04 — I dispositivi si rinominano e si revocano dove li vedi
 
-Il livello «Dispositivi» del menu utente, sul desktop e sul telefono
-(USERMENU-09), SHALL permettere, su ogni dispositivo appaiato: rinominare (il
-nome diventa un campo nella riga, Invio salva, Esc annulla) e revocare (la riga
-diventa una conferma in linea con il fuoco su «Annulla», nessuna modale). Il
-computer su cui gira il server NON SHALL avere né l'uno né l'altro.
+La pagina «Dispositivi» delle Impostazioni, sul desktop e sul telefono, SHALL
+permettere, su ogni dispositivo appaiato: rinominare (il nome diventa un campo
+nella riga, Invio salva, Esc annulla) e revocare (la riga diventa una conferma in
+linea con il fuoco su «Annulla», nessuna modale). Il computer su cui gira il
+server NON SHALL avere né l'uno né l'altro.
 
-Quando le persone sono più di una, ogni riga SHALL avere anche «Di chi è»: un
-livello con le persone come scelta, che sposta il dispositivo sulla persona
-scelta con la stessa route di oggi. Con una persona sola NON SHALL comparire.
+Quando le persone sono più di una, ogni riga SHALL avere anche «Di chi è»: una
+scelta fra le persone, che sposta il dispositivo su quella scelta. Con una
+persona sola NON SHALL comparire.
 
 Ogni dispositivo appaiato SHALL dire, sotto il nome, quando è stato visto
 l'ultima volta (o che è connesso adesso) e da quale IP si è appaiato: questo
 elenco è l'unico posto in cui si nota un accesso che non si riconosce. Se
-l'elenco non si legge, il livello SHALL dirlo con «Riprova» invece di restare
-vuoto.
+l'elenco non si legge, la pagina SHALL dirlo con «Riprova» invece di restare
+vuota.
 
-I dispositivi revocati SHALL stare in un livello figlio «Revocati», presente
-solo se ce n'è almeno uno. Ogni revocato SHALL dire quando è stato revocato. Il livello NON SHALL avere una riga che apre
-un'altra copia dell'elenco. Le richieste dei computer remoti, se ci sono, SHALL
-comparire in cima come una riga che apre il livello Nodi del menu utente.
+I dispositivi revocati SHALL stare sotto un titolo loro, «Revocati», presente solo
+se ce n'è almeno uno. Ogni revocato SHALL dire quando è stato revocato. L'elenco
+NON SHALL avere una seconda copia. Le richieste degli altri computer, se ci sono,
+SHALL stare in cima alle Macchine, e il loro numero SHALL leggersi accanto a
+«Dispositivi» nell'indice della pagina.
 
-#### Scenario: revocare dal menu
+#### Scenario: revocare un telefono
 - **GIVEN** un telefono appaiato
-- **WHEN** premo il cestino sulla sua riga
+- **WHEN** premo «Revoca» sulla sua riga
 - **THEN** la riga chiede conferma e il fuoco è su «Annulla»
 - **WHEN** confermo
-- **THEN** il telefono passa nel livello «Revocati»
+- **THEN** il telefono passa fra i «Revocati»
 
 #### Scenario: quando e da dove
 - **GIVEN** un telefono visto tre ore fa, appaiato da 192.168.1.4, e un tablet revocato due giorni fa
-- **WHEN** apro il livello «Dispositivi»
+- **WHEN** apro la pagina «Dispositivi»
 - **THEN** la riga del telefono dice «visto 3 h fa · da 192.168.1.4»
-- **AND** nel livello «Revocati» il tablet dice «revocato 2 g fa»
+- **AND** fra i «Revocati» il tablet dice «revocato 2 g fa»
 
 #### Scenario: elenco che non si legge
 - **GIVEN** la route dei dispositivi non risponde
-- **WHEN** apro il livello «Dispositivi»
-- **THEN** il livello dice che non riesce a leggere l'elenco e offre «Riprova»
+- **WHEN** apro la pagina «Dispositivi»
+- **THEN** la pagina dice che non riesce a leggere l'elenco e offre «Riprova»
 - **WHEN** la route torna a rispondere e premo «Riprova»
 - **THEN** compare l'elenco
 
@@ -477,11 +493,13 @@ comparire in cima come una riga che apre il livello Nodi del menu utente.
 - **WHEN** dalla riga del telefono apro «Di chi è» e scelgo la seconda
 - **THEN** la riga dice che il telefono è della seconda
 
-#### Scenario: niente seconda copia
-- **THEN** il livello Nodi del menu utente non contiene l'elenco dei dispositivi
-- **AND** contiene `settings-node-pair`
+#### Scenario: un altro computer chiede di entrare
+- **GIVEN** una richiesta di un altro computer senza risposta
+- **WHEN** apro le Impostazioni su una pagina qualunque
+- **THEN** accanto a «Dispositivi» nell'indice c'è 1
+- **AND** la richiesta è la prima riga delle Macchine
 
-### Requirement: USERMENU-05 — Chi sei sta nella tab Profilo, l'account in cima al menu
+### Requirement: USERMENU-05 — Chi sei sta nella tab Profilo, l'account nella pagina «Profilo e piano»
 
 Il menu utente NON SHALL avere livelli Profilo, Seguaci o Organizzazione da
 compilare. Nome, foto, bio, amici, seguaci, seguiti, privacy e organizzazione
@@ -497,9 +515,10 @@ le voci escano:
   «pubblica il costo» come sua sotto-opzione, APPSET-07 invariato) e la
   presenza Discord.
 
-Accedi ed esci SHALL esistere in un solo posto su ciascuno schermo: il blocco
-account in cima al menu utente, che sul telefono sta in cima al menu del titolo
-(USERMENU-09). Ogni collegamento che oggi apre una voce tolta SHALL aprire la
+Accedi ed esci SHALL esistere in un solo posto, uguale su ogni schermo: sotto la
+card «Il tuo profilo», in cima alla pagina «Profilo e piano», che la prima riga
+del menu utente apre. Dove il servizio degli account non esiste e nessuno è
+collegato NON SHALL comparire. Un'uscita rifiutata SHALL dire perché. Ogni collegamento che oggi apre una voce tolta SHALL aprire la
 stessa pagina nella tab Profilo.
 
 #### Scenario: un collegamento alla pagina dell'organizzazione
@@ -517,7 +536,8 @@ stessa pagina nella tab Profilo.
 
 #### Scenario: l'account una volta, su tutti e due gli schermi
 - **THEN** la tab Profilo non ha un campo per accedere
-- **AND** il blocco account del menu utente ce l'ha, a 1400x900 nella card e a 390x844 nel menu del titolo
+- **WHEN** premo la mia riga nel menu utente, a 1400x900 dalla card e a 390x844 dal menu del titolo
+- **THEN** la pagina «Profilo e piano» ha il campo per accedere, già in vista
 
 ### Requirement: USERMENU-06 — Ogni impostazione ha una casa sola, dove si usa
 
@@ -531,12 +551,10 @@ ha due.
 La casa di Aspetto, Colonna e tab, Notifiche e Agenti SHALL essere la tab
 Impostazioni (SETPAGE-01; emendamento del 23/12, che supera il divieto del 03/10:
 quel divieto toglieva una finestra senza indirizzi né ricerca, la tab ha
-entrambi). Il Piano è un modulo della pagina «Modelli e account», e le Macchine
-stanno dentro Dispositivi, nel menu utente (aggiungere un nodo, MACHINE-02, e le
-richieste da altri computer): i moduli larghi quanto un pannello (420 px,
-`MENU-01`) e mai più della finestra meno i margini, con l'intestazione fissa e il
-corpo che scorre sotto l'altezza massima; sul telefono a tutta larghezza
-(`MENU-02`).
+entrambi), e così quella del Piano (pagina «Profilo e piano»), dei Dispositivi
+con le Macchine (aggiungere un nodo, MACHINE-02, e le richieste da altri
+computer), del Sistema e dell'Aiuto: il menu utente ne è la porta e NON SHALL
+contenere moduli.
 Provider e chiavi, Strumenti MCP e Calendario SHALL vivere dove si usano
 (SETHOME-01).
 
@@ -551,23 +569,27 @@ scritto a metà non SHALL perdersi. Il contenuto di un livello o di un pannello
 con un modulo SHALL avere il ruolo `dialog` col nome del modulo, non `menu`.
 
 ⌘, SHALL aprire la pagina Impostazioni (SETPAGE-08). Il menu chiesto da un comando
-(`/config`, la prima configurazione) SHALL avere il fuoco sulla prima riga; chiesto
-col menu già aperto NON SHALL rimontarlo (un testo scritto a metà resta). L'ingranaggio
-del campanello apre Notifiche, la riga delle richieste dei Dispositivi apre
-Macchine. Una preferenza senza controllo SHALL uscire da `AppSettings` (oggi
-`voiceMode`); una che si aggiunge SHALL anche togliersi (oggi `keepLiveSites`,
-da Sistema, Prestazioni).
+(`/config`, la prima configurazione) SHALL aprirsi col fuoco sulla riga della
+persona, anche se è già aperto. L'ingranaggio del campanello apre Notifiche. Una
+preferenza senza controllo SHALL uscire da `AppSettings` (`voiceMode`, e
+`showLiveTerminals` con il livello che accendeva); una che si aggiunge SHALL anche
+togliersi (oggi `keepLiveSites`, da Sistema, Prestazioni).
 
 #### Scenario: ⌘, apre le Impostazioni
 - **WHEN** premo ⌘,
 - **THEN** è aperta la pagina Impostazioni e il menu utente è chiuso
 - **AND** non esiste nessun elemento `settings-panel` né `topics-menu-settings`
-- **AND** il menu, aperto da un comando, ha il fuoco sulla riga dell'account e non ha le righe Piano, Provider AI, Strumenti, Calendario, Nodi
+- **AND** il menu, aperto da un comando, ha il fuoco sulla riga della persona e non ha le righe Piano, Provider AI, Strumenti, Calendario, Dispositivi, Nodi
 
 #### Scenario: il menu chiesto col menu aperto
-- **GIVEN** il livello Piano aperto e un gettone scritto a metà
+- **GIVEN** il menu aperto e il fuoco su «Aiuto e versione»
 - **WHEN** un comando chiede il menu
-- **THEN** il fuoco è sulla riga dell'account, il livello è ancora aperto e il gettone è ancora nel campo
+- **THEN** il fuoco è sulla riga della persona e il menu è ancora aperto
+
+#### Scenario: un testo scritto a metà
+- **GIVEN** il campo della licenza aperto e un gettone scritto a metà
+- **WHEN** il menu utente si apre e si richiude
+- **THEN** il gettone è ancora nel campo
 
 #### Scenario: un campo dentro un modulo
 - **GIVEN** il pannello Provider e chiavi aperto e il campo della chiave di un provider
@@ -576,17 +598,10 @@ da Sistema, Prestazioni).
 - **WHEN** apro la lista di una `Select` e premo Escape, poi Escape ancora
 - **THEN** il primo chiude la lista, il secondo il pannello e basta
 
-#### Scenario: una conferma dal livello
-- **GIVEN** una licenza team e il livello Piano aperto
+#### Scenario: una conferma dalla pagina
+- **GIVEN** una licenza team
 - **WHEN** premo «Togli la licenza» e poi «Annulla» nella conferma
-- **THEN** il livello e il menu sono ancora aperti
-
-#### Scenario: un livello aperto al passaggio del mouse, poi usato
-- **GIVEN** il livello Piano aperto solo passando col mouse sulla sua riga, senza clic
-- **WHEN** premo «Togli la licenza» e porto il mouse su «Annulla» nella conferma
-- **THEN** il livello è ancora aperto dietro la conferma
-- **WHEN** scrivo un gettone a metà e il mouse esce dal livello
-- **THEN** il livello è ancora aperto e il gettone è ancora nel campo
+- **THEN** la licenza è ancora lì e la pagina non si è mossa
 
 #### Scenario: una chiave senza casa
 - **GIVEN** una chiave aggiunta ad `AppSettings` senza una casa dichiarata
@@ -595,14 +610,13 @@ da Sistema, Prestazioni).
 ### Requirement: USERMENU-07 — Il menu si usa da tastiera e dal telefono
 
 Il primo livello del menu utente SHALL muovere il fuoco con freccia su, freccia
-giù, Home ed End. Nei livelli di preferenze il segmento SHALL essere un
+giù, Home ed End. Nelle pagine di preferenze il segmento SHALL essere un
 `radiogroup` (frecce sinistra e destra cambiano e applicano), il passo uno
 `spinbutton`, l'interruttore `role="switch"`.
 
-Sotto 768 px i livelli (Piano dalla sua pagina; Dispositivi, Nodi, Provider AI,
-Strumenti, Calendario) SHALL essere nel menu del
-titolo, aperti dentro il foglio a tutta larghezza con «‹ Titolo» in cima
-(`MENU-02`), con bersagli di almeno 44 px.
+Sotto 768 px le quattro righe SHALL essere nel menu del titolo, con bersagli di
+almeno 44 px, e ognuna SHALL aprire la pagina a tutto schermo, con la via per
+tornare all'indice.
 
 #### Scenario: tutto da tastiera
 - **WHEN** apro il menu dalla card, scendo con le frecce fino alla riga «Impostazioni» e premo Invio
@@ -611,12 +625,12 @@ titolo, aperti dentro il foglio a tutta larghezza con «‹ Titolo» in cima
 
 #### Scenario: telefono
 - **GIVEN** 390x844
-- **WHEN** apro il menu del titolo e tocco Dispositivi
-- **THEN** il livello prende il posto delle righe del foglio, «‹ Dispositivi» riporta indietro e nessun bersaglio è sotto 44 px
+- **WHEN** apro il menu del titolo e tocco Sistema
+- **THEN** il foglio è chiuso, la pagina è su Sistema, la via per tornare porta all'indice e nessun bersaglio è sotto 44 px
 
 ### Requirement: USERMENU-08 — Il menu si muove poco, e con il meccanismo di tutti
 
-Il pannello e i livelli SHALL entrare con `.popover-enter` e uscire con
+Il pannello SHALL entrare con `.popover-enter` e uscire con
 `lib/exitGhost.ts`, ai tempi di `MOTION.instant`. Il pallino dell'interruttore
 e l'indicatore del segmento SHALL muoversi con `--motion-instant` e
 `--ease-standard`. Nessun controllo nuovo SHALL scrivere una durata o una curva
@@ -627,33 +641,26 @@ a mano. Con `prefers-reduced-motion: reduce` nulla SHALL animarsi.
 - **WHEN** cambio il tema dal segmento
 - **THEN** l'indicatore è al posto nuovo nello stesso frame, senza transizione
 
-### Requirement: USERMENU-09 — Sul telefono il menu del titolo ha lo stesso blocco dell'identità
+### Requirement: USERMENU-09 — Sul telefono il menu del titolo ha le stesse quattro righe
 
-Sotto 768 px il menu del titolo SHALL avere lo stesso contenuto
-del menu utente del desktop: account (accedi, esci) e le quattro righe di
-USERMENU-01. SHALL essere lo stesso componente montato in due host, non
-una seconda copia.
-
-Le voci delle Impostazioni che oggi sono l'unica casa sul telefono di accedi,
-esci, rinomina e revoca NON SHALL uscire dal pannello prima che questo blocco
-sia sul telefono.
+Sotto 768 px il menu del titolo SHALL avere lo stesso contenuto del menu utente
+del desktop: le quattro righe di USERMENU-01, con le stesse porte. SHALL essere lo
+stesso componente montato in due host, non una seconda copia.
 
 #### Scenario: accedere e revocare dal telefono
 - **GIVEN** 390x844 e un dispositivo appaiato oltre a questo
-- **WHEN** apro il menu del titolo
-- **THEN** in cima c'è il blocco account con il campo per accedere
-- **AND** dal livello Dispositivi revoco l'altro dispositivo con la conferma in linea
+- **WHEN** apro il menu del titolo e tocco la riga della persona
+- **THEN** la pagina «Profilo e piano» ha il campo per accedere
+- **AND** dalla pagina «Dispositivi» revoco l'altro dispositivo con la conferma in linea
 
 ### Requirement: USERMENU-10 — La riga di un modulo dice come sta, senza aprire niente
 
 Ogni riga che apre un modulo SHALL dire in coda come sta adesso, breve e in
 cifre tabellari, come la coda di Vista, lì dove la riga sta:
 
-- Piano, nella pagina «Modelli e account»: il piano di Topics da
-  `/api/license`, «Gratuito» o «Team · N posti»; quando la scadenza è entro
-  trenta giorni (`scadenzaVicina`) l'avviso SHALL venire PRIMA («Scade tra
-  N g · Team · 5 posti», «Scaduto · …»), nel tono di avviso, perché la coda si
-  tronca a destra;
+- Piano, nella pagina «Profilo e piano»: il piano di Topics da `/api/license`,
+  gratuito o team con i suoi posti; quando la scadenza è entro trenta giorni
+  (`scadenzaVicina`) la riga SHALL dire fra quanti giorni;
 - Provider e chiavi, al piede di ogni selettore del modello: quanti provider
   possono eseguire un turno («3 pronti», `topics` escluso perché è
   l'interruttore sopra l'elenco), o, nel tono di avviso, «Nessuno pronto» e
@@ -673,18 +680,16 @@ cifre tabellari, come la coda di Vista, lì dove la riga sta:
   la flotta non è ancora montata;
 - Calendario, nel menu della tessera del calendario: «Collegato», «In pausa» o
   «Non collegato»;
-- Macchine, dentro Dispositivi: quanti nodi; le richieste da altri computer
-  SHALL essere un badge con il numero, anche sulla riga Dispositivi.
+- Macchine, nella pagina «Dispositivi»: le richieste da altri computer SHALL
+  essere un badge con il numero accanto al nome della pagina, nell'indice.
 
-Le code SHALL leggersi solo a superficie aperta (nessun polling a menu chiuso)
-e di nuovo quando il loro livello si chiude, così un cambio fatto dentro si
-vede subito. Le parole SHALL venire da funzioni pure con test, nelle due
+Le code SHALL leggersi solo a superficie aperta (nessun polling a menu chiuso). Le parole SHALL venire da funzioni pure con test, nelle due
 lingue.
 
 #### Scenario: il piano senza aprire niente
 - **GIVEN** il piano gratuito
-- **WHEN** apro la pagina «Modelli e account»
-- **THEN** la riga Piano dice «Gratuito» senza aprire il suo livello
+- **WHEN** apro la pagina «Profilo e piano»
+- **THEN** la riga del piano dice che è quello gratuito, senza aprire niente
 
 #### Scenario: il piano Claude
 - **GIVEN** le credenziali della CLI con `subscriptionType` `max` e `rateLimitTier` `default_claude_max_20x`, e la finestra di 5 ore al 42%
@@ -695,18 +700,18 @@ lingue.
 
 #### Scenario: la scadenza vicina
 - **GIVEN** una licenza team da 5 posti che scade fra 12 giorni
-- **THEN** la riga Piano dice «Scade tra 12 g · Team · 5 posti» nel tono di avviso
+- **THEN** la riga del piano dice i 5 posti e che scade fra 12 giorni
 
 ### Requirement: USERMENU-11 — Supporto e community apre l'invito Discord, in un punto solo
 
-In fondo alla pagina «Aspetto» delle Impostazioni SHALL esserci una riga «Supporto e community» che apre
+Nella pagina «Aiuto e versione» delle Impostazioni SHALL esserci una riga «Supporto e community» che apre
 l'invito Discord ufficiale del progetto in una finestra esterna (una tab
 dedicata sul web, `shell.openExternal` su desktop), mai dentro l'app. L'URL
 dell'invito SHALL vivere in un unico punto di configurazione
 (`lib/externalLinks.ts`): nessun altro file SHALL ripeterlo come stringa.
 
 #### Scenario: la riga apre l'invito configurato
-- **WHEN** apro la pagina «Aspetto» e premo «Supporto e community»
+- **WHEN** apro la pagina «Aiuto e versione» e premo «Supporto e community»
 - **THEN** si apre, in una finestra esterna, l'URL dell'invito Discord configurato in `lib/externalLinks.ts`
 
 ### Requirement: SETHOME-01 — Ogni modulo vive dove si usa
@@ -731,9 +736,8 @@ col proprio nome:
   fissata di una pagina di calendario, che apre il pannello ancorato alla
   tessera; chi non ha fissato un calendario non vede niente nella colonna, e lo
   trova dalla palette;
-- Piano: nella pagina «Modelli e account»;
-- Macchine: dentro il livello Dispositivi, col badge delle richieste sulla riga
-  Dispositivi;
+- Piano: nella pagina «Profilo e piano»;
+- Macchine: nella pagina «Dispositivi», col badge delle richieste nell'indice;
 - la palette SHALL avere i comandi «Provider e chiavi», «Strumenti MCP»,
   «Calendario», «Piano», «Macchine», «Aspetto», «Notifiche», ognuno verso la
   sua casa, e il comando «Impostazioni», che apre la pagina (SETPAGE-01).

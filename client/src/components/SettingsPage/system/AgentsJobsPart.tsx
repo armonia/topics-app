@@ -90,7 +90,7 @@ export function AgentsJobsPart() {
         return (
           <div key={s.id} data-testid={`agents-jobs-section-${s.id}`} className="divide-y divide-app-border">
             <SubHead>
-              <span className={text.tone}>{tr(text.label)}</span> <span className="font-normal tabular-nums">{s.rows.length}</span>
+              <span className={text.tone}>{tr(text.label)}</span> <span className="font-normal tabular-nums">{s.rows.length}{text.hint && ` · ${tr(text.hint)}`}</span>
             </SubHead>
             {rows.map((row) => (
               <Row

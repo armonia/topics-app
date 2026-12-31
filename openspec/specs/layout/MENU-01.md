@@ -7,8 +7,7 @@ chat, progetto, cartella, pagina e terminale, 320 px una lista con ricerca o un 
 pannello. Nessun menu SHALL superare la finestra meno 16 px. Una `Select` SHALL
 seguire il suo grilletto fra 160 e 320 px. Il menu utente e il pannello degli avvisi di sistema, che si
 aprono da una riga larga quanto la colonna, SHALL essere largo quanto quella riga e partire dal suo
-stesso bordo, mai sotto 320 px, e SHALL seguirla se la colonna cambia larghezza;
-i livelli del menu utente, che si aprono di fianco, restano liste da 320 px. Le altre eccezioni SHALL essere
+stesso bordo, mai sotto 320 px, e SHALL seguirla se la colonna cambia larghezza. Le altre eccezioni SHALL essere
 dichiarate nella scala con il loro perché: la tendina della board di un progetto,
 232 px, che resta dentro la colonna a ogni sua larghezza, la tabella della board, il foglio dei
 provider, il visore dei file. Un livello SHALL avere la larghezza del menu che lo

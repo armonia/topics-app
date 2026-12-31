@@ -36,7 +36,7 @@ import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { goToApp } from "./helpers";
-import { openPerfPanel } from "./helpers/open-perf-panel";
+import { openSystemPart } from "./helpers/open-perf-panel";
 import { openSettingsFromMenu } from "./helpers/user-menu";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
@@ -151,9 +151,8 @@ test.describe("consumi in the dashboard", () => {
     await goToApp(page);
     await openMainChat(page, scene!);
 
-    // The usage per project is no longer a level of System.
-    await openPerfPanel(page);
-    await expect(page.getByTestId("menu-system-processes")).toBeVisible();
+    // The usage per project is not a part of System.
+    await expect((await openSystemPart(page, "processes")).getByTestId("settings-open-processes")).toBeVisible();
     await expect(page.getByTestId("menu-usage-projects")).toHaveCount(0);
     await page.reload();
 

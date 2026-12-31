@@ -1,6 +1,6 @@
 /**
- * WHAT THE PERFORMANCE PANEL MEASURES AND SWITCHES, apart from how it is drawn:
- * the level of the menu and the Settings page read the same figures from here.
+ * WHAT THE PERFORMANCE PART OF THE SYSTEM PAGE MEASURES AND SWITCHES, apart from
+ * how it is drawn.
  */
 import '../../lib/i18n-perf-words';
 import { useEffect, useMemo, useState } from 'react';
@@ -108,9 +108,8 @@ export function usePerfPanel(active = true) {
   const mem = perf?.memory ?? null;
   const isPartial = perf?.partial ?? false;
 
-  // Calcolatore unico: combina shell + server con EMA per smorzare le oscillazioni.
-  // È LO STESSO che usa l'anteprima nella barra di stato (SidebarStatusBar), ed
-  // è il motivo per cui le due superfici non possono più dire numeri diversi.
+  // One calculator for the shell and the server, smoothed over time: the user
+  // card reads the same one, so the two can never say different numbers.
   const footprint = computeTopicsFootprint({
     deviceMB: mem?.totalMB ?? null,
     deviceProcessCount: mem?.processCount ?? 0,
@@ -153,11 +152,9 @@ export function usePerfPanel(active = true) {
   // saturated by other processes": the top-process list below shows the actual
   // culprits, so the user reads it directly instead of being told.
   //
-  // La DECISIONE sta in `scegliVerdetto` (verdict.ts), pura e provata; qui
-  // resta solo la traduzione e il colore. Prima viveva in linea, e una regola
-  // che si puo' leggere solo montando un componente non ha modo di essere
-  // sbagliata rumorosamente.
-  const scelta = scegliVerdetto({
+  // The DECISION is in `scegliVerdetto` (verdict.ts), pure and tested; here are
+  // only its words and its colour.
+  const pick = scegliVerdetto({
     accelerated: perf ? (accelerated ?? null) : null,
     compressedMB: isPartial ? null : compressedMB,
     totalMB: mem && !isPartial ? mem.totalMB : null,
@@ -165,20 +162,18 @@ export function usePerfPanel(active = true) {
     totalCpu: footprint.totalCpu,
   });
   const verdict: { text: string; color: string } | null =
-    scelta === null ? null
-    : scelta.tipo === 'noAccel' ? { text: tr('perf.verdict.noAccel'), color: 'text-red-500' }
-    : scelta.tipo === 'compressed' ? { text: tr('perf.verdict.compressed', { gb: scelta.gb }), color: 'text-amber-500' }
-    : scelta.tipo === 'mostlySwapped' ? { text: tr('perf.verdict.mostlySwapped', { pct: scelta.pct, mb: scelta.mb }), color: 'text-app-text-muted' }
+    pick === null ? null
+    : pick.tipo === 'noAccel' ? { text: tr('perf.verdict.noAccel'), color: 'text-red-500' }
+    : pick.tipo === 'compressed' ? { text: tr('perf.verdict.compressed', { gb: pick.gb }), color: 'text-amber-500' }
+    : pick.tipo === 'mostlySwapped' ? { text: tr('perf.verdict.mostlySwapped', { pct: pick.pct, mb: pick.mb }), color: 'text-app-text-muted' }
     : { text: tr('perf.verdict.loaded'), color: 'text-amber-500' };
 
   // No "Fluido" line in the good case: the FPS headline + sparkline above
   // already say it. The verdict only speaks up when there's a real problem.
 
-  /* L'INVENTARIO. Acceso finche' `active`, cioe' finche' qualcuno guarda — a
-   * differenza della barra, dove si accende col mouse. E' la stessa ragione per
-   * cui il poll qui e' a 3s e in barra a 60. */
+  // What holds the number is collected only while somebody looks (RES-ATTR-04).
   useEffect(() => { if (active) ensurePaneUsageFresh(); }, [active, status?.timestamp]);
-  const vociPeso = useFeatureWeights(active, {
+  const weightEntries = useFeatureWeights(active, {
     sessioni: fleet?.sessions ?? [],
     browser: webviewSnapshot(),
     radici: fleet?.roots ?? [],
@@ -186,18 +181,18 @@ export function usePerfPanel(active = true) {
     scriptsProcessCount: fleet?.scriptsProcessCount ?? 0,
     knownProjects,
   }, status?.timestamp);
-  const measuredVisibleEntries = vociPerNatura(vociPeso, 'misurato');
+  const measuredVisibleEntries = vociPerNatura(weightEntries, 'misurato');
   const memoryEvictionEnabled = useNativePaneMemoryEvictionEnabled();
   const nativeGitEnabled = useNativeGitStatusEnabled();
   const nativeGit = status?.nativeGit;
   const nativeFileTreeEnabled = useNativeFileTreeEnabled();
   const nativeFileTree = status?.nativeFileTree;
   const memoryPressure = useNativePaneMemoryPressure();
-  const vociTrattenuteVisibili = vociPerNatura(vociPeso, 'trattenuto');
+  const heldVisibleEntries = vociPerNatura(weightEntries, 'trattenuto');
 
   return {
     status, statusError, refresh, fps, history, avg, perf, mem, isPartial, footprint, compressedMB, verdict,
-    serverSideMemMB, serverSideProcs, serverSideTitle, vociPeso, measuredVisibleEntries, vociTrattenuteVisibili,
+    serverSideMemMB, serverSideProcs, serverSideTitle, weightEntries, measuredVisibleEntries, heldVisibleEntries,
     bridgeSince, memoryEvictionEnabled, memoryPressure, nativeGit, nativeGitEnabled, nativeFileTree,
     nativeFileTreeEnabled, rustBridgeEnabled, rustFrontEnabled, rustGateEnabled,
   };

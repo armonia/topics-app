@@ -40,7 +40,7 @@
  * something about the person, and it was not. The tooltip still says it in
  * words, from the rows the System level lists (`activeAgentCount`).
  */
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useState } from 'react';
 import { Monitor, Smartphone } from 'lucide-react';
 import { usePresenceSummary } from '@/hooks/usePresenceSummary';
 import { presenceSummary } from '../../../../shared/presence-phrase';
@@ -48,10 +48,9 @@ import { openPersonProfile } from '@/state/profileTarget';
 import { IDENTITY_GLYPH_BOX, IDENTITY_GLYPH_INK, ROW_INSET } from '@/lib/selectionStyles';
 import { chipClass, meRowClass } from './identityChip';
 import { PALLINO_OK } from './chromeSignals';
-import type { SidebarCommands } from './ProfileMenu';
 import { ProfileMenu, prefetchProfileMenu } from './profileMenuLazy';
 import { useIdentityMenuData, type IdentityMenuData } from '@/hooks/useIdentityMenuData';
-import { OPEN_USER_MENU_EVENT, type OpenUserMenuDetail, type UserMenuRequest } from '@/lib/openUserMenu';
+import { useUserMenuRequest } from '@/hooks/useUserMenuHost';
 import { useLoadSampler } from '@/hooks/useLoadSampler';
 import { friendChips, firstName } from './friendChips';
 import { activeAgentCount, useActiveAgentRows, useAgentActivityCounts } from '@/state/signals';
@@ -60,7 +59,7 @@ import { useTopics, useTerminalSessions } from '@/contexts/TopicsContext';
 import { useLocale, useT } from '@/hooks/useT';
 import { FpsFigureChip, LoadFigureChips } from './UserBarFigures';
 
-export function IdentityBlock({ commands }: { commands: SidebarCommands }) {
+export function IdentityBlock() {
   const identity = useIdentityMenuData();
   const chips = friendChips(identity.friends.rows);
   return (
@@ -76,7 +75,7 @@ export function IdentityBlock({ commands }: { commands: SidebarCommands }) {
       style={{ paddingInline: ROW_INSET, paddingBottom: ROW_INSET }}
     >
       <FriendChipsRow chips={chips} />
-      <UserCard identity={identity} commands={commands} />
+      <UserCard identity={identity} />
     </div>
   );
 }
@@ -152,21 +151,15 @@ function FriendChipsRow({ chips }: { chips: ReturnType<typeof friendChips> }) {
  * that have to be true without opening anything - you are signed in, as whom,
  * and the machine is fine - and it opens the one menu that holds the rest.
  */
-function UserCard({ identity, commands }: {
-  identity: IdentityMenuData;
-  commands: SidebarCommands;
-}) {
+function UserCard({ identity }: { identity: IdentityMenuData }) {
   const tr = useT();
   const locale = useLocale();
-  const { session, who, readDevices } = identity;
+  const { session, who } = identity;
   const [open, setOpen] = useState(false);
-  // Read by the request listener, which is bound once.
-  const openRef = useRef(open);
-  useEffect(() => { openRef.current = open; }, [open]);
-  // A level asked for from elsewhere (the bell's gear, an old deep link): the
-  // menu remounts on every request so the level opens even when it is asked
-  // for twice in a row (`lib/openUserMenu`).
-  const [request, setRequest] = useState<UserMenuRequest>({ level: null, n: 0 });
+  // How many times a door asked for the menu since the person last pressed the
+  // card: each one puts the focus on the first row, the menu open or not.
+  const [asked, setAsked] = useState(0);
+  useUserMenuRequest(true, useCallback(() => { setAsked((n) => n + 1); setOpen(true); }, []));
   const [card, setCard] = useState<HTMLButtonElement | null>(null);
   const { counts } = usePresenceSummary();
   const roster = useTerminalSessions();
@@ -183,25 +176,6 @@ function UserCard({ identity, commands }: {
     setOpen(false);
     window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'processes' } }));
   };
-
-  useEffect(() => {
-    const onRequest = (e: Event) => {
-      const level = (e as CustomEvent<OpenUserMenuDetail>).detail?.level ?? null;
-      readDevices();
-      // ALREADY OPEN AND NO LEVEL ASKED (⌘,): no remount. `key={request.n}`
-      // would rebuild the menu and lose whatever is half typed in an open level
-      // (⌘, pressed from inside the licence field). The same menu takes the
-      // focus instead. A LEVEL asked for is a place to go, and remounts.
-      if (openRef.current && level === null) {
-        setRequest((r) => ({ level, n: r.n, focusFirst: level === null, focusN: (r.focusN ?? 0) + 1 }));
-        return;
-      }
-      setRequest((r) => ({ level, n: r.n + 1, focusFirst: level === null }));
-      setOpen(true);
-    };
-    window.addEventListener(OPEN_USER_MENU_EVENT, onRequest);
-    return () => window.removeEventListener(OPEN_USER_MENU_EVENT, onRequest);
-  }, [readDevices]);
 
   if (session.status !== 'paired') return null;
   const local = session.as === 'loopback';
@@ -222,16 +196,7 @@ function UserCard({ identity, commands }: {
       <button
         ref={setCard}
         data-testid="identity-me-profile"
-        // READ AGAIN ON EVERY OPEN. A phone going on or offline sends no
-        // event, and the devices row counts the connected ones in its tail:
-        // a list read once at mount would show a stale count.
-        onClick={() => {
-          if (!open) {
-            readDevices();
-            setRequest((r) => ({ level: null, n: r.n, focusN: r.focusN }));
-          }
-          setOpen((v) => !v);
-        }}
+        onClick={() => { setAsked(0); setOpen((v) => !v); }}
         onPointerEnter={prefetchProfileMenu}
         onFocus={prefetchProfileMenu}
         aria-haspopup="dialog"
@@ -278,14 +243,11 @@ function UserCard({ identity, commands }: {
       {open && (
         <Suspense fallback={null}>
           <ProfileMenu
-            key={request.n}
             anchorEl={card}
             onClose={() => setOpen(false)}
             identity={identity}
-            commands={commands}
-            openLevel={request.level}
-            focusFirstRow={request.focusFirst === true}
-            focusRequest={request.focusN ?? 0}
+            focusFirstRow={asked > 0}
+            focusRequest={asked}
           />
         </Suspense>
       )}

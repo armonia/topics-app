@@ -67,20 +67,25 @@ test.describe("the page", () => {
   test("SETPAGE-08: every setting of the page is the menu's row and a section away", async ({ page }) => {
     // The whole list, written out: a setting that leaves the page has to leave this list by hand.
     const PAGES = {
-      appearance: ["theme", "fontSize", "density", "chatWidth", "language", "timeZone", "shortcuts", "help"],
-      sidebar: ["tabs", "order", "boardRow", "archived", "liveTerminals", "closeArchives", "pinnedClosable"],
+      appearance: ["theme", "fontSize", "density", "chatWidth", "language", "timeZone"],
+      sidebar: ["tabs", "order", "boardRow", "archived", "closeArchives", "pinnedClosable"],
       notifications: ["notices", "noticeTypes", "dockCount", "finishedSeen"],
       agents: [
         "providers", "defaultProvider", "defaultModel", "effort", "fast", "subagentModel",
         "runtime", "checkpoints", "keepAwake", "commandLimit", "readable", "mediaCleanup",
         "projectLimit", "subagentCaps", "consumption", "rotation",
         "worktrees", "diskFloor", "copiesPerProject", "idleBranch", "copiesFolder", "quarantineDays", "otherCopies",
-        "rustBuild", "deletableFolders", "finishedPhrases", "plan", "agentTools", "system", "diskSpace",
+        "rustBuild", "deletableFolders", "finishedPhrases",
       ],
+      connections: ["mcpServers", "calendar", "mailRules"],
+      devices: ["thisDevice", "devices", "machines", "accesses"],
+      people: ["profileCard", "plan", "friends", "organizations", "privacy", "outside"],
+      system: ["health", "agentsJobs", "performance", "terminals", "diskSpace", "agentTools"],
+      help: ["version", "shortcuts", "firstRun", "support", "restart"],
     };
     // Drawn only where they mean something: the desktop app, or an installation with a usage hub.
     // They sit on the same pages, so the same road holds for them too.
-    const CONDITIONAL = ["openAtLogin", "floatingSplits", "relaunch", "background", "reserveKeys", "brake", "archivedAccounts"];
+    const CONDITIONAL = ["openAtLogin", "floatingSplits", "relaunch", "background", "reserveKeys", "brake", "archivedAccounts", "processes"];
     expect([...Object.values(PAGES).flat(), ...CONDITIONAL].sort()).toEqual(SETTINGS.map((s) => s.id).sort());
     await goToApp(page);
     for (const [section, ids] of Object.entries(PAGES)) {

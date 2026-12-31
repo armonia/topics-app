@@ -5608,7 +5608,7 @@ riapertura fantasma del turno.
 `activeAgentRowsFrom` (`client/src/state/signals.ts:1313`) SHALL restituire,
 oltre a `working`, `awaitingInput` e `finished`, un gruppo `background`: una riga
 per chat (mai per task), solo per le chat a schermo (`visibleTopicSignalIds`),
-mai anche in `working`. Il livello «Agenti e lavori» SHALL mostrarlo sotto
+mai anche in `working`. L'elenco «Agenti e lavori» SHALL mostrarlo sotto
 un'intestazione propria («In background»), righe con
 `data-testid="background-agent-row"`.
 

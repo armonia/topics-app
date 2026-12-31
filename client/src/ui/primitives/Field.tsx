@@ -86,7 +86,7 @@ function FieldFrame({ id, label, labelClass = 'text-mini font-medium text-app-te
 /** A one-line text field, optionally with a glyph inside on the left. */
 export function TextField({
   label, value, onChange, placeholder, type = 'text', icon: Icon, hint, error, disabled, title, autoFocus, onEnter,
-  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare, verbatim, combobox,
+  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare, verbatim, digits, min, max, combobox,
   filled, mono, labelAction, labelNote,
 }: {
   label?: string;
@@ -121,6 +121,11 @@ export function TextField({
   bare?: boolean;
   /** What is typed is a name, not prose: the system must not correct it, capitalise it or underline it. */
   verbatim?: boolean;
+  /** A code of digits: a phone opens its number pad, and a leading zero stays. */
+  digits?: boolean;
+  /** The range of a `number`. */
+  min?: number;
+  max?: number;
   /** The field drives a list of suggestions (`SuggestField`): what a screen reader is told. */
   combobox?: { expanded: boolean; listId: string; activeId?: string };
   /** Looks like the fields of a settings dropdown (see `TextArea`). */
@@ -182,6 +187,9 @@ export function TextField({
             'aria-controls': combobox.expanded ? combobox.listId : undefined, 'aria-activedescendant': combobox.activeId,
           })}
           type={type}
+          inputMode={digits ? 'numeric' : undefined}
+          min={min}
+          max={max}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}

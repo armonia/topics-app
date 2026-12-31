@@ -12,7 +12,7 @@
  * born from a card is nowhere, and a job taken out of the line goes to the
  * hub as `DELETE queue?id=` and leaves the list. With the hub silent a band
  * says since when and the retry reads again. Without the hub, after a
- * reload, the level lists Topics alone.
+ * reload, the list has Topics alone.
  *
  * The hub is a fake (helpers/fake-hub.ts, `jobs`) on the port the test server
  * reads; it also answers for the Claude proxy. The real :3360 and :3335 are
@@ -23,7 +23,7 @@
  * live workflow with its agents and tokens, the session already in a Topics
  * tab left out), why a held job is paused, the proxy's account, tool at work,
  * idle session, cost, timeline without prompts and the band of two sessions on
- * one file. `/lavori/<filter>` opens the level on its filter; the gate's card
+ * one file. `/lavori/<filter>` opens the page on its filter; the gate's card
  * and the footer open Topics' Automazioni, the latter on the Calendar, where a
  * late reminder stays, a row opens on what it will do and who runs it, and the
  * agent's instructions show only behind their own fold.
@@ -39,14 +39,14 @@
  *
  * @covers HUBBR-13
  */
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { showPhoneBar } from "./helpers/phone-column";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { attentionUpdated } from "./helpers/attention";
 import { interceptWebSocket } from "./helpers/ws-helpers";
-import { openProfileMenu } from "./helpers/open-perf-panel";
+import { openSystemPart } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
@@ -93,18 +93,15 @@ async function stageTopics(page: Page, ids: { working: string; waiting: string }
  */
 const socketOn = (project: string) => !(project === "webkit" && process.platform === "win32");
 
-async function openLevel(page: Page) {
-  const menu = page.getByTestId("sidebar-system-menu");
-  await openProfileMenu(page);
-  await menu.getByTestId("menu-system-status").click();
-  const status = page.getByTestId("menu-system-status-menu");
-  await expect(status).toBeVisible({ timeout: 10_000 });
-  await status.getByTestId("menu-system-agents").click();
-  const level = page.getByTestId("agents-jobs-level");
-  await expect(level).toBeVisible({ timeout: 15_000 });
+/** Its part of the System page, two presses from the menu (HUBBR-13). */
+async function openJobs(page: Page) {
+  const jobs = await openSystemPart(page, "agentsJobs");
   await page.mouse.move(0, 0);
-  return { level, status };
+  return jobs;
 }
+
+/** The filter the list is on. */
+const filterOf = (jobs: Locator, name: "running" | "waiting" | "finished") => expect(jobs.getByTestId(`agents-jobs-filter-${name}`)).toHaveAttribute("aria-checked", "true", { timeout: 20_000 });
 
 test.describe("agents and jobs", () => {
   let hub: FakeHub | null = null;
@@ -129,12 +126,10 @@ test.describe("agents and jobs", () => {
     if (withTopics) await stageTopics(page, { working: working.id, waiting: waiting.id });
     else await goToApp(page);
 
-    const { level, status } = await openLevel(page);
+    const level = await openJobs(page);
     if (withTopics) {
-      // The row in System says who waits on you: the chat and the workflow at its gate, read when System opens.
-      await expect(status.getByTestId("menu-system-agents-tail")).toHaveText("2 aspettano te", { timeout: 20_000 });
-      // Somebody waits on you: the level opens on the waiting filter.
-      await expect(level).toHaveAttribute("data-filter", "waiting");
+      // Somebody waits on you, the chat and the workflow at its gate: the list opens on the waiting filter.
+      await filterOf(level, "waiting");
     } else {
       await level.getByTestId("agents-jobs-filter-waiting").click();
     }
@@ -142,14 +137,15 @@ test.describe("agents and jobs", () => {
 
     // WAITING: yours oldest first, each with what it asks; then the line in the hub's order, then the held one.
     const decide = level.getByTestId("agents-jobs-section-decide");
-    const cards = decide.getByTestId("agents-jobs-decide-card");
+    const cards = decide.locator("[data-tone]");
     await expect(cards.first()).toContainText("Pubblica la landing di acme-web", { timeout: 20_000 });
     await expect(cards.first().getByTestId("agents-jobs-question")).toHaveText("“aspetta il tuo ok al passo «deploy» da 14 min”");
     await expect(cards.first().getByTestId("agents-jobs-open-hub")).toHaveText("Apri in Automazioni");
     if (withTopics) {
       await expect(cards).toHaveCount(2);
       const chat = cards.nth(1);
-      await expect(chat.getByTestId("awaiting-agent-row")).toContainText("Fix del rate limit");
+      await expect(chat).toHaveAttribute("data-testid", "awaiting-agent-row");
+      await expect(chat).toContainText("Fix del rate limit");
       await expect(chat).toContainText("ferma da 6 min");
       await expect(chat.getByTestId("agents-jobs-question")).toHaveText("“Porto la fix del rate limit sul main o la lascio su release/1.1?”");
       await expect(chat.getByTestId("agents-jobs-open")).toHaveText("Apri la chat");
@@ -176,11 +172,10 @@ test.describe("agents and jobs", () => {
 
     // RUNNING: Topics, the proxy outside Topics, the queue, the workflow.
     await level.getByTestId("agents-jobs-filter-running").click();
-    await expect(level).toHaveAttribute("data-filter", "running");
+    await filterOf(level, "running");
     if (withTopics) {
-      // The chat and the workflow at its gate: the band and the row of System count the same.
+      // The chat and the workflow at its gate.
       await expect(level.getByTestId("agents-jobs-band")).toContainText("2 aspettano te");
-      await expect(page.getByTestId("menu-system-status-menu").getByTestId("menu-system-agents-tail")).toHaveText("2 aspettano te");
       await expect(level.getByTestId("agents-jobs-section-topics").getByTestId("active-agent-row")).toContainText("Firma della release v1.1");
     }
     const proxy = level.getByTestId("agents-jobs-section-proxy");
@@ -275,11 +270,10 @@ test.describe("agents and jobs", () => {
     await gate.getByTestId("agents-jobs-open-hub").click();
     const pane = page.getByTestId("agents-pane");
     await expect(pane).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("agents-jobs-level")).toHaveCount(0);
 
     // The footer's «Automazioni» opens it on its Calendar tab.
-    const again = await openLevel(page);
-    await again.level.getByTestId("agents-jobs-automations").click();
+    const again = await openJobs(page);
+    await again.getByTestId("agents-jobs-automations").click();
     await expect(pane.getByTestId("now-week")).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
     const cal = pane.getByTestId("automations-calendar");
     const items = cal.getByTestId("automations-calendar-item");
@@ -313,7 +307,7 @@ test.describe("agents and jobs", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await goToApp(page);
-    const { level } = await openLevel(page);
+    const level = await openJobs(page);
     await level.getByTestId("agents-jobs-filter-waiting").click();
     await expect(level.getByTestId("agents-jobs-section-line")).toBeVisible({ timeout: 20_000 });
     hub!.silent = true;
@@ -330,7 +324,7 @@ test.describe("agents and jobs", () => {
     await expect(level.getByTestId("agents-jobs-freshness")).toHaveText("aggiornato ora");
   });
 
-  test("phone, 390 px: the level is a sheet, nothing wider than the screen", async ({ browser }, testInfo) => {
+  test("phone, 390 px: two taps from the menu, nothing wider than the screen", async ({ browser }, testInfo) => {
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
       ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
@@ -348,45 +342,31 @@ test.describe("agents and jobs", () => {
       const tools = page.getByTestId("profile-home-tools");
       await expect(tools).toBeVisible();
       await tools.getByTestId("sidebar-topics-menu").tap();
-      const menu = page.getByTestId("sidebar-system-menu");
+      const menu = page.getByTestId("sidebar-topics-menu-panel");
       await expect(menu).toBeVisible({ timeout: 15_000 });
       await menu.getByTestId("menu-system-status").tap();
-      const status = page.getByTestId("menu-system-status-menu");
-      await expect(status).toBeVisible({ timeout: 10_000 });
-      await status.getByTestId("menu-system-agents").tap();
-      const level = page.getByTestId("agents-jobs-level");
-      await expect(level).toBeVisible({ timeout: 15_000 });
+      // The page is the one thing in sight: the sheet it came from is gone.
+      await expect(menu).toHaveCount(0);
+      await page.getByTestId("settings-system-jump-agentsJobs").tap();
+      const level = page.locator('[data-setting="agentsJobs"]');
+      await expect(level).toBeInViewport({ timeout: 15_000 });
       if (withTopics) {
-        await expect(level).toHaveAttribute("data-filter", "waiting");
+        await filterOf(level, "waiting");
         await expect(level.getByTestId("agents-jobs-section-decide")).toBeVisible();
       } else {
         await level.getByTestId("agents-jobs-filter-waiting").tap();
       }
       await expect(level.getByTestId("agents-jobs-section-line")).toBeVisible({ timeout: 20_000 });
-      // One sheet in sight: the level covers the menus it came from, with its way back and its close.
-      await expect(level.getByTestId("agents-jobs-back")).toHaveText("Sistema");
-      await expect(level.getByTestId("agents-jobs-close")).toBeVisible();
-      const covered = await page.evaluate(() => {
-        const el = document.querySelector<HTMLElement>('[data-testid="agents-jobs-level"]')!;
-        const sheet = el.closest<HTMLElement>('[data-testid="sidebar-topics-menu-panel"]')!;
-        const top = sheet.getBoundingClientRect().top;
-        // What is on top just below the sheet's edge is the sheet itself, not the profile menu.
-        const hit = document.elementFromPoint(195, top + 30);
-        return { top, own: !!hit && sheet.contains(hit) };
-      });
-      expect(covered.top).toBeLessThanOrEqual(60);
-      expect(covered.own).toBe(true);
       const widths = await page.evaluate(() => ({
         doc: document.documentElement.scrollWidth,
-        level: document.querySelector<HTMLElement>('[data-testid="agents-jobs-level"]')!.getBoundingClientRect().right,
+        level: document.querySelector<HTMLElement>('[data-setting="agentsJobs"]')!.getBoundingClientRect().right,
       }));
       expect(widths.doc).toBeLessThanOrEqual(390);
       expect(widths.level).toBeLessThanOrEqual(390);
       await page.screenshot({ path: testInfo.outputPath("vero-agenti-e-lavori-telefono.png") });
-      // Back goes one level up, to the parent it names.
-      await level.getByTestId("agents-jobs-back").tap();
-      await expect(level).toHaveCount(0);
-      await expect(page.getByTestId("menu-system-status-menu")).toBeVisible();
+      // Back goes to the index of the Settings.
+      await page.getByTestId("settings-back").tap();
+      await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", "index");
     } finally {
       await ctx.close();
     }
@@ -400,7 +380,7 @@ test.describe("agents and jobs", () => {
     page.on("pageerror", (e) => errors.push(e.message));
     await page.setViewportSize({ width: 1440, height: 900 });
     await goToApp(page);
-    const { level } = await openLevel(page);
+    const level = await openJobs(page);
     await expect(level.getByTestId("agents-jobs-freshness")).toHaveCount(0);
     for (const id of ["outside", "subagents", "proxy", "queue", "workflows", "line", "quota"]) {
       await expect(level.getByTestId(`agents-jobs-section-${id}`)).toHaveCount(0);

@@ -11,7 +11,7 @@ import { cleanupAll, createTopic, resetPaneStore } from "./helpers/api-fixtures"
 import { goToApp } from "./helpers";
 import { openNotices } from "./helpers/system-notice";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
-import { reachVersionChip } from "./helpers/open-version-chip";
+import { openVersionPage } from "./helpers/open-version-page";
 
 hermetic(test);
 
@@ -71,8 +71,8 @@ const CASES: Case[] = [
   {
     name: "changelog", width: 880,
     dialog: (page) => page.getByRole("dialog", { name: "Novità" }),
-    open: async (page) => { await (await reachVersionChip(page)).click(); await page.getByTestId("changelog-open").click(); },
-    back: (page) => page.getByTestId("identity-me-profile"),
+    open: async (page) => { await (await openVersionPage(page)).getByTestId("settings-changelog-all").click(); },
+    back: (page) => page.getByTestId("settings-changelog-all"),
   },
   {
     name: "a question", width: 420,

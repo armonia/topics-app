@@ -1,4 +1,4 @@
-### Requirement: SETPAGE-13 — La sezione Sistema fa tutto ciò che fa il livello Sistema del menu
+### Requirement: SETPAGE-13 — La sezione Sistema dice come sta il terreno degli agenti, chi lavora e quanto costa
 
 La sezione Sistema SHALL avere in cima un indice «Vai a», sempre in vista, e le voci
 Salute, Agenti e lavori, Prestazioni, Terminali vivi, Processi (solo dove c'è l'hub),

@@ -46,7 +46,7 @@ import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { goToApp } from "./helpers";
-import { openProfileMenu } from "./helpers/open-perf-panel";
+import { openSystemPart } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { defaultContextDoctor } from "./helpers/fake-hub-context";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
@@ -72,11 +72,7 @@ async function waitForHubDown(request: APIRequestContext): Promise<void> {
 }
 
 async function openSystem(page: Page) {
-  await openProfileMenu(page);
-  await page.getByTestId("sidebar-system-menu").getByTestId("menu-system-status").click();
-  const status = page.getByTestId("menu-system-status-menu");
-  await expect(status).toBeVisible({ timeout: 10_000 });
-  return status;
+  return openSystemPart(page, "agentTools");
 }
 
 /** Waits for the level's colours to have turned light, not for a clock. */
@@ -120,18 +116,15 @@ test.describe("agents' context and feature map", () => {
     await openMainChat(page, scene!);
     const status = await openSystem(page);
 
-    // The rows in the mockup's order, each with its number.
-    const rows = status.locator('[data-testid^="menu-system-"]:not([data-testid$="-tail"])');
-    await expect(status.getByTestId("menu-system-context")).toBeVisible({ timeout: 15_000 });
-    const order = await rows.evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
-    expect(order.filter((id) => ["menu-system-agents", "menu-system-context", "menu-system-processes", "menu-system-features"].includes(id ?? "")))
-      .toEqual(["menu-system-agents", "menu-system-context", "menu-system-processes", "menu-system-features"]);
-    await expect(status.getByTestId("menu-system-context-tail")).toHaveText("15 k tok di base", { timeout: 20_000 });
-    await expect(status.getByTestId("menu-system-features-tail")).toHaveText("Jarvis indietro su 47", { timeout: 20_000 });
+    // The parts of the page in order, and each door with its number.
+    const parts = await page.locator('[data-testid="settings-section-system"] [data-setting]').evaluateAll((els) => els.map((e) => e.getAttribute("data-setting")));
+    expect(parts.filter((id) => ["agentsJobs", "processes", "agentTools"].includes(id ?? ""))).toEqual(["agentsJobs", "processes", "agentTools"]);
+    await expect(status.getByTestId("settings-open-context")).toContainText("15 k tok di base", { timeout: 20_000 });
+    await expect(status.getByTestId("settings-open-features")).toContainText("Jarvis indietro su 47", { timeout: 20_000 });
     await page.mouse.move(0, 0);
     await page.screenshot({ path: testInfo.outputPath("vero-contesto-funzionalita-menu-scuro.png") });
 
-    await status.getByTestId("menu-system-context").click();
+    await status.getByTestId("settings-open-context").click();
     const level = page.getByTestId("context-level");
     await expect(level).toBeVisible({ timeout: 15_000 });
     await page.mouse.move(0, 0);
@@ -227,7 +220,7 @@ test.describe("agents' context and feature map", () => {
       await goToApp(page);
       await openMainChat(page, scene!);
       const status = await openSystem(page);
-      await status.getByTestId("menu-system-context").click();
+      await status.getByTestId("settings-open-context").click();
       const doctor = page.getByTestId("context-level").getByTestId("context-doctor");
       await expect(doctor).toHaveAttribute("data-state", "pending", { timeout: 20_000 });
       await expect(doctor).toContainText("agents-doctor in corso");
@@ -250,7 +243,7 @@ test.describe("agents' context and feature map", () => {
     const sidebar = page.locator('[aria-label="Topics sidebar"]').first();
     await expect(sidebar).not.toContainText("Funzionalità");
     const status = await openSystem(page);
-    await status.getByTestId("menu-system-features").click();
+    await status.getByTestId("settings-open-features").click();
     const pane = page.getByTestId("features-pane");
     await expect(pane).toBeVisible({ timeout: 20_000 });
     await expect(pane.getByTestId("features-verdict-title")).toHaveText("47 dove Jarvis è indietro, su 172 voci", { timeout: 20_000 });
@@ -308,7 +301,7 @@ test.describe("agents' context and feature map", () => {
     await goToApp(page);
     await openMainChat(page, scene!);
     const status = await openSystem(page);
-    await status.getByTestId("menu-system-features").click();
+    await status.getByTestId("settings-open-features").click();
     const pane = page.getByTestId("features-pane");
     await expect(pane.getByTestId("features-verdict-title")).toHaveText("47 dove Jarvis è indietro, su 172 voci", { timeout: 20_000 });
 
@@ -418,12 +411,11 @@ test.describe("agents' context and feature map", () => {
       const tools = page.getByTestId("profile-home-tools");
       await expect(tools).toBeVisible();
       await tools.getByTestId("sidebar-topics-menu").tap();
-      const menu = page.getByTestId("sidebar-system-menu");
+      const menu = page.getByTestId("sidebar-topics-menu-panel");
       await expect(menu).toBeVisible({ timeout: 15_000 });
       await menu.getByTestId("menu-system-status").tap();
-      const status = page.getByTestId("menu-system-status-menu");
-      await expect(status.getByTestId("menu-system-context")).toBeVisible({ timeout: 15_000 });
-      await status.getByTestId("menu-system-context").tap();
+      await page.getByTestId("settings-system-jump-agentTools").tap();
+      await page.getByTestId("settings-open-context").tap();
       const level = page.getByTestId("context-level");
       await expect(level.getByTestId("context-harness")).toHaveCount(4, { timeout: 20_000 });
       // The context is a section of the System page now: the page has the way
@@ -451,7 +443,7 @@ test.describe("agents' context and feature map", () => {
     }
   });
 
-  test("hub gone, after a reload: System and the palette offer neither", async ({ page, request }) => {
+  test("hub gone, after a reload: no weight on the context, and neither System nor the palette offers the features", async ({ page, request }) => {
     await hub?.close();
     hub = null;
     await waitForHubDown(request);
@@ -460,11 +452,10 @@ test.describe("agents' context and feature map", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await goToApp(page);
     const status = await openSystem(page);
-    await expect(status.getByTestId("menu-system-agents")).toBeVisible();
-    await expect(status.getByTestId("menu-system-context")).toHaveCount(0);
-    await expect(status.getByTestId("menu-system-features")).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-setting="agentsJobs"]')).toBeVisible();
+    // The context's page is still there, with no weight to say; the features are the hub's alone.
+    await expect(status.getByTestId("settings-open-context")).not.toContainText("tok di base");
+    await expect(status.getByTestId("settings-open-features")).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+k");
     const search = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
     await expect(search).toBeVisible({ timeout: 5_000 });

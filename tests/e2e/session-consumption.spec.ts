@@ -28,7 +28,7 @@ import { openTopic } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { holdDispatchReconcile, resetPaneStore, seedProjectPane } from "./helpers/api-fixtures";
 import { openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
-import { openPerfPanel } from "./helpers/open-perf-panel";
+import { openSystemPart } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { feedRounds, seedRunningCard, type RunningCard } from "./helpers/session-seed";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
@@ -55,8 +55,7 @@ async function waitForHub(request: APIRequestContext): Promise<void> {
 }
 
 async function openProcesses(page: Page): Promise<void> {
-  await openPerfPanel(page);
-  await page.getByTestId("menu-system-processes").click();
+  await (await openSystemPart(page, "processes")).getByTestId("settings-open-processes").click();
   await expect(page.getByTestId("machine-processes")).toBeVisible({ timeout: 20_000 });
 }
 

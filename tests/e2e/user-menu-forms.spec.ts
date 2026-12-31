@@ -1,25 +1,21 @@
 /**
- * A FORM STAYS A FORM, IN THE USER MENU AND IN ITS OWN PANEL.
+ * A FORM STAYS A FORM, ON THE PAGE AND IN ITS OWN PANEL.
  *
  * On 02/10 the Settings window went and its forms became levels of the user
- * menu; on 03/10 the maintainer had them sorted out of it ("sort everything"):
- * the plan and the machines stay in the menu because they are the account, AI
- * providers, tools and calendar live where they are used, drawn by one host
- * (SETHOME-01). What a regression would break first:
+ * menu; on 03/10 AI providers, tools and calendar moved where they are used,
+ * drawn by one host (SETHOME-01); the plan and the machines are sections of the
+ * Settings page. What a regression would break first:
  *
- *  · the plan row, on the «Models and accounts» page, answers without opening
- *    anything: its label names the plan («Piano Gratuito»), and no row of the
- *    menu speaks for a form that left it;
- *  · a level opened by HOVER, once used (a press, a key), stays when the
- *    pointer leaves it: for its own confirmation, and with a half-typed key;
- *  · a form in its panel still behaves like a form: every key typed into a
- *    field lands there (letters, space, Home, End, arrows, Enter), Escape in
- *    the field closes only the panel, a selector's list and a confirmation
- *    opened from a level do not take the menu down with them;
- *  · the menu asked for by a command opens with its first row focused, and no
- *    element of the old panel exists; the bell's gear still lands on
- *    Notifications;
- *  · on a phone, a form level is a full-width sheet.
+ *  · the plan, on «Profile and plan», answers without opening anything: it names
+ *    the plan, its seats and an expiry that is close, whole;
+ *  · a form in its panel behaves like a form: every key typed into a field lands
+ *    there (letters, space, Home, End, arrows, Enter), Escape in the field closes
+ *    only the panel, a selector's list does not take the panel down with it;
+ *  · a half-typed licence survives the user menu opening and closing over it, and
+ *    a refused confirmation moves nothing;
+ *  · the menu asked for by a command opens with its first row focused, open or
+ *    not, and no element of the old panel exists; the bell's gear still lands on
+ *    Notifications.
  *
  * The Claude plan is a fact of the machine's credentials, which the isolated
  * server does not have: the providers snapshot is passed through with the two
@@ -34,7 +30,7 @@ import { test, expect, type Page, type WebSocketRoute } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { openProfileMenu } from "./helpers/open-perf-panel";
-import { openHomePanel, openSettingsFromMenu, openUserMenuLevel, requestUserMenu } from "./helpers/user-menu";
+import { openHomePanel, openSettingsFromMenu, requestUserMenu } from "./helpers/user-menu";
 import { VIDEO_ON } from "./video-evidence";
 
 hermetic(test);
@@ -89,7 +85,7 @@ test.describe("il menu utente è la casa di ogni impostazione", () => {
     await request.post("/api/test/plan-usage", { data: { clear: true } });
   });
 
-  test("USERMENU-10: a menu aperto la riga dice «Piano Gratuito», e del pannello e dei moduli usciti non resta niente", async ({ page }) => {
+  test("USERMENU-10: la pagina dice il piano gratuito senza aprire niente, e del pannello e dei moduli usciti non resta niente", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-10" });
     await claudeMaxMachine(page);
     await goToApp(page);
@@ -100,16 +96,15 @@ test.describe("il menu utente è la casa di ogni impostazione", () => {
     for (const gone of ["providers", "tools", "calendar", "nodes"]) {
       await expect(menu.getByTestId(`topics-menu-${gone}`)).toHaveCount(0);
     }
-    await expect(menu.getByTestId("topics-menu-plan")).toHaveCount(0);
+    await expect(menu).not.toContainText("Piano");
     // The old door and the old window: gone.
     await expect(page.getByTestId("topics-menu-settings")).toHaveCount(0);
     await expect(page.getByTestId("settings-panel")).toHaveCount(0);
-    // The label names the plan, so a free plan has nothing to add on the right:
-    // the tail is there only for seats or an expiry that is close.
+    // A free plan has no expiry to say.
     await page.keyboard.press("Escape");
-    const section = await openSettingsFromMenu(page, "agents");
-    await expect(section.getByTestId("topics-menu-plan")).toHaveText("Piano Gratuito", { timeout: 15_000 });
-    await expect(section.getByTestId("topics-menu-plan-tail")).toHaveCount(0);
+    const section = await openSettingsFromMenu(page, "people");
+    await expect(section.getByTestId("settings-plan-current")).toContainText("Piano gratuito", { timeout: 15_000 });
+    await expect(section.getByTestId("settings-plan-expiry")).toHaveCount(0);
   });
 
   test("USERMENU-06a: il modulo dei provider nel suo pannello si comporta da modulo", async ({ page, request }) => {
@@ -183,58 +178,35 @@ test.describe("il menu utente è la casa di ogni impostazione", () => {
     await expect(page.getByTestId("profile-menu")).toHaveCount(0);
   });
 
-  test("USERMENU-06b: una conferma chiesta da un livello non chiude il menu, e la coda avvisa la scadenza", async ({ page }) => {
+  test("USERMENU-06b: la riga del piano avvisa la scadenza, intera anche con molti posti, e una conferma annullata non muove niente", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-06" });
     // A team licence twelve days from its end: the only plan with «remove»,
-    // and inside the thirty days in which the tail names the expiry.
-    const expiresAt = Date.now() + 12 * 86_400_000 + 3_600_000;
-    await page.route("**/api/license", async (route) => {
-      if (route.request().method() !== "GET") { await route.fallback(); return; }
-      await route.fulfill({ json: { plan: "team", seats: 5, remoteAccess: true, expiresAt, reason: "valid", installationId: "inst-e2e" } });
-    });
-    await goToApp(page);
-    await openSettingsFromMenu(page, "agents");
-    // The label says «Piano Team»; a near expiry is what the tail adds, alone
-    // (the seats come back on it once the licence is not about to end).
-    const tail = page.getByTestId("topics-menu-plan-tail");
-    await expect(tail).toHaveText("Scade tra 12 g", { timeout: 15_000 });
-    await expect(tail).toHaveAttribute("data-warn", "true");
-    await expect(page.getByTestId("topics-menu-plan")).toContainText("Piano Team");
-
-    const level = await openUserMenuLevel(page, "plan");
-    await level.getByRole("button", { name: "Togli la licenza" }).click();
-    const dialog = page.getByRole("dialog", { name: "Togli la licenza" });
-    await expect(dialog).toBeVisible();
-    // Answering is not leaving: the level and its page are still there.
-    await dialog.getByRole("button", { name: "Annulla" }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(level).toBeVisible();
-    await expect(page.getByTestId("settings-section-agents")).toBeVisible();
-  });
-
-  test("USERMENU-06f: sulla riga del Piano l'avviso di scadenza si vede intero, anche con molti posti", async ({ page }) => {
-    test.info().annotations.push({ type: "spec", description: "USERMENU-06" });
-    // The seats used to ride in the same tail as the warning, so enough of them
-    // pushed the expiry out of its box and the ellipsis cut the one thing that
-    // asks for attention. The label names the plan now and the tail carries the
-    // warning alone: with 12500 seats it must still be whole. Measured on the
-    // box, not read off textContent, which holds the whole string whether it is
-    // visible or not.
+    // and inside the thirty days in which the row names the expiry.
     const expiresAt = Date.now() + 12 * 86_400_000 + 3_600_000;
     await page.route("**/api/license", async (route) => {
       if (route.request().method() !== "GET") { await route.fallback(); return; }
       await route.fulfill({ json: { plan: "team", seats: 12500, remoteAccess: true, expiresAt, reason: "valid", installationId: "inst-e2e" } });
     });
     await goToApp(page);
-    const section = await openSettingsFromMenu(page, "agents");
-    const tail = section.getByTestId("topics-menu-plan-tail");
-    await expect(tail).toHaveAttribute("data-warn", "true", { timeout: 15_000 });
-    await expect(tail).toHaveText("Scade tra 12 g");
-    const row = (await section.getByTestId("topics-menu-plan").boundingBox())!;
-    const m = await tail.evaluate((el) => ({ truncated: el.scrollWidth > el.clientWidth, right: el.getBoundingClientRect().right }));
+    const section = await openSettingsFromMenu(page, "people");
+    const row = section.getByTestId("settings-plan-current");
+    await expect(row).toContainText("12500 posti", { timeout: 15_000 });
+    const expiry = section.getByTestId("settings-plan-expiry");
+    await expect(expiry).toContainText("12 giorni");
+    // Measured on the box, not read off textContent, which holds the whole
+    // string whether it is visible or not.
+    const m = await expiry.evaluate((el) => ({ truncated: el.scrollWidth > el.clientWidth, right: el.getBoundingClientRect().right }));
     expect(m.truncated).toBe(false);
-    // Whole and inside the row, not pushed past its edge by the label.
-    expect(m.right).toBeLessThanOrEqual(row.x + row.width);
+    const box = (await row.boundingBox())!;
+    expect(m.right).toBeLessThanOrEqual(box.x + box.width);
+
+    await section.getByTestId("settings-plan-remove").click();
+    const dialog = page.getByRole("dialog", { name: "Togli la licenza" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Annulla" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(row).toContainText("12500 posti");
+    await expect(section.getByTestId("settings-plan-remove")).toBeVisible();
   });
 
   test("USERMENU-06c: un comando apre il menu utente con il fuoco sulla prima riga, e l'ingranaggio del campanello porta a Notifiche", async ({ page }) => {
@@ -257,47 +229,30 @@ test.describe("il menu utente è la casa di ogni impostazione", () => {
   });
 });
 
-test.describe("un modulo nel menu resta un modulo", () => {
-  /** The licence token field of the Plan level, opened with a click. */
-  async function openKeyField(page: Page) {
-    const level = await openUserMenuLevel(page, "plan");
-    const field = level.getByRole("textbox", { name: "Gettone di licenza" });
-    await expect(field).toBeVisible({ timeout: 15_000 });
-    await field.click();
-    return { level, field };
-  }
-
-  test("USERMENU-06g: chiesto di nuovo con il menu già aperto non lo rimonta: il testo a metà resta e il fuoco va sulla prima riga", async ({ page }) => {
+test.describe("il menu e un modulo a metà", () => {
+  test("USERMENU-06g: chiesto di nuovo col menu già aperto il fuoco torna sulla prima riga", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-06" });
     await goToApp(page);
-    const level = await openUserMenuLevel(page, "nodes");
-    const field = level.locator("#node-pair-url");
-    await field.click();
-    await page.keyboard.type("https://half");
-    await expect(field).toHaveValue("https://half");
+    await openProfileMenu(page);
+    await page.getByTestId("menu-version").focus();
     await requestUserMenu(page);
     await expect(page.getByTestId("account-identity")).toBeFocused();
-    await expect(level).toBeVisible();
-    await expect(field).toHaveValue("https://half");
+    await expect(page.getByTestId("profile-menu")).toHaveCount(1);
   });
 
-  test("USERMENU-06h: il corpo di un livello con un modulo è un dialogo col nome del livello, non un menu", async ({ page }) => {
+  test("USERMENU-06e: un gettone scritto a metà resta nel campo mentre il menu si apre e si richiude", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-06" });
     await goToApp(page);
-    const { level, field } = await openKeyField(page);
-    // A field inside role=menu is a field a screen reader announces as a menu
-    // item; a dialog admits it.
-    await expect(page.getByRole("dialog", { name: "Piano" })).toBeVisible();
-    await expect(field.locator('xpath=ancestor::*[@role="menu"]')).toHaveCount(0);
-    await expect(page.getByTestId("topics-menu-plan")).toHaveAttribute("aria-haspopup", "dialog");
-    // Keyboard unchanged: Tab stays inside the level, Escape closes only it.
-    for (let i = 0; i < 6; i++) {
-      await page.keyboard.press("Tab");
-      expect(await level.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-    }
+    const section = await openSettingsFromMenu(page, "people");
+    await section.getByTestId("settings-plan-paste").click();
+    const field = section.getByTestId("settings-plan-token");
+    await expect(field).toBeFocused();
+    await page.keyboard.type("sk-typed-half");
+    await requestUserMenu(page);
+    await expect(page.getByTestId("account-identity")).toBeFocused();
     await page.keyboard.press("Escape");
-    await expect(level).toHaveCount(0);
-    await expect(page.getByTestId("settings-section-agents")).toBeVisible();
+    await expect(page.getByTestId("profile-menu")).toHaveCount(0);
+    await expect(field).toHaveValue("sk-typed-half");
   });
 
   test("USERMENU-06i: dopo il comando il fuoco dato alla prima riga non viene ripreso da un cambio del menu", async ({ page }) => {
@@ -325,98 +280,23 @@ test.describe("un modulo nel menu resta un modulo", () => {
   });
 });
 
-test.describe("un livello aperto col passaggio del mouse, una volta usato, resta", () => {
-  /** Open a level the way a mouse does, by resting on its row: no click, so
-   *  nothing pinned it yet. */
-  async function hoverOpen(page: Page, row: string) {
-    await openSettingsFromMenu(page, "agents");
-    await page.getByTestId(`topics-menu-${row}`).hover();
-    const level = page.getByTestId(`topics-menu-${row}-menu`);
-    await expect(level).toBeVisible({ timeout: 10_000 });
-    return level;
-  }
-
-  /** Move the mouse to the middle of `target` in steps, then press there. */
-  async function pressAt(page: Page, target: ReturnType<Page["getByTestId"]>) {
-    const box = await target.boundingBox();
-    if (!box) throw new Error("target has no box");
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
-    await page.mouse.down();
-    await page.mouse.up();
-  }
-
-  test("USERMENU-06d: la conferma chiesta da un livello aperto al passaggio non lo chiude", async ({ page }) => {
-    test.info().annotations.push({ type: "spec", description: "USERMENU-06" });
-    const expiresAt = Date.now() + 12 * 86_400_000 + 3_600_000;
-    await page.route("**/api/license", async (route) => {
-      if (route.request().method() !== "GET") { await route.fallback(); return; }
-      await route.fulfill({ json: { plan: "team", seats: 5, remoteAccess: true, expiresAt, reason: "valid", installationId: "inst-e2e" } });
-    });
-    await page.clock.install();
-    await goToApp(page);
-    const level = await hoverOpen(page, "plan");
-    await pressAt(page, level.getByRole("button", { name: "Togli la licenza" }));
-    const dialog = page.getByRole("dialog", { name: "Togli la licenza" });
-    await expect(dialog).toBeVisible();
-    // The dialog lives outside the level: reaching its button leaves the level.
-    const cancel = dialog.getByRole("button", { name: "Annulla" });
-    const box = await cancel.boundingBox();
-    if (!box) throw new Error("Annulla has no box");
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
-    // Past the hover grace (150 ms) that used to take the level away: the
-    // page's own clock runs its timers, nothing here sleeps.
-    await page.clock.runFor(400);
-    await expect(level).toBeVisible();
-    await page.mouse.down();
-    await page.mouse.up();
-    await expect(dialog).toHaveCount(0);
-    await expect(level).toBeVisible();
-  });
-
-  test("USERMENU-06e: un gettone scritto in un livello aperto al passaggio resta quando il mouse se ne va", async ({ page }) => {
-    test.info().annotations.push({ type: "spec", description: "USERMENU-06" });
-    await page.clock.install();
-    await goToApp(page);
-    const level = await hoverOpen(page, "plan");
-    const field = level.getByRole("textbox", { name: "Gettone di licenza" });
-    await expect(field).toBeVisible({ timeout: 15_000 });
-    await pressAt(page, field);
-    await page.keyboard.type("sk-typed-half");
-    await expect(field).toHaveValue("sk-typed-half");
-    // The pointer drifts off the level; the focus stays in the field.
-    const viewport = page.viewportSize();
-    if (!viewport) throw new Error("no viewport");
-    await page.mouse.move(viewport.width - 20, viewport.height / 2, { steps: 8 });
-    // Past the hover grace (150 ms) that used to take the level away: the
-    // page's own clock runs its timers, nothing here sleeps.
-    await page.clock.runFor(400);
-    await expect(level).toBeVisible();
-    await expect(field).toHaveValue("sk-typed-half");
-  });
-});
-
-test.describe("sul telefono un modulo è un foglio", () => {
+test.describe("sul telefono", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("USERMENU-10b: a 390 Piano apre un foglio largo quanto lo schermo, con la riga già scritta", async ({ page }) => {
+  test("USERMENU-10b: a 390 il piano è scritto sulla pagina, e i suoi comandi sono da dito", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-10" });
     await goToApp(page);
-    const section = await openSettingsFromMenu(page, "agents");
-    await expect(section.getByTestId("topics-menu-plan")).toHaveText("Piano Gratuito", { timeout: 15_000 });
-    const sheet = await openUserMenuLevel(page, "plan");
-    await expect(sheet.getByTestId("topics-menu-plan-form")).toBeVisible();
-    const box = await sheet.evaluate((el) => {
-      const b = (el.closest("[data-popover]") ?? el).getBoundingClientRect();
-      return { left: Math.round(b.left), width: Math.round(b.width), bottom: Math.round(b.bottom), vw: window.innerWidth, vh: window.innerHeight };
-    });
-    expect(box.left).toBe(0);
-    expect(box.width).toBe(box.vw);
-    expect(box.bottom).toBeGreaterThanOrEqual(box.vh - 1);
-    // The header's close is a finger's target.
-    const close = sheet.getByTestId("topics-menu-plan-close");
-    expect(await close.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
-    await close.click();
-    await expect(sheet).toHaveCount(0);
-    await expect(section).toBeVisible();
+    const section = await openSettingsFromMenu(page, "people");
+    await expect(section.getByTestId("settings-plan-current")).toContainText("Piano gratuito", { timeout: 15_000 });
+    const paste = section.getByTestId("settings-plan-paste");
+    await paste.click();
+    const field = section.getByTestId("settings-plan-token");
+    await expect(field).toBeVisible();
+    for (const [name, at] of [["paste", paste], ["field", field], ["activate", section.getByTestId("settings-plan-activate")], ["back", page.getByTestId("settings-back")]] as const) {
+      expect(await at.evaluate((el) => el.getBoundingClientRect().height), name).toBeGreaterThanOrEqual(44);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.getByTestId("settings-back").click();
+    await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", "index");
   });
 });

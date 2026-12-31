@@ -1,11 +1,12 @@
 /**
- * THE USER MENU IS AS WIDE AS THE COLUMN, AND SHORT.
+ * THE USER MENU IS AS WIDE AS THE COLUMN, AND FOUR DOORS.
  *
  * Measured, because only a browser knows: the menu starts and ends where the
  * user card does, at every width of the column, and never goes under the width
- * of a list. Then its rows, one fact each, and the road from every row that
- * left it to the place that took it in: two presses from the open menu, and by
- * name from the page's search and from ⌘K.
+ * of a list. Then its rows, exactly four, one fact each, and each one the door of
+ * its page in one press, on the desktop and on the phone; and the road from every
+ * row that left it to the place that took it in: two presses at most, and by name
+ * from the page's search and from ⌘K.
  *
  * @covers MENU-01, USERMENU-01, USERMENU-09, SETPAGE-08
  */
@@ -49,12 +50,14 @@ async function expectAcross(card: Locator, menu: Locator): Promise<void> {
   }).toPass({ timeout: 5_000 });
 }
 
-/** The rows of the menu, by testid, in order: every button outside the account block. */
-const rowsOf = (menu: Locator) => menu.evaluate((panel) => [...panel.querySelectorAll("button")]
-  .filter((el) => el.getAttribute("data-testid") !== "account-identity" && !el.closest('[data-testid="account-signin"]'))
+/** Everything a person can press or type into in the menu, by testid, in order. */
+const rowsOf = (menu: Locator) => menu.evaluate((panel) => [...panel.querySelectorAll("button, a, input, select, textarea, [role=button], [role=menuitem]")]
   .map((el) => el.getAttribute("data-testid")));
 
-const ROWS = ["topics-menu-settings-row", "menu-system-status", "profile-menu-devices", "menu-version"];
+const ROWS = ["account-identity", "topics-menu-settings-row", "menu-system-status", "menu-version"];
+
+/** The page each row opens in one press. «Settings» goes back to where it was left. */
+const DOORS: ReadonlyArray<readonly [string, string]> = [["account-identity", "people"], ["menu-system-status", "system"], ["menu-version", "help"]];
 
 for (const scheme of ["light", "dark"] as const) {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 3440, height: 1440 }]) {
@@ -117,8 +120,8 @@ test("USERMENU-09c: on the phone the same rows, as wide as the sheet, each big e
   await (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu").click();
   const sheet = page.getByTestId("sidebar-topics-menu-panel");
   await expect(sheet.getByTestId("menu-version")).toBeVisible();
-  const rows = (await rowsOf(sheet)).filter((id) => id !== null && ROWS.includes(id));
-  expect(rows).toEqual(ROWS);
+  // The grabber of the sheet is its frame, not a row.
+  expect((await rowsOf(sheet)).filter((id) => id !== "sheet-grabber")).toEqual(ROWS);
   for (const id of ROWS) {
     const b = await sheet.getByTestId(id).boundingBox();
     expect(b!.width, id).toBe(390);
@@ -131,6 +134,44 @@ test("USERMENU-09c: on the phone the same rows, as wide as the sheet, each big e
   await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", "agents");
   await page.getByTestId("settings-back").click();
   await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", "index");
+});
+
+test("USERMENU-01e: exactly four rows, and each opens its page in one press", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await goToApp(page);
+  const pane = page.getByTestId("settings-pane");
+  for (const [row, section] of DOORS) {
+    const { menu } = await openMenu(page);
+    expect(await rowsOf(menu)).toEqual(ROWS);
+    // Nothing points at a level: no arrow, no announcement of one.
+    await expect(menu.locator("[aria-haspopup], [aria-expanded], .lucide-chevron-right")).toHaveCount(0);
+    await menu.getByTestId(row).click();
+    await expect(pane).toHaveAttribute("data-place", section);
+    await expect(page.getByTestId(`settings-section-${section}`)).toBeVisible({ timeout: 15_000 });
+    await expect(menu).toHaveCount(0);
+  }
+  const { menu } = await openMenu(page);
+  await menu.getByTestId("topics-menu-settings-row").click();
+  await expect(pane, "the page is where it was left").toHaveAttribute("data-place", "help");
+  await expect(menu).toHaveCount(0);
+});
+
+test("USERMENU-01f: on the phone too, and a row pressed again after going back to the index", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await goToApp(page);
+  const pane = page.getByTestId("settings-pane");
+  const sheet = page.getByTestId("sidebar-topics-menu-panel");
+  for (const [row, section] of [...DOORS, DOORS[2]!]) {
+    await openProfileMenu(page);
+    expect((await rowsOf(sheet)).filter((id) => id !== "sheet-grabber")).toEqual(ROWS);
+    await expect(sheet.locator("[aria-haspopup], [aria-expanded], .lucide-chevron-right")).toHaveCount(0);
+    await sheet.getByTestId(row).click();
+    await expect(pane).toHaveAttribute("data-place", section);
+    await expect(page.getByTestId(`settings-section-${section}`)).toBeVisible({ timeout: 15_000 });
+    await expect(sheet).toHaveCount(0);
+    await page.getByTestId("settings-back").click();
+    await expect(pane).toHaveAttribute("data-place", "index");
+  }
 });
 
 test("USERMENU-01c: a row says one fact at its end, or none", async ({ page }) => {
@@ -157,17 +198,21 @@ test("USERMENU-01c: a row says one fact at its end, or none", async ({ page }) =
   expect(clipped, "a name cut short by the fact beside it").toEqual([]);
 });
 
-/** Every row that left the menu: the two presses to its new place, its name for the search and for ⌘K, and what proves the arrival. */
-const MOVED: ReadonlyArray<{ was: string; press: [string, string]; search: [string, string]; palette: [string, string]; there: string }> = [
+/** Every row that left the menu: the presses to its new place, its name for the search and for ⌘K, and what proves the arrival. */
+const MOVED: ReadonlyArray<{ was: string; press: readonly string[]; search: [string, string]; palette: [string, string]; there: string }> = [
   { was: "accounts and quotas", press: ["topics-menu-settings-row", "settings-nav-agents"], search: ["account", "providers"], palette: ["Provider", "providers"], there: "settings-section-agents" },
   { was: "usage", press: ["topics-menu-settings-row", "settings-nav-agents"], search: ["consumi", "consumption"], palette: ["Consumi", "usage"], there: "settings-open-dashboard" },
-  { was: "friends", press: ["account-identity", "profile-friends-open"], search: ["amici", "friends"], palette: ["Amici", "friends"], there: "profile-friends-panel" },
-  { was: "organizations", press: ["account-identity", "profile-organizations-open"], search: ["organizzazioni", "organizations"], palette: ["Organizzazioni", "organizations"], there: "settings-page-organization" },
-  { was: "live terminals", press: ["menu-system-status", "live-terminals"], search: ["terminali", "liveTerminals"], palette: ["", ""], there: "live-terminals-list" },
+  { was: "friends", press: ["account-identity"], search: ["amici", "friends"], palette: ["Amici", "friends"], there: "settings-friend-p2" },
+  { was: "organizations", press: ["account-identity"], search: ["organizzazioni", "organizations"], palette: ["Organizzazioni", "organizations"], there: "settings-org-o1" },
+  { was: "live terminals", press: ["menu-system-status", "settings-system-jump-terminals"], search: ["terminali", "terminals"], palette: ["", ""], there: "settings-terminals" },
+  { was: "devices", press: ["topics-menu-settings-row", "settings-nav-devices"], search: ["dispositivi", "devices"], palette: ["Macchine", "home-machines"], there: "settings-this-device" },
+  { was: "agents and jobs", press: ["menu-system-status", "settings-system-jump-agentsJobs"], search: ["lavori", "agentsJobs"], palette: ["", ""], there: "agents-jobs-filter" },
+  { was: "signing in", press: ["account-identity"], search: ["accedi", "profileCard"], palette: ["", ""], there: "account-email" },
+  { was: "restart and news", press: ["menu-version"], search: ["riavvia", "restart"], palette: ["", ""], there: "settings-changelog-all" },
 ];
 
 for (const { was, press, search, palette, there } of MOVED) {
-  test(`USERMENU-01d: «${was}» is two presses from the open menu, and found by name`, async ({ page }) => {
+  test(`USERMENU-01d: «${was}» is two presses at most from the open menu, and found by name`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await stubIdentity(page, {
       orgs: [{ id: "o1", name: "Gruppo 1" }],
@@ -175,13 +220,11 @@ for (const { was, press, search, palette, there } of MOVED) {
       people: [{ id: "io", displayName: "Utente Locale", isMe: true }, { id: "p2", displayName: "Bruno Prova", isMe: false }],
       friends: [{ id: "p2", displayName: "Bruno Prova", lastSeenAt: Date.now() }],
     });
+    await page.route("**/api/auth/account", (r) => r.fulfill(json({ configured: true, linked: false })));
     await goToApp(page);
     await openMenu(page);
-    await page.getByTestId(press[0]).click();
-    await page.getByTestId(press[1]).first().click();
+    for (const step of press) await page.getByTestId(step).first().click();
     await expect(page.getByTestId(there).first()).toBeVisible({ timeout: 15_000 });
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
 
     // The shortcut opens the page the row names.
     await page.keyboard.press("ControlOrMeta+,");
@@ -209,5 +252,5 @@ test("USERMENU-09d: who asks to be your friend is said on your row, and the pres
   const { menu } = await openMenu(page);
   await expect(menu.getByTestId("account-requests")).toHaveText("1 da accettare");
   await menu.getByTestId("account-identity").click();
-  await expect(page.getByTestId("friend-accept-p3")).toBeVisible();
+  await expect(page.getByTestId("settings-friend-accept-p3")).toBeInViewport({ timeout: 15_000 });
 });

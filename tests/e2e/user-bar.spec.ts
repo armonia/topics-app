@@ -91,23 +91,18 @@ test.describe("the user bar", () => {
     await expect(card.locator("svg:visible")).toHaveCount(3);
   });
 
-  test("USERBAR-03: no «Sistema» row in the column; the menu's «Sistema» and the Settings entry count the problems, and the entry opens the page", async ({ page }) => {
+  test("USERBAR-03: no «Sistema» row in the column; the menu's «Sistema» counts the problems, and opens the page that lists them", async ({ page }) => {
     const card = await stage(page, PROBLEMS);
     await expect(page.getByTestId("sidebar-system")).toHaveCount(0);
 
     await pressUserCard(card);
     const menu = page.getByTestId("profile-menu");
     await expect(menu).toBeVisible({ timeout: 10_000 });
-    await expect(menu.getByTestId("menu-system-page")).toHaveCount(0);
     await expect(menu.getByTestId("menu-system-status")).toContainText("Sistema");
     await expect(menu.getByTestId("menu-system-problems")).toHaveText("2 da sistemare");
-    const settings = await openSettingsFromMenu(page, "agents");
-
-    const entry = settings.getByTestId("menu-system-page");
-    await expect(entry).toContainText("Sistema");
-    await expect(entry.getByTestId("menu-system-page-count")).toHaveText("2 da sistemare");
-    await entry.click();
-    await expect(page.getByTestId("system-pane")).toBeVisible({ timeout: 15_000 });
+    await menu.getByTestId("menu-system-status").click();
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByTestId("settings-section-system").getByTestId("settings-health-problem")).toHaveCount(2, { timeout: 15_000 });
   });
 
   test("USERBAR-06: the bell lists each problem once under «Other», counts none, and a click opens where it is fixed", async ({ page }) => {
@@ -152,7 +147,7 @@ test.describe("the user bar", () => {
           const label = row && Array.from(row.querySelectorAll("span")).find((n) => n.children.length === 0 && (n.textContent ?? "").trim().length > 2);
           return label ? Math.round(label.getBoundingClientRect().left) : null;
         };
-        const ids = ["topics-menu-settings-row", "menu-system-status", "profile-menu-devices", "menu-version"];
+        const ids = ["topics-menu-settings-row", "menu-system-status", "menu-version"];
         return {
           panel: panel.getBoundingClientRect().bottom,
           status: box("menu-system-status")!.height,
@@ -244,7 +239,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.screenshot({ path: join(SHOTS_DIR!, `foot-375-${scheme}.png`) });
       const tools = await openPhoneHomeTools(page);
       await tools.getByTestId("sidebar-topics-menu").click();
-      await expect(page.getByTestId("sidebar-system-menu")).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId("user-menu-rows")).toBeVisible({ timeout: 10_000 });
       await settled(page);
       await page.screenshot({ path: join(SHOTS_DIR!, `menu-375-${scheme}.png`) });
     });

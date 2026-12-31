@@ -112,11 +112,11 @@ test.describe("Impostazioni · lingua e organizzazioni", () => {
     // in two hosts. There is no panel any more.
     await expect(page.getByTestId("settings-panel")).toHaveCount(0);
 
-    // THE DOOR HAS ITS NAME ON IT: the menu's account row opens the profile,
-    // and «Organizations» there opens the organisation page in the same tab.
+    // THE DOOR HAS ITS NAME ON IT: your row opens «Profile and plan», and
+    // «Gestisci» beside a group opens the organisation page in the Profile tab.
     await openProfileMenu(page);
     await page.getByTestId("account-identity").click();
-    await page.getByTestId("profile-organizations-open").click();
+    await page.locator('[data-testid^="settings-org-manage-"]').first().click();
 
     // And behind it they really are, called by name: a door that opens an
     // empty page would move the problem instead of closing it.

@@ -2,9 +2,6 @@ import type { Dict } from './i18n-types';
 
 const SYSTEM_HEALTH_IT: Dict = {
   'systemHealth.unavailable': 'Stato dei sottosistemi non disponibile.',
-  'systemHealth.section': 'Sottosistemi',
-  'systemHealth.openTabs': 'Tab aperti',
-  'systemHealth.unpricedModels': 'Modelli senza quota',
   'systemHealth.name.server': 'Server',
   'systemHealth.name.rust-front': 'Server Rust davanti',
   'systemHealth.name.pty-bridge': 'Bridge PTY',

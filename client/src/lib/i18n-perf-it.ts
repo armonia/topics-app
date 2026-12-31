@@ -55,15 +55,11 @@ const PERF_IT: Dict = {
   'perf.serverTitleHeap': ' · heap del server {mb} MB',
   'perf.serverTitleSingle': 'RSS del processo server Bun',
   'perf.serverTitleHeapShort': ' · heap {mb} MB',
-  'perf.q1': 'Va veloce?',
-  'perf.q2': 'Quanto costa?',
   'perf.refreshRate': 'Fluidità',
   'perf.refreshRate.hint': "Automatica: massima con l'alimentatore, 60 a batteria. Scendere a 60 vale dalla prossima apertura di Topics. Con Riduci movimento resta 60.",
   'perf.refreshRate.auto': 'Automatica',
   'perf.refreshRate.sixty': '60',
   'perf.refreshRate.max': 'Massima',
-  'perf.fpsAvg': 'fps · media {n}',
-  'perf.interaction.heading': 'Interazioni',
   'perf.interaction.worst': 'la peggiore {ms} ms su {target}',
   'perf.interaction.none': 'nessuna sopra {ms} ms',
   'perf.interaction.unsupported': 'non misurate da questo motore',
@@ -82,7 +78,6 @@ const PERF_IT: Dict = {
   'perf.inventory.insideBridge': '(dentro il ponte)',
   'perf.inventory.insideApp': "(dentro «L'app»)",
   'perf.inventory.outsideTotal': '(fuori dal totale)',
-  'perf.sampling': 'campionamento…',
   'perf.partialReading': 'lettura parziale',
   'perf.inventory.unmeasured': 'non misurato',
   // The percentage in the preview is the TOTAL (app + agents and services), 0-100
@@ -95,12 +90,9 @@ const PERF_IT: Dict = {
   'perf.tileAgents': 'Agenti e servizi ({n})',
   'perf.residentInline': 'Di cui in RAM adesso: {mb} MB (il resto e\' compresso o in swap).',
   'perf.compressedInline': 'Compressi o in swap: {n} MB.',
-  'perf.cpuInline': 'CPU dell\'app: {pct}% della macchina.',
-  'perf.cpuServerInline': 'CPU di agenti e servizi: {pct}% della macchina.',
   'perf.memShellTitle': 'Memoria del processo shell di Topics (RSS). NON include i processi WKWebView (contenuto browser dei pannelli).',
   'perf.memFootprintTitle': 'Memoria di tutti i {n} processi della finestra, la stessa cifra di «Memoria» in Monitoraggio Attività.',
   'perf.memRssTitle': 'Memoria residente (RSS) dei processi della shell. Activity Monitor mostra un valore più alto (footprint).',
-  'perf.shellRssTitle': 'RSS del processo shell di Topics · i processi WKWebView dei pannelli non sono inclusi (macOS li scorpora)',
   'perf.verdict.noAccel': 'Accelerazione hardware OFF. È la causa principale dei pochi FPS.',
   'perf.verdict.compressed': '{gb} GB compressi o in swap. Chiudi qualche pannello browser.',
   // This is not an alarm, it is the opposite. It says the big number is
@@ -108,8 +100,6 @@ const PERF_IT: Dict = {
   // RAM genuinely occupied is the smaller figure.
   'perf.verdict.mostlySwapped': 'Il {pct}% e\' gia\' compresso o in swap: in RAM adesso {mb} MB.',
   'perf.verdict.loaded': 'Processo Topics sotto carico',
-  'perf.keptSites.title': 'Siti sempre attivi',
-  'perf.keptSites.forget': 'Togli',
 };
 
 export default PERF_IT;

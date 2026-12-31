@@ -25,7 +25,6 @@ interface InsideLevelProps {
   focusFirst: boolean;
   /** Give the level the focus on open, so the arrows work. Not on a touch sheet. */
   quietFocus: boolean;
-  showBack: boolean;
   className: string;
   ariaLabel: string;
   testId?: string;
@@ -34,7 +33,7 @@ interface InsideLevelProps {
 }
 
 export function InsideLevel({
-  title, role, width, triggerRef, hostRefs, focusFirst, quietFocus, showBack, className, ariaLabel, testId, onClose, children,
+  title, role, width, triggerRef, hostRefs, focusFirst, quietFocus, className, ariaLabel, testId, onClose, children,
 }: InsideLevelProps) {
   const levelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -62,7 +61,7 @@ export function InsideLevel({
         onKeyDown={onKeyDown}
         className="outline-none"
       >
-        {showBack && <LevelBack title={title} onBack={onClose} />}
+        <LevelBack title={title} onBack={onClose} />
         <div ref={bodyRef} className={className}>
           <LevelInsideContext.Provider value={true}>{children}</LevelInsideContext.Provider>
         </div>

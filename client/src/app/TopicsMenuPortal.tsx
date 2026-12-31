@@ -1,7 +1,5 @@
-import { Suspense, type Dispatch, type SetStateAction } from 'react';
+import { Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import { ConfirmInsidePopoverContext } from '../hooks/confirmInsidePopover';
-import type { useMenuPreferences } from '../hooks/useUserMenuHost';
 import { SheetGrabber } from '../components/Shared/SheetGrabber';
 import { MobileUserMenu } from '../components/Sidebar/mobileUserMenuLazy';
 import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_MARGIN, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM, menuWidthCss } from '../lib/popoverStyles';
@@ -11,17 +9,13 @@ import type { TopicsMenuState } from './useTopicsMenu';
 interface TopicsMenuPortalProps {
   isMobile: boolean;
   topicsMenu: TopicsMenuState;
-  menuPreferences: ReturnType<typeof useMenuPreferences>;
-  setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
 }
 
 /** The «Topics» title menu, portaled to the body to escape the sidebar's overflow. */
-export function TopicsMenuPortal({
-  isMobile, topicsMenu, menuPreferences, setShowChangelogFromMenu,
-}: TopicsMenuPortalProps) {
+export function TopicsMenuPortal({ isMobile, topicsMenu }: TopicsMenuPortalProps) {
   const {
     showTopicsMenu, setShowTopicsMenu,
-    topicsDropdownRef, topicsScrimRef, topicsMenuPos, topicsMenuRequest,
+    topicsDropdownRef, topicsScrimRef, topicsMenuPos,
   } = topicsMenu;
   return (
     <>
@@ -73,22 +67,12 @@ export function TopicsMenuPortal({
           }
         >
           {isMobile && <SheetGrabber />}
-          {/* A question asked in here (a form's «remove?», «sign out?») is part
-              of the menu: the dialog leaves it open (`useConfirm`). */}
-          <ConfirmInsidePopoverContext.Provider value={true}>
           <LevelFrame width="list">
           {/* The same body as the desktop card's menu (USERMENU-09). */}
           <Suspense fallback={null}>
-            <MobileUserMenu
-              key={topicsMenuRequest.n}
-              preferences={menuPreferences}
-              openLevel={topicsMenuRequest.level}
-              onClose={() => setShowTopicsMenu(false)}
-              onOpenChangelog={setShowChangelogFromMenu}
-            />
+            <MobileUserMenu onClose={() => setShowTopicsMenu(false)} />
           </Suspense>
           </LevelFrame>
-          </ConfirmInsidePopoverContext.Provider>
         </div>
         </>,
         document.body

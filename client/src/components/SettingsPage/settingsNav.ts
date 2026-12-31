@@ -24,7 +24,7 @@ const of = (section: SettingsSection, ids: readonly string[]): SettingEntry[] =>
 
 export const SETTINGS: readonly SettingEntry[] = [
   ...of('appearance', ['theme', 'fontSize', 'density', 'chatWidth', 'language', 'openAtLogin', 'timeZone', 'floatingSplits']),
-  ...of('sidebar', ['tabs', 'order', 'boardRow', 'archived', 'liveTerminals', 'closeArchives', 'pinnedClosable']),
+  ...of('sidebar', ['tabs', 'order', 'boardRow', 'archived', 'closeArchives', 'pinnedClosable']),
   ...of('notifications', ['notices', 'noticeTypes', 'dockCount', 'finishedSeen']),
   ...of('agents', [
     'providers', 'defaultProvider', 'defaultModel', 'effort', 'fast', 'subagentModel',
@@ -80,7 +80,11 @@ export function openSettings(): void {
 
 /** Opens the page on one section, or on one setting, from anywhere in the app. */
 export function openSettingsPlace(section: SettingsSection, setting?: string | null): void {
-  window.location.hash = settingsHash(section, setting);
+  const hash = settingsHash(section, setting);
+  // The phone's index leaves the address of the page it came from: the same
+  // address again fires no `hashchange`, and the press would do nothing.
+  if (window.location.hash === hash) window.dispatchEvent(new Event('hashchange'));
+  else window.location.hash = hash;
   window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'settings' } }));
 }
 

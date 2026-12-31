@@ -1762,13 +1762,6 @@ export interface AppSettings {
    */
   showBoardRow: boolean;
   /**
-   * The live-terminals branch in the «+» and «Topics» menus (`LiveTerminalsLevel`): every
-   * terminal running on the Mac, Topics or not, to read and to write into.
-   * On by default: the door for remotely driving hand-opened sessions.
-   * Costs nothing while closed, polls only while open.
-   */
-  showLiveTerminals: boolean;
-  /**
    * Where the open tabs are listed on a desktop: in the sidebar column
    * (`side`) or in the strip across the top of the window (`top`). Never both:
    * `lib/tabsPlacement.ts` decides, and with the column closed the strip comes

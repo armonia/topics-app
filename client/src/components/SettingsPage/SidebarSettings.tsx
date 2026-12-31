@@ -14,7 +14,7 @@ import { useSettingsPageState } from './settingsPageContext';
 import { usePreviewRows, usePreviewWords, useThemeOnScreen } from './usePreview';
 import { PREVIEW_CLOSE } from '../../ui/settings/previewLook';
 
-type Flag = 'showBoardRow' | 'showLiveTerminals' | 'closeArchives' | 'pinnedClosable';
+type Flag = 'showBoardRow' | 'closeArchives' | 'pinnedClosable';
 
 export function SidebarSettings() {
   const tr = useT();
@@ -70,7 +70,6 @@ export function SidebarSettings() {
             checked={column.showArchived} onChange={column.onToggleArchived}
             changed={<Changed value={column.showArchived} initial={false} say={onOff(false)} onReset={column.onToggleArchived} />}
           />
-          {flag('showLiveTerminals', 'liveTerminals', tr('settingsPage.liveTerminals.hint'))}
         </SettingGroup>
         <SettingGroup title={tr('settingsPage.closing')}>
           {flag('closeArchives', 'closeArchives', tr(`settingsPage.closeArchives.${settings.closeArchives ? 'on' : 'off'}`))}

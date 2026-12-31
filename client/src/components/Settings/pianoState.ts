@@ -21,7 +21,7 @@
 export type { MotivoLicenza } from '../../../../shared/licenza-motivi';
 import type { MotivoLicenza } from '../../../../shared/licenza-motivi';
 
-export interface StatoPiano {
+export interface PlanState {
   plan: 'free' | 'team';
   seats: number;
   remoteAccess: boolean;
@@ -31,7 +31,7 @@ export interface StatoPiano {
   installationId: string;
 }
 
-export interface StatoPagamento {
+export interface PaymentState {
   /** Si può aprire un checkout: serve la chiave E il listino. */
   configured: boolean;
   webhookConfigured: boolean;
@@ -82,7 +82,7 @@ export function chiaveMotivo(r: MotivoLicenza): string {
  * `not_configured` è peggio di nessun bottone, perché il rifiuto arriva dopo
  * il clic e sembra un guasto.
  */
-export function siPuoComprare(p: StatoPagamento | null): boolean {
+export function siPuoComprare(p: PaymentState | null): boolean {
   return !!p?.configured && !!p.installationId;
 }
 

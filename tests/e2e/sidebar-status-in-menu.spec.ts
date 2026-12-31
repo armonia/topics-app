@@ -37,8 +37,8 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     await expect(card).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('[data-testid="metrics-total"]')).toHaveCount(1);
     await expect(card.getByTestId("metrics-total")).toBeVisible();
-    await expect(page.locator("[data-version-anchor]")).toHaveCount(0);
-    await expect(page.getByTestId("sidebar-system-menu")).toHaveCount(0);
+    await expect(page.getByTestId("menu-version-tail")).toHaveCount(0);
+    await expect(page.getByTestId("user-menu-rows")).toHaveCount(0);
 
     // 2) THE TITLE IS A WORD. No button, no chevron, no dot: the trigger and
     //    its panel exist only on the phone, and a desktop that still had them
@@ -83,8 +83,8 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     // had to look like the dropdowns above them, one fact per row.
     const menu = page.getByTestId("profile-menu");
     await expect(menu).toBeVisible({ timeout: 10_000 });
-    await expect(menu.getByTestId("sidebar-system-menu")).toBeVisible();
-    await expect(menu.locator("[data-version-anchor]")).toBeVisible();
+    await expect(menu.getByTestId("user-menu-rows")).toBeVisible();
+    await expect(menu.getByTestId("menu-version-tail")).toBeVisible();
     // The card did NOT move into its own menu: it is the door, and a door
     // inside the room it opens is the shape that closes on itself. Both where
     // it is NOT and where it IS are asserted: without the second check this
@@ -93,10 +93,12 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     await expect(card).toBeVisible();
     // And it is the only popover on screen: one door, one panel.
     await expect(page.locator('[role="dialog"]')).toHaveCount(1);
-    // The memory reads without expanding the panel (PERFPANEL-01): on the
-    // Performance row, inside the System level.
+    // The memory reads without opening anything (PERFPANEL-01), on the card; the
+    // row leads to the page that says what holds it, and the menu is gone.
+    await expect(card.getByTestId("figure-memory")).toBeVisible({ timeout: 15_000 });
     await menu.getByTestId("menu-system-status").click();
-    await expect(page.locator('[data-testid="menu-system-performance"] [data-testid="metrics-total"]')).toBeVisible();
+    await expect(page.getByTestId("settings-section-system")).toBeVisible({ timeout: 15_000 });
+    await expect(menu).toHaveCount(0);
   });
 
   test("la card non ha spie, e non cambia misura al click", async ({ page }) => {
@@ -131,13 +133,13 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     //    card spans the column and keeps its size either way.
     const before = (await card.boundingBox())!;
     await pressUserCard(card);
-    await expect(page.getByTestId("sidebar-system-menu")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("user-menu-rows")).toBeVisible({ timeout: 10_000 });
     const after = (await card.boundingBox())!;
     expect(Math.round(after.width), `width ${before.width} -> ${after.width}`).toBe(Math.round(before.width));
     expect(Math.round(after.height), `height ${before.height} -> ${after.height}`).toBe(Math.round(before.height));
   });
 
-  test("i pannelli dello stato restano a schermo, e la colonna non tocca il bordo", async ({ page }) => {
+  test("il menu resta a schermo, e la colonna non tocca il bordo", async ({ page }) => {
     await goToApp(page);
 
     const rect = (sel: string) => page.evaluate((q) => {
@@ -163,9 +165,8 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     expect(breathing, `the card ends at ${card.bottom} in a column ending at ${column.bottom}`)
       .toBeGreaterThanOrEqual(4);
 
-    // 2) THE PANELS STAY ON SCREEN. The menu hangs off a card at the very
-    //    foot of the window, so it has to flip ABOVE its anchor; the version
-    //    popover opens from a row inside that menu. Neither may leave the
+    // 2) THE MENU STAYS ON SCREEN. It hangs off a card at the very foot of
+    //    the window, so it has to flip ABOVE its anchor and never leave the
     //    viewport: a panel against the ceiling or past the floor is the
     //    defect measured on 31/08 (a 226px panel landing at y=2).
     await pressUserCard(page.getByTestId("identity-me-profile"));
@@ -180,21 +181,6 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     expect(menu.top).toBeGreaterThanOrEqual(0);
     expect(menu.left).toBeGreaterThanOrEqual(0);
     expect(menu.right).toBeLessThanOrEqual(menu.vw);
-    // THE VERSION OPENS BESIDE THE ROW, not on top of the menu. It used to be
-    // a popover of its own anchored to the chip, which landed OVER the panel
-    // it was opened from; it is a level now (STATUSLINE-05), so what has to
-    // stay on screen is the level, and it starts at or past the right edge of
-    // the menu that owns it.
-    await page.getByTestId("menu-version").click();
-    const level = (await rect('[data-testid="menu-version-menu"]'))!;
-    expect(level.left, `the level starts at ${level.left}, the menu ends at ${menu.right}`)
-      .toBeGreaterThanOrEqual(menu.right);
-    expect(level.top).toBeGreaterThanOrEqual(0);
-    expect(level.bottom).toBeLessThanOrEqual(level.vh);
-    expect(level.right).toBeLessThanOrEqual(level.vw);
-    // And the menu did not grow to make room for it.
-    const after = (await rect('[data-testid="profile-menu"]'))!;
-    expect(after.bottom - after.top, "the host panel keeps its height").toBe(menu.bottom - menu.top);
   });
 
   test("SIDEBAR-STATUS-01d: il fondo della colonna respira quanto i lati", async ({ page }) => {
@@ -225,7 +211,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     expect(Math.abs(gaps.bottom - gaps.right), `bottom ${gaps.bottom} vs right ${gaps.right}`).toBeLessThanOrEqual(1);
   });
 
-  test("SIDEBAR-STATUS-01e: le stats sono righe, una per fatto, e si vede che si aprono", async ({ page }) => {
+  test("SIDEBAR-STATUS-01e: lo stato sono righe, una per fatto, larghe come le altre", async ({ page }) => {
     // ONE FACT PER ROW, and it has to LOOK like the rows above it. The desktop
     // used to pack memory, CPU, version and a restart button into one 28px
     // strip; the commands, higher up in the same menu, were
@@ -234,7 +220,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     // is what "one per row" means when you look at it.
     await goToApp(page);
     await pressUserCard(page.getByTestId("identity-me-profile"));
-    await expect(page.getByTestId("sidebar-system-menu")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("user-menu-rows")).toBeVisible({ timeout: 10_000 });
 
     const rows = await page.evaluate(() => {
       const ids = ["menu-system-status", "menu-version"];

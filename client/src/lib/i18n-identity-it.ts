@@ -94,7 +94,6 @@ const IDENTITY_IT: Dict = {
   // Free is not a lack: the paid line is ORG-08, i.e. everything local and
   // everything on your own network is free, forever and without an account. So
   // these sentences say what you have, not what you are missing.
-  'plan.blurb': 'Sulla tua macchina e dalla tua rete di casa funziona tutto, per sempre e senza account. Si paga l’essere raggiunti da un’ALTRA rete, e i posti per chi lavora con te.',
   'plan.current.free': 'Piano gratuito · 1 posto',
   'plan.current.team': 'Piano team · {posti} posti',
   'plan.remote.on': 'Questa installazione può essere raggiunta da fuori dalla tua rete.',
@@ -103,15 +102,12 @@ const IDENTITY_IT: Dict = {
   'plan.expiredSince': 'La licenza è scaduta da {giorni} giorni. Tutto il locale continua a funzionare.',
   'plan.seatsLabel': 'Posti',
   'plan.subscribe': 'Abbonati',
-  'plan.tokenHint': 'Hai ricevuto una licenza? Incollala qui.',
   'plan.tokenLabel': 'Gettone di licenza',
   'plan.tokenPlaceholder': 'Incolla il gettone',
-  'plan.install': 'Installa',
   'plan.installationId': 'Installazione',
   'plan.copyId': 'Copia l’identificativo',
   'plan.remove': 'Togli la licenza',
   'plan.removeConfirm': 'Togliere la licenza da questa macchina? Serve a spostarla su un’altra. Si torna al piano gratuito: il lavoro locale non cambia, si perde la raggiungibilità da fuori rete.',
-  'plan.footnote': 'La licenza si controlla qui, senza chiamare nessuno: funziona anche senza rete. Toglierla è il modo di spostarla su un’altra macchina.',
   // The seven reasons stay SEVEN up to here. `valid` and `no_token` are never shown
   // (the two normal cases) but the key exists: `chiaveMotivo` builds it for all of
   // them, and a missing one would print the bare key in the middle of the page.
@@ -177,14 +173,11 @@ const IDENTITY_IT: Dict = {
   // The authorised DEVICES. Moved to the dictionary together with the account and
   // group area: before, it was written inline in Italian only, next to English
   // panels, and both showed in the same window.
-  'devices.hubSpend': '{eur} € su {cap} € questo mese', 'devices.nodeSlots': '{n} posti',
+  'devices.nodeSlots': '{n} posti',
   'devices.hubActionFailed': 'Non riuscito: {why}',
-  'devices.nodeOnline': 'in linea',
   'devices.nodeSeen': 'ultimo battito {when}',
-  'devices.youAreHere': 'stai qui',
   'devices.ofPerson': 'di {nome}',
   'devices.loadFailed': 'Non riesco a leggere l’elenco dei dispositivi.',
-  'devices.retry': 'Riprova',
   'devices.connectedNow': 'connesso adesso',
   'devices.seen': 'visto {quando}',
   'devices.fromIp': 'da {ip}',
@@ -202,7 +195,6 @@ const IDENTITY_IT: Dict = {
   'devices.you': '(tu)',
   'devices.cancelLabel': 'Annulla',
   'devices.revokeName': 'Revoca {nome}',
-  'devices.revokeTitle': 'Revoca l’accesso a questo dispositivo',
 };
 
 export default IDENTITY_IT;

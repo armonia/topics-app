@@ -1,7 +1,8 @@
 /** Which version runs, the one gesture about updates, and the facts of the build. */
 import '../../../lib/i18n-settings-words';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useAppVersion } from '../../../hooks/useAppVersion';
+import { useOnScreen } from '../../../hooks/useOnScreen';
 import { useServiceWorkerUpdate } from '../../../hooks/useServiceWorkerUpdate';
 import { useSystemStatus } from '../../../hooks/useSystemStatus';
 import { useLocale, useT } from '../../../hooks/useT';
@@ -15,6 +16,7 @@ import { PreferenceRow } from '../../Sidebar/PreferenceRow';
 import { updateOffer, type UpdateOffer } from '../../Sidebar/updateOffer';
 import { buildAge, platformLabel } from '../../Sidebar/versionFacts';
 import { useNow } from '../useNow';
+import { ShellFact } from './ShellFact';
 
 export function VersionBlock() {
   const tr = useT();
@@ -22,7 +24,7 @@ export function VersionBlock() {
   const now = useNow();
   const { status: system } = useSystemStatus(true, 60000);
   const devReload = system?.server?.devReload;
-  const { version, shellVersion, drift, devInstall, buildIso, buildSha } = useAppVersion(devReload);
+  const { version, shellVersion, drift, devInstall, hmrAge, buildIso, buildSha } = useAppVersion(devReload);
   const updater = useUpdater();
   const { updateAvailable } = useServiceWorkerUpdate();
   const sidecars = useSidecarIntegrity();
@@ -45,7 +47,20 @@ export function VersionBlock() {
     <p data-testid={testId} className={`px-3.5 py-2.5 text-compact ${WARNING_TEXT}`}><span className="font-semibold">{title}</span> {body}</p>
   );
 
+  // While this block is in sight it IS the update's surface: `UpdaterToast`
+  // steps aside instead of asking the same thing beside it. In sight and not
+  // mounted: a page kept alive behind another tab must not silence the notice.
+  const area = useRef<HTMLDivElement>(null);
+  const seen = useOnScreen(area, false);
+  useEffect(() => {
+    if (!seen) return;
+    const say = (open: boolean) => window.dispatchEvent(new CustomEvent('topics:version-popover', { detail: { open } }));
+    say(true);
+    return () => say(false);
+  }, [seen]);
+
   return (
+    <div ref={area}>
     <SettingGroup title={tr('settingsPage.item.version')}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4">
         <span aria-hidden="true" className="flex h-14 w-14 flex-none items-center justify-center rounded-xl bg-primary text-title font-bold text-on-primary">T</span>
@@ -67,12 +82,13 @@ export function VersionBlock() {
       {drift && warning('settings-version-drift', tr('version.drift'), tr('version.driftDetail', { bundle: drift.bundle, repo: drift.repo }))}
       {shouldWarnAboutSidecars(sidecars) && warning('settings-version-incomplete', tr('version.incompleteInstall'), tr('version.incompleteInstallDetail', { names: (sidecars?.bad ?? []).join(', ') }))}
       {devInstall && (
-        <PreferenceRow label={tr('settingsHelp.devInstall')} hint={tr('settingsHelp.devInstallHint')} testId="settings-version-dev">{null}</PreferenceRow>
+        <PreferenceRow label={tr('settingsHelp.devInstall')} hint={`${tr('settingsHelp.devInstallHint')}.${hmrAge ? tr('statusBar.lastCodeUpdateAgo', { t: hmrAge }) : ''}`} testId="settings-version-dev">{null}</PreferenceRow>
       )}
       {fact(tr('version.builtAt'), age ? `${builtOn} (${age})` : builtOn, 'settings-version-built')}
       {buildSha && fact(tr('settingsHelp.build'), buildSha, 'settings-version-build', true)}
       {fact(tr('version.platform'), `${platformLabel()}${isDesktop ? ' · desktop' : ''}`, 'settings-version-platform')}
-      {isDesktop && shellVersion && shellVersion !== version && fact(tr('version.nativeApp'), `v${shellVersion}`, 'settings-version-shell')}
+      <ShellFact version={version} shellVersion={shellVersion} desktop={isDesktop} />
     </SettingGroup>
+    </div>
   );
 }

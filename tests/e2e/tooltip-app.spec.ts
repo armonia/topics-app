@@ -15,26 +15,18 @@
  */
 import { test, expect } from '@playwright/test';
 import { hermetic } from './fixtures/hermetic';
-import { openSystemLevel } from './helpers/open-perf-panel';
 import { goToApp } from './helpers';
 
 hermetic(test);
 
-/** An element that carries a `title` and is surely on screen once the System
- *  level is open: the memory on the Performance row. Scoped to the row on
- *  purpose, because the user card at the foot of the column carries a
- *  `metrics-total` of its own (STATUSLINE-04) and that one has no tooltip. */
-const CON_TITLE = '[data-testid="menu-system-performance"] [data-testid="metrics-total"]';
+/** An element that carries a `title`, is always on screen and is drawn again
+ *  as its figure moves: the memory on the user card (STATUSLINE-04). */
+const CON_TITLE = '[data-testid="identity-me-profile"] [data-testid="figure-memory"]';
 
 test.describe('il tooltip e\' quello dell\'app, non quello del sistema', () => {
   test('passando il mouse compare il nostro, e il nativo viene disinnescato', async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "TOOLTIP-01" });
     await page.goto('/');
-    // The number lives behind the one door of the chrome since the status
-    // bar moved there (SIDEBAR-STATUS-01), and the tooltip this test watches
-    // is its own: the menu has to be open before anything can hover it.
-    await openSystemLevel(page);
-
     const el = page.locator(CON_TITLE).first();
     await expect(el).toBeVisible({ timeout: 20_000 });
     // Prima: l'attributo c'e' (e senza delegato sarebbe il sistema a mostrarlo).
@@ -137,11 +129,6 @@ test.describe('il tooltip e\' quello dell\'app, non quello del sistema', () => {
 
   test('uscendo, il `title` TORNA: i lettori di schermo non perdono il testo', async ({ page }) => {
     await page.goto('/');
-    // The number lives behind the one door of the chrome since the status
-    // bar moved there (SIDEBAR-STATUS-01), and the tooltip this test watches
-    // is its own: the menu has to be open before anything can hover it.
-    await openSystemLevel(page);
-
     const el = page.locator(CON_TITLE).first();
     await expect(el).toBeVisible({ timeout: 20_000 });
     await expect.poll(async () => (await el.getAttribute('title')) ?? '', { timeout: 15_000 }).not.toBe('');
@@ -166,10 +153,6 @@ test.describe('il tooltip e\' quello dell\'app, non quello del sistema', () => {
     // Chi preme un bottone ha finito di leggere. Un tooltip che sopravvive al
     // click resta sopra la cosa che compare dopo.
     await page.goto('/');
-    // The number lives behind the one door of the chrome since the status
-    // bar moved there (SIDEBAR-STATUS-01), and the tooltip this test watches
-    // is its own: the menu has to be open before anything can hover it.
-    await openSystemLevel(page);
     const el = page.locator(CON_TITLE).first();
     await expect(el).toBeVisible({ timeout: 20_000 });
     await el.hover();
@@ -191,13 +174,18 @@ test.describe('il tooltip e\' quello dell\'app, non quello del sistema', () => {
      * La domanda stabile e' un'altra, ed e' quella che conta: quante righe
      * arrivano, e sono prosa o una chiave i18n non risolta? */
     await page.goto('/');
-    // The number lives behind the one door of the chrome since the status
-    // bar moved there (SIDEBAR-STATUS-01), and the tooltip this test watches
-    // is its own: the menu has to be open before anything can hover it.
-    await openSystemLevel(page);
-    const el = page.locator(CON_TITLE).first();
-    await expect(el).toBeVisible({ timeout: 20_000 });
-    await expect.poll(async () => (await el.getAttribute('title')) ?? '', { timeout: 15_000 }).not.toBe('');
+    await expect(page.locator(CON_TITLE).first()).toBeVisible({ timeout: 20_000 });
+    // A sentence of four lines, as a process or a machine writes it, on an
+    // element of the page: the delegate listens to the document, not to a list.
+    await page.evaluate(() => {
+      const at = document.createElement('button');
+      at.dataset.testid = 'long-title';
+      at.textContent = 'x';
+      at.title = 'prima riga\nseconda riga\nterza riga\nquarta riga';
+      at.style.cssText = 'position:fixed;top:40%;left:50%;z-index:9999;width:40px;height:40px';
+      document.body.append(at);
+    });
+    const el = page.getByTestId('long-title');
 
     const tip = page.locator('[data-testid="app-tooltip"]');
     /* Repeated hover, BUT WITH THE PAUSE.
@@ -231,10 +219,10 @@ test.describe('il tooltip e\' quello dell\'app, non quello del sistema', () => {
     const righe = (await tip.innerText()).split('\n').map(r => r.trim()).filter(Boolean);
 
     // Piu' di due righe: il nativo non ci arriverebbe.
-    expect(righe.length, `il tooltip ha ${righe.length} righe: non e' multiriga`).toBeGreaterThan(2);
+    expect(righe, "il tooltip non e' multiriga").toEqual(['prima riga', 'seconda riga', 'terza riga', 'quarta riga']);
     // Ed e' PROSA, non una chiave i18n rimasta grezza — il difetto che una
     // traduzione mancante produce, invisibile a un test di funzione.
-    expect(righe.join(' ')).not.toMatch(/\b(statusBar|perf|board)\.[a-zA-Z.]+/);
+    expect(await page.locator(CON_TITLE).first().getAttribute('title')).not.toMatch(/\b(statusBar|perf|board|userBar)\.[a-zA-Z.]+/);
   });
 
   /**

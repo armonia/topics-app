@@ -37,7 +37,7 @@ const BUILD_RS = read("desktop-tauri/src-tauri/build.rs");
 const INTEGRITY_RS = read("desktop-tauri/src-tauri/src/sidecar_integrity.rs");
 const LIB_RS = readTauriShellSource();
 const CLIENT = read("client/src/lib/sidecarIntegrity.ts");
-const POPOVER = read("client/src/components/Sidebar/VersionPanel.tsx");
+const POPOVER = read("client/src/components/SettingsPage/help/VersionBlock.tsx");
 const IT = read("client/src/lib/i18n-settings-it.ts");
 const EN = read("client/src/lib/i18n-settings-en.ts");
 
@@ -106,7 +106,7 @@ describe("il guscio verifica le impronte, non solo il numero di versione", () =>
 describe("un aggiornamento a meta' si vede dove si legge la versione", () => {
   it("il popover mostra l'avviso quando il verdetto e' negativo", () => {
     expect(POPOVER).toContain("shouldWarnAboutSidecars");
-    expect(POPOVER).toContain("version-incomplete-install");
+    expect(POPOVER).toContain("settings-version-incomplete");
   });
 
   it("il messaggio esiste in entrambe le lingue e nomina i componenti", () => {

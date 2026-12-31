@@ -103,7 +103,7 @@ test.describe("INP — the interactions a person repeats all day", () => {
       for (let i = 0; i < MENU_OPENINGS; i++) {
         await openProfileMenu(page);
         await page.keyboard.press("Escape");
-        await expect(page.getByTestId("sidebar-system-menu")).toHaveCount(0, { timeout: 10_000 });
+        await expect(page.getByTestId("user-menu-rows")).toHaveCount(0, { timeout: 10_000 });
       }
 
       const read = await page.evaluate(() => ({

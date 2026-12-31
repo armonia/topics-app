@@ -12,10 +12,6 @@ export const FirstRunHost = lazy(async () => {
   const { FirstRunHost: F } = await import('../components/FirstRun/FirstRunHost');
   return { default: F };
 });
-export const ChangelogModal = lazy(async () => {
-  const { ChangelogModal: C } = await import('../components/ChangelogModal');
-  return { default: C };
-});
 export const KeyboardShortcuts = lazy(() => import('../components/Shared/KeyboardShortcuts').then(m => ({ default: m.KeyboardShortcuts })));
 export const FileSearch = lazy(() => import('../components/Project/FileSearch').then(m => ({ default: m.FileSearch })));
 export const TopicTree = lazyWarm(loadTopicTree, (m) => m.TopicTree);

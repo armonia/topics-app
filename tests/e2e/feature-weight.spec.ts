@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 import { tooltipText } from './helpers/tooltip';
 import { hermetic } from './fixtures/hermetic';
 import { createTopic } from './helpers/api-fixtures';
-import { openPerfPanel, openSystemLevel } from "./helpers/open-perf-panel";
+import { openPerfPanel, openSystemPage } from "./helpers/open-perf-panel";
 
 /**
  * L'INVENTARIO DEL PESO, SUL PERCORSO CHE L'UTENTE PERCORRE DAVVERO.
@@ -192,43 +192,28 @@ test.describe('inventario del peso per funzionalita', () => {
     expect(iTrattenuto).toBeGreaterThan(iSessioni);
   });
 
-  test('il recap si legge dalla riga Prestazioni, senza espandere il pannello', async ({ page }) => {
+  test('il recap si legge dalla card, e cosa lo tiene si raccoglie solo quando la pagina e\' in vista', async ({ page }) => {
     test.info().annotations.push({ type: 'spec', description: 'RES-ATTR-11' });
-    // It said «from the BAR, without opening anything». That bar is gone from
-    // the desktop column — it lives inside the «Topics» menu
-    // (SIDEBAR-STATUS-01) — but the property this test defends was never the
-    // bar: it was that the recap reads WITHOUT expanding the panel, i.e. that
-    // the detail does not cost the big gesture. It holds one gesture further on.
     await withFleet(page);
     await page.goto('/');
     await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
-    await openSystemLevel(page);
+    // Senza aprire niente: la memoria, con una frase che dice di chi e'.
+    const memoria = page.getByTestId('identity-me-profile').getByTestId('figure-memory');
+    await expect(memoria).toHaveText(/\d.*(MB|GB)/, { timeout: 20_000 });
+    await expect(memoria).toHaveAttribute('aria-label', /Memoria usata da Topics/);
 
-    // Scoped to the row: the user card carries a `metrics-total` of its own
-    // now (STATUSLINE-04), and the inventory rides on the row's tooltip.
-    const totale = page.locator('[data-testid="menu-system-performance"] [data-testid="metrics-total"]');
-    await expect(totale).toBeVisible({ timeout: 15_000 });
-
-    // PRIMA DELL'HOVER il tooltip NON porta l'inventario: si raccoglie solo
-    // quando qualcuno guarda (RES-ATTR-04), e questa e' la prova che la regola
-    // e' rispettata invece di dichiarata.
-    const primaDellHover = (await totale.getAttribute('title')) ?? '';
-    expect(primaDellHover).not.toContain('Cosa tiene questo numero');
-
-    await totale.hover();
-    // L'inventario compare all'hover; le voci MISURATE ci entrano quando il
-    // campione con la flotta e' arrivato. Si aspetta quella, non «un
-    // inventario qualsiasi»: senza, il test leggerebbe le sole voci trattenute
-    // e sarebbe rosso per una corsa invece che per un difetto.
-    await expect.poll(() => tooltipText(totale), { timeout: 15_000 })
+    // RES-ATTR-04: l'inventario si raccoglie solo per chi lo guarda. In cima alla
+    // pagina Sistema le Prestazioni sono fuori vista: nessuna riga.
+    const section = await openSystemPage(page);
+    await expect(section.getByTestId('settings-health-recheck')).toBeVisible();
+    await expect(page.getByTestId('perf-inventory')).toHaveCount(0);
+    await section.getByTestId('settings-system-jump-performance').click();
+    await expect.poll(async () => (await page.getByTestId('perf-inventory').innerText().catch(() => '')), { timeout: 15_000 })
       .toContain('Terminali e sessioni');
-
-    const titolo = await tooltipText(totale);
-    expect(titolo).toContain('Cosa tiene questo numero');
-    // Il numero del totale resta PRIMA dell'inventario: chi passa il mouse
-    // cerca quello, e il dettaglio e' la domanda dopo.
-    expect(titolo.indexOf('Topics in tutto')).toBeLessThan(titolo.indexOf('Cosa tiene questo numero'));
-    expect(titolo).not.toMatch(/\bstatusBar\.[a-zA-Z.]+/);
+    // La cifra sta PRIMA di cio' che la tiene: chi arriva qui cerca quella.
+    const above = await page.evaluate(() => document.querySelector('[data-testid="settings-figure-memory"]')!.getBoundingClientRect().top
+      < document.querySelector('[data-testid="perf-inventory"]')!.getBoundingClientRect().top);
+    expect(above).toBe(true);
   });
 
   test('senza flotta il pannello non mostra una sezione vuota di zeri', async ({ page }) => {
@@ -241,7 +226,7 @@ test.describe('inventario del peso per funzionalita', () => {
     await page.goto('/');
     await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
     await openPerfPanel(page);
-    await expect(page.locator('[data-testid="perf-cost"]')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('[data-testid="settings-figure-memory"]')).toBeVisible({ timeout: 10_000 });
 
     const inventario = page.locator('[data-testid="perf-inventory"]');
     if (await inventario.count()) {
