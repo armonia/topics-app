@@ -57,12 +57,20 @@ tap begins with a touch, and a row re-snapping under that finger moves the card
 it is about to press. Nor SHALL the finger that carries the card: its moves
 cross the row while the card is in hand, and the snap SHALL stay held until the
 card has left the hand.
+With a mouse on a wide screen the row SHALL snap only while a hand scrolls it
+sideways: a control the browser brings into view SHALL stay there, and SHALL be
+in its place at once, without the row travelling to it.
 
 #### Scenario: the first tap after a drag on the phone does not move the row
 - **GIVEN** the phone's columns carousel, its snap held by a drag that left the row between two columns
 - **WHEN** a finger taps the row without moving
 - **THEN** the row SHALL stay where it is
 - **AND** when a finger then moves on the row, the snap SHALL come back
+
+#### Scenario: a button of a column cut by the edge
+- **GIVEN** a wide screen with a mouse, and a column cut by the row's edge
+- **WHEN** one of its buttons takes the focus
+- **THEN** the button SHALL be whole in the row and SHALL stay there, and the row SHALL carry no scroll snap until a hand scrolls it sideways
 
 #### Scenario: a finger dragging a card on the phone does not give the snap back
 - **GIVEN** the phone's columns carousel and a card lifted by a finger's long press

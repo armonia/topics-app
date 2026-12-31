@@ -5611,7 +5611,8 @@ version, a closed group), a square with the colour of how it stands, which opens
 unfolding, SHALL move each card from where it was to where it goes, growing or shrinking; with reduced motion
 nothing moves. Where the cards change container (the tiles of the projects, the columns of the states) only their
 squares SHALL travel: a card opens once its square is in place, or closes before it leaves, and no written word
-SHALL pass over another. Work that is not the flight (a live push, what a card downloads) SHALL NOT stop it midway. A project pressed at «Projects» or «Versions» SHALL open in place on its own columns, with its head
+SHALL pass over another. A flight SHALL begin with its first picture on the screen, on every engine: no part of it
+SHALL be spent while the page is still being built. Work that is not the flight (a live push, what a card downloads) SHALL NOT stop it midway. A project pressed at «Projects» or «Versions» SHALL open in place on its own columns, with its head
 where it was, and Escape SHALL go one step back.
 
 #### Scenario: every card has a form at every stop
