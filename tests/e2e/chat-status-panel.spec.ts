@@ -71,6 +71,7 @@ for (const [width, height] of WINDOWS) for (const colorScheme of ["dark", "light
       const panel = page.getByTestId("chat-work-row").filter({ visible: true });
       const field = page.getByTestId("composer-card").filter({ visible: true });
       const list = page.getByTestId("chat-message-list").filter({ visible: true });
+      const foot = list.getByTestId("message-meta-row").last();
       const restingField = (await field.boundingBox())!;
       const restingText = (await last.boundingBox())!;
       await expect(panel, "at rest there is no panel").toHaveCount(0);
@@ -92,9 +93,10 @@ for (const [width, height] of WINDOWS) for (const colorScheme of ["dark", "light
         over.style.visibility = kept;
         return seen;
       }), what).toEqual({ above: 3, behind: 0 });
+      // The end of the last message, its own row included, down to the line.
+      const gap = async () => { const box = (await foot.boundingBox())!; return (await panel.boundingBox())!.y - box.y - box.height; };
       const wordsWhole = async (what: string) => {
-        const box = (await last.boundingBox())!;
-        expect((await panel.boundingBox())!.y, `${what}: the last words are whole`).toBeGreaterThanOrEqual(box.y + box.height - 1);
+        await expect.poll(gap, { message: `${what}: the last words are whole` }).toBeGreaterThanOrEqual(-1);
       };
 
       // Agents alone: the chat waits for them, over the air and not over the words.
@@ -136,7 +138,7 @@ for (const [width, height] of WINDOWS) for (const colorScheme of ["dark", "light
       await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
       await words.fill(Array.from({ length: 9 }, (_, i) => `Riga ${i + 1} del messaggio`).join("\n"));
       await expect.poll(async () => (await field.boundingBox())!.height).toBeGreaterThan(restingField.height + 60);
-      await expect.poll(async () => { const box = (await last.boundingBox())!; return (await panel.boundingBox())!.y - box.y - box.height; }, { message: "a tall field at the foot: the last words are whole" }).toBeGreaterThanOrEqual(-1);
+      await wordsWhole("a tall field, at the foot");
       await endsAbove("a tall field, at the foot");
       await words.fill("");
       await expect.poll(async () => (await field.boundingBox())!.y).toBeCloseTo(restingField.y, 0);

@@ -31,7 +31,7 @@ import { SystemNoticeBar } from '../System/SystemNoticeBar';
 import { isToday, requestArchive, waitText, waitTime } from './closeWaits';
 import { TurnTime, TurnUsage } from './TurnFigures';
 import type { TurnNow } from './turnNow';
-import { COMPOSER_HEIGHT_PROPERTY } from './useComposerDock';
+import { overComposer } from './useComposerDock';
 import { useTurnPulse } from './useTurnPulse';
 
 export interface WorkCounts {
@@ -143,7 +143,7 @@ function useRowRise(shape: string) {
     const measure = () => {
       const rise = Math.max(0, Math.round(row.getBoundingClientRect().height - place.current!.getBoundingClientRect().height));
       chat.style.setProperty(CHAT_ROW_RISE_PROPERTY, `${rise}px`);
-      chat.style.setProperty(CHAT_STATUS_CUT_PROPERTY, `calc(var(${COMPOSER_HEIGHT_PROPERTY}, 0px) + ${rise}px)`);
+      chat.style.setProperty(CHAT_STATUS_CUT_PROPERTY, overComposer(rise));
     };
     measure();
     // A phone on its side hides the line while its keyboard is up (`.yields-to-keyboard`): nothing to end above then.

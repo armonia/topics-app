@@ -13,7 +13,7 @@ import { requestHistoryCompletion } from '../../state/historyCompleteness';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, CompactionMarker } from '../../types';
 import type { SendMessageOptions, StopSessionOptions } from '../../hooks/useChat';
 import { chatApi, uploadApi, autoNameApi, memoryApi, topicsApi, apiErrorCode } from '../../lib/api';
-import { useComposerDock } from './useComposerDock';
+import { CHAT_BOTTOM_GUTTER_PX, useComposerDock } from './useComposerDock';
 import { useNoticeOverComposer } from './useNoticeOverComposer';
 import { useComposerFieldHeight } from './useComposerFieldHeight';
 import { wasBornSending } from '../../state/composerHandoff';
@@ -1043,7 +1043,7 @@ function ChatPaneComponent({
   const changes = useTopicChanges(topic.id, onWSMessage);
   const files = changes?.files.length ?? 0;
   const strips = isGlobalOrchestrator ? null : (
-    <div ref={setDeckEl} className="empty:hidden" style={{ scrollMarginTop: 48, scrollMarginBottom: inputAreaHeight + 24 }}><QuestionsDeck
+    <div ref={setDeckEl} className="empty:hidden" style={{ scrollMarginTop: 48, scrollMarginBottom: inputAreaHeight + CHAT_BOTTOM_GUTTER_PX }}><QuestionsDeck
       questions={openQuestions}
       blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { traceViewAfterAnswer(topic.id); await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
       onAnswer={(question, answer) => answerDeckQuestion({ question, answer, topic, send: sendMessage, onFailed: () => toast.error(tr('openQuestion.failed')) })}
