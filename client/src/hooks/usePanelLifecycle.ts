@@ -132,7 +132,9 @@ import { markTabPermanent, markTabRestored, restoreSlot, insertAtRestoreSlot } f
 import { pushUndo } from '../contexts/UndoContext';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
 import { useRefMirror } from './useRefMirror';
-import { expandForPanes, initialExpanded, loadFolderChoices } from '../lib/projectFolderState';
+import { expandForPanes, initialExpanded, loadFolderChoices, rememberFolderChoice } from '../lib/projectFolderState';
+import { openFoldersAround } from '../lib/sidebarFoldersStore';
+import { projectItemKey } from '../../../shared/sidebar-folders';
 import { useProjectNewChatLifecycle } from './useProjectNewChatLifecycle';
 import { dismissSubAgent } from '../state/endedSubAgents';
 import { useReconnectCatchUp } from './useReconnectCatchUp';
@@ -1678,6 +1680,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         /** Direct server projection for creation while WebSocket is offline. */
         topic?: Topic;
         /**
+         * The person goes there: what was shut around its row opens (LAYOUT-50).
          * On the phone, also close the drawer so the chat is what you see.
          * Opt-in: the boot re-assertion of a `/topic/<id>` deep link sends this
          * same event on every hydrate wave, and closing the drawer each time
@@ -1691,6 +1694,12 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       if (defended && defended !== detail.topicId) releaseFocusIntents();
       if (detail.topic) applyTopicFromWS(detail.topic);
       openPanel(detail.topicId, detail.mode ?? 'preview', true, detail.topic);
+      if (detail.reveal) {
+        const inside = (detail.topic ?? topicsRef.current[detail.topicId])?.projectPath;
+        const row = inside ? projectItemKey(projectRootOf(inside)) : detail.topicId;
+        if (inside) { rememberFolderChoice(row, true); setExpandedProjects((prev) => (prev.includes(row) ? prev : [...prev, row])); }
+        void openFoldersAround(row);
+      }
       // On the phone the drawer IS the home screen and covers the pane, and
       // `openPanel` closes it only on the project route: a row of the unsent
       // band pointing at an already-open chat left it hidden behind the drawer,
