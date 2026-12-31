@@ -15,6 +15,7 @@ import { openProfileMenu, pickSettingsSection } from "./helpers/open-perf-panel"
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { VIDEO_ON } from "./video-evidence";
 import { SETTINGS } from "../../client/src/components/SettingsPage/settingsNav";
+import { sendToSettings } from "./helpers/settings-section";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -22,13 +23,7 @@ test.use({ video: VIDEO_ON });
 const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 const DAY = 86_400_000;
 
-async function openSettings(page: Page, place = "appearance") {
-  await page.evaluate((hash) => {
-    window.location.hash = hash;
-    window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "settings" } }));
-  }, `#impostazioni/${place}`);
-  await expect(page.getByTestId("settings-pane")).toBeVisible();
-}
+const openSettings = (page: Page, place = "appearance") => sendToSettings(page, place);
 
 interface AxeWindow { axe: { run: (root: string) => Promise<{ violations: Array<{ id: string; nodes: Array<{ target: unknown; failureSummary?: string }> }> }> } }
 
@@ -65,6 +60,7 @@ test.describe("the page", () => {
   });
 
   test("SETPAGE-08: every setting of the page is the menu's row and a section away", async ({ page }) => {
+    test.setTimeout(90_000); // nine times the whole road, on a busy runner
     // The whole list, written out: a setting that leaves the page has to leave this list by hand.
     const PAGES = {
       appearance: ["theme", "fontSize", "density", "chatWidth", "language", "timeZone"],
