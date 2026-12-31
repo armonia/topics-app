@@ -3,10 +3,10 @@
  * agent with sub-agents under their parent, the state at work, and the rule
  * that agent homes leave the sidebar's project list.
  *
- * @covers TOPIC-02
+ * @covers TOPIC-02, AGENTS-NOW-02
  */
 import { describe, test, expect } from "bun:test";
-import { agentOfPath, agentSessionName, agentTerminalIds, agentTotals, groupAgentSessions, isErrorText } from "./agentSessions";
+import { agentOfPath, agentSessionName, agentTerminalIds, agentTotals, groupAgentSessions, isErrorText, registryIdOf, underRegistry } from "./agentSessions";
 import { buildSidebarItems } from "./buildSidebarItems";
 import type { TerminalSessionInfo, Topic } from "../types";
 
@@ -201,5 +201,21 @@ describe("terminal sub-agents of an agent's chat", () => {
     expect(all).not.toContain('"id":"terminal:t1kid"');
     expect(all).not.toContain('"id":"terminal:t2"');
     expect(all).toContain('"id":"terminal:mine"');
+  });
+});
+
+describe("one agent, two ids", () => {
+  // The registry calls the main agent `main`; its sessions know it by its folder.
+  const agents = [{ id: "main", workspace: `${H}/.topics/agents/jarvis` }, { id: "gtm", workspace: `${H}/.topics/agents/gtm` }];
+
+  test("its sessions stand under the registry's id, so it is listed once", () => {
+    const groups = groupAgentSessions({ a: topic("a", `${H}/.topics/agents/jarvis`), b: topic("b", `${H}/.topics/agents/gtm`), c: topic("c", `${H}/.topics/agents/scout`) }, new Set(), new Set());
+    expect(underRegistry(groups, agents).map((g) => g.id).sort()).toEqual(["gtm", "main", "scout"]);
+    expect(groups.map((g) => g.id).sort()).toEqual(["gtm", "jarvis", "scout"]);
+  });
+
+  test("an old address by folder still names it; an agent the registry does not know keeps its own", () => {
+    expect(["jarvis", "main", "gtm", "scout"].map((id) => registryIdOf(id, agents))).toEqual(["main", "main", "gtm", "scout"]);
+    expect(registryIdOf("jarvis", [])).toBe("jarvis");
   });
 });

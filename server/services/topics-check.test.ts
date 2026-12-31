@@ -75,7 +75,7 @@ describe("seats voice", () => {
   test("a node that went from 4 seats to 0 for 9 hours of 12 is red with «9 h»", () => {
     const v = seats(twelveHours(108));
     expect(v.red).toBe(true);
-    expect(v.detail).toBe("9 h su 12 h");
+    expect(v.detail).toBe("9 ore su 12");
     expect(v.cause).toContain("ne dà 0");
   });
   test("threshold mutation: 0.9 h lost is green, 1 h is red", () => {
@@ -85,7 +85,7 @@ describe("seats voice", () => {
   test("window mutation: the 12 h window keeps its edge and drops what is older", () => {
     // 12 lost samples at the oldest end of a 12 h series: all inside the window, red with exactly 1 h.
     const edge = twelveHours(0).map((s, i) => (i < 12 ? { ...s, machines: [{ ...s.machines[0]!, slots: 0 }] } : s));
-    expect(seats(edge).detail).toBe("1 h su 12 h");
+    expect(seats(edge).detail).toBe("1 ora su 12");
     // One of them one interval older, at exactly 12 h: outside, so only 11 count and it is green.
     const older = [sample(NOW - 144 * SAMPLE_INTERVAL_MS, { todo: 3, machines: [{ id: "n1", name: "n1", online: true, slots: 0, cards: 0, heartbeatAt: 0 }] }), ...edge.slice(1, 12).map((s) => ({ ...s })), ...edge.slice(12)];
     expect(seats(older).red).toBe(false);
@@ -190,7 +190,7 @@ describe("cards voice", () => {
     const a = db(); machine(a, "pc", "offline", 4); spread(a, 9, "pc");
     const b = db(); machine(b, "pc", "offline", 4); spread(b, 10, "pc");
     expect(cards([sampleTopics(a, NOW)]).red).toBe(false);
-    expect(cards([sampleTopics(b, NOW)]).detail).toBe("10 rimbalzi: 2.5 h perse");
+    expect(cards([sampleTopics(b, NOW)]).detail).toBe("10 rimbalzi: 2,5 ore perse");
   });
   test("10 healthy overflows in a day, to machines that answer, are green", () => {
     const d = db(); machine(d, "mac2", "online", 4, iso(NOW)); spread(d, 10, "mac2");
@@ -207,7 +207,7 @@ describe("cards voice", () => {
     const b = db(); card(b, "r", "in_progress", 3 * H, { nodeRunOpen: true });
     const c = db(); card(c, "q", "in_progress", 3 * H);
     expect(cards([sampleTopics(a, NOW)]).red).toBe(true);
-    expect(cards([sampleTopics(a, NOW)]).detail).toContain("1 card ferme");
+    expect(cards([sampleTopics(a, NOW)]).detail).toContain("1 card ferma:");
     expect(cards([sampleTopics(b, NOW)]).red).toBe(false);
     expect(cards([sampleTopics(c, NOW)]).red).toBe(true);
   });

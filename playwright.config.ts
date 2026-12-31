@@ -1107,7 +1107,7 @@ export default defineConfig({
         // The line of the work meter is parts placed by fractions of a pixel, twenty at a time: read on the engine that ships.
         "**/sidebar-work-line.spec.ts", "**/consumption-tree.spec.ts",
         // Reading, not read and empty, and a figure that is a target inside a button: read on the engine that ships.
-        "**/read-states.spec.ts", "**/truthful-pages.spec.ts", "**/profile-read-states.spec.ts",
+        "**/read-states.spec.ts", "**/truthful-pages.spec.ts", "**/profile-read-states.spec.ts", "**/agents-now.spec.ts",
         // The folder's drag and drop (TOPIC-FOLDER-02, 02b): WKWebView reads a drop with no `dropEffect` as refused.
         "**/sidebar-project-folder.spec.ts",
       ],
