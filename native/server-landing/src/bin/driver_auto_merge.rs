@@ -738,6 +738,7 @@ fn free_op(op: &str, args: &Args) -> Answer<Value> {
                 delivery_commit: text_field(&given, "deliveryCommit"),
                 prior_branch: text_field(&given, "priorBranch").flatten(),
                 reason: text_field(&given, "reason").flatten(),
+                work: text_field(&given, "work").flatten(),
             };
             wire(land_fallout(skip_code(args.get(0)?), &context))
         }

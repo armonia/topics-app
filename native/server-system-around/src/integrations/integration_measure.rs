@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use topics_server_core::work_branch;
 use topics_server_core::worktree_birth;
 
 use super::jsx;
@@ -65,11 +66,12 @@ pub fn measure_integration(host: &dyn IntegrationHost, repo: &str, cards: &[Inte
         why: Some(why),
         fault,
     };
-    let work = topics_server_core::work_branch::of(Path::new(repo));
+    let work = work_branch::of(Path::new(repo));
+    let published = format!("origin/{work}");
     git(repo, &["fetch", "--quiet", "origin", &work], &[])?;
-    let base = jsx::trim(&git(repo, &["rev-parse", &format!("origin/{work}")], &[])?.stdout).to_string();
+    let base = jsx::trim(&git(repo, &["rev-parse", &published], &[])?.stdout).to_string();
     if base.is_empty() {
-        return Ok(unmeasured(&measured, &conflicts, "origin/main non si risolve in questo repo".into(), None, None)); // allow-italian: card text Bun writes
+        return Ok(unmeasured(&measured, &conflicts, format!("{published} non si risolve in questo repo"), None, None)); // allow-italian: card text Bun writes
     }
     let base_date = jsx::trim(&git(repo, &["show", "-s", "--format=%ct", &base], &[])?.stdout).to_string();
     let date: i64 = if base_date.is_empty() { 0 } else { base_date.parse().map_err(|_| "base date is not a number".to_string())? };
@@ -113,9 +115,9 @@ pub fn measure_integration(host: &dyn IntegrationHost, repo: &str, cards: &[Inte
             let others = if measured.is_empty() { String::new() } else { format!(" e le {} card fuse prima nel lotto", measured.len()) };
             let why = if files.is_empty() {
                 let detail = if merged.stderr.is_empty() { &merged.stdout } else { &merged.stderr };
-                format!("Il tuo ramo non si fonde su main{others}: {}. Rifai la base su origin/main e rimetti in review.", jsx::head16(jsx::trim(detail), 300)) // allow-italian: card text Bun writes
+                format!("Il tuo ramo non si fonde su {work}{others}: {}. Rifai la base su {published} e rimetti in review.", jsx::head16(jsx::trim(detail), 300)) // allow-italian: card text Bun writes
             } else {
-                format!("Il tuo ramo va in conflitto con main{others} su: {}. Rifai la base del ramo su origin/main (`git fetch origin main && git rebase origin/main`), risolvi, committa e rimetti in review: la card rientra da sola nella fase CI.", files.iter().take(20).copied().collect::<Vec<_>>().join(", ")) // allow-italian: card text Bun writes
+                format!("Il tuo ramo va in conflitto con {work}{others} su: {}. Rifai la base del ramo su {published} (`git fetch origin {work} && git rebase {published}`), risolvi, committa e rimetti in review: la card rientra da sola nella fase CI.", files.iter().take(20).copied().collect::<Vec<_>>().join(", ")) // allow-italian: card text Bun writes
             };
             conflicts.push(Conflict { task_id: card.task_id.clone(), why });
         }
