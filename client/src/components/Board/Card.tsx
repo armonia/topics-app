@@ -356,7 +356,12 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, dropId, label, t
   const empty = allTasks.length === 0 && !draft && !lead && unloaded === 0;
   // Only the column the carried card is over opens: opening them all at the lift would move every target under the pointer.
   const folded = foldEmpty && layout === 'grid' && !inLane && empty && !isOver && !adding;
-  const widthCls = folded ? COLUMN_WIDTH.folded : columnWidthClass(layout, isReview, reviewHasWork);
+  // Only its folded «Waiting» to show: narrow, and a target as before. The width is kept while a card is carried, or the
+  // columns would move under the pointer: it changes once, at the drop.
+  const onlyWaiting = layout === 'grid' && !!split && split.waiting.length > 0 && split.ready.length === 0 && !waitingOpen && !draft && !lead && !adding;
+  const [slim, setSlim] = useState(onlyWaiting);
+  if (!dragging && slim !== onlyWaiting) setSlim(onlyWaiting);
+  const widthCls = folded ? COLUMN_WIDTH.folded : slim ? COLUMN_WIDTH.waiting : columnWidthClass(layout, isReview, reviewHasWork);
   // A section with no tasks and no draft in flight carries nothing to read in
   // a vertical list (unlike the grid, where an empty column is still a visible
   // drop target): skip it, so when only one status is populated the list is
@@ -409,7 +414,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, dropId, label, t
       // diceva «qui» in un colore che nessun'altra superficie usava.
       data-drop-active={isOver ? 'into' : undefined}
       data-lane-column={inLane || undefined}
-      data-empty={allTasks.length === 0 && !draft && !lead ? 'true' : undefined}
+      data-empty={allTasks.length === 0 && !draft && !lead ? 'true' : undefined} data-slim={slim || undefined}
       className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${ownScroll ? 'under-chrome-column' : ''} ${widthCls} ${layout === 'list' ? '' : 'shrink-0'} ${layout === 'list' || inLane ? '' : snapCls}`}
     >
       <div className={`flex items-center justify-between px-3 ${ownScroll ? `h-9 shrink-0 ${bare ? 'relative z-2' : 'under-chrome-column-head'}` : 'py-2'}`}>
@@ -465,7 +470,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, dropId, label, t
         {ownScroll && notes}
         {lead}
         {draft && <DraftCard draft={draft} />}
-        {split && split.waiting.length > 0 && (
+        {split && split.waiting.length > 0 && !slim && (
           <div data-testid="kanban-todo-ready-header" className="px-2 text-compact leading-4 font-semibold text-app-text-secondary">{tr('board.column.ready', { n: split.ready.length })}</div>
         )}
         <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>

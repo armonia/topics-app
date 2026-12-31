@@ -42,6 +42,8 @@ export const COLUMN_WIDTH = {
   // An empty column of «For you»: its head alone, one finger wide. Never on a
   // phone, where a column is a whole slide.
   folded: 'basis-11 grow-0',
+  // Only a folded «Waiting» in it: its name, its number and the squares, and the room goes to the others.
+  waiting: 'min-w-0 grow basis-full max-w-[26rem] sm:grow-0 sm:basis-36',
 } as const;
 
 /**
@@ -57,8 +59,6 @@ export function columnWidthClass(layout: BoardLayout, isReview: boolean, reviewH
   return isReview ? COLUMN_WIDTH.review : COLUMN_WIDTH.working;
 }
 
-/** On an ultrawide board the reading ceiling of a column would leave a third of the open tile empty: there its columns share the whole tile. */
-export const OPEN_TILE_COLUMNS = '@min-[120rem]/board:[&_[data-lane-column]]:max-w-none';
 /** The slide whose middle is nearest to the middle of the row. */
 export function nearestSlide(slides: readonly { id: string; left: number; width: number }[], row: { left: number; width: number }): string | null {
   const middle = row.left + row.width / 2;
@@ -70,6 +70,8 @@ export function nearestSlide(slides: readonly { id: string; left: number; width:
   return best?.id ?? null;
 }
 
+/** On an ultrawide board the reading ceiling of a column would leave a third of the open tile empty: there its columns share the whole tile. */
+export const OPEN_TILE_COLUMNS = '@min-[120rem]/board:[&_[data-lane-column]]:max-w-none';
 
 /** The column frame, minus the width: the same box in the board and in the skeleton. */
 export const COLUMN_FRAME = 'flex flex-col rounded-lg border border-app-border bg-black/5 dark:bg-white/5';
