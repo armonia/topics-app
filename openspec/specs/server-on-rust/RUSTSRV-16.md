@@ -8,3 +8,11 @@ branch, and nothing of the card SHALL change. Both servers answer alike.
 - **GIVEN** a card a person holds
 - **WHEN** its agent asks to wait
 - **THEN** the answer is 409 `card_changed` and the card stays where it was
+
+A card that was moved or archived while git was asked for its branch is refused
+the same way: the move stays and nothing is parked.
+
+#### Scenario: The card is moved while its wait is being written
+- **GIVEN** a card whose agent asked to wait, while git is still answering
+- **WHEN** the card is moved or archived
+- **THEN** the answer is 409 `card_changed` and the card stays where it was put
