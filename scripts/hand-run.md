@@ -74,6 +74,6 @@ Nothing but a test imports these, on purpose: the test is the gate.
 |---|---|
 | `scripts/bench/ai-latency-shape.ts` | `tests/e2e/bench-ai-latency.spec.ts`: the writer of the record that `bench/ai-latency.ts` judges |
 | `scripts/ci-queue-changes.ts` | `scripts/ci-pr-jobs.test.ts`: the gate on what the merge queue runs |
-| `scripts/measure-file-tree.ts` | `native/parity.test.ts` (its percentile); by hand, to time the file tree in JS and in Rust |
+| `scripts/measure-file-tree.ts` | by hand, to time the file tree in JS and in Rust |
 | `scripts/route-inventory.ts` | `tests/unit/route-access.test.ts`: the writing routes read off the code |
 | `scripts/workflow-expression.ts` | the tests that evaluate the `if:` and `runs-on` of the workflows |

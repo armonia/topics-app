@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 use topics_server_core::review_place::CARD_CAP_NOTE_PREFIX;
 
-use super::{text, usage_words, CardService};
+use super::{text, CardService};
+use topics_server_core::usage_words;
 use crate::api::{Actor, AddCommentArgs, Result, Task, UpdateArgs, UpdateTaskPatch};
 use crate::ports::CardPorts;
 

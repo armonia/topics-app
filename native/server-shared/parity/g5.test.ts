@@ -8,6 +8,7 @@
  *
  *   bun test ./parity/g5.test.ts
  */
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 import { Database } from "bun:sqlite";
 import { afterAll, describe, test, expect, setDefaultTimeout } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -719,7 +720,7 @@ describe("project path resolver", () => {
   probes.forEach((path, i) => { if (path.includes(root)) places[`probe${i}`] = board.projectIdForPath(path); });
 
   places.cwd = process.cwd();
-  places.gitCommon = resolve(execFileSync("git", ["rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim());
+  places.gitCommon = resolve(execFileSync("git", ["rev-parse", "--git-common-dir"], { encoding: "utf8", env: gitEnv() }).trim());
 
   test("aliases, git facts, canonical project", async () => {
     for (const path of probes) {

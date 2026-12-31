@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync, chmodSync, symlinkSync, 
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
-import { percentile } from "../scripts/percentile";
+import { percentile } from "./percentile";
 import { recordedCases } from "./recorded";
 
 const cases = recordedCases(import.meta.path);

@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The `session` area in Rust (tracker, state, transcripts, census) held to what
  * Bun's modules did on the same inputs, recorded in `parity-session.cases.json`:
  * the same random scripts (results, rows, frames, and the calls made on the

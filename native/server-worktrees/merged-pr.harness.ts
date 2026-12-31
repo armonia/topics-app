@@ -10,12 +10,15 @@ import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 export interface SquashedPr { branch: string; tip: string; mergeCommit: string }
 
-export function squashRepo() {
+/** The instant of every commit of the fixture, unless the caller keeps the clock. */
+const FIXED_DATES = { GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" };
+
+export function squashRepo(dates: Record<string, string> = FIXED_DATES) {
   const dir = mkdtempSync(join(tmpdir(), "merged-pr-"));
   const repo = join(dir, "repo");
   mkdirSync(repo);
   const git = (...args: string[]) => {
-    const r = spawnSync("git", args, { cwd: repo, env: { ...gitEnv(), GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" }, encoding: "utf8", timeout: 30_000 });
+    const r = spawnSync("git", args, { cwd: repo, env: { ...gitEnv(), ...dates }, encoding: "utf8", timeout: 30_000 });
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
     return r.stdout.trim();
   };
