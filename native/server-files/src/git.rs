@@ -451,6 +451,14 @@ fn spawned_status(dir: &Path) -> std::io::Result<Option<Computed>> {
 }
 
 fn compute_status(dir: &Path) -> std::io::Result<Option<String>> {
+    status_with(dir, crate::native::git_is_on())
+}
+
+/// `in_process`: with gix, git the program only where gix cannot. Off: git alone.
+fn status_with(dir: &Path, in_process: bool) -> std::io::Result<Option<String>> {
+    if !in_process {
+        return Ok(spawned_status(dir)?.map(Computed::json));
+    }
     let answered = topics_native::compute_git_status(&paths::text(dir));
     crate::native::git(&crate::native::STATUS, &answered);
     let computed = match answered {
@@ -1145,6 +1153,23 @@ mod tests {
         for (ago, expected) in [(5, "5 seconds ago"), (89, "89 seconds ago"), (90, "2 minutes ago"), (86_400 * 13, "13 days ago"), (86_400 * 400, "1 year, 1 month ago")] {
             assert_eq!(relative_date(1_000_000_000 - ago, 1_000_000_000), expected);
         }
+    }
+
+    /// D3D-01: the person's switch leaves the status to git the program.
+    #[test]
+    fn a_status_switched_off_is_read_by_git_and_says_the_same() {
+        let dir = std::env::temp_dir().join(format!("status-switch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(exec::git(&dir, &["init", "-q", "-b", "main"], WRITE).unwrap().ok());
+        std::fs::write(dir.join("a.txt"), "x").unwrap();
+        let files = |in_process| serde_json::from_str::<Value>(&status_with(&dir, in_process).unwrap().unwrap()).unwrap()["files"].clone();
+        let calls = || crate::native::snapshots().0["calls"].as_u64().unwrap();
+        let before = calls();
+        let by_git = files(false);
+        assert_eq!(calls(), before);
+        assert_eq!(by_git, files(true));
+        assert!(calls() > before);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
