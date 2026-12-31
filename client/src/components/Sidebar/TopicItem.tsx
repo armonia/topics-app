@@ -16,7 +16,7 @@ import { useSessionActivity, useTopicLoading } from '@/state/signals';
 import { useTopicLoaderState } from '@/state/agentActionHooks';
 import { useTopicAttention } from '@/state/attention';
 import { fillsRow, mostUrgent, rowState, saysMore, signOf, type RowState } from '@/lib/rowState';
-import { useStandsWaiting } from '@/state/chatStandsWaiting';
+import { useAskOfOwner, useStandsWaiting } from '@/state/chatStandsWaiting';
 import { useTopicRunningServices } from '@/state/runningServices';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
 import { useChildRow } from '@/state/childWork';
@@ -223,6 +223,7 @@ export const TopicItem = memo(function TopicItem({
   const shownCount = isFocused ? 0 : beyondQuestions(notificationCount, questions);
   const channelMark = CHANNEL_MARKS[topic.icon];
   const waitsOn = useStandsWaiting(topic.id);
+  const askOfOwner = useAskOfOwner(topic.id);
   // A command Topics holds stopped is not working: the second line says what it waits for.
   const working = (loaderState !== null && (isStreaming || !waitsOn) || childWorks) && !swapFreeze;
   const state = mostUrgent([
@@ -230,7 +231,7 @@ export const TopicItem = memo(function TopicItem({
       tier: attention.lit ? attention.tier as AttentionTier : null,
       working,
       waiting: waitsOn,
-      asks: here.length > 0,
+      asks: here.length > 0 || askOfOwner !== null,
       news: shownCount,
     }),
     // A child that asks, folded away under this row, asks from here.
@@ -240,8 +241,8 @@ export const TopicItem = memo(function TopicItem({
   const second = saysMore(state) || !!swapFreeze;
   const turnSince = useSessionActivity(topic.id)?.turnSince;
   const asked = useAsked(here);
-  /** It asks, and its agent goes on. */
-  const going = !(attention.lit && attention.tier === 'needs-you') && !asked.stopped;
+  /** It asks, and its agent or what it waits for goes on. */
+  const going = (working || waitsOn) && !(attention.lit && attention.tier === 'needs-you') && !asked.stopped;
   const waits = useWaitingWords(topic.id);
   const counts = useChatCounts({ topicId: topic.id, subagents, cards, pages, servers });
 
@@ -600,7 +601,7 @@ export const TopicItem = memo(function TopicItem({
             "what is going on", and the name above keeps all its width. */}
         {swapFreeze
           ? <SwapFreezeLabel freeze={swapFreeze} variant="line" />
-          : second ? <RowSecondLine topicId={topic.id} sessionKey={topic.sessionKey} state={state} asking={here} />
+          : second ? <RowSecondLine topicId={topic.id} sessionKey={topic.sessionKey} state={state} asking={here} ask={askOfOwner} />
             : state === 'working' && !saveName && <RowLine work={work} leads={Number(!!subagents || hasChildren || (depth > 0 && !channelMark)) + Number(!!channelMark)} />}
       </div>
 

@@ -11,6 +11,7 @@ import { isUtilityPanelId, utilityPanelName } from '../../state/pane/adapters/ut
 import { getProjectLabel } from '../../lib/projectLabel';
 import { getBrowserPaneUrl } from '../../state/pane/browserPaneUrl';
 import { FACT_SIGNALS, rowState } from '../../lib/rowState';
+import { useChatsAskingOwner } from '../../state/chatStandsWaiting';
 import { attentionFillFor } from '../../state/signals';
 import { litTierOf, useAttentionRows } from '../../state/attention';
 import { describeProjectAttention, projectAttention, projectAttentionChildren, projectChatIds } from '../../state/attentionRollups';
@@ -512,6 +513,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   // would break the rules-of-hooks). Each pane derives its fill from it
   // synchronously in the loop: the same rows every other surface reads.
   const attention = useAttentionRows();
+  const askOwner = useChatsAskingOwner();
   const questions = useQuestionsByChat();
   // The bar arms no seen dwell of its own: the one dwell is the window's
   // focused pane (`useSeenFocusedPane`, App), whatever input focused it.
@@ -1339,7 +1341,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
           : pane.type === 'project' && pane.projectPath && !isSelected ? projectChatIds(pane.projectPath, topics) : [];
         const asks = sumQuestions(questions, askingChats);
         // The colour is the table's (`rowState`): a question lights the tab whether its agent stopped on it or goes on.
-        const rawTier = FACT_SIGNALS[rowState({ tier: litTier, asks: asks.chats.length > 0 })].fill;
+        const rawTier = FACT_SIGNALS[rowState({ tier: litTier, asks: asks.chats.length > 0 || (pane.type === 'chat' && !!pane.topicId && askOwner.has(pane.topicId)) })].fill;
         const attentionTier = pane.type === 'project' ? (isSelected ? null : attentionFillFor(rawTier, false)) : rawTier;
         const onFill = attentionTier !== null;
         // Le utility (`__board__`, `__dashboard__`, `__cron__`) non si

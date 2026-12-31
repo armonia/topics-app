@@ -47,10 +47,10 @@ function WaitLine({ topicId, sessionKey }: { topicId: string; sessionKey?: strin
  * works is said by its moving mark, and what is quiet by its time.
  * `asking`: the chats this row answers for (itself, and those folded under it).
  */
-export function RowSecondLine({ topicId, sessionKey, state, asking }: { topicId: string; sessionKey?: string; state: RowState; asking: readonly string[] }) {
+export function RowSecondLine({ topicId, sessionKey, state, asking, ask }: { topicId: string; sessionKey?: string; state: RowState; asking: readonly string[]; /** What it waits for from the person with no question open (`askOfOwner`). */ ask?: string | null }) {
   const attention = useTopicAttention(topicId);
   const questions = useAllOpenQuestions();
   const asked = questions.find((q) => asking.includes(q.topicId));
   if (state === 'waiting') return <WaitLine topicId={topicId} sessionKey={sessionKey} />;
-  return wantsPerson(state) ? <WantedLine state={state} attention={attention} question={asked?.question} /> : <span className="row-second flex min-w-0"><TopicSubline topicId={topicId} /></span>;
+  return wantsPerson(state) ? <WantedLine state={state} attention={attention} question={asked?.question ?? (ask || undefined)} /> : <span className="row-second flex min-w-0"><TopicSubline topicId={topicId} /></span>;
 }

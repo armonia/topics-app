@@ -111,19 +111,18 @@ export async function dropRowScene(request: APIRequestContext, scene: RowScene):
 export function sceneStates(scene: RowScene, now = Date.now()): ReturnType<typeof attentionUpdated>[] {
   const at = (name: string) => new Date(now - (AGO[name] ?? 5) * MIN).toISOString();
   const say = (name: string, over: Partial<AttentionSnapshot> & { state: AttentionSnapshot["state"] }) => attentionUpdated(`topic:${scene.ids[name]}`, { since: at(name), ...over });
-  const agent = (id: string) => ({ id, kind: "agent", label: "prove", startedAt: at(ROWS.family) });
   return [
     say(ROWS.asks, { state: "needs-you", reason: "question", detail: QUESTION }),
-    say(ROWS.family, { state: "working", background: [agent("a"), agent("b")] }),
+    say(ROWS.family, { state: "working" }),
     say(ROWS.unread, { state: "finished", unread: 1 }),
     say(ROWS.failed, { state: "finished", outcome: "error", detail: "il servizio di traduzione non risponde" }),
     say(ROWS.both, { state: "working", background: [{ id: "c", kind: "bash", label: "prove del pagamento", startedAt: at(ROWS.both) }] }),
     say(ROWS.still, { state: "finished", lit: false }),
-    say(KIDS[0], { state: "working", background: [agent("k")] }),
+    say(KIDS[0], { state: "working" }),
     say(KIDS[1], { state: "finished", unread: 1 }),
     say(KIDS[2], { state: "finished", lit: false }),
     say(FOLDED[STUDIO], { state: "needs-you", reason: "question", detail: "quale indirizzo metto?" }),
-    say(FOLDED[RECIPES], { state: "working", background: [agent("r")] }),
+    say(FOLDED[RECIPES], { state: "working" }),
     say(FOLDED[PHOTOS], { state: "finished", lit: false }),
     // The card in review, as the board counts it.
     attentionUpdated(`task:${scene.cards[3]![1]}`, { state: "needs-you", reason: "review", since: at(ROWS.both), projectId: scene.cards[3]![0], cardTitle: "Spedizione calcolata prima di pagare" }),

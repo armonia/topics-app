@@ -416,6 +416,7 @@ const APP_CONVERSATION_IT = {
   'chat.work.moreAgents': 'Altri {n}',
   'chat.standing.questions': 'Aspetta {n} tue risposte',
   'chat.standing.questionsOne': 'Aspetta la tua risposta',
+  'chat.standing.asksYou': 'Ti chiede: {what}',
   'chat.standing.waitsFor': 'Aspetta: {what}',
   'chat.standing.why.waits': 'aspetta {what}',
   'chat.standing.agentsWait': '{n} agenti in attesa',

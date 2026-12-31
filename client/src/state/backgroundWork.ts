@@ -98,8 +98,10 @@ const KIND_OF_WAIT: ReadonlyArray<readonly [string, WaitingOn]> = [
   ['scheduled', 'scheduled'],
 ];
 
+/** A command it left running, as the engine or the CLI names it. */
+const COMMANDS = new Set(['command', 'bash']);
 /** A command of its own still runs: work, where every other kind is a wait. */
-export const runsCommand = (tasks: ReadonlyArray<{ kind: string; recurring?: boolean }>): boolean => tasks.some((t) => t.kind === 'command' && !t.recurring);
+export const runsCommand = (tasks: ReadonlyArray<{ kind: string; recurring?: boolean }>): boolean => tasks.some((t) => COMMANDS.has(t.kind) && !t.recurring);
 
 export function waitingOnOf(tasks: ReadonlyArray<{ kind: string; recurring?: boolean }>): WaitingOn {
   const counting = tasks.filter((t) => !t.recurring);

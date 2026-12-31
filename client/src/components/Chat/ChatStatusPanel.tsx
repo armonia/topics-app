@@ -9,6 +9,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Archive, Bot, ChevronDown, ChevronUp, Clock, FileDiff, Globe, PanelRight, Play, Server, Target, type LucideIcon } from 'lucide-react';
 import type { CloseWait } from '../../../../shared/close-state';
+import { useOwnerName } from '../../hooks/useOwnerName';
 import { useLocale, useT } from '../../hooks/useT';
 import type { WorkLayout } from '../../lib/chatWorkLayout';
 import { CHAT_ROW_RISE_PROPERTY, CHAT_STATUS_CUT_PROPERTY } from '../../lib/selectionStyles';
@@ -106,6 +107,7 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
   const tr = useT();
   const locale = useLocale();
   const state = useCloseState(topicId);
+  const owner = useOwnerName();
   // A turn another window started has no row here yet: it is still a turn.
   const elsewhere = useServerTurn(topicId, !!turn);
   const running = !!turn || elsewhere;
@@ -113,7 +115,7 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
   const others = counts.waits.filter((w) => !counts.own.some((o) => o.kind === w.kind));
   const own = counts.own.filter((w) => !w.expired);
   // At rest with a page of its agent still open: it keeps the computer awake, so it is said (NATDEL-06).
-  const said: Said | null = running ? null : saidOf(tr, locale, state, counts, others)
+  const said: Said | null = running ? null : saidOf(tr, locale, state, owner, counts, others)
     ?? (counts.pages.length > 0 ? { kind: 'onItsOwn', fact: 'waiting', text: tr('chat.now.pageOpen'), still: true } : null);
   const asks = turn?.asks || said?.fact === 'needs-you';
   /** Asked without stopping the turn: said beside it, and only where the question is out of sight. */
@@ -238,7 +240,7 @@ function SaidRow({ said, counts }: { said: Said; counts: WorkCounts }) {
   const locale = useLocale();
   const now = useSharedNow();
   const ended = ENDED[said.kind];
-  const Icon = ended ? STATUS_ICON[ended] : signOf(said.fact);
+  const Icon = ended ? STATUS_ICON[ended] : signOf(said.fact, said.going);
   const ink = ended ? STATUS_INK[ended] : FACT_SIGNALS[said.fact].ink;
   return (
     <>

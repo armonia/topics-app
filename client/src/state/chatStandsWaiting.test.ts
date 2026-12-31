@@ -21,11 +21,14 @@ describe('a chat that waits', () => {
   test('the words are the ones of the line over the field, and the fact agrees with them', () => {
     const tr = (key: string, vars?: Record<string, unknown>) => [key, ...Object.values(vars ?? {})].join(' ');
     const none: WaitFacts = { agents: 0, atWork: 0, commands: 0, questions: 0, agentNames: [], own: [], resuming: false };
-    const said = saidOf(tr as never, 'it', verdict({ kind: 'pr', prNumber: 12 }, { kind: 'card', label: 'Prezzi' }), none, []);
+    const said = saidOf(tr as never, 'it', verdict({ kind: 'pr', prNumber: 12 }, { kind: 'card', label: 'Prezzi' }), null, none, []);
     expect(said?.fact).toBe('waiting');
     expect(saidWords(said!, tr as never, 'it')).toBe('chat.closeWaiting PR #12, Prezzi');
-    expect(saidOf(tr as never, 'it', undefined, { ...none, commands: 1 }, [])?.fact).toBe('working');
-    expect(saidOf(tr as never, 'it', verdict({ kind: 'question' }), none, [])?.fact).toBe('needs-you');
-    expect(saidOf(tr as never, 'it', verdict({ kind: 'person', label: 'Laura' }), none, [])?.fact).toBe('waiting');
+    expect(saidOf(tr as never, 'it', undefined, null, { ...none, commands: 1 }, [])?.fact).toBe('working');
+    expect(saidOf(tr as never, 'it', verdict({ kind: 'question' }), null, none, [])?.fact).toBe('needs-you');
+    // The person of the app by name is asked; a colleague or another chat is waited for.
+    const person = (label: string) => saidOf(tr as never, 'it', verdict({ kind: 'person', label }), 'Attilio Cianci', none, []);
+    expect([person('Attilio: sì alla mail')?.fact, person('Attilio: sì alla mail')?.text]).toEqual(['needs-you', 'chat.standing.asksYou sì alla mail']);
+    expect([person('Laura: il girato')?.fact, person('chat madre: il via, dopo Attilio')?.fact, person('Attilione: x')?.fact]).toEqual(['waiting', 'waiting', 'waiting']);
   });
 });

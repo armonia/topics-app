@@ -229,7 +229,7 @@ function SlotView({
       <div className="tab-slot-signal">
         {/* A chat's own tab brings its deck in sight on the same press; a project's has to say which chat. */}
         {showQuestions && (
-          <QuestionsChip topicIds={askingChats} onFill={onFill} {...(type === 'project' ? { onOpen: openChatWithQuestions } : { ownId: askingChats[0] })} />
+          <QuestionsChip topicIds={askingChats} onFill={onFill} {...(type === 'project' ? { onOpen: openChatWithQuestions } : { ownId: askingChats[0], going: (working || standsBy) && asks.blocking === 0 })} />
         )}
         {showCounts && counts}
         {signal.kind === 'freeze' && freeze && <SwapFreezeLabel freeze={freeze} variant="glyph" />}

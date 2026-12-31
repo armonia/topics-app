@@ -47,13 +47,13 @@ export interface RowFacts {
 }
 
 /** Lit by the rule of the row itself (`notificationCount`): an archived chat carries none. */
-export function wantsOf(item: SidebarItem, attention: AttentionRows, questions: QuestionsByChat): Wants | null {
+export function wantsOf(item: SidebarItem, attention: AttentionRows, questions: QuestionsByChat, askOwner?: ReadonlySet<string>): Wants | null {
   if (item.archived) return null;
   if (item.channel?.down) return 'failed';
   const subject = item.topic ? topicSubject(item.topic.id) : item.terminal ? terminalSubject(item.terminal.id) : null;
   const tier = subject && item.notificationCount > 0 ? attentionOf(attention, subject).tier : null;
   if (tier === 'needs-you') return 'stopped';
-  if (item.topic && questions.has(item.topic.id)) return 'asks';
+  if (item.topic && (questions.has(item.topic.id) || askOwner?.has(item.topic.id))) return 'asks';
   if (tier === 'error') return 'failed';
   return item.notificationCount > 0 ? 'unread' : null;
 }

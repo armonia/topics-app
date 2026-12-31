@@ -5,7 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { attentionOf, type AttentionRows } from '../../state/attention';
 import { useSignalsStore } from '../../state/signals';
 import { useBoardTasks } from '../../lib/boardTasksStore';
-import { openersOf, standsWaiting } from '../../state/chatStandsWaiting';
+import { openersOf, standsWaiting, useChatsAskingOwner } from '../../state/chatStandsWaiting';
 import { useCloseStates } from '../../state/closeStates';
 import { terminalSubject, topicSubject } from '../../../../shared/attention';
 import { agentsAtWorkUnder, type ChildAgentRow } from '../../../../shared/live-work';
@@ -29,6 +29,7 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
 }): TotalsOf {
   const { live, hydrated } = useSignalsStore(useShallow((s) => ({ live: s.liveStreamTopics, hydrated: s.hydratedStreamTopics })));
   const verdicts = useCloseStates();
+  const askOwner = useChatsAskingOwner();
   const board = useBoardTasks();
   const facts = useMemo((): RowFacts => {
     const sent = openersOf(board);
@@ -42,7 +43,7 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
         agents: item.topic ? agentsAtWorkUnder(agents, id) : 0, state: item.topic && verdicts[id], sent: sent.has(id),
       });
     };
-    return {
+    const facts: RowFacts = {
     isWaiting,
     // What the row's own sign says: a lit question or failure comes before the work (`rowState`).
     isWorking: (item) => {
@@ -55,12 +56,17 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
       if (attention.get(subject)?.state === 'working' && !isWaiting(item)) return true;
       return !!item.topic && (live.has(item.topic.id) || hydrated.has(item.topic.id) || children.get(item.topic.id)?.state === 'working');
     },
-    wantsOf: (item) => wantsOf(item, attention, questions),
+    wantsOf: (item) => {
+      const wants = wantsOf(item, attention, questions, askOwner);
+      // Nothing of it goes on: it is stopped on the person, with the bell.
+      return wants === 'asks' && !facts.isWorking(item) && !isWaiting(item) ? 'stopped' : wants;
+    },
     unlistedUnder: (id) => unlisted.get(id),
     cardsOf: (id) => cards.get(id),
     pagesOf: (id) => pages.get(id),
     };
-  }, [verdicts, board, attention, questions, unlisted, children, cards, pages, live, hydrated]);
+    return facts;
+  }, [verdicts, askOwner, board, attention, questions, unlisted, children, cards, pages, live, hydrated]);
   return useCallback((items) => rowTotals(items, facts), [facts]);
 }
 

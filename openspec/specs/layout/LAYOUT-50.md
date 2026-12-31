@@ -14,7 +14,9 @@ tabella sola (`client/src/lib/rowState.ts`), nell'ordine in cui vince:
 
 Una domanda SHALL accendere la sua riga, la sua tab e la sua tessera anche mentre l'agente lavora, e il segno di lavoro SHALL
 restare accanto al nome: i due fatti si leggono insieme. L'ambra e i segni della domanda SHALL dire soltanto questo, e
-un'attesa NON SHALL mai essere ambra. Un'attesa di una persona senza una domanda aperta è un'attesa come le altre.
+un'attesa NON SHALL mai essere ambra. Una chat che dichiara di aspettare la persona dell'app, per nome, le chiede: ambra, con ciò che
+chiede; se aspetta un'altra persona o un'altra chat è un'attesa come le altre. «Va avanti» vuol dire che un turno, un comando, un
+agente o una card di quella chat è ancora in corso: una domanda aperta di una chat ferma ha la campanella.
 
 IL SEGNO STA IN TESTA dove la colonna della freccia è libera, e al posto dell'icona di una card sotto la sua chat; dove in
 testa c'è già una freccia, un marchio o l'icona di un progetto SHALL stare dopo il nome, dentro la pillola del numero. Su una

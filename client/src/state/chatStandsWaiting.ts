@@ -4,18 +4,19 @@
  * The first answer is cheap, a row asks it at each change; the words are read
  * only by the row that says them.
  */
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import type { CloseState } from '../../../shared/close-state';
+import { useOwnerName } from '../hooks/useOwnerName';
 import { useLocale, useT } from '../hooks/useT';
 import type { BoardTask } from '../lib/board';
 import { useBoardTasks } from '../lib/boardTasksStore';
 import { isAwaitedCard } from '../lib/taskCardState';
 import { runsCommand } from './backgroundWork';
 import { saidOf, saidWords, type Said } from './chatSaid';
-import { standingOf } from './chatStanding';
+import { askOfOwner, standingOf } from './chatStanding';
 import { useChatWaits, useWorkPulse } from './chatWaits';
 import { useAgentsAtWork, useChildrenOf } from './childWork';
-import { useCloseState } from './closeStates';
+import { useCloseState, useCloseStates } from './closeStates';
 import { useTopicBackgroundTasks, useTopicInProgress, useTopicLoading } from './signals';
 
 const openers = new WeakMap<readonly BoardTask[], ReadonlySet<string>>();
@@ -59,17 +60,33 @@ export function useStandsWaiting(topicId: string | undefined): boolean {
   return !!topicId && standsWaiting({ turnOpen, inProgress, tasks, agents, state, sent });
 }
 
+/** What the chat waits for from the person of this app, or null (`askOfOwner`). */
+export const useAskOfOwner = (topicId: string | undefined): string | null => askOfOwner(useCloseState(topicId ?? ''), useOwnerName());
+
+/** The chats that wait for the person of this app: the same set until one comes or goes. */
+export function useChatsAskingOwner(): ReadonlySet<string> {
+  const states = useCloseStates();
+  const owner = useOwnerName();
+  const last = useRef<ReadonlySet<string>>(new Set());
+  return useMemo(() => {
+    const now = new Set(Object.keys(states).filter((id) => askOfOwner(states[id], owner) !== null));
+    const same = now.size === last.current.size && [...now].every((id) => last.current.has(id));
+    return same ? last.current : (last.current = now);
+  }, [states, owner]);
+}
+
 /** What it waits for, in the words of the line over its field. */
 export function useWaitWords(topicId: string, sessionKey: string | undefined): string | null {
   const tr = useT();
   const locale = useLocale();
   const state = useCloseState(topicId);
+  const owner = useOwnerName();
   const others = useChatWaits(topicId, sessionKey);
   const { resuming } = useWorkPulse(topicId);
   const atWork = useAgentsAtWork(topicId);
   const children = useChildrenOf(topicId);
   return useMemo(() => {
-    const said: Said | null = saidOf(tr, locale, state, { agents: atWork, atWork, commands: 0, questions: 0, agentNames: children.map((c) => c.name), own: [], resuming }, others);
+    const said: Said | null = saidOf(tr, locale, state, owner, { agents: atWork, atWork, commands: 0, questions: 0, agentNames: children.map((c) => c.name), own: [], resuming }, others);
     return said && said.fact === 'waiting' ? saidWords(said, tr, locale) : null;
-  }, [tr, locale, state, atWork, children, resuming, others]);
+  }, [tr, locale, state, owner, atWork, children, resuming, others]);
 }

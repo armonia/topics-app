@@ -22,6 +22,8 @@ interface QuestionsChipProps {
   onFill?: boolean;
   /** Brings a chat in front, its deck in sight. Absent where the row around the chip already does. */
   onOpen?: (topicId: string) => void;
+  /** The agent goes on while it asks; absent, what the questions themselves say. */
+  going?: boolean;
   /** The chat the row is of: the others it speaks for, folded away under it, are named on hover. */
   ownId?: string;
 }
@@ -39,11 +41,11 @@ function useWords({ open, blocking, chats, ownId }: Asked): { label: string; hid
   return { label: [words, hidden].filter(Boolean).join(' · '), hidden };
 }
 
-function Chip({ open, blocking, chats, onFill = false, onOpen, ownId }: Omit<QuestionsChipProps, 'topicIds'> & Asked) {
+function Chip({ open, blocking, chats, onFill = false, onOpen, ownId, going = blocking === 0 }: Omit<QuestionsChipProps, 'topicIds'> & Asked) {
   const { label, hidden } = useWords({ open, blocking, chats, ownId });
   return (
     <RowCountChip
-      icon={signOf('needs-you', blocking === 0)!}
+      icon={signOf('needs-you', going)!}
       count={open + blocking}
       label={label}
       tip={hidden}

@@ -7,8 +7,9 @@ import type { CloseState, CloseWait } from '../../../shared/close-state';
 import { isToday, waitText, waitTime } from '../components/Chat/closeWaits';
 import type { useT } from '../hooks/useT';
 import type { RowState } from '../lib/rowState';
+import { runsCommand } from './backgroundWork';
 import type { OwnWait } from './chatOwnWaits';
-import { standingOf, type StandingKind } from './chatStanding';
+import { askOfOwner, standingOf, type StandingKind } from './chatStanding';
 import type { ChatWait } from './chatWaits';
 
 type Tr = ReturnType<typeof useT>;
@@ -33,6 +34,8 @@ export interface Said {
   kind: StandingKind;
   /** The same, as a fact of the one table (`lib/rowState`): what says its sign. */
   fact: RowState;
+  /** It asks and goes on: its agents or its commands work. */
+  going?: boolean;
   text: string;
   links?: readonly CloseWait[];
   /** Until when, or since when (ms): never both. */
@@ -54,7 +57,7 @@ function listed(tr: Tr, waits: readonly ChatWait[]): string {
 /** What the chat waits for, from the most telling fact on record. With none, «Waiting» and no guess. */
 function waitsFor(tr: Tr, locale: string, c: WaitFacts, others: readonly ChatWait[], settling: readonly CloseWait[]): Said {
   // A command of its own that runs is work; anything else it stands on is a wait.
-  const base = { kind: 'onItsOwn', fact: c.commands > 0 ? 'working' : 'waiting' } as const;
+  const base = { kind: 'onItsOwn', fact: c.commands > 0 || runsCommand(others) ? 'working' : 'waiting' } as const;
   if (c.atWork) {
     const only = c.atWork === 1 && c.agentNames.length === 1 ? c.agentNames[0] : undefined;
     return { ...base, text: only ? tr('chat.now.agentNamed', { name: only }) : tr('chat.now.agents', { n: String(c.atWork) }), ...(c.agentsSince ? { since: c.agentsSince } : {}), ...(only ? { names: 'agents' as const } : {}) };
@@ -74,14 +77,16 @@ function waitsFor(tr: Tr, locale: string, c: WaitFacts, others: readonly ChatWai
 }
 
 /** How a chat with no turn open stands, as one sentence; null at rest. */
-export function saidOf(tr: Tr, locale: string, state: CloseState | null | undefined, c: WaitFacts, others: readonly ChatWait[]): Said | null {
+export function saidOf(tr: Tr, locale: string, state: CloseState | null | undefined, owner: string | null, c: WaitFacts, others: readonly ChatWait[]): Said | null {
   const busy = c.agents + others.length + c.commands > 0 || c.own.some((w) => !w.expired) || c.resuming;
   const standing = standingOf(state, false, busy);
   if (standing?.kind === 'needsYou') {
     const people = standing.waits.filter((w) => w.kind === 'person');
     const asked = people.length < standing.waits.length || c.questions > 0;
-    // A person it waits for with no question open has nothing to be answered here: a wait like the others.
-    return { kind: 'needsYou', fact: asked ? 'needs-you' : 'waiting', text: asked ? many(tr, 'chat.standing.questions', Math.max(1, c.questions)) : tr('chat.standing.waitsFor', { what: people.map((w) => waitText(w, tr, locale)).join(', ') }) };
+    const ask = asked ? null : askOfOwner(state, owner);
+    if (ask !== null) return { kind: 'needsYou', fact: 'needs-you', going: busy, text: ask ? tr('chat.standing.asksYou', { what: ask }) : tr('chat.standing.questionsOne') };
+    // Somebody else, or another chat: a wait like the others.
+    return { kind: 'needsYou', fact: asked ? 'needs-you' : 'waiting', going: busy, text: asked ? many(tr, 'chat.standing.questions', Math.max(1, c.questions)) : tr('chat.standing.waitsFor', { what: people.map((w) => waitText(w, tr, locale)).join(', ') }) };
   }
   if (standing?.kind === 'onItsOwn' || busy) return { ...waitsFor(tr, locale, c, others, standing?.waits ?? []), still: !busy };
   if (standing?.kind === 'stopped') {

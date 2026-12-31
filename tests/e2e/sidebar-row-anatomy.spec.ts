@@ -127,8 +127,8 @@ for (const view of [
       await expect(row(page, ROWS.asks)).toHaveAttribute("data-row-state", "needs-you");
       await expect(row(page, ROWS.asks).getByTestId("row-ask")).toContainText("Ti chiede: mostro i prezzi");
       await expect(row(page, ROWS.failed)).toHaveAttribute("data-row-state", "error");
-      await expect(row(page, ROWS.both)).toHaveAttribute("data-row-state", "working");
-      await expect(row(page, ROWS.both).getByTestId("questions-chip")).toHaveAttribute("data-urgent", "true");
+      await expect(row(page, ROWS.both)).toHaveAttribute("data-row-state", "needs-you");
+      await expect(row(page, ROWS.both).getByTestId("row-working"), "it asks, and goes on").toBeVisible();
       await expect(row(page, ROWS.unread)).toHaveAttribute("data-row-state", "unread");
       await expect(row(page, ROWS.still)).toHaveAttribute("data-row-state", "still");
       // With a finger no command is in sight on a row at rest.
