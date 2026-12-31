@@ -51,6 +51,7 @@ pub use fleet::machines::{primary_claim, primary_claim_preview, primary_order, p
 mod review;
 mod review_ci;
 pub(crate) mod shared;
+mod shutdown;
 #[cfg(all(test, unix))]
 mod anchored_tests;
 #[cfg(all(test, unix))]
@@ -169,6 +170,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 }
 
 pub fn start(app: &Arc<App>) {
+    // Before every area registers its own step.
+    shutdown::register(app);
     agents::start(app);
     agents_around::start(app);
     attention::start(app);

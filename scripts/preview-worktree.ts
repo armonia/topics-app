@@ -72,6 +72,8 @@ const server = spawn("bash", [join(REPO_ROOT, "scripts", "start-test-server.sh")
     BUN_PORT: String(port),
     DATA_DIR: dataDir,
     TOPICS_PUBLIC_DIR: bundleDir,
+    // A card that changes the server has no program of its own here: see start-test-server.sh.
+    TOPICS_PREVIEW_ANY_SERVER: "1",
   }),
 });
 for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => server.kill(sig));

@@ -28,6 +28,7 @@ pub mod ports;
 mod reap;
 mod routed_answer;
 mod router;
+mod scheduled_change;
 mod delivery;
 mod feed;
 mod routes;

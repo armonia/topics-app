@@ -767,7 +767,11 @@ async fn primary_hold(Extension(m): St, ctx: Ctx, method: Method, body: Bytes) -
     if method != Method::GET {
         return by_id(&m, &ctx, method, "primary-hold", &body).await;
     }
-    ok(json!(m.hold.status()))
+    let mut said = json!(m.hold.status());
+    if let Some(primary) = super::stopped::by(&m) {
+        said["stoppedBy"] = primary;
+    }
+    ok(said)
 }
 
 /// Ended only from this computer, as the approval of a pairing is: never the

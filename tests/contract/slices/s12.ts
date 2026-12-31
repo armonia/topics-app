@@ -178,9 +178,9 @@ export function cases(target: Target, repo: string): Case[] {
     { name: "cron run history sync", method: "POST", path: "/api/cron/runs/sync", match: "shape" },
     { name: "cron disable a job", method: "PATCH", path: "/api/cron/jobs/nightly", body: { enabled: false }, match: "value" },
     { name: "cron disable a job that is not there", method: "PATCH", path: "/api/cron/jobs/missing", body: { enabled: false }, match: "value" },
-    { name: "cron run a job", method: "POST", path: "/api/cron/jobs/nightly/run", match: "value" },
-    { name: "cron run refused by the scheduler", method: "POST", path: "/api/cron/jobs/refused/run", match: "value" },
-    { name: "cron run when the scheduler fails", method: "POST", path: "/api/cron/jobs/broken/run", match: "value" },
+    { name: "cron run a job", method: "POST", path: "/api/cron/jobs/nightly/run", headers: interfaceMark, match: "value" },
+    { name: "cron run refused by the scheduler", method: "POST", path: "/api/cron/jobs/refused/run", headers: interfaceMark, match: "value" },
+    { name: "cron run when the scheduler fails", method: "POST", path: "/api/cron/jobs/broken/run", headers: interfaceMark, match: "value" },
     { name: "cron remove a job", method: "DELETE", path: "/api/cron/jobs/nightly", match: "value" },
     { name: "cron remove a job that is not there", method: "DELETE", path: "/api/cron/jobs/missing", match: "value" },
   ];
@@ -203,11 +203,11 @@ export function cases(target: Target, repo: string): Case[] {
   const cronOwned: Case[] = [
     { name: "cron toggle without enabled", method: "PATCH", path: "/api/cron/jobs/nightly", body: {}, match: "value" },
     // The copy is switched on by hand: this client is no person, so the API would create it off.
-    later({ name: "cron toggle a job that lives in Topics", method: "PATCH", path: () => { setEnabled(true); return "/api/cron/jobs/contract-job"; }, body: () => ({ enabled: true }), match: "value" }),
-    { name: "cron run a job that lives in Topics", method: "POST", path: "/api/cron/jobs/contract-job/run", match: "value" },
+    later({ name: "cron toggle a job that lives in Topics", method: "PATCH", path: () => { setEnabled(true); return "/api/cron/jobs/contract-job"; }, body: () => ({ enabled: true }), headers: interfaceMark, match: "value" }),
+    { name: "cron run a job that lives in Topics", method: "POST", path: "/api/cron/jobs/contract-job/run", headers: interfaceMark, match: "value" },
     { name: "cron remove a job that lives in Topics", method: "DELETE", path: "/api/cron/jobs/contract-job", match: "value" },
     { name: "cron switch off the other copy of a job on in Topics", method: "PATCH", path: "/api/cron/jobs/contract-job", body: { enabled: false }, match: "value" },
-    later({ name: "cron run a job whose Topics copy is off", method: "POST", path: () => { setEnabled(false); return "/api/cron/jobs/contract-job/run"; }, match: "value" }),
+    later({ name: "cron run a job whose Topics copy is off", method: "POST", path: () => { setEnabled(false); return "/api/cron/jobs/contract-job/run"; }, headers: interfaceMark, match: "value" }),
   ];
 
   // Last of the cron cases: it leaves the stub scheduler down.

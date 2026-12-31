@@ -75,9 +75,7 @@ impl StreamPorts for Ports {
     }
 
     fn stop_ping(&self) {
-        if let Some(ping) = lock(&self.live).ping.take() {
-            ping.abort();
-        }
+        self.stop_comments();
     }
 
     fn close_client(&self) {
@@ -237,10 +235,6 @@ impl StreamPorts for Ports {
         if let Some(flushers) = self.app.services.find::<TurnBodyFlushers>() {
             flushers.stop_turn_body_of(Some(row_id));
         }
-    }
-
-    fn late_answer_open(&self) -> bool {
-        false
     }
 
     fn open_compaction(&self, session_key: &str) -> bool {

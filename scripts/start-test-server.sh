@@ -32,6 +32,15 @@ if [ -z "$SERVER_BIN" ]; then
     SERVER_BIN="$KEPT"
   fi
 fi
+# A preview shows a page and proves nothing. When this computer has no program of these sources
+# (CI builds them), it runs the newest one it has and says so, instead of compiling for twenty minutes.
+if [ -z "$SERVER_BIN" ] && [ -n "${TOPICS_PREVIEW_ANY_SERVER:-}" ]; then
+  NEWEST="$(ls -t "${TOPICS_HOME:-$HOME/.topics}"/server-rs/*/topics-server-rs 2>/dev/null | head -1 || true)"
+  if [ -x "$NEWEST" ]; then
+    echo "▸ this preview runs the newest server program on this computer, not the one of this checkout"
+    SERVER_BIN="$NEWEST"
+  fi
+fi
 if [ -z "$SERVER_BIN" ]; then
   cargo build --release --manifest-path "$REPO_ROOT/server-rs/Cargo.toml" --bin topics-server-rs
   SERVER_BIN="${CARGO_TARGET_DIR:-$REPO_ROOT/server-rs/target}/release/topics-server-rs"
