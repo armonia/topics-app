@@ -39,6 +39,7 @@ pub(super) use gate::{cleanup_gate, trash_door};
 pub(crate) mod host;
 mod lifecycle;
 mod register;
+mod shallow;
 mod timers;
 #[cfg(test)]
 mod tests;
@@ -174,6 +175,9 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 pub fn start(app: &Arc<App>) {
     let quiet = quiet_skip("worktree GC and session reaper", &topics_server_shared::api::process_env());
     timers::arm(app, quiet, &gate::report_dir());
+    // Once per boot, off the boot's thread: git answers in its own time.
+    let app = app.clone();
+    std::thread::spawn(move || shallow::report(&app, &mut |line| eprintln!("{line}")));
 }
 
 /// `installWorktreeDeps` for a land, through the ports of the lifecycle. Blocks.
