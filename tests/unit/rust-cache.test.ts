@@ -64,3 +64,48 @@ describe("the crates of the tauri job are written on main and read in the queue"
     });
   }
 });
+
+/**
+ * The repository has one 10 GB quota and GitHub evicts the least recently read entry. On 30/12/2026, 27 GB were saved
+ * in three hours and the two entries of main were gone 50 minutes after a group had read them.
+ */
+function quotaGaps(ciText: string, channelsText: string, sidecarText: string): string[] {
+  const out: string[] = [];
+  const steps = (t: string) => Object.values(parse(t).jobs ?? {}).flatMap((j) => j.steps ?? []);
+  // `bun install` takes about 6 s without the entry and 4 s with it: 150 MB per pull request and per group for nothing.
+  if (steps(ciText).some((s) => s.uses?.startsWith("actions/cache") && /(^|[\n/])node_modules/.test(String(s.with?.path)))) {
+    out.push("ci.yml caches node_modules");
+  }
+  for (const s of steps(channelsText)) {
+    if (s.uses?.startsWith("actions/cache@")) out.push("channels saves on a pull request");
+    if (s.uses?.startsWith("actions/cache/save@") && !s.if?.includes("github.event_name != 'pull_request'")) out.push("channels saves on a pull request");
+  }
+  for (const s of steps(sidecarText)) {
+    if (s.uses?.startsWith("Swatinem/rust-cache@") && s.with?.["save-if"] !== "${{ github.event_name == 'push' }}") out.push("sidecar smoke saves on a pull request");
+  }
+  return out;
+}
+
+describe("an entry only its own scope can read does not take the quota of main", () => {
+  const CHANNELS = read(".github/workflows/channels.yml");
+  const SIDECAR = read(".github/workflows/sidecar-smoke.yml");
+  it("nothing large is saved outside main", () => expect(quotaGaps(CI, CHANNELS, SIDECAR)).toEqual([]));
+
+  it("mutation: node_modules cached again, red", () => {
+    const m = CI.replace("      - name: Install server deps (root)\n", "      - uses: actions/cache@v4\n        with:\n          path: |\n            node_modules\n          key: x\n      - name: Install server deps (root)\n");
+    expect(m).not.toBe(CI);
+    expect(quotaGaps(m, CHANNELS, SIDECAR)).toContain("ci.yml caches node_modules");
+  });
+
+  it("mutation: channels saves on a pull request again, red", () => {
+    const m = CHANNELS.replace("github.event_name != 'pull_request' && ", "");
+    expect(m).not.toBe(CHANNELS);
+    expect(quotaGaps(CI, m, SIDECAR)).toContain("channels saves on a pull request");
+  });
+
+  it("mutation: sidecar smoke saves on a pull request again, red", () => {
+    const m = SIDECAR.replaceAll("save-if: ${{ github.event_name == 'push' }}", "save-if: true");
+    expect(m).not.toBe(SIDECAR);
+    expect(quotaGaps(CI, CHANNELS, m)).toContain("sidecar smoke saves on a pull request");
+  });
+});

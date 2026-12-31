@@ -4545,6 +4545,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tokio",
+ "topics-server-core",
  "topics-server-shared",
  "url",
 ]
@@ -4683,6 +4684,7 @@ dependencies = [
  "libc",
  "p256",
  "regex",
+ "reqwest",
  "rustls",
  "rustls-pki-types",
  "serde_json",
@@ -4709,6 +4711,7 @@ dependencies = [
  "topics-server-machine",
  "topics-server-mcp",
  "topics-server-metering",
+ "topics-server-native-agent",
  "topics-server-people",
  "topics-server-prefs",
  "topics-server-shared",

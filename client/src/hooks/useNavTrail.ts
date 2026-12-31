@@ -1,6 +1,6 @@
 /**
  * Feeds the window's back and forward (`state/navTrail`): the tab in front, a
- * project's own included, and which tabs are open HERE. A tab closed, or taken
+ * project's own and a board's open card included, and which tabs are open HERE. A tab closed, or taken
  * to another window, is not.
  */
 import { useEffect, useMemo } from 'react';
@@ -8,6 +8,7 @@ import type { Topic } from '../types';
 import type { Place } from '../lib/navTrail';
 import { noteRename, noteVisit, provideNavApp, type PlaceLabel } from '../state/navTrail';
 import { useProjectFocusStore } from '../state/projectFocus';
+import { askForCard, boardOf, cardTitle, openCardOf, useBoardDrawers } from '../state/boardDrawer';
 import { usePaneStore } from '../state/pane/store';
 import { resolvePaneSpace } from '../state/pane/reducers/spaces';
 import { spaceWindowsNow } from '../state/windowPresence';
@@ -35,6 +36,14 @@ const innerOf = (paneId: string): string | undefined => {
   return (path && useProjectFocusStore.getState().activePaneByProject[path]) || undefined;
 };
 
+/** Where one is: the tab, the project's own tab, the card open on a board. */
+function placeIn(paneId: string): Place {
+  const inner = isProjectPaneId(paneId) ? innerOf(paneId) : undefined;
+  const board = boardOf(paneId, inner);
+  const card = board ? openCardOf(board) : undefined;
+  return { paneId, ...(inner && { inner }), ...(card && { card }) };
+}
+
 export function useNavTrail({ focusedPanelId, openPanels, projectOpenPanes, topics, terminalSessions, focusPanel }: NavTrailArgs): void {
   const tr = useT();
 
@@ -42,12 +51,13 @@ export function useNavTrail({ focusedPanelId, openPanels, projectOpenPanes, topi
   // not draw the whole window again.
   useEffect(() => {
     if (!focusedPanelId) return;
-    const note = () => {
-      const inner = isProjectPaneId(focusedPanelId) ? innerOf(focusedPanelId) : undefined;
-      noteVisit(inner ? { paneId: focusedPanelId, inner } : { paneId: focusedPanelId });
-    };
+    const note = () => noteVisit(placeIn(focusedPanelId));
     note();
-    return isProjectPaneId(focusedPanelId) ? useProjectFocusStore.subscribe(note) : undefined;
+    const project = isProjectPaneId(focusedPanelId);
+    if (!project && !boardOf(focusedPanelId)) return;
+    const offs = [useBoardDrawers.subscribe((s, before) => { if (s.open !== before.open) note(); })];
+    if (project) offs.push(useProjectFocusStore.subscribe(note));
+    return () => { for (const off of offs) off(); };
   }, [focusedPanelId]);
 
   useEffect(() => {
@@ -75,13 +85,15 @@ export function useNavTrail({ focusedPanelId, openPanels, projectOpenPanes, topi
       const tabs = projectOpenPanes[getProjectPathFromPaneId(paneId) ?? ''];
       return !tabs || tabs.includes(inner);
     };
-    const show = ({ paneId, inner }: Place): void => {
+    const show = ({ paneId, inner, card }: Place): void => {
       focusPanel(paneId);
+      const board = boardOf(paneId, inner);
+      if (board) askForCard(board, card ?? null);
       const projectPath = getProjectPathFromPaneId(paneId);
       if (!inner || !projectPath) return;
       focusProjectPane(projectPath, inner);
     };
-    const describe = ({ paneId, inner }: Place): PlaceLabel => {
+    const describe = ({ paneId, inner, card }: Place): PlaceLabel => {
       const id = inner ?? paneId;
       const projectPath = getProjectPathFromPaneId(paneId);
       const topic = topics[id.startsWith('chat:') ? id.slice('chat:'.length) : id];
@@ -91,6 +103,8 @@ export function useNavTrail({ focusedPanelId, openPanels, projectOpenPanes, topi
       const inProject = (name: string) => (projectPath ? tr('nav.ofProject', { name, project: getProjectLabel(projectPath) }) : name);
       if (!inner && projectPath) return { type: 'project', name: getProjectLabel(projectPath) };
       if (!pane) return { type: 'chat', name: id };
+      const named = card && cardTitle(card);
+      if (named) return { type: pane.type, name: named };
       if (pane.type === 'browser') {
         const name = browserTabLabel(pane);
         return { type: 'browser', name: name === NEW_TAB_LABEL ? tr('newTab.title') : name };

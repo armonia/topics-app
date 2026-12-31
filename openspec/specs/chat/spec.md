@@ -5133,9 +5133,11 @@ ferme», prima del Profilo, con il glifo `Hourglass` della sezione «Attende te�
   SHALL aprire la pagina Da guardare (il Now dell'Inbox, evento
   `topics:open-inbox`) invece di restare muta (mobile-chrome-feedback A5): le
   altre porte NON SHALL spostarsi quando il numero cambia.
+- A coda vuota la porta SHALL dire dove porta: il nome e il numero della
+  campanella («Da guardare», e quante cose ci sono dentro), dalla stessa lettura.
 - Il nome accessibile della porta SHALL portare il numero, zero compreso
-  («Chat ferme ad aspettarti: 3», «…: 0»): il numero sulla porta è solo disegnato, e il
-  titolo resta il suggerimento.
+  («Chat ferme ad aspettarti: 3», «Da guardare: 0»): il numero sulla porta è solo
+  disegnato, e il titolo resta il suggerimento.
 - Le parole SHALL distinguere i due conti: la porta dice le chat FERME, la
   campanella quante cose da guardare sono «da decidere» (card, decisioni,
   domande). Due numeri diversi non SHALL avere lo stesso nome.
@@ -6382,7 +6384,10 @@ quelle forme colpiscono processi altrui. La forma con le opzioni prima
 Il `bash` nativo SHALL controllare i bersagli di `kill` (builtin e `/bin/kill`,
 anche via `xargs` o `$(...)`), `pkill` e `killall` nel momento in cui il
 segnale parte, quando i pid sono noti. Un bersaglio SHALL essere ammesso solo
-se discende dalla shell del comando (senza tetto), se lo ha lasciato acceso
+se discende dalla shell del comando o dal processo che manda il segnale (senza
+tetto: uno script staccato ferma i propri figli anche quando la shell è uscita;
+non vale per la guardia che ha preso il posto della shell con `exec`, né se quel
+processo è il server o lo ospita, come `systemd --user`), se lo ha lasciato acceso
 la chat (CHAT-NTOOL-11) o se la sua cwd sta nel
 workspace (al più 20 pid così, regola spenta se il workspace è `/` o HOME).
 `command kill`, `builtin kill`, `unset -f kill` e `bash -c` figli SHALL passare
@@ -6419,6 +6424,16 @@ rifiutato.
 - **GIVEN** `sleep 300 & kill $!`
 - **WHEN** il `bash` nativo lo esegue
 - **THEN** il figlio termina e il comando riesce
+
+#### Scenario: uno script staccato ferma il proprio figlio
+- **GIVEN** uno script lanciato con `(nohup bash s.sh &)`, il cui padre è uscito, fuori dal workspace
+- **WHEN** lo script esegue `kill` sul figlio che ha acceso, e poi su un processo estraneo
+- **THEN** il figlio termina, il secondo `kill` fallisce con `refused` e l'estraneo è vivo
+
+#### Scenario: la guardia al posto della shell
+- **GIVEN** un processo estraneo
+- **WHEN** il `bash` nativo esegue `exec pkill` che lo prende
+- **THEN** fallisce e il processo è vivo
 
 #### Scenario: l'orfano di un test sparito
 - **GIVEN** un processo col padre 1 il cui script stava in una cartella `/tmp/topics-tt-*` non più esistente

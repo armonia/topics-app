@@ -1,0 +1,5 @@
+# With no chat stopped the phone's fourth door has the bell's name (MOBILE-CHROME-11): one word changes under its glyph.
+visual-phone/board.png
+visual-phone/home-square.png
+visual-phone/home.png
+visual-phone/profile.png

@@ -128,6 +128,8 @@ test.describe("the usage page on the server's own count", () => {
           if (view === "person" && days !== 1) for (const name of PEOPLE) await expect(who.getByTestId("usage-who-rows")).toContainText(name);
         }
         await who.getByTestId("usage-view-project").click();
+        // Until 01:05 of the server's day «today» has one reading of the hourly seed and no rise, so no row to open (31/12: three queue runs).
+        if (answer.views.project.length === 0) continue;
         await who.getByTestId("usage-row").first().click();
         await expect(who.getByTestId("usage-facts")).toBeVisible();
         await page.mouse.move(0, 0);

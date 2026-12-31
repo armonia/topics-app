@@ -9,6 +9,7 @@ pub mod boot;
 pub mod channel;
 pub mod config;
 mod daemon;
+pub mod external_proxy;
 mod files_slice;
 mod metering_slice;
 mod tasks_api_slice;

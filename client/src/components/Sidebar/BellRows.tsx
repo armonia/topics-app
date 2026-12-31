@@ -27,7 +27,7 @@ import { useMobile } from '../../hooks/useMobile';
 import { useBellActions } from '../../hooks/useBellPanel';
 import { useProxyActivity } from '../../state/proxyActivity';
 import { type BellEntry } from '../../lib/bellGroups';
-import { bellTimeLabel } from '../../lib/bellTime';
+import { bellTimeLabel, bellTimeUnderDay } from '../../lib/bellTime';
 import { ageText } from '../../../../shared/duration';
 import { useProjectFamilyLabel } from '../../lib/boardProjectsStore';
 import { formatProjectFamilyLabel } from '../../../../shared/project-family';
@@ -51,6 +51,7 @@ import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
 import { OpenQuestionAnswer } from '../Chat/OpenQuestionAnswer';
 import { AskClassChip } from '../Chat/AskClassChip';
 import { PicturesButton } from '../Chat/AskImages';
+import { RowActions } from './BellRowActions';
 
 /** A row's own verbs for its right-click menu, beside the ones `RowShell` derives (open, unfold, copy). */
 type RowVerbs = ObjectMenuOptions['items'];
@@ -98,13 +99,13 @@ export function useBellButton(where: 'row' | 'bar' = 'bar'): { primary: string; 
 
 /**
  * «4 min», «21:26», «ieri»: the time of a row, kept fresh by the shared clock.
- * `clock`: always the hour and minute, for a row under its day's heading.
+ * `underDay`: for a row of History, under its day's heading (`bellTimeUnderDay`).
  */
-export function BellTime({ at, className = '', clock = false }: { at: number; className?: string; clock?: boolean }) {
+export function BellTime({ at, className = '', underDay = false }: { at: number; className?: string; underDay?: boolean }) {
   const tr = useT();
   const locale = useLocale();
   const now = useSharedNow();
-  const label = clock ? new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false }) : bellTimeLabel(at, now, tr, locale);
+  const label = (underDay ? bellTimeUnderDay : bellTimeLabel)(at, now, tr, locale);
   return <span className={`tabular-nums flex-shrink-0 ${className}`} title={new Date(at).toLocaleString(locale)} data-testid="bell-time">{label}</span>;
 }
 
@@ -135,15 +136,16 @@ function RunningGlyph({ size = 15, className = '' }: { size?: number; className?
   return <Spinner size={size - 4} box={size} tone="current" activity="tool" className={className} />;
 }
 
-export function RowShell({ icon: Icon, tint, first, title, second, at, clock, actions, aside, onOpen, attrs, full, iconLabel, verbs, below }: {
+export function RowShell({ icon: Icon, tint, first, title, second, at, underDay, actions, aside, onOpen, attrs, full, iconLabel, verbs, below }: {
   icon: RowIcon;
   tint: string;
   first: boolean;
   title: ReactNode;
   second: ReactNode;
   at: number | null;
-  /** The time as hour and minute, not «4 min» (`BellTime`). */
-  clock?: boolean;
+  /** A row of History, under its day's heading (`BellTime`). */
+  underDay?: boolean;
+  /** One button, or `RowActions` when there are more: the main one is always last, on the right. */
   actions?: ReactNode;
   /** A reading that stays beside the text everywhere (the quota bar). */
   aside?: ReactNode;
@@ -192,7 +194,7 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
         <span className={`flex items-center gap-1.25 text-app-text-secondary min-w-0 ${isMobile ? 'text-prose leading-[18px] flex-wrap gap-y-0.5' : unfolded ? 'text-compact leading-4 flex-wrap gap-y-0.5' : 'text-compact leading-4 whitespace-nowrap overflow-hidden'} ${wrapped ? '[&_.truncate]:whitespace-normal [&_.truncate]:overflow-visible [&_.truncate]:[overflow-wrap:anywhere]' : ''}`}>
           {second}
           {at !== null && <span className="flex-shrink-0 text-app-text-muted">·</span>}
-          {at !== null && <BellTime at={at} clock={clock} className="text-app-text-muted" />}
+          {at !== null && <BellTime at={at} underDay={underDay} className="text-app-text-muted" />}
         </span>
       </span>
     </>
@@ -217,7 +219,7 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, clock, ac
           )
           : <div data-inbox-row="" tabIndex={first ? 0 : -1} className={text}>{body}</div>}
       {aside && <div className="flex-shrink-0 self-center">{aside}</div>}
-      {actions && <div className={`flex items-center flex-shrink-0 ${below ? 'basis-full pl-6.5 gap-1.5 mt-1' : isMobile ? '[&>*:not(:first-child)]:hidden' : 'gap-1'}`}>{actions}</div>}
+      {actions && <div className={`flex items-center flex-shrink-0 ${below ? 'basis-full pl-6.5 gap-1.5 mt-1' : isMobile ? '[&>*:not(:last-child)]:hidden' : 'gap-1'}`}>{actions}</div>}
     </li>
   );
 }
@@ -263,7 +265,6 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
   const tr = useT();
   const now = useSharedNow();
   const button = useBellButton('row');
-  const { isMobile } = useMobile();
   const locale = useLocale();
   const project = useProjectFamilyLabel(entry.source === 'card' ? entry.card.projectId ?? '' : '', entry.source === 'card');
   const { closeWaiting, fix, renew } = useBellActions();
@@ -323,20 +324,22 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
                 </span>
               )}
               <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 ${STATUS_CHIP.wait}`}>{tr(`bell.kind.${item.kind}`)}</span>
-              {item.from && <span className="flex-shrink-0 text-app-text-muted" data-testid="bell-from">{tr('bell.from', { who: item.from })}</span>}
+              {/* Who asks gives up its room before the reason does: a price cut to its first digit says nothing. */}
+              {item.from && <span className="min-w-0 shrink-[99] truncate text-app-text-muted" data-testid="bell-from">{tr('bell.from', { who: item.from })}</span>}
               {item.why && <span className="truncate" data-testid="bell-why">{item.why}</span>}
             </>
           )}
           actions={(
-            <>
-              {item.automationKey ? (
+            <RowActions
+              main={item.automationKey ? (
                 <OpenButton onOpen={() => { onNavigate?.(); openAutomation(item.automationKey!); }} target="automation" label={tr('bell.open')} className={button.primary} />
               ) : item.place ? (
                 <OpenButton onOpen={() => { onNavigate?.(); openHubPlace(item.place!); }} target={item.place.kind} label={tr('bell.open')} className={button.primary} />
               ) : item.link && (
                 <a href={item.link} target="_blank" rel="noopener noreferrer" className={button.primary} data-testid="bell-open">{tr('bell.open')}</a>
               )}
-              {!isMobile && jarvisLink && (
+            >
+              {jarvisLink && (
                 <a href={jarvisLink} target="_blank" rel="noopener noreferrer" className={button.secondary} data-testid="bell-jarvis" title={tr('bell.jarvis')} aria-label={tr('bell.jarvis')}>
                   <MessageCircle size={12} aria-hidden="true" />
                 </a>
@@ -345,7 +348,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
                 <Check size={12} aria-hidden="true" />
                 {tr('bell.done')}
               </button>
-            </>
+            </RowActions>
           )}
         />
       );
@@ -611,20 +614,21 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
             </>
           )}
           actions={(
-            <>
-              {profile && (done
+            <RowActions
+              main={profile && (done
                 ? <span className="text-compact text-app-text-secondary" data-testid="bell-renewed">{tr('bell.renewed')}</span>
                 : (
                   <button type="button" disabled={busy} onClick={() => void run(() => renew(profile))} className={button.secondary} data-testid="bell-renew">
                     {tr('bell.renew')}
                   </button>
                 ))}
+            >
               {onShowAccounts && (
                 <button type="button" onClick={onShowAccounts} className={button.secondary} aria-label={tr('bell.account.history')} title={tr('bell.account.history')} data-testid="bell-account-history">
                   <History size={12} aria-hidden="true" />
                 </button>
               )}
-            </>
+            </RowActions>
           )} />
       );
     }
@@ -691,6 +695,7 @@ export function DiaryRow({ entry, onNavigate }: { entry: DiaryEntry; onNavigate?
       first={false}
       title={entry.title}
       at={entry.at}
+      underDay
       full={joined([entry.title, entry.what, entry.who, word])}
       second={<span className="truncate">{second}</span>}
       verbs={[open && { id: 'open', label: open.label, icon: ExternalLink, run: () => { onNavigate?.(); open.go(); } }]}
@@ -741,7 +746,7 @@ export function ProxyRow({ event }: { event: ProxyEvent }) {
       first={false}
       title={title}
       at={event.at}
-      clock
+      underDay
       full={joined([title, detail, who, tone])}
       second={(
         <>

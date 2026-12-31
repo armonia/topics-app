@@ -716,6 +716,10 @@ export default defineConfig({
         "**/board-decide-on-card.spec.ts",
         // The glass of the board's field and a line that wraps its figures: both are the shell's engine to draw.
         "**/board-composer-ground.spec.ts",
+        // The choices of a new card and the search of the bar are fitted on the words, which this engine draws at its own width.
+        "**/board-at-a-glance.spec.ts",
+        // The row is moved before the first drawing: the phone's own engine has to show no frame of it.
+        "**/phone-for-you.spec.ts",
         "**/board-card-measure.spec.ts",
         "**/board-ask-while-working.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
@@ -748,6 +752,8 @@ export default defineConfig({
         "**/hub-off.spec.ts",
         // The bell panel: the desktop shell draws it with WebKit.
         "**/bell-panel.spec.ts",
+        // Links on the phone, the bell's rows and «back» on a board: the phone and the desktop shell are WebKit.
+        "**/bell-and-back.spec.ts",
         // The anatomy of a row, to the tenth of a point: the desktop shell, the iPad and the iPhone draw it with WebKit.
         "**/sidebar-row-anatomy.spec.ts",
         // The files of a project as rows, at 1440 and with a finger at 390: the desktop shell and the phone are WebKit.
