@@ -1,0 +1,71 @@
+# Temporary probe, removed after one run.
+name: MSI probe
+on:
+  push:
+    branches: [claude/card-70197e47-3328-k8mfmf]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: probe (fix=${{ matrix.fix }})
+    strategy:
+      fail-fast: false
+      matrix:
+        fix: [with, without]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-tauri/src-tauri
+      - name: Build an MSI of this commit with stub sidecars
+        shell: bash
+        env:
+          FIX: ${{ matrix.fix }}
+        run: |
+          set -euo pipefail
+          mkdir -p desktop-tauri/src-tauri/binaries
+          for name in topics-server pty-bridge webrtc-bridge turn-host; do
+            cp "$SYSTEMROOT/System32/where.exe" "desktop-tauri/src-tauri/binaries/$name-x86_64-pc-windows-msvc.exe"
+          done
+          if [ "$FIX" = without ]; then
+            jq 'del(.bundle.windows.wix)' desktop-tauri/src-tauri/tauri.conf.json > t.json && mv t.json desktop-tauri/src-tauri/tauri.conf.json
+          fi
+          cd desktop-tauri
+          bunx @tauri-apps/cli@2 build --bundles msi --config '{"version":"9.9.9","bundle":{"createUpdaterArtifacts":false}}'
+      - name: Upgrade over the running published app
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIX: ${{ matrix.fix }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release download tauri-v2.5.193 --pattern '*.msi' --dir old
+          $old = (Get-ChildItem old\*.msi).FullName
+          $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$old`"", '/qn', '/norestart' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "old install: $($p.ExitCode)" }
+          $dir = "$env:ProgramFiles\Topics"
+          $names = 'topics-server','topics-server-rust','topics-ai-bridge','pty-bridge','webrtc-bridge','turn-host'
+          function Alive { Get-Process -Name $names -ErrorAction SilentlyContinue }
+          Start-Process (Get-ChildItem "$dir\*.exe" | Where-Object { $names -notcontains $_.BaseName -and $_.Name -notlike 'Uninstall*' } | Select-Object -First 1).FullName
+          foreach ($i in 1..60) { if (Get-Process topics-server -ErrorAction SilentlyContinue) { break }; Start-Sleep 2 }
+          Start-Sleep 20
+          Get-Process app, Topics -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 3
+          "--- alive before the upgrade"; Alive | Format-Table Id, ProcessName, Path | Out-String
+          if (-not (Alive)) { throw 'nothing left running: the probe measures nothing' }
+          $new = (Get-ChildItem desktop-tauri\src-tauri\target\release\bundle\msi\*.msi).FullName
+          $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$new`"", '/passive', '/norestart', '/l*v', 'msi.log' -Wait -PassThru
+          "--- msiexec exit code: $($p.ExitCode)"
+          Select-String -Path msi.log -Pattern 'CloseSidecars|in use|being held|RestartManager|reboot' | ForEach-Object Line
+          Start-Sleep 3
+          "--- alive after the upgrade"; $left = Alive; $left | Format-Table Id, ProcessName, Path | Out-String
+          "RESULT fix=$env:FIX exit=$($p.ExitCode) alive=$(@($left).Count)"
+          if ($env:FIX -eq 'with' -and ($left -or $p.ExitCode -ne 0)) { exit 1 }
