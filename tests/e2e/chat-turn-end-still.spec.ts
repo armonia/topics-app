@@ -25,7 +25,8 @@
  * Every frame (rAF) from the settled live turn to 1.5 s after the loader has
  * gone, both windows record the top of the reasoning row, of the answer's
  * text and of the meta row. The bar: each of them is on screen in every frame
- * and moves 0 px.
+ * and moves 0 px. After commands that needed more room than they left, it comes
+ * down once instead (CHAT-SCROLL-02).
  *
  * @covers USAGE-20
  */
@@ -37,7 +38,7 @@ import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTopic } from "./helpers/api-fixtures";
 import { E2E_HOME } from "./helpers/test-server";
-import { judge, judgeFromText, framesOf, recordingStarted, nativeRuntime, nativeTopic, openChat, startSampler, spread } from "./helpers/turn-end-sampler";
+import { judge, judgeFromText, judgeSettling, framesOf, recordingStarted, nativeRuntime, nativeTopic, openChat, startSampler, spread } from "./helpers/turn-end-sampler";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic, type FakeRound } from "./helpers/fake-anthropic-api";
 
 hermetic(test);
@@ -221,8 +222,8 @@ test.describe("the end of a turn moves nothing, in the window that sent it and i
       fake!.release(scenario);
       const sender = await framesOf(page);
       const second = await framesOf(viewer);
-      judge("sender", sender, { row: true });
-      judge("second window", second, { row: true });
+      judgeSettling("sender", sender);
+      judgeSettling("second window", second);
       // Spread out, as it streamed: no «N actions» row over the answer.
       const last = page.locator('[data-message-id][data-role="assistant"]').last();
       await expect(last.getByTestId("reasoning-row")).toBeVisible();

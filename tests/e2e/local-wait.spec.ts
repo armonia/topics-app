@@ -104,7 +104,7 @@ test.describe("A wait on the computer is visible", () => {
         await expect(sidebar).toHaveAttribute("data-drawer", "closed", { timeout: 5_000 });
       }
       const until = row.getByTestId("chat-standing-until");
-      await expect(until).toContainText(/^scade /);
+      await expect(until).toContainText(/^fino al/);
       expect(await until.evaluate((el) => el.scrollWidth <= el.clientWidth), "until when is whole").toBe(true);
       await page.screenshot({ path: `${SHOTS}/row-${width}.png` });
 

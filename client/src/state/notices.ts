@@ -30,9 +30,15 @@ interface NoticesState {
   panel: HTMLElement | null;
   /** The explanations are open over the line. */
   open: boolean;
+  /** On the phone: the panel of the chat in front holds the notice as a sign, unless the column covers it. */
+  inChat: boolean;
+  columnOpen: boolean;
 }
 
-export const useNotices = create<NoticesState>(() => ({ entries: [], line: null, panel: null, open: false }));
+export const useNotices = create<NoticesState>(() => ({ entries: [], line: null, panel: null, open: false, inChat: false, columnOpen: false }));
+
+/** The panel of the chat holds the notice: the band has none, so the two are never drawn together. */
+export const noticeSitsInChat = (s: Pick<NoticesState, 'inChat' | 'columnOpen'>): boolean => s.inChat && !s.columnOpen;
 
 export const noticeActions = {
   /** Raises or changes one; returns how to take it down. */
@@ -42,6 +48,8 @@ export const noticeActions = {
     return () => useNotices.setState((s) => { const entries = s.entries.filter((e) => e.id !== entry.id); return entries.length ? { entries } : { entries, open: false }; });
   },
   setOpen: (open: boolean) => useNotices.setState({ open }),
+  setInChat: (inChat: boolean) => useNotices.setState({ inChat }),
+  setColumnOpen: (columnOpen: boolean) => useNotices.setState({ columnOpen }),
   /** Runs a command of the box: shut first and back on the line, so what the command opens can give the focus back there. */
   run(command: (bar: HTMLElement | null) => void) {
     const { line } = useNotices.getState();

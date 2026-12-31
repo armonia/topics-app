@@ -46,6 +46,7 @@ export const TOPICS_BRIDGE_TOOLS: ReadonlySet<string> = new Set([
   "browser_list_tabs",
   "cancel_local_wait",
   "cancel_mail_wait",
+  "cancel_pr_wait",
   "close_browser_pane",
   "close_goal",
   "comment_global_task",

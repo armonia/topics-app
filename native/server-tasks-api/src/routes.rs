@@ -12,6 +12,7 @@ use crate::call::{
     either, field, match_route, not_found, object, ok, param, refuse, reply, revalidate, spread, status, str_of, string, strings, task_not_found,
     truthy, utf16_len, Call, Routed,
 };
+use crate::feed::{feed_page, feed_rows, DONE_FEED_LIMIT};
 use crate::guards::{
     after_agent_update, as_task_status, created, fail_in, fan_out_gate, filter_media, parse_patch, patch_global_orchestrator_task,
     proven_global_orchestrator, proven_session, refuse_archived, reject_delivery_patch, reject_unexpected_global_fields,
@@ -21,8 +22,6 @@ use crate::guests::{match_guest_task_action, GuestAction};
 use crate::patch::{js_trim, Parsed, Scope};
 use crate::ports::PortError;
 
-/// How many CLOSED cards the global feed carries.
-const DONE_FEED_LIMIT: u32 = 120;
 /// Cap of the comments an AGENT writes; people are uncapped.
 const AGENT_COMMENT_MAX_CHARS: usize = 600;
 const PUBLISH_STATUS_TTL_MS: i64 = 30_000;
@@ -180,24 +179,10 @@ fn feed_query(call: &mut Call) -> Routed {
     let from = page::parse_from(call.req.param("from"));
     guarded(call, |call| {
         let wanted = as_task_status(call, raw.as_deref())?;
-        let input = object([
-            ("scope", Some(json!("all"))),
-            ("status", Some(wanted).filter(|s| !s.is_null())),
-            ("rootsOnly", Some(json!(true))),
-            ("includeOrphanSubtasks", Some(json!(true))),
-            ("doneLimit", Some(json!(DONE_FEED_LIMIT))),
-        ]);
-        let tasks = call.ports.to_feed_task(call.ports.svc_list(input)?)?;
         // `conditionalJson`: an unchanged feed answers 304 with no body.
         let body = match from {
-            None => json!({ "tasks": tasks }),
-            // One page (FEEDCOST-06), cut in id order so that a card that moves changes its own page only.
-            Some(from) => {
-                let mut rows = tasks.as_array().cloned().unwrap_or_default();
-                rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-                let (rows, next) = page::take_page(&rows, from);
-                json!({ "tasks": rows, "next": next })
-            }
+            None => json!({ "tasks": feed_rows(call, wanted)? }),
+            Some(from) => feed_page(call, raw, wanted, from)?,
         };
         Ok(Some(revalidate(call, reply(&body, 200))))
     })
@@ -1085,6 +1070,19 @@ fn pr_wait_create(call: &mut Call, session_key: &str) -> Routed {
     }
 }
 
+fn pr_wait_delete(call: &mut Call, session_key: &str, wait_id: &str) -> Routed {
+    if !call.has("prWaits")? {
+        return refuse(503, "the pull request waits are not running", "unavailable");
+    }
+    // A wait is withdrawn by its own chat.
+    let wait = call.ports.pr_waits_get(json!(wait_id))?;
+    if wait.is_null() || field(&wait, "sessionKey") != session_key {
+        return not_found("wait not found");
+    }
+    let cancelled = call.ports.pr_waits_cancel(json!(wait_id))?;
+    ok(object([("waitId", Some(json!(wait_id))), ("cancelled", Some(cancelled))]))
+}
+
 fn mail_wait_delete(call: &mut Call, session_key: &str, project_id: &str, wait_id: &str) -> Routed {
     if !call.has("mailWaits")? {
         return refuse(503, "the mail waits are not running", "unavailable");
@@ -1450,6 +1448,13 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
         let key = crate::call::decode_component(param(&p, "sessionKey"))?;
         return match proven_session(call, &key)? {
             Ok(_) => pr_wait_create(call, &key),
+            Err(refusal) => Ok(Some(refusal)),
+        };
+    }
+    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/pr-waits/:waitId")?.filter(|_| m == "DELETE") {
+        let key = crate::call::decode_component(param(&p, "sessionKey"))?;
+        return match proven_session(call, &key)? {
+            Ok(_) => pr_wait_delete(call, &key, param(&p, "waitId")),
             Err(refusal) => Ok(Some(refusal)),
         };
     }

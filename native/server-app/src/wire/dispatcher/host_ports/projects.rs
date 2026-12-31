@@ -61,11 +61,19 @@ fn find(host: &DispatcherHost, project_id: &str) -> Option<ProjectCandidate> {
 }
 
 /// A folder with `.git` and no row gets one, so isolation works for it.
-fn register(host: &DispatcherHost, path: &str) -> Option<String> {
+pub(super) fn register(host: &DispatcherHost, path: &str) -> Option<String> {
+    // Asked with a reader: an archived project is not among the candidates, so this runs
+    // again at every resolve and must not take the writer or log a birth.
+    let asked = path.to_string();
+    let known = host.app.ctx.db.read_blocking(move |c| Ok(project_store::get_by_path(c, &asked)));
+    if let Ok(Ok(Some(existing))) = known {
+        return Some(existing.id);
+    }
     let folder = path.to_string();
     let created = wait(host.app.ctx.db.write(move |c| {
+        // Born between the read and the writer: nothing to say about it.
         if let Ok(Some(existing)) = project_store::get_by_path(c, &folder) {
-            return Ok(Ok(existing.id));
+            return Ok(Ok((existing.id, false)));
         }
         let name = Path::new(&folder).file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         let mut slug = project_store::slugify(&name);
@@ -74,11 +82,13 @@ fn register(host: &DispatcherHost, path: &str) -> Option<String> {
             slug = format!("{slug}-{suffix}").chars().take(64).collect();
         }
         let input = project_store::NewProject { name: Some(name), slug, path: Some(folder), ..Default::default() };
-        Ok(project_store::create_keeping_policies(c, &input).map(|p| p.id).map_err(|e| e.to_string()))
+        Ok(project_store::create_keeping_policies(c, &input).map(|p| (p.id, true)).map_err(|e| e.to_string()))
     }));
     match created {
-        Ok(Ok(Ok(id))) => {
-            println!("{}", topics_server_dispatcher::support::dispatcher_log_line(&format!("auto-registered project for worktree dispatch: {path}")));
+        Ok(Ok(Ok((id, born)))) => {
+            if born {
+                println!("{}", topics_server_dispatcher::support::dispatcher_log_line(&format!("auto-registered project for worktree dispatch: {path}")));
+            }
             Some(id)
         }
         other => {
@@ -203,6 +213,7 @@ impl Census {
                     let id_for = |p: &str| project_id_for_path(p);
                     let mut scan = claude::ScanOptions::new(&home, &opts.known_session_ids, &opts.candidate_paths, &id_for);
                     scan.worktree_root = opts.worktree_root.clone().unwrap_or_default();
+                    scan.listing_max_age = opts.listing_max_age;
                     Ok(claude::scan_external_claude_sessions(&scan)
                         .into_iter()
                         .map(|s| ExternalSession {

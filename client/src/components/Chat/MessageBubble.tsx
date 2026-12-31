@@ -16,15 +16,12 @@ import { holdsSessionMessage, receivedEntries } from './sessionMessageEntry';
 import type { SessionRunItem } from './sessionRuns';
 import { ProcessExitRow } from './ProcessExitRow';
 import { BackgroundNoticeLine } from './BackgroundNoticeLine';
-import type { Topic, ChatMessage, WSMessage } from '../../types';
+import type { Topic, ChatMessage } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
 import { MessageMetaFooter } from './MessageMetaFooter';
 import { isWorkOnlyAssistant } from './coalesceToolRun';
 import { MessageContent, markdownComponents } from '../MessageContent';
 import { MessageMarkdownContext } from './messageMarkdownContext';
-import { TurnActivityIndicator } from '../MessageParts';
-import { runningToolLabel } from './runningToolLabel';
-import { isAwaitingHuman } from '../../../../shared/types';
 import { turnIsOnlyError, turnErrorOf } from './turnError';
 import { FlatToolRowsContext, TurnHeaderContext, type TurnHeaderInfo } from './turnHeaderContext';
 import { isMeteredProvider, onClaudePlan, providerLabel } from '../../../../shared/provider-labels';
@@ -46,8 +43,8 @@ import { hoverRevealClass } from '../../lib/hoverReveal';
 import { useLongPress } from '../../hooks/useLongPress';
 import { useDismissable } from '../../hooks/useDismissable';
 import { MediaSizesContext } from './mediaBox';
+import { askedCall, workedUntil } from './turnNow';
 import { useLiveFloor } from './useLiveFloor';
-import { wasWatchedLive } from './turnFold';
 import '../../lib/i18n-surface-words';
 
 // «Sono su un dispositivo touch?» si chiede a `useMobile`, e basta. Qui c'era
@@ -89,7 +86,6 @@ interface MessageBubbleProps {
    *  handled locally (the button arms, then fires). */
   onDeleteMessage?: (msg: ChatMessage) => void;
   onSwitchBranch?: (messageId: string, branchIndex: number) => void;
-  onMessage?: (handler: (msg: WSMessage) => void) => () => void;
   onRetry?: () => void;
   /** True only for the last row in the list. The live turn-activity indicator
    *  is gated on this so a stale partial left earlier in the transcript (a
@@ -153,7 +149,6 @@ export const MessageBubble = memo(function MessageBubble({
   onFork,
   onDeleteMessage,
   onSwitchBranch,
-  onMessage,
   onRetry,
   isLast,
   promptNumber,
@@ -184,16 +179,7 @@ export const MessageBubble = memo(function MessageBubble({
   // (a ghost partial left earlier by a lost stream:end must not paint a second
   // indicator under the real turn).
   const liveTurn = msg.role === 'assistant' && !!msg.partial && isLast !== false;
-  // Is the turn stopped on a question to the human? Both sources, as before:
-  // the `blocks` timeline and the legacy `toolCalls` bucket.
-  const awaitingInput = useMemo(
-    () => liveTurn && (
-      (msg.blocks ?? []).some((b) => b.kind === 'tool' && isAwaitingHuman(b.toolCall.status))
-      || (msg.toolCalls ?? []).some((tc) => isAwaitingHuman(tc.status))
-    ),
-    [liveTurn, msg.blocks, msg.toolCalls],
-  );
-
+  const asked = useMemo(() => (liveTurn ? askedCall(msg) : undefined), [liveTurn, msg]);
   const wide = useMemo(
     () => msg.role === 'assistant' && (messageHasView(msg.blocks, msg.toolCalls) || holdsSessionMessage(msg)),
     [msg],
@@ -246,8 +232,7 @@ export const MessageBubble = memo(function MessageBubble({
   // (lib/popoverRegistry), quindi tenere premuto un ALTRO messaggio spegne
   // questo — che e' come si comporta ogni altra superficie dell'app.
   const bubbleRef = useRef<HTMLDivElement>(null);
-  // Kept past the end too, while this is the last answer: `useLiveFloor` says why.
-  const contentRef = useLiveFloor(liveTurn, msg.role === 'assistant' && isLast !== false && wasWatchedLive(msg.id));
+  const contentRef = useLiveFloor(liveTurn);
   useDismissable({ open: showActions, onClose: () => setShowActions(false), refs: [bubbleRef], restoreFocus: false });
 
   // Visibilità della barra azioni, in TRE rami e in quest'ordine — perché i due
@@ -685,57 +670,13 @@ export const MessageBubble = memo(function MessageBubble({
               Il confine è avere i numeri, non avere la prosa: un turno fermo su
               una domanda è senza prosa ma si CHIUDE come un messaggio finito,
               con la sua durata e il suo costo, e quella riga gli serve. */}
-          {/* THE LIVE TURN INDICATOR LIVES ON THIS SAME ROW, and that is the
-              whole point of where it sits. It used to be the last line INSIDE
-              the bubble and vanished at the end of the turn: the bubble lost
-              17px (576 -> 559, measured in WebKit on 23/09), the browser
-              clamped the pinned scroll 16px up and the pin brought it back 6px
-              a frame later. That is the "chat goes up and down" at the end of
-              every answer. Here the row is the same height in both states, so
-              the swap from "working" to "time, duration, cost" moves nothing.
-              While live it is always visible, not on hover: it is the only
-              sign that the turn is running. */}
-          {liveTurn && (
-            <div
-              data-testid="message-meta-row"
-              data-live="true"
-              // This box and the loader inside it have the finished row's 14px, so
-              // the end of the turn moves nothing (chat-turn-end-still) and nothing
-              // spills over the row below (chat-turn-row-clear).
-              // Parked on a question, the closing strip (tokens, cache, cost)
-              // joins this row and wraps wherever the PANE is narrow (a phone,
-              // or a desktop pane resized thin): inside a 14px box those lines
-              // spilled over the goal bar below. So the waiting row grows with
-              // its content at every width, not under a viewport breakpoint,
-              // which a narrow pane on a wide screen never crosses. The fixed
-              // box is for the working <-> finished swap; entering and leaving
-              // the wait already moves the page (the question card arrives,
-              // the answer is appended), so growing here adds no jump of its own.
-              className={`text-mini mt-0.5 flex items-start justify-start${
-                awaitingInput ? ' min-h-3.5 flex-wrap' : ' h-3.5 whitespace-nowrap'
-              }`}
-            >
-              <TurnActivityIndicator
-                inMetaLine
-                since={Date.parse(msg.timestamp)}
-                sessionKey={topic.sessionKey}
-                topicId={topic.id}
-                onMessage={onMessage}
-                awaitingInput={awaitingInput}
-                promptTokens={msg.usagePromptTokens}
-                completionTokens={msg.usageCompletionTokens}
-                costCents={msg.costCents}
-                quotaPct={msg.quotaPct}
-                provider={topic.provider}
-                cacheReadTokens={msg.cacheReadTokens}
-                cacheCreationTokens={msg.cacheCreationTokens}
-                cacheCreation1hTokens={msg.cacheCreation1hTokens}
-                model={msg.model}
-                runningTool={runningToolLabel(msg, tr)}
-              />
-            </div>
-          )}
-          {!liveTurn && (!isWorkOnlyAssistant(msg) || hasTurnMetrics) && msg.timestamp && !(msg.role === 'user' && (msg.queued || msg.partial)) && (
+          {/* While the turn runs this row is empty and keeps its 14px: what the
+              turn is doing is said by the panel over the field, once
+              (CHAT-WORK-02), and the time, duration and cost that land here at
+              its end move nothing (`chat-turn-end-still`). Parked on a question it
+              closes like a finished message, with what it has spent (CHAT-WAIT-01). */}
+          {liveTurn && !asked && <div data-testid="message-meta-row" data-live="true" aria-hidden="true" className="mt-0.5 h-3.5" />}
+          {(asked || !liveTurn) && (asked || !isWorkOnlyAssistant(msg) || hasTurnMetrics) && msg.timestamp && !(msg.role === 'user' && (msg.queued || msg.partial)) && (
             <div
               data-testid="message-meta-row"
               // EXACTLY 14px, the live row's box: `min-h` let the 11px text's
@@ -753,10 +694,10 @@ export const MessageBubble = memo(function MessageBubble({
                 <Clock size={11} aria-hidden="true" />
                 {formatTimestamp(msg.timestamp, tr, locale)}
               </span>
-              {msg.role === 'assistant' && !msg.partial && (
+              {msg.role === 'assistant' && (asked || !msg.partial) && (
                 <MessageMetaFooter
-                  variant="inline"
-                  latencyMs={msg.latencyMs}
+                  latencyMs={asked ? workedUntil(msg, asked) : msg.latencyMs}
+                  latencyTitle={asked ? tr('chat.meta.workedSoFar') : undefined}
                   promptTokens={msg.usagePromptTokens}
                   cacheReadTokens={msg.cacheReadTokens}
                   cacheCreationTokens={msg.cacheCreationTokens}
