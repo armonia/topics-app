@@ -168,6 +168,27 @@ test.describe("From the whole board to the card", () => {
     await expect(tile(page, GARDEN_ID).locator(`[data-square="${sowing}"]`)).toBeVisible();
   });
 
+  test("opening a project, its first cards fly too: none waits for the end to appear", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await openBoard(page);
+    await goTo(page, "projects");
+    // Midway: the cards of the open project that have neither a copy in flight nor a movement of their own.
+    const still = page.evaluate(() => new Promise<{ cards: number; still: string[] }>((done) => {
+      const look = () => {
+        const clock = document.querySelector("[data-zoom-copy]") && document.querySelector('[data-testid="kanban-columns-row"]')!.getAnimations()[0];
+        if (!clock || Number(clock.currentTime) < 60) { requestAnimationFrame(look); return; }
+        const cards = [...document.querySelectorAll<HTMLElement>("[data-open] [data-task-card]")].filter((el) => el.getBoundingClientRect().bottom < innerHeight);
+        done({ cards: cards.length, still: cards.filter((el) => el.getAnimations().length === 0 && !document.querySelector(`[data-zoom-copy="${el.dataset.taskCard}"]`)).map((el) => el.innerText.slice(0, 40)) });
+      };
+      look();
+    }));
+    await tile(page, GARDEN_ID).getByTestId("board-project-tile-head").getByRole("button").click();
+    const seen = await still;
+    expect(seen.cards, "the project opened on its cards").toBeGreaterThanOrEqual(3);
+    expect(seen.still).toEqual([]);
+    await settled(page);
+  });
+
   test("the slider never changes the layout, and layout and stop are there after a reload", async ({ page }) => {
     await openBoard(page);
     for (const view of ["grid", "list"]) {

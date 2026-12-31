@@ -80,7 +80,11 @@ const LATE_FRAMES = 3;
 const boxOf = (el: Element): Box => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
 
 /** What a scroller really shows: what lies behind the bar and the heads that stand still is behind their glass. */
-const viewOf = (el: HTMLElement): Box => { const box = boxOf(el), under = roomUnderBar(el); return { ...box, top: box.top + under, height: Math.max(0, box.height - under) }; };
+const viewOf = (el: HTMLElement, under = roomUnderBar(el)): Box => { const box = boxOf(el); return { ...box, top: box.top + under, height: Math.max(0, box.height - under) }; };
+
+/** The same for a scroller inside the board's row. The room is inherited: a column of an open project reads the bar's too,
+ *  far below it, and its first cards were left out of the flight. Only a scroller that starts behind the bar has it. */
+const innerView = (el: HTMLElement): Box => viewOf(el, el.classList.contains('under-chrome-scroll') ? undefined : 0);
 
 function keyOf(d: DOMStringMap): [string, Kind] | null {
   if (d.taskCard) return [`c:${d.taskCard}`, 'card'];
@@ -101,7 +105,7 @@ function collect(row: HTMLElement): Forms {
     const scroller = el.parentElement?.closest<HTMLElement>(SCROLLERS);
     if (!scroller || !row.contains(scroller)) return rowBox;
     let clip = clips.get(scroller);
-    if (!clip) clips.set(scroller, clip = intersect(clipOf(scroller), viewOf(scroller)));
+    if (!clip) clips.set(scroller, clip = intersect(clipOf(scroller), innerView(scroller)));
     return clip;
   };
   const radii = new Map<Kind, number>();
@@ -139,7 +143,7 @@ function hasLateRows(row: HTMLElement): boolean {
   const rowBox = viewOf(row);
   return [...row.querySelectorAll<HTMLElement>('[data-zoom-slot]')].some((el) => {
     const column = el.closest<HTMLElement>(COLUMN);
-    return onScreen({ box: boxOf(el), clip: column ? intersect(rowBox, viewOf(column)) : rowBox });
+    return onScreen({ box: boxOf(el), clip: column ? intersect(rowBox, innerView(column)) : rowBox });
   });
 }
 
