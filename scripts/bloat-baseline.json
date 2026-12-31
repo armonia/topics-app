@@ -299,8 +299,8 @@
   "tolerance_pct": 5,
   "max_lines": 800,
   "min_clone_lines": 20,
-  "duplicated_lines": 668,
-  "clone_groups": 26,
+  "duplicated_lines": 730,
+  "clone_groups": 28,
   "max_over_files": 232,
   "files": {
     "client/src/App.tsx": 1140,

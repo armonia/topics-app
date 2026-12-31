@@ -4,7 +4,7 @@
 //! Bun reads Terminal.app in the background once a good list exists. Here `list`
 //! sets `refresh_due`, and the caller runs `refresh_terminal_app` off the request.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -298,6 +298,31 @@ const TERMINAL_LIST_TIMEOUT_MS: u64 = 4000;
 const DEFAULT_TIMEOUT_MS: u64 = 4000;
 const TERMINAL_PAUSE_MS: i64 = 60_000;
 const TERMINAL_STALE_MAX_MS: i64 = 5 * 60_000;
+/// How long an unchanged set of tabs is served without asking Terminal.app again.
+/// A title changes with no tty changing, so it cannot be kept for ever.
+const TERMINAL_TITLES_MAX_MS: i64 = 10 * 60_000;
+
+/// What `ps` says about Terminal.app: its tabs are the ttys of its children.
+/// Every `osascript` costs WindowServer a Mach port it gives back only at logout,
+/// `is not running` included, so `ps` answers first.
+#[derive(Debug, PartialEq, Eq)]
+enum TerminalProcs {
+    Closed,
+    Open(BTreeSet<(String, i64)>),
+}
+
+fn terminal_procs(ps: &str) -> TerminalProcs {
+    let apps: BTreeSet<i64> = ps
+        .split('\n')
+        .map(jsish::trim)
+        .filter(|line| line.ends_with("/Terminal.app/Contents/MacOS/Terminal"))
+        .filter_map(|line| line.split_whitespace().next()?.parse().ok())
+        .collect();
+    if apps.is_empty() {
+        return TerminalProcs::Closed;
+    }
+    TerminalProcs::Open(parse_ps(ps).into_iter().filter(|p| apps.contains(&p.ppid)).map(|p| (p.tty, p.pid)).collect())
+}
 
 /// The one-line reason of a failed command.
 fn failure_reason(error: &RunError) -> String {
@@ -330,6 +355,9 @@ struct LastTabs {
     tabs: Vec<TerminalTab>,
     at: i64,
     openers: Option<BTreeMap<String, i64>>,
+    /// When Terminal.app itself was last asked, and the ttys it had then.
+    asked_at: i64,
+    ttys: Option<BTreeSet<(String, i64)>>,
 }
 
 pub struct LiveTerminals {
@@ -415,20 +443,26 @@ impl LiveTerminals {
         Vec::new()
     }
 
-    /// One Terminal.app read, then `ps` for who opened each tab's session.
+    /// `ps`, then a Terminal.app read only when its ttys changed or the titles are old.
     pub fn refresh_terminal_app(&mut self, out: &mut Outside) {
         self.refresh_due = false;
-        match out.runner.run("osascript", &["-e", TERMINAL_LIST_SCRIPT], TERMINAL_LIST_TIMEOUT_MS) {
-            Ok(text) => {
-                let tabs = parse_terminal_tabs(&text);
-                let openers = out.runner.run("ps", &PS_ARGS, DEFAULT_TIMEOUT_MS).ok().map(|ps| parse_session_openers(&parse_ps(&ps)));
-                self.last_tabs = Some(LastTabs { tabs, at: out.now, openers });
-                if self.failing {
-                    self.failing = false;
-                    out.log.changed("terminal", None);
-                    out.log.log("Terminal.app di nuovo raggiungibile"); // allow-italian: log line, as in Bun
-                }
+        let ps = out.runner.run("ps", &PS_ARGS, DEFAULT_TIMEOUT_MS).ok();
+        let openers = ps.as_deref().map(|ps| parse_session_openers(&parse_ps(ps)));
+        let ttys = match ps.as_deref().map(terminal_procs) {
+            Some(TerminalProcs::Closed) => return self.keep_tabs(Vec::new(), openers, None, out),
+            Some(TerminalProcs::Open(ttys)) => Some(ttys),
+            None => None,
+        };
+        if let Some(last) = self.last_tabs.as_mut().filter(|_| !self.failing && ttys.is_some()) {
+            if last.ttys == ttys && out.now - last.asked_at < TERMINAL_TITLES_MAX_MS {
+                last.at = out.now;
+                last.openers = openers;
+                self.read_once = true;
+                return;
             }
+        }
+        match out.runner.run("osascript", &["-e", TERMINAL_LIST_SCRIPT], TERMINAL_LIST_TIMEOUT_MS) {
+            Ok(text) => self.keep_tabs(parse_terminal_tabs(&text), openers, ttys, out),
             Err(error) => {
                 self.paused_until = out.now + TERMINAL_PAUSE_MS;
                 self.failing = true;
@@ -444,9 +478,20 @@ impl LiveTerminals {
                 let reason = if reason.is_empty() { reason } else { format!(": {reason}") };
                 let facts = if facts.is_empty() { facts } else { format!(" {facts}") };
                 out.log.changed("terminal", Some(&format!("Terminal.app: {what}{reason}{facts}")));
+                self.read_once = true;
             }
         }
+    }
+
+    /// A good answer: the tabs to serve from now on.
+    fn keep_tabs(&mut self, tabs: Vec<TerminalTab>, openers: Option<BTreeMap<String, i64>>, ttys: Option<BTreeSet<(String, i64)>>, out: &mut Outside) {
+        self.last_tabs = Some(LastTabs { tabs, at: out.now, openers, asked_at: out.now, ttys });
         self.read_once = true;
+        if self.failing {
+            self.failing = false;
+            out.log.changed("terminal", None);
+            out.log.log("Terminal.app di nuovo raggiungibile"); // allow-italian: log line, as in Bun
+        }
     }
 
     fn scan_terminal(&mut self, out: &mut Outside) -> Vec<LiveTerminal> {
