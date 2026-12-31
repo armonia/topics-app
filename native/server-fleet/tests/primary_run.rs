@@ -126,6 +126,7 @@ fn switch_over(name: &str, server: Idle) -> Set {
         token: "token".into(),
         user_agent: "Topics/test".into(),
         timings: Timings { confirm: Duration::from_millis(30), poll: Duration::from_millis(5), ..Timings::default() },
+        order: None,
     };
     Set { run, role, fence, dir, database, schema, host }
 }

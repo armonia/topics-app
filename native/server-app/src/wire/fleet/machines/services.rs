@@ -26,6 +26,7 @@ use topics_server_fleet::nodes::transport::HttpTransport;
 use topics_server_fleet::primary::boot_hold::{hold_grace, BootHold, HoldDeps, HOLD_GRACE_ENV};
 use topics_server_fleet::primary::fence::Fence;
 use topics_server_fleet::primary::markers::read_retired;
+use topics_server_fleet::primary::order::vouches_signed;
 use topics_server_fleet::primary::replaced::ReplacedDeps;
 use topics_server_fleet::primary::replica::{replica_commands_from_env, run_replica_command};
 use topics_server_fleet::primary::role::{write_local_machine_id, PrimaryRole, RoleDeps};
@@ -164,11 +165,11 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
     write_local_machine_id(&app_data_dir, &local_id, &|line| eprintln!("{line}"));
 
     let id = local_id.clone();
-    let role = Arc::new(PrimaryRole::new(RoleDeps::new(
-        Arc::new(Mutex::new(writer(&database)?)),
-        app_data_dir.join("primary-state.json"),
-        move || id.clone(),
-    ))?);
+    let mut deps = RoleDeps::new(Arc::new(Mutex::new(writer(&database)?)), app_data_dir.join("primary-state.json"), move || id.clone());
+    // An epoch heard from another computer is believed only with the person's order.
+    let signer = Arc::downgrade(app);
+    deps.vouches = vouches_signed(move |order| signer.upgrade().is_some_and(|app| crate::wire::chat_around::signed_order(&app, order)));
+    let role = Arc::new(PrimaryRole::new(deps)?);
     let hold = Arc::new(BootHold::new(role.clone()));
     let fence = Arc::new(Fence::new(role.clone(), hold.clone(), Arc::new(ports::Server(Arc::downgrade(app))), app_data_dir.clone()));
     // The boot half already applied the pending change: what the marker says now holds.

@@ -67,11 +67,12 @@ pub(super) fn pairing_a_node(role: &PrimaryRole) {
 }
 
 /// A server just paired this computer: it is the primary, unless this one has nodes of its own.
-pub(crate) fn paired_as_node(app: &App, role: &Arc<PrimaryRole>, machine_id: &str, epoch: Option<i64>) {
+pub(crate) fn paired_as_node(app: &App, role: &Arc<PrimaryRole>, machine_id: &str) {
     let accepted = role.channel().is_some_and(|c| c.machine_id == machine_id);
     let Some(m) = app.services.find::<Machines>() else { return };
     if ports::quiet_mode() || !accepted || !ports::paired_nodes(&m.db, &m.state_dir, &role.local_machine_id()).is_empty() {
         return;
     }
-    register(role, machine_id, epoch.unwrap_or(1));
+    // A pairing raises nothing: the primary's next call brings the signed order of its epoch.
+    register(role, machine_id, 1);
 }

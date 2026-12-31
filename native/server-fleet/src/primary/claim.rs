@@ -27,11 +27,12 @@ pub use super::claim_lease::ClaimLease;
 use super::claim_lease::begin_transfer;
 use super::holder::{process_nonce, record_lease_holder};
 use super::lease::RENEW_EVERY_MS;
+use super::order::{order_fields, Order};
 use super::replica::run_command_with_env;
 use super::role::PrimaryRole;
 use super::store::Env;
 use super::switch::{free_bytes_of, sha256_file, verify_database_file, CommitLocal, CommitVerdict, ReceiveChecks, RowCounts, Switch, DB_NAME, INCOMING_DIR};
-use crate::machine::store::upsert_local_row;
+use crate::machine::store::upsert_local_row_as;
 
 pub const RESTORE_COMMAND_ENV: &str = "TOPICS_REPLICA_RESTORE_COMMAND";
 pub const AGE_SECRET_ENV: &str = "TOPICS_REPLICA_AGE_SECRET";
@@ -84,6 +85,9 @@ pub struct ClaimDeps {
     pub read_secret: Box<dyn Fn(&str) -> Option<String> + Send + Sync>,
     pub restart: Box<dyn Fn() + Send + Sync>,
     pub log: fn(&str),
+    /// The signed request of this claim: it must name what the claim does, and it
+    /// is what makes the other computers believe it.
+    pub order: Option<Order>,
 }
 
 /// The newest timestamp of a message or a card in a database file.
@@ -175,16 +179,19 @@ pub fn preview_claim(deps: &ClaimDeps) -> Value {
     };
     let folder = deps.state_dir.join(PREVIEW_DIR);
     let _ = std::fs::remove_dir_all(&folder);
-    let newest = restore_into(&folder, &restore, identity.as_deref()).map(|copy| newest_write(&copy));
+    // With the newest write, the id this computer would take in the copy: the order names it.
+    let newest = restore_into(&folder, &restore, identity.as_deref())
+        .and_then(|copy| Ok((newest_write(&copy), local_row_in(&copy, deps)?)));
     let _ = std::fs::remove_dir_all(&folder);
-    let newest = match newest {
-        Ok(newest) => newest,
+    let (newest, primary) = match newest {
+        Ok(found) => found,
         Err((code, error)) => return refusal(&code, &error, heard),
     };
     let age = age_of(newest.as_deref());
     let mut report = json!({
         "ok": true, "outcome": "preview", "newestWrite": newest, "copyAgeMs": age, "stale": is_stale(age),
         "notInTheCopy": NOT_IN_THE_COPY, "lastHeardFromPrimary": heard.map(js::iso_time),
+        "order": order_fields(deps.role.epoch() + 1, &primary, &deps.hostname),
     });
     if let Some((code, error)) = alive_refusal(heard) {
         report["warning"] = json!(error);
@@ -192,6 +199,16 @@ pub fn preview_claim(deps: &ClaimDeps) -> Value {
     }
     report
 }
+
+/// The row of this computer in a restored copy, made if missing: its id is the
+/// one this server takes once it runs on that copy.
+fn local_row_in(copy: &Path, deps: &ClaimDeps) -> Result<String, (String, String)> {
+    let failed = |e: topics_server_core::rusqlite::Error| ("integrity".to_string(), e.to_string());
+    let db = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(failed)?;
+    upsert_local_row_as(&db, &deps.hostname, &deps.version, &deps.role.local_machine_id()).map_err(failed)
+}
+
+const ORDER_OUTDATED: &str = "what was signed is not what this claim would do (the epoch or the computer changed): ask again and confirm";
 
 /// The answer of `POST /__daemon/primary-claim`: `ok`, `outcome` and, on a
 /// claim, how far the copy goes (`newestWrite`).
@@ -205,6 +222,9 @@ pub async fn claim_primary(deps: Arc<ClaimDeps>, force: bool) -> Value {
     };
     if let Some((code, error)) = alive_refusal(heard).filter(|_| !force) {
         return refuse(code.into(), error);
+    }
+    if deps.order.as_ref().is_some_and(|o| o.host().as_deref() != Some(deps.hostname.as_str()) || !epoch_is(o, deps.role.epoch() + 1)) {
+        return refuse("order_outdated".into(), ORDER_OUTDATED.into());
     }
     let mut transfer = None;
     if let Some(lease) = &deps.lease {
@@ -272,6 +292,10 @@ pub async fn claim_primary(deps: Arc<ClaimDeps>, force: bool) -> Value {
     report
 }
 
+fn epoch_is(order: &Order, epoch: i64) -> bool {
+    serde_json::from_str::<Value>(&order.body).is_ok_and(|said| said["epoch"].as_i64() == Some(epoch))
+}
+
 struct Restored {
     counts: RowCounts,
     newest: Option<String>,
@@ -285,10 +309,10 @@ fn restore_and_commit(deps: &ClaimDeps, restore: &str, identity: Option<String>,
     Switch::discard_incoming(&deps.state_dir).map_err(|e| failed("error", e))?;
     let restored = restore_into(&deps.state_dir.join(INCOMING_DIR), restore, identity.as_deref())?;
     // The row first, the checks after: the counts and the hash then describe the file the boot opens.
-    let to_machine = {
-        let db = Connection::open_with_flags(&restored, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(|e| failed("integrity", e))?;
-        upsert_local_row(&db, &deps.hostname, &deps.version).map_err(|e| failed("integrity", e))?
-    };
+    let to_machine = local_row_in(&restored, deps)?;
+    if deps.order.as_ref().is_some_and(|o| !o.names(epoch, &to_machine)) {
+        return Err(failed("order_outdated", ORDER_OUTDATED));
+    }
     let counts = verify_database_file(&restored).map_err(|e| failed("integrity", e))?;
     let newest = newest_write(&restored);
     if !force && is_stale(age_of(newest.as_deref())) {
@@ -310,7 +334,12 @@ fn restore_and_commit(deps: &ClaimDeps, restore: &str, identity: Option<String>,
     let local = CommitLocal { hostname: &deps.hostname, epoch: deps.role.epoch(), free_bytes: &free_bytes_of, receive: Some(&deps.receive) };
     match (deps.commit)(&deps.state_dir, &manifest, &local).map_err(|e| failed("error", e))? {
         CommitVerdict::Refused { code, error } => Err(failed(&code.to_string(), error)),
-        CommitVerdict::Committed(_) => Ok(Restored { counts, newest, from }),
+        CommitVerdict::Committed(_) => {
+            if let Some(order) = &deps.order {
+                deps.role.record_order(order);
+            }
+            Ok(Restored { counts, newest, from })
+        }
     }
 }
 
@@ -353,6 +382,7 @@ mod tests {
             read_secret: Box::new(|_| None),
             restart: Box::new(|| {}),
             log: |_| {},
+            order: None,
         };
         (dir, deps)
     }

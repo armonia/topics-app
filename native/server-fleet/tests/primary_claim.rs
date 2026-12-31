@@ -118,6 +118,7 @@ impl Node {
             commit,
             settings: ClaimSettings { restore: Some(restore.replace("REPLICA", &replica.to_string_lossy())), ..Default::default() },
             read_secret: Box::new(|_| None),
+            order: None,
             restart: Box::new(move || {
                 restarts.fetch_add(1, Ordering::SeqCst);
             }),

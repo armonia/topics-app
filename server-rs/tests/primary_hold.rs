@@ -4,13 +4,15 @@
 
 mod support;
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use support::{person, Server};
 use topics_server_core::rusqlite::Connection;
+use topics_server_fleet::primary::order::order_fields;
+use topics_server_metering::machine::node_token::read_node_token;
 
 /// `RESTART_ASKED`: the code a server ends with when it is to be started again.
 const RESTART: i32 = 76;
@@ -113,7 +115,10 @@ fn after_a_switch_the_new_primary_writes_with_its_node_on_and_off() {
         named == 3
     });
 
-    let body = json!({ "machine": "switch-b.test", "drainTimeoutMs": 0 }).to_string();
+    let mut body = a.server.api_daemon("/__daemon/primary-order", json!({ "command": "switch", "machine": "switch-b.test" }));
+    body["machine"] = json!("switch-b.test");
+    body["drainTimeoutMs"] = json!(0);
+    let body = body.to_string();
     let signed = person::signs("/__daemon/primary-switch", &body);
     let state: Value = serde_json::from_str(&std::fs::read_to_string(a.server.root.join("topics/daemon-state.json")).unwrap()).unwrap();
     let headers = format!("Authorization: Bearer {}\r\n{signed}", state["token"].as_str().unwrap());
@@ -144,4 +149,37 @@ fn after_a_switch_the_new_primary_writes_with_its_node_on_and_off() {
     assert!(write(&b.server).contains("primary_waiting_for_nodes"), "{}", b.server.log());
     wait_for("the silent node is taken as off", &b.server, || writes(&b.server));
     assert!(b.server.log().contains("taken as off"), "{}", b.server.log());
+}
+
+/// The primary's token for its node is a file every process of the user reads:
+/// with it an agent can call the node as the primary, but the epoch it declares
+/// is believed by neither of the two computers.
+/// @covers RUSTSRV-31
+#[test]
+fn an_agent_with_the_node_token_moves_no_epoch_and_stops_nobody() {
+    let mut a = computer("token-a", NEVER);
+    let b = computer("token-b", NEVER);
+    pair(&a, &b);
+    let (id, machine): (String, String) = database(&a.server)
+        .query_row("SELECT m.id, p.primary_machine_id FROM machines m, primary_state p WHERE m.base_url IS NOT NULL", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    let token = read_node_token(&a.server.root.join("data").to_string_lossy(), &id).ok().flatten().expect("the token the agent reads");
+    let said = order_fields(999, &machine, "token-a.test");
+    let forged = person::order(9, "/__daemon/primary-claim", &said).encode();
+    for proof in [String::new(), format!("x-topics-primary-proof: {forged}\r\n")] {
+        let headers = format!(
+            "Cookie: topics_device={token}\r\nx-topics-primary-epoch: 999\r\nx-topics-primary-machine: {machine}\r\n{proof}"
+        );
+        let mut answer = Vec::new();
+        let mut call = std::net::TcpStream::connect(("127.0.0.1", b.tunnel)).unwrap();
+        write!(call, "GET /api/nodes/worktrees HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{headers}\r\n").unwrap();
+        call.read_to_end(&mut answer).unwrap();
+        assert!(String::from_utf8_lossy(&answer).starts_with("HTTP/1.1 200"), "the token is good: {}", String::from_utf8_lossy(&answer));
+        assert_eq!(epoch(&b.server), 1, "{}", b.server.log());
+    }
+    a.server.restart("-TERM");
+    wait_for("the primary reaches its node", &a.server, || writes(&a.server));
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(writes(&a.server), "{}\n{}", write(&a.server), a.server.log());
+    assert!(!a.server.root.join("app/primary-retired.json").exists(), "{}", a.server.log());
 }

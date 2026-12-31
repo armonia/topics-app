@@ -30,7 +30,7 @@ use crate::App;
 pub(super) use services::Client;
 pub use claim_run::{primary_claim, primary_claim_preview};
 pub(crate) use first_epoch::paired_as_node;
-pub use switch_run::{primary_switch, switch_running};
+pub use switch_run::{primary_order, primary_switch, switch_running};
 
 pub(super) fn node_client(app: &App) -> Option<Arc<Client>> {
     app.services.find::<services::Machines>().map(|machines| machines.client.clone())

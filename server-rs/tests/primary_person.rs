@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use support::{person, Server};
 use topics_server_core::rusqlite::{params, Connection};
+use topics_server_fleet::primary::order::order_fields;
 use topics_server_metering::machine::node_token::write_node_token;
 
 /// `RESTART_ASKED`: the code a server ends with when it is to be started again.
@@ -119,8 +120,28 @@ fn a_key_an_agent_writes_in_the_home_folder_moves_nothing() {
     assert_eq!(code(&raw(server.port(), "POST", release, &signs(release), "{}")), (403, "person_only"), "{}", server.log());
 }
 
+/// What a node says when it refuses a call: the epoch it follows and, where
+/// there is one, the signed order of who took it.
+#[derive(Clone)]
+struct Claimed {
+    epoch: i64,
+    signer: Option<u8>,
+}
+
+impl Claimed {
+    fn answer(&self) -> Value {
+        let mut body = json!({ "code": "stale_primary_epoch", "epoch": self.epoch });
+        if let Some(signer) = self.signer {
+            let said = order_fields(self.epoch, "node-1", "peer.test");
+            body["primary"] = json!("node-1");
+            body["proof"] = serde_json::to_value(person::order(signer, "/__daemon/primary-claim", &said)).unwrap();
+        }
+        body
+    }
+}
+
 /// A node that keeps the headers of every call, and can have been claimed.
-fn node(replaced_at: Arc<Mutex<Option<i64>>>) -> (String, Arc<Mutex<Vec<String>>>) {
+fn node(replaced_at: Arc<Mutex<Option<Claimed>>>) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
     let heard = Arc::new(Mutex::new(Vec::new()));
@@ -135,8 +156,8 @@ fn node(replaced_at: Arc<Mutex<Option<i64>>>) -> (String, Arc<Mutex<Vec<String>>
             let declared = head.lines().find_map(|l| l.strip_prefix("x-topics-primary-epoch:")?.trim().parse::<i64>().ok());
             heard.lock().unwrap().push(head);
             // As a node does: only a call that declares an older epoch is told so.
-            let (status, answer) = match *replaced_at.lock().unwrap() {
-                Some(epoch) if declared.is_some_and(|d| d < epoch) => (409, json!({ "code": "stale_primary_epoch", "epoch": epoch })),
+            let (status, answer) = match &*replaced_at.lock().unwrap() {
+                Some(claimed) if declared.is_some_and(|d| d < claimed.epoch) => (409, claimed.answer()),
                 _ => (503, json!({ "error": "busy" })),
             };
             let answer = answer.to_string();
@@ -147,7 +168,7 @@ fn node(replaced_at: Arc<Mutex<Option<i64>>>) -> (String, Arc<Mutex<Vec<String>>
 }
 
 /// A primary that paired a node before epochs were recorded at pairing.
-fn never_moved(name: &str, replaced_at: Arc<Mutex<Option<i64>>>) -> (Server, Arc<Mutex<Vec<String>>>) {
+fn never_moved(name: &str, replaced_at: Arc<Mutex<Option<Claimed>>>) -> (Server, Arc<Mutex<Vec<String>>>) {
     let mut server = started(name);
     let (url, heard) = node(replaced_at);
     let at = "2026-01-01T00:00:00.000Z";
@@ -184,17 +205,7 @@ fn a_primary_that_never_moved_declares_epoch_one_and_writes_at_once() {
     wait_for("the node is told the epoch", &server, || heard.lock().unwrap().iter().any(|h| h.contains("x-topics-primary-epoch: 1\r\n")));
 }
 
-/// The primary was claimed while it was away: the node says so and it steps down.
-/// @covers RUSTSRV-31
-#[test]
-fn a_primary_that_never_moved_steps_down_when_it_was_claimed_meanwhile() {
-    let replaced_at = Arc::new(Mutex::new(None));
-    let (mut server, _) = {
-        let replaced_at = replaced_at.clone();
-        // Away: from here on the node knows epoch 2.
-        *replaced_at.lock().unwrap() = Some(2);
-        never_moved("never-moved-claimed", replaced_at)
-    };
+fn steps_down(mut server: Server) {
     assert_eq!(server.wait_exit(), Some(RESTART), "{}", server.log());
     server.start();
     // Its database is set aside: the marker says who holds the primary now.
@@ -202,6 +213,43 @@ fn a_primary_that_never_moved_steps_down_when_it_was_claimed_meanwhile() {
     assert_eq!((marker["epoch"].as_i64(), marker["toMachineId"].as_str()), (Some(2), Some("node-1")), "{marker}\n{}", server.log());
     let written = raw(server.port(), "POST", "/api/topics", "", &json!({ "name": "late" }).to_string());
     assert_eq!(code(&written), (409, "primary_moved"), "{written:?}\n{}", server.log());
+}
+
+/// The primary was claimed while it was away: the node says so, with the
+/// person's order, and it steps down.
+/// @covers RUSTSRV-31
+#[test]
+fn a_primary_that_never_moved_steps_down_when_it_was_claimed_meanwhile() {
+    let claimed = Claimed { epoch: 2, signer: Some(person::PERSON) };
+    steps_down(never_moved("never-moved-claimed", Arc::new(Mutex::new(Some(claimed)))).0);
+}
+
+/// The claim was signed on the other computer, with its own key: an
+/// administrator listed it here.
+/// @covers RUSTSRV-31
+#[test]
+fn a_claim_signed_on_another_computer_counts_once_its_key_is_listed() {
+    let replaced_at = Arc::new(Mutex::new(None));
+    let (server, _) = never_moved("peer-key", replaced_at.clone());
+    person::trust(&server, 3);
+    *replaced_at.lock().unwrap() = Some(Claimed { epoch: 2, signer: Some(3) });
+    steps_down(server);
+}
+
+/// A node's token is a file every process of the user reads: whoever holds it can
+/// tell the node anything, and the node's answer alone must not stop the primary.
+/// @covers RUSTSRV-31
+#[test]
+fn a_node_that_claims_an_epoch_nobody_signed_does_not_stop_the_primary() {
+    for (name, epoch, signer) in [("unsigned", 999, None), ("agent-signed", 999, Some(9))] {
+        let claimed = Claimed { epoch, signer };
+        let (server, heard) = never_moved(name, Arc::new(Mutex::new(Some(claimed))));
+        wait_for("the primary calls the node", &server, || !heard.lock().unwrap().is_empty());
+        wait_for("the answer is judged", &server, || server.log().contains("no signature of the person"));
+        let written = raw(server.port(), "POST", "/api/topics", "", &json!({ "name": "still" }).to_string());
+        assert!(written.0 < 300, "{name}: {written:?}\n{}", server.log());
+        assert!(!server.root.join("app/primary-retired.json").exists(), "{name}\n{}", server.log());
+    }
 }
 
 /// A node that only took a pairing took itself for the primary and could not claim.

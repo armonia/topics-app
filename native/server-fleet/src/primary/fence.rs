@@ -151,6 +151,11 @@ impl Fence {
         }
     }
 
+    /// The epoch a reclaim would take, while there is something to take back.
+    pub fn reclaim_epoch(&self) -> Option<i64> {
+        read_retired(&self.app_data_dir).map(|marker| marker.epoch.max(self.role.epoch()) + 1)
+    }
+
     /// The way out of `uncertain` or `sent`, after a person checked. Errors: `(code, message)`.
     pub fn reclaim(&self) -> Result<i64, (&'static str, String)> {
         let Some(marker) = read_retired(&self.app_data_dir) else {
@@ -160,7 +165,7 @@ impl Fence {
             let to = marker.to_name.as_deref().unwrap_or(&marker.to_machine_id);
             return Err(("not_uncertain", format!("the switch to {to} is {}: it cannot be taken back", marker.phase.as_str())));
         }
-        let epoch = marker.epoch.max(self.role.epoch()) + 1;
+        let epoch = self.reclaim_epoch().unwrap_or_else(|| marker.epoch + 1);
         self.role.adopt(&self.role.local_machine_id(), epoch).map_err(|e| ("error", e))?;
         fsx::remove_all(&self.app_data_dir.join(RETIRED_FILE)).map_err(|e| ("error", e.to_string()))?;
         self.set(None);

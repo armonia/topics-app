@@ -1,6 +1,7 @@
 //! `native/server-chat-around` in the server without Bun. One file per group of
 //! routes in `chat_around/`.
 
+use topics_server_fleet::primary::order::Order;
 use std::sync::Arc;
 
 use axum::http::HeaderMap;
@@ -36,6 +37,12 @@ pub async fn person_signed(app: Arc<App>, target: &'static str, headers: HeaderM
         }
         refusal
     })
+}
+
+/// Whether an order kept from another moment, or another computer, was signed by
+/// the person: a key an administrator installed here, or their passkey.
+pub(crate) fn signed_order(app: &Arc<App>, order: &Order) -> bool {
+    person::Person::new(app, &app.ctx).signed_order(order)
 }
 
 pub fn install(app: &Arc<App>) {

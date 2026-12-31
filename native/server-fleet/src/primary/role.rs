@@ -12,6 +12,7 @@ use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use super::fence::Refusal;
 use super::fsx;
 use super::lease::PrimaryLease;
+use super::order::{Order, PRIMARY_PROOF_HEADER};
 use crate::ports::primary::Host;
 
 pub const PRIMARY_EPOCH_HEADER: &str = "x-topics-primary-epoch";
@@ -19,6 +20,8 @@ pub const PAIRING_MACHINE_HEADER: &str = "x-topics-machine-id";
 pub const PRIMARY_MACHINE_HEADER: &str = "x-topics-primary-machine";
 pub const STALE_EPOCH_CODE: &str = "stale_primary_epoch";
 pub const LOCAL_MACHINE_ID_FILE: &str = "primary-local-id.json";
+/// The signed order of the move this server last learnt of, beside the state file.
+const ORDER_FILE: &str = "primary-order.json";
 
 /// Field order is the order in `primary-state.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,6 +71,9 @@ impl LeaseView for PrimaryLease {
     }
 }
 
+/// Whether the person ordered that the computer `.1` be primary at epoch `.0`.
+pub type Vouches = Box<dyn Fn(i64, &str, Option<&Order>) -> bool + Send + Sync>;
+
 pub struct RoleDeps {
     /// A connection allowed to write `primary_state`.
     pub db: Arc<Mutex<Connection>>,
@@ -75,11 +81,13 @@ pub struct RoleDeps {
     pub local_machine_id: Box<dyn Fn() -> String + Send + Sync>,
     pub now: Box<dyn Fn() -> String + Send + Sync>,
     pub log: Box<dyn Fn(&str) + Send + Sync>,
+    /// Says no until the server wires the person's keys.
+    pub vouches: Vouches,
 }
 
 impl RoleDeps {
     pub fn new(db: Arc<Mutex<Connection>>, state_file: PathBuf, local_machine_id: impl Fn() -> String + Send + Sync + 'static) -> Self {
-        Self { db, state_file, local_machine_id: Box::new(local_machine_id), now: Box::new(fsx::now_iso), log: Box::new(|line| eprintln!("{line}")) }
+        Self { db, state_file, local_machine_id: Box::new(local_machine_id), now: Box::new(fsx::now_iso), log: Box::new(|line| eprintln!("{line}")), vouches: Box::new(|_, _, _| false) }
     }
 }
 
@@ -253,6 +261,46 @@ impl PrimaryRole {
         }
     }
 
+    /// Whether an epoch heard from the network may be taken. Epoch 1 only
+    /// records who was always the primary; above it the person must have signed.
+    pub fn vouches(&self, epoch: i64, primary: &str, order: Option<&Order>) -> bool {
+        (self.deps.vouches)(epoch, primary, order)
+    }
+
+    fn believes(&self, epoch: i64, primary: &str, order: Option<&Order>, from: &str) -> bool {
+        let believed = epoch <= 1 || self.vouches(epoch, primary, order);
+        if !believed {
+            (self.deps.log)(&format!(
+                "[primary] epoch {epoch} naming {primary}, said by {from}, carries no signature of the person that this computer trusts: ignored. \
+                 If the move was yours, an administrator adds the signing computer's public key to the peer-keys file of this one"
+            ));
+        }
+        believed
+    }
+
+    fn order_file(&self) -> PathBuf {
+        self.deps.state_file.with_file_name(ORDER_FILE)
+    }
+
+    /// Keeps the order of a move, to show it to whoever has not seen the move yet.
+    pub fn record_order(&self, order: &Order) {
+        let written = serde_json::to_vec(order).map_err(|e| e.to_string()).and_then(|body| {
+            let file = self.order_file();
+            file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| fsx::write_atomic(&file, &body)).map_err(|e| e.to_string())
+        });
+        if let Err(error) = written {
+            (self.deps.log)(&format!("[primary] the signed order was not kept, other computers may not follow this move: {error}"));
+        }
+    }
+
+    /// The order behind the role this server holds now.
+    pub fn order(&self) -> Option<Order> {
+        let current = self.state();
+        let primary = current.primary_machine_id?;
+        let order: Order = serde_json::from_value(fsx::read_json(&self.order_file())?).ok()?;
+        order.names(current.epoch, &primary).then_some(order)
+    }
+
     /// Records a new primary. The epoch only goes up.
     pub fn adopt(&self, machine_id: &str, epoch: i64) -> Result<PrimaryState, String> {
         if machine_id.is_empty() {
@@ -283,17 +331,20 @@ impl PrimaryRole {
         self.adopt(machine_id, epoch.max(1)).map(|_| true)
     }
 
-    /// A 409 for a request carrying a lower epoch than ours.
+    /// A 409 for a request carrying a lower epoch than ours, with the order that
+    /// lets the caller believe it.
     pub fn reject_stale(&self, req: &dyn RequestHeaders) -> Option<Refusal> {
         let presented = declared_epoch(req)?;
-        let current = self.epoch();
-        (presented < current).then(|| {
-            Refusal::json(
-                409,
-                serde_json::json!({
-                    "code": STALE_EPOCH_CODE, "error": "This primary was replaced by a newer epoch", "epoch": current, "presented": presented,
-                }),
-            )
+        let current = self.state();
+        (presented < current.epoch).then(|| {
+            let mut body = serde_json::json!({
+                "code": STALE_EPOCH_CODE, "error": "This primary was replaced by a newer epoch", "epoch": current.epoch, "presented": presented,
+            });
+            if let Some(order) = self.order() {
+                body["primary"] = serde_json::json!(current.primary_machine_id);
+                body["proof"] = serde_json::json!(order);
+            }
+            Refusal::json(409, body)
         })
     }
 
@@ -306,8 +357,15 @@ impl PrimaryRole {
         }
         let id = declared_machine(req).unwrap_or(channel.machine_id);
         let from = self.epoch();
+        let order = Order::from_headers(req);
+        if !self.believes(presented, &id, order.as_ref(), &channel.device_id) {
+            return false;
+        }
         match self.adopt(&id, presented) {
             Ok(_) => {
+                if let Some(order) = &order {
+                    self.record_order(order);
+                }
                 let role = if self.is_primary() { "the primary" } else { "a secondary" };
                 (self.deps.log)(&format!("[primary] adopted epoch {presented} from {id} (was {from}): this server is {role}"));
                 true
@@ -330,14 +388,19 @@ impl PrimaryRole {
             return false;
         }
         let Some(machine) = declared_machine(req) else { return false };
-        if machine == self.local_machine_id() || !self.is_server_credential(caller_device) {
+        let order = Order::from_headers(req);
+        if machine == self.local_machine_id() || !self.is_server_credential(caller_device) || !self.believes(epoch, &machine, order.as_ref(), caller_device) {
             return false;
         }
         if let Err(error) = self.adopt(&machine, epoch) {
             (self.deps.log)(&format!("[primary] epoch {epoch} from {machine} not adopted: {error}"));
             return false;
         }
-        if let Err(error) = self.record_channel(&PairingClaim { device_id: caller_device.to_string(), machine_id: machine, epoch: Some(epoch) }) {
+        if let Some(order) = &order {
+            self.record_order(order);
+        }
+        let channel = PairingClaim { device_id: caller_device.to_string(), machine_id: machine, epoch: Some(epoch) };
+        if let Err(error) = self.record_channel(&channel) {
             (self.deps.log)(&format!("[primary] channel not recorded: {error}"));
         }
         true
@@ -392,7 +455,9 @@ impl PrimaryRole {
     pub fn outgoing_headers(&self) -> Vec<(&'static str, String)> {
         let current = self.state();
         if current.epoch > 0 && current.primary_machine_id.is_some() && self.is_primary() {
-            vec![(PRIMARY_EPOCH_HEADER, current.epoch.to_string()), (PRIMARY_MACHINE_HEADER, self.local_machine_id())]
+            let mut out = vec![(PRIMARY_EPOCH_HEADER, current.epoch.to_string()), (PRIMARY_MACHINE_HEADER, self.local_machine_id())];
+            out.extend(self.order().map(|order| (PRIMARY_PROOF_HEADER, order.encode())));
+            out
         } else {
             Vec::new()
         }

@@ -8,6 +8,7 @@ use serde_json::Value;
 use super::fence::Fence;
 use super::fsx;
 use super::markers::{read_retired, write_retired, RetiredPhase, RetiredState};
+use super::order::Order;
 use super::role::STALE_EPOCH_CODE;
 
 pub struct ReplacedDeps {
@@ -29,7 +30,8 @@ pub fn node_for_url<'a, T>(nodes: &'a [T], base_url: impl Fn(&T) -> &str, url: &
 }
 
 /// The reaction to a 409 from a node. Setting the DB aside cannot be undone, so
-/// only a paired node with a higher epoch may trigger it.
+/// only a paired node may trigger it, with a higher epoch and the person's signed
+/// order for it: a node can be told anything by whoever holds its token.
 pub fn retire_on_stale_answer(deps: &ReplacedDeps, url: &str, body: &Value) -> Option<RetiredState> {
     if body.get("code").and_then(Value::as_str) != Some(STALE_EPOCH_CODE) {
         return None;
@@ -40,10 +42,25 @@ pub fn retire_on_stale_answer(deps: &ReplacedDeps, url: &str, body: &Value) -> O
     if !role.is_primary() || read_retired(app_data).is_some() {
         return None;
     }
-    let Some((id, name)) = (deps.machine_for)(url) else {
+    let Some((node_id, node_name)) = (deps.machine_for)(url) else {
         (deps.log)(&format!("[primary] a server that is not a paired node answered at epoch {epoch}, above this server's {}: ignored", role.epoch()));
         return None;
     };
+    let primary = body.get("primary").and_then(Value::as_str).filter(|p| !p.is_empty()).unwrap_or(&node_id).to_string();
+    let order = body.get("proof").and_then(|p| serde_json::from_value::<Order>(p.clone()).ok());
+    if !role.vouches(epoch, &primary, order.as_ref()) {
+        (deps.log)(&format!(
+            "[primary] {node_name} answered at epoch {epoch}, above this server's {}, with no signature of the person that this computer trusts: ignored, \
+             this server stays the primary. If you claimed it there, check that computer before writing here, and add its public key to the peer-keys file of this one",
+            role.epoch()
+        ));
+        return None;
+    }
+    if let Some(order) = &order {
+        role.record_order(order);
+    }
+    // The primary the person named, which is not always the node that answered.
+    let (id, name) = if primary == node_id { (node_id, node_name) } else { (primary.clone(), primary) };
     let marker = RetiredState { epoch, to_machine_id: id, to_name: Some(name.clone()), at: (deps.now)(), phase: RetiredPhase::PendingSetAside };
     // The marker first: a crash right after it still boots as a secondary.
     let written = write_retired(app_data, &marker);

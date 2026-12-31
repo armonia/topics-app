@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use support::Server;
 use topics_server_core::rusqlite::Connection;
+use topics_server_fleet::machine::host::hostname;
+use topics_server_fleet::primary::order::order_fields;
 use topics_server_fleet::primary::switch::snapshot_database;
 
 /// `RESTART_ASKED`: the code a server ends with when it is to be started again.
@@ -31,7 +33,14 @@ fn raw(port: u16, method: &str, path: &str, headers: &str, body: &str) -> (u16, 
 }
 
 fn claim(server: &Server, force: bool) -> (u16, Value) {
-    let body = json!({ "force": force }).to_string();
+    // What the app signs: what the preview says. Where there is no preview, the claim fails before the order counts.
+    let preview = daemon(server, "/__daemon/primary-claim-preview", "", "{}").1;
+    let mut body = match preview["order"].is_object() {
+        true => preview["order"].clone(),
+        false => order_fields(2, "unread", &hostname()),
+    };
+    body["force"] = json!(force);
+    let body = body.to_string();
     let signed = support::person::signs("/__daemon/primary-claim", &body);
     daemon(server, "/__daemon/primary-claim", &signed, &body)
 }
@@ -228,6 +237,8 @@ fn files_under(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
 fn a_claim_from_a_litestream_replica_of_a_primary_killed_mid_write_loses_seconds_at_most() {
     const MARKER: &str = "claim-plaintext-marker";
     if !replica_tools() {
+        // In CI the tools are installed: a skip there would read as a proof.
+        assert!(std::env::var_os("TOPICS_REPLICA_TOOLS_REQUIRED").is_none(), "litestream 0.3.x and age-keygen are required here");
         eprintln!("skipped: needs litestream 0.3.x and age-keygen in PATH");
         return;
     }
