@@ -269,10 +269,11 @@ test.describe("accounts and quotas", () => {
     await expect(pane.getByTestId("account-card")).toHaveCount(4, { timeout: 20_000 });
     await expect(pane.getByTestId("accounts-count")).toHaveText("6");
     await expect(card(page, "prof-d")).toHaveAttribute("data-state", "off");
-    // A plan past 90%, and the menu with your name says no quota, on any of its four rows.
+    // A plan past 90%, and the menu with your name says one figure for all of them, and no account.
     await openProfileMenu(page);
     await expect(page.getByTestId("profile-menu").getByTestId("menu-version-tail")).toBeVisible();
-    await expect(page.getByTestId("profile-menu")).not.toContainText(/%|Claude|Codex|Muse/);
+    await expect(page.getByTestId("profile-menu")).not.toContainText(/@|Claude|Codex|Muse/);
+    await expect(page.getByTestId("menu-usage-week")).toHaveText(/^\d+% della settimana/);
     await closeProfileMenu(page);
     // Its last week reading (100%) is from a week already reset: no bar, not an old full one.
     await expect(card(page, "prof-d").getByTestId("account-bar-week")).toHaveAttribute("data-pct", "");

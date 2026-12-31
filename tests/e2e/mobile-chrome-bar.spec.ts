@@ -285,8 +285,8 @@ test.describe.serial("La chrome del telefono", () => {
         };
       });
     });
-    // Quattro, esatte (USERMENU-01): una soglia più bassa coprirebbe una riga persa.
-    expect(righe.length).toBe(4);
+    // Sei, esatte (USERMENU-01): una soglia più bassa coprirebbe una riga persa.
+    expect(righe.length).toBe(6);
     // The failure NAMES the row: «26 instead of 44» inside a loop does not say
     // WHICH button, and the next reader starts over from a screenshot.
     const narrow = righe.filter((r) => r.band < 44);

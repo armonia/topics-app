@@ -14,6 +14,7 @@ mod routes;
 mod routes_delegated;
 mod routes_primary;
 mod services;
+mod switch_run;
 mod timers;
 mod version;
 
@@ -25,6 +26,7 @@ use topics_server_core::Ctx;
 use crate::App;
 
 pub(super) use services::Client;
+pub use switch_run::{primary_switch, switch_running};
 
 pub(super) fn node_client(app: &App) -> Option<Arc<Client>> {
     app.services.find::<services::Machines>().map(|machines| machines.client.clone())

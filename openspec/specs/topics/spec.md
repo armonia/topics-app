@@ -409,7 +409,7 @@ resto della card apre il menu. Il nome SHALL leggersi intero già nella
 colonna più stretta, quando lo spazio c'è.
 Il cognome è la metà che una colonna da 240px tronca comunque, e resta nel
 tooltip, nel nome accessibile e nel blocco account. Aprendola SHALL comparire un
-menu solo: le quattro righe di USERMENU-01.
+menu solo: le sei righe di USERMENU-01.
 
 **IL MENU NON HA LIVELLI** (STATUSLINE-05): ciò che c'è da leggere o da scegliere
 sta nella pagina che la riga apre.
@@ -855,9 +855,9 @@ un colore scelto con la stessa forma si legge come uno stato che non c'e'.
 ### Requirement: STATUSLINE-05 — Il menu utente non ha livelli, e chi lavora si conta dove è elencato
 
 Le voci del menu della card SHALL essere la persona e, sotto una riga sottile, le
-altre tre di USERMENU-01, ciascuna con la sua icona. NESSUNA voce SHALL aprire un
-livello, né di lato né ad accordion: premerla SHALL aprire la sua pagina delle
-Impostazioni e chiudere il menu, che quindi NON SHALL mai cambiare altezza.
+altre cinque di USERMENU-01, ciascuna con la sua icona. NESSUNA voce SHALL aprire un
+livello, né di lato né ad accordion: premerla SHALL aprire la sua pagina
+e chiudere il menu, che quindi NON SHALL mai cambiare altezza.
 
 *(Prima ogni voce apriva un livello di lato, e prima ancora ad accordion. Le stesse
 funzioni hanno la loro pagina, con più posto, un indirizzo e la ricerca: il livello

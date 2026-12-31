@@ -245,6 +245,10 @@ export interface ChatRequest {
    * for this mark; every other sender (wake, cron, channel, agent) leaves it out.
    */
   origin?: 'composer';
+  /** Held for the end of the turn instead of refused while one runs. */
+  deliverWhenIdle?: boolean;
+  /** A phone's queue going to the server as the app is hidden (CHAT-QUEUE-12): a person's Stop gives it back. */
+  handedOver?: boolean;
 }
 
 // ============ Providers ============

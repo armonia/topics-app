@@ -60,7 +60,7 @@ const SETTINGS_SYSTEM_IT: Dict = {
   'settingsSystem.terminals.more': 'Mostra gli altri {n}',
   'settingsSystem.terminals.empty': 'Nessun terminale acceso. Aprine uno dal «+» e compare qui.',
   'settingsSystem.terminals.working': 'al lavoro',
-  'settingsSystem.terminals.openTab': 'Apri la scheda',
+  'settingsSystem.terminals.openTab': 'Apri tab',
   'settingsSystem.terminals.send': 'Invio',
   'settingsSystem.processes.name': 'Processi del computer',
   'settingsSystem.processes.fine': 'Il computer regge il carico.',

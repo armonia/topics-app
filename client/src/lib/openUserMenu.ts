@@ -2,7 +2,7 @@
  * OPEN THE USER MENU, or the page of one of the things it used to hold, from
  * anywhere.
  *
- * The menu is four rows and no level (USERMENU-01), so a request that names one
+ * The menu is six rows and no level (USERMENU-01), so a request that names one
  * is a request for its page in the Settings: the doors that ask by name (the
  * bell, the palette, the plan-limit notice, the `/lavori` link) keep asking
  * here and never learn where a page lives.

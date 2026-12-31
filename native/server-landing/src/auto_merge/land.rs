@@ -226,7 +226,7 @@ impl<'a> Landing<'a> {
             if self.ports.holds(&self.repo, &["merge-base", "--is-ancestor", sha, &self.branch])? {
                 // Main's own commits, brought in by a realign, were not added by anybody.
                 let range = format!("{sha}..{}", self.branch);
-                let mut after = self.ports.git(&self.repo, &["rev-list", "--count", "--no-merges", &range, "^origin/main"])?;
+                let mut after = self.ports.git(&self.repo, &["rev-list", "--count", "--no-merges", &range, &format!("^origin/{}", topics_server_core::work_branch::of(std::path::Path::new(&self.repo)))])?;
                 if after.code != 0 {
                     after = self.ports.git(&self.repo, &["rev-list", "--count", "--no-merges", &range])?;
                 }

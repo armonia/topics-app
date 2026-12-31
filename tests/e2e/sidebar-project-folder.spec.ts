@@ -398,20 +398,27 @@ test.describe("Sidebar folders", () => {
       await open(page);
       await expect(within(page, "e2e-wrap-in", two!)).toBeVisible();
 
-      /** The card drawn right around a folder's header: how much it paints, and whether it holds the row. */
-      const card = (folder: string, row: string) => page.evaluate(([f, r]) => {
-        const header = document.querySelector(`[data-testid="sidebar-folder-${f}"] [data-sidebar-folder-head]`)!;
-        const box = header.parentElement!;
-        const held = box.querySelector(`[data-testid="project-toggle-${r}"]`)?.getBoundingClientRect();
+      /** The card drawn right around a folder's header: how much it paints, and what it leaves outside, of the
+       *  projects it holds (looked up on the whole page) and of every row drawn for the folder. */
+      const card = (folder: string, members: string[]) => page.evaluate(([f, names]) => {
+        const root = document.querySelector(`[data-testid="sidebar-folder-${f}"]`)!;
+        const box = root.querySelector("[data-sidebar-folder-head]")!.parentElement!;
         const own = box.getBoundingClientRect();
+        const inside = (e: Element) => {
+          const r = e.getBoundingClientRect();
+          return r.height > 0 && r.top >= own.top - 0.5 && r.bottom <= own.bottom + 0.5 && r.left >= own.left - 0.5 && r.right <= own.right + 0.5;
+        };
         const ground = getComputedStyle(box, "::before");
         return {
           painted: ground.content !== "none" && ground.backgroundColor !== "rgba(0, 0, 0, 0)" ? Number(ground.opacity) : 0,
-          holds: !!held && held.height > 0 && held.top >= own.top && held.bottom <= own.bottom && held.left >= own.left && held.right <= own.right,
+          outside: [
+            ...names.filter((n) => { const e = document.querySelector(`[data-testid="project-toggle-${n}"]`); return !e || !inside(e); }),
+            ...[...root.querySelectorAll(".row-card")].filter((e) => e.getClientRects().length > 0 && !inside(e)).map((e) => e.textContent?.trim()),
+          ],
         };
-      }, [folder, row] as const);
-      await expect.poll(() => card("e2e-wrap", one!)).toEqual({ painted: 1, holds: true });
-      await expect.poll(() => card("e2e-wrap-in", two!)).toEqual({ painted: 1, holds: true });
+      }, [folder, members] as const);
+      await expect.poll(() => card("e2e-wrap", [one!, two!])).toEqual({ painted: 1, outside: [] });
+      await expect.poll(() => card("e2e-wrap-in", [two!])).toEqual({ painted: 1, outside: [] });
 
       // At any depth the ends of the rows stand on one line: a box inside a box moved its times off the others.
       const ends = () => page.evaluate(() => {
@@ -423,7 +430,7 @@ test.describe("Sidebar folders", () => {
 
       // Shut, the inner one is a plain row again: a ground says «open».
       await page.getByTestId("folder-toggle-e2e-wrap-in").click();
-      await expect.poll(async () => (await card("e2e-wrap-in", two!)).painted).toBe(0);
+      await expect.poll(async () => (await card("e2e-wrap-in", [])).painted).toBe(0);
     });
   }
 

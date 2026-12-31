@@ -609,13 +609,13 @@ export interface PersonWithProfile {
   email: string | null;
   githubLogin: string | null;
   github: ProfiloGitHubClient | null;
-  /** `null` when this person does not publish their figures. */
+  /** Figures and followers: `null` when this person does not publish them. */
   stats: StatsPersonClient | null;
-  isMe: boolean;
-  /** `null` when this person does not publish their followers. */
   counts: FollowCounts | null;
-  /** Whether I follow them. The relation is one way, so the other direction is
-   *  a separate field and not the same one read backwards. */
+  isMe: boolean;
+  /** In one of my organisations; only the address book says it. */
+  sameOrg?: boolean;
+  /** Whether I follow them. One way: the other direction is a field of its own. */
   viewerFollows: boolean;
   followsViewer: boolean;
   /** `null` when this person does not publish their presence. */

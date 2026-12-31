@@ -20,17 +20,24 @@
  * functions loses fast refresh (`react-refresh/only-export-components`), and
  * the menu is a component file.
  */
+import { retryingChunk } from '@/lib/chunkReloadGuard';
 import { lazyWarm, warm } from '@/lib/lazyWarm';
 
 // Destructured on purpose, not `() => import('./ProfileMenu')`: knip reads a
 // bare `import()` as opaque and every export of the module counts as used, so
 // a dead export in ProfileMenu.tsx would go blind (`check:deadcode-blindspots`).
-const loadProfileMenu = async () => {
+const loadProfileMenu = retryingChunk('ProfileMenu', async () => {
   const { ProfileMenu: Body } = await import('./ProfileMenu');
   return { ProfileMenu: Body };
-};
+});
 
 export const ProfileMenu = lazyWarm(loadProfileMenu, (m) => m.ProfileMenu);
+
+/** The week's quota, asked on the hover: the menu opens with its figure. */
+async function warmFigures(): Promise<void> {
+  const { refreshWeekUse } = await import('@/state/weekUse');
+  await refreshWeekUse();
+}
 
 let prefetched = false;
 
@@ -39,4 +46,5 @@ export function prefetchProfileMenu(): void {
   if (prefetched) return;
   prefetched = true;
   warm(loadProfileMenu).catch(() => { prefetched = false; });
+  void warmFigures().catch(() => { /* the menu asks again when it opens */ });
 }

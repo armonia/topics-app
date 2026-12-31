@@ -24,6 +24,11 @@ const SYSTEM_ROW_IT: Dict = {
   'userBar.mac.scale': 'È il Mac intero, non solo Topics: verde sotto il 60%, ambra fino all’85%, rosso sopra.',
   'userBar.mac.axisCpu': 'CPU',
   'userBar.mac.axisRam': 'RAM',
+  'userBar.usage': 'Consumi',
+  'userBar.week': '{pct}% della settimana',
+  'userBar.weekShort': 'non basta fino al rinnovo',
+  'userBar.people': 'Amici e organizzazioni',
+  'userBar.here': '{n} qui adesso',
   'userBar.help': 'Aiuto e versione',
   'userBar.updateReady': 'Aggiornamento pronto',
 };

@@ -18,6 +18,7 @@
  */
 import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { LoadingState, RetryBoundary } from '../../ui/primitives/States';
+import { useSlowLoad } from '../../lib/slowLoad';
 import { Bell } from 'lucide-react';
 import type { WSMessage } from '../../types';
 import { Menu } from '../Shared/Menu';
@@ -83,6 +84,7 @@ export function Inbox({
     window.addEventListener(CLOSE_INBOX_EVENT, onClose);
     return () => window.removeEventListener(CLOSE_INBOX_EVENT, onClose);
   }, []);
+  const slow = useSlowLoad();
   // A rejected `lazy()` stays rejected: a retry needs a fresh one.
   const [InboxPanel, setInboxPanel] = useState(() => lazy(loadPanel));
 
@@ -128,7 +130,7 @@ export function Inbox({
             chunk that never arrived left it blank for good: now it says it is
             loading, and a failure says so with a retry. */}
         <RetryBoundary title={tr('inbox.loadError')} retryLabel={tr('common.retry')} onRetry={() => setInboxPanel(() => lazy(loadPanel))}>
-          <Suspense fallback={<LoadingState title={tr('inbox.loading')} />}>
+          <Suspense fallback={<LoadingState title={tr(slow ? 'common.slowLoad' : 'inbox.loading')} />}>
             <InboxPanel model={model} onWSMessage={onWSMessage} onClose={close} tabRequest={tabRequest} />
           </Suspense>
         </RetryBoundary>

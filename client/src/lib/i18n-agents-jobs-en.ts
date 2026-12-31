@@ -78,7 +78,7 @@ const AGENTS_JOBS_EN: Dict = {
   'agentsJobs.openChat': 'Open the chat',
   'agentsJobs.openTerminal': 'Open the terminal',
   'agentsJobs.openAutomations': 'Open in Automations',
-  'agentsJobs.withdraw': 'Take out of the line',
+  'agentsJobs.withdraw': 'Take out',
   'agentsJobs.withdrawFailed': 'Not taken out: the hub did not answer',
   'agentsJobs.rank': '#{n}',
   'agentsJobs.min': '{n} min',

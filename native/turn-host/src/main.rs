@@ -4,6 +4,7 @@
 //! one turn per process (a broker with no pool). Every native turn of the server
 //! runs here (`turn-host-binary.ts`); its contract is `turn-host-contract.test.ts`.
 
+mod outbound_client;
 mod auth;
 mod bash;
 mod cache;

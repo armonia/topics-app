@@ -167,6 +167,7 @@ const CHAT_IT: Dict = {
   'chat.profile.more': 'Altre opzioni',
   'chat.profile.delegateInherit': 'Come la chat',
   'chat.picker.menuFailed': 'Il menu dei modelli non si è caricato: ricarica la finestra',
+  'chat.picker.menuOffline': 'Il menu dei modelli non si è caricato: connessione assente, riprova',
   'chat.picker.menuBroken': "Il menu dei modelli è andato in errore all'apertura",
   'chat.tokenRate.estimatedAria': 'Velocità di generazione stimata: {rate} token al secondo',
   'chat.tokenRate.actualAria': 'Velocità di generazione misurata: {rate} token al secondo',

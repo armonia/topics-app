@@ -1305,6 +1305,8 @@ pub trait AbortPorts: SessionStore {
     /// `recordTurnEnd(key, {...cancelled(cause, "POST /api/chat/abort"), turnId})`.
     fn record_turn_cancelled(&self, session_key: &str, cause: &str, turn_id: Option<&str>);
     fn note_ledger_stopped(&self, session_key: &str);
+    /// `dropHandedOver` then `noteSteerHeld`: a person's Stop gives a phone its queue back.
+    fn return_handed_over(&self, session_key: &str);
     fn log_stop_pressed(&self, session_key: &str, topic_id: Option<&str>);
     fn log_machine_stop(&self, session_key: &str, topic_id: Option<&str>, cause: &str, message_id: &str);
     /// `abort` (not awaited) and `unregisterStreamHandler`.

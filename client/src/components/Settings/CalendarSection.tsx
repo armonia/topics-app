@@ -2,12 +2,7 @@ import { Check, TriangleAlert } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Switch } from '../Shared/Switch';
 import { Select } from '../Shared/Select';
-import {
-  CALENDAR_HORIZON_CHOICES,
-  CALENDAR_REFRESH_CHOICES,
-  DEFAULT_CALENDAR_HORIZON_DAYS,
-  DEFAULT_CALENDAR_REFRESH_MINUTES,
-} from '../../../../shared/calendar';
+import { calendarDials, type CalendarDial } from './calendarDials';
 import { useCalendarSettings } from './useCalendarSettings';
 import { Spinner } from '../Shared/Spinner';
 
@@ -128,23 +123,8 @@ export function CalendarSection() {
         )}
       </div>
 
-      {/* The two dials. Closed sets, not free numbers: "every minute" written
-          by hand would hammer a provider from a machine that cannot see it. */}
       <div className="space-y-1 border-t border-app-border pt-3">
-        <Dial
-          label={t('calendar.refresh')}
-          hint={t('calendar.refresh.hint')}
-          value={settings?.calendarRefreshMinutes ?? DEFAULT_CALENDAR_REFRESH_MINUTES}
-          options={CALENDAR_REFRESH_CHOICES.map((m) => ({ value: String(m), label: t('calendar.minutes', { n: String(m) }) }))}
-          onChange={(v) => { void patch({ calendarRefreshMinutes: Number(v) }); }}
-        />
-        <Dial
-          label={t('calendar.horizon')}
-          hint={t('calendar.horizon.hint')}
-          value={settings?.calendarHorizonDays ?? DEFAULT_CALENDAR_HORIZON_DAYS}
-          options={CALENDAR_HORIZON_CHOICES.map((d) => ({ value: String(d), label: t('calendar.days', { n: String(d) }) }))}
-          onChange={(v) => { void patch({ calendarHorizonDays: Number(v) }); }}
-        />
+        {calendarDials({ settings, patch }, t).map((d) => <Dial key={d.label} {...d} />)}
       </div>
     </div>
   );
@@ -153,13 +133,7 @@ export function CalendarSection() {
 /** A labelled dropdown over a closed set. `SettingSelect` is not reused here:
  *  it carries an "Auto (env/default)" entry, and these two dials have no such
  *  state -- a calendar always refreshes at SOME interval. */
-function Dial({ label, hint, value, options, onChange }: {
-  label: string;
-  hint: string;
-  value: number;
-  options: Array<{ value: string; label: string }>;
-  onChange: (value: string) => void;
-}) {
+function Dial({ label, hint, value, options, onChange }: CalendarDial) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1">
       <span className="flex min-w-0 flex-col">

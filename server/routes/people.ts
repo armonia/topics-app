@@ -381,7 +381,9 @@ export function createPeopleRouter(ctx: AppContext, deps: DepsPeople = {}): Rout
     // flag keeps getting what it got before.
     if (method === "GET" && pathname === "/api/people") {
       const withStats = new URL(req.url).searchParams.get("stats") !== "0";
-      return json({ people: visibleCards([...reachable()], io, withStats) });
+      // The menu counts who is here among friends and co-members: a follow alone is neither.
+      const mates = new Set(memberIds(mieOrg(req)));
+      return json({ people: visibleCards([...reachable()], io, withStats).map((p) => ({ ...p, sameOrg: mates.has(p.id) })) });
     }
 
     // GET /api/friendships: my friends and the requests in both directions.

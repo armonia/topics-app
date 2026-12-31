@@ -1,3 +1,4 @@
+/** @covers SETPAGE-11 */
 import { describe, expect, test } from 'bun:test';
 import { deviceKind } from './deviceKind';
 

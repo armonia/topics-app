@@ -409,6 +409,10 @@ riga svuotata NON SHALL spostarsi.
 - **GIVEN** entrambi
 - **THEN** SHALL avere la stessa misura e la stessa aria
 
+#### Scenario: schede di tipo diverso
+- **GIVEN** chat, pagina e terminale aperti nella stessa barra
+- **THEN** tutte le schede SHALL avere la stessa altezza
+
 #### Scenario: il telefono
 - **GIVEN** una finestra da telefono
 - **THEN** SHALL restare un comando solo, con la misura da dito

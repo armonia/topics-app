@@ -1,3 +1,4 @@
+/** @covers SETPAGE-13 */
 import { describe, expect, test } from 'bun:test';
 import { t } from './i18n';
 import { healthReason } from './healthReason';

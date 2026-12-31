@@ -34,7 +34,14 @@ jobs:
       - name: Rust build cache
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: desktop-tauri/src-tauri
+          # READ ONLY (GATE-45): an entry saved here (1.2 GB) served this pull request alone and took the quota
+          # of main. The shared-key and the workspaces of ci-cache-warm.yml: same Mac, so main's entry is read.
+          workspaces: |
+            desktop-tauri/src-tauri
+            desktop-tauri/pty-bridge
+            native
+          shared-key: tauri-macos-latest
+          save-if: "false"
 
       # tauri::generate_context! embeds the client build and checks that the
       # sidecars named in tauri.conf.json exist. A check needs the paths, not

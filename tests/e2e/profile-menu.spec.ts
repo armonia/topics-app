@@ -30,7 +30,7 @@ import { openSettingsFromMenu } from "./helpers/user-menu";
 
 hermetic(test);
 
-const ROWS = ["account-identity", "topics-menu-settings-row", "menu-system-status", "menu-version"];
+const ROWS = ["account-identity", "menu-usage", "menu-people", "topics-menu-settings-row", "menu-system-status", "menu-version"];
 
 /** Opens the one door of the chrome and hands back its panel. */
 async function openProfileMenu(page: Page): Promise<Locator> {
@@ -118,6 +118,10 @@ test.describe("il menu utente sono porte, non livelli", () => {
     const menu = await openProfileMenu(page);
     await menu.getByTestId("account-identity").focus();
     await page.keyboard.press("ArrowDown");
+    for (const id of ["menu-usage", "menu-people"]) {
+      await expect(menu.getByTestId(id)).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+    }
     await expect(menu.getByTestId("topics-menu-settings-row")).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(menu.getByTestId("menu-system-status")).toBeFocused();
@@ -225,7 +229,7 @@ test.describe("il menu utente sono porte, non livelli", () => {
     await expect.soft(tail).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   });
 
-  test("il menu è corto: quattro righe e nessun'altra, una sola porta alle Impostazioni", async ({ page }) => {
+  test("il menu è corto: sei righe e nessun'altra, una sola porta alle Impostazioni", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "SETHOME-01" }, { type: "spec", description: "USERMENU-01" });
     await goToApp(page);
     const menu = await openProfileMenu(page);

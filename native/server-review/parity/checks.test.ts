@@ -204,7 +204,7 @@ describe("rules on values", () => {
       op: "decision",
       held: { measurable: d.int(8) > 0, latestGB: 5, heldGB: d.pick([null, 1, 2.9, 3, 5.2, 20]), coveredMs: 1000 },
       swap: { sustained: d.int(3) === 0, pagesReadBackPerS: null, debtGBPerMin: null, swapPct: null, coveredMs: 0 },
-      floorGB: d.pick([0, 3, 6]), loadPerCore: d.pick([undefined, 0.5, 2, 2.1]), otherRoundRelease: d.pick([null, { at: 0, running: true }, { at: 0, running: false }, { at: 900_000, running: true }]),
+      floorGB: d.pick([0, 3, 6]), loadPerCore: d.pick([undefined, 0.5, 2, 2.1, 3.5]), otherRoundRelease: d.pick([null, { at: 0, running: true }, { at: 0, running: false }, { at: 900_000, running: true }]),
       olderWaiter: d.int(2) === 0, now: d.pick([119_999, 120_000, 1_000_000]), spent: { calmFloor: d.pick([0, 179_999, 180_000]), load: d.pick([0, 1_800_000]), other: d.pick([0, 60_000, 1_800_000]) },
       maxWaitMs: d.pick([60_000, 1_800_000]), sinceBootMs: d.pick([undefined, -1, 0, 599_999, 600_000]),
     }));
@@ -465,7 +465,7 @@ describe("the gate and the sweep", () => {
     const sweeps = [
       {}, { actions: again }, { legs: ["pending", "pending", "ok"], after: "pass" }, { legs: ["ok"], after: "fail" }, { legs: ["red"], after: "fail", red: true }, { legs: ["ok"] }, { legs: ["pending", "swap"], actions: again }, { legs: ["throw"] },
       { legs: ["ok"], fails: "capture" }, { legs: Array.from({ length: 240 }, () => "pending") }, { record: record(1) }, { record: record(3, "other") }, { record: record(3) }, { record: record(3), ciGreen: true, actions: again },
-      { record: record(3), covers: true, actions: again }, { record: record(3), covers: true, bounceRefused: true }, { record: record(4), covers: true }, { record: record(5), covers: true }, { record: record(3), task: { ...card, humanAsk: "x" } }, { record: record(3), bounceRefused: true, actions: again }, { record: record(3), actions: again, task: { ...card, humanAsk: "La barra non dà un esito su `abc`" } }, { record: record(3), bounceRefused: true, task: { ...card, humanAsk: "La barra non dà un esito su `abc`" } },
+      { record: record(4) }, { record: record(5) }, { record: record(3), task: { ...card, humanAsk: "x" } }, { noBar: true, actions: again }, { noBar: true, record: record(3) }, { task: { ...card, claudeTaskId: "node-run:o-1" }, actions: again }, { record: record(3), actions: again, task: { ...card, humanAsk: "La barra non dà un esito su `abc`" } },
       ...[{ mergeable: "CONFLICTING" }, { mergeable: "MERGEABLE" }, {}, { mergeable: "CONFLICTING", task: { ...card, humanAsk: "x" } }, { mergeable: "CONFLICTING", task: { ...card, landIntent: "human" } }, { mergeable: "CONFLICTING", task: { ...card, deliveryBranch: "" } }]
         .map((o) => ({ ...o, actions: [["probe"], ["probe"], ["advance", 1_800_000], ["probe"]] })),
     ].map((o) => ({ op: "sweep", now: T0, task: card, legs: [], actions: [["remeasure"]], ...o }));
@@ -479,7 +479,7 @@ describe("the gate and the sweep", () => {
       try {
         return await logging(events, async () => {
           const deps = {
-            svc: { agentBarred: () => false, update: (u: Json) => { events.push({ ask: [u.taskId, u.projectId, u.patch.humanAsk] }); return asked; }, get: (id: string) => (q.after ? { task: { id, projectId: "after", checksState: q.after } } : undefined) },
+            svc: { getBoardSettings: () => ({ reviewChecks: q.noBar ? [] : [{ name: "gates", cmd: "true" }] }), addComment: (c: Json) => { events.push({ note: [c.taskId, c.content] }); }, agentBarred: () => false, update: (u: Json) => { events.push({ ask: [u.taskId, u.projectId, u.patch.humanAsk] }); return asked; }, get: (id: string) => (q.after ? { task: { id, projectId: "after", checksState: q.after } } : undefined) },
             broadcastToAll: (m: Json) => { if (m.task !== asked) events.push({ broadcast: [m.projectId, m.task.id] }); },
             runChecksGate: async (id: string, project: string, legMs: number, _c: unknown, first: boolean) => {
               events.push({ gate: [id, project, legMs, first] });
@@ -491,10 +491,9 @@ describe("the gate and the sweep", () => {
             nodeMeter: { measure: async (id: string) => { events.push({ node: id }); } },
             bounceRed: async (project: string, id: string) => { events.push({ bounceRed: [project, id] }); return !!q.red; },
             afterDelivery: async (project: string, id: string) => { events.push({ after: [project, id] }); },
-            bounceWithReason: (project: string, id: string, why: string, how: Json) => { events.push({ bounce: [project, id, why, how?.as === "no-outcome"] }); return !q.bounceRefused; },
             returnConflict: async (project: string, id: string) => { events.push({ returnConflict: [project, id] }); return !q.bounceRefused; },
             reviewPrMergeable: async () => q.mergeable ?? null,
-            reviewerCovers: () => !!q.covers, githubCiGreen: async () => !!q.ciGreen, maxConcurrent: 1,
+            githubCiGreen: async () => !!q.ciGreen, maxConcurrent: 1,
             remeasureStore: { get: (id: string) => store.get(id), set: (id: string, r: Json) => { events.push({ store: [id, r.commit, r.at, r.tries] }); store.set(id, r); } },
           } as unknown as Parameters<typeof createReviewSweep>[0];
           const sweep = createReviewSweep(deps);

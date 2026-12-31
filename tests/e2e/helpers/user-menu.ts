@@ -4,8 +4,8 @@ import { openProfileMenu, pickSettingsSection } from "./open-perf-panel";
 /**
  * EVERY SETTING HAS ONE HOME, and these are its doors.
  *
- * The user menu is four rows, each the door of a page of the Settings: you
- * (profile, account, plan), Settings where it was left, System, help with the
+ * The user menu is six rows: you (profile, account, plan), the Usage page, the
+ * people, Settings where it was left, System, help with the
  * version (`openProfileMenu` picks the trigger of the screen). Everything else is a
  * section of that page, picked in its index. The other forms live where they are
  * used and one host draws them (`openHomePanel`): AI providers beside the model

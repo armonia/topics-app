@@ -145,6 +145,9 @@ export function useHubLive(): HubLiveState {
   return useSyncExternalStore(subscribeHubLive, () => current, () => current);
 }
 
+/** The same question outside React. */
+export const hubEverRead = (): boolean => everRead;
+
 /** True once any topic has carried data in this window: the hub is part of this installation. */
 export function useHubEverRead(): boolean {
   return useSyncExternalStore(subscribeHubLive, () => everRead, () => everRead);
@@ -171,5 +174,3 @@ export function _resetForTests(): void {
   everRead = false;
 }
 
-/** @internal Test seam: the ever-read flag without React. */
-export const _everReadForTests = (): boolean => everRead;

@@ -1,4 +1,4 @@
-import { Suspense, type ComponentType } from 'react';
+import type { ComponentType } from 'react';
 import { HomePanelHost } from '../components/Settings/HomePanelHost';
 import { DevBundleToast } from '../components/DevBundleToast';
 import { PersonKeyNotice } from '../components/PersonKeyNotice';
@@ -19,7 +19,7 @@ export function FirstRunAndUpdates({ DevOverlay }: FirstRunAndUpdatesProps) {
       {/* The one host of the forms that live where they are used: providers,
           tools, calendar (SETHOME-01). */}
       <HomePanelHost />
-      <Suspense fallback={null}><FirstRunHost /></Suspense>
+      <LateNotice><FirstRunHost /></LateNotice>
 
       {import.meta.env.DEV && DevOverlay && <DevOverlay />}
 

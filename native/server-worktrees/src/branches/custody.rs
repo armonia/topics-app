@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use super::base_ref::unrelated_origin;
 use super::support::Scratch;
 use crate::api::{git, run_git, QUERY};
 use crate::cleanup::{is_worktree_junk, real_dirt_paths};
@@ -56,7 +57,8 @@ pub fn custody_ref_name(branch: &str, unix_seconds: i64) -> String {
 fn resolve_base(repo: &Path, base_ref: &str) -> Option<String> {
     let base = base_ref.strip_prefix("refs/heads/").unwrap_or(base_ref);
     let base = base.strip_prefix("origin/").unwrap_or(base);
-    [format!("refs/remotes/origin/{base}"), format!("refs/heads/{base}")].into_iter().find(|candidate| {
+    let origin = Some(format!("refs/remotes/origin/{base}")).filter(|_| !unrelated_origin(repo, base));
+    origin.into_iter().chain([format!("refs/heads/{base}")]).find(|candidate| {
         let out = git(repo, &["rev-parse", "--verify", "--quiet", &format!("{candidate}^{{commit}}")]);
         out.ok() && !out.stdout.trim().is_empty()
     })
@@ -70,7 +72,8 @@ pub fn guard_branch_delete(repo: &Path, branch: &str, base_ref: Option<&str>) ->
     if !head.ok() || !is_sha {
         return refuse(format!("testa del ramo {branch} illeggibile"));
     }
-    let wanted = base_ref.filter(|b| !b.is_empty()).unwrap_or("main");
+    let work = topics_server_core::work_branch::of(repo);
+    let wanted = base_ref.filter(|b| !b.is_empty()).unwrap_or(&work);
     let Some(base) = resolve_base(repo, wanted) else { return refuse(format!("base {wanted} introvabile")) };
     match git(repo, &["merge-base", "--is-ancestor", &sha, &base]).code {
         0 => return BranchCustody::Merged,
