@@ -9,11 +9,11 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { gitEnv } from "../tests/setup/bun-test-preload";
-import { treeKey } from "./server-program";
-import { ATTEMPTS, ATTEMPTS_MS, choose, fail, forgetFailures, markHealthy, onHold, rejectedKeys, type Candidates } from "./server-way-back";
+import { gitEnv } from "../setup/bun-test-preload";
+import { treeKey } from "../../scripts/server-program";
+import { ATTEMPTS, ATTEMPTS_MS, choose, fail, forgetFailures, markHealthy, onHold, rejectedKeys, type Candidates } from "../../scripts/server-way-back";
 
-const SCRIPTS = import.meta.dir;
+const SCRIPTS = join(import.meta.dir, "../../scripts");
 const folders: string[] = [];
 const loops: ReturnType<typeof Bun.spawn>[] = [];
 afterEach(() => {

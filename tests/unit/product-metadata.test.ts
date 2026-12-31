@@ -98,7 +98,7 @@ function undeclaredBackticks(markdown: string, declared: Set<string>): string[] 
 }
 
 /** The compiled binaries in the installers. Their own names are not components. */
-const SIDECARS = ["topics-server", "pty-bridge", "webrtc-bridge", "turn-host"] as const;
+const SIDECARS = ["topics-server-rust", "topics-ai-bridge", "pty-bridge", "webrtc-bridge", "turn-host"] as const;
 
 /** Any license token a notice would legitimately use to discharge the credit. */
 const LICENSE = /\b(MIT|Apache-2\.0|BSD[- ][23][- ]Clause|LGPL[\w.+-]*|GPL[\w.+-]*|MPL-2\.0|ISC|Zlib|CC0)\b/;
@@ -192,26 +192,16 @@ describe("third-party notices", () => {
     ).toEqual(["zune-jpeg"]);
   });
 
-  it("names the LGPL engine the compiled server carries on EVERY platform", () => {
-    // `scripts/build-server-sidecar.sh` builds the `topics-server` sidecar with
-    // `bun build --compile`, and that statically embeds Bun's JS engine —
-    // JavaScriptCore, WebKit's, LGPL — inside the binary shipped in every
-    // installer. Measured on the universal sidecar in the tree: 1649 hits for
-    // "JavaScriptCore" in `strings`. So calling WebKitGTK "the one bundled-code
-    // notice obligation" was wrong twice over: that one is Linux-only and
-    // linked dynamically, this one ships on macOS and Windows too and is
-    // linked statically, which is the case the LGPL is strictest about.
-    expect(read("scripts/build-server-sidecar.sh"), "the sidecar is no longer a --compile binary: revisit the JSC notice").toContain(
+  it("claims no engine of a compiled Bun server, which the installers no longer carry", () => {
+    // A `bun build --compile` binary embeds JavaScriptCore (LGPL) statically: the
+    // day one ships again, its notice has to come back with it.
+    expect(read("scripts/build-server-sidecar.sh"), "a compiled Bun binary ships again: restore the JavaScriptCore notice").not.toContain(
       "--compile",
     );
-    expect(md).toContain("JavaScriptCore");
-    expect(md).toMatch(/JavaScriptCore[\s\S]{0,300}LGPL/);
-    expect(md, "WebKitGTK is still called the only bundled-code obligation").not.toMatch(
-      /the one bundled-code notice obligation/i,
-    );
+    expect(md).not.toContain("JavaScriptCore");
   });
 
-  it("names the three compiled sidecars", () => {
+  it("names every compiled sidecar", () => {
     for (const sidecar of SIDECARS) {
       expect(md).toContain(sidecar);
     }

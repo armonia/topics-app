@@ -19,12 +19,6 @@
     "autostart:allow-is-enabled",
     "os:default",
     "dialog:allow-open",
-    "updater:default",
-    {
-      "identifier": "shell:allow-spawn",
-      "allow": [
-        { "name": "binaries/topics-server", "sidecar": true, "args": true }
-      ]
-    }
+    "updater:default"
   ]
 }

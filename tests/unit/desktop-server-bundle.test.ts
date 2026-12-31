@@ -1,8 +1,8 @@
 /**
  * @covers RUSTSRV-13
  *
- * The switch that decides which server the desktop app carries, and the files
- * that must agree with it. It is off: flipping it is a change of its own.
+ * The desktop app carries the Rust server and no other, and the files that build,
+ * install and check it must agree.
  */
 import { describe, it, expect } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,43 +11,31 @@ import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const read = (p: string) => readFileSync(resolve(ROOT, p), "utf8");
-const bins = (p: string): string[] => JSON.parse(read(p)).bundle.externalBin;
 
+const BINS: string[] = JSON.parse(read("desktop-tauri/src-tauri/tauri.conf.json")).bundle.externalBin;
 const HOOKS = read("desktop-tauri/src-tauri/installer-hooks.nsh");
-const SCRIPT = read("scripts/build-server-sidecar.sh");
-const BUILD_RS = read("desktop-tauri/src-tauri/build.rs");
-const RELEASE = read(".github/workflows/tauri-release.yml");
 
-describe("server program of the desktop app", () => {
-  it("is Bun as the repository stands", () => {
-    expect(read("desktop-tauri/src-tauri/server-program").trim()).toBe("bun");
-  });
-
-  it("is read from the same place by the program build, the shell build and the release", () => {
-    expect(SCRIPT).toContain("desktop-tauri/src-tauri/server-program");
-    expect(BUILD_RS).toContain('read_to_string("server-program")');
-    expect(RELEASE).toContain("desktop-tauri/src-tauri/server-program");
-    expect(RELEASE).toContain("--config src-tauri/tauri.rust-server.conf.json");
-  });
-
-  it("ships the Rust server and its chat daemon beside Bun, only when it is on", () => {
-    const base = bins("desktop-tauri/src-tauri/tauri.conf.json");
-    expect(base).toContain("binaries/topics-server");
-    expect(base).not.toContain("binaries/topics-server-rust");
-    expect(bins("desktop-tauri/src-tauri/tauri.rust-server.conf.json")).toEqual([...base, "binaries/topics-server-rust", "binaries/topics-ai-bridge"]);
-  });
-
-  it("closes both before an install and requires them of no build", () => {
-    for (const [n, name] of [["1", "topics-ai-bridge.exe"], ["2", "topics-server-rust.exe"]]) {
-      expect(HOOKS).toContain(`!define TOPICS_OPTIONAL_SIDECAR_${n} "${name}"`);
-      expect(HOOKS.split(`TopicsCloseSidecar "\${TOPICS_OPTIONAL_SIDECAR_${n}}"`)).toHaveLength(3);
-      expect(HOOKS).toMatch(new RegExp(String.raw`\$\{If\} \$\{FileExists\} "\$INSTDIR\\\$\{TOPICS_OPTIONAL_SIDECAR_${n}\}"\s+!insertmacro TopicsVerifySidecar`));
+describe("server of the desktop app", () => {
+  it("is the Rust one, with its chat daemon, and no Bun server", () => {
+    expect(BINS).toContain("binaries/topics-server-rust");
+    expect(BINS).toContain("binaries/topics-ai-bridge");
+    expect(BINS).not.toContain("binaries/topics-server");
+    for (const gone of ["server-program", "tauri.rust-server.conf.json", "src/server_fallback.rs"]) {
+      expect(existsSync(resolve(ROOT, "desktop-tauri/src-tauri", gone))).toBe(false);
     }
+  });
+
+  it("closes and deletes the server of an earlier version, on install and on uninstall", () => {
+    expect(HOOKS).toContain('!define TOPICS_RETIRED_SIDECAR "topics-server.exe"');
+    expect(HOOKS.split('TopicsCloseSidecar "${TOPICS_RETIRED_SIDECAR}"')).toHaveLength(3);
+    expect(HOOKS.split('Delete "$INSTDIR\\${TOPICS_RETIRED_SIDECAR}"')).toHaveLength(3);
+    // Not shipped, so never required of an install.
+    expect(HOOKS).not.toContain('TopicsVerifySidecar "${TOPICS_RETIRED_SIDECAR}"');
   });
 
   // The release smokes the copy inside the signed bundle: building another one
   // would pass while the shipped file is broken.
-  it.skipIf(process.platform === "win32")("smokes the Rust program it is handed and builds none", () => {
+  it.skipIf(process.platform === "win32")("smokes the program it is handed and builds none", () => {
     const dir = mkdtempSync(join(tmpdir(), "rust-smoke-"));
     const fake = (name: string, body: string) => {
       const path = join(dir, name);
@@ -60,7 +48,7 @@ describe("server program of the desktop app", () => {
     const binary = fake("handed", `echo ran >> "${join(dir, "ran")}"; exec sleep 30`);
     try {
       const run = Bun.spawnSync(["bash", resolve(ROOT, "scripts/build-server-sidecar.sh"), "smoke"], {
-        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, TMPDIR: dir, TOPICS_SERVER_PROGRAM: "rust", SMOKE_BIN: binary },
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, TMPDIR: dir, SMOKE_BIN: binary },
       });
       expect(run.stdout.toString()).toContain("[smoke] OK");
       expect(run.exitCode).toBe(0);
@@ -73,12 +61,12 @@ describe("server program of the desktop app", () => {
   it("gives the Rust server a round of its own on the three systems", () => {
     const smoke = read(".github/workflows/sidecar-smoke.yml");
     const job = smoke.slice(smoke.indexOf("  smoke-rust:"));
-    expect(job).toContain("TOPICS_SERVER_PROGRAM: rust");
+    expect(job).toContain("build-server-sidecar.sh smoke");
     for (const os of ["ubuntu-latest", "macos-latest", "windows-latest"]) expect(job).toContain(os);
   });
 
   it("says the same words and the same number in the shell and in the Rust server", () => {
-    const shell = read("desktop-tauri/src-tauri/src/server_fallback.rs");
+    const shell = read("desktop-tauri/src-tauri/src/server_supervisor.rs");
     const boot = read("server-rs/src/boot.rs");
     for (const name of ["LOCK_HELD", "RESTART_ASKED"]) {
       const code = new RegExp(`const ${name}: i32 = (\\d+);`);
