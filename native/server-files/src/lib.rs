@@ -35,7 +35,7 @@ pub use files::{invalidate_file_tree, HEAVY_DIRS};
 pub use ignored::all_ignored;
 pub use trash::{has_trash, move_to_trash, move_to_trash_dir};
 pub use git::{invalidate_status, refresh_status};
-pub use native::snapshots as native_snapshots;
+pub use native::{set_git_switch, snapshots as native_snapshots};
 use serde_json::{json, Value};
 
 pub trait Host: Sync {

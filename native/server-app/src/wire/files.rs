@@ -59,6 +59,9 @@ pub fn install(app: &Arc<App>) {
     host.topics = Some(Box::new(Topics { db: app.ctx.db.clone() }));
     app.services.put(Arc::new(host));
 
+    let settings = app.ctx.db.clone();
+    files::set_git_switch(move || settings.read_blocking(|db| Ok(git_in_process(db))).unwrap_or(true));
+
     let events = app.ctx.events.clone();
     let watchers = Watchers::new(move |frame| events.publish(frame));
     let trees = ProjectWatchers::new(
@@ -67,6 +70,13 @@ pub fn install(app: &Arc<App>) {
     );
     watchers.set_tree_watch(Box::new(Trees(trees)));
     app.services.put(watchers);
+}
+
+/// `nativeGitStatusEnabled` of the synced settings; on where nothing says otherwise.
+fn git_in_process(db: &Connection) -> bool {
+    let saved = db.query_row("SELECT value FROM ui_state WHERE key = 'settings'", [], |r| r.get::<_, String>(0));
+    let settings: Value = saved.ok().and_then(|value| serde_json::from_str(&value).ok()).unwrap_or_default();
+    settings["nativeGitStatusEnabled"].as_bool().unwrap_or(true)
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
@@ -310,5 +320,21 @@ async fn commit_message(app: Arc<App>, _ctx: Ctx, req: Request) -> Response {
     match answered.ok().filter(|r| r.error.is_none()).and_then(|r| files::commit::usable_message(&r.content)) {
         Some(message) => Reply::json(json!({ "message": message, "source": "ai" })),
         None => failed(503, "The model produced no message", "provider_failed"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_saved_switch_decides_who_reads_the_git_status() {
+        let db = Connection::open_in_memory().unwrap();
+        assert!(git_in_process(&db));
+        db.execute_batch("CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT)").unwrap();
+        for (saved, on) in [("{}", true), (r#"{"nativeGitStatusEnabled":false}"#, false), (r#"{"nativeGitStatusEnabled":true}"#, true), ("broken", true)] {
+            db.execute("INSERT OR REPLACE INTO ui_state VALUES ('settings', ?1)", [saved]).unwrap();
+            assert_eq!(git_in_process(&db), on, "{saved}");
+        }
     }
 }
