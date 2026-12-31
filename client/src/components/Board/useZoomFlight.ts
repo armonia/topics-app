@@ -19,9 +19,9 @@
  * columns of the states) the ways cross: there only the squares travel, and a
  * card opens, or closes, in its own place (`Hop`, zoomFlight.ts).
  *
- * WHAT IT COSTS is kept to what is in view. Squares that move alike (all those
- * of a tile) are one layer with one animation; the clip and the radius are read
- * once per scroller and per kind, not per card.
+ * WHAT IT COSTS is kept to what is in view. The squares are all drawn on one
+ * sheet (`zoomSquares.ts`), with no element and no animation of their own; the
+ * clip, the radius and the paint are read once per scroller, kind and look.
  *
  * A change during a flight starts from the rectangles on the screen at that
  * moment. A scroll or a resize ends it at once: a copy cannot follow a scroller.
@@ -37,6 +37,7 @@ import { HELD, HOLDS_ATTR } from './zoomHeld';
 import {
   along, anchorScroll, areaOf, frameOf, HOP_TRAVEL, hopPath, intersect, onScreen, SEED, seedOf, windowOf, type Box, type Hop, type Path, type Spot,
 } from './zoomFlight';
+import { paintOf, SquareSheet, type Paint } from './zoomSquares';
 
 /** `slot`: a card with no element of its own (a virtual row not drawn, a card behind «show more»). `part`: a piece that travels as it is. `box`: a version, which grows like a card and whose squares travel on their own. */
 type Kind = 'card' | 'square' | 'slot' | 'part' | 'box' | 'tile';
@@ -50,13 +51,15 @@ interface Form extends Spot {
   /** Taken before the change: React may already have rewritten the element when it is needed. */
   copy?: HTMLElement;
   look: string;
+  /** A square's colours, for the sheet. */
+  paint?: Paint;
   /** How much of the smaller form still covers it (an interrupted flight). */
   cover?: number;
 }
 type Forms = Map<string, Form>;
 
 /** `look`: it travels as a square, whatever it grows into. */
-interface Item { path: Path; cover: HTMLElement | null; look?: string }
+interface Item { path: Path; cover: HTMLElement | null; look?: string; paint?: Paint }
 interface Flight { items: Map<string, Item>; animations: Animation[]; clock: Animation; layers: HTMLElement[] }
 /** `fold`: something opened or closed in its place, so its cards stay in their container. */
 interface Pending { anchor: string | null; was: number; before: Forms | null; shell: Shell | null; old: Flight | null; fold: boolean }
@@ -108,13 +111,19 @@ function collect(row: HTMLElement): Forms {
     if (r === undefined) radii.set(kind, r = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0);
     return r;
   };
+  const paints = new Map<string, Paint>();
+  const paintFor = (el: HTMLElement): Paint => {
+    let paint = paints.get(el.className);
+    if (!paint) paints.set(el.className, paint = paintOf(getComputedStyle(el)));
+    return paint;
+  };
   const out: Forms = new Map();
   for (const el of row.querySelectorAll<HTMLElement>(NODES)) {
     const known = keyOf(el.dataset);
     if (!known || out.has(known[0])) continue;
     const laid = boxOf(el);
     if (laid.width === 0) continue;
-    out.set(known[0], { kind: known[1], el, laid, box: laid, clip: clipOf(el), radius: radiusOf(el, known[1]), look: el.className });
+    out.set(known[0], { kind: known[1], el, laid, box: laid, clip: clipOf(el), radius: radiusOf(el, known[1]), look: el.className, paint: known[1] === 'square' ? paintFor(el) : undefined });
   }
   // A card behind «show more» goes into the button: a spot at the start of it.
   for (const mark of row.querySelectorAll<HTMLElement>(`[${HOLDS_ATTR}]`)) {
@@ -198,47 +207,6 @@ function layer(at: Box, area: Box, z: number): HTMLElement {
 const progressOf = (flight: Flight): number => flight.clock.effect?.getComputedTiming().progress ?? 1;
 
 const shift = (from: Box, to: Box): string => `translate(${from.left - to.left}px, ${from.top - to.top}px)`;
-
-/** The squares that move alike, in one layer: a tile that slides carries all of its own with ONE animation. */
-class Squads {
-  private all = new Map<string, { frames: Keyframe[]; squares: { id: string; look: string; at: Box }[] }>();
-  constructor(private front: HTMLElement, private origin: Box) {}
-  /** `travel`: the moments it leaves and lands. */
-  add(id: string, a: Form, from: Box, to: Box, seen: [number, number], travel: readonly [number, number]): void {
-    const scale = from.width / to.width;
-    const still = Math.abs(scale - 1) < 0.01;
-    const key = still ? `${Math.round(from.left - to.left)},${Math.round(from.top - to.top)},${seen}` : id;
-    let squad = this.all.get(key);
-    if (!squad) {
-      const start = { transform: still ? shift(from, to) : `${shift(from, to)} scale(${scale})`, opacity: seen[0] }, end = { transform: 'none', opacity: seen[1] };
-      squad = { squares: [], frames: [start, ...(travel[0] > 0 ? [{ ...start, offset: travel[0] }] : []), ...(travel[1] < 1 ? [{ ...end, offset: travel[1] }] : []), end] };
-      this.all.set(key, squad);
-    }
-    squad.squares.push({ id, look: a.look, at: to });
-  }
-  launch(run: (el: HTMLElement, frames: Keyframe[]) => void): void {
-    for (const { frames, squares } of this.all.values()) {
-      const left = Math.min(...squares.map((s) => s.at.left)), top = Math.min(...squares.map((s) => s.at.top));
-      const area: Box = { left, top, width: Math.max(...squares.map((s) => s.at.left + s.at.width)) - left, height: Math.max(...squares.map((s) => s.at.top + s.at.height)) - top };
-      const spots = squares.map(({ id, look, at }) => {
-        const square = document.createElement('span');
-        square.className = look;
-        square.setAttribute('data-zoom-copy', id);
-        place(square, at, squares.length === 1 ? this.origin : area);
-        return square;
-      });
-      let el = spots[0]!;
-      if (spots.length > 1) {
-        el = document.createElement('div');
-        place(el, area, this.origin);
-        el.append(...spots);
-      }
-      el.style.transformOrigin = '0 0';
-      this.front.append(el);
-      run(el, frames);
-    }
-  }
-}
 
 /** A page that draws no frame at all (just covered, no display) does not leave the board under its copies. */
 const SHOWN_AT_MOST = 400;
@@ -359,7 +327,7 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
         if (!form) continue;
         form.box = along(item.path, t);
         // Still a square on its way: that is what the next flight starts from.
-        if (item.look && form.box.width <= SEED * 2.5) Object.assign(form, { kind: 'square', look: item.look });
+        if (item.look && form.box.width <= SEED * 2.5) Object.assign(form, { kind: 'square', look: item.look, paint: item.paint });
         form.clip = rowBox;
         form.cover = covers.get(key);
       }
@@ -385,7 +353,11 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     const hop: Hop | null = steady || p.fold || row.querySelector('[data-zoom-group][data-open]') ? null : columns !== '' ? 'open' : shell.columns !== '' ? 'close' : 'level';
     const [leaves, lands] = HOP_TRAVEL[hop ?? 'level'];
     const back = layer(rowBox, area, 0), front = layer(rowBox, area, 2);
-    const squads = new Squads(front, rowBox);
+    const sheet = new SquareSheet();
+    /** A square that goes from one place to the other between the two moments of `travel`. */
+    const glide = (form: Form, from: Box, to: Box, seen: [number, number], [leaving, landing]: readonly [number, number]) => {
+      sheet.add(form.paint!, [[0, from, seen[0]], [leaving, from, seen[0]], [landing, to, seen[1]], [1, to, seen[1]]]);
+    };
     const items = new Map<string, Item>(), jobs: [HTMLElement, Keyframe[], number?][] = [], fresh: HTMLElement[] = [];
     const run = (el: HTMLElement, frames: Keyframe[]) => { jobs.push([el, frames]); };
     /** A copy that moves whole, with no change of size. */
@@ -400,19 +372,14 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
       run(wrap, hop ? [{ transform, opacity: 1 }, { transform, opacity: 0, offset: 0.3 }, { transform, opacity: 0 }] : [{ transform, opacity: 1 }, { transform, opacity: 0 }]);
     };
     /** One square on its own path; `ends`: how much of it is seen where it leaves and where it lands. */
-    const fleck = (id: string, look: string, path: Path, ends: [number, number], opened: boolean) => {
-      const to = path[path.length - 1]![1], el = document.createElement('span');
-      el.className = look;
-      el.setAttribute('data-zoom-copy', id);
-      place(el, to, rowBox);
-      el.style.transformOrigin = '0 0';
-      front.append(el);
-      run(el, path.map(([offset, at]) => ({ offset, transform: `${shift(at, to)} scale(${at.width / to.width})`, opacity: offset === 1 && opened ? 0 : offset <= leaves ? ends[0] : ends[1] })));
+    const fleck = (paint: Paint, path: Path, ends: [number, number], opened: boolean) => {
+      sheet.add(paint, path.map(([offset, at]) => [offset, at, offset === 1 && opened ? 0 : offset <= leaves ? ends[0] : ends[1]] as const));
     };
     /** A card in a hop: its square goes, and the card opens or closes where it belongs. */
     const hopCard = (id: string, a: Form, b: Form, seen: [number, number]): boolean => {
-      const look = a.kind === 'square' ? a.look : b.kind === 'square' ? b.look : null;
-      if (look === null || hop === null) return false;
+      const square = a.kind === 'square' ? a : b.kind === 'square' ? b : null;
+      if (square === null || hop === null) return false;
+      const { look, paint } = square;
       const from = b.kind === 'square' ? b.box : seedOf(b.laid), to = a.kind === 'square' ? a.box : seedOf(a.laid);
       const path = hopPath(hop, from, to), opens = a.kind === 'card' && seen[1] === 1;
       if (b.kind === 'card' && b.copy && seen[0] === 1) {
@@ -420,8 +387,8 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
         const wrap = copyIn(front, b, rowBox, `c:${id}`), shut = windowOf(b.laid, intersect(from, b.clip), 0);
         run(wrap, [{ clipPath: windowOf(b.laid, intersect(b.box, b.clip), b.radius), opacity: 1 }, { clipPath: shut, opacity: 1, offset: leaves }, { clipPath: shut, opacity: 0, offset: leaves + 0.01 }, { clipPath: shut, opacity: 0 }]);
       }
-      fleck(id, look, path, seen, opens);
-      items.set(`c:${id}`, { path: opens ? [...path.slice(0, -1), [1, a.box]] : path, cover: null, look });
+      fleck(paint!, path, seen, opens);
+      items.set(`c:${id}`, { path: opens ? [...path.slice(0, -1), [1, a.box]] : path, cover: null, look, paint });
       if (opens) {
         // The real card, not a copy: it does not move, it is only uncovered.
         fresh.push(a.el);
@@ -471,7 +438,7 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
       }
       if (hop && a.kind !== b.kind && hopCard(key.slice(2), a, b, seen)) continue;
       if (a.kind === 'square' && b.kind === 'square') {
-        squads.add(key.slice(2), a, from, to, seen, [leaves, lands]);
+        glide(a, from, to, seen, [leaves, lands]);
         if (hop) item.path = hopPath(hop, from, to);
         items.set(key, item);
         continue;
@@ -504,10 +471,9 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     // What was in view and is nowhere now leaves by fading where it stands.
     for (const [key, b] of before) {
       if (b.kind === 'tile' || after.has(key) || !onScreen(b) || (b.kind !== 'square' && !b.copy)) continue;
-      if (b.kind === 'square') squads.add(key.slice(2), b, b.box, b.box, [1, 0], [0, 1]);
+      if (b.kind === 'square') glide(b, b.box, b.box, [1, 0], [0, 1]);
       else leave(key, b);
     }
-    squads.launch(run);
 
     // From here on the page is written, never read.
     for (const el of fresh) el.setAttribute(NEW, '');
@@ -516,6 +482,8 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     p.old = null;
     // The shell is the whole row, its room under the bar included; the flight is cut on what is seen of it.
     place(shell.root, boxOf(row), area);
+    // Last on the front layer: the squares are drawn over the cards that open and close.
+    sheet.mount(front, rowBox);
     // The same columns before and after: the old shell stays under the new one until it is whole, so nothing standing still blinks.
     Object.assign(shell.root.style, { pointerEvents: 'none', zIndex: steady ? '0' : '2', visibility: 'visible' });
     for (const [name, value] of [['aria-hidden', 'true'], ['data-zoom-layer', '']] as const) shell.root.setAttribute(name, value);
@@ -544,6 +512,12 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     clock.onfinish = land;
     clock.oncancel = land;
     startWhenShown(animations, () => flight.current === flying);
+    const follow = () => {
+      if (flight.current !== flying) return;
+      sheet.draw(progressOf(flying));
+      requestAnimationFrame(follow);
+    };
+    requestAnimationFrame(follow);
   }, [drop, land]);
 
   const launch = useCallback(() => {
