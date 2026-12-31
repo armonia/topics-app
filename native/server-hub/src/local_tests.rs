@@ -373,3 +373,19 @@ async fn each_window_gets_its_own_frame_by_device_and_a_guest_the_shared_one() {
     assert_eq!(heard(owner.drain().await), [json!("owner")]);
     assert_eq!(heard(paired.drain().await), [json!("tablet")]);
 }
+
+/// A wake's question is shown in its chat only to somebody who looks at it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_is_open_where_a_window_shows_it() {
+    let (hub, _) = hub();
+    let mut window = Peer::owner(&hub).await;
+    window.drain().await;
+    // A window that has not said what it shows looks at nothing.
+    assert!(!hub.chat_is_open("shared"));
+    window.send(json!({ "type": "subscribe", "topicIds": ["shared"] })).await;
+    window.drain().await;
+    assert!(hub.chat_is_open("shared") && !hub.chat_is_open("private") && !hub.chat_is_open(""));
+    window.send(json!({ "type": "focus", "topicId": "private" })).await;
+    window.drain().await;
+    assert!(hub.chat_is_open("private"));
+}

@@ -15,7 +15,9 @@
  *  - device: la shell e i suoi processi WKWebView (da perf_metrics Tauri, footprint)
  *  - server: il lato server e i sidecar (da fleet, footprint o rss con label)
  *  - scripts: il lavoro lanciato dagli agenti (da fleet.scriptsMB, terzo asse)
- * La somma device+server e' il "totale Topics". Scripts e' escluso dal totale.
+ * The "Topics total" is the sum of all three: the number in the bar counts every
+ * process, the agents' commands included. The `scripts` axis is there to say in
+ * the detail how much is Topics and how much is the agents (decision, 31/12/2026).
  *
  * `null` NON E' ZERO, ed e' la regola che regge tutto il resto: una meta' non
  * misurata non vale zero, vale "non lo so". Se nessuna delle due e' misurata il
@@ -25,8 +27,9 @@
  * SMORZAMENTO:
  * Un agente che lancia `pnpm install` puo' far oscillare il totale di 700 MB in
  * 20 secondi. Si applica un EMA (Exponential Moving Average) con alpha=0.25
- * all'asse server (che e' quello volatile): il device e gli scripts vengono
- * mostrati al valore attuale, il server viene smorzato.
+ * to the server and scripts axes (the volatile ones), each on its own: the EMA
+ * is linear, so their sum equals smoothing the two together, and the detail rows
+ * add up to the total. The device is shown at its current value.
  *
  * SUL TELEFONO:
  * il lato dispositivo e' `null` (nessuna shell nativa, il browser non espone i
@@ -58,6 +61,8 @@ export interface TopicsUsageInput {
   serverCpu: number | null;
   scriptsMB: number;
   scriptsProcessCount: number;
+  /** CPU of the agents' commands, on the same 0-100 scale as `serverCpu`. */
+  scriptsCpu: number;
   /** Identita' del campione (es. `status.timestamp`). Serve allo smorzamento:
    *  l'EMA avanza solo su un campione NUOVO, cosi' due superfici che leggono lo
    *  stesso stato mostrano lo stesso numero e un re-render non fa invecchiare la
@@ -86,16 +91,16 @@ export interface TopicsFootprint {
    *  'rss' = stima alta (conta pagine condivise piu' volte),
    *  'mixed' = copertura parziale. */
   serverMetric: ServerMemMetric;
-  /** Memoria del lavoro lanciato dagli agenti (terzo asse, escluso dal totale).
-   *  es. npm install, build, test avviati dall'agente. */
+  /** Memory of what the agents launched (third axis, inside the total),
+   *  e.g. an install, a build or a test run started by an agent. */
   scriptsMB: number;
   scriptsProcessCount: number;
-  /** Totale Topics (device + server). `null` quando nessuna delle due meta' e'
-   *  misurata: non e' zero, e' "non lo so". */
+  /** Topics total (device + server + scripts). `null` when neither half is
+   *  measured: that is not zero, it is "unknown". */
   totalMB: number | null;
-  /** Processi coperti dal totale (dispositivo + server). */
+  /** Processes the total covers (device + server + commands). */
   totalProcessCount: number;
-  /** Totale CPU (device + server) sulla stessa scala 0-100. `null` come sopra. */
+  /** Total CPU (device + server + scripts), same 0-100 scale. `null` as above. */
   totalCpu: number | null;
   /** Il totale di memoria copre una meta' sola (o la sola shell): va detto. */
   memPartial: boolean;
@@ -106,6 +111,7 @@ export interface TopicsFootprint {
 /** Stato interno per lo smorzamento EMA. Un modulo singleton: la chiamata e'
  *  sempre dallo stesso hook, quindi non servono istanze multiple. */
 let _smoothedServerMB: number | null = null;
+let _smoothedScriptsMB: number | null = null;
 /** Il `sampleKey` gia' assorbito dall'EMA, per non contare due volte lo stesso
  *  campione (due superfici aperte insieme, un re-render di React). */
 let _lastSampleKey: string | null = null;
@@ -118,6 +124,7 @@ const EMA_ALPHA = 0.25;
 /** @internal Reimposta lo smorzamento (utile nei test). */
 export function _resetTopicsFootprintSmoothing(): void {
   _smoothedServerMB = null;
+  _smoothedScriptsMB = null;
   _lastSampleKey = null;
 }
 
@@ -128,6 +135,11 @@ function somma(a: number | null, b: number | null): number | null {
   return (a ?? 0) + (b ?? 0);
 }
 
+/** One EMA step; the first sample stands for itself. */
+function smooth(previous: number | null, sample: number): number {
+  return previous === null ? sample : EMA_ALPHA * sample + (1 - EMA_ALPHA) * previous;
+}
+
 /**
  * Calcola l'utilizzo di Topics unendo le letture della shell (Tauri) e del server.
  */
@@ -135,26 +147,27 @@ export function computeTopicsFootprint(input: TopicsUsageInput): TopicsFootprint
   const {
     deviceMB, deviceProcessCount, devicePartial, deviceCpu,
     serverMB, serverProcessCount, serverMetric, serverCpu,
-    scriptsMB, scriptsProcessCount, sampleKey,
+    scriptsMB, scriptsProcessCount, scriptsCpu, sampleKey,
   } = input;
 
-  // Smorzamento EMA sul lato server (quello che oscilla). Una lettura mancante
+  // EMA smoothing of the server side and of the commands (the ones that swing). Una lettura mancante
   // non entra nell'EMA: smorzare contro zero farebbe scendere il valore come se
   // il server si fosse alleggerito, mentre e' solo il campione a mancare.
   const newSample = sampleKey === undefined || sampleKey !== _lastSampleKey;
   if (sampleKey !== undefined) _lastSampleKey = sampleKey;
   if (serverMB !== null && newSample) {
-    _smoothedServerMB = _smoothedServerMB === null
-      ? serverMB
-      : Math.round(EMA_ALPHA * serverMB + (1 - EMA_ALPHA) * _smoothedServerMB);
+    _smoothedServerMB = smooth(_smoothedServerMB, serverMB);
+    _smoothedScriptsMB = smooth(_smoothedScriptsMB, scriptsMB);
   }
   // `?? serverMB`: se il campione era gia' stato assorbito ma l'EMA non ha
   // ancora un valore (il primo campione era una lettura mancante), si mostra il
   // grezzo invece di far sparire un numero che esiste.
-  const serverSmoothedMB = serverMB === null ? null : (_smoothedServerMB ?? serverMB);
+  const serverSmoothedMB = serverMB === null ? null : Math.round(_smoothedServerMB ?? serverMB);
+  // The commands are read with the server: without it there is nothing to add.
+  const agentsMB = serverMB === null ? 0 : Math.round(_smoothedScriptsMB ?? scriptsMB);
 
-  const totalMB = somma(deviceMB, serverSmoothedMB);
-  const totalCpu = somma(deviceCpu, serverCpu);
+  const totalMB = somma(deviceMB, serverSmoothedMB === null ? null : serverSmoothedMB + agentsMB);
+  const totalCpu = somma(deviceCpu, serverCpu === null ? null : serverCpu + scriptsCpu);
 
   return {
     deviceMB,
@@ -164,10 +177,11 @@ export function computeTopicsFootprint(input: TopicsUsageInput): TopicsFootprint
     serverProcessCount,
     serverCpu,
     serverMetric,
-    scriptsMB,
+    scriptsMB: serverMB === null ? scriptsMB : agentsMB,
     scriptsProcessCount,
     totalMB,
-    totalProcessCount: (deviceMB === null ? 0 : deviceProcessCount) + (serverSmoothedMB === null ? 0 : serverProcessCount),
+    totalProcessCount: (deviceMB === null ? 0 : deviceProcessCount)
+      + (serverSmoothedMB === null ? 0 : serverProcessCount + scriptsProcessCount),
     totalCpu,
     // Parziale quando una meta' manca mentre l'altra c'e' (telefono: solo
     // server), oppure quando il lato dispositivo copre la sola shell.

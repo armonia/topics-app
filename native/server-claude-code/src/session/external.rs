@@ -4,10 +4,11 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::Value;
+use topics_server_core::listing::{self, Listed};
 use topics_server_core::{js, paths};
 
 use super::jsval;
@@ -145,6 +146,8 @@ pub struct ScanOptions<'a> {
     pub window_ms: f64,
     pub active_ms: f64,
     pub now_ms: f64,
+    /// How old the dates of the transcripts may be when another census read them.
+    pub listing_max_age: Duration,
     pub fs: &'a dyn ScanFs,
 }
 
@@ -160,6 +163,7 @@ impl<'a> ScanOptions<'a> {
             window_ms: DEFAULT_WINDOW_MS,
             active_ms: DEFAULT_ACTIVE_MS,
             now_ms: js::now_ms() as f64,
+            listing_max_age: Duration::ZERO,
             fs: &RealFs,
         }
     }
@@ -174,6 +178,23 @@ fn cache() -> MutexGuard<'static, Option<Facts>> {
     CACHE.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// Every transcript with its date, in the order of the folders.
+fn transcripts(opts: &ScanOptions) -> Vec<Listed> {
+    let mut found = Vec::new();
+    for entry in opts.fs.readdir(&opts.projects_dir) {
+        let dir = paths::join(Path::new(&opts.projects_dir), &entry);
+        for file in opts.fs.readdir(&paths::text(&dir)) {
+            if !file.ends_with(".jsonl") {
+                continue;
+            }
+            let path = paths::join(&dir, &file);
+            let Some(st) = opts.fs.stat(&paths::text(&path)) else { continue };
+            found.push(Listed { path, mtime_ms: st.mtime_ms, size: st.size });
+        }
+    }
+    found
+}
+
 /// `scanExternalClaudeSessions`, newest first.
 pub fn scan_external_claude_sessions(opts: &ScanOptions) -> Vec<ExternalSession> {
     let cutoff = opts.now_ms - opts.window_ms;
@@ -181,41 +202,38 @@ pub fn scan_external_claude_sessions(opts: &ScanOptions) -> Vec<ExternalSession>
     let mut seen = HashSet::new();
     let mut guard = cache();
     let cache = guard.get_or_insert_with(HashMap::new);
-    for entry in opts.fs.readdir(&opts.projects_dir) {
-        let dir = paths::join(Path::new(&opts.projects_dir), &entry);
-        for file in opts.fs.readdir(&paths::text(&dir)) {
-            let Some(session_id) = file.strip_suffix(".jsonl") else { continue };
-            let transcript_path = paths::text(&paths::join(&dir, &file));
-            let Some(st) = opts.fs.stat(&transcript_path) else { continue };
-            if st.mtime_ms < cutoff || st.size == 0 || session_id.is_empty() {
-                continue;
-            }
-            seen.insert(transcript_path.clone());
-            let facts = match cache.get(&transcript_path) {
-                Some((m, s, facts)) if *m == st.mtime_ms && *s == st.size => facts.clone(),
-                _ => {
-                    let facts = parse_transcript_facts(&opts.fs.read_tail(&transcript_path, TAIL_BYTES));
-                    cache.insert(transcript_path.clone(), (st.mtime_ms, st.size, facts.clone()));
-                    facts
-                }
-            };
-            let Some(cwd) = facts.cwd.filter(|_| !facts.sidechain) else { continue };
-            if is_topics_owned_session(session_id, &cwd, opts.known_session_ids, &opts.worktree_root) {
-                continue;
-            }
-            let project_path = resolve_owning_project(&cwd, opts.candidate_paths);
-            out.push(ExternalSession {
-                session_id: session_id.to_string(),
-                project_id: project_path.as_deref().filter(|p| !p.is_empty()).map(|p| (opts.project_id_for)(p)),
-                project_path,
-                cwd,
-                branch: facts.branch,
-                entrypoint: facts.entrypoint,
-                last_activity_ms: st.mtime_ms,
-                state: if opts.now_ms - st.mtime_ms <= opts.active_ms { "active" } else { "idle" },
-                transcript_path,
-            });
+    for st in listing::shared(Path::new(&opts.projects_dir), opts.listing_max_age, || transcripts(opts)).iter() {
+        if st.mtime_ms < cutoff || st.size == 0 {
+            continue;
         }
+        let file = st.path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
+        let Some(session_id) = file.strip_suffix(".jsonl").filter(|id| !id.is_empty()) else { continue };
+        let transcript_path = paths::text(&st.path);
+        seen.insert(transcript_path.clone());
+        let facts = match cache.get(&transcript_path) {
+            Some((m, s, facts)) if *m == st.mtime_ms && *s == st.size => facts.clone(),
+            _ => {
+                let facts = parse_transcript_facts(&opts.fs.read_tail(&transcript_path, TAIL_BYTES));
+                cache.insert(transcript_path.clone(), (st.mtime_ms, st.size, facts.clone()));
+                facts
+            }
+        };
+        let Some(cwd) = facts.cwd.filter(|_| !facts.sidechain) else { continue };
+        if is_topics_owned_session(session_id, &cwd, opts.known_session_ids, &opts.worktree_root) {
+            continue;
+        }
+        let project_path = resolve_owning_project(&cwd, opts.candidate_paths);
+        out.push(ExternalSession {
+            session_id: session_id.to_string(),
+            project_id: project_path.as_deref().filter(|p| !p.is_empty()).map(|p| (opts.project_id_for)(p)),
+            project_path,
+            cwd,
+            branch: facts.branch,
+            entrypoint: facts.entrypoint,
+            last_activity_ms: st.mtime_ms,
+            state: if opts.now_ms - st.mtime_ms <= opts.active_ms { "active" } else { "idle" },
+            transcript_path,
+        });
     }
     cache.retain(|path, _| seen.contains(path));
     out.sort_by(|a, b| b.last_activity_ms.total_cmp(&a.last_activity_ms));

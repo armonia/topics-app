@@ -193,12 +193,14 @@ async fn a_land_that_cannot_be_done_is_refused_and_nothing_is_written() {
         }
     };
 
-    // A turn that may be live.
+    // A turn that may be live: the doors that would rewrite its branch and cut nothing.
     sql(&app, "INSERT INTO task_attempts (id, task_id, idx, state, created_at) VALUES ('a1','t1',0,'running','x');".into());
-    refused("not wired: server-dispatcher::TaskDispatcher").await;
+    let busy = blocking(&desk, |desk| [desk.try_merge("t1", "title").unwrap_err(), desk.realign("t1").unwrap_err()]).await;
+    assert!(busy.iter().all(|s| s.starts_with("a turn of this card may be live")), "{busy:?}");
 
     blocking(&desk, |desk| {
-        assert!(desk.try_auto_land("p", "t1").is_err());
+        // No failure to log: the lander waits for the turn.
+        assert_eq!(desk.try_auto_land("p", "t1"), Ok(()));
         // The sweep leaves a card whose turn may be live where it is.
         assert_eq!(desk.sweep_auto_land(), Ok(0));
         // No such card: the gate does not apply, and nothing is remembered to send again.
@@ -583,6 +585,7 @@ fn card(app: &Arc<App>) -> (String, Option<String>) {
 
 mod approve;
 mod conflicts;
+mod live_turn;
 mod nodes;
 mod other_base;
 mod partial;

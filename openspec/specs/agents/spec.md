@@ -620,6 +620,11 @@ nativo per tutti) di `subagent-nativi`; dove si vede, questo requisito.
 - **THEN** the row SHALL say `topics`, and the parent SHALL receive turns 2 and 3, both `completed`
 - **AND** a child spawned with `runtime: "claude-code"` SHALL instead resume as a CLI
 
+#### Scenario: a message to a child that must wait its place is answered at once
+- **GIVEN** a retired native child and no free place for a new turn
+- **WHEN** the parent sends it a message
+- **THEN** the send SHALL be answered as accepted within one second, the task SHALL be in line once, and a later refusal SHALL be the result of the child's turn
+
 ### Requirement: SUBAGENT-19 — A native child's turn ends in a result read from its chat, and stops like a chat
 
 The end of every turn of a native child SHALL produce one result (SUBAGENT-11)

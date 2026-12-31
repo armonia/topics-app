@@ -26,10 +26,8 @@ import { loadSettings, SETTINGS_CHANGED_EVENT } from '@/lib/settings';
  * not add up, and nothing said so: the sessions are measured INSIDE the
  * terminal bridge (their pids are its descendants and the bridge's walk counts
  * them, `fleet-usage.ts`), the browser panes are webviews of the shell and so
- * are inside «L'app», and the agents' scripts are a third axis that
- * `computeTopicsFootprint` never adds to `totalMB` at all. Three rows of MB
- * that a reader sums by eye, arriving at a number that is not the one written
- * on the line above.
+ * are inside «L'app». Rows of MB that a reader sums by eye, arriving at a
+ * number that is not the one written on the line above.
  *
  * It is written on the ROW and not in the label because the labels
  * (`featureUsage.ts`) are the names of the things; this is their relation to a
@@ -40,7 +38,6 @@ const SCOPE_NOTE: Record<string, string> = {
   'fleet.root.pty-bridge': 'perf.inventory.includesSessions',
   'fleet.sessions': 'perf.inventory.insideBridge',
   'shell.browserPanes': 'perf.inventory.insideApp',
-  'fleet.scripts': 'perf.inventory.outsideTotal',
 };
 
 /** The per-project rows are built at read time (one id per path), so they are
@@ -121,6 +118,7 @@ export function usePerfPanel(active = true) {
     serverCpu: fleet?.cpuPercent ?? null,
     scriptsMB: fleet?.scriptsMB ?? 0,
     scriptsProcessCount: fleet?.scriptsProcessCount ?? 0,
+    scriptsCpu: fleet?.scriptsCpuPercent ?? 0,
     sampleKey: status?.timestamp,
   });
 
