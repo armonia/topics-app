@@ -2555,7 +2555,7 @@ input[type="range"]::-webkit-slider-thumb {
   }
   .row-trail { transition: opacity 100ms ease; }
   .row-card:hover > .row-actions,
-  .row-card:focus-within > .row-actions,
+  .row-card:is(:focus-visible, :has(:focus-visible)) > .row-actions,
   .row-actions[data-pending='true'],
   /* A MENU OPENED FROM THE RAIL KEEPS THE RAIL LIT. Its panel lives in a portal
    * outside the row, so moving the pointer onto an item leaves the hover scope:
@@ -2570,14 +2570,14 @@ input[type="range"]::-webkit-slider-thumb {
    * has none at rest (its archive appears with Shift, 10/12), and fading its
    * time under nothing would just hide it. */
   .row-card:hover:has(> .row-actions) > .row-trail,
-  .row-card:focus-within:has(> .row-actions) > .row-trail,
+  .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) > .row-trail,
   .row-card:has(> .row-actions[data-pending='true']) > .row-trail {
     opacity: 0;
     pointer-events: none;
   }
   /* The badge gives way to the closing circle the way a row's quiet signals do. */
   .row-card:hover:has(> .row-actions) .nav-tile-badge,
-  .row-card:focus-within:has(> .row-actions) .nav-tile-badge,
+  .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) .nav-tile-badge,
   .row-card:has(> .row-actions[data-pending='true']) .nav-tile-badge {
     opacity: 0;
   }
@@ -2605,7 +2605,7 @@ input[type="range"]::-webkit-slider-thumb {
 /* With a mouse the circle takes the figures' place. */
 @media (hover: hover) {
   .row-card:hover:has(> .row-actions) .nav-tile-side,
-  .row-card:focus-within:has(> .row-actions) .nav-tile-side,
+  .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) .nav-tile-side,
   .row-card:has(> .row-actions[data-pending='true']) .nav-tile-side {
     opacity: 0;
   }
@@ -2651,9 +2651,7 @@ input[type="range"]::-webkit-slider-thumb {
   /* The command still ends where the header's does, 8px from the card's edge. */
   .project-rows .row-card > .row-actions { right: -2px; }
   /* ONE LINE AT THE RIGHT, at any depth: each box stands 4px inside the one around it, and the padding gives those
-   * 4px back, so a sign or a time ends 18px from the column's edge on every row. What the padding
-   * takes comes off the room kept for the commands (`--row-air`), never off the name. */
-  .row-card { --row-air: 4px; }
+   * 4px back, so a sign or a time ends 18px from the column's edge on every row. */
   .row-card:where(:has(> .row-end)) { padding-right: 12px; }
   .project-rows .row-card:where(:has(> .row-end)) { padding-right: 8px; }
   .project-rows .project-rows .row-card, .project-rows [data-sidebar-folder-head] { padding-right: 4px; }
@@ -2717,15 +2715,18 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 /* A brand mark keeps its colours on a plain row; on a coloured one it is ink like the rest. */
 .row-card:has(> .row-end[data-fill]) [data-row-glyph-slot] svg { color: var(--text); }
 
-.row-counts { display: inline-flex; flex: 0 0 auto; align-items: center; margin-left: -2px; font-size: 11.5px; line-height: 1; font-weight: 600; }
+.row-counts { display: inline-flex; flex: 0 0 auto; order: 2; pointer-events: none; align-items: center; margin-left: -2px; font-size: 11.5px; line-height: 1; font-weight: 600; }
 .row-count {
   display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 3px; height: 20px; padding-inline: 7px; border-radius: 10px;
   background: var(--fill-chip, color-mix(in srgb, var(--text) 8%, transparent)); color: var(--text); font-variant-numeric: tabular-nums;
 }
+/* An open row says it again more quietly: its rows, right below, say it themselves. */
+.row-counts[data-quiet] > .row-count { background: var(--fill-chip, color-mix(in srgb, var(--text) 5%, transparent)); color: color-mix(in srgb, var(--text) 80%, transparent); }
+/* What is between and beside the pills is the row's own. */
+.row-count { pointer-events: auto; }
 button.row-count { cursor: pointer; }
 button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--text) 15%, transparent)); }
-/* A pill is narrower than a target: under a finger the last one answers over the time beside it, which answers nothing.
- * Never over the name, on the other side. */
+/* A pill is narrower than a target: under a finger the last one answers over the row's own edge, never over the name. */
 @media (pointer: coarse) { button.row-count:last-child::after { right: -18px; } }
 .row-count:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .row-card:has(> .row-end[data-fill]) .row-count:focus-visible { outline-color: var(--text); }
@@ -2734,71 +2735,88 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 .row-count[data-fold] {
   overflow: hidden;
   max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 6rem);
-  margin-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 4px);
   padding-inline: clamp(0px, calc((100cqi - var(--need)) * 1000), 7px);
 }
+.row-count[data-fold="before"] { margin-right: clamp(0px, calc((100cqi - var(--need)) * 1000), 4px); }
+.row-count[data-fold="after"] { margin-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 4px); }
 
-/* Two commands (a turn to stop) take the room of two. */
-/* THE NAME WINS: the time gives way before one of its letters does, and WHOLE. The end shrinks long before the name, and a
- * time that no longer fits beside its sign wraps onto a line the fixed height hides. `--sign` is the sign's own width
- * (`RowEnd`), which never leaves. */
+/* THE STATE FOLLOWS THE NAME: its sign stands `--sign-step` after the last letter, on every kind of row, and after the
+ * dots of a name that is cut. The name shrinks, the sign never does. */
+.row-card { --sign-step: 6px; --sign-room: 0px; --glyph-room: 0px; }
+.row-card:has(.state-sign) { --sign-room: 22px; }
+.row-card:has([data-state="working"][data-count]):not(:has(.sign-after)) { --sign-room: 32px; }
+.row-head:has([data-row-glyph-slot] > *) { --glyph-room: 22px; }
+.row-title { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; max-width: 100%; }
+.row-title > [data-row-name] { flex: 0 1 auto; min-width: 0; }
+.row-title > .state-sign { margin-left: var(--sign-step); }
+/* Beside the name's button on a project and a folder: the row's own gap is 8. */
+:is(.row-head, .row-room) > .state-sign { margin-left: calc(var(--sign-step) - 8px); }
 .row-card:not(.row-head, .nav-tile) > :is([data-row-name], :has([data-row-name])) { flex: 1 1 auto; }
 .row-second { width: 0; min-width: 100%; }
-.row-end { display: flex; flex: 0 100000000 auto; flex-wrap: wrap; align-content: flex-start; overflow: hidden; align-items: center; justify-content: flex-end; column-gap: 6px; height: 20px; min-width: var(--sign, 0px); font-size: 11.5px; line-height: 20px; white-space: nowrap; color: var(--text-tertiary); }
-/* A zero-wide first item as tall as the line: a time with no sign has a line to leave too, and a small sign stays on the axis. */
-.row-end::before { content: ""; width: 0; height: 20px; margin-right: -6px; }
-/* As wide as the command that comes over it, where there are pills it would reach. */
-.row-counts ~ .row-end { min-width: max(22px - var(--row-air, 0px), var(--sign, 0px)); }
-.row-card:has(> .row-actions[data-stop]) > .row-end { min-width: max(52px - var(--row-air, 0px), var(--sign, 0px)); }
-/* A project's commands come over the sign and the time, never over a pill beside them. A folder keeps the same room, so
- * the pills of the two kinds stand in one column. */
-@media (hover: none) {
-  .row-head:has(> .row-actions) > .row-end, .row-head > .row-counts ~ .row-end { min-width: max(52px - var(--row-air, 0px), var(--sign, 0px)); }
-}
-/* With a mouse that room is the FIRST to give way to the name, down to what the row's own rail covers when it comes: the
- * circle of a project, nothing on a folder. Never less, or the pill would jump under the pointer. */
-@media (hover: hover) {
-  .row-head { --commands: 0px; }
-  .row-head:has(> .row-actions) { --commands: 22px; }
-  .row-head:has(> .row-actions > :nth-child(2)) { --commands: 52px; }
-  /* A block is as wide as its widest line, here the sign with its time or the empty `::after`: the room is a width it
-   * starts from and can shrink under, which no `min-width` is. A time that does not fit still wraps out of sight. */
-  .row-head > .row-end { display: block; min-width: max(var(--commands) - var(--row-air, 0px), var(--sign, 0px)); text-align: right; white-space: normal; }
-  .row-head > .row-end::before { display: inline-block; margin-right: 0; }
-  .row-head:has(> .row-actions) > .row-end::after, .row-head > .row-counts ~ .row-end::after { content: ""; display: block; width: calc(52px - var(--row-air, 0px)); }
-  .row-head > .row-end > *, .row-head > .row-end::before { vertical-align: top; }
-  .row-head > .row-end > .state-sign[data-state="working"] { margin-block: 3px; }
-  .row-head > .row-end > .row-end-time { display: inline-block; white-space: nowrap; }
-  .row-head > .row-end > .state-sign + .row-end-time { margin-left: 6px; }
-}
-/* THE «+» OF AN OPEN PROJECT comes before the pills, over the end of the name's own stretch, and the name shortens for it:
- * a second command at the far right would need its room at rest too. */
+
+/* THE END OF A ROW: one time, flush right, on one line at any depth. THE NAME WINS: the end shrinks long before it, and a
+ * time that no longer fits wraps WHOLE onto a line the fixed height hides. */
+.row-end { display: flex; flex: 0 100000000 auto; order: 3; flex-wrap: wrap; align-content: flex-start; overflow: hidden; align-items: center; justify-content: flex-end; height: 20px; min-width: 0; font-size: 11.5px; line-height: 20px; margin-left: -8px; white-space: nowrap; color: var(--text-tertiary); }
+/* The row's gap travels with the time: gone, it leaves none after what ends the row in its place. */
+.row-end > * { padding-left: 8px; }
+/* A zero-wide first item as tall as the line: the time has a line to leave. */
+.row-end::before { content: ""; width: 0; height: 20px; }
+.row-end:not(:has(> .row-end-word, > .row-end-time:not(:empty))) { display: none; }
+.row-end-word { font-weight: 600; }
+.row-end:has(> .row-end-word) { flex-shrink: 0; }
+
+/* ONE EDGE AT THE RIGHT: a row with counts ends with its last pill, one without ends with its time. */
+:is(.row-counts, [data-worktree-chip]) ~ .row-end { display: none; }
+.row-card > [data-worktree-chip] { order: 2; }
+
+/* THE COMMANDS MOVE NOTHING. The circle stands at the end of the row, where its time or its last pill is: that one goes
+ * out as long as the circle is there. The keyboard's focus calls them too, never the one a click leaves behind: with
+ * it the pill stayed out after the pointer had gone. The «+» of an open project comes before the pills, over the end of the name's
+ * stretch, which fades under it. A pill reached from the keyboard stays in sight, and the circle waits. */
 .row-add { display: none; }
 @media (hover: hover) {
-  .row-add { display: flex; position: absolute; z-index: 20; top: 50%; right: -2px; transform: translateY(-50%); opacity: 0; pointer-events: none; transition: opacity 100ms ease; }
-  .row-card:is(:hover, :focus-within) > .row-room > .row-add { opacity: 1; pointer-events: auto; }
-  .row-card:is(:hover, :focus-within) > .row-room:has(> .row-add) > button { max-width: calc(100% - 26px); }
+  .row-add {
+    display: flex; position: relative; z-index: 20; order: 1; flex: none; width: 0; justify-content: flex-end; margin-left: -8px;
+    opacity: 0; pointer-events: none; transition: opacity 100ms ease;
+  }
+  .row-add > * { flex: none; }
+  .row-card:is(:hover, :focus-visible, :has(:focus-visible)) > .row-add { opacity: 1; pointer-events: auto; }
+  .row-card:is(:hover, :focus-visible, :has(:focus-visible)):has(> .row-add) > .row-room { mask-image: linear-gradient(to left, transparent 26px, #000 34px); }
+  .row-card:is(:hover, :focus-visible, :has(:focus-visible)):has(> .row-actions) > .row-room > .row-trail { opacity: 0; }
+  .row-count, .row-card > [data-worktree-chip] { transition: opacity 100ms ease; }
+  .row-card:has(> .row-counts > .row-count:focus-visible) > .row-actions:not([data-pending]) { opacity: 0; pointer-events: none; }
+  .row-card:not(:has(> .row-counts > .row-count:focus-visible)):is(:hover, :focus-visible, :has(:focus-visible), :has(> .row-actions[data-pending="true"])):has(> .row-actions) {
+    > .row-counts > .row-count:last-child, > [data-worktree-chip]:not(:has(~ .row-counts)) { opacity: 0; pointer-events: none; }
+    /* The pills after this one have left: it is the last in sight. */
+    > .row-counts > .row-count[data-after] { clip-path: inset(0 clamp(0px, calc((var(--after) - 100cqi) * 1000), 6rem) 0 0); }
+  }
+  /* Two commands (a turn to stop) take the place of two. */
+  .row-card:is(:hover, :focus-visible, :has(:focus-visible)):has(> .row-actions[data-stop]) > .row-counts > .row-count:nth-last-child(2) { opacity: 0; pointer-events: none; }
 }
-@media (hover: hover) and (width < 768px) { .row-head > .row-end > .state-sign[data-state="working"] { margin-block: 4.5px; } }
+/* Under a finger the row in front keeps its circle in sight: at the very end, after its pills or its time. */
+@media (hover: none) { .row-card:not(.nav-tile) > .row-actions { order: 4; } }
 /* Under a finger its arrow answers on 44, two pixels over each edge of the header. */
 @media (pointer: coarse) { .row-head { overflow: visible; } }
-/* Beside the pills the moving mark is enough: its time leaves the room to the name. */
-.row-counts ~ .row-end:has(> .state-sign[data-state="working"]) > .row-end-time { display: none; }
-.row-end-word { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
-.row-end:has(> .row-end-word) { flex-shrink: 0; }
 
 /* THE STATE'S OWN PILL is full. On a row of its colour it is that ink turned inside out (`--pill`); on a plain one (an
  * open project) it carries the colour. */
-.state-sign { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding-inline: 6px; border-radius: 10px; font-size: 11.5px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.state-sign { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding-inline: 4.5px; border-radius: 8px; font-size: 10.5px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
 .state-sign[data-state="needs-you"] { background: var(--pill, #ffa726); color: var(--pill-ink, #1b1200); }
 .state-sign[data-state="unread"] { background: var(--pill, #0864e0); color: var(--pill-ink, #fff); }
 .state-sign[data-state="error"] { background: var(--pill, #cf2a21); color: var(--pill-ink, #fff); }
-.state-sign[data-state="working"] { min-width: 14px; width: 14px; height: 14px; padding: 0; margin-inline: 3px; }
-.state-sign[data-state="working"] > * { color: var(--text); }
+/* The number of rows at work stands beside the moving mark, with no plate: it is not a count to press. */
+.state-sign[data-state="working"] { min-width: 14px; height: 14px; gap: 3px; padding: 0; font-size: 11.5px; font-weight: 600; color: var(--text); }
+.state-sign[data-shape] { padding: 0; }
+.state-sign[data-state="working"] > * { color: inherit; }
+.state-sign[data-quiet] { font-weight: 500; color: color-mix(in srgb, var(--text) 80%, transparent); }
+/* After a louder sign the mark of work leaves whole when there is no room, before anything else does. */
+.sign-after { display: flex; flex: 0 1000000 auto; flex-wrap: wrap; align-items: center; align-content: flex-start; height: 16px; min-width: 0; overflow: hidden; }
+.sign-after::before { content: ""; width: 0; height: 16px; }
+.sign-after > .state-sign { margin-left: var(--sign-step); }
+.row-head > .sign-after, .row-room > .sign-after { margin-left: -8px; }
 @media (width < 768px) {
-  .row-count, .state-sign:not([data-state="working"]) { height: 23px; border-radius: 12px; font-size: 12.5px; }
-  .state-sign:not([data-state="working"]) { min-width: 23px; }
-  .state-sign[data-state="working"] { margin-inline: 4.5px; }
+  .row-count { height: 23px; border-radius: 12px; font-size: 12.5px; }
+  .state-sign:not([data-state="working"]) { min-width: 18px; height: 18px; border-radius: 9px; font-size: 12px; }
   .row-end, .row-end::before { height: 23px; }
   .row-end { line-height: 23px; font-size: 13px; }
 }
@@ -2862,13 +2880,6 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 }
 .row-yield::before { content: ""; width: 0; height: 16px; }
 .row-yield > * { height: 16px; margin-left: 8px; line-height: 16px; }
-
-/* THE NAME KEEPS THE WIDTH OF ITS LIT SELF. A lit row draws its name in 600 instead of 500, and what follows the name
- * (arrow, board chip) stepped sideways each time a number came or was read. The same name in 600, unseen and with no
- * height, holds that width in both states: 1 or 2px with the system's font, more with a wider one. */
-.row-name-steady::after {
-  content: attr(data-lit-name); display: block; height: 0; max-width: 100%; overflow: hidden; visibility: hidden; font-weight: 600;
-}
 
 /* ── ONE TAB, THREE ZONES: the slot is where state lives (TABSLOT-01/02) ─────
  *

@@ -50,7 +50,7 @@ test("clicking a card under its chat puts the tab on that chat", async ({ page, 
     await expect(tab(other.name)).toHaveAttribute("data-active", "true");
     await beat(1500);
 
-    await page.getByRole("treeitem", { name: chat.name, exact: true }).getByTestId("topic-cards-chip").click();
+    await page.getByRole("treeitem", { name: chat.name, exact: true }).getByTestId("subagents-accordion").click();
     await beat(1200);
     await page.getByTestId("topic-card-row").click();
 

@@ -102,9 +102,10 @@ test.describe("the column with twenty pieces of work", () => {
     const sidebar = page.locator('[aria-label="Topics sidebar"]');
     await expect(sidebar.locator(`[data-order-id="${topics[0]}"]`)).toBeVisible({ timeout: 20_000 });
     if (o.openedBy) {
-      const chip = sidebar.locator(`[data-order-id="${o.openedBy}"]`).getByTestId("topic-cards-chip");
-      await expect(chip).toBeVisible({ timeout: 20_000 });
-      if ((await chip.getAttribute("aria-expanded")) !== "true") await chip.click();
+      // By its arrow: with a mouse the row's circle is over the last chip (LAYOUT-46).
+      const arrow = sidebar.locator(`[data-order-id="${o.openedBy}"]`).getByTestId("subagents-accordion");
+      await expect(arrow).toBeVisible({ timeout: 20_000 });
+      if ((await arrow.getAttribute("aria-expanded")) !== "true") await arrow.click();
       // Every card with an estimate draws its line, but for the two that wait: they say what for. A failed one is not nested.
       await expect(sidebar.getByTestId("work-line")).toHaveCount(WORKS.filter((w) => w.first && !w.still && !w.failed).length, { timeout: 20_000 });
     } else if (o.working) {

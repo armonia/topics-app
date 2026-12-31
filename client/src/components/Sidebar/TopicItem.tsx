@@ -41,7 +41,7 @@ import { RowCounts } from './RowCounts';
 import { RowSecondLine } from './RowSecondLine';
 import { useAsked, useChatCounts } from './useChatCounts';
 import { useWaitingWords } from '../Shared/useWaitingWords';
-import { RowEnd } from './RowEnd';
+import { RowEnd, RowSign, RowTitle } from './RowEnd';
 import { StateGlyph } from './StateGlyph';
 import type { TopicPagesChipState } from './TopicPagesNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
@@ -131,6 +131,8 @@ interface TopicItemProps {
   cards?: TopicCardsChipState;
   /** The pages of the chat's browser window, counted like its other children. */
   pages?: TopicPagesChipState;
+  /** How many work here, itself and the chats nested under it; absent on a chat with none. */
+  atWork?: number;
   /** Move by drag (card 43ff321b): a chat dropped on the middle half of this
    *  row goes under this chat. One object for the whole sidebar (the row is
    *  `memo`); the top and bottom quarters stay the list's reorder. */
@@ -170,6 +172,7 @@ export const TopicItem = memo(function TopicItem({
   worktree,
   cards,
   pages,
+  atWork,
   nestDrop,
 }: TopicItemProps) {
   useProjectNames();
@@ -555,13 +558,20 @@ export const TopicItem = memo(function TopicItem({
             ariaLabel={tr('ctx.renameTopic')}
             className="-my-0.75 -ml-1 h-5 w-full"
           />
-        ) : <span data-row-name="chat" title={shownName} className={cn(
-          "truncate-tight",
-          // Its weight goes with the row's colour.
-          fillsRow(state) && 'font-semibold',
-        )}>
-          {shownName}
-        </span>}
+        ) : (
+          <RowTitle>
+            {/* Its weight goes with the row's colour. */}
+            <span data-row-name="chat" title={shownName} className={cn('truncate-tight', fillsRow(state) && 'font-semibold')}>{shownName}</span>
+            <RowSign
+              state={state}
+              waits={waits}
+              count={state === 'needs-you' ? asked.n : shownCount}
+              atWork={atWork}
+              open={subagents?.open}
+              onPress={state === 'needs-you' && asked.first && asked.first !== topic.id ? () => openChatWithQuestions(asked.first!) : undefined}
+            />
+          </RowTitle>
+        )}
         {/* FROZEN: the second line says it in words, in place of the preview.
             The rail has no room for a sentence and a lone snowflake there
             meant nothing to anybody; the subline is the row's own place for
@@ -573,9 +583,8 @@ export const TopicItem = memo(function TopicItem({
 
       {/* Where it works: in words only where the row has room, always in its tooltip. */}
       {worktree && <WorktreeChip worktree={worktree} yields />}
-      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} />
       <RowSplitMap paneId={topic.id} />
-      {/* The quiet marks of the row, then its end. They fade together under the commands and never move. */}
+      {/* The quiet marks of the row, then its counts and its end: nothing stands between the last pill and the line at the right. */}
       <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>
         {trailDot}
         {pinned && (
@@ -597,13 +606,11 @@ export const TopicItem = memo(function TopicItem({
           </span>
         )}
       </div>
+      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} quiet={subagents?.open} />
       <RowEnd
         state={state}
         since={state === 'working' ? turnSince ?? attention.since : attention.since}
         last={topic.updatedAt}
-        waits={waits}
-        count={state === 'needs-you' ? asked.n : shownCount}
-        onPress={state === 'needs-you' && asked.first && asked.first !== topic.id ? () => openChatWithQuestions(asked.first!) : undefined}
         time={work && (state === 'working' || state === 'still') ? <WorkedMinutes work={work} /> : undefined}
       />
 

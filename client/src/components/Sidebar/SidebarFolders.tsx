@@ -3,12 +3,12 @@
  * holds under it. The rows themselves are the column's own (`renderRow`).
  *
  * A folder has the shape of a project (LAYOUT-47, LAYOUT-48): the arrow first,
- * the counts in round pills, the one state at the end, on the project's card.
- * Shut, it counts what is inside, every level summed, and wears the colour of the
- * most urgent state; open, its rows say their own and the header keeps the number.
+ * the one state after the name, the counts in round pills, on the project's card.
+ * Shut or open it counts what is inside, every level summed, each thing once;
+ * shut it wears the colour of the most urgent state, open it is quieter.
  */
 import { useState, type ReactNode } from 'react';
-import { Activity, Kanban, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Kanban, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { folderPinKey } from '../../../../shared/sidebar-folders';
 import { useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -32,7 +32,9 @@ import { MoveToFolderEntries } from './MoveToFolderEntries';
 import { RowMenuItem } from './RowMenuItem';
 import { FolderRowShell, NestedFolderShell, ProjectShell } from './ProjectShell';
 import { RowCounts, type RowSegment } from './RowCounts';
-import { RowEnd } from './RowEnd';
+import { RowEnd, RowSign } from './RowEnd';
+import { totalSegments } from './useRowTotals';
+import type { RowTotals } from './rowTotals';
 import { useAsked, useQuestionSegment } from './useChatCounts';
 
 export interface FolderCounts {
@@ -48,6 +50,8 @@ export interface FolderCounts {
   cards: number;
   cardsWaiting: number;
   lastActivity: number;
+  /** The rows inside, summed. */
+  totals: RowTotals;
 }
 
 interface Props {
@@ -83,17 +87,20 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
   const pinKey = folderPinKey(folder.id);
   const counts = countsOf(node.items);
   const { n: asks } = useAsked(counts.chats);
-  const state = rowState({ tier: counts.tier, working: !open && counts.working > 0, asks: asks > 0, news: counts.ringing });
+  const atWork = counts.totals.working;
+  const state = rowState({ tier: counts.tier, working: !open && (atWork > 0 || counts.working > 0), asks: asks > 0, news: counts.ringing });
   const asked = useQuestionSegment(counts.chats, state, openChatWithQuestions);
-  // Open, its rows say their own numbers.
-  const segments: RowSegment[] = [];
-  if (!open) {
-    if (asked) segments.push(asked);
-    if (counts.working > 0) segments.push({ id: 'working', icon: Activity, n: counts.working, label: tr('folders.working', { n: counts.working }), working: true, testId: 'folder-working' });
-    if (counts.cards > 0) segments.push({ id: 'board', icon: Kanban, n: counts.cardsWaiting || counts.cards, urgent: counts.cardsWaiting > 0, label: tr('sidebar.projectBoard', { name: folder.name }), testId: 'folder-board' });
-  }
   const lit = state === 'needs-you' || state === 'unread';
   const toggle = () => { if (!press.consumeClick()) setOpen(folder.id, !folder.open); };
+  const all = counts.cards === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: counts.cards });
+  const segments: RowSegment[] = [
+    // Open, the chats that ask are rows of their own.
+    ...(asked && !open ? [asked] : []),
+    ...totalSegments(tr, counts.totals, 'folder', {
+      id: 'cards', icon: Kanban, n: counts.cards, urgent: counts.cardsWaiting > 0, testId: 'folder-board',
+      label: counts.cardsWaiting > 0 ? `${tr('rowState.cardsWait', { n: counts.cardsWaiting })} · ${all}` : all,
+    }, { onPress: toggle, expanded: open }),
+  ];
 
   return (
     <div data-sidebar-folder={folder.id} data-testid={`sidebar-folder-${folder.name}`} data-folder-level={node.depth} className="flex flex-col">
@@ -133,20 +140,21 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
             <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="folder" aria-hidden="true">
               <FolderGlyph icon={folder.icon} color={folder.color} size={ROW_GLYPH} />
             </span>
-            <span className={`truncate row-name-steady ${lit ? 'font-semibold text-app-text' : ''}`} data-row-name="folder">{folder.name}</span>
+            <span className={`truncate ${lit ? 'font-semibold text-app-text' : ''}`} data-row-name="folder">{folder.name}</span>
           </DisclosureRowButton>
-          {/* The empty stretch between the name and the counts answers like the name, and keeps the same air as on a project. */}
-          <span aria-hidden="true" className="flex-1 self-stretch min-w-2 -mx-2" onClick={toggle} />
-          <RowCounts segments={segments} name={folder.name} lead={38} />
-          <RowEnd
+          <RowSign
             state={state}
             // The chats that wait (TOPIC-FOLDER-03), not their questions.
-            count={state === 'needs-you' ? counts.waiting : state === 'working' ? 1 : counts.ringing}
-            label={state === 'needs-you' ? tr('folders.waiting', { n: counts.waiting }) : state === 'working' ? tr('folders.working', { n: counts.working }) : undefined}
-            signTestId={state === 'needs-you' ? 'folder-waiting' : undefined}
-            last={counts.lastActivity || null}
-            plain={open}
+            count={state === 'needs-you' ? counts.waiting : counts.ringing}
+            label={state === 'needs-you' ? tr('folders.waiting', { n: counts.waiting }) : state === 'working' ? tr('folders.working', { n: Math.max(1, atWork) }) : undefined}
+            atWork={atWork}
+            open={open}
+            testId={state === 'needs-you' ? 'folder-waiting' : undefined}
           />
+          {/* The empty stretch between the name and the counts answers like the name, and keeps the same air as on a project. */}
+          <span aria-hidden="true" className="flex-1 self-stretch min-w-2 -mx-2" onClick={toggle} />
+          <RowCounts segments={segments} name={folder.name} lead={16} whole quiet={open} />
+          <RowEnd state={state} last={counts.lastActivity || null} plain={open} />
         </div>
 
         <DisclosureBody open={open} className="project-rows flex flex-col" followContent={false}>
