@@ -34,8 +34,6 @@ const APP_SHELL_EN = {
   'sidebar.subagents.atWork': '{n} at work',
   'sidebar.projectBoard': 'Board of {name}',
   'sidebar.openBoard': 'Open Board',
-  'sidebar.backgroundPages.one': '1 page in background',
-  'sidebar.backgroundPages.many': '{n} pages in background',
   'sidebar.backgroundPages.tip': 'An agent is using: {sites}. Topics stays awake until the agent is done.',
   'sidebar.pages.one': '1 page',
   'sidebar.pages.many': '{n} pages',

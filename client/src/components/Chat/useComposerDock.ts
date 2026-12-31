@@ -36,12 +36,14 @@ import { beginDescent, cancelDescent, claimDescent } from '../../state/composerH
 export const COMPOSER_HEIGHT_PROPERTY = '--chat-composer-h';
 
 /**
- * The breath between the last answer and the composer, in pixels. A number and
+ * The air between the last answer and the composer, in pixels: what the panel over
+ * the field needs for its two rows (48, less the 8 of its place), so it never
+ * covers the last words nor moves them (CHAT-WORK-02). A number and
  * not a class: it is height reserved INSIDE the scrolled content (the list's
  * Footer), which the position maths has to know. A row scrolled into view lands
  * above it too (`ToolCallRow`).
  */
-export const CHAT_BOTTOM_GUTTER_PX = 24;
+export const CHAT_BOTTOM_GUTTER_PX = 40;
 
 /** Told by the composer observer, in the frame the block changed height. */
 export type ComposerResizeHandler = (grew: boolean) => void;

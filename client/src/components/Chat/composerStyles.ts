@@ -19,11 +19,12 @@ export const COMPOSER_TEXTAREA =
 export const ONE_LINE_PLACEHOLDER = 'placeholder:whitespace-nowrap placeholder:overflow-hidden placeholder:text-ellipsis';
 
 /**
- * THE PHONE'S TWO ROWS (CHAT-FIELD-03): with the caret in the card, or
- * something in it, the words take the whole width and «+», model, context and
- * the send place stand under them. CSS only, so the textarea is never mounted
- * again and keeps its caret and its composition; and stacked in the first
- * frame of a reload that brings a draft (`data-filled`).
+ * THE WORDS HAVE A ROW OF THEIR OWN (CHAT-FIELD-02/03): they take the whole width,
+ * and «+», model, context and the send place stand under them. On the phone an
+ * empty card with no caret folds to one row; there it is stacked with the caret in
+ * it, or something in it. CSS only, so the textarea is never mounted again and
+ * keeps its caret and its composition; and stacked in the first frame of a reload
+ * that brings a draft (`data-filled`).
  */
-export const COMPOSER_ROW_STACKS = 'group/row max-md:data-writing:flex-wrap max-md:data-filled:flex-wrap';
-export const COMPOSER_FIELD_STACKS = 'max-md:group-data-writing/row:order-first max-md:group-data-writing/row:basis-full max-md:group-data-filled/row:order-first max-md:group-data-filled/row:basis-full';
+export const COMPOSER_ROW_STACKS = 'group/row md:flex-wrap data-writing:flex-wrap data-filled:flex-wrap';
+export const COMPOSER_FIELD_STACKS = 'md:order-first md:basis-full group-data-writing/row:order-first group-data-writing/row:basis-full group-data-filled/row:order-first group-data-filled/row:basis-full';

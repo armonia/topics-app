@@ -27,10 +27,12 @@ export function waitText(wait: CloseWait, tr: ReturnType<typeof useT>, locale: s
   }
 }
 
+export const isToday = (iso: string): boolean => new Date(iso).toDateString() === new Date().toDateString();
+
 /** Hour and minute today, with the day otherwise, as the resume picker writes them. */
 export function waitTime(iso: string, locale: string): string {
   const d = new Date(iso);
-  return d.toDateString() === new Date().toDateString()
+  return isToday(iso)
     ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false })
     : d.toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 }

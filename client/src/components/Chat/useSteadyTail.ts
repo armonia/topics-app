@@ -17,6 +17,7 @@
  * anywhere else a list that gets shorter is the reader's own doing.
  */
 import { useCallback, useMemo, useRef, type RefObject } from 'react';
+import { animateEl, EASE, MOTION } from '../../lib/motion';
 import { BOTTOM_RELEASE_PX } from './scrollAuthority';
 import type { LiveFloor } from './transcriptDisclosure';
 import type { useDisclosureAnchor } from './useDisclosureAnchor';
@@ -118,11 +119,32 @@ export function useTurnTail({ steadyTail, disclosure, scrollerElRef, liveFloorRe
       liveFloorRef.current = floor;
       return () => { if (liveFloorRef.current === floor) liveFloorRef.current = null; };
     },
-    turnSettling: () => {
+    /**
+     * THE ROOM OF A FINISHED TURN CLOSES ONCE, under the message's own row. A reader at the end sees the answer come
+     * down to its place in one short movement (at once with reduced motion or in a hidden window); a reader further up
+     * sees nothing move: what the view would lack is kept below and goes as they scroll.
+     */
+    roomLeft: (giveBack: () => void) => {
       turnEnded();
-      // In the task of the commit that let the floor go: a frame that reads the layout before the observers never sees the drop.
-      queueMicrotask(() => { if (scrollerElRef.current) settleTail(scrollerElRef.current); });
+      // After the commit that ended the turn, before its paint: inside it the rows are half changed.
+      queueMicrotask(() => {
+        const el = scrollerElRef.current;
+        const list = el?.querySelector('[data-testid="virtuoso-item-list"]');
+        const last = list?.lastElementChild;
+        if (!el || !list || !last || el.clientHeight === 0) { giveBack(); return; }
+        settleTail(el);
+        const from = el.scrollTop;
+        const atEnd = followsTurn(true) && el.scrollHeight - from - el.clientHeight <= BOTTOM_RELEASE_PX;
+        const top = last.getBoundingClientRect().top;
+        giveBack();
+        if (!atEnd) { if (el.scrollTop < from) disclosure.moveTo(el, from); return; }
+        disclosure.clearSlack(el);
+        el.scrollTop = el.scrollHeight;
+        const drop = last.getBoundingClientRect().top - top;
+        steadyTail.record(el);
+        if (drop >= 1) animateEl(list, [{ transform: `translateY(${-drop}px)` }, { transform: 'none' }], { duration: MOTION.base, easing: EASE.standard });
+      });
     },
-  }), [disclosure, liveFloorRef, scrollerElRef, settleTail, turnEnded]);
+  }), [disclosure, followsTurn, liveFloorRef, scrollerElRef, settleTail, steadyTail, turnEnded]);
   return { settleTail, turnEnded, transcript };
 }

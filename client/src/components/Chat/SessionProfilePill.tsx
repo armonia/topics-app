@@ -94,7 +94,7 @@ interface Props {
    *  typed `/usage` or `/cost`; the focus goes back to `returnFocus` on close. */
   openProvidersRef?: React.RefObject<((returnFocus?: HTMLElement | null) => void) | null>;
   /** What is in use, in words, for the row of the «+» that opens this panel. */
-  onSaid?: (said: string) => void;
+  onSaid?: (said: ProfileSaid) => void;
   /** This pill's pane is the focused one: a door with no anchor (the palette) opens here. */
   paneFocused?: boolean;
   /** Who gets the focus once the panel closes, when it is not the pill: the field it was opened from. */
@@ -127,12 +127,15 @@ function focusSectionSoon(sectionRef: React.RefObject<ProfileSection | null>) {
   requestAnimationFrame(() => requestAnimationFrame(tick));
 }
 
+/** What the rows of the «+» say of a chat's profile. */
+export interface ProfileSaid { model: string; effort: string; effortDeparts: boolean }
+
 /** Out of sight, still where its panel hangs from. */
 const PILL_AWAY = 'invisible w-0 overflow-hidden';
 /** A narrow card has little room for it beside the words: what departs from the usual, in its shortest form. */
-const PILL_NARROW = '@max-lg:max-w-20 @max-lg:justify-center @max-lg:px-1';
+const PILL_NARROW = 'max-md:@max-lg:max-w-20 max-md:@max-lg:justify-center max-md:@max-lg:px-1';
 /** Under a finger the four buttons take 176px of the card: the name gives up its own room before the words do, down to its first letters. */
-const PILL_NAME_YIELDS = 'coarse:@max-lg:px-0.5 coarse:@max-lg:max-w-[clamp(3.125rem,calc(100cqw-20.125rem),5rem)]';
+const PILL_NAME_YIELDS = 'max-md:coarse:@max-lg:px-0.5 max-md:coarse:@max-lg:max-w-[clamp(3.125rem,calc(100cqw-20.125rem),5rem)]';
 
 export function SessionProfilePill({
   override, defaultProviderLabel, pinnedModel = null, autoModel = null, onChange, onProviderOnly, topicsRouting, onTopicsRoutingChange,
@@ -299,8 +302,8 @@ export function SessionProfilePill({
     : tr('ai.selector.chipNone');
   const modelName = climbed ? tr('ai.selector.auto.running', { model: shownName }) : shownName;
   const failed = loadState === 'failed' || loadState === 'broken';
-  const said = [modelName, effortDeparts ? effortBadgeLabel(effort) : null, fastDeparts && fastMode ? tr('chat.profile.fast') : null].filter(Boolean).join(' · ');
-  useEffect(() => { onSaid?.(said); }, [onSaid, said]);
+  const effortSaid = shownTier ? effortBadgeLabel(shownTier, tr) : tr('chat.profile.effortDefault');
+  useEffect(() => { onSaid?.({ model: modelName, effort: onEffortChange ? effortSaid : '', effortDeparts }); }, [onSaid, onEffortChange, modelName, effortSaid, effortDeparts]);
   // The usual model says nothing before sending: the pill stands in the card only for what departs from it.
   const usualModel = resolveEffectiveProvider(entries, null, appDefault ?? undefined)?.model ?? null;
   // Only the composer has that «+» row (it passes `onSaid`); elsewhere the pill is the only way in.
@@ -324,7 +327,7 @@ export function SessionProfilePill({
   };
 
   const summary = [
-    effortBadgeLabel(shownTier),
+    effortBadgeLabel(shownTier, tr),
     fast?.pressed ? tr('chat.profile.fast') : null,
     delegate ? delegate.charAt(0).toUpperCase() + delegate.slice(1) : tr('chat.profile.delegateInherit'),
   ].filter(Boolean).join(' · ');
@@ -352,7 +355,7 @@ export function SessionProfilePill({
             <span className={SECTION_TITLE}>{tr('chat.profile.effort')}</span>
             <span data-testid="session-profile-effort-note" className="min-w-0 truncate text-mini text-app-text-muted">
               {effort && effort !== defaultTier
-                ? tr('chat.profile.effortOwn', { tier: defaultTier ? effortBadgeLabel(defaultTier) : '' })
+                ? tr('chat.profile.effortOwn', { tier: defaultTier ? effortBadgeLabel(defaultTier, tr) : '' })
                 : tr('chat.profile.effortDefault')}
             </span>
           </div>
@@ -368,9 +371,9 @@ export function SessionProfilePill({
                 data-default={tier === defaultTier ? 'true' : undefined}
                 title={tier === defaultTier ? tr('chat.profile.effortIsDefault') : undefined}
                 onClick={() => onEffortChange(tier === defaultTier ? null : tier)}
-                className={`${SEGMENT} uppercase tracking-wide ${tier === shownTier ? SEGMENT_ON : SEGMENT_OFF}`}
+                className={`${SEGMENT} flex-auto! ${tier === shownTier ? SEGMENT_ON : SEGMENT_OFF}`}
               >
-                {effortBadgeLabel(tier)}
+                {effortBadgeLabel(tier, tr)}
               </button>
             ))}
           </div>
@@ -467,14 +470,14 @@ export function SessionProfilePill({
         title={pillTitle}
       >
         {route.via === 'topics' && (
-          <span data-testid="model-route-mark" title={tr('ai.selector.route.topics')} className={`inline-flex shrink-0 items-center rounded px-0.5 py-0.5 bg-primary/10 text-primary ${onSaid ? '@max-lg:hidden' : ''}`}>
+          <span data-testid="model-route-mark" title={tr('ai.selector.route.topics')} className={`inline-flex shrink-0 items-center rounded px-0.5 py-0.5 bg-primary/10 text-primary ${onSaid ? 'max-md:@max-lg:hidden' : ''}`}>
             <Route className="h-2.5 w-2.5" aria-label={tr('ai.selector.route.topics')} />
           </span>
         )}
-        <span data-testid="session-profile-pill-label" className={`min-w-0 truncate ${onSaid && (effortDeparts || fastDeparts) ? '@max-lg:hidden' : ''}`}>{modelName}</span>
+        <span data-testid="session-profile-pill-label" className={`min-w-0 truncate ${onSaid && (effortDeparts || fastDeparts) ? 'max-md:@max-lg:hidden' : ''}`}>{modelName}</span>
         {effortDeparts && (
-          <span data-testid="session-profile-pill-effort" className="shrink-0 rounded bg-primary/15 px-1 py-px text-mini font-semibold uppercase tracking-wide text-primary tabular-nums">
-            {effortBadgeLabel(effort)}
+          <span data-testid="session-profile-pill-effort" className="shrink-0 rounded bg-primary/15 px-1 py-px text-mini font-semibold text-primary">
+            {effortBadgeLabel(effort, tr)}
           </span>
         )}
         {fastDeparts && (
@@ -488,7 +491,7 @@ export function SessionProfilePill({
         ) : failed ? (
           <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
         ) : (
-          <ChevronDown className={`h-3 w-3 shrink-0 ${onSaid ? '@max-lg:hidden' : ''}`} />
+          <ChevronDown className={`h-3 w-3 shrink-0 ${onSaid ? 'max-md:@max-lg:hidden' : ''}`} />
         )}
       </button>
       <ModelSelector

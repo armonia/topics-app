@@ -574,3 +574,18 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 17/12 «aprire un file prima veniva gestito come tab, dovrebbe essere lo stesso nella sidebar (come i processi)» → un file
   aperto in un progetto, o il registro di un processo, ha la sua riga sotto il progetto come le pagine e i terminali: nome
   della tab, icona del file senza il suo colore, clic che lo porta davanti, cerchio che lo chiude (SIDEBAR-FILE-01).
+- 31/12 «il loader sotto il testo lì non capisco il senso», «lo stato che segue la chat è brutto che abbia lo sfondo, è
+  anti design system» → lo stato di una chat si dice in un posto solo, il pannello sopra il campo, sempre in vista: una riga
+  per ciò che fa o aspetta («Aspetta 2 agenti», «fino alle 03:00», «Riprende alle 02:55»), una seconda, più quieta, coi
+  nomi di chi lavora in sottofondo. Nel testo che si scrive non resta nessun segno, e se non si sa cosa aspetta dice «In
+  attesa» (CHAT-WORK-02).
+- 31/12 «da desktop vedo ancora che l'input area non ha una sua riga ma è in riga con + e il modello» → il testo ha
+  una riga sua a tutta larghezza, sotto «+», modello, contesto e invio, a ogni larghezza: supera il «campo in una riga»
+  del 27/12 (CHAT-FIELD-02).
+- 31/12 «è brutto vedere "pagine in background" sopra il tasto del profilo.. non so quanto sia utile ed informativo così» →
+  un segno sta dove serve: la pagina che un agente usa si dice sulla riga della sua chat, sulla sua card e nel pannello
+  sopra il campo, col nome del sito e il clic che la apre (NATDEL-06).
+- 31/12, foto dal telefono senza parole: un terzo di schermo vuoto sotto la risposta, «Mac carico» sopra il pannello degli
+  agenti, lo Stop acceso a risposta finita da 11 minuti → a turno finito lo spazio si chiude subito sotto la riga dell'ora
+  (CHAT-SCROLL-02); sul telefono, dentro una chat, un avviso di sistema è un segno nel pannello (CHAT-WORK-02); Stop c'è solo
+  mentre la chat risponde (CHAT-FIELD-02).

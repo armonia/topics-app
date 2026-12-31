@@ -8,7 +8,6 @@ const LOCAL_WAITS_IT: Dict = {
   'localWait.pid': 'Aspetta che finisca il processo {target}',
   'localWait.launchd': 'Aspetta che finisca il lavoro launchd {target}',
   'localWait.times': 'Da {since}, scade {expires}',
-  'localWait.until': 'scade {expires}',
   'localWait.cancel': 'Annulla',
   'localWait.cancelAria': 'Annulla l’attesa di {target}',
   'localWait.cancelFailed': 'Non sono riuscito ad annullare l’attesa. Riprova.',

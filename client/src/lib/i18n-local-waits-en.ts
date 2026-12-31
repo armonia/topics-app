@@ -8,7 +8,6 @@ const LOCAL_WAITS_EN: Dict = {
   'localWait.pid': 'Waiting for process {target} to finish',
   'localWait.launchd': 'Waiting for the launchd job {target} to finish',
   'localWait.times': 'Since {since}, expires {expires}',
-  'localWait.until': 'expires {expires}',
   'localWait.cancel': 'Cancel',
   'localWait.cancelAria': 'Cancel the wait for {target}',
   'localWait.cancelFailed': 'Could not cancel the wait. Try again.',
