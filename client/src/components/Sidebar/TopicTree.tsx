@@ -664,12 +664,11 @@ export function TopicTree({
   const pagesByTopic = useTopicPages(!isMobile);
 
   const toggleProject = useCallback((item: SidebarItem) => {
-    const isFolder = item.children?.some(child => child.inFolder);
     onToggleProject(prev => {
       const set = new Set(prev);
       const open = !set.delete(item.id);
       if (open) set.add(item.id);
-      if (isFolder) rememberFolderChoice(item.id, open);
+      rememberFolderChoice(item.id, open);
       return Array.from(set);
     });
   }, [onToggleProject]);
