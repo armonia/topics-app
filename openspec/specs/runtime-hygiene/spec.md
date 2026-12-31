@@ -728,8 +728,8 @@ lo ha chiuso una volta non ha detto «mai più».
 
 ### Requirement: BUNDLE-TOAST-02 — Un chunk che non si carica non è MAI muto
 
-Un caricamento lazy che fallisce perché il chunk non arriva (404 dopo una
-ricostruzione, server giù per un attimo) SHALL far comparire l'avviso di
+Un caricamento lazy che fallisce perché il chunk non esiste più (404 dopo una
+ricostruzione) SHALL far comparire l'avviso di
 ricarica, in produzione come in sviluppo, anche quando chi lo ha chiesto ne
 ingoia l'errore. Un chunk arrivato che lancia un errore NON è un pacchetto
 vecchio: SHALL finire nel log, senza proporre la ricarica come cura, né
@@ -748,14 +748,14 @@ la vita del documento, quindi il nuovo tentativo SHALL chiederlo con un URL
 nuovo.
 
 Un pannello il cui chunk non arriva SHALL guastarsi da solo: il resto
-dell'app, barra laterale compresa, SHALL restare. La sua «Ricarica», a server
-tornato, SHALL riportare la finestra con quel pannello aperto, anche in WebKit,
+dell'app, barra laterale compresa, SHALL restare. La sua «Ricarica» (o
+«Riprova», BUNDLE-TOAST-03), a server tornato, SHALL riportare la finestra con quel pannello aperto, anche in WebKit,
 che dopo un ricarico rifiuta ancora un chunk fallito se non lo si richiede
 prima.
 
 #### Scenario: un pannello mai aperto, col server giù
 - **GIVEN** un pannello mai aperto e il server spento
-- **WHEN** lo si apre, il server torna e si preme «Ricarica»
+- **WHEN** lo si apre, il server torna e si preme «Riprova», se non si è già ripreso da solo
 - **THEN** la barra laterale SHALL essere rimasta visibile e il pannello SHALL aprirsi
 
 #### Scenario: il chunk del menu risponde 404
@@ -777,6 +777,40 @@ prima.
 - **GIVEN** il chunk del menu che risponde 200 e lancia un errore mentre si valuta
 - **WHEN** si clicca il chip del modello
 - **THEN** l'errore SHALL finire nel log, l'avviso di ricarica SHALL NON comparire e il chip SHALL segnare l'errore senza proporre la ricarica
+
+### Requirement: BUNDLE-TOAST-03 — Un pezzo dell'app perso per colpa della rete si riprende da solo
+
+Quando un pezzo dell'app (un pannello, la chat, la barra laterale, un avviso) non arriva perché la rete è cambiata,
+è caduta o il server riparte, l'app SHALL chiederlo di nuovo da sola: subito, poi con attese crescenti per circa 16
+secondi, e subito quando il browser dice che la rete è tornata. Nel frattempo SHALL restare lo stato di caricamento
+che c'è già, senza pagina d'errore e senza avviso di ricarica. La pagina NON SHALL ricaricarsi da sola.
+
+La causa SHALL essere decisa chiedendo al server quel pezzo, non dal testo dell'errore, che è lo stesso: se il pezzo
+non esiste più è una versione vecchia, e l'avviso di BUNDLE-TOAST-02 SHALL uscire subito, senza attese.
+
+Un browser ricorda per tutta la vita del documento ogni file che non è arrivato, anche quelli condivisi da più pezzi:
+il nuovo tentativo SHALL riportare anche loro, e nessun modulo SHALL girare in due copie.
+
+Se la rete non torna, il pannello SHALL dire «Connessione assente» con «Riprova», che chiede quel pezzo senza
+ricaricare la finestra. A rete tornata SHALL riprendersi anche senza premere.
+
+#### Scenario: la rete cambia mentre la chat si carica
+- **GIVEN** i primi tre caricamenti del pezzo della chat interrotti, col server che risponde
+- **THEN** la chat SHALL aprirsi, senza che una pagina d'errore o un avviso sia mai comparso
+
+#### Scenario: la rete cade su tutti i pezzi insieme
+- **GIVEN** ogni pezzo caricato all'apertura interrotto una volta
+- **THEN** la barra laterale e la chat SHALL aprirsi, senza pagina d'errore
+
+#### Scenario: rete assente, poi torna
+- **GIVEN** la rete assente oltre l'ultimo tentativo
+- **THEN** SHALL comparire «Connessione assente», non «Nuova versione disponibile»
+- **WHEN** la rete torna e si preme «Riprova»
+- **THEN** la chat SHALL aprirsi nello stesso documento
+
+#### Scenario: il pezzo non esiste più
+- **GIVEN** il pezzo della chat che risponde 404
+- **THEN** «Nuova versione disponibile» SHALL uscire subito
 
 ### Requirement: SWCACHE-01 — Un riavvio del server NON serve il guscio VECCHIO dalla cache
 
