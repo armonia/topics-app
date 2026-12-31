@@ -38,6 +38,7 @@ import {
   showsLandingDebt,
   statusEventEnters,
   type BlockerRef,
+  answersNoResume,
 } from "./board";
 import { queueReasonText } from "./queue-reason-text";
 import { QUEUE_REASON_MESSAGE_KEYS, type QueueReasonKind } from "./board";
@@ -1333,4 +1334,13 @@ describe("the recommended mark stops at the labels the board executes", () => {
     expect(RECOMMENDED_OPTION_RULE).toMatch(/verbatim/i);
     expect(RECOMMENDED_OPTION_RULE).toMatch(/by ORDER/);
   });
+});
+
+// @covers OPENQ-16
+test("a no-resume question parses like any other, and only its buttons are kept from the agent", () => {
+  const asked = "```question no-resume\nMerge it?\n- Yes, merge (recommended)\n- No, wait\n```";
+  expect(parseQuestionBlock(asked)).toEqual({ question: "Merge it?", options: ["Yes, merge (recommended)", "No, wait"] });
+  expect(answersNoResume(asked, "yes, merge")).toBe(true);
+  expect(answersNoResume(asked, "change the button first")).toBe(false);
+  expect(answersNoResume(asked.replace(" no-resume", ""), "No, wait")).toBe(false);
 });

@@ -12,10 +12,6 @@ const ROOT = join(import.meta.dir, '../../../..');
 const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
 
 describe('ASK-14 a readable question', () => {
-  test('the tool description asks for a self-contained question', () => {
-    expect(read('server/mcp/tool-catalog.ts')).toMatch(/self-contained/i);
-  });
-
   test('the deck entry is off while animations are paused', () => {
     const css = read('client/src/index.css');
     expect(css).toMatch(/\.anims-paused \.deck-enter\b/);

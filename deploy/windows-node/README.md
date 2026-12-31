@@ -13,7 +13,6 @@ between installations is an environment variable, with an empty default that wor
 1. **PC: install and register the node.**
    Prerequisite: the PC needs a global git identity (`git config --global user.name` and `user.email`), otherwise the node's cards cannot commit and the delivery comes out empty.
    Copy this folder to `%TOPICS_NODE_DIR%` (`node-prep --maintenance` does it for you), run `install-node.ps1 -Version <x.y.z>` from an *Interactive* scheduled task (over ssh the NSIS installer fails silently), then `register-node.ps1` (task "topics-node", at boot, no window) and `register-card-jail.ps1`.
-   A release with the MCP bridge fix needs nothing else; `bin\topics-server.exe` is only for a build compiled from a branch (`build-from-branch.sh`).
 
 2. **Paired machine: model proxy and tunnel.**
    Put `TOPICS_MODEL_PROXY_PORT=3391` in the Topics server environment (applies from its next restart).

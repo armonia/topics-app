@@ -6,4 +6,3 @@
  * which must offer exactly what the server will accept).
  */
 export const SUBAGENT_MODELS = ["inherit", "sonnet", "opus", "fable", "haiku"] as const;
-export const SUBAGENT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;

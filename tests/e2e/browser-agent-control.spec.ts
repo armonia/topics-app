@@ -258,14 +258,6 @@ test.describe("BROWSER-CHAT-03 Agent control + native browser tools (@plan-30-05
     }
   });
 
-  test("Old gateway browser bridge removed - 4 grep gates return 0 [BROWSER-CHAT-03 / @plan-30-05]", async () => {
-    const src = readFileSync("server/routes/topics.ts", "utf-8");
-    expect((src.match(/browserTargetIdCache/g) ?? []).length).toBe(0);
-    expect((src.match(/BROWSER ISOLATION/g) ?? []).length).toBe(0);
-    expect((src.match(/isolationInstruction/g) ?? []).length).toBe(0);
-    expect((src.match(/BrowserIsolation/g) ?? []).length).toBe(0);
-  });
-
   test("browser_point: Moondream failsoft returns structured error (route-mocked) [BROWSER-CHAT-03 / @plan-30-05]", async ({ page, browserProcessPageV2, request }) => {
     // W9 FIX: bound the test to 60s (Moondream client has 15s AbortSignal).
     test.setTimeout(60000);

@@ -33,13 +33,11 @@
  * which metric landed in the total so the client can label it instead of guessing.
  */
 
-import type { GoneCpu } from "./heat-jobs";
 import { createDetachedLineage } from "../bridge/detached-lineage";
 import { createReapedCpu } from "../bridge/reaped-children-cpu";
 import { machineCores } from "./machine-cores";
-import { machineCpuPct, sumTicks, type CpuTicks } from "../bridge/machine-cpu";
+import { machineCpuPct } from "../bridge/machine-cpu";
 import { readProcCpuSeconds } from "../bridge/process-times";
-import os from "node:os";
 import {
   type FleetKind,
   type FleetSessionRef,
@@ -50,8 +48,6 @@ import {
   summarizeFleet,
 } from "./fleet-summary";
 import { recordServerSpawn } from "../bridge/spawn-metrics";
-
-export type { FleetSessionRef } from "./fleet-summary";
 
 const isWindows = process.platform === "win32";
 
@@ -82,24 +78,12 @@ export function registerFleetSocket(kind: FleetKind, socketPath: string): void {
  *  per sessione, e tutto il resto continua a funzionare come prima. */
 let sessionSource: (() => FleetSessionRef[]) | null = null;
 
-export function registerFleetSessionSource(fn: () => FleetSessionRef[]): void {
-  sessionSource = fn;
-}
-
 /** Da dove arrivano i processi-script al momento del campionamento.
  *  Stesso pattern di sessionSource. Assente => scriptsMB = 0. */
 let scriptSource: (() => FleetScriptRef[]) | null = null;
 
-export function registerFleetScriptSource(fn: () => FleetScriptRef[]): void {
-  scriptSource = fn;
-}
-
 /** Known project paths, so foreign processes can be pinned on one by cwd. Same seam pattern as the sources above. */
 let projectSource: (() => string[]) | null = null;
-
-export function registerFleetProjectSource(fn: () => string[]): void {
-  projectSource = fn;
-}
 
 /** @internal Test seam: forget every registration (unit tests register their own). */
 export function _resetFleetSockets(): void {
@@ -107,17 +91,6 @@ export function _resetFleetSockets(): void {
   sessionSource = null;
   projectSource = null;
   scriptSource = null;
-}
-
-/** The socket paths of the registered sidecars: whoever reads a process table of
- *  their own (the swap freezer) finds the bridge and the sidecars by the same
- *  declaration this module already uses, instead of a second list that drifts. */
-export function registeredFleetSocketPaths(): string[] {
-  return [...sockets.values()];
-}
-
-export function registeredFleetSocketPath(kind: string): string | undefined {
-  return sockets.get(kind as FleetKind);
 }
 
 /** Resolve the registered sockets to live pids using one `ps` snapshot. */
@@ -193,15 +166,6 @@ const rusageReader: (offset: number) => (pid: number) => number | null = (() => 
 export const procFootprintKB: (pid: number) => number | null = rusageReader(72);
 
 /**
- * `ri_resident_size`: the pages a process holds in RAM RIGHT NOW, which is the
- * number the thaw-on-room rule needs (how much of the floor a tree would take
- * back when it wakes up). It is NOT the number the "heaviest" decision uses -
- * `rss` reads small exactly while a tree thrashes, which is why that one is
- * measured on the footprint.
- */
-export const procResidentKB: (pid: number) => number | null = rusageReader(64);
-
-/**
  * `responsibility_get_pid_responsible_for_pid`: dato un pid, restituisce il pid
  * del processo "responsabile" secondo macOS. Sopravvive al reparenting a launchd:
  * un sidecar reparentato a pid 1 mantiene il server come responsible pid.
@@ -267,18 +231,6 @@ export const procCwd: (pid: number) => string | null = (() => {
     return () => null;
   }
 })();
-
-/**
- * The RESPONSIBLE pid of a pid, or `null` (off macOS, no FFI, dead pid).
- *
- * Exported because it has a second reader: `memory-owners-probe.ts` needs it to
- * NOT hand somebody else's app the WebContent processes that are Topics' own
- * browser panes (measured 16/09/2026 on this Mac: three of them, all
- * responsible to `Topics.app`). 7 ms over 877 pids, no fork.
- */
-export function responsiblePid(pid: number): number | null {
-  return responsiblePidAvailable ? responsiblePidFn(pid) : null;
-}
 
 /** Lettura precedente dei secondi di CPU per pid: e' la BASE da cui si ricava
  *  la percentuale istantanea. Senza, si potrebbe solo riportare la media di
@@ -374,51 +326,8 @@ function makeInstantCpu(base: { at: number; byPid: Map<number, number> } | null,
   };
 }
 
-/**
- * The process table behind the last fleet reading, kept so the per-session
- * attribution (`services/session-consumption.ts`) bills the SAME snapshot the
- * totals were computed from: a second `ps` would describe another instant, and
- * the sessions would not add up to the fleet. `instantCpu` is null on the very
- * first reading (no base to difference against): the attribution then says
- * "not measured" instead of falling back to the lifetime average.
- */
-export interface FleetTable {
-  at: number;
-  rows: PsRow[];
-  instantCpu: ((row: PsRow) => number | null) | null;
-  /** The machine's CPU tick counters at the same instant: the total the rows are checked against. */
-  ticks: CpuTicks | null;
-  /** What the registered table probe read at the same instant. */
-  probed: unknown;
-  /** The CPU of what was born and gone since the previous reading. */
-  gone: GoneCpu;
-}
-
-/** A reader that must see the machine at the same instant as `ps` (the consumption tree). */
-let tableProbe: ((rows: PsRow[]) => unknown) | null = null;
-export function setFleetTableProbe(fn: ((rows: PsRow[]) => unknown) | null): void {
-  tableProbe = fn;
-}
-let lastTable: FleetTable | null = null;
-
-export function lastFleetTable(): FleetTable | null {
-  return lastTable;
-}
-
-/** The core count the fleet's CPU percentages are normalised on. */
-export function fleetCpuCores(): number {
-  return CPU_CORES();
-}
-
 const lineage = createDetachedLineage();
 let detached = new Map<string, number[]>();
-
-/**
- * The processes each chat left detached, as of the last reading: heads for whoever bills by tree.
- */
-export function detachedSessionPids(): ReadonlyMap<string, readonly number[]> {
-  return detached;
-}
 
 /** Adds to each session what it left detached, and a session for a chat that has only that left. */
 function withDetached(sessions: FleetSessionRef[], rows: PsRow[]): FleetSessionRef[] {
@@ -493,12 +402,6 @@ function finish(
   const reaped = reapedPercent(rows, sessions, nowMs, summary.cpuCores);
   const ours = { ...summary, cpuPercent: summary.cpuPercent + shortLived + reaped };
   const usage = { ...ours, otherCpuPercent: otherFloorFromTicks(ours) };
-  lastTable = {
-    at: nowMs, rows, instantCpu: makeInstantCpu(base, nowMs) ?? null,
-    ticks: (() => { try { return sumTicks(os.cpus()); } catch { return null; } })(),
-    gone: { server: shortLived * Math.max(1, summary.cpuCores), agents: reaped * Math.max(1, summary.cpuCores) },
-    probed: (() => { try { return tableProbe?.(rows) ?? null; } catch { return null; } })(),
-  };
   cached = usage;
   cachedAt = Date.now();
   return usage;
@@ -510,11 +413,7 @@ function finish(
  * dead between two `ps` readings (a `tsc` or a test shard shorter than the
  * interval), which the `ps time` delta counts as zero.
  */
-let machineCpuSource: () => number | null = () => { try { return machineCpuPct(); } catch { return null; } };
-/** @internal Test seam: swaps the machine CPU probe for a fixed reading; the real probe depends on the host. */
-export function _setMachineCpuSource(fn: (() => number | null) | null): void {
-  machineCpuSource = fn ?? (() => { try { return machineCpuPct(); } catch { return null; } });
-}
+const machineCpuSource: () => number | null = () => { try { return machineCpuPct(); } catch { return null; } };
 
 /**
  * Cumulative user+system CPU seconds of every child the server has waited for
@@ -550,12 +449,7 @@ const readChildrenCpuSeconds: () => number | null = (() => {
 })();
 
 /** Where the children's CPU seconds come from, injectable for a test. */
-let childrenCpuSource: () => number | null = readChildrenCpuSeconds;
-/** @internal Test seam: swaps the children CPU probe for a fixed reading; the real probe depends on the host. */
-export function _setChildrenCpuSource(fn: (() => number | null) | null): void {
-  childrenCpuSource = fn ?? readChildrenCpuSeconds;
-  prevChildren = null;
-}
+const childrenCpuSource: () => number | null = readChildrenCpuSeconds;
 
 let prevChildren: { at: number; seconds: number } | null = null;
 
@@ -593,84 +487,6 @@ function otherFloorFromTicks(u: { cpuPercent: number; scriptsCpuPercent: number;
 }
 
 /**
- * Oltre questa età una lettura non serve più a decidere: dice cosa faceva la
- * flotta mezzo minuto fa, e il freno del peso decide su ADESSO. Più larga del
- * TTL della misura (4s) di proposito, perché qui non si vuole una lettura
- * fresca a ogni chiamata, si vuole non decidere su una vecchia.
- */
-const FLEET_LOAD_MAX_AGE_MS = 30_000;
-/**
- * While a refresh is running the last reading keeps being served up to this
- * age instead of `null`: a blind tick reads as "nobody else is on the machine"
- * and opens the CPU brake (card 10469e3e).
- */
-const FLEET_LOAD_STALE_GRACE_MS = 60_000;
-
-/**
- * Il carico della NOSTRA flotta in unità di core, letto SENZA aspettare.
- *
- * Serve al freno del peso del dispatcher (`ownLoad` in `task-dispatcher.ts`),
- * che decide dentro un tick sincrono e non può fermarsi ad aspettare uno `ps`.
- * Torna l'ultima misura se è ancora attuale; altrimenti innesca un
- * aggiornamento in sottofondo e torna `null`, che per il freno vuol dire «non
- * lo so» e non «via libera»: chi chiama ripiega sul load di sistema.
- *
- * `cpuPercent` è già normalizzato sulla scala 0-100 dell'INTERA macchina, quindi
- * si torna a moltiplicare per i core per avere la stessa unità del load average
- * (1 = un core saturo). Le due misure vanno confrontate con soglie diverse: vedi
- * `HEAVY_MAX_OWN_LOAD_PER_CORE`.
- */
-export function fleetLoadSync(): FleetLoadReading | null {
-  if (isWindows) return null;
-  const age = Date.now() - cachedAt;
-  if (!cached || age >= FLEET_LOAD_MAX_AGE_MS) {
-    // Scalda la cache per il prossimo giro. Non si aspetta e non si propaga:
-    // un errore qui deve valere «non lo so», mai far cadere un tick di dispatch.
-    void getFleetUsage().catch(() => {});
-    // Serve the last reading while the refresh runs; only a really old one is "not known".
-    if (!cached || age >= FLEET_LOAD_STALE_GRACE_MS) return null;
-  }
-  if (!cached.supported) return null;
-  const cores = Math.max(1, cached.cpuCores);
-  return {
-    coreUnits: (cached.cpuPercent / 100) * cores,
-    cores,
-    scriptsCoreUnits: (cached.scriptsCpuPercent / 100) * cores,
-    otherCoreUnits: (cached.otherCpuPercent / 100) * cores,
-    otherByProject: cached.otherByProject.map((p) => ({
-      projectPath: p.projectPath,
-      processCount: p.processCount,
-      memoryMB: p.memoryMB,
-      coreUnits: (p.cpuPercent / 100) * cores,
-    })),
-    memGB: (cached.memoryMB + cached.scriptsMB) / 1024,
-    at: cachedAt,
-  };
-}
-
-/**
- * The one reading two brakes share, and they take different fields of it.
- *
- * `coreUnits` is the fleet WITHOUT the agents' own scripts, which is what the
- * count cap has always read: adding the scripts there would move a number that
- * mode is not supposed to change. The budget (`shared/machine-budget.ts`) reads
- * `coreUnits + scriptsCoreUnits`, because a `tsc` an agent launched is our cost
- * whoever spawned it, and `otherCoreUnits` to know what is left.
- */
-export interface FleetLoadReading {
-  coreUnits: number;
-  cores: number;
-  scriptsCoreUnits: number;
-  otherCoreUnits: number;
-  /** The part of `otherCoreUnits` pinned on a project by cwd. Measure only. */
-  otherByProject?: { projectPath: string; processCount: number; memoryMB: number; coreUnits: number }[];
-  /** Fleet memory in GB, scripts included. */
-  memGB: number;
-  /** When the measure was taken (epoch ms): identical `at` means the very same reading, not a new sample. */
-  at?: number;
-}
-
-/**
  * Clears the fleet cache and the CPU base. It exists for the bench: without it
  * every case would inherit the reading of the one before, and the COLD path —
  * the only one that can stampede — would never be reachable twice.
@@ -679,7 +495,6 @@ export interface FleetLoadReading {
 export function _resetFleetUsageCache(): void {
   cached = null;
   cachedAt = 0;
-  lastTable = null;
   prevSample = null;
   prevChildren = null;
   reapedCpu = createReapedCpu();
@@ -768,24 +583,3 @@ async function readFleet(take: () => Promise<PsRow[]>, unsupported: FleetUsage):
   }
 }
 
-/**
- * What each live session is costing, in core-units, from the last reading.
- *
- * It is the price list the admission gate takes its median from
- * (`estimatedAgentCost`): an agent that is waiting on the API and one that is
- * compiling do not cost the same, and a constant would be wrong about both.
- * Sessions whose CPU is `null` (just started, no base to measure a delta from)
- * are LEFT OUT rather than counted as zero: a zero here would pull the median
- * down and price the next agent as free.
- *
- * The memory price list does not come from here any more: a session's footprint
- * cannot see a native card, whose tools and checks are children of the server.
- * It is priced per card in `card-memory-peaks.ts`.
- */
-export function fleetSessionCoreUnits(): number[] {
-  if (!cached || !cached.supported) return [];
-  const cores = Math.max(1, cached.cpuCores);
-  return cached.sessions
-    .filter((s) => s.cpuPercent != null)
-    .map((s) => (s.cpuPercent! / 100) * cores);
-}

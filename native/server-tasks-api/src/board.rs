@@ -15,7 +15,7 @@ use crate::guards::{checks_red_gate, filter_media, follow_status, parse_patch, r
 use crate::{owner_archive, shared::open_ticket};
 use crate::patch::{js_trim, Parsed, Scope};
 use crate::ports::PortError;
-use crate::routed_answer::{bound_root, root_or};
+use crate::routed_answer::{no_resume_button, resumes_nobody, bound_root, root_or};
 
 /// Who signs the writes of one request, and where the gesture came from.
 pub(crate) struct Board {
@@ -631,6 +631,9 @@ fn review(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Ro
     if let Some(archived) = refuse_archived(call, got.as_ref())? {
         return Ok(Some(archived));
     }
+    if let Some(task) = no_resume_button(call, &board.signer, board.origin, (project_id, task_id), got.as_ref().filter(|_| !approve), str_of(&body, "comment"))? {
+        return ok(task);
+    }
     // The land and publish labels merge under any decision, a "reject" included.
     let said = str_of(&body, "comment").unwrap_or("");
     // A card a person took is not sent back by an agent either.
@@ -1023,6 +1026,7 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
                 sight_ok_wanted = json!("plain yes");
             }
         }
+        let nobody_resumes = !quiet && resumes_nobody(call, project_id, task_id, str_of(&body, "content").unwrap_or(""))?;
         let mentions = body.get("mentions").filter(|m| m.is_array()).cloned();
         let media = filter_media(call, body.get("media").unwrap_or(&Value::Null)).map(|m| json!(m));
         let saved = call.comment(object([
@@ -1040,8 +1044,8 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
         let task = call.task(task_id, Some(project_id))?;
         call.task_updated(project_id, task.clone().unwrap_or(Value::Null))?;
         let answered = |delivery: &str| spread(&saved, json!({ "delivery": delivery }));
-        // `quiet` is an annotation: nothing below runs.
-        if quiet {
+        // `quiet` is an annotation, a `no-resume` answer is its asker's: nothing below runs.
+        if quiet || nobody_resumes {
             return status(201, answered(delivery));
         }
         // An open question on the card: this comment is the ANSWER, and names the question.

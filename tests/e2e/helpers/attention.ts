@@ -17,8 +17,11 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { E2E_BASE, E2E_HOME, testServerEnv } from "./test-server";
-import { deriveTranscriptPath } from "../../../server/lib/claude-session-state";
 import type { AttentionSnapshot } from "../../../shared/attention";
+
+/** Where Claude Code writes the transcript of a session (`native/server-claude-code` reads it there). */
+const transcriptPath = (home: string, cwd: string, sessionId: string): string =>
+  `${home}/.claude/projects/${cwd.replace(/[^A-Za-z0-9]/g, "-")}/${sessionId}.jsonl`;
 
 /** What the stubs below hang on `window`. Not a global declaration: specs declare their own. */
 type StubbedWindow = Window & { __bannerLog?: { title: string; body: string; tag?: string }[]; __awake?: boolean };
@@ -176,7 +179,7 @@ export async function createClaudeTerminal(request: APIRequestContext, name: str
  * one the server derives, under the home the server really uses.
  */
 export function appendTranscriptLine(term: ClaudeTerminal, line: Record<string, unknown>): void {
-  const file = deriveTranscriptPath(E2E_HOME, term.cwd, term.claudeSessionId);
+  const file = transcriptPath(E2E_HOME, term.cwd, term.claudeSessionId);
   mkdirSync(dirname(file), { recursive: true });
   appendFileSync(file, JSON.stringify(line) + "\n");
 }

@@ -17,6 +17,7 @@ use super::quarantine::{queue_red_returned, queue_reds};
 use super::main_ci::{
     describe_main_red, main_red_key, main_red_title, quarantine_cards, watch_main_ci, MainCiCommit, MainCiOutcome, MainCiPort, MainCiState, MainCiVerdict, RedKeeper,
 };
+use super::nightly::{parse_night, Night, GREEN_NIGHT, NIGHTLY_CARD_BAR, NIGHTLY_CARD_TITLE, RED_NIGHT};
 use super::phase::{first_line, has_own_code, news, who_decided, CiMode, MeasureOf, Phase};
 use crate::ports::ci::{Culprits, Got, LandOptions, Measure, NewComment, NewTask, QueueHooks, Task};
 
@@ -370,6 +371,9 @@ Quando rimetti in review atterra da sola, senza passare da una persona.",
         if let Err(e) = self.open_quarantine_cards(project_id, &*port).await {
             eprintln!("[ci-quarantine] {project_id}: {e}");
         }
+        if let Err(e) = self.keep_nightly_card(project_id, &*port).await {
+            eprintln!("[e2e-nightly] {project_id}: {e}");
+        }
         watch_main_ci(&*port, &Keeper { phase: self, project_id }, now_ms()).await.map(Some)
     }
 
@@ -410,6 +414,88 @@ Quando rimetti in review atterra da sola, senza passare da una persona.",
             if let Some(task) = self.open_card(task).await? {
                 eprintln!("[ci-quarantine] {}: aperta {}", c.key, short(task.id()));
             }
+        }
+        Ok(())
+    }
+
+    /// The open card of this cause, and whether this night was already said on one of its cards.
+    async fn nightly_card(&self, fingerprint: &str, marker: &str) -> Got<(Option<(String, String)>, bool)> {
+        let (fingerprint, marker) = (fingerprint.to_string(), marker.to_string());
+        let found = self.d.db.read(move |db| {
+            let open = db
+                .query_row("SELECT id, status FROM tasks WHERE fingerprint = ? AND status != 'done' AND archived = 0 ORDER BY created_at LIMIT 1", [&fingerprint], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?;
+            let sql = "SELECT 1 FROM tasks t WHERE t.fingerprint = ?1 AND (instr(COALESCE(t.description, ''), ?2) > 0 \
+                       OR EXISTS (SELECT 1 FROM task_comments c WHERE c.task_id = t.id AND instr(c.content, ?2) > 0)) LIMIT 1";
+            let told = db.query_row(sql, [&fingerprint, &marker], |_| Ok(())).optional()?.is_some();
+            Ok((open, told))
+        });
+        found.await.map_err(|e| e.to_string())
+    }
+
+    /// Was a card of this cause closed after `at`? That night did not measure the repair.
+    async fn closed_after(&self, fingerprint: &str, at: &str) -> Got<bool> {
+        let fingerprint = fingerprint.to_string();
+        let found = self.d.db.read(move |db| {
+            db.query_row("SELECT max(completed_at) FROM tasks WHERE fingerprint = ? AND status = 'done'", [fingerprint], |r| r.get::<_, Option<String>>(0))
+        });
+        let closed = found.await.map_err(|e| e.to_string())?;
+        Ok(closed.as_deref().and_then(js::date_parse).zip(js::date_parse(at)).is_some_and(|(closed, started)| closed >= started))
+    }
+
+    async fn say_night(&self, project_id: &str, task_id: &str, opening: &str, words: String) -> Got<()> {
+        self.d.board.add_comment(NewComment::service(task_id, words).replacing(&[opening])).await?;
+        self.tell_fresh(project_id, task_id).await;
+        Ok(())
+    }
+
+    /// The one card of the red e2e nightly (`nightly.rs`), brought up to the last night.
+    async fn keep_nightly_card(&self, project_id: &str, port: &dyn MainCiPort) -> Got<()> {
+        let Some(night) = parse_night(port.nightly().await?.as_deref()) else { return Ok(()) };
+        let fingerprint = format!("e2e-nightly:{project_id}");
+        let (open, told) = self.nightly_card(&fingerprint, &night.marker()).await?;
+        if told {
+            return Ok(());
+        }
+        match open {
+            Some((id, status)) if night.green() => {
+                if status == "review" {
+                    return self.say_night(project_id, &id, GREEN_NIGHT, night.held_note()).await;
+                }
+                let closed = self.d.board.close_by_system(project_id, &id, &night.green_note()).await?;
+                self.tell(project_id, closed);
+                self.say_night(project_id, &id, GREEN_NIGHT, night.green_note()).await
+            }
+            Some((id, _)) => self.say_night(project_id, &id, RED_NIGHT, night.red_note()).await,
+            None if night.green() || self.closed_after(&fingerprint, &night.at).await? => Ok(()),
+            None => self.open_nightly_card(project_id, fingerprint, &night).await,
+        }
+    }
+
+    /// A new card, or the one that closed lately taken up again by the recurrence gate.
+    async fn open_nightly_card(&self, project_id: &str, fingerprint: String, night: &Night) -> Got<()> {
+        let task = NewTask {
+            fingerprint: fingerprint.clone(),
+            project_id: project_id.into(),
+            text: NIGHTLY_CARD_TITLE.into(),
+            status: "todo".into(),
+            created_by: "cron:e2e-nightly".into(),
+            idempotency_key: format!("{fingerprint}:{}", night.run_id),
+            model: self.d.models.newest("sonnet"),
+            description: night.description(),
+            bar: NIGHTLY_CARD_BAR.into(),
+        };
+        let id = match self.open_card(task).await? {
+            Some(task) => task.id().to_string(),
+            None => {
+                let Some((id, _)) = self.nightly_card(&fingerprint, &night.marker()).await?.0 else { return Ok(()) };
+                self.say_night(project_id, &id, RED_NIGHT, night.red_note()).await?;
+                id
+            }
+        };
+        eprintln!("[e2e-nightly] run {}: rossa, la segue {}", night.run_id, short(&id));
+        if self.d.lands.offers().dispatcher {
+            self.d.lands.enter_todo(project_id, &id).await;
         }
         Ok(())
     }

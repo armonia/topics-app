@@ -22,10 +22,10 @@ import path from "node:path";
 import {
   setupTestDataDir,
   cleanupTestDataDir,
-  createTestAppContext,
   PROJECT_ROOT,
   testTmpDir,
 } from "./helpers";
+import { initDatabase } from "../../scripts/lib/db/db";
 import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 
 const TEST_DATA = testTmpDir("migration-global-orchestrator-data");
@@ -158,8 +158,8 @@ describe("migration 20260904110000 - the coordinator's registry table", () => {
 
     // And the table is really there after the ordinary boot path, not only
     // after executing the file by hand.
-    const ctx = await createTestAppContext();
-    const table = ctx.db.query(
+    const booted = initDatabase(PROJECT_ROOT);
+    const table = booted.query(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'global_orchestrator_sessions'",
     ).get() as { name: string } | null;
     expect(table?.name).toBe("global_orchestrator_sessions");

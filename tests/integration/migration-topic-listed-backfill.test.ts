@@ -9,10 +9,10 @@
  * @covers TOPIC-LISTED-01
  */
 import { describe, expect, test, beforeAll } from "bun:test";
+import { initDatabase } from "../../scripts/lib/db/db";
 import * as fs from "node:fs";
 import path from "node:path";
-import { setupTestDataDir, createTestAppContext, PROJECT_ROOT, testTmpDir } from "./helpers";
-import type { AppContext } from "../../server/types";
+import { setupTestDataDir, PROJECT_ROOT, testTmpDir } from "./helpers";
 
 const TEST_DATA = testTmpDir("migration-topic-listed-backfill-data");
 
@@ -32,7 +32,7 @@ type TopicRow = {
   messages?: number;
 };
 
-function insertTopic(ctx: AppContext, r: TopicRow): void {
+function insertTopic(ctx: { db: ReturnType<typeof initDatabase> }, r: TopicRow): void {
   const now = new Date().toISOString();
   const sessionKey = `topic:${r.id}`;
   ctx.db
@@ -45,12 +45,12 @@ function insertTopic(ctx: AppContext, r: TopicRow): void {
   for (let i = 0; i < (r.messages ?? 0); i++) msg.run(`${r.id}-m${i}`, sessionKey, now);
 }
 
-const listedOf = (ctx: AppContext, id: string) =>
+const listedOf = (ctx: { db: ReturnType<typeof initDatabase> }, id: string) =>
   (ctx.db.query(`SELECT listed FROM topics WHERE id = ?`).get(id) as { listed: number }).listed;
 
 describe("migration topic-listed-backfill: existing chats handed over before `listed`", () => {
   test("a worked-on project chat with no tab is listed, the others stay as they were", async () => {
-    const ctx = await createTestAppContext();
+    const ctx = { db: initDatabase(PROJECT_ROOT) };
     // Synthetic shapes: the worktree and the card's project are not seeded.
     ctx.db.exec("PRAGMA foreign_keys = OFF");
     insertTopic(ctx, { id: "handed-over", messages: 3 });

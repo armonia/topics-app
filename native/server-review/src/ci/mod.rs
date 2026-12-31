@@ -12,6 +12,7 @@ mod gate;
 mod github;
 mod js;
 mod main_ci;
+mod nightly;
 mod phase;
 mod pictures;
 mod port;

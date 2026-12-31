@@ -56,6 +56,11 @@ impl Conf {
         Conf { cfg, ..Conf::under(home) }
     }
 
+    /// The config file as read, for the keys only one caller understands.
+    pub fn raw(&self) -> &Value {
+        &self.cfg
+    }
+
     fn expand(&self, s: &str) -> PathBuf {
         if let Some(rest) = s.strip_prefix("~/") {
             return self.home.join(rest);

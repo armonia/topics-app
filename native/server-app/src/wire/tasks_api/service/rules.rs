@@ -149,6 +149,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
             json!({ "question": question, "isAsk": comment_asks_human(last.map_or("", |c| c.content.as_str())) })
         }
         "archived_sentence" => json!(archived_sentence(first)),
+        "resumes_nobody" => json!(questions::resumes_nobody(&rows(first), &text(args, 1))),
         "pressed_a_dead_quick_reply" => json!(questions::pressed_a_dead_quick_reply(&rows(first), &text(args, 1), &text(args, 2))),
         "ci_evidence_names_a_job" => json!(board_contract::ci_evidence_names_a_job(said.unwrap_or(""))),
         // `FALLBACK_ENGINES` of `shared/fallback-engines.ts`.
