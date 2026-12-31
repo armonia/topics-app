@@ -55,18 +55,23 @@ interface Form extends Spot {
   paint?: Paint;
   /** How much of the smaller form still covers it (an interrupted flight). */
   cover?: number;
+  /** Where its title begins, from the card's own corner, and how wide its first letters are. */
+  title?: Title;
+  /** Where its content was, off its place (an interrupted flight). */
+  lean?: string;
 }
+interface Title { x: number; y: number; type: number }
 type Forms = Map<string, Form>;
 
 /** `look`: it travels as a square, whatever it grows into. */
-interface Item { path: Path; cover: HTMLElement | null; look?: string; paint?: Paint }
+interface Item { path: Path; cover: HTMLElement | null; body?: HTMLElement; look?: string; paint?: Paint }
 interface Flight { items: Map<string, Item>; animations: Animation[]; clock: Animation; layers: HTMLElement[] }
 /** `fold`: something opened or closed in its place, so its cards stay in their container. */
 interface Pending { anchor: string | null; was: number; before: Forms | null; shell: Shell | null; old: Flight | null; fold: boolean }
 interface Shell { root: HTMLElement; frames: Map<string, HTMLElement>; scrolls: [HTMLElement, number, number][]; columns: string }
 
 /** On the row, while its real cards wait for their copies (index.css). `NEW`: a card nothing flies into shows by itself. */
-const FLYING = 'data-zoom-flying', NEW = 'data-zoom-new';
+const FLYING = 'data-zoom-flying', NEW = 'data-zoom-new', TITLE = 'data-zoom-title';
 const NODES = '[data-task-card],[data-zoom-square],[data-zoom-slot],[data-zoom-head],[data-zoom-part],[data-zoom-box],[data-zoom-group]';
 const HOLES = '[data-task-card],[data-zoom-slot],[data-zoom-squares],[data-zoom-box],[data-zoom-head],[data-zoom-part]';
 const COLUMN = '[data-testid^="kanban-column-body-"]';
@@ -85,6 +90,18 @@ const viewOf = (el: HTMLElement, under = roomUnderBar(el)): Box => { const box =
 /** The same for a scroller inside the board's row. The room is inherited: a column of an open project reads the bar's too,
  *  far below it, and its first cards were left out of the flight. Only a scroller that starts behind the bar has it. */
 const innerView = (el: HTMLElement): Box => viewOf(el, el.classList.contains('under-chrome-scroll') ? undefined : 0);
+
+/** The start of a card's title: the middle of its first line, and how wide its first letters are. Two sizes of type,
+ *  or two weights, then meet letter on letter. */
+function titleOf(card: HTMLElement, laid: Box): Title | undefined {
+  const text = card.querySelector(`[${TITLE}]`)?.lastChild;
+  if (!text) return undefined;
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  if (text instanceof Text) range.setEnd(text, Math.min(12, text.length));
+  const line = range.getClientRects()[0];
+  return line && line.width > 0 ? { x: line.left - laid.left, y: line.top + line.height / 2 - laid.top, type: line.width } : undefined;
+}
 
 function keyOf(d: DOMStringMap): [string, Kind] | null {
   if (d.taskCard) return [`c:${d.taskCard}`, 'card'];
@@ -127,7 +144,8 @@ function collect(row: HTMLElement): Forms {
     if (!known || out.has(known[0])) continue;
     const laid = boxOf(el);
     if (laid.width === 0) continue;
-    out.set(known[0], { kind: known[1], el, laid, box: laid, clip: clipOf(el), radius: radiusOf(el, known[1]), look: el.className, paint: known[1] === 'square' ? paintFor(el) : undefined });
+    const clip = clipOf(el);
+    out.set(known[0], { kind: known[1], el, laid, box: laid, clip, title: known[1] === 'card' && onScreen({ box: laid, clip }) ? titleOf(el, laid) : undefined, radius: radiusOf(el, known[1]), look: el.className, paint: known[1] === 'square' ? paintFor(el) : undefined });
   }
   // A card behind «show more» goes into the button: a spot at the start of it.
   for (const mark of row.querySelectorAll<HTMLElement>(`[${HOLDS_ATTR}]`)) {
@@ -334,6 +352,7 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
         if (item.look && form.box.width <= SEED * 2.5) Object.assign(form, { kind: 'square', look: item.look, paint: item.paint });
         form.clip = rowBox;
         form.cover = covers.get(key);
+        if (item.body) form.lean = getComputedStyle(item.body).transform;
       }
     }
     // No project named: the one being read, if the page is scrolled at all.
@@ -466,15 +485,29 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
       run(wrap, [{ ...frameOf(form.laid, from, b.radius, b.clip), opacity: seen[0] }, { ...frameOf(form.laid, to, a.radius, a.clip), opacity: seen[1] }]);
       if (other.kind === 'slot') continue;
       // The smaller form on top: the square's colour over the whole copy, a row as itself in the corner.
-      // Its change is short: while it lasts the same title is read twice, in two places.
       const square = other.kind === 'square';
+      const [big, small] = square ? [] : [form.title, other.title];
       const cover = square ? document.createElement('span') : other.copy ?? copyOf(other.el);
       if (square) cover.className = other.look;
       Object.assign(cover.style, {
         position: 'absolute', left: '0', top: '0', margin: '0', transition: 'none', borderRadius: square ? '0' : '',
         width: square ? '100%' : `${other.laid.width}px`, height: square ? '100%' : `${other.laid.height}px`,
       });
-      wrap.append(cover);
+      if (big && small) {
+        // One title the whole way. The content starts with its title where the small one is, at the small one's size, and
+        // settles while the card grows; the small form rides on it, so letter stays on letter while one fades into the other.
+        const k = small.type / big.type, body = document.createElement('div'), ground = document.createElement('span');
+        const tight = `matrix(${k}, 0, 0, ${k}, ${small.x - k * big.x}, ${small.y - k * big.y})`, loose = 'matrix(1, 0, 0, 1, 0, 0)';
+        ground.className = form.look;
+        Object.assign(ground.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', margin: '0', transition: 'none' });
+        Object.assign((wrap.firstElementChild as HTMLElement).style, { background: 'none', borderColor: 'transparent', boxShadow: 'none' });
+        Object.assign(cover.style, { borderColor: 'transparent', boxShadow: 'none', transformOrigin: '0 0', transform: `translate(${big.x - small.x / k}px, ${big.y - small.y / k}px) scale(${1 / k})` });
+        Object.assign(body.style, { position: 'absolute', inset: '0', transformOrigin: '0 0' });
+        body.append(...wrap.childNodes, cover);
+        wrap.append(ground, body);
+        run(body, form === a ? [{ transform: b.lean ?? tight }, { transform: loose }] : [{ transform: b.lean ?? loose }, { transform: tight }]);
+        item.body = body;
+      } else wrap.append(cover);
       item.cover = cover;
       run(cover, form === a
         ? [{ opacity: b.cover ?? 1 }, { opacity: 0, offset: 0.4 }, { opacity: 0 }]

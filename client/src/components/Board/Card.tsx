@@ -1390,7 +1390,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           task={task} project={showProject && !unassigned ? projectLabel.child : null} projectPath={projectPath} owner={owner.kind === 'agent' ? owner : null} channel={channel}
           questions={asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
         />
-      ) : <span className={`block break-words leading-snug ${compact ? 'line-clamp-2' : ''}`}>
+      ) : <span data-zoom-title className={`block break-words leading-snug ${compact ? 'line-clamp-2' : ''}`}>
         {/* `align-top` e non `align-text-bottom`.
             Il gruppo e' alto ESATTAMENTE una line-box (`h-[1.375em]` =
             `leading-snug`), quindi il suo centro coincide con quello della

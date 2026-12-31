@@ -145,7 +145,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
       <div className="flex items-start gap-2 text-compact leading-4">
         <span className="min-w-0 flex-1 break-words">
           {project && <span data-testid="review-project" className="text-app-text-secondary">{project} · </span>}
-          <span data-testid="review-title" className="font-medium text-app-text">{title}</span>
+          <span data-testid="review-title" data-zoom-title className="font-medium text-app-text">{title}</span>
         </span>
         {age}
       </div>

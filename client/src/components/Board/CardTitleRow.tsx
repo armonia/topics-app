@@ -40,7 +40,7 @@ export function CardTitleRow({ task, project, projectPath, owner, channel, quest
       <ToneSquare tone={cardTone(task)} className="mt-1.25 h-2.5 w-2.5" />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1">
-          <span data-testid="card-title-text" className="min-w-0 flex-1 truncate text-prose leading-5">{task.text}</span>
+          <span data-testid="card-title-text" data-zoom-title className="min-w-0 flex-1 truncate text-prose leading-5">{task.text}</span>
           {task.priority >= 3 && <span role="img" aria-label={priority} title={priority} className={`shrink-0 ${task.priority >= 4 ? 'text-app-text' : 'text-app-text-secondary'}`}><Flag className={`h-3 w-3 ${task.priority >= 4 ? 'fill-current' : ''}`} aria-hidden /></span>}
         </span>
         {(project !== null || !!Mark || owner || questions) && (
