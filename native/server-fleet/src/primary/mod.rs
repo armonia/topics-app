@@ -6,6 +6,8 @@
 #![allow(clippy::type_complexity)]
 
 pub mod boot_hold;
+pub mod claim;
+mod claim_lease;
 pub mod clocks;
 pub mod fence;
 pub mod fsx;

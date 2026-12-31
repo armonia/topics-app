@@ -5,6 +5,7 @@
 //! yet is named `not wired: <area>::<function>` where it would be used.
 
 mod agents;
+mod claim_run;
 mod dependency_audit;
 mod disk_map;
 mod memory;
@@ -26,6 +27,7 @@ use topics_server_core::Ctx;
 use crate::App;
 
 pub(super) use services::Client;
+pub use claim_run::primary_claim;
 pub use switch_run::{primary_switch, switch_running};
 
 pub(super) fn node_client(app: &App) -> Option<Arc<Client>> {

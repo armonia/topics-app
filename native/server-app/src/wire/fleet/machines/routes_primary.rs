@@ -67,7 +67,7 @@ fn switch(m: &Machines) -> Result<&Switch, Response> {
     m.switch.as_ref().ok_or_else(|| internal("the switch is not available"))
 }
 
-fn receive_checks(m: &Machines) -> ReceiveChecks {
+pub(super) fn receive_checks(m: &Machines) -> ReceiveChecks {
     ReceiveChecks::new(
         m.secrets_dir.clone(),
         m.app_data_dir.clone(),
