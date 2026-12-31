@@ -141,6 +141,11 @@ fn declared_epoch(req: &dyn RequestHeaders) -> Option<i64> {
     (!raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit())).then(|| raw.parse().unwrap_or(i64::MAX))
 }
 
+/// The id this computer had at its last boot.
+pub fn read_local_machine_id(dir: &std::path::Path) -> Option<String> {
+    fsx::read_json(&dir.join(LOCAL_MACHINE_ID_FILE))?.get("machineId")?.as_str().filter(|id| !id.is_empty()).map(str::to_string)
+}
+
 /// `writeLocalMachineId`: best effort, a failure never stops the server.
 pub fn write_local_machine_id(dir: &std::path::Path, machine_id: &str, log: &dyn Fn(&str)) {
     let body = js::stringify(&serde_json::json!({ "machineId": machine_id }));
@@ -356,6 +361,10 @@ impl PrimaryRole {
             return false;
         }
         let id = declared_machine(req).unwrap_or(channel.machine_id);
+        // Only a claim or a switch makes this computer the primary, never a header.
+        if id == self.local_machine_id() {
+            return false;
+        }
         let from = self.epoch();
         let order = Order::from_headers(req);
         if !self.believes(presented, &id, order.as_ref(), &channel.device_id) {

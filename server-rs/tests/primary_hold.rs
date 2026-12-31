@@ -5,14 +5,15 @@
 mod support;
 
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use support::{person, Server};
-use topics_server_core::rusqlite::Connection;
+use topics_server_core::rusqlite::{params, Connection};
 use topics_server_fleet::primary::order::order_fields;
-use topics_server_metering::machine::node_token::read_node_token;
+use topics_server_metering::machine::node_token::{read_node_token, write_node_token};
 
 /// `RESTART_ASKED`: the code a server ends with when it is to be started again.
 const RESTART: i32 = 76;
@@ -182,4 +183,200 @@ fn an_agent_with_the_node_token_moves_no_epoch_and_stops_nobody() {
     std::thread::sleep(Duration::from_secs(5));
     assert!(writes(&a.server), "{}\n{}", write(&a.server), a.server.log());
     assert!(!a.server.root.join("app/primary-retired.json").exists(), "{}", a.server.log());
+}
+
+/// One request on a connection of its own; status 0 when nothing listens.
+fn raw(port: u16, method: &str, path: &str, headers: &str, body: &str) -> (u16, Value) {
+    let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) else { return (0, Value::Null) };
+    stream.set_read_timeout(Some(support::WAIT)).unwrap();
+    write!(stream, "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).unwrap();
+    let text = String::from_utf8_lossy(&answer);
+    let status = text.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let json = text.find('{').and_then(|at| serde_json::Deserializer::from_str(&text[at..]).into_iter::<Value>().next()?.ok());
+    (status, json.unwrap_or(Value::Null))
+}
+
+fn status_of_a_write(server: &Server) -> u16 {
+    raw(server.port(), "POST", "/api/topics", "", &json!({ "name": "case" }).to_string()).0
+}
+
+fn recorded(server: &Server) -> (Option<String>, i64) {
+    database(server).query_row("SELECT primary_machine_id, epoch FROM primary_state WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+}
+
+fn set_env(server: &mut Server, name: &str, value: &str) {
+    server.env.retain(|(k, _)| k != name);
+    server.env.push((name.into(), value.into()));
+}
+
+/// A paired node as the database of its primary holds it.
+fn node_row(server: &Server, id: &str, url: &str, token: &str) {
+    let at = "2026-01-01T00:00:00.000Z";
+    database(server)
+        .execute(
+            "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, base_url, created_at, updated_at) \
+             VALUES (?1, ?1, ?1 || '.test', 'x64', 'linux', '1', 'online', ?2, ?2, ?3, ?2, ?2)",
+            params![id, at, url],
+        )
+        .unwrap();
+    write_node_token(&server.root.join("data").to_string_lossy(), id, token).unwrap();
+}
+
+/// A node that is on and has nothing to say.
+fn busy_node() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let Ok(mut socket) = socket else { return };
+            let _ = socket.read(&mut [0; 4096]);
+            let _ = write!(socket, "HTTP/1.1 503 X\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{{}}");
+        }
+    });
+    url
+}
+
+const DEAD: &str = "http://127.0.0.1:9";
+
+/// A computer of today: epoch 0, two paired nodes, and then another network name.
+/// @covers RUSTSRV-31
+#[test]
+fn todays_primary_is_still_itself_after_the_update_and_a_new_network_name() {
+    let mut server = Server::new("hold-today", false);
+    set_env(&mut server, "TOPICS_BENCH_HOSTNAME", "first-name.test");
+    server.start();
+    node_row(&server, "node-1", &busy_node(), "peer-token-0123456789abcdef0123456789abcdef");
+    node_row(&server, "node-2", DEAD, "peer-token-0123456789abcdef0123456789abcdeg");
+    assert_eq!(recorded(&server), (None, 0));
+    server.restart("-TERM");
+    let before = recorded(&server);
+    assert!(before.0.is_some() && status_of_a_write(&server) < 300, "{before:?}\n{}", server.log());
+    set_env(&mut server, "TOPICS_BENCH_HOSTNAME", "second-name.test");
+    server.restart("-TERM");
+    assert_eq!(recorded(&server), before, "{}", server.log());
+    let last = server.log().lines().rfind(|l| l.contains("[primary]")).map(str::to_string);
+    assert!(!last.unwrap_or_default().contains("NOT the primary"), "it does not know itself:\n{}", server.log());
+}
+
+/// `a` is a primary with `b` paired; `b` holds two pairings that name nobody.
+fn nameless_pair(n: &str) -> (Server, Server, u16, String) {
+    let mut b = Server::new(&format!("hold-nameless-b{n}"), false);
+    set_env(&mut b, "TOPICS_BENCH_HOSTNAME", "b.test");
+    let tunnel = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    set_env(&mut b, "TOPICS_TUNNEL_HTTP_PORT", &tunnel.to_string());
+    b.start();
+    let db = database(&b);
+    db.execute_batch(
+        "INSERT OR IGNORE INTO people (id, display_name, created_at, updated_at) VALUES ('me', 'me', 0, 0);
+         INSERT OR IGNORE INTO installation_owners (person_id, added_at) VALUES ('me', 0);",
+    )
+    .unwrap();
+    for device in ["server-a", "server-b"] {
+        let hash: String = Sha256::digest(format!("{device}{}", "c".repeat(40)).as_bytes()).iter().map(|x| format!("{x:02x}")).collect();
+        db.execute("INSERT INTO devices (id, name, token_hash, created_at, person_id) VALUES (?1, ?1, ?2, unixepoch() * 1000, 'me')", [device, &hash]).unwrap();
+        db.execute("INSERT INTO node_devices (device_id, machine_id, created_at) VALUES (?1, NULL, 0)", [device]).unwrap();
+    }
+    drop(db);
+    b.restart("-TERM");
+    let mut a = Server::new(&format!("hold-nameless-a{n}"), false);
+    set_env(&mut a, "TOPICS_BENCH_HOSTNAME", "a.test");
+    a.start();
+    let token = format!("server-b{}", "c".repeat(40));
+    node_row(&a, "node-b", &format!("http://127.0.0.1:{tunnel}"), &token);
+    (a, b, tunnel, token)
+}
+
+/// An agent on the primary's computer: it reads the file of the node's token.
+fn agent_declares(a: &Server, tunnel: u16, epoch: i64) -> u16 {
+    let token = std::fs::read_to_string(a.root.join("data/nodes/node-b.token")).unwrap();
+    let headers = format!("Cookie: topics_device={}\r\nx-topics-primary-epoch: {epoch}\r\nx-topics-primary-machine: evil\r\n", token.trim());
+    raw(tunnel, "GET", "/api/nodes/capabilities", &headers, "");
+    raw(tunnel, "GET", "/api/nodes/worktrees", &headers, "").0
+}
+
+/// Longer than a round of the node probe: the primary meets its node again.
+fn keeps_writing(a: &Server, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while Instant::now() < deadline {
+        let status = status_of_a_write(a);
+        assert!((1..300).contains(&status), "{what}: an agent stopped the primary ({status})\n{}", a.log());
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    assert!(!a.root.join("app/primary-retired.json").exists(), "{what}\n{}", a.log());
+}
+
+fn learns(b: &Server) {
+    let deadline = Instant::now() + Duration::from_secs(45);
+    while recorded(b).1 == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// @covers RUSTSRV-31
+#[test]
+fn an_agent_cannot_make_a_node_the_primary_by_naming_it() {
+    let (mut a, b, tunnel, token) = nameless_pair("3");
+    a.restart("-TERM");
+    learns(&b);
+    let own: String = database(&b).query_row("SELECT id FROM machines WHERE hostname = 'b.test'", [], |r| r.get(0)).unwrap();
+    let headers = format!("Cookie: topics_device={token}\r\nx-topics-primary-epoch: 5\r\nx-topics-primary-machine: {own}\r\n");
+    raw(tunnel, "GET", "/api/nodes/worktrees", &headers, "");
+    assert_ne!(recorded(&b).0, Some(own), "{}", b.log());
+}
+
+/// Nobody answers for the node: the primary writes and says which one.
+/// @covers RUSTSRV-31
+#[test]
+fn a_primary_back_with_its_node_unreachable_names_it() {
+    for epoch in [1, 2] {
+        let mut a = Server::new(&format!("hold-back-{epoch}"), false);
+        person::register(&mut a);
+        a.start();
+        node_row(&a, "node-1", DEAD, "peer-token-0123456789abcdef0123456789abcdef");
+        a.restart("-TERM");
+        if epoch == 2 {
+            database(&a).execute("UPDATE primary_state SET epoch = 2", []).unwrap();
+            let _ = std::fs::remove_file(a.root.join("app/primary-state.json"));
+            set_env(&mut a, "TOPICS_PRIMARY_HOLD_GRACE_MS", "3000");
+            a.restart("-TERM");
+        }
+        std::thread::sleep(Duration::from_secs(5));
+        assert!(status_of_a_write(&a) < 300, "epoch {epoch}\n{}", a.log());
+        if epoch == 2 {
+            let hold = raw(a.port(), "GET", "/api/machines/primary-hold", "", "");
+            assert_eq!(hold.1["unconfirmed"][0]["id"], "node-1", "{hold:?}\n{}", a.log());
+        }
+    }
+}
+
+/// A node that knows no primary takes no epoch above 1 from a token.
+/// @covers RUSTSRV-31
+#[test]
+fn an_agent_with_the_node_token_teaches_no_false_primary() {
+    let (mut a, b, tunnel, _) = nameless_pair("1");
+    // Neither does the token of the node's own state file.
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(b.root.join("topics/daemon-state.json")).unwrap()).unwrap();
+    let bearer = format!("Authorization: Bearer {}\r\nx-topics-primary-epoch: 7\r\nx-topics-primary-machine: evil\r\n", state["token"].as_str().unwrap());
+    raw(tunnel, "GET", "/api/nodes/capabilities", &bearer, "");
+    raw(b.port(), "GET", "/api/nodes/capabilities", &bearer, "");
+    assert_eq!(recorded(&b), (None, 0), "{}", b.log());
+    agent_declares(&a, tunnel, 999);
+    assert_eq!(recorded(&b), (None, 0), "{}", b.log());
+    a.restart("-TERM");
+    keeps_writing(&a, "before the node learnt its primary");
+}
+
+/// @covers RUSTSRV-31
+#[test]
+fn an_agent_with_the_node_token_raises_no_epoch_later() {
+    let (mut a, b, tunnel, _) = nameless_pair("2");
+    a.restart("-TERM");
+    learns(&b);
+    let learnt = recorded(&b);
+    assert_eq!(learnt, recorded(&a), "{}", b.log());
+    agent_declares(&a, tunnel, 999);
+    assert_eq!(recorded(&b), learnt, "{}", b.log());
+    keeps_writing(&a, "after the node learnt its primary");
 }

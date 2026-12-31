@@ -25,6 +25,7 @@ const COLUMN_EN = {
   'notices.title': 'System notices',
   'notices.more': '{n} more notices',
   'notices.hold': 'Writes are held',
+  'notices.hold.unconfirmed': 'Writing without word from {names}',
   'notices.hold.for': 'Writes held · waiting for {names}',
   'notices.degraded': 'The server does not start by itself',
   'notices.server.back': 'The app went back to the previous server',

@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { ServerCog } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { ConfirmDialog } from '../Shared/ConfirmDialog';
-import { missingNamesLine } from '../../state/primaryHold';
+import { missingNamesLine, namesLine } from '../../state/primaryHold';
 import { releasePrimaryHold, usePrimaryHold } from '../../state/primaryHoldStore';
 
 export function PrimaryHoldNotice() {
@@ -21,6 +21,14 @@ export function PrimaryHoldNotice() {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  if (hold && !hold.active && hold.unconfirmed?.length) {
+    const names = namesLine(hold.unconfirmed);
+    return (
+      <SystemNotice id="hold" tone="wait" icon={<ServerCog size={14} aria-hidden="true" />} title={tr('notices.hold.unconfirmed', { names })} testId="primary-unconfirmed-banner">
+        <p>{tr('app.primaryHold.unconfirmed', { names })}</p>
+      </SystemNotice>
+    );
+  }
   if (!hold?.active) return null;
 
   const names = missingNamesLine(hold);

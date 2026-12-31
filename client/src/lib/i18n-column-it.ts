@@ -25,6 +25,7 @@ const COLUMN_IT: Dict = {
   'notices.title': 'Avvisi di sistema',
   'notices.more': 'Altri {n} avvisi',
   'notices.hold': 'Scritture ferme',
+  'notices.hold.unconfirmed': 'Scrivo senza conferma di {names}',
   'notices.hold.for': 'Scritture ferme · aspetto {names}',
   'notices.degraded': 'Il server non parte da solo',
   'notices.server.back': 'L’app è tornata al server di prima',

@@ -29,7 +29,7 @@ use topics_server_fleet::primary::markers::read_retired;
 use topics_server_fleet::primary::order::vouches_signed;
 use topics_server_fleet::primary::replaced::ReplacedDeps;
 use topics_server_fleet::primary::replica::{replica_commands_from_env, run_replica_command};
-use topics_server_fleet::primary::role::{write_local_machine_id, PrimaryRole, RoleDeps};
+use topics_server_fleet::primary::role::{read_local_machine_id, write_local_machine_id, PrimaryRole, RoleDeps};
 use topics_server_fleet::primary::switch::Switch;
 use topics_server_fleet::primary::wiring::{wire_primary_lease, Wiring};
 use topics_server_fleet::primary::{fsx, lease};
@@ -141,6 +141,11 @@ fn writer(path: &Path) -> Result<Connection, String> {
     Ok(db)
 }
 
+/// A row of this computer: a node's row has an address.
+fn own_row(db: &Db, id: &str) -> bool {
+    db.read_blocking(|c| c.query_row("SELECT 1 FROM machines WHERE id = ?1 AND base_url IS NULL", [id], |_| Ok(())).optional()).ok().flatten().is_some()
+}
+
 fn build(app: &Arc<App>) -> Result<Machines, String> {
     let db = app.ctx.db.clone();
     let database = db
@@ -161,7 +166,10 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         Ok(row) => row,
         Err(error) => run_now(store.get_local()).and_then(Result::ok).flatten().ok_or_else(|| error.to_string())?,
     };
-    let local_id = local.id.as_str().unwrap_or_default().to_string();
+    // The row is found by hostname, which changes with the network: the primary was
+    // recorded under the id of an earlier boot, and must still be itself.
+    let named = local.id.as_str().unwrap_or_default().to_string();
+    let local_id = read_local_machine_id(&app_data_dir).filter(|id| own_row(&db, id)).unwrap_or(named);
     write_local_machine_id(&app_data_dir, &local_id, &|line| eprintln!("{line}"));
 
     let id = local_id.clone();
