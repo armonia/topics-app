@@ -36,7 +36,9 @@ pub mod server_jobs;
 pub mod settings;
 pub mod step_owners;
 pub mod wake_rows;
+pub mod work_branch;
 pub mod worktree_birth;
+pub mod write_fence;
 mod writer_watch;
 
 use std::convert::Infallible;

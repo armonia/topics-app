@@ -4,10 +4,10 @@ use std::path::Path;
 
 use serde::Serialize;
 use topics_server_core::readonly_origin;
+use topics_server_core::work_branch;
 
 use super::github::{GithubPort, PullRequestRef};
 use super::js;
-use super::port::CI_BASE_BRANCH;
 use crate::ports::ci::Got;
 
 /// What the cleanup did, for the receipt on the card.
@@ -41,8 +41,9 @@ pub async fn close_ci_draft(port: &dyn GithubPort, cwd: &str, branch: &str, reas
         return out;
     }
     // Deleting on origin cannot be undone from here: these two are refused whatever was asked.
-    if branch == CI_BASE_BRANCH {
-        out.problems.push(format!("refused to touch {CI_BASE_BRANCH}: that is the integration branch, not a delivery"));
+    let base = work_branch::of(Path::new(cwd));
+    if branch == base || branch == "main" {
+        out.problems.push(format!("refused to touch {branch}: that is the integration branch, not a delivery"));
         return out;
     }
     if port.branch(cwd).await.is_ok_and(|here| here == branch) {
@@ -59,10 +60,10 @@ pub async fn close_ci_draft(port: &dyn GithubPort, cwd: &str, branch: &str, reas
         return out;
     }
     if !close_pr {
-        match origin_carries(port, cwd, branch).await {
+        match origin_carries(port, cwd, branch, &base).await {
             Ok(true) => {}
             Ok(false) => {
-                out.problems.push(format!("kept `{branch}` on origin: origin/{CI_BASE_BRANCH} does not carry it yet, and deleting it now would close its pull request instead of letting GitHub mark it merged"));
+                out.problems.push(format!("kept `{branch}` on origin: origin/{base} does not carry it yet, and deleting it now would close its pull request instead of letting GitHub mark it merged"));
                 return out;
             }
             Err(e) => {
@@ -88,9 +89,9 @@ async fn close_pull_request(port: &dyn GithubPort, cwd: &str, branch: &str, reas
 
 /// Does `origin/main` carry what `origin/<branch>` points at? Both tips come from
 /// origin itself; a branch already gone has nothing left to protect.
-async fn origin_carries(port: &dyn GithubPort, cwd: &str, branch: &str) -> Got<bool> {
+async fn origin_carries(port: &dyn GithubPort, cwd: &str, branch: &str, into: &str) -> Got<bool> {
     let Some(head) = port.remote_head(cwd, branch).await?.filter(|h| !h.is_empty()) else { return Ok(true) };
-    let base = port.remote_head(cwd, CI_BASE_BRANCH).await?.filter(|h| !h.is_empty());
-    let base = base.ok_or_else(|| format!("origin has no {CI_BASE_BRANCH} to compare `{branch}` against"))?;
+    let base = port.remote_head(cwd, into).await?.filter(|h| !h.is_empty());
+    let base = base.ok_or_else(|| format!("origin has no {into} to compare `{branch}` against"))?;
     port.contains(cwd, &head, &base).await
 }

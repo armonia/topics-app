@@ -65,8 +65,9 @@ pub fn measure_integration(host: &dyn IntegrationHost, repo: &str, cards: &[Inte
         why: Some(why),
         fault,
     };
-    git(repo, &["fetch", "--quiet", "origin", "main"], &[])?;
-    let base = jsx::trim(&git(repo, &["rev-parse", "origin/main"], &[])?.stdout).to_string();
+    let work = topics_server_core::work_branch::of(Path::new(repo));
+    git(repo, &["fetch", "--quiet", "origin", &work], &[])?;
+    let base = jsx::trim(&git(repo, &["rev-parse", &format!("origin/{work}")], &[])?.stdout).to_string();
     if base.is_empty() {
         return Ok(unmeasured(&measured, &conflicts, "origin/main non si risolve in questo repo".into(), None, None)); // allow-italian: card text Bun writes
     }

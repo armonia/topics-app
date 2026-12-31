@@ -177,6 +177,20 @@ fn a_tag_that_holds_another_commit_is_never_moved() {
     assert_eq!(w.on_origin("topics/again"), Some(tip));
 }
 
+/// A repository that works on `topics/trial`, the branch a finished card once had.
+/// @covers LAND-23
+#[test]
+fn the_declared_work_branch_is_the_base_and_is_never_swept_from_origin() {
+    let w = world();
+    let tip = w.branch("topics/trial");
+    assert_eq!(resolve_main_ref(&w.work), "origin/main");
+    sh(&w.work, &["config", "topics.mainBranch", "topics/trial"]);
+    assert_eq!(resolve_main_ref(&w.work), "origin/topics/trial");
+    let done = sweep(&w, &[finished("topics/trial")]);
+    assert!(done.deleted.is_empty(), "{done:?}");
+    assert_eq!(w.on_origin("topics/trial"), Some(tip));
+}
+
 #[test]
 fn a_card_reopened_or_unreadable_during_the_pass_keeps_its_branch() {
     let w = world();

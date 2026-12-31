@@ -53,7 +53,7 @@ pub fn commit_on_main(db: &Connection, git: &dyn Git, landing_base: &dyn Fn(&str
     if !(7..=40).contains(&sha.len()) || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Ok(false);
     }
-    let base = landing_base(&path, "main")?;
+    let base = landing_base(&path, &topics_server_core::work_branch::of(std::path::Path::new(&path)))?;
     Ok(git.git(&path, &["merge-base", "--is-ancestor", sha, &base], &[])?.code == 0)
 }
 

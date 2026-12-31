@@ -1428,7 +1428,8 @@ impl ev::DeliveryFiles for ReviewHost {
         let (task_id, commit) = (task_id.to_string(), commit.to_string());
         self.desk(move |desk| {
             let repo = desk.delivery_ref(&task_id)?.repo_path;
-            landing_files(Git::land(desk.runner().as_ref()), &repo, &commit, "main")
+            let base = topics_server_core::work_branch::of(std::path::Path::new(&repo));
+            landing_files(Git::land(desk.runner().as_ref()), &repo, &commit, &base)
         })
         .await
     }
@@ -1611,7 +1612,8 @@ impl pv::PreviewHost for ReviewHost {
         Ok(self.read(move |db| topic_worktree(db, &id)).await?)
     }
     async fn touches_interface(&self, wt: &preview_api::PreviewWorktree) -> pv::HostResult<bool> {
-        Ok(preview_api::worktree_touches_interface(self, &wt.abs_path, "main").await)
+        let base = topics_server_core::work_branch::of(std::path::Path::new(&wt.abs_path));
+        Ok(preview_api::worktree_touches_interface(self, &wt.abs_path, &base).await)
     }
     fn resolve_command(&self, _source_id: &str, wt: &preview_api::PreviewWorktree) -> pv::HostResult<Option<preview_api::PreviewCommand>> {
         Ok(preview_api::resolve_preview_command(&wt.abs_path, &|name| std::env::var(name).ok(), self))
@@ -1834,11 +1836,13 @@ impl pv::PreviewHost for ReviewHost {
         evidence_api::holds_own_evidence(self, current, explain, evidence_api::preview_file_exists)
     }
     async fn needs_visual_proof(&self, task_id: &str, wt: &preview_api::PreviewWorktree) -> pv::HostResult<bool> {
-        let base = evidence_api::proof_base_ref(self.card_text(task_id, "base_branch").await?.as_deref());
+        let own = self.card_text(task_id, "base_branch").await?.filter(|b| !b.is_empty()).unwrap_or_else(|| topics_server_core::work_branch::of(Path::new(&wt.abs_path)));
+        let base = evidence_api::proof_base_ref(Some(&own));
         Ok(evidence_api::has_touched_ui_files(self, Path::new(&wt.abs_path), &base).await?)
     }
     async fn write_visual_proof(&self, request: preview_api::VisualProofRequest<'_>) -> pv::HostResult<Option<String>> {
-        let base_ref = evidence_api::proof_base_ref(self.card_text(request.task_id, "base_branch").await?.as_deref());
+        let own = self.card_text(request.task_id, "base_branch").await?.filter(|b| !b.is_empty()).unwrap_or_else(|| topics_server_core::work_branch::of(Path::new(&request.wt.abs_path)));
+        let base_ref = evidence_api::proof_base_ref(Some(&own));
         let proof = evidence_api::ProofRequest {
             cwd: PathBuf::from(&request.wt.abs_path),
             base_ref,

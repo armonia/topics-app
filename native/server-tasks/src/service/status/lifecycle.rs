@@ -249,9 +249,11 @@ pub(crate) fn defer_for_wait(svc: &TaskService, args: &Value, asked: &WaitBranch
     if now.held {
         return Err(TaskError::new("card_changed", "the card is in a person's hands: nothing was parked. Read it again before going on."));
     }
-    // Somebody moved or archived the card while git answered: that came last and stays.
+    // Somebody moved or archived the card while git answered: that came last and stays,
+    // and the agent is refused as the Bun routes refuse it.
     if now.archived != before.archived || now.status != before.status || (now.topic_id.is_none() && before.topic_id.is_some()) {
-        return mapping::row_to_task(svc, &row).map(Ok);
+        let state = if now.archived { "archived" } else { now.status.as_str() };
+        return Err(TaskError::new("card_changed", format!("the card changed while its wait was being written (now {state}): nothing was parked. Read it again before going on.")));
     }
     if (&now.project_id, &now.topic_id) != (&before.project_id, &before.topic_id) {
         return Ok(Err(now));

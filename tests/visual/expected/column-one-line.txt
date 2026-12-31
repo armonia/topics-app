@@ -1,3 +1,0 @@
-# The times of the column end on one line at any depth (TOPIC-FOLDER-03): one time moves 4px to the left.
-visual-desktop/chat.png
-visual-desktop/home.png

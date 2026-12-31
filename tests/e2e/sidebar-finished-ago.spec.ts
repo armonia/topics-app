@@ -19,8 +19,10 @@ for (const width of [375, 1440]) {
     const ctx = await browser.newContext({ baseURL: E2E_BASE, viewport: { width, height: 900 }, locale: "en-US" });
     const page = await ctx.newPage();
     const topic = await createTopic(request, `Ago ${width} ${Date.now()}`, { provider: "claude-code" });
+    // The chat on screen. In front, the finished one is read at once and its last message leaves the row (LAYOUT-47).
+    const front = await createTopic(request, `Front ${width} ${Date.now()}`, { provider: "claude-code" });
     try {
-      await resetPaneStore(request, [topic.id]);
+      await resetPaneStore(request, [front.id, topic.id]);
       await runChatTurn(request, topic.id, "finish");
       const sessionKey = await sessionKeyOf(request, topic.id);
       await seedMessage(request, {
@@ -43,6 +45,7 @@ for (const width of [375, 1440]) {
       expect(box!.x + box!.width).toBeLessThanOrEqual(width);
     } finally {
       await deleteTopic(request, topic.id);
+      await deleteTopic(request, front.id);
       await ctx.close();
       removeCli();
     }

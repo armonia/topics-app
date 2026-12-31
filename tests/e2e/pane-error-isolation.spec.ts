@@ -108,6 +108,8 @@ test.describe("Isolamento dei guasti fra pane", () => {
     // The query string is blocked too: a pane chunk that fails is re-imported
     // under `?retry=<n>` (`retryingChunk`, chunkReloadGuard.ts), and a glob
     // ending in `.js` let that URL through, so the pane loaded and never broke.
+    // Nobody answers, so it is tried again for ~16 s before the pane says so
+    // (BUNDLE-TOAST-03).
     await context.route(/\/assets\/DashboardPane-[^/?]*\.js(\?.*)?$/, (route) => route.abort());
 
     await goToApp(page);
@@ -122,8 +124,8 @@ test.describe("Isolamento dei guasti fra pane", () => {
     // La pane rotta lo dice DENTRO il suo riquadro.
     const brokenShell = page.locator(`[data-pane-shell="${LAZY_PANE}"]`);
     await expect(
-      brokenShell.getByRole("button", { name: /ricarica|try again/i }),
-    ).toBeVisible({ timeout: 30_000 });
+      brokenShell.getByRole("button", { name: /ricarica|riprova|try again/i }),
+    ).toBeVisible({ timeout: 45_000 });
 
     // L'errore si è fermato al bordo della pane: la barra delle tab — che sta
     // dentro la griglia, cioè DENTRO il vecchio boundary — è ancora lì. Con il
@@ -143,7 +145,7 @@ test.describe("Isolamento dei guasti fra pane", () => {
     // …e la pane rotta non ha lasciato la sua schermata di errore addosso a
     // quella sana: l'errore vive nel riquadro della Dashboard, non nella griglia.
     await expect(
-      page.locator(`[data-pane-shell="${topicId}"]`).getByRole("button", { name: /ricarica|try again/i }),
+      page.locator(`[data-pane-shell="${topicId}"]`).getByRole("button", { name: /ricarica|riprova|try again/i }),
     ).toHaveCount(0);
   });
 
@@ -163,7 +165,7 @@ test.describe("Isolamento dei guasti fra pane", () => {
     // Il boundary non deve inventarsi errori quando non ce ne sono: se questa
     // fallisse, l'asserzione dell'altro test non proverebbe niente.
     await expect(
-      page.locator("[data-pane-shell]").getByRole("button", { name: /ricarica|try again/i }),
+      page.locator("[data-pane-shell]").getByRole("button", { name: /ricarica|riprova|try again/i }),
     ).toHaveCount(0);
   });
 });

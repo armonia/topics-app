@@ -257,9 +257,11 @@ pub fn sweep_finished_branches_on_origin(
             return Ok(Some(out));
         }
     }
+    // Named like a card's branch, the work branch of a repository is still not a card's to end.
+    let work = topics_server_core::work_branch::of(path);
     let mut leases: Vec<(&str, &str)> = Vec::new();
     for (branch, sha) in &origin.heads {
-        if *branch == origin.default_branch || lives.life(branch) != Some(BranchLife::Finished) {
+        if *branch == origin.default_branch || *branch == work || lives.life(branch) != Some(BranchLife::Finished) {
             continue;
         }
         let memo = (path.to_path_buf(), branch.clone(), sha.clone());

@@ -1,13 +1,16 @@
 import { useProjectNames } from '../lib/projectLabel';
 import { channelName, channelsWithNews } from '../lib/channelColumn';
 import { useProjectChannels } from '../state/channelColumn';
-import { Suspense, createContext, lazy, useContext, useCallback, useMemo, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useCallback, useMemo, useEffect, useState, type ReactNode } from 'react';
 import { attentionOf, useAttentionRows, useAttentionStore } from '../state/attention';
 import { boardLitCards, describeProjectAttention, projectAttention, projectAttentionChildren } from '../state/attentionRollups';
 import { chromeAttentionSubjects, notificationsToWithdraw, trayChatItems, type ChromeSubject } from '../state/attentionTotal';
 import { useTopics, useTerminalSessions } from '../contexts/TopicsContext';
 import { getTerminalSessionFromPaneId } from '../state/pane/adapters';
 import { isTauri } from '../lib/shell';
+import { LateNotice } from '../components/System/LateNotice';
+import { retryingChunk } from '../lib/chunkReloadGuard';
+import { lazyWarm } from '../lib/lazyWarm';
 import { tauriInvoke } from '../lib/shell/tauri';
 import { useBoardTasks } from '../lib/boardTasksStore';
 import { trayBoardGroups, trayAgentStates } from '../../../shared/tray-board';
@@ -30,7 +33,7 @@ import { useSystemHealth } from '../state/systemHealth';
 import { useBellHubPart, type BellHubPart } from '../state/bellHubPart';
 
 /** The hub's part of the ledger runs in its own chunk: its parsers are not needed to paint the first frame. */
-const BellHubSource = lazy(() => import('./BellHubSource'));
+const BellHubSource = lazyWarm(retryingChunk('BellHubSource', () => import('./BellHubSource')), (m) => m.default);
 
 /**
  * The time by the minute, for the menu of the tray: it is read with the window
@@ -251,7 +254,8 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   return (
     <TabNotificationContext.Provider value={value}>
       <ChatQuestionsContext.Provider value={questions}>{children}</ChatQuestionsContext.Provider>
-      <Suspense fallback={null}><BellHubSource /></Suspense>
+      {/* It draws nothing: if it does not arrive, the app around it stays. */}
+      <LateNotice><BellHubSource /></LateNotice>
     </TabNotificationContext.Provider>
   );
 }

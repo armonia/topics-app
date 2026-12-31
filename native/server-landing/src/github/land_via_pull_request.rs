@@ -9,12 +9,13 @@
 //! request goes in the queue and every decision reads GitHub, never a memory of
 //! this process.
 
+use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use regex::Regex;
 use serde::Serialize;
-use topics_server_core::{js, other_base::other_base_reason};
+use topics_server_core::{js, other_base::other_base_reason, work_branch};
 
 use super::merge_group_verdict::{classify_merge_group, group_red_report, GroupVerdict};
 use super::merge_queue::QUEUE_UNKNOWN_REASON;
@@ -127,27 +128,31 @@ impl GitMain<'_> {
         }
     }
 
-    fn fetch_main(&self, cwd: &str) -> Got<()> {
-        self.done("fetch origin main", &self.git(cwd, &["fetch", "origin", "main"]))
+    /// Fetches the integration branch and names its remote copy.
+    fn fetch_main(&self, cwd: &str) -> Got<String> {
+        let base = work_branch::of(Path::new(cwd));
+        self.done(&format!("fetch origin {base}"), &self.git(cwd, &["fetch", "origin", &base]))?;
+        Ok(format!("origin/{base}"))
     }
 }
 
 impl MainCheckout for GitMain<'_> {
     fn origin_main(&self, cwd: &str) -> Got<OriginMain> {
-        self.fetch_main(cwd)?;
-        let ancestor = self.git(cwd, &["merge-base", "--is-ancestor", "HEAD", "origin/main"]);
+        let base = self.fetch_main(cwd)?;
+        let ancestor = self.git(cwd, &["merge-base", "--is-ancestor", "HEAD", &base]);
         // 0 = ancestor, 1 = not; anything else is git failing to answer.
         if ancestor.code != 1 {
             self.done("merge-base --is-ancestor", &ancestor)?;
         }
-        let tip = self.git(cwd, &["rev-parse", "origin/main"]);
-        self.done("rev-parse origin/main", &tip)?;
+        let tip = self.git(cwd, &["rev-parse", &base]);
+        self.done(&format!("rev-parse {base}"), &tip)?;
         Ok(OriginMain { behind: ancestor.code == 0, tip: trim(&tip.stdout).into() })
     }
 
     fn fetch_merged(&self, cwd: &str, pr: u64) -> Got<()> {
-        let out = self.git(cwd, &["fetch", "origin", "main", &format!("refs/pull/{pr}/head")]);
-        self.done(&format!("fetch origin main pull/{pr}/head"), &out)
+        let base = work_branch::of(Path::new(cwd));
+        let out = self.git(cwd, &["fetch", "origin", &base, &format!("refs/pull/{pr}/head")]);
+        self.done(&format!("fetch origin {base} pull/{pr}/head"), &out)
     }
 
     fn fast_forward(&self, cwd: &str, commit: &str) -> Got<()> {

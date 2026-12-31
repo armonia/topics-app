@@ -1,8 +1,7 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { Suspense, lazy, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { Check, ChevronDown, CircleAlert, Search, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
-import { DatePicker } from './DatePicker';
 import { NATIVE_TEXT, type ControlLanguage } from './nativeText';
 import { FLOAT_SURFACE, LAYER_FLOAT, focusOnMount, revealOnMount } from './overlay';
 import { isCoarse, placeFloat, type FloatBox } from './placement';
@@ -19,6 +18,9 @@ const CONTROL_SIZE = {
   // A finger's field: 44 tall, and 16px text so iOS does not zoom the page on focus.
   lg: 'h-11 px-3 text-title',
 } as const;
+
+/** Four forms ask for a date: the calendar stays out of the file every start downloads. */
+const DatePicker = lazy(() => import('./DatePicker').then((m) => ({ default: m.DatePicker })));
 
 /** The box of a text control: a hairline on the surface, a ring on focus. */
 const CONTROL = clsx(
@@ -136,21 +138,24 @@ export function TextField({
     // Never the browser's own date input: the layer draws the field and its calendar.
     return (
       <FieldFrame id={id} label={label} hint={hint} error={error} hintId={hintId} className={className}>
-        <DatePicker
-          id={id}
-          value={value}
-          onChange={onChange}
-          lang={lang}
-          placeholder={placeholder}
-          disabled={disabled}
-          title={title}
-          size={size === 'lg' ? 'md' : size}
-          invalid={!!error}
-          describedBy={error || hint ? hintId : undefined}
-          ariaLabel={label ? undefined : placeholder ?? title}
-          autoFocus={autoFocus}
-          name={name}
-        />
+        {/* The same box while it loads, so nothing under it moves. */}
+        <Suspense fallback={<span className={clsx(CONTROL, BORDER_OK, 'block', size === 'sm' ? 'h-6' : 'h-7')} aria-hidden="true" />}>
+          <DatePicker
+            id={id}
+            value={value}
+            onChange={onChange}
+            lang={lang}
+            placeholder={placeholder}
+            disabled={disabled}
+            title={title}
+            size={size === 'lg' ? 'md' : size}
+            invalid={!!error}
+            describedBy={error || hint ? hintId : undefined}
+            ariaLabel={label ? undefined : placeholder ?? title}
+            autoFocus={autoFocus}
+            name={name}
+          />
+        </Suspense>
       </FieldFrame>
     );
   }

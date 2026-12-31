@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
-use topics_server_core::js;
+use topics_server_core::{js, write_fence};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 
 use super::fence::Refusal;
@@ -190,8 +190,9 @@ impl PrimaryRole {
         fsx::write_atomic(&self.deps.state_file, body.as_bytes()).map_err(|e| e.to_string())?;
         // Under the switch fence the DB is read-only on purpose: the file is the record.
         match write_db(&lock(&self.deps.db), s) {
-            Err(rusqlite::Error::SqliteFailure(e, _))
-                if e.code == rusqlite::ErrorCode::ReadOnly && self.internal_writes_fenced.load(Ordering::SeqCst) =>
+            Err(error)
+                if self.internal_writes_fenced.load(Ordering::SeqCst)
+                    && (write_fence::refused(&error) || matches!(&error, rusqlite::Error::SqliteFailure(e, _) if e.code == rusqlite::ErrorCode::ReadOnly)) =>
             {
                 Ok(())
             }

@@ -70,7 +70,7 @@ pub fn compose_abandon_notice(reason: &str, branch: Option<&str>, state: NoticeB
 pub fn abandon_notice_from_repo(reason: &str, repo: Option<&Path>, branch: Option<&str>, delivery: &Delivery) -> String {
     let branch = branch.filter(|b| !b.is_empty());
     let (state, ahead) = match (repo.filter(|r| r.exists()), branch) {
-        (Some(repo), Some(name)) if branch_exists_in_repo(repo, Some(name)) => (NoticeBranch::Present, count_commits_ahead(repo, Some(name), "main")),
+        (Some(repo), Some(name)) if branch_exists_in_repo(repo, Some(name)) => (NoticeBranch::Present, count_commits_ahead(repo, Some(name), &topics_server_core::work_branch::of(repo))),
         (Some(_), Some(_)) => (NoticeBranch::Gone, None),
         _ => (NoticeBranch::Unverified, None),
     };
