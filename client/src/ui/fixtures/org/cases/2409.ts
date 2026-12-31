@@ -17,7 +17,7 @@ import { original } from './originals';
 
 export const CASE_2409: CaseSeed = {
   id: '2409',
-  org: 'nocera',
+  org: 'pontesempio',
   kind: 'fattura',
   title: 'Fattura 318/PA, elettropompe dei pozzi', // allow-italian: fixture data, shown as written
   subject: 'Fattura n. 318/PA del 26/10/2026, revisione delle elettropompe dei pozzi irrigui', // allow-italian: fixture data, shown as written

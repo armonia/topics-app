@@ -15,7 +15,7 @@ import { original } from './originals';
 
 export const CASE_2421: CaseSeed = {
   id: '2421',
-  org: 'nocera',
+  org: 'pontesempio',
   kind: 'regione',
   title: 'Regione Valdesempio, dati per la L.R. 1/2020', // allow-italian: fixture data, shown as written
   subject: 'L.R. 10 febbraio 2020, n. 1. Attuazione: ricognizione dei dati dei Consorzi', // allow-italian: fixture data, shown as written

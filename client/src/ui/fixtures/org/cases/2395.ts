@@ -15,7 +15,7 @@ import { original } from './originals';
 
 export const CASE_2395: CaseSeed = {
   id: '2395',
-  org: 'nocera',
+  org: 'pontesempio',
   kind: 'verbale',
   title: 'Verbale di polizia idraulica, Torrente Sassoso', // allow-italian: fixture data, shown as written
   subject: 'Verbale di accertamento n. 37/2026, smovimento di terreno nella fascia di 4 m', // allow-italian: fixture data, shown as written

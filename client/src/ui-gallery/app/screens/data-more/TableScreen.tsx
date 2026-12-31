@@ -148,7 +148,7 @@ export function TableScreen({ ctx, table, viewId }: { ctx: ScreenCtx; table: str
     ctx.toast({ tone: 'ok', title: d.toast.exported(rowsOut.length), body: name });
   };
   const assignItems = !caseTable ? null : ctx.can('edit:data')
-    ? PERSONAS.filter((p) => p.orgs.includes('nocera')).map((p) => ({ id: p.id, label: p.name }))
+    ? PERSONAS.filter((p) => p.orgs.includes('pontesempio')).map((p) => ({ id: p.id, label: p.name }))
     : false;
   const assign = (personId: string) => {
     const person = PERSONAS.find((p) => p.id === personId);

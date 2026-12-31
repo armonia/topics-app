@@ -220,8 +220,8 @@ export function InterviewPage({ ctx }: { ctx: ScreenCtx }) {
   const requestCard = ctx.allow('edit:data', () => {
     setState({ ...state, requested: true });
     ctx.notify({ title: c.requestNotify, body: INTERVIEW.outputs[1].title, path: P.inbox(), tone: 'info' });
-    ctx.log(c.requestLog, 'knowledge', P.board('nocera'));
-    ctx.toast({ tone: 'ok', title: c.requestToast, action: { label: c.openBoard, path: P.board('nocera') } });
+    ctx.log(c.requestLog, 'knowledge', P.board('pontesempio'));
+    ctx.toast({ tone: 'ok', title: c.requestToast, action: { label: c.openBoard, path: P.board('pontesempio') } });
   });
 
   const draftFlow = ctx.allow('edit:structure', () => {
@@ -236,7 +236,7 @@ export function InterviewPage({ ctx }: { ctx: ScreenCtx }) {
         return { id: o.id, kind: o.kind, title: o.title, state: c.states.procedure, tone: 'amber', actionLabel: c.actions.procedure, onAction: () => ctx.go(P.knowledge()), done: false };
       case 'request':
         return state.requested
-          ? { id: o.id, kind: o.kind, title: o.title, state: c.states.requestDone, tone: 'neutral', actionLabel: c.actions.requestDone, onAction: () => ctx.go(P.board('nocera')), done: true }
+          ? { id: o.id, kind: o.kind, title: o.title, state: c.states.requestDone, tone: 'neutral', actionLabel: c.actions.requestDone, onAction: () => ctx.go(P.board('pontesempio')), done: true }
           : { id: o.id, kind: o.kind, title: o.title, state: c.states.request, tone: 'neutral', actionLabel: c.actions.request, onAction: requestCard, done: false };
       case 'flow':
         return state.flow
@@ -287,7 +287,7 @@ export function InterviewPage({ ctx }: { ctx: ScreenCtx }) {
             outputs={outputs}
             onAdd={() => add}
             onOpenMap={() => ctx.go(P.knowledgeMap())}
-            onOpenMissing={() => (state.requested ? ctx.go(P.board('nocera')) : ctx.toast({ tone: 'info', title: c.missingToast }))}
+            onOpenMissing={() => (state.requested ? ctx.go(P.board('pontesempio')) : ctx.toast({ tone: 'info', title: c.missingToast }))}
           />
         )}
       />

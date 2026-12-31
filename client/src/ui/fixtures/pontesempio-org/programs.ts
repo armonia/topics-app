@@ -4,7 +4,7 @@
  * For each one: what Topics reads there, what it writes and which person
  * confirms first, how it connects, and the steps of a connection test.
  *
- * `flowName` is the name the flows use (`NOCERA_OPS_FLOWS[].programs` and the
+ * `flowName` is the name the flows use (`PONTESEMPIO_OPS_FLOWS[].programs` and the
  * program steps), so the flows a program serves are counted from the flows,
  * never written twice. The programs are examples; how each one is connected, the
  * accounts, the folders, the times and the history are examples, coherent with
@@ -20,7 +20,7 @@ import type { OrbitProgram } from '../orbit-org/programs';
 
 const at = (day: string, time: string) => `2026-${day}T${time}:00+01:00`;
 
-export const NOCERA_PROGRAMS: OrbitProgram[] = [
+export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
   {
     id: 'comunepro', name: 'ContaPro', sub: 'protocollo, atti, albo', monogram: 'H', color: '#1d4ed8', group: 'office', flowName: 'ContaPro', link: 'browser', // allow-italian: fixture data, shown as written
     how: "Robot nel browser sul server di Topics: entra in ContaPro con un utente di servizio e ripete i passi del Protocollo, come farebbe una persona.", // allow-italian: fixture data, shown as written

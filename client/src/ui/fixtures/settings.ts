@@ -360,19 +360,19 @@ export interface StandardSeed {
 }
 
 export const STANDARDS: StandardSeed[] = [
-  { id: 'agid-docs', name: 'Linee guida AgID sui documenti informatici', group: 'documents', scopes: ['nocera'], status: 'covered', checkedDaysAgo: 1, verify: 'pass', proofPath: 'quality' }, // allow-italian: fixture data, shown as written
-  { id: 'cad', name: 'CAD, D.Lgs. 82/2005', group: 'documents', scopes: ['nocera'], status: 'covered', checkedDaysAgo: 1, verify: 'pass', proofPath: 'log' },
-  { id: 'agid-seg', name: 'Allegato 6 AgID, segnatura di protocollo', group: 'documents', scopes: ['nocera'], status: 'covered', checkedDaysAgo: 1, verify: 'pass' }, // allow-italian: fixture data, shown as written
-  { id: 'preservation', name: 'Conservazione a norma (ISO 14721 OAIS)', group: 'documents', scopes: ['nocera'], status: 'by-others', checkedDaysAgo: 7, verify: 'external' }, // allow-italian: fixture data, shown as written
-  { id: 'gdpr', name: 'GDPR', group: 'personal', scopes: ['nocera', 'orbit', 'topics'], status: 'in-progress', checkedDaysAgo: 3, verify: 'fail', proofPath: 'anonymization' },
-  { id: 'iso27001', name: 'ISO/IEC 27001', group: 'personal', scopes: ['nocera', 'orbit', 'topics'], status: 'to-certify', checkedDaysAgo: 14, verify: 'external', proofPath: 'security' },
-  { id: 'acn', name: 'Qualificazione cloud ACN', group: 'personal', scopes: ['nocera', 'topics'], status: 'to-request', checkedDaysAgo: 14, verify: 'external', proofPath: 'hosting' }, // allow-italian: fixture data, shown as written
-  { id: 'nis2', name: 'NIS2', group: 'personal', scopes: ['nocera', 'orbit', 'topics'], status: 'to-verify', checkedDaysAgo: 21, verify: 'external' },
-  { id: 'iso25012', name: 'ISO/IEC 25012', group: 'data', scopes: ['nocera', 'orbit', 'topics'], status: 'covered', checkedDaysAgo: 1, verify: 'pass', proofPath: 'quality' },
-  { id: 'iso8000', name: 'ISO 8000', group: 'data', scopes: ['nocera', 'orbit', 'topics'], status: 'partial', checkedDaysAgo: 5, verify: 'fail', proofPath: 'quality' },
-  { id: 'aiact', name: 'AI Act', group: 'data', scopes: ['nocera', 'orbit', 'topics'], status: 'covered', checkedDaysAgo: 2, verify: 'pass', proofPath: 'log' },
-  { id: 'iso42001', name: 'ISO/IEC 42001', group: 'data', scopes: ['nocera', 'orbit', 'topics'], status: 'to-certify', checkedDaysAgo: 14, verify: 'external', proofPath: 'versions' },
-  { id: 'wcag', name: 'Accessibilità AgID (WCAG 2.1 AA)', group: 'data', scopes: ['nocera', 'orbit', 'topics'], status: 'partial', checkedDaysAgo: 2, verify: 'fail' }, // allow-italian: fixture data, shown as written
+  { id: 'agid-docs', name: 'Linee guida AgID sui documenti informatici', group: 'documents', scopes: ['pontesempio'], status: 'covered', checkedDaysAgo: 1, verify: 'pass', proofPath: 'quality' }, // allow-italian: fixture data, shown as written
+  { id: 'cad', name: 'CAD, D.Lgs. 82/2005', group: 'documents', scopes: ['pontesempio'], status: 'covered', checkedDaysAgo: 1, verify: 'pass', proofPath: 'log' },
+  { id: 'agid-seg', name: 'Allegato 6 AgID, segnatura di protocollo', group: 'documents', scopes: ['pontesempio'], status: 'covered', checkedDaysAgo: 1, verify: 'pass' }, // allow-italian: fixture data, shown as written
+  { id: 'preservation', name: 'Conservazione a norma (ISO 14721 OAIS)', group: 'documents', scopes: ['pontesempio'], status: 'by-others', checkedDaysAgo: 7, verify: 'external' }, // allow-italian: fixture data, shown as written
+  { id: 'gdpr', name: 'GDPR', group: 'personal', scopes: ['pontesempio', 'orbit', 'topics'], status: 'in-progress', checkedDaysAgo: 3, verify: 'fail', proofPath: 'anonymization' },
+  { id: 'iso27001', name: 'ISO/IEC 27001', group: 'personal', scopes: ['pontesempio', 'orbit', 'topics'], status: 'to-certify', checkedDaysAgo: 14, verify: 'external', proofPath: 'security' },
+  { id: 'acn', name: 'Qualificazione cloud ACN', group: 'personal', scopes: ['pontesempio', 'topics'], status: 'to-request', checkedDaysAgo: 14, verify: 'external', proofPath: 'hosting' }, // allow-italian: fixture data, shown as written
+  { id: 'nis2', name: 'NIS2', group: 'personal', scopes: ['pontesempio', 'orbit', 'topics'], status: 'to-verify', checkedDaysAgo: 21, verify: 'external' },
+  { id: 'iso25012', name: 'ISO/IEC 25012', group: 'data', scopes: ['pontesempio', 'orbit', 'topics'], status: 'covered', checkedDaysAgo: 1, verify: 'pass', proofPath: 'quality' },
+  { id: 'iso8000', name: 'ISO 8000', group: 'data', scopes: ['pontesempio', 'orbit', 'topics'], status: 'partial', checkedDaysAgo: 5, verify: 'fail', proofPath: 'quality' },
+  { id: 'aiact', name: 'AI Act', group: 'data', scopes: ['pontesempio', 'orbit', 'topics'], status: 'covered', checkedDaysAgo: 2, verify: 'pass', proofPath: 'log' },
+  { id: 'iso42001', name: 'ISO/IEC 42001', group: 'data', scopes: ['pontesempio', 'orbit', 'topics'], status: 'to-certify', checkedDaysAgo: 14, verify: 'external', proofPath: 'versions' },
+  { id: 'wcag', name: 'Accessibilità AgID (WCAG 2.1 AA)', group: 'data', scopes: ['pontesempio', 'orbit', 'topics'], status: 'partial', checkedDaysAgo: 2, verify: 'fail' }, // allow-italian: fixture data, shown as written
   { id: 'rentri', name: 'D.Lgs. 152/2006 e RENTRI', group: 'sector', scopes: ['orbit'], status: 'to-verify', checkedDaysAgo: 21, verify: 'external' },
   { id: 'iso9001', name: 'ISO 9001', group: 'sector', scopes: ['orbit'], status: 'to-verify', checkedDaysAgo: 21, verify: 'external' },
   { id: 'iso14001', name: 'ISO 14001', group: 'sector', scopes: ['orbit'], status: 'to-verify', checkedDaysAgo: 21, verify: 'external' },

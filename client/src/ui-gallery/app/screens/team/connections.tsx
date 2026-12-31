@@ -58,7 +58,7 @@ export function connectionsScreen(_p: Record<string, string>, ctx: ScreenCtx): R
   const lastUse = (x: ConnectionSeed) => conns.states[x.id]?.at ?? x.lastUse;
   const by = (x: ConnectionSeed) => (conns.states[x.id] ? conns.states[x.id].by : x.by);
   const stateText = (st: ConnectionStateId) => c.states[st];
-  const usedBy = (x: ConnectionSeed) => flowsOf('nocera').filter((f) => f.steps.some((s) => s.program === programOf(x)));
+  const usedBy = (x: ConnectionSeed) => flowsOf('pontesempio').filter((f) => f.steps.some((s) => s.program === programOf(x)));
 
   const connect = (x: ConnectionSeed) => {
     const was = stateOf(x);
@@ -230,7 +230,7 @@ export function connectionsScreen(_p: Record<string, string>, ctx: ScreenCtx): R
 export const CONNECTIONS_SCREEN: ScreenDef = {
   id: 'n16',
   path: '/impostazioni/persone',
-  org: 'nocera',
+  org: 'pontesempio',
   nav: 'settings',
   needs: 'view:settings',
   samples: [P.settings('persone')],

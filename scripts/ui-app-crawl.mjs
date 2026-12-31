@@ -39,7 +39,7 @@
  * edition, a retired word of its glossary in the text on screen.
  *
  *   node scripts/ui-app-crawl.mjs [--entry orbit|consorzio] [--only n01,x06] [--persona legale] [--max 400] [--shard 1/3]
- *       [--routes /flussi/nocera-pec,/da-fare/card/PEC-2418/flusso] [--max-clicks 300]
+ *       [--routes /flussi/pontesempio-pec,/da-fare/card/PEC-2418/flusso] [--max-clicks 300]
  *
  * `--routes` crawls only those addresses (hash paths, comma separated) instead
  * of every place of the app: each one is explored the same way, with what its

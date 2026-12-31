@@ -24,7 +24,7 @@ const low = (text: string) => `Comprensorio Basso. ${text}`; // allow-italian: f
 const NO_WORKS = "Nessun intervento citato nel Rapporto annuale 2025."; // allow-italian: fixture data, shown as written
 const works = (list: string) => `Nel Rapporto annuale 2025: ${list}.`; // allow-italian: fixture data, shown as written
 
-export const NOCERA_TOWNS: OrbitTown[] = [
+export const PONTESEMPIO_TOWNS: OrbitTown[] = [
   { id: 'bracciolo', name: 'Bracciolo', province: 'XX', service: high(works('Torrente Sassoso, Vallone Iris, Vallone Mandorlo, Vallone Pino, Vallone Sambuco')), since: NO_START, source, contracts: [] }, // allow-italian: fixture data, shown as written
   { id: 'montefinto', name: 'Montefinto', province: 'XX', service: high(works('Canale Alloro, Canale Faggio, Vallone Valletta, Fiumicello Finto')), since: NO_START, source, contracts: [] }, // allow-italian: fixture data, shown as written
   { id: 'sorbara', name: 'Sorbara', province: 'XX', service: high(works('Vallone Sorbo, Vallone della Stella, Vallone Salvia')), since: NO_START, source, contracts: [] }, // allow-italian: fixture data, shown as written

@@ -44,7 +44,7 @@ const signedCopy = (id: string, version: number, at: string, lines: string[]): C
   id, name: `Contratto firmato, versione ${version}`, kind: 'firmato', version, at, lines, // allow-italian: fixture data, shown as written
 });
 
-const NOCERA_PARTY = 'Consorzio di Bonifica di Pontesempio, con sede in Via Esempio snc, 00000 Pontesempio (XX)'; // allow-italian: fixture data, shown as written
+const PONTESEMPIO_PARTY = 'Consorzio di Bonifica di Pontesempio, con sede in Via Esempio snc, 00000 Pontesempio (XX)'; // allow-italian: fixture data, shown as written
 const COURT_CLAUSE = 'Per le controversie è competente il Foro di Pontesempio.'; // allow-italian: fixture data, shown as written
 const LOTS_PERIOD = "L'accordo quadro dura 24 mesi dalla firma, dal 2 novembre 2026 al 1° novembre 2028."; // allow-italian: fixture data, shown as written
 
@@ -117,7 +117,7 @@ const BASE: Record<string, Clause[]> = {
   ],
 };
 
-export const NOCERA_CONTRACTS: Contract[] = [
+export const PONTESEMPIO_CONTRACTS: Contract[] = [
   {
     id: 'ct-ingegneria-lotto1', title: 'Accordo quadro ingegneria 2026-2028, lotto 1: progettazione e direzione dei lavori', kind: 'appalto', // allow-italian: fixture data, shown as written
     counterparty: 'Raggruppamento di professionisti, lotto 1 (esempio)', counterpartyKind: 'Professionisti', // allow-italian: fixture data, shown as written
@@ -152,7 +152,7 @@ export const NOCERA_CONTRACTS: Contract[] = [
     attachments: [
       signedCopy('at-ing1-v2', 2, '2026-10-30T12:00:00+01:00', [
         'Accordo quadro per i servizi di ingegneria della Programmazione triennale 2026-2028, lotto 1', // allow-italian: fixture data, shown as written
-        `Tra il ${NOCERA_PARTY}, e Raggruppamento di professionisti, lotto 1 (esempio)`, // allow-italian: fixture data, shown as written
+        `Tra il ${PONTESEMPIO_PARTY}, e Raggruppamento di professionisti, lotto 1 (esempio)`, // allow-italian: fixture data, shown as written
         'Importo massimo: euro 945.000,00 oltre IVA. Durata: 24 mesi, dal 02/11/2026 al 01/11/2028, con proroga di 12 mesi', // allow-italian: fixture data, shown as written
         'Firmato digitalmente dalle parti il 30/10/2026', // allow-italian: fixture data, shown as written
       ]),
@@ -174,7 +174,7 @@ export const NOCERA_CONTRACTS: Contract[] = [
       step('ap-3', 'cn-dg', 'approva', 'fatto', '2026-10-28T09:45:00+01:00'), // allow-italian: fixture data, shown as written
       step('ap-4', 'cn-dg', 'firma', 'fatto', '2026-10-30T12:00:00+01:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
     ],
-    links: { flows: ['nocera-contratti'], cards: ['CT-2403'] },
+    links: { flows: ['pontesempio-contratti'], cards: ['CT-2403'] },
     tags: ['CUC del Lago Finto', 'Programmazione triennale OO.PP. 2026-2028', 'D.Lgs. 36/2023'], // allow-italian: fixture data, shown as written
   },
   {
@@ -204,7 +204,7 @@ export const NOCERA_CONTRACTS: Contract[] = [
     attachments: [
       signedCopy('at-ing2-v2', 2, '2026-10-30T12:10:00+01:00', [
         'Accordo quadro per i servizi di ingegneria della Programmazione triennale 2026-2028, lotto 2', // allow-italian: fixture data, shown as written
-        `Tra il ${NOCERA_PARTY}, e Società di ingegneria, lotto 2 (esempio)`, // allow-italian: fixture data, shown as written
+        `Tra il ${PONTESEMPIO_PARTY}, e Società di ingegneria, lotto 2 (esempio)`, // allow-italian: fixture data, shown as written
         'Importo massimo: euro 240.000,00 oltre IVA. Durata: 24 mesi, dal 02/11/2026 al 01/11/2028', // allow-italian: fixture data, shown as written
         'Firmato digitalmente dalle parti il 30/10/2026', // allow-italian: fixture data, shown as written
       ]),
@@ -220,7 +220,7 @@ export const NOCERA_CONTRACTS: Contract[] = [
       step('ap-3', 'cn-dg', 'approva', 'fatto', '2026-10-28T09:50:00+01:00'), // allow-italian: fixture data, shown as written
       step('ap-4', 'cn-dg', 'firma', 'fatto', '2026-10-30T12:10:00+01:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
     ],
-    links: { flows: ['nocera-contratti'], cards: ['CT-2400'] },
+    links: { flows: ['pontesempio-contratti'], cards: ['CT-2400'] },
     tags: ['CUC del Lago Finto', 'BIM', 'verifica del progetto'], // allow-italian: fixture data, shown as written
   },
   {
@@ -251,7 +251,7 @@ export const NOCERA_CONTRACTS: Contract[] = [
     attachments: [
       signedCopy('at-alb-v1', 1, '2026-02-10T12:00:00+01:00', [
         "Disciplinare degli incarichi di assistenza e patrocinio legale dall'albo", // allow-italian: fixture data, shown as written
-        `Tra il ${NOCERA_PARTY}, e il professionista iscritto all'albo (esempio)`, // allow-italian: fixture data, shown as written
+        `Tra il ${PONTESEMPIO_PARTY}, e il professionista iscritto all'albo (esempio)`, // allow-italian: fixture data, shown as written
         'Albo aggiornato con Deliberazione di Deputazione Amministrativa n. 4 del 12.02.2026', // allow-italian: fixture data, shown as written
         'Firmato digitalmente dalle parti il 10/02/2026', // allow-italian: fixture data, shown as written
       ]),
@@ -274,7 +274,7 @@ export const NOCERA_CONTRACTS: Contract[] = [
       step('ap-3', 'cn-dg', 'approva', 'fatto', '2026-09-12T09:30:00+02:00'), // allow-italian: fixture data, shown as written
       step('ap-4', 'cn-dg', 'firma', 'fatto', '2026-09-15T11:30:00+02:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
     ],
-    links: { flows: ['nocera-contratti', 'nocera-pec'], cards: ['PEC-2412', 'CT-2404'] },
+    links: { flows: ['pontesempio-contratti', 'pontesempio-pec'], cards: ['PEC-2412', 'CT-2404'] },
     tags: ['albo dei professionisti', 'rotazione degli incarichi', 'Deputazione Amministrativa n. 16 del 12.02.2026'], // allow-italian: fixture data, shown as written
   },
   {
@@ -307,7 +307,7 @@ export const NOCERA_CONTRACTS: Contract[] = [
     ],
     attachments: [
       signedCopy('at-en-v1', 1, '2025-03-18T11:00:00+01:00', [
-        `Scrittura privata tra il ${NOCERA_PARTY}, e Energia Esempio S.p.A. (esempio)`, // allow-italian: fixture data, shown as written
+        `Scrittura privata tra il ${PONTESEMPIO_PARTY}, e Energia Esempio S.p.A. (esempio)`, // allow-italian: fixture data, shown as written
         'Fornitura di energia elettrica per i punti di prelievo degli impianti irrigui, dal 01/04/2025 al 31/03/2027', // allow-italian: fixture data, shown as written
         'Corrispettivo annuo stimato: euro 290.000,00 oltre IVA. Prezzo: media mensile del GME più spread fisso', // allow-italian: fixture data, shown as written
         'Firmato digitalmente dalle parti il 18/03/2025', // allow-italian: fixture data, shown as written
@@ -333,7 +333,7 @@ export const NOCERA_CONTRACTS: Contract[] = [
       step('ap-3', 'cn-dg', 'approva', 'fatto', '2026-02-06T09:30:00+01:00'), // allow-italian: fixture data, shown as written
       step('ap-4', 'cn-dg', 'firma', 'fatto', '2026-02-10T12:00:00+01:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
     ],
-    links: { flows: ['nocera-contratti', 'nocera-fatture'], cards: ['FT-2412'] },
+    links: { flows: ['pontesempio-contratti', 'pontesempio-fatture'], cards: ['FT-2412'] },
     tags: ['32 pozzi', 'L.R. 1/2020, art. 10 comma 1'], // allow-italian: fixture data, shown as written
   },
   {
@@ -359,7 +359,7 @@ export const NOCERA_CONTRACTS: Contract[] = [
     ],
     attachments: [
       signedCopy('at-nol-v1', 1, '2025-09-24T11:00:00+02:00', [
-        `Scrittura privata tra il ${NOCERA_PARTY}, e Noleggi Esempio S.r.l. (esempio)`, // allow-italian: fixture data, shown as written
+        `Scrittura privata tra il ${PONTESEMPIO_PARTY}, e Noleggi Esempio S.r.l. (esempio)`, // allow-italian: fixture data, shown as written
         'Noleggio a caldo di escavatori e autocarri, dal 01/10/2025 al 30/09/2026', // allow-italian: fixture data, shown as written
         'Importo massimo: euro 186.000,00 oltre IVA, escavatore con operatore a 80,00 euro all\'ora', // allow-italian: fixture data, shown as written
         'Firmato digitalmente dalle parti il 24/09/2025', // allow-italian: fixture data, shown as written
@@ -376,7 +376,7 @@ export const NOCERA_CONTRACTS: Contract[] = [
       step('ap-3', 'cn-dg', 'approva', 'fatto', '2025-09-19T09:00:00+02:00'), // allow-italian: fixture data, shown as written
       step('ap-4', 'cn-dg', 'firma', 'fatto', '2025-09-24T11:00:00+02:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
     ],
-    links: { flows: ['nocera-contratti', 'nocera-fatture', 'nocera-segnalazioni'], cards: ['FT-2413', 'SG-2419', 'CT-2390'] },
+    links: { flows: ['pontesempio-contratti', 'pontesempio-fatture', 'pontesempio-segnalazioni'], cards: ['FT-2413', 'SG-2419', 'CT-2390'] },
     tags: ['manutenzione ordinaria', 'L.R. 1/2020, art. 21'], // allow-italian: fixture data, shown as written
   },
   {
@@ -418,7 +418,7 @@ export const NOCERA_CONTRACTS: Contract[] = [
       step('ap-3', 'cn-dg', 'approva', 'da-fare'), // allow-italian: fixture data, shown as written
       step('ap-4', 'cn-dg', 'firma', 'da-fare', undefined, 'Firma digitale entro il 30/11'), // allow-italian: fixture data, shown as written
     ],
-    links: { flows: ['nocera-contratti'], cards: ['CT-2398'] },
+    links: { flows: ['pontesempio-contratti'], cards: ['CT-2398'] },
     tags: ['difesa del suolo', 'L.R. 1/2020, art. 4', 'L.R. 1/2020, art. 21'], // allow-italian: fixture data, shown as written
   },
 ];

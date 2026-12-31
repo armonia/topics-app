@@ -21,8 +21,8 @@ const link = (name: string): FieldRef => ({ kind: 'link', name });
 const bolt = (name: string): FieldRef => ({ kind: 'bolt', name });
 const pair = (reads: FieldRef[], produces: FieldRef[]): StepData => ({ reads, produces });
 
-export const NOCERA_STEP_DATA: Record<string, Record<string, StepData>> = {
-  'nocera-pec': {
+export const PONTESEMPIO_STEP_DATA: Record<string, Record<string, StepData>> = {
+  'pontesempio-pec': {
     s1: pair([mail('PEC'), file('Allegati'), file('Ricevuta di consegna')], [record('Mittente'), figure('Firme verificate'), file('Testo degli allegati')]), // allow-italian: fixture data, shown as written
     s2: pair([mail('PEC.oggetto'), record('Mittente'), file('Testo degli allegati')], [folder('Tipo di PEC'), folder('Voce del titolario'), figure('Sicurezza')]), // allow-italian: fixture data, shown as written
     s3: pair([legal('Ricorso'), record('Mittente')], [record('Contribuente'), record('Avviso di pagamento')]), // allow-italian: fixture data, shown as written
@@ -32,7 +32,7 @@ export const NOCERA_STEP_DATA: Record<string, Record<string, StepData>> = {
     s7: pair([legal('Ricorso'), bolt('Parere')], [bolt('Approvazione')]), // allow-italian: fixture data, shown as written
     s8: pair([bolt('Conferma'), bolt('Approvazione')], [figure('Numero di protocollo'), folder('Fascicolo'), link('Team assegnato')]), // allow-italian: fixture data, shown as written
   },
-  'nocera-fatture': {
+  'pontesempio-fatture': {
     s1: pair([file('Fattura elettronica')], [record('Fornitore'), figure('Imponibile'), figure('IVA')]), // allow-italian: fixture data, shown as written
     s2: pair([record('Fornitore'), figure('IVA'), figure('CIG')], [figure('Differenze')]), // allow-italian: fixture data, shown as written
     s3: pair([record('Fornitore'), file('Ordine o determina di impegno')], [link('Abbinamento')]), // allow-italian: fixture data, shown as written
@@ -41,7 +41,7 @@ export const NOCERA_STEP_DATA: Record<string, Record<string, StepData>> = {
     s6: pair([figure('Imponibile'), figure('Differenze')], [bolt('Visto')]), // allow-italian: fixture data, shown as written
     s7: pair([bolt('Visto'), calendar('Scadenza a 30 giorni')], [record('Registrazione in PersonalePro'), file('Mandato di pagamento')]), // allow-italian: fixture data, shown as written
   },
-  'nocera-irrigazione': {
+  'pontesempio-irrigazione': {
     s1: pair([file('Modulo del sito')], [folder('Bacino'), record('Particella'), folder('Coltura'), calendar('Giorni richiesti')]), // allow-italian: fixture data, shown as written
     s2: pair([folder('Bacino'), record('Particella')], [record('Utenza irrigua'), person('Intestatario')]), // allow-italian: fixture data, shown as written
     s3: pair([folder('Bacino'), calendar('Giorni richiesti'), calendar('Calendario dei turni')], [figure('Turni sovrapposti')]), // allow-italian: fixture data, shown as written
@@ -50,7 +50,7 @@ export const NOCERA_STEP_DATA: Record<string, Record<string, StepData>> = {
     s6: pair([calendar('Turno proposto')], [bolt('Approvazione')]), // allow-italian: fixture data, shown as written
     s7: pair([bolt('Conferma')], [calendar('Calendario dei turni'), mail('Avviso a chi ha chiesto il turno')]), // allow-italian: fixture data, shown as written
   },
-  'nocera-segnalazioni': {
+  'pontesempio-segnalazioni': {
     s1: pair([mail('Segnalazione'), file('Foto')], [folder('Luogo'), folder('Canale'), folder('Tipo di problema')]), // allow-italian: fixture data, shown as written
     s2: pair([folder('Canale'), figure('Segnalazioni aperte')], [link('Segnalazione collegata')]), // allow-italian: fixture data, shown as written
     s3: pair([folder('Luogo'), folder('Canale')], [record('Tratto del canale'), record('Comune')]), // allow-italian: fixture data, shown as written
@@ -59,7 +59,7 @@ export const NOCERA_STEP_DATA: Record<string, Record<string, StepData>> = {
     s6: pair([figure('Priorità'), figure('Costo stimato')], [bolt('Approvazione')]), // allow-italian: fixture data, shown as written
     s7: pair([bolt('Conferma'), bolt('Approvazione')], [file('Foto dopo l\'intervento'), mail('Risposta a chi ha segnalato')]), // allow-italian: fixture data, shown as written
   },
-  'nocera-concessioni': {
+  'pontesempio-concessioni': {
     s1: pair([mail('Richiesta'), file('Allegati')], [folder('Opera'), folder('Canale'), record('Comune'), person('Richiedente')]), // allow-italian: fixture data, shown as written
     s2: pair([record('Comune'), person('Richiedente')], [record('Proprietà'), record('Particella')]), // allow-italian: fixture data, shown as written
     s3: pair([record('Particella'), folder('Canale')], [file('Tracciato sulla mappa'), figure('Distanza dal canale')]), // allow-italian: fixture data, shown as written
@@ -69,7 +69,7 @@ export const NOCERA_STEP_DATA: Record<string, Record<string, StepData>> = {
     s7: pair([file('Disciplinare'), bolt('Parere'), figure('Canone')], [bolt('Firma')]), // allow-italian: fixture data, shown as written
     s8: pair([bolt('Firma')], [mail('Concessione via PEC'), figure('Numero di protocollo')]), // allow-italian: fixture data, shown as written
   },
-  'nocera-polizia': {
+  'pontesempio-polizia': {
     s1: pair([legal('Verbale'), file('Foto del sopralluogo')], [folder('Violazione'), legal('Norma violata'), person('Soggetto')]), // allow-italian: fixture data, shown as written
     s2: pair([folder('Violazione'), file('Foto del sopralluogo')], [record('Tratto del canale'), figure('Distanza dal ciglio')]), // allow-italian: fixture data, shown as written
     s3: pair([legal('Verbale')], [figure('Numero di protocollo'), folder('Fascicolo')]), // allow-italian: fixture data, shown as written
@@ -79,7 +79,7 @@ export const NOCERA_STEP_DATA: Record<string, Record<string, StepData>> = {
     s7: pair([file('Bozza di notifica'), bolt('Parere')], [bolt('Firma')]), // allow-italian: fixture data, shown as written
     s8: pair([bolt('Firma')], [mail('Notifica SEND'), calendar('Data di perfezionamento')]), // allow-italian: fixture data, shown as written
   },
-  'nocera-contributi': {
+  'pontesempio-contributi': {
     s1: pair([mail('Istanza')], [person('Contribuente'), folder('Tributo'), folder('Anno'), folder('Richiesta')]), // allow-italian: fixture data, shown as written
     s2: pair([person('Contribuente')], [record('Immobili'), record('Avviso di pagamento')]), // allow-italian: fixture data, shown as written
     s3: pair([calendar('Data di arrivo')], [calendar('Termine di risposta')]), // allow-italian: fixture data, shown as written
@@ -88,7 +88,7 @@ export const NOCERA_STEP_DATA: Record<string, Record<string, StepData>> = {
     s6: pair([file('Bozza del provvedimento'), bolt('Conferma')], [bolt('Firma')]), // allow-italian: fixture data, shown as written
     s7: pair([bolt('Firma')], [mail('Notifica SEND'), file('Ordine di pagamento')]), // allow-italian: fixture data, shown as written
   },
-  'nocera-personale': {
+  'pontesempio-personale': {
     s1: pair([], [record('Contratti a termine'), record('Visite mediche'), record('Certificati')]), // allow-italian: fixture data, shown as written
     s2: pair([record('Contratti a termine'), record('Visite mediche'), record('Certificati')], [calendar('Scadenze entro 30 giorni')]), // allow-italian: fixture data, shown as written
     s3: pair([calendar('Scadenze entro 30 giorni')], [file('Scheda della scadenza'), file('Bozza di lettera')]), // allow-italian: fixture data, shown as written
@@ -96,7 +96,7 @@ export const NOCERA_STEP_DATA: Record<string, Record<string, StepData>> = {
     s5: pair([bolt('Decisione')], [bolt('Approvazione')]), // allow-italian: fixture data, shown as written
     s6: pair([bolt('Approvazione'), file('Bozza di lettera')], [file('Lettera'), legal('Comunicazione obbligatoria')]), // allow-italian: fixture data, shown as written
   },
-  'nocera-contratti': {
+  'pontesempio-contratti': {
     s1: pair([file('Capitolato'), file('Bando'), mail('Richiesta di incarico')], [folder('Oggetto')]), // allow-italian: fixture data, shown as written
     s2: pair([file('Capitolato'), file('Bando')], [figure('Importo'), figure('CIG'), legal('Requisiti')]), // allow-italian: fixture data, shown as written
     s3: pair([figure('Importo'), figure('CIG')], [folder('Procedura')]), // allow-italian: fixture data, shown as written

@@ -17,7 +17,7 @@ import { SchemaScreen } from './data-more/SchemaScreen';
 import { TableScreen } from './data-more/TableScreen';
 import { pendingItems, type QuarantineDecisions } from './data-more/quality';
 
-const base = { org: 'nocera', nav: 'data', needs: 'view:data' } as const;
+const base = { org: 'pontesempio', nav: 'data', needs: 'view:data' } as const;
 
 const tableTitle = (id: string) => TABLE_METAS.find((m) => m.id === id)?.label ?? id;
 

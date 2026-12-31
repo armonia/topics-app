@@ -537,7 +537,7 @@ export const SETTINGS_COPY_EN: SettingsCopy = {
     fallbackReply: 'the appellant',
   },
   compliance: {
-    scopes: { nocera: 'Consorzio di Pontesempio', orbit: 'VERDEA', topics: 'Topics' },
+    scopes: { pontesempio: 'Consorzio di Pontesempio', orbit: 'VERDEA', topics: 'Topics' },
     groups: {
       documents: 'Documents and archive · from the sector package',
       personal: 'Personal data and security',

@@ -66,7 +66,7 @@ interface Row {
 
 function flowRows(tests: TestsSlice): Row[] {
   const rows: Row[] = [];
-  for (const flow of flowsOf('nocera')) {
+  for (const flow of flowsOf('pontesempio')) {
     const plan = planOf(flow);
     const activated = tests.stages[flow.id] === 'attivo';
     const outcomes = outcomesOf(flow, tests);
@@ -316,7 +316,7 @@ export function testAllScreen(_p: Record<string, string>, ctx: ScreenCtx): React
 export const TEST_ALL_SCREEN: ScreenDef = {
   id: 'c02',
   path: '/collaudo',
-  org: 'nocera',
+  org: 'pontesempio',
   nav: 'flows',
   needs: 'view:flows',
   samples: [P.testAll()],

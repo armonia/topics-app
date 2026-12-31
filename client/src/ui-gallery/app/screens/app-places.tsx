@@ -23,7 +23,7 @@ export interface PlacesHooks {
 }
 
 export function appPlaces(hooks: PlacesHooks): AreaModule {
-  const sampleQueries = hooks.org === 'nocera' ? ['2418', 'art. 9'] : ['variante', 'FIR'];
+  const sampleQueries = hooks.org === 'pontesempio' ? ['2418', 'art. 9'] : ['variante', 'FIR'];
   const results = (p: Params, ctx: ScreenCtx) => <ResultsPage q={p.q} kind={isSearchKind(p.kind) ? p.kind : undefined} ctx={ctx} entries={hooks.entries(ctx)} />;
   return {
     screens: [

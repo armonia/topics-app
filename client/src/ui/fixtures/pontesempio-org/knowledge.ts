@@ -29,7 +29,7 @@ import type { KnowledgeCollectionDef, KnowledgeDoc, KnowledgeQuestion } from '..
 
 /* ---------- collections ---------- */
 
-export const NOCERA_KNOWLEDGE_COLLECTIONS: KnowledgeCollectionDef[] = [
+export const PONTESEMPIO_KNOWLEDGE_COLLECTIONS: KnowledgeCollectionDef[] = [
   {
     id: 'norme', label: 'Norme e regole', // allow-italian: fixture data, shown as written
     description: 'Le leggi, il regolamento e il Piano di Classifica che governano il lavoro del Consorzio: polizia idraulica, concessioni, contributo di bonifica, ricorsi e accesso agli atti.', // allow-italian: fixture data, shown as written
@@ -75,8 +75,8 @@ const REGIONAL_LAW_7: KnowledgeDoc = {
       id: 'art-2', short: 'Art. 2', heading: 'Art. 2 · Comprensori', // allow-italian: fixture data, shown as written
       quote: 'oggi il Consorzio lavora nel comprensorio “Rioprova”, che riunisce i bacini Rioprova, Torrenti Collinari e Valchiara', // allow-italian: fixture data, shown as written
       summary: 'I comprensori della Regione sono riordinati in cinque. Per il Consorzio vale il comprensorio «Rioprova», con i bacini Rioprova, Torrenti Collinari e Valchiara: dentro questo perimetro decide su concessioni, polizia idraulica e manutenzione.', // allow-italian: fixture data, shown as written
-      checks: [{ label: 'Il canale o il terreno della segnalazione sono nel comprensorio Rioprova', flow: 'nocera-segnalazioni', step: 's3' }], // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-segnalazioni', at: 's3', why: 'Una segnalazione fuori dal comprensorio va girata all\'ente competente' }, { kind: 'card', id: 'SG-2420', why: 'Griglia ostruita sul Canale Airone: il canale è del comprensorio' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'Il canale o il terreno della segnalazione sono nel comprensorio Rioprova', flow: 'pontesempio-segnalazioni', step: 's3' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-segnalazioni', at: 's3', why: 'Una segnalazione fuori dal comprensorio va girata all\'ente competente' }, { kind: 'card', id: 'SG-2420', why: 'Griglia ostruita sul Canale Airone: il canale è del comprensorio' }], // allow-italian: fixture data, shown as written
       keywords: 'comprensorio rioprova cinque comprensori riordino bacini valchiara torrenti collinari', // allow-italian: fixture data, shown as written
     },
     {
@@ -99,7 +99,7 @@ const REGIONAL_LAW_7: KnowledgeDoc = {
       id: 'art-6-c2', short: 'Art. 6 c. 2', heading: 'Art. 6, comma 2 · Opere di difesa del suolo affidate dalla Regione', // allow-italian: fixture data, shown as written
       quote: "le opere dell’art.6, comma 2 della L.R. n.1/2020 sono affidate dalla Regione in concessione, con una convenzione che ne assegna le risorse", // allow-italian: fixture data, shown as written
       summary: "Le opere di difesa del suolo (stabilizzazione dei versanti, laminazione delle piene, corsi d'acqua fuori dal reticolo di bonifica) si affidano al Consorzio con una convenzione che porta con sé le risorse: senza risorse assegnate non si parte.", // allow-italian: fixture data, shown as written
-      checks: [{ label: 'La convenzione dice chi paga e quando', flow: 'nocera-contratti', step: 's5' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'La convenzione dice chi paga e quando', flow: 'pontesempio-contratti', step: 's5' }], // allow-italian: fixture data, shown as written
       citedBy: [{ kind: 'contract', id: 'ct-convenzione-difesa-suolo', at: 'art-1', why: 'Gli interventi dell\'elenco sono opere dell\'art. 6, comma 2' }], // allow-italian: fixture data, shown as written
       keywords: 'convenzione risorse finanziarie versanti laminazione piene concessione regione', // allow-italian: fixture data, shown as written
     },
@@ -123,17 +123,17 @@ const REGIONAL_LAW_7: KnowledgeDoc = {
       id: 'art-10-c2-a', short: 'Art. 10 c. 2 a)', heading: 'Art. 10, comma 2, lettera a · Vigilanza', // allow-italian: fixture data, shown as written
       quote: 'la vigilanza sulle opere di bonifica e irrigazione e sui corsi d’acqua affidati alla loro gestione', // allow-italian: fixture data, shown as written
       summary: 'Il Consorzio, nel suo comprensorio, è Autorità di Polizia Idraulica: vigila sulle opere di bonifica e di irrigazione e sui corsi d\'acqua del reticolo regionale che gestisce.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's1', why: "Il verbale nasce da una vigilanza sul posto dell'ufficiale idraulico" }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's1', why: "Il verbale nasce da una vigilanza sul posto dell'ufficiale idraulico" }], // allow-italian: fixture data, shown as written
       keywords: 'autorità polizia idraulica vigilanza opere bonifica irrigazione reticolo', // allow-italian: fixture data, shown as written
     },
     {
       id: 'art-10-c2-b', short: 'Art. 10 c. 2 b)', heading: 'Art. 10, comma 2, lettera b · Accertamento e contestazione', // allow-italian: fixture data, shown as written
       quote: 'l’accertamento e la contestazione delle violazioni di Polizia Idraulica: R.D. 368/1904 per le opere di bonifica, R.D. 523/1904 per i corsi d’acqua del reticolo regionale', // allow-italian: fixture data, shown as written
       summary: "Il verbale lo fa il Consorzio, senza aspettare la Regione. La norma violata è il R.D. 368/1904 per le opere di bonifica, il R.D. 523/1904 per i corsi d'acqua del reticolo regionale: un tratto può cadere in tutti e due.", // allow-italian: fixture data, shown as written
-      checks: [{ label: 'Norma violata indicata nel verbale: R.D. 368 o R.D. 523', flow: 'nocera-polizia', step: 's6' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'Norma violata indicata nel verbale: R.D. 368 o R.D. 523', flow: 'pontesempio-polizia', step: 's6' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-polizia', at: 's5', why: "L'ufficiale idraulico controlla la norma indicata" }, // allow-italian: fixture data, shown as written
-        { kind: 'flow', id: 'nocera-polizia', at: 's6', why: 'Il Legale verifica norma e sanzione' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-polizia', at: 's5', why: "L'ufficiale idraulico controlla la norma indicata" }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-polizia', at: 's6', why: 'Il Legale verifica norma e sanzione' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'VP-2395', why: 'Verbale sul Torrente Sassoso' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'accertamento contestazione violazioni verbale norma violata rd 368 rd 523', // allow-italian: fixture data, shown as written
@@ -143,7 +143,7 @@ const REGIONAL_LAW_7: KnowledgeDoc = {
       quote: 'il procedimento completo per le sanzioni amministrative previste dalla L.R. Valdesempio 20 aprile 1985, n. 3', // allow-italian: fixture data, shown as written
       summary: "L'intero procedimento per la sanzione è del Consorzio, secondo la L.R. 3/1985. I proventi vanno alla gestione e alla manutenzione delle opere vigilate: la Ragioneria li registra a quel titolo.", // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-polizia', at: 's7', why: 'La direzione firma la notifica con la sanzione' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-polizia', at: 's7', why: 'La direzione firma la notifica con la sanzione' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'VP-2395', why: 'Sanzione di un verbale notificato' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'sanzioni amministrative pecuniarie procedimento proventi polizia idraulica', // allow-italian: fixture data, shown as written
@@ -152,7 +152,7 @@ const REGIONAL_LAW_7: KnowledgeDoc = {
       id: 'art-21-c1', short: 'Art. 21 c. 1', heading: 'Art. 21, comma 1 · Uso dei tributi', // allow-italian: fixture data, shown as written
       quote: 'il Consorzio di Bonifica può spendere i tributi dei proprietari soltanto per gestire le opere di bonifica e per la loro manutenzione ordinaria', // allow-italian: fixture data, shown as written
       summary: "I contributi dei consorziati pagano solo la gestione e la manutenzione ordinaria. La manutenzione straordinaria (art. 7, comma 1) si fa su concessione dello Stato o della Regione e con risorse pubbliche: un noleggio di mezzi per i canali è ordinaria, una convenzione per un vallone no.", // allow-italian: fixture data, shown as written
-      checks: [{ label: 'Chi paga: tributi, solo per la manutenzione ordinaria', flow: 'nocera-contratti', step: 's3' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'Chi paga: tributi, solo per la manutenzione ordinaria', flow: 'pontesempio-contratti', step: 's3' }], // allow-italian: fixture data, shown as written
       citedBy: [
         { kind: 'contract', id: 'ct-noleggio-escavatori', at: 'art-1', why: 'Il noleggio è per la manutenzione ordinaria dei canali' }, // allow-italian: fixture data, shown as written
         { kind: 'contract', id: 'ct-convenzione-difesa-suolo', at: 'art-4', why: 'La convenzione non usa i tributi dei consorziati' }, // allow-italian: fixture data, shown as written
@@ -187,15 +187,15 @@ const ROYAL_DECREE_368: KnowledgeDoc = {
       id: 'polizia-bonifica', short: 'Polizia delle opere', heading: 'Polizia idraulica sulle opere di bonifica · come la richiama il Rapporto', // allow-italian: fixture data, shown as written
       quote: 'le violazioni sulle opere di bonifica si accertano e si contestano secondo il R.D. n. 368/1904', // allow-italian: fixture data, shown as written
       summary: 'Sulle opere di bonifica le violazioni sono quelle del R.D. 368/1904. Le accerta e le contesta il Consorzio.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's2', why: 'Il tratto localizzato dice se è un canale di bonifica' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's2', why: 'Il tratto localizzato dice se è un canale di bonifica' }], // allow-italian: fixture data, shown as written
       keywords: 'polizia opere di bonifica violazioni accertamento', // allow-italian: fixture data, shown as written
     },
     {
       id: 'art-133', short: 'Art. 133', heading: 'Art. 133 · Lavori e atti vietati', // allow-italian: fixture data, shown as written
       summary: 'Elenca i lavori e gli atti vietati sulle opere di bonifica e sulle loro pertinenze. Un deposito di rifiuti in alveo o un manufatto sulla sponda si contestano qui.', // allow-italian: fixture data, shown as written
-      checks: [{ label: 'Articolo violato indicato nel verbale', flow: 'nocera-polizia', step: 's6' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'Articolo violato indicato nel verbale', flow: 'pontesempio-polizia', step: 's6' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-polizia', at: 's6', why: 'Il Legale verifica che la norma indicata sia quella violata' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-polizia', at: 's6', why: 'Il Legale verifica che la norma indicata sia quella violata' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'VP-2395', why: 'Verbale sul Torrente Sassoso' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'lavori atti vietati opere di bonifica pertinenze rifiuti alveo sponda manufatto', // allow-italian: fixture data, shown as written
@@ -203,9 +203,9 @@ const ROYAL_DECREE_368: KnowledgeDoc = {
     {
       id: 'art-134', short: 'Art. 134', heading: 'Art. 134 · Lavori e atti soggetti a permesso', // allow-italian: fixture data, shown as written
       summary: 'Elenca i lavori e gli atti che si possono eseguire solo con il permesso del Consorzio, come gli attraversamenti e gli scarichi nei canali: è la base della concessione.', // allow-italian: fixture data, shown as written
-      checks: [{ label: 'Permesso richiesto per attraversamento o scarico', flow: 'nocera-concessioni', step: 's6' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'Permesso richiesto per attraversamento o scarico', flow: 'pontesempio-concessioni', step: 's6' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-concessioni', at: 's6', why: 'Il sopralluogo e il parere decidono se il permesso si può dare' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-concessioni', at: 's6', why: 'Il sopralluogo e il parere decidono se il permesso si può dare' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'CO-2386', why: 'Ponticello sul Canale Ginepro' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'permesso concessione attraversamento scarico canale lavori soggetti a permesso', // allow-italian: fixture data, shown as written
@@ -240,9 +240,9 @@ const ROYAL_DECREE_523: KnowledgeDoc = {
     {
       id: 'art-93', short: 'Art. 93', heading: 'Art. 93 · Opere nell\'alveo e sulle sponde', // allow-italian: fixture data, shown as written
       summary: "Le opere nell'alveo, sulle sponde e sulle difese dei corsi d'acqua si fanno solo con l'autorizzazione dell'autorità idraulica. Un tratto di canale che è anche reticolo regionale segue questo articolo oltre al R.D. 368/1904.", // allow-italian: fixture data, shown as written
-      checks: [{ label: 'Il tratto è nel reticolo regionale: serve anche questa autorizzazione', flow: 'nocera-concessioni', step: 's6' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'Il tratto è nel reticolo regionale: serve anche questa autorizzazione', flow: 'pontesempio-concessioni', step: 's6' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-concessioni', at: 's6', why: 'Il parere considera anche le opere in alveo' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-concessioni', at: 's6', why: 'Il parere considera anche le opere in alveo' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'CO-2386', why: 'Ponticello sul Canale Ginepro, tratto del reticolo regionale' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'opere in alveo sponde difese autorizzazione concessione corsi d acqua', // allow-italian: fixture data, shown as written
@@ -250,7 +250,7 @@ const ROYAL_DECREE_523: KnowledgeDoc = {
     {
       id: 'art-96', short: 'Art. 96', heading: 'Art. 96 · Lavori e atti vietati', // allow-italian: fixture data, shown as written
       summary: "Elenca i lavori e gli atti vietati sulle acque pubbliche, sugli alvei, sulle sponde e sulle difese, comprese le distanze da rispettare per costruzioni, scavi e piantagioni.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's6', why: 'Il Legale verifica la norma quando il tratto è nel reticolo regionale' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's6', why: 'Il Legale verifica la norma quando il tratto è nel reticolo regionale' }], // allow-italian: fixture data, shown as written
       keywords: 'lavori vietati distanze sponde alvei scavi costruzioni fascia di rispetto', // allow-italian: fixture data, shown as written
     },
   ],
@@ -277,9 +277,9 @@ const REGIONAL_LAW_13: KnowledgeDoc = {
       id: 'sanzioni', short: 'Sanzioni', heading: 'Sanzioni amministrative e pecuniarie', // allow-italian: fixture data, shown as written
       quote: 'Disposizioni sulle sanzioni amministrative pecuniarie di competenza regionale o di enti delegati', // allow-italian: fixture data, shown as written
       summary: 'È la legge delle sanzioni che il Consorzio applica come Autorità di Polizia Idraulica. La sanzione di un verbale si calcola qui, non nel R.D. violato.', // allow-italian: fixture data, shown as written
-      checks: [{ label: 'Sanzione indicata secondo la L.R. 3/1985', flow: 'nocera-polizia', step: 's6' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'Sanzione indicata secondo la L.R. 3/1985', flow: 'pontesempio-polizia', step: 's6' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-polizia', at: 's6', why: 'Il Legale verifica norma e sanzione' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-polizia', at: 's6', why: 'Il Legale verifica norma e sanzione' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'VP-2395', why: 'Sanzione del verbale sul Torrente Sassoso' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'sanzioni amministrative pecuniarie verbale polizia idraulica importo', // allow-italian: fixture data, shown as written
@@ -288,7 +288,7 @@ const REGIONAL_LAW_13: KnowledgeDoc = {
       id: 'proventi', short: 'Proventi', heading: 'Destinazione dei proventi', // allow-italian: fixture data, shown as written
       quote: 'quanto incassato con le sanzioni va alla gestione e alla manutenzione delle opere vigilate', // allow-italian: fixture data, shown as written
       summary: 'Il denaro delle sanzioni non è un ricavo qualunque: serve alla gestione e alla manutenzione delle opere vigilate, e la Ragioneria lo registra con quel vincolo.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's8', why: 'Dopo la notifica la Ragioneria registra il provento con il vincolo' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's8', why: 'Dopo la notifica la Ragioneria registra il provento con il vincolo' }], // allow-italian: fixture data, shown as written
       keywords: 'proventi sanzioni destinazione ragioneria manutenzione opere vigilate', // allow-italian: fixture data, shown as written
     },
   ],
@@ -315,7 +315,7 @@ const POLICE_REGULATION: KnowledgeDoc = {
       id: 'oggetto', short: 'Oggetto', heading: 'Oggetto · le norme di polizia idraulica sulle opere di bonifica', // allow-italian: fixture data, shown as written
       quote: 'raccolte nel “Regolamento per la gestione e la conservazione delle opere di bonifica” (Delibera Consiglio dei Delegati 10.04.2022, n. 5)', // allow-italian: fixture data, shown as written
       summary: 'Il Regolamento contiene le norme di polizia idraulica che il Consorzio applica sulle opere di bonifica e di irrigazione, in aggiunta al R.D. 368/1904.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's3', why: 'Il verbale protocollato cita il Regolamento oltre al R.D.' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's3', why: 'Il verbale protocollato cita il Regolamento oltre al R.D.' }], // allow-italian: fixture data, shown as written
       keywords: 'regolamento gestione conservazione opere di bonifica delibera consiglio dei delegati', // allow-italian: fixture data, shown as written
     },
     {
@@ -323,7 +323,7 @@ const POLICE_REGULATION: KnowledgeDoc = {
       quote: 'La Polizia Idraulica è affidata a personale scelto dal Consorzio, come l’ufficiale idraulico e il sorvegliante', // allow-italian: fixture data, shown as written
       summary: "Il verbale lo accerta l'ufficiale idraulico o il sorvegliante. Nessun agente accerta o contesta: prepara la notifica e le persone la verificano.", // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-polizia', at: 's5', why: "L'ufficiale idraulico verifica il verbale" }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-polizia', at: 's5', why: "L'ufficiale idraulico verifica il verbale" }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'VP-2395', why: 'Verbale accertato dall\'ufficiale idraulico' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'ufficiale idraulico sorvegliante personale servizio polizia idraulica', // allow-italian: fixture data, shown as written
@@ -338,7 +338,7 @@ const POLICE_REGULATION: KnowledgeDoc = {
       id: 'iter', short: 'Dopo l\'accertamento', heading: "Dopo l'accertamento · segnalazione agli enti", // allow-italian: fixture data, shown as written
       quote: 'dopo il verbale si informano gli enti competenti, Comune, Provincia o Regione, e se serve l’Autorità Giudiziaria', // allow-italian: fixture data, shown as written
       summary: "Dopo il verbale il Consorzio segnala la violazione al Comune, alla Provincia o alla Regione e, se serve, all'Autorità Giudiziaria, anche per il ripristino dello stato dei luoghi.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's8', why: 'Con la notifica parte la segnalazione agli enti' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's8', why: 'Con la notifica parte la segnalazione agli enti' }], // allow-italian: fixture data, shown as written
       keywords: 'segnalazione enti comuni province regione autorità giudiziaria ripristino stato dei luoghi', // allow-italian: fixture data, shown as written
     },
   ],
@@ -365,9 +365,9 @@ const CLASSIFICATION_PLAN: KnowledgeDoc = {
       id: 'irrigazione', short: 'Irrigazione', heading: 'Irrigazione collettiva', // allow-italian: fixture data, shown as written
       quote: 'secondo il Piano di Classifica 1998, approvato con delibera di G.R. Valdesempio n° 0001/EX del 12/05/1999', // allow-italian: fixture data, shown as written
       summary: "Il Piano classifica l'area dell'irrigazione collettiva: 14.300 ettari, il 5% del territorio. Un'utenza è del servizio irriguo solo se è in uno dei sette bacini.", // allow-italian: fixture data, shown as written
-      checks: [{ label: 'La particella è in uno dei sette bacini di irrigazione collettiva', flow: 'nocera-irrigazione', step: 's2' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'La particella è in uno dei sette bacini di irrigazione collettiva', flow: 'pontesempio-irrigazione', step: 's2' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-irrigazione', at: 's2', why: "L'agente verifica che bacino e particella solata nel Piano" }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-irrigazione', at: 's2', why: "L'agente verifica che bacino e particella solata nel Piano" }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'IR-2414', why: 'Turno irriguo per finocchio a San Fittizio' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'piano di classifica irrigazione collettiva bacini 14.300 ettari', // allow-italian: fixture data, shown as written
@@ -376,10 +376,10 @@ const CLASSIFICATION_PLAN: KnowledgeDoc = {
       id: 'riparto', short: 'Classifica e riparto', heading: 'Classifica degli immobili e riparto del contributo', // allow-italian: fixture data, shown as written
       quote: 'i costi ripartiti tra i terreni serviti sono soprattutto quelli degli impianti irrigui, più una quota delle spese generali', // allow-italian: fixture data, shown as written
       summary: "Il contributo si ripartisce tra i proprietari in base alla classifica dei loro immobili. È la base degli avvisi di contributo: chi fa ricorso contesta la classifica o il riparto, e l'avviso si controlla sul Piano.", // allow-italian: fixture data, shown as written
-      checks: [{ label: "Classifica e riparto dell'avviso uguali a quelli del Piano", flow: 'nocera-pec', step: 's3' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: "Classifica e riparto dell'avviso uguali a quelli del Piano", flow: 'pontesempio-pec', step: 's3' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-pec', at: 's3', why: "Si trova l'avviso contestato nel catasto consortile" }, // allow-italian: fixture data, shown as written
-        { kind: 'flow', id: 'nocera-contributi', at: 's4', why: 'Il conteggio dello sgravio parte dalla classifica' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-pec', at: 's3', why: "Si trova l'avviso contestato nel catasto consortile" }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-contributi', at: 's4', why: 'Il conteggio dello sgravio parte dalla classifica' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'PEC-2418', why: 'Ricorso di un\'azienda agricola contro l\'avviso di contributo' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'RC-2416', why: 'Sgravio per un terreno venduto nel 2025' }, // allow-italian: fixture data, shown as written
       ],
@@ -408,9 +408,9 @@ const TAX_PROCESS: KnowledgeDoc = {
     {
       id: 'art-23', short: 'Art. 23', heading: 'Art. 23 · Costituzione in giudizio del resistente', // allow-italian: fixture data, shown as written
       summary: 'Il Consorzio, che è il resistente, si costituisce entro 60 giorni dalla notifica del ricorso depositando le controdeduzioni con prove ed eccezioni. Dopo la scadenza non si recupera: è il termine più stretto di un ricorso sul contributo.', // allow-italian: fixture data, shown as written
-      checks: [{ label: 'Termine di 60 giorni calcolato dalla consegna della PEC', flow: 'nocera-pec', step: 's4' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'Termine di 60 giorni calcolato dalla consegna della PEC', flow: 'pontesempio-pec', step: 's4' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-pec', at: 's4', why: 'Il passo calcola i 60 giorni per costituirsi in giudizio' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-pec', at: 's4', why: 'Il passo calcola i 60 giorni per costituirsi in giudizio' }, // allow-italian: fixture data, shown as written
         { kind: 'contract', id: 'ct-albo-legali', at: 'art-5', why: "L'Avvocato si costituisce nel termine di 60 giorni" }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'PEC-2418', why: 'Ricorso di un\'azienda agricola, termine di costituzione' }, // allow-italian: fixture data, shown as written
       ],
@@ -445,9 +445,9 @@ const TRANSPARENCY: KnowledgeDoc = {
     {
       id: 'art-5-c6', short: 'Art. 5 c. 6', heading: 'Art. 5, comma 6 · Termine di trenta giorni', // allow-italian: fixture data, shown as written
       summary: "Una richiesta di accesso civico si chiude con un provvedimento espresso e motivato entro 30 giorni dalla presentazione, anche quando l'accesso si nega.", // allow-italian: fixture data, shown as written
-      checks: [{ label: 'Termine di 30 giorni calcolato dalla consegna della PEC', flow: 'nocera-pec', step: 's4' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'Termine di 30 giorni calcolato dalla consegna della PEC', flow: 'pontesempio-pec', step: 's4' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-pec', at: 's4', why: 'Il passo calcola i 30 giorni per un accesso agli atti' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-pec', at: 's4', why: 'Il passo calcola i 30 giorni per un accesso agli atti' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'PEC-2419', why: 'Accesso civico sulle concessioni di due canali' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'accesso civico trenta giorni provvedimento espresso motivato accesso agli atti', // allow-italian: fixture data, shown as written
@@ -484,9 +484,9 @@ const YEARBOOK: KnowledgeDoc = {
       id: 'comprensorio-rete', short: 'Comprensorio e rete', heading: 'Comprensorio e rete idraulica', // allow-italian: fixture data, shown as written
       quote: 'La rete idraulica del comprensorio misura circa 520 km: 460 km di canali di bonifica, 40 km a uso promiscuo e 20 km solo irrigui', // allow-italian: fixture data, shown as written
       summary: 'Circa 520 km di rete: 460 di canali di bonifica, 40 promiscui, 20 irrigui; 430 km nel comprensorio di attuale operatività, che misura 37.260 ettari. Le aste principali sono il Fiume Rioprova, il Torrente Mirtilla, il Torrente Ontano e l\'Alveo Comune di Valle.', // allow-italian: fixture data, shown as written
-      checks: [{ label: 'Il canale della segnalazione è in elenco', flow: 'nocera-segnalazioni', step: 's3' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'Il canale della segnalazione è in elenco', flow: 'pontesempio-segnalazioni', step: 's3' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-segnalazioni', at: 's3', why: 'Il canale si localizza sulla rete del Consorzio' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-segnalazioni', at: 's3', why: 'Il canale si localizza sulla rete del Consorzio' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'SG-2420', why: 'Griglia ostruita sul Canale Airone' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'rete idraulica km canali di bonifica promiscui irrigui comprensorio 37.260 ettari aste principali', // allow-italian: fixture data, shown as written
@@ -502,9 +502,9 @@ const YEARBOOK: KnowledgeDoc = {
       id: 'irrigazione', short: 'Irrigazione', heading: 'Il servizio irriguo · i sette bacini', // allow-italian: fixture data, shown as written
       quote: 'L’irrigazione collettiva serve 7 bacini, con 1.236,00 ettari irrigati su 8.420,00 ettari irrigabili', // allow-italian: fixture data, shown as written
       summary: 'Sette bacini di irrigazione collettiva: 1.236 ettari irrigati su 8.420 irrigabili. Una richiesta di turno è valida se la particella è in uno di questi bacini.', // allow-italian: fixture data, shown as written
-      checks: [{ label: 'Bacino e particella della richiesta', flow: 'nocera-irrigazione', step: 's2' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'Bacino e particella della richiesta', flow: 'pontesempio-irrigazione', step: 's2' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-irrigazione', at: 's2', why: 'Si verifica bacino e particella' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-irrigazione', at: 's2', why: 'Si verifica bacino e particella' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'IR-2414', why: 'Turno irriguo per finocchio a San Fittizio' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'irrigazione bacini 1.236 ettari irrigati 8.420 irrigabili turno irriguo', // allow-italian: fixture data, shown as written
@@ -513,9 +513,9 @@ const YEARBOOK: KnowledgeDoc = {
       id: 'pozzi', short: 'Pozzi e vasche', heading: 'Pozzi e vasche di accumulo', // allow-italian: fixture data, shown as written
       quote: 'Alimentano l’irrigazione 32 pozzi profondi (1.415 litri/secondo in tutto) e 4 vasche di accumulo', // allow-italian: fixture data, shown as written
       summary: "32 pozzi con 1.415 l/s e 4 vasche di accumulo. Prima di promettere un turno si guarda quanti pozzi e quanta acqua in vasca ci sono; sono anche i punti di prelievo del contratto dell'energia.", // allow-italian: fixture data, shown as written
-      checks: [{ label: 'Livello delle vasche e pozzi disponibili prima di proporre il turno', flow: 'nocera-irrigazione', step: 's3' }], // allow-italian: fixture data, shown as written
+      checks: [{ label: 'Livello delle vasche e pozzi disponibili prima di proporre il turno', flow: 'pontesempio-irrigazione', step: 's3' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-irrigazione', at: 's3', why: 'Prima del turno si guardano i pozzi e le vasche' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-irrigazione', at: 's3', why: 'Prima del turno si guardano i pozzi e le vasche' }, // allow-italian: fixture data, shown as written
         { kind: 'contract', id: 'ct-energia-pozzi', at: 'art-1', why: 'I punti di prelievo sono i 32 pozzi' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'pozzi 32 vasche di accumulo 1.415 litri secondo falda profonda portata', // allow-italian: fixture data, shown as written
@@ -525,7 +525,7 @@ const YEARBOOK: KnowledgeDoc = {
       quote: 'i gruppi di consegna automatizzati con tessere prepagate', // allow-italian: fixture data, shown as written
       summary: 'Il bacino di Paludi ha gruppi di consegna automatizzati e un telecontrollo sviluppato dal Consorzio. Un turno in questo bacino si programma sul telecontrollo, in un canale a scorrimento si assegna a mano al personale di zona.', // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-irrigazione', at: 's4', why: 'Il giorno e l\'ora dipendono dal tipo di distribuzione del bacino' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-irrigazione', at: 's4', why: 'Il giorno e l\'ora dipendono dal tipo di distribuzione del bacino' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'IR-2414', why: 'Turno comunicato al richiedente' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'paludi gruppi di consegna automatizzati card prepagate telecontrollo scorrimento', // allow-italian: fixture data, shown as written
@@ -541,7 +541,7 @@ const YEARBOOK: KnowledgeDoc = {
       id: 'polizia-idraulica', short: 'Polizia idraulica', heading: 'Polizia idraulica · compiti del Consorzio', // allow-italian: fixture data, shown as written
       quote: 'Come Autorità di Polizia Idraulica il Consorzio di Bonifica di Pontesempio vigila, accerta e contesta le violazioni', // allow-italian: fixture data, shown as written
       summary: 'Il Consorzio vigila e contesta le violazioni sulle opere di bonifica e di irrigazione e sui corsi d\'acqua del reticolo regionale che gestisce.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's1', why: 'Il verbale è un atto di polizia idraulica del Consorzio' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's1', why: 'Il verbale è un atto di polizia idraulica del Consorzio' }], // allow-italian: fixture data, shown as written
       keywords: 'polizia idraulica vigilanza accertamento contestazione compiti', // allow-italian: fixture data, shown as written
     },
     {
@@ -576,8 +576,8 @@ const SEND_NEWS: KnowledgeDoc = {
       quote: 'Dal 2026 il Consorzio di Bonifica di Pontesempio spedisce gli avvisi di notifica (AVN) con la piattaforma nazionale SEND', // allow-italian: fixture data, shown as written
       summary: "Dal 2026 gli avvisi con valore di notifica si spediscono da SEND. L'ente deposita l'atto sulla piattaforma, che sceglie il canale; la ricevuta di avvenuta consegna arriva da lì.", // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'nocera-contributi', at: 's7', why: 'Lo sgravio, il rimborso o il diniego si notificano via SEND' }, // allow-italian: fixture data, shown as written
-        { kind: 'flow', id: 'nocera-polizia', at: 's8', why: 'La notifica del verbale parte da SEND' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-contributi', at: 's7', why: 'Lo sgravio, il rimborso o il diniego si notificano via SEND' }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-polizia', at: 's8', why: 'La notifica del verbale parte da SEND' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'RC-2404', why: 'Rimborso notificato con SEND, contributo pagato due volte' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'send notifiche digitali pagopa avviso di notifica avn valore legale', // allow-italian: fixture data, shown as written
@@ -586,7 +586,7 @@ const SEND_NEWS: KnowledgeDoc = {
       id: 'ruolo', short: 'Ruolo di contribuenza', heading: 'Il ruolo di contribuenza', // allow-italian: fixture data, shown as written
       quote: 'l’elenco dei proprietari di immobili del comprensorio, ognuno con l’importo calcolato su superficie e destinazione', // allow-italian: fixture data, shown as written
       summary: "Ogni anno si approva il ruolo: chi deve il contributo e quanto, secondo superficie e destinazione. Un'istanza di sgravio parte da qui, dall'immobile e dall'avviso che lo riguarda.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-contributi', at: 's2', why: 'Si trovano contribuente, immobili e avvisi' }, { kind: 'card', id: 'RC-2416', why: 'Sgravio per un terreno venduto nel 2025' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-contributi', at: 's2', why: 'Si trovano contribuente, immobili e avvisi' }, { kind: 'card', id: 'RC-2416', why: 'Sgravio per un terreno venduto nel 2025' }], // allow-italian: fixture data, shown as written
       keywords: 'ruolo contribuenza proprietari immobili superficie destinazione importo dovuto', // allow-italian: fixture data, shown as written
     },
     {
@@ -633,7 +633,7 @@ const LAWYERS_ROLL: KnowledgeDoc = {
       summary: "Gli incarichi legali (difesa in giudizio e attività stragiudiziale) si affidano a professionisti iscritti all'albo. Per un ricorso sul contributo l'avvocato interno propone il nome dall'albo e la direzione approva l'incarico.", // allow-italian: fixture data, shown as written
       citedBy: [
         { kind: 'contract', id: 'ct-albo-legali', at: 'art-1', why: "L'Avvocato è iscritto all'albo" }, // allow-italian: fixture data, shown as written
-        { kind: 'flow', id: 'nocera-pec', at: 's7', why: "La direzione approva l'incarico al legale" }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'pontesempio-pec', at: 's7', why: "La direzione approva l'incarico al legale" }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'CT-2404', why: "Incarico a un legale dell'albo, scelto dall'elenco" }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'albo legali avvocati incarichi assistenza patrocinio legale stragiudiziale deputazione amministrativa', // allow-italian: fixture data, shown as written
@@ -682,7 +682,7 @@ const ENGINEERING_FRAMEWORK: KnowledgeDoc = {
       id: 'termini', short: 'Termini di gara', heading: 'Termini di gara modificati', // allow-italian: fixture data, shown as written
       quote: 'il Responsabile della centrale di committenza ha spostato i termini di gara con un atto del 25.09.2026', // allow-italian: fixture data, shown as written
       summary: "I chiarimenti si chiedevano fino al 05.10.2026 e le offerte fino al 12.10.2026, ore 12:00. L'esito della gara non è sul sito del Consorzio: aggiudicatari, importi e date di firma dei due contratti sono esempi.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-contratti', at: 's1', why: 'Il bando e il disciplinare sono il primo documento che l\'agente legge' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-contratti', at: 's1', why: 'Il bando e il disciplinare sono il primo documento che l\'agente legge' }], // allow-italian: fixture data, shown as written
       keywords: 'termini di gara proroga chiarimenti scadenza bando cuc lago di prova commissione giudicatrice', // allow-italian: fixture data, shown as written
     },
   ],
@@ -704,7 +704,7 @@ const PROC_PEC: KnowledgeDoc = {
   facts: [],
   procedure: {
     writtenBy: 'ag-pec', writtenAt: '2026-10-05', state: 'approved', approver: 'cn-protocollo', approvedAt: '2026-10-12', area: 'protocollo',
-    flows: ['nocera-pec'], programs: ['PEC il gestore', 'CatastoPro', 'ContaPro'], // allow-italian: fixture data, shown as written
+    flows: ['pontesempio-pec'], programs: ['PEC il gestore', 'CatastoPro', 'ContaPro'], // allow-italian: fixture data, shown as written
     time: 'circa 4 minuti a PEC', // allow-italian: fixture data, shown as written
     basedOn: 'le PEC protocollate nelle prime due settimane di ottobre', // allow-italian: fixture data, shown as written
     mistakes: 'Contare i 60 giorni da una data diversa dalla consegna della PEC; protocollare senza la ricevuta di consegna; assegnare un ricorso al team sbagliato; trattare come nuova una PEC già protocollata.', // allow-italian: fixture data, shown as written
@@ -713,47 +713,47 @@ const PROC_PEC: KnowledgeDoc = {
     {
       id: 's1', short: 'Passo 1', heading: 'Passo 1 · Leggere la PEC e gli allegati', // allow-italian: fixture data, shown as written
       summary: "Dalla casella protocollo l'agente legge mittente, oggetto, firme e ricevuta di consegna, e il testo degli allegati. Se un allegato non si apre o la firma non è valida, lo segna e non lo interpreta.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's1', why: 'Il passo del flusso che lo applica' }, { kind: 'card', id: 'PEC-2421', why: 'Comunicazione della Regione sulla L.R. 1/2020' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-pec', at: 's1', why: 'Il passo del flusso che lo applica' }, { kind: 'card', id: 'PEC-2421', why: 'Comunicazione della Regione sulla L.R. 1/2020' }], // allow-italian: fixture data, shown as written
       keywords: 'leggere pec allegati mittente firme ricevuta di consegna', // allow-italian: fixture data, shown as written
     },
     {
       id: 's2', short: 'Passo 2', heading: 'Passo 2 · Riconoscere il tipo e proporre il team', // allow-italian: fixture data, shown as written
       summary: "L'agente riconosce il tipo (ricorso, accesso agli atti, istanza di sgravio, comunicazione della Regione, fattura) e propone il team e la voce del titolario, con la sicurezza che ha. Sotto soglia lo dice e aspetta il Protocollo.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's2', why: 'Tipo, team e voce del titolario' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-pec', at: 's2', why: 'Tipo, team e voce del titolario' }], // allow-italian: fixture data, shown as written
       keywords: 'tipo di pec team titolario smistamento', // allow-italian: fixture data, shown as written
     },
     {
       id: 's3', short: 'Passo 3', heading: "Passo 3 · Trovare il contribuente e l'avviso", // allow-italian: fixture data, shown as written
       summary: "Per un ricorso o un'istanza il contribuente e l'avviso contestato si cercano nel catasto consortile (CatastoPro). La classifica dell'avviso si confronta con il Piano di Classifica.", // allow-italian: fixture data, shown as written
       rests: ['piano-classifica-1998/riparto'],
-      citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's3', why: 'Ricerca in CatastoPro' }, { kind: 'card', id: 'PEC-2418', why: "Ricorso di un'azienda agricola" }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-pec', at: 's3', why: 'Ricerca in CatastoPro' }, { kind: 'card', id: 'PEC-2418', why: "Ricorso di un'azienda agricola" }], // allow-italian: fixture data, shown as written
       keywords: 'contribuente avviso visurepro catasto consortile classifica', // allow-italian: fixture data, shown as written
     },
     {
       id: 's4', short: 'Passo 4', heading: 'Passo 4 · Calcolare le scadenze', // allow-italian: fixture data, shown as written
       summary: "Il termine corre dalla consegna della PEC: 60 giorni per costituirsi in giudizio, 30 per rispondere a un accesso agli atti. Se l'ultimo giorno è un sabato, una domenica o un festivo, il termine passa al primo giorno lavorativo.", // allow-italian: fixture data, shown as written
       rests: ['dlgs-546-1992/art-23', 'dlgs-33-2013/art-5-c6'],
-      citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's4', why: 'Il passo che calcola le scadenze' }, { kind: 'card', id: 'PEC-2419', why: 'Accesso civico: 30 giorni' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-pec', at: 's4', why: 'Il passo che calcola le scadenze' }, { kind: 'card', id: 'PEC-2419', why: 'Accesso civico: 30 giorni' }], // allow-italian: fixture data, shown as written
       keywords: 'scadenze sessanta trenta giorni consegna pec costituzione accesso', // allow-italian: fixture data, shown as written
     },
     {
       id: 's5', short: 'Passo 5', heading: 'Passo 5 · La verifica del Protocollo', // allow-italian: fixture data, shown as written
       summary: 'Il responsabile del protocollo conferma tipo, team e scadenza. Niente passa al team senza la sua conferma.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's5', why: 'Verifica del Protocollo' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-pec', at: 's5', why: 'Verifica del Protocollo' }], // allow-italian: fixture data, shown as written
       keywords: 'verifica protocollo conferma responsabile', // allow-italian: fixture data, shown as written
     },
     {
       id: 's6', short: 'Passo 6', heading: "Passo 6 · Ricorsi e atti giudiziari: l'avvocato interno", // allow-italian: fixture data, shown as written
       summary: "Un ricorso o un atto giudiziario lo verifica l'avvocato interno: parti, corte, termini. Solo dopo la sua verifica il ricorso va alla direzione.", // allow-italian: fixture data, shown as written
       rests: ['dlgs-546-1992/art-23'],
-      citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's6', why: "Verifica dell'avvocato interno" }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-pec', at: 's6', why: "Verifica dell'avvocato interno" }], // allow-italian: fixture data, shown as written
       keywords: 'avvocato interno ricorso atti giudiziari parti corte termini', // allow-italian: fixture data, shown as written
     },
     {
       id: 's7', short: 'Passo 7', heading: 'Passo 7 · Approvazione e protocollo in ContaPro', // allow-italian: fixture data, shown as written
       summary: "La direzione approva l'incarico al legale o la risposta; poi l'atto si protocolla in ContaPro, si apre il fascicolo e lo si assegna al team.", // allow-italian: fixture data, shown as written
       rests: ['albo-legali-2026/albo', 'contract:ct-albo-legali/art-1'],
-      citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's7', why: 'Approvazione della direzione' }, { kind: 'flow', id: 'nocera-pec', at: 's8', why: 'Protocollo in ContaPro' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-pec', at: 's7', why: 'Approvazione della direzione' }, { kind: 'flow', id: 'pontesempio-pec', at: 's8', why: 'Protocollo in ContaPro' }], // allow-italian: fixture data, shown as written
       keywords: 'approvazione direzione protocollo contapro fascicolo incarico al legale', // allow-italian: fixture data, shown as written
     },
   ],
@@ -773,7 +773,7 @@ const PROC_CROSSING: KnowledgeDoc = {
   facts: [],
   procedure: {
     writtenBy: 'ag-concessioni', writtenAt: '2026-11-04', state: 'draft', approver: 'cn-dg', area: 'tecnica',
-    flows: ['nocera-concessioni'], programs: ['CatastoPro', 'MappePro', 'DisegnoPro', 'PEC il gestore', 'ContaPro'], // allow-italian: fixture data, shown as written
+    flows: ['pontesempio-concessioni'], programs: ['CatastoPro', 'MappePro', 'DisegnoPro', 'PEC il gestore', 'ContaPro'], // allow-italian: fixture data, shown as written
     time: "entro 30 giorni dall'istanza (esempio)", // allow-italian: fixture data, shown as written
     basedOn: "le richieste di attraversamento e di scarico dell'anno", // allow-italian: fixture data, shown as written
     mistakes: "Rispondere senza il parere del Tecnico; dimenticare che un tratto nel reticolo regionale segue anche il R.D. 523/1904; non collegare la concessione alla particella, così la prossima richiesta sullo stesso canale non la trova.", // allow-italian: fixture data, shown as written
@@ -782,51 +782,51 @@ const PROC_CROSSING: KnowledgeDoc = {
     {
       id: 's1', short: 'Passo 1', heading: 'Passo 1 · Leggere la richiesta', // allow-italian: fixture data, shown as written
       summary: "L'agente legge chi chiede, per che opera (attraversamento o scarico), su quale canale e particella, e che allegati ci sono. Quello che manca lo segna da chiedere.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-concessioni', at: 's1', why: 'Il passo del flusso che lo applica' }, { kind: 'card', id: 'CO-2386', why: 'Richiesta di un ponticello sul Canale Ginepro' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-concessioni', at: 's1', why: 'Il passo del flusso che lo applica' }, { kind: 'card', id: 'CO-2386', why: 'Richiesta di un ponticello sul Canale Ginepro' }], // allow-italian: fixture data, shown as written
       keywords: 'richiesta concessione attraversamento scarico canale particella', // allow-italian: fixture data, shown as written
     },
     {
       id: 's2', short: 'Passo 2', heading: 'Passo 2 · Proprietà e particella in CatastoPro', // allow-italian: fixture data, shown as written
       summary: 'La particella e il proprietario si verificano nel catasto consortile. Chi non è il proprietario deve portare il titolo.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-concessioni', at: 's2', why: 'Verifica in CatastoPro' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-concessioni', at: 's2', why: 'Verifica in CatastoPro' }], // allow-italian: fixture data, shown as written
       keywords: 'proprietà particella visurepro catasto consortile titolo', // allow-italian: fixture data, shown as written
     },
     {
       id: 's3', short: 'Passo 3', heading: 'Passo 3 · Il tracciato sulla mappa', // allow-italian: fixture data, shown as written
       summary: "Il tracciato si porta sul programma delle mappe: canale, tratto, distanze dalle sponde. Se il tratto è anche nel reticolo regionale lo segna, perché cambia la norma.", // allow-italian: fixture data, shown as written
       rests: ['rd-368-1904/art-134', 'rd-523-1904/art-93'],
-      citedBy: [{ kind: 'flow', id: 'nocera-concessioni', at: 's3', why: 'Tracciato nel programma delle mappe' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-concessioni', at: 's3', why: 'Tracciato nel programma delle mappe' }], // allow-italian: fixture data, shown as written
       keywords: 'tracciato mappa canale tratto reticolo regionale', // allow-italian: fixture data, shown as written
     },
     {
       id: 's4', short: 'Passo 4', heading: 'Passo 4 · Le tavole e le integrazioni', // allow-italian: fixture data, shown as written
       summary: "L'agente legge le tavole DWG: sezione del canale, quote, tipo di attraversamento. Se mancano elaborati o dati catastali chiede l'integrazione e il termine si ferma finché non arriva.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-concessioni', at: 's4', why: 'Lettura delle tavole in DisegnoPro' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-concessioni', at: 's4', why: 'Lettura delle tavole in DisegnoPro' }], // allow-italian: fixture data, shown as written
       keywords: 'tavole dwg autocad elaborato grafico integrazione sezione quote', // allow-italian: fixture data, shown as written
     },
     {
       id: 's5', short: 'Passo 5', heading: 'Passo 5 · Disciplinare e canone', // allow-italian: fixture data, shown as written
       summary: "L'agente prepara il disciplinare con le prescrizioni e propone il canone, che il Tecnico ricontrolla.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-concessioni', at: 's5', why: 'Bozza di disciplinare e canone' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-concessioni', at: 's5', why: 'Bozza di disciplinare e canone' }], // allow-italian: fixture data, shown as written
       keywords: 'disciplinare canone prescrizioni concessione bozza', // allow-italian: fixture data, shown as written
     },
     {
       id: 's6', short: 'Passo 6', heading: 'Passo 6 · Sopralluogo e parere del Tecnico', // allow-italian: fixture data, shown as written
       summary: "Il Tecnico va sul posto e dà il parere: distanze dalle sponde, sezione idraulica, tipo di attraversamento. Senza parere non si risponde.", // allow-italian: fixture data, shown as written
       rests: ['rd-368-1904/art-134', 'rd-523-1904/art-93'],
-      citedBy: [{ kind: 'flow', id: 'nocera-concessioni', at: 's6', why: 'Sopralluogo e parere' }, { kind: 'card', id: 'CO-2386', why: 'Parere del Tecnico sul ponticello' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-concessioni', at: 's6', why: 'Sopralluogo e parere' }, { kind: 'card', id: 'CO-2386', why: 'Parere del Tecnico sul ponticello' }], // allow-italian: fixture data, shown as written
       keywords: 'sopralluogo parere tecnico distanze sponde sezione idraulica', // allow-italian: fixture data, shown as written
     },
     {
       id: 's7', short: 'Passo 7', heading: 'Passo 7 · La direzione firma', // allow-italian: fixture data, shown as written
       summary: 'La concessione la firma la direzione, con le prescrizioni del parere. Un agente non firma.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-concessioni', at: 's7', why: 'Firma della direzione' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-concessioni', at: 's7', why: 'Firma della direzione' }], // allow-italian: fixture data, shown as written
       keywords: 'firma direzione concessione prescrizioni parere', // allow-italian: fixture data, shown as written
     },
     {
       id: 's8', short: 'Passo 8', heading: 'Passo 8 · Invio e protocollo', // allow-italian: fixture data, shown as written
       summary: "La concessione parte via PEC e si protocolla in ContaPro, legata alla particella: la prossima richiesta sullo stesso canale la trova.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-concessioni', at: 's8', why: 'Invio via PEC e protocollo' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-concessioni', at: 's8', why: 'Invio via PEC e protocollo' }], // allow-italian: fixture data, shown as written
       keywords: 'invio pec protocollo contapro concessione particella', // allow-italian: fixture data, shown as written
     },
   ],
@@ -846,7 +846,7 @@ const PROC_REPORT: KnowledgeDoc = {
   facts: [],
   procedure: {
     writtenBy: 'ag-polizia', writtenAt: '2026-09-10', state: 'approved', approver: 'cn-polizia', approvedAt: '2026-09-18', area: 'polizia',
-    flows: ['nocera-polizia'], programs: ['MappePro', 'ContaPro', 'SEND'], // allow-italian: fixture data, shown as written
+    flows: ['pontesempio-polizia'], programs: ['MappePro', 'ContaPro', 'SEND'], // allow-italian: fixture data, shown as written
     time: 'subito dopo il sopralluogo (esempio)', // allow-italian: fixture data, shown as written
     basedOn: 'i verbali notificati dell\'estate', // allow-italian: fixture data, shown as written
     mistakes: 'Citare una sola norma quando il tratto è nel reticolo regionale; mandare il verbale alla Regione invece di contestarlo; dimenticare la segnalazione agli enti dopo la notifica.', // allow-italian: fixture data, shown as written
@@ -856,54 +856,54 @@ const PROC_REPORT: KnowledgeDoc = {
       id: 's1', short: 'Passo 1', heading: 'Passo 1 · Il verbale accertato sul posto', // allow-italian: fixture data, shown as written
       summary: "L'ufficiale idraulico o il sorvegliante accerta la violazione sul posto. L'agente legge il verbale e ne ricava chi, dove, che cosa e quando; un dato che manca lo segna.", // allow-italian: fixture data, shown as written
       rests: ['regolamento-polizia-idraulica/servizio', 'libro-anno-2025/polizia-idraulica'],
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's1', why: 'Lettura del verbale' }, { kind: 'card', id: 'VP-2395', why: 'Verbale sul Torrente Sassoso' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's1', why: 'Lettura del verbale' }, { kind: 'card', id: 'VP-2395', why: 'Verbale sul Torrente Sassoso' }], // allow-italian: fixture data, shown as written
       keywords: 'accertamento ufficiale idraulico sorvegliante verbale violazione', // allow-italian: fixture data, shown as written
     },
     {
       id: 's2', short: 'Passo 2', heading: 'Passo 2 · Localizzare il tratto', // allow-italian: fixture data, shown as written
       summary: 'Il tratto si localizza sul programma delle mappe: se è un canale di bonifica o un corso d\'acqua del reticolo regionale, e in quale comune.', // allow-italian: fixture data, shown as written
       rests: ['rd-368-1904/polizia-bonifica', 'rd-523-1904/polizia-reticolo'],
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's2', why: 'Localizzazione nel programma delle mappe' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's2', why: 'Localizzazione nel programma delle mappe' }], // allow-italian: fixture data, shown as written
       keywords: 'localizzare tratto mappe canale bonifica reticolo regionale comune', // allow-italian: fixture data, shown as written
     },
     {
       id: 's3', short: 'Passo 3', heading: 'Passo 3 · Indicare la norma violata', // allow-italian: fixture data, shown as written
       summary: "Si cita il R.D. 368/1904 per le opere di bonifica, il R.D. 523/1904 per il reticolo regionale, il Regolamento del Consorzio: tutte le norme che valgono sul tratto, non una sola.", // allow-italian: fixture data, shown as written
       rests: ['lr-9-2024/art-10-c2-b', 'rd-368-1904/art-133', 'rd-523-1904/art-96', 'regolamento-polizia-idraulica/oggetto'],
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's3', why: 'Protocollo del verbale in ContaPro' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's3', why: 'Protocollo del verbale in ContaPro' }], // allow-italian: fixture data, shown as written
       keywords: 'norma violata articolo rd 368 rd 523 regolamento', // allow-italian: fixture data, shown as written
     },
     {
       id: 's4', short: 'Passo 4', heading: 'Passo 4 · Notifica e scritti difensivi', // allow-italian: fixture data, shown as written
       summary: "L'agente prepara la notifica e segna i 30 giorni entro cui chi riceve il verbale può presentare scritti difensivi.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's4', why: 'Notifica e 30 giorni per gli scritti difensivi' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's4', why: 'Notifica e 30 giorni per gli scritti difensivi' }], // allow-italian: fixture data, shown as written
       keywords: 'notifica scritti difensivi trenta giorni verbale', // allow-italian: fixture data, shown as written
     },
     {
       id: 's5', short: 'Passo 5', heading: "Passo 5 · La verifica dell'ufficiale idraulico", // allow-italian: fixture data, shown as written
       summary: "L'ufficiale idraulico controlla che il verbale dica quello che ha accertato. Il Consorzio contesta da solo, senza aspettare la Regione.", // allow-italian: fixture data, shown as written
       rests: ['lr-9-2024/art-10-c2-b'],
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's5', why: "Verifica dell'ufficiale idraulico" }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's5', why: "Verifica dell'ufficiale idraulico" }], // allow-italian: fixture data, shown as written
       keywords: 'verifica ufficiale idraulico contestazione consorzio da solo', // allow-italian: fixture data, shown as written
     },
     {
       id: 's6', short: 'Passo 6', heading: 'Passo 6 · La sanzione e la verifica del Legale', // allow-italian: fixture data, shown as written
       summary: 'Il Legale verifica la norma e la sanzione secondo la L.R. 3/1985. La sanzione non si inventa e non si copia da un altro verbale.', // allow-italian: fixture data, shown as written
       rests: ['lr-3-1980/sanzioni', 'lr-9-2024/art-10-c2-c'],
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's6', why: 'Verifica del Legale' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's6', why: 'Verifica del Legale' }], // allow-italian: fixture data, shown as written
       keywords: 'sanzione legale verifica lr 3 1985 importo', // allow-italian: fixture data, shown as written
     },
     {
       id: 's7', short: 'Passo 7', heading: 'Passo 7 · La direzione firma la notifica', // allow-italian: fixture data, shown as written
       summary: 'La notifica la firma la direzione. Senza la sua firma niente parte.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's7', why: 'Firma della direzione' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's7', why: 'Firma della direzione' }], // allow-italian: fixture data, shown as written
       keywords: 'firma direzione notifica verbale', // allow-italian: fixture data, shown as written
     },
     {
       id: 's8', short: 'Passo 8', heading: 'Passo 8 · Notifica via SEND e segnalazione agli enti', // allow-italian: fixture data, shown as written
       summary: 'La notifica parte da SEND. Poi si segnala la violazione al Comune, alla Provincia o alla Regione e, se serve, all\'Autorità Giudiziaria; il provento della sanzione va alla Ragioneria con il vincolo della manutenzione delle opere vigilate.', // allow-italian: fixture data, shown as written
       rests: ['send-2026/send', 'regolamento-polizia-idraulica/iter', 'lr-3-1980/proventi'],
-      citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's8', why: 'Notifica via SEND' }, { kind: 'card', id: 'VP-2399', why: 'Fascia di rispetto occupata, notificata con SEND' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-polizia', at: 's8', why: 'Notifica via SEND' }, { kind: 'card', id: 'VP-2399', why: 'Fascia di rispetto occupata, notificata con SEND' }], // allow-italian: fixture data, shown as written
       keywords: 'notifica send segnalazione enti proventi ragioneria ripristino stato dei luoghi', // allow-italian: fixture data, shown as written
     },
   ],
@@ -923,7 +923,7 @@ const PROC_IRRIGATION: KnowledgeDoc = {
   facts: [],
   procedure: {
     writtenBy: 'ag-irrigazione', writtenAt: '2026-11-05', state: 'draft', approver: 'cn-dg', area: 'irrigazione',
-    flows: ['nocera-irrigazione'], programs: ['CatastoPro'], // allow-italian: fixture data, shown as written
+    flows: ['pontesempio-irrigazione'], programs: ['CatastoPro'], // allow-italian: fixture data, shown as written
     time: 'circa 6 minuti a richiesta', // allow-italian: fixture data, shown as written
     basedOn: "le richieste di turno dell'estate", // allow-italian: fixture data, shown as written
     mistakes: 'Assegnare un turno senza guardare le vasche; confermare al richiedente prima di avvisare il personale di zona; sovrapporre due turni sullo stesso canale a scorrimento.', // allow-italian: fixture data, shown as written
@@ -932,46 +932,46 @@ const PROC_IRRIGATION: KnowledgeDoc = {
     {
       id: 's1', short: 'Passo 1', heading: 'Passo 1 · Leggere la richiesta', // allow-italian: fixture data, shown as written
       summary: 'Dal modulo del sito l\'agente legge chi chiede, il bacino, la particella, gli ettari e la coltura. Un dato che manca lo chiede, non lo suppone.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-irrigazione', at: 's1', why: 'Il passo del flusso che lo applica' }, { kind: 'card', id: 'IR-2414', why: 'Turno per finocchio a San Fittizio' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-irrigazione', at: 's1', why: 'Il passo del flusso che lo applica' }, { kind: 'card', id: 'IR-2414', why: 'Turno per finocchio a San Fittizio' }], // allow-italian: fixture data, shown as written
       keywords: 'richiesta turno bacino particella coltura ettari modulo', // allow-italian: fixture data, shown as written
     },
     {
       id: 's2', short: 'Passo 2', heading: 'Passo 2 · Bacino e particella', // allow-italian: fixture data, shown as written
       summary: "La particella deve essere in uno dei sette bacini di irrigazione collettiva e il richiedente deve essere in regola con il contributo. Si controlla in CatastoPro e sul Piano di Classifica.", // allow-italian: fixture data, shown as written
       rests: ['piano-classifica-1998/irrigazione', 'libro-anno-2025/irrigazione'],
-      citedBy: [{ kind: 'flow', id: 'nocera-irrigazione', at: 's2', why: 'Verifica di bacino e particella' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-irrigazione', at: 's2', why: 'Verifica di bacino e particella' }], // allow-italian: fixture data, shown as written
       keywords: 'bacino particella sette bacini visurepro piano di classifica', // allow-italian: fixture data, shown as written
     },
     {
       id: 's3', short: 'Passo 3', heading: 'Passo 3 · Turni già assegnati e acqua disponibile', // allow-italian: fixture data, shown as written
       summary: "Si guardano i turni già assegnati sullo stesso canale o gruppo di consegna e quanta acqua c'è: pozzi disponibili e livello delle vasche di accumulo.", // allow-italian: fixture data, shown as written
       rests: ['libro-anno-2025/pozzi'],
-      citedBy: [{ kind: 'flow', id: 'nocera-irrigazione', at: 's3', why: 'Ricerca dei turni già assegnati' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-irrigazione', at: 's3', why: 'Ricerca dei turni già assegnati' }], // allow-italian: fixture data, shown as written
       keywords: 'turni assegnati pozzi vasche acqua disponibile livello', // allow-italian: fixture data, shown as written
     },
     {
       id: 's4', short: 'Passo 4', heading: 'Passo 4 · Proporre giorno e ora', // allow-italian: fixture data, shown as written
       summary: "L'agente propone il primo giorno e la prima ora liberi. Nel bacino di Paludi i gruppi di consegna sono automatizzati e il turno si programma sul telecontrollo; nei canali a scorrimento lo esegue il personale di zona.", // allow-italian: fixture data, shown as written
       rests: ['libro-anno-2025/bacino-paludi'],
-      citedBy: [{ kind: 'flow', id: 'nocera-irrigazione', at: 's4', why: 'Proposta di giorno e ora' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-irrigazione', at: 's4', why: 'Proposta di giorno e ora' }], // allow-italian: fixture data, shown as written
       keywords: 'proposta giorno ora turno paludi telecontrollo scorrimento', // allow-italian: fixture data, shown as written
     },
     {
       id: 's5', short: 'Passo 5', heading: 'Passo 5 · La verifica del tecnico del bacino', // allow-italian: fixture data, shown as written
       summary: 'Il responsabile irrigazione verifica la proposta con quello che sa del bacino. Quando conferma, il personale di zona è avvisato prima del richiedente.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-irrigazione', at: 's5', why: 'Verifica del tecnico del bacino' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-irrigazione', at: 's5', why: 'Verifica del tecnico del bacino' }], // allow-italian: fixture data, shown as written
       keywords: 'verifica tecnico bacino personale di zona avviso', // allow-italian: fixture data, shown as written
     },
     {
       id: 's6', short: 'Passo 6', heading: 'Passo 6 · Turni fuori calendario', // allow-italian: fixture data, shown as written
       summary: 'Un turno fuori dal calendario ordinario lo approva la direzione. Gli altri non passano da lei.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-irrigazione', at: 's6', why: 'Approvazione dei turni fuori calendario' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-irrigazione', at: 's6', why: 'Approvazione dei turni fuori calendario' }], // allow-italian: fixture data, shown as written
       keywords: 'turno fuori calendario emergenza approvazione direzione', // allow-italian: fixture data, shown as written
     },
     {
       id: 's7', short: 'Passo 7', heading: 'Passo 7 · Calendario e avviso', // allow-italian: fixture data, shown as written
       summary: 'Il calendario si aggiorna e il richiedente riceve giorno e ora. A fine turno si registra la durata, per la contabilità dell\'acqua.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-irrigazione', at: 's7', why: 'Aggiornamento del calendario e avviso' }, { kind: 'card', id: 'IR-2414', why: 'Turno comunicato' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-irrigazione', at: 's7', why: 'Aggiornamento del calendario e avviso' }, { kind: 'card', id: 'IR-2414', why: 'Turno comunicato' }], // allow-italian: fixture data, shown as written
       keywords: 'calendario avviso durata turno contabilità acqua', // allow-italian: fixture data, shown as written
     },
   ],
@@ -991,7 +991,7 @@ const PROC_APPEAL: KnowledgeDoc = {
   facts: [],
   procedure: {
     writtenBy: 'ag-pec', writtenAt: '2026-11-03', state: 'draft', approver: 'cn-dg', area: 'legale',
-    flows: ['nocera-pec'], programs: ['PEC il gestore', 'CatastoPro', 'LegalePro', 'ContaPro'], // allow-italian: fixture data, shown as written
+    flows: ['pontesempio-pec'], programs: ['PEC il gestore', 'CatastoPro', 'LegalePro', 'ContaPro'], // allow-italian: fixture data, shown as written
     time: 'termine di 60 giorni dalla notifica del ricorso', // allow-italian: fixture data, shown as written
     basedOn: 'le controdeduzioni dei ricorsi già depositati', // allow-italian: fixture data, shown as written
     mistakes: 'Contare i 60 giorni da una data diversa dalla consegna della PEC; depositare dopo la scadenza; dimenticare di prendere posizione su uno dei motivi del ricorso; lasciare passare il termine dell\'appello.', // allow-italian: fixture data, shown as written
@@ -1001,14 +1001,14 @@ const PROC_APPEAL: KnowledgeDoc = {
       id: 's1', short: 'Passo 1', heading: 'Passo 1 · Registrare il ricorso e calcolare il termine', // allow-italian: fixture data, shown as written
       summary: "Si registra il ricorso e si calcolano i 60 giorni dalla consegna della PEC, spostati al primo giorno lavorativo se l'ultimo cade di sabato, domenica o festivo.", // allow-italian: fixture data, shown as written
       rests: ['dlgs-546-1992/art-23'],
-      citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's4', why: 'Calcolo delle scadenze' }, { kind: 'card', id: 'PEC-2418', why: 'Ricorso di un\'azienda agricola' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-pec', at: 's4', why: 'Calcolo delle scadenze' }, { kind: 'card', id: 'PEC-2418', why: 'Ricorso di un\'azienda agricola' }], // allow-italian: fixture data, shown as written
       keywords: 'registrare ricorso termine sessanta giorni consegna pec', // allow-italian: fixture data, shown as written
     },
     {
       id: 's2', short: 'Passo 2', heading: "Passo 2 · L'avviso e la prova della notifica", // allow-italian: fixture data, shown as written
       summary: "Si chiede a Catasto e ruoli l'avviso di contributo contestato e la prova della sua notifica: l'avviso notificato da SEND ha la ricevuta di avvenuta consegna.", // allow-italian: fixture data, shown as written
       rests: ['send-2026/avn'],
-      citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's3', why: 'Ricerca in CatastoPro' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-pec', at: 's3', why: 'Ricerca in CatastoPro' }], // allow-italian: fixture data, shown as written
       keywords: 'avviso contributo prova notifica ricevuta consegna catasto ruoli', // allow-italian: fixture data, shown as written
     },
     {
@@ -1022,20 +1022,20 @@ const PROC_APPEAL: KnowledgeDoc = {
       id: 's4', short: 'Passo 4', heading: 'Passo 4 · Le controdeduzioni', // allow-italian: fixture data, shown as written
       summary: "L'agente prepara le controdeduzioni: posizione su ogni motivo, prove, eccezioni e conclusioni. L'avvocato interno le verifica.", // allow-italian: fixture data, shown as written
       rests: ['dlgs-546-1992/art-23'],
-      citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's6', why: "Verifica dell'avvocato interno" }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-pec', at: 's6', why: "Verifica dell'avvocato interno" }], // allow-italian: fixture data, shown as written
       keywords: 'controdeduzioni motivi prove eccezioni conclusioni avvocato interno', // allow-italian: fixture data, shown as written
     },
     {
       id: 's5', short: 'Passo 5', heading: "Passo 5 · L'incarico al legale", // allow-italian: fixture data, shown as written
       summary: "La direzione approva l'incarico a un legale dall'albo o la costituzione con l'avvocato interno. L'incarico ha il suo contratto, con compenso e informazione dopo ogni udienza.", // allow-italian: fixture data, shown as written
       rests: ['albo-legali-2026/albo', 'contract:ct-albo-legali/art-4'],
-      citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's7', why: "Approvazione dell'incarico" }, { kind: 'card', id: 'PEC-2418', why: "Ricorso di un'azienda agricola: costituzione con un legale dell'albo" }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-pec', at: 's7', why: "Approvazione dell'incarico" }, { kind: 'card', id: 'PEC-2418', why: "Ricorso di un'azienda agricola: costituzione con un legale dell'albo" }], // allow-italian: fixture data, shown as written
       keywords: 'incarico legale albo costituzione compenso udienza direzione', // allow-italian: fixture data, shown as written
     },
     {
       id: 's6', short: 'Passo 6', heading: 'Passo 6 · Deposito e scadenze', // allow-italian: fixture data, shown as written
       summary: 'Le controdeduzioni si depositano per via telematica e si conserva la ricevuta. Scadenza e deposito si annotano in LegalePro.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's8', why: 'Fascicolo aperto e protocollato' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'pontesempio-pec', at: 's8', why: 'Fascicolo aperto e protocollato' }], // allow-italian: fixture data, shown as written
       keywords: 'deposito telematico ricevuta pa legal scadenza controdeduzioni', // allow-italian: fixture data, shown as written
     },
     {
@@ -1052,7 +1052,7 @@ const PROC_APPEAL: KnowledgeDoc = {
   keywords: 'procedura ricorso contributo avviso costituzione in giudizio controdeduzioni appello', // allow-italian: fixture data, shown as written
 };
 
-export const NOCERA_KNOWLEDGE_DOCS: KnowledgeDoc[] = [
+export const PONTESEMPIO_KNOWLEDGE_DOCS: KnowledgeDoc[] = [
   REGIONAL_LAW_7, ROYAL_DECREE_368, ROYAL_DECREE_523, REGIONAL_LAW_13, POLICE_REGULATION, CLASSIFICATION_PLAN, TAX_PROCESS, TRANSPARENCY,
   YEARBOOK, SEND_NEWS, LAWYERS_ROLL, ENGINEERING_FRAMEWORK,
   PROC_PEC, PROC_CROSSING, PROC_REPORT, PROC_IRRIGATION, PROC_APPEAL,
@@ -1060,7 +1060,7 @@ export const NOCERA_KNOWLEDGE_DOCS: KnowledgeDoc[] = [
 
 /* ---------- questions people ask ---------- */
 
-export const NOCERA_KNOWLEDGE_QUESTIONS: KnowledgeQuestion[] = [
+export const PONTESEMPIO_KNOWLEDGE_QUESTIONS: KnowledgeQuestion[] = [
   {
     question: 'Chi può contestare uno scarico abusivo in un canale consortile, e dove vanno i soldi della sanzione?', // allow-italian: fixture data, shown as written
     answer: [
