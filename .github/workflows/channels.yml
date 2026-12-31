@@ -58,7 +58,10 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: actions/cache@v4
+      # READ ONLY ON A PULL REQUEST (GATE-45): its entry (1.4 GB Linux, 0.6 GB macOS) serves that PR alone and
+      # takes the quota from the entries of main.
+      - id: cargo-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -76,8 +79,20 @@ jobs:
       - name: Host migration script
         run: python3 services/channels/scripts/test_cron_host_migrate.py
 
+      - name: Reliability measure
+        run: python3 services/channels/scripts/test_reliability.py
+
       - name: publish.sh default resolves to origin/main and runs origin's copy
         run: sh services/channels/tools/publish-which-test.sh
+
+      - uses: actions/cache/save@v4
+        if: github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            services/channels/target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   # The wall (sandbox-exec) exists only on macOS: the Linux green says nothing
   # about it. These test files carry `#![cfg(target_os = "macos")]`, so on
@@ -95,7 +110,10 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: actions/cache@v4
+      # READ ONLY ON A PULL REQUEST (GATE-45): its entry (1.4 GB Linux, 0.6 GB macOS) serves that PR alone and
+      # takes the quota from the entries of main.
+      - id: cargo-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -109,3 +127,12 @@ jobs:
           cargo test --manifest-path services/channels/Cargo.toml
           --test wall_reap --test muro_reap --test manifest --test handoff --test riavvio --test engine
           --test tools_layout
+
+      - uses: actions/cache/save@v4
+        if: github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            services/channels/target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}

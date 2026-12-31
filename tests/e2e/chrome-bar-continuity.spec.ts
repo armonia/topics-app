@@ -146,13 +146,17 @@ test.describe("continuità: le righe di chrome e il contenuto", () => {
         .evaluate((el) => getComputedStyle(el).backdropFilter);
       expect(sfocatura, `la barra non deve filtrare niente (${sfocatura})`).toBe("none");
 
-      // THE GLASS IS THE TAB. Both assertions live here because they are one
-      // fact: while the bar filtered it was a BACKDROP ROOT and the filter on
-      // the card saw nothing. Putting the blur back on the bar silently kills
-      // the card's.
-      const cardFilter = await page.locator(".pane-chrome-bar .row-card").first()
-        .evaluate((el) => getComputedStyle(el).backdropFilter);
-      expect(cardFilter, `la card della scheda deve sfocare cio' che le sta dietro (${cardFilter})`).toMatch(/blur/);
+      // A TAB IS OPAQUE AND FILTERS NOTHING: a filter is a layer of the window for every open tab,
+      // and without one an alpha would let the transcript's letters through the card.
+      const tab = await page.locator(".pane-chrome-bar .row-card:not(.tab-as-title)").first()
+        .evaluate((el) => { const cs = getComputedStyle(el); return { filter: cs.backdropFilter, ground: cs.backgroundColor }; });
+      expect(tab.filter, "a tab must not filter what is behind it").toBe("none");
+      const canvasAlpha = await page.evaluate((color) => {
+        const c = document.createElement("canvas").getContext("2d")!;
+        c.fillStyle = color; c.fillRect(0, 0, 1, 1);
+        return c.getImageData(0, 0, 1, 1).data[3];
+      }, tab.ground);
+      expect(canvasAlpha, `a tab's ground must be opaque (${tab.ground})`).toBe(255);
     });
   }
 

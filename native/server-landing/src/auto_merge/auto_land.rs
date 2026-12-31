@@ -265,7 +265,7 @@ impl AutoLander {
         }
         self.memory().waiting.insert(task_id.to_owned());
         let (lander, project_id, task_id) = (self.clone(), project_id.to_owned(), task_id.to_owned());
-        std::thread::spawn(move || lander.wait_for_turns(&project_id, &task_id));
+        std::thread::Builder::new().name("land-waits-turns".into()).spawn(move || lander.wait_for_turns(&project_id, &task_id)).expect("a thread starts");
         Ok(AutoLandOutcome::Waiting)
     }
 

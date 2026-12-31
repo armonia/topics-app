@@ -17,6 +17,7 @@ mod junk;
 mod ledger;
 mod leftover_branches;
 mod notice;
+mod own_size;
 mod passes;
 mod pin;
 mod process_cwds;

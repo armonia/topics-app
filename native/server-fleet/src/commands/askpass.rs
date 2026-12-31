@@ -270,7 +270,7 @@ mod linux {
                 events,
             });
             let accepting = channel.clone();
-            std::thread::spawn(move || {
+            std::thread::Builder::new().name("askpass".into()).spawn(move || {
                 for stream in listener.incoming() {
                     if accepting.closed.load(Ordering::Acquire) {
                         break;
@@ -279,7 +279,7 @@ mod linux {
                     let channel = accepting.clone();
                     std::thread::spawn(move || channel.serve(stream));
                 }
-            });
+            }).expect("a thread starts");
             Some(channel)
         }
 
@@ -441,7 +441,7 @@ mod linux {
             };
             let me = self.clone();
             let id = id.to_string();
-            std::thread::spawn(move || me.watch(&id, sudo));
+            std::thread::Builder::new().name("askpass-watch".into()).spawn(move || me.watch(&id, sudo)).expect("a thread starts");
             true
         }
 

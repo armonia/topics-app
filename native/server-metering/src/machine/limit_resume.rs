@@ -240,7 +240,7 @@ pub fn start_external_limit_resume(app_data_dir: PathBuf, claude_projects_dir: P
         return false;
     }
     let first = Duration::from_millis(host.boot_timer_delay(2 * 60_000));
-    std::thread::spawn(move || {
+    std::thread::Builder::new().name("limit-resume".into()).spawn(move || {
         std::thread::sleep(first);
         loop {
             let state = app_data_dir.join("external-limit-resume.json");
@@ -249,6 +249,6 @@ pub fn start_external_limit_resume(app_data_dir: PathBuf, claude_projects_dir: P
             }
             std::thread::sleep(EVERY);
         }
-    });
+    }).expect("a thread starts");
     true
 }
