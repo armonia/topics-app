@@ -696,6 +696,7 @@ impl FlowScheduled for World {
                 "closeWithProof" => json!(doors.close_with_proof("proof")),
                 "sense" => doors.sense(&[], None)?,
                 "onMain" => json!(format!("{:?}", doors.on_main()?)),
+                "outsideMain" => json!(format!("{:?}", doors.outside_main())),
                 "land" => json!(doors.land()?),
                 "clear" => {
                     doors.clear("ok");
@@ -790,6 +791,9 @@ impl ThreadRules for World {
     }
     fn held_by_bounce_cap(&self, description: Option<&str>) -> bool {
         description.is_some_and(|d| d.contains("BOUNCE-CAP"))
+    }
+    fn waits_on_owner(&self, description: Option<&str>) -> bool {
+        description.is_some_and(|d| d.contains("WAITS-OWNER"))
     }
     fn closes_alone(&self, labels: &[String], checks_state: Option<&str>) -> bool {
         checks_state == Some("pass") && labels.iter().any(|l| l == "invisibile") // allow-italian: the label of the board

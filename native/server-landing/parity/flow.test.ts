@@ -153,11 +153,12 @@ describe("the land", () => {
 
   test("a delivery on main with a commit left on its branch holds the card, and says which", async () => {
     for (const proof of [{ alreadyProof: [M] }, { alreadyProof: [null], prProof: [M] }]) {
-      for (const outside of [R, { throw: "no git" }]) {
-        const out = await same("land", base({ repoPath: [ROOT], outside: [outside], ...proof }, { landIntent: "human" }));
-        expect([out.value.outcome, out.task.status, out.task.landIntent]).toEqual(["skipped", "review", null]);
-        expect(out.calls.some((c: Json) => c[0] === "comment" && c[3].startsWith("La card non si chiude: "))).toBe(true);
-      }
+      const held = await same("land", base({ repoPath: [ROOT], outside: [R], ...proof }, { landIntent: "human" }));
+      expect([held.value.outcome, held.task.status, held.task.landIntent]).toEqual(["skipped", "review", null]);
+      expect(held.calls.some((c: Json) => c[0] === "comment" && c[3].startsWith("La card non si chiude: "))).toBe(true);
+      // A git that does not answer says nothing about the branch: the approval stays and the land waits.
+      const silent = await same("land", base({ repoPath: [ROOT], outside: [{ throw: "no git" }], ...proof }, { landIntent: "human" }));
+      expect([silent.value.outcome, silent.task.status, silent.task.landIntent]).toEqual(["waiting", "review", "human"]);
       const whole = await same("land", base({ repoPath: [ROOT], outside: [null], ...proof }));
       expect([whole.value.outcome, whole.task.status]).toEqual(["landed", "done"]);
     }

@@ -71,7 +71,14 @@ struct Target(Option<(TurnSteer, topics_server_chat::api::SteerTarget)>);
 impl SteerTarget for Target {
     fn forward_to(&self, forward: Box<dyn Fn(Value) + Send + Sync>) {
         if let Some((steer, target)) = &self.0 {
-            steer.forward_to(target, Arc::new(move |item: SteerItem| forward(json!({ "id": item.id, "text": item.text, "meta": item.meta }))));
+            let forward = Arc::new(forward);
+            steer.forward_to(
+                target,
+                Arc::new(move |item: SteerItem| {
+                    let forward = forward.clone();
+                    Box::new(move || forward(json!({ "id": item.id, "text": item.text, "meta": item.meta })))
+                }),
+            );
         }
     }
     fn close(&self, stopped_by_person: bool, journal_lost: bool) {

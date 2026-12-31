@@ -5,8 +5,8 @@ use serde_json::Value;
 /// What only the server says of a turn it opens by itself. A request from outside
 /// that carries one of these would write a row signed by a sub-agent, a card or a
 /// job that never spoke, so the route drops them from it (CHAT-AGENTMSG-02).
-const SERVER_FIELDS: [&str; 8] =
-    ["goalNudge", "hookNudge", "toolBudgetResume", "processExit", "subagentResults", "subagentResultsShown", "cardOutcome", "scheduledJob"];
+const SERVER_FIELDS: [&str; 9] =
+    ["resumeRow", "goalNudge", "hookNudge", "toolBudgetResume", "processExit", "subagentResults", "subagentResultsShown", "cardOutcome", "scheduledJob"];
 
 pub(super) fn drop_server_fields(body: &mut Value) {
     if let Some(body) = body.as_object_mut() {

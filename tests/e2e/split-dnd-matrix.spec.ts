@@ -39,6 +39,7 @@ import {
   deleteTopic,
 } from "./helpers/api-fixtures";
 import { splitViaContextMenu } from "./helpers/layout";
+import { bringTabForward } from "./helpers/tab-front";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpDir } from "./helpers/file-project";
@@ -770,7 +771,7 @@ test.describe("Drag-and-drop and split: the case table", () => {
     await seedProjectPane(request, PROJECT_PATH);
     await seedProjectInnerChats(request, PROJECT_PATH, [projectId]);
     await goToApp(page);
-    await page.locator('[data-pane-id^="project:"]').first().click();
+    await bringTabForward(page.locator('[data-pane-id^="project:"]').first());
     await expect
       .poll(() => page.locator("[data-split-surface]").count(), { timeout: 20000, message: "both surfaces drawn" })
       .toBeGreaterThan(1);
@@ -960,7 +961,7 @@ test.describe("Drag-and-drop and split: the case table", () => {
       }
     });
     await goToApp(page);
-    await page.locator('[data-pane-id^="project:"]').first().click();
+    await bringTabForward(page.locator('[data-pane-id^="project:"]').first());
     await expect
       .poll(() => page.locator("[data-split-surface]").count(), {
         timeout: 20000,
@@ -1237,7 +1238,7 @@ test.describe("Drag-and-drop and split: the case table", () => {
     const panesBefore = (await page.locator('[data-split-surface]:last-of-type [data-pane-id]').allTextContents()).length;
 
     await page.reload();
-    await page.locator('[data-pane-id^="project:"]').first().click();
+    await bringTabForward(page.locator('[data-pane-id^="project:"]').first());
     await expect
       .poll(() => page.locator("[data-split-surface]").count(), { timeout: 20000, message: "the project is drawn again" })
       .toBeGreaterThan(1);

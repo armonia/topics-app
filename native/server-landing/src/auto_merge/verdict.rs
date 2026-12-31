@@ -17,6 +17,7 @@ pub fn auto_land_verdict(rules: &dyn ThreadRules, card: &AutoLandCard, board: &A
         own_ci: card.checks.iter().flatten().any(is_ci),
         asks_person: rules.ask_needs_person(card.human_ask.as_deref().unwrap_or_default(), card.human_ask_class.as_deref()),
         bounce_cap: rules.held_by_bounce_cap(card.description.as_deref()),
+        waits_on_owner: rules.waits_on_owner(card.description.as_deref()),
         person_spoke: person_spoke_since_review(rules, card.review_at.as_deref(), thread),
         agent_asks: rules.agent_asks(thread),
     };

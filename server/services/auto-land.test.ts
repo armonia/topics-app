@@ -54,6 +54,11 @@ describe("autoLandVerdict", () => {
     expect(verdict(card({ checks: [{ ok: true }] })).ok).toBe(false);
   });
 
+  test("a waits line for an owner holds it, like the «your turn» the card shows", () => {
+    expect(verdict(card({ waitsOnOwner: true }))).toEqual({ ok: false, reason: "a waits line of the description leaves the card to a person" });
+    expect(verdict(card({ waitsOnOwner: false })).ok).toBe(true);
+  });
+
   test("a board with no bar has nothing that could be green", () => {
     expect(verdict(card({ checks: [] }), { autoMerge: true, declaredChecks: 0 }).ok).toBe(false);
   });

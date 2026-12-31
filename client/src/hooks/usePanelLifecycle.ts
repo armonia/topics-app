@@ -76,13 +76,13 @@ import {
   getBrowserOrigin,
   enqueueProjectBrowserReopen,
   enqueueProjectBrowserNavigate,
-  enqueueProjectPaneFocus,
   PROJECT_BROWSER_HAND_OVER_EVENT,
   type ProjectBrowserHandOver,
   pinKeyFromPaneId,
 } from '../state/pane/adapters';
 import { findPaneLocation, usePaneStore } from '../state/pane/store';
 import { isProjectTabOut } from '../lib/projectPanes';
+import { focusProjectPane } from '../lib/projectTabRequests';
 import { filterVisiblePaneIds, resolvePaneSpace } from '../state/pane/selectors';
 import { isLiveSpaceId } from '../state/pane/reducers/spaces';
 import { CLOSED_STACK_MAX, DEFAULT_SPACE_ID } from '../state/pane/types';
@@ -959,16 +959,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // (claim protocol handled in useProjectLayout) — this was the "click on
       // a sidebar browser does nothing" report: the window focused, the tab
       // never switched.
-      const focusRequest = new CustomEvent('topics:focus-project-pane', {
-        detail: { projectPath: owningProject, paneId },
-        cancelable: true,
-      });
-      window.dispatchEvent(focusRequest);
       // Nobody claimed it: the owner window is not mounted (residency evicted
       // it), and it remounts on the layout it saved, browser in the background.
       // Parked, the request is applied once the window is back.
-      if (!focusRequest.defaultPrevented) enqueueProjectPaneFocus(owningProject, paneId);
-      tracePaneAttach('sidebar focus request', { paneId, owner: owningProject, claimed: focusRequest.defaultPrevented });
+      const claimed = focusProjectPane(owningProject, paneId);
+      tracePaneAttach('sidebar focus request', { paneId, owner: owningProject, claimed });
       if (isMobile) setSidebarCollapsed(true);
       return;
     }

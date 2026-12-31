@@ -57,6 +57,9 @@ pub(crate) fn new_row_id() -> String {
 }
 
 #[cfg(test)]
+mod test_provider;
+
+#[cfg(test)]
 mod read_tests {
     use axum::body::Body;
     use axum::handler::Handler;

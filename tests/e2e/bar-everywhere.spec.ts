@@ -19,6 +19,7 @@ import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { appOnThisComputer, clearHome, forgetKey, seedHome } from "./helpers/home-files";
 import { E2E_BASE } from "./helpers/test-server";
+import { carryTerminals } from "./helpers/carry-terminals";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -72,23 +73,6 @@ test.beforeEach(({ page }) => page.addInitScript(() => {
   } catch { /* about:blank has none */ }
 }));
 
-/**
- * Playwright's WebKit refuses the compression the server offers on its sockets
- * («Sec-WebSocket-Extensions header is invalid»): no terminal ever attaches
- * there. The messages of a terminal go through the runner, untouched.
- */
-async function carryTerminals(page: Page): Promise<void> {
-  await page.routeWebSocket(/\/ws\/terminal\//, (inPage) => {
-    const server = new WebSocket(inPage.url());
-    server.binaryType = "arraybuffer";
-    const early: (string | Uint8Array<ArrayBuffer>)[] = [];
-    inPage.onMessage((said) => { const m = typeof said === "string" ? said : new Uint8Array(said); if (server.readyState === WebSocket.OPEN) server.send(m); else early.push(m); });
-    server.onopen = () => { for (const m of early.splice(0)) server.send(m); };
-    server.onmessage = ({ data }) => inPage.send(typeof data === "string" ? data : Buffer.from(data as ArrayBuffer));
-    server.onclose = () => { void inPage.close(); };
-    inPage.onClose(() => server.close());
-  });
-}
 test.beforeEach(async ({ page, browserName }) => { if (browserName === "webkit") await carryTerminals(page); });
 
 const seed = (request: APIRequestContext, panes: SeededPane[]) => seedPaneStore(request, () => ({
@@ -175,7 +159,7 @@ test("CHROME-UNDER-04b: the head of the table stands right below the bar, at res
   await open(page, request, SCENES["board, table"]!);
   const read = () => page.evaluate(() => {
     const foot = document.querySelector(".pane-chrome-bar")!.getBoundingClientRect().bottom;
-    const head = document.querySelector('[data-testid="board-table"] [data-line-at-bar]')!.getBoundingClientRect();
+    const head = document.querySelector('[data-testid="board-table"] [role="row"]')!.getBoundingClientRect();
     const row = document.querySelector('[data-testid="board-table-row"]')!.getBoundingClientRect();
     return { gap: head.top - foot, first: row.top - head.bottom };
   });
@@ -350,6 +334,25 @@ for (const dark of [false, true]) {
     expect(tint, "levels of colour, of 255, gained by the head").toBeLessThanOrEqual(6);
   });
 }
+
+test("CHROME-UNDER-04j: between the bar and the head of a column no slice of a card is read", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
+  await open(page, request, SCENES["board, columns"]!);
+  const body = page.getByTestId("kanban-column-body-todo");
+  const head = (await page.getByTestId("kanban-column-todo").locator(".under-chrome-column-head").boundingBox())!;
+  const bar = (await page.locator(".pane-chrome-bar").first().boundingBox())!;
+  const clip = { x: head.x + 8, y: bar.y + bar.height + 1, width: head.width - 16, height: head.y - bar.y - bar.height - 3 };
+  expect(clip.height, "the air of the board").toBeGreaterThan(6);
+  await page.mouse.move(4, 700);
+  const seen: string[] = [];
+  for (const top of [300, 317, 334, 351]) {
+    expect(await body.evaluate((el, y) => { el.scrollTop = y; return el.scrollTop; }, top)).toBe(top);
+    await expect.poll(() => page.locator("[data-split-card][data-content-under]").count()).toBeGreaterThan(0);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    seen.push((await page.screenshot({ clip, animations: "disabled" })).toString("base64"));
+  }
+  expect(new Set(seen).size, "the same picture wherever the cards are").toBe(1);
+});
 
 test("CHROME-UNDER-01d: in a file the cursor, a found word and the line numbers never stop behind the bar", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-01" });

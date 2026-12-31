@@ -30,7 +30,7 @@ pub use error::{Error, Result};
 pub use js::iso_from_millis;
 pub use migrate::{embedded_migrations, migration, run_migrations, unknown_migrations, MigrationSource};
 pub use split_sql::split_sql;
-pub use steps::decode_col;
+pub use steps::{decode_col, own_words};
 
 /// The SQLite this crate is linked with, for callers that open their own handle.
 pub use rusqlite;

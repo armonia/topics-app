@@ -492,6 +492,9 @@ impl ThreadRules for Remote {
     fn held_by_bounce_cap(&self, description: Option<&str>) -> bool {
         self.sure("rules.held_by_bounce_cap", json!([description]))
     }
+    fn waits_on_owner(&self, description: Option<&str>) -> bool {
+        self.sure("rules.waits_on_owner", json!([description]))
+    }
     fn closes_alone(&self, labels: &[String], checks_state: Option<&str>) -> bool {
         self.sure("rules.closes_alone", json!([labels, checks_state]))
     }

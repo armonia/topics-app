@@ -400,7 +400,9 @@ async fn run(state: &mut State, op: &str, i: &Value) -> Value {
             };
             let (project, title) = (text_of(&i["projectId"]), text_of(&i["title"]));
             let found = match forecast::read_stored(&db, &project, &title) {
-                Ok(None) => forecast::Forecaster::compute_one(&db, &Fake, now, &project, &title).map(|f| f.map(|(forecast, _)| forecast)),
+                Ok(None) => forecast::Forecaster::compute_one(&db, &Fake, now, &project, &title).and_then(|found| {
+                    found.map(|one| one.store(&db).map(|_| one.forecast)).transpose()
+                }),
                 stored => stored,
             };
             match found {

@@ -402,7 +402,9 @@ anche quelle non connesse, stanno a un click nel menu della card.
 CONSUMO di Topics (memoria, CPU, fluidità), più quanti agenti lavorano. Un fatto
 sta in un posto solo: la card NON SHALL portare i problemi del Sistema (sono righe
 della campanella, HUBBR-06), le quote, il carico del Mac (è nel menu) né una spia
-di collegamento (SIDEBAR-STATUS-01). Il nome SHALL leggersi intero già nella
+di collegamento (SIDEBAR-STATUS-01). Il numero della memoria SHALL portare con
+un clic a Processi, dove si legge cosa pesa, e il suo tooltip SHALL dirlo; il
+resto della card apre il menu. Il nome SHALL leggersi intero già nella
 colonna più stretta, quando lo spazio c'è.
 Il cognome è la metà che una colonna da 240px tronca comunque, e resta nel
 tooltip, nel nome accessibile e nel blocco account. Aprendola SHALL comparire un

@@ -59,6 +59,7 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
     // ADESSO il messaggio esiste, e da adesso una ripetizione è un doppione.
     // Non un istante prima: la riga è la prova, e finché non c'è, ripetere è
     // l'unica cosa giusta da fare.
+    turn.leadRow = storedUserMsg.id;
     if (idempotencySlot) chatIdempotency.remember(idempotencySlot, storedUserMsg.id);
     // A resend of the resume sweep: this copy of the message leads the next
     // sweep back to its count, written in the same tick as the row. A free

@@ -222,6 +222,26 @@ fn a_pass_writes_one_row_per_big_card_and_says_only_what_is_new() {
     assert_eq!(read_stored(&db, "p", " ship ").unwrap().unwrap()["total"], 1);
 }
 
+/// The writer is one for the whole server: the seconds of reading are not spent on it.
+#[test]
+fn the_figures_are_computed_without_a_write() {
+    let db = big_card_board();
+    save_big_card(&db, &Plain, "p", &json!({ "title": "Ship", "branches": [{ "area": "A", "cards": ["d1", "d2", "d3", "w", "q"] }] })).unwrap();
+    let noon = super::js::date_parse("2026-06-20T12:00:00Z").unwrap();
+    let rows = |db: &Connection| db.query_row("SELECT COUNT(*) FROM plan_forecasts", [], |r| r.get::<_, i64>(0)).unwrap();
+    db.execute_batch("PRAGMA query_only = ON").unwrap();
+    let one = Forecaster::compute_one(&db, &Plain, noon, "p", "Ship").unwrap().unwrap();
+    let pass = Forecaster::compute_pass(&db, &Plain, noon);
+    assert!(pass.is_ok());
+    assert_eq!((rows(&db), &one.forecast["failed"]), (0, &json!(false)));
+    db.execute_batch("PRAGMA query_only = OFF").unwrap();
+    assert!(one.store(&db).unwrap(), "the first figures are news");
+    db.execute_batch("UPDATE plan_forecasts SET first_eta90 = '2026-07-01'").unwrap();
+    assert!(Forecaster::default().store(&db, pass).len() <= 1);
+    let first: String = db.query_row("SELECT first_eta90 FROM plan_forecasts", [], |r| r.get(0)).unwrap();
+    assert_eq!((rows(&db), first.as_str()), (1, "2026-07-01"), "a pass computed before the first date was kept does not replace it");
+}
+
 #[test]
 fn a_card_with_one_blocker_done_and_another_open_is_forecast_as_blocked() {
     let db = big_card_board();

@@ -255,6 +255,7 @@ function randomScript() {
     inspect: failing(random() < 0.6 ? { kind: "green", tested: ["server/a.test.ts"] } : pick([{ kind: "red", failures: [{ file: "a.test.ts", test: "adds" }] }, { kind: "conflict", files: ["a.ts"] }, { kind: "unmeasured", why: "no checkout" }])),
     falseMainClaims: failing(random() < 0.85 ? [] : pick([null, ["3142302"]])),
     onMain: failing(pick([false, false, false, true, null])),
+    outsideMain: failing(pick([null, null, "a11fee0000aa", "unknown"])),
     bouncedBefore: random() < 0.9 ? null : pick(["", "gates rosso su x."]),
     sense: random() < 0.5 ? [pick(SENSE)] : [pick(SENSE), pick(SENSE), pick(SENSE), pick(SENSE), pick(SENSE)],
     covers: random() < 0.5 ? [] : pick([["decision"], ["decision", "visual"], ["money", "people", "ci"]]),

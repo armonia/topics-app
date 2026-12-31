@@ -658,8 +658,8 @@ test.describe("Infinite scroll della chat", () => {
     expect(older()).toBe(1);
   });
 
-  // CHAT-USAB-16: the jump-to-bottom button has a band of its own, so no readable text runs under it.
-  test("il pulsante vai in fondo sta in una fascia sotto il testo", async ({ page, request }) => {
+  // CHAT-USAB-16: the text passes behind the jump-to-bottom button, which has a ground of its own: none is read through it.
+  test("il pulsante vai in fondo ha un fondo suo, e il testo gli passa dietro senza sfumare", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHAT-USAB-16" });
     const { list } = await openOnTail(page, request);
     await list.getByText(seededText(SEEDED - 1)).click();
@@ -668,12 +668,9 @@ test.describe("Infinite scroll della chat", () => {
     await page.mouse.wheel(0, -600);
     const pill = page.getByTestId("scroll-to-bottom");
     await expect(pill).toBeVisible();
-    const pillBox = (await pill.boundingBox())!;
-    // The scroller fades its ink out above a band: the band must reach from the scroller's lower edge to the button's top.
-    const mask = await list.evaluate((el) => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage || "");
-    const m = /(?:transparent|rgba\(0, 0, 0, 0\)) calc\(100% - (\d+(?:\.\d+)?)px\)/.exec(mask);
-    expect(m, `a mask with a band: ${mask}`).not.toBeNull();
-    expect(Number(m![1]), "the faded band covers the button").toBeGreaterThanOrEqual(box.y + box.height - pillBox.y - 1);
+    expect(await list.evaluate((el) => getComputedStyle(el).maskImage || "none"), "nothing fades").toBe("none");
+    const ground = await pill.locator("span").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(ground, "an opaque ground").toMatch(/^rgb\(/);
     await page.screenshot({ path: test.info().outputPath("vai-in-fondo.png") });
   });
 
@@ -739,6 +736,8 @@ test.describe("Infinite scroll della chat", () => {
         return !!b && b.y >= 0 && b.y + b.height <= height;
       }).toBe(true);
       await page.mouse.move(2, 2);
+      // On a phone the field with the caret in it is a row taller, and gives it back at the first tap elsewhere (CHAT-FIELD-03).
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       const extras = row.getByTestId("message-meta-extras");
       await expect(row.getByTestId("message-time")).toBeVisible();
       await expect(row.getByTestId("message-duration")).toHaveText(/^5[.,]3 s$/);

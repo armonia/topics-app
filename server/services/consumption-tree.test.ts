@@ -73,6 +73,16 @@ describe("the consumption tree", () => {
     expect(find(chat, "cmd:201")).toMatchObject({ cpuPct: 20, title: "bash -c bun test" });
   });
 
+  test("an answer with no CPU asks for a new table, and one with it takes the shared one again", async () => {
+    const asked: Array<number | undefined> = [];
+    const readings = tables([SERVER], [SERVER]);
+    const svc = rig(readings, {}, { table: async (maxAgeMs) => readings[Math.min(asked.push(maxAgeMs), readings.length) - 1]! });
+    expect((await svc.read()).windowS).toBeNull();
+    expect((await svc.read()).windowS).toBe(10);
+    await svc.read();
+    expect(asked).toEqual([undefined, 1_000, undefined]);
+  });
+
   test("a process that ended inside the window is billed to whoever reaped it, once", async () => {
     // pid 202 had used 3 s at the first reading and 5 s when it ended: the CLI's children counter grows by 5.
     const svc = rig(tables(

@@ -27,6 +27,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { projectIdForPath } from "../../shared/board";
 import { taskSubject, topicSubject } from "../../shared/attention";
 import { expectFinished, openOther } from "./helpers/bell-panel";
+import { bringTabForward } from "./helpers/tab-front";
 
 hermetic(test);
 
@@ -65,7 +66,7 @@ test.describe("closing a finished chat, requeueing a parked card", () => {
       await goToApp(page);
       const tab = (name: string) => page.locator('[role="tab"][data-pane-id]', { hasText: name });
       await expect(tab(toClose.name)).toBeVisible({ timeout: 15_000 });
-      await tab(front.name).click();
+      await bringTabForward(tab(front.name));
 
       await runChatTurn(request, toClose.id, "finish one");
       await runChatTurn(request, staying.id, "finish two");
