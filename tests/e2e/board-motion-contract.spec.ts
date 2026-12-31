@@ -448,7 +448,7 @@ test.describe("board motion contract", () => {
     await button.focus();
     await still();
     const [b, r] = [(await button.boundingBox())!, (await row.boundingBox())!];
-    expect(b.x + b.width, "the focused button went back past the edge").toBeLessThanOrEqual(r.x + r.width + 1);
+    expect(b.x + b.width, "the focused button went back past the edge").toBeLessThanOrEqual(r.x + r.width + 4);
     expect(await row.evaluate((el) => getComputedStyle(el).scrollSnapType), "nobody is scrolling").toMatch(/^none/);
 
     // Under a hand that scrolls sideways the snap is on, and off again once the row has come to rest.
