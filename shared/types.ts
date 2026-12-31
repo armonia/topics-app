@@ -1247,12 +1247,6 @@ export type ContentBlock =
    */
   | { kind: 'steered'; into?: string; byAgent?: true; route?: MessageRoute }
   /**
-   * THE PROJECT PAUSE STILL HOLDS THIS ROW'S MESSAGE: no turn has read it. Never
-   * stored: the server adds it while the message waits in line, and says
-   * `message:unheld` when it goes.
-   */
-  | { kind: 'held'; reason: 'project-paused' }
-  /**
    * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`,
    * `send_to_agent`): a `user` row because that is the role a provider
    * answers. The client draws it as a message, with its markdown, instead of

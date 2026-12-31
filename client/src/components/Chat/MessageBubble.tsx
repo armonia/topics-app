@@ -624,11 +624,6 @@ export const MessageBubble = memo(function MessageBubble({
             </button>
           )}
           {/* Queued indicator for offline messages */}
-          {msg.role === 'user' && msg.blocks?.some((b) => b.kind === 'held') && (
-            <div data-testid="message-held" className="text-mini text-amber-500 mt-0.5 text-right">
-              {tr('chat.message.heldPaused')}
-            </div>
-          )}
           {msg.role === 'user' && (msg.queued || msg.partial) && (
             <div className="text-mini text-amber-500 mt-0.5 text-right">
               {tr('chat.message.queued')}

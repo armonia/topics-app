@@ -616,8 +616,7 @@ fn messages(ports: &dyn TopicsPorts, db: &Connection, req: &Request, reference: 
         Some(v) => parse_int(v),
         None => Some(fallback),
     };
-    let (mut rows, total) = ports.thread_messages(js::text(&topic, "sessionKey").unwrap_or_default(), number("limit", 200), number("offset", 0));
-    crate::intake::mark_held_rows(db, js::text(&topic, "sessionKey").unwrap_or_default(), &mut rows);
+    let (rows, total) = ports.thread_messages(js::text(&topic, "sessionKey").unwrap_or_default(), number("limit", 200), number("offset", 0));
     // `?fit=1`: the newest rows that fit one page (FEEDCOST-06).
     let rows = json!(rows);
     let rows = match rows.as_array() {
