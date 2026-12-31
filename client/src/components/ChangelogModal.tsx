@@ -10,6 +10,7 @@ import '../lib/i18n-modals-words';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { openLink, isExternalLinkGesture } from '../lib/openLink';
 import { useT } from '../hooks/useT';
+import { useChangelog, type ChangelogVersion } from './changelogData';
 import { Sparkles, Wrench, Zap, Cog } from 'lucide-react';
 import { Dialog } from './Shared/Dialog';
 import { FoldArrow } from '../ui/primitives/FoldArrow';
@@ -17,19 +18,7 @@ import { FoldArrow } from '../ui/primitives/FoldArrow';
 // The public changelog page, opened as a pane of the app rather than outside it.
 const CHANGELOG_URL = 'https://topics.armonia.io/changelog.html';
 
-interface Entry {
-  it: string;
-  en: string;
-  scope: string | null;
-  breaking?: boolean;
-}
-interface Version {
-  version: string;
-  date: string;
-  sections: { new: Entry[]; fixes: Entry[]; perf: Entry[]; internal: Entry[] };
-}
-
-const SECTIONS: { key: keyof Version['sections']; label: string; Icon: typeof Sparkles }[] = [
+const SECTIONS: { key: keyof ChangelogVersion['sections']; label: string; Icon: typeof Sparkles }[] = [
   { key: 'new', label: 'dialogs.changelog.new', Icon: Sparkles },
   { key: 'fixes', label: 'dialogs.changelog.fixes', Icon: Wrench },
   { key: 'perf', label: 'dialogs.changelog.perf', Icon: Zap },
@@ -43,27 +32,12 @@ export function ChangelogModal({
   onClose: () => void;
 }) {
   const tr = useT();
-  const [data, setData] = useState<Version[] | null>(null);
-  const [error, setError] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
+  const { versions: data, failed: error } = useChangelog();
+  const [picked, setSelected] = useState<string | null>(null);
+  // Until a version is picked: the running one if the file has it, else the newest.
+  const selected = picked ?? data?.find((v) => v.version === currentVersion)?.version ?? data?.[0]?.version ?? null;
   const [showInternal, setShowInternal] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
-
-  // Lazy-load the generated changelog.
-  useEffect(() => {
-    let alive = true;
-    fetch('/changelog.json', { cache: 'no-cache' })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((json: Version[]) => {
-        if (!alive) return;
-        setData(json);
-        // Default to the running version if present, else the newest.
-        const match = json.find((v) => v.version === currentVersion);
-        setSelected(match ? match.version : json[0]?.version ?? null);
-      })
-      .catch(() => alive && setError(true));
-    return () => { alive = false; };
-  }, [currentVersion]);
 
   const active = useMemo(() => data?.find((v) => v.version === selected) ?? null, [data, selected]);
 

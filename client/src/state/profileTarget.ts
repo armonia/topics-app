@@ -36,7 +36,7 @@
  * the pane's dropdown is now the only Privacy surface) while it must stay
  * here untouched — the pane's dropdown did not move.
  */
-export type PageProfile = 'profile' | 'followers' | 'privacy' | 'organization' | 'people' | 'outside';
+export type PageProfile = 'profile' | 'followers' | 'followersList' | 'followingList' | 'privacy' | 'organization' | 'people' | 'outside';
 
 export const EVENTO_PAGINA_PROFILO = 'topics:profile-page';
 
@@ -45,6 +45,8 @@ export interface ProfileRequest {
   pagina: PageProfile;
   /** `null` = me. Anything else is somebody else's profile, read only. */
   personId: string | null;
+  /** On the organization page: which group. Absent = the installation's own. */
+  orgId?: string;
 }
 
 /** The window in which the request is still answered. Long enough for a lazy
@@ -67,6 +69,11 @@ function request(r: ProfileRequest, ora: number): void {
  */
 export function apriProfilo(pagina: PageProfile, ora = Date.now()): void {
   request({ pagina, personId: null }, ora);
+}
+
+/** Opens the Profile pane on the page of ONE organization. */
+export function openOrganization(orgId: string, ora = Date.now()): void {
+  request({ pagina: 'organization', personId: null, orgId }, ora);
 }
 
 /**
@@ -96,7 +103,7 @@ export function requestedProfile(ora = Date.now()): ProfileRequest | null {
     richiesta = null;
     return null;
   }
-  return { pagina: richiesta.pagina, personId: richiesta.personId };
+  return { pagina: richiesta.pagina, personId: richiesta.personId, orgId: richiesta.orgId };
 }
 
 /** Forgets the request. The pane calls it once it has actually shown the page. */

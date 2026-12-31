@@ -1,7 +1,5 @@
-import { ageText } from '../../../../shared/duration';
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Activity, Bot, LifeBuoy, ShieldCheck } from 'lucide-react';
-import { getVersion, relaunch, reloadAllWindows } from '@/lib/shell/app';
 import { isDesktop } from '@/lib/shell';
 import { STATUS_INK } from '@/lib/statusVisual';
 import { WARNING_TEXT } from '@/lib/popoverStyles';
@@ -12,7 +10,7 @@ import { useFeatureWeights } from '@/hooks/useFeatureWeights';
 import { bloccoTooltip } from '@/lib/featureWeightText';
 import { ensurePaneUsageFresh, webviewSnapshot } from '@/lib/paneUsage';
 import { composeUsageTooltip, wantsResidentLine } from './usageTooltip';
-import { useServiceWorkerUpdate } from '@/hooks/useServiceWorkerUpdate';
+import { useAppVersion } from '@/hooks/useAppVersion';
 
 import { useLoad } from '@/state/systemLoad';
 import { useT } from '@/hooks/useT';
@@ -23,9 +21,7 @@ import { PerfSection } from './PerfSection';
 import { LiveTerminalsLevel } from '../Shared/LiveTerminalsLevel';
 import { FirstRunRow, SupportRow } from './IdentityMenuItems';
 import { SystemMenuItem, SystemProblemCount } from './SystemMenuItem';
-import { bundleDrift } from './bundleDrift';
 import { reportLoadFailure } from '@/lib/chunkReloadGuard';
-import { apiFetch } from '../../lib/shell/net';
 import { useHubEverRead, useHubLive } from '@/state/hubLive';
 import { pendingAgentCount, useActiveAgentRows } from '@/state/signals';
 import { useOutsideAgents } from '../../state/atWork';
@@ -38,10 +34,6 @@ const KeptSites = lazy(async () => {
   const { KeptSites: Body } = await import('./KeptSites');
   return { default: Body };
 });
-
-declare const __APP_VERSION__: string;
-declare const __BUILD_TIME__: string;
-declare const __BUILD_SHA__: string;
 
 /**
  * WHAT USED TO BE THE STRIP AT THE FOOT OF THE COLUMN, now inside the «Topics»
@@ -74,44 +66,6 @@ declare const __BUILD_SHA__: string;
  * of the column (`IdentityBlock`). No duplicate stays here: two doors to the
  * same room are two places that one day say different things.
  */
-
-// WHEN THE CODE LAST CHANGED, so the chip can say whether YOUR change landed.
-// It followed the version chip here from the strip at the foot of the column.
-// In dev it tracks Vite's HMR socket (any module, not just this one); in the
-// desktop app `import.meta.env.DEV` is false even while you are working on it,
-// so there the build timestamp is the only signal a local `vite build` landed,
-// and that is exactly the question the chip answers.
-let lastUpdateTime = typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : new Date().toISOString();
-if (import.meta.env.DEV) {
-  lastUpdateTime = new Date().toISOString();
-  try {
-    const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
-    const socket = new WebSocket(`${protocol}://${location.host}`, 'vite-hmr');
-    socket.addEventListener('message', (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        if (data.type === 'update') {
-          lastUpdateTime = new Date().toISOString();
-          window.dispatchEvent(new CustomEvent('hmr-update'));
-        }
-      } catch { /* a frame we do not understand is not a code change */ }
-    });
-  } catch { /* no dev server to listen to */ }
-}
-
-function useLastChangeTime(): string {
-  const [time, setTime] = useState(lastUpdateTime);
-  useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    const handler = () => setTime(new Date().toISOString());
-    window.addEventListener('hmr-update', handler);
-    return () => window.removeEventListener('hmr-update', handler);
-  }, []);
-  return time;
-}
-
-/** How long ago the bundle changed: the chip has room for a figure and its unit. */
-const changeAge = (iso: string): string => ageText(Date.now() - Date.parse(iso)) || iso;
 
 const importSystemStatusPanel = async () => {
   const { SystemStatusPanel: Component } = await import('./SystemStatusPanel');
@@ -165,10 +119,7 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, terminals
   // reload prompt, a chunk that threw is logged.
   useEffect(() => { void importVersionPanel().catch(reportLoadFailure); }, []);
   const [mostraStato, setMostraStato] = useState(false);
-  const [versioneGuscio, setVersioneGuscio] = useState('');
-  const [versioneServer, setVersioneServer] = useState('');
   const [mostraVersione, setMostraVersione] = useState(false);
-  const [riavviando, setRiavviando] = useState(false);
   const load = useLoad();
   // The tail of «Agenti e lavori»: who waits on you, else who works. Same rows as the level and the badge.
   const agentRows = useActiveAgentRows(useTerminalSessions(), useTopics());
@@ -183,12 +134,13 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, terminals
   // The ones that wait on their own work are said apart, beside the ones at work.
   const pendingN = pendingAgentCount(agentRows);
   const atWork = agentRows.working.length - pendingN + useOutsideAgents();
-  const lastChange = useLastChangeTime();
-  const { updateAvailable } = useServiceWorkerUpdate();
   // Only while the menu is open, which is the only time this component exists:
   // the panel is mounted by the portal on demand, so this poll starts and stops
   // with the gesture instead of running all day for a row nobody is reading.
   const { status, refresh: refreshStatus } = useSystemStatus(true, 60000);
+  const {
+    version, shellVersion, drift, devInstall, hmrAge, buildIso, buildSha, updateAvailable, restarting, restart,
+  } = useAppVersion(status?.server?.devReload);
 
   // THE HEADLINE'S OWN EXPLANATION, on the headline. The dense strip at the
   // foot of the column carried both and is gone; the number is this row now,
@@ -249,52 +201,6 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, terminals
   // looking at does not deserve a sample per second.
   useFpsActive(mostraStato);
 
-  // Nell'app desktop la versione la sa la shell, e un auto-update può averla
-  // cambiata dopo la build di questo bundle: si chiede, e si ripiega su quella
-  // compilata solo se non risponde.
-  useEffect(() => {
-    let alive = true;
-    void getVersion().then((v) => { if (alive && v) setVersioneGuscio(v); }).catch(() => {});
-    // `/api/version` re-reads package.json, so it is the truth right after a
-    // bump, while the baked constant is frozen at build time. The chip follows
-    // the CLIENT, which is what a deploy moves.
-    void apiFetch('/api/version', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { version?: string } | null) => { if (alive && d?.version) setVersioneServer(d.version); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
-
-  // DERIVED, not synchronised. The server answer wins when it arrives and the
-  // constant baked at build time holds until then. Keeping this in a state that
-  // an effect copied over meant two sources for one number, and the effect that
-  // copied them is exactly what `react-hooks/set-state-in-effect` forbids.
-  const version = versioneServer || (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '');
-
-  const isDev = import.meta.env.DEV;
-  const drift = bundleDrift(typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '', versioneServer, { hmr: isDev });
-  // A development INSTALL is a fact about the machine, not about the build:
-  // the desktop app always runs a built bundle, so `isDev` alone would answer
-  // "no" on the very machine that rebuilds Topics all day.
-  const devInstall = isDev || !!status?.server?.devReload;
-
-  const restart = async () => {
-    setRiavviando(true);
-    if (isDesktop) {
-      try { await relaunch(); return; } catch { /* fall through to the web path */ }
-    }
-    try {
-      const keys = await caches.keys();
-      await Promise.all(keys.map((k) => caches.delete(k)));
-      const reg = await navigator.serviceWorker?.getRegistration();
-      if (reg) {
-        await reg.update();
-        if (reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
-      }
-    } catch { /* a cache that will not clear is not a reason to skip the reload */ }
-    void reloadAllWindows();
-  };
-
   const helpRow = (
     // One fact in the tail: the update that waits, or the number that runs. A
     // bundle behind its server says so with the colour, and the level in words.
@@ -322,16 +228,16 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, terminals
         <Suspense fallback={<div className="min-h-24 text-mini text-app-text-muted">{tr('common.loading')}</div>}>
           <VersionPanel
             appVersion={version}
-            shellVersion={versioneGuscio}
+            shellVersion={shellVersion}
             drift={drift}
             devInstall={devInstall}
-            hmrAge={isDev && lastChange ? changeAge(lastChange) : undefined}
-            buildDate={typeof __BUILD_TIME__ !== 'undefined' && __BUILD_TIME__ ? formatBuildDate(__BUILD_TIME__) : ''}
-            buildSha={typeof __BUILD_SHA__ !== 'undefined' ? __BUILD_SHA__ : ''}
+            hmrAge={hmrAge}
+            buildDate={buildIso ? formatBuildDate(buildIso) : ''}
+            buildSha={buildSha}
             onOpenChangelog={() => { setMostraVersione(false); onOpenChangelog(version); }}
             restart={{
               run: restart,
-              busy: riavviando,
+              busy: restarting,
               desktop: isDesktop,
               highlight: updateAvailable,
               label: isDesktop ? tr('statusBar.restartApp') : updateAvailable ? tr('statusBar.updateAvailable') : tr('statusBar.reload'),

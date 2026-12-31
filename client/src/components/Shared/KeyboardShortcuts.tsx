@@ -1,11 +1,11 @@
-import { isDesktop } from '../../lib/shell';
 import { useT } from '../../hooks/useT';
 import { Dialog } from './Dialog';
 // The ONE source of truth. The same registry generates the native shell's
 // chord-forwarding allowlist (shortcuts_generated.rs) — add a chord once and
 // both the window below and the desktop forwarder pick it up. See the file.
 import { SHORTCUT_GROUPS } from '../../../../shared/shortcuts';
-import { chordLabel, keyLabel, usesCtrl } from '../../lib/shortcutLabel';
+import { chordLabel, keyLabel } from '../../lib/shortcutLabel';
+import { shortcutShownHere } from '../../lib/shortcutsShown';
 
 interface KeyboardShortcutsProps {
   isOpen: boolean;
@@ -20,12 +20,7 @@ export function KeyboardShortcuts({ isOpen, onClose }: KeyboardShortcutsProps) {
     <Dialog width="ask" title={t('shortcuts.title')} closeLabel={t('shortcuts.close')} onClose={onClose} testId="keyboard-shortcuts">
         <div className="space-y-5">
           {SHORTCUT_GROUPS.map(group => {
-            // `desktopOnly` voleva dire "solo nella shell desktop", ma il filtro
-            // le toglieva SEMPRE: ⌘W, ⌘1-9 e ⌘⇧N non comparivano nemmeno
-            // sull'app desktop, cioè l'unico posto in cui funzionano.
-            // `macOnly` drops the rows whose MECHANISM is macOS-only (the
-            // right-modifier tap): elsewhere they would be listed and dead.
-            const shortcuts = group.shortcuts.filter(s => (!s.desktopOnly || isDesktop) && (!s.macOnly || !usesCtrl));
+            const shortcuts = group.shortcuts.filter(shortcutShownHere);
             if (shortcuts.length === 0) return null;
             return (
               <div key={group.titleKey}>

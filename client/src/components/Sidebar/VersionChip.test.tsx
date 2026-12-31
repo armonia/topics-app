@@ -82,18 +82,21 @@ describe('whoever hosts the chip really feeds it both facts', () => {
   // cannot fail, on a file with no chip in it.
   const HOST = readFileSync(join(import.meta.dir, 'SidebarSystemMenu.tsx'), 'utf8');
   const PANEL = readFileSync(join(import.meta.dir, 'VersionPanel.tsx'), 'utf8');
+  // The version facts are read in one hook, shared with the Settings page.
+  const HOOK = readFileSync(join(import.meta.dir, '../../hooks/useAppVersion.ts'), 'utf8');
 
   test('the shell version read through the bridge reaches the chip', () => {
-    expect(HOST).toContain('shellVersion={versioneGuscio}');
+    expect(HOST).toContain('shellVersion={shellVersion}');
     expect(PANEL).toContain('shellVersion={shellVersion}');
-    expect(HOST).toContain('getVersion()');
+    expect(HOOK).toContain('getVersion()');
   });
 
   test('the development state comes from the server, not from import.meta.env alone', () => {
     // `import.meta.env.DEV` is false in the desktop app, which runs the built
     // bundle: on the machine that builds Topics only `devReload` is true.
     expect(HOST).toContain('devInstall={devInstall}');
-    expect(HOST).toContain('devReload');
+    expect(HOST).toContain('useAppVersion(status?.server?.devReload)');
+    expect(HOOK).toContain('devInstall: isDev || !!devReload');
     expect(PANEL).toContain('devInstall={devInstall}');
   });
 });

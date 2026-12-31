@@ -1,9 +1,9 @@
 import '../../lib/i18n-settings-words';
-import { useCallback, useEffect, useState } from 'react';
-import { peopleApi, type ProfilePrivacy } from '@/lib/api';
+import { type ProfilePrivacy } from '@/lib/api';
 import { useT } from '@/hooks/useT';
 import { NotRead } from '../Shared/NotRead';
 import { useSelf } from './useSelf';
+import { usePrivacy } from './usePrivacy';
 import { Switch } from '../Shared/Switch';
 
 /**
@@ -67,43 +67,11 @@ function PrivacyRow({ on, onToggle, label, help, testId, disabled }: {
 export function PrivacySection() {
   const t = useT();
   const { me, ready, error: selfError, reload } = useSelf();
-  const [privacy, setPrivacy] = useState<ProfilePrivacy | null>(null);
-  const [error, setError] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [round, setRound] = useState(0);
-
   const meId = me?.id ?? null;
-
-  useEffect(() => {
-    if (!meId) return;
-    let canceled = false;
-    peopleApi.privacy(meId).then(
-      ({ privacy: p }) => { if (!canceled) setPrivacy(p); },
-      () => { if (!canceled) setError(true); },
-    );
-    return () => { canceled = true; };
-  }, [meId, round]);
-
-  const toggle = useCallback((field: keyof ProfilePrivacy) => async () => {
-    if (!meId || !privacy || saving) return;
-    const before = privacy;
-    const after = { ...privacy, [field]: !privacy[field] };
-    setPrivacy(after);
-    setSaving(true);
-    setError(false);
-    try {
-      const r = await peopleApi.setPrivacy(meId, { [field]: after[field] });
-      setPrivacy(r.privacy);
-    } catch {
-      setPrivacy(before);
-      setError(true);
-    } finally {
-      setSaving(false);
-    }
-  }, [meId, privacy, saving]);
+  const { privacy, error, saving, toggle, reread } = usePrivacy(meId);
 
   if (!ready || selfError !== null || (meId && !privacy)) {
-    const again = () => { if (selfError !== null) { reload(); return; } setError(false); setRound((n) => n + 1); };
+    const again = () => { if (selfError !== null) { reload(); return; } reread(); };
     return (
       <div data-testid="privacy-not-read">
         <NotRead source={{ state: selfError !== null || error ? 'failed' : 'reading', reread: again }} />
@@ -125,7 +93,7 @@ export function PrivacySection() {
           <PrivacyRow
             key={field}
             on={privacy[field]}
-            onToggle={() => void toggle(field)()}
+            onToggle={() => void toggle(field)}
             label={t(`privacy.${field}.label`)}
             help={t(`privacy.${field}.help`)}
             testId={`privacy-${field}`}

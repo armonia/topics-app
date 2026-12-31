@@ -139,7 +139,9 @@ export function TolliQueue({ tolti, onDelete, inCorso, rifiuto, t }: {
   );
 }
 
-export function IdentitySection({ onOrgChange, online }: {
+export function IdentitySection({ onOrgChange, online, initialOrgId }: {
+  /** The group a door asked for: selected once the list holds it. */
+  initialOrgId?: string;
   /** Who else is around right now, by person. */
   online?: ReadonlySet<string>;
   /**
@@ -204,7 +206,12 @@ export function IdentitySection({ onOrgChange, online }: {
     } catch { setMembri([]); }
   }, []);
 
-  useEffect(() => { void carica(); void loadGroups(); }, [carica, loadGroups]);
+  useEffect(() => {
+    void carica();
+    void loadGroups().then((list) => {
+      if (initialOrgId && list.some((g) => g.id === initialOrgId)) setScelto(initialOrgId);
+    });
+  }, [carica, loadGroups, initialOrgId]);
 
   // La selezione parte dal gruppo dell'INSTALLAZIONE — quello che
   // `/api/auth/me` dichiara — e si sposta solo se quello scelto sparisce

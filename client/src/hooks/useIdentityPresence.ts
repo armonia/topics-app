@@ -45,6 +45,8 @@ export interface OrgWithPresence {
   online: number;
   /** How many members it has in total (you included): the "2 of 7" denominator. */
   membri: number;
+  /** Live members as the server counts them: `membri` also holds the revoked ones. */
+  liveMembers: number;
   /** The faces of whoever is online, already sorted. */
   faces: PresenceFace[];
   /** EVERY member, present ones first: the list the dropdown opens onto. */
@@ -58,9 +60,11 @@ export interface PresenceIdentity {
   io: PersonWithProfile | null;
   /** `false` until the first round trip is back, so the rows do not flicker. */
   pronto: boolean;
+  /** The organisations were asked for and did not answer: not the same as none. */
+  failed: boolean;
 }
 
-const EMPTY: PresenceIdentity = { orgs: [], io: null, pronto: false };
+const EMPTY: PresenceIdentity = { orgs: [], io: null, pronto: false, failed: false };
 
 /** Me, as the last read left me on this device: the card's first frame says my
  *  name, not the machine's until the address book answers. */
@@ -87,6 +91,8 @@ interface OrgApi {
   name: string;
   logo_url: string | null;
   installation?: boolean;
+  /** Live members, revoked ones left out (the server's own count). */
+  members?: number;
 }
 
 /** How many organisations actually get queried. Past this the row could not
@@ -94,7 +100,7 @@ interface OrgApi {
 const MAX_ORG = 8;
 
 /** `orgs`: who is around in each organisation, one more read per organisation. The user card needs only me. */
-export function useIdentityPresence({ orgs: withOrgs = false, intervalMs = INTERVAL_MS } = {}): PresenceIdentity {
+export function useIdentityPresence({ orgs: withOrgs = false, intervalMs = INTERVAL_MS } = {}): PresenceIdentity & { reload: () => void } {
   const [state, setStato] = useState<PresenceIdentity>(() => ({ ...EMPTY, io: keptMe() }));
 
   const read = useCallback(async () => {
@@ -116,6 +122,7 @@ export function useIdentityPresence({ orgs: withOrgs = false, intervalMs = INTER
     const io = rubrica.find((p) => p.isMe) ?? null;
     // Only an answer may forget me: a server that is down says nothing.
     if (rubricaRes.status === 'fulfilled') keepMe(io);
+    const failed = withOrgs && (orgsRes.status === 'rejected' || orgsRes.value === null);
     const orgsRaw: OrgApi[] = orgsRes.status === 'fulfilled' && orgsRes.value
       ? ((orgsRes.value as { orgs?: OrgApi[] }).orgs ?? [])
       : [];
@@ -142,12 +149,13 @@ export function useIdentityPresence({ orgs: withOrgs = false, intervalMs = INTER
         installazione: !!o.installation,
         online: presentiOra(membri, mioId, adesso),
         membri: membri.length,
+        liveMembers: o.members ?? membri.length,
         faces: facceOnline(membri, rubrica, mioId, adesso),
         people: gentePresenza(membri, rubrica, mioId, adesso),
       };
     }));
 
-    setStato({ orgs: withMembers, io, pronto: true });
+    setStato({ orgs: withMembers, io, pronto: true, failed });
   }, [withOrgs]);
 
   useEffect(() => {
@@ -175,5 +183,6 @@ export function useIdentityPresence({ orgs: withOrgs = false, intervalMs = INTER
     };
   }, [intervalMs, read]);
 
-  return state;
+  const reload = useCallback(() => { void read(); }, [read]);
+  return { ...state, reload };
 }

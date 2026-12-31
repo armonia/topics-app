@@ -54,7 +54,7 @@ function Page({ testid, titleKey, blurbKey, children }: {
  * on Danceroom's page exactly as they did on Armonia's, because nothing told
  * the panel a second group existed.
  */
-export function OrganizationPage({ onBack }: { onBack: () => void }) {
+export function OrganizationPage({ onBack, initialOrgId }: { onBack: () => void; initialOrgId?: string }) {
   const t = useT();
   const [orgId, setOrgId] = useState<string | null>(null);
   const { orgs } = useIdentityPresence({ orgs: true });
@@ -74,7 +74,7 @@ export function OrganizationPage({ onBack }: { onBack: () => void }) {
           `/api/auth/orgs`, the picker when there is more than one, members,
           roles, creation and deletion. It was never missing a feature: it was
           missing a door with its destination written on it. */}
-      <IdentitySection onOrgChange={setOrgId} online={online} />
+      <IdentitySection initialOrgId={initialOrgId} onOrgChange={setOrgId} online={online} />
       <OrgProjectsSection orgId={orgId} />
     </Page>
     </>
