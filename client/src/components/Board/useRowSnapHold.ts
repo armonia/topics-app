@@ -20,10 +20,10 @@
  *    by the edge, a menu opened there): the row went to it and then snapped
  *    back to the column before, so the button left while it was being pressed.
  *    Measured on WebKit: 768 to 56 between a pointerdown and its pointerup,
- *    which made no click at all. That is why with a mouse the snap is held from
- *    the start and again once a hand's scroll has settled. On a touch screen a
- *    column is a whole slide and the finger is the only thing that scrolls:
- *    there the snap is on until something holds it.
+ *    which made no click at all. That is why with a mouse the snap is off at
+ *    rest, and off again once a hand's scroll has settled. Under a finger, or
+ *    where a column is a whole slide (below `sm`), it is on until something
+ *    holds it.
  *
  * With the snap held, a width change keeps `scrollLeft` and the auto-scroll
  * moves the row by the pixels it asks for. The snap comes back at the next
@@ -48,13 +48,12 @@
  */
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 
-const HELD = 'data-snap-held';
-/** The row's snap, off while it is held. */
-export const ROW_SNAP = 'snap-x snap-mandatory data-[snap-held]:snap-none';
-/** A hand's scroll, its glide and the snap that ends it are over when the row has been still this long. */
+/** On the row: `held`, or `hand` while a hand scrolls it. Absent, the snap is what the screen says. */
+const ATTRIBUTE = 'data-snap';
+/** The row's snap: with a mouse on a wide screen it is on only under a hand, anywhere it is off while held. */
+export const ROW_SNAP = 'snap-x snap-mandatory sm:pointer-fine:not-data-[snap=hand]:snap-none data-[snap=held]:snap-none';
+/** A wheel's scroll, its glide and the snap that ends it are over when the row has been still this long. */
 const SETTLED_MS = 200;
-
-const withMouse = (): boolean => typeof matchMedia === 'function' && !matchMedia('(pointer: coarse)').matches;
 
 export interface RowSnapHold {
   /** Hold the snap until the next scroll gesture on the row. Stable. */
@@ -62,14 +61,14 @@ export interface RowSnapHold {
 }
 
 export function useRowSnapHold(rowRef: RefObject<HTMLElement | null>, inHand: boolean): RowSnapHold {
-  const held = useRef(withMouse());
+  const state = useRef<'held' | 'hand' | null>(null);
   const carrying = useRef(inHand);
   const bound = useRef<HTMLElement | null>(null);
-  const set = useCallback((on: boolean) => {
-    held.current = on;
-    rowRef.current?.toggleAttribute(HELD, on);
+  const set = useCallback((next: 'held' | 'hand' | null) => {
+    state.current = next;
+    if (next) rowRef.current?.setAttribute(ATTRIBUTE, next); else rowRef.current?.removeAttribute(ATTRIBUTE);
   }, [rowRef]);
-  const hold = useCallback(() => set(true), [set]);
+  const hold = useCallback(() => set('held'), [set]);
 
   // After every commit: the row comes and goes with the view and the loading.
   useEffect(() => {
@@ -77,15 +76,16 @@ export function useRowSnapHold(rowRef: RefObject<HTMLElement | null>, inHand: bo
     const row = rowRef.current;
     if (!row || bound.current === row) return;
     bound.current = row;
-    row.toggleAttribute(HELD, held.current);
+    set(state.current);
     let still: ReturnType<typeof setTimeout> | undefined;
     let wheel = false;
-    const release = (byWheel: boolean) => { if (!carrying.current) { wheel = byWheel; set(false); } };
+    const release = (byWheel: boolean) => { if (!carrying.current) { wheel = byWheel; set('hand'); } };
+    const settled = () => { if (state.current === 'hand') set(null); };
     row.addEventListener('wheel', (e) => { if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) release(true); }, { passive: true });
     row.addEventListener('touchmove', () => release(false), { passive: true });
     row.addEventListener('scroll', () => {
       clearTimeout(still);
-      if (!held.current && wheel) still = setTimeout(hold, SETTLED_MS);
+      if (state.current === 'hand' && wheel) still = setTimeout(settled, SETTLED_MS);
     }, { passive: true });
   });
 

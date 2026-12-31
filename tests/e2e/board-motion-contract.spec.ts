@@ -451,17 +451,16 @@ test.describe("board motion contract", () => {
     expect(b.x + b.width, "the focused button went back past the edge").toBeLessThanOrEqual(r.x + r.width + 1);
     expect(await row.evaluate((el) => getComputedStyle(el).scrollSnapType), "nobody is scrolling").toMatch(/^none/);
 
-    // A sideways scroll of a hand ends on a column, not between two.
-    await row.evaluate((el) => { el.scrollLeft = 0; });
+    // Under a hand that scrolls sideways the snap is on, and off again once the row has come to rest.
     await page.mouse.move(r.x + 200, r.y + 300);
-    await page.mouse.wheel(90, 0);
-    const end = await still();
-    const onColumn = await row.evaluate((el) => {
-      const mid = el.getBoundingClientRect().left + el.clientWidth / 2, max = el.scrollWidth - el.clientWidth;
-      if (el.scrollLeft < 2 || el.scrollLeft > max - 2) return true;
-      return [...el.children].some((c) => { const b = c.getBoundingClientRect(); return Math.abs(b.left + b.width / 2 - mid) < 3; });
-    });
-    expect(onColumn, `the row stopped between two columns, at ${end}`).toBe(true);
+    const snaps = page.evaluate(() => new Promise<string>((done) => {
+      const row = document.querySelector<HTMLElement>('[data-testid="kanban-columns-row"]')!;
+      row.addEventListener("scroll", () => done(getComputedStyle(row).scrollSnapType), { once: true });
+    }));
+    await page.mouse.wheel(-90, 0);
+    expect(await snaps, "a hand scrolls the row").toMatch(/^x/);
+    await still();
+    await expect.poll(() => row.evaluate((el) => getComputedStyle(el).scrollSnapType)).toMatch(/^none/);
   });
 
   test("on the phone, the first tap after a drag does not re-snap the row under the finger", async ({ page }) => {
