@@ -22,8 +22,6 @@ pub mod program;
 pub mod proxy;
 pub mod sign_of_life;
 pub mod slices;
-#[path = "../../native/turn-host/src/outbound_client.rs"]
-mod outbound_client;
 pub mod solo;
 mod solo_static;
 mod solo_files;
