@@ -1,5 +1,5 @@
 import { basename, dirname } from "path";
-import { runBounded } from "./bounded-spawn";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
 import { mapLimit } from "./map-limit";
 
 /** Most `git rev-parse` spawns in flight at once: one per topic path, all cold after a restart. */

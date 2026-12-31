@@ -7,7 +7,7 @@
  * "I do not know", never a shorter list.
  */
 import { basename } from "node:path";
-import { runBounded } from "./bounded-spawn";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
 
 interface RunningCommand {
   command: string;

@@ -30,7 +30,7 @@ import { join } from "node:path";
 
 /* DATA_DIR E' AMBIENTE CONDIVISO, e questo file lo scrive.
  *
- * `server/db.ts:17` risolve la cartella dati come `process.env.DATA_DIR ||
+ * `scripts/lib/db/db.ts:17` risolve la cartella dati come `process.env.DATA_DIR ||
  * join(dataRoot, "data")`: l'ambiente vince sull'argomento esplicito. Bun
  * carica piu' file di test nello STESSO processo, quindi una scrittura non
  * restituita decide dove finisce il database di tutti i file caricati dopo.

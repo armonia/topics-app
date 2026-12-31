@@ -3,7 +3,7 @@
  */
 // PARITY GATE for the embedded-migrations manifest.
 //
-// The server sidecar (bun build --compile) can't read server/db/migrations/*.sql
+// The server sidecar (bun build --compile) can't read runtime/db/migrations/*.sql
 // from disk — import.meta.dir is virtual there — so it runs the migrations baked
 // into migrations-embedded.ts, which a Bun macro fills from the folder while the
 // module is transpiled (migrations-embedded.macro.ts). This test checks that
@@ -14,8 +14,8 @@ import { test, expect } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { EMBEDDED_MIGRATIONS } from "./migrations-embedded";
-import { closeDatabase, initDatabase } from "../db";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 
 const MIGRATIONS_DIR = join(import.meta.dir, "migrations");
 
@@ -88,7 +88,7 @@ test("ogni migration compare UNA volta nel manifest, e il numero è quello del n
 test("without the migrations folder (compiled sidecar) the schema is built from the manifest", () => {
   // `db.ts` loads the manifest only in this case, with a lazy `require`: this
   // checks that the branch really works, not just that the manifest matches
-  // the disk. The base has no `server/db/migrations`, like the binary.
+  // the disk. The base has no `runtime/db/migrations`, like the binary.
   const root = mkdtempSync(join(tmpdir(), "embedded-fallback-"));
   const savedDataDir = process.env.DATA_DIR;
   delete process.env.DATA_DIR;

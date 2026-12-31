@@ -1,6 +1,6 @@
 /** Cross-topic chat tools: send_chat_message and read_chat_messages. */
-import { bridgeAuthHeaders, HttpAnswerError, httpJson, loopbackInit } from "./topics-http";
-import type { ParsedArgs } from "./topics-http";
+import { bridgeAuthHeaders, HttpAnswerError, httpJson, loopbackInit } from "../../scripts/lib/topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 
 /** How a turn ended, when it was not a finished answer (`turn` frame, chat route). */
 interface TurnEndFrame { end: string; cause?: string }

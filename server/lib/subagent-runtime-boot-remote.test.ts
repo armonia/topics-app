@@ -10,7 +10,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { getSubagent, insertSubagent, markSubagentRemote } from "./subagent-store";
 import { _forgetSubAgentMemory, bootChildSweep, configureSubagentRuntime } from "./subagent-runtime";
 

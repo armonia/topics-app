@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runLandingAudit, type AuditWiring } from "./landing-audit-pass";
 import type { AuditTask, LandingState } from "./landing-audit";
-import { commitStatusFromRepo } from "./branch-status";
+import { commitStatusFromRepo } from "../../scripts/lib/git/branch-status";
 import { projectIdForPath } from "./tasks";
 import type { ProjectStore } from "./project-store";
 import { gitEnv } from "../../tests/setup/bun-test-preload";

@@ -51,7 +51,7 @@ function dbFresco(): Database {
     id TEXT PRIMARY KEY, name TEXT, updated_at INTEGER
   )`);
   for (const m of MIGRAZIONI) {
-    db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+    db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
   }
   return db;
 }
@@ -63,7 +63,7 @@ function dbFresco(): Database {
 function freshDbWithPeople(): Database {
   const db = dbFresco();
   for (const m of ["084-people-orgs.sql", ...alterazioniSuccessive("084-people-orgs.sql")]) {
-    db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+    db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
   }
   return db;
 }
@@ -496,7 +496,7 @@ describe("rotte auth · condivisione", () => {
     db.run(TASKS_DDL);
     db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, updated_at INTEGER)");
     for (const m of [...MIGRAZIONI, "084-people-orgs.sql", ...alterazioniSuccessive("084-people-orgs.sql")]) {
-      db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+      db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
     }
     db.run("INSERT INTO tasks (id, text, status, project_id, created_at, updated_at) VALUES ('t1','La scheda condivisa','todo', 'p-test', '2026-01-01', '2026-01-01')");
     const router = createAuthRouter(creaCtx(db).ctx);
@@ -695,7 +695,7 @@ describe("rotte auth · spostare un dispositivo su un'altra persona", () => {
     db.run(TASKS_DDL);
     db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, updated_at INTEGER)");
     for (const m of [...MIGRAZIONI, "084-people-orgs.sql", ...alterazioniSuccessive("084-people-orgs.sql")]) {
-      db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+      db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
     }
     return db;
   }
@@ -840,7 +840,7 @@ describe("rotte auth · il ruolo DISCENDE dalla persona", () => {
     db.run(TASKS_DDL);
     db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, updated_at INTEGER)");
     for (const m of [...MIGRAZIONI, "084-people-orgs.sql", ...alterazioniSuccessive("084-people-orgs.sql")]) {
-      db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+      db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
     }
     // La 084 il proprietario lo crea da sé, anche su un database vuoto — e la
     // UNIQUE su `is_default` impedisce di metterne un secondo, che è
@@ -898,7 +898,7 @@ describe("rotte auth · i link di condivisione", () => {
     db.run(TASKS_DDL);
     db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, updated_at INTEGER)");
     for (const m of [...MIGRAZIONI, "084-people-orgs.sql", "085-share-links.sql"]) {
-      db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+      db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
     }
     db.run("INSERT INTO tasks (id, text, status, project_id, created_at, updated_at) VALUES ('t1','x','todo', 'p-test', '2026-01-01', '2026-01-01')");
     return db;
@@ -999,7 +999,7 @@ describe("rotte auth · i membri dell'organizzazione", () => {
     db.run(TASKS_DDL);
     db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, updated_at INTEGER)");
     for (const m of [...MIGRAZIONI, "084-people-orgs.sql", ...alterazioniSuccessive("084-people-orgs.sql")]) {
-      db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+      db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
     }
     return db;
   }
@@ -1239,7 +1239,7 @@ describe("rotte auth · le organizzazioni: crearle, cancellarle, e chi comanda",
     db.run(TASKS_DDL);
     db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, updated_at INTEGER)");
     for (const m of [...MIGRAZIONI, "084-people-orgs.sql", ...alterazioniSuccessive("084-people-orgs.sql")]) {
-      db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+      db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
     }
     return db;
   }
@@ -1513,7 +1513,7 @@ describe("rotte auth · la rubrica e il cancello non possono divergere", () => {
     db.run(TASKS_DDL);
     db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, updated_at INTEGER)");
     for (const m of [...MIGRAZIONI, "084-people-orgs.sql", ...alterazioniSuccessive("084-people-orgs.sql")]) {
-      db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+      db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
     }
     db.run("INSERT INTO tasks (id, text, status, project_id, created_at, updated_at) VALUES ('t1','La scheda','todo', 'p-test', '2026-01-01', '2026-01-01')");
     return db;
@@ -1611,7 +1611,7 @@ describe("rotte auth · cancellare una persona dalla rubrica", () => {
     db.run(TASKS_DDL);
     db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, updated_at INTEGER)");
     for (const m of [...MIGRAZIONI, "084-people-orgs.sql", ...alterazioniSuccessive("084-people-orgs.sql")]) {
-      db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+      db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
     }
     return db;
   }

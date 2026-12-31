@@ -13,7 +13,7 @@ import { createTaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { LAND_ACTION_LABEL, PUBLISH_ACTION_LABEL } from "../../shared/board";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
-import type { ApprovalCiPorts } from "../services/approval-merge-group";
+import type { ApprovalCiPorts } from "../../scripts/lib/ci/approval-merge-group";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "../services/__fixtures__", name), "utf8");
 

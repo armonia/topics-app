@@ -1,5 +1,5 @@
 /**
- * The embedded migrations branch of `server/db.ts`, in a process where nothing
+ * The embedded migrations branch of `scripts/lib/db/db.ts`, in a process where nothing
  * imported the manifest before: what the compiled sidecar does, on every Bun.
  *
  * `resolveMigrations` loads `./db/migrations-embedded` with a lazy `require`

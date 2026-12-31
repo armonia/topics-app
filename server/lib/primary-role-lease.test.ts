@@ -16,7 +16,7 @@ import { join } from "node:path";
 import {
   fenceInternalWrites, initPrimaryRole, isThisServerPrimary, PAIRING_MACHINE_HEADER, PRIMARY_EPOCH_HEADER, PRIMARY_MACHINE_HEADER,
   type PrimaryRole, releaseBootHold, STALE_EPOCH_CODE,
-} from "./primary-role";
+} from "../../scripts/lib/db/primary-role";
 import { setPrimaryFence } from "./primary-fence";
 import { retireOnStaleAnswer } from "./primary-replaced";
 import { readRetired, RESTORE_STATUS_FILE } from "./primary-switch-markers";
@@ -36,7 +36,7 @@ import {
 import type { AppContext } from "../types";
 
 const REPO = join(import.meta.dir, "..", "..");
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const LEASE_ENV = {
   [LEASE_ENDPOINT_ENV]: "https://lease.example.test",
   [LEASE_BUCKET_ENV]: "topics-lease",

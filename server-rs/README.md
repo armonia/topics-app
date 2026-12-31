@@ -124,7 +124,7 @@ Rust stays.
 
 Each release runs the program of its own sources (`scripts/server-program.ts`,
 RUSTSRV-11). The key is one hash over the git trees `native/`, `server-rs/` and
-`server/db/migrations` (`scripts/server-program-key.sh`); CI stamps it in the build
+`runtime/db/migrations` (`scripts/server-program-key.sh`); CI stamps it in the build
 and `topics-server-rs --program` says it. While Rust is on, `release.sh` takes the
 program from the green «Rust server» run of the same key and keeps it in
 `~/.topics/server-rs/<key>/`; until there is one the release waits (exit 5, the

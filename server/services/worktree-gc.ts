@@ -34,7 +34,7 @@
  * va, il branch resta, il lavoro è al sicuro dove è sempre stato.
  */
 
-import { namesOwnFile } from "../lib/own-ignored-file";
+import { namesOwnFile } from "../../scripts/lib/git/own-ignored-file";
 import { MIN_REMOVAL_AGE_MS } from "./worktree-root-gc";
 import { decideGhostRow } from "./worktree-gc-ghost";
 
@@ -446,7 +446,7 @@ export interface WorktreeGcDeps {
    */
   freeCheckout?: (worktreeId: string) => Promise<boolean>;
   /**
-   * Why a folder must stay for its own ignored files (`server/lib/own-ignored-file.ts`),
+   * Why a folder must stay for its own ignored files (`scripts/lib/git/own-ignored-file.ts`),
    * or null. Asked before every removal, whatever the card says: git deletes
    * ignored files without a word. Required, so no host can forget it.
    */

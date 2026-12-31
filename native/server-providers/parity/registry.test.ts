@@ -15,7 +15,7 @@ import { applyUsageFallback, fallbackNotice, isBillingFailedError, isUsageExhaus
 import { providerNameForConfig } from "../../../server/providers/types";
 import { providerLabel } from "../../../shared/provider-labels";
 import { modelPrice } from "../../../shared/model-pricing";
-import { apiCallCostUsd } from "../../../server/usage/pricing";
+import { apiCallCostUsd } from "../../../scripts/lib/usage/pricing";
 import { bunAnswer, startDriver } from "./harness";
 
 const driver = startDriver();

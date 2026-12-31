@@ -3,10 +3,10 @@
  * first in the PATH is the one `Bun.spawn` finds. Asks every exported runner
  * the same question (`log`, on which the fake hangs) and prints the codes.
  */
-import { runGit } from "./run-git";
-import { defaultRunGit as ownCommits } from "../services/own-commits";
+import { runGit } from "../../scripts/lib/git/run-git";
+import { defaultRunGit as ownCommits } from "../../scripts/lib/git/own-commits";
 import { defaultRunGit as taskAutomerge } from "../services/task-automerge";
-import { defaultRunGit as worktreeResidue } from "../services/worktree-residue";
+import { defaultRunGit as worktreeResidue } from "../../scripts/lib/git/worktree-residue";
 
 const cwd = process.argv[2]!;
 const hung = await runGit(cwd, ["log"], { timeoutMs: 60_000 });

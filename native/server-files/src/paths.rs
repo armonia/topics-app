@@ -1,4 +1,4 @@
-//! The boundary: which paths a request may name. Mirrors `server/lib/path-containment.ts`,
+//! The boundary: which paths a request may name. Mirrors `scripts/lib/bundle/path-containment.ts`,
 //! `real-path.ts`, `topics-secret-path.ts` and `protected-app-data.ts`.
 
 use std::io::ErrorKind;

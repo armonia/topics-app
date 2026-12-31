@@ -28,7 +28,7 @@ import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
 const REPO = resolve(import.meta.dir, "..");
-const SCOPE = ["server", "client/src", "shared"];
+const SCOPE = ["server", "client/src", "shared", "scripts/lib"];
 const IGNORE = [
   "**/*.test.*",
   "**/*.d.ts",

@@ -12,7 +12,7 @@
 import { EventEmitter } from "node:events";
 import { listProviders, getProvider, getDefaultProviderName, providerPreferenceRank } from "./index";
 import type { ProvidersSnapshot, ProviderSnapshotEntry, ProviderRequirement } from "./types";
-import { publishDeclaredWindows } from "../usage/declared-windows";
+import { publishDeclaredWindows } from "../../scripts/lib/usage/declared-windows";
 import { providerLabel } from "../../shared/provider-labels";
 
 const SNAPSHOT_TTL_MS = 5 * 60 * 1000;

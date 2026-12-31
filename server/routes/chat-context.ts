@@ -1,7 +1,7 @@
 import { assembleTopicContext, composeSystemMessages, type ContextEnvelope, getPinnedContext, inlineScope } from "../context";
 import { forgetInlineSent } from "../context/inline-sent-state";
 import type { AppContext } from "../types";
-import { DEFAULT_CONTEXT_WINDOW } from "../usage/context-window";
+import { DEFAULT_CONTEXT_WINDOW } from "../../scripts/lib/usage/context-window";
 import type { ChatMessage } from "../providers";
 import type { ChatTurnScope } from "./chat-turn-scope";
 

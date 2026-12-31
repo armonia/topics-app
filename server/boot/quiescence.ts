@@ -7,7 +7,7 @@ import { touchReloadDeferred, clearReloadDeferred } from "../lib/reload-deferred
 import { countBusyAgentTerminals } from "../routes/terminal";
 import { tryGetProvider } from "../providers";
 import { aiBridgeEnabled } from "../providers/claude-code";
-import { getAiBridgeClient } from "../lib/ai-bridge-client";
+import { getAiBridgeClient } from "../../scripts/lib/bridge/ai-bridge-client";
 import { recordSystemNotice } from "../attention/system-notices";
 import { askStillPolled, pendingAskKeys } from "../lib/ask-user-bridge";
 import { decodeCol } from "../../shared/message-blob";

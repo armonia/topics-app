@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveStateDir } from "../lib/data-dir";
+import { resolveStateDir } from "../../scripts/lib/state/data-dir";
 import type { ApiProviderName } from "../../shared/api-provider-credentials";
 
 export type { ApiProviderName } from "../../shared/api-provider-credentials";

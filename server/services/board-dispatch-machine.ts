@@ -8,7 +8,7 @@
  * finds the project by that URL (`no_such_repo` otherwise), and the coordinator
  * parks a card whose project has none.
  */
-import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 import type { MachineStore } from "./machine-store";
 
 export type DispatchMachineCheck =

@@ -8,7 +8,7 @@ import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { installReplayCli } from "./helpers/fake-claude-cli";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
-import { claudeProjectDirName } from "../../server/lib/claude-transcript-path";
+import { claudeProjectDirName } from "../../scripts/lib/usage/claude-transcript-path";
 import { VIDEO_ON } from "./video-evidence";
 
 hermetic(test);

@@ -27,12 +27,12 @@
  * behind it still has its own checks). `superseded` and a land a board already
  * witnessed on main never reach this guard.
  */
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { isPlainBranchName } from "./branch-on-origin";
 import { commitOutsideMain, type GitCall } from "./branch-outside-main";
 import { repoFromRemote, spawnCapped } from "./ci-evidence";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 
 /** `true`/`false` = git answered; `null` = nobody could tell. */
 export interface DeliveryFacts {

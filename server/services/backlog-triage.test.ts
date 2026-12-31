@@ -25,8 +25,8 @@ const T0 = Date.parse("2026-07-09T10:00:00.000Z");
 
 beforeEach(() => {
   db = freshDb();
-  db.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261125100000-board-backlog-triage.sql"), "utf8"));
-  db.exec(readFileSync(join(import.meta.dir, "../db/migrations/088-board-language.sql"), "utf8"));
+  db.exec(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261125100000-board-backlog-triage.sql"), "utf8"));
+  db.exec(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/088-board-language.sql"), "utf8"));
   s = makeSvc(db);
 });
 

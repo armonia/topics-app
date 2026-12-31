@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { agentTypeDescription, readAgentProfiles } from "../../server/lib/agent-profiles";
 import { parseCodexRollout } from "../../server/lib/codex-transcript-import";
-import { readSessionToken, sessionHeaders } from "../../server/lib/session-token";
+import { readSessionToken, sessionHeaders } from "../../scripts/lib/bridge/session-token";
 import { DELIVERY_ANSWER_LEG_MS } from "../../server/mcp/board-tools";
 import { subagentWakeText } from "../../server/lib/subagent-wake-text";
 import { renderViewAppShell } from "../../server/views/view-html";

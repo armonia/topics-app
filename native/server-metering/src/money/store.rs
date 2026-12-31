@@ -25,7 +25,7 @@ pub fn is_orphan_tmp(name: &str, my_pid: u32, now: f64) -> bool {
     stamp.is_some_and(|stamp| now - stamp >= ORPHAN_TMP_AGE_MS)
 }
 
-/// `writeFileAtomic` of `server/lib/atomic-write.ts`.
+/// `writeFileAtomic` of `scripts/lib/state/atomic-write.ts`.
 pub(crate) fn write_atomic(path: &Path, data: &str) -> std::io::Result<()> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let tmp = PathBuf::from(format!(

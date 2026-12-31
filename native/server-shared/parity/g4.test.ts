@@ -32,36 +32,36 @@ delete process.env.TOPICS_DATA_DIR;
 delete process.env.APP_DATA_DIR;
 
 const server = <T>(path: string): Promise<T> => import(join(REPO, path)) as Promise<T>;
-const dataDir = await server<typeof import("../../../server/lib/data-dir")>("server/lib/data-dir.ts");
-const atomic = await server<typeof import("../../../server/lib/atomic-write")>("server/lib/atomic-write.ts");
+const dataDir = await server<typeof import("../../../scripts/lib/state/data-dir")>("scripts/lib/state/data-dir.ts");
+const atomic = await server<typeof import("../../../scripts/lib/state/atomic-write")>("scripts/lib/state/atomic-write.ts");
 const canonical = await server<typeof import("../../../server/lib/canonical-project-path")>("server/lib/canonical-project-path.ts");
 const channels = await server<typeof import("../../../server/services/channels-db-path")>("server/services/channels-db-path.ts");
 const identity = await server<typeof import("../../../server/lib/project-identity")>("server/lib/project-identity.ts");
 const board = await server<typeof import("../../../shared/board")>("shared/board.ts");
 const app = await server<typeof import("../../../server/services/app-settings")>("server/services/app-settings.ts");
-const dbModule = await server<typeof import("../../../server/db")>("server/db.ts");
+const dbModule = await server<typeof import("../../../scripts/lib/db/db")>("scripts/lib/db/db.ts");
 const types = await server<typeof import("../../../shared/types")>("shared/types.ts");
 const worktreeSettings = await server<typeof import("../../../shared/worktree-settings")>("shared/worktree-settings.ts");
 const memGate = await server<typeof import("../../../shared/memory-gate-settings")>("shared/memory-gate-settings.ts");
 const rootSetting = await server<typeof import("../../../server/lib/worktree-root-setting")>("server/lib/worktree-root-setting.ts");
 const boot = await server<typeof import("../../../server/lib/boot-timer-delay")>("server/lib/boot-timer-delay.ts");
-const childEnv = await server<typeof import("../../../server/lib/child-env")>("server/lib/child-env.ts");
-const quiet = await server<typeof import("../../../server/lib/quiet-mode")>("server/lib/quiet-mode.ts");
+const childEnv = await server<typeof import("../../../scripts/lib/bridge/child-env")>("scripts/lib/bridge/child-env.ts");
+const quiet = await server<typeof import("../../../scripts/lib/db/quiet-mode")>("scripts/lib/db/quiet-mode.ts");
 const warn = await server<typeof import("../../../server/lib/warn-throttled")>("server/lib/warn-throttled.ts");
 const busy = await server<typeof import("../../../server/lib/sqlite-busy")>("server/lib/sqlite-busy.ts");
 const profiles = await server<typeof import("../../../server/lib/agent-profiles")>("server/lib/agent-profiles.ts");
 const workspace = await server<typeof import("../../../server/lib/agent-workspace")>("server/lib/agent-workspace.ts");
 const resends = await server<typeof import("../../../server/lib/resend-count")>("server/lib/resend-count.ts");
-const instance = await server<typeof import("../../../server/lib/instance-files")>("server/lib/instance-files.ts");
+const instance = await server<typeof import("../../../scripts/lib/instance-files")>("scripts/lib/instance-files.ts");
 const tail = await server<typeof import("../../../server/lib/file-tail")>("server/lib/file-tail.ts");
 const low = await server<typeof import("../../../server/lib/low-priority")>("server/lib/low-priority.ts");
 const zones = await server<typeof import("../../../server/lib/device-time-zone")>("server/lib/device-time-zone.ts");
 const images = await server<typeof import("../../../server/services/image-shape")>("server/services/image-shape.ts");
-const pathEnv = await server<typeof import("../../../server/utils/path-env")>("server/utils/path-env.ts");
+const pathEnv = await server<typeof import("../../../scripts/lib/path-env")>("scripts/lib/path-env.ts");
 const native = await server<typeof import("../../../server/lib/native-parity")>("server/lib/native-parity.ts");
 const slash = await server<typeof import("../../../server/lib/slash-command-source")>("server/lib/slash-command-source.ts");
 const thinking = await server<typeof import("../../../server/lib/thinking-generation")>("server/lib/thinking-generation.ts");
-const daemon = await server<typeof import("../../../server/services/daemon-state")>("server/services/daemon-state.ts");
+const daemon = await server<typeof import("../../../scripts/lib/state/daemon-state")>("scripts/lib/state/daemon-state.ts");
 const hooks = await server<typeof import("../../../server/services/lifecycle-hooks")>("server/services/lifecycle-hooks.ts");
 
 let driver: ReturnType<typeof startDriver>;
@@ -159,7 +159,7 @@ describe("data folders and paths", () => {
     const blocked = join(file(join(ROOT, "rs", "plain"), "x"), "inside");
     const fallback = await ok("data_dir.resolve_state_dir", blocked, "/nowhere", HOME, {}, "");
     // Bun reads the home folder once per process: a child with the temp HOME answers.
-    const run = spawnSync("bun", ["-e", `import { resolveStateDir } from ${JSON.stringify(join(REPO, "server/lib/data-dir.ts"))}; process.stdout.write(resolveStateDir(${JSON.stringify(blocked)}, {}))`],
+    const run = spawnSync("bun", ["-e", `import { resolveStateDir } from ${JSON.stringify(join(REPO, "scripts/lib/state/data-dir.ts"))}; process.stdout.write(resolveStateDir(${JSON.stringify(blocked)}, {}))`],
       { env: { PATH: process.env.PATH!, HOME }, cwd: ROOT });
     expect(fallback).toBe(run.stdout.toString());
     expect(fallback).toBe(join(HOME, ".topics", "app-data"));

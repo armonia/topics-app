@@ -14,7 +14,7 @@
  * turning on a page idle for hours.
  *
  * Both real causes close the socket rather than dropping one frame: the server
- * restarting (SIGTERM from the file watcher on every save under `server/`, many
+ * restarting (SIGTERM from the file watcher on every save of the server, many
  * times a day) and the 90s reaper on sleep or a network drop. The server caps a
  * delegated op at 30s, so a pill lit for longer is a lie by construction.
  * @covers BROWSER-AGENT-PILL-01

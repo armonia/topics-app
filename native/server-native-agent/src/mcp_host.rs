@@ -21,7 +21,7 @@ use topics_server_mcp::ports::{CookieScan, McpConnection, Ports, RoutePorts, Vie
 use topics_server_mcp::server::{node_platform, Bridge, Progress};
 use topics_server_mcp::{catalog, extras};
 
-/// `withoutGatewayToken()` of `server/lib/child-env.ts`.
+/// `withoutGatewayToken()` of `scripts/lib/bridge/child-env.ts`.
 pub struct ChildEnv;
 
 impl McpChildEnv for ChildEnv {

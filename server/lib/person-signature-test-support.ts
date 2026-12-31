@@ -10,7 +10,7 @@
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { enrollPersonKey, PERSON_SIGNATURE_HEADER, rememberRequestBody } from "./person-signature";
 
 export const INTERFACE_MARK = { "X-Topics-Action-Origin": "interface" } as const;

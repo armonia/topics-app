@@ -12,9 +12,9 @@ import { describe, it, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { assertNotLiveStateUnderTest, isTestProcess, LIVE_REPO_ROOT } from "./data-dir";
+import { assertNotLiveStateUnderTest, isTestProcess, LIVE_REPO_ROOT } from "../../scripts/lib/state/data-dir";
 import { createAppContext } from "../utils";
-import { closeDatabase } from "../db";
+import { closeDatabase } from "../../scripts/lib/db/db";
 import { browserStateBaseDir } from "../browser-state-store";
 
 const REPO = resolve(import.meta.dir, "..", "..");

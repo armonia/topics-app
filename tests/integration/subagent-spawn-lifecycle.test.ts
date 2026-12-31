@@ -12,7 +12,7 @@
  * The transcript lives where the router reads it, `~/.claude/projects/<cwd>`:
  * `os.homedir()` is fixed per process under Bun, so the cwd is a throwaway
  * test directory and its project folder is removed afterwards (the same
- * precedent as `server/lib/claude-transcript-path.test.ts`).
+ * precedent as `scripts/lib/usage/claude-transcript-path.test.ts`).
  * @covers SUBAGENT-04, SUBAGENT-05, SUBAGENT-07, SUBAGENT-12, SUBAGENT-17, CHAT-FORK-06
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

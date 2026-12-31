@@ -12,7 +12,7 @@ import { TASKS_DDL, TASKS_FK_STUBS_DDL } from "../db/test-schema";
 // modulo, il test si rompe qui invece che in produzione. (La DDL a mano di
 // tasks.test.ts esiste perché quel servizio tocca mezza migration 001; qui la
 // superficie è una tabella sola, quindi non c'è scusa per copiarla.)
-const MIGRATION = join(import.meta.dir, "../db/migrations/065-task-fanout.sql");
+const MIGRATION = join(import.meta.dir, "../../runtime/db/migrations/065-task-fanout.sql");
 
 function freshDb(): Database {
   const db = new Database(":memory:");

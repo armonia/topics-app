@@ -190,10 +190,10 @@ ClaudeCodeProvider.observeProcessEnded((key, cause, byPerson) => host("ended", [
 async function given() {
   const { PERMISSION_PROMPT_TOOL, permissionModeForAutonomy } = await import(REPO + "/server/lib/autonomy-mode");
   const hooks = await import(REPO + "/server/lib/topics-hook-script");
-  const settings = await import(REPO + "/server/lib/topics-hooks");
+  const settings = await import(REPO + "/scripts/lib/topics-hooks");
   const prompt = await import(REPO + "/server/lib/topics-agent-prompt");
   const { PARTIAL_ARGS_EMIT_MS } = await import(REPO + "/server/providers/partial-tool-input");
-  const { topicsHome } = await import(REPO + "/server/services/daemon-state");
+  const { topicsHome } = await import(REPO + "/scripts/lib/state/daemon-state");
   const { agentBaseEnv } = await import(REPO + "/server/lib/agent-env");
   const { ASK_TRANSPORT_CEILING_MS } = await import(REPO + "/server/lib/ask-user-bridge");
   return {

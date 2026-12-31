@@ -16,7 +16,7 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), "topics-build-args-"));
   roots.push(root);
   const repo = join(root, "checkout");
-  for (const file of ["scripts/build-client.ts", "scripts/build-client-publish.ts", "server/lib/client-bundle.ts", "server/lib/real-path.ts", "server/lib/path-containment.ts"]) {
+  for (const file of ["scripts/build-client.ts", "scripts/build-client-publish.ts", "scripts/lib/bundle/client-bundle.ts", "scripts/lib/bundle/real-path.ts", "scripts/lib/bundle/path-containment.ts"]) {
     const target = join(repo, file);
     mkdirSync(dirname(target), { recursive: true });
     copyFileSync(resolve(import.meta.dir, "..", file), target);

@@ -9,7 +9,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runMigrations } from "../db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import { createProjectStore } from "../services/project-store";
 import type { AppContext } from "../types";
 import { createSidebarFoldersRouter } from "./sidebar-folders";

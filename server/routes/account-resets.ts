@@ -12,7 +12,7 @@
  * a plain failure that invites a second try.
  */
 import type { AccountResets, ResetUseCode } from "../../shared/account-resets";
-import { senderAllowed } from "../lib/person-identities";
+import { senderAllowed } from "../../scripts/lib/person-identities";
 import { isPersonForOwnSetting, personOnlyBody } from "../lib/person-signature";
 import type { AppContext } from "../types";
 

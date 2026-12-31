@@ -16,7 +16,7 @@ import { Database } from "bun:sqlite";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { INSTANCE_ENTRIES, instanceEntryPath, type InstanceEntry } from "../../server/lib/instance-files";
+import { INSTANCE_ENTRIES, instanceEntryPath, type InstanceEntry } from "../../scripts/lib/instance-files";
 import {
   applyPendingPrimaryChange, collectAttachmentFiles, collectStateFiles, commitIncoming, DB_NAME, sha256File,
   snapshotDatabase, writeIncomingChunk, writeRetired, type SwitchManifest,

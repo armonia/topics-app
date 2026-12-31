@@ -3,9 +3,9 @@
  * only asks: the sweep reads `mayResume` at its start and `sweepRefused` says
  * why it stops, once per change rather than on every five-minute sweep.
  */
-import { isQuietMode, quietSkip, resumeRefusal, type ResumeRefusal } from "./quiet-mode";
+import { isQuietMode, quietSkip, resumeRefusal, type ResumeRefusal } from "../../scripts/lib/db/quiet-mode";
 import { nudgeResumeSoon } from "./resume-sweep-clock";
-import { getPrimaryRole, isThisServerPrimary } from "./primary-role";
+import { getPrimaryRole, isThisServerPrimary } from "../../scripts/lib/db/primary-role";
 
 /**
  * This server's answer to "may the cut turns be resent now?": the quiet switch,

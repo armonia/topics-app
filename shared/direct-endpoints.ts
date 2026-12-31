@@ -6,7 +6,7 @@
  * trip, and the server refuses a hand-edited state file, and both have to say
  * the same thing about the same object: two copies of these rules would drift
  * within a release. Nothing here touches the filesystem or the network, so the
- * client can import it (the client cannot import from `server/`, TS6307).
+ * client can import it (the client cannot import from the server folder, TS6307).
  */
 
 /** How a request authenticates against the endpoint. A bearer token is stored

@@ -14,7 +14,7 @@ import type { AppContext } from "../../server/types";
 
 const TEST_DATA = testTmpDir("migration-old-goal-nudges");
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/20260923230000-mark-old-goal-nudges.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/20260923230000-mark-old-goal-nudges.sql"),
   "utf-8",
 );
 const NUDGE = '[{"kind":"goal-nudge","attempt":1}]';

@@ -23,7 +23,7 @@ import { readSessionCookie } from "../lib/device-auth";
 import { resolveIdentity } from "../lib/identity";
 import { sendNotice } from "../push-service";
 import { resolveRequestSigner } from "../lib/request-signer";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 
 /** A web push to the paired phone: a closed app learns of a key change too. Never blocks the check. */
 function pushToPhone(payload: { title: string; body: string; tag: string }): void {

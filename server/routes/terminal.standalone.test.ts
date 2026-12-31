@@ -86,7 +86,7 @@ test("la scelta del bridge Rust richiede opt-in e binario aggiornato", () => {
   try {
     fs.utimesSync(binary, 1_700_000_000, 1_700_000_000);
     fs.utimesSync(source, 1_700_000_001, 1_700_000_001);
-    const base = { override: null, checkoutBinary: binary, binaryMtimeMs: fs.statSync(binary).mtimeMs, newestSourceMtimeMs: newestFileMtime([source]), nodePath: "/repo/server/pty-bridge.mjs" };
+    const base = { override: null, checkoutBinary: binary, binaryMtimeMs: fs.statSync(binary).mtimeMs, newestSourceMtimeMs: newestFileMtime([source]), nodePath: "/repo/runtime/bridges/pty-bridge.mjs" };
     expect(choosePtyBridgeCommand({ ...base, enabled: false })).toMatchObject({ implementation: "node", reason: "disabled" });
     expect(choosePtyBridgeCommand({ ...base, enabled: true, checkoutBinary: null, binaryMtimeMs: null })).toMatchObject({ implementation: "node", reason: "notBuilt" });
     expect(choosePtyBridgeCommand({ ...base, enabled: true })).toMatchObject({ implementation: "node", reason: "stale" });

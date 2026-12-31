@@ -9,7 +9,7 @@ import { Database } from "bun:sqlite";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPrimaryRole } from "./primary-role";
+import { createPrimaryRole } from "../../scripts/lib/db/primary-role";
 import { localReceiver } from "./primary-switch-test-support";
 import { DB_NAME, writeIncomingChunk } from "./primary-switch";
 
@@ -63,7 +63,7 @@ async function move(from: Computer, to: Computer, withLookup = true, refusal?: s
     CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT);
     CREATE TABLE messages (id INTEGER PRIMARY KEY, topic_id TEXT, body TEXT);
     CREATE TABLE claude_code_sessions (session_key TEXT PRIMARY KEY, claude_session_id TEXT);`);
-  db.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8"));
+  db.exec(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8"));
   const role = createPrimaryRole({ db, stateFile: join(from.appDataDir, "primary-state.json"), localMachineId: () => "m-old", log: () => {} });
   role.adopt({ primaryMachineId: "m-old", epoch: 1 });
   const uploaded = new Set<string>();

@@ -13,7 +13,7 @@ import { readNodeToken } from "../services/node-client";
 import type { WorktreeGcRunner } from "../services/worktree-gc-runner";
 import { createWorktreeSummarySource } from "../services/worktree-summary";
 import { toPlanPayload } from "../services/worktree-plan-payload";
-import { readVolume } from "../lib/worktree-disk";
+import { readVolume } from "../../scripts/lib/git/worktree-disk";
 import { getAppSettings, updateAppSettings } from "../services/app-settings";
 import { validateSettingsPatch } from "../routes/app-settings";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";

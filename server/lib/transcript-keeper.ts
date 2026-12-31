@@ -29,7 +29,7 @@ import type { Database } from "bun:sqlite";
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync, utimesSync } from "fs";
 import { homedir } from "os";
 import { dirname, join } from "path";
-import { claudeTranscriptCandidates, claudeTranscriptPath, findClaudeTranscript } from "./claude-transcript-path";
+import { claudeTranscriptCandidates, claudeTranscriptPath, findClaudeTranscript } from "../../scripts/lib/usage/claude-transcript-path";
 
 /** A CLI session id is a uuid. Nothing else ever becomes a file name here. */
 const SESSION_ID = /^[0-9A-Za-z][0-9A-Za-z-]{7,63}$/;

@@ -2,14 +2,14 @@
 
 use serde_json::Value;
 
-// ---- licence (server/lib/licenza.ts) ----
+// ---- licence (scripts/lib/licenza.ts) ----
 
 pub use crate::security::license::{
     allowed, load_keys, token_path as license_token_path, verify_token as verify_license_token, Entitlement, LicenseService, LicenseSwitch,
     Reason as LicenseReason, Request as LicenseRequest,
 };
 
-// ---- secrets (server/lib/secret-store.ts) ----
+// ---- secrets (scripts/lib/auth/secret-store.ts) ----
 
 pub use crate::security::secrets::{create_secret_store, AgeOptions, Allowlist, SecretError, SecretMap, SecretStore};
 

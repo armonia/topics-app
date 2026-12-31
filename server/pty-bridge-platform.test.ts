@@ -18,7 +18,7 @@ import {
   pidPathFor,
   socketIsFile,
   trivialSpawn,
-} from "./pty-bridge-platform.mjs";
+} from "../runtime/bridges/pty-bridge-platform.mjs";
 
 const WIN_TMP = "C:\\Users\\agent\\AppData\\Local\\Temp";
 const PIPE = "\\\\.\\pipe\\topics-pty-bridge-1a2b3c4d";

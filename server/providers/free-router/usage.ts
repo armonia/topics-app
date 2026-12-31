@@ -8,7 +8,7 @@
  * the providers reset their free quotas.
  */
 import type { Database } from "bun:sqlite";
-import { getDatabase } from "../../db";
+import { getDatabase } from "../../../scripts/lib/db/db";
 import type { FreeUsageChannel, FreeUsageReport } from "../../../shared/free-models";
 import { FREE_CHANNELS, type FreeChannel } from "./channels";
 

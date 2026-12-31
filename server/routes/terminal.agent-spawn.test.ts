@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import net from "net";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { insertSubagent, markSubagentRemote } from "../lib/subagent-store";
 import { createTerminalRouter, disconnectBridge } from "./terminal";
 import { _setPtyBridgeSocketPath } from "./terminal-bridge-socket";

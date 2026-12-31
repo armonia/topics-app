@@ -23,7 +23,7 @@ import path from "node:path";
 import { PROJECT_ROOT } from "./helpers";
 
 const SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/20260829173000-notifiche-il-cui-soggetto-e-andato-avanti.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/20260829173000-notifiche-il-cui-soggetto-e-andato-avanti.sql"),
   "utf-8",
 );
 

@@ -29,7 +29,7 @@ import { readGatewaySettings, writeGatewaySettings, type GatewaySettings } from 
 import { executeTopicsTool, type TopicsToolContext } from "../providers/native/topics-tools";
 import { loadSkill } from "../providers/native/tools";
 import { topicsAppBaseUrl } from "../providers/claude-code-session";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { SSE_PING_MS } from "../lib/sse-ping";
 
 /** The turn host reads the progress lines before an answer: one that predates them would not. */

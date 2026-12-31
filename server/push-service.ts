@@ -1,9 +1,9 @@
 import { createECDH } from "crypto";
 import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "fs";
 import { dirname, join } from "path";
-import { getDatabase } from "./db";
-import { resolveStateDir, stateDirTarget } from "./lib/data-dir";
-import { instanceEntryPath, VAPID_KEYS } from "./lib/instance-files";
+import { getDatabase } from "../scripts/lib/db/db";
+import { resolveStateDir, stateDirTarget } from "../scripts/lib/state/data-dir";
+import { instanceEntryPath, VAPID_KEYS } from "../scripts/lib/instance-files";
 import { DEFAULT_WHEN_OPEN, parseWhenOpen } from "./push-devices";
 import { deliverableSubscriptions } from "./push-recipients";
 import { deliverPush, type DeliverySummary, type VapidDetails } from "./push-delivery";
@@ -11,7 +11,7 @@ import { noticePersonOf, readNoticePreference } from "./notices/preferences";
 import { routeNotice } from "./notices/routing";
 import { noticeChannelOfDevice, type NoticeDeviceChannel, type NoticeType } from "../shared/notice-routing";
 import type { NotifyAction, NotifyActionRequest } from "../shared/notify-actions";
-import { quietSkip } from "./lib/quiet-mode";
+import { quietSkip } from "../scripts/lib/db/quiet-mode";
 
 interface VapidKeys {
   publicKey: string;

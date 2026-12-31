@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
-import { runGit } from "../../lib/run-git";
+import { runGit } from "../../../scripts/lib/git/run-git";
 import { PROOF_DIR } from "../../services/cloud-visual-proof";
 import { deliveryBundle } from "./delivery-bundle";
 

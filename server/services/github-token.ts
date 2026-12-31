@@ -10,9 +10,9 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { runBounded } from "../lib/bounded-spawn";
-import { defaultKeychainUnlocked } from "../lib/keychain-unlocked";
-import { isGithubCall } from "./github-gate";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
+import { defaultKeychainUnlocked } from "../../scripts/lib/auth/keychain-unlocked";
+import { isGithubCall } from "../../scripts/lib/git/github-gate";
 
 export const GITHUB_TOKEN_TTL_MS = 60 * 60_000;
 /** A read that gave nothing, or gave back the refused token, is not repeated before this. */

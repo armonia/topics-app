@@ -1,4 +1,4 @@
-//! `server/services/change-undone.ts`: was a landed change taken back on main?
+//! `scripts/lib/git/change-undone.ts`: was a landed change taken back on main?
 
 use std::collections::HashMap;
 use std::sync::LazyLock;

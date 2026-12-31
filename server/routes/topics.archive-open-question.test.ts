@@ -50,14 +50,14 @@ if (!existsSync(ownHost)) {
   if (existsSync(built)) process.env.TOPICS_TURN_HOST_BIN = built;
 }
 
-const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../lib/ai-bridge-client");
+const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
 const { brokerIdFor } = await import("../providers/native/detached-turn");
 const { createChatRouter } = await import("./chat");
 const { createTopicsRouter } = await import("./topics");
 const { createPermissionRouter } = await import("./permission");
 const { createMcpRouter } = await import("./mcp");
 const { registerProvider, removeProvider } = await import("../providers");
-const { daemonStateFile } = await import("../services/daemon-state");
+const { daemonStateFile } = await import("../../scripts/lib/state/daemon-state");
 const { hasPendingAsk } = await import("../lib/ask-user-bridge");
 const { answerRoutedAsk, pendingRoutedAsk, _resetRoutedAsks } = await import("../services/board-ask-routing");
 const { createTaskService } = await import("../services/tasks");

@@ -2,7 +2,7 @@
 import type { RepoRefusal } from "../providers/claude-cloud/repo-refusals";
 import type { DispatchCapacity } from "../../shared/board-contract";
 import { type Task, type TaskService } from "./tasks";
-import { type SessionUsage } from "./transcript-usage";
+import { type SessionUsage } from "../../scripts/lib/usage/transcript-usage";
 import { type ActivityLogEntry } from "../db/activity-log";
 import type { TaskAttemptStore } from "./task-attempts";
 import type { DispatchAdmission, DispatchMemoryQueueSnapshot, MachineBudgetSample } from "../../shared/board";

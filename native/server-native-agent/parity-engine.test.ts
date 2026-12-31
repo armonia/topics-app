@@ -26,8 +26,8 @@ import { nativeHistorySource } from "../../server/providers/native/history-sourc
 import * as repair from "../../server/providers/native/history-repair";
 import * as retry from "../../server/providers/native/retry";
 import * as longWindow from "../../server/providers/native/long-window";
-import { getAccessToken, recoverAfter401, resetExhaustedAccountsForTests, switchAccountAfterExhaustion } from "../../server/providers/native/auth";
-import { claudeCliUserAgent } from "../../server/providers/native/cli-user-agent";
+import { getAccessToken, recoverAfter401, resetExhaustedAccountsForTests, switchAccountAfterExhaustion } from "../../scripts/lib/auth/auth";
+import { claudeCliUserAgent } from "../../scripts/lib/auth/cli-user-agent";
 import { anthropicMessagesUrl, workingDirectoryHeader } from "../../server/providers/native/base-url";
 import { CODING_TOOLS, executeTool } from "../../server/providers/native/tools";
 import { isDeferrableTool, runToolSearch, withDeferredMcp } from "../../server/providers/native/tool-deferral";

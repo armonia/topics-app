@@ -21,7 +21,7 @@ function freshDb(): Database {
   db.run(TASKS_DDL);
   db.run(TASKS_FK_STUBS_DDL);
   db.run(TASK_LABELS_DDL);
-  db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261025210852-task-no-local-check-reservations.sql"), "utf8"));
+  db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261025210852-task-no-local-check-reservations.sql"), "utf8"));
   db.run(`CREATE TABLE board_settings (
     project_id TEXT PRIMARY KEY, require_approval_for_done INTEGER DEFAULT 0,
     require_review_before_done INTEGER DEFAULT 0, block_status_with_pending INTEGER DEFAULT 0,

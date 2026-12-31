@@ -63,7 +63,7 @@ import {
 import { callRunCommand } from "./command-tools";
 import { ASK_TRANSPORT_CEILING_MS, ASK_BUFFER_TTL_MS } from "../lib/ask-user-bridge";
 import { mcpBrowserTools } from "../browser-tool-spec";
-import { bridgeAuthHeaders, readDaemonToken } from "./topics-http";
+import { bridgeAuthHeaders, readDaemonToken } from "../../scripts/lib/topics-http";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

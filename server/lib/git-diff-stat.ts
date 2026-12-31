@@ -13,7 +13,7 @@ import { gitRead } from "./git-porcelain";
 import { parseNumstatZ } from "./git-numstat";
 import { UNQUOTED_PATHS } from "../services/task-diff-file";
 import type { ChangeSet, ChangeSetFile } from "../../shared/change-set";
-import { SPAWN_TIMEOUT, spawnBounded } from "./bounded-spawn";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 
 /** One file of a diff's stat: the shared contract (`shared/change-set.ts`), under the name this module's callers already use. */
 export type DiffStatEntry = ChangeSetFile;

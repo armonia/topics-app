@@ -15,9 +15,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
+import { runBounded, SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
 import { createNodeBranchPlanter } from "./node-branch-plant";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 
 const GIT_ENV = {
   ...process.env,
@@ -244,7 +244,7 @@ describe("plantBranch, re-delivery from the same node", () => {
     const decoyBundleFile = join(root, "decoy.bundle");
     git(seed, "bundle", "create", decoyBundleFile, "decoy", "--not", baseSha);
 
-    const { defaultRunGit } = await import("./own-commits");
+    const { defaultRunGit } = await import("../../scripts/lib/git/own-commits");
     const racyRunGit = async (cwd: string, args: string[], opts?: Parameters<typeof defaultRunGit>[2]) => {
       const r = await defaultRunGit(cwd, args, opts);
       if (args[0] === "fetch" && args[2]?.startsWith("refs/topics/incoming/")) {

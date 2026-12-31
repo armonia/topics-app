@@ -87,7 +87,7 @@ pub trait RepoProbe {
     fn sha_off_main(&self, _sha: &str) -> Option<OffMain> {
         None
     }
-    /// File names under `server/db/migrations`.
+    /// File names under `runtime/db/migrations`.
     fn migrations(&self) -> Vec<String>;
     /// Does any tracked file match this citation, by suffix?
     fn file_matches(&self, citation: &str) -> bool;

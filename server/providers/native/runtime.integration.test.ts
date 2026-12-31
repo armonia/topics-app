@@ -15,7 +15,7 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, copyFileSync } from "fs";
 import { homedir, tmpdir } from "os";
 import { join, resolve } from "path";
-import { hasCredentials, getAccessToken } from "./auth";
+import { hasCredentials, getAccessToken } from "../../../scripts/lib/auth/auth";
 import { runAgentTurn, type AgentMessage } from "./agent-loop";
 import { executeTool } from "./tools";
 import type { StreamHandler } from "../types";

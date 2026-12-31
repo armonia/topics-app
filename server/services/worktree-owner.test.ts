@@ -10,13 +10,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import {
   OWNER_MARKER_FILE, claudeCodeLockVerdict, listRepoWorktrees, lockLiftRule, lockOwned, lockedByTopics, parseOwnerMarker,
   parseWorktreeList, readOwnerMarker, unlockOwned, worktreeAdminDir, writeOwnerMarker,
   type ClaudeCodeLockFacts, type ListedWorktree,
 } from "./worktree-owner";
-import { alreadyArchived } from "./worktree-archive";
+import { alreadyArchived } from "../../scripts/lib/git/worktree-archive";
 import { classifyRootEntry, type RootFacts } from "./worktree-root-gc";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 

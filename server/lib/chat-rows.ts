@@ -11,7 +11,7 @@
  */
 import type { Database } from "bun:sqlite";
 // The watch writes a row for every row written: `.changes` must not count it.
-import "./sqlite-changes";
+import "../../scripts/lib/db/sqlite-changes";
 
 /** Tables holding rows of one chat, keyed by its session key. */
 export const BY_SESSION_KEY = [

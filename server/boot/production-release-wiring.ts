@@ -5,7 +5,7 @@
 import { existsSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { getAppSettings } from "../services/app-settings";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { aiBridgeEnabled } from "../providers/claude-code";
 import { nativeDetachedEnabled } from "../providers/native/detached-turn";
 import { spawnCapped } from "../services/ci-evidence";

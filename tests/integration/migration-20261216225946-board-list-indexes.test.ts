@@ -18,12 +18,12 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import { PROJECT_ROOT } from "./helpers";
-import { initDatabase, closeDatabase, refreshPlannerStats } from "../../server/db";
+import { initDatabase, closeDatabase, refreshPlannerStats } from "../../scripts/lib/db/db";
 import { createTaskService } from "../../server/services/tasks";
 import type { ListTasksInput } from "../../server/services/task-shapes";
 
 const NAME = "20261216225946-board-list-indexes.sql";
-const MIGRATION_SQL = readFileSync(join(PROJECT_ROOT, "server/db/migrations", NAME), "utf-8");
+const MIGRATION_SQL = readFileSync(join(PROJECT_ROOT, "runtime/db/migrations", NAME), "utf-8");
 const BOARD: ListTasksInput = {
   scope: "project", projectId: "p", rootsOnly: true, includeOrphanSubtasks: true,
   includeChildBoards: true, archived: false, doneLimit: 20, keepReadDone: true,
@@ -47,9 +47,9 @@ function dbBefore(): Database {
   savedDataDir = process.env.DATA_DIR;
   delete process.env.DATA_DIR;
   tmpRoot = mkdtempSync(join(tmpdir(), "board-list-indexes-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
-  const realMigDir = join(PROJECT_ROOT, "server", "db", "migrations");
+  const realMigDir = join(PROJECT_ROOT, "runtime", "db", "migrations");
   for (const f of readdirSync(realMigDir)) {
     if (f.endsWith(".sql") && f !== NAME) writeFileSync(join(migDir, f), readFileSync(join(realMigDir, f), "utf-8"));
   }

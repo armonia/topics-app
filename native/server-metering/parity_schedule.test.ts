@@ -29,7 +29,7 @@ mock.module("../../server/lib/request-signer", () => ({
 import { firstOccurrence, isRepeatedWallTime, nextCronOccurrence, nextOccurrence, validateSchedule, type JobSchedule } from "../../shared/schedule";
 import { normalizeCommandAction } from "../../server/schedule/command-spec";
 import { normalizeAgentAction } from "../../server/schedule/agent-action";
-import { expandArgv } from "../../server/schedule/deliver/adapter";
+import { expandArgv } from "../../scripts/mail-adapters/lib/delivery-adapter";
 import { textToSend } from "../../server/schedule/deliver/run-delivery";
 import { isQuietNow, parseDeliverySettings } from "../../server/schedule/deliver/settings";
 import { dueNow } from "../../server/digest/schedule";

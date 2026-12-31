@@ -1,6 +1,6 @@
 /**
  * The scenarios of `late-reply-recycle.test.ts`, each run in a child `bun test` of its own: the ack caps
- * are read once per process, at import (`server/lib/ai-bridge-client.ts`). A fake daemon on a unix socket;
+ * are read once per process, at import (`scripts/lib/bridge/ai-bridge-client.ts`). A fake daemon on a unix socket;
  * the attach replay trickles past the cap, then the daemon stalls, then sends the attach ack and answers
  * the list; a `list()` armed as the stall starts (`LATE_RECYCLE_CASE=with-list`). The control (`no-list`)
  * runs the same attach with no concurrent list. `precap` runs the same pause while the attach is still
@@ -33,7 +33,7 @@ function setEnv(k: string, v: string) { savedEnv[k] = process.env[k]; process.en
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 beforeAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "late-reply-recycle-"));
   sockPath = join(tempDir, "ai-bridge.sock");
@@ -43,7 +43,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   for (const [k, v] of Object.entries(savedEnv)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   if (tempDir && existsSync(tempDir)) rmSync(tempDir, { recursive: true, force: true });
@@ -56,7 +56,7 @@ afterAll(async () => {
 if (CASE === "norid") {
   describe("a daemon without rids pauses under a list, a kill and a second list", () => {
     test("the list sent after the kill does not find the session", async () => {
-      const { AiBridgeClient } = await import("../../server/lib/ai-bridge-client");
+      const { AiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
       const sessions = new Set(["topic:x"]);
       const sockets = new Set<net.Socket>();
       const queued: Array<{ sock: net.Socket; f: any }> = [];
@@ -121,7 +121,7 @@ if (CASE === "norid") {
   // daemon resumes, into whatever turn the session runs next.
   describe("the exit tail's attach given up on at its last attempt, with a list behind it", () => {
     test("its replay does not reach the session once the daemon resumes", async () => {
-      const { AiBridgeClient } = await import("../../server/lib/ai-bridge-client");
+      const { AiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
       const sockets = new Set<net.Socket>();
       const queued: Array<{ sock: net.Socket; f: any }> = [];
       let paused = false;
@@ -186,7 +186,7 @@ if (CASE === "norid") {
   // session streaming on the same socket.
   describe("the lag probe's one-attempt attach given up on in a pause", () => {
     test("keeps the socket: its late replay and another session's stream still arrive", async () => {
-      const { AiBridgeClient } = await import("../../server/lib/ai-bridge-client");
+      const { AiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
       let connections = 0;
       const sockets = new Set<net.Socket>();
       const attachedB = new Set<net.Socket>();
@@ -263,7 +263,7 @@ if (CASE === "norid") {
   // so the kill's first send fails, with no probe and no pause: the resend must keep the successor's handlers.
   describe("the lag probe's attach, then its process killed and replaced", () => {
     test("the successor gets its own output and none of the old replay", async () => {
-      const { AiBridgeClient } = await import("../../server/lib/ai-bridge-client");
+      const { AiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
       const norid = CASE === "respawn-norid";
       const killFail = CASE === "respawn-killfail";
       let connections = 0;
@@ -406,7 +406,7 @@ if (CASE === "norid") {
 } else {
   describe(`a scan past the cap while a list goes mute (${CASE})`, () => {
     test("the late ack lands and the list resolves", async () => {
-      const { AiBridgeClient } = await import("../../server/lib/ai-bridge-client");
+      const { AiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
       // The replay keeps flowing past the 300 ms cap, then the daemon stalls with the ack queued behind it.
       const TRICKLE_MS = 700;
       const ACK_DELAY_MS = 1400;

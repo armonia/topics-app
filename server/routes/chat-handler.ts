@@ -11,10 +11,10 @@ import { dispatchBrowserToolCall, providerRunsBrowserToolsItself, resolveContext
 import { ControlToolError, dispatchControlToolCall, isControlTool } from "../control-tools";
 import { isPassthroughProvider } from "../browser-tools-adapters";
 import { rememberLiveToolTail } from "../lib/live-tool-tail";
-import { callsCostUsd } from "../usage/pricing";
+import { callsCostUsd } from "../../scripts/lib/usage/pricing";
 import { backfillPostTokens, insertCompactionMarkerIfNew } from "../db/compaction-markers";
 import { getActiveGoal, replaceSteps } from "../services/goals";
-import { accumulateTurnUsage, turnUsageWire } from "../usage/turn-usage";
+import { accumulateTurnUsage, turnUsageWire } from "../../scripts/lib/usage/turn-usage";
 import { buildContextUpdate } from "../usage/usage-update";
 import { recordSessionContext } from "../db/session-context";
 import { parseCodexUsageLimit } from "../providers/codex/usage-limit";

@@ -17,7 +17,7 @@
  * @covers RELAY-E2E-04, RELAY-E2E-05, RELAY-E2E-07
  */
 import { afterEach, describe, expect, it } from "bun:test";
-import { creaRelayClient } from "./relay-client";
+import { creaRelayClient } from "../../scripts/lib/relay-client";
 import { creaOspiteHttp, SEGRETO_FINTO } from "../../shared/relay-fake";
 import { involucro, leggiMessaggio, type FrameTubo } from "../../shared/relay-protocol";
 import { GENERE_RISPOSTA } from "../../shared/relay-http";

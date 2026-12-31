@@ -1,7 +1,7 @@
 import type { AppContext } from "../types";
 import { existsSync } from "node:fs";
 import { makeSerialQueue } from "../lib/serial-queue";
-import { defaultRunGit } from "./own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 import { listRepoWorktrees, pathKey, worktreeAdminDir } from "./worktree-owner";
 
 type ArchiveContext = Pick<AppContext, "db" | "worktreeStore" | "worktreeManager">;

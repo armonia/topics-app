@@ -26,7 +26,7 @@ import { resetPersonKeyCodeForTests } from "../lib/person-key-code";
 import { adminPromptInstaller, adminPromptText, keyFingerprint, onPersonKeyChange, setRootAnchorForTests, setRootInstallerForTests, trustFileOwnerForTests } from "../lib/person-key-store";
 import { approvePersonKey, resetPersonKeyApprovalForTests } from "../lib/person-key-approval";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, newKey, newSecureEnclaveKey, personRequest, replaceProof, signatureHeader, type SignOptions } from "../lib/person-signature-test-support";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { createPersonKeyRoutes } from "./person-key";
 import type { AppContext } from "../types";
 

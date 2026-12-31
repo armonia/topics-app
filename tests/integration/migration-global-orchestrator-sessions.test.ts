@@ -26,20 +26,20 @@ import {
   PROJECT_ROOT,
   testTmpDir,
 } from "./helpers";
-import { EMBEDDED_MIGRATIONS } from "../../server/db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 
 const TEST_DATA = testTmpDir("migration-global-orchestrator-data");
 const MIGRATION_NAME = "20260904110000-global-orchestrator-sessions.sql";
 const MIGRATION_VERSION = 20260904110000;
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations", MIGRATION_NAME),
+  path.join(PROJECT_ROOT, "runtime/db/migrations", MIGRATION_NAME),
   "utf-8",
 );
 
 beforeAll(() => setupTestDataDir(TEST_DATA));
 /**
- * Not decoration, and not symmetry for its own sake: `server/db.ts` keeps the
+ * Not decoration, and not symmetry for its own sake: `scripts/lib/db/db.ts` keeps the
  * handle in a PROCESS singleton, and a shard runs hundreds of files in one
  * process. Leaving it open hands the next file this database instead of its
  * own, and the two `topics` rows seeded below become rows that file never

@@ -23,7 +23,7 @@
  * porta DERIVATA dal path del checkout: stabile (stesso worktree → stessa
  * porta, run dopo run, così `DATA_DIR` e bundle si riusano) e distinta da
  * 13334, che resta intoccabile e riservata al checkout principale. È lo stesso
- * principio di `worktreeIsolationHome` in `server/services/daemon-state.ts`: un
+ * principio di `worktreeIsolationHome` in `scripts/lib/state/daemon-state.ts`: un
  * worktree non dirotta i default di produzione.
  *
  * `E2E_PORT` esplicita vince sempre — gli shard (`scripts/e2e-shards.sh`) e il

@@ -148,7 +148,7 @@ afterAll(async () => {
   disconnectBridge();
   _setPtyBridgeSocketPath(null);
   await bridge?.close();
-  const { closeDatabase } = await import("../../server/db");
+  const { closeDatabase } = await import("../../scripts/lib/db/db");
   closeDatabase();
 });
 

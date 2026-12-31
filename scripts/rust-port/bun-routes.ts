@@ -25,7 +25,7 @@ const AT_LEAST = 400;
 /** Sources that compare addresses and answer none under `/api/`. A new one not listed here is read: too much, never too little. */
 export const NO_ROUTES = {
   "who may call, asked before the routers": [
-    "server/lib/device-auth.ts", "server/lib/grants.ts", "server/lib/node-scope.ts", "server/lib/primary-fence.ts",
+    "server/lib/device-auth.ts", "server/lib/grants.ts", "scripts/lib/db/node-scope.ts", "server/lib/primary-fence.ts",
     "server/lib/screen-scope.ts", "server/routes/access-gate.ts", "server/routes/terminal-bridge-roster.ts",
   ],
   "rewrites or records the address of a request": ["server/lib/board-alias.ts", "server/usage/card-actions.ts"],

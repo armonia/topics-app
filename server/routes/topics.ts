@@ -44,7 +44,7 @@ import { getSessionContext } from "../db/session-context";
 import { noteUnreadChanged, setClosed } from "../attention/store";
 import { readableAnswers } from "../../shared/open-questions";
 import { topicSubject } from "../../shared/attention";
-import { classifyContext, windowForMeasure } from "../usage/context-window";
+import { classifyContext, windowForMeasure } from "../../scripts/lib/usage/context-window";
 import { contextUpdateFromUsage } from "../usage/usage-update";
 import { createTaskService } from "../services/tasks";
 import { isEligibleGlobalOrchestratorSession, isGlobalOrchestratorSession, isGlobalOrchestratorTopic, presentGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
