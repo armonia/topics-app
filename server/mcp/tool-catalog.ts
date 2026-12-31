@@ -10,6 +10,13 @@ import { SCHEDULE_TOOLS } from "./schedule-tools";
 import { MAIL_TOOLS } from "./mail-read-tools";
 import { BIG_CARD_TOOLS } from "./big-card-tools";
 import { BIND_LOOPBACK_NOTE, runScriptBindNote } from "../../shared/background-work";
+
+const HUMAN_ASK_OPTIONS_SCHEMA = {
+  type: "array",
+  items: { type: "string" },
+  description:
+    'When `human_ask` is a choice, its answers: the card draws one button for each, and the person decides there. 2 to 6 short answers, your pick FIRST and ending with " (consigliata)" (" (recommended)" in English); a few words of why may precede it in brackets. Each answer says what will happen, so it reads on its own. Send it in the same call as `human_ask`; leave it out for an open question.',
+} as const;
 import { SHOW_VIEW_TOOL } from "./view-tools";
 import { PHONE_TEST_TOOL } from "./phone-tools";
 import { CLOSE_STATE_TOOLS } from "./close-state-tools";
@@ -425,6 +432,7 @@ export const TOOLS = [
             "WITH a delivery (status='review'): the question the PERSON has to answer or the thing they have to see. Leave it out when there is nothing to decide.",
         },
         human_ask_class: HUMAN_ASK_CLASS_SCHEMA,
+        human_ask_options: HUMAN_ASK_OPTIONS_SCHEMA,
         blocked_by_task_id: { type: "string", description: "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too." },
         requires: { type: "array", items: { type: "string" }, description: "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure." },
       },
@@ -583,6 +591,7 @@ export const TOOLS = [
           description: "The question for the PERSON that goes with a delivery: what they have to look at or decide.",
         },
         human_ask_class: HUMAN_ASK_CLASS_SCHEMA,
+        human_ask_options: HUMAN_ASK_OPTIONS_SCHEMA,
         bar: { type: "string", description: "Executable acceptance bar (a command or a test); add it to a card that was flagged incomplete." },
         source: { type: "string", description: "Where the card comes from (the session or channel opening it); add it to a card that was flagged incomplete." },
       },

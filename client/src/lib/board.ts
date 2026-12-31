@@ -765,6 +765,8 @@ export interface BoardTask extends CardWorkFields, CardAsks {
   stage?: string | null;
   /** The question for the person the delivery carried. */
   humanAsk?: string;
+  /** The answers offered beside `humanAsk`: a card draws them as buttons. */
+  humanAskOptions?: string[];
   /** The class it was asked under (`shared/ask-class.ts`); `system` is the board's own. */
   humanAskClass?: string | null;
   /** Who decided the work goes to main ('human' | 'auto'): the card is in, or will return to, the CI phase. */

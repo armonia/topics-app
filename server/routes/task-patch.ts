@@ -22,6 +22,7 @@ import { TASK_STATUSES } from "../../shared/board";
 import { ASK_CLASSES, askClassRefusal, parseAskClass, restartAskRefusal, type AskClass } from "../../shared/ask-class";
 import type { UpdateTaskPatch } from "../services/tasks";
 import { parseRequires } from "../services/machine-capabilities";
+import { askOptionsRefusal } from "../services/tasks/ask-options";
 
 /**
  * I DOMINI CHIUSI, detti a parole, in un posto solo.
@@ -65,6 +66,12 @@ const asAskClassOrNull = (raw: unknown): FieldRead => {
   const cls = parseAskClass(raw);
   return cls ? ok(cls) : no(`expected one of: ${ASK_CLASSES.join(", ")}`);
 };
+
+/** The answers beside a `human_ask` (`ask-options.ts`, which judges how many and how long), or null to clear them. */
+const asOptionListOrNull = (raw: unknown): FieldRead =>
+  raw === null ? ok(null)
+    : Array.isArray(raw) && raw.every((o) => typeof o === "string") ? ok(raw)
+    : no(`expected a list of strings, got ${kindOf(raw)}`);
 
 /** Titolo: una stringa che non sia bianca. Un titolo vuoto cancellerebbe la card. */
 const asTitle = (raw: unknown): FieldRead =>
@@ -221,6 +228,8 @@ const HUMAN_FIELDS: Record<string, FieldSpec> = {
   human_ask: { to: "humanAsk", read: asStringOrNull },
   humanAskClass: { to: "humanAskClass", read: asAskClassOrNull },
   human_ask_class: { to: "humanAskClass", read: asAskClassOrNull },
+  humanAskOptions: { to: "humanAskOptions", read: asOptionListOrNull },
+  human_ask_options: { to: "humanAskOptions", read: asOptionListOrNull },
 };
 
 /**
@@ -256,6 +265,8 @@ const AGENT_FIELDS: Record<string, FieldSpec> = {
   human_ask: { to: "humanAsk", read: asStringOrNull },
   humanAskClass: { to: "humanAskClass", read: asAskClassOrNull },
   human_ask_class: { to: "humanAskClass", read: asAskClassOrNull },
+  humanAskOptions: { to: "humanAskOptions", read: asOptionListOrNull },
+  human_ask_options: { to: "humanAskOptions", read: asOptionListOrNull },
   // The one exception to the narrower agent surface above: a future step is a
   // card wired with `blockedByTaskId`, never a promise in a comment
   // (`buildKickoff`, docs/board-protocol.md). Without this an agent could
@@ -338,6 +349,8 @@ export function parseTaskPatch(
   if (noClass) errors.push({ field: "human_ask_class", reason: noClass });
   const restartAsk = restartAskRefusal(patch.humanAsk);
   if (restartAsk) errors.push({ field: "human_ask", reason: restartAsk });
+  const badOptions = askOptionsRefusal(patch.humanAskOptions as string[] | null | undefined, patch.humanAsk as string | null | undefined);
+  if (badOptions) errors.push({ field: "human_ask_options", reason: badOptions });
   if (errors.length) return { ok: false, errors };
   return { ok: true, patch: patch as UpdateTaskPatch };
 }

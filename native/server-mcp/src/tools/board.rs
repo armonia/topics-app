@@ -116,6 +116,7 @@ impl Bridge {
         }
         copy(&mut patch, args, "human_ask", "humanAsk", is_text);
         copy(&mut patch, args, "human_ask_class", "human_ask_class", is_text);
+        copy(&mut patch, args, "human_ask_options", "human_ask_options", Value::is_array);
         copy(&mut patch, args, "blockedByTaskIds", "blockedByTaskIds", Value::is_array);
         if let Some(by) = blocked_by(args) {
             patch.insert("blockedByTaskId".into(), if by.is_empty() { Value::Null } else { json!(by) });
@@ -450,7 +451,11 @@ impl Bridge {
         allowed.insert("task_id".into(), json!(id));
         copy(&mut allowed, args, "status", "status", is_text);
         copy(&mut allowed, args, "priority", "priority", is_number);
-        for key in ["assignee", "text", "description", "summary", "human_ask", "human_ask_class", "bar", "source"] {
+        for key in ["assignee", "text", "description", "summary", "human_ask", "human_ask_class"] {
+            copy(&mut allowed, args, key, key, is_text);
+        }
+        copy(&mut allowed, args, "human_ask_options", "human_ask_options", Value::is_array);
+        for key in ["bar", "source"] {
             copy(&mut allowed, args, key, key, is_text);
         }
         let out = self.update_task(&Value::Object(allowed), Some(self.global_task(id))).await?;

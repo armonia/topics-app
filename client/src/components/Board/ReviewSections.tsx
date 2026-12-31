@@ -4,12 +4,13 @@ import { ChevronRight, MoreHorizontal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { reviewPlaceOf, reviewPlaceText } from '../../lib/reviewPlace';
+import { LandingMark } from './LandingMark';
 import type { DecideWhen } from '../../../../shared/review-place';
 import { Button, RowButton } from '../../ui/primitives/Button';
 import type { ObjectMenuTarget } from '../Shared/ObjectMenu';
 import { Menu } from '../Shared/Menu';
 
-type Entry = Pick<BoardTask, 'id' | 'text' | 'status' | 'reviewPlace'>;
+type Entry = BoardTask;
 
 /** «When do you want to decide?», where there is a setting to write: absent, the choice is not offered. */
 export interface DecideWhenControl { value: DecideWhen; onChange: (next: DecideWhen) => void; everyProject: boolean }
@@ -59,7 +60,7 @@ export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, ren
                 <li key={card.id} data-task-card={card.id}>
                   {renderMenu(card, (target) => (
                     <RowButton {...target} data-testid="review-moving-row" onClick={() => onOpen(card.id)} className="block px-2.5 py-2">
-                      <span className="block break-words text-body-lg leading-5 text-app-text">{card.text}</span>
+                      <span className="flex items-start gap-1.5"><span className="min-w-0 flex-1 break-words text-body-lg leading-5 text-app-text">{card.text}</span><LandingMark task={card} /></span>
                       {place && <span data-testid="review-at" className="block break-words text-compact leading-4 text-app-text-secondary">{reviewPlaceText(place, tr)}</span>}
                     </RowButton>
                   ))}

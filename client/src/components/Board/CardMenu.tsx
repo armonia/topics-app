@@ -1,5 +1,5 @@
 import '../../lib/i18n-board-words';
-import { AlarmClock, ArchiveRestore, ArrowRightLeft, Check, ClipboardList, Copy, Flag, Link as LinkIcon, MessageSquare, Pencil, Square, Trash2, X } from 'lucide-react';
+import { AlarmClock, ArchiveRestore, ArrowRightLeft, Check, ClipboardList, Copy, Flag, GitMerge, Link as LinkIcon, MessageSquare, Pencil, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { STATUS_LABEL, TASK_STATUSES, boardApi, isAgentWorking, type BoardTask, type LandingTicket, type TaskStatus, type UpdateTaskBody } from '../../lib/board';
 import { manualStatusTarget } from '../../lib/boardOrder';
@@ -28,6 +28,7 @@ import { taskActionWord, type TaskActionId } from './taskActionWords';
 import { PRIORITY_DOT, priorityLabel, PRIORITY_ORDER, type LiveUsage, type OpenTask } from './constants';
 import { taskCopyText } from './format';
 import '../../lib/i18n-card-words';
+import { AUTO_MERGE_INTENT_VALUES } from '../../../../shared/step-owners';
 
 /** Where the right-click menu opens; `includePeek` adds the session preview (touch long press). */
 export type CardMenuAnchor = { x: number; y: number; includePeek?: boolean };
@@ -174,6 +175,11 @@ export function CardMenu({ task, live, archived = false, sessionState, menu, set
               <SubmenuItem label={tr('board.card.moveTo')} icon={ArrowRightLeft} testId="card-menu-move" rowClassName={LEVEL_ROW}>
                 {TASK_STATUSES.map((s) => <span key={s} className="contents">{row(<StatusIcon status={s} />, STATUS_LABEL[s], () => moveTo(s), { checked: s === task.status, testId: `card-menu-move-${s}` })}</span>)}
               </SubmenuItem>
+              {task.status !== 'done' && (
+                <SubmenuItem label={tr('board.landing.menu')} icon={GitMerge} testId="card-menu-landing" rowClassName={LEVEL_ROW}>
+                  {AUTO_MERGE_INTENT_VALUES.map((v) => <span key={v} className="contents">{row(null, tr(`board.task.autoMerge.${v}`), () => void patch({ autoMergeIntent: v }, tr('board.landing.menu')), { checked: (task.autoMergeIntent ?? 'board') === v, title: tr(`board.task.autoMerge.${v}Title`), testId: `card-menu-landing-${v}` })}</span>)}
+                </SubmenuItem>
+              )}
               <SubmenuItem label={tr('board.task.priority')} icon={Flag} testId="card-menu-priority" rowClassName={LEVEL_ROW}>
                 {PRIORITY_ORDER.map((p) => <span key={p} className="contents">{row(<span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_DOT[p]}`} />, priorityLabel(tr, p)!, () => { if (p !== task.priority) void patch({ priority: p }, tr('board.task.priority')); }, { checked: p === task.priority, testId: `card-menu-priority-${p}` })}</span>)}
               </SubmenuItem>

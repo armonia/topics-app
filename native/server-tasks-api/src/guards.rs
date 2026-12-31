@@ -626,7 +626,7 @@ pub(crate) fn patch_global_orchestrator_task(
     if let Some(refusal) = reject_delivery_patch(&body) {
         return Ok(Some(refusal));
     }
-    const ALLOWED: &[&str] = &["status", "priority", "assignee", "text", "description", "summary", "legMs", "stage", "human_ask", "humanAsk", "human_ask_class", "humanAskClass", "bar", "source", "createdSource", "created_source"];
+    const ALLOWED: &[&str] = &["status", "priority", "assignee", "text", "description", "summary", "legMs", "stage", "human_ask", "humanAsk", "human_ask_class", "humanAskClass", "human_ask_options", "humanAskOptions", "bar", "source", "createdSource", "created_source"];
     if let Some(refusal) = reject_unexpected_global_fields(&body, ALLOWED) {
         return Ok(Some(refusal));
     }

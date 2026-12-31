@@ -87,6 +87,26 @@ export const readOpenQuestions = (open: readonly OpenQuestion[]): AskStep[] => o
   pictures: (q.images ?? []).filter(isPreviewablePath),
 }));
 
+/**
+ * WHAT A CARD AT WORK IS STOPPED ON, in words: the question its turn carried to the thread, else the one the server
+ * quotes on the row. Null when the row only says it waits: then there is nothing to draw whole.
+ */
+export function stoppedQuestion(comment: { content: string } | null, detail: string | undefined): string | null {
+  const block = comment ? parseQuestionBlocks(comment.content)[0] : undefined;
+  return readRoutedQuestion(block?.question ?? detail ?? '').question || null;
+}
+
+/** «Consigliata: sì»: the asker saying, in the convention agents write, that a yes answers it. */
+export const declaresYes = (question: string): boolean => /\b(?:consiglio|consigliat[oa]|recommended)\s*:?\s*(?:s[iì]|yes)(?![\p{L}])/iu.test(question);
+
+/** A `human_ask` that came with its answers: the delivery said them, so nothing is read out of its text. */
+export const readHumanAsk = (question: string, options: readonly string[], humanAskClass?: string | null): AskStep[] => [{
+  question,
+  options: inOrder(options.map(readOption)),
+  consent: cardConsent({ humanAskClass: humanAskClass ?? null }, options, question),
+  pictures: [],
+}];
+
 /** The questions of a comment, ready to draw. `humanAskClass`: the class of the card, for a question that declares none. */
 export function readAsk(comment: { content: string; media?: readonly string[] }, humanAskClass?: string | null): AskStep[] {
   const media = comment.media ?? [];

@@ -35,8 +35,11 @@ import { TaskChoiceMenu, TaskChoiceRow } from './TaskChoiceRow';
 import { LandingNotice } from './LandingNotice';
 import { CardTurnLine } from './StepOwners';
 import { ReviewFace } from './ReviewFace';
+import { LandingMark } from './LandingMark';
 import { ReviewSections, type DecideWhenControl, type ElsewhereRowProps } from './ReviewSections';
 import { useStillAsking } from '../../state/cardDecisions';
+import { stoppedQuestion } from './cardAsk';
+import { waitsOnPerson } from '../../lib/waitsOnPerson';
 import { askedWhileWorking, reviewPlaceOf, reviewPlaceText, splitReview, splitWorking } from '../../lib/reviewPlace';
 import { OwedAnswers } from './AgentNow';
 import { WorkingParts } from './WorkingParts';
@@ -453,14 +456,14 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
             and at the top, where a new card lands. Outside the sortable list:
             it is not a card yet and nothing can drag it. */}
         {ownScroll && notes}
-        {lead}
+        {!working?.yours.length && lead}
         {draft && <DraftCard draft={draft} />}
         {split && split.waiting.length > 0 && (
           <div data-testid="kanban-todo-ready-header" className="px-2 text-compact leading-4 font-semibold text-app-text-secondary">{tr('board.column.ready', { n: split.ready.length })}</div>
         )}
         <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
           {virtualized ? (
-            <WorkingParts yours={working?.yours ?? []} yoursTotal={stillAsking} movingCount={readyTasks.length} renderCard={renderCard}>
+            <WorkingParts yours={working?.yours ?? []} yoursTotal={stillAsking} movingCount={readyTasks.length} renderCard={renderCard} lead={lead}>
               <VirtualizedCards tasks={readyTasks} activeId={activeId} viewport={virtualViewport} renderCard={renderCard} />
             </WorkingParts>
           ) : parts && !(tasks.length === 0 && (onShowAll || inLane)) ? (
@@ -775,7 +778,13 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // In review the server says whose the card is and what it asks: nothing here decides it again.
   const place = reviewPlaceOf(task);
   const goesOn = place?.section === 'moving';
-  const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr)) : askedWhileWorking(task);
+  // La riga della lista comanda; il fetch è la ricaduta per un server vecchio.
+  const rowThread = useMemo(() => cardCommentsFromRow(task), [task]);
+  const questionComment = rowThread ? rowThread.questionComment : thread?.questionComment ?? null;
+  // In Progress, the same test that puts a card under «Up to you»: its turn is stopped on a question in the thread.
+  const stopped = task.status === 'in_progress' && !archived && (!!awaiting || !!task.awaitingAnswer || waitsOnPerson(task));
+  const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr))
+    : askedWhileWorking(task) ?? (stopped ? stoppedQuestion(questionComment, task.waitOnPerson?.detail) : null);
   // A card that asks is enough by itself, and the preview of its session would cover the answers of the card beside it.
   const peeks = !!task.assignedTopicId && asked === null;
   // The session can reach the card under the pointer (`sessionPeekIntent.ts`); an answer just given opens nothing over its receipt.
@@ -810,8 +819,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // Il testo del corpo: l'anteprima della lista, o la descrizione intera quando
   // a rispondere è un server che l'anteprima non la manda.
   const descriptionText = task.descriptionPreview ?? task.description;
-  // La riga della lista comanda; il fetch è la ricaduta per un server vecchio.
-  const rowThread = useMemo(() => cardCommentsFromRow(task), [task]);
   const lastComment = rowThread?.latest ?? thread?.latest ?? null;
   /** Chi parla non e' una persona ne' un agente: vedi `isMachineVoice`. */
   const notesOfMachine = lastComment ? isMachineVoice(lastComment) : false;
@@ -850,7 +857,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // un insieme vuoto. La card ha solo due numeri, quindi usa il predicato piu'
   // stretto — puo' lasciarne viva una risolta, mai spegnerne una viva. Vedi
   // `shared/parked-question.ts`.
-  const questionComment = rowThread ? rowThread.questionComment : thread?.questionComment ?? null;
   const pending = questionComment && !isSettledParkedQuestion(questionComment, task)
     ? parseQuestionBlock(questionComment.content)
     : null;
@@ -1949,6 +1955,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           and closes with the measure of whoever is working it. The row is
           always there, because the last update always is: no state hides it. */}
       <div className={`${titleOnly ? 'hidden' : compact ? 'mt-1' : 'mt-1.5'} flex flex-wrap items-center gap-1.5 empty:hidden`} data-testid="card-foot">
+        <LandingMark task={task} />
         {/* The live chip's pulse dot already says "working": while it ticks,
             the 'al lavoro' state chip is redundant — one chip, not two. */}
         {awaiting ? (

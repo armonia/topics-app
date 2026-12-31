@@ -29,6 +29,7 @@ import type { SharedCardRead } from "./shared-card-read";
 import { requiresFromColumn } from "../machine-capabilities";
 import { readReviewPlaces, type ReviewRow, type ThreadRow } from "./review-facts";
 import type { CardReviewPlace } from "../../../shared/review-place-field";
+import { decodeAskOptions } from "./ask-options";
 
 
 export function createSharedTaskMapping(db: Database, _opts: ServiceOpts, { heavyInFlight, idParam, liveCardGaps, now, readGlobalDispatch, tasksHaveStage }: SharedCore, { previewImagesFor, previewOf, rejectedPaths }: SharedPreviews, { awaitingAnswerFor, cardCommentsFor, drawsCardComments, labelsFor, workCutsFor, rankQueue, resolveSubtaskWork, topicsHasEffort, topicsHasModel }: SharedCardRead) {
@@ -342,6 +343,11 @@ function waitFieldsOf(r: Record<string, any>, // allow-any: a raw SQL row
   }
 
 /** Only what there is: most cards ask nothing, and the list travels whole. */
+function askOptionsField(r: Record<string, any>): Pick<Task, "humanAskOptions"> { // allow-any: a raw SQL row
+  const options = decodeAskOptions(r.human_ask_options, r.human_ask);
+  return options ? { humanAskOptions: options } : {};
+}
+
 function questionFieldsOf(q: CardQuestions | undefined): Pick<Task, "openQuestions" | "owedAnswers"> {
     return { ...(q?.open.length ? { openQuestions: q.open } : {}), ...(q?.owed.length ? { owedAnswers: q.owed } : {}) };
   }
@@ -493,6 +499,7 @@ function mapRow(r: any, b: TaskBatch): Task {
       ...(r.stage ? { stage: r.stage } : {}),
       ...(r.human_ask ? { humanAsk: r.human_ask } : {}),
       ...(r.human_ask && r.human_ask_class ? { humanAskClass: r.human_ask_class } : {}),
+      ...askOptionsField(r),
       ...(r.land_intent ? { landIntent: r.land_intent } : {}),
       ...(r.land_intent_commit ? { landIntentCommit: r.land_intent_commit } : {}),
       // Delegation metadata is rare. Absence means an ordinary owner run, not

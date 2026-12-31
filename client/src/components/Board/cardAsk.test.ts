@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { questionBlock } from '../../../../shared/board';
-import { readAsk, readOpenQuestions, readRoutedQuestion, splitExplanation } from './cardAsk';
+import { declaresYes, readAsk, readHumanAsk, readOpenQuestions, readRoutedQuestion, splitExplanation, stoppedQuestion } from './cardAsk';
 
 const block = (question: string, options: string[]) => ({ content: questionBlock(question, options) });
 
@@ -67,5 +67,25 @@ test('a question asked while the agent works is read from its row, the recommend
       { words: 'Warm grey', label: 'Warm grey', recommended: true, why: 'as the site' },
       { words: 'Cool grey', label: 'Cool grey', recommended: false, picture: '/m/cool.png' },
     ],
+  });
+});
+
+describe('a question without its own answers', () => {
+  test('a yes is the answer only where the asker wrote that it is', () => {
+    for (const yes of ['Accendo le retrospettive? Consiglio sì.', 'Cancello le immagini? Consigliato sì.', 'Unisco (consigliato: sì)?', 'Mando due righe? Consigliata: sì, ti mostro il testo.', 'Ship it? Recommended: yes']) expect(declaresYes(yes), yes).toBe(true);
+    for (const other of ['Unisco senza o sistemi il pagamento?', 'Quale chiudo? Consigliata: copia completa, verifica, poi chiusura', 'Consigliata: sistemare prima', 'Lo archivio?']) expect(declaresYes(other), other).toBe(false);
+  });
+
+  test('a card at work says whole what its turn is stopped on', () => {
+    const carried = block("Domanda a meta' turno:  Accendo i promemoria?  Classe: decisione", ['Sì', 'Non ora']);
+    expect(stoppedQuestion(carried, undefined)).toBe('Accendo i promemoria?');
+    expect(stoppedQuestion(null, "Domanda a meta' turno:  Accendo?")).toBe('Accendo?');
+    expect(stoppedQuestion(null, undefined)).toBeNull();
+  });
+
+  test('the answers of a delivery come with the recommended one first, and a merge asks for a pause', () => {
+    const [step] = readHumanAsk('Unisco?', ['Aspetto', 'Unisci (consigliata)'], 'decision');
+    expect(step!.options.map((o) => [o.label, o.recommended])).toEqual([['Unisci', true], ['Aspetto', false]]);
+    expect(readHumanAsk('Come chiudo?', ['Landa su main', 'No'])[0]!.consent).toBe(true);
   });
 });

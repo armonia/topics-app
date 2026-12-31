@@ -284,11 +284,11 @@ add("comment_task", [
 ]);
 add("update_task", [
   { args: {} }, { args: { task_id: "t" } },
-  { args: { task_id: "t", status: "review", summary: "s", priority: 1, assignee: "a", output_url: "u", text: "x", description: "d", bar: "b", source: "src", previewImage: "/p", human_ask: "q", human_ask_class: "c", blockedByTaskId: "", requires: [] }, replies: [ok({ pending: true }), ok({ status: "review", text: "Title" })] },
+  { args: { task_id: "t", status: "review", summary: "s", priority: 1, assignee: "a", output_url: "u", text: "x", description: "d", bar: "b", source: "src", previewImage: "/p", human_ask: "q", human_ask_class: "c", human_ask_options: ["A", "B"], blockedByTaskId: "", requires: [] }, replies: [ok({ pending: true }), ok({ status: "review", text: "Title" })] },
   { args: { task_id: "t", summary: "s", priority: 2 } },
   { args: { task_id: "t", status: "done" }, replies: [refuse(403, { error: "people only" })] },
 ]);
-add("update_global_task", [{ args: {} }, { args: { task_id: "t", status: "todo" }, replies: [ok({ status: "todo" })] }]);
+add("update_global_task", [{ args: {} }, { args: { task_id: "t", human_ask: "q", human_ask_class: "c", human_ask_options: ["A", "B"], bar: "b" }, replies: [ok({ status: "review" })] }, { args: { task_id: "t", status: "todo" }, replies: [ok({ status: "todo" })] }]);
 add("review_task", [
   { args: {} }, { args: { task_id: "t" } }, { args: { task_id: "t", decision: "send_back" } }, { args: { task_id: "t", decision: "send_back", reason: "Landa su main" } },
   { args: { task_id: "t", decision: "merge", reason: "good" }, replies: [ok({ task: card() }), ok({ task: card() }), ok({ status: "done" })] },

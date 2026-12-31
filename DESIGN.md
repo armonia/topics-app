@@ -587,3 +587,10 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   aprire una tab vuota (SIDEBAR-PAGE-01).
 - 31/12 una chat aperta da un link toglieva la tastiera al menu appena aperto, e tornava davanti alle Impostazioni → il campo
   della chat prende il cursore solo se nel frattempo non si è aperto o toccato altro (COMPOSER-FOCUS-01).
+- 27/12 «nella kanban dovrei visualizzare quando un task è previsto l'automerge no? tutte le logiche fissate e modificabili
+  dovrebbero essere visualizzabili bene con ui ux top», e sul primo disegno «non mi convince il senso e ui ux di aspettano
+  tranne..» → nessuna frase di regola in cima alla bacheca: un segno piccolo sulla card che entra da sola, col perché al
+  passaggio e il cambio dai tre punti (KANBAN-LANDING-MARK-01).
+- 28/12 «dobbiamo mostrare le opzioni già da card… gestire tutto da board velocemente senza aprire task» e «il sistema di
+  domande dovrebbe esserci anche sulla board» → una scelta mostra le scelte, anche per una card al lavoro, e sta in alto
+  senza scorrere (KANBAN-REVIEW-OPTIONS-01, KANBAN-ASK-WORKING-01).

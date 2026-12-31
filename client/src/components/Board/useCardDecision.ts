@@ -21,8 +21,8 @@ import { isDeliverySheetPath, isPreviewablePath } from '../../../../shared/media
 import { isAgentWorking } from '../../../../shared/board-base';
 import type { OpenQuestion } from '../../../../shared/open-questions';
 import type { CardAnswer } from './AnswerButtons';
-import { readAsk, readOpenQuestions, readRoutedQuestion, type AskOption } from './cardAsk';
-import { choiceOfOption, reviewDecisions, type TaskChoice } from './taskChoices';
+import { declaresYes, readAsk, readHumanAsk, readOpenQuestions, readRoutedQuestion, type AskOption } from './cardAsk';
+import { choiceOfOption, reviewDecisions, usableQuestionOptions, type TaskChoice } from './taskChoices';
 import { taskActionErrorMessage } from './taskActionError';
 import { taskActionWord } from './taskActionWords';
 import { useTaskChoiceRunner } from './useTaskChoiceRunner';
@@ -64,10 +64,17 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const reason = place?.section === 'you' ? place.reason : null;
   const spent = reason?.key === 'board.review.ask.spent';
   // Who is stopped goes first: a question in the thread holds its agent, the ones of the card do not.
-  const fromThread = !!comment && usable.length > 0 && !spent;
-  const open = fromThread || spent ? NOTHING_ASKED : task.openQuestions ?? NOTHING_ASKED;
-  const openQuestion = !!reason?.vars.question || open.length > 0;
-  const steps = useMemo(() => (fromThread ? readAsk(comment!, task.humanAskClass) : readOpenQuestions(open)), [fromThread, comment, open, task.humanAskClass]);
+  // The answers sent with the delivery, only under the very question they were sent with.
+  const offered = !spent && task.status === 'review' && task.humanAsk && reason?.vars.question?.trim() === task.humanAsk.trim() ? task.humanAskOptions : undefined;
+  const offeredUsable = useMemo(() => (offered ? usableQuestionOptions(task, offered, { t: tr }) : []), [offered, task, tr]);
+  const fromThread = !offered && !!comment && usable.length > 0 && !spent;
+  const open = offered || fromThread || spent ? NOTHING_ASKED : task.openQuestions ?? NOTHING_ASKED;
+  // A card drawn this way outside Review is there because it asks.
+  const openQuestion = !!reason?.vars.question || open.length > 0 || task.status !== 'review';
+  const steps = useMemo(
+    () => (offered ? readHumanAsk(stripMarkdown(task.humanAsk!), offered, task.humanAskClass) : fromThread ? readAsk(comment!, task.humanAskClass) : readOpenQuestions(open)),
+    [offered, fromThread, comment, open, task.humanAsk, task.humanAskClass],
+  );
 
   // ── The step on screen ──
   const first = steps[0]?.question ?? '';
@@ -134,13 +141,16 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const free = (label: string, id = 'other'): CardAnswer => ({
     id, label, testId: id === 'other' ? 'review-answer-other' : 'review-correct', quiet: id === 'other', open: replying, onPick: () => onReplying(!replying),
   });
+  // Options written as words (in the thread or with the delivery), and the ones of them that leave as words.
+  const written = fromThread || !!offered;
+  const passes = offered ? offeredUsable : usable;
   const answers = ((): CardAnswer[] => {
     if (buttons === 'none' || (buttons === 'asked' && !now)) return [];
     if (now) {
       const option = (o: AskOption, i: number): CardAnswer | null => {
         // Another name of one of the card's own actions does what that action does; as words it would do the opposite.
-        const own = usable.includes(o.words) || step > 0 || !fromThread ? null : choiceOfOption(task, o.words, tr);
-        if (!own && fromThread && step === 0 && !usable.includes(o.words)) return null;
+        const own = passes.includes(o.words) || step > 0 || !written ? null : choiceOfOption(task, o.words, tr);
+        if (!own && written && step === 0 && !passes.includes(o.words)) return null;
         return {
           id: String(i), label: o.label, why: o.why, picture: o.picture, recommended: o.recommended,
           onPick: () => (own ? act(own, o.label, goesIn, true) : answer(o.words, o.label, commits)),
@@ -155,13 +165,15 @@ export function useCardDecision(task: BoardTask, around: Around) {
         free(tr('board.review.other')),
       ];
     }
-    const back = { ...free(tr(openQuestion ? 'board.review.reply' : 'board.review.sendBack'), 'correct'), recommended: decisions.correctFirst };
-    if (!decisions.approve) return [back];
+    // A QUESTION IS ANSWERED, NOT APPROVED: without its own answers, «Reply» leads unless the asker said a yes does it.
+    const replyFirst = decisions.correctFirst || (openQuestion && !declaresYes(asked));
+    const back = { ...free(tr(openQuestion ? 'board.review.reply' : 'board.review.sendBack'), 'correct'), recommended: replyFirst };
+    if (!decisions.approve || task.status !== 'review') return [back];
     const approve: CardAnswer = {
-      id: 'approve', label: decisions.approve.label, title: decisions.approve.title, testId: 'task-choice-accept', recommended: !decisions.correctFirst,
+      id: 'approve', label: decisions.approve.label, title: decisions.approve.title, testId: 'task-choice-accept', recommended: !replyFirst,
       onPick: () => act(decisions.approve!, tr('board.review.approved'), goesIn, true),
     };
-    return decisions.correctFirst ? [back, approve] : [approve, back];
+    return replyFirst ? [back, approve] : [approve, back];
   })();
 
   /** Is there a yes here that a plain Enter must not give? Words being written are an answer or a send-back, never a yes. */
@@ -169,10 +181,10 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const evidence = useMemo(() => {
     if (now?.pictures.length) return now.pictures;
     // A question with its own answers is about something else, unless it asks to look.
-    if (steps.length > 0 && task.humanAskClass !== 'visual') return [];
+    if (steps.length > 0 && !offered && task.humanAskClass !== 'visual') return [];
     const own = [task.previewImage, ...(task.previewImages ?? [])].filter((p): p is string => !!p && isPreviewablePath(p) && !isDeliverySheetPath(p));
     return [...new Set(own)];
-  }, [now, steps.length, task.humanAskClass, task.previewImage, task.previewImages]);
+  }, [now, steps.length, offered, task.humanAskClass, task.previewImage, task.previewImages]);
 
   const answering = steps.length > 0 || openQuestion || spent;
   // The send button names the whole gesture its words go with, as the menu calls it.

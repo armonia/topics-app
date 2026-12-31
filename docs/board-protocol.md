@@ -211,7 +211,12 @@ queste regole.
    (`update_task(status="review")`). L'umano approva; l'agente non porta mai a `done`.
 
    La consegna può portare una domanda per la persona: `human_ask` = cosa deve
-   guardare o decidere, insieme alla consegna. Vale anche un commento dell'agente
+   guardare o decidere, insieme alla consegna. **Se la domanda è una scelta, porta
+   le scelte**: `human_ask_options`, da 2 a 6 risposte brevi su una riga, la
+   consigliata per prima con ` (consigliata)` (` (recommended)` in inglese), nella
+   stessa chiamata. La card le disegna come tasti e si decide lì; senza, chi legge
+   ha solo il campo per scrivere. Restano legate a quella domanda: un `human_ask`
+   riscritto le lascia cadere. Vale anche un commento dell'agente
    con `options` (il blocco ```question```) che sia l'ultima parola del thread al
    momento della consegna: la domanda diventa il suo `human_ask`. Le opzioni che
    sono solo azioni della board («Landa su main») non sono una domanda. Ogni

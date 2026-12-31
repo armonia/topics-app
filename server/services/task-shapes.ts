@@ -303,6 +303,8 @@ export interface Task extends CardWorkFields, CardAsks {
   stage?: string;
   /** The question for the person a delivery carried. Absent = none. */
   humanAsk?: string;
+  /** The answers offered beside `humanAsk`, the asker's pick marked. Absent = none. */
+  humanAskOptions?: string[];
   /** Who decided the work goes to main ('human' | 'auto'); kept across a bounce. Absent = nobody yet. */
   landIntent?: "human" | "auto";
   /** The commit the decision to land was taken on. */
@@ -695,6 +697,8 @@ export interface UpdateTaskPatch {
    * at or decide. Empty/null clears.
    */
   humanAsk?: string | null;
+  /** The answers of a `humanAsk` that is a choice; sent in the same call, replaced with it. */
+  humanAskOptions?: string[] | null;
   /**
    * The class the question is asked under (`shared/ask-class.ts`). Without one
    * the class is `system` when the server wrote the question, none otherwise.

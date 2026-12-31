@@ -12,6 +12,7 @@ use crate::pure::board_base::missing_review_card_fields;
 use crate::pure::board_base::{FORMER_UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, PARKED_STOPPED, UNRESOLVED_PROJECT_PARK_REASON};
 use crate::pure::comment_author::recorded_actor;
 use crate::pure::js_text;
+use crate::service::ask_options::encode_ask_options;
 use crate::service::core::*;
 use crate::service::comments;
 use crate::service::deps;
@@ -681,6 +682,11 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         let class = class.or_else(|| server_wrote.then(|| "system".to_string())).filter(|_| has_ask(&human_ask));
         sets.put("human_ask_class", sql_text(class));
         sets.put("human_ask_by", sql_text(agent_wrote.then_some("agent")));
+        // Written only when there is something to write or to drop, so a reduced schema keeps working.
+        let options = patch.human_ask_options.as_ref().and_then(Option::as_deref).filter(|o| !o.is_empty());
+        if options.is_some() || row.get("human_ask_options").is_some_and(|v| !v.is_null()) {
+            sets.put("human_ask_options", sql_text(encode_ask_options(human_ask.as_deref(), options)));
+        }
     } else if row.get("human_ask").is_some_and(|v| !v.is_null()) && to.is_some_and(|t| t != "review" && t != "done") {
         sets.null("human_ask");
         sets.null("human_ask_class");

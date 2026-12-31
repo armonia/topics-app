@@ -96,3 +96,29 @@ fn the_last_card_of_a_version_with_no_area_takes_its_conversation_to_nobody_else
     svc.move_to_project("two", "b", None).unwrap();
     assert_eq!(left(), 0);
 }
+
+#[test]
+fn the_answers_of_a_question_are_read_back_and_drop_with_another_question() {
+    let db = database();
+    db.execute_batch(&format!(
+        "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('card', 'p', 'card', 'review', '{T0}', '{T0}');"
+    ))
+    .unwrap();
+    let ports = FakePorts::at(T0);
+    let svc = TaskService::new(&db, &ports);
+    let update = |patch: serde_json::Value| {
+        let args = serde_json::from_value(serde_json::json!({ "taskId": "card", "actor": "agent", "by": "agent", "patch": patch })).unwrap();
+        svc.update(&args).unwrap().human_ask_options
+    };
+    let stored = || db.query_row("SELECT human_ask_options FROM tasks WHERE id = 'card'", [], |r| r.get::<_, Option<String>>(0)).unwrap();
+
+    let asked = update(serde_json::json!({ "humanAsk": "A or B?", "humanAskOptions": [" A (recommended) ", "B"] }));
+    assert_eq!(asked, Some(vec!["A (recommended)".to_string(), "B".to_string()]));
+    assert_eq!(stored().as_deref(), Some(r#"{"ask":"A or B?","options":["A (recommended)","B"]}"#));
+    // A writer that does not know the column: the old buttons are not read under its question.
+    db.execute_batch("UPDATE tasks SET human_ask = 'something else?'").unwrap();
+    assert_eq!(update(serde_json::json!({ "priority": 1 })), None);
+    // A new question without answers empties the column.
+    assert_eq!(update(serde_json::json!({ "humanAsk": "open question?" })), None);
+    assert_eq!(stored(), None);
+}

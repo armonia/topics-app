@@ -1,5 +1,6 @@
 //! The board service (`server/services/tasks.ts` and `tasks/*`), by area.
 
+mod ask_options;
 mod asking;
 pub(crate) mod comments;
 pub(crate) mod core;
