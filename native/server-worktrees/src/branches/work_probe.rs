@@ -18,7 +18,7 @@ pub fn branch_ahead_of_main(root: &Path) -> Option<String> {
         out.ok().then(|| out.stdout.trim().to_owned()).filter(|text| !text.is_empty())
     };
     let branch = git(&["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| !matches!(b.as_str(), "HEAD" | "main" | "master"))?;
-    let base = if git(&["rev-parse", "--verify", "--quiet", "origin/main^{commit}"]).is_some() { "origin/main" } else { "main" };
+    let base = topics_server_core::work_branch::published(root);
     let ahead: u64 = git(&["rev-list", "--count", &format!("{base}..{branch}")])?.parse().ok()?;
     (ahead > 0).then_some(branch)
 }

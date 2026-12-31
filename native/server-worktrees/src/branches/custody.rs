@@ -72,7 +72,8 @@ pub fn guard_branch_delete(repo: &Path, branch: &str, base_ref: Option<&str>) ->
     if !head.ok() || !is_sha {
         return refuse(format!("testa del ramo {branch} illeggibile"));
     }
-    let wanted = base_ref.filter(|b| !b.is_empty()).unwrap_or("main");
+    let work = topics_server_core::work_branch::of(repo);
+    let wanted = base_ref.filter(|b| !b.is_empty()).unwrap_or(&work);
     let Some(base) = resolve_base(repo, wanted) else { return refuse(format!("base {wanted} introvabile")) };
     match git(repo, &["merge-base", "--is-ancestor", &sha, &base]).code {
         0 => return BranchCustody::Merged,

@@ -1,4 +1,4 @@
-//! LAND-41: the branch a repository integrates work on. The pull request of a
+//! LAND-23: the branch a repository integrates work on. The pull request of a
 //! card, its CI, the reviewer's diff and the land all read it here.
 
 use std::path::Path;
@@ -14,10 +14,10 @@ pub fn configured(repo: &Path) -> Option<String> {
     read(repo, &["config", "--get", "topics.mainBranch"])
 }
 
-/// The configured branch, then the one `origin/HEAD` points at, then `main`.
+/// The configured branch, else `main`. What `origin/HEAD` points at is not asked:
+/// a repository changes branch only when somebody declares it.
 pub fn of(repo: &Path) -> String {
-    let head = || read(repo, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]).and_then(|h| h.strip_prefix("origin/").map(str::to_owned));
-    configured(repo).or_else(head).filter(|b| !b.is_empty()).unwrap_or_else(|| "main".to_owned())
+    configured(repo).unwrap_or_else(|| "main".to_owned())
 }
 
 /// The base a pull request must have to be the board's: the configured branch,
@@ -32,4 +32,23 @@ pub fn published(repo: &Path) -> String {
     let branch = of(repo);
     let remote = format!("origin/{branch}");
     if read(repo, &["rev-parse", "--verify", "--quiet", &format!("{remote}^{{commit}}")]).is_some() { remote } else { branch }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// @covers LAND-23
+    #[test]
+    fn only_a_declared_branch_replaces_main() {
+        let repo = std::env::temp_dir().join(format!("work-branch-{}", std::process::id()));
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| assert!(Command::new("git").args(args).current_dir(&repo).status().unwrap().success(), "{args:?}");
+        git(&["init", "-q", "-b", "main"]);
+        git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/other"]);
+        assert_eq!(of(&repo), "main");
+        git(&["config", "topics.mainBranch", "trunk"]);
+        assert_eq!(of(&repo), "trunk");
+        std::fs::remove_dir_all(&repo).unwrap();
+    }
 }

@@ -246,6 +246,8 @@ pub struct CarryInput<'a> {
     pub task_id: &'a str,
     pub project_store_id: &'a str,
     pub base_branch: Option<&'a str>,
+    /// The work branch of the repository, for a card that names no base.
+    pub work_branch: &'a str,
     /// A node's mirror card: its branch is born from what origin published.
     pub published_only: bool,
     pub landing_state: Option<&'a str>,
@@ -272,7 +274,7 @@ async fn fresh(host: &dyn CarryHost, input: &CarryInput<'_>, reason: Option<Stri
 }
 
 pub async fn resolve_carried_worktree(host: &dyn CarryHost, input: CarryInput<'_>) -> Result<CarriedWorktree, String> {
-    let base_branch = input.base_branch.filter(|b| !b.is_empty()).unwrap_or("main");
+    let base_branch = input.base_branch.filter(|b| !b.is_empty()).unwrap_or(input.work_branch);
     let attempts = host.attempts(input.task_id).unwrap_or_default();
     let prev = previous_attempt_with_worktree(&attempts);
     let Some((prev, worktree)) = prev.and_then(|p| Some((p, set(&p.worktree_id)?))) else {

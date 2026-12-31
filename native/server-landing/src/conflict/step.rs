@@ -146,7 +146,7 @@ impl ConflictStep<'_> {
             if rounds()? >= MAX_CONFLICT_ROUNDS {
                 return self.out_of_rounds(&task, &files);
             }
-            let message = conflict_instructions(&Instructions { files: &files, who: &[], new_branch: None, node: false });
+            let message = conflict_instructions(&Instructions { files: &files, who: &[], new_branch: None, node: false, work: None });
             return Ok(ConflictPlan::Send(Box::new(SendBack { message, files, new_branch: None, task })));
         };
         let runner = self.conflicts.runner();
@@ -178,7 +178,7 @@ impl ConflictStep<'_> {
         let published = !node && self.git().run(&repo, &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/origin/{branch}")]).code == 0;
         let new_branch = published.then(|| self.next_branch(&repo, &task));
         let who = changed_by(runner, &repo, base, &commit, &files, &|sha| self.card_of(sha));
-        let message = conflict_instructions(&Instructions { files: &files, who: &who, new_branch: new_branch.as_deref(), node });
+        let message = conflict_instructions(&Instructions { files: &files, who: &who, new_branch: new_branch.as_deref(), node, work: Some(base.trim_start_matches("origin/")) });
         Ok(ConflictPlan::Send(Box::new(SendBack { message, files, new_branch, task })))
     }
 

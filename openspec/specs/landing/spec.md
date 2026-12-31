@@ -832,8 +832,8 @@ inclusa, NON SHALL essere rilanciata.
 
 ### Requirement: LAND-23 — Con la merge queue il land passa da PR e coda
 
-Il ramo di lavoro di un repo è `git config topics.mainBranch`, altrimenti quello
-di `origin/HEAD`, altrimenti `main`; dove questo requisito dice `main` si legge
+Il ramo di lavoro di un repo è `git config topics.mainBranch`, altrimenti `main`:
+il ramo a cui punta `origin/HEAD` non lo sceglie da solo; dove questo requisito dice `main` si legge
 quel ramo. La PR di una consegna SHALL nascere con quel ramo come base; la misura
 della CI, il diff letto dal revisore, la merge queue interrogata, il land e le
 prove che il lavoro è atterrato SHALL leggerlo, e il land NON SHALL toccare

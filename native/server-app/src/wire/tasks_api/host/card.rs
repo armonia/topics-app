@@ -241,7 +241,7 @@ pub(super) fn left_nothing(env: &Env, task_id: &str, timeout: &Value) -> Value {
             return json!(false);
         }
         let repo = Path::new(&repo);
-        let options = OwnCommitsOptions { main_ref: resolve_main_ref(repo), own_refs: std::slice::from_ref(&branch), ..Default::default() };
+        let options = OwnCommitsOptions { main_ref: &resolve_main_ref(repo), own_refs: std::slice::from_ref(&branch), ..Default::default() };
         json!(delivery_pointer(repo, &branch, &options).is_some_and(|p| p.commit.is_none()))
     })
 }

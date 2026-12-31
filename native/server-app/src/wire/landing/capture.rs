@@ -37,7 +37,7 @@ struct Reference {
 
 impl DeliveryReferenceDeps for Reference {
     fn resolve_main_ref(&self, repo: &str) -> Option<String> {
-        Some(trees::resolve_main_ref(Path::new(repo)).to_string())
+        Some(trees::resolve_main_ref(Path::new(repo)))
     }
     fn delivery_pointer(&self, repo: &str, branch: &str, main_ref: &str, own_refs: &[String]) -> Option<DeliveryPointer> {
         let options = trees::OwnCommitsOptions { main_ref, own_refs, ..Default::default() };
