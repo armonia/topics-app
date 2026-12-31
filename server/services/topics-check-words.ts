@@ -6,7 +6,7 @@ export const counted = (n: number, one: string, many: string): string => `${numb
 const tenths = (hours: number) => Math.round(hours * 10) / 10;
 export const hourWords = (hours: number): string => counted(tenths(hours), "ora", "ore");
 
-/** «2,5 ore perse», and from two days on «46 giorni persi». */ // allow-italian: the words it writes
+/** The time lost: in hours, and in whole days from two days on. */
 export function lostWords(hours: number): string {
   if (hours >= 48) return `${number.format(Math.round(hours / 24))} giorni persi`; // allow-italian: self-check row
   return counted(tenths(hours), "ora persa", "ore perse"); // allow-italian: self-check row
