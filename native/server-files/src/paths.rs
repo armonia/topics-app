@@ -35,6 +35,19 @@ pub fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+/// `encodeURIComponent`, stricter on punctuation: the decoded value is the same.
+pub fn encode_uri_component(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 /// `realpathSync`, without the `\\?\` that Windows puts in front.
 pub fn real(path: &Path) -> std::io::Result<PathBuf> {
     let found = std::fs::canonicalize(path)?;
