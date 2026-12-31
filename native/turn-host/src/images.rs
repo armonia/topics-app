@@ -493,6 +493,70 @@ mod tests {
         assert_eq!(left, 10);
     }
 
+    /// What the API can read back: a mark finds an entry an earlier request
+    /// wrote at one of the 20 blocks behind it, over an identical prefix.
+    fn messages_read_back(history: &[Value], written: &mut HashSet<String>) -> usize {
+        let mut prefixes: Vec<(usize, String, bool)> = Vec::new();
+        let mut so_far = String::new();
+        for (mi, m) in history.iter().enumerate() {
+            for b in m["content"].as_array().unwrap() {
+                let mut bare = b.clone();
+                let marked = bare.as_object_mut().unwrap().shift_remove("cache_control").is_some();
+                so_far.push_str(&format!("{}{bare}", m["role"]));
+                prefixes.push((mi + 1, so_far.clone(), marked));
+            }
+        }
+        let marks: Vec<usize> = (0..prefixes.len()).filter(|i| prefixes[*i].2).collect();
+        let hit = marks.iter().filter_map(|&i| (i.saturating_sub(20)..=i).rev().find(|&j| written.contains(&prefixes[j].1))).max();
+        written.extend(marks.iter().map(|&i| prefixes[i].1.clone()));
+        hit.map_or(0, |i| prefixes[i].0)
+    }
+
+    /// Thirty rounds of plain work, then one image a round. Returns what each
+    /// request read back of its messages, and the first image's message.
+    fn rounds_with_images(fourth_mark: bool) -> (Vec<usize>, usize) {
+        let mut history = vec![json!({"role":"user","content":[{"type":"text","text":"go"}]})];
+        let (mut written, mut read) = (HashSet::new(), Vec::new());
+        for i in 0..51 {
+            // Before the prune: the message right behind the oldest live image.
+            let anchor = image_refs(&history).first().map(|r| r.0 - 1);
+            enforce_budget(&mut history);
+            crate::cache::mark_history(&mut history);
+            if let Some(at) = anchor.filter(|_| fourth_mark) {
+                let blocks = history[at]["content"].as_array_mut().unwrap();
+                blocks.last_mut().unwrap()["cache_control"] = crate::cache::mark();
+            }
+            read.push(messages_read_back(&history, &mut written));
+            history.push(json!({"role":"assistant","content":[{"type":"tool_use","id":format!("t{i}"),"name":"read_file","input":{}}]}));
+            history.push(match i {
+                0..30 => json!({"role":"user","content":[{"type":"tool_result","tool_use_id":format!("t{i}"),"content":"text"}]}),
+                _ => history_with(1).remove(0),
+            });
+        }
+        // The 21st image is in the history now: the next request prunes.
+        let first = image_refs(&history)[0].0;
+        let anchor = first - 1;
+        enforce_budget(&mut history);
+        crate::cache::mark_history(&mut history);
+        if fourth_mark {
+            history[anchor]["content"].as_array_mut().unwrap().last_mut().unwrap()["cache_control"] = crate::cache::mark();
+        }
+        read.push(messages_read_back(&history, &mut written));
+        (read, first)
+    }
+
+    /// The defect: the request that prunes reads back no message, not even those
+    /// before the first image, because no mark is left near them. The fourth
+    /// mark the API allows, set right before the oldest live image, reads them all.
+    #[test]
+    fn a_prune_rewrites_every_message_unless_a_mark_sits_before_the_oldest_image() {
+        let (today, _) = rounds_with_images(false);
+        assert!(today[50] > 90, "an ordinary round reads the conversation back: {}", today[50]);
+        assert_eq!(today[51], 0, "the round that prunes reads none of it");
+        let (marked, first) = rounds_with_images(true);
+        assert_eq!(marked[51], first, "with the fourth mark, all that precedes the first image");
+    }
+
     #[test]
     fn a_strip_takes_every_image_and_reports_whether_it_found_one() {
         let mut h = history_with(2);
