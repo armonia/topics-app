@@ -2,10 +2,12 @@
 //!
 //! `notices` holds the bell, push and waiting items; `mail` holds the mailboxes,
 //! the rules, the waits for a mail and the send of one; `digest` holds the digests;
-//! `boot` the state at every start and the waits outside the CLIs.
+//! `boot` the state at every start and the waits outside the CLIs; `live` what turns
+//! "Needs you" on and off while the server runs.
 
 mod boot;
 mod digest;
+mod live;
 mod mail;
 mod notices;
 
@@ -18,13 +20,15 @@ use digest::Questions;
 
 use crate::App;
 
-pub(crate) use boot::{external_wait_frame, external_waits_changed};
+pub(crate) use boot::{card_at_work, external_wait_frame, external_waits_changed};
+pub(crate) use live::moved_frame;
 pub(crate) use notices::{ingest_hub_waiting, refresh_waiting_cards};
 
 pub fn install(app: &Arc<App>) {
     notices::install(app);
     mail::install(app);
     digest::install(app);
+    live::install(app);
     boot::install(app);
 }
 
@@ -47,3 +51,5 @@ pub(super) fn reload_table(app: &App) {
 }
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod live_tests;

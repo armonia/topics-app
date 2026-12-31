@@ -69,6 +69,7 @@ impl Bench {
     }
 }
 
+/// @covers AUTH-02
 #[test]
 fn a_device_is_paired_and_its_token_is_delivered_once() {
     let bench = Bench::new("pairing");
@@ -152,6 +153,7 @@ fn organisations_members_roles_and_seats() {
     assert_eq!(bench.send("PATCH", &format!("/api/auth/orgs/{org}"), json!({ "name": "x" })).body["error"], "unknown_org");
 }
 
+/// @covers PAIR-ONCE-01, PAIR-PERSON-01
 #[test]
 fn a_pairing_is_decided_once_and_an_unknown_person_gets_no_device() {
     let bench = Bench::new("pairing-once");
@@ -178,6 +180,7 @@ fn a_pairing_is_decided_once_and_an_unknown_person_gets_no_device() {
     assert_eq!(devices(), "1");
 }
 
+/// @covers ORG-OWNER-01
 #[test]
 fn an_admin_neither_becomes_owner_nor_touches_one() {
     let bench = Bench::new("org-escalation");

@@ -216,6 +216,7 @@ pub fn reap_at_boot() {
 mod tests {
     use super::*;
 
+    /// @covers RETIRE-08
     #[test]
     fn dead_owner_is_swept_with_its_helpers_live_owner_is_spared() {
         let ps = "  10 1 /x/chrome --topics-browser=agent:999 --user-data-dir=/tmp/a --headless\n  11 10 /x/chrome --type=renderer\n  12 1 /x/chrome --type=gpu --user-data-dir=/tmp/a\n  20 1 /x/chrome --topics-browser=agent:5 --user-data-dir=/tmp/b\n  5 1 bun server.ts\n";

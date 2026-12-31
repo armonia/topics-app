@@ -183,6 +183,7 @@ async fn the_route_answers_once_a_minute_and_shares_a_running_probe() {
     assert_eq!(runs.load(SeqCst), 2);
 }
 
+/// @covers MACHINE-05
 #[tokio::test(flavor = "multi_thread")]
 async fn a_round_of_the_wired_machines_writes_the_tray_file() {
     let root = dir("round");
@@ -237,6 +238,7 @@ async fn the_host_answers_on_this_system() {
 }
 
 /** @covers MACHINE-86 */
+/// @covers MACHINE-86
 #[tokio::test]
 async fn asking_which_machine_this_is_writes_nothing_while_the_row_is_fresh() {
     let root = dir("local-row");

@@ -7,6 +7,7 @@
  * @covers TOPIC-FOLDER-01
  * @covers TOPIC-FOLDER-02
  * @covers TOPIC-FOLDER-03
+ * @covers PROJECT-FILING-01
  */
 import { test as base, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -671,5 +672,29 @@ test.describe("Sidebar folders", () => {
     await page.getByTestId("pin-toggle-item").click();
     await expect(tile).toHaveCount(0);
     await expect(within(page, "e2e-pinned", one!)).toBeVisible();
+  });
+
+  test("PROJECT-FILING-01: a parent with no folder is drawn where its merged project is filed", async ({ page, request }, testInfo) => {
+    const child = await register(request, "e2e-filed-scope");
+    const parent = await register(request, "e2e-filed-art");
+    const link = async (mergeMode: "accorpa" | "separa") => {
+      const res = await request.patch(`${E2E_BASE}/api/projects/${child.id}`, { data: { parentId: parent.id, mergeMode } });
+      expect(res.ok(), await res.text()).toBe(true);
+    };
+    await makeFolder(request, "e2e-lab", { items: [key("e2e-filed-scope")] });
+    const stored = (await tree(request)).items;
+    await link("accorpa");
+    await open(page);
+    await expect(within(page, "e2e-lab", "e2e-filed-art")).toBeVisible();
+    await page.getByTestId("project-chevron-e2e-filed-art").click();
+    await expect(within(page, "e2e-lab", "e2e-filed-scope")).toBeVisible();
+    const body = await page.locator('[aria-label="Topics sidebar"]').first().screenshot({ path: testInfo.outputPath("merged-parent-in-folder.png") });
+    await testInfo.attach("merged-parent-in-folder", { body, contentType: "image/png" });
+    expect((await tree(request)).items).toEqual(stored);
+
+    await link("separa");
+    await expect(within(page, "e2e-lab", "e2e-filed-scope")).toBeVisible();
+    await expect(within(page, "e2e-lab", "e2e-filed-art")).toHaveCount(0);
+    expect((await tree(request)).items).toEqual(stored);
   });
 });

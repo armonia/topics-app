@@ -53,8 +53,12 @@ impl CardPeakPorts for PeakPorts {
 
 /// `resolveAppDataDir`, with the home of this server.
 pub(crate) fn app_data_dir(app: &App) -> PathBuf {
+    app_data_dir_of(&app.ctx.home)
+}
+
+pub(crate) fn app_data_dir_of(home: &std::path::Path) -> PathBuf {
     let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    set("APP_DATA_DIR").or_else(|| set("TOPICS_HOME")).unwrap_or_else(|| app.ctx.home.join(".topics"))
+    set("APP_DATA_DIR").or_else(|| set("TOPICS_HOME")).unwrap_or_else(|| home.join(".topics"))
 }
 
 pub(super) fn install(app: &Arc<App>) {

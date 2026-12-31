@@ -229,6 +229,7 @@ async fn typing_drag_and_presence_reach_the_others_and_a_guest_reaches_nobody() 
     assert_eq!(b.next().await.expect("the roster")["windows"], json!([]));
 }
 
+/// @covers WIRE-04
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delta_goes_to_who_holds_the_topic_and_a_topic_opened_late_is_caught_up() {
     let (hub, _) = hub();
@@ -258,6 +259,7 @@ async fn a_frame_to_a_person_skips_guests_and_a_person_gets_their_own_announce()
     assert!(guest.drain().await.is_empty());
 }
 
+/// @covers GUEST-04, GUEST-05
 #[tokio::test(flavor = "multi_thread")]
 async fn a_guest_hears_only_the_granted_and_a_revoked_device_is_closed() {
     let (hub, world) = hub();
@@ -303,6 +305,7 @@ async fn a_right_lost_between_the_gate_and_the_hub_closes_the_socket_unread() {
     }
 }
 
+/// @covers WIRE-03
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_remote_peer_that_inflates_well_gets_large_frames_compressed() {
     let (hub, _) = hub();
@@ -385,4 +388,34 @@ async fn a_chat_is_open_where_a_window_shows_it() {
     window.send(json!({ "type": "focus", "topicId": "private" })).await;
     window.drain().await;
     assert!(hub.chat_is_open("private"));
+}
+
+/// OSLINK-02: a link handed over reaches the desktop app, never a browser window.
+#[tokio::test]
+async fn only_the_desktop_app_hears_what_is_for_it() {
+    let hub = LocalHub::new(Arc::new(Fake::default()));
+    let mut browser = Peer::owner(&hub).await;
+    let frame = json!({ "type": "open-tab", "path": "/tab/task/abc" });
+    assert!(!hub.has_desktop_shell());
+    assert_eq!(hub.send_to_desktop_shells(&frame), 0);
+
+    let mut shell = Peer::open(&hub, Admission { desktop_shell: true, ..Admission::default() }).await;
+    assert!(hub.has_desktop_shell());
+    assert_eq!(hub.send_to_desktop_shells(&frame), 1);
+    hub.broadcast_to_all(json!({ "type": "after" }));
+    let heard = |frames: Vec<Value>| frames.into_iter().filter(|f| *f == frame).count();
+    assert_eq!(heard(until_after(&mut shell).await), 1);
+    assert_eq!(heard(until_after(&mut browser).await), 0);
+}
+
+/// What a window hears up to the frame that closes the round.
+async fn until_after(peer: &mut Peer) -> Vec<Value> {
+    let mut frames = Vec::new();
+    while let Some(frame) = peer.next().await {
+        if frame["type"] == "after" {
+            break;
+        }
+        frames.push(frame);
+    }
+    frames
 }

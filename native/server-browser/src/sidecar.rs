@@ -461,6 +461,7 @@ impl EngineRegistry {
 mod tests {
     use super::*;
 
+    /// @covers BROWSER-SIDECAR-EXT-01, EXTDISC-01
     #[test]
     fn extensions_newest_version_capped_and_slow_left_out() {
         let dir = std::env::temp_dir().join(format!("topics-ext-{}", std::process::id()));

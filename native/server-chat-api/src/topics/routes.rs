@@ -557,10 +557,9 @@ fn move_to_project(ports: &dyn TopicsPorts, db: &Connection, req: &Request, sess
     }
     let body = req.json();
     let raw = body["projectPath"].as_str().unwrap_or_default();
-    if raw.is_empty() {
-        return Ok(Answer::error(400, "projectPath (string) is required"));
-    }
+    if raw.is_empty() { return Ok(Answer::error(400, "projectPath (string) is required")) }
     let Some(dir) = projects::resolve_project_ref(ports, db, raw, true)? else { return Ok(Answer::error(404, "project path does not exist")) };
+    if ports.client_project_path_refused(req, &dir) { return Ok(Answer::error(400, ports.client_project_path_error())) }
     let Some(terminal) = ports.terminal_session(&key) else {
         return Ok(Answer::coded(
             400,

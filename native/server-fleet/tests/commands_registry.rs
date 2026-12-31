@@ -45,6 +45,7 @@ fn wait_until(what: impl Fn() -> bool) {
     }
 }
 
+/// @covers PROCESS-15
 #[test]
 fn a_burst_of_saves_is_one_deferred_write_and_it_lands_by_itself() {
     let f = fixture("save");
@@ -96,6 +97,7 @@ fn rows_the_engine_has_not_taken_survive_the_trim_and_are_told_once() {
     assert!(f.commands.forgotten_end("j0").is_some());
 }
 
+/// @covers PROCESS-13
 #[test]
 fn a_relaunch_without_wake_goes_to_the_parent_only_for_the_same_command() {
     let f = fixture("parent");
@@ -155,6 +157,7 @@ mod processes {
         f.commands.start_command_process(db, input).unwrap().unwrap()
     }
 
+    /// @covers CARDPROCESS-01
     #[test]
     fn closing_a_card_stops_its_groups_and_leaves_the_others() {
         let f = fixture("cards");

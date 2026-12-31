@@ -97,6 +97,7 @@ fn a_quiet_sub_agent_engaged_by_a_chosen_focus_lights_after_the_dwell() {
     assert_eq!(count(&trace, "engage"), 1);
 }
 
+/// @covers ATTN-15
 #[test]
 fn a_dead_process_is_an_error_with_its_tasks_counted() {
     let steps = json!([

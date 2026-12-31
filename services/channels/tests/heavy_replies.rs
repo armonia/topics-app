@@ -134,6 +134,7 @@ fn run_turn(home: &std::path::Path, id: i64, key: &'static str, follow_topics: O
     rx.recv_timeout(Duration::from_secs(90)).expect("the engine hangs")
 }
 
+/// @covers FEEDCOST-09
 #[test]
 fn a_reply_heavier_than_a_page_is_delivered() {
     let url = fake_topics();
