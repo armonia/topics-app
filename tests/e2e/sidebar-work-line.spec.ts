@@ -92,7 +92,7 @@ test.describe("the column with twenty pieces of work", () => {
       const model = body.tasks.find((t) => t.id === cardId);
       const now = Date.now();
       const cards = o.working && model ? WORKS.map((w, i) => ({
-        ...model, id: `${cardId.slice(0, -2)}${String(i).padStart(2, "0")}`, text: w.name, status: "in_progress", assignedTopicId: topics[i], ...(o.openedBy ? { openerTopicId: o.openedBy } : {}), agentMs: (o.minutes?.[i] ?? w.min) * MIN,
+        ...model, id: `${cardId.slice(0, -2)}${String(i).padStart(2, "0")}`, text: w.name, status: "in_progress", dispatchState: "working", assignedTopicId: topics[i], ...(o.openedBy ? { openerTopicId: o.openedBy } : {}), agentMs: (o.minutes?.[i] ?? w.min) * MIN,
         ...(w.failed ? { status: "todo", dispatchState: "failed", assignedTopicId: null, topicId: topics[i] } : w.still ? { workHeld: { since: new Date(now - 12 * MIN).toISOString(), reason: w.still } } : o.clocks === false ? {} : { workSince: new Date(now).toISOString() }),
         ...(w.first ? { estimate: { firstMs: w.first * MIN, reviseAtMs: w.revised ? w.first * 0.7 * MIN : null, revisedMs: w.revised ? w.revised * MIN : null } } : {}),
       })) : [];
