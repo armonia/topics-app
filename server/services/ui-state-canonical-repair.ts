@@ -22,6 +22,7 @@
 import type { Database } from "bun:sqlite";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { canonicalPaneSnapshot, projectPanesKeyRenames, type ProjectPathPair, type UiStateKeyRename } from "../lib/canonical-pane-state";
+import { datePaneCloses } from "../lib/pane-close-marks";
 import { PANE_STORE_KEY } from "../routes/ui-state";
 
 export interface CanonicalRepairReport {
@@ -49,6 +50,7 @@ export function repairCanonicalPaneState(
   const report: CanonicalRepairReport = { pairs, renamed: [], dropped: [] };
   db.transaction(() => {
     const { maxSeq } = db.query("SELECT COALESCE(MAX(server_seq), 0) AS maxSeq FROM ui_state").get() as { maxSeq: number };
+    datePaneCloses(value, maxSeq + 1);
     db.run(
       "UPDATE ui_state SET value = ?, payload_version = 2, server_seq = ?, updated_at = datetime('now') WHERE key = ?",
       [JSON.stringify(value), maxSeq + 1, PANE_STORE_KEY],

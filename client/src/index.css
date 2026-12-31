@@ -4512,9 +4512,9 @@ html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); --bar-pane: var(-
  * 30/08 for the opposite: no shadow on the text, just the design system's
  * colour and the blur.
  *
- * Alpha and not opaque, because the blur has to have something to do: these
- * are one material with `.pane-chrome-bar .row-card`'s `backdrop-filter`, and
- * an opaque fill would make that filter a no-op.
+ * OPAQUE, and with no `backdrop-filter`. The fills were 93-99% and the filter blurred the few
+ * percent left, which nobody can see; but the engine gives every filtered element a layer of its
+ * own, whatever its fill. One per open tab: with 60 tabs, 60 of the window's 100 layers.
  *
  * Derived with `color-mix` instead of three hand-written colours: the day the
  * popover surface is retuned the tabs follow, which is the whole point of
@@ -4532,11 +4532,10 @@ html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); --bar-pane: var(-
  * SAME ink at 93 / 97 / 82 / 99 percent alpha, and that ink is the surface the
  * bar floats over, so every alpha composites back to almost exactly the ground.
  * Turning the alpha up cannot fix it: at 100 percent the tab is still the
- * colour of the thing behind it, and the blur that makes the card glass goes
- * inert (see the note below on why these stop short of opaque).
+ * colour of the thing behind it.
  *
- * So the alpha keeps the one job it is good at - masking the transcript that
- * scrolls under the bar - and the STATE is carried by a neutral luminance step
+ * So the fill masks the transcript that scrolls under the bar, and the STATE
+ * is carried by a neutral luminance step
  * on top of the ink: a shade down in light, a shade up in dark. Neutral because
  * `lib/selectionStyles.ts` bans the blue wash by name, and because a step in
  * lightness is the same grammar the sidebar rows already use.
@@ -4561,10 +4560,10 @@ html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); --bar-pane: var(-
   --tab-step-hover: 5%;
   --tab-step-soft: 7%;
   --tab-step-sel: 12%;
-  --tab-bg-rest: color-mix(in srgb, var(--tab-ink) 93%, transparent);
-  --tab-bg-rest-hover: color-mix(in srgb, color-mix(in srgb, var(--tab-lift) var(--tab-step-hover), var(--tab-ink)) 96%, transparent);
-  --tab-bg-soft: color-mix(in srgb, color-mix(in srgb, var(--tab-lift) var(--tab-step-soft), var(--tab-ink)) 97%, transparent);
-  --tab-bg-sel: color-mix(in srgb, color-mix(in srgb, var(--tab-lift) var(--tab-step-sel), var(--tab-ink)) 99%, transparent);
+  --tab-bg-rest: var(--tab-ink);
+  --tab-bg-rest-hover: color-mix(in srgb, var(--tab-lift) var(--tab-step-hover), var(--tab-ink));
+  --tab-bg-soft: color-mix(in srgb, var(--tab-lift) var(--tab-step-soft), var(--tab-ink));
+  --tab-bg-sel: color-mix(in srgb, var(--tab-lift) var(--tab-step-sel), var(--tab-ink));
   /* THE TINT, and WHICH token it really is.
    *
    * `--popover-bg` is declared ONLY inside `@media (max-width: 767px)`, so on a
@@ -4574,11 +4573,8 @@ html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); --bar-pane: var(-
    * desktop the pane surface, and both are the design system's own answer for
    * the ground under something that floats.
    *
-   * The alphas were 64-96 and the tabs still read see-through, twice: at 80% a
-   * fifth of the transcript comes through, and over moving text a fifth is
-   * plenty to read. They are high on purpose and stop short of 100 - the fill
-   * and the card's `backdrop-filter` are ONE material, and an opaque fill makes
-   * that filter inert. */
+   * It must be an opaque colour: nothing blurs the transcript behind a tab, so an alpha here
+   * would let its letters through. */
   --tab-ink: var(--popover-bg, var(--bg-surface));
 }
 
@@ -4590,37 +4586,6 @@ html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); --bar-pane: var(-
   --tab-step-hover: 3.5%;
   --tab-step-soft: 5%;
   --tab-step-sel: 9%;
-}
-
-/* THE GLASS IS THE TAB, NOT THE BAR.
- *
- * The bar carries no tint and no filter (see above), so what floats over the
- * transcript are the tab CARDS - and a card is glass only if it blurs what is
- * behind it. Their surfaces were already translucent (`bg-black/[0.06]`,
- * `dark:bg-white/[0.14]`): a 6% wash over moving text is not a background, it
- * is a stain. The filter is what turns it into one.
- *
- * THIS ONLY WORKS BECAUSE THE BAR STOPPED FILTERING. An element with a
- * `backdrop-filter` is a BACKDROP ROOT for everything inside it, so while the
- * bar filtered, this exact rule measured identical to sixteen decimals - the
- * card could only see what the bar painted, and the bar painted nothing.
- * Nested backdrop filters are not additive. Putting the blur back on the bar
- * silently kills this one.
- *
- * `@apply backdrop-blur-*` and not a hand-written pair: Lightning CSS collapses
- * the raw declaration onto `-webkit-` alone, which Blink ignores, and the blur
- * disappears without a word (same trap as `.glass-surface`). */
-.pane-chrome-bar .row-card,
-/* And the project's collapsed trigger, which is a card in this same row and has
- * to be the same material: without the filter it would be the one tinted card
- * in the strip that does not blur what passes under it.
- *
- * `.tab-glass` and not the two testids it can be: whichever element carries the
- * FILL carries this class, and only that one. Putting it on both would give the
- * transparent inner button a `backdrop-filter` of its own INSIDE the shell's -
- * a nested backdrop root, which is the trap documented on the tab tile above. */
-.pane-chrome-bar .tab-glass {
-  @apply backdrop-blur-lg backdrop-saturate-150;
 }
 
 /* NO HALO ON THE LABEL, and the reason it is gone is the reason it existed.
@@ -4830,12 +4795,6 @@ html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); --bar-pane: var(-
 }
 [data-content-under]:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { opacity: 1; }
 [data-content-under='app']:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { background-color: color-mix(in srgb, var(--bar-ground) var(--bar-veil), transparent); }
-/* The veil is the glass: the title's own would draw its box over it. */
-.pane-chrome-bar .tab-as-title:not(:hover) {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
 /* The strip of tabs has no veil: each tab is a card of its own. The page's
  * commands beside them get one too, while something passes behind. */
 [data-command-row='strip'] .strip-commands { border-radius: 8px; transition: background-color 120ms ease; }

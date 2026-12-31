@@ -263,6 +263,14 @@ describe("job quota", () => {
         expect(norm(Object.entries(got.env).sort())).toBe(norm(Object.entries(env).sort()));
         expect(got.live).toBe(jobs === null ? null : quota.readLiveQuota(key));
       }
+      // `build.jobs` of the launch CARGO_HOME caps both twins alike.
+      const cargoHome = fresh("cargo-home");
+      writeFileSync(join(cargoHome, "config.toml"), "[build]\njobs = 1\n");
+      const capped: Record<string, string> = { PATH: tool, CARGO_HOME: cargoHome };
+      quota.applyJobQuota(db, "agent:two / b", capped);
+      const rustCapped = await rust("quota", args("apply", "agent:two / b", { env: { PATH: tool, CARGO_HOME: cargoHome }, path: "" }));
+      expect(rustCapped.env.CARGO_BUILD_JOBS).toBe("1");
+      expect(capped.CARGO_BUILD_JOBS).toBe("1");
       const shimOf = (r: string) => readFileSync(join(r, "agent-two-b", "bin", "cargo"), "utf8").replaceAll(r, "R");
       expect(shimOf(rustRoot)).toBe(shimOf(bunRoot));
 
