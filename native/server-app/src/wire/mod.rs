@@ -45,7 +45,7 @@ mod relay;
 mod remote_agents;
 mod request_log;
 pub mod restart;
-pub use fleet::machines::{primary_switch, switch_running};
+pub use fleet::machines::{primary_claim, primary_switch, switch_running};
 mod review;
 mod review_ci;
 pub(crate) mod shared;
