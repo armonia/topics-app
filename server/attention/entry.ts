@@ -21,6 +21,8 @@ export interface SavedRow {
   lastTurn: AttentionLastTurn | null;
   seenAt: string | null;
   background: AttentionTaskMap;
+  /** When the current epoch's question was first announced; null when it is no live question. */
+  askedAt: string | null;
   updatedAt: string;
 }
 
@@ -100,5 +102,5 @@ export function carriedOf(row: SavedRow): Pick<Entry, "carriedHolds" | "carriedT
 
 /** What a row says, without the time it was written. */
 export function rowKey(r: SavedRow): string {
-  return JSON.stringify([r.state, r.reason, r.outcome, r.detail, r.since, r.epoch, r.epochCause, r.seenEpoch, r.lastTurn, r.seenAt, r.background]);
+  return JSON.stringify([r.state, r.reason, r.outcome, r.detail, r.since, r.epoch, r.epochCause, r.seenEpoch, r.lastTurn, r.seenAt, r.background, r.askedAt]);
 }

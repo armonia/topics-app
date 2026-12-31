@@ -10,7 +10,7 @@ import { runNoticeTest } from '../lib/notify/noticeTest';
 import { noticeChannelOfDevice } from '../../../shared/notice-routing';
 import { initFocusStatus, isFocusSilencing } from '../lib/shell/focus';
 import { bannerClaimant, claimMessageBanner } from '../lib/notify/messageBannerClaim';
-import { announceBannerOf, createAnnounceLedger } from '../lib/notify/announceBanner';
+import { announceBannerOf, createAnnounceLedger, ringSoundOf } from '../lib/notify/announceBanner';
 import { isPushSubscribed } from '../state/pushDevice';
 
 interface CompletionNotifierProps {
@@ -85,6 +85,18 @@ export function useCompletionNotifier({ onWSMessage, settings }: CompletionNotif
         });
         await noticesApi.answerTest(msg.id, outcome);
       }).catch(() => { /* no answer: the server says no device heard it */ });
+      return;
+    }
+    if (msg.type === 'notice:ring') {
+      const sound = ringSoundOf(msg, {
+        notificationsEnabled: !!settingsRef.current.notificationsEnabled,
+        notificationsSound: !!settingsRef.current.notificationsSound,
+        device: DEVICE,
+      });
+      if (!sound) return;
+      void claimMessageBanner(`notice-ring:${msg.id}`, bannerClaimant()).then((won) => {
+        if (won && !isFocusSilencing()) void playNoticeSound(sound);
+      });
       return;
     }
     if (msg.type !== 'attention:init' && msg.type !== 'attention:updated') return;

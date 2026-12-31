@@ -76,6 +76,10 @@ export interface NoticeSound {
 }
 
 export const NOTICE_REPEAT_MAX = 5;
+
+/** How often an unanswered «decide» may ring again, in minutes. Off unless chosen. */
+export const DECIDE_AGAIN_MINUTES = [2, 5, 15] as const;
+export type DecideAgainMinutes = (typeof DECIDE_AGAIN_MINUTES)[number];
 export const DEFAULT_NOTICE_SOUND: NoticeSound = { id: "classic", volume: 50, repeat: 1 };
 
 /** What the person's preferences say of one announce, as it travels to that person's windows. */

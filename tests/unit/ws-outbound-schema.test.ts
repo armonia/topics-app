@@ -244,6 +244,7 @@ describe('outbound registry contract', () => {
       'message',
       'message:media',
       'message:new',
+      'notice:ring',
       'notice:test',
       'open-project',
       'open-questions:updated',

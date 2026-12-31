@@ -6,20 +6,21 @@
  * What only a device knows stays on it and can only take away: the general
  * switch, the sound switch, "also on the open chat", Do Not Disturb.
  */
-import { DEFAULT_NOTICE_SOUND, type NoticeRoute, type NoticeSound, type NoticeType } from "../../shared/notice-routing";
+import { DEFAULT_NOTICE_SOUND, type DecideAgainMinutes, type NoticeRoute, type NoticeSound, type NoticeType } from "../../shared/notice-routing";
 import { isQuietNow, type QuietHours } from "../schedule/deliver/settings";
 
 export interface NoticePreference {
   mac: boolean;
   phone: boolean;
-  sound: NoticeSound & { on: boolean; quietHours: QuietHours | null };
+  /** `againMin`: «decide» only, the minutes before an unanswered question rings again (`decide-reminder.ts`). */
+  sound: NoticeSound & { on: boolean; quietHours: QuietHours | null; againMin: DecideAgainMinutes | null };
 }
 
 /** How notices went before the preferences existed: everywhere, with the one tone. */
 export const DEFAULT_NOTICE_PREFERENCE: NoticePreference = {
   mac: true,
   phone: true,
-  sound: { ...DEFAULT_NOTICE_SOUND, on: true, quietHours: null },
+  sound: { ...DEFAULT_NOTICE_SOUND, on: true, quietHours: null, againMin: null },
 };
 
 interface NoticeFacts {
