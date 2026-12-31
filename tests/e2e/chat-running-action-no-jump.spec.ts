@@ -8,12 +8,16 @@
  * strip of the transcript. The view moved up and down.
  *
  * Real server turn from the fake CLI ("scene N"), at 784 px and 430 px, with
- * the reader in the middle of the chat and at the bottom. For 20 s every frame
+ * the reader in the middle of the chat and at the bottom. For 10 s every frame
  * records scrollTop, scrollHeight and the screen position of the row under the
  * reader; a ResizeObserver on the transcript, the dock, the goal bar and the
  * composer lists every element that changed size. The transcript must not
  * overflow sideways either: the working row wider than its column made the
  * horizontal overflow come and go every second.
+ *
+ * The numbers tick every 500 ms: 10 s hold the same twenty updates that 20 s
+ * held at one a second, and still carry the timer past its first two-digit
+ * value (the window starts after the turn did, so it ends past 10 s).
  *
  * At 375 px the working row must stay inside the screen: the tool text
  * truncates, the numbers stay visible.
@@ -37,7 +41,7 @@ test.use({ serviceWorkers: "block", viewport: { width: 784, height: 700 }, video
 
 let removeCli: (() => void) | null = null;
 
-type Sample = { t: number; top: number; h: number; ch: number; sw: number; cw: number; bottom: number; anchor: number | null };
+type Sample = { calls: string | null; t: number; top: number; h: number; ch: number; sw: number; cw: number; bottom: number; anchor: number | null };
 
 /** Records every frame for `ms`, anchored on the row at the middle of the viewport. */
 function record(scroller: Locator, ms: number): Promise<{ samples: Sample[]; anchorIndex: string | null }> {
@@ -54,7 +58,7 @@ function record(scroller: Locator, ms: number): Promise<{ samples: Sample[]; anc
         }
       }
       const a = anchorIdx === null ? null : el.querySelector<HTMLElement>(`[data-index="${anchorIdx}"]`);
-      out.push({ t: Math.round(performance.now() - t0), top: el.scrollTop, h: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth, bottom: el.scrollHeight - el.scrollTop - el.clientHeight, anchor: a ? a.getBoundingClientRect().top : null });
+      out.push({ calls: document.querySelector('[data-testid="turn-multiplier"]')?.getAttribute("data-calls") ?? null, t: Math.round(performance.now() - t0), top: el.scrollTop, h: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth, bottom: el.scrollHeight - el.scrollTop - el.clientHeight, anchor: a ? a.getBoundingClientRect().top : null });
       if (performance.now() - t0 < duration) requestAnimationFrame(tick); else done({ samples: out, anchorIndex: anchorIdx });
     };
     requestAnimationFrame(tick);
@@ -116,7 +120,7 @@ async function openScene(page: Page, request: APIRequestContext, chatPage: { mes
   await openTopic(page, new RegExp(name));
   await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
   await expect(page.getByTestId("chat-work-plan")).toHaveText("5 di 7", { timeout: 15_000 });
-  await chatPage.sendMessage("scene 60");
+  await chatPage.sendMessage("scene 60 every 500");
   await expect(page.getByTestId("tool-call-row-toolu_silent").getByTestId("shell-silent-status")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("turn-usage").first()).toBeVisible({ timeout: 15_000 });
   return topic;
@@ -149,7 +153,7 @@ test.describe("a running shell action", () => {
             })), { timeout: 10_000 }).toBe(0);
           }
           await watchSizes(page);
-          const { samples, anchorIndex } = await record(scroller, 20_000);
+          const { samples, anchorIndex } = await record(scroller, 10_000);
           const sizes = await page.evaluate(() => (window as unknown as { __sizes: unknown }).__sizes);
           const tops = samples.map((s) => s.top);
           const range = (k: keyof Sample) => { const v = samples.map((s) => Number(s[k])); return [Math.min(...v), Math.max(...v)]; };
@@ -157,7 +161,9 @@ test.describe("a running shell action", () => {
           const report = { where, width, frames: samples.length, anchorIndex, overflowX, top: range("top"), scrollHeight: range("h"), clientHeight: range("ch"), scrollWidth: range("sw"), clientWidth: range("cw"), anchor: range("anchor"), sizes };
           await test.info().attach("probe.json", { body: JSON.stringify({ ...report, samples }, null, 1), contentType: "application/json" });
           console.log(`PROBE ${JSON.stringify(report)}`);
-          expect(samples.length, "the probe ran").toBeGreaterThan(200);
+          expect(samples.length, "the probe ran").toBeGreaterThan(100);
+          // The measure is worth something only while the numbers move: the calls tick once per update.
+          expect(new Set(samples.map((s) => s.calls).filter(Boolean)).size, "the numbers under the running tool kept changing").toBeGreaterThanOrEqual(12);
           // The working row used to be wider than its column (705-794px), so the
           // transcript overflowed sideways and the overflow came and went as the
           // numbers changed width. With classic scrollbars (a Mac with a mouse)

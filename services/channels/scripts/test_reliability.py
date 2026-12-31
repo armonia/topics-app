@@ -45,6 +45,9 @@ def run(rows_turns, rows_outbox):
 
 
 def main():
+    # never a real board: the script takes its address from these
+    for name in ("TOPICS_URL", "TOPICS_BOARD_PROJECT"):
+        os.environ.pop(name, None)
     now = int(time.time() * 1000)
     owner = json.dumps({"owner": True, "msg_id": None})
     key = "discord:g:th"
@@ -65,6 +68,7 @@ def main():
     test_background_registration_after_turn_closed(now)
     test_board_entry_follows_threshold_text()
     test_promises_waiting_due_and_expired()
+    test_a_stuck_turn_is_a_silent_one(now)
     print("ok")
 
 
@@ -269,6 +273,42 @@ def test_promises_waiting_due_and_expired():
     got = lambda t: reliability.promises_without_follow_up(sqlite3.connect(db), t)
     assert got(now) == [11, 12, 13, 14, 21, 30], got(now)
     assert got(at(29, 19)) == [11, 12, 13, 14, 20, 21, 22, 30], got(at(29, 19))
+
+
+# @covers CHANNELS-MUTE-01
+def test_a_stuck_turn_is_a_silent_one(now):
+    """A long turn that keeps writing to the person is not stuck; one silent for over 30 minutes is."""
+    M = 60_000
+    start = now - 90 * M
+    owner = json.dumps({"owner": True, "msg_id": None})
+    T = "INSERT INTO turns (id, key, channel, chat, thread, chat_type, text, status, created, meta) VALUES (?,?,?,?,?,?,?,?,?,?)"
+    O = "INSERT INTO outbox (id, chat, thread, origin, status, created, sent_at) VALUES (?,?,?,?,?,?,?)"
+    L = "INSERT INTO log (t, what, detail) VALUES (?,?,?)"
+    turns = [(i, f"discord:g:{chat}", "discord", chat, None, "group", "fai tutto", "done", start, owner)
+             for i, chat in ((1, "updated"), (2, "mute"), (3, "wait-notice"), (4, "other-thread"), (5, "closed-early"))]
+    sends = []
+
+    def send(chat, origin, minute, status="sent", thread=None):
+        sends.append((len(sends) + 1, chat, thread, origin, status, start + minute * M, start + minute * M))
+
+    for minute in (2, 25, 50, 70):
+        send("updated", "invio:1", minute)
+    for turn, chat in ((2, "mute"), (3, "wait-notice"), (4, "other-thread")):
+        send(chat, f"invio:{turn}", 2)
+        send(chat, f"invio:{turn}", 58)
+    # neither a message that never left nor one in another thread breaks the silence
+    send("mute", "invio:2", 30, status="failed")
+    send("other-thread", "invio:99", 30, thread="elsewhere")
+    # a line with no turn id still reaches the person
+    send("wait-notice", "attesa", 30)
+    # closed after 2 minutes; a round hours later fails to read the launches under the same id, and writes again
+    send("closed-early", "invio:5", 2)
+    send("closed-early", "invio:5", 70)
+    closes = [(start + 3 * M, "risposta_in_streaming", "turno:5"), (start + 71 * M, "bg_non_letto", "turno:5 unreadable")]
+    closes += [(start + 75 * M, "testo_finale_privato", f"turno:{i} NO_REPLY") for i in (1, 2, 3, 4)]
+    code, out = run_db(build(SCHEMA, [(T, turns), (O, sends), (L, closes)]))
+    stuck = [line for line in out.splitlines() if line.startswith("Soglie:")][0]
+    assert code == 1 and "2 turni di chat senza un messaggio alla persona per oltre 30 min" in stuck and "(2, 4)" in stuck, out
 
 
 def run_db(db):

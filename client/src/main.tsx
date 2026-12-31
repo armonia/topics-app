@@ -13,6 +13,7 @@ import { installNetShim } from './lib/shell/net';
 import { installPaneAttachTraceSink } from './lib/paneAttachTrace';
 import { startEventTiming } from './lib/eventTiming';
 import { startInteractionReport } from './lib/eventTimingReport';
+import { startStallReport } from './lib/stallReport';
 import { installStorageLedger } from './lib/storageLedger';
 import { loadToolWords } from './lib/toolWords';
 import { getTabId } from './state/pane/middleware/syncCrossTab';
@@ -48,6 +49,7 @@ installPaneAttachTraceSink(getTabId);
 installStorageLedger();
 startEventTiming();
 startInteractionReport();
+startStallReport();
 
 const container = document.getElementById('root')
 if (!container) {

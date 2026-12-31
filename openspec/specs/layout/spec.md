@@ -325,13 +325,11 @@ legge come uno sfondo tanto quanto una tinta, e ciò che questa barra deve
 mostrare sono le CARD delle schede appoggiate sul trascritto, senza niente in
 mezzo.
 
-IL VETRO SHALL essere la SCHEDA, non la barra: la card di ogni scheda SHALL
-sfocare ciò che le sta dietro, così che quello che galleggia sul trascritto
-siano le schede e non una banda. Le due cose sono UNA: un elemento con un
-`backdrop-filter` è un BACKDROP ROOT per i suoi discendenti, quindi finché
-filtra la barra il filtro sulla card NON SHALL avere alcun effetto (misurato
-identico a sedici decimali). Rimettere la sfocatura sulla barra spegne quella
-della scheda, in silenzio.
+LA SCHEDA SHALL avere un fondo OPACO e NON SHALL sfocare ciò che le sta dietro.
+Il fondo era pieno al 93-99% e la sfocatura lavorava su quel resto, che a occhio
+non si distingue; ma il motore dà uno strato grafico suo a ogni elemento che
+filtra. Era uno strato per ogni scheda aperta: con 60 schede, 60 dei 100 strati
+della finestra (misurato il 31/12).
 
 La leggibilità dei nomi sopra il testo in movimento SHALL essere retta dal FONDO
 DELLA SCHEDA, preso dalla superficie che il design system usa per ciò che
@@ -343,9 +341,6 @@ attraverso — e con un fondo vero diventa una seconda risposta a una domanda ch
 non esiste più, che si legge come una sbavatura attorno alle lettere. Misurato:
 col velo e senza ombra il caso peggiore era 1,05:1; col fondo del design system
 e senza ombra è 14,44:1 in chiaro e 11,58:1 in scuro.
-
-Il fondo SHALL avere alpha, non essere opaco: è un solo materiale con la
-sfocatura della scheda, e un fondo opaco renderebbe quel filtro inerte.
 
 Il fondo SHALL essere DERIVATO dal token, non ricopiato: il giorno in cui la
 superficie dei popover viene ritarata, le schede SHALL seguirla.
@@ -365,7 +360,7 @@ primo messaggio SHALL fermarsi al fondo della barra.
 #### Scenario: la barra delle schede
 - **GIVEN** la barra delle schede, in entrambi i temi
 - **THEN** il suo `backdrop-filter` SHALL essere `none`
-- **AND** quello della card di una scheda SHALL contenere una sfocatura
+- **AND** la card di una scheda NON SHALL sfocare, e il suo fondo SHALL essere opaco
 
 #### Scenario: la conversazione che scorre
 - **GIVEN** una chat che scorre sotto la barra

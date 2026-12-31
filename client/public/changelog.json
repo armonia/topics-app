@@ -1,10 +1,74 @@
 [
   {
+    "version": "2.5.192",
+    "date": "2026-12-31",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Seven reviewed pieces of work after the phone, one round of checks (#6692)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.191",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a file opened from the phone shows in the Mac's pane instead of \"device not paired\" (#6673)",
+          "en": "",
+          "scope": "browser",
+          "breaking": false
+        }
+      ],
+      "perf": [
+        {
+          "it": "the merge queue stops compiling from zero, ends when it is already red, and splits its tests by its own times (#6672)",
+          "en": "",
+          "scope": "ci",
+          "breaking": false
+        },
+        {
+          "it": "stop filming the first attempt of every test (#6680)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ],
+      "internal": [
+        {
+          "it": "One train: the redesign, the sixth group and nine more reviewed pieces (#6638)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The phone redesign and nine reviewed pieces of work, one round of checks (#6669)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.190",
     "date": "2026-12-30",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "archiving a card with two quotes no longer fails (#6626)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {

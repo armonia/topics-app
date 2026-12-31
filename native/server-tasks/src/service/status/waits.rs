@@ -16,6 +16,10 @@ const UNOWNED_BACKLOG_MS: i64 = 10 * 60 * 1000;
 /// `PARKED_IN_SERIES_SQL` of `server/lib/task-timer-reads.ts`.
 const PARKED_IN_SERIES_SQL: &str = "SELECT id, project_id FROM tasks WHERE archived = 0 AND status IN ('todo', 'in_progress') \
      AND wait_since IS NOT NULL AND wait_since <= ? AND dispatch_deferred_until IS NOT NULL AND dispatch_deferred_until <= ? ORDER BY wait_since";
+const MACHINE_WAITED_OUT_SQL: &str = "SELECT id, project_id, updated_at, auto_requeues FROM tasks WHERE archived = 0 AND status = 'backlog' \
+     AND dispatch_state = ? AND wait_source = 'machine' AND auto_requeues < ?";
+const UNRESOLVED_PROJECT_SQL: &str = "SELECT id, project_id FROM tasks WHERE archived = 0 AND status = 'backlog' AND dispatch_state = 'blocked' \
+     AND dispatch_error IN (?, ?)";
 /// `UNOWNED_BACKLOG_SQL` of the same module.
 const UNOWNED_BACKLOG_SQL: &str = "SELECT id, project_id FROM tasks WHERE archived = 0 AND status = 'backlog' AND parent_task_id IS NULL \
      AND updated_at <= ? AND assigned_to IS NULL AND assigned_topic_id IS NULL AND blocked_by_task_id IS NULL AND dispatch_state IS NULL \
@@ -124,6 +128,31 @@ fn id_and_board(row: &Row) -> (String, String) {
     (text(row, "id").unwrap_or_default(), text(row, "project_id").unwrap_or_default())
 }
 
+/// The timed sweeps that ask a question about the board of each card they move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sweep {
+    ParkedChildren,
+    WaitedOut,
+    MachineWaitedOut,
+    UnresolvedProject,
+}
+
+/// The boards `sweep` has a card on right now: the only ones worth asking about.
+pub(crate) fn sweep_boards(svc: &TaskService, sweep: Sweep) -> Result<Vec<String>> {
+    let ts = svc.ports.now();
+    let found = match sweep {
+        Sweep::ParkedChildren => rows(svc.db, super::parked::CANDIDATES_SQL, &[&ts]),
+        Sweep::WaitedOut => {
+            let cutoff = js::iso_time(ms_of(&ts).unwrap_or(0) - WAIT_SERIES_MAX_MS);
+            rows(svc.db, PARKED_IN_SERIES_SQL, &[&cutoff, &ts])
+        }
+        Sweep::MachineWaitedOut => rows(svc.db, MACHINE_WAITED_OUT_SQL, &[&PARKED_WAITED_OUT, &MACHINE_RETRY_CAP]),
+        Sweep::UnresolvedProject => rows(svc.db, UNRESOLVED_PROJECT_SQL, &[&UNRESOLVED_PROJECT_PARK_REASON, &FORMER_UNRESOLVED_PROJECT_PARK_REASON]),
+    }?;
+    let boards: std::collections::BTreeSet<String> = found.iter().map(|row| id_and_board(row).1).collect();
+    Ok(boards.into_iter().collect())
+}
+
 pub(crate) fn sweep_waited_out(svc: &TaskService, eligible: &dyn Fn(&str) -> bool, busy: &dyn Fn(&str) -> bool) -> Result<Vec<Task>> {
     let ts = svc.ports.now();
     let cutoff = js::iso_time(ms_of(&ts).unwrap_or(0) - WAIT_SERIES_MAX_MS);
@@ -145,12 +174,7 @@ pub(crate) fn sweep_waited_out(svc: &TaskService, eligible: &dyn Fn(&str) -> boo
 pub(crate) fn sweep_machine_waited_out(svc: &TaskService, eligible: &dyn Fn(&str) -> bool) -> Result<Vec<Task>> {
     let ts = svc.ports.now();
     let now_ms = ms_of(&ts).unwrap_or(0);
-    let Ok(found) = rows(
-        svc.db,
-        "SELECT id, project_id, updated_at, auto_requeues FROM tasks WHERE archived = 0 AND status = 'backlog' AND dispatch_state = ? \
-         AND wait_source = 'machine' AND auto_requeues < ?",
-        &[&PARKED_WAITED_OUT, &MACHINE_RETRY_CAP],
-    ) else {
+    let Ok(found) = rows(svc.db, MACHINE_WAITED_OUT_SQL, &[&PARKED_WAITED_OUT, &MACHINE_RETRY_CAP]) else {
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
@@ -189,11 +213,7 @@ pub(crate) fn sweep_machine_waited_out(svc: &TaskService, eligible: &dyn Fn(&str
 
 pub(crate) fn sweep_unresolved_project_parked(svc: &TaskService, resolvable: &dyn Fn(&str) -> bool) -> Result<Vec<Task>> {
     let ts = svc.ports.now();
-    let Ok(found) = rows(
-        svc.db,
-        "SELECT id, project_id FROM tasks WHERE archived = 0 AND status = 'backlog' AND dispatch_state = 'blocked' AND dispatch_error IN (?, ?)",
-        &[&UNRESOLVED_PROJECT_PARK_REASON, &FORMER_UNRESOLVED_PROJECT_PARK_REASON],
-    ) else {
+    let Ok(found) = rows(svc.db, UNRESOLVED_PROJECT_SQL, &[&UNRESOLVED_PROJECT_PARK_REASON, &FORMER_UNRESOLVED_PROJECT_PARK_REASON]) else {
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
