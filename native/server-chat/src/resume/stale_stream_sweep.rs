@@ -134,7 +134,7 @@ pub fn wait_stale_tick(default_ms: i64) {
         let changes = TICK_CHANGES.lock().unwrap_or_else(PoisonError::into_inner);
         let seen = *changes;
         let tick = Duration::from_millis(stale_tick_ms(default_ms).max(1) as u64);
-        let (_, waited) = TICK_CHANGED.wait_timeout_while(changes, tick, |now| *now == seen).unwrap_or_else(PoisonError::into_inner);
+        let (_held, waited) = TICK_CHANGED.wait_timeout_while(changes, tick, |now| *now == seen).unwrap_or_else(PoisonError::into_inner);
         if waited.timed_out() {
             return;
         }
