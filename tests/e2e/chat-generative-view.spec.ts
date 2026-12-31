@@ -1,6 +1,6 @@
 import { test, expect } from "./fixtures/test-fixtures";
 import type { Page } from "@playwright/test";
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -25,23 +25,17 @@ hermetic(test);
  */
 
 const AXE_PATH = resolve(__dirname, "../../node_modules/axe-core/axe.min.js");
-// The agent's downloads, when this machine has them; generated stand-ins otherwise.
-const REAL_PHOTOS = join(process.env.HOME ?? "", ".topics/media/sample-stays/img");
 // Under the test server's own media root (TOPICS_HOME/media): served by /api/media.
-const STAGED = join(E2E_DATA_DIR, ".topics-home", "media", "genui-sample");
+const STAGED = join(E2E_DATA_DIR, ".topics-home", "media", "genui-stays");
 
 function stagePhotos(): void {
   mkdirSync(STAGED, { recursive: true });
-  const all = [...STAY_PHOTOS.bh, ...STAY_PHOTOS.naut, ...STAY_PHOTOS.cid];
-  for (const f of all) {
-    const src = join(REAL_PHOTOS, f);
-    if (existsSync(src)) copyFileSync(src, join(STAGED, f));
-    else writeFileSync(join(STAGED, f), STAND_IN_JPEG);
-  }
+  const all = [...STAY_PHOTOS.casa, ...STAY_PHOTOS.faro, ...STAY_PHOTOS.segno];
+  for (const f of all) writeFileSync(join(STAGED, f), STAND_IN_JPEG);
 }
 
 /**
- * A flat 64x48 JPEG tile, where the real photo is missing (CI). A real JPEG:
+ * A flat 64x48 JPEG tile standing in for each photo. A real JPEG:
  * the files are served as image/jpeg by name, and an SVG under that type
  * does not decode (naturalWidth 0, the red of the first CI run).
  */
@@ -120,7 +114,7 @@ test.describe("chat generative view", () => {
     });
     const row = (role: "user" | "assistant", content: string, blocks?: unknown[]) =>
       request.post(`${E2E_BASE}/api/test/topics/${topicId}/session-row`, { data: { role, content, ...(blocks ? { blocks } : {}) }, ignoreHTTPSErrors: true });
-    await row("user", "quindi cosa è meglio fra Casa Campione, Faro Finto ed Segnaposto?");
+    await row("user", "quindi cosa è meglio fra Casa Campione, Faro Finto e Segnaposto?");
     await row("assistant", "Il Faro Finto.", [
       bash("b1"), bash("b2"), bash("b3"),
       {
@@ -133,7 +127,7 @@ test.describe("chat generative view", () => {
           result: `shown in chat · compare · 3 options · page https://127.0.0.1:3333/v/${viewId}`,
         },
       },
-      { kind: "text", text: "Il Faro Finto: suite vostra, in centro, e sul balcone si fuma." },
+      { kind: "text", text: "Il Faro Finto: suite vostra, in centro, e sul balcone si mangia." },
     ]);
   });
   test.afterAll(async ({ request }) => {
@@ -204,7 +198,7 @@ test.describe("chat generative view", () => {
       await page.goto(`${E2E_BASE}/v/${viewId}`);
       const view = page.getByTestId("view-page");
       await expect(view.getByTestId("compare-option-title")).toHaveText(["Casa Campione", "Faro Finto", "Hotel Segnaposto"], { timeout: 15_000 });
-      await expect(page).toHaveTitle("Lidofinto, lun 19 - mer 21 ottobre");
+      await expect(page).toHaveTitle("Lidofinto, lun 13 - mer 15 maggio");
       expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(scheme === "dark");
 
       // Desktop: one row, three equal columns, nothing overflowing the page.
