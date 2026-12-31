@@ -117,6 +117,7 @@ pub(super) fn place_of(svc: &TaskService, around: &Around, b: &BoardFacts, card:
         checks_state: checks_state.clone(),
         checks_commit: text(r, "checks_commit"),
         human_ask: human_ask.clone(),
+        claude_task_id: text(r, "claude_task_id"),
     };
     let main_red = !text(r, "claude_task_id").unwrap_or_default().starts_with("main-ci-red:") && svc.ports.main_red(card.project);
     let unseen = delegated || labels.iter().any(|l| l == "invisibile"); // allow-italian: the label's own name

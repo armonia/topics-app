@@ -4,7 +4,7 @@ use serde_json::json;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{Bun, Caller, Ctx, Db, Events, SOLE_WRITER};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
-use topics_server_tasks::ports::{CardPorts, Clock, CommentPorts, WritePorts};
+use topics_server_tasks::ports::{CardPorts, Clock, CommentPorts, ReviewedCard, WritePorts};
 use topics_server_tasks::side::cards::step_owners::{take_card, Signature};
 use topics_server_tasks::{CreateTaskInput, TaskService, UpdateArgs};
 
@@ -542,4 +542,34 @@ async fn a_card_is_not_parked_on_a_mail_wait_that_is_over() {
     let second = || board.defer_for_wait(&json!({ "taskId": id, "reason": "mail", "until": "2999-01-01T00:00:00.000Z", "mailWaitId": "w2" }));
     assert_eq!(tokio::task::block_in_place(second).unwrap_err().code, "already_waiting");
     assert_eq!(left("SELECT wait_reason FROM tasks"), "mail-wait:w");
+}
+
+/// The copy of another machine's card is measured where it was born: here it
+/// would say «checks queued» for ever. The same card of this board does wait.
+/// @covers KANBAN-REVIEW-PLACE-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_nodes_mirror_never_waits_for_checks_here() {
+    let board = board("mirror");
+    tokio::task::spawn_blocking(move || {
+        let db = connection(&board);
+        let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
+        db.execute("INSERT INTO board_settings (project_id, review_checks) VALUES ('p', ?)", [r#"[{"name":"t","cmd":"true"}]"#]).unwrap();
+        let queued = |project: &str, mirror_of: Option<&str>| {
+            board.measure_is_queued(&ReviewedCard {
+                id: id.clone(),
+                project_id: project.into(),
+                delivery_branch: Some("topics/one".into()),
+                delivery_commit: Some("0123456789abcdef".into()),
+                checks_state: None,
+                checks_commit: None,
+                human_ask: None,
+                claude_task_id: mirror_of.map(Into::into),
+            })
+        };
+        assert!(queued("p", None), "a card of this board waits for its bar");
+        assert!(!queued("p", Some("node-run:abc")), "a mirror waits for nothing here");
+        assert!(!queued("no-bar", None), "a board with no declared check has nothing to run");
+    })
+    .await
+    .unwrap();
 }

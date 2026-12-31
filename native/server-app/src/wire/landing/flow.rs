@@ -623,7 +623,7 @@ impl FlowHost for Host {
 impl FlowReview for Host {
     /// Without a sweep nothing can be measured again, so no card waits for it.
     fn unmeasured_in_review(&self, card: &Value) -> bool {
-        self.find::<ReviewSweep>().is_some() && sweep_task(card).is_some_and(|t| checks_api::unmeasured_in_review(&t))
+        self.find::<ReviewSweep>().is_some_and(|sweep| sweep_task(card).is_some_and(|t| sweep.owes_measure(&t)))
     }
     fn remeasure_in_review(&self, card: &Value) {
         let (Some(sweep), Some(task)) = (self.find::<ReviewSweep>(), sweep_task(card)) else { return };
@@ -764,5 +764,6 @@ fn sweep_task(card: &Value) -> Option<cp::SweepTask> {
         checks_commit: text("checksCommit"),
         created_at: text("createdAt").unwrap_or_default(),
         land_intent: text("landIntent"),
+        claude_task_id: text("claudeTaskId"),
     })
 }

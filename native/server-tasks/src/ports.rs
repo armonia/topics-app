@@ -34,6 +34,7 @@ pub struct ReviewedCard {
     pub checks_state: Option<String>,
     pub checks_commit: Option<String>,
     pub human_ask: Option<String>,
+    pub claude_task_id: Option<String>,
 }
 
 pub trait QueryPorts: Clock {
