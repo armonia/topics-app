@@ -55,7 +55,7 @@ async function stage(page: Page, options: { servers?: number; broken?: boolean }
   return state;
 }
 
-test("SETPAGE-12: a server is switched off and on, its grant taken back, a file added", async ({ page }) => {
+test("SETPAGE-12a: a server is switched off and on, its grant taken back, a file added", async ({ page }) => {
   const state = await stage(page);
   await goToApp(page);
   await openPlace(page, "connections/mcpServers");
@@ -78,7 +78,7 @@ test("SETPAGE-12: a server is switched off and on, its grant taken back, a file 
   expect(state.files).toEqual(["~/altro.json"]);
 });
 
-test("SETPAGE-12: the calendar and the mail open by address; a rule is switched off", async ({ page }) => {
+test("SETPAGE-12b: the calendar and the mail open by address; a rule is switched off", async ({ page }) => {
   const state = await stage(page);
   await goToApp(page);
   await openPlace(page, "connections/calendar");
@@ -92,7 +92,7 @@ test("SETPAGE-12: the calendar and the mail open by address; a rule is switched 
   expect(state.rules[0]!.enabled).toBe(false);
 });
 
-test("SETPAGE-12: on a phone the list, then the detail, then back", async ({ page }) => {
+test("SETPAGE-12c: on a phone the list, then the detail, then back", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await stage(page, { servers: 30 });
   await goToApp(page);
@@ -106,7 +106,7 @@ test("SETPAGE-12: on a phone the list, then the detail, then back", async ({ pag
   await expect(page.getByTestId("settings-calendar")).toBeVisible();
 });
 
-test("SETPAGE-12: no server says how to add one, an unread list offers Retry", async ({ page }) => {
+test("SETPAGE-12d: no server says how to add one, an unread list offers Retry", async ({ page }) => {
   const state = await stage(page, { servers: 0, broken: true });
   await goToApp(page);
   await openPlace(page, "connections/mcpServers");
@@ -117,7 +117,7 @@ test("SETPAGE-12: no server says how to add one, an unread list offers Retry", a
 });
 
 for (const [width, height] of WIDTHS) {
-  test(`SETPAGE-12: at ${width} nothing scrolls sideways and axe finds nothing`, async ({ page }) => {
+  test(`SETPAGE-12e: at ${width} nothing scrolls sideways and axe finds nothing`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height });
     await stage(page);

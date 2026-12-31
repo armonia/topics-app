@@ -22,6 +22,7 @@ import { useToolGrants } from '../Settings/useToolGrants';
 import { settingsPlaceFromHash, writeSettingsPlace } from './settingsNav';
 import { SettingSpot } from './SettingSpot';
 import { EmptyLine, TOUCH } from './EntryRow';
+import { Mark } from './connections/Mark';
 import { McpDetail } from './connections/McpDetail';
 import { AddServer } from './connections/AddServer';
 import { CalendarDetail } from './connections/CalendarDetail';
@@ -85,13 +86,12 @@ export function ConnectionSettings() {
   const rulesOn = rulesByMailbox(mail.rules ?? []).flatMap((g) => g.rules).filter((r) => r.enabled).length;
 
   const entry = (id: string, icon: typeof Plug, name: string, sub: string, broken = false, off = false) => {
-    const Icon = icon;
     return (
       <PressArea
         data-testid={`connection-item-${id}`} aria-current={current === id ? 'true' : undefined} onClick={() => pick(id)}
         className={`flex min-h-12 w-full items-center gap-3 rounded-md px-2.5 py-1.5 text-left hover:bg-app-hover ${current === id ? '@2xl:bg-app-hover' : ''}`}
       >
-        <Icon size={16} aria-hidden="true" className="flex-none text-app-text-secondary" />
+        <Mark icon={icon} />
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-prose ${off ? 'text-app-text-secondary' : 'text-app-text'}`}>{name}</span>
           <span className={`block truncate text-compact ${broken ? 'text-red-700 dark:text-red-400' : 'text-app-text-secondary'}`}>{sub}</span>

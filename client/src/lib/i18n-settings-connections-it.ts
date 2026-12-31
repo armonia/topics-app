@@ -22,7 +22,7 @@ const SETTINGS_CONNECTIONS_IT: Dict = {
   'scon.allowed.revoke': 'Togli',
   'scon.allowed.revokeName': 'Togli il consenso a {name}',
   'scon.definedIn': 'Definito in {source}',
-  'scon.removeFile': 'Togli questo file',
+  'scon.removeFile': 'Togli file',
   'scon.removeFile.ask': 'Togliere {source} e i suoi server?',
   'scon.files': 'File aggiunti da te',
   'scon.files.missing': 'file non trovato',

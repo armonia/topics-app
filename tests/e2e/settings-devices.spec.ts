@@ -2,7 +2,8 @@
  * «DEVICES» ON THE SETTINGS PAGE (openspec settings, SETPAGE-11).
  *
  * Devices, machines and logins are faked at the routes, and every gesture is
- * read back from what the fake server holds afterwards.
+ * read back from what the fake server holds afterwards. The hub is the fake one,
+ * up for real: a hub known to be down is not asked (HUBBR-04).
  *
  * @covers SETPAGE-11, USERMENU-04
  */
@@ -10,12 +11,21 @@ import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { json, measureSection, openPlace, WIDTHS } from "./helpers/settings-section";
+import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
+import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
 
 const HOUR = 3_600_000;
+
+let hub: FakeHub;
+test.beforeAll(async () => {
+  hub = await startFakeHub([], { quiet: true });
+  hub.answersOverride = { machines: [{ id: "cloud1", name: "Server di prova", local: false, on: true, kind: "cloud", state: "acceso", level: 0, spend: { eur: 25, cap: 100, warn: 80, over: false }, lines: ["25,00 € spesi"] }] };
+});
+test.afterAll(async () => { await hub?.close(); });
 
 interface Device { id: string; name: string; revokedAt: number | null; connected: boolean; current: boolean; lastSeenAt: number; firstIp: string; person: { id: string; name: string } }
 
@@ -54,7 +64,6 @@ async function stage(page: Page, options: { devices?: "ok" | "empty" | "broken" 
   await page.route("**/api/machines", (route) => route.fulfill(json({ machines: [machine("local", "Computer di prova", null, "online"), machine("n1", "Gruppo 1", "https://gruppo1.example:3333", "offline")] })));
   await page.route("**/api/machines/overview", (route) => route.fulfill(json({ machines: [], providers: [] })));
   await page.route("**/api/machines/n1", (route) => route.fulfill(json({ ok: true })));
-  await page.route("**/api/hub/machines", (route) => route.fulfill(json([{ id: "cloud1", name: "Server di prova", local: false, kind: "cloud", state: "acceso", level: 0, spend: { eur: 25, cap: 100, warn: 80, over: false }, lines: ["25,00 € spesi"] }])));
   await page.route("**/api/nodes/delegated-requests", (route) => route.fulfill(json({ requests: [{ id: "r1", purpose: "catalog", state: "pending", code: "482915", originName: "Portatile di Bruno Prova", expiresAt: Date.now() + HOUR }] })));
   await page.route("**/api/machines/pair", async (route) => {
     state.paired = (route.request().postDataJSON() as { baseUrl: string }).baseUrl;
@@ -67,12 +76,14 @@ async function stage(page: Page, options: { devices?: "ok" | "empty" | "broken" 
     state.rows = [{ ...state.rows[0]!, status: "valid" }];
     return route.fulfill(json({ connection: state.rows[0] }));
   });
+  // The server reads the hub by itself: the page asks it only once it knows the hub answers.
+  await expect.poll(async () => (await (await page.request.get(`${E2E_BASE}/api/hub-live`)).json()).pace?.data !== undefined, { timeout: 20_000 }).toBe(true);
   return state;
 }
 
 const row = (page: Page, name: string) => page.getByTestId("settings-pane").getByTestId("device-row").filter({ hasText: name });
 
-test("SETPAGE-11: rename, move, revoke with the question, and the revoked keep their date", async ({ page }) => {
+test("SETPAGE-11a: rename, move, revoke with the question, and the revoked keep their date", async ({ page }) => {
   const state = await stage(page);
   await goToApp(page);
   await openPlace(page, "devices/devices");
@@ -103,7 +114,7 @@ test("SETPAGE-11: rename, move, revoke with the question, and the revoked keep t
   await expect(page.getByTestId("device-connect-steps")).toBeVisible();
 });
 
-test("SETPAGE-11: this one, the machines and the logins each open by address and do their gesture", async ({ page }) => {
+test("SETPAGE-11b: this one, the machines and the logins each open by address and do their gesture", async ({ page }) => {
   const state = await stage(page);
   await goToApp(page);
   await openPlace(page, "devices/thisDevice");
@@ -125,7 +136,7 @@ test("SETPAGE-11: this one, the machines and the logins each open by address and
   expect(state.renewed).toBe(1);
 });
 
-test("SETPAGE-11: an empty list says what to do, a list that cannot be read offers Retry", async ({ page }) => {
+test("SETPAGE-11c: an empty list says what to do, a list that cannot be read offers Retry", async ({ page }) => {
   const state = await stage(page, { devices: "broken" });
   await goToApp(page);
   await openPlace(page, "devices/devices");
@@ -137,7 +148,7 @@ test("SETPAGE-11: an empty list says what to do, a list that cannot be read offe
 });
 
 for (const [width, height] of WIDTHS) {
-  test(`SETPAGE-11: at ${width} nothing scrolls sideways and axe finds nothing`, async ({ page }) => {
+  test(`SETPAGE-11d: at ${width} nothing scrolls sideways and axe finds nothing`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height });
     await stage(page);

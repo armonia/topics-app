@@ -1,6 +1,7 @@
 /** One MCP server: on or off, why it is not there, how much it is used, its tools and what it may do without asking. */
 import '../../../lib/i18n-settings-words';
 import { useState } from 'react';
+import { Plug } from 'lucide-react';
 import { useT } from '../../../hooks/useT';
 import type { AgentToolsInventory } from '../../../lib/api';
 import { Button } from '../../../ui/primitives/Button';
@@ -9,6 +10,7 @@ import type { useAgentTools } from '../../Settings/useAgentTools';
 import type { useToolGrants } from '../../Settings/useToolGrants';
 import { TOUCH } from '../EntryRow';
 import { GrantList } from './GrantList';
+import { Mark } from './Mark';
 
 export function McpDetail({ server: m, tools, grants, names, usage }: {
   server: AgentToolsInventory['mcp'][number];
@@ -25,6 +27,7 @@ export function McpDetail({ server: m, tools, grants, names, usage }: {
   return (
     <div data-testid={`settings-mcp-${m.name}`} data-state={m.state} className="flex flex-col gap-4">
       <div className="flex items-start gap-3">
+        <Mark icon={Plug} />
         <div className="min-w-0 flex-1">
           <h3 className="break-all text-title font-semibold text-app-text">{m.name}</h3>
           <p className="text-compact text-app-text-secondary">

@@ -1,4 +1,5 @@
 /** The calendar feed: read it or not, the secret address (tried before it is saved) and the two dials. */
+import { Calendar } from 'lucide-react';
 import { useT } from '../../../hooks/useT';
 import {
   CALENDAR_HORIZON_CHOICES,
@@ -13,6 +14,7 @@ import { Switch } from '../../Shared/Switch';
 import { NotRead } from '../../Shared/NotRead';
 import type { useCalendarSettings } from '../../Settings/useCalendarSettings';
 import { TOUCH } from '../EntryRow';
+import { Mark } from './Mark';
 
 export function CalendarDetail({ calendar: c }: { calendar: ReturnType<typeof useCalendarSettings> }) {
   const t = useT();
@@ -21,6 +23,7 @@ export function CalendarDetail({ calendar: c }: { calendar: ReturnType<typeof us
   return (
     <div data-testid="settings-calendar" className="flex flex-col gap-4">
       <div className="flex items-start gap-3">
+        <Mark icon={Calendar} />
         <div className="min-w-0 flex-1">
           <h3 className="text-title font-semibold text-app-text">{t('scon.calendar')}</h3>
           <p className="text-compact text-app-text-secondary">{t('calendar.feedUrl.how')}</p>

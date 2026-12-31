@@ -1,6 +1,6 @@
 /** The mail rules in the order they run, a new one added on the spot, and what they did. */
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Mail, Plus, Trash2 } from 'lucide-react';
 import { useT } from '../../../hooks/useT';
 import { mailRulesApi } from '../../../lib/apiSystem';
 import { conditionParts, movedPosition, rulesByMailbox, type MailRuleAction, type MailRuleView } from '../../../lib/mailRules';
@@ -10,6 +10,7 @@ import { NotRead } from '../../Shared/NotRead';
 import { NewRule } from '../../Settings/MailRulesSection';
 import type { useMailRules } from '../../Settings/useMailRules';
 import { EntryRow, TOUCH } from '../EntryRow';
+import { Mark } from './Mark';
 
 export function MailRulesDetail({ mail }: { mail: ReturnType<typeof useMailRules> }) {
   const tr = useT();
@@ -19,9 +20,12 @@ export function MailRulesDetail({ mail }: { mail: ReturnType<typeof useMailRules
   const groups = rulesByMailbox(rules);
   return (
     <div data-testid="mail-rules" className="flex flex-col gap-4">
-      <div>
-        <h3 className="text-title font-semibold text-app-text">{tr('scon.mail')}</h3>
-        <p className="text-compact text-app-text-secondary">{tr('mailRules.intro')}</p>
+      <div className="flex items-start gap-3">
+        <Mark icon={Mail} />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-title font-semibold text-app-text">{tr('scon.mail')}</h3>
+          <p className="text-compact text-app-text-secondary">{tr('mailRules.intro')}</p>
+        </div>
       </div>
       {error && <p role="alert" data-testid="mail-rules-error" className="text-compact text-red-700 dark:text-red-400">{error}</p>}
       {boxes.length === 0 && <p className="text-compact text-app-text-secondary">{tr('mailRules.noMailbox')}</p>}
