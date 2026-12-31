@@ -16,17 +16,21 @@ const delivered = {
   reviewPlace: { section: 'you', reason: { key: 'board.review.ask.approve', vars: {} } },
 } as unknown as BoardTask;
 
-function answersOf(task: BoardTask) {
-  let out: ReturnType<typeof useCardDecision> | undefined;
+type Decision = ReturnType<typeof useCardDecision>;
+
+/** Hands what the hook answers to the test: a render may call a prop, not reassign an outer variable. */
+function Probe({ task, read }: { task: BoardTask; read: (decision: Decision) => void }) {
   const noop = () => {};
-  function Probe() {
-    out = useCardDecision(task, {
-      asked: '', change: 'One sheet, one row per order.', comment: null, usable: [], buttons: 'all', replying: false,
-      onReplying: noop, onDone: noop, onError: noop, onLanding: noop, decision: undefined, height: () => undefined,
-    });
-    return null;
-  }
-  renderToStaticMarkup(<Probe />);
+  read(useCardDecision(task, {
+    asked: '', change: 'One sheet, one row per order.', comment: null, usable: [], buttons: 'all', replying: false,
+    onReplying: noop, onDone: noop, onError: noop, onLanding: noop, decision: undefined, height: () => undefined,
+  }));
+  return null;
+}
+
+function answersOf(task: BoardTask) {
+  let out: Decision | undefined;
+  renderToStaticMarkup(<Probe task={task} read={(decision) => { out = decision; }} />);
   return out!.answers;
 }
 
