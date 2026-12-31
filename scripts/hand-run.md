@@ -69,3 +69,6 @@ Nothing but a test imports these, on purpose: the test is the gate.
 | `scripts/ci-queue-changes.ts` | `scripts/ci-pr-jobs.test.ts`: the gate on what the merge queue runs |
 | `scripts/route-inventory.ts` | `tests/unit/route-access.test.ts`: the writing routes read off the code |
 | `scripts/workflow-expression.ts` | the tests that evaluate the `if:` and `runs-on` of the workflows |
+| `scripts/lib/ci/ci-queue-red-hold.ts` | nobody: read by the old server and by `scripts/ci-quarantine-queue.test.ts` |
+| `scripts/lib/client-trace-lines.ts` | nobody: read by the old server and by `client/src/lib/answerViewTrace.test.ts` |
+| `scripts/lib/route-fault.ts` | nobody: read by the old server and by `scripts/check-route-latency.test.ts` |
