@@ -22,6 +22,17 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # its toolchain.
 SERVER_BIN="${TOPICS_TEST_SERVER_BIN:-}"
 if [ -z "$SERVER_BIN" ]; then
+  # The program already downloaded for these very sources (server-program.ts). A release.sh of
+  # before this one runs the smoke of a new release without naming it, and the hourly release
+  # has no cargo in its PATH.
+  KEY="$(bash "$REPO_ROOT/scripts/server-program-key.sh" "$REPO_ROOT" 2>/dev/null || true)"
+  KEPT="${TOPICS_HOME:-$HOME/.topics}/server-rs/$KEY/topics-server-rs"
+  if [ -n "$KEY" ] && [ -x "$KEPT" ] \
+    && [ -z "$(git -C "$REPO_ROOT" status --porcelain -- native server-rs runtime/db/migrations 2>/dev/null)" ]; then
+    SERVER_BIN="$KEPT"
+  fi
+fi
+if [ -z "$SERVER_BIN" ]; then
   cargo build --release --manifest-path "$REPO_ROOT/server-rs/Cargo.toml" --bin topics-server-rs
   SERVER_BIN="${CARGO_TARGET_DIR:-$REPO_ROOT/server-rs/target}/release/topics-server-rs"
 fi
