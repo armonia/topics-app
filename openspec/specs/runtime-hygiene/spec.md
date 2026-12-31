@@ -792,7 +792,7 @@ Un browser ricorda per tutta la vita del documento ogni file che non è arrivato
 il nuovo tentativo SHALL riportare anche loro, e nessun modulo SHALL girare in due copie.
 
 Se la rete non torna, il pannello SHALL dire «Connessione assente» con «Riprova», che chiede quel pezzo senza
-ricaricare la finestra. A rete tornata SHALL riprendersi anche senza premere.
+ricaricare la finestra. L'errore tecnico del browser NON SHALL stare in vista: lo porta il pulsante «Copia i dettagli». A rete tornata SHALL riprendersi anche senza premere.
 
 #### Scenario: la rete cambia mentre la chat si carica
 - **GIVEN** i primi tre caricamenti del pezzo della chat interrotti, col server che risponde

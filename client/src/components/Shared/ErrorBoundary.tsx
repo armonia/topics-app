@@ -150,8 +150,9 @@ export class ErrorBoundary extends Component<Props, State> {
               app talking. The screen shows its first line, cut; the stack and
               the rest go to the clipboard, for whoever files the report. A
               failed chunk shows its reason too: "which part, and why" is what
-              tells a stale build from a server that was down. */}
-          {reason && (
+              tells a stale build from a server that was down. With no network
+              the headline already is the reason: it goes to the copy alone. */}
+          {reason && !offline && (
             <div className="mb-4 flex max-w-xs items-start gap-1.5">
               <p data-testid="crash-reason" className="min-w-0 text-mini text-app-text-muted font-mono break-words">
                 {tr('crash.generic.detail')} {reason}
@@ -174,6 +175,17 @@ export class ErrorBoundary extends Component<Props, State> {
           >
             {chunkError ? tr('crash.staleBundle.action') : tr('crash.generic.action')}
           </button>
+          {offline && (
+            <button
+              type="button"
+              data-testid="crash-copy-details"
+              onClick={this.handleCopy}
+              className="mt-2 flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-compact text-app-text-muted hover:text-app-text coarse:min-h-11"
+            >
+              {this.state.copied ? <Check className="w-3.5 h-3.5" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
+              {tr('chat.turnError.copy')}
+            </button>
+          )}
         </div>
       );
       return this.props.frame ? this.props.frame(fallback) : fallback;

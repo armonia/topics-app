@@ -138,6 +138,10 @@ describe('ErrorBoundary: a chunk the network did not bring', () => {
       expect(html).toContain(IT['crash.offline.title']);
       expect(html).toContain(IT['crash.generic.action']);
       expect(html).not.toContain(IT['crash.staleBundle.title']);
+      // The browser's words say nothing to a person: they are in the copy, behind a button that says so.
+      expect(html).not.toContain(missing.message);
+      expect(html).not.toContain('data-testid="crash-reason"');
+      expect(visibleText(html)).toContain(IT['chat.turnError.copy']);
       expect(EN['crash.offline.title']).toBeTruthy();
     } finally {
       if (saved === undefined) delete (globalThis as { window?: unknown }).window;
