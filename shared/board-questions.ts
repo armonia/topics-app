@@ -58,7 +58,7 @@ export function parseQuestionBlock(text: string): { question: string; options: s
   if (!text) return null;
   // \s+ (not \s*\n): tolerate a block whose newlines were lost/normalized —
   // '```question Question? - a - b```' still parses.
-  const m = text.replace(/\r\n/g, '\n').match(/```question\s+([\s\S]*?)```/);
+  const m = text.replace(/\r\n/g, '\n').match(/```question(?:[ \t]+no-resume)?\s+([\s\S]*?)```/);
   if (!m) return null;
   const body = m[1].trim();
   if (!body) return null;
@@ -92,6 +92,13 @@ export function parseQuestionBlock(text: string): { question: string; options: s
   const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
   const filtered = options.filter((o) => norm(o) !== 'landa e pubblica');
   return { question, options: filtered };
+}
+
+/** Whether `said` is a button of a `no-resume` question: whoever asked reads it, the card's agent stays where it is (server: `resumes_nobody`). */
+export function answersNoResume(asked: string, said: string): boolean {
+  if (!/```question[ \t]+no-resume\s/.test(asked)) return false;
+  const answer = said.trim().toLowerCase();
+  return (parseQuestionBlock(asked)?.options ?? []).some((o) => o.toLowerCase() === answer || o.toLowerCase().replace(/ \([^()]*\)$/, '') === answer);
 }
 
 /** One ```question block: the only layout the readers of this file understand. */
