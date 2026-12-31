@@ -92,13 +92,13 @@ section and the mobile waiting door SHALL use `STATUS_ICON.wait`.
 ### Requirement: STATUS-VISUAL-01f — "Working" is sky blue, never green
 
 The `working` entries of the Agents pane (`DOT`, `TEXT` and the group count), of
-`AgentLines` (`SIGNALS.working.tint`), of `AgentsRow` and of the sidebar sub-agents dot
+`AgentsRow` and of the sidebar sub-agents dot
 SHALL use `STATUS_DOT.working` or `STATUS_INK.working`, and `DISPATCH_CHIP.working`
 SHALL use `STATUS_CHIP.working`. None of them SHALL use a green token or `STATUS_*.ok`.
 
 #### Scenario: an agent at work drawn green
-- **GIVEN** the `working` entry of `SIGNALS` in `AgentLines.tsx`, written over several lines
-- **WHEN** its `tint` is set to `STATUS_INK.ok`
+- **GIVEN** the `working` entry of `TEXT` in `AgentSessions.tsx`
+- **WHEN** its ink is set to `STATUS_INK.ok`
 - **THEN** the wiring test fails
 
 ### Requirement: STATUS-VISUAL-01g — Failures are the danger red on card and detail
