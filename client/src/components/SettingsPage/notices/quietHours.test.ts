@@ -1,3 +1,4 @@
+/** @covers NOTIF-ROUTE-06 */
 import { describe, expect, test } from 'bun:test';
 import { DEFAULT_NOTICE_SOUND, NOTICE_TYPES, type NoticeType } from '../../../../../shared/notice-routing';
 import type { NoticePreferenceView } from '../../../lib/apiNotices';
