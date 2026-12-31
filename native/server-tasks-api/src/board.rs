@@ -129,7 +129,7 @@ fn scheduled_create(call: &mut Call, project_id: &str) -> Routed {
         let card = call.ports.scheduled_cards_create(input)?;
         // It stays reserved, but whoever expects it to run has to hear that it will not yet.
         if truthy(&card["awaitingOwner"]) {
-            tell_waiting(call, &card, format!("The scheduled card \"{}\" is waiting for your signature", field(&card, "text")), "scheduled-card")?;
+            tell_waiting(call, &card, format!("The scheduled card \"{}\" is waiting for you", field(&card, "text")), "scheduled-card")?;
         }
         status(201, card)
     };

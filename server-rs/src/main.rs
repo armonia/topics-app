@@ -43,6 +43,16 @@ fn main() {
         }
         return;
     }
+    // Any other option asks something and never starts the server: `--version` opened the database
+    // of the computer it was asked on.
+    if let Some(option) = std::env::args().nth(1).filter(|arg| arg.starts_with('-')) {
+        if matches!(option.as_str(), "--version" | "-V") {
+            println!("topics-server-rs {}", topics_server_rs::program::identity());
+            return;
+        }
+        eprintln!("topics-server-rs: unknown option {option}. The server starts with no option at all.");
+        std::process::exit(2);
+    }
     // Before the first line and the first thread: the server outlives whoever reads its log.
     topics_server_rs::log_relay::outlive_the_reader();
     // A paired node's service outranks the work it runs (`server/lib/low-priority.ts`).

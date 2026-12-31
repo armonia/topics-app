@@ -46,7 +46,7 @@ export function repeatedFailure(detail: string): { name: string; times: number }
 const NOTICES: readonly { say: RegExp; key: string }[] = [
   { say: /^(.+) has failed (\d+) times in a row$/, key: 'bell.notice.failed' },
   { say: /^The job "(.+)" waits for you$/, key: 'bell.notice.jobWaits' },
-  { say: /^The scheduled card "(.+)" is waiting for your signature$/, key: 'bell.notice.cardWaits' },
+  { say: /^The scheduled card "(.+)" is waiting for (?:you|your signature)$/, key: 'bell.notice.cardWaits' },
 ];
 
 /** A notice of the server, in the reader's language when it is one of the sentences the server writes itself. */
