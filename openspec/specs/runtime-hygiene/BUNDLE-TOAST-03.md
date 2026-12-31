@@ -3,7 +3,8 @@
 Quando un pezzo dell'app (un pannello, la chat, la barra laterale, un avviso) non arriva perché la rete è cambiata,
 è caduta o il server riparte, l'app SHALL chiederlo di nuovo da sola: subito, poi con attese crescenti per circa 16
 secondi, e subito quando il browser dice che la rete è tornata. Nel frattempo SHALL restare lo stato di caricamento
-che c'è già, senza pagina d'errore e senza avviso di ricarica. La pagina NON SHALL ricaricarsi da sola.
+che c'è già, senza pagina d'errore e senza avviso di ricarica; dopo 4 secondi di tentativi SHALL dire «Ci mette più del
+solito: riprovo da solo», perché un pannello vuoto e muto per 16 secondi sembra rotto. La pagina NON SHALL ricaricarsi da sola.
 
 La causa SHALL essere decisa chiedendo al server quel pezzo, non dal testo dell'errore, che è lo stesso: se il pezzo
 non esiste più è una versione vecchia, e l'avviso di BUNDLE-TOAST-02 SHALL uscire subito, senza attese.
