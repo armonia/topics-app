@@ -607,14 +607,16 @@ export function PinnedTile({
           03/09 (card 058ea722) the owner reversed that trade for the whole
           sidebar: the name sits at the minimum distance and moves right only
           when there IS an icon (see `rowLeadGlyph.ts`). The probe placeholder
-          stays, for the one round trip in which the answer is in flight. */}
+          stays, for the one round trip in which the answer is in flight; not in
+          grid form, where what is drawn is centred: an empty box and its gap put
+          the name of a project with no icon 13px off, until the answer came. */}
       <span className={`relative ${
         // THE BOX COMES FROM THE FORM, and in row form it is the column's own
         // slot: sized on the glyph the tile's ink started 2px before the ink of
         // the row above it, because the column reserves 18px for every glyph
         // and the tile reserved 14 (measured by tests/e2e/sidebar-pinned-alignment).
         isRow ? PINNED_ALIGN.row.iconSlot : PINNED_ALIGN.grid.iconSlot
-      } ${hasIdentityIcon || iconProbing ? 'flex' : 'hidden'}`}>
+      } ${hasIdentityIcon || (iconProbing && isRow) ? 'flex' : 'hidden'}`}>
         {/* THE COLOUR THE PERSON CHOSE for a pinned chat (TOPIC-02), the same
             dot as its row and its tab. On the corner of the type glyph and out
             of the flow, like a marker on a favicon: in grid form the identity
