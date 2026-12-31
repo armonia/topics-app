@@ -7401,6 +7401,13 @@ Sul motore nativo la chat di un agente SHALL compattare, all'inizio di un turno 
 - **WHEN** l'agente ha un tetto di 200k
 - **THEN** si compatta e la storia scende sotto 94k, con la richiesta iniziale ancora in testa
 
+#### Scenario: un tetto comune per le chat senza un tetto proprio
+
+- **GIVEN** `chats.compactAtTokens` in `agent-engine.json` e un agente col suo tetto
+- **WHEN** una chat di un altro agente, o di nessuno, riceve un messaggio di una persona
+- **THEN** vale il tetto comune, mentre l'agente tiene il suo
+- **AND** senza quella voce la chat si compatta solo alla soglia della finestra
+
 #### Scenario: un turno pieno di tool non perde la richiesta
 
 - **GIVEN** una chat oltre il tetto e un turno di cinque giri che leggono 40k caratteri ciascuno
