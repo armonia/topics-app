@@ -45,6 +45,11 @@ async function stage(page: Page, options: { devices?: "ok" | "empty" | "broken" 
     renewed: 0,
     rows: [{ id: "c1", name: "Token di prova", kind: "cli-token", status: "needs-person", expiresAt: null, lastCheckAt: new Date(Date.now() - HOUR).toISOString(), account: null, usedBy: null }],
   };
+  // The name of the computer comes from the server that runs the tests: its real one stays out of the pictures.
+  await page.route("**/api/auth/session", async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...await answer.json(), installationName: "Computer di prova" } });
+  });
   await page.route("**/api/auth/devices**", async (route) => {
     const request = route.request();
     if (state.broken) return route.fulfill(json({ error: "boom" }, 500));
@@ -88,6 +93,7 @@ test("SETPAGE-11a: rename, move, revoke with the question, and the revoked keep 
   const state = await stage(page);
   await goToApp(page);
   await openPlace(page, "devices/devices");
+  await expect(page.getByTestId("settings-this-device").getByTestId("device-name")).toHaveText("Computer di prova");
   const phone = row(page, "iPhone");
   await expect(phone.getByTestId("device-kind")).toHaveText("Safari, iOS");
   await expect(phone).not.toContainText("192.168");

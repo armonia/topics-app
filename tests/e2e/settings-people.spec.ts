@@ -43,7 +43,7 @@ async function fake(page: Page, start: Partial<World> = {}): Promise<World> {
     ...start,
   };
   const me = person("me", "Anna Prova", {
-    isMe: true, email: "anna@prova.example", counts: { followers: 12, following: 9 },
+    isMe: true, email: "anna@example.com", counts: { followers: 12, following: 9 },
     stats: { prompts: 1284, inputTokens: 0, outputTokens: 0, costCents: 0, ultimoPrompt: null },
   });
   const orgs = [
@@ -72,7 +72,7 @@ async function fake(page: Page, start: Partial<World> = {}): Promise<World> {
     world.incoming = [];
     return { state: "friends" };
   });
-  await on("/api/auth/account", () => ({ configured: true, linked: true, accountId: "a1", email: "anna@prova.example", personId: "me", personName: "Anna Prova", syncedAt: NOW }));
+  await on("/api/auth/account", () => ({ configured: true, linked: true, accountId: "a1", email: "anna@example.com", personId: "me", personName: "Anna Prova", syncedAt: NOW }));
   await on("/api/auth/orgs", () => ({ orgs: world.empty ? [] : orgs }));
   await on(/^\/api\/auth\/orgs\/[^/]+\/members$/, () => ({
     members: [
@@ -125,7 +125,7 @@ test("SETPAGE-09: every entry has its address, and the card opens the Profile", 
   }
   await openSettingsAt(page, "people/profileCard");
   await expect(page.getByTestId("settings-profile-card")).toContainText("Anna Prova");
-  await expect(page.getByTestId("settings-profile-line")).toHaveText("Collegato come anna@prova.example");
+  await expect(page.getByTestId("settings-profile-line")).toHaveText("Collegato come anna@example.com");
   await page.getByTestId("settings-profile-edit").click();
   await expect(page.getByTestId("self-profile")).toBeVisible();
 });
