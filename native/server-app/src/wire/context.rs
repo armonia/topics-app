@@ -139,10 +139,16 @@ mod tests {
         let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"WebFetch","input":{}}]}}"#;
         std::fs::write(claude.join("projects/one/s1.jsonl"), format!("{line}\n")).unwrap();
         start(&app);
-        let routes = app.router();
+        let routes = app.router().with_state(app.ctx.clone());
         let mut last = Value::Null;
         for _ in 0..80 {
-            let call = Call::get("/api/tool-sources").header("host", "localhost").body(Body::empty()).unwrap();
+            let mut call = Call::get("/api/tool-sources").header("host", "localhost").body(Body::empty()).unwrap();
+            call.extensions_mut().insert(topics_server_core::Caller {
+                role: Some(Role::Owner),
+                address: std::net::Ipv4Addr::LOCALHOST.into(),
+                via_tunnel: false,
+                ..topics_server_core::Caller::unknown()
+            });
             let answer = routes.clone().oneshot(call).await.unwrap();
             let bytes = axum::body::to_bytes(answer.into_body(), 1 << 20).await.unwrap();
             last = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
