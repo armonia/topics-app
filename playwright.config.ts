@@ -781,6 +781,9 @@ export default defineConfig({
         "**/sidebar-subagent-project.spec.ts",
         // Settings: radios, sliders and switches driven by keyboard, on the engine of the desktop shell.
         "**/settings-page.spec.ts",
+        // The user menu against the column, and both the menu and the page under a finger: Safari's.
+        "**/user-menu-width.spec.ts",
+        "**/settings-finger.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
         "**/system-memory-handoff.spec.ts",
         // The provisional chat tab of a project window: the clip of the gesture
