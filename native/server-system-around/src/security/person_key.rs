@@ -395,6 +395,16 @@ impl PersonKeys {
         }
     }
 
+    /// The key only an administrator could have written: the root anchor of
+    /// macOS, the installed copy elsewhere. Never the home file, which any
+    /// process of the user writes.
+    pub fn installed(&self) -> Option<String> {
+        match &self.anchor {
+            Some(_) => self.read(),
+            None => self.admin_key(),
+        }
+    }
+
     pub fn write(&self, raw: &str, replace: bool) -> Result<(), String> {
         if let Some(anchor) = &self.anchor {
             let install = self.installer.as_ref().ok_or("no way to install the key behind an administrator prompt on this system")?;

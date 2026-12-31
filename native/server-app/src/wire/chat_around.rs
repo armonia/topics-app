@@ -24,11 +24,18 @@ pub(crate) mod http;
 pub(crate) mod person;
 
 /// The primary of this installation moves, is taken or ends its wait only by the
-/// person: their passkey or their app's key over this very request. A local
-/// token is not enough, an agent reads it too. `None`: signed; else the refusal.
+/// person: their passkey, or their app's key as an administrator installed it,
+/// over this very request. A local token is not enough, an agent reads it too,
+/// and so is a key in the home folder, which an agent writes. `None`: signed.
 pub async fn person_signed(app: Arc<App>, target: &'static str, headers: HeaderMap, body: Vec<u8>) -> Option<serde_json::Value> {
-    let signed = tokio::task::spawn_blocking(move || person::Person::new(&app, &app.ctx).signed("POST", target, &headers, &body)).await;
-    (!signed.unwrap_or(false)).then(|| person::Person::only_body("Moving or taking the primary"))
+    let signed = tokio::task::spawn_blocking(move || person::Person::new(&app, &app.ctx).signed_by_installed_key("POST", target, &headers, &body)).await;
+    (!signed.unwrap_or(false)).then(|| {
+        let mut refusal = person::Person::only_body("Moving or taking the primary");
+        if let Some(error) = refusal["error"].as_str() {
+            refusal["error"] = format!("{error}. Here only a passkey counts, or a signing key an administrator of this computer installed").into();
+        }
+        refusal
+    })
 }
 
 pub fn install(app: &Arc<App>) {

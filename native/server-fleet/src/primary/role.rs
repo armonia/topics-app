@@ -319,6 +319,42 @@ impl PrimaryRole {
         }
     }
 
+    /// A node paired before pairings carried the computer's name knows no
+    /// primary, and would take itself for it. The first call of a server that
+    /// declares itself the primary, with the credential it was paired with, says
+    /// who commands. A no-op once any primary is recorded.
+    pub fn learn_primary(&self, req: &dyn RequestHeaders, caller_device: &str) -> bool {
+        let Some(epoch) = declared_epoch(req).filter(|e| *e > 0) else { return false };
+        let current = self.state();
+        if current.epoch > 0 || current.primary_machine_id.is_some() {
+            return false;
+        }
+        let Some(machine) = declared_machine(req) else { return false };
+        if machine == self.local_machine_id() || !self.is_server_credential(caller_device) {
+            return false;
+        }
+        if let Err(error) = self.adopt(&machine, epoch) {
+            (self.deps.log)(&format!("[primary] epoch {epoch} from {machine} not adopted: {error}"));
+            return false;
+        }
+        if let Err(error) = self.record_channel(&PairingClaim { device_id: caller_device.to_string(), machine_id: machine, epoch: Some(epoch) }) {
+            (self.deps.log)(&format!("[primary] channel not recorded: {error}"));
+        }
+        true
+    }
+
+    /// A live credential a server was paired with, never a person's or a guest's.
+    fn is_server_credential(&self, device: &str) -> bool {
+        lock(&self.deps.db)
+            .query_row(
+                "SELECT 1 FROM node_devices n JOIN devices d ON d.id = n.device_id
+                  WHERE n.device_id = ?1 AND d.revoked_at IS NULL AND COALESCE(d.role, 'owner') != 'guest'",
+                [device],
+                |_| Ok(()),
+            )
+            .is_ok()
+    }
+
     /// The primary that paired this server.
     pub fn channel(&self) -> Option<PrimaryChannel> {
         match channel_row(&lock(&self.deps.db)) {

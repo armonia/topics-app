@@ -101,6 +101,14 @@ impl Server {
         self.port
     }
 
+    /// The computer loses power: no signal the server could catch.
+    #[allow(dead_code)]
+    pub fn power_off(&mut self) {
+        let mut child = self.child.take().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
     /// Waits for the server to end by itself and returns its exit code.
     #[allow(dead_code)]
     pub fn wait_exit(&mut self) -> Option<i32> {
@@ -163,21 +171,30 @@ impl Drop for Server {
 /// The person of this installation, as the app signs for them.
 #[allow(dead_code)]
 pub mod person {
-    use std::path::Path;
+    use std::os::unix::fs::PermissionsExt as _;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use base64::Engine as _;
-    use ed25519_dalek::{Signer as _, SigningKey};
+    use p256::ecdsa::signature::Signer as _;
+    use p256::ecdsa::{Signature, SigningKey};
     use sha2::{Digest, Sha256};
 
     fn key() -> SigningKey {
-        SigningKey::from_bytes(&[7; 32])
+        SigningKey::from_slice(&[7; 32]).unwrap()
     }
 
-    /// Registers their public key on the server under `root`.
-    pub fn register(root: &Path) {
-        let public = base64::engine::general_purpose::STANDARD.encode(key().verifying_key().to_bytes());
-        std::fs::write(root.join("topics/person-key.pub"), public + "\n").unwrap();
+    /// Registers their public key as an administrator would: in the folder a
+    /// debug build takes for the one only root writes.
+    pub fn register(server: &mut super::Server) {
+        let folder = server.root.join("anchor");
+        std::fs::create_dir_all(&folder).unwrap();
+        let point = key().verifying_key().to_encoded_point(false);
+        let public = base64::engine::general_purpose::STANDARD.encode(&point.as_bytes()[1..]);
+        let file = folder.join("person-key.pub");
+        std::fs::write(&file, public + "\n").unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        server.env.push(("TOPICS_ADMIN_BENCH_PASSKEYS".into(), folder.to_string_lossy().into_owned()));
     }
 
     /// The header lines of a signed `POST` of `body` to `target`.
@@ -186,8 +203,8 @@ pub mod person {
         let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
         let nonce = format!("{:032x}", ts * 1000 + u128::from(USED.fetch_add(1, Ordering::SeqCst)));
         let digest: String = Sha256::digest(body.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-        let signed = key().sign(format!("v2\nPOST\n{target}\n{digest}\n{ts}\n{nonce}").as_bytes());
-        let signature = base64::engine::general_purpose::STANDARD.encode(signed.to_bytes());
+        let signed: Signature = key().sign(format!("v2\nPOST\n{target}\n{digest}\n{ts}\n{nonce}").as_bytes());
+        let signature = base64::engine::general_purpose::STANDARD.encode(signed.to_der().as_bytes());
         format!("X-Topics-Action-Origin: interface\r\nX-Topics-Person-Signature: {ts}.{nonce}.{signature}\r\n")
     }
 }

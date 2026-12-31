@@ -23,7 +23,7 @@ use topics_server_fleet::nodes::disk_map::service::DiskMapService;
 use topics_server_fleet::nodes::disk_service::DiskSpaceService;
 use topics_server_fleet::nodes::heartbeat::NodeProbe;
 use topics_server_fleet::nodes::transport::HttpTransport;
-use topics_server_fleet::primary::boot_hold::{BootHold, HoldDeps};
+use topics_server_fleet::primary::boot_hold::{hold_grace, BootHold, HoldDeps, HOLD_GRACE_ENV};
 use topics_server_fleet::primary::fence::Fence;
 use topics_server_fleet::primary::markers::read_retired;
 use topics_server_fleet::primary::replaced::ReplacedDeps;
@@ -318,7 +318,9 @@ fn start_primary(m: &Machines, local_id: &str) {
         super::first_epoch::at_boot(&m.db, &m.role, !nodes(&m.db, &m.state_dir, local_id).is_empty());
         chosen = m.role.is_primary();
     }
-    if !leased && chosen && m.role.epoch() > 0 && !nodes(&m.db, &m.state_dir, local_id).is_empty() && !ports::quiet_mode() {
+    // Epoch 1 only records who was always the primary: the wait is for one that
+    // moved, by a switch or a claim.
+    if !leased && chosen && m.role.epoch() > 1 && !nodes(&m.db, &m.state_dir, local_id).is_empty() && !ports::quiet_mode() {
         let (db, state_dir, local) = (m.db.clone(), m.state_dir.clone(), local_id.to_string());
         let (db2, state_dir2) = (m.db.clone(), m.state_dir.clone());
         m.hold.start(HoldDeps {
@@ -329,6 +331,11 @@ fn start_primary(m: &Machines, local_id: &str) {
             on_change: on_change(),
             log: Box::new(|line| eprintln!("{line}")),
             on_released_by_hand: None,
+        });
+        let (hold, grace) = (m.hold.clone(), hold_grace(std::env::var(HOLD_GRACE_ENV).ok().as_deref()));
+        std::thread::spawn(move || {
+            std::thread::sleep(grace);
+            hold.release_silent_nodes();
         });
         eprintln!("[primary] waiting for every paired node to confirm this epoch before writing (the banner or POST /api/machines/primary-hold/release end the wait by hand)");
     }

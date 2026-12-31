@@ -1,14 +1,24 @@
-//! The boot wait of a primary back from being away (`primary-boot-hold.ts`):
-//! it writes nothing until every paired node confirmed it. No timer ends it.
+//! The boot wait of a primary that moved (`primary-boot-hold.ts`): it writes
+//! nothing until every paired node confirmed it. A node that never answers is
+//! taken as off after a while: it must not keep the primary read only for ever.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use super::role::{PrimaryRole, RequestHeaders};
 use crate::api::primary::{PrimaryHoldNode, PrimaryHoldStatus};
 
 pub const NODE_EPOCH_HEADER: &str = "x-topics-epoch";
 pub const NODE_PRIMARY_HEADER: &str = "x-topics-primary";
+/// How long the wait lets a node answer before taking it as off, in milliseconds.
+pub const HOLD_GRACE_ENV: &str = "TOPICS_PRIMARY_HOLD_GRACE_MS";
+/// Two rounds of the node probe, which runs at boot and every 30 seconds.
+const HOLD_GRACE: Duration = Duration::from_secs(60);
+
+pub fn hold_grace(value: Option<&str>) -> Duration {
+    value.and_then(|v| v.trim().parse().ok()).map_or(HOLD_GRACE, Duration::from_millis)
+}
 
 /// What a node says about itself; `None` where a header is absent or unreadable.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -86,6 +96,8 @@ pub struct HoldDeps {
 struct Tracker {
     deps: Arc<HoldDeps>,
     confirmed: HashSet<String>,
+    /// Nodes that answered with a newer epoch, or another primary at this one.
+    disputing: HashSet<String>,
 }
 
 pub struct BootHold {
@@ -119,7 +131,7 @@ impl BootHold {
     /// Once at boot, for a primary at an epoch above 0 with a paired node.
     pub fn start(&self, deps: HoldDeps) {
         let deps = Arc::new(deps);
-        *self.tracker() = Some(Tracker { deps: deps.clone(), confirmed: HashSet::new() });
+        *self.tracker() = Some(Tracker { deps: deps.clone(), confirmed: HashSet::new(), disputing: HashSet::new() });
         self.role.hold_internal_writes_until_nodes_answer();
         (deps.on_change)(&self.status());
     }
@@ -144,11 +156,18 @@ impl BootHold {
         let Some((deps, _)) = self.snapshot() else { return };
         let Some(node) = (deps.node_for)(url) else { return };
         let ours = self.role.state();
-        if !node_confirms(&read_node_state(headers), ours.epoch, ours.primary_machine_id.as_deref()) {
+        let said = read_node_state(headers);
+        if !node_confirms(&said, ours.epoch, ours.primary_machine_id.as_deref()) {
+            let disputes = said.epoch.is_some_and(|e| e > ours.epoch)
+                || (said.epoch == Some(ours.epoch) && said.primary.is_some() && said.primary != ours.primary_machine_id);
+            if let Some(t) = self.tracker().as_mut().filter(|_| disputes) {
+                t.disputing.insert(node.id);
+            }
             return;
         }
         let confirmed = match self.tracker().as_mut() {
             Some(t) => {
+                t.disputing.remove(&node.id);
                 t.confirmed.insert(node.id);
                 t.confirmed.clone()
             }
@@ -157,6 +176,26 @@ impl BootHold {
         if boot_hold_decision((deps.paired_nodes)(), &confirmed).release {
             self.end("every paired node confirmed");
         }
+    }
+
+    /// The grace is over: the nodes that said nothing are taken as off, and a
+    /// computer that is off is serving nobody. A node that disputes this one
+    /// keeps the wait.
+    pub fn release_silent_nodes(&self) -> bool {
+        if !self.role.is_boot_hold_active() {
+            return false;
+        }
+        let Some((deps, confirmed)) = self.snapshot() else { return false };
+        let disputing = self.tracker().as_ref().map(|t| t.disputing.clone()).unwrap_or_default();
+        let silent = boot_hold_decision((deps.paired_nodes)(), &confirmed).missing;
+        let names = |nodes: Vec<&PrimaryHoldNode>| nodes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(", ");
+        let against: Vec<_> = silent.iter().filter(|n| disputing.contains(&n.id)).collect();
+        if !against.is_empty() {
+            (deps.log)(&format!("[primary] still not writing: {} names another primary or a newer epoch", names(against)));
+            return false;
+        }
+        self.end(&format!("no confirmation in time, taken as off: {}", names(silent.iter().collect())));
+        true
     }
 
     /// With the lease configured no node is awaited, only the lease.

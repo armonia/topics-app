@@ -235,6 +235,15 @@ pub async fn is_signed_by_person(req: &PersonRequest, ctx: &PersonContext<'_>, p
     passkey_is_valid(req, ctx.now, port) || is_signed_by_this_app(req, ctx, port).await
 }
 
+/// A signature of the person by `key`, the one the caller trusts for this
+/// action, or by their passkey. The key the port reads is not consulted.
+pub fn is_signed_with(req: &PersonRequest, ctx: &PersonContext<'_>, port: &impl PersonPort, key: Option<&str>) -> bool {
+    if resolve_request_signer(&req.headers, ctx.db, ctx.home, port) != RequestSigner::Human {
+        return false;
+    }
+    passkey_is_valid(req, ctx.now, port) || key.and_then(public_key).is_some_and(|key| signature_is_valid(req, &key, ctx.now))
+}
+
 /// `isPersonByInterface`: for the actions that ask for a click and nothing more.
 pub fn is_person_by_interface(headers: &Headers, db: Option<&Connection>, home: &str, port: &impl PersonPort) -> bool {
     resolve_request_signer(headers, db, home, port) == RequestSigner::Human

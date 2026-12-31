@@ -19,6 +19,7 @@ use hyper::{Method, Request, Response, StatusCode, Uri};
 use serde_json::{json, Value};
 use topics_gate::rusqlite::Connection;
 use topics_gate::{Config, Headers, Outcome, Role};
+use topics_server_fleet::primary::boot_hold::node_state_headers;
 use topics_server_fleet::primary::role::PrimaryRole;
 
 use crate::channel::{Caller, Via};
@@ -160,6 +161,11 @@ pub async fn layer(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo
             eprintln!("[front] refused {method} {pathname}: {} {} (host=\"{}\" origin=\"{}\")", refusal.status, refusal.error, said(HOST), said(ORIGIN));
         }
     }
+    // Learnt here and not by a route: a node paired twice refuses most routes to
+    // both servers until it knows which of the two commands.
+    if pathname.starts_with("/api/nodes/") {
+        learn_primary(app.solo.as_deref(), req.headers(), &outcome);
+    }
     // A refusal with nothing for Bun to do is answered here, so that a stranger never reaches
     // Bun. A known device goes on: Bun writes its effects and stamps its node answers.
     // Without Bun nobody stands behind to write the effects and then refuse
@@ -173,7 +179,13 @@ pub async fn layer(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo
         let effects = json!({ "touch": outcome.effects.touch_last_seen, "markNode": outcome.effects.mark_node });
         crate::solo_hub::apply_effects(&solo.ctx, &effects).await;
         if outcome.refusal.is_some() {
-            return superseded(app.solo.as_deref(), &pathname, req.headers(), &outcome).unwrap_or_else(|| refused(&outcome));
+            return superseded(app.solo.as_deref(), &pathname, req.headers(), &outcome).unwrap_or_else(|| {
+                let mut response = refused(&outcome);
+                if pathname.starts_with("/api/nodes/") {
+                    stamp_node_state(&mut response, app.solo.as_deref(), req.headers(), &outcome);
+                }
+                response
+            });
         }
     }
     let known = outcome.identity.as_ref().is_some_and(|id| id.device_id.is_some());
@@ -188,7 +200,11 @@ pub async fn layer(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo
     req.extensions_mut().insert(judged);
     req.extensions_mut().insert(Verdict(verdict));
     let plain_door = app.solo.is_some() && !caller.tls;
+    let asked = pathname.starts_with("/api/nodes/").then(|| req.headers().clone());
     let mut response = next.run(req).await;
+    if let Some(asked) = asked {
+        stamp_node_state(&mut response, app.solo.as_deref(), &asked, &outcome);
+    }
     if plain_door {
         plain_door_cookies(&mut response);
     }
@@ -203,13 +219,41 @@ fn superseded(app: Option<&topics_server_app::App>, pathname: &str, headers: &hy
     if outcome.refusal.as_ref()?.status != 401 || !pathname.starts_with("/api/nodes/") {
         return None;
     }
-    let declared: std::collections::HashMap<String, String> =
-        headers.iter().filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string()))).collect();
-    let stale = app?.services.find::<PrimaryRole>()?.reject_stale(&declared)?;
+    let stale = app?.services.find::<PrimaryRole>()?.reject_stale(&declared(headers))?;
     let mut res = Response::new(Body::from(stale.body));
     *res.status_mut() = StatusCode::from_u16(stale.status).unwrap_or(StatusCode::CONFLICT);
     res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     Some(res)
+}
+
+fn declared(headers: &hyper::HeaderMap) -> std::collections::HashMap<String, String> {
+    headers.iter().filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string()))).collect()
+}
+
+/// Every answer under `/api/nodes/` tells a paired device the epoch this server
+/// knows and the primary it follows: a primary waiting at boot learns from it
+/// that its nodes are still with it. Added after the route, which may have just
+/// adopted a newer epoch. A stranger and a replaced primary get nothing.
+fn stamp_node_state(response: &mut Response<Body>, app: Option<&topics_server_app::App>, asked: &hyper::HeaderMap, outcome: &Outcome) {
+    if outcome.identity.as_ref().is_none_or(|id| id.device_id.is_none()) {
+        return;
+    }
+    let Some(role) = app.and_then(|app| app.services.find::<PrimaryRole>()) else { return };
+    if role.reject_stale(&declared(asked)).is_some() {
+        return;
+    }
+    for (name, value) in node_state_headers(Some(&role)) {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            response.headers_mut().insert(name, value);
+        }
+    }
+}
+
+fn learn_primary(app: Option<&topics_server_app::App>, headers: &hyper::HeaderMap, outcome: &Outcome) {
+    let Some(device) = outcome.identity.as_ref().and_then(|id| id.device_id.as_deref()) else { return };
+    if let Some(role) = app.and_then(|app| app.services.find::<PrimaryRole>()) {
+        role.learn_primary(&declared(headers), device);
+    }
 }
 
 fn refused(outcome: &Outcome) -> Response<Body> {
