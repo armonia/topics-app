@@ -1,6 +1,5 @@
 /**
- * The columns row's snap, HELD while something other than a scrolling hand is
- * moving the row, and given back at the next scroll gesture.
+ * The columns row's snap: on only while a HAND scrolls the row, held otherwise.
  *
  * The row is a `snap-x snap-mandatory` carousel of `snap-center` columns. Two
  * things move it that are not a hand scrolling it, and with the snap on both
@@ -17,10 +16,18 @@
  *    `sm:scroll-smooth` on the row used to hide this by slowing each jump into
  *    an animation, which is not a fix: a reduced-motion scroll is instant, and
  *    the snap still steals the pointer's column, only later.
+ *  - the browser bringing a control into view (Tab onto a button of a column cut
+ *    by the edge, a menu opened there): the row went to it and then snapped
+ *    back to the column before, so the button left while it was being pressed.
+ *    Measured on WebKit: 768 to 56 between a pointerdown and its pointerup,
+ *    which made no click at all. That is why with a mouse the snap is held from
+ *    the start and again once a hand's scroll has settled. On a touch screen a
+ *    column is a whole slide and the finger is the only thing that scrolls:
+ *    there the snap is on until something holds it.
  *
  * With the snap held, a width change keeps `scrollLeft` and the auto-scroll
  * moves the row by the pixels it asks for. The snap comes back at the next
- * SCROLL gesture on the row (a wheel, or a finger that MOVES on it), where a
+ * SCROLL gesture on the row (a sideways wheel, or a finger that MOVES on it), where a
  * re-snap is the carousel doing its job under a hand that is already
  * scrolling. A drop never gives it back: re-enabling it there would re-snap
  * the row under the card that just landed, and a click never does, because a
@@ -34,33 +41,52 @@
  * And a finger that moves is not always scrolling the row: while it carries a
  * card, the card's source node stays in the row and every `touchmove` of the
  * drag bubbles through it. So no gesture releases the hold while `inHand` is
- * true; the listeners are armed again when the card leaves the hand, and the
- * next finger that moves on the row afterwards is a scroll.
+ * true, and the next finger that moves on the row afterwards is a scroll.
+ *
+ * The hold is an attribute on the row, not React state: it changes at every
+ * scroll of a hand, and a state would draw the whole board again each time.
  */
-import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
+
+const HELD = 'data-snap-held';
+/** The row's snap, off while it is held. */
+export const ROW_SNAP = 'snap-x snap-mandatory data-[snap-held]:snap-none';
+/** A hand's scroll, its glide and the snap that ends it are over when the row has been still this long. */
+const SETTLED_MS = 200;
+
+const withMouse = (): boolean => typeof matchMedia === 'function' && !matchMedia('(pointer: coarse)').matches;
 
 export interface RowSnapHold {
-  /** True while the row must not snap. */
-  held: boolean;
   /** Hold the snap until the next scroll gesture on the row. Stable. */
   hold: () => void;
 }
 
 export function useRowSnapHold(rowRef: RefObject<HTMLElement | null>, inHand: boolean): RowSnapHold {
-  const [held, setHeld] = useState(false);
-  const hold = useCallback(() => setHeld(true), []);
+  const held = useRef(withMouse());
+  const carrying = useRef(inHand);
+  const bound = useRef<HTMLElement | null>(null);
+  const set = useCallback((on: boolean) => {
+    held.current = on;
+    rowRef.current?.toggleAttribute(HELD, on);
+  }, [rowRef]);
+  const hold = useCallback(() => set(true), [set]);
 
+  // After every commit: the row comes and goes with the view and the loading.
   useEffect(() => {
+    carrying.current = inHand;
     const row = rowRef.current;
-    if (!held || inHand || !row) return;
-    const release = () => setHeld(false);
-    row.addEventListener('wheel', release, { passive: true, once: true });
-    row.addEventListener('touchmove', release, { passive: true, once: true });
-    return () => {
-      row.removeEventListener('wheel', release);
-      row.removeEventListener('touchmove', release);
-    };
-  }, [held, inHand, rowRef]);
+    if (!row || bound.current === row) return;
+    bound.current = row;
+    row.toggleAttribute(HELD, held.current);
+    let still: ReturnType<typeof setTimeout> | undefined;
+    const release = () => { if (!carrying.current) set(false); };
+    row.addEventListener('wheel', (e) => { if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) release(); }, { passive: true });
+    row.addEventListener('touchmove', release, { passive: true });
+    row.addEventListener('scroll', () => {
+      clearTimeout(still);
+      if (!held.current && withMouse()) still = setTimeout(hold, SETTLED_MS);
+    }, { passive: true });
+  });
 
-  return { held, hold };
+  return { hold };
 }

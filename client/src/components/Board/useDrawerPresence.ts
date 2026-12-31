@@ -42,14 +42,15 @@ export function useDrawerPresence<T extends { id: string }>(
   const [drawer, setDrawer] = useState<{ task: T; leaving: boolean } | null>(
     selected ? { task: selected, leaving: false } : null,
   );
-  const { held: snapHeld, hold: holdSnap } = snap;
+  const { hold: holdSnap } = snap;
 
   // Derived during render (React's "state from the previous render" pattern),
-  // so the leaving drawer and the held snap land in the SAME commit as the
-  // selection change: an effect would paint one frame of the old layout first.
+  // so the leaving drawer lands in the SAME commit as the selection change: an
+  // effect would paint one frame of the old layout first. The hold is an attribute
+  // set here, before the row changes width: after it the row has already re-snapped.
   if (selected) {
     if (!drawer || drawer.leaving || drawer.task !== selected) {
-      if (!drawer && !snapHeld) holdSnap();
+      if (!drawer) holdSnap();
       setDrawer({ task: selected, leaving: false });
     }
   } else if (drawer && !drawer.leaving) {

@@ -444,6 +444,34 @@ test.describe("board motion contract", () => {
     expect(held.snap, "the row still snaps while a card is in hand").toMatch(/^none/);
   });
 
+  test("a button brought into view in a cut column stays there; a hand's scroll still snaps", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "PANELOAD-03" });
+    await page.setViewportSize({ width: 1260, height: 900 });
+    await openBoard(page, "reduce");
+    const row = page.getByTestId("kanban-columns-row");
+    const left = () => row.evaluate((el) => Math.round(el.scrollLeft));
+    const still = async () => { let was = -1; await expect.poll(async () => { const now = await left(); const same = now === was; was = now; return same; }, { intervals: [300] }).toBe(true); return was; };
+    await row.evaluate((el) => { el.scrollLeft = 0; });
+    const button = page.getByTestId("kanban-column-body-review").getByRole("button").first();
+    await button.focus();
+    await still();
+    const [b, r] = [(await button.boundingBox())!, (await row.boundingBox())!];
+    expect(b.x + b.width, "the focused button went back past the edge").toBeLessThanOrEqual(r.x + r.width + 1);
+    expect(await row.evaluate((el) => getComputedStyle(el).scrollSnapType), "nobody is scrolling").toMatch(/^none/);
+
+    // A sideways scroll of a hand ends on a column, not between two.
+    await row.evaluate((el) => { el.scrollLeft = 0; });
+    await page.mouse.move(r.x + 200, r.y + 300);
+    await page.mouse.wheel(90, 0);
+    const end = await still();
+    const centred = await row.evaluate((el) => {
+      const mid = el.getBoundingClientRect().left + el.clientWidth / 2, max = el.scrollWidth - el.clientWidth;
+      if (el.scrollLeft < 2 || el.scrollLeft > max - 2) return true;
+      return [...el.children].some((c) => { const b = c.getBoundingClientRect(); return Math.abs(b.left + b.width / 2 - mid) < 3; });
+    });
+    expect(centred, `the row stopped between two columns, at ${end}`).toBe(true);
+  });
+
   test("on the phone, the first tap after a drag does not re-snap the row under the finger", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "PANELOAD-03" });
     // The snap is held by a drag and comes back at the next scroll gesture.

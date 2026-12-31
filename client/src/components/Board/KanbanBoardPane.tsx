@@ -47,7 +47,7 @@ import { useBoardLanding } from './useBoardLanding';
 import { forYouColumn, useForYouLanding } from './useForYouLanding';
 import { useBoardDrawerSync } from './useBoardDrawerSync';
 import { useDrawerPresence } from './useDrawerPresence';
-import { useRowSnapHold } from './useRowSnapHold';
+import { ROW_SNAP, useRowSnapHold } from './useRowSnapHold';
 import { scrollEdgesRef, trackScrollEdges } from './useScrollEdges';
 import { BoardSkeleton } from './BoardSkeleton';
 import { DropNotice } from './DropNotice';
@@ -281,8 +281,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // The card in hand, if any. Declared here because the snap hold below reads
   // it: the finger that carries a card is not a finger scrolling the row.
   const [activeId, setActiveId] = useState<string | null>(null);
-  // The carousel snap, held while the drawer resizes the row or a card is in
-  // hand (see `useRowSnapHold`).
+  // The carousel snap, on only while a hand scrolls the row (see `useRowSnapHold`).
   const columnsSnap = useRowSnapHold(columnsScrollRef, activeId !== null);
   const holdColumnsSnap = columnsSnap.hold;
   // Provider model list for the board-default picker (settings panel). Same
@@ -1142,11 +1141,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             {/* List: one column scrolling vertically (sections capped at a
                 48rem reading width, centred), no
                 snap-carousel (there's nothing to peek at off to the side).
-                The test id is the row's handle for the e2e: its snap classes
-                come and go with `useRowSnapHold`, so they cannot name it. */}
+                The test id is the row's handle for the e2e. */}
             <div ref={setColumnsRow} data-testid="kanban-columns-row" data-keeps-smooth-scroll="" className={overview ? COLUMNS_ROW_OVERVIEW : boardLayout === 'list' || grouped || single
               ? COLUMNS_ROW_LIST
-              : `${COLUMNS_ROW_GRID} ${columnsSnap.held ? '' : 'snap-x snap-mandatory'} sm:scroll-smooth`}>
+              : `${COLUMNS_ROW_GRID} ${ROW_SNAP} sm:scroll-smooth`}>
               {grouped && !projectLanes && !overview && goalCards && (
                 <div data-testid="board-goals-strip" className="grid shrink-0 grid-cols-1 gap-2 pb-2 sm:grid-cols-[repeat(auto-fill,minmax(18rem,1fr))]">{goalCards}</div>
               )}
