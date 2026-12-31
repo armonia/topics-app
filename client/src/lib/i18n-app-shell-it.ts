@@ -63,6 +63,7 @@ const APP_SHELL_IT = {
   'app.primaryHold.waiting': 'Questo computer aspetta che i nodi confermino che è ancora il principale: finché non rispondono, o dopo un minuto non vengono dati per spenti, non scrive.',
   'app.primaryHold.missing': 'Mancano: {names}.',
   'app.primaryHold.unconfirmed': 'Questo computer ha ripreso a scrivere, ma {names} non ha risposto. Se nel frattempo ha preso il suo posto, ciò che scrivi qui andrà messo da parte.',
+  'app.primaryHold.stopped': 'Questo computer crede che il principale sia {name}, ma nessuno ha ordinato il passaggio: card, sveglie e lavori a orario qui non partono. Controlla «Nodo principale» nel menu di Topics.',
   'app.primaryHold.writeAnyway': 'Scrivi comunque',
   'app.primaryHold.confirmTitle': 'Scrivere comunque?',
   'app.primaryHold.confirmBody': 'Se un altro nodo ha preso il posto mentre eri spento, le scritture di qui andranno perse.',

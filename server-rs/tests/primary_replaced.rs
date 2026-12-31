@@ -57,10 +57,7 @@ fn a_replaced_primary_the_node_still_knows_is_told_so() {
 
 /// After a takeover the node runs on another database, where the device of the
 /// old primary does not exist. Only the 409 makes that primary stop writing.
-/// The takeover itself (`/__daemon/primary-claim`) still answers 501 here: this
-/// must hold before it is ported.
 #[test]
-#[ignore = "known defect: the access gate answers 401 before the epoch is read, so a replaced primary with an unknown device never learns it was replaced"]
 fn a_replaced_primary_the_node_no_longer_knows_is_told_so_before_the_gate() {
     let (server, tunnel) = node("replaced-unknown");
     let answer = call(tunnel, "unknown-token-0123456789abcdef0123456789", 3);

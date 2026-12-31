@@ -95,8 +95,15 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-fn read_state_file(path: &std::path::Path) -> Option<PrimaryState> {
+/// `database`: the file is of the server whose data that is. Another server on the
+/// same folder writes its own primary there, which says nothing of this one. A file
+/// that names no database was left by a switch, or by a server before this rule.
+fn read_state_file(path: &std::path::Path, database: Option<&str>) -> Option<PrimaryState> {
     let raw = fsx::read_json(path)?;
+    let of = raw.get("database").and_then(|v| v.as_str());
+    if of.is_some() && of != database {
+        return None;
+    }
     let epoch = raw.get("epoch").and_then(fsx::integer).filter(|e| *e >= 0)?;
     let text = |key: &str| raw.get(key).and_then(|v| v.as_str()).map(str::to_string);
     Some(PrimaryState { primary_machine_id: text("primaryMachineId").filter(|id| !id.is_empty()), epoch, since: text("since") })
@@ -141,7 +148,8 @@ fn declared_epoch(req: &dyn RequestHeaders) -> Option<i64> {
     (!raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit())).then(|| raw.parse().unwrap_or(i64::MAX))
 }
 
-/// The id this computer had at its last boot.
+/// The id this computer had at its last boot. `dir` is the folder of the database: two
+/// servers can share the folder of Topics, and each is a row of its own data.
 pub fn read_local_machine_id(dir: &std::path::Path) -> Option<String> {
     fsx::read_json(&dir.join(LOCAL_MACHINE_ID_FILE))?.get("machineId")?.as_str().filter(|id| !id.is_empty()).map(str::to_string)
 }
@@ -169,7 +177,7 @@ pub struct PrimaryRole {
 
 impl PrimaryRole {
     pub fn new(deps: RoleDeps) -> Result<Self, String> {
-        let from_file = read_state_file(&deps.state_file);
+        let from_file = read_state_file(&deps.state_file, lock(&deps.db).path());
         let from_db = read_db(&lock(&deps.db)).map_err(|e| e.to_string())?;
         let current = match &from_file {
             Some(file) if file.epoch > from_db.epoch => file.clone(),
@@ -199,8 +207,11 @@ impl PrimaryRole {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         // File first: if the DB write fails the file holds the newer epoch and boot repairs the DB.
-        let body = serde_json::to_value(s).map(|v| js::stringify(&v)).map_err(|e| e.to_string())?;
-        fsx::write_atomic(&self.deps.state_file, body.as_bytes()).map_err(|e| e.to_string())?;
+        let mut body = serde_json::to_value(s).map_err(|e| e.to_string())?;
+        if let Some(database) = lock(&self.deps.db).path().filter(|path| !path.is_empty()) {
+            body["database"] = database.into();
+        }
+        fsx::write_atomic(&self.deps.state_file, js::stringify(&body).as_bytes()).map_err(|e| e.to_string())?;
         // Under the switch fence the DB is read-only on purpose: the file is the record.
         match write_db(&lock(&self.deps.db), s) {
             Err(error)

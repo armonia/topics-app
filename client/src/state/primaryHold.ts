@@ -27,8 +27,10 @@ export function readHold(value: unknown): PrimaryHoldStatus | null {
   const hold = value as Partial<Record<keyof PrimaryHoldStatus, unknown>> | null;
   if (!hold || typeof hold.active !== 'boolean') return null;
   const unconfirmed = readNodes(hold.unconfirmed);
+  const [stoppedBy] = readNodes([hold.stoppedBy]);
   return {
     ...(unconfirmed.length > 0 && { unconfirmed }),
+    ...(stoppedBy && { stoppedBy }),
     active: hold.active,
     epoch: typeof hold.epoch === 'number' ? hold.epoch : 0,
     confirmed: readNodes(hold.confirmed),
