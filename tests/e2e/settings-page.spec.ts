@@ -69,7 +69,7 @@ test.describe("the page", () => {
     const PAGES = {
       appearance: ["theme", "fontSize", "density", "chatWidth", "language", "timeZone"],
       sidebar: ["tabs", "order", "boardRow", "archived", "closeArchives", "pinnedClosable", "footMemory", "footCpu", "footFps"],
-      notifications: ["notices", "noticeTypes", "noticeVolume", "noticeRepeat", "quietHours", "noticeWhileOpen", "dockCount", "finishedSeen", "noticeAppClosed"],
+      notifications: ["notices", "noticeTypes", "noticeVolume", "noticeRepeat", "noticeAgain", "quietHours", "noticeWhileOpen", "dockCount", "finishedSeen", "noticeAppClosed"],
       agents: [
         "providers", "defaultProvider", "defaultModel", "effort", "fast", "subagentModel",
         "runtime", "checkpoints", "keepAwake", "commandLimit", "readable", "mediaCleanup",
