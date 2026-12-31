@@ -305,7 +305,7 @@ pub fn watch_bundle(public_dir: PathBuf, state_dir: &Path, debounce: Duration, b
     .ok()?;
     watcher.watch(&public_dir, RecursiveMode::Recursive).ok()?;
     let shared = state.clone();
-    std::thread::spawn(move || {
+    std::thread::Builder::new().name("bundle-watch".into()).spawn(move || {
         while receive.recv().is_ok() {
             loop {
                 match receive.recv_timeout(debounce) {
@@ -319,6 +319,6 @@ pub fn watch_bundle(public_dir: PathBuf, state_dir: &Path, debounce: Duration, b
                 broadcast(frame);
             }
         }
-    });
+    }).expect("a thread starts");
     Some(BundleWatch { state, _watcher: watcher })
 }
