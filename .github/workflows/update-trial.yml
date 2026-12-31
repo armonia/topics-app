@@ -31,10 +31,6 @@ on:
         description: 'JSON list of the Macs, one at a time ([] = none)'
         type: string
         default: '["macos-15","macos-15-intel"]'
-  push:
-    # Only while the trial is being proved on its own branch.
-    branches: ['claude/card-70197e47-5924-5ofpnm']
-    paths: ['.github/workflows/update-trial.yml', 'scripts/update-trial/**']
 
 # Each job asks for what it needs.
 permissions: {}
