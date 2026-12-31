@@ -30,10 +30,10 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { defaultChatModel } from "../server/providers/claude-models";
-import { createTranscriptUsageReader } from "../server/services/transcript-usage";
-import { contextWindowFor, windowCoveringMeasure, windowModelFor } from "../server/usage/context-window";
-import { calculateCostWithCache } from "../server/usage/pricing";
+import { defaultChatModel } from "./lib/auth/claude-models";
+import { createTranscriptUsageReader } from "./lib/usage/transcript-usage";
+import { contextWindowFor, windowCoveringMeasure, windowModelFor } from "./lib/usage/context-window";
+import { calculateCostWithCache } from "./lib/usage/pricing";
 
 const args = process.argv.slice(2);
 const watch = args.includes("--watch");

@@ -3,7 +3,7 @@
  * (`src/bin/processes_driver.rs`), for `processes.test.ts`.
  */
 import { join } from "node:path";
-import { runBounded } from "../../../server/lib/bounded-spawn";
+import { runBounded } from "../../../scripts/lib/git/bounded-spawn";
 import { sweepFleetNice, parseNiceTable } from "../../../server/lib/fleet-nice-sweep";
 import { createPidLiveness, procStatState } from "../../../server/lib/pid-liveness";
 import { processExitLastLine, processExitText, wakeOwedAtExit } from "../../../server/lib/process-exit-wake";
@@ -13,8 +13,8 @@ import {
 import { getDescendantPids, getPidStartTimes, killProcessTreeWith } from "../../../server/lib/process-tree";
 import { awaitProcess, clampWaitTimeout, closeWatchesOfSession, compileUntil, isWatchedBySession, openWatch, watchesForProcess } from "../../../server/lib/process-wait";
 import { bridgeImplementationFromProcess, identifyBridgeProcess, parseElapsed as bridgeElapsed } from "../../../server/lib/pty-bridge-process";
-import { shellExecText } from "../../../server/lib/shell-exec-text";
-import { recordServerSpawn, serverSpawnCounts } from "../../../server/lib/spawn-metrics";
+import { shellExecText } from "../../../scripts/lib/shell-exec-text";
+import { recordServerSpawn, serverSpawnCounts } from "../../../scripts/lib/bridge/spawn-metrics";
 import { formatTerminalKillLog, recordedExitCode } from "../../../server/lib/terminal-kill";
 import { formatCensus } from "../../../server/services/orphan-census";
 import { createProcessReaper, parseLsofCwd } from "../../../server/services/process-reaper";

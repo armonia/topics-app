@@ -125,7 +125,7 @@ export function detailsOf(flow: FlowSeed & Partial<CreatedFlow>): Record<string,
   return STEP_DETAIL[flow.id] ?? {};
 }
 
-const PROGRAM_TONE: Record<string, Tone> = { Halley: 'green', Prunes: 'blue', TeamSystem: 'violet', Publisys: 'amber', Traspare: 'pink', SAP: 'red' };
+const PROGRAM_TONE: Record<string, Tone> = { ProtocolloPro: 'green', CatastoPro: 'blue', ContabilePro: 'violet', TributiPro: 'amber', GarePro: 'pink', OrdiniPro: 'red' };
 
 export function actorsOf(kind: FlowStepKind, program: string | undefined, copy: UiCopy): ActorModel[] {
   switch (kind) {

@@ -25,7 +25,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "fs";
 import { spawnSync } from "child_process";
 import { basename, dirname, join, resolve } from "path";
-import { resolveDataDir, stateDirTarget } from "../server/lib/data-dir";
+import { resolveDataDir, stateDirTarget } from "./lib/state/data-dir";
 import { copyOffsite, loadOffsiteConfig } from "./backup-offsite";
 
 const KEEP_DAILY = 7;

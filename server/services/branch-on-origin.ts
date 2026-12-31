@@ -18,9 +18,9 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
-import type { GitRunner } from "./own-commits";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 
 /**
  * The branch a card's next run starts from: its live delivery branch, or the

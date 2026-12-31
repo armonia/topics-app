@@ -113,7 +113,7 @@ server_shared_inputs() {
 # anche da `first_source_not_older_than`, che legge la stessa lista.
 server_sources() {
   (exec 9>&-; cd "$APP_DIR" || exit 0
-    find server server.ts -type f ! -path '*/node_modules/*' ! -name '*.test.*' -print0 2>/dev/null
+    find server server.ts runtime -type f ! -path '*/node_modules/*' ! -name '*.test.*' -print0 2>/dev/null
     server_shared_inputs | tr '\n' '\0')
 }
 
@@ -284,6 +284,7 @@ mkfifo "$EVENT_PIPE" 9>&-
 # shared/ is watched whole; the fingerprint decides which of its files matter
 # to the server (see `server_shared_inputs`).
 FSWATCH_PATHS=("$APP_DIR/server/" "$APP_DIR/server.ts")
+[ -d "$APP_DIR/runtime" ] && FSWATCH_PATHS+=("$APP_DIR/runtime/")
 [ -d "$APP_DIR/shared" ] && FSWATCH_PATHS+=("$APP_DIR/shared/")
 fswatch -o -l 2 --event Updated --event Created --event Removed --event Renamed \
   "${FSWATCH_PATHS[@]}" 9>&- > "$EVENT_PIPE" 2>/dev/null &

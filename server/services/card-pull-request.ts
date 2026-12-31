@@ -24,8 +24,8 @@
  * than the field (2.89 lists no `mergeQueueEntry`) refuses the `--json` form outright.
  */
 import { githubPort, spawnCapped, type Got } from "./ci-evidence";
-import type { QueueRedGate } from "./ci-queue-red-hold";
-import { decideEjection, ghEjectionEvidence, type EjectionDecision, type EjectionEvidenceReader, type EjectionRetry } from "./merge-queue-ejection";
+import type { QueueRedGate } from "../../scripts/lib/ci/ci-queue-red-hold";
+import { decideEjection, ghEjectionEvidence, type EjectionDecision, type EjectionEvidenceReader, type EjectionRetry } from "../../scripts/lib/ci/merge-queue-ejection";
 
 /** One queue event of the timeline, GraphQL names (`RemovedFromMergeQueueEvent` carries `reason`). */
 export interface QueueTimelineJson { __typename?: string; reason?: string | null; createdAt?: string | null }

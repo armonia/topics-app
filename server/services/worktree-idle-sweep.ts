@@ -56,16 +56,16 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { Database } from "bun:sqlite";
-import { taskOfWorktree } from "./worktree-task-of";
+import { taskOfWorktree } from "../../scripts/lib/git/worktree-task-of";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isWorktreeJunk, realDirtPaths } from "./worktree-junk";
-import { directorySizeBytes, parseSlimSkip, slimWorktree, type SlimResult } from "./worktree-slim";
-import { findOwnIgnoredFile, type OwnIgnoredResult } from "../lib/own-ignored-file";
-import { defaultRunGit } from "./own-commits";
+import { directorySizeBytes, parseSlimSkip, slimWorktree, type SlimResult } from "../../scripts/lib/git/worktree-slim";
+import { findOwnIgnoredFile, type OwnIgnoredResult } from "../../scripts/lib/git/own-ignored-file";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 import { salvageCheckout } from "./worktree-gc-salvage";
 import type { CleanupGate } from "./cleanup-gate";
-import { topicsHome } from "./daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { OWNER_LOCK_PREFIX, lockOwned, lockedByTopics, readLockOffDisk, unlockOwned } from "./worktree-owner";
 
 const HOUR_MS = 3_600_000;

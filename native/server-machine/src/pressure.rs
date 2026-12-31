@@ -3,7 +3,7 @@
 //! Memory is what `availableMemGB` of `server/services/dispatch-capacity.ts`
 //! measures (Bun runs `vm_stat` on macOS; the same counters come from the
 //! kernel here), CPU is the busy share between two readings of the tick counters
-//! (`server/lib/machine-cpu.ts`).
+//! (`scripts/lib/bridge/machine-cpu.ts`).
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

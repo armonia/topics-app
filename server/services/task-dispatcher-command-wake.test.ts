@@ -22,7 +22,7 @@ import { createTaskDispatcher, type DispatcherDeps } from "./task-dispatcher";
 import { createTaskAttemptStore } from "./task-attempts";
 import { BACKGROUND_WORK_CAP_MS } from "../providers/claude/background-work";
 import type { TurnEndInfo } from "../providers/stop-reason";
-import type { SessionUsage } from "./transcript-usage";
+import type { SessionUsage } from "../../scripts/lib/usage/transcript-usage";
 import { APP_SETTINGS_DDL, TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
 
 const PID = "alpha-abc123";

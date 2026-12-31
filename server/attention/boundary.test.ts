@@ -19,7 +19,7 @@ function trackedLines(pattern: string): string[] {
     // Tests read and write the table to set up their cases; migrations create it.
     // Fixtures are test doubles: `muse/fake-muse.fixture.ts` emits wire JSON
     // with `kind: "session"` (the stream kind), it writes no history row.
-    .filter((l) => !/\.test\.ts:/.test(l) && !/\.fixture\.ts:/.test(l) && !l.startsWith("server/db/migrations/"));
+    .filter((l) => !/\.test\.ts:/.test(l) && !/\.fixture\.ts:/.test(l) && !l.startsWith("runtime/db/migrations/"));
 }
 
 describe("the attention store is the only writer", () => {

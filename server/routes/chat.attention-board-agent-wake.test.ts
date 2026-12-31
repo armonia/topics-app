@@ -18,7 +18,7 @@ import { createChatRouter } from "./chat";
 import { registerProvider, removeProvider } from "../providers";
 import { ClaudeCodeProvider } from "../providers/claude-code";
 import { SidechainTracker } from "../providers/claude/sidechain-tracker";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { configureAttentionStore, getAttention, litSubjectCount, resetAttentionStore, turnEnded, turnStarted } from "../attention/store";
 import { topicSubject } from "../../shared/attention";
 import type { StreamHandler } from "../providers/types";

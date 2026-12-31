@@ -1,5 +1,5 @@
 //! The reads of `server/routes/ui-state.ts`, canonical project panes included
-//! (`server/lib/canonical-pane-state.ts`). `ui_state` has many writers in Bun:
+//! (`scripts/lib/db/canonical-pane-state.ts`). `ui_state` has many writers in Bun:
 //! every write stays there.
 
 use std::collections::{HashMap, HashSet};

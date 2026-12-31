@@ -1,5 +1,5 @@
 //! The platform choices the daemon and its client share
-//! (`server/pty-bridge-platform.mjs`, the functions these two call). The daemon
+//! (`runtime/bridges/pty-bridge-platform.mjs`, the functions these two call). The daemon
 //! is a process of its own, so it cannot ask the server for them.
 
 use std::path::PathBuf;

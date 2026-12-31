@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { commitRound } from "../inbox/store";
-import { commandReadAdapter, parseReadResponse, type ReadAdapter } from "../inbox/contract";
+import { commandReadAdapter, parseReadResponse, type ReadAdapter } from "../../../scripts/mail-adapters/lib/contract";
 import { createTestDb, mailbox, message, type TestDb } from "../inbox/inbox-test-support";
 import { frameMailText } from "./frame";
 import { createMailReader, MailReadRefused } from "./read";

@@ -14,8 +14,8 @@
  * `@covers` tag missed 13 times in 45: it is only listed to the agent, never
  * declared, because a false link is worse than a missing one.
  */
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { defaultBase, workRefRefusalForBranch, type WorkRefDeps } from "./work-ref-gate";
 
 const REQUIREMENT = /^###\s+Requirement:\s*([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+[a-z]?)/;

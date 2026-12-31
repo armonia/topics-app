@@ -14,8 +14,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { closeDatabase, databaseFilePath, initDatabase } from "../../server/db";
-import { resolveDataDir } from "../../server/lib/data-dir";
+import { closeDatabase, databaseFilePath, initDatabase } from "../../scripts/lib/db/db";
+import { resolveDataDir } from "../../scripts/lib/state/data-dir";
 import { createHubRouter } from "../../server/routes/hub";
 import { createMailRulesRouter } from "../../server/routes/mail-rules";
 import { createSystemHealthRouter } from "../../server/routes/system-health";

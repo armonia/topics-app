@@ -20,7 +20,7 @@ export function TodayPlace({ ctx }: { ctx: ScreenCtx }) {
     const item = AGENDA.find((a) => a.id === id);
     if (item?.office === 'legale' && firstOf('legale')) ctx.go(P.record(firstOf('legale').id));
     else if (item?.office === 'direzione') ctx.go(P.overview());
-    else if (item?.office === 'protocollo') ctx.go(P.program('halley'));
+    else if (item?.office === 'protocollo') ctx.go(P.program('comunepro'));
     else ctx.toast({ tone: 'info', title: w.agendaOpened });
   };
   return (

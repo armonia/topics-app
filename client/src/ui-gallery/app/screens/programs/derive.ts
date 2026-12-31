@@ -15,7 +15,7 @@ import {
   CATALOG, DOCUMENT_LOCATIONS, FACET_RULES, FUNCTION_WORDS, MIGRATIONS, COMPUTERS, PROGRAMS,
   type CatalogEntry, type DocumentLocation, type FacetRule, type PcSeed, type ProgramSeed,
 } from '../../../../ui/fixtures/programs';
-import { halleyPasswordSavedAt, type Vault } from '../../store/vault';
+import { registryPasswordSavedAt, type Vault } from '../../store/vault';
 import { INITIAL_PROGRAMS, type ProgramsState } from './state';
 
 /** `2026-11-06T10:30:00+01:00` to `10:30`. */
@@ -28,15 +28,15 @@ export function withDefaults(s: Partial<ProgramsState> | undefined): ProgramsSta
   return { ...INITIAL_PROGRAMS, ...s, agent: { ...INITIAL_PROGRAMS.agent, ...s?.agent }, remote: { ...INITIAL_PROGRAMS.remote, ...s?.remote } };
 }
 
-/** The programs as the screens read them: the slice, plus the Halley robot's password from the vault. */
+/** The programs as the screens read them: the slice, plus the ProtocolloPro robot's password from the vault. */
 export interface ProgramsView extends ProgramsState {
-  /** HH:mm the Halley robot's new password was saved; empty while it is still the one Halley changed on 05/11. */
-  halleyPasswordAt: string;
+  /** HH:mm the ProtocolloPro robot's new password was saved; empty while it is still the one ProtocolloPro changed on 05/11. */
+  registryPasswordAt: string;
 }
 
 export function viewOf(s: Partial<ProgramsState> | undefined, vault: Vault): ProgramsView {
-  const saved = halleyPasswordSavedAt(vault);
-  return { ...withDefaults(s), halleyPasswordAt: saved ? clock(saved) : '' };
+  const saved = registryPasswordSavedAt(vault);
+  return { ...withDefaults(s), registryPasswordAt: saved ? clock(saved) : '' };
 }
 
 /* ---------- programs and the flows that use them ---------- */
@@ -47,7 +47,7 @@ export function flowsUsing(program: ProgramSeed): FlowSeed[] {
   return FLOWS.filter((f) => f.org === 'nocera' && f.steps.some((s) => s.program && names.includes(fold(s.program))));
 }
 
-/** The channels a program provides (PEC Aruba is the PEC box, Microsoft 365 the office mailboxes and Teams). */
+/** The channels a program provides (PEC il gestore is the PEC box, Microsoft 365 the office mailboxes and Teams). */
 export function channelsUsing(program: ProgramSeed): ChannelSeed[] {
   const names = [fold(program.name), fold(program.maker ?? '')];
   return CHANNELS.filter((ch) => names.includes(fold(ch.provider)));
@@ -87,7 +87,7 @@ export interface LiveProgramState {
 export function programState(seed: ProgramSeed, st: ProgramsView, pcs: LivePc[]): LiveProgramState {
   if (st.connected[seed.id]) return { kind: 'ok' };
   // The robot cannot log in until the new password is saved: the same fact the stopped run (n11) and the Registro tell.
-  if (seed.id === 'halley' && !st.halleyPasswordAt) return { kind: 'failed' };
+  if (seed.id === 'comunepro' && !st.registryPasswordAt) return { kind: 'failed' };
   const check = st.checks[seed.id];
   if (check && !check.ok) return { kind: 'failed' };
   if (seed.pcs?.length && seed.state !== 'to-connect') {
@@ -160,14 +160,14 @@ export function searchDocuments(query: string): DocumentLocation[] {
 
 /**
  * The access lines of a program (user, password, last check), the same on the list's panel and on the program's
- * page. Halley's robot password reads «scaduta il 05/11» until the new one is saved, then the time it was saved.
+ * page. ProtocolloPro's robot password reads «scaduta il 05/11» until the new one is saved, then the time it was saved.
  */
 export function accessLinesOf(seed: AccessSeed, st: ProgramsView, c: UiCopy['programs']): Array<{ label: string; value: string }> {
   const check = st.checks[seed.id];
   return seed.access.map((a) => {
-    if (a.key === 'password' && seed.id === 'halley') {
-      return st.halleyPasswordAt
-        ? { label: c.list.detail.accessLabels.password, value: c.common.todayAt(st.halleyPasswordAt) }
+    if (a.key === 'password' && seed.id === 'comunepro') {
+      return st.registryPasswordAt
+        ? { label: c.list.detail.accessLabels.password, value: c.common.todayAt(st.registryPasswordAt) }
         : { label: c.list.detail.passwordLabel, value: c.list.detail.passwordExpiredValue };
     }
     return { label: c.list.detail.accessLabels[a.key], value: a.key === 'lastCheck' ? c.common.todayAt(check?.ok ? check.at : a.value) : a.value };

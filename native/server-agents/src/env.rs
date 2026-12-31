@@ -1,5 +1,5 @@
 //! Where the routes look, resolved from the variables Bun reads
-//! (`server/lib/data-dir.ts`, `server/agents/registry.ts`).
+//! (`scripts/lib/state/data-dir.ts`, `server/agents/registry.ts`).
 
 use std::path::PathBuf;
 

@@ -1,4 +1,4 @@
-//! `server/mail/inbox/imap-adapter.ts`: read only, headers only. The cursor is
+//! `scripts/mail-adapters/lib/imap-adapter.ts`: read only, headers only. The cursor is
 //! `<UIDVALIDITY>:<last UID handed out>`.
 
 use std::collections::{BTreeSet, HashMap};

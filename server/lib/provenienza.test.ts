@@ -1,7 +1,7 @@
 /**
  * Reading an address must not be a skill the owner is required to have.
  *
- * The approval card used to show `192.168.1.7` and `95.253.69.40` in the same
+ * The approval card used to show `192.168.1.7` and `203.0.113.40` in the same
  * grey line. One is somebody already in the house, the other is anybody on the
  * internet, and telling them apart meant knowing what `192.168.` means. That
  * is the deduction this module removes.
@@ -29,7 +29,7 @@ describe("provenienza · la rete di casa non si confonde con Internet", () => {
   });
 
   test("un indirizzo pubblico è Internet", () => {
-    for (const ip of ["95.253.69.40", "8.8.8.8", "172.15.0.1", "172.32.0.1", "2001:db8::1"]) {
+    for (const ip of ["203.0.113.40", "8.8.8.8", "172.15.0.1", "172.32.0.1", "2001:db8::1"]) {
       expect(`${ip} → ${provenienzaDi(ip)}`).toBe(`${ip} → internet`);
     }
   });
@@ -67,7 +67,7 @@ describe("provenienza · la rete di casa non si confonde con Internet", () => {
     // This is how an IPv4 address arrives on an IPv6 socket. Without stripping
     // it, every device on the home network would read as coming from the internet.
     expect(provenienzaDi("::ffff:192.168.1.7")).toBe("lan");
-    expect(provenienzaDi("::ffff:95.253.69.40")).toBe("internet");
+    expect(provenienzaDi("::ffff:203.0.113.40")).toBe("internet");
   });
 
   test("ciò che non sappiamo resta IGNOTO, e non diventa «Internet»", () => {

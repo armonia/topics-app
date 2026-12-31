@@ -11,7 +11,7 @@ import type { RegisterDeps } from "../services/worktree-register";
 import { canonicalProjectFor } from "../services/project-path-resolver";
 import { defaultWorktreeRootDir } from "../services/worktree-root";
 import { canonicalPath, readOwnerMarker, worktreeAdminDir, writeOwnerMarker } from "../services/worktree-owner";
-import { defaultRunGit } from "../services/own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 import { getOrCreateHookToken } from "../routes/claude-hooks";
 import { forgetFolderOwned, markFolderOwned, writeRootSentinel } from "../services/worktree-root-ledger";
 

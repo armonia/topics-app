@@ -28,13 +28,13 @@ test("lint cache is separate by checkout and target, and changes with dependenci
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("the root lint gate runs the server target over server/, shared/ and server.ts", () => {
+test("the root lint gate runs the server target over server/, runtime/, shared/ and server.ts", () => {
   // A merge that drops one link of this chain leaves CI green and the server
   // unlinted, with nothing to show for it.
   const scripts = JSON.parse(readFileSync(join(import.meta.dir, "../package.json"), "utf8")).scripts as Record<string, string>;
   expect(scripts.lint).toContain("bun run lint:server");
   expect(scripts["lint:server"]).toBe("bun run scripts/lint.ts server");
-  expect(LINT_TARGET_PATHS.server).toEqual(["server", "shared", "server.ts"]);
+  expect(LINT_TARGET_PATHS.server).toEqual(["server", "runtime", "shared", "scripts/lib", "server.ts"]);
 });
 
 describe("touchedLintPlan: what a pull request lints", () => {

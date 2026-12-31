@@ -31,7 +31,7 @@ import { describe, it, expect } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
-import { createCloudAccountRotation } from "../providers/claude-cloud/accounts";
+import { createCloudAccountRotation } from "../../scripts/lib/auth/accounts";
 import { clearProviderHold, providerHold, resetProviderHoldStore } from "../lib/provider-hold";
 import { OVERFLOW_MAX_PER_ROUND, OVERFLOW_SLOTS, cloudRunsModel, overflowEligible, pickOverflowMachine, type OverflowChoice, type OverflowMachine } from "./dispatch-overflow";
 import { CloudSetupError } from "../providers/claude-cloud/api";

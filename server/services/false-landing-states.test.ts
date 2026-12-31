@@ -9,7 +9,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { squashLandedOnMain } from "./squash-landed";
-import { publishedMainRef } from "./branch-status";
+import { publishedMainRef } from "../../scripts/lib/git/branch-status";
 import { pushMainToOrigin } from "./main-on-origin";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 

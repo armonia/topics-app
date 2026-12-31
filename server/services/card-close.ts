@@ -6,7 +6,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { resolveAppDataDir } from "../lib/data-dir";
+import { resolveAppDataDir } from "../../scripts/lib/state/data-dir";
 
 /** Screenshots, comparisons, frames and temporary files of a card. Under `media/`, so they can be attached as they are. */
 export const cardEvidenceDir = (taskId: string, dataDir: string = resolveAppDataDir()): string =>

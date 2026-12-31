@@ -28,7 +28,7 @@ crate and runs `cargo test`, not the parity.
 | `server/lib/chat-card-approval.ts` | `src/side/cards` |
 | `server/lib/delegated-board-delete.ts` | `src/side/cards` |
 | `server/lib/node-card.ts` | `src/side/cards` |
-| `server/lib/proposal-cards.ts` | left: only `scripts/proposal-cards.ts` calls it |
+| `scripts/lib/proposal-cards.ts` | left: only `scripts/proposal-cards.ts` calls it |
 | `server/lib/task-id-prefix.ts` | `src/side/cards` |
 | `server/lib/task-timer-reads.ts` | `src/side/misc` |
 | `server/lib/worktree-discard.ts` | `src/side/cards` |
@@ -76,7 +76,7 @@ crate and runs `cargo test`, not the parity.
 | `server/services/tasks/wait-blocker.ts` | `src/service` |
 | `server/services/tasks/worktree.ts` | `src/service` |
 | `server/services/worktree-task-idle.ts` | `src/side/cards` |
-| `server/services/worktree-task-of.ts` | `src/side/cards` |
+| `scripts/lib/git/worktree-task-of.ts` | `src/side/cards` |
 | `shared/agent-card-contract.ts` | `src/pure` |
 | `shared/board-base.ts` | `src/pure` |
 | `shared/board-contract.ts` | `src/pure` |

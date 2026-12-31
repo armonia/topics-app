@@ -20,12 +20,12 @@
  * numero due sullo stesso fatto.
  */
 import { auditLandings, classifyLandingEsito, type AuditTask, type LandingState } from "./landing-audit";
-import { branchExistsInRepo, commitIsAncestor, commitStatusFromRepo, publishedMainRef } from "./branch-status";
-import { classifyBranchLanding, classifyCommitLanding, indiceRigheMain } from "./landing-verdict";
+import { branchExistsInRepo, commitIsAncestor, commitStatusFromRepo, publishedMainRef } from "../../scripts/lib/git/branch-status";
+import { classifyBranchLanding, classifyCommitLanding, indiceRigheMain } from "../../scripts/lib/git/landing-verdict";
 import { landedMergeRange } from "./task-diff-range";
 import { squashLandedOnMain } from "./squash-landed";
-import { listOwnCommits } from "./own-commits";
-import { changeUndoneOn } from "./change-undone";
+import { listOwnCommits } from "../../scripts/lib/git/own-commits";
+import { changeUndoneOn } from "../../scripts/lib/git/change-undone";
 import { buildProjectCandidates, resolveProjectPath } from "./project-path-resolver";
 import type { ProjectStore } from "./project-store";
 

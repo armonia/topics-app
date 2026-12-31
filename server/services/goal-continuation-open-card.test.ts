@@ -16,7 +16,7 @@ import { setGoal } from "./goals";
 import { createTaskService, projectIdForPath, type TaskService } from "./tasks";
 import { createTasksRouter } from "../routes/tasks";
 import { call, makeCtx } from "../routes/tasks-test-support";
-import { runMigrations } from "../db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import { _resetCardOutcomeRegistry } from "../lib/card-outcome-registry";
 
 const ROOT = join(import.meta.dir, "..", "..");

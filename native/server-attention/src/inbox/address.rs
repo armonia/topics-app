@@ -1,4 +1,4 @@
-//! `server/mail/address.ts`: the address in a header, read as RFC 5322 reads it.
+//! `scripts/mail-adapters/lib/address.ts`: the address in a header, read as RFC 5322 reads it.
 
 use super::js::trim;
 

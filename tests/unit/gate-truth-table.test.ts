@@ -12,7 +12,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { runMigrations } from "../../server/db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import { readBodies, SCHEMA_FILE, withBunGate, type GateRequest, type Verdict, type World } from "../gate-table/bun-gate";
 import { callers, cases, world } from "../gate-table/cases";
 

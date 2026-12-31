@@ -268,7 +268,7 @@ describe("CONNECT toward this machine", () => {
         // not an address to the eye, but the system resolver turns them into 127.0.0.1: caught on what they RESOLVE to
         `2130706433:${port}`, `127.1:${port}`,
         // Tailscale reaches this very machine: its CGNAT range, its ULA prefix and its names (MagicDNS)
-        `100.64.0.1:${port}`, `100.111.175.51:${port}`, `100.127.255.255:${port}`, `[fd7a:115c:a1e0::b832:af33]:${port}`,
+        `100.64.0.1:${port}`, `100.64.0.51:${port}`, `100.127.255.255:${port}`, `[fd7a:115c:a1e0::1234:5678]:${port}`,
         `macbook.tailb238ea.ts.net:${port}`, `ts.net:${port}`, `Some-Host.TS.NET.:${port}`,
       ];
       for (const authority of refused) {
@@ -287,7 +287,7 @@ describe("CONNECT toward this machine", () => {
   test("the address classifier: the edges of every range, and what is public stays public", () => {
     for (const address of ["127.0.0.1", "127.255.255.255", "0.0.0.0", "10.255.255.255", "172.16.0.0", "172.31.255.255", "192.168.0.1",
       "169.254.0.1", "::1", "::", "fe80::1", "febf::1", "fc00::1", "fdff::1", "::ffff:127.0.0.1", "::ffff:192.168.1.1", "fe80::1%en0",
-      "100.64.0.0", "100.100.100.100", "100.127.255.255", "::ffff:100.111.175.51", "fd7a:115c:a1e0::1", "fd7a:115c:a1e0:ab12::1"]) {
+      "100.64.0.0", "100.100.100.100", "100.127.255.255", "::ffff:100.64.0.51", "fd7a:115c:a1e0::1", "fd7a:115c:a1e0:ab12::1"]) {
       expect({ address, blocked: isLocalOrPrivateAddress(address) }).toEqual({ address, blocked: true });
     }
     for (const address of ["8.8.8.8", "1.1.1.1", "172.15.255.255", "172.32.0.0", "192.169.0.1", "11.0.0.1", "169.255.0.1", "100.63.255.255", "100.128.0.0",

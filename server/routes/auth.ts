@@ -9,12 +9,12 @@ import { isLoopbackAddress } from "../lib/auth-gate";
 import { publicUrl } from "../lib/front-channel";
 import { isLocalTransport } from "../lib/tunnel";
 import { resolveIdentity } from "../lib/identity";
-import { isNodeDevice, isTopicsServerAgent, markNodeDevice, serverAgentHost } from "../lib/node-scope";
+import { isNodeDevice, isTopicsServerAgent, markNodeDevice, serverAgentHost } from "../../scripts/lib/db/node-scope";
 import { resolvePrincipals } from "../lib/principals";
 import { privacyPersona } from "../lib/follows";
 import { isResourceType, type ResourceType } from "../lib/grants";
 import { valutaQuota } from "../lib/pairing-quota";
-import { getPrimaryRole, PAIRING_MACHINE_HEADER, PRIMARY_EPOCH_HEADER } from "../lib/primary-role";
+import { getPrimaryRole, PAIRING_MACHINE_HEADER, PRIMARY_EPOCH_HEADER } from "../../scripts/lib/db/primary-role";
 import { nuovaChiave } from "../../shared/relay-crypto";
 import {
   grantedByType, subjectsOf, subjectsViaContainer, putGrant, dropGrant, levelFor,
@@ -24,8 +24,8 @@ import {
 import {
   installationOrgId, liveMemberCount, orgRole, canAdministerOrg, liveOwnerCount,
   actingPersonId, isOrgRole, orgAlive, type OrgRole,
-} from "../lib/orgs";
-import { consentito } from "../lib/licenza";
+} from "../../scripts/lib/orgs";
+import { consentito } from "../../scripts/lib/licenza";
 import { nomeInstallazione } from "../lib/nome-installazione";
 import { provenienzaDi } from "../lib/provenienza";
 import { subjectRejection, canReceive, livePersonMemberships } from "../lib/recipients";
@@ -547,7 +547,7 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
       // il gettone. È la separazione che rende innocuo il resto.
       // `from` NEXT TO `ip`, not instead of it: the address stays for whoever
       // wants to look, but the CHOICE the approver makes rests on a fact told
-      // in words. `192.168.1.7` and `95.253.69.40` read the same, and telling
+      // in words. `192.168.1.7` and `203.0.113.40` read the same, and telling
       // them apart must not be a skill required to decide whether to let
       // somebody in.
       ctx.broadcast?.({
@@ -1049,7 +1049,7 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
         // una la risposta è giusta per caso; alla seconda l'installazione
         // cambia identità in silenzio — altro nome nell'intestazione, altri
         // membri, nessun errore da nessuna parte. Adesso la domanda si fa in un
-        // posto solo, `server/lib/orgs.ts`.
+        // posto solo, `scripts/lib/orgs.ts`.
         const orgId = installationOrgId(db as never);
         const org = orgId
           ? db.query("SELECT id, name, logo_url FROM orgs WHERE id = ?").get(orgId) as { id: string; name: string; logo_url: string | null } | undefined
@@ -1405,7 +1405,7 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
 
           // ── IL POSTO ────────────────────────────────────────────────────
           // Qui e in NESSUN altro punto di questo blocco: i posti governano
-          // l'ingresso e nient'altro (`server/lib/licenza.ts`). Sulla lettura,
+          // l'ingresso e nient'altro (`scripts/lib/licenza.ts`). Sulla lettura,
           // sulla rimozione e sul cambio di ruolo non si chiede niente alla
           // licenza — un conteggio che può togliere è un conteggio che un
           // giorno espelle qualcuno mentre la fatturazione ha un problema.

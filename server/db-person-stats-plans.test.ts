@@ -9,7 +9,7 @@ import type { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeDatabase, getDatabase, initDatabase } from "./db";
+import { closeDatabase, getDatabase, initDatabase } from "../scripts/lib/db/db";
 import { statistichePersona } from "./lib/person-stats";
 import { createAgentAction } from "./schedule/agent-action";
 import { createCommandAction } from "./schedule/command-action";

@@ -36,7 +36,7 @@ beforeAll(async () => {
   // first saw. Another integration file in the same `bun test` process leaves
   // one behind pointing at its own temp dir, deleted by its afterAll: without
   // this reset the spawn here lands on a dead store (ENOENT) and times out.
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   tempDir = mkdtempSync(join(tmpdir(), "compact-turn-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });
@@ -64,7 +64,7 @@ afterAll(async () => {
   // Resets the client and stops the daemon it started, which is detached.
   await stopOwnAiBridges();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* mai aperto */ }
   for (const [k, v] of Object.entries(savedEnv)) {
@@ -95,7 +95,7 @@ function handler(reg: Registrato, risolvi: () => void, rifiuta: (e: Error) => vo
 
 describe("un turno di /compact si CHIUDE (catena intera, figlio vero)", () => {
   test("compattazione → onDone, e il messaggio dopo parte davvero", async () => {
-    const { initDatabase, getDatabase } = await import("../db");
+    const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
     initDatabase(REPO_ROOT);
     const now = new Date().toISOString();
     getDatabase().prepare(

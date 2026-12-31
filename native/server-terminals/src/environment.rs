@@ -14,7 +14,7 @@ const MAX_FILE_BYTES: u64 = 512 * 1024;
 const MAX_DESCRIBED_COMMANDS: usize = 200;
 /// In UTF-16 units, as Bun counts.
 const MAX_DETAIL_CHARS: usize = 200;
-/// `TOPICS_HOOK_EVENTS` of `server/lib/topics-hooks.ts`.
+/// `TOPICS_HOOK_EVENTS` of `scripts/lib/topics-hooks.ts`.
 const TOPICS_HOOK_EVENTS: [&str; 7] = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Notification", "Stop"];
 
 /// `None` when the cut would split a surrogate pair: only Bun prints that.
@@ -68,7 +68,7 @@ fn hook(event: &str, matcher: Option<&str>, command: &str, source: &str, file: &
 fn topics_hooks(dispatched: bool) -> Vec<Value> {
     let mut hooks: Vec<Value> = TOPICS_HOOK_EVENTS
         .iter()
-        .map(|event| hook(event, None, "topics: report the session's phase and current tool to the app", "topics", "server/lib/topics-hooks.ts"))
+        .map(|event| hook(event, None, "topics: report the session's phase and current tool to the app", "topics", "scripts/lib/topics-hooks.ts"))
         .collect();
     if dispatched {
         hooks.push(hook("PreToolUse", Some("Read"), "topics: refuse reading images and video into the context", "topics", "server/providers/claude/args.ts"));

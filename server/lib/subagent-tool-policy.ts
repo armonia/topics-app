@@ -62,7 +62,7 @@ export function nativeSubagentToolPolicy(sessionKey: string): SubagentToolPolicy
   let db: Database;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, as the provider does
-    const { getDatabase } = require("../db");
+    const { getDatabase } = require("../../scripts/lib/db/db");
     db = getDatabase();
   } catch {
     return null;
@@ -120,7 +120,7 @@ export function spawnedChildOf(db: Pick<Database, "query" | "run">, sessionKey: 
 export function isSpawnedChildSession(sessionKey: string): boolean {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- same lazy load as nativeSubagentToolPolicy
-    const { getDatabase } = require("../db");
+    const { getDatabase } = require("../../scripts/lib/db/db");
     return spawnedChildOf(getDatabase(), sessionKey) !== null;
   } catch {
     return false;

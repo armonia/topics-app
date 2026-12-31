@@ -6,7 +6,7 @@
 import { providerHold } from "../lib/provider-hold";
 import { releaseCodexHoldIfLoginChanged } from "../lib/codex-login-watch";
 import { releaseCodexHoldIfUsageFreed } from "../lib/codex-usage-watch";
-import { getAccessToken } from "../providers/native/auth";
+import { getAccessToken } from "../../scripts/lib/auth/auth";
 import { releaseHoldIfEngineFree, releaseHoldIfFreed } from "../providers/native/usage-window";
 import { engineHasFreeAccount } from "../providers/native/base-url";
 

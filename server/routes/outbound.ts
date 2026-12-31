@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, isAbsolute, resolve } from "node:path";
 import type { AppContext, RouteHandler } from "../types";
-import { isInsideDir } from "../lib/path-containment";
-import { realPathForNewEntry } from "../lib/real-path";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
+import { realPathForNewEntry } from "../../scripts/lib/bundle/real-path";
 import {
   OutboundConfigError,
   pickAccount,

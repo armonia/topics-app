@@ -604,7 +604,7 @@ pub fn persona(env: &Env, agent: &str, flags: &PersonaFlags) -> Option<Option<Va
         let (content, files) = read_all(&[file("SOUL.md"), file("AGENTS.md")]);
         let mut own = layer("agent", &content);
         own["files"] = Value::Array(files);
-        let base = env.root.join("server").join("agents").join("base").join("SOUL.md");
+        let base = env.root.join("runtime").join("agents").join("base").join("SOUL.md");
         vec![layer("base", &read_safe(&base)), layer("rules", &read_safe(&home.join("RULES.md"))), layer("profile", &profile), identity, own]
     };
     if !flags.walled && flags.owner && flags.private {

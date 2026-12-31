@@ -16,15 +16,15 @@
  * A row without a folder is not closed here: the sweep owns that, because
  * closing it also has to look at the task bound to it. This pass only counts it.
  */
-import type { MoveToTrash } from "../lib/trash";
+import type { MoveToTrash } from "../../scripts/lib/git/trash";
 import { existsSync } from "node:fs";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import {
   canonicalPath, countRoot, hasCreatorMarker, indexListedWorktrees, planRoot, projectOfFolder, pruneKnownRepos,
   quarantineGhostFolder, registerOrphan, scanWorktreeRoot, MIN_REMOVAL_AGE_MS,
   type KnownProject, type RegisterStore, type RootCounts, type RootEntry, type RootPlanEntry, type RootRow, type RootScan,
 } from "./worktree-root-gc";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { lockedByTopics, lockLiftRule, readLockOffDisk } from "./worktree-owner";
 import { listQuarantine, markFolderOwned, purgeQuarantine, slugAndName } from "./worktree-root-ledger";
 import { DEFAULT_WORKTREE_QUARANTINE_DAYS } from "../../shared/worktree-settings";
@@ -208,7 +208,7 @@ export interface ForeignDeps {
   mergedAndClean: (row: ForeignRow) => Promise<boolean>;
   /** A live session, a running turn, or a task still active holds the row. */
   held: (row: { id: string; absPath: string }) => boolean;
-  /** Why the folder must stay for its own ignored files (`server/lib/own-ignored-file.ts`), or null. */
+  /** Why the folder must stay for its own ignored files (`scripts/lib/git/own-ignored-file.ts`), or null. */
   ownIgnored: (row: ForeignRow) => Promise<string | null>;
   /** Why somebody still holds the folder, read right before it goes, or null. */
   heldNow?: (row: ForeignRow) => Promise<string | null>;

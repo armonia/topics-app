@@ -31,10 +31,10 @@ import { existsSync, realpathSync } from "node:fs";
 import { readdir, rename, rmdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { ensureScratchDir, scratchId } from "../../services/worktree-scratch";
-import { spawnBounded } from "../../lib/bounded-spawn";
+import { spawnBounded } from "../../../scripts/lib/git/bounded-spawn";
 import { claimNativeChat, isNativeChatLive, lastNativeChatClaim, withNativeChatLock } from "../../services/native-chat-lock";
 import { reasonToKeep } from "../../services/native-chat-sweep";
-import { defaultRunGit } from "../../services/own-commits";
+import { defaultRunGit } from "../../../scripts/lib/git/own-commits";
 import { worktreeRepoOf } from "../../lib/worktree-discard";
 import { addDetachedWorktree } from "../../services/worktree-add";
 

@@ -23,7 +23,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const SQL = readFileSync(
-  resolve(import.meta.dir, "../../server/db/migrations/20260816112635-board-settings-drop-dead-auto-dispatch.sql"),
+  resolve(import.meta.dir, "../../runtime/db/migrations/20260816112635-board-settings-drop-dead-auto-dispatch.sql"),
   "utf8",
 );
 

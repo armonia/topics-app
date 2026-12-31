@@ -6,7 +6,7 @@
 import { existsSync, statSync } from "node:fs";
 import type { Database } from "bun:sqlite";
 import type { Topic } from "../types";
-import { claudeTranscriptPath } from "../lib/claude-transcript-path";
+import { claudeTranscriptPath } from "../../scripts/lib/usage/claude-transcript-path";
 
 /**
  * The transcript mtime of a task's topic, or null. The only trace of a session

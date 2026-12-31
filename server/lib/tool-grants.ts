@@ -25,7 +25,7 @@
  * Topics.
  */
 
-import { getDatabase } from '../db';
+import { getDatabase } from '../../scripts/lib/db/db';
 
 /** Le mani di Topics: mai in discussione. Vedi la nota in testa. */
 export const TOPICS_BRIDGE_PREFIX = 'mcp__topics__';

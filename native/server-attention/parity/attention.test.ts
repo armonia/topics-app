@@ -81,7 +81,7 @@ const tracker = await import(join(REPO, "server/attention/tracker-sync.ts"));
 const boot = await import(join(REPO, "server/attention/boot-reader.ts"));
 const cardSync = await import(join(REPO, "server/attention/card-sync.ts"));
 const { WAITING_KINDS } = await import(join(REPO, "shared/waiting-kind.ts"));
-const { initDatabase } = await import(join(REPO, "server/db.ts"));
+const { initDatabase } = await import(join(REPO, "scripts/lib/db/db.ts"));
 
 let root: string;
 let driver: ReturnType<typeof startDriver>;

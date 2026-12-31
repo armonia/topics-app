@@ -17,7 +17,7 @@ import {
   parseSlimSkip,
   pickSlimTargets,
   slimWorktree,
-} from "./worktree-slim";
+} from "../../scripts/lib/git/worktree-slim";
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";

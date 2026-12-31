@@ -114,13 +114,13 @@ impl Install {
     fn new(name: &str) -> Self {
         let root = std::env::temp_dir().join(format!("reattach-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for dir in ["home/.claude", "topics", "data", "app", "public", "server", "work"] {
+        for dir in ["home/.claude", "topics", "data", "app", "public", "runtime/bridges", "work"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
         let credentials = json!({"claudeAiOauth":{"accessToken":"stub-token","refreshToken":"stub-refresh","expiresAt":4102444800000u64}});
         std::fs::write(root.join("home/.claude/.credentials.json"), credentials.to_string()).unwrap();
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize().unwrap();
-        std::os::unix::fs::symlink(checkout.join("server/ai-bridge.mjs"), root.join("server/ai-bridge.mjs")).unwrap();
+        std::os::unix::fs::symlink(checkout.join("runtime/bridges/ai-bridge.mjs"), root.join("runtime/bridges/ai-bridge.mjs")).unwrap();
         let (url, model) = stub();
         Self { root, url, model, server: None, port: 0 }
     }

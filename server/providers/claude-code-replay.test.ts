@@ -18,7 +18,7 @@ import { mkdtempSync, rmSync, mkdirSync, existsSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { hasPriorMessagesInDB, loadActiveBranchForReplay, renderReplayPrologue, type ReplayTurn } from "./claude/history-replay";
-import { initDatabase, closeDatabase, getDatabase } from "../db";
+import { initDatabase, closeDatabase, getDatabase } from "../../scripts/lib/db/db";
 
 let tempDir: string;
 let originalDataDir: string | undefined;
@@ -26,7 +26,7 @@ const REPO_ROOT = join(import.meta.dir, "..", "..");
 
 beforeAll(() => {
   // Spin up an isolated DB rooted in a tempdir; runMigrations expects to find
-  // server/db/migrations/*.sql relative to baseDir, so we point baseDir at
+  // runtime/db/migrations/*.sql relative to baseDir, so we point baseDir at
   // the real repo root after seeding the temp DATA_DIR.
   tempDir = mkdtempSync(join(tmpdir(), "claude-code-replay-test-"));
   mkdirSync(join(tempDir, "data"), { recursive: true });

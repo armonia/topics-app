@@ -34,7 +34,7 @@ const FILES: Record<string, number> = {
   "server/lib/live-terminals.test.ts": 40,
   "server/lib/live-work.test.ts": 5,
   "server/lib/load-top.test.ts": 1,
-  "server/lib/offload-guard.test.ts": 10,
+  "scripts/lib/offload-guard.test.ts": 10,
   "server/lib/run-leftovers.test.ts": 1,
   "server/lib/subagent-remote-decision.test.ts": 5,
   "server/lib/subagent-remote-run.test.ts": 1,

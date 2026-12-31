@@ -15,7 +15,7 @@ import { resolveOutputLanguage } from "../../../server/services/app-settings";
 import { countFreeGateRejections, freeRouteVerdict, isFreeAutoSelection, isFreeTaskModel } from "../../../shared/free-models";
 import { costTokens } from "../../../shared/token-cost";
 import { isThreadSpeech, pendingQuestionComment } from "../../../shared/board";
-import { calculateCostWithCache, modelPrice } from "../../../server/usage/pricing";
+import { calculateCostWithCache, modelPrice } from "../../../scripts/lib/usage/pricing";
 import { reopenedByMainRed } from "../../../server/services/red-bounce";
 import { namesMacOnlyPaths } from "../../../server/services/dispatch-overflow";
 import { missingCapabilities } from "../../../server/services/machine-capabilities";

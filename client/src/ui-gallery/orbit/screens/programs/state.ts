@@ -1,5 +1,5 @@
 /**
- * What the reader changed on the programs of ORBIT (slice `orbit.programs`):
+ * What the reader changed on the programs of VERDEA (slice `orbit.programs`):
  * which ones were disconnected or connected again, the last connection test of
  * each and how many were run, and the connection events of this visit. The
  * flows a program serves and the open cards that go through it are counted

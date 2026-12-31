@@ -35,12 +35,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveNodeBin, nodeMancanteMessage } from "./lib/test-node-bin";
 import { slackMs } from "../tests/helpers/time-slack";
-import { guiSessionName } from "./pty-bridge-platform.mjs";
+import { guiSessionName } from "../runtime/bridges/pty-bridge-platform.mjs";
 
 /** L'eseguibile Node con cui lanciare il ponte. */
 const NODE = resolveNodeBin();
 
-const BRIDGE = join(import.meta.dir, "pty-bridge.mjs");
+const BRIDGE = join(import.meta.dir, "../runtime/bridges/pty-bridge.mjs");
 // Tick ridotto via env per non sedersi attraverso i 5s di produzione a ogni run.
 // Production never sets TOPICS_PTY_BRIDGE_MONITOR_TICK_MS.
 const MONITOR_TICK_MS = 500;

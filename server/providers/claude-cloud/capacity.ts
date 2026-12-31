@@ -1,4 +1,4 @@
-import type { CloudAccountRow } from "./accounts";
+import type { CloudAccountRow } from "../../../scripts/lib/auth/accounts";
 
 // What the tray reads about the «Cloud Claude» node: sessions alive, GB in use (every session is
 // a 16 GB VM), free seats, total GB, the plan quota left and the reason the node is off.

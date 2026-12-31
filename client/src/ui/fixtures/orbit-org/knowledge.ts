@@ -1,15 +1,12 @@
 /**
- * The documents ORBIT works with, as «Conoscenza» shows them: the laws and (allow-italian: quotes the Italian interface)
- * rules behind the repetitive work of the questionnaire, the company's own
+ * The documents VERDEA works with, as «Conoscenza» shows them: the laws and (allow-italian: quotes the Italian interface)
+ * rules behind the repetitive work of the company, the company's own
  * papers, and the internal procedures the agents wrote from the closed cards.
  *
- * Every law reference and every link was opened on the official source on
- * 8/11/2026 (normattiva.it, gazzettaufficiale.it, arera.it, the CCNL as the
- * signatory associations publish it, alfaimpianti.it and ORBIT's ARERA
- * portal). A `quote` is a short passage copied from that text, never written
- * by hand; a `summary` says what the part means for ORBIT's work and is not
- * the text of the law. The procedures, their steps, dates and approvals are
- * examples, coherent with the cards, the flows and the contracts.
+ * Law references point at the official sources. The company papers, their
+ * links and quoted passages are invented; a `summary` says what a part means
+ * for VERDEA's work and is not the text of the law. The procedures, their
+ * steps, dates and approvals are examples, coherent with the cards, the flows and the contracts.
  *
  * Citations point at what exists in the other fixtures: a card id of
  * `cards.ts`, a flow and step of `flows.ts`, a contract and clause of
@@ -42,7 +39,7 @@ export interface KnowledgePart {
   quote?: string;
   /** The official page of this part, when it is not the one of the document. */
   url?: string;
-  /** What the part means for ORBIT's work, in plain words: a summary, not the text. */
+  /** What the part means for VERDEA's work, in plain words: a summary, not the text. */
   summary: string;
   /** For a step of a procedure: what it rests on, `<doc>/<part>` or `contract:<id>/<clause>`. */
   rests?: string[];
@@ -130,13 +127,13 @@ export interface KnowledgeQuestion {
 export const ORBIT_KNOWLEDGE_COLLECTIONS: KnowledgeCollectionDef[] = [
   {
     id: 'norme', label: 'Norme e regole', // allow-italian: fixture data, shown as written
-    description: 'Le leggi e le regole che governano i lavori ripetitivi del questionario: formulari e RENTRI, subappalti e varianti, trasparenza e qualità del servizio, CCNL.', // allow-italian: fixture data, shown as written
+    description: 'Le leggi e le regole che governano i lavori ripetitivi dell’azienda: formulari e RENTRI, subappalti e varianti, trasparenza e qualità del servizio, CCNL.', // allow-italian: fixture data, shown as written
     viewers: 'tutti', source: 'Normattiva, Gazzetta Ufficiale, ARERA, associazioni firmatarie', // allow-italian: fixture data, shown as written
   },
   {
-    id: 'azienda', label: 'Documenti di ORBIT', // allow-italian: fixture data, shown as written
+    id: 'azienda', label: 'Documenti di VERDEA', // allow-italian: fixture data, shown as written
     description: "I documenti pubblici dell'azienda: carte della qualità, certificazioni, iscrizione all'Albo, portale della trasparenza.", // allow-italian: fixture data, shown as written
-    viewers: 'tutti', source: 'alfaimpianti.it e portale ARERA di ORBIT', // allow-italian: fixture data, shown as written
+    viewers: 'tutti', source: 'verdea.example e portale ARERA di VERDEA', // allow-italian: fixture data, shown as written
   },
   {
     id: 'procedure', label: 'Procedure interne', // allow-italian: fixture data, shown as written
@@ -172,9 +169,9 @@ const ENVIRONMENT_CODE: KnowledgeDoc = {
       checks: [{ label: 'FIR presente per ogni ritiro chiuso', flow: 'orbit-fir', step: 's1' }, { label: 'codice EER, pesi, targa e destinatario letti', flow: 'orbit-fir', step: 's1' }], // allow-italian: fixture data, shown as written
       citedBy: [
         { kind: 'flow', id: 'orbit-fir', at: 's1', why: "L'agente legge il formulario con i dati che l'articolo elenca" }, // allow-italian: fixture data, shown as written
-        { kind: 'card', id: 'FIR-0941', why: 'Formulario organico di Castellabate da leggere' }, // allow-italian: fixture data, shown as written
-        { kind: 'card', id: 'FIR-0939', why: 'Formulario carta e cartone di Agropoli da controllare' }, // allow-italian: fixture data, shown as written
-        { kind: 'contract', id: 'c-albanella', at: 'art-5', why: 'Il rendiconto mensile al Comune va dato con i formulari' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'FIR-0941', why: 'Formulario organico di Castelmodello da leggere' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'FIR-0939', why: 'Formulario carta e cartone di Marinella da controllare' }, // allow-italian: fixture data, shown as written
+        { kind: 'contract', id: 'c-albereto', at: 'art-5', why: 'Il rendiconto mensile al Comune va dato con i formulari' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'formulario fir trasporto rifiuti produttore detentore destinatario quantità percorso', // allow-italian: fixture data, shown as written
     },
@@ -184,7 +181,7 @@ const ENVIRONMENT_CODE: KnowledgeDoc = {
       summary: "Modello del FIR, numerazione, vidimazione, tenuta e trasmissione al RENTRI li stabilisce il decreto dell'art. 188-bis: è il D.M. 59/2023.", // allow-italian: fixture data, shown as written
       citedBy: [
         { kind: 'flow', id: 'orbit-fir', at: 's7', why: 'La registrazione va trasmessa al RENTRI e il formulario archiviato' }, // allow-italian: fixture data, shown as written
-        { kind: 'card', id: 'FIR-0931', why: 'Organico di Capaccio Paestum, registrato e archiviato' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'FIR-0931', why: 'Organico di Capofonte Antica, registrato e archiviato' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'vidimazione numerazione modello rentri trasmissione', // allow-italian: fixture data, shown as written
     },
@@ -240,11 +237,11 @@ const DM_59: KnowledgeDoc = {
     {
       id: 'art-5', short: 'Art. 5', heading: 'Art. 5, commi 2 e 3 · Chi emette il formulario', // allow-italian: fixture data, shown as written
       quote: "il formulario puo' essere emesso e compilato a cura del trasportatore, a seguito di richiesta del produttore o del detentore.", // allow-italian: fixture data, shown as written
-      summary: 'Il FIR lo emette il produttore o il detentore; gli altri operatori lo integrano e lo firmano per la loro parte. ORBIT, come trasportatore, può compilarlo su richiesta, ma chi lo chiede resta responsabile dei suoi dati.', // allow-italian: fixture data, shown as written
-      checks: [{ label: 'richiesta del produttore agli atti quando compila ORBIT', flow: 'orbit-fir', step: 's1' }], // allow-italian: fixture data, shown as written
+      summary: 'Il FIR lo emette il produttore o il detentore; gli altri operatori lo integrano e lo firmano per la loro parte. VERDEA, come trasportatore, può compilarlo su richiesta, ma chi lo chiede resta responsabile dei suoi dati.', // allow-italian: fixture data, shown as written
+      checks: [{ label: 'richiesta del produttore agli atti quando compila VERDEA', flow: 'orbit-fir', step: 's1' }], // allow-italian: fixture data, shown as written
       citedBy: [
         { kind: 'flow', id: 'orbit-fir', at: 's1', why: "L'agente prepara il formulario per conto del Comune" }, // allow-italian: fixture data, shown as written
-        { kind: 'card', id: 'FIR-0941', why: 'Formulario compilato da ORBIT come trasportatore' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'FIR-0941', why: 'Formulario compilato da VERDEA come trasportatore' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'emette compila trasportatore produttore detentore chi firma', // allow-italian: fixture data, shown as written
     },
@@ -255,7 +252,7 @@ const DM_59: KnowledgeDoc = {
       checks: [{ label: 'copia firmata dal destinatario con il peso', flow: 'orbit-fir', step: 's2' }], // allow-italian: fixture data, shown as written
       citedBy: [
         { kind: 'card', id: 'FIR-0936', why: "Manca il peso verificato a destino: serve la copia firmata dall'impianto" }, // allow-italian: fixture data, shown as written
-        { kind: 'card', id: 'FIR-0933', why: 'Ingombranti di Pontecagnano Faiano: copia di ritorno controllata' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'FIR-0933', why: 'Ingombranti di Pontenuovo Marina: copia di ritorno controllata' }, // allow-italian: fixture data, shown as written
         { kind: 'flow', id: 'orbit-fir', at: 's2', why: "Il customer service chiede all'impianto i dati che mancano" }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'copie cartaceo firma destinatario peso verificato arrivo', // allow-italian: fixture data, shown as written
@@ -298,17 +295,17 @@ const CONTRACTS_CODE: KnowledgeDoc = {
       url: ART_119,
       quote: "Il subappalto è il contratto con il quale l'appaltatore affida a terzi l'esecuzione di parte delle prestazioni o lavorazioni", // allow-italian: fixture data, shown as written
       summary: 'Se una parte del servizio la fa un altro, con i suoi mezzi o il suo personale, è subappalto: serve tutto quello che chiede l\'art. 119.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'contract', id: 'c-sub-lavaggio', at: 'art-1', why: 'Il lavaggio dei contenitori di Castellabate affidato a un altro' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'contract', id: 'c-sub-lavaggio', at: 'art-1', why: 'Il lavaggio dei contenitori di Castelmodello affidato a un altro' }], // allow-italian: fixture data, shown as written
       keywords: 'subappalto definizione terzi prestazioni', // allow-italian: fixture data, shown as written
     },
     {
       id: 'art-119-c4', short: 'Art. 119 c. 4', heading: 'Art. 119, comma 4 · Quando si può subappaltare', // allow-italian: fixture data, shown as written
       url: ART_119,
-      quote: "all'atto dell'offerta siano stati indicati i lavori o le parti di opere ovvero i servizi e le forniture", // allow-italian: fixture data, shown as written
+      quote: "all'atto dell'offerta solata stati indicati i lavori o le parti di opere ovvero i servizi e le forniture", // allow-italian: fixture data, shown as written
       summary: "Si subappalta con l'autorizzazione della stazione appaltante, se il subappaltatore ha i requisiti, non ha motivi di esclusione e se la parte era già indicata nell'offerta.", // allow-italian: fixture data, shown as written
       checks: [{ label: 'parti da subappaltare indicate in offerta', flow: 'orbit-gara', step: 's4' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'contract', id: 'c-castellabate', at: 'art-11', why: 'La clausola del subappalto del contratto principale' }, // allow-italian: fixture data, shown as written
+        { kind: 'contract', id: 'c-castelmodello', at: 'art-11', why: 'La clausola del subappalto del contratto principale' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'CT-N12', why: 'Autorizzazione al subappalto del lavaggio contenitori' }, // allow-italian: fixture data, shown as written
         { kind: 'flow', id: 'orbit-gara', at: 's4', why: 'Il Legale controlla in gara cosa si vuole subappaltare' }, // allow-italian: fixture data, shown as written
       ],
@@ -318,7 +315,7 @@ const CONTRACTS_CODE: KnowledgeDoc = {
       id: 'art-119-c6', short: 'Art. 119 c. 6', heading: 'Art. 119, comma 6 · Responsabilità in solido', // allow-italian: fixture data, shown as written
       url: ART_119,
       quote: 'Il contraente principale e il subappaltatore sono responsabili in solido nei confronti della stazione appaltante', // allow-italian: fixture data, shown as written
-      summary: 'Per le prestazioni del subappalto ORBIT risponde insieme al subappaltatore: per questo prima di pagarlo controlla DURC e rapporti di lavoro.', // allow-italian: fixture data, shown as written
+      summary: 'Per le prestazioni del subappalto VERDEA risponde insieme al subappaltatore: per questo prima di pagarlo controlla DURC e rapporti di lavoro.', // allow-italian: fixture data, shown as written
       citedBy: [{ kind: 'contract', id: 'c-sub-lavaggio', at: 'art-5', why: 'DURC del subappaltatore prima di ogni pagamento' }], // allow-italian: fixture data, shown as written
       keywords: 'solido responsabilità durc pagamento subappaltatore', // allow-italian: fixture data, shown as written
     },
@@ -339,7 +336,7 @@ const CONTRACTS_CODE: KnowledgeDoc = {
       url: ART_120,
       quote: 'se le modifiche, a prescindere dal loro valore monetario, sono state previste in clausole chiare, precise e inequivocabili', // allow-italian: fixture data, shown as written
       summary: 'Una modifica già scritta nei documenti di gara in modo chiaro si fa senza nuova procedura, qualunque sia il valore.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'contract', id: 'c-castellabate', at: 'art-4', why: 'Servizi e frequenze, con le frequenze estive delle frazioni costiere' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'contract', id: 'c-castelmodello', at: 'art-4', why: 'Servizi e frequenze, con le frequenze estive delle frazioni costiere' }], // allow-italian: fixture data, shown as written
       keywords: 'modifica clausola prevista documenti gara opzione', // allow-italian: fixture data, shown as written
     },
     {
@@ -349,9 +346,9 @@ const CONTRACTS_CODE: KnowledgeDoc = {
       summary: "Senza nuova procedura la modifica deve stare sotto entrambi i valori: le soglie dell'art. 14 e il 10% del valore iniziale per servizi e forniture (15% per i lavori).", // allow-italian: fixture data, shown as written
       checks: [{ label: 'quota della variante sul valore iniziale', flow: 'orbit-varianti', step: 's4' }, { label: "confronto con le soglie dell'art. 14", flow: 'orbit-varianti', step: 's5' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'card', id: 'CT-V07', why: 'Variante di Castellabate: +4,2% del valore' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'CT-V07', why: 'Variante di Castelmodello: +4,2% del valore' }, // allow-italian: fixture data, shown as written
         { kind: 'flow', id: 'orbit-varianti', at: 's4', why: "L'agente confronta il valore della variante con quello iniziale" }, // allow-italian: fixture data, shown as written
-        { kind: 'contract', id: 'c-castellabate', at: 'art-4', why: 'La variante tocca i servizi e le frequenze' }, // allow-italian: fixture data, shown as written
+        { kind: 'contract', id: 'c-castelmodello', at: 'art-4', why: 'La variante tocca i servizi e le frequenze' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'variante dieci per cento soglia valore iniziale nuova gara modifica', // allow-italian: fixture data, shown as written
     },
@@ -382,20 +379,20 @@ const TITR: KnowledgeDoc = {
   facts: [
     { label: 'Data', value: '31 ottobre 2019' }, // allow-italian: fixture data, shown as written
     { label: 'Allegato', value: 'TITR' }, // allow-italian: fixture data, shown as written
-    { label: 'Dove la applica ORBIT', value: 'portale alfaimpianti-arera.com' }, // allow-italian: fixture data, shown as written
+    { label: 'Dove la applica VERDEA', value: 'portale verdea-utenze.example' }, // allow-italian: fixture data, shown as written
   ],
   parts: [
     {
       id: 'art-3-1', short: 'Art. 3.1', heading: 'Art. 3.1 · Sezione trasparenza del sito', // allow-italian: fixture data, shown as written
       quote: 'un’apposita sezione del proprio sito internet, facilmente accessibile dalla home page', // allow-italian: fixture data, shown as written
-      summary: 'Il gestore tiene aggiornata una sezione del sito con le informazioni minime per ogni ambito servito: ORBIT lo fa con il portale ARERA, una scheda per comune.', // allow-italian: fixture data, shown as written
+      summary: 'Il gestore tiene aggiornata una sezione del sito con le informazioni minime per ogni ambito servito: VERDEA lo fa con il portale ARERA, una scheda per comune.', // allow-italian: fixture data, shown as written
       keywords: 'trasparenza sito internet sezione informazioni minime', // allow-italian: fixture data, shown as written
     },
     {
       id: 'art-3-1-b', short: 'Art. 3.1 b)', heading: 'Art. 3.1, lettera b) · Recapiti per segnalazioni e reclami', // allow-italian: fixture data, shown as written
       quote: 'recapiti telefonici, postali e di posta elettronica per l’invio di richieste di informazioni, segnalazione di disservizi e reclami', // allow-italian: fixture data, shown as written
-      summary: 'Telefono, posta ed email per segnalare un disservizio o fare reclamo devono stare sul sito: per ORBIT il numero verde 800.983850.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'contract', id: 'c-sarno', at: 'art-4', why: 'Risposta scritta ai reclami degli utenti' }], // allow-italian: fixture data, shown as written
+      summary: 'Telefono, posta ed email per segnalare un disservizio o fare reclamo devono stare sul sito: per VERDEA il numero verde 800.000000.', // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'contract', id: 'c-rioprova', at: 'art-4', why: 'Risposta scritta ai reclami degli utenti' }], // allow-italian: fixture data, shown as written
       keywords: 'recapiti numero verde reclami segnalazioni disservizi email', // allow-italian: fixture data, shown as written
     },
     {
@@ -423,13 +420,13 @@ const SERVICE_QUALITY: KnowledgeDoc = {
   facts: [
     { label: 'Data', value: '18 gennaio 2022' }, // allow-italian: fixture data, shown as written
     { label: 'Allegato', value: 'A, TQRIF' }, // allow-italian: fixture data, shown as written
-    { label: 'Agropoli', value: 'schema I, dalla Carta della qualità' }, // allow-italian: fixture data, shown as written
+    { label: 'Marinella', value: 'schema I, dalla Carta della qualità' }, // allow-italian: fixture data, shown as written
   ],
   parts: [
     {
       id: 'art-5-1', short: 'Art. 5.1', heading: 'Art. 5.1 · Una Carta della qualità per gestione', // allow-italian: fixture data, shown as written
       quote: 'L’Ente territorialmente competente approva per ogni singola gestione un’unica Carta della qualità del servizio integrato di gestione dei rifiuti urbani', // allow-italian: fixture data, shown as written
-      summary: "Per ogni comune servito c'è una sola Carta della qualità, approvata dall'ente territoriale: quella di Agropoli è aggiornata a novembre 2024.", // allow-italian: fixture data, shown as written
+      summary: "Per ogni comune servito c'è una sola Carta della qualità, approvata dall'ente territoriale: quella di Marinella è aggiornata a novembre 2024.", // allow-italian: fixture data, shown as written
       keywords: 'carta della qualità ente territoriale approva gestione', // allow-italian: fixture data, shown as written
     },
     {
@@ -457,7 +454,7 @@ const SERVICE_QUALITY: KnowledgeDoc = {
       summary: 'Una segnalazione arriva per posta, email, sportello fisico o online, o telefono: tutti i canali valgono e vanno letti allo stesso modo.', // allow-italian: fixture data, shown as written
       checks: [{ label: 'canale di arrivo registrato', flow: 'orbit-segnalazioni', step: 's1' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'flow', id: 'orbit-segnalazioni', at: 's1', why: "L'agente legge mail AMA, numero verde, app ed Enviro" }, // allow-italian: fixture data, shown as written
+        { kind: 'flow', id: 'orbit-segnalazioni', at: 's1', why: "L'agente legge mail Città Pulita, numero verde, app ed AmbientePro" }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'SG-4126', why: 'Abbandono segnalato al numero verde, senza foto' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'segnalazione disservizio canali telefono email sportello', // allow-italian: fixture data, shown as written
@@ -468,8 +465,8 @@ const SERVICE_QUALITY: KnowledgeDoc = {
       summary: 'Dalla segnalazione alla soluzione del disservizio passano al massimo 5 giorni lavorativi; il tempo è differenziato se serve un sopralluogo (33.2).', // allow-italian: fixture data, shown as written
       checks: [{ label: 'segnalazione chiusa entro 5 giorni lavorativi', flow: 'orbit-segnalazioni', step: 's5' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'card', id: 'SG-4129', why: 'Abbandono di rifiuti da demolizione a Pontecagnano Faiano' }, // allow-italian: fixture data, shown as written
-        { kind: 'card', id: 'SG-4124', why: 'Ingombranti accanto ai contenitori a Sarno' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'SG-4129', why: 'Abbandono di rifiuti da demolizione a Pontenuovo Marina' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'SG-4124', why: 'Ingombranti accanto ai contenitori a Rioprova' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'cinque giorni intervento disservizio sopralluogo', // allow-italian: fixture data, shown as written
     },
@@ -479,12 +476,12 @@ const SERVICE_QUALITY: KnowledgeDoc = {
       summary: 'Un passaggio saltato del porta a porta si recupera entro 24 ore; per la raccolta stradale e di prossimità entro 24 o 72 ore, secondo la zona e la frazione.', // allow-italian: fixture data, shown as written
       checks: [{ label: 'recupero entro 24 ore nel porta a porta', flow: 'orbit-segnalazioni', step: 's3' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'card', id: 'SG-4131', why: 'Organico non ritirato a una utenza non domestica di Roma' }, // allow-italian: fixture data, shown as written
-        { kind: 'card', id: 'SG-4134', why: 'Multimateriale non ritirato a Matinella, Albanella' }, // allow-italian: fixture data, shown as written
-        { kind: 'card', id: 'SG-4127', why: 'Carta non ritirata a Castellabate' }, // allow-italian: fixture data, shown as written
-        { kind: 'card', id: 'SG-4118', why: 'Vetro di Montecorvino Rovella, recuperato' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'SG-4131', why: 'Organico non ritirato a una utenza non domestica di Metropoli' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'SG-4134', why: 'Multimateriale non ritirato a Pianella, Albereto' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'SG-4127', why: 'Carta non ritirata a Castelmodello' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'SG-4118', why: 'Vetro di Montemodello Alto, recuperato' }, // allow-italian: fixture data, shown as written
         { kind: 'flow', id: 'orbit-segnalazioni', at: 's3', why: "L'agente propone il recupero nel primo giro utile" }, // allow-italian: fixture data, shown as written
-        { kind: 'contract', id: 'c-rocca-priora', at: 'art-5', why: 'Penale per la raccolta non recuperata il giorno dopo' }, // allow-italian: fixture data, shown as written
+        { kind: 'contract', id: 'c-rocca-modello', at: 'art-5', why: 'Penale per la raccolta non recuperata il giorno dopo' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'recupero ritiro saltato mancato ventiquattro ore settantadue porta a porta', // allow-italian: fixture data, shown as written
     },
@@ -501,14 +498,14 @@ const LABOUR_AGREEMENT: KnowledgeDoc = {
   title: 'Contratto collettivo nazionale di lavoro dei servizi ambientali 18 maggio 2022', // allow-italian: fixture data, shown as written
   subtitle: 'Testo unico firmato al CNEL il 10/07/2024', // allow-italian: fixture data, shown as written
   issuer: 'Utilitalia, Confindustria Cisambiente, Legacoop Produzione e Servizi, Confcooperative Lavoro e Servizi, AGCI Servizi, Assoambiente; FP CGIL, FIT CISL, Uiltrasporti, Fiadel', // allow-italian: fixture data, shown as written
-  url: 'https://www.legacoop.coop/testo-unico-per-i-ccnl-delligiene-ambientale/', host: 'legacoop.coop',
-  textUrl: 'https://www.amagambiente.it/wp-content/uploads/2026/09/ccnl-vigente-2022.pdf',
+  url: 'https://associazione.example/testo-unico-per-i-ccnl-delligiene-ambientale/', host: 'legacoop.coop',
+  textUrl: 'https://citta-pulita.example/ccnl.pdf',
   note: 'Decorre dal 1° gennaio 2022, scadenza al 31 dicembre 2024 (art. 72)', // allow-italian: fixture data, shown as written
   status: { text: 'Testo vigente', tone: 'green' }, // allow-italian: fixture data, shown as written
   facts: [
     { label: 'Firmato', value: '18 maggio 2022' }, // allow-italian: fixture data, shown as written
     { label: 'Testo unico', value: 'CNEL, 10 luglio 2024' }, // allow-italian: fixture data, shown as written
-    { label: 'ORBIT', value: 'iscritta ad Assoambiente dal 1992; il CCNL applicato non è dichiarato' }, // allow-italian: fixture data, shown as written
+    { label: 'VERDEA', value: 'iscritta ad Assoambiente dal 1992; il CCNL applicato non è dichiarato' }, // allow-italian: fixture data, shown as written
   ],
   parts: [
     {
@@ -516,7 +513,7 @@ const LABOUR_AGREEMENT: KnowledgeDoc = {
       quote: 'in caso di avvicendamento nella gestione dell’appalto/affidamento di servizi', // allow-italian: fixture data, shown as written
       summary: "Quando un appalto passa da un'impresa all'altra e tutte e due applicano il CCNL, il passaggio del personale segue la procedura dell'articolo.", // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'contract', id: 'c-accordo-castellabate', at: 'art-1', why: 'Passaggio dei lavoratori della Castellabate Servizi' }, // allow-italian: fixture data, shown as written
+        { kind: 'contract', id: 'c-accordo-castelmodello', at: 'art-1', why: 'Passaggio dei lavoratori della Castelmodello Servizi' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'CT-T04', why: 'Verbale di passaggio degli 11 lavoratori' }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'cambio appalto avvicendamento subentro passaggio personale clausola sociale', // allow-italian: fixture data, shown as written
@@ -527,7 +524,7 @@ const LABOUR_AGREEMENT: KnowledgeDoc = {
       summary: "Chi vince assume senza prova i dipendenti a tempo indeterminato addetti all'appalto, in forza nei 240 giorni prima della nuova gestione: in gara va contato il personale da assorbire.", // allow-italian: fixture data, shown as written
       checks: [{ label: 'personale da assorbire nella scheda di gara', flow: 'orbit-gara', step: 's2' }], // allow-italian: fixture data, shown as written
       citedBy: [
-        { kind: 'contract', id: 'c-castellabate', at: 'art-12', why: 'Personale e clausola sociale del contratto di Castellabate' }, // allow-italian: fixture data, shown as written
+        { kind: 'contract', id: 'c-castelmodello', at: 'art-12', why: 'Personale e clausola sociale del contratto di Castelmodello' }, // allow-italian: fixture data, shown as written
         { kind: 'card', id: 'GA-033', why: 'Unione di comuni: 23 addetti da assorbire' }, // allow-italian: fixture data, shown as written
         { kind: 'flow', id: 'orbit-gara', at: 's2', why: "L'agente scrive nella scheda personale e CCNL" }, // allow-italian: fixture data, shown as written
       ],
@@ -540,9 +537,9 @@ const LABOUR_AGREEMENT: KnowledgeDoc = {
       checks: [{ label: 'mesi fatti e proroghe usate per ogni contratto', flow: 'orbit-scadenze', step: 's3' }], // allow-italian: fixture data, shown as written
       citedBy: [
         { kind: 'card', id: 'PE-117', why: 'Matricola 0590: 22 mesi fatti su 24' }, // allow-italian: fixture data, shown as written
-        { kind: 'card', id: 'PE-118', why: '3 contratti estivi di Castellabate in scadenza il 30/11' }, // allow-italian: fixture data, shown as written
-        { kind: 'card', id: 'PE-112', why: 'Proroga di 2 contratti a Pontecagnano Faiano' }, // allow-italian: fixture data, shown as written
-        { kind: 'contract', id: 'c-td-castellabate', at: 'art-2', why: 'Durata dei contratti a termine estivi' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'PE-118', why: '3 contratti estivi di Castelmodello in scadenza il 30/11' }, // allow-italian: fixture data, shown as written
+        { kind: 'card', id: 'PE-112', why: 'Proroga di 2 contratti a Pontenuovo Marina' }, // allow-italian: fixture data, shown as written
+        { kind: 'contract', id: 'c-td-castelmodello', at: 'art-2', why: 'Durata dei contratti a termine estivi' }, // allow-italian: fixture data, shown as written
         { kind: 'flow', id: 'orbit-scadenze', at: 's3', why: "L'agente conta mesi fatti e proroghe" }, // allow-italian: fixture data, shown as written
       ],
       keywords: 'tempo determinato contratto a termine 12 mesi 24 mesi proroga durata', // allow-italian: fixture data, shown as written
@@ -551,7 +548,7 @@ const LABOUR_AGREEMENT: KnowledgeDoc = {
       id: 'art-11-c3', short: 'Art. 11 c. 3', heading: 'Art. 11, comma 3 · Le esigenze che lo consentono', // allow-italian: fixture data, shown as written
       quote: 'esecuzione di un’opera o di un servizio definiti e limitati nel tempo', // allow-italian: fixture data, shown as written
       summary: 'Il termine fino a 24 mesi è ammesso anche per le esigenze specifiche elencate dal contratto, tra cui un servizio definito e limitato nel tempo, come un servizio estivo.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'contract', id: 'c-td-castellabate', at: 'art-1', why: 'Servizio estivo di Castellabate' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'contract', id: 'c-td-castelmodello', at: 'art-1', why: 'Servizio estivo di Castelmodello' }], // allow-italian: fixture data, shown as written
       keywords: 'esigenze specifiche servizio limitato nel tempo estivo stagionale', // allow-italian: fixture data, shown as written
     },
     {
@@ -568,38 +565,38 @@ const LABOUR_AGREEMENT: KnowledgeDoc = {
   keywords: 'contratto collettivo lavoro igiene ambientale fise assoambiente utilitalia', // allow-italian: fixture data, shown as written
 };
 
-/* ---------- ORBIT's own documents ---------- */
+/* ---------- VERDEA's own documents ---------- */
 
 const QUALITY_CHARTER: KnowledgeDoc = {
-  id: 'carta-qualita-agropoli', collection: 'azienda', label: 'Carta della qualità, Agropoli', // allow-italian: fixture data, shown as written
-  title: 'Carta della qualità dei servizi di igiene urbana, Comune di Agropoli', // allow-italian: fixture data, shown as written
-  subtitle: 'Novembre 2024, sul portale ARERA di ORBIT', // allow-italian: fixture data, shown as written
-  issuer: 'ORBIT e Comune di Agropoli', // allow-italian: fixture data, shown as written
-  url: 'https://alfaimpianti-arera.com/wp-content/uploads/2024/12/Carta-della-qualita-dei-servizi-Agropoli-agg.-11.24-1.pdf', host: 'alfaimpianti-arera.com',
+  id: 'carta-qualita-marinella', collection: 'azienda', label: 'Carta della qualità, Marinella', // allow-italian: fixture data, shown as written
+  title: 'Carta della qualità dei servizi di igiene urbana, Comune di Marinella', // allow-italian: fixture data, shown as written
+  subtitle: 'Novembre 2024, sul portale ARERA di VERDEA', // allow-italian: fixture data, shown as written
+  issuer: 'VERDEA e Comune di Marinella', // allow-italian: fixture data, shown as written
+  url: 'https://verdea-utenze.example/carta-qualita.pdf', host: 'verdea-utenze.example',
   note: 'Aggiornamento di novembre 2024; schema regolatorio I', // allow-italian: fixture data, shown as written
   status: { text: 'In vigore', tone: 'green' }, // allow-italian: fixture data, shown as written
   facts: [
-    { label: 'Comune', value: 'Agropoli' }, // allow-italian: fixture data, shown as written
+    { label: 'Comune', value: 'Marinella' }, // allow-italian: fixture data, shown as written
     { label: 'Aggiornata', value: 'novembre 2024' }, // allow-italian: fixture data, shown as written
     { label: 'Schema', value: 'I della matrice ARERA' }, // allow-italian: fixture data, shown as written
   ],
   parts: [
     {
       id: '3-3', short: '§ 3.3', heading: '§ 3.3 · Scelta dello schema di servizio', // allow-italian: fixture data, shown as written
-      quote: 'L’Ente Territorialmente Competente ha individuato il posizionamento della gestione dei rifiuti urbani all’interno dello SCHEMA I', // allow-italian: fixture data, shown as written
-      summary: 'Agropoli sta nello schema I: valgono gli obblighi di servizio dello schema I del TQRIF.', // allow-italian: fixture data, shown as written
-      keywords: 'schema regolatorio matrice agropoli', // allow-italian: fixture data, shown as written
+      quote: 'Per questo Comune la gestione dei rifiuti urbani è collocata nello SCHEMA I', // allow-italian: fixture data, shown as written
+      summary: 'Marinella sta nello schema I: valgono gli obblighi di servizio dello schema I del TQRIF.', // allow-italian: fixture data, shown as written
+      keywords: 'schema regolatorio matrice marinella', // allow-italian: fixture data, shown as written
     },
     {
       id: '3-5-1', short: '§ 3.5.1', heading: '§ 3.5.1 · Raccolta dei rifiuti urbani: ingombranti a domicilio', // allow-italian: fixture data, shown as written
-      quote: 'Servizio gratuito, per le utenze domestiche, per i ritiri al piano stradale di rifiuti ingombranti.', // allow-italian: fixture data, shown as written
-      summary: 'Ad Agropoli il ritiro degli ingombranti è gratuito per le utenze domestiche, su appuntamento, prenotando al numero verde.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'card', id: 'SG-4132', why: 'Prenotazione 7731 di Via Piave, Agropoli' }], // allow-italian: fixture data, shown as written
-      keywords: 'ingombranti gratuito domestiche appuntamento numero verde agropoli', // allow-italian: fixture data, shown as written
+      quote: 'Il ritiro a bordo strada degli ingombranti è gratuito per le famiglie.', // allow-italian: fixture data, shown as written
+      summary: 'Ad Marinella il ritiro degli ingombranti è gratuito per le utenze domestiche, su appuntamento, prenotando al numero verde.', // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'card', id: 'SG-4132', why: 'Prenotazione 7731 di Via Piave, Marinella' }], // allow-italian: fixture data, shown as written
+      keywords: 'ingombranti gratuito domestiche appuntamento numero verde marinella', // allow-italian: fixture data, shown as written
     },
     {
       id: '3-7-2', short: '§ 3.7.2', heading: '§ 3.7.2 · Ritiro su chiamata', // allow-italian: fixture data, shown as written
-      quote: 'La ORBIT S.r.l. garantisce all’utente il ritiro dei rifiuti ingombranti a domicilio senza oneri aggiuntivi.', // allow-italian: fixture data, shown as written
+      quote: 'Verdea assicura il ritiro a domicilio degli ingombranti senza costi aggiuntivi.', // allow-italian: fixture data, shown as written
       summary: 'È l\'impegno che la Carta prende in base al TQRIF: ritiro a domicilio senza costi, nei tempi del ritiro su chiamata.', // allow-italian: fixture data, shown as written
       rests: ['arera-tqrif/art-29-2', 'arera-tqrif/art-31-1'],
       citedBy: [{ kind: 'card', id: 'SG-4132', why: 'Ritiro proposto per martedì 10/11, senza costi per l\'utente' }], // allow-italian: fixture data, shown as written
@@ -607,56 +604,56 @@ const QUALITY_CHARTER: KnowledgeDoc = {
     },
     {
       id: '3-7-3', short: '§ 3.7.3', heading: '§ 3.7.3 · Disservizi e riparazione delle attrezzature', // allow-italian: fixture data, shown as written
-      quote: 'Le segnalazioni per disservizi potranno essere presentate dall’utente alla ORBIT S.r.l., a mezzo posta, via e-mail o tramite Numero Verde.', // allow-italian: fixture data, shown as written
+      quote: 'L’utente può segnalare un disservizio a Verdea per posta, email o numero verde.', // allow-italian: fixture data, shown as written
       summary: 'I canali che la Carta promette sono posta, email e numero verde: una segnalazione arrivata da uno di questi entra nel flusso.', // allow-italian: fixture data, shown as written
       citedBy: [{ kind: 'flow', id: 'orbit-segnalazioni', at: 's1', why: 'Le segnalazioni arrivano dai canali della Carta' }], // allow-italian: fixture data, shown as written
       keywords: 'disservizi riparazione attrezzature canali numero verde', // allow-italian: fixture data, shown as written
     },
   ],
   versions: [
-    { id: 'v-1124', label: 'Aggiornamento di novembre 2024', detail: 'Pubblicata sul portale ARERA di ORBIT, scheda di Agropoli.', status: { text: 'In vigore', tone: 'green' }, current: true }, // allow-italian: fixture data, shown as written
+    { id: 'v-1124', label: 'Aggiornamento di novembre 2024', detail: 'Pubblicata sul portale ARERA di VERDEA, scheda di Marinella.', status: { text: 'In vigore', tone: 'green' }, current: true }, // allow-italian: fixture data, shown as written
   ],
-  keywords: 'carta qualità agropoli servizi igiene urbana', // allow-italian: fixture data, shown as written
+  keywords: 'carta qualità marinella servizi igiene urbana', // allow-italian: fixture data, shown as written
 };
 
-const DECLARATION_URL = 'https://alfaimpianti.it/wp-content/uploads/2026/07/DA-ORBIT-convalidato-RINA_29.06.2026.pdf';
+const DECLARATION_URL = 'https://verdea.example/dichiarazione-ambientale.pdf';
 
 const CERTIFICATIONS: KnowledgeDoc = {
   id: 'certificazioni', collection: 'azienda', label: 'Certificazioni e registrazioni', // allow-italian: fixture data, shown as written
   title: 'Certificazioni, registrazione EMAS e rating di legalità', // allow-italian: fixture data, shown as written
-  subtitle: 'Dalla pagina Certificazioni di alfaimpianti.it', // allow-italian: fixture data, shown as written
-  issuer: 'ORBIT', url: 'https://alfaimpianti.it/certificazioni/', host: 'alfaimpianti.it', // allow-italian: fixture data, shown as written
-  note: 'ISO 37001 scade il 21/12/2026, SA 8000 il 01/03/2028', // allow-italian: fixture data, shown as written
+  subtitle: 'Dalla pagina Certificazioni di verdea.example', // allow-italian: fixture data, shown as written
+  issuer: 'VERDEA', url: 'https://verdea.example/certificazioni/', host: 'verdea.example', // allow-italian: fixture data, shown as written
+  note: 'ISO 37001 scade il 15/12/2026, SA 8000 il 15/04/2028', // allow-italian: fixture data, shown as written
   status: { text: 'Valide', tone: 'green' }, // allow-italian: fixture data, shown as written
   facts: [
     { label: 'Sistemi ISO', value: '9001, 14001, 45001, 37001' }, // allow-italian: fixture data, shown as written
-    { label: 'EMAS', value: 'IT-001690' }, // allow-italian: fixture data, shown as written
-    { label: 'Rating di legalità', value: 'RT 7468, tre stelle' }, // allow-italian: fixture data, shown as written
+    { label: 'EMAS', value: 'IT-000000' }, // allow-italian: fixture data, shown as written
+    { label: 'Rating di legalità', value: 'RT 0000, due stelle' }, // allow-italian: fixture data, shown as written
   ],
   parts: [
     {
       id: 'iso', short: 'ISO', heading: 'ISO 9001, 14001, 45001 e 37001', // allow-italian: fixture data, shown as written
-      quote: 'Certificazione che attesta la qualità dell’organizzazione e dei processi aziendali.', // allow-italian: fixture data, shown as written
-      summary: 'Qualità (9001), ambiente (14001), salute e sicurezza (45001), anticorruzione (37001). Il certificato 37001 pubblicato scade il 21/12/2026: da tenere presente per le gare del 2027.', // allow-italian: fixture data, shown as written
+      quote: 'Il sistema di gestione per la qualità dell’azienda è certificato.', // allow-italian: fixture data, shown as written
+      summary: 'Qualità (9001), ambiente (14001), salute e sicurezza (45001), anticorruzione (37001). Il certificato 37001 pubblicato scade il 15/12/2026: da tenere presente per le gare del 2027.', // allow-italian: fixture data, shown as written
       checks: [{ label: 'certificazioni valide alla scadenza delle offerte', flow: 'orbit-gara', step: 's4' }], // allow-italian: fixture data, shown as written
       citedBy: [{ kind: 'flow', id: 'orbit-gara', at: 's4', why: 'Il Legale controlla i requisiti della gara' }], // allow-italian: fixture data, shown as written
       keywords: 'iso 9001 14001 45001 37001 qualità ambiente sicurezza anticorruzione certificato', // allow-italian: fixture data, shown as written
     },
     {
       id: 'sa8000', short: 'SA 8000', heading: 'SA 8000 e UNI/PdR 125', // allow-italian: fixture data, shown as written
-      quote: 'Certificazione che attesta il nostro comportamento eticamente corretto nei confronti dei lavoratori.', // allow-italian: fixture data, shown as written
-      summary: 'Responsabilità sociale (SA 8000, scade il 01/03/2028) e parità di genere (UNI/PdR 125).', // allow-italian: fixture data, shown as written
+      quote: 'Il sistema di responsabilità sociale verso chi lavora è certificato.', // allow-italian: fixture data, shown as written
+      summary: 'Responsabilità sociale (SA 8000, scade il 15/04/2028) e parità di genere (UNI/PdR 125).', // allow-italian: fixture data, shown as written
       keywords: 'sa8000 responsabilità sociale parità di genere pdr 125', // allow-italian: fixture data, shown as written
     },
     {
-      id: 'emas', short: 'EMAS', heading: 'Registrazione EMAS IT-001690', // allow-italian: fixture data, shown as written
-      quote: 'Certificato di Registrazione Emas N. IT – 001690', // allow-italian: fixture data, shown as written; allow-emdash: copied as printed on alfaimpianti.it
-      summary: 'La Dichiarazione Ambientale 2025 è convalidata da RINA il 29/06/2026.', // allow-italian: fixture data, shown as written
+      id: 'emas', short: 'EMAS', heading: 'Registrazione EMAS IT-000000', // allow-italian: fixture data, shown as written
+      quote: 'Registrazione EMAS n. IT – 000000', // allow-italian: fixture data, shown as written; allow-emdash: copied as printed on verdea.example
+      summary: 'La Dichiarazione Ambientale 2025 è convalidata da un ente di esempio il 15/05/2026.', // allow-italian: fixture data, shown as written
       keywords: 'emas dichiarazione ambientale rina', // allow-italian: fixture data, shown as written
     },
     {
       id: 'rating', short: 'Rating', heading: 'Rating di legalità AGCM', // allow-italian: fixture data, shown as written
-      quote: 'Rating di legalità – RT 7468 ★★★', // allow-italian: fixture data, shown as written; allow-emdash: copied as printed on alfaimpianti.it
+      quote: 'Rating di legalità: RT 0000 ★★', // allow-italian: fixture data, shown as written; allow-emdash: copied as printed on verdea.example
       summary: "Tre stelle; l'AGCM ne ha deliberato il rinnovo il 28/07/2026, per tre anni.", // allow-italian: fixture data, shown as written
       keywords: 'rating legalità agcm stelle', // allow-italian: fixture data, shown as written
     },
@@ -668,22 +665,22 @@ const CERTIFICATIONS: KnowledgeDoc = {
 };
 
 const REGISTER: KnowledgeDoc = {
-  id: 'albo-gestori', collection: 'azienda', label: 'Albo Gestori NA00165', // allow-italian: fixture data, shown as written
-  title: "Iscrizione all'Albo Nazionale Gestori Ambientali, sezione Campania", // allow-italian: fixture data, shown as written
-  subtitle: 'N. NA00165, dalla Dichiarazione Ambientale convalidata da RINA', // allow-italian: fixture data, shown as written
-  issuer: 'Albo Nazionale Gestori Ambientali', url: DECLARATION_URL, host: 'alfaimpianti.it', // allow-italian: fixture data, shown as written
+  id: 'albo-gestori', collection: 'azienda', label: 'Albo Gestori XX00000', // allow-italian: fixture data, shown as written
+  title: "Iscrizione all'Albo Nazionale Gestori Ambientali, sezione Valdesempio", // allow-italian: fixture data, shown as written
+  subtitle: 'N. XX00000, dalla Dichiarazione Ambientale convalidata da un ente di esempio', // allow-italian: fixture data, shown as written
+  issuer: 'Albo Nazionale Gestori Ambientali', url: DECLARATION_URL, host: 'verdea.example', // allow-italian: fixture data, shown as written
   note: 'Dichiarazione Ambientale, revisione del 18/06/2026', // allow-italian: fixture data, shown as written
   status: { text: 'Iscritta', tone: 'green' }, // allow-italian: fixture data, shown as written
   facts: [
-    { label: 'Numero', value: 'NA00165' }, // allow-italian: fixture data, shown as written
-    { label: 'Sezione', value: 'Campania' }, // allow-italian: fixture data, shown as written
-    { label: 'Categorie', value: '1 A, 2bis, 4 B, 5 D, 8 C' }, // allow-italian: fixture data, shown as written
+    { label: 'Numero', value: 'XX00000' }, // allow-italian: fixture data, shown as written
+    { label: 'Sezione', value: 'Valdesempio' }, // allow-italian: fixture data, shown as written
+    { label: 'Categorie', value: '1 C, 2bis, 4 D, 5 E, 8 E' }, // allow-italian: fixture data, shown as written
   ],
   parts: [
     {
       id: 'iscrizione', short: 'Iscrizione', heading: 'Iscrizione', // allow-italian: fixture data, shown as written
-      quote: 'S.A.R.I.M. srl è autorizzata dall’Albo Nazionale Gestori Ambientali sez. Campania ai sensi del Dlgs 152/06 n° iscrizione NA00165', // allow-italian: fixture data, shown as written
-      summary: 'Il numero va su ogni formulario dove ORBIT è trasportatore e in ogni offerta di gara.', // allow-italian: fixture data, shown as written
+      quote: 'Verdea è iscritta all’Albo Gestori Ambientali, sezione Valdesempio, n° XX00000', // allow-italian: fixture data, shown as written
+      summary: 'Il numero va su ogni formulario dove VERDEA è trasportatore e in ogni offerta di gara.', // allow-italian: fixture data, shown as written
       checks: [{ label: 'numero di iscrizione sul formulario', flow: 'orbit-fir', step: 's1' }], // allow-italian: fixture data, shown as written
       citedBy: [{ kind: 'flow', id: 'orbit-fir', at: 's5', why: 'Il customer service controlla i dati del trasportatore' }], // allow-italian: fixture data, shown as written
       keywords: 'albo gestori ambientali iscrizione trasportatore numero', // allow-italian: fixture data, shown as written
@@ -700,28 +697,28 @@ const REGISTER: KnowledgeDoc = {
     },
   ],
   versions: [
-    { id: 'v-da', label: 'Dichiarazione Ambientale 2025, convalidata il 29/06/2026', detail: 'Il documento pubblico che riporta iscrizione e categorie.', status: { text: 'Valida', tone: 'green' }, current: true }, // allow-italian: fixture data, shown as written
+    { id: 'v-da', label: 'Dichiarazione Ambientale 2025, convalidata il 15/05/2026', detail: 'Il documento pubblico che riporta iscrizione e categorie.', status: { text: 'Valida', tone: 'green' }, current: true }, // allow-italian: fixture data, shown as written
   ],
   keywords: 'albo gestori na00165 iscrizione categorie', // allow-italian: fixture data, shown as written
 };
 
 const PORTAL: KnowledgeDoc = {
   id: 'portale-arera', collection: 'azienda', label: 'Portale trasparenza ARERA', // allow-italian: fixture data, shown as written
-  title: 'Portale della trasparenza ARERA di ORBIT', // allow-italian: fixture data, shown as written
+  title: 'Portale della trasparenza ARERA di VERDEA', // allow-italian: fixture data, shown as written
   subtitle: 'Una scheda per comune, come chiede il TITR', // allow-italian: fixture data, shown as written
-  issuer: 'ORBIT', url: 'https://alfaimpianti-arera.com/home/comuni/agropoli/', host: 'alfaimpianti-arera.com', // allow-italian: fixture data, shown as written
-  note: 'Scheda di Agropoli letta il 6/11/2026', // allow-italian: fixture data, shown as written
+  issuer: 'VERDEA', url: 'https://verdea-utenze.example/home/comuni/marinella/', host: 'verdea-utenze.example', // allow-italian: fixture data, shown as written
+  note: 'Scheda di Marinella letta il 6/11/2026', // allow-italian: fixture data, shown as written
   status: { text: 'Online', tone: 'green' }, // allow-italian: fixture data, shown as written
   facts: [
-    { label: 'Numero verde', value: '800.983850' }, // allow-italian: fixture data, shown as written
+    { label: 'Numero verde', value: '800.000000' }, // allow-italian: fixture data, shown as written
     { label: 'Pronto intervento', value: 'lun-ven 9-13 e 14-17:30, sabato 9-13 (voce 3.1T)' }, // allow-italian: fixture data, shown as written
     { label: 'Comuni sul portale', value: '19, una scheda ciascuno' }, // allow-italian: fixture data, shown as written
   ],
   parts: [
     {
       id: 'recapiti', short: 'Recapiti', heading: 'Recapiti e numero verde', // allow-italian: fixture data, shown as written
-      quote: 'Tel. 800.983850', // allow-italian: fixture data, shown as written
-      summary: "Nella scheda di Agropoli, alla voce 3.1T (pronto intervento), il numero 800.983850 risponde dal lunedì al venerdì dalle 9 alle 13 e dalle 14 alle 17:30, il sabato dalle 9 alle 13. L'intestazione del portale lo indica attivo dalle 8 alle 19.", // allow-italian: fixture data, shown as written
+      quote: 'Tel. 800.000000', // allow-italian: fixture data, shown as written
+      summary: "Nella scheda di Marinella, alla voce 3.1T (pronto intervento), il numero 800.000000 risponde dal lunedì al venerdì dalle 9 alle 13 e dalle 14 alle 17:30, il sabato dalle 9 alle 13. L'intestazione del portale lo indica attivo dalle 8 alle 19.", // allow-italian: fixture data, shown as written
       keywords: 'numero verde orari recapiti telefono', // allow-italian: fixture data, shown as written
     },
     {
@@ -732,7 +729,7 @@ const PORTAL: KnowledgeDoc = {
     },
   ],
   versions: [
-    { id: 'v-online', label: 'Scheda di Agropoli, letta il 6/11/2026', detail: 'Il portale lo tiene aggiornato ORBIT.', status: { text: 'Online', tone: 'green' }, current: true }, // allow-italian: fixture data, shown as written
+    { id: 'v-online', label: 'Scheda di Marinella, letta il 6/11/2026', detail: 'Il portale lo tiene aggiornato VERDEA.', status: { text: 'Online', tone: 'green' }, current: true }, // allow-italian: fixture data, shown as written
   ],
   keywords: 'portale arera trasparenza schede comuni', // allow-italian: fixture data, shown as written
 };
@@ -740,79 +737,79 @@ const PORTAL: KnowledgeDoc = {
 /* ---------- internal procedures (examples) ---------- */
 
 const PROC_REPORTS: KnowledgeDoc = {
-  id: 'proc-segnalazioni', collection: 'procedure', label: 'Verifica di una segnalazione AMA', // allow-italian: fixture data, shown as written
-  title: 'Come si verifica una segnalazione AMA', // allow-italian: fixture data, shown as written
-  subtitle: 'Segnalazioni di AMA sui servizi di Roma: utenze non domestiche, foglie, Smart Leaf', // allow-italian: fixture data, shown as written
-  issuer: 'ORBIT, Customer service e Call center', // allow-italian: fixture data, shown as written
+  id: 'proc-segnalazioni', collection: 'procedure', label: 'Verifica di una segnalazione Città Pulita', // allow-italian: fixture data, shown as written
+  title: 'Come si verifica una segnalazione Città Pulita', // allow-italian: fixture data, shown as written
+  subtitle: 'Segnalazioni di Città Pulita sui servizi di Metropoli: utenze non domestiche, foglie, Foglie Pulite', // allow-italian: fixture data, shown as written
+  issuer: 'VERDEA, Customer service e Call center', // allow-italian: fixture data, shown as written
   note: "Scritta dall'agente segnalazioni il 04/11 da 31 segnalazioni chiuse a ottobre", // allow-italian: fixture data, shown as written
   status: { text: "scritta dall'agente, da approvare", tone: 'amber' }, // allow-italian: fixture data, shown as written
   facts: [],
   procedure: {
     writtenBy: 'ag-segnalazioni', writtenAt: '2026-11-04', state: 'draft', approver: 'orbit-dg', area: 'customer',
-    flows: ['orbit-segnalazioni'], programs: ['Posta e PEC', 'SAP', 'WinWaste'], // allow-italian: fixture data, shown as written
+    flows: ['orbit-segnalazioni'], programs: ['Posta e PEC', 'OrdiniPro', 'RifiutiPro'], // allow-italian: fixture data, shown as written
     time: 'circa 12 minuti a segnalazione', // allow-italian: fixture data, shown as written
-    basedOn: '31 segnalazioni AMA chiuse a ottobre', // allow-italian: fixture data, shown as written
-    mistakes: "Chiudere la segnalazione senza l'ora del passaggio; rispondere ad AMA prima che il call center abbia confermato; trattare come nuova una segnalazione già aperta per lo stesso indirizzo.", // allow-italian: fixture data, shown as written
+    basedOn: '31 segnalazioni Città Pulita chiuse a ottobre', // allow-italian: fixture data, shown as written
+    mistakes: "Chiudere la segnalazione senza l'ora del passaggio; rispondere ad Città Pulita prima che il call center abbia confermato; trattare come nuova una segnalazione già aperta per lo stesso indirizzo.", // allow-italian: fixture data, shown as written
   },
   parts: [
     {
       id: 's1', short: 'Passo 1', heading: 'Passo 1 · Leggere la segnalazione', // allow-italian: fixture data, shown as written
-      summary: "Dalla mail AMA l'agente legge numero, municipio, indirizzo, codice dell'utenza, frazione e giro previsto. Se manca un dato non lo inventa: lo segna da chiedere.", // allow-italian: fixture data, shown as written
-      rests: ['arera-tqrif/art-32-1', 'contract:c-smart-leaf/art-6'],
-      citedBy: [{ kind: 'flow', id: 'orbit-segnalazioni', at: 's1', why: 'Il passo del flusso che lo applica' }, { kind: 'card', id: 'SG-4131', why: 'Segnalazione AMA 18452, appena letta' }], // allow-italian: fixture data, shown as written
+      summary: "Dalla mail Città Pulita l'agente legge numero, municipio, indirizzo, codice dell'utenza, frazione e giro previsto. Se manca un dato non lo inventa: lo segna da chiedere.", // allow-italian: fixture data, shown as written
+      rests: ['arera-tqrif/art-32-1', 'contract:c-foglie/art-6'],
+      citedBy: [{ kind: 'flow', id: 'orbit-segnalazioni', at: 's1', why: 'Il passo del flusso che lo applica' }, { kind: 'card', id: 'SG-4131', why: 'Segnalazione Città Pulita 18452, appena letta' }], // allow-italian: fixture data, shown as written
       keywords: 'leggere mail ama municipio utenza frazione', // allow-italian: fixture data, shown as written
     },
     {
       id: 's2', short: 'Passo 2', heading: 'Passo 2 · Cercare i doppioni', // allow-italian: fixture data, shown as written
       summary: 'Stesso indirizzo entro 50 metri negli ultimi 7 giorni: la nuova segnalazione si unisce a quella aperta, non apre un secondo intervento.', // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'orbit-segnalazioni', at: 's2', why: 'La regola dei doppioni' }, { kind: 'card', id: 'SG-4130', why: 'Doppione di Via Matteotti, Sarno' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'orbit-segnalazioni', at: 's2', why: 'La regola dei doppioni' }, { kind: 'card', id: 'SG-4130', why: 'Doppione di Via Matteotti, Rioprova' }], // allow-italian: fixture data, shown as written
       keywords: 'doppione stesso indirizzo 50 metri 7 giorni', // allow-italian: fixture data, shown as written
     },
     {
-      id: 's3', short: 'Passo 3', heading: 'Passo 3 · Controllare il giro in WinWaste', // allow-italian: fixture data, shown as written
+      id: 's3', short: 'Passo 3', heading: 'Passo 3 · Controllare il giro in RifiutiPro', // allow-italian: fixture data, shown as written
       summary: "Il passaggio era in programma? È stato fatto, a che ora, con quale mezzo? Se il giro risulta fatto, la segnalazione va al call center con le prove prima di rispondere.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'card', id: 'SG-4128', why: 'Foglie non raccolte in Viale dei Colli Portuensi: il passaggio va controllato' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'card', id: 'SG-4128', why: 'Foglie non raccolte in Viale dei Modelli: il passaggio va controllato' }], // allow-italian: fixture data, shown as written
       keywords: 'winwaste giro programmato passaggio mezzo ora', // allow-italian: fixture data, shown as written
     },
     {
       id: 's4', short: 'Passo 4', heading: 'Passo 4 · Proporre il recupero', // allow-italian: fixture data, shown as written
-      summary: "Nel porta a porta il recupero va fatto entro 24 ore; per AMA la segnalazione si chiude entro 24 ore. L'agente propone il primo giro utile del cantiere di zona, con turno e mezzo.", // allow-italian: fixture data, shown as written
-      rests: ['arera-tqrif/art-37-2', 'contract:c-smart-leaf/art-6', 'contract:c-smart-leaf/art-7'],
-      citedBy: [{ kind: 'flow', id: 'orbit-segnalazioni', at: 's3', why: 'Proposta di turno e mezzo' }, { kind: 'card', id: 'SG-4131', why: 'Organico non ritirato in Via Prenestina 312' }], // allow-italian: fixture data, shown as written
+      summary: "Nel porta a porta il recupero va fatto entro 24 ore; per Città Pulita la segnalazione si chiude entro 24 ore. L'agente propone il primo giro utile del cantiere di zona, con turno e mezzo.", // allow-italian: fixture data, shown as written
+      rests: ['arera-tqrif/art-37-2', 'contract:c-foglie/art-6', 'contract:c-foglie/art-7'],
+      citedBy: [{ kind: 'flow', id: 'orbit-segnalazioni', at: 's3', why: 'Proposta di turno e mezzo' }, { kind: 'card', id: 'SG-4131', why: 'Organico non ritirato in Via delle Prove 10' }], // allow-italian: fixture data, shown as written
       keywords: 'recupero 24 ore turno mezzo cantiere proposta', // allow-italian: fixture data, shown as written
     },
     {
       id: 's5', short: 'Passo 5', heading: 'Passo 5 · Conferma del call center', // allow-italian: fixture data, shown as written
-      summary: "L'operatrice controlla quello che l'agente ha letto e proposto e lo conferma; un intervento fuori giro lo approva il responsabile tecnico. L'agente non risponde ad AMA da solo.", // allow-italian: fixture data, shown as written
+      summary: "L'operatrice controlla quello che l'agente ha letto e proposto e lo conferma; un intervento fuori giro lo approva il responsabile tecnico. L'agente non risponde ad Città Pulita da solo.", // allow-italian: fixture data, shown as written
       rests: ['arera-tqrif/art-33-1'],
       citedBy: [{ kind: 'flow', id: 'orbit-segnalazioni', at: 's5', why: 'Verifica del call center' }, { kind: 'flow', id: 'orbit-segnalazioni', at: 's6', why: 'Approvazione degli interventi fuori giro' }], // allow-italian: fixture data, shown as written
       keywords: 'conferma call center verifica approva fuori giro', // allow-italian: fixture data, shown as written
     },
     {
-      id: 's6', short: 'Passo 6', heading: 'Passo 6 · Rispondere ad AMA e chiudere', // allow-italian: fixture data, shown as written
-      summary: "Risposta ad AMA con l'ora del passaggio, ordine di servizio in SAP, giro aggiornato in WinWaste. La segnalazione resta aperta finché il passaggio non risulta fatto.", // allow-italian: fixture data, shown as written
+      id: 's6', short: 'Passo 6', heading: 'Passo 6 · Rispondere ad Città Pulita e chiudere', // allow-italian: fixture data, shown as written
+      summary: "Risposta ad Città Pulita con l'ora del passaggio, ordine di servizio in OrdiniPro, giro aggiornato in RifiutiPro. La segnalazione resta aperta finché il passaggio non risulta fatto.", // allow-italian: fixture data, shown as written
       rests: ['portale-arera/schede'], // allow-italian: a reference id, not shown
-      citedBy: [{ kind: 'flow', id: 'orbit-segnalazioni', at: 's7', why: 'Chiusura in SAP e avviso a chi ha segnalato' }, { kind: 'card', id: 'SG-4118', why: 'Vetro di Montecorvino Rovella, chiusa' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'orbit-segnalazioni', at: 's7', why: 'Chiusura in OrdiniPro e avviso a chi ha segnalato' }, { kind: 'card', id: 'SG-4118', why: 'Vetro di Montemodello Alto, chiusa' }], // allow-italian: fixture data, shown as written
       keywords: 'risposta ama chiusura sap ordine di servizio', // allow-italian: fixture data, shown as written
     },
   ],
   versions: [
     { id: 'v1', label: 'Versione 1', detail: "Scritta dall'agente segnalazioni il 04/11 alle 18:20.", status: { text: 'Da approvare', tone: 'amber' }, current: true }, // allow-italian: fixture data, shown as written
   ],
-  keywords: 'procedura segnalazione ama verifica roma utenze non domestiche', // allow-italian: fixture data, shown as written
+  keywords: 'procedura segnalazione città pulita verifica roma utenze non domestiche', // allow-italian: fixture data, shown as written
 };
 
 const PROC_FORMS: KnowledgeDoc = {
   id: 'proc-fir', collection: 'procedure', label: 'FIR e RENTRI passo per passo', // allow-italian: fixture data, shown as written
   title: 'FIR e RENTRI passo per passo', // allow-italian: fixture data, shown as written
   subtitle: 'Dal formulario del ritiro alla registrazione trasmessa', // allow-italian: fixture data, shown as written
-  issuer: 'ORBIT, Customer service e Tecnica', // allow-italian: fixture data, shown as written
+  issuer: 'VERDEA, Customer service e Tecnica', // allow-italian: fixture data, shown as written
   note: 'Approvata dalla Direzione il 22/10', // allow-italian: fixture data, shown as written
   status: { text: 'Approvata', tone: 'green' }, // allow-italian: fixture data, shown as written
   facts: [],
   procedure: {
     writtenBy: 'ag-fir', writtenAt: '2026-10-15', state: 'approved', approver: 'orbit-dg', approvedAt: '2026-10-22', area: 'customer',
-    flows: ['orbit-fir'], programs: ['Enviro', 'RENTRI'], // allow-italian: fixture data, shown as written
+    flows: ['orbit-fir'], programs: ['AmbientePro', 'RENTRI'], // allow-italian: fixture data, shown as written
     time: 'circa 6 minuti a formulario', // allow-italian: fixture data, shown as written
     basedOn: '120 formulari chiusi a settembre', // allow-italian: fixture data, shown as written
     mistakes: 'Registrare il peso stimato al posto di quello verificato a destino; trasmettere senza la copia firmata dal destinatario; dimenticare il numero di iscrizione all\'Albo.', // allow-italian: fixture data, shown as written
@@ -820,9 +817,9 @@ const PROC_FORMS: KnowledgeDoc = {
   parts: [
     {
       id: 's1', short: 'Passo 1', heading: 'Passo 1 · Il formulario del ritiro', // allow-italian: fixture data, shown as written
-      summary: "Ogni trasporto ha il suo FIR. Se lo compila ORBIT come trasportatore, lo fa su richiesta del produttore; il formulario riporta l'iscrizione NA00165.", // allow-italian: fixture data, shown as written
+      summary: "Ogni trasporto ha il suo FIR. Se lo compila VERDEA come trasportatore, lo fa su richiesta del produttore; il formulario riporta l'iscrizione XX00000.", // allow-italian: fixture data, shown as written
       rests: ['dlgs-152-2006/art-193-c1', 'dm-59-2023/art-5', 'albo-gestori/iscrizione'],
-      citedBy: [{ kind: 'flow', id: 'orbit-fir', at: 's1', why: 'Lettura del formulario' }, { kind: 'card', id: 'FIR-0941', why: 'Formulario organico di Castellabate' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'orbit-fir', at: 's1', why: 'Lettura del formulario' }, { kind: 'card', id: 'FIR-0941', why: 'Formulario organico di Castelmodello' }], // allow-italian: fixture data, shown as written
       keywords: 'formulario ritiro trasportatore richiesta produttore', // allow-italian: fixture data, shown as written
     },
     {
@@ -849,14 +846,14 @@ const PROC_FORMS: KnowledgeDoc = {
       id: 's5', short: 'Passo 5', heading: 'Passo 5 · Firma e trasmissione', // allow-italian: fixture data, shown as written
       summary: 'Il responsabile tecnico firma la registrazione; poi parte verso il RENTRI e il formulario si archivia. Nessuna trasmissione senza la firma di una persona.', // allow-italian: fixture data, shown as written
       rests: ['dlgs-152-2006/art-193-c2'],
-      citedBy: [{ kind: 'flow', id: 'orbit-fir', at: 's6', why: 'Firma del responsabile tecnico' }, { kind: 'flow', id: 'orbit-fir', at: 's7', why: 'Trasmissione e archivio' }, { kind: 'card', id: 'FIR-0933', why: 'Ingombranti di Pontecagnano Faiano, alla firma' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'orbit-fir', at: 's6', why: 'Firma del responsabile tecnico' }, { kind: 'flow', id: 'orbit-fir', at: 's7', why: 'Trasmissione e archivio' }, { kind: 'card', id: 'FIR-0933', why: 'Ingombranti di Pontenuovo Marina, alla firma' }], // allow-italian: fixture data, shown as written
       keywords: 'firma trasmissione rentri archivio responsabile tecnico', // allow-italian: fixture data, shown as written
     },
     {
       id: 's6', short: 'Passo 6', heading: 'Passo 6 · Il rendiconto al Comune', // allow-italian: fixture data, shown as written
       summary: 'Ogni mese i quantitativi per codice EER vanno al Comune con i formulari e le registrazioni, nei termini del contratto.', // allow-italian: fixture data, shown as written
-      rests: ['contract:c-albanella/art-5'],
-      citedBy: [{ kind: 'contract', id: 'c-albanella', at: 'art-5', why: 'Quantitativi entro il 15 di ogni mese' }], // allow-italian: fixture data, shown as written
+      rests: ['contract:c-albereto/art-5'],
+      citedBy: [{ kind: 'contract', id: 'c-albereto', at: 'art-5', why: 'Quantitativi entro il 15 di ogni mese' }], // allow-italian: fixture data, shown as written
       keywords: 'rendiconto mensile comune quantitativi eer', // allow-italian: fixture data, shown as written
     },
   ],
@@ -871,7 +868,7 @@ const PROC_INVOICES: KnowledgeDoc = {
   id: 'proc-fatture', collection: 'procedure', label: 'Fattura passiva e riconciliazione', // allow-italian: fixture data, shown as written
   title: 'Fattura passiva e riconciliazione bancaria', // allow-italian: fixture data, shown as written
   subtitle: 'Dalla fattura dello SDI al movimento in banca', // allow-italian: fixture data, shown as written
-  issuer: 'ORBIT, Contabile e Finanziaria', // allow-italian: fixture data, shown as written
+  issuer: 'VERDEA, Contabile e Finanziaria', // allow-italian: fixture data, shown as written
   note: "Scritta dall'agente fatture il 05/11 da 64 fatture di ottobre", // allow-italian: fixture data, shown as written
   status: { text: "scritta dall'agente, da approvare", tone: 'amber' }, // allow-italian: fixture data, shown as written
   facts: [],
@@ -904,7 +901,7 @@ const PROC_INVOICES: KnowledgeDoc = {
     },
     {
       id: 's4', short: 'Passo 4', heading: 'Passo 4 · DURC del subappaltatore', // allow-italian: fixture data, shown as written
-      summary: 'Prima di pagare un subappaltatore serve il DURC valido: ORBIT risponde in solido con lui.', // allow-italian: fixture data, shown as written
+      summary: 'Prima di pagare un subappaltatore serve il DURC valido: VERDEA risponde in solido con lui.', // allow-italian: fixture data, shown as written
       rests: ['dlgs-36-2023/art-119-c6', 'contract:c-sub-lavaggio/art-5'],
       keywords: 'durc subappaltatore pagamento solido', // allow-italian: fixture data, shown as written
     },
@@ -931,13 +928,13 @@ const PROC_TENDERS: KnowledgeDoc = {
   id: 'proc-gare', collection: 'procedure', label: 'Valutazione preliminare di una gara', // allow-italian: fixture data, shown as written
   title: 'Valutazione preliminare di una gara', // allow-italian: fixture data, shown as written
   subtitle: 'Dal bando alla decisione di partecipare', // allow-italian: fixture data, shown as written
-  issuer: 'ORBIT, Gare e Legale', // allow-italian: fixture data, shown as written
+  issuer: 'VERDEA, Gare e Legale', // allow-italian: fixture data, shown as written
   note: 'Approvata da Gare e Legale il 15/10', // allow-italian: fixture data, shown as written
   status: { text: 'Approvata', tone: 'green' }, // allow-italian: fixture data, shown as written
   facts: [],
   procedure: {
-    writtenBy: 'ag-gare', writtenAt: '2026-10-08', state: 'approved', approver: 'orbit-bruno', approvedAt: '2026-10-15', area: 'legale',
-    flows: ['orbit-gara'], programs: ['portali gare / Innova', 'Word'], // allow-italian: fixture data, shown as written
+    writtenBy: 'ag-gare', writtenAt: '2026-10-08', state: 'approved', approver: 'orbit-avvocato', approvedAt: '2026-10-15', area: 'legale',
+    flows: ['orbit-gara'], programs: ['portali gare / PortaleGare', 'Word'], // allow-italian: fixture data, shown as written
     time: 'circa 2 ore a gara', // allow-italian: fixture data, shown as written
     basedOn: '9 gare valutate fra luglio e settembre', // allow-italian: fixture data, shown as written
     mistakes: 'Leggere il bando senza il capitolato; dimenticare il personale da assorbire; scoprire tardi che un servizio da subappaltare non era indicato in offerta.', // allow-italian: fixture data, shown as written
@@ -951,7 +948,7 @@ const PROC_TENDERS: KnowledgeDoc = {
     },
     {
       id: 's2', short: 'Passo 2', heading: 'Passo 2 · Requisiti: Albo e certificazioni', // allow-italian: fixture data, shown as written
-      summary: 'Categoria e classe chieste si confrontano con l\'iscrizione NA00165; le certificazioni chieste con quelle valide alla scadenza delle offerte.', // allow-italian: fixture data, shown as written
+      summary: 'Categoria e classe chieste si confrontano con l\'iscrizione XX00000; le certificazioni chieste con quelle valide alla scadenza delle offerte.', // allow-italian: fixture data, shown as written
       rests: ['albo-gestori/categorie', 'certificazioni/iso'],
       citedBy: [{ kind: 'card', id: 'GA-030', why: 'Categoria 1, classe D' }], // allow-italian: fixture data, shown as written
       keywords: 'requisiti albo categoria classe certificazioni', // allow-italian: fixture data, shown as written
@@ -978,7 +975,7 @@ const PROC_TENDERS: KnowledgeDoc = {
     {
       id: 's6', short: 'Passo 6', heading: 'Passo 6 · Decisione', // allow-italian: fixture data, shown as written
       summary: "Il Legale controlla requisiti, garanzie e clausole; la Direzione decide se partecipare. L'agente mette le scadenze in calendario o archivia la gara.", // allow-italian: fixture data, shown as written
-      citedBy: [{ kind: 'flow', id: 'orbit-gara', at: 's5', why: 'Decisione della Direzione' }, { kind: 'card', id: 'GA-029', why: 'Castelli Romani: aspetta la Direzione' }], // allow-italian: fixture data, shown as written
+      citedBy: [{ kind: 'flow', id: 'orbit-gara', at: 's5', why: 'Decisione della Direzione' }, { kind: 'card', id: 'GA-029', why: 'Collinaprova: aspetta la Direzione' }], // allow-italian: fixture data, shown as written
       keywords: 'decisione partecipare direzione legale garanzie', // allow-italian: fixture data, shown as written
     },
   ],
@@ -1002,7 +999,7 @@ export const ORBIT_KNOWLEDGE_QUESTIONS: KnowledgeQuestion[] = [
     answer: [
       { text: 'Nel porta a porta il servizio non fatto si recupera entro 24 ore; nella raccolta stradale e di prossimità entro 24 o 72 ore, secondo la zona e la frazione.', source: 'arera-tqrif/art-37-2' }, // allow-italian: fixture data, shown as written
       { text: 'Se arriva come segnalazione di disservizio, il tempo di intervento è di 5 giorni lavorativi.', source: 'arera-tqrif/art-33-1' }, // allow-italian: fixture data, shown as written
-      { text: "Nella procedura di ORBIT l'agente propone il primo giro utile e il call center conferma.", source: 'proc-segnalazioni/s4' }, // allow-italian: fixture data, shown as written
+      { text: "Nella procedura di VERDEA l'agente propone il primo giro utile e il call center conferma.", source: 'proc-segnalazioni/s4' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
@@ -1014,7 +1011,7 @@ export const ORBIT_KNOWLEDGE_QUESTIONS: KnowledgeQuestion[] = [
     ],
   },
   {
-    question: 'La variante di Castellabate del 4,2% si può fare senza nuova gara?', // allow-italian: fixture data, shown as written
+    question: 'La variante di Castelmodello del 4,2% si può fare senza nuova gara?', // allow-italian: fixture data, shown as written
     answer: [
       { text: "Senza nuova procedura la modifica deve stare sotto entrambi i valori: le soglie dell'art. 14 e il 10% del valore iniziale per i servizi. Il 4,2% sta sotto il 10%; il confronto con la soglia resta al Legale.", source: 'dlgs-36-2023/art-120-c3' }, // allow-italian: fixture data, shown as written
       { text: "Entro un quinto dell'importo la stazione appaltante può imporre l'esecuzione alle condizioni originarie.", source: 'dlgs-36-2023/art-120-c9' }, // allow-italian: fixture data, shown as written
@@ -1039,7 +1036,7 @@ export const ORBIT_KNOWLEDGE_QUESTIONS: KnowledgeQuestion[] = [
     answer: [
       { text: 'Almeno un ritiro al mese per utenza, a bordo strada, fino a cinque pezzi.', source: 'arera-tqrif/art-29-2' }, // allow-italian: fixture data, shown as written
       { text: 'Dalla richiesta al ritiro passano al massimo 15 giorni lavorativi.', source: 'arera-tqrif/art-31-1' }, // allow-italian: fixture data, shown as written
-      { text: 'Ad Agropoli è gratuito per le utenze domestiche, su appuntamento al numero verde.', source: 'carta-qualita-agropoli/3-5-1' }, // allow-italian: fixture data, shown as written
+      { text: 'Ad Marinella è gratuito per le utenze domestiche, su appuntamento al numero verde.', source: 'carta-qualita-marinella/3-5-1' }, // allow-italian: fixture data, shown as written
     ],
   },
 ];

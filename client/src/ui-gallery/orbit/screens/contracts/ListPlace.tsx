@@ -1,5 +1,5 @@
 /**
- * «Contratti» of the ORBIT edition (orbit-contracts): every contract as a (allow-italian: quotes the Italian interface)
+ * «Contratti» of the VERDEA edition (orbit-contracts): every contract as a (allow-italian: quotes the Italian interface)
  * table, with four numbers on top (in force, value in force, open alerts,
  * variations under way) and the filter bar: kind, state, team, counterparty,
  * end, next notice and the situation of the contract. The saved filters that

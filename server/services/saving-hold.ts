@@ -34,7 +34,7 @@
  */
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { writeFileAtomic } from "../lib/atomic-write";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 import { isConfirmWord, savingVerdict } from "../lib/saving-phase";
 import type { ToolCall } from "../types";
 

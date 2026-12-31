@@ -43,7 +43,7 @@ function sqlOf(file: string): string {
 }
 
 /**
- * L'ordine di applicazione, identico a `byVersionThenName` in server/db.ts:
+ * L'ordine di applicazione, identico a `byVersionThenName` in scripts/lib/db/db.ts:
  * prima il numero in testa, poi il nome. Il numero non è un'identità (due rami
  * paralleli possono produrre la stessa `089`), quindi da solo non è un ordine.
  */

@@ -18,7 +18,7 @@ import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { ASIDE_MARK, discardWorktree, worktreeRepoOf, type DiscardDeps, type DiscardGit } from "../lib/worktree-discard";
 import { worktreeRootDir } from "./worktree-manager";
-import { topicsHome } from "./daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 
 /** Folder under the worktree root that holds every throwaway checkout. */
 export const SCRATCH_FOLDER = "_scratch";

@@ -14,9 +14,9 @@ import { createHomeGrants, HOME_FILES_HEADER } from "../lib/home-files-grant";
 import { HomeFileError, type HomeFileCode } from "../lib/home-files-path";
 import { HOME_FILES_SYSTEM, PERMISSION_PANELS, spotlightQuery, type HomeFilesSystem } from "../lib/home-files-system";
 import { createHomeDisk, DiskWaiting, type HomeDisk } from "../lib/home-files-thread";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { isSignedByThisApp, personOnlyBody } from "../lib/person-signature";
-import { SESSION_TOKEN_HEADER } from "../lib/session-token";
+import { SESSION_TOKEN_HEADER } from "../../scripts/lib/bridge/session-token";
 import { cameFromThisMachine } from "../lib/tunnel";
 import { carriesAgentCredential } from "../services/visual-ok-gate";
 

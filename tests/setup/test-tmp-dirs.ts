@@ -25,7 +25,7 @@
  * already run. The preload sweeps twice: before each test, the roots of files
  * that are over; after the last file of the run, all of them.
  *
- * THE ROOT THAT WAITS. `server/db.ts` keeps one database handle per PROCESS,
+ * THE ROOT THAT WAITS. `scripts/lib/db/db.ts` keeps one database handle per PROCESS,
  * and a file that never closes it hands it to the next file, whose
  * `initDatabase` returns that same handle. Removing the root under it makes
  * the next query fail with SQLITE_IOERR_VNODE (measured). So a root whose

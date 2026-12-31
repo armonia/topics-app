@@ -102,7 +102,7 @@ afterAll(async () => {
   else process.env.TOPICS_PTY_BRIDGE_BIN = previousBridgeBin;
   errorSpy?.mockRestore();
   await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
-  const { closeDatabase } = await import("../../server/db");
+  const { closeDatabase } = await import("../../scripts/lib/db/db");
   closeDatabase();
 });
 

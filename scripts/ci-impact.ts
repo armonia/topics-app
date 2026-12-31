@@ -195,7 +195,7 @@ export function withTreeGuards(tests: string[], cwd: string): string[] {
   return [...new Set([...tests, ...TREE_GUARD_TESTS.filter((t) => existsSync(join(cwd, t)))])];
 }
 
-/** The branch prefix of the board's integration measure (server/services/own-commits.ts). */
+/** The branch prefix of the board's integration measure (scripts/lib/git/own-commits.ts). */
 export const INTEGRATION_BRANCH_PREFIX = "topics/integrazione-";
 
 export function impactOf(base: string, cwd: string = process.cwd(), headRef: string = process.env.GITHUB_HEAD_REF ?? ""): Impact {

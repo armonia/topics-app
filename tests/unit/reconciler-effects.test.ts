@@ -9,7 +9,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runMigrations } from "../../server/db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import { commitOutsideMain, type GitCall } from "../../server/services/branch-outside-main";
 import { createReconcilerPass, MERGE_MAX_ATTEMPTS, MERGE_RETRY_MS, EFFECT_GRACE_MS } from "../../server/services/reconciler/pass";
 import { scheduledReviewCmd } from "../../server/services/auto-land";

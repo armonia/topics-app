@@ -16,7 +16,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppContext, RouteHandler } from "../types";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { createMachineStore, type MachineStore } from "../services/machine-store";
 import { createTaskService, type TaskService } from "../services/tasks";
 import { createTasksRouter } from "./tasks";

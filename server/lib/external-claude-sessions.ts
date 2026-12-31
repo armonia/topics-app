@@ -25,7 +25,7 @@
 import { readdirSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { isInsideDir } from "./path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 
 /** A Claude Code session running outside Topics' control. */
 export interface ExternalClaudeSession {

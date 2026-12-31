@@ -26,7 +26,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { totalmem } from "node:os";
 import { dirname } from "node:path";
 import { getDescendantPids } from "./process-tree";
-import { procFootprintKB } from "./fleet-usage";
+import { procFootprintKB } from "../../scripts/lib/usage/fleet-usage";
 import { cardLiveWeights } from "./card-live-weight";
 import { MB_PER_GB } from "../../shared/card-live-weight";
 

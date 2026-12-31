@@ -1,4 +1,4 @@
-//! `server/lib/instance-files.ts`: the one list of the files and folders that
+//! `scripts/lib/instance-files.ts`: the one list of the files and folders that
 //! follow the primary to another computer.
 
 use crate::server::data_dir::node_join;

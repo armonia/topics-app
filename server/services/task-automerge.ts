@@ -29,27 +29,28 @@
 //   • On any non-zero merge we `merge --abort`, so main is never left mid-conflict.
 //   • Serialized per repo path, so two approvals on the same project can't race.
 
+import type { GitRunResult } from "../../scripts/lib/git/run-result";
 import { addedAfterDeliveryNote, deliveryNotOnBranchNote } from "../../shared/person-copy";
-import { isOwnGitRoot } from "../lib/git-own-root";
+import { isOwnGitRoot } from "../../scripts/lib/git/git-own-root";
 import { join } from "path";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { REALIGN_GATES_INSTRUCTION, runStaticGates, type StaticGateVerdict } from "./task-automerge-gates";
 import { undoLandMerge } from "./land-merge-undo";
-import { worktreeHasNoGit, worktreeRegistrationLost } from "./worktree-registration";
+import { worktreeHasNoGit, worktreeRegistrationLost } from "../../scripts/lib/git/worktree-registration";
 import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import { findOrResignViolations } from "./land-attribution-gate";
-import { commitIsIn, countOwnCommits, excludeStdin, otherLocalBranches, type GitRunEnv } from "./own-commits";
+import { commitIsIn, countOwnCommits, excludeStdin, otherLocalBranches, type GitRunEnv } from "../../scripts/lib/git/own-commits";
 import { lastLook } from "./landing-last-look";
 import {
   ATTRIBUTION_INSTRUCTION, REBASE_INSTRUCTION, DUPLICATE_ID_INSTRUCTION, EJECTED_INSTRUCTION, MIGRATION_COLLISION_INSTRUCTION, SPEC_ID_COLLISION_INSTRUCTION,
 } from "./land-instructions";
-import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "./branch-status";
+import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "../../scripts/lib/git/branch-status";
 import { landedMergeRange } from "./task-diff-range";
 import { resolveLandingBaseFresh } from "./worktree-base-ref";
 import { scratchDir, scratchId } from "./worktree-scratch";
 import { migrationNumberCollision, specIdCollision } from "./realign-collisions";
 import { repairManifestOrder } from "./migrations-manifest-order";
-import { runGit } from "../lib/run-git";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { githubPort, type GithubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
 import { fetchMergedPullRequests, mergedPullRequestCarries } from "./merged-pr-proof";
 import { takenBackOnMain, WORK_UNCLEAR } from "./work-on-main";
@@ -62,8 +63,8 @@ import { mergeMessageRefused, neutralizeRefusedMergeMessage } from "./land-prepu
 import { missingPackageManager, runScriptArgv } from "../lib/project-scripts";
 import { applyRenumber, isAmbiguousPlan, isRenumberPlan, planDuplicateIds, rewriteIdReferences } from "../../shared/spec-duplicate-ids";
 import { makeSerialQueue } from "../lib/serial-queue";
-import { bundleBreakageReason } from "../lib/client-bundle";
-import { SPAWN_TIMEOUT, runBounded } from "../lib/bounded-spawn";
+import { bundleBreakageReason } from "../../scripts/lib/bundle/client-bundle";
+import { SPAWN_TIMEOUT, runBounded } from "../../scripts/lib/git/bounded-spawn";
 import { realDirtPaths } from "./worktree-junk";
 
 /** GitHub saying the pull request cannot merge because of a real conflict: the one refusal that stops the land. */
@@ -334,11 +335,7 @@ export interface TaskMergeTarget {
   defaultBranch: string;
 }
 
-export interface GitRunResult {
-  code: number;
-  stdout: string;
-  stderr: string;
-}
+export type { GitRunResult };
 
 /**
  * Cosa la card ha CONSEGNATO: il ramo e il commit registrati quando è entrata in
@@ -514,7 +511,7 @@ export interface AutoMergeDeps {
   regenerateBaseline?: (cwd: string, file: string) => Promise<GitRunResult>;
   /**
    * Injected for tests. Default: `bun run scripts/gen-migrations-manifest.ts`
-   * in `cwd`, the script that owns `server/db/migrations-embedded.ts`.
+   * in `cwd`, the script that owns `scripts/lib/db/migrations-embedded.ts`.
    */
   regenerateManifest?: (cwd: string) => Promise<GitRunResult>;
   /**
@@ -613,8 +610,8 @@ async function defaultRegenerateBaseline(cwd: string, file: string): Promise<Git
  * sorts (`resolveMigrations`), the gate does not forgive, and on 2026-09-04 card
  * 230bdc3f spent a turn regenerating it by hand after the realign.
  */
-const MIGRATIONS_SQL_DIR = "server/db/migrations";
-const MIGRATIONS_MANIFEST = "server/db/migrations-embedded.ts";
+const MIGRATIONS_SQL_DIR = "runtime/db/migrations";
+const MIGRATIONS_MANIFEST = "scripts/lib/db/migrations-embedded.ts";
 const MIGRATIONS_MANIFEST_SCRIPT = "scripts/gen-migrations-manifest.ts";
 
 /** Where requirement specs live, relative to the repo root (see `shared/spec-duplicate-ids.ts`). */
@@ -1362,7 +1359,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       return {
         status: "merged", commit: rev.stdout.trim(), branch, repoPath,
         touchedClient: files.some((f) => f.startsWith("client/")),
-        touchedServer: files.some((f) => f.startsWith("server/") || f === "server.ts"),
+        touchedServer: files.some((f) => f.startsWith("server/") || f.startsWith("runtime/") || f === "server.ts"),
         touchedNative: files.some((f) => f.startsWith("desktop-tauri/")),
         landedNotLive: !live, checkoutBranch,
         deliveryDrift: drift,
@@ -1857,7 +1854,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         // ── Numeri di migration: due card in parallelo se li prendono uguali ──
         //
         // `schema_migrations.version` e' CHIAVE PRIMARIA INTERA e il runner fa
-        // `if (applied.has(version)) continue` (server/db.ts): salta per NUMERO e
+        // `if (applied.has(version)) continue` (scripts/lib/db/db.ts): salta per NUMERO e
         // in silenzio. Due file `089-*.sql` diversi vogliono dire che il secondo
         // non si applica MAI — nemmeno ai riavvii — mentre il codice che lo
         // presuppone atterra lo stesso. Il guasto non si vede al land: si vede in

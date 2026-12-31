@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-/// `server/lib/atomic-write.ts`: temp next to the file, then rename over it.
+/// `scripts/lib/state/atomic-write.ts`: temp next to the file, then rename over it.
 pub trait AtomicWrite: Send + Sync {
     fn write_atomic(&self, path: &Path, data: &[u8], mode: u32) -> std::io::Result<()>;
 }
@@ -35,7 +35,7 @@ pub trait Grants: Send + Sync {
     fn has_grant(&self, principals: &[Principal], resource: &str, id: &str) -> bool;
 }
 
-/// `server/lib/orgs.ts`.
+/// `scripts/lib/orgs.ts`.
 pub trait Orgs {
     fn acting_person_id(&self, device_id: Option<&str>) -> Option<String>;
 }

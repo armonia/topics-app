@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from "bun:test";
 import { auditLandings, classifyLanding, classifyLandingEsito, type AuditTask, type LandingAuditDeps, type LandingState } from "./landing-audit";
-import type { CommitStatus } from "./branch-status";
+import type { CommitStatus } from "../../scripts/lib/git/branch-status";
 
 const task = (id: string, over: Partial<AuditTask> = {}): AuditTask => ({
   id, projectId: "p1", deliveryBranch: `topics/${id}`, deliveryCommit: `${id}0000000000000000000000000000000000`.slice(0, 40), ...over,

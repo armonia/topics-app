@@ -16,7 +16,7 @@ import type { JobAction } from "./store";
 import { createTaskService } from "../services/tasks";
 import { freshDb, PID } from "../services/tasks-test-db";
 
-const MIGRATIONS = join(import.meta.dir, "../db/migrations");
+const MIGRATIONS = join(import.meta.dir, "../../runtime/db/migrations");
 const migrate = (db: Database) => {
   for (const file of ["20261014225051-scheduled-cards.sql", "20261121105631-scheduled-jobs.sql", "20261126180000-scheduled-delivery-guards.sql", "20261128222054-scheduled-jobs-next-run-zone.sql", "20261129120000-scheduled-jobs-shadow.sql", "20261224000304-scheduled-job-unsigned-start.sql", "20261224163314-scheduled-job-switched-off-by.sql", "20261228130000-automation-workflows.sql"]) db.run(readFileSync(join(MIGRATIONS, file), "utf8"));
 };

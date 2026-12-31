@@ -75,7 +75,7 @@
       "server/services/task-dispatcher.test.ts": "d3e5a459904805847ff89ad2c7850938028cdecfb9d2f414e902b84ebcb6e42c",
       "server/services/task-dispatcher.ts": "02cc55c7705662afc8a60361efd995bbff233517fd3cf614ee855dd46df22e4a",
       "server/services/tasks.ts": "6fb9c960056f48171e45c8ec73b14b6317f426b983beb29e605e57598608714f",
-      "server/services/transcript-usage.ts": "9ae1b6c15f7162f81eb4d12b23453a60e9ac22b5dd26173faedc093554aa38a8"
+      "scripts/lib/usage/transcript-usage.ts": "9ae1b6c15f7162f81eb4d12b23453a60e9ac22b5dd26173faedc093554aa38a8"
     }
   },
   "cases": [

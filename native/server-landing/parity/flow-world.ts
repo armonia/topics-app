@@ -16,7 +16,7 @@ import * as gateModule from "../../../server/services/checks-gate";
 import * as cardEvidence from "../../../server/services/ci-card-evidence";
 import * as ciEvidence from "../../../server/services/ci-evidence";
 import * as freeGate from "../../../server/services/free-gate";
-import * as sessionToken from "../../../server/lib/session-token";
+import * as sessionToken from "../../../scripts/lib/bridge/session-token";
 import * as mainCi from "../../../server/services/main-ci-watch";
 import * as askRules from "../../../server/services/review-ask-classifier";
 import * as checks from "../../../server/services/review-checks";

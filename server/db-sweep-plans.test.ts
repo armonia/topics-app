@@ -15,7 +15,7 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, initDatabase } from "./db";
+import { closeDatabase, initDatabase } from "../scripts/lib/db/db";
 import { PARTIAL_SESSIONS_SQL } from "./lib/boot-partial-sweep";
 import { LAST_RECENT_MESSAGES_AT_SQL, RECENT_MESSAGES_WINDOW_MS } from "./lib/ripresa-boot";
 import {
@@ -63,7 +63,7 @@ const bySession = (rows: unknown[]) =>
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "sweep-plans-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

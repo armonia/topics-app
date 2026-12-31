@@ -22,10 +22,10 @@ import { sheetOf } from './sheet';
 
 /** The program page a place name of the sheet opens. */
 const PROGRAM_PAGE: Record<string, string> = {
-  Halley: 'halley',
-  Prunes: 'prunes',
-  TeamSystem: 'teamsystem',
-  QGIS: 'qgis',
+  ProtocolloPro: 'comunepro',
+  CatastoPro: 'visurepro',
+  ContabilePro: 'pagapro',
+  MappePro: 'qgis',
   'SharePoint Legale': 'm365',
 };
 
@@ -62,7 +62,7 @@ export function SheetPlace({ ctx, id }: { ctx: ScreenCtx; id: string }) {
         ctx.dispatch({ type: 'ui', key: `work.record.${c.id}.tab`, update: () => 'assistant' });
         ctx.go(recordPathOf(c));
       }}
-      onOpenProgram={() => ctx.go(P.program(PROGRAM_PAGE[program] ?? 'halley'))}
+      onOpenProgram={() => ctx.go(P.program(PROGRAM_PAGE[program] ?? 'comunepro'))}
       primaryVariant={receipts.length > 0 ? 'secondary' : 'confirm'}
       primaryTitle={receipts.length > 0 ? undefined : denied}
       onPrimary={receipts.length > 0 ? () => ctx.go(recordPathOf(c)) : edit(() => startPrimary(ctx, c))}

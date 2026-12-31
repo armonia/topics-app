@@ -15,10 +15,10 @@ import { delimiter, join } from "node:path";
 import * as origin from "../../server/services/branch-on-origin";
 import * as baseRef from "../../server/services/worktree-base-ref";
 import { buildBranchInventory, scanBranchesOutsideBase, summarizeInventory } from "../../server/services/branch-inventory";
-import * as status from "../../server/services/branch-status";
-import { changeUndoneOn, someHunkUndoneOn } from "../../server/services/change-undone";
+import * as status from "../../scripts/lib/git/branch-status";
+import { changeUndoneOn, someHunkUndoneOn } from "../../scripts/lib/git/change-undone";
 import { archiveTagFor, readBranchLives, sweepFinishedBranchesAcross } from "../../server/services/finished-branches-on-origin";
-import { integrationBranch, integrationBranchSync } from "../../server/services/integration-branch";
+import { integrationBranch, integrationBranchSync } from "../../scripts/lib/git/integration-branch";
 import { checkMergedPr, differenceNote } from "../../server/services/merged-pr-files";
 import { createMergedPrIndex } from "../../server/services/merged-pr-index";
 import { squashRepo, type SquashedPr, type SquashRepo } from "../../server/services/merged-pr.harness";
@@ -26,11 +26,11 @@ import { probeLiveWorktreeAt } from "../../server/services/live-worktree-probe";
 import { createNodeBranchPlanter } from "../../server/services/node-branch-plant";
 import { createNodeCheckWorktrees, nodeCheckRoot, openNodeDeliveryCheckout } from "../../server/services/node-check-worktree";
 import { branchAheadOfMain } from "../../server/services/own-branch";
-import * as own from "../../server/services/own-commits";
+import * as own from "../../scripts/lib/git/own-commits";
 import { projectsInsideWorktrees } from "../../server/services/project-path-resolver";
 import { readProjectsForCheck, runProjectsCheck } from "../../server/services/project-worktree-check";
 import { branchesFromReflog, strayBranches, strayBranchesReason } from "../../server/services/stray-branches";
-import { RESIDUE_SUBJECT } from "../../server/services/worktree-residue";
+import { RESIDUE_SUBJECT } from "../../scripts/lib/git/worktree-residue";
 import { startDriver } from "./driver";
 
 // Local "network" calls: the queue would only space them by a second each.

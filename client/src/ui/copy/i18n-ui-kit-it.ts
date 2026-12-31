@@ -274,7 +274,7 @@ export const KIT_COPY_IT: KitCopy = {
       dismiss: 'Chiudi l\'avviso',
       palette: 'Cerca pratiche, norme, flussi, persone',
       paletteEmpty: 'Nessun risultato. Prova con un numero di pratica.',
-      paletteFooter: 'Consorzio di Nocera',
+      paletteFooter: 'Consorzio di Pontesempio',
       paletteGroups: [
         {
           label: 'Pratiche',
@@ -286,7 +286,7 @@ export const KIT_COPY_IT: KitCopy = {
         {
           label: 'Norme',
           items: [
-            { title: 'Legge regionale 4/2003, art. 13', detail: 'Contributo di bonifica' },
+            { title: 'Legge regionale 4/1990, art. 13', detail: 'Contributo di bonifica' },
           ],
         },
         {

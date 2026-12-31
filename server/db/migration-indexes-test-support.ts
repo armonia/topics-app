@@ -15,7 +15,7 @@ const CREATE_INDEX = /CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(\
 const DROP_INDEX = /DROP\s+INDEX\s+(?:IF\s+EXISTS\s+)?(\w+)\s*;/gi;
 
 /** Idempotent DDL, in migration order: every index created on `tables`, minus the ones a later file drops. */
-export function migrationIndexStatements(tables: readonly string[], dir = join(import.meta.dir, "migrations")): string[] {
+export function migrationIndexStatements(tables: readonly string[], dir = join(import.meta.dir, "..", "..", "runtime", "db", "migrations")): string[] {
   const wanted = new Set(tables.map((t) => t.toLowerCase()));
   const live = new Map<string, string>();
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {

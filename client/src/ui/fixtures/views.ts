@@ -1,15 +1,15 @@
 /**
  * Fixture of a02: the appeal's parcels checked on the contribution perimeter.
- * True: the farm is in Castel San Giorgio, the Canale Macchione and the Canale
- * Torello run there (DATI-VERI.md, the Consorzio's 2025 yearbook), the Consorzio works
- * in QGIS and the perimeter is the Piano di Classifica 1996. Example: sheet and
+ * In the story the farm is in Castel Prova, the Canale Ginestra and the Canale (allow-italian: invented names)
+ * Poggiolo run there (all invented), the Consorzio works
+ * in MappePro and the perimeter is the Piano di Classifica 1996. Example: sheet and
  * parcel numbers, positions, the 72 m and the height, as the caption says.
  */
 import type { BlockId, CadEntity, CadRuleModel, CadSheetModel, ParcelMapModel, ParcelModel, ParcelViewModel } from '../views/model';
 import type { CaseKind } from './org/types';
 import type { Tone } from '../types';
 
-/** The cadastral sheet is drawn 3 degrees off the map grid, as the layers come out of QGIS. */
+/** The cadastral sheet is drawn 3 degrees off the map grid, as the layers come out of MappePro. */
 const ANGLE = (-3 * Math.PI) / 180;
 const CENTER: [number, number] = [520, 330];
 
@@ -39,24 +39,24 @@ export const PARCEL_CHECK: ParcelViewModel = {
     { id: 'l-opere', label: 'Opere', on: true, part: 'works' }, // allow-italian: fixture data, shown as written
     { id: 'l-ortofoto', label: 'Ortofoto', on: false, part: 'ortho' },
   ],
-  caption: ['QGIS via MCP · tavola 12 · ', { strong: 'posizione e misure di esempio' }], // allow-italian: fixture data, shown as written
+  caption: ['MappePro via MCP · tavola 12 · ', { strong: 'posizione e misure di esempio' }], // allow-italian: fixture data, shown as written
   map: {
     size: [820, 820],
     perimeter: {
       area: 'M0 92 L820 70 L820 770 L0 792 Z',
       edges: ['M0 92 L820 70', 'M0 792 L820 770'],
-      label: { at: [12, 128], text: 'Perimetro di contribuenza · Castel San Giorgio' }, // allow-italian: fixture data, shown as written
+      label: { at: [12, 128], text: 'Perimetro di contribuenza · Castel Prova' }, // allow-italian: fixture data, shown as written
     },
     canals: [
       {
-        id: 'c-torello', name: 'Canale Torello', width: 7,
+        id: 'c-ginepro', name: 'Canale Poggiolo', width: 7,
         path: 'M62 0 C 120 180, 150 300, 205 420 S 300 640, 268 820',
-        label: { at: [176, 318], rotate: -66, text: 'Canale Torello' },
+        label: { at: [176, 318], rotate: -66, text: 'Canale Poggiolo' },
       },
       {
-        id: 'c-macchione', name: 'Canale Macchione', width: 16,
+        id: 'c-ginestra', name: 'Canale Ginestra', width: 16,
         path: 'M0 650 C 180 640, 330 615, 470 585 S 700 548, 820 548',
-        label: { at: [652, 534], text: 'Canale Macchione' },
+        label: { at: [652, 534], text: 'Canale Ginestra' },
       },
     ],
     parcels: [
@@ -69,15 +69,15 @@ export const PARCEL_CHECK: ParcelViewModel = {
       parcel('p-6', 642, 345, 128, 135),
     ],
     works: [{ id: 'o-paratoia', at: [452, 590], label: 'Paratoia' }], // allow-italian: fixture data, shown as written
-    measure: { from: turn(515, 485), to: [540, 574], label: { at: [550, 602], text: '72 m dal Canale Macchione' } }, // allow-italian: fixture data, shown as written
+    measure: { from: turn(515, 485), to: [540, 574], label: { at: [550, 602], text: '72 m dal Canale Ginestra' } }, // allow-italian: fixture data, shown as written
   },
   panel: {
     title: 'Il fondo è nel perimetro?', // allow-italian: fixture data, shown as written
     claim: ['Il ricorso dice che il fondo non trae beneficio dalle opere ', { source: { id: 'd-ricorso', label: 'ricorso', page: 5 } }, '.'], // allow-italian: fixture data, shown as written
     checks: [
       { label: 'Particelle 210 e 214 nel perimetro', value: 'sì', tone: 'green' }, // allow-italian: fixture data, shown as written
-      { label: 'Distanza dal Canale Macchione', value: '72 m' }, // allow-italian: fixture data, shown as written
-      { label: 'Scolo verso opere del consorzio', value: 'sì, Canale Macchione', tone: 'green' }, // allow-italian: fixture data, shown as written
+      { label: 'Distanza dal Canale Ginestra', value: '72 m' }, // allow-italian: fixture data, shown as written
+      { label: 'Scolo verso opere del consorzio', value: 'sì, Canale Ginestra', tone: 'green' }, // allow-italian: fixture data, shown as written
       { label: 'Quota rispetto al canale', value: '+1,8 m, da verificare', tone: 'amber' }, // allow-italian: fixture data, shown as written
     ],
     originals: [
@@ -105,14 +105,14 @@ export const BLOCK_TONE: Record<BlockId, Tone> = {
 /** Where each block reads from: programs and sources of the example organization (data, not product words). */
 export const BLOCK_READS: Record<BlockId, string> = {
   document: 'PEC, Conoscenza, SharePoint', // allow-italian: fixture data, shown as written
-  map: 'QGIS via MCP, catasto', // allow-italian: fixture data, shown as written
-  drawing: 'DWG, DXF, AutoCAD',
+  map: 'MappePro via MCP, catasto', // allow-italian: fixture data, shown as written
+  drawing: 'DWG, DXF, DisegnoPro',
   table: 'Dati', // allow-italian: fixture data, shown as written
   compare: 'Dati, Conoscenza', // allow-italian: fixture data, shown as written
   timeline: 'Dati, Registro', // allow-italian: fixture data, shown as written
   checks: 'regole dei flussi', // allow-italian: fixture data, shown as written
   decision: 'passo Persona', // allow-italian: fixture data, shown as written
-  signature: 'firma digitale, Halley', // allow-italian: fixture data, shown as written
+  signature: 'firma digitale, ProtocolloPro', // allow-italian: fixture data, shown as written
   slides: 'qualsiasi vista o pratica', // allow-italian: fixture data, shown as written
   summary: 'originali citati', // allow-italian: fixture data, shown as written
 };
@@ -169,7 +169,7 @@ export const VIEW_LIBRARY: ViewSeed[] = [
     decision: 'il fondo è nel perimetro e scola in opere dell\'organizzazione?', // allow-italian: fixture data, shown as written
     originals: 'visura, Piano di Classifica 1996, cartografia', // allow-italian: fixture data, shown as written
     writes: 'esito, distanze, immagine della mappa', // allow-italian: fixture data, shown as written
-    base: 'QGIS via MCP',
+    base: 'MappePro via MCP',
   },
   {
     id: 'tavola', name: 'Verifica della tavola di progetto', scope: 'sector', // allow-italian: fixture data, shown as written
@@ -277,7 +277,7 @@ export const VIEW_LIBRARY: ViewSeed[] = [
   },
   {
     id: 'regione-norma', name: 'Comunicazione della Regione e norma', scope: 'sector', // allow-italian: fixture data, shown as written
-    description: 'La comunicazione accanto agli articoli della L.R. 7/2025 che richiama.', // allow-italian: fixture data, shown as written
+    description: 'La comunicazione accanto agli articoli della L.R. 9/2024 che richiama.', // allow-italian: fixture data, shown as written
     blocks: ['document', 'compare'], kinds: ['regione'], uses: [],
   },
   {
@@ -287,7 +287,7 @@ export const VIEW_LIBRARY: ViewSeed[] = [
   },
   {
     id: 'vasche-laminanti', name: 'Vasche laminanti e livelli', scope: 'sector', // allow-italian: fixture data, shown as written
-    description: 'Le 24 vasche assorbenti laminanti sulla mappa, con l\'ultima lettura di livello.', // allow-italian: fixture data, shown as written
+    description: 'Le 18 vasche assorbenti laminanti sulla mappa, con l\'ultima lettura di livello.', // allow-italian: fixture data, shown as written
     blocks: ['map', 'timeline'], kinds: [], uses: [],
   },
 ];
@@ -352,8 +352,8 @@ export function parcelViewFor(c: ParcelCase): ParcelViewModel {
   if (c.id === '2418') return PARCEL_CHECK;
   const h = hashOf(`${c.id}-${c.parcel.foglio}-${c.parcel.particella}`);
   const [x, y, w, hh] = SLOTS[h % SLOTS.length];
-  const canal = c.parcel.canale ?? 'Canale Macchione'; // allow-italian: fixture data, shown as written
-  const other = canal === 'Canale Torello' ? 'Canale Lauro' : 'Canale Torello'; // allow-italian: fixture data, shown as written
+  const canal = c.parcel.canale ?? 'Canale Ginestra'; // allow-italian: fixture data, shown as written
+  const other = canal === 'Canale Poggiolo' ? 'Canale Betulla' : 'Canale Poggiolo'; // allow-italian: fixture data, shown as written
   const base = PARCEL_CHECK.map;
   const from = turn(x + w / 2, y + hh);
   const toX = from[0] + 18;
@@ -366,7 +366,7 @@ export function parcelViewFor(c: ParcelCase): ParcelViewModel {
   const map: ParcelMapModel = {
     ...base,
     perimeter: { ...base.perimeter, label: { ...base.perimeter.label, text: `Perimetro di contribuenza · ${c.parcel.comune}` } }, // allow-italian: fixture data, shown as written
-    canals: base.canals.map((k) => (k.id === 'c-macchione'
+    canals: base.canals.map((k) => (k.id === 'c-ginestra'
       ? { ...k, name: canal, label: { ...k.label, text: canal } }
       : { ...k, name: other, label: { ...k.label, text: other } })),
     parcels: [...SLOTS, NARROW_SLOT].map((slot, i) => (slot === SLOTS[h % SLOTS.length]
@@ -380,7 +380,7 @@ export function parcelViewFor(c: ParcelCase): ParcelViewModel {
     confirmLabel: PARCEL_CHECK.confirmLabel,
     rejectLabel: PARCEL_CHECK.rejectLabel,
     layers: PARCEL_CHECK.layers,
-    caption: ['QGIS via MCP · tavola 12 · ', { strong: 'posizione e misure di esempio' }], // allow-italian: fixture data, shown as written
+    caption: ['MappePro via MCP · tavola 12 · ', { strong: 'posizione e misure di esempio' }], // allow-italian: fixture data, shown as written
     map,
     panel: {
       title: 'La particella è nel perimetro?', // allow-italian: fixture data, shown as written
@@ -531,14 +531,14 @@ export const BLOCK_WORDS: Record<BlockId, string[]> = {
 };
 
 const NORM_ITEM: Record<string, string> = {
-  'lr-7-2025': 'L.R. Campania 7/2025',
+  'lr-9-2024': 'L.R. Valdesempio 9/2024',
   'dlgs-546-1992': 'D.Lgs. 546/1992', // allow-italian: fixture data, shown as written
   'rd-368': 'R.D. 368/1904',
   'rd-523': 'R.D. 523/1904',
-  'lr-13-1983': 'L.R. Campania 13/1983',
+  'lr-3-1980': 'L.R. Valdesempio 4/1990',
 };
 
-/** `lr-7-2025/a9c3` becomes `L.R. Campania 7/2025, art. 9 c.3`. */
+/** `lr-9-2024/a9c3` becomes `L.R. Valdesempio 9/2024, art. 9 c.3`. */
 export function normLabel(id: string): string {
   const [item, article] = id.split('/');
   const base = NORM_ITEM[item] ?? item;

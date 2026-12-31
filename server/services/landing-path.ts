@@ -80,6 +80,7 @@ interface CommentRow { task_id: string; content: string; created_at: string }
 const firstLine = (s: string) => s.split("\n")[0]!.replace(/\s+/g, " ").trim().slice(0, 200);
 
 /** Pure on the rows it reads: the same db and `now` give the same report. */
+/** @knipignore held against the Rust port by native/server-landing. */
 export function landingPathReport(db: Database, now: number, days = 7, top = 10): PathReport {
   const since = new Date(now - days * 24 * 60 * MIN).toISOString();
   const events = db.query(
