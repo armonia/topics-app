@@ -40,7 +40,7 @@ export function WhatsNew() {
   return (
     <SettingGroup
       title={tr(versions && !mine ? 'settingsHelp.latestNews' : 'settingsHelp.news')}
-      actions={<Button variant="ghost" className="coarse:h-11" testId="settings-changelog-all" onClick={() => setOpen(true)}>{tr('settingsHelp.allNews')}</Button>}
+      actions={<Button variant="ghost" className="coarse:h-11" label={tr('settingsHelp.allNews')} testId="settings-changelog-all" onClick={() => setOpen(true)}>{tr('settingsHelp.all')}</Button>}
     >
       {!versions ? <GroupNotRead state={failed ? 'failed' : 'reading'} reread={reread} testId="settings-changelog" />
         : lines.length === 0 ? <GroupNote testId="settings-changelog-empty">{tr('settingsHelp.noNews')}</GroupNote>

@@ -9,6 +9,7 @@ const SETTINGS_HELP_EN: Dict = {
   'settingsHelp.devInstallHint': 'The interface comes from the code on this computer',
   'settingsHelp.news': 'New in this version',
   'settingsHelp.latestNews': 'Latest changes',
+  'settingsHelp.all': 'All',
   'settingsHelp.allNews': 'Every change',
   'settingsHelp.noNews': 'No changes noted for this version.',
   'settingsHelp.allShortcuts': 'All shortcuts',

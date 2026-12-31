@@ -70,7 +70,7 @@ export function VersionBlock() {
         <PreferenceRow label={tr('settingsHelp.devInstall')} hint={tr('settingsHelp.devInstallHint')} testId="settings-version-dev">{null}</PreferenceRow>
       )}
       {fact(tr('version.builtAt'), age ? `${builtOn} (${age})` : builtOn, 'settings-version-built')}
-      {fact(tr('settingsHelp.build'), buildSha, 'settings-version-build', true)}
+      {buildSha && fact(tr('settingsHelp.build'), buildSha, 'settings-version-build', true)}
       {fact(tr('version.platform'), `${platformLabel()}${isDesktop ? ' · desktop' : ''}`, 'settings-version-platform')}
       {isDesktop && shellVersion && shellVersion !== version && fact(tr('version.nativeApp'), `v${shellVersion}`, 'settings-version-shell')}
     </SettingGroup>

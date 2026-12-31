@@ -22,7 +22,7 @@ export function ShortcutsBlock() {
   return (
     <SettingGroup
       title={tr('settingsPage.item.shortcuts')}
-      actions={<Button variant="ghost" className="coarse:h-11" testId="settings-shortcuts-all" onClick={preferences.onOpenShortcuts}>{tr('settingsHelp.allShortcuts')}</Button>}
+      actions={<Button variant="ghost" className="coarse:h-11" label={tr('settingsHelp.allShortcuts')} testId="settings-shortcuts-all" onClick={preferences.onOpenShortcuts}>{tr('settingsHelp.all')}</Button>}
       plain
     >
       <ul data-testid="settings-shortcuts" className="grid gap-x-8 @2xl:grid-cols-2">
