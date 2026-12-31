@@ -1,3 +1,4 @@
+//! @covers KANBAN-CHECKS-LOAD-01
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -158,7 +159,6 @@ fn a_checkout_gone_under_the_measure_is_redone_before_any_leg() {
     assert_eq!(trace, ["checkout a", "checkout a", "leg a", "release a", "land a"]);
 }
 
-/// @covers KANBAN-CHECKS-LOAD-01
 #[test]
 fn a_run_still_waiting_when_the_legs_end_is_cancelled_before_its_checkout_goes() {
     let (board, meter) = meter(Board::default(), 1);

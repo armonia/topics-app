@@ -1,6 +1,7 @@
 //! What the parity test cannot ask Bun for the same way: checks sent to another
 //! machine, a dead gate slot, a round cut by the swap brake, a round that panics.
 //! The rules, the texts and the ordinary rounds are in `parity/checks.test.ts`.
+//! @covers KANBAN-CHECKS-LOAD-01
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -207,7 +208,6 @@ async fn a_check_that_falls_back_here_waits_and_weighs() {
     assert_eq!((runs[0].ran_on.as_deref(), peaks), (Some("local"), vec![2.0]));
 }
 
-/// @covers KANBAN-CHECKS-LOAD-01
 #[tokio::test]
 async fn above_three_per_core_a_check_waits_even_past_its_budget() {
     let host = Arc::new(Host::default());
