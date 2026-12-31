@@ -1739,6 +1739,9 @@ export function TopicTree({
               <FoldArrow open={isExpanded} />
             </button>
           )}
+          {/* The name and the «+» share this stretch, all there is before the counts. The «+» comes at its end and the
+              name shortens for it, so the pill after them has nothing to move for (LAYOUT-46). */}
+          <span className={`row-room relative flex min-w-0 flex-auto items-center self-stretch ${ROW_GAP}`}>
           <button
             onClick={() => {
               if (isMobile) {
@@ -1767,9 +1770,6 @@ export function TopicTree({
             // name instead of landing under the row actions that pass over the
             // trailing rail on hover. The filler after the arrow keeps the rest
             // of the row clickable as the name.
-            // With a pointer the hover rail («+» and the circle, two action
-            // boxes of up to 36) floats over the row's right end: a long name
-            // stops short of it, so the arrow after the title stays clickable.
             // The button starts at the row's own edge (`-ml-2 pl-2`, the row's
             // `ROW_PX`): the 8px left of the name used to answer no click. The
             // name does not move, and the width cap gives the same 8px back.
@@ -1822,6 +1822,12 @@ export function TopicTree({
           {/* The empty stretch between the name and the counts answers like the name. Never under 8px: with none, the
               gaps it takes back drew the first sign over the last letters (LAYOUT-46). */}
           <span aria-hidden className="flex-1 self-stretch min-w-2 -mx-2" onClick={pressName} />
+          {/* Only on an open project: on a shut one «add in here» opens a pane nobody sees. A finger has its own menu, in
+              the rail. */}
+          {!isTouch && isExpanded && (onNewTopicInProject || onAddProjectPane) && (
+            <span className="row-add"><NewTabButton onNewTab={() => { onAddProjectPane?.(pp, 'browser'); }} triggerTitle={tr('sidebar.newInProject')} /></span>
+          )}
+          </span>
           <ProjectRowSplitMap projectPath={pp} />
           {/* What the project says beyond its state gives way to the name, a whole sign at a time (`.row-yield`). */}
           <span className={`${ROW_TRAIL} row-yield`} data-testid="project-signs">
@@ -1848,7 +1854,6 @@ export function TopicTree({
           <ProjectRowActions
             pp={pp}
             allArchived={allArchived}
-            isExpanded={isExpanded}
             isTouch={isTouch}
             onCloseTab={isProjectOpen && onCloseTab ? () => onCloseTab(projectPaneId) : undefined}
             onForgetClosed={item.closed && onForgetClosedTab ? () => onForgetClosedTab(projectPaneId, item.name) : undefined}
@@ -3121,19 +3126,20 @@ function ProjectArchiveButton({ projectPath, allArchived, onArchive }: ProjectAr
  * ovunque. «Il tasto di chiusura deve essere sempre a fine tab» vale anche
  * quando in coda ci sono due comandi.
  *
+ * With a mouse the «+» is not in this rail: it comes before the pills (`.row-add`, index.css).
+ *
  * Col dito il «+» resta il MENU (`TouchProjectAddMenu`), non il popover del
  * desktop: le sue voci sono le stesse, ma su touch il menu porta anche
  * «Archivia progetto» — cioè la seconda porta, quella dei dropdown, che deve
  * restare aperta accanto al cerchio e non al suo posto.
  */
 function ProjectRowActions({
-  pp, allArchived, isExpanded, isTouch,
+  pp, allArchived, isTouch,
   onArchiveProject, onNewTopicInProject, onAddProjectPane,
   onCloseTab, onForgetClosed, paneId,
 }: {
   pp: string;
   allArchived: boolean;
-  isExpanded: boolean;
   isTouch: boolean;
   /** The project tab is open: the circle closes it. */
   onCloseTab?: () => void;
@@ -3145,7 +3151,6 @@ function ProjectRowActions({
   onNewTopicInProject?: (projectPath: string) => void;
   onAddProjectPane?: (projectPath: string, type: PaneType, subType?: string) => void;
 }) {
-  const tr = useT();
   const archiveStatus = usePendingActionStatus(allArchived ? null : `archive-project:${pp}`);
   const forgetStatus = usePendingActionStatus(onForgetClosed ? `forget-closed:${paneId}` : null);
   const status = archiveStatus ?? forgetStatus;
@@ -3153,24 +3158,14 @@ function ProjectRowActions({
   if (!hasAdd && !onArchiveProject) return null;
   return (
     <span className={`${ROW_ACTIONS} project-actions`} data-pending={status ? 'true' : undefined}>
-      {hasAdd && (
-        isTouch ? (
-          <TouchProjectAddMenu
-            pp={pp}
-            allArchived={allArchived}
-            onNewTopicInProject={onNewTopicInProject}
-            onAddProjectPane={onAddProjectPane}
-            onArchiveProject={onArchiveProject}
-          />
-        ) : (
-          // Il «+» compare solo a progetto APERTO: su una cartella chiusa
-          // «aggiungi qui dentro» apre una pane che non si vede.
-          isExpanded && (
-            /* Same canonical add-pane affordance as the top tab bar's "+" —
-               single component, single rendering contract. */
-            <NewTabButton onNewTab={() => { onAddProjectPane?.(pp, 'browser'); }} triggerTitle={tr('sidebar.newInProject')} />
-          )
-        )
+      {hasAdd && isTouch && (
+        <TouchProjectAddMenu
+          pp={pp}
+          allArchived={allArchived}
+          onNewTopicInProject={onNewTopicInProject}
+          onAddProjectPane={onAddProjectPane}
+          onArchiveProject={onArchiveProject}
+        />
       )}
       {onCloseTab || onForgetClosed ? (
         <TabStateRing paneId={paneId} name={getProjectLabel(pp)} onCloseTab={onCloseTab} onForgetClosed={onForgetClosed} />

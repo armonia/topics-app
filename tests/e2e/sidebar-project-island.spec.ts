@@ -723,10 +723,11 @@ test.describe("sidebar: an open project is one card", () => {
       await expect(chip.locator("[data-count]"), "one number on the row").toHaveCount(1);
       await expect.poll(async () => ((await chip.getAttribute("aria-label")) ?? "").match(/\b\d{2}\b/g)?.length, { message: "every state in the label" }).toBe(3);
       await waitForLayoutSettled(other, '[aria-label="Topics sidebar"]');
-      if (!touch) await projectRow(other, OPEN).hover();
-      expectOnNameLine(await placeOfChip(other, OPEN), touch);
+      // At rest: under the pointer a long name shortens for the «+» (LAYOUT-46).
       const cut = await projectRow(other, OPEN).locator('[data-row-name="project"]').evaluate((n) => n.scrollWidth - n.clientWidth);
       expect(cut, "the name is read in full").toBeLessThanOrEqual(0);
+      if (!touch) await projectRow(other, OPEN).hover();
+      expectOnNameLine(await placeOfChip(other, OPEN), touch);
       await other.screenshot({ path: test.info().outputPath(`three-counts-${width}.png`) });
       if (touch) await chip.tap(); else await chip.click();
       await expect(other.getByTestId("kanban-board").first()).toBeVisible({ timeout: 15_000 });
