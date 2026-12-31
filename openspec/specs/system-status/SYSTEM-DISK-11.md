@@ -14,7 +14,8 @@ NON SHALL tenere in memoria il riassunto di ogni cartella: ciò che serve al gir
 su disco. La memoria NON SHALL crescere con il numero delle cartelle. Un processo del giro che
 non risponde da dieci minuti SHALL essere chiuso; l'attesa fra due pezzi NON SHALL contare.
 
-Il giro SHALL girare a priorità minima, a pezzi brevi, e NON SHALL partire da solo più di una
+Il giro SHALL girare a priorità minima, a pezzi brevi (su Windows a priorità bassa solo sul disco: sotto la
+priorità normale del processore un computer pieno non lo fa mai avanzare), e NON SHALL partire da solo più di una
 volta al giorno né mentre il computer è carico; se il computer si scalda SHALL rallentare, con una
 pausa di 30 secondi fra due pezzi, senza fermarsi, e SHALL potersi fermare a richiesta. Un giro tagliato da un
 riavvio del server SHALL riprendere da solo da dove era arrivato, senza aspettare il giorno dopo né che il
@@ -68,6 +69,10 @@ La mappa e lo strumento `disk_usage` degli agenti NON SHALL rimuovere niente.
 - **GIVEN** un giro in corso e il computer che si scalda
 - **THEN** il giro SHALL fare una pausa di 30 secondi fra due pezzi
 - **AND** SHALL arrivare in fondo anche se il computer resta carico
+
+#### Scenario: Windows a processore pieno
+- **GIVEN** un computer Windows con tutti i processori occupati
+- **THEN** il giro SHALL tenere la priorità normale del processore e chiedere letture dal disco a priorità bassa
 
 #### Scenario: server riavviato a metà giro
 - **GIVEN** un giro in corso quando il server si riavvia

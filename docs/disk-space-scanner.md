@@ -79,7 +79,8 @@ Su un Mac vero i file sono circa 18 milioni, cento volte quelli della prova qui 
 
 - da solo parte al massimo una volta al giorno (contata dall'inizio dell'ultimo giro) e mai
   col computer carico (`GET /api/machine/heat` sopra 0);
-- legge a fette di due secondi, con mezzo secondo di pausa fra una e l'altra, a priorità minima;
+- legge a fette di due secondi, con mezzo secondo di pausa fra una e l'altra, a priorità minima (su Windows solo il disco: a CPU piena, con la modalità di
+  sottofondo, 2.000 cartelle prendevano 76 s invece di 0,5);
 - fra due fette aspetta se il computer si scalda, e si può fermare («Ferma la misura»,
   `POST /api/disk-space/map/stop`). Un giro fermato tiene le cartelle già lette.
 
