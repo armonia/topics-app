@@ -319,6 +319,7 @@ test("MOBILE-CHROME-11: a coda vuota «Chat ferme» apre il Now", async ({ page 
 });
 
 test("MOBILE-CHROME-14: «Chat ferme» non resta mai vuota", async ({ page }) => {
+  test.setTimeout(90_000);
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-14" });
   // The panel is a chunk of its own: every fetch of it is held, then
   // dropped, until the test lets it through (the loader retries by itself
@@ -338,7 +339,8 @@ test("MOBILE-CHROME-14: «Chat ferme» non resta mai vuota", async ({ page }) =>
   // Loading, said at once: an empty sheet here is the defect.
   await expect(sheet.locator('[data-loading="true"]')).toBeVisible({ timeout: 1_000 });
   release();
-  await expect(sheet.locator('[data-error="true"]')).toBeVisible();
+  // The loader tries by itself for about sixteen seconds, the loading still said, before it says the failure (BUNDLE-TOAST-03).
+  await expect(sheet.locator('[data-error="true"]')).toBeVisible({ timeout: 30_000 });
   pass = true;
   await sheet.getByRole("button", { name: /Riprova|Retry/ }).tap();
   await expect(page.locator('[data-testid="inbox-panel-now"]')).toBeVisible();
