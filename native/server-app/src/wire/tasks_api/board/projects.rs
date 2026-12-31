@@ -12,6 +12,7 @@ use topics_server_core::rusqlite::{params, Connection, OptionalExtension};
 use topics_server_agents_around::api::FamilyRow;
 use topics_server_fleet::machine::store::MachineStore;
 use topics_server_shared::server::project_identity::{canonical_project_identity, CanonicalProjectIdentity};
+use topics_server_shared::services::sidebar_filing;
 use topics_server_tasks::pure::board_base::project_id_for_path;
 use topics_server_tasks::side::misc::board_alias::BoardAliases;
 use topics_server_tasks_api::{Answer, PortError};
@@ -219,6 +220,7 @@ fn scaffold(env: &Env, name: &str, workspace: &Path, known: &Value) -> Answer {
             );
             // A taken slug: the next one. A folder left unregistered is what Bun leaves too.
             if taken.is_ok() {
+                sidebar_filing::file_newborn(c, &path);
                 break;
             }
         }

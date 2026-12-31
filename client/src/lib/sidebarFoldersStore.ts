@@ -69,9 +69,9 @@ let armed = false;
 function arm(): void {
   if (armed) return;
   armed = true;
-  // A project or chat that was archived, restored or deleted changes what a folder lists.
+  // A new project can be born filed; a project or chat that was archived, restored or deleted changes what a folder lists.
   subscribeFrames(() => { void refreshSidebarFolders(); }, {
-    types: ['sidebar-folders:updated', 'project:archived', 'project:updated', 'project:deleted', 'topic:updated', 'topic:archived', 'topic:deleted'],
+    types: ['sidebar-folders:updated', 'project:new', 'project:archived', 'project:updated', 'project:deleted', 'topic:updated', 'topic:archived', 'topic:deleted'],
   });
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('online', () => { void refreshSidebarFolders(); });

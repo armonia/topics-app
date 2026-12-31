@@ -48,6 +48,8 @@ fn world(name: &str) -> World {
          CREATE TABLE project_channels (project_id TEXT, chat TEXT, created_at TEXT, PRIMARY KEY (project_id, chat));
          CREATE TABLE topics (id TEXT, project_path TEXT, permission_policy TEXT, autonomy_level TEXT);
          CREATE TABLE terminal_sessions (cwd TEXT);
+         CREATE TABLE sidebar_folders (id TEXT PRIMARY KEY, parent_id TEXT, position INTEGER DEFAULT 0);
+         CREATE TABLE sidebar_folder_items (item_key TEXT PRIMARY KEY, folder_id TEXT, position INTEGER DEFAULT 0);
          CREATE TABLE app_settings (id INTEGER, quota_default_limit REAL, quota_default_unit TEXT);
          CREATE TABLE project_quota (project_id TEXT PRIMARY KEY, limit_24h_pct REAL, limit_none INTEGER NOT NULL DEFAULT 0, limit_unit TEXT,
             paused_at TEXT, continued_until_pct REAL, hold_until INTEGER, updated_at TEXT);
@@ -146,6 +148,38 @@ fn no_route_touches_the_folder_of_a_project() {
     assert_eq!(kinds(&gone), ["project:deleted"]);
     assert_eq!(gone.unwatch.as_deref(), Some(repo.as_str()));
     assert_eq!(snapshot(Path::new(&repo)), before);
+}
+
+/// @covers PROJECT-FILING-01
+#[test]
+fn a_new_project_is_born_in_the_folder_of_its_neighbours() {
+    let w = world("filing");
+    w.db.execute_batch("INSERT INTO sidebar_folders (id) VALUES ('clients'), ('lab'), ('home')").unwrap();
+    let file = |name: &str, folder: &str| {
+        let key = format!("project:{}", w.folder(name));
+        w.db.execute("INSERT INTO sidebar_folder_items VALUES (?1, ?2, 0)", [key.as_str(), folder]).unwrap();
+    };
+    let born = |name: &str| -> Option<String> {
+        let path = w.folder(name);
+        w.project(&name.replace('/', "-"), &path);
+        let key = format!("project:{path}");
+        w.db.query_row("SELECT folder_id FROM sidebar_folder_items WHERE item_key = ?1", [key], |r| r.get(0)).ok()
+    };
+    file("Clients/Acme/site", "clients");
+    file("Clients/Bolt/app", "clients");
+    file("Art/Scope", "lab");
+    file("Mixed/one", "lab");
+    file("Mixed/two", "home");
+    // A new client, two levels below the directory its siblings share.
+    assert_eq!(born("Clients/Newco/web").as_deref(), Some("clients"));
+    // A directory made around a filed project follows it.
+    assert_eq!(born("Art").as_deref(), Some("lab"));
+    // Inside a filed project: it is drawn there already.
+    assert_eq!(born("Clients/Acme/site/tools"), None);
+    // Neighbours that disagree, a single neighbour, no neighbour at all.
+    assert_eq!(born("Mixed/three"), None);
+    assert_eq!(born("Art-2/alone"), None);
+    assert_eq!(born("alone"), None);
 }
 
 #[test]

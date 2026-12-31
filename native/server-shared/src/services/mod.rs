@@ -13,3 +13,4 @@ pub mod project_visibility;
 pub mod red_bounce;
 pub mod retirement;
 pub mod rework_notes;
+pub mod sidebar_filing;

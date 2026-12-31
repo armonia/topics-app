@@ -2,10 +2,11 @@
  * The column reads the folders from the server. An answer that is no folder tree
  * is no answer: what is on screen stays.
  *
- * @covers TOPIC-FOLDER-01
+ * @covers TOPIC-FOLDER-01, PROJECT-FILING-01
  */
 import { afterAll, expect, test } from 'bun:test';
-import { getSidebarFolders, moveInSidebarFolders, refreshSidebarFolders } from './sidebarFoldersStore';
+import { getSidebarFolders, moveInSidebarFolders, refreshSidebarFolders, subscribeSidebarFolders } from './sidebarFoldersStore';
+import { dispatchFrame } from './wsFrameBus';
 
 const realFetch = globalThis.fetch;
 afterAll(() => { globalThis.fetch = realFetch; });
@@ -32,4 +33,14 @@ test('a move answered with another shape is refused and undone', async () => {
   answer({});
   await expect(moveInSidebarFolders({ item: 'project:/w/a' }, 'f')).rejects.toThrow('HTTP 200');
   expect(getSidebarFolders()).toEqual(TREE);
+});
+
+test('a new project can be born filed: its frame reads the folders again', async () => {
+  const unsubscribe = subscribeSidebarFolders(() => {});
+  const filed = { ...TREE, items: [{ key: 'project:/w/new', folderId: 'f', position: 0 }] };
+  answer(filed);
+  dispatchFrame({ type: 'project:new' });
+  await new Promise((done) => setTimeout(done, 0));
+  expect(getSidebarFolders()).toEqual(filed);
+  unsubscribe();
 });

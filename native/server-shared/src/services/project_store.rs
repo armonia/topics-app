@@ -8,7 +8,7 @@ use topics_server_core::js;
 use topics_server_core::rusqlite::{self, named_params, params, Connection, Params};
 
 use crate::ports::BoardIds;
-use crate::services::permission_policy;
+use crate::services::{permission_policy, sidebar_filing};
 use crate::shared::project_family::{refuse_parent, FamilyRow, MergeMode};
 
 #[derive(Debug)]
@@ -219,6 +219,9 @@ pub fn create(db: &Connection, input: &NewProject) -> Result<Project, ProjectSto
             return Err(ProjectStoreError::SlugConflict(input.slug.clone()));
         }
         return Err(error.into());
+    }
+    if let Some(path) = &input.path {
+        sidebar_filing::file_newborn(db, path);
     }
     one(db, "id", &id)?.ok_or(ProjectStoreError::RowMissing)
 }

@@ -12,7 +12,7 @@ use topics_server_chat::ports::DefaultsHost;
 use topics_server_chat_api::api::{note_of_project_pin, remove_project_pin_from_ui_state_value};
 use topics_server_files::paths;
 use topics_server_shared::services::permission_policy::{self, PolicyWorld, MAX_PERMISSION_RULES_CHARS};
-use topics_server_shared::services::project_store;
+use topics_server_shared::services::{project_store, sidebar_filing};
 use topics_server_system_around::api::strip_ctrl;
 use unicode_normalization::UnicodeNormalization;
 
@@ -351,6 +351,7 @@ fn create(env: &Env, db: &Connection, request: &Request, gate: PersonGate) -> ru
         }
         return Err(error);
     }
+    sidebar_filing::file_newborn(db, &path);
     let Some(project) = by(db, "id", &id)? else { return Err(rusqlite::Error::QueryReturnedNoRows) };
     Ok(told(Reply::json(201, project.clone()), Vec::new(), "project:new", &project))
 }
