@@ -464,6 +464,12 @@ test.describe("Infinite scroll della chat", () => {
     await expect(list.getByText(seededText(1))).toBeVisible();
     await expect(page.getByTestId("chat-load-older")).toHaveCount(0);
     expect(older, "one fetch for the whole rest").toBe(1);
+    // Old rows are not news: the rest merged above the reader left the arrow without a number and no
+    // "New messages" banner on top.
+    const pill = page.getByTestId("scroll-to-bottom");
+    await expect(pill, "far from the bottom, the arrow is there").toBeVisible();
+    expect((await pill.innerText()).trim(), "no message arrived: the arrow carries no number").not.toMatch(/\d/);
+    await expect(page.getByRole("button", { name: /Nuovi messaggi/ })).toHaveCount(0);
     await didascalia(page, "Scorrendo ancora, il primo messaggio della chat: nessun click");
     await beat(page, 1200);
   });
@@ -635,27 +641,6 @@ test.describe("Infinite scroll della chat", () => {
     } finally {
       await deleteTopic(request, side.id).catch(() => {});
     }
-  });
-
-  // OLD ROWS ARE NOT NEWS. The rest of the history merged above the reader grows the list, and the
-  // "↓ N" counted it as messages arrived below, with the "New messages" banner on top.
-  test("dopo una fusione con la rotella il ↓ non conta i messaggi vecchi e non c'e' il banner dei nuovi", async ({ page, request }) => {
-    test.info().annotations.push({ type: "spec", description: "CHAT-HIST-01" });
-    const { list, older } = await openOnTail(page, request);
-    await list.getByText(seededText(SEEDED - 1)).click();
-    const box = (await list.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    for (let i = 0; i < 300 && !(await completeWithin(page, 30)); i++) {
-      await page.mouse.wheel(0, -300);
-      await stillView(page);
-    }
-    await expect(list).toHaveAttribute("data-history", "complete");
-    await afterFrames(page, 30);
-    const pill = page.getByTestId("scroll-to-bottom");
-    await expect(pill, "far from the bottom, the arrow is there").toBeVisible();
-    expect((await pill.innerText()).trim(), "no message arrived: the arrow carries no number").not.toMatch(/\d/);
-    await expect(page.getByRole("button", { name: /Nuovi messaggi/ })).toHaveCount(0);
-    expect(older()).toBe(1);
   });
 
   // CHAT-USAB-16: the text passes behind the jump-to-bottom button, which has a ground of its own: none is read through it.
