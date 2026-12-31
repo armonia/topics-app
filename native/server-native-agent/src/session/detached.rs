@@ -490,6 +490,11 @@ impl Detached {
         Self { inner: Arc::new(Inner { broker, turn_host, host, tools, followed: Mutex::new(HashMap::new()), env }) }
     }
 
+    /// The turn hosts followed now: their children are the commands of the agents.
+    pub fn host_pids(&self) -> Vec<u32> {
+        lock(&self.inner.followed).values().filter_map(|f| f.undo.effects.host_pid()).collect()
+    }
+
     pub fn enabled(&self) -> bool {
         native_detached_enabled(&(self.inner.env)())
     }
