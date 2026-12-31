@@ -1,18 +1,32 @@
 /** «Profile and plan»: you, your plan, your people, and what others see of you. */
-import { useT } from '../../hooks/useT';
-import { SettingGroup } from '../../ui/settings/SettingList';
+import '../../lib/i18n-people-words';
+import '../../lib/i18n-settings-words';
+import { addCatalogue } from '../../lib/i18n';
+import PEOPLE_IT from '../../lib/i18n-settings-people-it';
+import PEOPLE_EN from '../../lib/i18n-settings-people-en';
+import { useSelf } from '../Profile/useSelf';
+import { FriendsBlock } from './people/FriendsBlock';
+import { OrganizationsBlock } from './people/OrganizationsBlock';
+import { OutsideBlock } from './people/OutsideBlock';
+import { PlanBlock } from './people/PlanBlock';
+import { PrivacyBlock } from './people/PrivacyBlock';
+import { ProfileCard } from './people/ProfileCard';
 import { SettingSpot } from './SettingSpot';
 
+addCatalogue('it', PEOPLE_IT);
+addCatalogue('en', PEOPLE_EN);
+
 export function PeopleSettings() {
-  const tr = useT();
+  // One read of who you are, for the card, the counters and the privacy switches.
+  const self = useSelf();
   return (
     <>
-      <SettingSpot id="profileCard"><SettingGroup title={tr('settingsPage.item.profileCard')}><p className="px-3.5 py-3 text-prose text-app-text-secondary">{tr('common.loading')}</p></SettingGroup></SettingSpot>
-      <SettingSpot id="plan"><SettingGroup title={tr('settingsPage.item.plan')}><p className="px-3.5 py-3 text-prose text-app-text-secondary">{tr('common.loading')}</p></SettingGroup></SettingSpot>
-      <SettingSpot id="friends"><SettingGroup title={tr('settingsPage.item.friends')}><p className="px-3.5 py-3 text-prose text-app-text-secondary">{tr('common.loading')}</p></SettingGroup></SettingSpot>
-      <SettingSpot id="organizations"><SettingGroup title={tr('settingsPage.item.organizations')}><p className="px-3.5 py-3 text-prose text-app-text-secondary">{tr('common.loading')}</p></SettingGroup></SettingSpot>
-      <SettingSpot id="privacy"><SettingGroup title={tr('settingsPage.item.privacy')}><p className="px-3.5 py-3 text-prose text-app-text-secondary">{tr('common.loading')}</p></SettingGroup></SettingSpot>
-      <SettingSpot id="outside"><SettingGroup title={tr('settingsPage.item.outside')}><p className="px-3.5 py-3 text-prose text-app-text-secondary">{tr('common.loading')}</p></SettingGroup></SettingSpot>
+      <SettingSpot id="profileCard"><ProfileCard self={self} /></SettingSpot>
+      <SettingSpot id="plan"><PlanBlock /></SettingSpot>
+      <SettingSpot id="friends"><FriendsBlock self={self} /></SettingSpot>
+      <SettingSpot id="organizations"><OrganizationsBlock /></SettingSpot>
+      <SettingSpot id="privacy"><PrivacyBlock self={self} /></SettingSpot>
+      <SettingSpot id="outside"><OutsideBlock /></SettingSpot>
     </>
   );
 }
