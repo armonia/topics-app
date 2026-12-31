@@ -36,7 +36,8 @@ export function mailWaitHoldSql(db: Database): string {
 
 /**
  * ONE MAIL WAIT PER CARD: the wake of a wait finds only a card parked on it, so parking a held
- * card on a second wait would lose the mail of the first. Throws, naming the wait that holds it.
+ * card on another wait, a second mail or a timed one (`waitId` empty), would lose the mail of the
+ * first. Throws, naming the wait that holds it.
  */
 export function refuseSecondMailWait(db: Database, taskId: string, waitId: string): void {
   if (!hasMailWaits(db)) return;
