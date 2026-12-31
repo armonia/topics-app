@@ -323,6 +323,7 @@ impl World for AppWorld {
     fn note_external_wait_frame(&self, message: &Value) {
         if let Some(app) = self.app.upgrade() {
             crate::wire::attention::external_wait_frame(&app, message);
+            crate::wire::attention::moved_frame(&app, message);
         }
     }
 
