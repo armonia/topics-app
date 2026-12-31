@@ -94,7 +94,8 @@ const CHECKERS: [&str; 4] = ["tsc", "tsgo", "eslint", "knip"];
 const RUNTIMES: [&str; 4] = ["node", "bun", "bunx", "npx"];
 
 fn base(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
+    let separators: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+    path.rsplit(separators).next().unwrap_or(path)
 }
 
 /// The most spaces looked past for the end of a path.
@@ -105,7 +106,8 @@ const SPACES_IN_A_PATH: usize = 8;
 /// disk is the whole of it. None found: the first word.
 fn leading_path(text: &str) -> &str {
     let first = text.split(char::is_whitespace).next().unwrap_or_default();
-    if !first.starts_with('/') || Path::new(first).is_file() {
+    let rooted = first.starts_with('/') || (cfg!(windows) && Path::new(first).is_absolute());
+    if !rooted || Path::new(first).is_file() {
         return first;
     }
     let mut end = first.len();

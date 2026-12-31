@@ -5,6 +5,9 @@
 //! only when the card already delivered code main does not hold. Only a DEFINITE
 //! answer refuses: whatever git or GitHub cannot say does not block.
 
+use std::path::Path;
+
+use topics_server_core::work_branch;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -277,6 +280,7 @@ impl DeliveryProbes for GitProbes<'_> {
             return Ok(unknown);
         }
         let repo = Repo { runner: self.runner, path: &path };
+        let work = work_branch::of(Path::new(&path));
         let branch_on_origin = match repo.remote_branch(branch) {
             0 => Some(true),
             2 => Some(false),
@@ -284,25 +288,25 @@ impl DeliveryProbes for GitProbes<'_> {
         };
         if repo.git(&["cat-file", "-e", &format!("{commit}^{{commit}}")]).code != 0 {
             let branch_ref = format!("refs/heads/{branch}:refs/remotes/origin/{branch}");
-            let mut fetch = vec!["fetch", "--no-tags", "origin", "main"];
+            let mut fetch = vec!["fetch", "--no-tags", "origin", &work];
             if branch_on_origin == Some(true) {
                 fetch.push(&branch_ref);
             }
             repo.git(&fetch);
         }
-        let commit_in_main = repo.first_contains(commit, refs_of("main"));
+        let commit_in_main = repo.first_contains(commit, refs_of(&work));
         let commit_in_branch = repo.first_contains(commit, refs_of(branch));
         let mut facts = DeliveryFacts { branch_on_origin, commit_in_branch, commit_in_main, outside_main: None };
         if commit_in_main != Some(true) {
             return Ok(facts);
         }
         // A stale main would call a later merge of the branch "outside".
-        repo.git(&["fetch", "--no-tags", "origin", "main"]);
-        let main = if repo.resolves("refs/remotes/origin/main") { "refs/remotes/origin/main" } else { "refs/heads/main" };
+        repo.git(&["fetch", "--no-tags", "origin", &work]);
+        let main = if repo.resolves(&refs_of(&work)[0]) { refs_of(&work)[0].clone() } else { refs_of(&work)[1].clone() };
         let call = |argv: &[&str], cwd: &str| {
             self.runner.run(&Command { argv, cwd: Some(cwd), env: &[("GIT_TERMINAL_PROMPT", "0")], timeout: timeouts::COMMIT, ..Command::default() })
         };
-        if let OutsideMain::Commit(found) = commit_outside_main(&call, &path, branch, Some(commit), main, None) {
+        if let OutsideMain::Commit(found) = commit_outside_main(&call, &path, branch, Some(commit), &main, None) {
             facts.outside_main = Some(found);
         }
         Ok(facts)
@@ -311,8 +315,9 @@ impl DeliveryProbes for GitProbes<'_> {
     fn prior_work(&self, project_id: &str, card: &PriorWorkQuery) -> Result<Option<String>, String> {
         let Some(path) = (self.repo_path)(project_id).filter(|p| !p.is_empty()) else { return Ok(None) };
         let repo = Repo { runner: self.runner, path: &path };
-        repo.fetch_branch("main");
-        let Some(main) = refs_of("main").into_iter().find(|r| repo.resolves(r)) else { return Ok(None) };
+        let work = work_branch::of(Path::new(&path));
+        repo.fetch_branch(&work);
+        let Some(main) = refs_of(&work).into_iter().find(|r| repo.resolves(r)) else { return Ok(None) };
 
         let url = repo.git(&["config", "--get", "remote.origin.url"]);
         let slug = (url.code == 0).then(|| self.names.repo_from_remote(&url.stdout)).flatten();

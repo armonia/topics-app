@@ -160,7 +160,7 @@ pub async fn checkout(config: &StripeConfig, installation_id: &str, body: &Value
             ("cancel_url", &format!("{origin}/?billing=cancelled")),
         ])
         .finish();
-    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(60)).build() else { return refuse("unreachable") };
+    let Ok(client) = crate::outbound_client::client_builder().timeout(Duration::from_secs(60)).build() else { return refuse("unreachable") };
     let sent = client
         .post(format!("{}/v1/checkout/sessions", config.api_base))
         .header("authorization", format!("Bearer {key}"))
