@@ -39,8 +39,9 @@ on:
 # Each job asks for what it needs.
 permissions: {}
 
+# A new start of the same selection replaces the one before; another selection runs beside it.
 concurrency:
-  group: update-trial-${{ github.ref }}
+  group: update-trial-${{ github.ref }}-${{ github.event_name }}-${{ inputs.systems }}-${{ inputs.macs }}
   cancel-in-progress: true
 
 jobs:

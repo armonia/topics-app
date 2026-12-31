@@ -62,6 +62,16 @@ export const windowsWebview: Webview = {
   close() {},
 };
 
+/** What says why the page does not answer: the debugging port's own list, and how WebView2 was started. */
+export async function windowsWebviewState(): Promise<string> {
+  const list = await fetch(`http://127.0.0.1:${CDP_PORT}/json`, { signal: AbortSignal.timeout(3000) }).then(
+    (answer) => answer.text(),
+    (error) => String(error),
+  );
+  const started = spawnSync("powershell.exe", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object CommandLine -notmatch '--type=' | ForEach-Object CommandLine"], { encoding: "utf8" }).stdout;
+  return `debug port ${CDP_PORT}: ${list.slice(0, 1500)}\nWebView2: ${started.slice(0, 1500)}`;
+}
+
 /** WebKitWebDriver starts the app itself, with its own environment. */
 export async function linuxWebview(app: string, env: NodeJS.ProcessEnv, log: string): Promise<Webview & { driver: ChildProcess }> {
   const out = openSync(log, "a");

@@ -22,7 +22,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { linuxWebview, openWindowsDebugPort, windowsWebview, type Webview } from "./webview";
+import { linuxWebview, openWindowsDebugPort, windowsWebview, windowsWebviewState, type Webview } from "./webview";
 
 const [fromArgument, toArgument, logArgument] = process.argv.slice(2);
 if (!fromArgument || !toArgument || !logArgument) {
@@ -631,7 +631,8 @@ async function trial(kind: Kind) {
 }
 
 /** What says why, printed where the run is read. */
-function evidence() {
+async function evidence() {
+  if (OS === "windows") console.log(`\n--- the page\n${await windowsWebviewState()}`);
   console.log(`\nservers alive: ${listed()}`);
   console.log(`\n--- requests to the mirror\n${requests().slice(-2000)}`);
   console.log(`\n--- the shell's log\n${shellLog().split("\n").slice(-30).join("\n")}`);
@@ -656,7 +657,7 @@ try {
 } catch (error) {
   failed = true;
   console.error(`\nFAIL update-trial on ${OS} ${process.arch}: ${error instanceof Failed ? error.message : `${error}\n${(error as Error).stack}`}`);
-  evidence();
+  await evidence();
 } finally {
   keepShellLog();
   killAll();
