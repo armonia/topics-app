@@ -22,7 +22,7 @@ const at = (day: string, time: string) => `2026-${day}T${time}:00+01:00`;
 
 export const NOCERA_PROGRAMS: OrbitProgram[] = [
   {
-    id: 'halley', name: 'ContaPro', sub: 'protocollo, atti, albo', monogram: 'H', color: '#1d4ed8', group: 'office', flowName: 'ContaPro', link: 'browser', // allow-italian: fixture data, shown as written
+    id: 'comunepro', name: 'ContaPro', sub: 'protocollo, atti, albo', monogram: 'H', color: '#1d4ed8', group: 'office', flowName: 'ContaPro', link: 'browser', // allow-italian: fixture data, shown as written
     how: "Robot nel browser sul server di Topics: entra in ContaPro con un utente di servizio e ripete i passi del Protocollo, come farebbe una persona.", // allow-italian: fixture data, shown as written
     account: 'utente di servizio robot.protocollo', // allow-italian: fixture data, shown as written
     every: 'ogni mattina alle 06:00 e quando un flusso lo chiede', // allow-italian: fixture data, shown as written
@@ -42,11 +42,11 @@ export const NOCERA_PROGRAMS: OrbitProgram[] = [
     history: [
       { at: at('10-27', '09:30'), who: 'cn-dg', kind: 'connect', what: "Ha collegato ContaPro con l'utente di servizio del Protocollo" }, // allow-italian: fixture data, shown as written
       { at: at('11-03', '08:15'), who: 'cn-protocollo', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
-      { at: at('11-06', '06:00'), who: 'program:halley', kind: 'read', what: 'Registro di ieri letto: 41 protocolli, nessuna differenza' }, // allow-italian: fixture data, shown as written
+      { at: at('11-06', '06:00'), who: 'program:comunepro', kind: 'read', what: 'Registro di ieri letto: 41 protocolli, nessuna differenza' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
-    id: 'prunes', name: 'CatastoPro', sub: 'gestionale: catasto, ruoli, riscossione', monogram: 'P', color: '#92400e', group: 'office', flowName: 'CatastoPro', link: 'api', // allow-italian: fixture data, shown as written
+    id: 'visurepro', name: 'CatastoPro', sub: 'gestionale: catasto, ruoli, riscossione', monogram: 'P', color: '#92400e', group: 'office', flowName: 'CatastoPro', link: 'api', // allow-italian: fixture data, shown as written
     how: 'Lettura diretta dal database con un utente di sola lettura: contribuenti, immobili, avvisi e ruoli, senza aprire il programma. Topics non scrive: le modifiche restano a chi usa CatastoPro.', // allow-italian: fixture data, shown as written
     account: 'utente topics_lettura, 7 tabelle su 214', // allow-italian: fixture data, shown as written
     every: 'ogni notte alle 06:00 e quando un flusso lo chiede', // allow-italian: fixture data, shown as written
@@ -63,11 +63,11 @@ export const NOCERA_PROGRAMS: OrbitProgram[] = [
     history: [
       { at: at('10-27', '10:10'), who: 'cn-dg', kind: 'connect', what: "Ha collegato CatastoPro con l'utente di sola lettura" }, // allow-italian: fixture data, shown as written
       { at: at('11-04', '07:40'), who: 'cn-catasto', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
-      { at: at('11-06', '06:00'), who: 'program:prunes', kind: 'read', what: 'Lettura notturna di avvisi e ruoli: nessuna differenza' }, // allow-italian: fixture data, shown as written
+      { at: at('11-06', '06:00'), who: 'program:visurepro', kind: 'read', what: 'Lettura notturna di avvisi e ruoli: nessuna differenza' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
-    id: 'teamsystem', name: 'PersonalePro', sub: 'contabilità e registrazione delle fatture', monogram: 'T', color: '#0f766e', group: 'office', flowName: 'PersonalePro', link: 'screen', // allow-italian: fixture data, shown as written
+    id: 'pagapro', name: 'PersonalePro', sub: 'contabilità e registrazione delle fatture', monogram: 'T', color: '#0f766e', group: 'office', flowName: 'PersonalePro', link: 'screen', // allow-italian: fixture data, shown as written
     how: "Non ha API: un agente sul PC della Ragioneria apre PersonalePro e usa le sue schermate come farebbe una persona, con la sua utenza.", // allow-italian: fixture data, shown as written
     account: "utente dell'agente sul PC PC-RAGIONERIA-02", // allow-italian: fixture data, shown as written
     every: 'quando serve, dalle 07:00 alle 19:00', // allow-italian: fixture data, shown as written

@@ -282,7 +282,7 @@ export const NOCERA_CONTRACTS: Contract[] = [
     counterparty: 'Energia Esempio S.p.A. (esempio)', counterpartyKind: 'Fornitore', // allow-italian: fixture data, shown as written
     object: "Energia elettrica per i 32 punti di prelievo degli impianti di sollevamento dell'acqua irrigua, uno per ogni pozzo", // allow-italian: fixture data, shown as written
     value: 290000, valuePeriod: 'anno', start: '2025-04-01', end: '2027-03-31', renewal: { kind: 'opzione', months: 12, noticeDays: 90 }, // allow-italian: fixture data, shown as written
-    status: 'rinnovo', owner: 'cn-ragioneria', area: 'ragioneria', cig: 'B6D3E18F27', // allow-italian: fixture data, shown as written
+    status: 'rinnovo', owner: 'cn-ragioneria', area: 'ragioneria', cig: 'EXA515EC74', // allow-italian: fixture data, shown as written
     versions: [
       { n: 1, author: 'cn-ragioneria', at: '2025-03-18T11:00:00+01:00', reason: 'Accordo firmato', signed: true, clauses: revise(BASE['ct-energia-pozzi'], { // allow-italian: fixture data, shown as written
         'art-3': "L'elenco dei punti di prelievo indica per ciascuno la potenza impegnata e il bacino di irrigazione. Il Consorzio può aggiungere un punto di prelievo con una comunicazione via PEC; il prezzo resta quello dell'accordo.", // allow-italian: fixture data, shown as written

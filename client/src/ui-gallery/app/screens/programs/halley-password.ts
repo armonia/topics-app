@@ -25,12 +25,12 @@ export function saveHalleyPassword(ctx: ScreenCtx, { resume }: { resume: boolean
   update((prev) => {
     const s = withDefaults(prev);
     // A failed test of ProtocolloPro was about the old password: it no longer describes the program.
-    const { halley: _old, ...checks } = s.checks;
+    const { comunepro: _old, ...checks } = s.checks;
     return { ...s, checks };
   });
   // The password is the robot's login: with it saved, ProtocolloPro's connection is on again, even if someone had disconnected it.
   const [, setConns] = ctx.slice<ConnectionsSlice>('connections', CONNECTIONS_INITIAL);
-  setConns((prev) => ({ ...prev, states: { ...prev.states, halley: { state: 'connected', at: ctx.now, by: ctx.persona.id } } }));
+  setConns((prev) => ({ ...prev, states: { ...prev.states, comunepro: { state: 'connected', at: ctx.now, by: ctx.persona.id } } }));
   if (!resume) return 0;
   const r = ctx.copy.flowRun.run;
   const went = resumeStopped(ctx, STUCK_RUN.flow, STUCK_RUN.id, { run: r.eventResumed('ProtocolloPro'), freed: r.eventResumed('ProtocolloPro') }, 'ProtocolloPro');

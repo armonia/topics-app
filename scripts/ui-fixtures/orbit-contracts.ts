@@ -28,7 +28,7 @@ const EXPECTED_CARDS: Record<string, string[]> = {
   "c-rocca-modello": [],
   "c-marinella": [],
   "c-rioprova": [],
-  "c-smart-leaf": ["SG-F10"],
+  "c-foglie": ["SG-F10"],
   "c-vallo": ["CT-S02"],
   "c-sub-lavaggio": ["CT-N12"],
   "c-carburante": ["CT-R03", "FT-2611"],
@@ -45,7 +45,7 @@ const PUBLIC_FACTS: Record<string, { counterparty: string; value: number; cig?: 
   "c-rocca-modello": { counterparty: "Comune di Rocca Modello", value: 12480000, start: "2022-11-14", end: "2030-11-13", signed: [1, "2022-11-14"] },
   "c-marinella": { counterparty: "Comune di Marinella", value: 16200000, start: "2022-09-01", end: "2027-08-31" },
   "c-rioprova": { counterparty: "Comune di Rioprova", value: 17350000, start: "2022-09-21", end: "", signed: [1, "2022-09-21"] },
-  "c-smart-leaf": { counterparty: "Città Pulita S.p.A.", value: 84000000, start: "2024-11-01", end: "" },
+  "c-foglie": { counterparty: "Città Pulita S.p.A.", value: 84000000, start: "2024-11-01", end: "" },
   "c-vallo": { counterparty: "Comune di Valle di Prova", value: 8150000, start: "2017-12-12", end: "2025-03-21", signed: [1, "2017-12-12"] },
 };
 

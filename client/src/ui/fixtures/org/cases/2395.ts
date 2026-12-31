@@ -87,7 +87,7 @@ export const CASE_2395: CaseSeed = {
     { at: '2026-10-22 12:05', who: 'AI', what: "Proprietario del fondo trovato nelle visure: domicilio digitale in INI-PEC" }, // allow-italian: fixture data, shown as written
   ],
   related: ['2419'],
-  norms: ['lr-7-2025/a10c2', 'rd-523', 'lr-13-1983'],
+  norms: ['lr-9-2024/a10c2', 'rd-523', 'lr-3-1980'],
   primaryAction: {
     label: 'Notifica il verbale con SEND', // allow-italian: fixture data, shown as written
     kind: 'send-pec',

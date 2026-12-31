@@ -60,7 +60,7 @@ export interface TableMeta {
   id: string;
   label: string;
   /** Where the rows live: Topics itself or a program that Topics only reads. */
-  home: 'topics' | 'prunes' | 'halley' | 'teamsystem';
+  home: 'topics' | 'visurepro' | 'comunepro' | 'pagapro';
   /** Rows in the whole organization when declared; otherwise the table counts what it shows. */
   total?: number;
   /** A line under the table name in the list of tables. */
@@ -73,13 +73,13 @@ export const TABLE_METAS: TableMeta[] = [
   { id: 'fatture', label: 'Fatture', home: 'topics', total: DECLARED_TOTALS.fatture, summary: 'Fatture passive arrivate dallo SdI, in attesa di registrazione e pagamento.' }, // allow-italian: fixture data, shown as written
   { id: 'richieste-irrigue', label: 'Richieste irrigue', home: 'topics', total: DECLARED_TOTALS.richiesteIrrigue, summary: 'Turni irrigui chiesti nei 7 bacini di irrigazione collettiva.' }, // allow-italian: fixture data, shown as written
   { id: 'concessioni', label: 'Concessioni', home: 'topics', summary: 'Attraversamenti e scarichi in canali consortili.' }, // allow-italian: fixture data, shown as written
-  { id: 'contribuenti', label: 'Contribuenti', home: 'prunes', summary: 'Si leggono da CatastoPro: qui compaiono solo quelli che hanno una pratica.' }, // allow-italian: fixture data, shown as written
+  { id: 'contribuenti', label: 'Contribuenti', home: 'visurepro', summary: 'Si leggono da CatastoPro: qui compaiono solo quelli che hanno una pratica.' }, // allow-italian: fixture data, shown as written
   { id: 'canali', label: 'Canali e opere', home: 'topics', summary: 'Le aste e i canali del comprensorio, con le pratiche che li riguardano.' }, // allow-italian: fixture data, shown as written
-  { id: 'fornitori', label: 'Fornitori', home: 'teamsystem', total: DECLARED_TOTALS.fornitori, summary: 'Anagrafica fornitori di ContabilePro, con l\'IBAN usato per i pagamenti.' }, // allow-italian: fixture data, shown as written
+  { id: 'fornitori', label: 'Fornitori', home: 'pagapro', total: DECLARED_TOTALS.fornitori, summary: 'Anagrafica fornitori di ContabilePro, con l\'IBAN usato per i pagamenti.' }, // allow-italian: fixture data, shown as written
 ];
 
 /** Where the programs of the Consorzio open: ids of `P.program()`. */
-export const PROGRAM_OF_HOME: Record<string, string> = { prunes: 'prunes', halley: 'halley', teamsystem: 'teamsystem' };
+export const PROGRAM_OF_HOME: Record<string, string> = { visurepro: 'visurepro', comunepro: 'comunepro', pagapro: 'pagapro' };
 
 /** Invented canals and works; `kind` is what the source calls them. */
 export const CANALS: Array<{ id: string; name: string; kind: string; comune?: string; source: string; match: string }> = [
@@ -213,7 +213,7 @@ export const TABLE_COLUMNS: Record<string, ColumnSeed[]> = {
 };
 
 /** The program that holds a taxpayer, a protocol or a supplier, as the cell of the table names it. */
-export const PROGRAM_NAME: Record<string, string> = { prunes: 'CatastoPro', halley: 'ProtocolloPro', teamsystem: 'ContabilePro' };
+export const PROGRAM_NAME: Record<string, string> = { visurepro: 'CatastoPro', comunepro: 'ProtocolloPro', pagapro: 'ContabilePro' };
 
 export const SUPPLIER_STATE_LABEL = { ok: 'In regola', hold: 'In quarantena' } as const; // allow-italian: fixture data, shown as written
 

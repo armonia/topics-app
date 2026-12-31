@@ -58,8 +58,8 @@ export const CASE_2409: CaseSeed = {
       reasoning: ['4.860,00 + 1.069,20 = 5.929,20 €. Al fornitore vanno ', { strong: '4.860,00 €' }, ', come l\'importo del pagamento in fattura.'], // allow-italian: fixture data, shown as written
     },
     {
-      id: 'cig', label: 'CIG', value: 'B4F7A20C9E', confidence: 98, consulted: 2, // allow-italian: fixture data, shown as written
-      source: { doc: 'd-fattura', page: 1, before: 'Ordine n. 2026/0187 02-10-2026 ', highlight: 'B4F7A20C9E', after: '' }, // allow-italian: fixture data, shown as written
+      id: 'cig', label: 'CIG', value: 'EX766EF524', confidence: 98, consulted: 2, // allow-italian: fixture data, shown as written
+      source: { doc: 'd-fattura', page: 1, before: 'Ordine n. 2026/0187 02-10-2026 ', highlight: 'EX766EF524', after: '' }, // allow-italian: fixture data, shown as written
       reasoning: ["Coincide con il CIG dell'ordine 2026/0187 in PersonalePro. Senza CIG la fattura andrebbe rifiutata e non si potrebbe pagare."], // allow-italian: fixture data, shown as written
     },
     {
@@ -109,7 +109,7 @@ export const CASE_2409: CaseSeed = {
       summary: [
         { text: 'Tre righe per la revisione delle elettropompe dei pozzi irrigui: imponibile 4.860,00 €.', page: 1 }, // allow-italian: fixture data, shown as written
         { text: 'IVA 22% di 1.069,20 € in scissione dei pagamenti; totale 5.929,20 €, al fornitore 4.860,00 €.', page: 1 }, // allow-italian: fixture data, shown as written
-        { text: 'CIG B4F7A20C9E e ordine 2026/0187; bonifico a 30 giorni.', page: 1 }, // allow-italian: fixture data, shown as written
+        { text: 'CIG EX766EF524 e ordine 2026/0187; bonifico a 30 giorni.', page: 1 }, // allow-italian: fixture data, shown as written
       ],
       ...original('2409', 'd-fattura', 1),
     },
@@ -137,7 +137,7 @@ export const CASE_2409: CaseSeed = {
       { kind: 'heading', lines: ['Consorzio di Bonifica di Pontesempio', 'Determinazione di liquidazione'] }, // allow-italian: fixture data, shown as written
       {
         kind: 'paragraph',
-        text: ['Vista la fattura n. 318/PA del 26/10/2026 della Fornitore (esempio) S.r.l., consegnata da SdI il 27/10/2026', { source: { id: 'd-fattura', label: 'fattura', page: 1 } }, ', relativa all\'ordine n. 2026/0187, CIG B4F7A20C9E;'], // allow-italian: fixture data, shown as written
+        text: ['Vista la fattura n. 318/PA del 26/10/2026 della Fornitore (esempio) S.r.l., consegnata da SdI il 27/10/2026', { source: { id: 'd-fattura', label: 'fattura', page: 1 } }, ', relativa all\'ordine n. 2026/0187, CIG EX766EF524;'], // allow-italian: fixture data, shown as written
       },
       {
         kind: 'paragraph',
@@ -148,7 +148,7 @@ export const CASE_2409: CaseSeed = {
         lead: 'si liquida', // allow-italian: fixture data, shown as written
         text: ["al fornitore l'imponibile di euro 4.860,00 e si trattiene l'IVA di euro 1.069,20, da versare all'Erario in scissione dei pagamenti (art. 17-ter DPR 633/1972), per un totale di euro 5.929,20."], // allow-italian: fixture data, shown as written
       },
-      { kind: 'proposal', text: 'Nel mandato riportare il CIG B4F7A20C9E nella causale del bonifico: lo chiede la tracciabilità dei flussi finanziari (art. 3 L. 136/2010).' }, // allow-italian: fixture data, shown as written
+      { kind: 'proposal', text: 'Nel mandato riportare il CIG EX766EF524 nella causale del bonifico: lo chiede la tracciabilità dei flussi finanziari (art. 3 L. 136/2010).' }, // allow-italian: fixture data, shown as written
     ],
   },
   assistant: {
@@ -176,7 +176,7 @@ export const CASE_2409: CaseSeed = {
       title: 'Mandato di pagamento emesso', // allow-italian: fixture data, shown as written
       lines: [
         'Mandato n. 1873/2026 (esempio) · beneficiario Fornitore (esempio) S.r.l.', // allow-italian: fixture data, shown as written
-        'Bonifico di 4.860,00 € su IT60X0542811101000000123456, causale con CIG B4F7A20C9E', // allow-italian: fixture data, shown as written
+        'Bonifico di 4.860,00 € su IT60X0542811101000000123456, causale con CIG EX766EF524', // allow-italian: fixture data, shown as written
         "IVA 1.069,20 € trattenuta: versamento con F24 entro il 16/12/2026", // allow-italian: fixture data, shown as written
         'Trasmesso al tesoriere il 06/11/2026 alle 10:34', // allow-italian: fixture data, shown as written
       ],

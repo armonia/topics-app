@@ -180,7 +180,7 @@ export const CASE_2418: CaseSeed = {
         kind: 'paragraph',
         text: [
           'per il Consorzio di Bonifica di Pontesempio, ente pubblico economico a carattere associativo', // allow-italian: fixture data, shown as written
-          { source: { id: 'lr-7-2025/a9c3', label: 'L.R. 1/2020, art. 9 c.3' } },
+          { source: { id: 'lr-9-2024/a9c3', label: 'L.R. 1/2020, art. 9 c.3' } },
           ", in persona del legale rappresentante pro tempore, resistente, nel ricorso proposto da un'azienda agricola di Castel Prova contro l'avviso di pagamento del contributo 2025.", // allow-italian: fixture data, shown as written
         ],
       },
@@ -215,7 +215,7 @@ export const CASE_2418: CaseSeed = {
       { id: 'c5', text: 'Costituzione entro il 04/01', done: false }, // allow-italian: fixture data, shown as written
     ],
   },
-  norms: ['lr-7-2025/a9c3', 'dlgs-546-1992/a23', 'dlgs-546-1992/a47'],
+  norms: ['lr-9-2024/a9c3', 'dlgs-546-1992/a23', 'dlgs-546-1992/a47'],
   primaryAction: {
     label: 'Prepara il deposito', // allow-italian: fixture data, shown as written
     kind: 'deposit',

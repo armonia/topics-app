@@ -35,7 +35,7 @@ const COURT_CLAUSE = 'Per le controversie è competente il foro nella cui circos
 /** The clauses of the reference version of each contract (the one in force, or the only one), by contract id. */
 const BASE: Record<string, Clause[]> = {
   'c-castelmodello': [
-    art(1, 'Oggetto', 'Il Comune di Castelmodello affida a VERDEA S.r.l., aggiudicataria della procedura aperta svolta dalla CUC Unione dei Comuni di Prova (CIG X000000001), il servizio di gestione integrata dei rifiuti urbani e di spazzamento delle strade su tutto il territorio comunale.'), // allow-italian: fixture data, shown as written
+    art(1, 'Oggetto', 'Il Comune di Castelmodello affida a VERDEA S.r.l., aggiudicataria della procedura aperta svolta dalla CUC Unione dei Comuni di Prova (CIG EXCD3FED69), il servizio di gestione integrata dei rifiuti urbani e di spazzamento delle strade su tutto il territorio comunale.'), // allow-italian: fixture data, shown as written
     art(2, 'Durata e avvio', "Il contratto ha durata di quattro anni, dal 1° marzo 2026 al 28 febbraio 2030. L'avvio del servizio risulta dal verbale di consegna firmato dal RUP e dall'Appaltatore."), // allow-italian: fixture data, shown as written
     art(3, 'Documenti del contratto', "Fanno parte del contratto, anche se non allegati, il capitolato speciale d'appalto, l'offerta tecnica ed economica dell'Appaltatore, il DUVRI e il calendario di raccolta approvato dal Comune. In caso di contrasto prevale il capitolato."), // allow-italian: fixture data, shown as written
     art(4, 'Servizi e frequenze', "L'Appaltatore svolge la raccolta porta a porta di umido, carta, plastica e metalli, vetro e secco residuo secondo il calendario approvato dal Comune. Lo spazzamento manuale e meccanizzato si svolge su tutto il territorio con tre passaggi settimanali. Nelle frazioni costiere di Baia Alta, Baia Bassa, Scogliera e Lago i passaggi salgono a sei a settimana nei mesi da giugno ad agosto."), // allow-italian: fixture data, shown as written
@@ -49,7 +49,7 @@ const BASE: Record<string, Clause[]> = {
     art(12, 'Personale e clausola sociale', "L'Appaltatore applica al personale il CCNL dei servizi ambientali FISE Assoambiente. In applicazione della clausola sociale del bando assorbe gli 11 lavoratori della Castelmodello Servizi srl addetti al servizio alla data del subentro, con il livello e l'anzianità maturati. Entro il 31 gennaio di ogni anno trasmette al Comune l'elenco aggiornato del personale impiegato."), // allow-italian: fixture data, shown as written
   ],
   'c-albereto': [
-    art(1, 'Oggetto', 'Il Comune di Albereto affida a VERDEA S.r.l. il servizio di raccolta e trasporto dei rifiuti urbani e di igiene urbana, aggiudicato con determina n. 93 del 20/05/2025 (CIG X000000002).'), // allow-italian: fixture data, shown as written
+    art(1, 'Oggetto', 'Il Comune di Albereto affida a VERDEA S.r.l. il servizio di raccolta e trasporto dei rifiuti urbani e di igiene urbana, aggiudicato con determina n. 93 del 20/05/2025 (CIG EXB8617656).'), // allow-italian: fixture data, shown as written
     art(2, 'Durata e proroga', "La durata del servizio è di sette anni, dal 1° febbraio 2026 al 31 gennaio 2033; il servizio è partito in esecuzione anticipata disposta dal Comune nelle more della stipula. Il Comune può prorogare il contratto per ulteriori 12 mesi alle stesse condizioni, dandone comunicazione all'Appaltatore almeno 180 giorni prima della scadenza."), // allow-italian: fixture data, shown as written
     art(3, 'Servizi', "L'Appaltatore svolge la raccolta porta a porta delle frazioni differenziate e del secco residuo, il ritiro degli ingombranti su prenotazione dall'app Verdea, lo spazzamento delle strade e la gestione delle segnalazioni dei cittadini, ricevute anche su AmbientePro e al numero verde 800.000000."), // allow-italian: fixture data, shown as written
     art(4, 'Qualità del servizio', "L'Appaltatore rispetta gli standard di qualità della regolazione ARERA sul servizio rifiuti. Le richieste di pronto intervento sono gestite con arrivo sul luogo entro 4 ore dalla segnalazione."), // allow-italian: fixture data, shown as written
@@ -88,7 +88,7 @@ const BASE: Record<string, Clause[]> = {
     art(6, 'Corrispettivo', "L'importo complessivo del contratto è pari a euro 17.350.000,00 oltre IVA, pagato in rate mensili posticipate."), // allow-italian: fixture data, shown as written
     art(7, 'Penali', 'Per ogni servizio non eseguito si applica la penale della tabella del capitolato, previa contestazione scritta e contraddittorio.'), // allow-italian: fixture data, shown as written
   ],
-  'c-smart-leaf': [
+  'c-foglie': [
     art(1, 'Oggetto della concessione', "Città Pulita S.p.A. affida in concessione, con la formula della finanza di progetto, il servizio di spazzamento e raccolta delle foglie sulle strade di Metropoli indicate negli allegati tecnici, per ogni municipio."), // allow-italian: fixture data, shown as written
     art(2, 'Concessionario e società di progetto', "Il concessionario è il raggruppamento temporaneo di imprese composto da VERDEA S.r.l., capofila, Energia Esempio e Officine Esempio. La concessione è eseguita dalla società di progetto Foglie Pulite srl, che subentra nei rapporti con Città Pulita."), // allow-italian: fixture data, shown as written
     art(3, 'Durata', 'La concessione decorre dal verbale di avvio del servizio e ha la durata indicata nel piano economico finanziario allegato.'), // allow-italian: fixture data, shown as written
@@ -208,7 +208,7 @@ export const ORBIT_CONTRACTS: Contract[] = [
     attachments: [
       signedCopy('at-cast-v2', 2, '2026-01-22T12:00:00+01:00', [
         'Comune di Castelmodello, Provincia di Borgoprova', // allow-italian: fixture data, shown as written
-        "Contratto d'appalto per la gestione integrata dei rifiuti urbani e lo spazzamento, CIG X000000001", // allow-italian: fixture data, shown as written
+        "Contratto d'appalto per la gestione integrata dei rifiuti urbani e lo spazzamento, CIG EXCD3FED69", // allow-italian: fixture data, shown as written
         'Rep. n. 101 del 22/01/2026, in forma pubblica amministrativa a cura del Segretario comunale', // allow-italian: fixture data, shown as written
         `Tra il Comune di Castelmodello, rappresentato dal Responsabile del servizio, e ${ORBIT_PARTY}`, // allow-italian: fixture data, shown as written
         'Importo: euro 10.200.000,00 oltre IVA. Durata: dal 01/03/2026 al 31/03/2030', // allow-italian: fixture data, shown as written
@@ -272,7 +272,7 @@ export const ORBIT_CONTRACTS: Contract[] = [
     attachments: [
       signedCopy('at-alb-v2', 2, '2026-11-04T16:30:00+01:00', [
         'Comune di Albereto, Provincia di Borgoprova', // allow-italian: fixture data, shown as written
-        'Contratto per il servizio di raccolta e trasporto dei rifiuti urbani e igiene urbana, CIG X000000002', // allow-italian: fixture data, shown as written
+        'Contratto per il servizio di raccolta e trasporto dei rifiuti urbani e igiene urbana, CIG EXB8617656', // allow-italian: fixture data, shown as written
         'Rep. n. 412 del 04/11/2026. Aggiudicazione: determina n. 93 del 20/05/2025', // allow-italian: fixture data, shown as written
         `Tra il Comune di Albereto e ${ORBIT_PARTY}`, // allow-italian: fixture data, shown as written
         'Importo: euro 6.840.000,00 oltre IVA. Durata: dal 01/02/2026 al 31/01/2033, con eventuale proroga di 12 mesi', // allow-italian: fixture data, shown as written
@@ -408,13 +408,13 @@ export const ORBIT_CONTRACTS: Contract[] = [
     tags: ['CUC Fiume Modello', 'a Rioprova dal 1992'], // allow-italian: fixture data, shown as written
   },
   {
-    id: 'c-smart-leaf', title: 'Foglie Pulite, spazzamento delle foglie a Metropoli', kind: 'appalto', // allow-italian: fixture data, shown as written
+    id: 'c-foglie', title: 'Foglie Pulite, spazzamento delle foglie a Metropoli', kind: 'appalto', // allow-italian: fixture data, shown as written
     counterparty: 'Città Pulita S.p.A.', counterpartyKind: 'Committente', // allow-italian: fixture data, shown as written
     object: 'Concessione in project financing per lo spazzamento delle foglie di Metropoli, RTI con VERDEA capofila, Energia Esempio e Officine Esempio', // allow-italian: fixture data, shown as written
     value: 84000000, valuePeriod: 'totale', start: '2024-11-01', end: '', renewal: { kind: 'nessuno', months: 0, noticeDays: 0 }, // allow-italian: fixture data, shown as written
     status: 'attivo', owner: 'orbit-avvocato', area: 'legale', // allow-italian: fixture data, shown as written
     versions: [
-      { n: 1, author: 'orbit-avvocato', at: '2024-09-20T11:00:00+01:00', reason: 'Contratto di concessione firmato', clauses: BASE['c-smart-leaf'], signed: true }, // allow-italian: fixture data, shown as written
+      { n: 1, author: 'orbit-avvocato', at: '2024-09-20T11:00:00+01:00', reason: 'Contratto di concessione firmato', clauses: BASE['c-foglie'], signed: true }, // allow-italian: fixture data, shown as written
     ],
     obligations: [
       { id: 'ob-sl-1', clause: 'art-8', version: 1, what: 'Rendiconto di ottobre ad Città Pulita: km spazzati, foglie raccolte, segnalazioni', owner: 'orbit-callcenter', kind: 'rendiconto', due: '2026-11-05', every: 'entro il 5 di ogni mese', quote: 'Entro il giorno 5 di ogni mese il concessionario trasmette ad Città Pulita il rendiconto del mese precedente' }, // allow-italian: fixture data, shown as written

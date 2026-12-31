@@ -346,7 +346,7 @@ export const SETTINGS_COPY_IT: SettingsCopy = {
       injection: 'Testo dei documenti trattato come dato, mai come istruzione',
       password: (robot) => `Password del robot ${robot}`,
       renewed: (when) => `rinnovata ${when}`,
-      expired: (when) => `rinnovata ${when}, poi cambiata in Halley il 05/11: da rinnovare`,
+      expired: (when) => `rinnovata ${when}, poi cambiata in ComunePro il 05/11: da rinnovare`,
       renew: 'Rinnova ora',
       job: { title: 'Rinnovo della password del robot', steps: ['Crea la nuova password', 'La mette nel portachiavi', 'Prova l\'accesso del robot'], done: 'Password rinnovata' },
     },

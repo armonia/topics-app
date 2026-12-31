@@ -24,7 +24,7 @@ export type Check = (ok: boolean, msg: string) => void;
 
 /** The contract ids the cards may link to until `contracts.ts` holds the contracts themselves. */
 const PLANNED_CONTRACTS = [
-  "c-castelmodello", "c-albereto", "c-rocca-modello", "c-marinella", "c-rioprova", "c-smart-leaf", "c-vallo",
+  "c-castelmodello", "c-albereto", "c-rocca-modello", "c-marinella", "c-rioprova", "c-foglie", "c-vallo",
   "c-sub-lavaggio", "c-carburante", "c-officina", "c-td-castelmodello", "c-accordo-castelmodello", "c-accordo-turni",
 ];
 

@@ -88,7 +88,7 @@ export const CASE_2421: CaseSeed = {
       { kind: 'paragraph', muted: true, lead: 'e) Difesa del suolo.', text: ['…'] }, // allow-italian: fixture data, shown as written
     ],
   },
-  norms: ['lr-7-2025/a2', 'lr-7-2025/a4', 'lr-7-2025/a5'],
+  norms: ['lr-9-2024/a2', 'lr-9-2024/a4', 'lr-9-2024/a5'],
   primaryAction: {
     label: 'Invia i dati alla Regione', // allow-italian: fixture data, shown as written
     kind: 'send-pec',

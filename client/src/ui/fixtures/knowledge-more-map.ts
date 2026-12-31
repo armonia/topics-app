@@ -62,7 +62,7 @@ export const MAP_OFFICES: MapOfficeSeed[] = [
     holder: { code: 'TEC', label: 'Tecnico' }, // allow-italian: fixture data, shown as written
     listed: [
       { id: 't-idrovore', label: 'Manovre idrovore in piena', holders: ['TEC'] }, // allow-italian: fixture data, shown as written
-      { id: 't-verbale', label: 'Verbale di polizia idraulica', holders: ['TEC', 'RP'], procedure: 'verbale-polizia-idraulica', norm: 'lr-7-2025/a10c2' }, // allow-italian: fixture data, shown as written
+      { id: 't-verbale', label: 'Verbale di polizia idraulica', holders: ['TEC', 'RP'], procedure: 'verbale-polizia-idraulica', norm: 'lr-9-2024/a10c2' }, // allow-italian: fixture data, shown as written
       { id: 't-concessione', label: 'Concessione di attraversamento', holders: ['TEC', 'RP'], procedure: 'concessione-attraversamento', norm: 'rd-368/a134' }, // allow-italian: fixture data, shown as written
       { id: 't-turno', label: "Turno irriguo d'emergenza", holders: ['TEC', 'OP'], procedure: 'turno-irriguo-emergenza', norm: 'piano-classifica-1998/irrigazione' }, // allow-italian: fixture data, shown as written
     ],
@@ -74,7 +74,7 @@ export const MAP_OFFICES: MapOfficeSeed[] = [
     listed: [
       { id: 'g-bilancio', label: 'Chiusura di bilancio', holders: ['RR'] }, // allow-italian: fixture data, shown as written
       { id: 'g-fattura', label: 'Pagamento di una fattura passiva', holders: ['RR', 'RP'], procedure: 'pagamento-fattura-passiva', norm: 'dlgs-231-2002/a4c2' }, // allow-italian: fixture data, shown as written
-      { id: 'g-proventi', label: 'Destinazione dei proventi delle sanzioni', holders: ['RR', 'TEC'], norm: 'lr-7-2025/a10c2' }, // allow-italian: fixture data, shown as written
+      { id: 'g-proventi', label: 'Destinazione dei proventi delle sanzioni', holders: ['RR', 'TEC'], norm: 'lr-9-2024/a10c2' }, // allow-italian: fixture data, shown as written
     ],
   },
   {

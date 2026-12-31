@@ -170,7 +170,7 @@ export function buildRows(table: string, state: DemoState, persona: Persona, add
         table,
         linkedCases: linked.map((c) => c.id),
         quarantineId: onHold ? 'q-iban' : undefined,
-        values: { nome: s.name, programma: 'teamsystem', iban: newIban ? 'IT…3456' : s.iban, dal: s.since, fatture: s.invoices + linked.length, anagrafica: onHold ? 'hold' : 'ok' },
+        values: { nome: s.name, programma: 'pagapro', iban: newIban ? 'IT…3456' : s.iban, dal: s.since, fatture: s.invoices + linked.length, anagrafica: onHold ? 'hold' : 'ok' },
       };
     });
     return rows;

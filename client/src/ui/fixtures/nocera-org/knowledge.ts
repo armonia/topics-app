@@ -58,7 +58,7 @@ const DLGS_546_URL = 'https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decre
 const DLGS_33_URL = 'https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2013-03-14;33'; // allow-italian: official address of the source, not shown as text
 
 const REGIONAL_LAW_7: KnowledgeDoc = {
-  id: 'lr-7-2025', collection: 'norme', label: 'L.R. Valdesempio 1/2020', // allow-italian: fixture data, shown as written
+  id: 'lr-9-2024', collection: 'norme', label: 'L.R. Valdesempio 1/2020', // allow-italian: fixture data, shown as written
   title: 'Legge Regionale Valdesempio 10 febbraio 2020, n. 1', // allow-italian: fixture data, shown as written
   subtitle: 'Sostituisce e abroga la L.R. 2/2001, «Nuove norme in materia di Bonifica Integrale»', // allow-italian: fixture data, shown as written
   issuer: 'Regione Valdesempio', textUrl: LIBRO_PDF, host: SITE, // allow-italian: fixture data, shown as written
@@ -261,7 +261,7 @@ const ROYAL_DECREE_523: KnowledgeDoc = {
 };
 
 const REGIONAL_LAW_13: KnowledgeDoc = {
-  id: 'lr-13-1983', collection: 'norme', label: 'L.R. Valdesempio 3/1985', // allow-italian: fixture data, shown as written
+  id: 'lr-3-1980', collection: 'norme', label: 'L.R. Valdesempio 3/1985', // allow-italian: fixture data, shown as written
   title: 'Legge Regionale Valdesempio 20 aprile 1985, n. 3', // allow-italian: fixture data, shown as written
   subtitle: 'Norme per l\'applicazione delle sanzioni amministrative e pecuniarie', // allow-italian: fixture data, shown as written
   issuer: 'Regione Valdesempio', textUrl: LIBRO_PDF, host: SITE, // allow-italian: fixture data, shown as written
@@ -683,7 +683,7 @@ const ENGINEERING_FRAMEWORK: KnowledgeDoc = {
       quote: 'il Responsabile della centrale di committenza ha spostato i termini di gara con un atto del 25.09.2026', // allow-italian: fixture data, shown as written
       summary: "I chiarimenti si chiedevano fino al 05.10.2026 e le offerte fino al 12.10.2026, ore 12:00. L'esito della gara non è sul sito del Consorzio: aggiudicatari, importi e date di firma dei due contratti sono esempi.", // allow-italian: fixture data, shown as written
       citedBy: [{ kind: 'flow', id: 'nocera-contratti', at: 's1', why: 'Il bando e il disciplinare sono il primo documento che l\'agente legge' }], // allow-italian: fixture data, shown as written
-      keywords: 'termini di gara proroga chiarimenti scadenza bando cuc lago di occhito commissione giudicatrice', // allow-italian: fixture data, shown as written
+      keywords: 'termini di gara proroga chiarimenti scadenza bando cuc lago di prova commissione giudicatrice', // allow-italian: fixture data, shown as written
     },
   ],
   versions: [
@@ -727,7 +727,7 @@ const PROC_PEC: KnowledgeDoc = {
       summary: "Per un ricorso o un'istanza il contribuente e l'avviso contestato si cercano nel catasto consortile (CatastoPro). La classifica dell'avviso si confronta con il Piano di Classifica.", // allow-italian: fixture data, shown as written
       rests: ['piano-classifica-1998/riparto'],
       citedBy: [{ kind: 'flow', id: 'nocera-pec', at: 's3', why: 'Ricerca in CatastoPro' }, { kind: 'card', id: 'PEC-2418', why: "Ricorso di un'azienda agricola" }], // allow-italian: fixture data, shown as written
-      keywords: 'contribuente avviso prunes catasto consortile classifica', // allow-italian: fixture data, shown as written
+      keywords: 'contribuente avviso visurepro catasto consortile classifica', // allow-italian: fixture data, shown as written
     },
     {
       id: 's4', short: 'Passo 4', heading: 'Passo 4 · Calcolare le scadenze', // allow-italian: fixture data, shown as written
@@ -789,7 +789,7 @@ const PROC_CROSSING: KnowledgeDoc = {
       id: 's2', short: 'Passo 2', heading: 'Passo 2 · Proprietà e particella in CatastoPro', // allow-italian: fixture data, shown as written
       summary: 'La particella e il proprietario si verificano nel catasto consortile. Chi non è il proprietario deve portare il titolo.', // allow-italian: fixture data, shown as written
       citedBy: [{ kind: 'flow', id: 'nocera-concessioni', at: 's2', why: 'Verifica in CatastoPro' }], // allow-italian: fixture data, shown as written
-      keywords: 'proprietà particella prunes catasto consortile titolo', // allow-italian: fixture data, shown as written
+      keywords: 'proprietà particella visurepro catasto consortile titolo', // allow-italian: fixture data, shown as written
     },
     {
       id: 's3', short: 'Passo 3', heading: 'Passo 3 · Il tracciato sulla mappa', // allow-italian: fixture data, shown as written
@@ -869,7 +869,7 @@ const PROC_REPORT: KnowledgeDoc = {
     {
       id: 's3', short: 'Passo 3', heading: 'Passo 3 · Indicare la norma violata', // allow-italian: fixture data, shown as written
       summary: "Si cita il R.D. 368/1904 per le opere di bonifica, il R.D. 523/1904 per il reticolo regionale, il Regolamento del Consorzio: tutte le norme che valgono sul tratto, non una sola.", // allow-italian: fixture data, shown as written
-      rests: ['lr-7-2025/art-10-c2-b', 'rd-368-1904/art-133', 'rd-523-1904/art-96', 'regolamento-polizia-idraulica/oggetto'],
+      rests: ['lr-9-2024/art-10-c2-b', 'rd-368-1904/art-133', 'rd-523-1904/art-96', 'regolamento-polizia-idraulica/oggetto'],
       citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's3', why: 'Protocollo del verbale in ContaPro' }], // allow-italian: fixture data, shown as written
       keywords: 'norma violata articolo rd 368 rd 523 regolamento', // allow-italian: fixture data, shown as written
     },
@@ -882,14 +882,14 @@ const PROC_REPORT: KnowledgeDoc = {
     {
       id: 's5', short: 'Passo 5', heading: "Passo 5 · La verifica dell'ufficiale idraulico", // allow-italian: fixture data, shown as written
       summary: "L'ufficiale idraulico controlla che il verbale dica quello che ha accertato. Il Consorzio contesta da solo, senza aspettare la Regione.", // allow-italian: fixture data, shown as written
-      rests: ['lr-7-2025/art-10-c2-b'],
+      rests: ['lr-9-2024/art-10-c2-b'],
       citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's5', why: "Verifica dell'ufficiale idraulico" }], // allow-italian: fixture data, shown as written
       keywords: 'verifica ufficiale idraulico contestazione consorzio da solo', // allow-italian: fixture data, shown as written
     },
     {
       id: 's6', short: 'Passo 6', heading: 'Passo 6 · La sanzione e la verifica del Legale', // allow-italian: fixture data, shown as written
       summary: 'Il Legale verifica la norma e la sanzione secondo la L.R. 3/1985. La sanzione non si inventa e non si copia da un altro verbale.', // allow-italian: fixture data, shown as written
-      rests: ['lr-13-1983/sanzioni', 'lr-7-2025/art-10-c2-c'],
+      rests: ['lr-3-1980/sanzioni', 'lr-9-2024/art-10-c2-c'],
       citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's6', why: 'Verifica del Legale' }], // allow-italian: fixture data, shown as written
       keywords: 'sanzione legale verifica lr 3 1985 importo', // allow-italian: fixture data, shown as written
     },
@@ -902,7 +902,7 @@ const PROC_REPORT: KnowledgeDoc = {
     {
       id: 's8', short: 'Passo 8', heading: 'Passo 8 · Notifica via SEND e segnalazione agli enti', // allow-italian: fixture data, shown as written
       summary: 'La notifica parte da SEND. Poi si segnala la violazione al Comune, alla Provincia o alla Regione e, se serve, all\'Autorità Giudiziaria; il provento della sanzione va alla Ragioneria con il vincolo della manutenzione delle opere vigilate.', // allow-italian: fixture data, shown as written
-      rests: ['send-2026/send', 'regolamento-polizia-idraulica/iter', 'lr-13-1983/proventi'],
+      rests: ['send-2026/send', 'regolamento-polizia-idraulica/iter', 'lr-3-1980/proventi'],
       citedBy: [{ kind: 'flow', id: 'nocera-polizia', at: 's8', why: 'Notifica via SEND' }, { kind: 'card', id: 'VP-2399', why: 'Fascia di rispetto occupata, notificata con SEND' }], // allow-italian: fixture data, shown as written
       keywords: 'notifica send segnalazione enti proventi ragioneria ripristino stato dei luoghi', // allow-italian: fixture data, shown as written
     },
@@ -940,7 +940,7 @@ const PROC_IRRIGATION: KnowledgeDoc = {
       summary: "La particella deve essere in uno dei sette bacini di irrigazione collettiva e il richiedente deve essere in regola con il contributo. Si controlla in CatastoPro e sul Piano di Classifica.", // allow-italian: fixture data, shown as written
       rests: ['piano-classifica-1998/irrigazione', 'libro-anno-2025/irrigazione'],
       citedBy: [{ kind: 'flow', id: 'nocera-irrigazione', at: 's2', why: 'Verifica di bacino e particella' }], // allow-italian: fixture data, shown as written
-      keywords: 'bacino particella sette bacini prunes piano di classifica', // allow-italian: fixture data, shown as written
+      keywords: 'bacino particella sette bacini visurepro piano di classifica', // allow-italian: fixture data, shown as written
     },
     {
       id: 's3', short: 'Passo 3', heading: 'Passo 3 · Turni già assegnati e acqua disponibile', // allow-italian: fixture data, shown as written
@@ -1064,8 +1064,8 @@ export const NOCERA_KNOWLEDGE_QUESTIONS: KnowledgeQuestion[] = [
   {
     question: 'Chi può contestare uno scarico abusivo in un canale consortile, e dove vanno i soldi della sanzione?', // allow-italian: fixture data, shown as written
     answer: [
-      { text: "Il Consorzio stesso: è Autorità di Polizia Idraulica e accerta e contesta le violazioni del R.D. 368/1904 sulle opere di bonifica e del R.D. 523/1904 sul reticolo regionale.", source: 'lr-7-2025/art-10-c2-b' }, // allow-italian: fixture data, shown as written
-      { text: "L'intero procedimento per la sanzione, secondo la L.R. 3/1985, è suo; i proventi vanno alla gestione e alla manutenzione delle opere vigilate.", source: 'lr-13-1983/proventi' }, // allow-italian: fixture data, shown as written
+      { text: "Il Consorzio stesso: è Autorità di Polizia Idraulica e accerta e contesta le violazioni del R.D. 368/1904 sulle opere di bonifica e del R.D. 523/1904 sul reticolo regionale.", source: 'lr-9-2024/art-10-c2-b' }, // allow-italian: fixture data, shown as written
+      { text: "L'intero procedimento per la sanzione, secondo la L.R. 3/1985, è suo; i proventi vanno alla gestione e alla manutenzione delle opere vigilate.", source: 'lr-3-1980/proventi' }, // allow-italian: fixture data, shown as written
       { text: "Il servizio lo svolgono l'ufficiale idraulico e il sorvegliante.", source: 'regolamento-polizia-idraulica/servizio' }, // allow-italian: fixture data, shown as written
     ],
   },
@@ -1093,8 +1093,8 @@ export const NOCERA_KNOWLEDGE_QUESTIONS: KnowledgeQuestion[] = [
   {
     question: 'I contributi dei consorziati possono pagare la manutenzione straordinaria dei canali?', // allow-italian: fixture data, shown as written
     answer: [
-      { text: 'No: i tributi dei proprietari servono solo alla gestione e alla manutenzione ordinaria delle opere di bonifica.', source: 'lr-7-2025/art-21-c1' }, // allow-italian: fixture data, shown as written
-      { text: 'Le opere di difesa del suolo si affidano con una convenzione che assegna le risorse finanziarie necessarie, senza ricorrere ai tributi dei consorziati.', source: 'lr-7-2025/art-6-c2' }, // allow-italian: fixture data, shown as written
+      { text: 'No: i tributi dei proprietari servono solo alla gestione e alla manutenzione ordinaria delle opere di bonifica.', source: 'lr-9-2024/art-21-c1' }, // allow-italian: fixture data, shown as written
+      { text: 'Le opere di difesa del suolo si affidano con una convenzione che assegna le risorse finanziarie necessarie, senza ricorrere ai tributi dei consorziati.', source: 'lr-9-2024/art-6-c2' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
@@ -1108,7 +1108,7 @@ export const NOCERA_KNOWLEDGE_QUESTIONS: KnowledgeQuestion[] = [
     question: "Un Comune può affidare al Consorzio interventi di difesa del suolo?", // allow-italian: fixture data, shown as written
     answer: [
       { text: 'Sì: il Consorzio può progettare ed eseguire interventi che gli affidano la Regione e gli enti locali, anche fuori dal comprensorio.', source: 'libro-anno-2025/interventi-affidati' }, // allow-italian: fixture data, shown as written
-      { text: 'La difesa del suolo è un ambito delegabile dalla Regione, e le opere dell\'art. 6, comma 2 si affidano con una convenzione che assegna le risorse.', source: 'lr-7-2025/art-4' }, // allow-italian: fixture data, shown as written
+      { text: 'La difesa del suolo è un ambito delegabile dalla Regione, e le opere dell\'art. 6, comma 2 si affidano con una convenzione che assegna le risorse.', source: 'lr-9-2024/art-4' }, // allow-italian: fixture data, shown as written
     ],
   },
 ];

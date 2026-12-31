@@ -5344,7 +5344,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/regal-jay (#706)
 - **cloud-nodes** · stato 0.7/0.8 in attesa dell'ok al token
 - topics/shimmering-bugle (card 6b29e466) (#717)
-- Asia Enviro mockup with fake data (card 6fe51453)
+- Sample environmental company mockup with fake data (card 6fe51453)
 - topics/ancient-sprig (card e7371dbc) (#701)
 - topics/briny-badge (card 04c2b10f) (#748)
 - Hub, switchboard e tray dentro Topics: change con 13 tracce (#643)

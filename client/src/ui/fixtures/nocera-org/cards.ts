@@ -369,7 +369,7 @@ const INVOICES: OrbitCard[] = [
         'Cedente/prestatore: ENERGIA ESEMPIO S.P.A., IT01234509876', // allow-italian: fixture data, shown as written
         BUYER,
         'Fornitura di energia elettrica ai pozzi irrigui, ottobre 2026, 32 punti di prelievo', // allow-italian: fixture data, shown as written
-        'Consumo: 118.600 kWh · CIG derivato B6D3E18F27', // allow-italian: fixture data, shown as written
+        'Consumo: 118.600 kWh · CIG derivato EXA515EC74', // allow-italian: fixture data, shown as written
         'Imponibile: 24.380,00 euro', // allow-italian: fixture data, shown as written
         'IVA 22%: 5.363,60 euro', // allow-italian: fixture data, shown as written
         VAT_NOTE,
@@ -380,7 +380,7 @@ const INVOICES: OrbitCard[] = [
     values: [
       read('Fornitore', 'Energia Esempio S.p.A.', 'fattura', 'ENERGIA ESEMPIO S.P.A., IT01234509876', 97), // allow-italian: fixture data, shown as written
       read('Punti di prelievo', '32', 'fattura', '32 punti di prelievo', 96), // allow-italian: fixture data, shown as written
-      read('CIG', 'B6D3E18F27', 'fattura', 'CIG derivato B6D3E18F27', 95), // allow-italian: fixture data, shown as written
+      read('CIG', 'EXA515EC74', 'fattura', 'CIG derivato EXA515EC74', 95), // allow-italian: fixture data, shown as written
       read('Imponibile', '24.380,00 euro', 'fattura', 'Imponibile: 24.380,00 euro', 99), // allow-italian: fixture data, shown as written
       read('IVA', '5.363,60 euro', 'fattura', 'IVA 22%: 5.363,60 euro', 99), // allow-italian: fixture data, shown as written
       read('Totale', '29.743,60 euro', 'fattura', 'Totale documento: 29.743,60 euro', 99), // allow-italian: fixture data, shown as written
@@ -404,7 +404,7 @@ const INVOICES: OrbitCard[] = [
         'Fattura elettronica n. 96/E del 03/11/2026, consegnata dallo SdI il 04/11/2026', // allow-italian: fixture data, shown as written
         'Cedente/prestatore: NOLEGGI ESEMPIO S.R.L., IT02468013579', // allow-italian: fixture data, shown as written
         BUYER,
-        'Noleggio di escavatore con operatore, ottobre 2026: 120 ore x 80,00 euro · CIG derivato B8A1F7C402', // allow-italian: fixture data, shown as written
+        'Noleggio di escavatore con operatore, ottobre 2026: 120 ore x 80,00 euro · CIG derivato EX88832DAA', // allow-italian: fixture data, shown as written
         'Imponibile: 9.600,00 euro', // allow-italian: fixture data, shown as written
         'IVA 22%: 2.112,00 euro', // allow-italian: fixture data, shown as written
         VAT_NOTE,
@@ -444,7 +444,7 @@ const INVOICES: OrbitCard[] = [
         'Fattura elettronica n. 318/PA del 26/10/2026, consegnata dallo SdI il 27/10/2026', // allow-italian: fixture data, shown as written
         'Cedente/prestatore: FORNITORE ESEMPIO S.R.L., IT09876543210', // allow-italian: fixture data, shown as written
         BUYER,
-        'Ordine n. 2026/0187 del 02/10/2026 · CIG B4F7A20C9E', // allow-italian: fixture data, shown as written
+        'Ordine n. 2026/0187 del 02/10/2026 · CIG EX766EF524', // allow-italian: fixture data, shown as written
         'Manutenzione di elettropompa sommersa di pozzo irriguo, tenute e cuscinetti: 2 x 1.350,00 euro', // allow-italian: fixture data, shown as written
         'Quadro di comando e protezione per elettropompa, fornitura e posa: 1.480,00 euro', // allow-italian: fixture data, shown as written
         'Manodopera specializzata: 16 ore x 42,50 euro = 680,00 euro', // allow-italian: fixture data, shown as written
@@ -462,7 +462,7 @@ const INVOICES: OrbitCard[] = [
     ],
     values: [
       read('Fornitore', 'Fornitore Esempio S.r.l.', 'fattura', 'FORNITORE ESEMPIO S.R.L., IT09876543210', 97), // allow-italian: fixture data, shown as written
-      read('CIG', 'B4F7A20C9E', 'fattura', 'CIG B4F7A20C9E', 98), // allow-italian: fixture data, shown as written
+      read('CIG', 'EX766EF524', 'fattura', 'CIG EX766EF524', 98), // allow-italian: fixture data, shown as written
       read('Imponibile', '4.860,00 euro', 'fattura', 'Imponibile: 4.860,00 euro', 99), // allow-italian: fixture data, shown as written
       read('IVA', '1.069,20 euro', 'fattura', 'IVA 22%: 1.069,20 euro', 99), // allow-italian: fixture data, shown as written
       read('Totale', '5.929,20 euro', 'fattura', 'Totale documento: 5.929,20 euro', 99), // allow-italian: fixture data, shown as written
@@ -488,7 +488,7 @@ const INVOICES: OrbitCard[] = [
         'Fattura elettronica n. 1190/2026 del 27/10/2026, consegnata dallo SdI il 28/10/2026', // allow-italian: fixture data, shown as written
         'Cedente/prestatore: CARBURANTI ESEMPIO S.R.L., IT05544332211', // allow-italian: fixture data, shown as written
         BUYER,
-        'Gasolio per i mezzi della manutenzione, ottobre 2026: 9.600 litri x 1,30 euro · CIG derivato B2C90E71A5', // allow-italian: fixture data, shown as written
+        'Gasolio per i mezzi della manutenzione, ottobre 2026: 9.600 litri x 1,30 euro · CIG derivato EX0273E99C', // allow-italian: fixture data, shown as written
         'Imponibile: 12.480,00 euro', // allow-italian: fixture data, shown as written
         'IVA 22%: 2.745,60 euro', // allow-italian: fixture data, shown as written
         VAT_NOTE,
@@ -556,7 +556,7 @@ const INVOICES: OrbitCard[] = [
         'Fattura elettronica n. 156 del 23/10/2026, consegnata dallo SdI il 26/10/2026', // allow-italian: fixture data, shown as written
         'Cedente/prestatore: SERVIZI AMBIENTALI ESEMPIO S.R.L., IT07418529630', // allow-italian: fixture data, shown as written
         BUYER,
-        'Svuotamento e pulizia della Vasca Pigne, Pievetta · CIG derivato B1F52A80D3', // allow-italian: fixture data, shown as written
+        'Svuotamento e pulizia della Vasca Pigne, Pievetta · CIG derivato EX92BDA8D7', // allow-italian: fixture data, shown as written
         'Imponibile: 7.300,00 euro', // allow-italian: fixture data, shown as written
         'IVA 22%: 1.606,00 euro', // allow-italian: fixture data, shown as written
         VAT_NOTE,
@@ -1605,14 +1605,14 @@ const TENDERS: OrbitCard[] = [
       paper('richiesta', 'Richiesta di incarico del Tecnico', 'mail', 'Tecnico e manutenzione', at('11-03', '09:58'), [ // allow-italian: fixture data, shown as written
         "Oggetto: richiesta di incarico sul lotto 1 dell'accordo quadro per i servizi di ingegneria 2026-2028", // allow-italian: fixture data, shown as written
         'Servizio: progettazione esecutiva del ripristino della sponda del Canale Tiglio, Castel Prova', // allow-italian: fixture data, shown as written
-        'Importo stimato: euro 38.500,00, oltre cassa previdenziale e IVA · CIG derivato B7C21A94D3', // allow-italian: fixture data, shown as written
+        'Importo stimato: euro 38.500,00, oltre cassa previdenziale e IVA · CIG derivato EX05901355', // allow-italian: fixture data, shown as written
         "Requisiti: l'operatore è l'aggiudicatario del lotto 1 dell'accordo quadro", // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
       read('Oggetto', 'progettazione esecutiva del ripristino della sponda del Canale Tiglio', 'richiesta', 'progettazione esecutiva del ripristino della sponda del Canale Tiglio', 97), // allow-italian: fixture data, shown as written
       read('Importo', '38.500,00 euro, più cassa e IVA', 'richiesta', 'Importo stimato: euro 38.500,00', 96), // allow-italian: fixture data, shown as written
-      read('CIG', 'B7C21A94D3', 'richiesta', 'CIG derivato B7C21A94D3', 98), // allow-italian: fixture data, shown as written
+      read('CIG', 'EX05901355', 'richiesta', 'CIG derivato EX05901355', 98), // allow-italian: fixture data, shown as written
       read('Requisiti', "aggiudicatario del lotto 1 dell'accordo quadro", 'richiesta', "l'operatore è l'aggiudicatario del lotto 1 dell'accordo quadro", 95), // allow-italian: fixture data, shown as written
       read('Procedura', "affidamento sul lotto 1 dell'accordo quadro", 'richiesta', "incarico sul lotto 1 dell'accordo quadro", 92), // allow-italian: fixture data, shown as written
     ],
@@ -1689,14 +1689,14 @@ const TENDERS: OrbitCard[] = [
       paper('determina', 'Determina di affidamento, lotto 2', 'letter', 'bozza verificata', at('11-05', '15:30'), [ // allow-italian: fixture data, shown as written
         "Determina di affidamento sul lotto 2 dell'accordo quadro per i servizi di ingegneria 2026-2028", // allow-italian: fixture data, shown as written
         'Servizio: rilievo topografico e verifica idraulica del Torrente Brentella, Fiorzano', // allow-italian: fixture data, shown as written
-        'Importo: euro 24.900,00, oltre cassa previdenziale e IVA · CIG derivato B5D80F31E2', // allow-italian: fixture data, shown as written
+        'Importo: euro 24.900,00, oltre cassa previdenziale e IVA · CIG derivato EX0A01D9DF', // allow-italian: fixture data, shown as written
         "Il responsabile del procedimento ha verificato i requisiti dell'operatore; l'avvocato interno ha verificato la determina.", // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
       read('Oggetto', 'rilievo e verifica idraulica del Torrente Brentella', 'determina', 'rilievo topografico e verifica idraulica del Torrente Brentella', 97), // allow-italian: fixture data, shown as written
       read('Importo', '24.900,00 euro, più cassa e IVA', 'determina', 'Importo: euro 24.900,00', 96), // allow-italian: fixture data, shown as written
-      read('CIG', 'B5D80F31E2', 'determina', 'CIG derivato B5D80F31E2', 98), // allow-italian: fixture data, shown as written
+      read('CIG', 'EX0A01D9DF', 'determina', 'CIG derivato EX0A01D9DF', 98), // allow-italian: fixture data, shown as written
       read('Requisiti', 'verificati dal RUP', 'determina', 'ha verificato i requisiti', 93), // allow-italian: fixture data, shown as written
     ],
     proposal: "Determina verificata dal responsabile del procedimento e dall'avvocato interno: serve la firma, poi protocollo in ContaPro e pubblicazione all'albo.", // allow-italian: fixture data, shown as written
@@ -1719,14 +1719,14 @@ const TENDERS: OrbitCard[] = [
       paper('determina', 'Determina di impegno, protocollo 2026/0018340', 'letter', 'Direzione, firmata', at('11-04', '14:00'), [ // allow-italian: fixture data, shown as written
         'Prot. n. 2026/0018340 del 04/11/2026', // allow-italian: fixture data, shown as written
         'Determina di impegno per il noleggio di escavatori con operatore, novembre e dicembre 2026', // allow-italian: fixture data, shown as written
-        'Fornitore: Noleggi Esempio S.r.l. · 240 ore x 80,00 euro = euro 19.200,00, oltre IVA · CIG derivato B8A1F7C402', // allow-italian: fixture data, shown as written
+        'Fornitore: Noleggi Esempio S.r.l. · 240 ore x 80,00 euro = euro 19.200,00, oltre IVA · CIG derivato EX88832DAA', // allow-italian: fixture data, shown as written
         "Pubblicata all'albo del Consorzio il 04/11/2026.", // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
       read('Oggetto', 'noleggio di escavatori con operatore, novembre e dicembre', 'determina', 'noleggio di escavatori con operatore, novembre e dicembre 2026', 97), // allow-italian: fixture data, shown as written
       read('Importo', '19.200,00 euro, più IVA', 'determina', '240 ore x 80,00 euro = euro 19.200,00, oltre IVA', 97), // allow-italian: fixture data, shown as written
-      read('CIG', 'B8A1F7C402', 'determina', 'CIG derivato B8A1F7C402', 98), // allow-italian: fixture data, shown as written
+      read('CIG', 'EX88832DAA', 'determina', 'CIG derivato EX88832DAA', 98), // allow-italian: fixture data, shown as written
       read('Numero di protocollo', '2026/0018340', 'determina', 'Prot. n. 2026/0018340 del 04/11/2026', 99), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Firmata, protocollata e pubblicata il 04/11: le fatture del noleggio si abbinano a questa determina.', // allow-italian: fixture data, shown as written

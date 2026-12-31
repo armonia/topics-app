@@ -39,7 +39,7 @@ export const NOCERA_WORDS: OrgWords = {
     servedTitle: (n) => `${n} comuni del comprensorio`, // allow-italian: fixture data, shown as written
     servedBody: "Sono quelli del Rapporto annuale 2025: 11 del comprensorio Alto e 10 del Basso. Il Rapporto non dice dal quando né quale servizio per comune.", // allow-italian: fixture data, shown as written
     numbersBody: "Le cifre del Rapporto annuale 2025 e del conto economico 2024, ciascuna con la sua fonte.", // allow-italian: fixture data, shown as written
-    organizationKeywords: 'codice fiscale sede nocera inferiore pec telefono comprensorio bacini comuni ettari rete idraulica pozzi vasche dipendenti', // allow-italian: fixture data, shown as written
+    organizationKeywords: 'codice fiscale sede pontesempio pec telefono comprensorio bacini comuni ettari rete idraulica pozzi vasche dipendenti', // allow-italian: fixture data, shown as written
     sendExamples: 'ai Comuni, ai consorziati, ai fornitori, alla Regione', // allow-italian: fixture data, shown as written
     programsExamples: 'una registrazione in PersonalePro, un protocollo in ContaPro, un avviso in CatastoPro', // allow-italian: fixture data, shown as written
     flowEditExample: 'al passo 4 aggiungi chi avvisa il tecnico del bacino se il turno slitta', // allow-italian: fixture data, shown as written
@@ -72,7 +72,7 @@ export const NOCERA_WORDS: OrgWords = {
     servedTitle: (n) => `${n} towns of the district`,
     servedBody: "These are the ones in the Rapporto annuale 2025: 11 of the Alto district and 10 of the Basso. The book gives neither a start date nor the service for each town.", // allow-italian: quotes the title of the book
     numbersBody: "The figures of the Rapporto annuale 2025 and of the 2024 income statement, each with its source.", // allow-italian: quotes the title of the book
-    organizationKeywords: 'tax code registered office nocera inferiore certified mail phone district basins towns hectares hydraulic network wells tanks staff',
+    organizationKeywords: 'tax code registered office pontesempio certified mail phone district basins towns hectares hydraulic network wells tanks staff',
     sendExamples: 'to the towns, the members, suppliers, the Region',
     programsExamples: 'a registration in PersonalePro, a protocol entry in ContaPro, a notice in CatastoPro',
     flowEditExample: 'at step 4 add who tells the basin technician when the turn slips',
@@ -123,10 +123,10 @@ export const NOCERA_WORLD: OrgWorld = {
     questions: NOCERA_KNOWLEDGE_QUESTIONS,
     /* The day each fixed document was last loaded or updated in Topics; the book is the PDF of March 2026. */
     updated: {
-      'lr-7-2025': '2025-06-06',
+      'lr-9-2024': '2025-06-06',
       'rd-368-1904': '2026-09-25',
       'rd-523-1904': '2026-09-25',
-      'lr-13-1983': '2026-09-25',
+      'lr-3-1980': '2026-09-25',
       'regolamento-polizia-idraulica': '2026-09-25',
       'piano-classifica-1998': '2026-09-30',
       'dlgs-546-1992': '2026-09-25',
@@ -179,8 +179,8 @@ export const NOCERA_WORLD: OrgWorld = {
   },
   programRoles: {
     send: ['send', 'pec-aruba'],
-    registry: ['halley'],
-    writes: ['halley', 'prunes', 'teamsystem', 'publisys', 'palegal', 'traspare', 'm365'],
+    registry: ['comunepro'],
+    writes: ['comunepro', 'visurepro', 'pagapro', 'publisys', 'palegal', 'traspare', 'm365'],
   },
   dataTables: [
     { id: 'pec', flows: ['nocera-pec'] }, // allow-italian: address segment and flow id, compared by value
@@ -208,7 +208,7 @@ export const NOCERA_WORLD: OrgWorld = {
     persons: ['cn-legale', 'ag-contratti', 'cn-protocollo', 'ag-segnalazioni'],
     flows: ['nocera-pec', 'nocera-contratti', 'nocera-fatture'],
     flowSteps: [['nocera-pec', 's3'], ['nocera-contratti', 's6']],
-    programs: ['halley', 'prunes', 'teamsystem', 'qgis'],
+    programs: ['comunepro', 'visurepro', 'pagapro', 'qgis'],
     contracts: ['ct-ingegneria-lotto1', 'ct-energia-pozzi', 'ct-albo-legali', 'ct-noleggio-escavatori'],
     clauses: [['ct-ingegneria-lotto1', 'art-1'], ['ct-energia-pozzi', 'art-8']],
     contractObligations: ['ct-ingegneria-lotto1', 'ct-albo-legali'],
@@ -219,10 +219,10 @@ export const NOCERA_WORLD: OrgWorld = {
     signatures: ['ct-ingegneria-lotto1', 'ct-energia-pozzi'],
     compares: [['ct-ingegneria-lotto1', 1, 2], ['ct-albo-legali', 1, 2], ['ct-energia-pozzi', 1, 2]],
     attachments: [['ct-ingegneria-lotto1', 'at-ing1-v2'], ['ct-ingegneria-lotto1', 'at-ing1-lotto'], ['ct-energia-pozzi', 'at-en-v2']],
-    rules: ['lr-7-2025', 'dlgs-546-1992', 'proc-pec'],
-    ruleParts: [['lr-7-2025', 'art-10-c2-b'], ['proc-pec', 's4']],
-    ruleVersions: ['lr-7-2025', 'proc-pec'],
-    ruleUsage: ['lr-7-2025'],
+    rules: ['lr-9-2024', 'dlgs-546-1992', 'proc-pec'],
+    ruleParts: [['lr-9-2024', 'art-10-c2-b'], ['proc-pec', 's4']],
+    ruleVersions: ['lr-9-2024', 'proc-pec'],
+    ruleUsage: ['lr-9-2024'],
     documents: ['libro-anno-2025', 'send-2026'],
     documentVersions: ['libro-anno-2025'],
     documentUsage: ['libro-anno-2025'],

@@ -498,8 +498,8 @@ const LABOUR_AGREEMENT: KnowledgeDoc = {
   title: 'Contratto collettivo nazionale di lavoro dei servizi ambientali 18 maggio 2022', // allow-italian: fixture data, shown as written
   subtitle: 'Testo unico firmato al CNEL il 10/07/2024', // allow-italian: fixture data, shown as written
   issuer: 'Utilitalia, Confindustria Cisambiente, Legacoop Produzione e Servizi, Confcooperative Lavoro e Servizi, AGCI Servizi, Assoambiente; FP CGIL, FIT CISL, Uiltrasporti, Fiadel', // allow-italian: fixture data, shown as written
-  url: 'https://www.legacoop.coop/testo-unico-per-i-ccnl-delligiene-ambientale/', host: 'legacoop.coop',
-  textUrl: 'https://www.amagambiente.it/wp-content/uploads/2026/09/ccnl-vigente-2022.pdf',
+  url: 'https://associazione.example/testo-unico-per-i-ccnl-delligiene-ambientale/', host: 'legacoop.coop',
+  textUrl: 'https://citta-pulita.example/ccnl.pdf',
   note: 'Decorre dal 1° gennaio 2022, scadenza al 31 dicembre 2024 (art. 72)', // allow-italian: fixture data, shown as written
   status: { text: 'Testo vigente', tone: 'green' }, // allow-italian: fixture data, shown as written
   facts: [
@@ -755,7 +755,7 @@ const PROC_REPORTS: KnowledgeDoc = {
     {
       id: 's1', short: 'Passo 1', heading: 'Passo 1 · Leggere la segnalazione', // allow-italian: fixture data, shown as written
       summary: "Dalla mail Città Pulita l'agente legge numero, municipio, indirizzo, codice dell'utenza, frazione e giro previsto. Se manca un dato non lo inventa: lo segna da chiedere.", // allow-italian: fixture data, shown as written
-      rests: ['arera-tqrif/art-32-1', 'contract:c-smart-leaf/art-6'],
+      rests: ['arera-tqrif/art-32-1', 'contract:c-foglie/art-6'],
       citedBy: [{ kind: 'flow', id: 'orbit-segnalazioni', at: 's1', why: 'Il passo del flusso che lo applica' }, { kind: 'card', id: 'SG-4131', why: 'Segnalazione Città Pulita 18452, appena letta' }], // allow-italian: fixture data, shown as written
       keywords: 'leggere mail ama municipio utenza frazione', // allow-italian: fixture data, shown as written
     },
@@ -774,7 +774,7 @@ const PROC_REPORTS: KnowledgeDoc = {
     {
       id: 's4', short: 'Passo 4', heading: 'Passo 4 · Proporre il recupero', // allow-italian: fixture data, shown as written
       summary: "Nel porta a porta il recupero va fatto entro 24 ore; per Città Pulita la segnalazione si chiude entro 24 ore. L'agente propone il primo giro utile del cantiere di zona, con turno e mezzo.", // allow-italian: fixture data, shown as written
-      rests: ['arera-tqrif/art-37-2', 'contract:c-smart-leaf/art-6', 'contract:c-smart-leaf/art-7'],
+      rests: ['arera-tqrif/art-37-2', 'contract:c-foglie/art-6', 'contract:c-foglie/art-7'],
       citedBy: [{ kind: 'flow', id: 'orbit-segnalazioni', at: 's3', why: 'Proposta di turno e mezzo' }, { kind: 'card', id: 'SG-4131', why: 'Organico non ritirato in Via delle Prove 10' }], // allow-italian: fixture data, shown as written
       keywords: 'recupero 24 ore turno mezzo cantiere proposta', // allow-italian: fixture data, shown as written
     },
@@ -796,7 +796,7 @@ const PROC_REPORTS: KnowledgeDoc = {
   versions: [
     { id: 'v1', label: 'Versione 1', detail: "Scritta dall'agente segnalazioni il 04/11 alle 18:20.", status: { text: 'Da approvare', tone: 'amber' }, current: true }, // allow-italian: fixture data, shown as written
   ],
-  keywords: 'procedura segnalazione ama verifica roma utenze non domestiche', // allow-italian: fixture data, shown as written
+  keywords: 'procedura segnalazione città pulita verifica roma utenze non domestiche', // allow-italian: fixture data, shown as written
 };
 
 const PROC_FORMS: KnowledgeDoc = {

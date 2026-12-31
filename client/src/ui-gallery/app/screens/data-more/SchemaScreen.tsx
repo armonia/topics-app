@@ -106,8 +106,8 @@ export function SchemaScreen({ ctx }: { ctx: ScreenCtx }) {
       return { path: s.table === 'pratiche' ? P.data() : P.data(s.table), label: t.openIn(m?.label ?? s.label) };
     }
     if (s.id === 'scadenza') return { path: P.deadlines(), label: t.openIn(DEADLINES_TABLE.label) };
-    if (s.id === 'protocollo') return { path: P.program('halley'), label: t.openIn(s.home) };
-    if (s.id === 'avviso') return { path: P.program('prunes'), label: t.openIn(s.home) };
+    if (s.id === 'protocollo') return { path: P.program('comunepro'), label: t.openIn(s.home) };
+    if (s.id === 'avviso') return { path: P.program('visurepro'), label: t.openIn(s.home) };
     if (s.id === 'pec' || s.id === 'allegato') return { path: P.channels(), label: t.openIn(ctx.copy.shell.nav.channels) };
     if (s.id === 'particella') return { path: P.views(), label: t.openIn(ctx.copy.shell.nav.views) };
     return { path: P.knowledge(), label: t.openIn(ctx.copy.shell.nav.knowledge) };
@@ -130,7 +130,7 @@ export function SchemaScreen({ ctx }: { ctx: ScreenCtx }) {
     id: m.id,
     label: m.label,
     summary: m.summary,
-    home: m.home === 'topics' ? t.homeTopics : m.home === 'prunes' ? 'CatastoPro' : m.home === 'halley' ? 'ProtocolloPro' : 'ContabilePro',
+    home: m.home === 'topics' ? t.homeTopics : m.home === 'visurepro' ? 'CatastoPro' : m.home === 'comunepro' ? 'ProtocolloPro' : 'ContabilePro',
     rows: m.total ? fmt.format(m.total) : String(buildRows(m.id, ctx.state, ctx.persona, [], [], {}).length),
     fields: fieldsOf(m.id, edits, added).length,
   }));
