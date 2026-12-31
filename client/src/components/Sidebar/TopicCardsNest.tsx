@@ -72,7 +72,7 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
             linkOf={() => buildTaskLink(c.id, c.text)}
             data-testid="topic-card-row"
             data-phase={phase}
-            under={<RowLine work={work} leads={1} />}
+            under={state === 'working' && <RowLine work={work} leads={1} />}
             // A card that waits says what for in place of the line, beside the name: this row has no second line of words.
             beside={work?.held && <span data-testid="card-held" data-reason={work.held.reason} title={tr(`meter.why.${work.held.reason}`)} className="shrink-0 whitespace-nowrap text-mini text-app-text-secondary">{tr(`sidebar.cards.held.${work.held.reason}`)}</span>}
             sign={<RowSign state={state} label={phase === 'review' ? tr('sidebar.cards.review') : undefined} />}

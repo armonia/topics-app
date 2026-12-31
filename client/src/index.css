@@ -2685,6 +2685,8 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 /* The line of a row at work (`RowLine`): on the row's own lowest pixels, whatever the box of its words, and as wide as the
  * row's content less the columns before the name. Clear of the pills above it and of the row's edge below. */
 .row-line { position: absolute; left: 0; top: calc(50% + var(--row-one) / 2 - 5px); width: calc(100cqi - var(--leads) * 16px); }
+/* With no estimate: the road alone, on the pixel the line of the others lies on. */
+.row-line-bare { display: block; height: 1px; margin-top: 1.5px; color: var(--text-secondary); opacity: 0.6; background-position-x: -3px; }
 .row-second, .row-second > * { font-size: 11.5px; color: var(--text-secondary); }
 .row-ask-lead { font-weight: 600; color: var(--text); }
 @media (width < 768px) {
@@ -2728,6 +2730,12 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 }
 /* An open row says it again more quietly: its rows, right below, say it themselves. */
 .row-counts[data-quiet] > .row-count { background: var(--fill-chip, color-mix(in srgb, var(--text) 5%, transparent)); color: color-mix(in srgb, var(--text) 80%, transparent); }
+/* A board's pill says two states of its cards: who waits for the person, who works. The second leaves the pill before the
+ * name loses a letter (`--need`, as a pill does). On a coloured row both take its ink: the hair between keeps them apart. */
+.row-figures { display: inline-flex; align-items: center; }
+.row-figure-more { display: inline-flex; align-items: center; overflow-x: clip; max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 4rem); }
+.row-figure-more::before { content: ""; flex: none; width: 1px; height: 9px; margin-inline: 4px; background: var(--text); opacity: 0.25; }
+.row-card:has(> .row-end[data-fill]) .row-figures [data-count] { color: inherit; }
 /* What is between and beside the pills is the row's own. */
 .row-count { pointer-events: auto; }
 button.row-count { cursor: pointer; }

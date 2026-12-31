@@ -2181,7 +2181,7 @@ elementi DIPINTI, non fra due scatole: una scatola che non dipinge niente non è
 il bordo che si vede, e misurarla dà un numero che non corrisponde all'occhio.
 
 Lo stacco SHALL essere quello dichiarato a OGNI larghezza. Sul telefono la colonna comincia con le sue due porte, 44 px
-di bersaglio con l'aria dentro: SHALL stare a filo in cima, e la prima riga a filo sotto di loro.
+di bersaglio: SHALL stare 6 px sotto la cima (l'orologio, o il bordo dove non c'è la tacca), e la prima riga a filo sotto di loro.
 
 #### Scenario: più larghezze di finestra
 - **GIVEN** una serie di larghezze
@@ -4785,9 +4785,9 @@ sinistra del titolo (LAYOUT-48).
 Un tastino Board SHALL comparire sulla riga del progetto, sulla STESSA linea del
 nome (dal 23/12: né sotto-tab né seconda linea; l'altezza della riga non cambia),
 a progetto aperto o chiuso, solo se il progetto ha task aperti sulla board. È una
-pillola della riga (LAYOUT-47): un numero solo, le card che
-aspettano te se ce ne sono, altrimenti quelle aperte; il suo suggerimento dice
-tutti gli stati e un clic apre la kanban filtrata su quel progetto. Un numero non SHALL mai essere tagliato, i comandi
+pillola della riga (LAYOUT-47): al più due numeri, le card che
+aspettano te e quelle al lavoro, altrimenti quelle aperte; il suo suggerimento dice
+il totale e tutti gli stati e un clic apre la kanban filtrata su quel progetto. Un numero non SHALL mai essere tagliato, i comandi
 della riga non SHALL mai coprire il tastino, e al tocco la sua area di 44 px non
 SHALL prendere spazio al nome. Automazioni,
 Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti almeno 44 px col dito e

@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { STATUS_INK } from '../../lib/statusVisual';
 import { cn } from '../../lib/utils';
 
 /** One count of a row: its sub-agents, its cards, its pages, its servers, its questions. */
@@ -7,6 +8,8 @@ export interface RowSegment {
   id: string;
   icon: LucideIcon;
   n: number;
+  /** A board's: of the `n` cards, those that wait for the person and those at work, said in place of the total. */
+  split?: { waiting: number; working: number };
   /** Name and tooltip: the figure in words. */
   label: string;
   /** It waits for the person: the only one with a colour, and the last one to give way. */
@@ -21,8 +24,15 @@ export interface RowSegment {
   testId: string;
 }
 
+/** What a pill writes: the states of its cards when it has any, the most urgent first, else how many there are. */
+function figuresOf({ n, split }: RowSegment): { n: number; kind?: 'wait' | 'working' }[] {
+  const states = split ? [{ n: split.waiting, kind: 'wait' as const }, { n: split.working, kind: 'working' as const }].filter((f) => f.n > 0) : [];
+  return states.length > 0 ? states : [{ n }];
+}
+/** Before a second figure: the hair and its two sides. */
+const HAIR = 9;
 /** The pixels of a pill: its sides, glyph, gap, figures at the small size. */
-const segmentPx = (n: number) => 28 + 6.5 * String(n).length;
+const segmentPx = (s: RowSegment) => figuresOf(s).reduce((px, f, at) => px + 6.5 * String(f.n).length + (at ? HAIR : 0), 28);
 /** Between two pills. */
 const BETWEEN = 4;
 /** Where each kind stands, from the left: the cards end the row, then the pages, then the agents, so an icon falls on one
@@ -63,13 +73,14 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
   const byPlace = [...shown].sort((a, b) => PLACE.indexOf(a.id) - PLACE.indexOf(b.id));
   const staying = [...shown].sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent) || STAYS.indexOf(a.id) - STAYS.indexOf(b.id));
   const letters = whole ? Math.round(name.length * LIT_WIDTH * 10) / 10 : Math.min(NAME_LETTERS, name.length);
-  const upTo = (i: number) => staying.slice(0, i + 1).reduce((px, s, at) => px + segmentPx(s.n) + (at ? BETWEEN : 0), 0);
+  const upTo = (i: number) => staying.slice(0, i + 1).reduce((px, s, at) => px + segmentPx(s) + (at ? BETWEEN : 0), 0);
   const all = byPlace.map((s) => s.label).join(' · ');
   /** The width of row a segment needs; the one that always stays needs none. The agents outside Topics leave even when alone. */
-  const need = (s: RowSegment) => {
+  const room = (s: RowSegment) => {
     const i = staying.indexOf(s);
-    return i === 0 && s.id !== 'outside' ? undefined : `calc(${letters} * var(--row-letter) + ${Math.ceil(lead + FIXED + upTo(i))}px + var(--sign-room) + var(--glyph-room))`;
+    return `calc(${letters} * var(--row-letter) + ${Math.ceil(lead + FIXED + upTo(i))}px + var(--sign-room) + var(--glyph-room))`;
   };
+  const need = (s: RowSegment) => (staying[0] === s && s.id !== 'outside' ? undefined : room(s));
   return (
     <span className="row-counts" data-testid="row-counts" data-quiet={quiet || undefined} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       {byPlace.map((s, at) => {
@@ -89,6 +100,7 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
             // The one that stays speaks for those that may have left.
             title={stays ? all : s.label}
             data-testid={s.testId}
+            data-total={s.n}
             data-urgent={s.urgent || undefined}
             data-signal={s.urgent ? 'needs-you' : s.working ? 'working' : undefined}
             data-lan={s.lan || undefined}
@@ -99,7 +111,12 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
             className={cn('row-count', s.onPress && 'tap-expand-y')}
           >
             <Icon size={11} aria-hidden="true" />
-            <span data-count={s.n} className="cap-box">{s.n}</span>
+            <span className="row-figures">
+              {figuresOf(s).map((f, second) => {
+                const figure = <span key={f.kind ?? 'all'} data-count={f.n} data-kind={f.kind} className={cn('cap-box', f.kind && STATUS_INK[f.kind])}>{f.n}</span>;
+                return second ? <span key="more" className="row-figure-more" style={{ '--need': room(s) } as CSSProperties}>{figure}</span> : figure;
+              })}
+            </span>
           </Tag>
         );
       })}

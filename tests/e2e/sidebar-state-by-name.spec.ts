@@ -68,7 +68,8 @@ const rows = (page: Page) => page.evaluate(() => [...document.querySelectorAll<H
   const end = row.querySelector<HTMLElement>(":scope > .row-end");
   const time = row.querySelector<HTMLElement>(".row-end-time");
   const timed = !!end && !!time?.textContent && time.getClientRects().length > 0 && time.getBoundingClientRect().top < end.getBoundingClientRect().bottom - 2;
-  const count = (id: string) => Number(pills.find((p) => p.dataset.testid === id || p.dataset.testid?.startsWith(id))?.querySelector<HTMLElement>("[data-count]")?.dataset.count ?? 0);
+  const count = (id: string) => Number(pills.find((p) => p.dataset.testid === id || p.dataset.testid?.startsWith(id))?.dataset.total ?? 0);
+  const line = row.querySelector<HTMLElement>(".row-line")?.getBoundingClientRect();
   const at = signs.find((s) => s.dataset.state === "working");
   return [{
     name: name.textContent!, kind: name.dataset.rowName!, height: row.getBoundingClientRect().height,
@@ -79,6 +80,7 @@ const rows = (page: Page) => page.evaluate(() => [...document.querySelectorAll<H
     pillsEnd: seen.length ? Math.max(...seen.map((p) => p.getBoundingClientRect().right)) : null,
     timeEnd: timed ? time!.getBoundingClientRect().right : null,
     order: seen.map((p) => p.dataset.testid!.replace(/^(topic|project|folder)-/, "").replace(/-chip$/, "").replace(/^board.*/, "cards")),
+    line: line ? { from: line.left - box.left, to: line.right } : null, colour: end?.dataset.fill ?? null,
     working: at ? Number(at.dataset.count ?? 1) : 0,
     cards: count("topic-cards-chip") || count("project-board-") || count("folder-board"),
     agents: count("subagents-chip") || count("project-subagents") || count("folder-subagents"),
@@ -113,6 +115,12 @@ for (const view of [
         expect(ends.length).toBeGreaterThan(8);
         expect(Math.max(...ends) - Math.min(...ends), JSON.stringify(all.map((r) => [r.name, r.pillsEnd, r.timeEnd]))).toBeLessThanOrEqual(0.5);
         expect(all.filter((r) => r.pillsEnd !== null && r.timeEnd !== null).map((r) => r.name), "a time after the pills").toEqual([]);
+        // The line of the work: on every row of its own at work, from its name to that vertical; never on a colour, never on a quiet one.
+        for (const r of all.filter((o) => ["chat", "nested", "terminal", "channel"].includes(o.kind))) {
+          expect(!!r.line, `«${r.name}» (${r.states}, ${r.colour})`).toBe(r.states[0] === "working" && !r.colour);
+          if (r.line) expect(Math.max(Math.abs(r.line.from), Math.abs(r.line.to - Math.max(...ends))), `«${r.name}»: ${JSON.stringify(r.line)}`).toBeLessThanOrEqual(0.5);
+        }
+        expect(all.filter((r) => r.line).length).toBeGreaterThan(1);
         // One place for each icon: the cards last, then the pages, then the agents.
         for (const r of all) expect(r.order, `«${r.name}»`).toEqual([...r.order].sort((a, b) => ["questions", "subagents", "pages", "cards"].indexOf(a) - ["questions", "subagents", "pages", "cards"].indexOf(b)));
         // The quiet pills of what is open are still read.
@@ -194,11 +202,11 @@ test("under the pointer nothing moves: the circle takes the place of the last pi
       await expect(target.locator("> .row-actions")).toHaveCSS("opacity", "1");
       expect(await at(), "something moved under the pointer").toEqual(rest);
       const circle = (await target.locator("> .row-actions button").last().locator("svg, span").first().boundingBox())!;
-      const seen = await target.locator(".row-count").evaluateAll((list) => list.filter((p) => p.getBoundingClientRect().width > 5).map((p) => ({ right: p.getBoundingClientRect().right, opacity: getComputedStyle(p).opacity })));
+      const seen = await target.locator(".row-count").evaluateAll((list) => list.filter((p) => p.getBoundingClientRect().width > 5).map((p) => ({ right: p.getBoundingClientRect().right, out: getComputedStyle(p).opacity === "0" || parseFloat(getComputedStyle(p).clipPath.split(" ")[1] ?? "0") >= p.getBoundingClientRect().width })));
       if (seen.length > 0) {
-        expect(seen.at(-1)!.opacity, "the last pill stays under the circle").toBe("0");
+        expect(seen.at(-1)!.out, "the last pill stays under the circle").toBe(true);
         for (const pill of seen.slice(0, -1)) {
-          expect(pill.opacity).toBe("1");
+          expect(pill.out).toBe(false);
           expect(pill.right, "the circle over a pill in sight").toBeLessThanOrEqual(circle.x);
         }
       } else await expect(target.locator("> .row-end")).toHaveCSS("opacity", "0");
