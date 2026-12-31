@@ -3240,22 +3240,38 @@ html.native-frost.dark .edge-lit::before {
     inset 0 0 0 1px rgb(255 255 255 / 0.035);
 }
 
-/* THE OPEN CARD IN ITS OWN COLOUR (30/12): a folder's, or a project's from its
- * icon. A wash and not a fill: selection, news and "needs you" are colours of the
- * ROWS and have to stay the loudest thing on it. A card with no colour keeps the grey.
- * Inside another card it takes more, or the mother's colour under it turns it to mud. */
-[data-island-tint]::before { background-color: color-mix(in srgb, var(--island-tint) var(--island-share), transparent); }
-[data-island-tint] { --island-share: 13%; }
-.dark [data-island-tint] { --island-share: 18%; }
-[data-island-tint] [data-island-tint]:not([data-island-tint="warm"]) { --island-share: 22%; }
-.dark [data-island-tint] [data-island-tint]:not([data-island-tint="warm"]) { --island-share: 28%; }
-/* A warm folder is kin to the amber row that asks and the red one in error: it stays light at every level, or the row sinks in it. */
-[data-island-tint="warm"] { --island-share: 11%; }
-.dark [data-island-tint="warm"] { --island-share: 13%; }
-/* On a card inside a card, grey ones included, the quiet inks (names of closed rows, times) fall under 4.5:1: one step darker, or lighter. */
-html:not(.dark) [data-project-island] [data-project-island] { --text-secondary: hsl(220 2.8% 28%); }
-.dark [data-project-island] [data-project-island] { --text-secondary: #c4c9d1; }
-[data-project-island] [data-project-island] { --text-muted: var(--text-secondary); --text-tertiary: var(--text-secondary); }
+/* EVERY FOLDER AND PROJECT IN ITS OWN COLOUR (31/12): picked, from its icon, or paler from its id (`ownTint.ts`). A wash
+ * and not a fill: selection, news and "needs you" are colours of the ROWS and have to stay the loudest thing on it.
+ * Shut it has less of it. Inside another card it starts again from the column's ground: laid over the mother's colour,
+ * two washes made a mud, and the same folder had another colour at each depth. */
+@property --island-share { syntax: "<percentage>"; inherits: true; initial-value: 0%; }
+[data-island-tint], [data-wrap-tint] { --full: 13%; --island-share: calc(var(--full) * 0.7); --wash: color-mix(in srgb, var(--island-tint) var(--island-share), transparent); transition: --island-share 200ms ease; }
+:is([data-island-tint][data-project-island], [data-wrap-tint]) { --island-share: var(--full); }
+.dark :is([data-island-tint], [data-wrap-tint]) { --full: 18%; }
+:is([data-island-tint="own"], [data-wrap-tint]) { --full: 9%; }
+.dark :is([data-island-tint="own"], [data-wrap-tint]) { --full: 13%; }
+/* A warm one is kin to the amber row that asks and the red one in error: it stays lighter, or the row sinks in it. */
+[data-island-tint="warm"] { --full: 11%; }
+.dark [data-island-tint="warm"] { --full: 13%; }
+[data-island-tint]::before { background-color: var(--wash); }
+[data-nested-shell]::before, [data-wrap-tint]::before { background: linear-gradient(var(--wash), var(--wash)), var(--chrome-bg); }
+/* Its own colour is its ground: the grey of an open tab on top of it dirtied it. */
+[data-island-tint] > .open-tab-row:not(:hover, :has(> .row-end[data-fill])) { background-color: transparent; }
+/* The header of a card inside a card is flush with it, like the one of a card on the column. */
+.project-rows [data-nested-shell] { margin-block: calc(var(--row-gap) - var(--row-hair)) var(--row-hair); }
+.project-rows [data-nested-shell] > .row-card { --row-hair: 0px; margin: 0; }
+@media (min-width: 768px) {
+  .project-rows [data-nested-shell] > .row-card { padding-right: 8px; }
+  .project-rows .project-rows [data-nested-shell] > .row-card { padding-right: 4px; }
+  .project-rows .project-rows .project-rows .row-card { margin-right: 0; }
+}
+/* An open chat and what is under it, on one ground. */
+[data-wrap-tint] { position: relative; isolation: isolate; }
+[data-wrap-tint]::before { content: ""; position: absolute; z-index: -1; inset: var(--row-hair, 3px) var(--row-base-end, 6px) var(--row-hair, 3px) var(--wrap-start); border-radius: 8px; }
+/* On a coloured ground the quiet inks (names of closed rows, times) fall under 4.5:1: one step darker, or lighter. */
+html:not(.dark) [data-island-tint] { --text-secondary: hsl(220 2.8% 28%); }
+.dark [data-island-tint] { --text-secondary: #c4c9d1; }
+[data-island-tint] { --text-muted: var(--text-secondary); --text-tertiary: var(--text-secondary); }
 
 /* Il margine del composer, come variabile: serve a `max(…)` nel confronto con
  * la safe-area (vedi ChatInput), e una variabile è l'unico modo di scriverlo

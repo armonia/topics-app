@@ -58,6 +58,8 @@ interface Props {
   renderRow: (item: SidebarItem) => ReactNode;
   countsOf: (items: SidebarItem[]) => FolderCounts;
   holdsFront: (items: SidebarItem[]) => boolean;
+  /** The colour of each folder, picked or its own (ownTint). */
+  tints: ReadonlyMap<string, string>;
   /** A search is on: every folder that matched is drawn open. */
   searching: boolean;
   /** The pinned keys; a folder's pin is a shortcut to it. */
@@ -74,7 +76,7 @@ export function SidebarFolders({ nodes, ...rest }: Props) {
   );
 }
 
-function FolderBlock({ node, renderRow, countsOf, holdsFront, searching, pinned, onTogglePin }: Omit<Props, 'nodes'> & { node: FolderNode }) {
+function FolderBlock({ node, renderRow, countsOf, holdsFront, tints, searching, pinned, onTogglePin }: Omit<Props, 'nodes'> & { node: FolderNode }) {
   const tr = useT();
   const confirm = useConfirm();
   const { setOpen, edit, remove } = useFolderActions();
@@ -105,7 +107,7 @@ function FolderBlock({ node, renderRow, countsOf, holdsFront, searching, pinned,
   return (
     <div data-sidebar-folder={folder.id} data-testid={`sidebar-folder-${folder.name}`} data-folder-level={node.depth} className="flex flex-col">
       {/* The project's own card; a folder inside a folder has the same one on its parent's, so what is open always reads as wrapped. */}
-      <Shell open={open} tint={folder.color}>
+      <Shell open={open} tint={folder.color} own={tints.get(folder.id)}>
         <div
           data-sidebar-folder-head={folder.id}
           draggable={!isTouch}
@@ -164,7 +166,7 @@ function FolderBlock({ node, renderRow, countsOf, holdsFront, searching, pinned,
           {() => (
             <div data-sidebar-folder-body="" className="flex flex-col">
               {node.entries.map((entry) => ('folder' in entry ? (
-                <FolderBlock key={entry.folder.folder.id} node={entry.folder} renderRow={renderRow} countsOf={countsOf} holdsFront={holdsFront} searching={searching} pinned={pinned} onTogglePin={onTogglePin} />
+                <FolderBlock key={entry.folder.folder.id} node={entry.folder} renderRow={renderRow} countsOf={countsOf} holdsFront={holdsFront} tints={tints} searching={searching} pinned={pinned} onTogglePin={onTogglePin} />
               ) : (
                 <div key={entry.item.id} data-folder-entry={entry.item.id} data-folder-id={folder.id} className="flex flex-col">
                   {entry.item.type === 'project' ? renderRow(entry.item) : <FolderRowShell>{renderRow(entry.item)}</FolderRowShell>}

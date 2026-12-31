@@ -17,7 +17,7 @@ describe("project corner, closed and open", () => {
   test("the box the tree draws around a project, open or closed, has the row's radius", () => {
     // What is really drawn, not what a constant promises: the tree wraps every
     // project in the shell, and the shell takes its class from one constant.
-    expect(source("TopicTree.tsx")).toMatch(/<TintedProjectShell key=\{item\.id\} open=\{islandOpen\}/);
+    expect(source("TopicTree.tsx")).toMatch(/<TintedProjectShell key=\{item\.id\} open=\{rowsOpen\}/);
     expect(source("TintedProjectShell.tsx")).toContain("<ProjectShell {...props}");
     const used = source("ProjectShell.tsx").match(/className=\{(\w+)\}/);
     expect(used, "the shell's class, the same in both states").not.toBeNull();
