@@ -92,6 +92,8 @@ pub type RouteAnswer = Result<(), (u16, String)>;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Sent {
     pub resumed: bool,
+    /// The message waits its place on the machine: it goes out by itself.
+    pub queued: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -500,7 +502,7 @@ impl NativeSubagents {
             return Err((410, format!("sub-agent \"{}\" has no chat", row.name)));
         };
         self.restore_before_reopen(session_key).map_err(|e| (500, e.message))?;
-        let (answer, resumed) = {
+        let (answer, resumed, queued) = {
             let _turn = self.inner.runtime.turn();
             let working = {
                 let state = self.state();
@@ -528,10 +530,12 @@ impl NativeSubagents {
                     self.log(&format!("report {}: {error}", row.id));
                 }
             }
-            (self.drive(&row.id, input, false, false, sender), resumed)
+            let answer = self.drive(&row.id, input, false, false, sender);
+            let queued = self.state().task_in_line.contains(&row.id);
+            (answer, resumed, queued)
         };
         match answer.await {
-            Ok(Ok(())) => Ok(Sent { resumed }),
+            Ok(Ok(())) => Ok(Sent { resumed, queued }),
             Ok(Err(refused)) => Err(refused),
             Err(_) => Err((502, "the turn was not sent".into())),
         }
@@ -738,9 +742,15 @@ impl NativeSubagents {
             Ok(_) => Ok(self.host().send_turn(&session_key, text, &driven.key, sender)),
             Err(error) => Err(error),
         };
-        let run = DrivenRun { driven, row_state: row.state, session_key, refusal_is_result, answered: Some(answered) };
+        let mut run = DrivenRun { driven, row_state: row.state, session_key, refusal_is_result, answered: Some(answered) };
         match request {
             Ok(request) => {
+                // The host put the task in line for a place (`onQueued`): whoever
+                // sent it is answered now, a later refusal is the turn's result.
+                if self.state().task_in_line.contains(id) {
+                    run.answer(Ok(()));
+                    run.refusal_is_result = true;
+                }
                 let me = self.clone();
                 self.spawn(async move { me.run_driven_turn(run, request).await });
             }
