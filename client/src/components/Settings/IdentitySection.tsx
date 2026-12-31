@@ -566,7 +566,7 @@ export function IdentitySection({ onOrgChange, online }: {
               <div className="flex items-center gap-2">
                 <span className="relative flex-shrink-0 text-app-text-tertiary">
                   <User size={13} />
-                  {online?.has(m.id) && <span data-testid={`org-member-online-${m.id}`} role="img" aria-label={t('profile.online')} title={t('profile.online')} className={`absolute -bottom-px -right-px h-1.5 w-1.5 rounded-full ring-1 ring-app-surface ${PALLINO_OK}`} />}
+                  {online?.has(m.id) && <span data-testid={`org-member-online-${m.id}`} role="img" aria-label={t('profile.online')} title={t('profile.online')} className={`absolute -bottom-px -right-px h-1.5 w-1.5 rounded-full ring-1 ring-surface ${PALLINO_OK}`} />}
                 </span>
                 <button
                   onClick={() => {
