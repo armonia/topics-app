@@ -42,6 +42,8 @@ async function openScene(page: Page, request: Parameters<typeof openRowScene>[1]
       tabs: Array.from({ length: n }, (_, i) => ({ contextId: `${scene.ids[name]}-${i}`, url: `https://example.com/${i}`, title: `Pagina ${i + 1}` })),
     }])),
   } }));
+  // The terminal is the pane in front of its project: looked at for a second it is read, and its sign goes. Nobody looks here.
+  await page.addInitScript(() => { document.hasFocus = () => false; });
   // A terminal too has something to read.
   await openRowScene(page, request, scene, { width, states: [attentionUpdated(`terminal:${scene.terminal}`, { state: "finished", unread: 1 })] });
   for (const name of [ROWS.family, ROWS.both]) {
