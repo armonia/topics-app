@@ -237,10 +237,6 @@ impl StreamPorts for Ports {
         }
     }
 
-    fn late_answer_open(&self) -> bool {
-        false
-    }
-
     fn open_compaction(&self, session_key: &str) -> bool {
         self.db("open compaction", |db| {
             db.query_row("SELECT 1 FROM compaction_markers WHERE session_key = ? AND post_tokens IS NULL LIMIT 1", [session_key], |_| Ok(())).optional()
