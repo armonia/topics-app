@@ -231,7 +231,7 @@ pub fn forget(dir: &Path) {
     // il segno sta fuori dalla cartella del giro: questa è già via, e la pulizia lo usa ancora
     if let Some(mark) = mark {
         reap_sandboxed(Path::new(&mark));
-        let _ = std::fs::remove_file(&mark);
+        remove_mark(Path::new(&mark));
     }
 }
 
@@ -261,6 +261,7 @@ pub fn supervise(dir: &Path) -> i32 {
             let _ = std::fs::create_dir_all(p);
         }
         let _ = std::fs::write(mark, "");
+        let _ = std::fs::write(decoy_of(mark), "");
     }
     let mut main = spec.main;
     let mut bridge = None;
@@ -292,7 +293,7 @@ pub fn supervise(dir: &Path) -> i32 {
             let _ = p.wait();
             let _ = std::fs::write(dir.join("err"), "ponte senza indirizzo: il giro non parte");
             if let Some(mark) = &spec.reap_mark {
-                let _ = std::fs::remove_file(mark);
+                remove_mark(Path::new(mark));
             }
             return finish(dir, 126);
         }
@@ -345,7 +346,7 @@ pub fn supervise(dir: &Path) -> i32 {
     // di nuovo dopo il ponte: un comando partito dal ponte mentre si chiudeva. Poi il segno non serve più
     if let Some(mark) = &spec.reap_mark {
         reap_sandboxed(Path::new(mark));
-        let _ = std::fs::remove_file(mark);
+        remove_mark(Path::new(mark));
     }
     hang_up_group();
     code
@@ -371,16 +372,36 @@ unsafe extern "C" {
     fn sandbox_check(pid: libc::pid_t, operation: *const libc::c_char, kind: libc::c_int, ...) -> libc::c_int;
 }
 
+/// The second file of a run's mark, in the same folder, that no profile names (see `sandboxed_with`).
+fn decoy_of(mark: &Path) -> PathBuf {
+    let mut p = mark.as_os_str().to_owned();
+    p.push(".decoy");
+    p.into()
+}
+
+/// Removes the two files of a run. The decoy first: whoever sees the mark gone knows both are.
+fn remove_mark(mark: &Path) {
+    let _ = std::fs::remove_file(decoy_of(mark));
+    let _ = std::fs::remove_file(mark);
+}
+
 /// I processi dell'utente che girano in un profilo di questo giro: quelli per cui il sandbox ammette la lettura di `mark`
-/// (che solo i profili del giro nominano, in una cartella che nessun'app nel suo sandbox legge) e nega quella di un file
-/// di sistema che fuori da un sandbox si legge sempre. Un processo
-/// non può uscire dal suo sandbox, né quindi nascondersi: `nohup`, `setsid`, un doppio fork non lo tolgono dall'elenco.
+/// (che solo i profili del giro nominano) e nega quella del file accanto (`decoy_of`, che nessun profilo nomina) e di un
+/// file di sistema che fuori da un sandbox si legge sempre. Il file accanto lascia fuori i programmi col sandbox loro che
+/// leggono l'intera cartella del segno: servizi di macOS e app come Beeper e Discord rispondevano come un processo del
+/// giro e venivano uccisi a ogni fine turno di un ospite (31/12). Un processo non può uscire dal suo sandbox, né quindi
+/// nascondersi: `nohup`, `setsid`, un doppio fork non lo tolgono dall'elenco.
 #[cfg(target_os = "macos")]
 pub fn sandboxed_with(mark: &Path) -> Vec<i32> {
     use std::ffi::CString;
     const FILTER_PATH: libc::c_int = 1;
     const NO_REPORT: libc::c_int = 0x4000_0000;
-    let (Ok(mark), Ok(probe), Ok(data)) = (CString::new(mark.as_os_str().as_encoded_bytes()), CString::new("/private/etc/shells"), CString::new("file-read-data"))
+    // the sandbox answers «denied» for a missing path: without both files a folder reader would look like the turn's
+    let decoy = decoy_of(mark);
+    if !mark.is_file() || (!decoy.is_file() && std::fs::write(&decoy, "").is_err()) {
+        return Vec::new();
+    }
+    let (Ok(mark), Ok(decoy), Ok(probe), Ok(data)) = (CString::new(mark.as_os_str().as_encoded_bytes()), CString::new(decoy.as_os_str().as_encoded_bytes()), CString::new("/private/etc/shells"), CString::new("file-read-data"))
     else { return Vec::new() };
     let me = std::process::id() as i32;
     let uid = unsafe { libc::getuid() };
@@ -393,7 +414,9 @@ pub fn sandboxed_with(mark: &Path) -> Vec<i32> {
         let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDT_SHORTBSDINFO, 0, (&mut info as *mut libc::proc_bsdshortinfo).cast(), size) };
         got == size && info.pbsi_uid == uid
     }).filter(|&pid| unsafe {
-        sandbox_check(pid, data.as_ptr(), FILTER_PATH | NO_REPORT, mark.as_ptr()) == 0 && sandbox_check(pid, data.as_ptr(), FILTER_PATH | NO_REPORT, probe.as_ptr()) == 1
+        sandbox_check(pid, data.as_ptr(), FILTER_PATH | NO_REPORT, mark.as_ptr()) == 0
+            && sandbox_check(pid, data.as_ptr(), FILTER_PATH | NO_REPORT, decoy.as_ptr()) == 1
+            && sandbox_check(pid, data.as_ptr(), FILTER_PATH | NO_REPORT, probe.as_ptr()) == 1
     }).collect()
 }
 

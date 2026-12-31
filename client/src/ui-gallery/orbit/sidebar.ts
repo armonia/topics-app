@@ -1,9 +1,9 @@
 /**
- * The sidebar of the ORBIT edition: ORBIT is the only organization, so there
+ * The sidebar of the VERDEA edition: VERDEA is the only organization, so there
  * is one group, always open, with the surfaces the person's role may open and
  * no selector of other organizations. Four rows: «Da fare», «Flussi», (allow-italian: quotes the Italian interface)
  * «Conoscenza» (documents, contracts, data, rules) and «Programmi»; the team,
- * the settings and the log live in the menu of the ORBIT row (`menus.ts`).
+ * the settings and the log live in the menu of the VERDEA row (`menus.ts`).
  * «Da fare» counts what waits for this person, from the same live cards the (allow-italian: quotes the Italian interface)
  * kanban draws; the system strip counts the stopped cards, the flows that run and
  * the cards in the agents' hands, each number once and with its unit.
@@ -23,7 +23,7 @@ import { CHAT_COPY_EN } from '../../ui/copy/i18n-ui-chat-en';
 import { CHAT_COPY_IT } from '../../ui/copy/i18n-ui-chat-it';
 import { allChats, chatAge } from './model/chats';
 
-/** The surfaces of ORBIT, in sidebar order, with their address. */
+/** The surfaces of VERDEA, in sidebar order, with their address. */
 export const ORBIT_NAV: Array<[NavId & NavItemModel['kind'], string]> = [
   ['inbox', SP.inbox()], ['flows', SP.flows()], ['knowledge', SP.knowledge()], ['programs', SP.programs()],
 ];

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeDatabase, initDatabase } from "../db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 import type { AppContext } from "../types";
 import { createRemoteSubagentWiring, type RemoteRoad, type SpawnRemoteChildAttemptInput } from "./subagent-remote-wiring";
 

@@ -15,7 +15,7 @@ import { runModelFollow, type FollowResult } from "./model-follow";
 import { serverResumeRefusal } from "../lib/resume-gate";
 import { liveModels } from "../providers/native/model-catalog";
 import { probeModel } from "../providers/native/agent-loop";
-import { discoverClaudeModels } from "../providers/claude-models";
+import { discoverClaudeModels } from "../../scripts/lib/auth/claude-models";
 import { resolveCliPath } from "../providers/claude/cli-launch";
 import { readCodexUpgrades } from "../providers/codex/models";
 import { getProvider } from "../providers";

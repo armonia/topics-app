@@ -31,7 +31,7 @@ const NOT_PRODUCTION = [
 const BUN_ONLY = /^Bun-only:[ \t]*\S.*$/m;
 
 export function isBunProduction(path: string): boolean {
-  return path.startsWith("server/") && CODE.test(path) && !NOT_PRODUCTION.some((re) => re.test(path));
+  return (path.startsWith("server/") || path.startsWith("runtime/")) && CODE.test(path) && !NOT_PRODUCTION.some((re) => re.test(path));
 }
 
 export function isRustTwin(path: string): boolean {

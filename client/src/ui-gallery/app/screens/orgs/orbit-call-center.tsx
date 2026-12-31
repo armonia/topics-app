@@ -1,5 +1,5 @@
 /**
- * s03 «Call center» of ORBIT: the call that rings, the form the AI fills from
+ * s03 «Call center» of VERDEA: the call that rings, the form the AI fills from
  * what is said, the items that wait for a person, and the calls already
  * handled. A call and an item each have an address (`/orbit/call-center/<id>`).
  */

@@ -29,7 +29,7 @@ import { join } from "node:path";
 import { createTaskService, type TaskService } from "./tasks";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
 import { createWorktreeGcRunner, type WorktreeGcDeps } from "./worktree-gc-runner";
-import { defaultRunGit } from "./own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 import { lockOwned, unlockOwned, worktreeAdminDir } from "./worktree-owner";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 

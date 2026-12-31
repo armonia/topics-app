@@ -13,7 +13,7 @@ import type { Database } from "bun:sqlite";
 import { requestCardProcessStop } from "./tasks-shared";
 import { judgedCommitTag, NOTHING_TO_LAND_HEAD } from "../services/visual-ok-gate";
 import { workOnPublishedMain } from "../services/work-on-main";
-import { commitIsAncestor, publishedMainRef } from "../services/branch-status";
+import { commitIsAncestor, publishedMainRef } from "../../scripts/lib/git/branch-status";
 import { landedMergeRange } from "../services/task-diff-range";
 import { releaseLandedMain } from "./tasks-land-release";
 

@@ -28,7 +28,7 @@
 import type { PrimaryHoldNode, PrimaryHoldStatus } from "../../shared/primary-hold";
 import {
   getPrimaryRole, holdInternalWritesUntilNodesAnswer, isBootHoldActive, releaseBootHold, type PrimaryRole,
-} from "./primary-role";
+} from "../../scripts/lib/db/primary-role";
 
 /** Response header: the epoch the answering node knows. */
 export const NODE_EPOCH_HEADER = "x-topics-epoch";

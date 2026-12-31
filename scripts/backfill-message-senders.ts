@@ -18,8 +18,8 @@
  */
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { actingPersonId } from "../server/lib/orgs";
-import { normalizeExternalId, personForIdentity } from "../server/lib/person-identities";
+import { actingPersonId } from "./lib/orgs";
+import { normalizeExternalId, personForIdentity } from "./lib/person-identities";
 
 const TAG = /<messaggio da="([^"]*)"([^>]*)>/g;
 

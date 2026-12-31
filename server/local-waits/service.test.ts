@@ -8,7 +8,7 @@ import { chatWake } from "../mail/waits/chat-wake";
 import type { LocalProbes } from "./probe";
 
 // @covers LOCALWAIT-01
-const sql = readFileSync(join(import.meta.dir, "../db/migrations/20261226154600-local-waits.sql"), "utf8");
+const sql = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261226154600-local-waits.sql"), "utf8");
 const dir = mkdtempSync(join(tmpdir(), "local-waits-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 

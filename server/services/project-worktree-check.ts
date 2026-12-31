@@ -40,6 +40,7 @@ export function checkProjectsAgainstWorktrees(
 }
 
 /** Opens `dbPath` read-only, prints the offenders and returns the exit code (1 when any). */
+/** @knipignore held against the Rust port by native/server-worktrees. */
 export function runProjectsCheck(dbPath: string, worktreeRoot?: string): number {
   const db = new Database(dbPath, { readonly: true });
   try {

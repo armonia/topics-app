@@ -14,11 +14,11 @@
 import { hostname as osHostname } from "node:os";
 import { join } from "node:path";
 import type { AppContext } from "../types";
-import { getPrimaryRole, lastCallFromPrimary } from "../lib/primary-role";
+import { getPrimaryRole, lastCallFromPrimary } from "../../scripts/lib/db/primary-role";
 import { releaseBootHoldByHand } from "../lib/primary-boot-hold";
 import { receiveChecksFor, restartThisServerSoon } from "../lib/primary-fence";
 import { claimPrimary, claimSettingsFromEnv, type ClaimLease } from "../lib/primary-claim";
-import { createSecretStore } from "../lib/secret-store";
+import { createSecretStore } from "../../scripts/lib/auth/secret-store";
 import { leaseRuntimeFromEnv } from "../lib/primary-lease";
 import { claimPrimaryLease } from "../lib/primary-lease-claim";
 import { LEASE_HOLDER_FILE, recordLeaseHolder } from "../lib/primary-lease-instance";

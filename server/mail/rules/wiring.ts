@@ -2,12 +2,12 @@
 import type { Database } from "bun:sqlite";
 import type { OwnerAlert } from "../../schedule/deliver/owner-alert";
 import type { TaskService } from "../../services/tasks";
-import { commandDraft } from "../inbox/contract";
+import { commandDraft } from "../../../scripts/mail-adapters/lib/contract";
 import { currentMailboxes } from "../inbox/wiring";
 import type { ChatWakeTarget } from "../waits/chat-wake";
 import { commandClassifier } from "./classify";
 import { createMailRules } from "./engine";
-import { quietSkip } from "../../lib/quiet-mode";
+import { quietSkip } from "../../../scripts/lib/db/quiet-mode";
 
 export interface RulesWiring {
   db: Database;

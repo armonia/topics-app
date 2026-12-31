@@ -1,6 +1,6 @@
 /** Topic and project navigation tools: move, switch, new topic, projects, resolve_tab. */
-import { httpJson } from "./topics-http";
-import type { ParsedArgs } from "./topics-http";
+import { httpJson } from "../../scripts/lib/topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 
 export async function callMoveToProject(
   args: ParsedArgs,

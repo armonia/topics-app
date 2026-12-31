@@ -1,5 +1,5 @@
 /**
- * The ORBIT edition's contracts agree with themselves and with the rest of its world
+ * The VERDEA edition's contracts agree with themselves and with the rest of its world
  * (called by `scripts/ui-fixtures-check.ts`).
  *
  * What it pins: the 13 contracts and their cards; the public facts of the seven
@@ -38,15 +38,15 @@ const EXPECTED_CARDS: Record<string, string[]> = {
   "c-accordo-turni": ["CT-A05"],
 };
 
-/** The public facts of the real contracts (TED, ARERA portal, alfaimpianti.it), copied by hand. */
+/** The public facts of the real contracts (TED, ARERA portal, verdea.example), copied by hand. */
 const PUBLIC_FACTS: Record<string, { counterparty: string; value: number; cig?: string; start: string; end: string; signed?: [number, string] }> = {
-  "c-castelmodello": { counterparty: "Comune di Castelmodello", value: 11111111.11, cig: "X000000001", start: "2026-04-01", end: "2030-03-31", signed: [2, "2026-01-29"] },
-  "c-albereto": { counterparty: "Comune di Albereto", value: 1111111.17, cig: "X000000002", start: "2026-01-01", end: "2032-12-31" },
-  "c-rocca-modello": { counterparty: "Comune di Rocca Modello", value: 11111111.13, start: "2022-11-02", end: "2030-11-01", signed: [1, "2022-11-02"] },
-  "c-marinella": { counterparty: "Comune di Marinella", value: 11111111.14, start: "2022-10-01", end: "2027-09-30" },
-  "c-rioprova": { counterparty: "Comune di Rioprova", value: 11111111.16, start: "2022-09-30", end: "", signed: [1, "2022-09-30"] },
-  "c-foglie": { counterparty: "Città Pulita S.p.A.", value: 11111111.19, start: "2024-10-01", end: "" },
-  "c-vallo": { counterparty: "Comune di Valle di Prova", value: 1111111.18, start: "2017-12-05", end: "2025-03-14", signed: [1, "2017-12-05"] },
+  "c-castelmodello": { counterparty: "Comune di Castelmodello", value: 10200000, cig: "X000000001", start: "2026-03-01", end: "2030-02-28", signed: [2, "2026-01-22"] },
+  "c-albereto": { counterparty: "Comune di Albereto", value: 6840000, cig: "X000000002", start: "2026-02-01", end: "2033-01-31" },
+  "c-rocca-modello": { counterparty: "Comune di Rocca Modello", value: 12480000, start: "2022-11-14", end: "2030-11-13", signed: [1, "2022-11-14"] },
+  "c-marinella": { counterparty: "Comune di Marinella", value: 16200000, start: "2022-09-01", end: "2027-08-31" },
+  "c-rioprova": { counterparty: "Comune di Rioprova", value: 17350000, start: "2022-09-21", end: "", signed: [1, "2022-09-21"] },
+  "c-foglie": { counterparty: "Città Pulita S.p.A.", value: 84000000, start: "2024-11-01", end: "" },
+  "c-vallo": { counterparty: "Comune di Valle di Prova", value: 8150000, start: "2017-12-12", end: "2025-03-21", signed: [1, "2017-12-12"] },
 };
 
 /** Who owns a contract, by kind. */
@@ -65,7 +65,7 @@ const EXPECTED_CHANGES: Array<[string, number, number, string[]]> = [
   ["c-accordo-turni", 1, 2, ["art-3", "art-5"]],
 ];
 
-/** Flows a contract may link to (the eight of the ORBIT edition). */
+/** Flows a contract may link to (the eight of the VERDEA edition). */
 const FLOW_IDS = ["orbit-segnalazioni", "orbit-foglie", "orbit-fir", "orbit-fatture", "orbit-gara", "orbit-scadenze", "orbit-turni", "orbit-varianti"];
 
 /** The kinds whose value is written in the contract text (for personnel and union agreements it is an estimate of the cost). */
@@ -84,8 +84,8 @@ export function checkOrbitContracts(check: Check): void {
   const flowIds = new Set(ORBIT_OPS_FLOWS.length ? ORBIT_OPS_FLOWS.map((f) => f.id) : FLOW_IDS);
 
   const ids = ORBIT_CONTRACTS.map((c) => c.id);
-  check(new Set(ids).size === ids.length, `contratti ORBIT: id ripetuti (${ids.join(", ")})`);
-  check(sameList([...ids].sort(), Object.keys(EXPECTED_CARDS).sort()), `contratti ORBIT: attesi ${Object.keys(EXPECTED_CARDS).join(", ")}, trovati ${ids.join(", ")}`);
+  check(new Set(ids).size === ids.length, `contratti VERDEA: id ripetuti (${ids.join(", ")})`);
+  check(sameList([...ids].sort(), Object.keys(EXPECTED_CARDS).sort()), `contratti VERDEA: attesi ${Object.keys(EXPECTED_CARDS).join(", ")}, trovati ${ids.join(", ")}`);
 
   const stamp = (where: string, at: string | undefined) => {
     check(!!at && STAMP.test(at), `${where}: data e ora «${at}» non in forma ISO con fuso`);
@@ -95,7 +95,7 @@ export function checkOrbitContracts(check: Check): void {
   const obligationIds = new Set<string>();
   let overdue = 0;
   for (const c of ORBIT_CONTRACTS) checkContract(c);
-  check(overdue >= 1 && overdue <= 2, `contratti ORBIT: gli obblighi in ritardo devono essere 1 o 2, sono ${overdue}`);
+  check(overdue >= 1 && overdue <= 2, `contratti VERDEA: gli obblighi in ritardo devono essere 1 o 2, sono ${overdue}`);
 
   function checkContract(c: Contract) {
     const at = `contratto ${c.id}`;

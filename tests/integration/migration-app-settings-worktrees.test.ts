@@ -14,7 +14,7 @@ test("adds the seven columns as NULL without touching the existing row", () => {
   db.run("CREATE TABLE app_settings (id INTEGER PRIMARY KEY CHECK (id = 1), auto_dispatch INTEGER)");
   db.run("INSERT INTO app_settings (id, auto_dispatch) VALUES (1, 1)");
 
-  db.run(readFileSync(join(import.meta.dir, "../../server/db/migrations/20261124100000-app-settings-worktrees.sql"), "utf8"));
+  db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261124100000-app-settings-worktrees.sql"), "utf8"));
 
   expect(
     db.query(

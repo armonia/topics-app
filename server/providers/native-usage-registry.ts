@@ -31,8 +31,8 @@
  * misura sulla stessa colonna.
  */
 
-import { ZERO_USAGE, type SessionUsage } from "../services/transcript-usage";
-import { apiCallCostUsd } from "../usage/pricing";
+import { ZERO_USAGE, type SessionUsage } from "../../scripts/lib/usage/transcript-usage";
+import { apiCallCostUsd } from "../../scripts/lib/usage/pricing";
 
 /** L'uso di UN turno, come lo misura `runAgentTurn`. */
 export interface TurnUsage {

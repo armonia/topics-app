@@ -1635,7 +1635,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
  * Su un file TRACCIATO lo scarto e' `git checkout --`: le modifiche non
  * committate spariscono e non torna indietro niente. Su un file NON TRACCIATO
  * git non ha nessuna copia, quindi il server lo sposta nel cestino di sistema
- * (server/lib/trash.ts) e da li' si rimette a posto. Sono due esiti opposti
+ * (scripts/lib/git/trash.ts) e da li' si rimette a posto. Sono due esiti opposti
  * dietro lo stesso bottone: l'avviso unico «verranno buttate per sempre» era
  * falso per meta' dei casi, e il falso stava dalla parte che spaventa.
  */

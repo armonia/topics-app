@@ -1,6 +1,6 @@
 import { GLOBAL_SETTINGS_KEY } from "../services/tasks/shared";
 import type { AppContext } from "../types";
-import { actingPersonId } from "../lib/orgs";
+import { actingPersonId } from "../../scripts/lib/orgs";
 import { subjectRejection } from "../lib/recipients";
 import type { SubjectKind } from "../lib/grants-query";
 import {
@@ -13,7 +13,7 @@ import { getSnapshotManager } from "../providers/snapshot-manager";
 import { projectIdForPath } from "../../shared/board";
 import { availableTaskModels } from "../../shared/task-coding-models";
 import { canonicalProjectIdentity, projectAliasPlaceholders } from "../lib/project-identity";
-import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 
 export interface AgentStartCapabilitiesRouteOpts {
   repositoryKeyOf?: (projectId: string) => Promise<string | null>;

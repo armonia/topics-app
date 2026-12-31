@@ -1,4 +1,4 @@
-//! `server/services/ci-queue-red-hold.ts`: a pull request thrown out by a red the
+//! `scripts/lib/ci/ci-queue-red-hold.ts`: a pull request thrown out by a red the
 //! queue already knows is not its card's.
 //!
 //! `scripts/ci-quarantine-queue.ts` writes on the `ci-state` branch what each merge

@@ -3,7 +3,7 @@
  * `worktree-gc-runner.ts`, which was at its size ceiling.
  */
 import { existsSync } from "node:fs";
-import { formatMb, slimWorktree, type parseSlimSkip } from "./worktree-slim";
+import { formatMb, slimWorktree, type parseSlimSkip } from "../../scripts/lib/git/worktree-slim";
 import type { WorktreeGcDeps } from "./worktree-gc-runner";
 
 /**

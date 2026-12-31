@@ -92,7 +92,7 @@ export interface AppSettings {
   topicsCheck: string | null;
   /** JSON: adapter command, owner destination, quiet hours and the agent-job mode (`server/schedule/deliver/settings.ts`). NULL = nothing configured. */
   scheduledDelivery: string | null;
-  /** JSON list of declared mailboxes, one list to receive and to send (`server/mail/inbox/mailboxes.ts`). NULL = none declared. */
+  /** JSON list of declared mailboxes, one list to receive and to send (`scripts/mail-adapters/lib/mailboxes.ts`). NULL = none declared. */
   mailboxes: string | null;
   /** Folder every worktree is created in (`worktree-standard`, T1). NULL = `<topicsHome>/worktrees`. */
   worktreeRoot: string | null;

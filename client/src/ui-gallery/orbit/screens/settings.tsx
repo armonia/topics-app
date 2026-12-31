@@ -1,5 +1,5 @@
 /**
- * ORBIT edition, areas «Impostazioni» and «Preferenze»: Organization (the real (allow-italian: quotes the Italian interface)
+ * VERDEA edition, areas «Impostazioni» and «Preferenze»: Organization (the sample (allow-italian: quotes the Italian interface)
  * facts with their sources), Agents (what they do and never do), the Registro
  * (all of the organization, `/impostazioni/<section>`, allow-italian: quotes the Italian address); Appearance and
  * Notifications (of the person, `/preferenze/<section>`, open to everyone).

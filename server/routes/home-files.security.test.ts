@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, 
 import { join } from "node:path";
 import { hashToken, SESSION_COOKIE } from "../lib/device-auth";
 import { moveIfFree } from "../lib/home-files-path";
-import { markNodeDevice } from "../lib/node-scope";
+import { markNodeDevice } from "../../scripts/lib/db/node-scope";
 import { clearTestKey } from "../lib/person-signature-test-support";
 import { createAppContext } from "../utils";
 import { homeBench, q, type HomeBench } from "./home-files-test-support";

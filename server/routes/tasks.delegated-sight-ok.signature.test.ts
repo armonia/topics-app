@@ -8,8 +8,8 @@ import { describe, expect, test } from "bun:test";
 import { createTasksRouter } from "./tasks";
 import { createTaskService } from "../services/tasks";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
-import { mintSessionToken, sessionHeaders } from "../lib/session-token";
-import { topicsHome } from "../services/daemon-state";
+import { mintSessionToken, sessionHeaders } from "../../scripts/lib/bridge/session-token";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import type { IntegrationMeasure } from "../services/integration-queue";
 
 const person = { "X-Topics-Action-Origin": "interface" };

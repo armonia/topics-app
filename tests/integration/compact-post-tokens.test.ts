@@ -81,7 +81,7 @@ describe("manual /compact: the next turn fills the post-compaction size", () => 
     await settle();
     expect(marker()?.post_tokens).toBe(51_490);
 
-    const { closeDatabase } = await import("../../server/db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   });
 });

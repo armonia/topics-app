@@ -40,9 +40,9 @@ process.env.TOPICS_AI_BRIDGE_ACK_MS = String(TEST_ACK_MS);
 process.env.TOPICS_AI_BRIDGE_STALL_TICK_MS = String(TEST_TICK_MS);
 
 const { AiBridgeClient, shouldRecycleSocket } =
-  await import("./ai-bridge-client");
-const { isRetryableBridgeError } = await import("./ai-bridge-errors");
-const { BridgeAckStalled } = await import("./ai-bridge-errors");
+  await import("../../scripts/lib/bridge/ai-bridge-client");
+const { isRetryableBridgeError } = await import("../../scripts/lib/bridge/ai-bridge-errors");
+const { BridgeAckStalled } = await import("../../scripts/lib/bridge/ai-bridge-errors");
 
 let server: net.Server | null = null;
 let client: InstanceType<typeof AiBridgeClient> | null = null;

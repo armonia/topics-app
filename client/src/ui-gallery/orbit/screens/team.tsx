@@ -1,5 +1,5 @@
 /**
- * ORBIT edition, area «Squadra»: the teams of ORBIT with their leader and the
+ * VERDEA edition, area «Squadra»: the teams of VERDEA with their leader and the
  * six agents of Topics, the page of one team, the permission matrix by team
  * (an admin changes it, and the container applies it at once), and the page of
  * one person or one agent. The words are in `ctx.copy.orbitTeam` (teams and

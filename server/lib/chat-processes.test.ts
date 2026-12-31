@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { ownedProcesses, recordProcesses, startedOf } from "./chat-processes";
 import { executeTool } from "../providers/native/tools";
 import { archiveTopicFully } from "../services/archive-topic";
@@ -77,7 +77,7 @@ describe.skipIf(process.platform === "win32")("the processes a chat leaves runni
     closeDatabase();
     // Another server process: all it knows is what the database says.
     const script = `
-      const { initDatabase } = await import(${JSON.stringify(join(root, "server/db"))});
+      const { initDatabase } = await import(${JSON.stringify(join(root, "scripts/lib/db/db"))});
       const { executeTool } = await import(${JSON.stringify(join(root, "server/providers/native/tools"))});
       initDatabase(${JSON.stringify(root)}, ${JSON.stringify(data)});
       const r = await executeTool("bash", { command: "kill ${pid}" }, { workspace: ${JSON.stringify(workspace)}, sessionKey: "topic:restart" });

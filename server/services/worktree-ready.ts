@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { spawnBounded } from "../lib/bounded-spawn";
+import { spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 
 export interface WorktreeCommand {
   command: string;

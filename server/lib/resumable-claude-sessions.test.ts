@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { listResumableClaudeSessions, parseTranscriptTitle, type ResumableFs } from "./resumable-claude-sessions";
 import { scanExternalClaudeSessions } from "./external-claude-sessions";
-import { claudeProjectDirName } from "./claude-transcript-path";
+import { claudeProjectDirName } from "../../scripts/lib/usage/claude-transcript-path";
 
 const ROOT = "/fake/.claude/projects";
 const PROJECT = "/Users/someone/Projects/topics-app";

@@ -8,12 +8,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CloudApi, CloudSetupError, setCloudApiBase, type CloudEvent, type FetchLike } from "./api";
-import type { CloudAccountRotation } from "./accounts";
+import type { CloudAccountRotation } from "../../../scripts/lib/auth/accounts";
 import { cloudModelFor, companionSources, createCloudNodeClient, resolveGithubSlug, type GitRun } from "./node";
 import { NODE_STALL_MS, NODE_STALL_OBSERVE_MS, observeRun } from "../../services/node-run-stall";
 import { createNodeBranchPlanter } from "../../services/node-branch-plant";
 import { CLAUDE_NEWEST } from "../../../shared/claude-model-id";
-import { runGit } from "../../lib/run-git";
+import { runGit } from "../../../scripts/lib/git/run-git";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
 
 const sh = (args: string[], cwd?: string) => {

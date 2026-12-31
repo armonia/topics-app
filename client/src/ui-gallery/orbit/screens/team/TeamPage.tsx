@@ -1,5 +1,5 @@
 /**
- * orbit-team: the teams of ORBIT one under the other, each with how many
+ * orbit-team: the teams of VERDEA one under the other, each with how many
  * people it has, the cards they hold and what waits for them (a team of one
  * says it on the person's own line), and its members (a person with their
  * avatar and the «Responsabile» badge, the leader named there and nowhere

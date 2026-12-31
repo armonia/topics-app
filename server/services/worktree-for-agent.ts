@@ -13,15 +13,15 @@
  * thing that removes a directory.
  */
 
-import { defaultRunGit } from "./own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 import { fetchRemoteBase, resolveWorktreeBaseRef, type WorktreeBaseRef } from "./worktree-base-ref";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import { carriedRef } from "./branch-on-origin";
 import type { Worktree } from "../types";
 import type { Database } from "bun:sqlite";
 import { join, resolve } from "node:path";
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { resolveCargoTargetMode } from "./app-settings";
 import { defaultWorktreeRootDir, worktreeRootDir } from "./worktree-root";
 import type { CargoTargetMode } from "../../shared/worktree-settings";

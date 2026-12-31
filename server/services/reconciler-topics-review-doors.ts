@@ -6,11 +6,11 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
-import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
+import { runBounded, SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
 import { resolveClaudeBin } from "../lib/claude-bin";
 import { setProviderHold } from "../lib/provider-hold";
 import { parseClaudeUsageLimit } from "../providers/claude/usage-limit";
-import { runGit } from "../lib/run-git";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { ensureScratchDir } from "./worktree-scratch";
 import type { Checkout } from "./reconciler-topics-reviewer";
 import { addDetachedWorktree } from "./worktree-add";

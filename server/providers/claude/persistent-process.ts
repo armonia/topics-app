@@ -10,7 +10,7 @@
 import type { ChildProcess } from "child_process";
 import type { Interface } from "readline";
 import { childExited } from "../child-exit";
-import type { AiBridgeClient } from "../../lib/ai-bridge-client";
+import type { AiBridgeClient } from "../../../scripts/lib/bridge/ai-bridge-client";
 import type { AbortReason, StreamHandler } from "../types";
 import type { SidechainTracker } from "./sidechain-tracker";
 import type { RowTurns } from "./row-turn";

@@ -30,11 +30,11 @@ const [owner, ready, cap, platform, agent, setting, managers, stores, relocation
   import("../../server/services/worktree-manager"),
   import("../../server/services/worktree-store"),
   import("../../server/services/worktree-relocate"),
-  import("../../server/services/worktree-sidecars"),
+  import("../../scripts/lib/git/worktree-sidecars"),
   import("../../server/services/archived-worktree"),
   import("../../server/boot/worktree-register-wiring"),
 ]);
-const { defaultRunGit } = await import("../../server/services/own-commits");
+const { defaultRunGit } = await import("../../scripts/lib/git/own-commits");
 const { worktreeDirtProbe } = await import("../../server/services/task-automerge");
 
 const driver = startDriver();

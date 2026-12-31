@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { projectPanesKey } from "../../shared/project-keys";
-import { datePaneCloses, markPaneClosed } from "./pane-close-marks";
+import { datePaneCloses, markPaneClosed } from "../../scripts/lib/db/pane-close-marks";
 
 const APP_KEY = "pane-store-v2";
 

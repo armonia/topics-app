@@ -1,5 +1,5 @@
 /**
- * ORBIT edition, section «Contratti» of «Conoscenza»: the contract management
+ * VERDEA edition, section «Contratti» of «Conoscenza»: the contract management
  * of the company. The list with its saved filters (orbit-contracts), the
  * deadlines of all the contracts as a list and as a month, two addresses
  * (orbit-contract-deadlines, orbit-contract-deadlines-month), and one

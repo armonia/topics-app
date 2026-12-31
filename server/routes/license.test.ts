@@ -14,7 +14,7 @@ import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLicenseRouter } from "./license";
-import { creaServizioLicenza, type CaricoGettone, type EntitlementSulFilo } from "../lib/licenza";
+import { creaServizioLicenza, type CaricoGettone, type EntitlementSulFilo } from "../../scripts/lib/licenza";
 import type { AppContext } from "../types";
 
 const IID = "installazione-di-prova";

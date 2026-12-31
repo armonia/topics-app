@@ -8,8 +8,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createGithubToken, GITHUB_TOKEN_TTL_MS, isTokenRefusal, withGithubToken, type GithubToken } from "./github-token";
-import { forgetSecrets, readSecretFile } from "../lib/secret-cache";
-import { getAccessToken, recoverAfter401, setKeychainRunnerForTests, setKeychainUnlockedForTests } from "../providers/native/auth";
+import { forgetSecrets, readSecretFile } from "../../scripts/lib/auth/secret-cache";
+import { getAccessToken, recoverAfter401, setKeychainRunnerForTests, setKeychainUnlockedForTests } from "../../scripts/lib/auth/auth";
 
 const FIRST = "gho_first_token_0000000000000000";
 const SECOND = "gho_second_token_000000000000000";

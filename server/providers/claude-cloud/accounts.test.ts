@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cloudSeats } from "../../usage/cloud-pace";
 import { CloudApi, setCloudApiBase, type FetchLike } from "./api";
-import { createCloudAccountRotation, listSwitcherCloudAccounts, type AccountQuota } from "./accounts";
+import { createCloudAccountRotation, listSwitcherCloudAccounts, type AccountQuota } from "../../../scripts/lib/auth/accounts";
 import { createCloudNodeClient } from "./node";
 
 // The real base (null) makes CloudApi ask the credentials for the pinned account; the fetch is fake.

@@ -12,12 +12,12 @@ import {
   resolveMainRef,
   splitAheadCommits,
   type GitRunResult,
-} from "./own-commits";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+} from "../../scripts/lib/git/own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import { defaultRunGit as landRunGit } from "./task-automerge";
 import { gitRunner as drawerRunGit } from "../routes/tasks-git";
 import { deriveKind } from "../../shared/task-labels";
-import { RESIDUE_SUBJECT } from "./worktree-residue";
+import { RESIDUE_SUBJECT } from "../../scripts/lib/git/worktree-residue";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";

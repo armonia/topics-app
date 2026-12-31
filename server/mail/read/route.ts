@@ -1,6 +1,6 @@
 /** The HTTP side of `read_mail` and `search_mail`: builds the reader on the app's own settings and maps a refusal to a 400 that names the mailbox. */
 import type { Database } from "bun:sqlite";
-import { AdapterError, commandReadAdapter } from "../inbox/contract";
+import { AdapterError, commandReadAdapter } from "../../../scripts/mail-adapters/lib/contract";
 import { currentMailboxes } from "../inbox/wiring";
 import { createMailReader, MailReadRefused } from "./read";
 

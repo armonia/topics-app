@@ -19,7 +19,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "fs";
 import { join } from "path";
-import { writeFileAtomic } from "./lib/atomic-write";
+import { writeFileAtomic } from "../scripts/lib/state/atomic-write";
 import { browserStateBaseDir, type BrowserStorageState } from "./browser-state-store";
 import { loadConnections } from "./services/connections-registry";
 import type { ConnectionRow } from "../shared/connections";

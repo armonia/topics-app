@@ -26,7 +26,7 @@
  * macchina, e non deve poterne collegare uno.
  */
 import type { AppContext, RouteHandler } from "../types";
-import { actingPersonId } from "../lib/orgs";
+import { actingPersonId } from "../../scripts/lib/orgs";
 import {
   leggiAccountUrl, normalizzaEmail, statoAccount, collegaAccount, scollegaAccount,
   chiediCodice, verificaCodice, type CodiceAccount, type OpzioniServizio,

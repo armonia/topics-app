@@ -6,7 +6,7 @@
 import { describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { runMigrations } from "../../server/db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import type { GithubJob, GithubRun } from "../../server/services/ci-evidence";
 import { MAX_CI_ATTEMPTS, CI_RETRY_MS } from "../../server/services/reconciler/decide";
 import { createReconcilerPass, EFFECT_GRACE_MS } from "../../server/services/reconciler/pass";

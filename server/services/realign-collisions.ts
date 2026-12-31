@@ -1,5 +1,5 @@
 import { reqIdCollisions } from "../../scripts/pr-overlap-lib";
-import { MIGRATIONS_DIR, findNumberCollisions } from "../../shared/migration-numbers";
+import { LEGACY_MIGRATIONS_DIR, MIGRATIONS_DIR, findNumberCollisions } from "../../shared/migration-numbers";
 
 type GitResult = { code: number | null; stdout: string };
 type Git = (cwd: string, args: string[]) => Promise<GitResult>;
@@ -40,7 +40,7 @@ export async function specIdCollision(git: Git, cwd: string, ref: string, defaul
  */
 export async function migrationNumberCollision(git: Git, repoPath: string, branchName: string, defaultBranch: string): Promise<string | null> {
   const read = async (ref: string): Promise<string[]> => {
-    const r = await git(repoPath, ["ls-tree", "-r", "--name-only", ref, "--", MIGRATIONS_DIR]);
+    const r = await git(repoPath, ["ls-tree", "-r", "--name-only", ref, "--", MIGRATIONS_DIR, LEGACY_MIGRATIONS_DIR]);
     return r.code === 0 ? r.stdout.split("\n").filter((l) => l.trim() !== "") : [];
   };
   const [base, mine] = await Promise.all([read(defaultBranch), read(branchName)]);

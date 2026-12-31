@@ -18,9 +18,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseState, type QueueSighting, type RunnerKind, type State } from "../shared/ci-quarantine.ts";
-import { failedTestsOf } from "../server/services/approval-merge-group.ts";
-import type { GithubJob } from "../server/services/ci-evidence.ts";
-import { isSetupStep, stuckStep } from "../server/services/merge-queue-ejection.ts";
+import { failedTestsOf } from "./lib/ci/approval-merge-group.ts";
+import type { GithubJob } from "./lib/ci/github-types.ts";
+import { isSetupStep, stuckStep } from "./lib/ci/merge-queue-ejection.ts";
 import { trimLog, type QueueEvent } from "./ci-quarantine-rules.ts";
 import { graphFiles, isTestFile, pathLiterals, resolveSpecifier, specifiersOf } from "./test-touched.ts";
 

@@ -13,7 +13,7 @@ import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bootHeadlessTurns } from "../../../server/boot/headless-turns";
-import { closeDatabase, initDatabase } from "../../../server/db";
+import { closeDatabase, initDatabase } from "../../../scripts/lib/db/db";
 import { MACHINE_STOP_CAUSE_LIST } from "../../../server/lib/abort-cause";
 import { NOT_ARCHIVED_SQL } from "../../../server/lib/archived-scope";
 import { keyTakenBy, rowStoredUnderKey } from "../../../server/lib/client-message-key";

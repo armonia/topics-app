@@ -1,6 +1,6 @@
 import { appendUsageRecord } from "../usage/store";
 import { writeWhenFree } from "../lib/sqlite-busy";
-import { calculateCost } from "../usage/pricing";
+import { calculateCost } from "../../scripts/lib/usage/pricing";
 import { providerSurvivesRestart, turnSurvivesRestart } from "../lib/quiescence";
 import { makeGatewaySseProcessor } from "../lib/gateway-sse-consumer";
 import type { ChatTurnScope } from "./chat-turn-scope";

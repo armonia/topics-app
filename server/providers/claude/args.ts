@@ -21,7 +21,7 @@
  * stato deciso.
  */
 
-import { mergeHooks, topicsHooksSettings, topicsWorktreeHooksSettings, type HooksBlock } from "../../lib/topics-hooks";
+import { mergeHooks, topicsHooksSettings, topicsWorktreeHooksSettings, type HooksBlock } from "../../../scripts/lib/topics-hooks";
 import { liveCheckoutGuardSettings } from "../../lib/live-checkout-branch-guard";
 import { TOPICS_SECRET_CLI_RULE } from "../../lib/topics-secret-path";
 

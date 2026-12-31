@@ -34,12 +34,12 @@ process.env.TOPICS_CREDENTIALS_KEYCHAIN = "0";
 delete process.env.TOPICS_NATIVE_DETACHED;
 delete process.env.ANTHROPIC_BASE_URL;
 
-const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../lib/ai-bridge-client");
+const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../../scripts/lib/bridge/ai-bridge-client");
 const { NativeProvider, DEFAULT_MODEL } = await import("./provider");
 const { brokerIdFor, runDetachedTurn } = await import("./detached-turn");
 const { readNativeUsage, resetNativeUsage } = await import("../native-usage-registry");
-const { apiCallCostUsd } = await import("../../usage/pricing");
-const { initDatabase } = await import("../../db");
+const { apiCallCostUsd } = await import("../../../scripts/lib/usage/pricing");
+const { initDatabase } = await import("../../../scripts/lib/db/db");
 import type { TurnSpec } from "./turn-spec";
 
 let fake: FakeAnthropic;

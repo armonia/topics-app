@@ -31,7 +31,7 @@
  * guardare», che sul drawer erano lo stesso silenzio.
  */
 
-import { excludeStdin, listOwnCommits, otherLocalBranches, defaultRunGit, type GitRunner } from "./own-commits";
+import { excludeStdin, listOwnCommits, otherLocalBranches, defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import type { DiffRevs } from "../../shared/diff-revs";
 
 /** Da dove viene la gamma — il drawer lo mostra, perché cambia cosa stai leggendo. */

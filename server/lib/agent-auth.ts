@@ -1,5 +1,5 @@
 import { timingSafeEqualStr } from "../utils";
-import { readState } from "../services/daemon-state";
+import { readState } from "../../scripts/lib/state/daemon-state";
 
 /** Hard-gate the /agents/* routes and the raw terminal send/buffer routes.
  *  spawn_agent launches `claude --dangerously-skip-permissions` with a

@@ -74,7 +74,7 @@ import { ChecksInterruptedError } from "./checks-gate";
 import { cardTag, reusablePullRequest, supersedePreviousDelivery } from "./ci-supersede";
 import { CI_PUSH_TIMEOUT_MS, type CiStep, pushRejectedAsNonFastForward, reportStepFault } from "./ci-evidence-fault";
 import { reviewChecksStopping } from "./review-checks-brakes";
-import { GITHUB_QUEUE_FULL_CODE, cancelRunsInBulk, githubGate, githubLane, isGithubCall } from "./github-gate";
+import { GITHUB_QUEUE_FULL_CODE, cancelRunsInBulk, githubGate, githubLane, isGithubCall } from "../../scripts/lib/git/github-gate";
 import { GITHUB_LOCKED_CODE, withGithubToken } from "./github-token";
 import { slimBody, splitIncluded } from "./github-etag";
 export { slimBody, splitIncluded };
@@ -82,6 +82,8 @@ import type { QueueMode } from "./merge-queue";
 import { mergeQueuePort, type RequeueState } from "./merge-queue-graphql";
 import type { MergeGroupRun } from "./merge-group-verdict";
 import { redLogRows } from "./ci-fail-log";
+import type { GithubJob, Got } from "../../scripts/lib/ci/github-types";
+export type { GithubJob, Got };
 
 /** No verdict this long after the push is NOT MEASURED (42 min measured in a 10-PR burst). */
 export const CI_E2E_DEADLINE_MS = 60 * 60_000;
@@ -180,20 +182,7 @@ export type GithubRun = {
   run_attempt?: number;
 };
 
-export type GithubStep = {
-  name: string;
-  status: string;
-  conclusion: string | null;
-};
 
-export type GithubJob = {
-  id: number;
-  name: string;
-  status: string;
-  conclusion: string | null;
-  html_url?: string;
-  steps?: GithubStep[];
-};
 
 export type CiEvidence =
   | { kind: "pending"; run: GithubRun | null }
@@ -638,8 +627,6 @@ export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { ki
   };
 }
 
-/** A call's answer: a value, or the error it came back with. Never an exception. */
-export type Got<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export interface GithubPort {
   ownCommits(cwd: string, sha: string, base: string): Promise<Got<number>>;
@@ -721,6 +708,7 @@ export type PullRequestState = {
   /** Every concluded check passed and at least one did: no checks at all is not green (#2579). Skipped/neutral jobs do not count. */
   checksGreen?: boolean;
 };
+
 /** `armed`: auto-merge on or in the queue. `dequeued`: the last queue event after the head's last push is a removal. */
 export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked or the answer did not say. */ intoDefault?: boolean; /** Name of the base branch; absent when not asked. */ base?: string; /** Removals from the merge queue since the head's last push; absent when not asked. */ dequeues?: number; /** When it was merged; absent when not asked or not merged. */ mergedAt?: string };
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string; isDraft?: boolean };

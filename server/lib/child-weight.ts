@@ -12,9 +12,9 @@ import type { Database } from "bun:sqlite";
 import type { WorkWeight } from "../../shared/live-work";
 import { getSessionContext } from "../db/session-context";
 import { readNativeUsage } from "../providers/native-usage-registry";
-import { classifyContext, contextWindowFor, windowForMeasure } from "../usage/context-window";
-import { createTranscriptUsageReader, type SessionUsage } from "../services/transcript-usage";
-import { findClaudeTranscript } from "./claude-transcript-path";
+import { classifyContext, contextWindowFor, windowForMeasure } from "../../scripts/lib/usage/context-window";
+import { createTranscriptUsageReader, type SessionUsage } from "../../scripts/lib/usage/transcript-usage";
+import { findClaudeTranscript } from "../../scripts/lib/usage/claude-transcript-path";
 import type { SubagentRow } from "./subagent-store";
 
 const transcripts = createTranscriptUsageReader();

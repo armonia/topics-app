@@ -1,5 +1,5 @@
 /**
- * ORBIT edition, area «Conoscenza», its two lists of documents: the company's own
+ * VERDEA edition, area «Conoscenza», its two lists of documents: the company's own
  * papers («Documenti») and the laws and procedures the agents follow
  * («Regole»), each split in parts that cards, flow steps and contract clauses
  * cite. A document has three pages (text, versions, where it is used), each at

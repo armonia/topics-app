@@ -6,7 +6,7 @@ import { readFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { writeMcpConfigForSession, topicsMcpBridgeSpec } from "./claude-code";
 import { toolsForProfile } from "../mcp/topics-mcp-server";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 
 // writeMcpConfigForSession writes to tmpdir()/topics-mcp (mcpConfigDir(), resolved per call); we clean
 // up the session configs we create. The 'bridge-only' branch is pure — it never

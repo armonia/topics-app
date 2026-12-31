@@ -2,14 +2,14 @@
  * The origin and identity gate in front of /api, /ws, /preview, /media and /uploads: who the caller is, what a guest or a
  * delegated node may reach, and the refusal that is sent back. Returns a Response to refuse, undefined to let the request on.
  */
-import { readState } from "../services/daemon-state";
-import { bestEffortWrite } from "../db";
+import { readState } from "../../scripts/lib/state/daemon-state";
+import { bestEffortWrite } from "../../scripts/lib/db/db";
 import { evaluateIdentity, isIdentityExemptPath, readSessionCookie } from "../lib/device-auth";
 import { isDelegatedNodeAllowedRequest, isGuestAllowedPath, isGuestAllowedMethod } from "../lib/grants";
 import { hasGrant, holdsGrantOnTaskPreview, deviceP } from "../lib/grants-query";
 import { resolveDelegatedCredential, resolveIdentity } from "../lib/identity";
 import { isScreenAllowedRequest } from "../lib/screen-scope";
-import { isNodeAllowedRequest, markNodeDevice, shouldLearnNodeDevice } from "../lib/node-scope";
+import { isNodeAllowedRequest, markNodeDevice, shouldLearnNodeDevice } from "../../scripts/lib/db/node-scope";
 import { storedUserAgent } from "../lib/device-auth";
 import { isBillingWebhookPath } from "../routes/billing";
 import { isPrimaryConfirmPath } from "../routes/nodes-primary";
@@ -84,7 +84,7 @@ export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx
       // non ci si puo' appaiare.
       // Il webhook di Stripe non ha — e non può avere — un'identità di
       // dispositivo: arriva da un server, non da un browser appaiato. Si
-      // autentica da sé, con un HMAC sul corpo ESATTO (`server/lib/stripe.ts`),
+      // autentica da sé, con un HMAC sul corpo ESATTO (`scripts/lib/stripe.ts`),
       // che è una prova più forte di un cookie. Sta scritto QUI e non dentro
       // `isIdentityExemptPath` perché quella elenca i percorsi che servono a
       // OTTENERE un'identità: mescolarci un'autenticazione di altra natura

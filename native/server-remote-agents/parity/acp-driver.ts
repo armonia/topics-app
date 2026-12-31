@@ -1,6 +1,6 @@
 /** The Bun ACP provider behind the operations of `src/bin/acp_driver.rs`, one JSON line each. */
 import { join } from "node:path";
-import { getDatabase, initDatabase } from "../../../server/db";
+import { getDatabase, initDatabase } from "../../../scripts/lib/db/db";
 import { engineCommandsFor } from "../../../server/lib/slash-command-source";
 import { AcpProvider } from "../../../server/providers/acp";
 import { KNOWN_ACP_AGENTS, mergeAcpAgents, parseAcpAgentsEnv } from "../../../server/providers/acp/agents";

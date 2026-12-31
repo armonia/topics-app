@@ -31,8 +31,8 @@
 
 import type { Database } from "bun:sqlite";
 import { getSessionContext } from "../db/session-context";
-import { calculateCostWithCache } from "./pricing";
-import { contextWindowFor, windowCoveringMeasure } from "./context-window";
+import { calculateCostWithCache } from "../../scripts/lib/usage/pricing";
+import { contextWindowFor, windowCoveringMeasure } from "../../scripts/lib/usage/context-window";
 import { decodeCol } from "../../shared/message-blob";
 
 /** Un messaggio, ridotto ai soli fatti che parlano di costo. */

@@ -14,7 +14,7 @@ import { ensureBackgroundPane } from "../browser-background-host";
 import { blankPaneFailure, settledUrl } from "../lib/pane-nav-outcome";
 import { bridgeErrorText } from "../lib/browser-bridge-warn";
 import { MEDIA_REF_PREFIX, isMediaRef } from "../browser-local-file-url";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { copyFile, mkdir } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 

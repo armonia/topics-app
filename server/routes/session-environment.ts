@@ -16,7 +16,7 @@
  *   GET /api/topics/:id/environment -> SessionEnvironment
  */
 
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { resolveSessionEnvironment } from "../lib/session-environment";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 import type { AppContext, RouteHandler } from "../types";

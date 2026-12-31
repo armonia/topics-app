@@ -1,9 +1,9 @@
 /**
- * One ORBIT flow (orbit-flow, `/flussi/:flow`): the one drawing of a flow (`FlowCanvas`) with the
+ * One VERDEA flow (orbit-flow, `/flussi/:flow`): the one drawing of a flow (`FlowCanvas`) with the
  * live cards at each step, the way to the list of cards with the flow on the filter, the pause (needs
  * `edit:structure`) and the try on yesterday's cases (needs `run:tests`, a
  * job with progress whose result stays on the page). Where the flow splits by case (the reports
- * of ORBIT, the PEC of the Consorzio) the lanes stand side by side inside the drawing and the
+ * of VERDEA, the PEC of the Consorzio) the lanes stand side by side inside the drawing and the
  * cards at the split step go to the lane they belong to.
  */
 import type { ReactNode } from 'react';

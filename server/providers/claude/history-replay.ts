@@ -5,7 +5,7 @@
  * the prose-only replay below is the fallback when the store cannot rebuild
  * the thread.
  */
-import { getDatabase } from "../../db";
+import { getDatabase } from "../../../scripts/lib/db/db";
 
 /**
  * Maximum non-system turns to replay when recovering from a lost CLI session.

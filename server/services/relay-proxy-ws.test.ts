@@ -19,7 +19,7 @@
  */
 import { afterEach, describe, expect, it } from "bun:test";
 import type { ServerWebSocket } from "bun";
-import { creaProxyTubo, creaRelayClient } from "./relay-client";
+import { creaProxyTubo, creaRelayClient } from "../../scripts/lib/relay-client";
 import { creaOspiteWs, SEGRETO_FINTO } from "../../shared/relay-fake";
 import {
   componiStream, costoMessaggio, creaRiassemblatore, leggiFramePayload, leggiMessaggio,

@@ -1,18 +1,18 @@
 import { readFileSync, realpathSync, writeFileSync, existsSync, statSync, mkdirSync, renameSync, rmSync } from "fs";
 import { latestFile } from "../lib/latest-file";
 import { listFlatFiles } from "../lib/flat-files";
-import { isOwnGitRoot } from "../lib/git-own-root";
+import { isOwnGitRoot } from "../../scripts/lib/git/git-own-root";
 import { join, resolve } from "path";
 import type { AppContext, RouteHandler } from "../types";
 import { watchGitDir } from "../git-watcher";
 import { watchProjectFiles } from "../file-watcher";
-import { resolveStateDir } from "../lib/data-dir";
+import { resolveStateDir } from "../../scripts/lib/state/data-dir";
 import { BRANCH_FORMAT, parseBranchLines } from "../lib/git-branch-refs";
 import { STATUS_ARGS, gitRead, parsePorcelainZ, repoPrefixOf } from "../lib/git-porcelain";
 import { fileManagerCommand, fileManagerFailed, isPlainFolder, realTarget } from "../lib/file-manager";
-import { moveToTrash } from "../lib/trash";
-import { isInsideDir } from "../lib/path-containment";
-import { realPathForNewEntry } from "../lib/real-path";
+import { moveToTrash } from "../../scripts/lib/git/trash";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
+import { realPathForNewEntry } from "../../scripts/lib/bundle/real-path";
 import { detectScripts, MANIFESTS } from "../lib/project-scripts";
 import { NAME_STATUS_ARGS, SHOW_NUMSTAT_ARGS, COMMIT_META_ARGS, mergeCommitFiles, scopeCommitFiles } from "../lib/git-show";
 import { parseUnifiedDiff, buildPatch, summarizeHunks } from "../lib/git-hunks";
@@ -28,10 +28,10 @@ import { isInProtectedArea, protectedDirExcludes } from "../lib/protected-app-da
 // file-watcher → git-watcher → routes/files → file-watcher.
 import { gitStatusGeneration, readGitStatusCache, writeGitStatusCache, invalidateGitCache, knownGitStatuses } from "../lib/git-status-cache";
 import { computeGitStatus } from "../lib/git-status";
-import { recordServerSpawn } from "../lib/spawn-metrics";
-import { gitEnvFor } from "../lib/git-identity";
-import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
-import { githubGate } from "../services/github-gate";
+import { recordServerSpawn } from "../../scripts/lib/bridge/spawn-metrics";
+import { gitEnvFor } from "../../scripts/lib/git/git-identity";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
+import { githubGate } from "../../scripts/lib/git/github-gate";
 
 // Conservative git ref/remote name validation (mirrors worktrees.ts BASE_REF_REGEX)
 const GIT_REF_MAX = 200;

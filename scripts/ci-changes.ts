@@ -116,12 +116,15 @@ const TEST_RUNTIME: readonly RegExp[] = [
   /^tests\/helpers\//,
   /^server\.ts$/,
   /^server\//,
+  /^runtime\//,
   /^shared\//,
 ];
 
 /** The five test files of the `process-groups` job, plus what they import (see the closure test). */
 export const PROCESS_GROUPS_TRIGGERS: readonly RegExp[] = [
   ...TEST_RUNTIME,
+  // Modules the server imports, shared with the tools.
+  /^scripts\/(lib|mail-adapters\/lib)\//,
   /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|pr-overlap-lib|check-e2e-touched|e2e-quarantine)\.ts$/,
   /^scripts\/claude-hooks\//,
   // The worktree birth the macOS leg runs is the turn host.
@@ -136,7 +139,8 @@ export const TAURI_TRIGGERS: readonly RegExp[] = [
   /^public\//,
   /^tests\/tauri-shell\//,
   /^tests\/integration\//,
-  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core|pr-overlap-lib|check-e2e-touched|e2e-quarantine|check-inp-shell|lag-by-profile)\.(ts|sh)$/,
+  /^scripts\/(lib|mail-adapters\/lib)\//,
+  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core|pr-overlap-lib|check-e2e-touched|e2e-quarantine|check-inp-shell|lag-by-profile)\.(ts|sh)$/,
   /^scripts\/claude-hooks\//,
   ...RUST_ROOT_CONFIG,
   ...WALKED_TREE_CONFIG,
@@ -189,8 +193,8 @@ export const OS_SENSITIVE_ENTRIES: readonly string[] = [
   "server/lib/disk-space-use.ts",
   "server/lib/git-status.native.test.ts",
   "server/lib/native-addon.ts",
-  "server/pty-bridge.mjs",
-  "server/pty-bridge-platform.mjs",
+  "runtime/bridges/pty-bridge.mjs",
+  "runtime/bridges/pty-bridge-platform.mjs",
   "tests/integration/pty-bridge-mjs.test.ts",
 ];
 
@@ -254,7 +258,7 @@ export function classify(changed: readonly string[], osSensitive?: ReadonlySet<s
   const rebuilder = files.find((f) => matchesAny(REBUILDS_ALL, f));
   if (rebuilder) return { ...runEverything(`${rebuilder} re-judges every job`), screens, e2eFull: false };
 
-  const isSystemSensitive = (f: string) => matchesAny(TAURI_EVERY_SYSTEM, f) || (osSensitive ? osSensitive.has(f) : /^(server|shared)\//.test(f));
+  const isSystemSensitive = (f: string) => matchesAny(TAURI_EVERY_SYSTEM, f) || (osSensitive ? osSensitive.has(f) : /^(server|runtime|shared|scripts\/lib)\//.test(f));
   const outsideInert = files.find((f) => !matchesAny(E2E_INERT, f));
   const tauriHit = files.find((f) => matchesAny(TAURI_TRIGGERS, f));
   const processHit = files.find((f) => matchesAny(PROCESS_GROUPS_TRIGGERS, f));
@@ -287,7 +291,7 @@ const MAX_PAGES = 30;
 /** The compare API lists at most 300 files and has no page for the rest. */
 const COMPARE_FILE_CAP = 300;
 
-/** A path and, for a rename, the path it came from: moving a file out of `server/` changes the server. */
+/** A path and, for a rename, the path it came from: moving a file out of the server folder changes the server. */
 function pathsOf(entries: FileEntry[]): string[] {
   return entries.flatMap((e) => (e.previous_filename ? [e.filename, e.previous_filename] : [e.filename]));
 }

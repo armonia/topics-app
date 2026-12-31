@@ -17,8 +17,8 @@
  * would cost trust just as fast.
  */
 
-import type { CommitStatus } from "./branch-status";
-import type { LandingEsito } from "./landing-verdict";
+import type { CommitStatus } from "../../scripts/lib/git/branch-status";
+import type { LandingEsito } from "../../scripts/lib/git/landing-verdict";
 
 /**
  * 'landed' = content is on main · 'unlanded' = provably not · 'unverifiable' =

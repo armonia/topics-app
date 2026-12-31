@@ -20,10 +20,10 @@
  *   git cannot tell                 -> unmerged (whoever could not look keeps)
  */
 import { existsSync } from "node:fs";
-import type { GitRunner } from "./own-commits";
-import { commitIsIn } from "./own-commits";
-import { branchStatusFromRepo, publishedMainRef } from "./branch-status";
-import { alreadyArchived } from "./worktree-archive";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
+import { commitIsIn } from "../../scripts/lib/git/own-commits";
+import { branchStatusFromRepo, publishedMainRef } from "../../scripts/lib/git/branch-status";
+import { alreadyArchived } from "../../scripts/lib/git/worktree-archive";
 
 export interface HeadStatusRow {
   absPath: string;

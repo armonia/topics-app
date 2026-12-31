@@ -10,7 +10,7 @@ import {
 import { hermetic } from "./fixtures/hermetic";
 import { existsSync, mkdirSync, writeFileSync, unlinkSync, rmdirSync, readFileSync } from "fs";
 import { dirname } from "path";
-import { claudeProjectDirName } from "../../server/lib/claude-transcript-path";
+import { claudeProjectDirName } from "../../scripts/lib/usage/claude-transcript-path";
 import { join } from "path";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non

@@ -12,7 +12,7 @@ import * as net from "net";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { getSubagent, insertSubagent, markSubagentRemote } from "../lib/subagent-store";
 import { SETTLE_TRIES, UNREACHABLE_GIVE_UP_MS, createRemoteSubagentWiring, unreachableDetail } from "../lib/subagent-remote-wiring";
 import { bundleBranch } from "../services/branch-on-origin";

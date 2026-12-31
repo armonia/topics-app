@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { callCommentTask } from "./board-tools";
 import { callAskOpenQuestion } from "./goal-tools";
 import { callAskUserQuestion } from "./human-prompt-tools";
-import type { ParsedArgs } from "./topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 
 const args = { sessionKey: "topic:t", baseUrl: "http://127.0.0.1:1" } as unknown as ParsedArgs;
 const shot = import.meta.path; // any file that exists

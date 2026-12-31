@@ -29,8 +29,6 @@ const TYPE_FILE = join(CLIENT_SRC, "lib", "board.ts");
  * omitted field anywhere in them counts as a read.
  */
 const REPO_SCRIPT_READERS: Array<{ file: string; omitted: readonly string[] }> = [
-  // Census of resumed turns: `dispatchAttempts` off the project list.
-  { file: "scripts/board-cases.ts", omitted: PROJECT_LIST_OMITTED_TASK_FIELDS },
   { file: "scripts/watch-board-tasks.ts", omitted: PROJECT_LIST_OMITTED_TASK_FIELDS },
   // Reads the global feed, then every project list.
   { file: "tools/request-registry/registry.py", omitted: [...FEED_OMITTED_TASK_FIELDS, ...PROJECT_LIST_OMITTED_TASK_FIELDS] },

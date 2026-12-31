@@ -26,8 +26,6 @@ import { normalizeWorktreeRoot } from "../lib/worktree-root-setting";
 import { listQuarantine, pastRootsFromRows } from "./worktree-root-ledger";
 import { defaultWorktreeRootDir, worktreeRootDir } from "./worktree-root";
 import { resolve } from "node:path";
-import { resolveWorktreeGcMode } from "./worktree-gc-mode";
-import type { WorktreeGcMode } from "../../shared/worktree-settings";
 
 /** `--check` fails when reading the root takes longer: the trigger to move the scan to a native sidecar. */
 const ROOT_SCAN_BUDGET_MS = 2000;
@@ -44,6 +42,7 @@ export interface RootCheckResult {
 }
 
 /** Pure over its inputs apart from the folder reads: what is leaking in `root`. */
+/** @knipignore held against the Rust port by native/server-worktrees. */
 export function checkRoot(input: {
   rows: readonly RootRow[];
   root: string;
@@ -114,26 +113,4 @@ export function rootsOfDatabase(dbPath: string, env: NodeJS.ProcessEnv = process
   const past = pastRootsFromRows(inputs.rows, new Set(inputs.projects.map((p) => p.slug))).map((r) => resolve(r));
   const extraRoots = [...new Set([resolve(defaultWorktreeRootDir(env)), ...past])].filter((r) => r !== root);
   return { ...inputs, root, extraRoots };
-}
-
-/**
- * `worktree_gc_mode` for a command that runs outside the server (the nightly
- * `scripts/worktree-orphans.ts`), read again at every call. A database that is
- * missing, older or unreadable may be hiding a `list`: it never removes, not even
- * when the environment says `remove`.
- */
-export function worktreeGcModeOfDatabase(dbPath: string | null, env: NodeJS.ProcessEnv = process.env): WorktreeGcMode {
-  if (!dbPath) return "list";
-  try {
-    const db = new Database(dbPath, { readonly: true });
-    try {
-      const row = db.prepare("SELECT worktree_gc_mode AS mode FROM app_settings LIMIT 1").get() as { mode: string | null } | null;
-      // No row at all is not a person who never chose: it is a database this command does not understand.
-      return row ? resolveWorktreeGcMode({ worktreeGcMode: row.mode }, env) : "list";
-    } finally {
-      db.close();
-    }
-  } catch {
-    return "list";
-  }
 }

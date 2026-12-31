@@ -32,7 +32,7 @@ describe("old board id after a folder move", () => {
     newId = projectIdForPath(newPath);
     db = freshDb();
     // The migration file is EXECUTED as written (twice: it must be idempotent).
-    const sql = readFileSync(join(import.meta.dir, "../db/migrations/20261120090000-board-aliases.sql"), "utf-8");
+    const sql = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261120090000-board-aliases.sql"), "utf-8");
     db.exec(sql);
     db.exec(sql);
     // The project is registered under its REAL path only: the old path is
@@ -92,7 +92,7 @@ describe("a board opened through a link keeps its own cards", () => {
     linkPath = join(root, "app");
     realPath = join(root, "data", "app");
     db = freshDb();
-    db.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261120090000-board-aliases.sql"), "utf-8"));
+    db.exec(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261120090000-board-aliases.sql"), "utf-8"));
     // The project is registered under the LINK path and its cards live on that
     // id: nothing moved, the folder is simply reached through a symlink.
     db.run("INSERT INTO topics (id, name, session_key, provider, project_path) VALUES ('t2', 'app', 'sk-t2', 'codex', ?)", [linkPath]);
@@ -124,7 +124,7 @@ describe("both boards hold cards when the alias is registered", () => {
 
   beforeAll(() => {
     db = freshDb();
-    db.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261120090000-board-aliases.sql"), "utf-8"));
+    db.exec(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261120090000-board-aliases.sql"), "utf-8"));
     router = createTasksRouter(makeCtx(db, [], {}), undefined, { listProjectDirs: () => [] });
     resetBoardAliasScan();
   });

@@ -17,14 +17,14 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { WorktreeGcMode } from "../../shared/worktree-settings";
 import type { ProcessRead } from "../lib/process-cwds";
-import { defaultRunGit, type GitRunner } from "./own-commits";
-import { ARCHIVE_REF_PREFIX } from "./worktree-archive";
-import { ownIgnoredAt } from "../lib/own-ignored-file";
-import type { MoveToTrash, TrashResult } from "../lib/trash";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
+import { ARCHIVE_REF_PREFIX } from "../../scripts/lib/git/worktree-archive";
+import { ownIgnoredAt } from "../../scripts/lib/git/own-ignored-file";
+import type { MoveToTrash, TrashResult } from "../../scripts/lib/git/trash";
 import { createLinksOf, createRemoteTips, fileOnlyInFolder, nestedCheckout, nestedCheckoutUnder, notFullySaved, readOpenPaths, type CleanupFolder, type SavedDb } from "./worktree-gc-saved";
 import { worktreeHasUncommitted } from "./branch-custody";
 import { readLockOffDisk } from "./worktree-owner";
-import { directorySizeBytes } from "./worktree-slim";
+import { directorySizeBytes } from "../../scripts/lib/git/worktree-slim";
 
 export type CleanupRoad = "gc" | "session-end" | "native-chat" | "nightly" | "card-close";
 

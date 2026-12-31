@@ -10,11 +10,11 @@ import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { captureWithDeadline } from "../lib/bounded-capture";
-import { isRebuiltOrCopied } from "../lib/own-ignored-file";
-import { isInsideDir } from "../lib/path-containment";
+import { isRebuiltOrCopied } from "../../scripts/lib/git/own-ignored-file";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { readProcessCwds, type ProcessRead } from "../lib/process-cwds";
 import { SUBAGENT_RESUME_WINDOW_MS } from "../lib/subagent-store";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import { onlyInFolder } from "./worktree-gc-salvage";
 import { canonicalPath, listRepoWorktrees, lockedByTopics, pathKey, readLockOffDisk, worktreeAdminDir } from "./worktree-owner";
 

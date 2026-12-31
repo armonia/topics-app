@@ -8,7 +8,7 @@
  */
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { createTasksShared } from "./tasks/shared";
 import { setDispatchBlock } from "./dispatch-block-signal";
 import { PLAN_SPENT_NOTE } from "./task-dispatcher-support";

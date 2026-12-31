@@ -5,7 +5,7 @@
  *
  * OPTIONAL since the hooks became dynamic: every Claude session Topics launches
  * (chat, board, `claude` terminal panes) already carries them through
- * `--settings` (`server/lib/topics-hooks.ts`, the one definition this script
+ * `--settings` (`scripts/lib/topics-hooks.ts`, the one definition this script
  * shares). Installing them globally makes them fire in EVERY Claude session of
  * the machine, Topics or not — useful only to whoever wants those tracked too.
  * `uninstall` is the way back to a clean local Claude.
@@ -61,9 +61,9 @@ import {
   topicsWorktreeHookEntry,
   type HookEntry,
   type HookMatcher,
-} from "../server/lib/topics-hooks";
-import { hookScriptPath, worktreeHookPath, WORKTREE_HOOK_SCRIPT, writeHookScript } from "../server/lib/topics-hook-script";
-import { removeDirReporting } from "../server/lib/remove-dir-reporting";
+} from "./lib/topics-hooks";
+import { hookScriptPath, worktreeHookPath, WORKTREE_HOOK_SCRIPT, writeHookScript } from "./lib/hook-scripts";
+import { removeDirReporting } from "./lib/remove-dir-reporting";
 
 const CLAUDE_DIR = join(homedir(), ".claude");
 const SETTINGS_PATH = join(CLAUDE_DIR, "settings.json");

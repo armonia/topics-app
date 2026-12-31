@@ -143,7 +143,7 @@ export function isDocumentFile(path: string): boolean {
  * le card che solo un umano può giudicare. L'assenza di diff non è una prova di
  * irrilevanza: è assenza di prova.
  *
- * `files` sono i file dei commit PROPRI del task (`server/services/own-commits.ts`),
+ * `files` sono i file dei commit PROPRI del task (`scripts/lib/git/own-commits.ts`),
  * non tutto ciò che sta fra `main` e la punta del ramo: un ramo nato dall'HEAD di
  * un checkout condiviso eredita il lavoro di chi ci stava sopra, e su quei file
  * ereditati la regola risponderebbe alla domanda sbagliata.

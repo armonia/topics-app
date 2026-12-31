@@ -167,7 +167,7 @@ fn take_lock(home: &str) -> Result<(), Error> {
     }
 }
 
-/// What a switch reads about the files of an instance (`server/lib/instance-files.ts`).
+/// What a switch reads about the files of an instance (`scripts/lib/instance-files.ts`).
 struct Instance;
 
 impl InstanceFiles for Instance {

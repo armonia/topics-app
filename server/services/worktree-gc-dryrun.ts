@@ -7,7 +7,7 @@
  * (git status, branch state, who is inside) are the real ones; nothing is
  * written, removed, archived, commented or broadcast.
  */
-import { runBounded } from "../lib/bounded-spawn";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
 import { sweepWorktrees, type GcWorktree, type WorktreeGcDeps, type WorktreeGcSummary } from "./worktree-gc";
 
 export type PlannedAction =

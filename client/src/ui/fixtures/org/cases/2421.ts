@@ -1,14 +1,14 @@
 /**
- * Case 2421: a note from the Regione Campania on implementing L.R. 7/2025,
+ * Case 2421: a note from the Regione Valdesempio on implementing L.R. 1/2020,
  * asking every Consorzio for its data within 20 days. PEC flow, path C,
  * office Direzione.
  *
- * Real: L.R. 7/2025 and its articles 2, 4 and 5, and every number in the
- * draft reply (DATI-VERI.md: 43.054 ha, about 680 km of network split
- * 610/50/20, 24 basins, 129 employees at 31/12/2024, Piano di Classifica 1996
- * approved by D.G.R. 0001/EX of 18/03/1997). An example: the note itself, its
- * number and the regional office that sends it. The note asks for staff at
- * 31/12/2025; the sources only have 31/12/2024, and the draft says so.
+ * All invented: the regional law and its articles, every number in the draft
+ * reply (37.260 ha, about 520 km of network split 460/40/20, 18 basins, 112
+ * employees at 31/12/2024, the Piano di Classifica), the note, its number and
+ * the office that sends it. The note asks for staff at 31/12/2025; the data
+ * stop at 31/12/2024, and the draft says so.
+ *
  */
 import type { CaseSeed } from '../types';
 import { original } from './originals';
@@ -17,14 +17,14 @@ export const CASE_2421: CaseSeed = {
   id: '2421',
   org: 'pontesempio',
   kind: 'regione',
-  title: 'Regione Campania, dati per la L.R. 7/2025', // allow-italian: fixture data, shown as written
-  subject: 'L.R. 6 giugno 2025, n. 7. Attuazione: ricognizione dei dati dei Consorzi', // allow-italian: fixture data, shown as written
+  title: 'Regione Valdesempio, dati per la L.R. 1/2020', // allow-italian: fixture data, shown as written
+  subject: 'L.R. 10 febbraio 2020, n. 1. Attuazione: ricognizione dei dati dei Consorzi', // allow-italian: fixture data, shown as written
   office: 'direzione',
   flow: 'pec',
   channel: 'pec',
   arrivedAt: '2026-11-06T08:15:00+01:00',
   protocol: { number: '2026/0018478', date: '2026-11-06' },
-  counterpart: 'Regione Campania (nota di esempio)', // allow-italian: fixture data, shown as written
+  counterpart: 'Regione Valdesempio (nota di esempio)', // allow-italian: fixture data, shown as written
   status: 'da-confermare',
   assignee: 'protocollo',
   proposal: 'Direzione · risposta entro 26/11', // allow-italian: fixture data, shown as written
@@ -37,7 +37,7 @@ export const CASE_2421: CaseSeed = {
     {
       id: 'richieste', label: 'Dati richiesti', value: 'superficie, rete e opere, personale, classifica, difesa del suolo', confidence: 92, consulted: 1, // allow-italian: fixture data, shown as written
       source: { doc: 'd-nota', page: 1, before: 'a) ', highlight: 'superficie del comprensorio di attuale operatività', after: ';' }, // allow-italian: fixture data, shown as written
-      reasoning: ['Cinque voci, da a) a e). Quattro hanno già una risposta nelle fonti del Consorzio; il personale al 31/12/2025 va preso da Publisys.'], // allow-italian: fixture data, shown as written
+      reasoning: ['Cinque voci, da a) a e). Quattro hanno già una risposta nelle fonti del Consorzio; il personale al 31/12/2025 va preso da PaghePro.'], // allow-italian: fixture data, shown as written
     },
     {
       id: 'scadenza', label: 'Scadenza', value: '26/11/2026 · risposta', short: '26/11', confidence: 88, consulted: 2, // allow-italian: fixture data, shown as written
@@ -65,7 +65,7 @@ export const CASE_2421: CaseSeed = {
     {
       id: 'd-nota', name: 'nota-regione-0541234.pdf.p7m', kind: 'pdf', // allow-italian: fixture data, shown as written
       detail: '1 pagina · firmata', // allow-italian: fixture data, shown as written
-      from: 'Regione Campania (nota di esempio)', receivedAt: '2026-11-06T08:15:00+01:00', signed: true, // allow-italian: fixture data, shown as written
+      from: 'Regione Valdesempio (nota di esempio)', receivedAt: '2026-11-06T08:15:00+01:00', signed: true, // allow-italian: fixture data, shown as written
       summary: [{ text: 'Chiede entro 20 giorni superficie, rete, personale al 31/12/2025, classifica e proposte sulla difesa del suolo.', page: 1 }], // allow-italian: fixture data, shown as written
       ...original('2421', 'd-nota', 1),
     },
@@ -80,22 +80,22 @@ export const CASE_2421: CaseSeed = {
     file: 'risposta-regione-lr7.docx',
     meta: 'preparata 08:18 · dati da confermare', // allow-italian: fixture data, shown as written
     blocks: [
-      { kind: 'heading', lines: ['Consorzio di Bonifica di Pontesempio', 'Dati per la ricognizione L.R. 7/2025'] }, // allow-italian: fixture data, shown as written
-      { kind: 'paragraph', lead: 'a) Superficie.', text: ['Comprensorio di attuale operatività: 43.054 ettari, bacini Rioprova, Torrenti Vesuviani e Valchiara', { source: { id: 'libro-anno-2025', label: "Libro dell'anno 2025" } }, '.'] }, // allow-italian: fixture data, shown as written
-      { kind: 'paragraph', lead: 'b) Rete e opere.', text: ['Circa 680 km di rete idraulica: 610 km di canali di bonifica, 50 km promiscui, 20 km irrigui; 24 vasche assorbenti laminanti', { source: { id: 'libro-anno-2025', label: "Libro dell'anno 2025" } }, '.'] }, // allow-italian: fixture data, shown as written
-      { kind: 'paragraph', lead: 'd) Classifica.', text: ['Piano di Classifica del Territorio 1996, approvato con delibera G.R. Campania n. 0001/EX del 18/03/1997.'] }, // allow-italian: fixture data, shown as written
-      { kind: 'proposal', text: 'Per il punto c) la Regione chiede il personale al 31/12/2025: nelle fonti c\'è solo il 31/12/2024 (129 dipendenti, 3 dirigenti, 30 impiegati, 96 operai). Il dato aggiornato va estratto da Publisys prima di firmare.' }, // allow-italian: fixture data, shown as written
+      { kind: 'heading', lines: ['Consorzio di Bonifica di Pontesempio', 'Dati per la ricognizione L.R. 1/2020'] }, // allow-italian: fixture data, shown as written
+      { kind: 'paragraph', lead: 'a) Superficie.', text: ['Comprensorio di attuale operatività: 37.260 ettari, bacini Rioprova, Torrenti Collinari e Valchiara', { source: { id: 'libro-anno-2025', label: "Rapporto annuale 2025" } }, '.'] }, // allow-italian: fixture data, shown as written
+      { kind: 'paragraph', lead: 'b) Rete e opere.', text: ['Circa 520 km di rete idraulica: 460 km di canali di bonifica, 40 km promiscui, 20 km irrigui; 18 vasche assorbenti laminanti', { source: { id: 'libro-anno-2025', label: "Rapporto annuale 2025" } }, '.'] }, // allow-italian: fixture data, shown as written
+      { kind: 'paragraph', lead: 'd) Classifica.', text: ['Piano di Classifica del Territorio 1998, approvato con delibera G.R. Valdesempio n. 0001/EX del 12/05/1999.'] }, // allow-italian: fixture data, shown as written
+      { kind: 'proposal', text: 'Per il punto c) la Regione chiede il personale al 31/12/2025: nelle fonti c\'è solo il 31/12/2024 (112 dipendenti, 3 dirigenti, 27 impiegati, 82 operai). Il dato aggiornato va estratto da PaghePro prima di firmare.' }, // allow-italian: fixture data, shown as written
       { kind: 'paragraph', muted: true, lead: 'e) Difesa del suolo.', text: ['…'] }, // allow-italian: fixture data, shown as written
     ],
   },
-  norms: ['lr-7-2025/a2', 'lr-7-2025/a4', 'lr-7-2025/a5'],
+  norms: ['lr-9-2024/a2', 'lr-9-2024/a4', 'lr-9-2024/a5'],
   primaryAction: {
     label: 'Invia i dati alla Regione', // allow-italian: fixture data, shown as written
     kind: 'send-pec',
     receipt: {
       title: 'Ricevuta di avvenuta consegna', // allow-italian: fixture data, shown as written
       lines: [
-        'Messaggio «Riscontro alla nota prot. n. 2026.0541234, L.R. 7/2025»', // allow-italian: fixture data, shown as written
+        'Messaggio «Riscontro alla nota prot. n. 2026.0541234, L.R. 1/2020»', // allow-italian: fixture data, shown as written
         'Consegnato alla casella PEC della Regione il 06/11/2026 alle 10:36', // allow-italian: fixture data, shown as written
         'Protocollo in partenza n. 2026/0018505 (esempio)', // allow-italian: fixture data, shown as written
       ],
