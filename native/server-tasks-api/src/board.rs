@@ -15,6 +15,7 @@ use crate::guards::{checks_red_gate, filter_media, follow_status, parse_patch, r
 use crate::{owner_archive, shared::open_ticket};
 use crate::patch::{js_trim, Parsed, Scope};
 use crate::ports::PortError;
+use crate::scheduled_change::{change, tell_waiting};
 use crate::routed_answer::{no_resume_button, resumes_nobody, bound_root, root_or};
 
 /// Who signs the writes of one request, and where the gesture came from.
@@ -114,18 +115,6 @@ fn scheduled_body(call: &mut Call) -> (Value, bool) {
     (input, only_enabled)
 }
 
-/// One row on the bell for a scheduled card that will not run until the person switches it on.
-fn tell_waiting(call: &Call, card: &Value, title: String, key: &str) -> Result<(), PortError> {
-    call.ports.record_scheduled_notice(json!({
-        "cardId": card["id"],
-        "title": title,
-        "body": "It will not run until you switch it on.",
-        "dedupeKey": format!("{key}:{}", field(card, "id")),
-        "lights": false,
-    }))?;
-    Ok(())
-}
-
 fn scheduled_create(call: &mut Call, project_id: &str) -> Routed {
     let run = |call: &mut Call| -> Routed {
         let (mut input, _) = scheduled_body(call);
@@ -156,7 +145,7 @@ fn scheduled_item(call: &mut Call, project_id: &str, schedule_id: &str) -> Optio
             call.ports.scheduled_cards_remove(json!(schedule_id), json!(project_id))?;
             return ok(json!({ "ok": true }));
         }
-        let (mut input, only_enabled) = scheduled_body(call);
+        let (input, only_enabled) = scheduled_body(call);
         let enabled = input.get("enabled") == Some(&json!(true));
         if enabled && !truthy(&call.ports.is_verified_person(call.headers())?) {
             return status(403, call.ports.person_only_body(json!("switching a scheduled card on"))?);
@@ -164,22 +153,7 @@ fn scheduled_item(call: &mut Call, project_id: &str, schedule_id: &str) -> Optio
         if only_enabled {
             return ok(call.ports.scheduled_cards_set_enabled(json!(schedule_id), json!(project_id), json!(enabled))?);
         }
-        let unsigned = !enabled && !truthy(&call.ports.is_verified_person(call.headers())?);
-        let by_agent = unsigned && !truthy(&call.ports.is_person_by_interface(call.headers())?);
-        if unsigned {
-            input["unsigned"] = json!(if by_agent { "agent" } else { "interface" });
-        }
-        let card = match call.ports.scheduled_cards_update(json!(schedule_id), json!(project_id), input) {
-            // The app signs on this refusal and sends the change again.
-            Err(error) if error.name == "ScheduledCardsError" && error.status == Some(403) => {
-                return status(403, call.ports.person_only_body(json!("changing a scheduled card"))?);
-            }
-            answer => answer?,
-        };
-        if by_agent && truthy(&card["awaitingOwner"]) {
-            tell_waiting(call, &card, format!("The scheduled card \"{}\" was changed without your signature", field(&card, "text")), "scheduled-card-changed")?;
-        }
-        ok(card)
+        change(call, project_id, schedule_id, input, enabled)
     };
     matches!(call.req.method.as_str(), "PATCH" | "DELETE").then(|| match run(call) {
         Ok(answer) => Ok(answer),
