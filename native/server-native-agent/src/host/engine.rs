@@ -1,6 +1,6 @@
 //! `ports::EngineHost` and the stored thread.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value};
@@ -219,6 +219,20 @@ impl ThreadPorts for ReadOnly {
     fn note_turn_awaits_human(&self, _: &str) {}
 }
 
+/// Drops the rows of messages that still wait in line: held, or carried by the
+/// turn that is opening, which brings its own words. The model would read them
+/// twice. The newest row stays: it is the message being sent, and the history
+/// cuts it by itself.
+fn without_waiting(db: &rusqlite::Connection, session_key: &str, mut rows: Vec<Map<String, Value>>) -> Vec<Map<String, Value>> {
+    let read = db
+        .prepare("SELECT row_id FROM waiting_messages WHERE session_key = ?1 AND row_id IS NOT NULL")
+        .and_then(|mut q| q.query_map([session_key], |r| r.get::<_, String>(0))?.collect::<Result<HashSet<_>, _>>());
+    let Ok(waiting) = read else { return rows };
+    let newest = rows.last().and_then(|row| row.get("id").cloned());
+    rows.retain(|row| row.get("id") == newest.as_ref() || !row.get("id").and_then(Value::as_str).is_some_and(|id| waiting.contains(id)));
+    rows
+}
+
 /// `loadActiveThread(sessionKey, { withBlocks: true })` straight from the database.
 pub struct Threads(pub Db);
 
@@ -229,7 +243,7 @@ impl ThreadStore for Threads {
         self.0
             .read_blocking(|db| {
                 let rows = Thread::new(db, &ReadOnly).load_active_thread(&key, LoadOpts::default());
-                *crate::lock(&loaded) = Some(rows.map_err(|e| format!("{e:?}")));
+                *crate::lock(&loaded) = Some(rows.map(|rows| without_waiting(db, &key, rows)).map_err(|e| format!("{e:?}")));
                 Ok(())
             })
             .map_err(|e| e.to_string())?;
@@ -249,7 +263,7 @@ impl ThreadStore for Threads {
                     .query_map([&key], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
                     .collect::<Result<HashMap<_, _>, _>>()?;
                 let Ok(rows) = Thread::new(db, &ReadOnly).load_active_thread(&key, LoadOpts::LEAN) else { return Ok(()) };
-                *crate::lock(&loaded) = rows
+                *crate::lock(&loaded) = without_waiting(db, &key, rows)
                     .into_iter()
                     .map(|m| {
                         let mut row = json!(m);
