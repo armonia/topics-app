@@ -271,6 +271,12 @@ impl TurnSteer {
         self.lock().set_state(session_key, id, SteerState::Pending, now);
     }
 
+    /// A person's Stop took it out of the line: its sender keeps it.
+    pub fn held_in_line(&self, session_key: &str, id: &str) {
+        let now = (self.clock)();
+        self.lock().set_state(session_key, id, SteerState::Done { outcome: SteerOutcome::Held, message_id: None }, now);
+    }
+
     /// A turn carries it: its row is `message_id`. One a Stop held is taken now;
     /// any other outcome already said stays.
     pub fn carried(&self, session_key: &str, id: &str, message_id: &str) {
