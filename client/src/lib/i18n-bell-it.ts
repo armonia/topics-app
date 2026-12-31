@@ -38,7 +38,7 @@ const BELL_IT: Record<string, string> = {
   'bell.text.folder': '«{name}»',
   'bell.notice.failed': '{name}: fallita {n} volte di fila',
   'bell.notice.jobWaits': '{name}: aspetta che la accendi',
-  'bell.notice.cardWaits': '{name}: la card a orario aspetta la tua firma',
+  'bell.notice.cardWaits': '{name}: la card a orario aspetta te',
   'bell.stale.tick': 'Spunta {title}',
   'bell.stale.close': 'Chiudi le {n} spuntate',
   'bell.stale.closeOne': 'Chiudi spuntata',

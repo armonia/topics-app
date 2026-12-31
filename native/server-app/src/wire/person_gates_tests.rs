@@ -172,7 +172,7 @@ async fn reserved_scheduled_cards_are_born_off_and_only_a_signature_switches_the
     assert_eq!((status, &made["enabled"], &made["awaitingOwner"]), (201, &json!(false), &json!(true)), "{made}");
     let id = made["id"].as_str().expect("id").to_string();
     let told = bell(&app, &id).await;
-    assert!(told.contains("The scheduled card \"Weekly report\" is waiting for your signature"), "{told}");
+    assert!(told.contains("The scheduled card \"Weekly report\" is waiting for you"), "{told}");
 
     // An edit that says nothing about `enabled` leaves it off and waiting.
     let (on_board, as_job) = (format!("{cards}/{id}"), format!("/api/scheduled-jobs/{id}"));
