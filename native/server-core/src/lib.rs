@@ -28,6 +28,7 @@ pub mod pane_marks;
 mod reply;
 pub mod other_base;
 pub mod playwright;
+pub mod readonly_origin;
 pub mod reconciler_mode;
 pub mod review_place;
 pub mod secret_cache;
@@ -35,7 +36,9 @@ pub mod server_jobs;
 pub mod settings;
 pub mod step_owners;
 pub mod wake_rows;
+pub mod work_branch;
 pub mod worktree_birth;
+pub mod write_fence;
 mod writer_watch;
 
 use std::convert::Infallible;

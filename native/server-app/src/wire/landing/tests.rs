@@ -594,6 +594,7 @@ mod person_ok;
 mod pulls;
 mod reconciler;
 mod reviews;
+mod work_branch;
 
 /// The wiring of `queue_red_hold`: the state from `origin/ci-state`, the repair card from the board.
 #[tokio::test(flavor = "multi_thread")]

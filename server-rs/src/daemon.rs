@@ -123,11 +123,9 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
         (&Method::POST, "/__daemon/restart-when-idle") => restart_when_idle(&control).await,
         (&Method::POST, "/__daemon/primary-reclaim") => primary_reclaim(&control).await,
         (&Method::POST, "/__daemon/primary-release") => primary_release(&control.app),
-        // NOT WIRED: `server-fleet` has the lease and the switch pieces, but not the
-        // orchestrations (`claimPrimary`, `runPrimarySwitch`); the switch also needs
-        // the dispatcher to drain.
+        // NOT WIRED: `server-fleet` has the lease pieces, but not `claimPrimary`.
         (&Method::POST, "/__daemon/primary-claim") => not_wired("server-fleet::primary::claim_primary"),
-        (&Method::POST, "/__daemon/primary-switch") => not_wired("server-fleet::primary::run_primary_switch"),
+        (&Method::POST, "/__daemon/primary-switch") => primary_switch(&control, req).await,
         (&Method::POST, "/__daemon/worktree-gc") => worktree_gc(&control.app, req.uri().query()).await,
         _ => next.run(req).await,
     }
@@ -175,8 +173,19 @@ async fn restart_when_idle(control: &Control) -> Response<Body> {
     reply(StatusCode::ACCEPTED, body)
 }
 
+/// `handlePrimarySwitch`: hands the primary to a paired node.
+async fn primary_switch(control: &Control, req: Request<Body>) -> Response<Body> {
+    let body = axum::body::to_bytes(req.into_body(), 64 * 1024).await.ok();
+    let body = body.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let (status, answer) = topics_server_app::wire::primary_switch(control.app.clone(), body).await;
+    reply(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), answer)
+}
+
 /// `handlePrimaryReclaim`: the way out of an uncertain switch.
 async fn primary_reclaim(control: &Control) -> Response<Body> {
+    if topics_server_app::wire::switch_running() {
+        return reply(StatusCode::CONFLICT, json!({ "error": "a switch is running", "code": "switch_in_progress" }));
+    }
     if let Some((code, error)) = lease_refusal(&process_env()) {
         return reply(StatusCode::CONFLICT, json!({ "ok": false, "code": code, "error": error }));
     }
@@ -184,16 +193,8 @@ async fn primary_reclaim(control: &Control) -> Response<Body> {
         return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": "the primary role is not wired on this server", "code": "unavailable" }));
     };
     match tokio::task::spawn_blocking(move || fence.reclaim()).await {
-        Ok(Ok(epoch)) => {
-            // `restartThisServerSoon`: the answer leaves first, the supervisor starts it again.
-            let stop = control.stop.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                eprintln!("[primary] taken back at epoch {epoch}: stopping now, for the supervisor to start again");
-                ask_end(&stop, End::Restart);
-            });
-            reply(StatusCode::OK, json!({ "ok": true, "epoch": epoch }))
-        }
+        // The reclaim asks for the restart itself, a moment after this answer.
+        Ok(Ok(epoch)) => reply(StatusCode::OK, json!({ "ok": true, "epoch": epoch })),
         Ok(Err((code, error))) => {
             let status = if code == "error" { StatusCode::INTERNAL_SERVER_ERROR } else { StatusCode::CONFLICT };
             reply(status, json!({ "ok": false, "code": code, "error": error }))

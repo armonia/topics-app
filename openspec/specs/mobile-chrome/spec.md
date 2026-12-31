@@ -110,7 +110,8 @@ zero compreso.
 
 Sotto i 768px il foglio che «Chat ferme» apre SHALL dire sempre in che fase è:
 mentre il suo pezzo di codice viaggia SHALL mostrare lo stato di caricamento
-del design system (`LoadingState`, `data-loading`), se il pezzo non arriva
+del design system (`LoadingState`, `data-loading`), che dopo 4 secondi di nuovi
+tentativi SHALL dire perché ci mette tanto (BUNDLE-TOAST-03), se il pezzo non arriva
 SHALL mostrare l'errore (`ErrorState`, `data-error`) con un tasto Riprova che
 ricarica, e a pezzo arrivato il Now; senza nulla in attesa lo stato vuoto del
 design system (`EmptyState`, `data-empty`). Un foglio aperto senza nessuna di
@@ -120,8 +121,8 @@ queste fasi è il difetto.
 - **GIVEN** un viewport da telefono e il pezzo del pannello rallentato
 - **WHEN** si tocca «Chat ferme»
 - **THEN** entro un secondo il foglio mostra lo stato di caricamento
-- **WHEN** il pezzo fallisce
-- **THEN** il foglio mostra l'errore con Riprova
+- **WHEN** il pezzo fallisce e ogni nuovo tentativo pure
+- **THEN** dopo 4 secondi il foglio dice che sta riprovando, e a tentativi finiti (circa 16 secondi) mostra l'errore con Riprova
 - **WHEN** si tocca Riprova e il pezzo arriva
 - **THEN** il foglio mostra il Now
 
@@ -202,22 +203,3 @@ crescere la riga. La tab-titolo della cella sul desktop SHALL stare su una riga 
 #### Scenario: sotto il campo di una chat
 - **GIVEN** una chat scorsa a metà
 - **THEN** sotto il campo non si vede testo
-
-### Requirement: MOBILE-CHROME-18 — Un link aperto sul telefono mostra la cosa, non la colonna
-
-Sotto i 768px l'apertura di un link a una tab (`/tab/…`, `/topic/…`, dalla barra
-degli indirizzi, da una notifica o da una chat) SHALL chiudere la colonna, così
-davanti resta ciò che il link indica: chat, terminale, progetto, file, pagina.
-SHALL farlo una volta sola, alla prima apertura: le ripetizioni dell'avvio
-(`BootDeepLinkResolver`) NON SHALL chiudere una colonna riaperta a mano. Un link
-a qualcosa che non esiste più NON SHALL muovere la colonna.
-
-#### Scenario: colonna rimasta aperta
-- **GIVEN** un viewport da telefono con la colonna lasciata aperta, o un dispositivo al primo avvio
-- **WHEN** si apre il link di una chat, di un progetto o di un file
-- **THEN** la colonna è chiusa e il titolo in alto è quello della cosa
-
-#### Scenario: colonna riaperta a mano
-- **GIVEN** un link appena aperto e la colonna riaperta col dito
-- **WHEN** arriva dal server un'altra onda di stato
-- **THEN** la colonna resta aperta

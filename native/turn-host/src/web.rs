@@ -113,7 +113,7 @@ async fn fetch_as_text(url: reqwest::Url, cap: usize, mut abort: watch::Receiver
 
 async fn exchange(url: reqwest::Url, cap: usize, say: Say<'_>) -> Out {
     let shown = url.to_string();
-    let client = match reqwest::Client::builder().redirect(reqwest::redirect::Policy::limited(20)).build() {
+    let client = match crate::outbound_client::client_builder().redirect(reqwest::redirect::Policy::limited(20)).build() {
         Ok(c) => c,
         Err(e) => return err(format!("could not fetch {shown}: {e}")),
     };

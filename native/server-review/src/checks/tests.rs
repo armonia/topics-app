@@ -1,6 +1,7 @@
 //! What the parity test cannot ask Bun for the same way: checks sent to another
 //! machine, a dead gate slot, a round cut by the swap brake, a round that panics.
 //! The rules, the texts and the ordinary rounds are in `parity/checks.test.ts`.
+//! @covers KANBAN-CHECKS-LOAD-01
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -205,6 +206,28 @@ async fn a_check_that_falls_back_here_waits_and_weighs() {
     // The wait is counted in whole milliseconds, so it can end a fraction short of 400.
     assert!(took >= Duration::from_millis(390), "{took:?}");
     assert_eq!((runs[0].ran_on.as_deref(), peaks), (Some("local"), vec![2.0]));
+}
+
+#[tokio::test]
+async fn above_three_per_core_a_check_waits_even_past_its_budget() {
+    let host = Arc::new(Host::default());
+    let brakes = Brakes::new(host.clone());
+    let load = Arc::new(Mutex::new(3.5));
+    let mut floor = full_machine(100);
+    // Room enough: the load alone holds the command.
+    floor.floor_gb = Arc::new(|| Some(0.0));
+    let read = load.clone();
+    floor.load_per_core = Some(Arc::new(move || Some(*lock(&read))));
+    let opts = RoundOpts { task_id: Some("card".into()), memory_floor: Some(floor), exec: Some(green()), ..RoundOpts::default() };
+    let round = tokio::spawn({
+        let brakes = brakes.clone();
+        async move { run_review_checks(&brakes, &[check("gates:fast", "true")], opts).await }
+    });
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(!round.is_finished(), "started over the hard load ceiling");
+    assert_eq!(brakes.memory_waiting().len(), 1);
+    *lock(&load) = 1.0;
+    assert_eq!(round.await.unwrap().map(|runs| runs.len()), Ok(1));
 }
 
 #[tokio::test]

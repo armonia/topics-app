@@ -43,12 +43,30 @@ export function warmed<M>(loader: Loader<M>): M | undefined {
   return resolved.get(loader as Loader<unknown>) as M | undefined;
 }
 
+/** A rejected `React.lazy` stays rejected: each entry puts a fresh one in its place. */
+const failed = new Set<() => void>();
+
+/**
+ * Let every body that failed to load be asked for again at its next mount: the
+ * «Retry» of the error page. NOT at the failure itself: React mounts the
+ * suspended body from scratch to read the rejection, and a fresh `lazy` there
+ * would load forever and never reach the boundary.
+ */
+export function retryFailedBodies(): void {
+  for (const renew of failed) renew();
+  failed.clear();
+}
+
 /**
  * `lazy(() => loader().then(m => ({ default: pick(m) })))`, except that an
  * instance mounted AFTER the chunk warmed renders `pick(module)` directly.
  */
 export function lazyWarm<M, P extends object>(loader: Loader<M>, pick: (module: M) => ComponentType<P>): ComponentType<P> {
-  const Lazy = lazy(() => loader().then((module) => ({ default: pick(module) })));
+  const make = () => lazy(() => loader().then(
+    (module) => ({ default: pick(module) }),
+    (error: unknown) => { failed.add(() => { Lazy = make(); }); throw error; },
+  ));
+  let Lazy = make();
   function Warmed(props: P) {
     const [Body] = useState<ComponentType<P>>(() => {
       const module = warmed(loader);

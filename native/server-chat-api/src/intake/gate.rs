@@ -82,6 +82,24 @@ pub enum Outcome {
     Proceed(Box<TurnScope>),
 }
 
+/// A phone whose request was never answered asks by the message's own key, and
+/// one that asks late asks of a Stop memory has forgotten (CHAT-QUEUE-12).
+pub fn followed_by_key(
+    room: &WaitingRoom,
+    steer_state: impl Fn(&str) -> Option<Value>,
+    row_stored: impl Fn(&str) -> Option<String>,
+    session_key: &str,
+    id: &str,
+) -> Option<Value> {
+    if let Some(listed) = room.get(session_key, id) {
+        return steer_state(&listed.id).or_else(|| Some(json!({ "state": if listed.stopped { "held" } else { "pending" } })));
+    }
+    if let Some(row) = row_stored(id) {
+        return Some(json!({ "state": "taken", "messageId": row }));
+    }
+    room.was_handed_back(session_key, id).then(|| json!({ "state": "held" }))
+}
+
 /// `GET /api/chat/steer`.
 pub fn steer_status(port: &impl IntakePort, session_key: Option<&str>, id: Option<&str>) -> Answer {
     // Without an id the question is whether the running turn takes messages at all.
@@ -325,7 +343,10 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
     // 202 means taken: the same message sent again while it waits is not another one.
     if let (Some(text), false) = (words, req.from_waiting) {
         let author = req.author(port);
-        if let Some(waiting) = state.room.find(&session_key, idempotency_key.as_deref(), text, &author, &message_sender) {
+        let found = state.room.find(&session_key, idempotency_key.as_deref(), text, &author, &message_sender);
+        // «Send now» on a message a phone handed over (CHAT-QUEUE-12) is no resend: it goes on to join the turn.
+        let joins = |w: &Waiting| body["steer"] == Value::Bool(true) && w.body["handedOver"] == Value::Bool(true) && !w.taken && port.takes_steer(&session_key);
+        if let Some(waiting) = found.filter(|w| !joins(w)) {
             return refuse(Answer::json(202, json!({ "queued": true, "steerId": waiting.id, "duplicate": true, "code": "queued_until_idle" })));
         }
     }
@@ -476,6 +497,10 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         if opening.is_none() || live.is_some() || ledger.as_ref().is_some_and(|l| l.open) {
             let live_message = live.as_ref().and_then(|l| l.get("messageId").cloned());
             if body["steer"] == Value::Bool(true) {
+                // That message leaves the line, for the turn to take it under a new id.
+                if let Some(key) = idempotency_key.as_deref().filter(|_| port.takes_steer(&session_key)) {
+                    state.room.leave_handed_over(&session_key, key);
+                }
                 // Until the turn says it read it, the message is on disk and held
                 // by that turn: a server killed meanwhile sends it at the next start.
                 let key = idempotency_key.clone().or_else(|| words.map(|_| format!("steer-{}", port.new_uuid())));

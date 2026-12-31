@@ -8,7 +8,7 @@
 use serde_json::Value;
 use topics_server_prompt::service::PromptService;
 use topics_server_review::api::evidence;
-use topics_server_review::checks::api::{unmeasured_in_review, ReviewSweep};
+use topics_server_review::checks::api::ReviewSweep;
 use topics_server_review::ports::checks::SweepTask;
 use topics_server_tasks::ports::ReviewedCard;
 
@@ -27,6 +27,7 @@ fn as_sweep_task(card: &ReviewedCard) -> SweepTask {
         checks_commit: card.checks_commit.clone(),
         created_at: String::new(),
         land_intent: None,
+        claude_task_id: card.claude_task_id.clone(),
     }
 }
 
@@ -44,7 +45,8 @@ impl Board {
         if sweep.is_measuring(&card.id) {
             return true;
         }
-        let Some(commit) = card.delivery_commit.as_deref().filter(|_| unmeasured_in_review(&as_sweep_task(card))) else { return false };
+        // A node's mirror and a board with no bar are never measured by the sweep.
+        let Some(commit) = card.delivery_commit.as_deref().filter(|_| sweep.owes_measure(&as_sweep_task(card))) else { return false };
         self.side(|db| remeasure_of(db, &card.id)).is_some_and(|past| ReviewSweep::will_measure(past.as_ref(), commit))
     }
 

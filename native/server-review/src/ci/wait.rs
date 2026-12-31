@@ -1,6 +1,8 @@
 //! The wait for the CI of a delivery: one push of the exact measured commit, one
 //! draft pull request, one poll loop for every declared row.
 
+use topics_server_core::work_branch;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +15,6 @@ use super::fail_log::red_log_rows;
 use super::fault::{report_step_fault, CiStep, OnFault};
 use super::github::{GithubJob, GithubPort, GithubRun, PullRequestRef, Pushed};
 use super::js;
-use super::port::CI_BASE_BRANCH;
 use super::rows::{ci_check_run, ci_not_measured, ci_skipped, contradicted_by_its_run, RowContext};
 use super::supersede::{card_tag, reusable_pull_request, supersede_previous_delivery, Round};
 use crate::ports::ci::{CheckRun, ChecksInterrupted, Contract, ReviewCheck, E2E_CI_CMD};
@@ -229,7 +230,8 @@ impl Wait<'_> {
             Err(e) if e.to_ascii_lowercase().contains("no commits between") => return Err(self.close(|c| ci_skipped(c, NO_OWN_COMMIT))),
             Err(e) => return Err(self.fault(CiStep::DraftPr, &format!("cannot open or find the draft pull request: {e}"), true)),
         };
-        let round = Round { cwd, repo, task_id, branch, base_branch: CI_BASE_BRANCH };
+        let base = work_branch::of(Path::new(cwd));
+        let round = Round { cwd, repo, task_id, branch, base_branch: &base };
         supersede_previous_delivery(port, round, sha, &pr).await;
         // The request to regenerate the screenshots follows the card to its new pull request.
         let _ = port.carry_screenshot_label(cwd, repo, &card_tag(task_id), pr.number).await;
@@ -297,8 +299,9 @@ impl Wait<'_> {
         let CiInput { cwd, sha, .. } = self.input;
         let port = &*deps.port;
         self.halt()?;
-        match port.own_commits(cwd, sha, CI_BASE_BRANCH).await {
-            Err(e) => return self.not_measured(&format!("cannot count the commits beyond {CI_BASE_BRANCH}: {e}"), Why { transient: true, ..Why::default() }),
+        let base = work_branch::of(Path::new(cwd));
+        match port.own_commits(cwd, sha, &base).await {
+            Err(e) => return self.not_measured(&format!("cannot count the commits beyond {base}: {e}"), Why { transient: true, ..Why::default() }),
             Ok(0) => return self.close(|c| ci_skipped(c, NO_OWN_COMMIT)),
             Ok(_) => {}
         }
