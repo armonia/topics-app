@@ -131,6 +131,8 @@ use window_recompose::trace as window_trace;
 mod window_handoff;
 mod window_spaces;
 mod window_tear_off;
+// The localStorage WAL truncated at launch (RUNTIME-27).
+mod webview_wal_boot;
 mod traffic_light_geometry;
 mod os_integration;
 mod perf_metrics;
@@ -439,6 +441,8 @@ pub fn run() {
             let paths = os_open::open_paths_from_args(&args);
             deliver_os_open_paths(app, paths);
         }))
+        // Right AFTER single-instance and before any window: see the module.
+        .plugin(webview_wal_boot::plugin())
         // Navigation guard: a stray external nav in the MAIN webview would escape
         // tauri://localhost and white-screen the whole app (no recovery but
         // restart). Allow only the app origin + the loopback proxy; route anything
