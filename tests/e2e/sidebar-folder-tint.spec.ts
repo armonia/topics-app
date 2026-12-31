@@ -6,9 +6,8 @@
  * @covers TOPIC-FOLDER-03
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { projectIdForPath } from "../../shared/board";
 import { hermetic } from "./fixtures/hermetic";
-import { dropRowScene, openRowScene, ROWS, seedRowScene, SHOP, STUDIO, type RowScene } from "./helpers/row-scene";
+import { cardAtWork, dropRowScene, openRowScene, ROWS, seedRowScene, SHOP, STUDIO, type RowScene } from "./helpers/row-scene";
 import { E2E_BASE } from "./helpers/test-server";
 
 hermetic(test);
@@ -24,10 +23,8 @@ let made: string[] = [];
 test.beforeAll(async ({ request }) => {
   scene = await seedRowScene(request);
   // One card at work beside the one in review: the pill of the project has both its inks to read.
-  const board = projectIdForPath(scene.path(SHOP));
-  const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: "Prove del pagamento", status: "in_progress" } });
-  expect(res.status(), await res.text()).toBe(201);
-  scene.cards.push([board, ((await res.json()) as { id: string }).id]);
+  const { board, id } = await cardAtWork(request, scene, "Prove del pagamento");
+  scene.cards.push([board, id]);
 });
 test.afterEach(async ({ request }) => {
   for (const id of made.reverse()) await request.delete(`${api}/${id}`).catch(() => {});

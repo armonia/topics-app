@@ -89,6 +89,18 @@ export async function seedRowScene(request: APIRequestContext): Promise<RowScene
   return scene;
 }
 
+/** A card of the shop with its agent on it: in progress with nobody on it is not at work for any count. */
+export async function cardAtWork(request: APIRequestContext, scene: RowScene, text: string): Promise<{ board: string; id: string }> {
+  const board = projectIdForPath(scene.path(SHOP));
+  const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status: "in_progress" } });
+  expect(made.status(), await made.text()).toBe(201);
+  const { id } = (await made.json()) as { id: string };
+  // No turn is behind it: the server would take the agent off within twenty seconds.
+  expect((await request.post(`${E2E_BASE}/api/test/dispatch-hold`, { data: { ms: 120_000 } })).ok()).toBe(true);
+  expect((await request.post(`${E2E_BASE}/api/test/tasks/${id}/dispatch-state`, { data: { state: "working" } })).ok()).toBe(true);
+  return { board, id };
+}
+
 export async function dropRowScene(request: APIRequestContext, scene: RowScene): Promise<void> {
   for (const [board, id] of scene.cards) await deleteTask(request, board, id).catch(() => {});
   if (scene.terminal) await deleteTerminalSession(request, scene.terminal).catch(() => {});

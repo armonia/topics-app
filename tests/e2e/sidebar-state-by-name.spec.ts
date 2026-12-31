@@ -9,13 +9,12 @@
  * @covers LAYOUT-46, LAYOUT-47, TOPIC-FOLDER-03
  */
 import { expect, test, type Page } from "@playwright/test";
-import { projectIdForPath } from "../../shared/board";
 import { deleteTask } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { attentionUpdated } from "./helpers/attention";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { AA_TESTO, paintedContrast } from "./helpers/contrast";
-import { dropRowScene, KIDS, openRowScene, PHOTOS, RECIPES, ROWS, seedRowScene, SHOP, STUDIO, type RowScene } from "./helpers/row-scene";
+import { cardAtWork, dropRowScene, KIDS, openRowScene, PHOTOS, RECIPES, ROWS, seedRowScene, SHOP, STUDIO, type RowScene } from "./helpers/row-scene";
 import { E2E_BASE } from "./helpers/test-server";
 
 hermetic(test);
@@ -234,10 +233,7 @@ test("under the pointer nothing moves: the circle takes the place of the last pi
 
 for (const width of [256, 288, 380]) test(`who works is always read: the other counts leave first, one at a time (${width})`, async ({ browser, request }) => {
   // A card at work beside the one in review: the pill of the board has its second number.
-  const board = projectIdForPath(scene.path(SHOP));
-  const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: "Prove del pagamento", status: "in_progress" } });
-  expect(made.status(), await made.text()).toBe(201);
-  const { id } = (await made.json()) as { id: string };
+  const { board, id } = await cardAtWork(request, scene, "Prove del pagamento");
   const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, deviceScaleFactor: 2 });
   const page = await context.newPage();
   try {
