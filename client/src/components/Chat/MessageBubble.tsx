@@ -315,6 +315,13 @@ export const MessageBubble = memo(function MessageBubble({
   const cardBorn = cardBornOf(msg.blocks);
   if (cardBorn) return <CardBornLine card={cardBorn} />;
 
+  // The project pause holds this row's message: said under it, bubble or not.
+  const heldNote = msg.role === 'user' && msg.blocks?.some((b) => b.kind === 'held') && (
+    <div data-testid="message-held" className="text-mini text-amber-500 mt-0.5 text-right">
+      {tr('chat.message.heldPaused')}
+    </div>
+  );
+
   // WHAT ANOTHER SESSION WROTE IS NOT THE PERSON'S EITHER: a chat, a card, a
   // channel, a sub-agent's result, an automation. One row, the same for all of
   // them, and never a bubble (CHAT-AGENTMSG-03).
@@ -325,6 +332,7 @@ export const MessageBubble = memo(function MessageBubble({
         <MessageMarkdownContext.Provider value={markdownComponents}>
           <ReceivedMessages msg={msg} fontSize={fontSize} answers={answers} pinned={isPinned} onTogglePin={onTogglePin} onReply={onReply} />
         </MessageMarkdownContext.Provider>
+        {heldNote}
       </div>
     );
   }
@@ -609,6 +617,7 @@ export const MessageBubble = memo(function MessageBubble({
             </button>
           )}
           {/* Queued indicator for offline messages */}
+          {heldNote}
           {msg.role === 'user' && (msg.queued || msg.partial) && (
             <div className="text-mini text-amber-500 mt-0.5 text-right">
               {tr('chat.message.queued')}

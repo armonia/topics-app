@@ -45,7 +45,6 @@ fn names(port: &FakePort) -> Vec<String> {
 fn holds_leave_no_row() {
     for (extra, code) in [
         (json!({ "quiet": true }), "quiet"),
-        (json!({ "origin": { "kind": "automation", "source": "cron" }, "projectId": "p", "projectPaused": true }), "project_paused"),
         (json!({ "saving": { "held": true, "until": 1 } }), "saving_phase"),
         (json!({ "saving": { "released": true } }), "saving_phase_lifted"),
     ] {
@@ -69,6 +68,19 @@ fn a_paused_project_keeps_the_body_to_send_again() {
     assert!(own.starts_with("held-"), "{own}");
     assert_eq!(held["key"], format!("chat:topic:t1:{own}"));
     assert_eq!((&replay["fromAgent"], &replay["originSource"]), (&json!(true), &json!("cron")));
+}
+
+/// A goal nudge is asked again before it is sent: nothing to show meanwhile.
+#[test]
+fn a_nudge_the_pause_holds_leaves_no_row() {
+    let extra = json!({ "origin": { "kind": "automation", "source": "goal-nudge" }, "projectId": "p", "projectPaused": true });
+    let mut body = say("go on");
+    body["goalNudge"] = 1.into();
+    // Only the server's own request may say it is a nudge.
+    let port = FakePort::new(world(extra));
+    let outcome = intake(&port, &IntakeState::default(), ChatRequest { server_built: true, ..request(body) });
+    assert_eq!(answered(outcome).1["code"], "project_paused");
+    assert!(!names(&port).contains(&"append".to_string()));
 }
 
 /// @covers TURN-CEILING-01
@@ -450,4 +462,140 @@ fn a_dispatched_turn_waits_only_when_no_person_wrote_it() {
     let mut card = say("work the card");
     card["dispatched"] = true.into();
     assert!(matches!(run(json!({ "machineFull": true }), card).0, Outcome::Proceed(_)));
+}
+
+/// The line's table: what a restarted server reads back.
+#[derive(Debug, Default)]
+struct Shelf(std::sync::Mutex<Vec<(String, Waiting)>>);
+
+impl Shelf {
+    fn all(&self) -> Vec<(String, Waiting)> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+}
+
+impl WaitingStore for Shelf {
+    fn save(&self, session_key: &str, waiting: &Waiting) -> Result<(), String> {
+        let mut rows = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        // As the table: who holds a message is not written.
+        let waiting = &Waiting { taken: false, ..waiting.clone() };
+        match rows.iter_mut().find(|r| r.0 == session_key && r.1.key == waiting.key) {
+            Some(row) => row.1 = waiting.clone(),
+            None => rows.push((session_key.to_string(), waiting.clone())),
+        }
+        Ok(())
+    }
+
+    fn delete(&self, session_key: &str, key: &str) {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).retain(|r| !(r.0 == session_key && r.1.key == key));
+    }
+}
+
+fn shelved(shelf: &std::sync::Arc<Shelf>) -> IntakeState {
+    let mut state = IntakeState::default();
+    state.room = WaitingRoom::stored(shelf.clone());
+    state
+}
+
+const HELD: &str = "review every slide from 41";
+const ASKED: &str = "I sent a request and cannot find it";
+
+/// An agent writes to a chat of a paused project; what the pause keeps to send again.
+fn agent_writes_while_paused(state: &IntakeState) -> (FakePort, String) {
+    let extra = json!({ "origin": { "kind": "automation", "source": "agent-chat" }, "projectId": "p", "projectPaused": true, "agentAuth": true });
+    let port = FakePort::new(world(extra));
+    let (status, answer) = answered(intake(&port, state, request(say(HELD))));
+    assert_eq!((status, answer["code"].as_str()), (202, Some("project_paused")));
+    let payload = port.recorded().iter().find(|e| e[0] == "hold").and_then(|e| e[1]["payload"].as_str().map(str::to_string)).unwrap_or_default();
+    (port, payload)
+}
+
+fn resend(payload: &str) -> ChatRequest {
+    ChatRequest { server_built: true, from_waiting: true, ..request(serde_json::from_str(payload).unwrap_or_default()) }
+}
+
+fn appended(port: &FakePort) -> Vec<Value> {
+    port.recorded().iter().filter(|e| e[0] == "append").map(|e| e[1]["content"].clone()).collect()
+}
+
+/// @covers CHAT-QUEUE-10
+#[test]
+fn a_persons_turn_carries_what_the_pause_holds_once() {
+    let shelf = std::sync::Arc::new(Shelf::default());
+    let state = shelved(&shelf);
+    let (mut port, payload) = agent_writes_while_paused(&state);
+    // Shown in the chat at once, with the reason.
+    assert_eq!(appended(&port), [json!(HELD)]);
+    let frame = port.recorded().into_iter().find(|e| e[0] == "broadcast" && e[1]["type"] == "message:new").map(|e| e[1].clone()).unwrap_or_default();
+    assert_eq!(frame["blocks"], json!([{ "kind": "held", "reason": "project-paused" }]));
+
+    port.world = world(json!({ "projectId": "p", "projectPaused": true }));
+    let Outcome::Proceed(scope) = intake(&port, &state, request(say(ASKED))) else { panic!("should proceed") };
+    let read = scope.turn_user_content.as_str().unwrap_or_default();
+    assert_eq!(read, format!("{HELD}\n\n{ASKED}"));
+    assert_eq!(appended(&port), [json!(HELD), json!(ASKED)]);
+    scope.batch.as_ref().expect("the held message travels with the turn").confirm();
+    drop(scope);
+    assert!(shelf.all().is_empty());
+
+    // The project goes on: the copy the pause kept starts no second turn.
+    let key = serde_json::from_str::<Value>(&payload).unwrap_or_default()["clientMessageId"].as_str().unwrap_or_default().to_string();
+    port.world = world(json!({ "storedKeys": { key: "row-1" } }));
+    let (status, answer) = answered(intake(&port, &state, resend(&payload)));
+    assert_eq!((status, answer["code"].as_str()), (409, Some("duplicate_message")));
+    let Outcome::Proceed(next) = intake(&port, &state, request(say("and now?"))) else { panic!("should proceed") };
+    assert_eq!(next.turn_user_content, "and now?");
+}
+
+/// @covers CHAT-QUEUE-10
+#[test]
+fn a_held_message_survives_a_restart() {
+    let shelf = std::sync::Arc::new(Shelf::default());
+    agent_writes_while_paused(&shelved(&shelf));
+    let restarted = shelved(&shelf);
+    let sends = restore_line(&restarted, shelf.all());
+    // Sent by itself it is still an agent's, so the pause holds it again.
+    assert_eq!(sends.iter().map(|s| s.1.meta.replay["origin"].clone()).collect::<Vec<_>>(), [json!("automation")]);
+    let port = FakePort::new(world(json!({ "projectId": "p", "projectPaused": true })));
+    let Outcome::Proceed(scope) = intake(&port, &restarted, request(say(ASKED))) else { panic!("should proceed") };
+    assert_eq!(scope.turn_user_content, format!("{HELD}\n\n{ASKED}"));
+    // Its row is the one written before the restart.
+    assert_eq!(appended(&port), [json!(ASKED)]);
+}
+
+/// @covers CHAT-QUEUE-10
+#[test]
+fn a_held_message_sent_again_into_the_pause_is_still_one_row() {
+    let shelf = std::sync::Arc::new(Shelf::default());
+    let state = shelved(&shelf);
+    let (mut port, payload) = agent_writes_while_paused(&state);
+    port.world = world(json!({ "origin": { "kind": "automation", "source": "agent-chat" }, "projectId": "p", "projectPaused": true }));
+    let (status, answer) = answered(intake(&port, &state, resend(&payload)));
+    assert_eq!((status, answer["code"].as_str()), (202, Some("project_paused")));
+    assert_eq!(appended(&port), [json!(HELD)]);
+    // A turn adopted meanwhile started without it: it is not confirmed with that turn.
+    assert!(state.room.adopt("topic:t1").is_empty());
+    assert_eq!(shelf.all().len(), 1);
+}
+
+/// @covers CHAT-QUEUE-10
+#[test]
+fn a_message_held_by_the_ceiling_and_then_by_the_pause_is_said_taken_by_a_persons_turn() {
+    let state = IntakeState::default();
+    let mut round = say(HELD);
+    round["clientMessageId"] = "channels-turn-1".into();
+    round["dispatched"] = true.into();
+    round["turnKind"] = "auto".into();
+    let (_, full) = answered(intake(&FakePort::new(world(json!({ "machineFull": true }))), &state, request(round.clone())));
+    assert_eq!(full["code"], "machine_busy");
+
+    // A place frees, but the project is paused by then.
+    let paused = json!({ "origin": { "kind": "automation", "source": "cron" }, "projectId": "p", "projectPaused": true });
+    let again = ChatRequest { server_built: true, from_waiting: true, ..request(round) };
+    assert_eq!(answered(intake(&FakePort::new(world(paused)), &state, again)).1["code"], "project_paused");
+
+    let port = FakePort::new(world(json!({ "projectId": "p", "projectPaused": true })));
+    let Outcome::Proceed(scope) = intake(&port, &state, request(say(ASKED))) else { panic!("should proceed") };
+    let taken: Vec<Value> = port.recorded().into_iter().filter(|e| e[0] == "waitingTaken").map(|e| e[1].clone()).collect();
+    assert_eq!(taken, [json!([full["steerId"], scope.carried[0].0])]);
 }
