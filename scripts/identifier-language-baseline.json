@@ -571,7 +571,6 @@
       "POSTI_MIN_ACQUISTO",
       "chiaveErroreCheckout",
       "chiaveMotivo",
-      "colpaNostra",
       "giorniAllaScadenza",
       "mostraMotivo",
       "postiValidi",
@@ -680,8 +679,7 @@
     "client/src/components/Sidebar/chromeSignals.ts": [
       "PALLINO_ATTESA",
       "PALLINO_OK",
-      "SEGNALE_ATTESA",
-      "SEGNALE_OK"
+      "SEGNALE_ATTESA"
     ],
     "client/src/components/Sidebar/identityLabel.test.ts": [
       "telefono"
@@ -1291,22 +1289,16 @@
     ],
     "client/src/lib/featureWeightText.test.ts": [
       "casi",
-      "molte",
       "tutte"
     ],
     "client/src/lib/featureWeightText.ts": [
       "NOMI",
-      "RIGHE_NEL_TOOLTIP",
-      "bloccoTooltip",
       "coppia",
-      "mostrate",
       "parti",
       "quantita",
       "quantitaBreve",
       "raggruppato",
-      "resto",
       "rigaVoce",
-      "righe",
       "vociPerNatura"
     ],
     "client/src/lib/formatTokens.test.ts": [

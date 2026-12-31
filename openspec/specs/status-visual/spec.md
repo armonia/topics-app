@@ -67,8 +67,8 @@ decimals, the numbers computed from the Tailwind theme for the tokens the module
 ### Requirement: STATUS-VISUAL-01d — The chrome signals and the popover inks are aliases
 
 `SEGNALE_ATTESA` and `WARNING_TEXT` SHALL both be `STATUS_INK.wait`; `SEGNALE_GUASTO`
-and `DANGER_TEXT` SHALL both be `STATUS_INK.danger`; `SEGNALE_OK`, `PALLINO_OK` and
-`PALLINO_ATTESA` SHALL be `STATUS_INK.ok`, `STATUS_DOT.ok` and `STATUS_DOT.wait`. The
+and `DANGER_TEXT` SHALL both be `STATUS_INK.danger`; `PALLINO_OK` and
+`PALLINO_ATTESA` SHALL be `STATUS_DOT.ok` and `STATUS_DOT.wait`. The
 source of `chromeSignals.ts` and `popoverStyles.ts` SHALL NOT spell those pairs again.
 
 #### Scenario: the two names of one colour

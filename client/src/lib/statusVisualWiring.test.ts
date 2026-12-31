@@ -110,7 +110,7 @@ function elementAround(src: string, anchor: string): string {
 }
 
 const ROSE = /\b(?:rose|pink)-\d/;
-const GREEN = /\b(?:emerald|green)-\d|STATUS_(?:DOT|INK|CHIP)\.ok\b|PALLINO_OK|SEGNALE_OK|SUCCESS_TEXT/;
+const GREEN = /\b(?:emerald|green)-\d|STATUS_(?:DOT|INK|CHIP)\.ok\b|PALLINO_OK|SUCCESS_TEXT/;
 const DANGER = /STATUS_CHIP\.danger|STATUS_INK\.danger|DANGER_TEXT/;
 
 describe('statusVisual wiring', () => {

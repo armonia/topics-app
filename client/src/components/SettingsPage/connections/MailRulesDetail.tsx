@@ -3,11 +3,12 @@ import { useState } from 'react';
 import { ArrowDown, ArrowUp, Mail, Plus, Trash2 } from 'lucide-react';
 import { useT } from '../../../hooks/useT';
 import { mailRulesApi } from '../../../lib/apiSystem';
-import { conditionParts, movedPosition, rulesByMailbox, type MailRuleAction, type MailRuleView } from '../../../lib/mailRules';
+import { rulesByMailbox } from '../../../lib/mailRules';
 import { Button } from '../../../ui/primitives/Button';
 import { Switch } from '../../Shared/Switch';
 import { NotRead } from '../../Shared/NotRead';
 import { NewRule } from '../../Settings/MailRulesSection';
+import { mailRuleRow, mailRuleWords, type MailRuleRow } from '../../Settings/mailRuleRow';
 import type { useMailRules } from '../../Settings/useMailRules';
 import { EntryRow, TOUCH } from '../EntryRow';
 import { Mark } from './Mark';
@@ -35,10 +36,7 @@ export function MailRulesDetail({ mail }: { mail: ReturnType<typeof useMailRules
           <h4 className="mb-1 break-all text-compact font-medium text-app-text-secondary">{group.mailbox}</h4>
           <ol className="divide-y divide-app-border rounded-lg border border-app-border">
             {group.rules.map((rule) => (
-              <Rule key={rule.id} rule={rule} siblings={group.rules.length}
-                onMove={(dir) => { const to = movedPosition(rule, group.rules.length, dir); if (to) void act(() => mailRulesApi.move(rule.id, to)); }}
-                onToggle={() => void act(() => mailRulesApi.setEnabled(rule.id, !rule.enabled))}
-                onRemove={() => void act(() => mailRulesApi.remove(rule.id))} />
+              <Rule key={rule.id} {...mailRuleRow(rule, group.rules.length, act)} />
             ))}
           </ol>
         </section>
@@ -67,22 +65,13 @@ export function MailRulesDetail({ mail }: { mail: ReturnType<typeof useMailRules
   );
 }
 
-function Rule({ rule, siblings, onMove, onToggle, onRemove }: {
-  rule: MailRuleView; siblings: number; onMove: (dir: -1 | 1) => void; onToggle: () => void; onRemove: () => void;
-}) {
+function Rule({ rule, siblings, onMove, onToggle, onRemove }: MailRuleRow) {
   const tr = useT();
-  const parts = conditionParts(rule.condition);
   return (
     <li data-testid="mail-rule" data-rule-id={rule.id} data-enabled={rule.enabled}>
       <EntryRow
         title={<span className="min-w-0 break-all">{rule.position}. {rule.name}</span>}
-        sub={(
-          <>
-            {parts.length === 0 ? tr('mailRules.always') : parts.map((p) => tr(`mailRules.${p.field}`, { value: p.value })).join(' · ')}
-            {' → '}{rule.actions.map((a: MailRuleAction) => tr(`mailRules.action.${a.kind}`)).join(', ')}
-            {rule.stop ? ` · ${tr('mailRules.stop')}` : ''}
-          </>
-        )}
+        sub={mailRuleWords(rule, tr)}
       >
         <Button variant="ghost" icon={ArrowUp} className={TOUCH} label={`${tr('mailRules.up')} ${rule.name}`} onClick={rule.position > 1 ? () => onMove(-1) : false}>{tr('mailRules.up')}</Button>
         <Button variant="ghost" icon={ArrowDown} className={TOUCH} label={`${tr('mailRules.down')} ${rule.name}`} onClick={rule.position < siblings ? () => onMove(1) : false}>{tr('mailRules.down')}</Button>
