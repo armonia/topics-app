@@ -159,3 +159,35 @@ impl Drop for Server {
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
+
+/// The person of this installation, as the app signs for them.
+#[allow(dead_code)]
+pub mod person {
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use base64::Engine as _;
+    use ed25519_dalek::{Signer as _, SigningKey};
+    use sha2::{Digest, Sha256};
+
+    fn key() -> SigningKey {
+        SigningKey::from_bytes(&[7; 32])
+    }
+
+    /// Registers their public key on the server under `root`.
+    pub fn register(root: &Path) {
+        let public = base64::engine::general_purpose::STANDARD.encode(key().verifying_key().to_bytes());
+        std::fs::write(root.join("topics/person-key.pub"), public + "\n").unwrap();
+    }
+
+    /// The header lines of a signed `POST` of `body` to `target`.
+    pub fn signs(target: &str, body: &str) -> String {
+        static USED: AtomicU64 = AtomicU64::new(0);
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+        let nonce = format!("{:032x}", ts * 1000 + u128::from(USED.fetch_add(1, Ordering::SeqCst)));
+        let digest: String = Sha256::digest(body.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        let signed = key().sign(format!("v2\nPOST\n{target}\n{digest}\n{ts}\n{nonce}").as_bytes());
+        let signature = base64::engine::general_purpose::STANDARD.encode(signed.to_bytes());
+        format!("X-Topics-Action-Origin: interface\r\nX-Topics-Person-Signature: {ts}.{nonce}.{signature}\r\n")
+    }
+}

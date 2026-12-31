@@ -59,6 +59,7 @@ describe('releaseOutcome', () => {
     expect(releaseOutcome(200, { ok: true, hold: { active: false } })).toBe('released');
     expect(releaseOutcome(409, { code: 'not_waiting' })).toBe('notWaiting');
     expect(releaseOutcome(403, { code: 'local_session_required', error: 'x' })).toBe('localOnly');
+    expect(releaseOutcome(403, { code: 'person_only', error: 'x' })).toBe('personOnly');
   });
 
   it('treats anything else as a failure', () => {

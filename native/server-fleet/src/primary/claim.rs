@@ -43,6 +43,12 @@ pub const AGE_IDENTITY_ENV: &str = "TOPICS_REPLICA_AGE_IDENTITY";
 /// A primary heard from more recently than this is not presumed dead without `force`.
 pub const PRIMARY_ALIVE_WINDOW_MS: i64 = 10 * 60_000;
 const CLAIM_COMMAND_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// A copy whose newest write is older than this is claimed only with `force`.
+pub const COPY_STALE_AFTER_MS: i64 = 24 * 60 * 60_000;
+/// Where a preview restores: never the folder a switch or a claim stages into.
+const PREVIEW_DIR: &str = "primary-preview";
+/// The replica is the database alone: said before the person confirms.
+pub const NOT_IN_THE_COPY: [&str; 3] = ["attachments", "transcripts", "node tokens"];
 
 #[derive(Debug, Clone, Default)]
 pub struct ClaimSettings {
@@ -90,41 +96,115 @@ pub fn newest_write(path: &Path) -> Option<String> {
         .max()
 }
 
+/// How old the newest write is; `None` when the copy does not say.
+fn age_of(newest: Option<&str>) -> Option<i64> {
+    let db = Connection::open_in_memory().ok()?;
+    let seconds: Option<i64> = db.query_row("SELECT unixepoch(?1)", [newest?], |row| row.get(0)).ok()?;
+    seconds.map(|s| (js::now_ms() - s * 1000).max(0))
+}
+
+fn is_stale(age: Option<i64>) -> bool {
+    age.is_none_or(|age| age > COPY_STALE_AFTER_MS)
+}
+
+fn refusal(code: &str, error: &str, heard: Option<i64>) -> Value {
+    json!({ "ok": false, "outcome": "refused", "code": code, "error": error, "lastHeardFromPrimary": heard.map(js::iso_time) })
+}
+
+/// What every claim and preview needs: a secondary, a restore command and, when
+/// one is named, the identity that opens the replica.
+fn prerequisites(deps: &ClaimDeps) -> Result<(String, Option<String>), (&'static str, String)> {
+    if deps.role.is_primary() {
+        return Err(("already_primary", "this server already is the primary".into()));
+    }
+    let Some(restore) = deps.settings.restore.clone() else {
+        return Err(("no_restore_command", format!("{RESTORE_COMMAND_ENV} is not set: there is no replica to take the primary from")));
+    };
+    let mut identity = None;
+    if let Some(name) = &deps.settings.age_secret {
+        identity = (deps.read_secret)(name).filter(|v| !v.is_empty());
+        if identity.is_none() {
+            return Err(("no_age_identity", format!("the secret {name} is not in the secret store")));
+        }
+    }
+    Ok((restore, identity))
+}
+
+/// Why a claim without `force` would be refused for what this server heard.
+fn alive_refusal(heard: Option<i64>) -> Option<(&'static str, String)> {
+    match heard {
+        None => Some(("no_primary_signal", "the primary has not called this server since it started, so nothing says it is dead: check it, then claim with --force".into())),
+        Some(at) if js::now_ms() - at < PRIMARY_ALIVE_WINDOW_MS => {
+            let seconds = (js::now_ms() - at + 500) / 1000;
+            Some(("primary_alive", format!("the primary called this server {seconds} s ago, so it may not be dead: check it, then claim with --force")))
+        }
+        Some(_) => None,
+    }
+}
+
+/// Runs the restore command into `folder`, emptied first and readable by the owner alone.
+fn restore_into(folder: &Path, restore: &str, identity: Option<&str>) -> Result<PathBuf, (String, String)> {
+    let failed = |code: &str, error: String| (code.to_string(), error);
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder).map_err(|e| failed("error", e.to_string()))?;
+    let restored = folder.join(DB_NAME);
+    let output = restored.to_string_lossy().into_owned();
+    let mut env = vec![(RESTORE_OUTPUT_ENV, output.as_str())];
+    if let Some(identity) = identity {
+        env.push((AGE_IDENTITY_ENV, identity));
+    }
+    if let Some(why) = run_command_with_env(restore, &env, CLAIM_COMMAND_TIMEOUT) {
+        return Err(failed("restore_failed", format!("the restore command failed: {why}")));
+    }
+    if !restored.exists() {
+        return Err(failed("restore_empty", format!("the restore command wrote nothing at {RESTORE_OUTPUT_ENV}")));
+    }
+    Ok(restored)
+}
+
+/// What a claim would bring, read before anyone confirms it: the replica is
+/// restored aside, looked at and thrown away. Nothing changes. Blocking.
+pub fn preview_claim(deps: &ClaimDeps) -> Value {
+    let heard = deps.role.last_call_from_primary();
+    let (restore, identity) = match prerequisites(deps) {
+        Ok(found) => found,
+        Err((code, error)) => return refusal(code, &error, heard),
+    };
+    let folder = deps.state_dir.join(PREVIEW_DIR);
+    let _ = std::fs::remove_dir_all(&folder);
+    let newest = restore_into(&folder, &restore, identity.as_deref()).map(|copy| newest_write(&copy));
+    let _ = std::fs::remove_dir_all(&folder);
+    let newest = match newest {
+        Ok(newest) => newest,
+        Err((code, error)) => return refusal(&code, &error, heard),
+    };
+    let age = age_of(newest.as_deref());
+    let mut report = json!({
+        "ok": true, "outcome": "preview", "newestWrite": newest, "copyAgeMs": age, "stale": is_stale(age),
+        "notInTheCopy": NOT_IN_THE_COPY, "lastHeardFromPrimary": heard.map(js::iso_time),
+    });
+    if let Some((code, error)) = alive_refusal(heard) {
+        report["warning"] = json!(error);
+        report["code"] = json!(code);
+    }
+    report
+}
+
 /// The answer of `POST /__daemon/primary-claim`: `ok`, `outcome` and, on a
 /// claim, how far the copy goes (`newestWrite`).
 pub async fn claim_primary(deps: Arc<ClaimDeps>, force: bool) -> Value {
     let heard = deps.role.last_call_from_primary();
     let heard_at = heard.map(js::iso_time);
-    let refuse = |code: String, error: String| {
-        json!({ "ok": false, "outcome": "refused", "code": code, "error": error, "lastHeardFromPrimary": heard_at })
+    let refuse = |code: String, error: String| refusal(&code, &error, heard);
+    let (restore, identity) = match prerequisites(&deps) {
+        Ok(found) => found,
+        Err((code, error)) => return refuse(code.into(), error),
     };
-    if deps.role.is_primary() {
-        return refuse("already_primary".into(), "this server already is the primary".into());
-    }
-    let Some(restore) = deps.settings.restore.clone() else {
-        return refuse("no_restore_command".into(), format!("{RESTORE_COMMAND_ENV} is not set: there is no replica to take the primary from"));
-    };
-    if !force {
-        match heard {
-            None => {
-                return refuse(
-                    "no_primary_signal".into(),
-                    "the primary has not called this server since it started, so nothing says it is dead: check it, then claim with --force".into(),
-                )
-            }
-            Some(at) if js::now_ms() - at < PRIMARY_ALIVE_WINDOW_MS => {
-                let seconds = (js::now_ms() - at + 500) / 1000;
-                return refuse("primary_alive".into(), format!("the primary called this server {seconds} s ago, so it may not be dead: check it, then claim with --force"));
-            }
-            Some(_) => {}
-        }
-    }
-    let mut identity = None;
-    if let Some(name) = &deps.settings.age_secret {
-        identity = (deps.read_secret)(name).filter(|v| !v.is_empty());
-        if identity.is_none() {
-            return refuse("no_age_identity".into(), format!("the secret {name} is not in the secret store"));
-        }
+    if let Some((code, error)) = alive_refusal(heard).filter(|_| !force) {
+        return refuse(code.into(), error);
     }
     let mut transfer = None;
     if let Some(lease) = &deps.lease {
@@ -140,7 +220,7 @@ pub async fn claim_primary(deps: Arc<ClaimDeps>, force: bool) -> Value {
     // With the lease, its epoch: the claim asked for at least the role's next one.
     let epoch = transfer.as_ref().map_or(deps.role.epoch() + 1, |t| t.epoch());
     let worker = deps.clone();
-    let mut restoring = tokio::task::spawn_blocking(move || restore_and_commit(&worker, &restore, identity, epoch));
+    let mut restoring = tokio::task::spawn_blocking(move || restore_and_commit(&worker, &restore, identity, epoch, force));
     // The in-progress state lives one lease: renewed while the replica is restored.
     let every = deps.lease.as_ref().map_or(Duration::from_millis(RENEW_EVERY_MS as u64), |l| l.renew_every);
     let restored = loop {
@@ -178,7 +258,7 @@ pub async fn claim_primary(deps: Arc<ClaimDeps>, force: bool) -> Value {
     ));
     let mut report = json!({
         "ok": true, "outcome": "claimed", "epoch": epoch, "counts": restored.counts,
-        "newestWrite": restored.newest, "lastHeardFromPrimary": heard_at,
+        "newestWrite": restored.newest, "notInTheCopy": NOT_IN_THE_COPY, "lastHeardFromPrimary": heard_at,
     });
     if let Some(command) = deps.settings.channels.clone() {
         let failed = tokio::task::spawn_blocking(move || run_command_with_env(&command, &[], CLAIM_COMMAND_TIMEOUT)).await;
@@ -198,29 +278,12 @@ struct Restored {
     from: String,
 }
 
-fn restore_and_commit(deps: &ClaimDeps, restore: &str, identity: Option<String>, epoch: i64) -> Result<Restored, (String, String)> {
+fn restore_and_commit(deps: &ClaimDeps, restore: &str, identity: Option<String>, epoch: i64, force: bool) -> Result<Restored, (String, String)> {
     fn failed(code: &str, error: impl ToString) -> (String, String) {
         (code.to_string(), error.to_string())
     }
     Switch::discard_incoming(&deps.state_dir).map_err(|e| failed("error", e))?;
-    let incoming = deps.state_dir.join(INCOMING_DIR);
-    let mut folder = std::fs::DirBuilder::new();
-    folder.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
-    folder.create(&incoming).map_err(|e| failed("error", e))?;
-    let restored = incoming.join(DB_NAME);
-    let output = restored.to_string_lossy().into_owned();
-    let mut env = vec![(RESTORE_OUTPUT_ENV, output.as_str())];
-    if let Some(identity) = &identity {
-        env.push((AGE_IDENTITY_ENV, identity.as_str()));
-    }
-    if let Some(why) = run_command_with_env(restore, &env, CLAIM_COMMAND_TIMEOUT) {
-        return Err(failed("restore_failed", format!("the restore command failed: {why}")));
-    }
-    if !restored.exists() {
-        return Err(failed("restore_empty", format!("the restore command wrote nothing at {RESTORE_OUTPUT_ENV}")));
-    }
+    let restored = restore_into(&deps.state_dir.join(INCOMING_DIR), restore, identity.as_deref())?;
     // The row first, the checks after: the counts and the hash then describe the file the boot opens.
     let to_machine = {
         let db = Connection::open_with_flags(&restored, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(|e| failed("integrity", e))?;
@@ -228,6 +291,10 @@ fn restore_and_commit(deps: &ClaimDeps, restore: &str, identity: Option<String>,
     };
     let counts = verify_database_file(&restored).map_err(|e| failed("integrity", e))?;
     let newest = newest_write(&restored);
+    if !force && is_stale(age_of(newest.as_deref())) {
+        let said = newest.as_deref().unwrap_or("unknown");
+        return Err(failed("stale_copy", format!("the newest write of the replica is {said}, more than a day old: what came after it is lost. Claim with --force to take it anyway")));
+    }
     let from = deps.role.state().primary_machine_id.unwrap_or_else(|| "unknown".into());
     let mut random = [0u8; 32];
     getrandom::fill(&mut random).map_err(|e| failed("error", e))?;
@@ -244,5 +311,66 @@ fn restore_and_commit(deps: &ClaimDeps, restore: &str, identity: Option<String>,
     match (deps.commit)(&deps.state_dir, &manifest, &local).map_err(|e| failed("error", e))? {
         CommitVerdict::Refused { code, error } => Err(failed(&code.to_string(), error)),
         CommitVerdict::Committed(_) => Ok(Restored { counts, newest, from }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::role::RoleDeps;
+    use super::*;
+    use std::sync::Mutex;
+
+    /// A secondary of `gone` whose replica's newest write is `newest`.
+    fn node(name: &str, newest: &str) -> (PathBuf, ClaimDeps) {
+        let dir = std::env::temp_dir().join(format!("claim-age-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for file in ["topics.db", "replica.db"] {
+            let db = Connection::open(dir.join(file)).unwrap();
+            db.execute_batch(
+                "CREATE TABLE messages (timestamp TEXT); CREATE TABLE tasks (updated_at TEXT);
+                 CREATE TABLE topics (id TEXT, session_key TEXT); CREATE TABLE claude_code_sessions (claude_session_id TEXT, session_key TEXT);
+                 CREATE TABLE machines (id TEXT PRIMARY KEY, name TEXT, hostname TEXT, arch TEXT, platform TEXT, daemon_version TEXT, status TEXT,
+                     last_heartbeat_at TEXT, last_seen_at TEXT, base_url TEXT, acknowledged_warnings TEXT, created_at TEXT, updated_at TEXT);
+                 CREATE TABLE primary_state (id INTEGER PRIMARY KEY, primary_machine_id TEXT, epoch INTEGER NOT NULL DEFAULT 0, since TEXT, channel_device_id TEXT, channel_machine_id TEXT);
+                 INSERT INTO primary_state (id, primary_machine_id, epoch) VALUES (1, 'gone', 1);",
+            )
+            .unwrap();
+            db.execute("INSERT INTO messages VALUES (?1)", [newest]).unwrap();
+        }
+        let db = Connection::open(dir.join("topics.db")).unwrap();
+        let role = PrimaryRole::new(RoleDeps::new(Arc::new(Mutex::new(db)), dir.join("primary-state.json"), || "me".to_string())).unwrap();
+        let replica = dir.join("replica.db");
+        let deps = ClaimDeps {
+            role: Arc::new(role),
+            lease: None,
+            hostname: "me.test".into(),
+            version: "test".into(),
+            state_dir: dir.clone(),
+            receive: ReceiveChecks::new(dir.join("secrets"), dir.clone(), dir.join("topics.db"), dir.join("projects"), Default::default()),
+            commit: Arc::new(|_, _, _| Err("the commit was reached".into())),
+            settings: ClaimSettings { restore: Some(format!("cp '{}' \"${RESTORE_OUTPUT_ENV}\"", replica.display())), ..Default::default() },
+            read_secret: Box::new(|_| None),
+            restart: Box::new(|| {}),
+            log: |_| {},
+        };
+        (dir, deps)
+    }
+
+    fn outcome(deps: &ClaimDeps, force: bool) -> (String, String) {
+        restore_and_commit(deps, deps.settings.restore.as_deref().unwrap(), None, 2, force).err().unwrap()
+    }
+
+    /// @covers RUSTSRV-31
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_older_than_a_day_is_taken_only_with_force() {
+        let (dir, deps) = node("old", "2026-01-02T03:04:05.000Z");
+        assert_eq!(outcome(&deps, false).0, "stale_copy");
+        assert_eq!(outcome(&deps, true), ("error".into(), "the commit was reached".into()));
+        let _ = std::fs::remove_dir_all(dir);
+        let (dir, deps) = node("fresh", &js::iso_time(js::now_ms() - 3_600_000));
+        assert_eq!(outcome(&deps, false), ("error".into(), "the commit was reached".into()));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

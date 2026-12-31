@@ -81,6 +81,8 @@ sysinfo = "0.33"
 # The person's signing key (person_key.rs): Ed25519 signatures on the writes the
 # app sends to its server. `rand_core` is what lets dalek generate a key.
 ed25519-dalek = { version = "2", features = ["rand_core"] }
+# The body hash of the requests the tray signs itself (`tray_primary_flow.rs`).
+sha2 = "0.10"
 rand = "0.8"
 base64 = "0.22"
 # Loopback TLS-origination proxy: the WKWebView talks plain HTTP/WS to a local

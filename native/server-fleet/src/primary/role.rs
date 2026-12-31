@@ -272,6 +272,17 @@ impl PrimaryRole {
         Ok(chosen)
     }
 
+    /// Records the first primary of an installation that never had one. At epoch
+    /// zero a server declares nothing and waits for nobody, and a node takes
+    /// itself for the primary. A no-op once any primary is recorded.
+    pub fn register_first(&self, machine_id: &str, epoch: i64) -> Result<bool, String> {
+        let current = self.state();
+        if current.epoch > 0 || current.primary_machine_id.is_some() {
+            return Ok(false);
+        }
+        self.adopt(machine_id, epoch.max(1)).map(|_| true)
+    }
+
     /// A 409 for a request carrying a lower epoch than ours.
     pub fn reject_stale(&self, req: &dyn RequestHeaders) -> Option<Refusal> {
         let presented = declared_epoch(req)?;
