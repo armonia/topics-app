@@ -84,7 +84,7 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
   const calm = staying.filter((s) => !FIRST_OUT.includes(s.id)).length - 1;
   const all = byPlace.map((s) => s.label).join(' · ');
   /** The width of row a segment needs; the one that always stays needs none. The agents outside Topics leave even when alone. */
-  const room = (px: number) => `calc(${letters} * var(--row-letter) + ${Math.ceil(lead + FIXED + px)}px + var(--sign-room) + var(--glyph-room) + var(--lane))`;
+  const room = (px: number) => `calc(${letters} * var(--row-letter) + ${Math.ceil(lead + FIXED + px)}px + var(--sign-room) + var(--glyph-room) + var(--lane-room))`;
   const need = (s: RowSegment) => {
     const i = staying.indexOf(s);
     if (i === 0 && s.id !== 'outside' && (s.urgent || !yields)) return undefined;
