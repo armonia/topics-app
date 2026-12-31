@@ -93,6 +93,7 @@ async fn the_end_of_a_walled_run_kills_what_it_left_in_its_sandbox_and_nothing_e
         std::thread::sleep(Duration::from_millis(25));
     }
     assert!(!mark.exists(), "the run's mark goes with it");
+    assert!(!PathBuf::from(format!("{}.decoy", mark.display())).exists(), "and the file next to it");
     assert!(matches!(outside.try_wait(), Ok(None)), "a process outside the sandbox stays");
     assert!(matches!(other_turn.try_wait(), Ok(None)), "another turn's process stays");
     let _ = outside.kill();
