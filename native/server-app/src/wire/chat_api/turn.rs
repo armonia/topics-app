@@ -665,6 +665,16 @@ pub(super) async fn abort(app: Arc<App>, headers: HeaderMap, internal: bool, dev
     }
 }
 
+/// The Stop button on a chat, pressed by the server for a person's gesture that
+/// takes the place of the chat away. A chat with nothing to stop stays as it is.
+pub(crate) async fn stop_for_person(app: &Arc<App>, session_key: &str) {
+    let body = json!({ "sessionKey": session_key }).to_string();
+    let answer = abort(app.clone(), HeaderMap::new(), false, None, Bytes::from(body)).await;
+    if !answer.status().is_success() {
+        eprintln!("[chat] {session_key}: its turn could not be stopped: HTTP {}", answer.status());
+    }
+}
+
 async fn steer_route(app: Arc<App>, query: Option<String>) -> Response {
     let query = query.as_deref().map(url_pairs).unwrap_or_default();
     let value = |name: &str| query.iter().find(|p| p.0 == name).map_or("", |p| p.1.as_str());
