@@ -17,6 +17,8 @@ export interface ReviewedCard {
   checksState: "running" | "pass" | "fail" | "unknown" | null;
   checksCommit: string | null;
   humanAsk: string | null;
+  /** Tells a node's mirror apart: the node never queues a bar on it. */
+  claudeTaskId?: string;
 }
 
 export interface ReviewSignals {

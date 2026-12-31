@@ -21,7 +21,7 @@ pub struct HttpUpstream<L> {
 impl<L> HttpUpstream<L> {
     /// No overall timeout: a streamed answer lasts as long as the model writes.
     pub fn new(login: L) -> Result<Self, String> {
-        let client = reqwest::Client::builder().build().map_err(|e| e.to_string())?;
+        let client = crate::outbound_client::client_builder().build().map_err(|e| e.to_string())?;
         Ok(Self { login, client })
     }
 }

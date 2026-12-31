@@ -71,6 +71,7 @@ describe("static-rails: la catena dei cancelli statici", () => {
     "check:primary-role": "in gates:fast, which the delivery gate runs first",
     "check:e2e-quarantine": "in gates:fast, which the delivery gate runs first",
     "check:animation-paint": "in gates:fast, which the delivery gate runs first",
+    "check:client-ceiling": "in gates:fast, which the delivery gate runs first",
   };
 
   test("porta i sei cancelli con cui la catena e' nata", () => {

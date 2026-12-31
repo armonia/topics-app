@@ -1376,8 +1376,14 @@ con `verdict` verde in ogni tentativo; in quel caso `ci.yml` salta proof e super
 provato. Un `verdict` rosso in un tentativo, una run su un altro SHA o un errore dell'API SHALL dare
 `proven=false` e la suite piena.
 
+Quando il commit e' provato, `queue-proof` SHALL dire anche quale run lo ha provato, e il job `living-doc` del push
+SHALL pubblicare su spec-flow i report di quella run: main non lancia test, e senza di essi la pagina resta ferma.
+
 #### Scenario: gruppo verde sullo stesso SHA
 - **THEN** il commit e' provato e main non rifà la suite
+
+#### Scenario: la pagina di spec-flow su un commit gia' provato dalla coda
+- **THEN** `living-doc` parte sul push e scarica i report dalla run del gruppo di merge
 
 #### Scenario: un tentativo rosso, un altro verde
 - **THEN** non e' provato

@@ -7,6 +7,8 @@
 //! `Bun parity` comment. There is no global state: everything the Bun code
 //! imported from the rest of the server is a parameter or a trait.
 
+#[path = "../../turn-host/src/outbound_client.rs"]
+mod outbound_client;
 pub mod client;
 pub mod config;
 pub mod crypto;

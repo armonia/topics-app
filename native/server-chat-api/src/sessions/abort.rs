@@ -59,6 +59,8 @@ fn stop(ports: &dyn AbortPorts, headers: &HeaderMap, body: &Value) -> Answer {
     ports.record_turn_cancelled(key, cause, turn_id.as_deref());
     if person {
         ports.note_ledger_stopped(key);
+        // Before anything below ends the turn: its end is what would send them.
+        ports.return_handed_over(key);
         ports.log_stop_pressed(key, topic_id.as_deref());
     } else if let Some(message_id) = message_id {
         ports.log_machine_stop(key, topic_id.as_deref(), cause, message_id);

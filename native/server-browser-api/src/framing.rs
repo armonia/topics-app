@@ -145,6 +145,7 @@ impl Default for FramingProbe {
         let mut http = HttpConnector::new_with_resolver(PublicOnly);
         // TLS is the layer above: `https` URLs must get through this one.
         http.enforce_http(false);
+        http.set_connect_timeout(Some(crate::connect_ceiling::CONNECT_CEILING));
         let https = HttpsConnectorBuilder::new()
             .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
             .expect("ring speaks the default protocol versions").https_or_http().enable_http1().wrap_connector(http);

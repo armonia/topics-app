@@ -476,7 +476,8 @@ impl Engine {
 
         let branch = carried.as_ref().and_then(|c| c.carried_branch.clone()).filter(|b| !b.is_empty());
         let conflict = carried.as_ref().and_then(|c| c.merge_conflict.clone()).unwrap_or_default();
-        let conflict_note = branch.as_deref().filter(|_| !conflict.is_empty()).map(|b| carry::merge_conflict_note(b, &base_branch, &conflict));
+        let local_base = carried.as_ref().is_some_and(|c| c.local_base == Some(true));
+        let conflict_note = branch.as_deref().filter(|_| !conflict.is_empty()).map(|b| carry::merge_conflict_note(b, &base_branch, local_base, &conflict));
         // Answered while the card had no agent: the new one starts with the answer.
         let (mut kickoff, _) = self.with_owed_answers(task.id(), &self.build_kickoff(&task), Default::default());
         if let Some(branch) = &branch {

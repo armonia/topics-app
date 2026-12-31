@@ -168,6 +168,9 @@ fn text(value: &Value) -> &str {
     value.as_str().unwrap_or("")
 }
 
+/// Under the 30 s heartbeat, so every tick of the timer still writes.
+const LOCAL_FRESH_MS: i64 = 20_000;
+
 #[derive(Clone)]
 pub struct MachineStore {
     db: Db,
@@ -261,9 +264,17 @@ impl MachineStore {
         Ok(rows.into_iter().map(|m| self.dress(m)).collect())
     }
 
-    /// Insert or refresh the local row.
+    /// The local row, inserted or refreshed. Nearly every caller only wants to
+    /// know which machine this is, several times a second: a row still fresh is
+    /// read and left alone, or each call is a page the replica ships.
     pub async fn upsert_local(&self) -> Result<Machine, StoreError> {
         let (host, version) = (self.hostname.clone(), daemon_version(&self.base_dir));
+        if let Some(row) = self.get_local().await? {
+            let fresh_since = js::iso_time(js::now_ms() - LOCAL_FRESH_MS);
+            if text(&row.status) == "online" && text(&row.daemon_version) == version && text(&row.last_heartbeat_at) > fresh_since.as_str() {
+                return Ok(row);
+            }
+        }
         let row = self
             .change(move |db| {
                 let now = now();

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ports_helpers::{Attempt, CarryHost, ResumeGit};
+use crate::ports_helpers::{Attempt, CarryHost, GitOutput, ResumeGit};
 use crate::support::{js_trim, utf16_prefix};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -30,6 +30,9 @@ pub struct CarriedWorktree {
     pub card_note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uncommitted: Option<Vec<String>>,
+    /// `merge_conflict` is against the local base, not origin's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_base: Option<bool>,
 }
 
 /// What git says about the previous branch before resuming it.
@@ -48,6 +51,9 @@ pub struct ResumeFacts {
     pub worktree_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree_gone: Option<bool>,
+    /// The judgment was made against the local base: origin's shares no commit with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_base: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -115,6 +121,12 @@ fn non_blank_lines(text: &str) -> impl Iterator<Item = &str> {
     text.split('\n').filter(|l| !js_trim(l).is_empty())
 }
 
+/// What git itself said, for a reason a person can act on.
+fn said(output: &GitOutput) -> String {
+    let line = non_blank_lines(&output.out).next().map(|l| utf16_prefix(js_trim(l), 160));
+    line.map_or_else(String::new, |l| format!(": {l}"))
+}
+
 /// The questions to git, on the real repo. Any failure lands in `error` and blocks the resume.
 pub async fn probe_resume_git(git: &dyn ResumeGit, input: ProbeInput<'_>) -> ResumeFacts {
     let base = normalize_base_ref(input.recorded_base);
@@ -157,10 +169,16 @@ pub async fn probe_resume_git(git: &dyn ResumeGit, input: ProbeInput<'_>) -> Res
     }
     // "Already in main" is only true against a fresh main.
     let timeout = input.fetch_timeout_ms.unwrap_or(RESUME_FETCH_TIMEOUT_MS);
-    if git.git(repo, &["fetch", "--quiet", "origin", base_branch], Some(timeout)).await.code != 0 {
-        fail!("git fetch origin {base_branch} failed");
+    let fetched = git.git(repo, &["fetch", "--quiet", "origin", base_branch], Some(timeout)).await;
+    let (own_base, tracking) = (format!("refs/heads/{base_branch}"), format!("refs/remotes/origin/{base_branch}"));
+    // Exit 1 is git's definite "no common commit": origin is not where this project
+    // merges (a mirror born again from one commit), so the local base is.
+    let unrelated = git.git(repo, &["merge-base", &own_base, &tracking], None).await.code == 1;
+    if fetched.code != 0 && !unrelated {
+        fail!("git fetch origin {base_branch} failed{}", said(&fetched));
     }
-    let upstream = format!("origin/{base_branch}");
+    let upstream = if unrelated { own_base } else { format!("origin/{base_branch}") };
+    facts.local_base = unrelated.then_some(true);
     if git.git(repo, &["rev-parse", "--verify", "--quiet", &upstream], None).await.code != 0 {
         fail!("{upstream} not found");
     }
@@ -193,16 +211,17 @@ pub async fn probe_resume_git(git: &dyn ResumeGit, input: ProbeInput<'_>) -> Res
         facts.base = Some(base_branch.to_owned());
         facts.base_derived = Some(true);
     }
-    let ancestor = git.git(repo, &["merge-base", "--is-ancestor", branch, &upstream], None).await.code;
+    let asked = git.git(repo, &["merge-base", "--is-ancestor", branch, &upstream], None).await;
+    let ancestor = asked.code;
     if ancestor == 0 {
         facts.landed = true;
     } else if ancestor != 1 {
-        fail!("git merge-base failed");
+        fail!("git merge-base failed{}", said(&asked));
     } else {
         // Squash-landed = merging the branch into the base changes nothing. A conflict = not landed.
         let merged = git.git(repo, &["merge-tree", "--write-tree", &upstream, branch], None).await;
         if merged.code != 0 && merged.code != 1 {
-            fail!("git merge-tree failed");
+            fail!("git merge-tree failed{}", said(&merged));
         }
         let tree = format!("{upstream}^{{tree}}");
         let base_tree = git.git(repo, &["rev-parse", &tree], None).await;
@@ -248,6 +267,7 @@ async fn fresh(host: &dyn CarryHost, input: &CarryInput<'_>, reason: Option<Stri
         fresh_reason: reason,
         card_note: None,
         uncommitted: None,
+        local_base: None,
     })
 }
 
@@ -300,6 +320,7 @@ pub async fn resolve_carried_worktree(host: &dyn CarryHost, input: CarryInput<'_
                         fresh_reason: None,
                         card_note: None,
                         uncommitted: Some(Vec::new()),
+                        local_base: facts.local_base,
                     })
                 }
                 Err(err) => {
@@ -320,6 +341,7 @@ pub async fn resolve_carried_worktree(host: &dyn CarryHost, input: CarryInput<'_
         fresh_reason: None,
         card_note: None,
         uncommitted: Some(facts.uncommitted.unwrap_or_default()),
+        local_base: None,
     })
 }
 
@@ -339,9 +361,10 @@ pub fn carry_over_kickoff_note(branch: &str, uncommitted: &[String]) -> String {
 }
 
 /// A revived branch whose merge of the base stopped on a conflict.
-pub fn merge_conflict_note(branch: &str, base_branch: &str, files: &[String]) -> String {
+pub fn merge_conflict_note(branch: &str, base_branch: &str, local_base: bool, files: &[String]) -> String {
     let files = files.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ");
-    format!("Ripreso il tuo ramo `{branch}`; {base_branch} non si fonde da solo: conflitto in {files}, fondi tu (`git merge origin/{base_branch}`).") // allow-italian: kickoff line
+    let remote = if local_base { "" } else { "origin/" };
+    format!("Ripreso il tuo ramo `{branch}`; {base_branch} non si fonde da solo: conflitto in {files}, fondi tu (`git merge {remote}{base_branch}`).") // allow-italian: kickoff line
 }
 
 /// On the card, for the person: its work is on a branch this attempt does not start from.

@@ -128,7 +128,7 @@ impl Host {
         let url = url.to_string();
         self.runtime.block_on(async move {
             // GitHub refuses a request with no agent; the name says nothing about this install.
-            let client = reqwest::Client::builder().timeout(timeout).user_agent("topics-server").build().map_err(|e| e.to_string())?;
+            let client = crate::outbound_client::client_builder().timeout(timeout).user_agent("topics-server").build().map_err(|e| e.to_string())?;
             let mut request = client.get(url);
             if github {
                 request = request.header("accept", "application/vnd.github+json");

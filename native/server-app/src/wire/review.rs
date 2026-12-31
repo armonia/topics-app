@@ -615,7 +615,7 @@ impl cp::BounceDesk for ReviewHost {
 
 fn sweep_task(db: &Connection, id: &str) -> rusqlite::Result<Option<cp::SweepTask>> {
     db.query_row(
-        "SELECT id, project_id, delivery_commit, delivery_branch, human_ask, checks_state, checks_commit, created_at, land_intent FROM tasks WHERE id = ?1",
+        "SELECT id, project_id, delivery_commit, delivery_branch, human_ask, checks_state, checks_commit, created_at, land_intent, claude_task_id FROM tasks WHERE id = ?1",
         [id],
         |r| {
             Ok(cp::SweepTask {
@@ -628,6 +628,7 @@ fn sweep_task(db: &Connection, id: &str) -> rusqlite::Result<Option<cp::SweepTas
                 checks_commit: r.get(6)?,
                 created_at: r.get(7)?,
                 land_intent: r.get(8)?,
+                claude_task_id: r.get(9)?,
             })
         },
     )
@@ -678,14 +679,6 @@ impl cp::ReviewDesk for ReviewHost {
             host.phase()?.after_delivery(&project, &task).await
         })
     }
-    fn bounce_with_reason(&self, project_id: &str, task_id: &str, why: &str, no_outcome: bool) -> Result<bool, String> {
-        let phase = self.phase()?;
-        let how = if no_outcome { ci_api::BounceAs::NoOutcome } else { ci_api::BounceAs::Red };
-        let (project, task, why) = (project_id.to_string(), task_id.to_string(), why.to_string());
-        let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
-        let bounce = move || runtime.block_on(phase.bounce_with_reason(&project, &task, &why, how));
-        topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(bounce).join())).map_err(|_| "the bounce stopped".to_string())
-    }
     /// `None`: there is no repository to ask, or `gh` did not say.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> cp::BoxFuture<Option<String>> {
         let (host, task_id, branch) = (self.clone(), task_id.to_string(), branch.to_string());
@@ -705,8 +698,10 @@ impl cp::ReviewDesk for ReviewHost {
             .flatten()
         })
     }
-    fn reviewer_covers(&self, project_id: &str) -> bool {
-        cp::BounceDesk::reviewer_covers(self, project_id).is_ok_and(|covers| !covers.is_empty())
+    fn declares_bar(&self, project_id: &str) -> bool {
+        let project = project_id.to_string();
+        let Ok(board) = self.board() else { return false };
+        board.read(|svc| svc.get_board_settings(&project)).is_ok_and(|s| s["reviewChecks"].as_array().is_some_and(|c| !c.is_empty()))
     }
     /// False without a repository or an answer: nothing is taken for green.
     fn github_ci_green(&self, task: &cp::SweepTask) -> cp::BoxFuture<bool> {
@@ -768,6 +763,10 @@ impl cp::ReviewDesk for ReviewHost {
         let asked = self.change(move |svc| svc.update(&args))?;
         self.0.ctx.events.publish(updated_frame(&asked));
         Ok(())
+    }
+    fn add_note(&self, task_id: &str, content: &str) -> Result<(), String> {
+        let args = AddCommentArgs { task_id: task_id.into(), author: "system".into(), content: content.into(), kind: Some("service".into()), once: Some(true), ..Default::default() };
+        self.change(move |svc| svc.add_comment(&args).map(drop))
     }
     fn task(&self, task_id: &str) -> Option<cp::SweepTask> {
         self.read_now(|db| sweep_task(db, task_id)).unwrap_or_else(|e| {

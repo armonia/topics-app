@@ -663,10 +663,6 @@ impl ReviewDesk for Review {
         self.say(json!({ "after": [project, id] }));
         Box::pin(async { Ok(()) })
     }
-    fn bounce_with_reason(&self, project: &str, id: &str, why: &str, no_outcome: bool) -> Result<bool, String> {
-        self.say(json!({ "bounce": [project, id, why, no_outcome] }));
-        Ok(self.q["bounceRefused"] != true)
-    }
     fn return_conflict(&self, project: &str, id: &str) -> BoxFuture<Result<bool, String>> {
         self.say(json!({ "returnConflict": [project, id] }));
         let refused = self.q["bounceRefused"] == true;
@@ -676,8 +672,12 @@ impl ReviewDesk for Review {
         let state = text(&self.q["mergeable"]);
         Box::pin(async move { state })
     }
-    fn reviewer_covers(&self, _: &str) -> bool {
-        self.q["covers"] == true
+    fn declares_bar(&self, _: &str) -> bool {
+        self.q["noBar"] != true
+    }
+    fn add_note(&self, id: &str, content: &str) -> Result<(), String> {
+        self.say(json!({ "note": [id, content] }));
+        Ok(())
     }
     fn github_ci_green(&self, _: &SweepTask) -> BoxFuture<bool> {
         let green = self.q["ciGreen"] == true;
@@ -696,7 +696,7 @@ impl ReviewDesk for Review {
     }
     fn no_outcome_message(&self, commit: &str, tries: i64) -> String {
         let short: String = commit.chars().take(8).collect();
-        format!("La barra non ha dato un esito su `{short}` dopo {tries} misure. Leggi l'ultima riga dei check nel thread, correggi ciò che la blocca (o consegna un commit nuovo) e rimetti in review con update_task(status=\"review\").")
+        format!("La barra non ha dato un esito su `{short}` dopo {tries} misure. La card resta in review: per misurarla ancora serve un commit nuovo.")
     }
     fn remeasure(&self, id: &str) -> Result<Option<RemeasureRecord>, String> {
         Ok(lock(&self.store).get(id).cloned())
