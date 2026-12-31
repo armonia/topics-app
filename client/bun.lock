@@ -73,6 +73,7 @@
     "dompurify": "^3.5.1",
     "es-toolkit": "^1.53.1",
     "fflate": "0.4.9",
+    "js-yaml": "^4.3.3",
     "nanoid": "^3.3.18",
     "parse5": "^8.1.1",
     "semver": "^6.3.2",
