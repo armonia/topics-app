@@ -35,8 +35,8 @@
  * because this is the card you glance at, and «is it fine» is the question that
  * gets asked all day.
  *
- * NO NUMBER ON YOUR NAME (31/12): how many agents work is on the Agents tile,
- * and what waits for you is on the bell. A count beside a name reads as
+ * NO NUMBER ON YOUR NAME (31/12): who works is on each chat's own row and
+ * counted in the menu's «Agents and jobs», and what waits for you is on the bell. A count beside a name reads as
  * something about the person, and it was not. The tooltip still says it in
  * words, from the rows the System level lists (`activeAgentCount`).
  */
