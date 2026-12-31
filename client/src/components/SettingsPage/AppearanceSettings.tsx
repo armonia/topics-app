@@ -13,7 +13,7 @@ import { AppPreview, SplitPreview, type PreviewTheme } from '../../ui/settings/A
 import { SettingGroup } from '../../ui/settings/SettingList';
 import { Segmented } from '../Shared/Segmented';
 import { LanguageRow } from '../Sidebar/LanguageRow';
-import { PreferenceRow, SwitchRow } from '../Sidebar/PreferenceRow';
+import { SwitchRow } from '../Sidebar/PreferenceRow';
 import { TimeZoneRow } from '../Sidebar/TimeZoneRow';
 import { Changed } from './Changed';
 import { useSettingsPageState } from './settingsPageContext';
