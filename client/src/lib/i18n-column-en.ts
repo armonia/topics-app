@@ -26,6 +26,7 @@ const COLUMN_EN = {
   'notices.more': '{n} more notices',
   'notices.hold': 'Writes are held',
   'notices.hold.unconfirmed': 'Writing without word from {names}',
+  'notices.hold.stopped': 'Nothing starts on this computer',
   'notices.hold.for': 'Writes held · waiting for {names}',
   'notices.degraded': 'The server does not start by itself',
   'notices.server.busy': 'Another Topics server is still running',

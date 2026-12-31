@@ -70,6 +70,8 @@ under `/api/nodes/` that declares an older epoch even when the copy it serves
 does not know the caller's credential; the caller steps down only when the
 answer comes from a node it paired and carries an order it trusts.
 
+Two servers can share the folder of Topics, each on a database of its own: the server inside the app, or one started by hand. The id a server gives itself SHALL be kept beside its database, and `primary-state.json` SHALL name the database it speaks of: a server SHALL ignore the one that names another. A server that launched a card by itself in the last 24 hours and finds itself a secondary, with no order of the person, no lease and no primary that paired it, SHALL say so in the app (`stoppedBy` in `GET /api/machines/primary-hold`) until it is the primary again.
+
 #### Scenario: The primary may be alive
 - **GIVEN** a secondary that never heard from its primary, or heard from it less than ten minutes ago
 - **WHEN** a claim without `force` is asked
@@ -125,3 +127,13 @@ answer comes from a node it paired and carries an order it trusts.
 - **GIVEN** a claim through the lease
 - **WHEN** the lease changes before the claim concludes
 - **THEN** the restore is thrown away and this server does not restart
+
+#### Scenario: A second server on the same folder
+- **GIVEN** a primary, and another server with its own database that used the same folder of Topics
+- **WHEN** the primary restarts under a new network name
+- **THEN** it is still the primary, and neither server took the primary of the other
+
+#### Scenario: A server that fell silent
+- **GIVEN** a server that launched a card two hours ago
+- **WHEN** it boots as a secondary that nobody ordered
+- **THEN** the app names the computer it takes for the primary, and says that nothing starts here

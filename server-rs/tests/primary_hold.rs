@@ -390,7 +390,7 @@ fn a_refused_reclaim_keeps_no_order() {
     let marker = json!({ "epoch": 2, "toMachineId": "b", "toName": "b", "at": "x", "phase": "set-aside" });
     std::fs::write(a.server.root.join("app/primary-retired.json"), marker.to_string()).unwrap();
     a.server.restart("-TERM");
-    let own: String = serde_json::from_str::<Value>(&std::fs::read_to_string(a.server.root.join("app/primary-local-id.json")).unwrap()).unwrap()["machineId"].as_str().unwrap().into();
+    let own: String = serde_json::from_str::<Value>(&std::fs::read_to_string(a.server.root.join("data/primary-local-id.json")).unwrap()).unwrap()["machineId"].as_str().unwrap().into();
     let body = order_fields(3, &own, "refused-reclaim.test").to_string();
     let state: Value = serde_json::from_str(&std::fs::read_to_string(a.server.root.join("topics/daemon-state.json")).unwrap()).unwrap();
     let headers = format!("Authorization: Bearer {}\r\n{}", state["token"].as_str().unwrap(), person::signs("/__daemon/primary-reclaim", &body));
@@ -418,4 +418,81 @@ fn a_renamed_primary_is_shown_as_the_primary() {
     };
     assert_eq!(shown(true), ("second-name.test".into(), "online".into()), "{listed}");
     assert_eq!(shown(false), ("first-name.test".into(), "offline".into()), "{listed}");
+}
+
+/// Another server on the same folder of Topics, with data of its own.
+fn neighbour(of: &Server, name: &str) -> Server {
+    let mut other = Server::new(name, false);
+    set_env(&mut other, "TOPICS_BENCH_HOSTNAME", "other.test");
+    set_env(&mut other, "APP_DATA_DIR", &of.root.join("app").to_string_lossy());
+    other
+}
+
+fn hold_of(server: &Server) -> Value {
+    raw(server.port(), "GET", "/api/machines/primary-hold", "", "").1
+}
+
+/// The server inside the app, or one started by hand, shares the folder of Topics with
+/// the real one. What it writes there about itself is not about the real one, which
+/// may come back under a new network name.
+/// @covers RUSTSRV-31
+#[test]
+fn a_second_server_on_the_same_folder_takes_the_role_from_nobody() {
+    let mut real = Server::new("hold-shared-a", false);
+    set_env(&mut real, "TOPICS_BENCH_HOSTNAME", "first-name.test");
+    real.start();
+    node_row(&real, "node-1", DEAD, "peer-token-0123456789abcdef0123456789abcdef");
+    real.restart("-TERM");
+    let before = recorded(&real);
+    assert_eq!(before.1, 1, "{}", real.log());
+
+    let mut second = neighbour(&real, "hold-shared-b");
+    second.start();
+    assert_eq!(recorded(&second), (None, 0), "it takes the other's primary for its own\n{}", second.log());
+    node_row(&second, "node-2", DEAD, "peer-token-0123456789abcdef0123456789abcdeg");
+    second.restart("-TERM");
+    assert_eq!(recorded(&second).1, 1, "{}", second.log());
+    drop(second);
+
+    set_env(&mut real, "TOPICS_BENCH_HOSTNAME", "second-name.test");
+    real.restart("-TERM");
+    assert_eq!(recorded(&real), before, "{}", real.log());
+    let last = real.log().lines().rfind(|l| l.contains("[primary]")).unwrap_or_default().to_string();
+    assert!(!last.contains("NOT the primary"), "{last}");
+
+    // One that never recorded a primary does not learn it from the neighbour either.
+    let mut third = neighbour(&real, "hold-shared-c");
+    third.start();
+    assert_eq!(recorded(&third), (None, 0), "{}", third.log());
+}
+
+/// A server that launched cards by itself does not fall silent without a word.
+/// @covers RUSTSRV-31
+#[test]
+fn a_server_that_stops_launching_without_an_order_says_so() {
+    let mut server = Server::new("hold-stopped", false);
+    server.start();
+    database(&server)
+        .execute(
+            "INSERT INTO tasks (id, project_id, text, status, dispatch_attempts, in_progress_at, created_at, updated_at) \
+             VALUES ('t', 'p', 't', 'done', 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-2 hours'), 'x', 'x')",
+            [],
+        )
+        .unwrap();
+    assert!(hold_of(&server)["stoppedBy"].is_null(), "the primary has nothing to say");
+    database(&server)
+        .execute_batch(
+            "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, created_at, updated_at)
+               VALUES ('elsewhere', 'Studio', 'studio.test', 'x64', 'linux', '1', 'online', 'x', 'x', 'x', 'x');
+             INSERT INTO primary_state (id, primary_machine_id, epoch, since) VALUES (1, 'elsewhere', 1, 'x')
+               ON CONFLICT(id) DO UPDATE SET primary_machine_id = 'elsewhere', epoch = 1;",
+        )
+        .unwrap();
+    server.restart("-TERM");
+    let said = hold_of(&server);
+    assert_eq!(said["stoppedBy"], json!({ "id": "elsewhere", "name": "Studio" }), "{said}\n{}", server.log());
+
+    // A node of another primary launches nothing by itself: that is its place.
+    database(&server).execute("UPDATE primary_state SET channel_device_id = 'd', channel_machine_id = 'elsewhere'", []).unwrap();
+    assert!(hold_of(&server)["stoppedBy"].is_null());
 }
