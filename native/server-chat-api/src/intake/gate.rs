@@ -678,7 +678,12 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
     if let (Some(row), Some(text)) = (scope.lead_row.clone(), words_of(&scope.last_user_msg)) {
         if own.is_some() || !before.is_empty() || !after.is_empty() {
             let waiting = match own {
-                Some(own) => Waiting { row: Some(row), ..own },
+                Some(own) => {
+                    // Sent again by the machine ceiling, nobody else says its row:
+                    // whoever asks about its 202 would read `pending` for hours.
+                    port.waiting_taken(&scope.session_key, &own.id, &row);
+                    Waiting { row: Some(row), ..own }
+                }
                 None => {
                     let key = scope.idempotency_key.clone().filter(|k| !k.is_empty()).unwrap_or_else(|| format!("row-{row}"));
                     let text_of_lead = text.clone();
