@@ -71,6 +71,8 @@ for (const [width, height] of WINDOWS) for (const colorScheme of ["dark", "light
       const panel = page.getByTestId("chat-work-row").filter({ visible: true });
       const field = page.getByTestId("composer-card").filter({ visible: true });
       const list = page.getByTestId("chat-message-list").filter({ visible: true });
+      // A notice of the system («no server yet») shortens the pane while it stands: measured without.
+      await expect(page.getByTestId("system-notice").filter({ visible: true })).toHaveCount(0, { timeout: 20_000 });
       const foot = list.getByTestId("message-meta-row").last();
       const restingField = (await field.boundingBox())!;
       const restingText = (await last.boundingBox())!;
@@ -151,8 +153,10 @@ for (const [width, height] of WINDOWS) for (const colorScheme of ["dark", "light
       await expect(panel).toContainText("Aspetta la tua risposta", { timeout: 15_000 });
       await expect(panel.getByTestId("turn-timer")).toHaveCount(0);
       await oneState("a question");
-      turn = null;
       send({ type: "stream:end" });
+      // The server's list still names the turn that just ended: the line does not go back to it.
+      await expect(panel).toContainText("Aspetta 2 agenti", { timeout: 3_000 });
+      turn = null;
 
       // A file, until an hour.
       live.rows = [];

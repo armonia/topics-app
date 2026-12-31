@@ -6,7 +6,7 @@
  * quieter, is who works beside it, and is there only when somebody does. Nothing
  * in the transcript says it again.
  */
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Archive, Bot, ChevronDown, ChevronUp, Clock, FileDiff, Globe, PanelRight, Play, Server, Target, type LucideIcon } from 'lucide-react';
 import type { CloseState, CloseWait } from '../../../../shared/close-state';
 import { useLocale, useT } from '../../hooks/useT';
@@ -158,6 +158,15 @@ function useRowRise(shape: string) {
   return place;
 }
 
+/** A turn the server has open and this window does not show. One that ended here is over: the server's list, read a moment earlier, still names it. */
+function useServerTurn(topicId: string, here: boolean): boolean {
+  const listed = useTopicLoading(topicId);
+  const [seen, setSeen] = useState({ here, ended: false });
+  const ended = listed && !here && (seen.here || seen.ended);
+  if (seen.here !== here || seen.ended !== ended) setSeen({ here, ended });
+  return listed && !here && !ended;
+}
+
 export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage, counts, hasContent, noticeSeat = false, inFlow = false, open, mode, onToggle, onAnswer, onResume }: {
   topicId: string; sessionKey: string; provider?: string | null;
   /** The running turn; null with none open. */
@@ -169,7 +178,7 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
   const locale = useLocale();
   const state = useCloseState(topicId);
   // A turn another window started has no row here yet: it is still a turn.
-  const elsewhere = useTopicLoading(topicId) && !turn;
+  const elsewhere = useServerTurn(topicId, !!turn);
   const running = !!turn || elsewhere;
   // The banner's reading speaks for its kinds: the same wait is not told again by the background list.
   const others = counts.waits.filter((w) => !counts.own.some((o) => o.kind === w.kind));
