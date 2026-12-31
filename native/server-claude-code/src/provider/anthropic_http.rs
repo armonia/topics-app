@@ -1,6 +1,7 @@
 //! The transport of [`AnthropicHttp`] over `reqwest`. It only moves bytes; the
 //! retries, the errors and the event stream are read by `claude_api`.
 
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use crate::api::Task;
@@ -11,7 +12,16 @@ pub struct ReqwestHttp(Option<reqwest::Client>);
 
 impl ReqwestHttp {
     pub fn new() -> Self {
-        Self(reqwest::Client::builder().build().map_err(|e| eprintln!("[claude] no HTTP client: {e}")).ok())
+        Self::from_builder(crate::outbound_client::client_builder())
+    }
+
+    /// The same transport with the name `host` resolved to `addrs`, in this order.
+    pub fn resolving(host: &str, addrs: &[SocketAddr]) -> Self {
+        Self::from_builder(crate::outbound_client::client_builder().no_proxy().resolve_to_addrs(host, addrs))
+    }
+
+    fn from_builder(builder: reqwest::ClientBuilder) -> Self {
+        Self(builder.build().map_err(|e| eprintln!("[claude] no HTTP client: {e}")).ok())
     }
 }
 

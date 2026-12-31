@@ -92,7 +92,7 @@ pub struct HttpTransport {
 
 impl HttpTransport {
     pub fn new() -> Result<Self, TransportError> {
-        let client = reqwest::Client::builder()
+        let client = crate::outbound_client::client_builder()
             .redirect(reqwest::redirect::Policy::limited(20))
             // Bun's `fetch` gives up on a connection silent for six minutes (measured, 1.4.2).
             .read_timeout(Duration::from_secs(360))

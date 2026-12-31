@@ -3,6 +3,8 @@
 //!
 //! Nothing here runs until whoever owns the server calls it.
 
+#[path = "../../turn-host/src/outbound_client.rs"]
+mod outbound_client;
 pub mod api;
 pub mod ports;
 
