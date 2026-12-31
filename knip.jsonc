@@ -451,6 +451,7 @@
         "server/**/*.fixture.ts",
         "scripts/**/*.fixture.ts",
         "server/**/*.test.ts",
+        "runtime/**/*.test.ts",
         "shared/**/*.test.ts", // girati da `test:unit`, non importati da nessuno
         "relay/*.test.ts",     // idem, via `./relay` in `test:unit`
         "cli/**/*.test.ts",    // idem, via `./cli` in `test:unit`
