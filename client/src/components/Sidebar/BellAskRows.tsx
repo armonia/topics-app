@@ -4,7 +4,7 @@
  * «Answer» opens its choices under it: five rows on top stay five rows.
  */
 import { useState } from 'react';
-import { Archive, Check, CreditCard, ExternalLink, Eye, Megaphone, MessageCircle, MessageCircleQuestion, Scale, ShieldAlert, User, type LucideIcon } from 'lucide-react';
+import { Archive, Check, CreditCard, ExternalLink, Eye, Megaphone, MessageCircle, Scale, ShieldAlert, User, type LucideIcon } from 'lucide-react';
 import '../../lib/i18n-bell-words';
 import { isAgentWorking } from '../../../../shared/board-base';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -21,12 +21,13 @@ import { useProjectFamilyLabel } from '../../lib/boardProjectsStore';
 import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
 import { openChatSubject } from '../../lib/openSubject';
 import { openTaskInApp } from '../../lib/openTaskLink';
-import { WARNING_TEXT } from '../../lib/popoverStyles';
-import { STATUS_CHIP } from '../../lib/statusVisual';
+import { FACT_SIGNALS } from '../../lib/rowState';
 import { useSharedNow } from '../../state/useSharedNow';
 import { PicturesButton } from '../Chat/AskImages';
 import { OpenQuestionAnswer } from '../Chat/OpenQuestionAnswer';
 import { OpenButton, RowShell, useBellButton } from './BellRows';
+
+const ASKS = FACT_SIGNALS['needs-you'];
 
 type Entry<S extends BellEntry['source']> = Extract<BellEntry, { source: S }>;
 
@@ -52,7 +53,7 @@ function useWhereClass(): string {
 function ClassChip({ askClass }: { askClass?: string | null }) {
   const tr = useT();
   if (!askClass || !(askClass in CLASS_ICON)) return null;
-  return <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 ${STATUS_CHIP.wait}`} data-testid="bell-reason">{tr(`bell.class.${askClass}`)}</span>;
+  return <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 ${ASKS.chip}`} data-testid="bell-reason">{tr(`bell.class.${askClass}`)}</span>;
 }
 
 /** A card that waits for the person: its question over its name, or its name over the approval it waits for. */
@@ -84,7 +85,7 @@ export function CardRow({ entry, first, onNavigate }: { entry: Entry<'card'>; fi
     <RowShell
       attrs={{ 'data-testid': 'bell-row', 'data-source': 'card', 'data-ask-class': c.humanAskClass ?? undefined }}
       icon={CLASS_ICON[c.humanAskClass ?? ''] ?? Scale}
-      tint={WARNING_TEXT}
+      tint={ASKS.ink}
       first={first}
       wrap
       title={title}
@@ -121,8 +122,8 @@ export function QuestionRow({ entry, first, onNavigate }: { entry: Entry<'open-q
   return (
     <RowShell
       attrs={{ 'data-testid': 'bell-row', 'data-source': 'open-question', 'data-open-question': question.id }}
-      icon={CLASS_ICON[question.class ?? ''] ?? MessageCircleQuestion}
-      tint={WARNING_TEXT}
+      icon={CLASS_ICON[question.class ?? ''] ?? ASKS.going!}
+      tint={ASKS.ink}
       first={first}
       wrap
       title={title}

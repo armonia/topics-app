@@ -7,7 +7,6 @@ import { useEffect, type ReactNode } from 'react';
 import { Activity, Clock, Square, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { aboveChatRow } from '../../lib/selectionStyles';
-import { STATUS_INK } from '../../lib/statusVisual';
 import { WORK_PANEL_WIDTH, type WorkLayout } from '../../lib/chatWorkLayout';
 import type { ChatWait } from '../../state/chatWaits';
 import { useSharedNow } from '../../state/useSharedNow';
@@ -30,7 +29,7 @@ export function WaitRows({ waits, silentMs, onStop }: { waits: readonly ChatWait
     <section data-testid="chat-work-waits">
       <h3 className="flex items-center gap-1.5 px-2.5 pb-1 text-mini text-app-text-secondary">
         <Clock size={12} aria-hidden="true" />{tr('chat.work.background')} <span className="text-app-text">{rows.length}</span>
-        {silentMs > 0 && <span data-testid="chat-work-stale" className={`ml-auto tabular-nums ${STATUS_INK.wait}`}>{tr('chat.background.stale', { t: formatElapsedCompact(silentMs) })}</span>}
+        {silentMs > 0 && <span data-testid="chat-work-stale" className="ml-auto tabular-nums text-app-text-secondary">{tr('chat.background.stale', { t: formatElapsedCompact(silentMs) })}</span>}
         {onStop && <Button variant="ghost" size="compact" icon={Square} testId="chat-work-stop" title={tr('chat.send.stopBackground')} onClick={onStop} className={`${silentMs > 0 ? '' : 'ml-auto'} ${TOUCH}`}>{tr('chat.work.stopAll')}</Button>}
       </h3>
       {rows.map((w) => (

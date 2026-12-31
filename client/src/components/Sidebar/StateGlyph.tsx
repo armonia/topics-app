@@ -1,8 +1,7 @@
-import { Bell, TriangleAlert } from 'lucide-react';
-import type { RowState } from '../../lib/rowState';
+import { FACT_SIGNALS, fillsRow, signOf, type RowState } from '../../lib/rowState';
 
-/** What a coloured row is, in the arrow's column where no arrow stands: a shape beside the hue. Its words are the sign's (`StateSign`). */
-export function StateGlyph({ state }: { state: RowState }) {
-  if (state === 'needs-you') return <Bell size={13} aria-hidden="true" />;
-  return state === 'error' ? <TriangleAlert size={13} aria-hidden="true" /> : null;
+/** The sign of a row's state at its head (`FACT_SIGNALS`): a shape beside the hue. Its words are the sign's after the name (`StateSign`). */
+export function StateGlyph({ state, going }: { state: RowState; going?: boolean }) {
+  const Sign = signOf(state, going);
+  return Sign && <Sign size={13} aria-hidden="true" data-testid="row-lead-sign" data-state={state} data-going={going || undefined} className={fillsRow(state) ? undefined : FACT_SIGNALS[state].ink} />;
 }

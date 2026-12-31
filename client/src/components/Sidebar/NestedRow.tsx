@@ -12,8 +12,12 @@ import { RowTitle } from './RowEnd';
  * icon in the arrow's column, name, end. A press opens what it names; the
  * right-click and the long press offer the same, and its link.
  */
-export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openLabel, linkOf, sign, under, beside, end, ...rest }: {
+export function NestedRow({ icon: Icon, iconInk = 'text-app-text-tertiary', second, name, title = name, depth, onOpen, openLabel, linkOf, sign, under, beside, end, ...rest }: {
   icon: LucideIcon;
+  /** The icon is the sign of its state, in the ink of that. */
+  iconInk?: string;
+  /** What it waits for, under the name. */
+  second?: string;
   name: string;
   title?: string;
   depth: number;
@@ -48,9 +52,12 @@ export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openL
       // The menu is a portal: its own presses come up here too and are not the row's.
       onClick={(e) => { if (e.currentTarget.contains(e.target as Node)) onOpen(); }}
     >
-      <span className={ROW_LEAD_SLOT}><Icon size={13} aria-hidden="true" className="text-app-text-tertiary" /></span>
+      <span className={ROW_LEAD_SLOT}><Icon size={13} aria-hidden="true" className={iconInk} /></span>
       <RowButton className="relative flex h-full min-w-0 flex-1 items-center hover:bg-transparent! coarse:min-h-0!">
-        <RowTitle><span data-row-name="nested" className="truncate">{name}</span>{sign}</RowTitle>
+        <span className="row-words flex min-w-0 flex-1 flex-col justify-center text-left">
+          <RowTitle><span data-row-name="nested" className="truncate-tight">{name}</span>{sign}</RowTitle>
+          {second && <span className="truncate-tight row-second" data-testid="row-waits" title={second}>{second}</span>}
+        </span>
         {under}
       </RowButton>
       {beside}

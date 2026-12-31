@@ -114,19 +114,19 @@ const GREEN = /\b(?:emerald|green)-\d|STATUS_(?:DOT|INK|CHIP)\.ok\b|PALLINO_OK|S
 const DANGER = /STATUS_CHIP\.danger|STATUS_INK\.danger|DANGER_TEXT/;
 
 describe('statusVisual wiring', () => {
-  test('STATUS-VISUAL-01e: "awaiting you" is amber with the CircleAlert mark wherever it is drawn', () => {
+  test('STATUS-VISUAL-01e: "awaiting you" is amber with the bell of the table wherever it is drawn', () => {
     const needsInput = entry(objectOf(read('Board/constants.ts'), 'DISPATCH_CHIP'), /\bneeds_input:\s*/);
-    expect(needsInput).toContain('STATUS_CHIP.wait');
-    expect(needsInput).toContain('Icon: STATUS_ICON.wait');
+    expect(needsInput).toContain("FACT_SIGNALS['needs-you'].chip");
+    expect(needsInput).toContain("Icon: FACT_SIGNALS['needs-you'].sign");
     expect(needsInput).not.toMatch(ROSE);
 
-    for (const [file, anchor] of [
-      ['Board/Card.tsx', "tr('board.card.awaitingYou')"],
-      ['LoadScreen/ScreenSession.tsx', "tr('board.card.awaitingYou')"],
+    for (const [file, chip, sign] of [
+      ['Board/Card.tsx', "FACT_SIGNALS['needs-you'].chip", '<Stopped'],
+      ['LoadScreen/ScreenSession.tsx', 'STATUS_CHIP.wait', '<STATUS_ICON.wait'],
     ] as const) {
-      const el = elementAround(read(file), anchor);
-      expect(el, file).toContain('STATUS_CHIP.wait');
-      expect(el, file).toContain('<STATUS_ICON.wait');
+      const el = elementAround(read(file), "tr('board.card.awaitingYou')");
+      expect(el, file).toContain(chip);
+      expect(el, file).toContain(sign);
       expect(el, file).not.toMatch(ROSE);
     }
 
@@ -137,10 +137,10 @@ describe('statusVisual wiring', () => {
     expect(lit).toContain('variant="needsYou"');
 
     const sections = objectOf(read('Sidebar/TopicTree.tsx'), 'STATE_SECTIONS');
-    expect(sections).toMatch(/key: 'needs-you', icon: STATUS_ICON\.wait\b/);
+    expect(sections).toMatch(/key: 'needs-you', icon: signOf\('needs-you'\)/);
 
     const mobile = elementAround(read('Sidebar/MobileChromeBar.tsx'), 'testId="mobile-chrome-waiting"');
-    expect(mobile).toContain('<STATUS_ICON.wait');
+    expect(mobile).toContain('<ASKS.sign');
   });
 
   test('STATUS-VISUAL-01f: "working" is the sky of in_progress, never the green of done', () => {

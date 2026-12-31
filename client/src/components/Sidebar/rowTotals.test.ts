@@ -30,6 +30,7 @@ const blog = row('project:blog', 'project', { children: [row('post', 'chat')] })
 const cards: Record<string, BoardTask[]> = { mother: [card('a', 'shop'), card('b', 'elsewhere', 'review')], grandchild: [card('c', 'shop')], post: [card('d', 'blog')] };
 const pages: Record<string, { contextId: string }[]> = { child: [{ contextId: 'p1' }, { contextId: 'p2' }], post: [{ contextId: 'p2' }] };
 const facts = {
+  isWaiting: (item: SidebarItem) => item.id === 'still',
   isWorking: (item: SidebarItem) => ['mother', 'grandchild', 'post', 'project:shop'].includes(item.id),
   wantsOf: () => null,
   unlistedUnder: () => undefined,
@@ -40,15 +41,15 @@ const said = (items: SidebarItem[]) => { const t = rowTotals(items, facts); retu
 
 describe('the totals of a parent', () => {
   test('a project counts every level under it, and a page is a page', () => {
-    expect(said(shop.children!)).toEqual({ working: 2, wanting: [], agents: 3, cards: ['a', 'b', 'c'], pages: 3 });
+    expect(said(shop.children!)).toEqual({ working: 2, waiting: 0, wanting: [], agents: 3, cards: ['a', 'b', 'c'], pages: 3 });
   });
 
   test('a chat counts itself and what is nested under it', () => {
-    expect(said([mother])).toEqual({ working: 2, wanting: [], agents: 3, cards: ['a', 'b', 'c'], pages: 2 });
+    expect(said([mother])).toEqual({ working: 2, waiting: 0, wanting: [], agents: 3, cards: ['a', 'b', 'c'], pages: 2 });
   });
 
   test('a folder counts its projects, each thing once', () => {
-    expect(said([shop, blog, shop, grandchild])).toEqual({ working: 3, wanting: [], agents: 3, cards: ['a', 'b', 'c', 'd'], pages: 3 });
+    expect(said([shop, blog, shop, grandchild])).toEqual({ working: 3, waiting: 0, wanting: [], agents: 3, cards: ['a', 'b', 'c', 'd'], pages: 3 });
   });
 
   test('a card already counted by its board is not counted again', () => {
@@ -123,7 +124,7 @@ function column(open: { mergedSite: boolean }) {
   const parentOf = (path: string) => (open.mergedSite && path === SITE ? SHOP : undefined);
   const rows = open.mergedSite ? foldMergedProjects(built, new Map([[projectIdForPath(SITE), projectIdForPath(SHOP)]])) : built;
   const unlisted = unlistedAsking(rows, questions, climbFrom(topics, parentOf, () => undefined), (id) => id);
-  const real: RowFacts = { isWorking: () => false, wantsOf: (i) => wantsOf(i, attention, questions), unlistedUnder: (id) => unlisted.get(id), cardsOf: () => undefined, pagesOf: () => undefined };
+  const real: RowFacts = { isWorking: () => false, isWaiting: () => false, wantsOf: (i) => wantsOf(i, attention, questions), unlistedUnder: (id) => unlisted.get(id), cardsOf: () => undefined, pagesOf: () => undefined };
   return { rows, wanting: (items: readonly SidebarItem[]) => rowTotals(items, real).wanting, unlisted, real };
 }
 
@@ -162,7 +163,7 @@ describe('how many rows have something for the person', () => {
       topics: { read: { ...topics.read!, muted: true } }, workspaceProjects: [SHOP], terminalSessions: [], browserContexts: [], showArchived: false, attention,
       openPanels: [`project:${encodeURIComponent(SHOP)}`], projectOpenPanes: panes(SHOP, ['read']), channels: new Map([[SHOP, [channel('news', 3), channel('caught-up', 0)]]]),
     });
-    const facts: RowFacts = { isWorking: () => false, wantsOf: (i) => wantsOf(i, attention, new Map()), unlistedUnder: () => undefined, cardsOf: () => undefined, pagesOf: () => undefined };
+    const facts: RowFacts = { isWorking: () => false, isWaiting: () => false, wantsOf: (i) => wantsOf(i, attention, new Map()), unlistedUnder: () => undefined, cardsOf: () => undefined, pagesOf: () => undefined };
     expect(rowTotals(rows, facts).wanting.map((r) => `${r.id} ${r.wants}`).sort()).toEqual(['channel:news unread', 'read unread']);
   });
 
@@ -174,7 +175,7 @@ describe('how many rows have something for the person', () => {
       // Down with news in it too: one row, one thing.
       channels: new Map([[SHOP, [channel('mute', 0, true), channel('mute-with-news', 2, true), channel('fine', 0, false)]]]),
     });
-    const facts: RowFacts = { isWorking: () => false, wantsOf: (i) => wantsOf(i, attention, new Map()), unlistedUnder: () => undefined, cardsOf: () => undefined, pagesOf: () => undefined };
+    const facts: RowFacts = { isWorking: () => false, isWaiting: () => false, wantsOf: (i) => wantsOf(i, attention, new Map()), unlistedUnder: () => undefined, cardsOf: () => undefined, pagesOf: () => undefined };
     const of = (items: readonly SidebarItem[]) => rowTotals(items, facts).wanting;
     const shopRows = of(rows.filter((r) => r.id === `project:${SHOP}`));
     expect(shopRows.map((r) => `${r.id} ${r.wants}`).sort()).toEqual(['channel:mute failed', 'channel:mute-with-news failed', 'read unread']);
@@ -187,7 +188,7 @@ describe('how many rows have something for the person', () => {
 
   test('its colour is the most urgent one, and its words say what it is made of', () => {
     const of = (...wants: ('stopped' | 'asks' | 'failed' | 'unread')[]) => wants.map((w, i) => ({ id: `${i}`, name: `row ${i}`, wants: w }));
-    expect([of('unread', 'stopped', 'failed'), of('asks', 'failed'), of('asks', 'unread'), of('unread'), of()].map(wantingState)).toEqual(['needs-you', 'error', 'needs-you', 'unread', 'still']);
+    expect([of('unread', 'stopped', 'failed'), of('asks', 'failed'), of('asks', 'unread'), of('unread'), of()].map(wantingState)).toEqual(['needs-you', 'needs-you', 'needs-you', 'unread', 'still']);
     const tr = (key: string, vars?: Record<string, string | number>) => (vars ? `${key}=${vars.n}` : key);
     expect(wantingWords(tr, of('stopped', 'asks', 'unread', 'unread', 'failed'))).toBe(
       'rowState.inside.ask.many=2, rowState.inside.unread.many=2, rowState.inside.failed.one: row 0 · row 1 · row 2 · row 3 · attention.project.more=1');

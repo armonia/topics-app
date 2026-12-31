@@ -12,7 +12,7 @@ UNA LINEA SOLA A DESTRA. Le pillole e gli orari SHALL finire sulla stessa vertic
 con pillole finisce con l'ultima, una senza finisce col suo orario, e le due cose NON SHALL stare insieme. Fa eccezione,
 col dito, la sola riga davanti, che tiene il suo cerchio in fondo.
 
-DUE RIGHE DI TESTO SHALL averle solo chi chiede, chi ha una novità, chi è in errore e chi Topics tiene fermo: tutte le
+DUE RIGHE DI TESTO SHALL averle solo chi chiede, chi ha una novità, chi è in errore, chi aspetta (LAYOUT-50) e chi Topics tiene fermo: tutte le
 altre SHALL stare su una, e che un lavoro è in corso lo dicono i puntini e la linea del tempo sul bordo basso, che non è
 una riga di testo e non cambia l'altezza (KANBAN-WORK-METER-02). L'ALTEZZA SHALL essere una sola per
 ogni riga (cartella, progetto, chat, terminale, pagina), con una riga di testo o con due: 32 px col mouse e 40 col dito.
@@ -23,8 +23,8 @@ LA RIGA SI COLORA PER INTERO: ambra «ha bisogno di te», blu «da leggere», ro
 sul colore SHALL avere un contrasto di almeno 4,5:1, a riposo e sotto il puntatore, nei due temi. La riga davanti SHALL
 tenere il suo colore e avere un bordo dell'inchiostro della riga; il fuoco da tastiera SHALL essere un secondo bordo,
 fuori. Un progetto chiuso SHALL avere il colore dello stato più urgente di ciò che nasconde; aperto SHALL restare grigio
-e portare quel colore nel solo numero. Una tessera fissata SHALL usare gli stessi colori e lo stesso numero. Dove la colonna della freccia
-è vuota, chi chiede SHALL avere la campanella e chi è in errore il triangolo: la forma accanto al colore.
+e portare quel colore nel solo numero. Una tessera fissata SHALL usare gli stessi colori e lo stesso numero. Il segno di ogni
+stato, e dove sta, lo dice LAYOUT-50.
 
 I conti di una riga (domande, server accesi, agenti fuori da Topics, sotto-agenti, pagine, card) SHALL stare
 ognuno nella sua pillola con l'icona, tutte alte uguali, sempre in quest'ordine: le card in fondo, prima di loro le

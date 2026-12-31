@@ -49,7 +49,7 @@ import { WantedLine } from './RowSecondLine';
 import { useChatCounts } from './useChatCounts';
 import { numberBeyondQuestions } from './rowNumbers';
 import { QuestionPlacesContext, boxOf, climbFrom, folderOf, placeQuestions, rowOf, sectionKeyOf, spaceKey, tileOf, useQuestionsHere, type ColumnRow, type ColumnState, type QuestionPlaces } from './questionPlaces';
-import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { useQuestionsByChat } from '../../state/chatQuestions';
 import { TopicCardRows } from './TopicCardsNest';
 import { TopicPageRows } from './TopicPagesNest';
 import { useTopicPages } from '../../state/topicBrowserPages';
@@ -61,7 +61,7 @@ import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
 import { attentionFillFor, useBrowserLoading, useSessionActivity, useSessionLastActivity } from '@/state/signals';
 import { useTerminalLoaderState } from '@/state/agentActionHooks';
-import { fillsRow, wantsPerson, mostUrgent, rowState, type RowState } from '@/lib/rowState';
+import { fillsRow, wantsPerson, mostUrgent, rowState, signOf, type RowState } from '@/lib/rowState';
 import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows, useLitAttentionRows, useTerminalAttention } from '@/state/attention';
 import { isAccordionOpen, readOpenedAccordions, summarizeSubagents, toggledAccordions, writeOpenedAccordions } from '@/lib/subagentAccordion';
 import { useChildren } from '@/state/childWork';
@@ -151,7 +151,7 @@ import { FoldArrow } from '../../ui/primitives/FoldArrow';
  * Le etichette dicono CHI deve muoversi, non il nome tecnico della fase.
  */
 const STATE_SECTIONS: readonly { key: SidebarStateBucket; icon: LucideIcon; labelKey: string }[] = [
-  { key: 'needs-you', icon: STATUS_ICON.wait, labelKey: 'sidebar.state.needsYou' },
+  { key: 'needs-you', icon: signOf('needs-you')!, labelKey: 'sidebar.state.needsYou' },
   { key: 'finished', icon: STATUS_ICON.ok, labelKey: 'sidebar.state.finished' },
   { key: 'working', icon: STATUS_ICON.working, labelKey: 'sidebar.state.working' },
   { key: 'rest', icon: MoreHorizontal, labelKey: 'sidebar.state.rest' },
@@ -1630,7 +1630,7 @@ export function TopicTree({
     const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
     // The project itself, not its children: a chat that asks with no row is said here.
     const totals = totalsOf([item]);
-    const signals = { projectPath: pp, folded: !isExpanded, tier: projTier, here: questionPlaces.get(item.id) ?? NOBODY, wanting: totals.wanting };
+    const signals = { projectPath: pp, folded: !isExpanded, tier: projTier, here: questionPlaces.get(item.id) ?? NOBODY, wanting: totals.wanting, waits: totals.waiting };
     // The project's own board, as a chip on the name's line, open or folded:
     // only when the board holds open cards for it (a project with no tasks shows none).
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
@@ -2061,7 +2061,7 @@ export function TopicTree({
           data-testid="unpin-preview"
           data-vanish="true"
           className="mx-1.5 mb-1 px-2.5 rounded-lg pointer-events-none flex items-center gap-1.5 text-mini font-medium
-                     bg-amber-500/12 text-amber-700 dark:text-amber-300 ring-1 ring-inset ring-amber-500/30"
+                     bg-app-inset text-app-text-secondary ring-1 ring-inset ring-app-border"
           style={{ height: ROW_PX }}
         >
           <PinOff size={12} className="flex-shrink-0 opacity-80" />
@@ -2838,11 +2838,11 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
   const here = useQuestionsHere(`terminal:${s.id}`);
   const loaderState = useTerminalLoaderState(s.id);
   const state = mostUrgent([
-    rowState({ tier: attention.lit ? attention.tier as AttentionTier : null, working: loaderState !== null, asks: here.length > 0, news: notificationCount }),
+    rowState({ tier: attention.lit ? attention.tier as AttentionTier : null, working: loaderState !== null && loaderState !== 'pending', waiting: loaderState === 'pending', asks: here.length > 0, news: notificationCount }),
     subagents?.needsYou && !subagents.open ? 'needs-you' : 'still',
   ]);
   const activity = useSessionActivity(s.id);
-  const counts = useChatCounts({ here, state: insideState === 'needs-you' ? insideState : state, subagents, onAsk: openChatWithQuestions });
+  const counts = useChatCounts({ subagents });
   const wants = wantsPerson(state);
   /** Something is written under the name. */
   const second = fillsRow(state);

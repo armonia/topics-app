@@ -13,6 +13,9 @@ import { RowButton } from '../../ui/primitives/Button';
 import { TimeLeft, WorkMeter } from '../Board/WorkMeter';
 import { loaderActivityForAction } from '../Layout/loaderState';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import { FACT_SIGNALS } from '../../lib/rowState';
+
+const ASKS = { ...FACT_SIGNALS['needs-you'], sign: FACT_SIGNALS['needs-you'].sign! };
 
 export const LIVE_ROW = 'flex min-w-0 flex-1 items-center gap-1.5 px-2.5 py-1 text-left text-mini hover:bg-app-hover transition-colors';
 /** A row's name in the strip on the phone: two lines and all the width the row has. */
@@ -70,7 +73,7 @@ export function SubAgentRow({ row, stacked = false, phone = false, paired = fals
         {glyph === 'working'
           ? <SparkLoader size={12} activity={loaderActivityForAction(chatAction ?? terminalAction) ?? 'think'} className="flex-shrink-0" />
           : glyph === 'waiting'
-            ? <STATUS_ICON.wait size={11} aria-hidden="true" className={`${STATUS_INK.wait} flex-shrink-0`} />
+            ? <ASKS.sign size={11} aria-hidden="true" className={`${ASKS.ink} flex-shrink-0`} />
             // Not the amber «your turn» mark: nobody has to act, its own work will wake it.
             : glyph === 'pending'
               ? <SparkLoader size={12} state="pending" className="flex-shrink-0" />

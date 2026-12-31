@@ -36,7 +36,7 @@ import { DEFAULT_SPACE_ID } from '../../state/pane/types';
 import { isLiveSpaceId } from '../../state/pane/reducers/spaces';
 import { focusSpaceWindow, popOutSpace, closeSpaceWindow } from '../../lib/popOutSpace';
 import { DND_TYPES } from '../../lib/dndTypes';
-import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
+import { FACT_SIGNALS, signOf } from '../../lib/rowState';
 import { ROW_GAP, ROW_CHEVRON_SLOT, ROW_ONE, ROW_PX, TAB_LABEL_TYPE, TIER_DONE_BG, TIER_ERROR_BG } from '../../lib/selectionStyles';
 import { useMobile } from '../../hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
@@ -51,6 +51,8 @@ import { spaceKey, useQuestionsHere } from './questionPlaces';
 import { openChatWithQuestions } from '../../state/chatQuestions';
 import { QuestionsChip } from './QuestionsChip';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+
+const Stopped = signOf('needs-you')!;
 
 interface CardMenuState {
   x: number;
@@ -270,7 +272,7 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
         <QuestionsChip topicIds={useQuestionsHere(spaceKey(card.id))} onOpen={openChatWithQuestions} />
         {card.tier === 'needs-you' && (
           <span role="img" aria-label={tr('space.tier.input')} className="inline-flex flex-shrink-0">
-            <STATUS_ICON.wait size={11} aria-hidden="true" className={STATUS_INK.wait} />
+            <Stopped size={11} aria-hidden="true" className={FACT_SIGNALS['needs-you'].ink} />
           </span>
         )}
         {card.tier && card.tier !== 'needs-you' && (

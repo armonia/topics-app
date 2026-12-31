@@ -34,7 +34,7 @@ import { FolderRowShell, NestedFolderShell, ProjectShell } from './ProjectShell'
 import { RowCounts, type RowSegment } from './RowCounts';
 import { RowEnd, RowSign } from './RowEnd';
 import { totalSegments } from './useRowTotals';
-import { tierWith, wantingState, wantingWords, type RowTotals } from './rowTotals';
+import { allGoing, tierWith, wantingState, wantingWords, type RowTotals } from './rowTotals';
 import { useAsked } from './useChatCounts';
 
 export interface FolderCounts {
@@ -89,7 +89,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
   const { working: atWork, wanting } = counts.totals;
   const most = wantingState(wanting);
   const words = wantingWords(tr, wanting);
-  const state = rowState({ tier: tierWith(counts.tier, wanting), working: !open && (atWork > 0 || counts.working > 0), asks: wanting.some((r) => r.wants === 'asks'), news: wanting.length });
+  const state = rowState({ tier: tierWith(counts.tier, wanting), working: !open && (atWork > 0 || counts.working > 0), waiting: !open && counts.totals.waiting > 0, asks: wanting.some((r) => r.wants === 'asks'), news: wanting.length });
   const lit = state === 'needs-you' || state === 'unread';
   const toggle = () => { if (!press.consumeClick()) setOpen(folder.id, !folder.open); };
   const all = counts.cards === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: counts.cards });
@@ -144,6 +144,7 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
             state={state}
             // Its rows with something for the person, as its projects count them (LAYOUT-47).
             count={wanting.length}
+            going={counts.tier !== 'needs-you' && allGoing(wanting)}
             inside={{ n: wanting.length, state: most, words }}
             label={state === 'working' ? tr('folders.working', { n: Math.max(1, atWork) }) : words || undefined}
             onPress={most === 'needs-you' && first ? () => openChatWithQuestions(first) : undefined}

@@ -18,6 +18,7 @@ import { tierWith, wantingWords } from './rowTotals';
 import { StateSign } from '../Shared/StateSign';
 import { useAsked } from './useChatCounts';
 import { fillsRow, rowState } from '../../lib/rowState';
+import { useStandsWaiting } from '../../state/chatStandsWaiting';
 import { useProjectLoaderState, useTopicLoaderState } from '../../state/agentActionHooks';
 import { getPaneConfig, getTerminalSessionFromPaneId } from '../../state/pane/adapters/paneConfig';
 import { useTerminalAttentionFill, useTopicAttentionFill } from '../../state/signals';
@@ -284,7 +285,10 @@ export function PinnedTile({
   const projectLoader = useProjectLoaderState(item.type === 'project' ? item.projectPath ?? undefined : undefined);
   const loader = chatLoader ?? projectLoader;
   const asked = useAsked(askingChats);
-  const state = rowState({ tier: tierWith(tier, wanting ?? []), working: loader !== null && loader !== 'waiting', asks: askingChats.length > 0 || !!wanting?.some((r) => r.wants === 'asks'), news: focused ? 0 : wanting?.length ?? shownCount });
+  const chatWaits = useStandsWaiting(item.type === 'chat' ? item.id : undefined);
+  const waitsOn = chatWaits || (item.type === 'project' && loader === 'pending');
+  const going = tier !== 'needs-you' && !asked.stopped && !wanting?.some((r) => r.wants === 'stopped');
+  const state = rowState({ tier: tierWith(tier, wanting ?? []), working: loader === 'working' || (loader === 'pending' && !waitsOn), waiting: waitsOn, asks: askingChats.length > 0 || !!wanting?.some((r) => r.wants === 'asks'), news: focused ? 0 : wanting?.length ?? shownCount });
 
   const folderId = folderIdOfPin(item.id);
   const Glyph = (item.type === 'utility' ? UTILITY_ICONS[item.icon] : undefined) ?? TYPE_ICONS[item.type];
@@ -721,7 +725,7 @@ export function PinnedTile({
           icon. It goes under the pointer, where the «+» lands. */}
       {state !== 'still' && (
         <span className={`flex flex-shrink-0 items-center group-hover/cell:invisible ${isRow ? 'relative' : 'pinned-tile-count'}`}>
-          <StateSign state={state} count={wanting?.length || (state === 'needs-you' ? asked.n : 1)} label={wanting?.length && state !== 'working' ? wantingWords(tr, wanting) : undefined} />
+          <StateSign state={state} sign shape={state === 'waiting'} going={going} count={wanting?.length || (state === 'needs-you' ? asked.n : 1)} label={wanting?.length && state !== 'working' ? wantingWords(tr, wanting) : undefined} />
         </span>
       )}
 

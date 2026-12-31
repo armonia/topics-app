@@ -15,7 +15,8 @@ import { DND_TYPES } from '@/lib/dndTypes';
 import { useSessionActivity, useTopicLoading } from '@/state/signals';
 import { useTopicLoaderState } from '@/state/agentActionHooks';
 import { useTopicAttention } from '@/state/attention';
-import { fillsRow, mostUrgent, rowState, type RowState } from '@/lib/rowState';
+import { fillsRow, mostUrgent, rowState, saysMore, signOf, type RowState } from '@/lib/rowState';
+import { useStandsWaiting } from '@/state/chatStandsWaiting';
 import { useTopicRunningServices } from '@/state/runningServices';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
 import { useChildRow } from '@/state/childWork';
@@ -221,11 +222,14 @@ export const TopicItem = memo(function TopicItem({
   /** The number of news beside them; none on the chat in front. */
   const shownCount = isFocused ? 0 : beyondQuestions(notificationCount, questions);
   const channelMark = CHANNEL_MARKS[topic.icon];
+  const waitsOn = useStandsWaiting(topic.id);
+  // A command Topics holds stopped is not working: the second line says what it waits for.
+  const working = (loaderState !== null && (isStreaming || !waitsOn) || childWorks) && !swapFreeze;
   const state = mostUrgent([
     rowState({
       tier: attention.lit ? attention.tier as AttentionTier : null,
-      // A command Topics holds stopped is not working: the second line says what it waits for.
-      working: (loaderState !== null || childWorks) && !swapFreeze,
+      working,
+      waiting: waitsOn,
       asks: here.length > 0,
       news: shownCount,
     }),
@@ -233,11 +237,13 @@ export const TopicItem = memo(function TopicItem({
     subagents?.needsYou && !subagents.open ? 'needs-you' : 'still',
   ]);
   /** Only a row with something to say has a second line; a command held stopped says why. */
-  const second = fillsRow(state) || !!swapFreeze;
+  const second = saysMore(state) || !!swapFreeze;
   const turnSince = useSessionActivity(topic.id)?.turnSince;
   const asked = useAsked(here);
+  /** It asks, and its agent goes on. */
+  const going = !(attention.lit && attention.tier === 'needs-you') && !asked.stopped;
   const waits = useWaitingWords(topic.id);
-  const counts = useChatCounts({ topicId: topic.id, here, state: insideState === 'needs-you' ? insideState : state, subagents, cards, pages, servers, onAsk: openChatWithQuestions });
+  const counts = useChatCounts({ topicId: topic.id, subagents, cards, pages, servers });
 
   // NO `useSortable` HERE, and its absence is the point.
   //
@@ -261,6 +267,8 @@ export const TopicItem = memo(function TopicItem({
   // `draggable` + `handleDragStart`, finger via `useLongPress`/`useTouchDrag`.
   const sortableStyle = { marginLeft };
   const saveName = useInlineRename(topic.id);
+  /** The arrow's column is free: the sign of the state stands there. */
+  const lead = !subagents && !hasChildren && !channelMark && !saveName && signOf(state, going) !== null;
 
   // Tieni premuto = tasto destro. Su touch il menu contestuale non aveva altra
   // porta, e quella che c'era — il «...» con dentro Fissa e Archivia — era un
@@ -502,9 +510,9 @@ export const TopicItem = memo(function TopicItem({
         >
           <FoldArrow open={isExpanded} />
         </button>
-      ) : depth > 0 && !channelMark ? (
+      ) : (depth > 0 || lead) && !channelMark ? (
         // Under a parent the arrow's column IS the step in: the names of a level start at one x, arrow or not.
-        <span className={ROW_LEAD_SLOT}><StateGlyph state={state} /></span>
+        <span className={ROW_LEAD_SLOT}><StateGlyph state={state} going={going} /></span>
       ) : null}
 
       {/* IL GLIFO D'ARCHIVIO IN TESTA NON C'È PIÙ, ed è la metà visibile della
@@ -574,11 +582,13 @@ export const TopicItem = memo(function TopicItem({
             <RowSign
               state={state}
               waits={waits}
+              going={going}
+              led={lead}
               // A mother counts rows, as a project does; a chat alone what it has to say.
               count={insideCount || (state === 'needs-you' ? asked.n : shownCount)}
               inside={{ n: insideCount, state: insideState, words: insideWords }}
               label={fillsRow(state) && insideCount > 0 ? insideWords : undefined}
-              atWork={atWork}
+              atWork={atWork ?? Number(working && state !== 'working')}
               open={subagents?.open}
               onPress={(state === 'needs-you' || insideState === 'needs-you') && asked.first && asked.first !== topic.id ? () => openChatWithQuestions(asked.first!) : undefined}
             />
@@ -590,7 +600,7 @@ export const TopicItem = memo(function TopicItem({
             "what is going on", and the name above keeps all its width. */}
         {swapFreeze
           ? <SwapFreezeLabel freeze={swapFreeze} variant="line" />
-          : second ? <RowSecondLine topicId={topic.id} state={state} asking={here} />
+          : second ? <RowSecondLine topicId={topic.id} sessionKey={topic.sessionKey} state={state} asking={here} />
             : state === 'working' && !saveName && <RowLine work={work} leads={Number(!!subagents || hasChildren || (depth > 0 && !channelMark)) + Number(!!channelMark)} />}
       </div>
 
@@ -619,7 +629,7 @@ export const TopicItem = memo(function TopicItem({
           </span>
         )}
       </div>
-      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} quiet={subagents?.open} yields={insideCount > 0 && !!atWork} />
+      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 || lead ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} quiet={subagents?.open} yields={insideCount > 0 && !!atWork} />
       <RowEnd
         state={state}
         since={state === 'working' ? turnSince ?? attention.since : attention.since}

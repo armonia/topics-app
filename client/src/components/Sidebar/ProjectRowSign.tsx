@@ -1,7 +1,7 @@
 import { useT } from '../../hooks/useT';
 import { openChatWithQuestions } from '../../state/chatQuestions';
 import { RowSign } from './RowEnd';
-import { wantingState, wantingWords } from './rowTotals';
+import { allGoing, wantingState, wantingWords } from './rowTotals';
 import { useAsked } from './useChatCounts';
 import { useProjectRowState, type ProjectRowSignals } from './useProjectRowState';
 
@@ -17,6 +17,7 @@ export function ProjectRowSign({ signals, atWork }: { signals: ProjectRowSignals
     <RowSign
       state={state}
       count={wanting.length}
+      going={signals.tier !== 'needs-you' && allGoing(wanting)}
       atWork={atWork}
       open={!folded}
       inside={{ n: wanting.length, state: most, words }}

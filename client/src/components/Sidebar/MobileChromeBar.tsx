@@ -5,12 +5,14 @@ import { useMobile } from '@/hooks/useMobile';
 import { useOnScreenKeyboard } from '@/lib/onScreenKeyboard';
 import { formaFila, raggioSchermo, type FormaScatola } from '@/lib/safeAreaArc';
 import { BAR_FACE_CLASS, BAR_GLYPH, BAR_LABEL_TOP, MOBILE_BAR_STEP, RAISED_CONTROL } from '@/lib/selectionStyles';
-import { STATUS_ICON } from '@/lib/statusVisual';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useInboxBadge } from './Inbox';
 import { useT } from '@/hooks/useT';
 import { iniziali, useProfileIdentity } from './useProfileIdentity';
 import { useLoadSampler } from '@/hooks/useLoadSampler';
+import { FACT_SIGNALS } from '../../lib/rowState';
+
+const ASKS = { ...FACT_SIGNALS['needs-you'], sign: FACT_SIGNALS['needs-you'].sign! };
 
 /**
  * LE CINQUE PORTE, IN FONDO ALLO SCHERMO — cerca · aggiungi · board · in attesa · profilo.
@@ -401,7 +403,7 @@ function WaitingDoor({ waitingCount, onClick, forma }: { waitingCount: number; o
       accessibleName={tr(bell ? 'inbox.button.total' : 'sidebar.waitingDoorName', { n: count })}
     >
       <span className="relative flex">
-        <STATUS_ICON.wait {...BAR_GLYPH} aria-hidden="true" />
+        <ASKS.sign {...BAR_GLYPH} aria-hidden="true" />
         <NotificationBadge count={count} variant={bell ? 'needsYou' : 'default'} className="absolute -top-1.5 left-full -ml-2" />
       </span>
     </BottoneFila>

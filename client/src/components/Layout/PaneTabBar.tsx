@@ -10,6 +10,7 @@ import { getPaneConfig, getTerminalSessionFromPaneId, pinKeyForPane, sessionKeyF
 import { isUtilityPanelId, utilityPanelName } from '../../state/pane/adapters/utilityPanelId';
 import { getProjectLabel } from '../../lib/projectLabel';
 import { getBrowserPaneUrl } from '../../state/pane/browserPaneUrl';
+import { FACT_SIGNALS, rowState } from '../../lib/rowState';
 import { attentionFillFor } from '../../state/signals';
 import { litTierOf, useAttentionRows } from '../../state/attention';
 import { describeProjectAttention, projectAttention, projectAttentionChildren, projectChatIds } from '../../state/attentionRollups';
@@ -40,7 +41,7 @@ import { useInlineRenameId } from '../../state/inlineRename';
 import { startPaneRename, tabRenameKey } from '../../lib/renamePane';
 import { SquareTabMark, TopicInitial, type SquareLoaderSource } from './SquareTabMark';
 import { useSpawnedBrowserMap } from '../../state/browserSpawner';
-import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, ROW_INSET, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_DONE_BG, TIER_ERROR_BG, TIER_INPUT_BG, attentionSurface, TAB_LABEL, TAB_LABEL_TYPE } from '../../lib/selectionStyles';
+import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, ROW_INSET, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_BG, attentionSurface, TAB_LABEL, TAB_LABEL_TYPE } from '../../lib/selectionStyles';
 import { ensurePaneUsageFresh, formatPaneUsageLine, formatProjectUsageLine, subscribePaneUsage, getPaneUsageVersion } from '@/lib/paneUsage';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import {
@@ -1324,7 +1325,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // lit children (`projectAttention`). The one in front is neutral with
         // its number, like the open project in the column: the colour is on the
         // rows under it, and the fill stays for the tabs you are not looking at.
-        const rawTier: AttentionTier | null =
+        const litTier: AttentionTier | null =
           pane.type === 'chat'
             ? (pane.topicId ? litTierOf(attention, topicSubject(pane.topicId)) : null)
             : pane.type === 'terminal'
@@ -1332,6 +1333,13 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               : pane.type === 'project'
                 ? (pane.projectPath ? projectAttention(attention, pane.projectPath, topics, terminalSessions).tier : null)
                 : null;
+        // The questions the slot draws as the chip of the rows: this chat's, or
+        // those of a project out of sight. The number beside it counts the rest.
+        const askingChats = pane.type === 'chat' && pane.topicId ? [pane.topicId]
+          : pane.type === 'project' && pane.projectPath && !isSelected ? projectChatIds(pane.projectPath, topics) : [];
+        const asks = sumQuestions(questions, askingChats);
+        // The colour is the table's (`rowState`): a question lights the tab whether its agent stopped on it or goes on.
+        const rawTier = FACT_SIGNALS[rowState({ tier: litTier, asks: asks.chats.length > 0 })].fill;
         const attentionTier = pane.type === 'project' ? (isSelected ? null : attentionFillFor(rawTier, false)) : rawTier;
         const onFill = attentionTier !== null;
         // Le utility (`__board__`, `__dashboard__`, `__cron__`) non si
@@ -1440,11 +1448,6 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // lasciato era muta.
         const suppressOnSelect = isFullyActive && pane.type !== 'project';
         const badgeCount = !suppressOnSelect && tabNotifications ? (tabNotifications.get(pane.id) || 0) : 0;
-        // The questions the slot draws as the chip of the rows: this chat's, or
-        // those of a project out of sight. The number beside it counts the rest.
-        const askingChats = pane.type === 'chat' && pane.topicId ? [pane.topicId]
-          : pane.type === 'project' && pane.projectPath && !isSelected ? projectChatIds(pane.projectPath, topics) : [];
-        const asks = sumQuestions(questions, askingChats);
         const otherChildren = pane.type === 'project' && asks.blocking > 0
           ? projectAttentionChildren(attention, pane.projectPath!, topics, terminalSessions)
             .filter((c) => beyondQuestions(c.attention.count, questions.get(c.id) ?? NO_QUESTIONS) > 0)
@@ -1848,7 +1851,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 data-testid="tab-attention-corner"
                 aria-hidden="true"
                 className={`absolute top-0.5 right-0.5 z-20 h-2 w-2 rounded-full ring-1 ring-white ${
-                  attentionTier === 'needs-you' ? TIER_INPUT_BG : attentionTier === 'error' ? TIER_ERROR_BG : TIER_DONE_BG
+                  TIER_BG[attentionTier]
                 }`}
               />
             )}

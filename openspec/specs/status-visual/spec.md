@@ -76,13 +76,11 @@ source of `chromeSignals.ts` and `popoverStyles.ts` SHALL NOT spell those pairs 
 - **WHEN** their warning and danger exports are compared with the table
 - **THEN** they are the same strings, defined by reference to `STATUS_INK`
 
-### Requirement: STATUS-VISUAL-01e — "Awaiting you" is amber with CircleAlert
+### Requirement: STATUS-VISUAL-01e — "Awaiting you" is amber with the bell
 
-`DISPATCH_CHIP.needs_input` SHALL use `STATUS_CHIP.wait` and `STATUS_ICON.wait`. The
-Board card chip and the Processes session chip with key `board.card.awaitingYou` SHALL
-use `STATUS_CHIP.wait` and draw `STATUS_ICON.wait`. The lit count of the Board row in the
-sidebar SHALL draw `STATUS_ICON.wait` in `STATUS_INK.wait`. The sidebar `needs-you`
-section and the mobile waiting door SHALL use `STATUS_ICON.wait`.
+`STATUS_ICON.wait` SHALL be the bell of the one table (LAYOUT-50). `DISPATCH_CHIP.needs_input`, the Board card chip with
+key `board.card.awaitingYou`, the lit count of the Board row, the sidebar `needs-you` section and the mobile waiting door
+SHALL take amber and sign from that table; the Processes session chip SHALL use `STATUS_CHIP.wait` and `STATUS_ICON.wait`.
 
 #### Scenario: rose comes back on needs_input
 - **GIVEN** the `needs_input` entry of `DISPATCH_CHIP`

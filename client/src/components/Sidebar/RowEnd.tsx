@@ -1,4 +1,3 @@
-import { TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ROW_TRAIL } from '../../lib/selectionStyles';
 import { fillsRow, type RowState } from '../../lib/rowState';
@@ -18,7 +17,7 @@ export function RowTitle({ children, className }: { children: ReactNode; classNa
 }
 
 /** The sign itself, alone where the name is a button of its own (a project, a folder). */
-export function RowSign({ state, count, label, waits, onPress, testId, fell, atWork = 0, open, inside }: {
+export function RowSign({ state, count, label, waits, onPress, testId, fell, atWork = 0, open, inside, going, led }: {
   state: RowState;
   /** How many rows a folded one speaks for. */
   count?: number;
@@ -35,26 +34,31 @@ export function RowSign({ state, count, label, waits, onPress, testId, fell, atW
   open?: boolean;
   /** The rows under a parent with something for the person: said by its number whatever its own state, which keeps the colour of the row. */
   inside?: { n: number; state: RowState; words: string };
+  /** It asks and goes on (`signOf`). */
+  going?: boolean;
+  /** Its sign already stands at the head of the row (`StateGlyph`): the number alone here. */
+  led?: boolean;
 }) {
   const tr = useT();
-  if (fell && state === 'error') {
-    return <span className="state-sign" role="img" aria-label={label} title={label} data-testid="row-state" data-state="error" data-shape=""><TriangleAlert size={12} aria-hidden="true" /></span>;
-  }
+  if (fell && state === 'error') return <StateSign state="error" shape label={label} />;
   if (inside && inside.n > 0 && !fillsRow(state)) {
     const busy = state === 'working' ? Math.max(1, atWork) : atWork;
     return (
       <>
-        <StateSign state={inside.state} count={inside.n} label={inside.words} onPress={onPress} testId="row-inside" />
+        <StateSign state={inside.state} count={inside.n} label={inside.words} going={going} sign onPress={onPress} testId="row-inside" />
+        {state === 'waiting' && !led && <span className="sign-after"><StateSign state="waiting" shape label={waits?.text} testId={testId} /></span>}
         {busy > 0 && <span className="sign-after"><StateSign state="working" count={busy} figure quiet label={label ?? (busy > 1 ? tr('folders.working', { n: busy }) : undefined)} waits={waits} testId={testId} /></span>}
       </>
     );
   }
   if (state === 'working') return <StateSign state={state} count={atWork} figure label={label} waits={waits} testId={testId} />;
-  const work = atWork > 0 && <StateSign state="working" count={atWork} figure quiet onFill={state !== 'still' && !open} label={tr('folders.working', { n: atWork })} testId="row-working" />;
+  const work = atWork > 0 && <StateSign state="working" count={atWork} figure quiet onFill={fillsRow(state) && !open} label={tr('folders.working', { n: atWork })} testId="row-working" />;
   if (state === 'still') return work && open !== undefined ? work : null;
+  // What it waits for is quiet: its shape alone, and who works for it beside.
+  if (state === 'waiting') return <>{!led && <StateSign state={state} shape label={waits?.text ?? label} testId={testId} />}{work && <span className={led ? 'sign-lead' : 'sign-after'}>{work}</span>}</>;
   return (
     <>
-      <StateSign state={state} count={count} label={label} onPress={onPress} testId={testId} />
+      <StateSign state={state} count={count} label={label} going={going} sign={!led} onPress={onPress} testId={testId} />
       {/* It never leaves: the pills give way to it, and only then the name. */}
       {work && <span className="sign-after">{work}</span>}
     </>

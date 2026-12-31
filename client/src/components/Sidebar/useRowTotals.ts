@@ -4,8 +4,11 @@ import { Bot, Globe } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { attentionOf, type AttentionRows } from '../../state/attention';
 import { useSignalsStore } from '../../state/signals';
+import { useBoardTasks } from '../../lib/boardTasksStore';
+import { openersOf, standsWaiting } from '../../state/chatStandsWaiting';
+import { useCloseStates } from '../../state/closeStates';
 import { terminalSubject, topicSubject } from '../../../../shared/attention';
-import type { ChildAgentRow } from '../../../../shared/live-work';
+import { agentsAtWorkUnder, type ChildAgentRow } from '../../../../shared/live-work';
 import type { useT } from '../../hooks/useT';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
 import type { QuestionsByChat } from '../../state/chatQuestions';
@@ -25,7 +28,22 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
   pages: { get: (topicId: string) => ReturnType<RowFacts['pagesOf']> };
 }): TotalsOf {
   const { live, hydrated } = useSignalsStore(useShallow((s) => ({ live: s.liveStreamTopics, hydrated: s.hydratedStreamTopics })));
-  const facts = useMemo((): RowFacts => ({
+  const verdicts = useCloseStates();
+  const board = useBoardTasks();
+  const facts = useMemo((): RowFacts => {
+    const sent = openersOf(board);
+    const agents = [...children.values()];
+    const isWaiting: RowFacts['isWaiting'] = (item) => {
+      const id = item.topic?.id ?? item.terminal?.id;
+      if (!id || item.archived) return false;
+      const own = attention.get(item.topic ? topicSubject(id) : terminalSubject(id));
+      return standsWaiting({
+        turnOpen: live.has(id) || hydrated.has(id) || children.get(id)?.state === 'working', inProgress: own?.state === 'working', tasks: own?.background ?? [],
+        agents: item.topic ? agentsAtWorkUnder(agents, id) : 0, state: item.topic && verdicts[id], sent: sent.has(id),
+      });
+    };
+    return {
+    isWaiting,
     // What the row's own sign says: a lit question or failure comes before the work (`rowState`).
     isWorking: (item) => {
       if (item.type === 'channel') return item.channel?.state === 'working' && !item.channel.down;
@@ -33,14 +51,16 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
       if (!subject) return false;
       const view = attentionOf(attention, subject);
       if (view.lit && (view.tier === 'needs-you' || view.tier === 'error')) return false;
-      if (attention.get(subject)?.state === 'working') return true;
+      // A closed turn that only waits (an agent, a card, an hour) is not work: its row says so, and so does the sum.
+      if (attention.get(subject)?.state === 'working' && !isWaiting(item)) return true;
       return !!item.topic && (live.has(item.topic.id) || hydrated.has(item.topic.id) || children.get(item.topic.id)?.state === 'working');
     },
     wantsOf: (item) => wantsOf(item, attention, questions),
     unlistedUnder: (id) => unlisted.get(id),
     cardsOf: (id) => cards.get(id),
     pagesOf: (id) => pages.get(id),
-  }), [attention, questions, unlisted, children, cards, pages, live, hydrated]);
+    };
+  }, [verdicts, board, attention, questions, unlisted, children, cards, pages, live, hydrated]);
   return useCallback((items) => rowTotals(items, facts), [facts]);
 }
 

@@ -27,8 +27,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { AgentMeter } from '../Board/WorkMeter';
 import { DoorSheetHeader } from '../Shared/DoorSheet';
 import {
-  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, CircleAlert, Ellipsis, CircleCheck, CircleX, Clock, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest,
-  MessageCircleQuestion, MessageSquare, PauseCircle, Scale, Settings, ShieldAlert, SquareCheck, Stethoscope, TerminalSquare,
+  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, CircleAlert, Ellipsis, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest,
+  MessageSquare, PauseCircle, Scale, Settings, ShieldAlert, SquareCheck, Stethoscope, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
 import type { WSMessage } from '../../types';
@@ -55,8 +55,9 @@ import { channelName } from '../../lib/channelColumn';
 import { cleanPreviewText } from '../../state/topicPreviews';
 import { openSubject } from '../../lib/openSubject';
 import { openUserMenu } from '../../lib/openUserMenu';
-import { WARNING_TEXT, DANGER_TEXT } from '../../lib/popoverStyles';
-import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
+import { DANGER_TEXT } from '../../lib/popoverStyles';
+import { STATUS_DOT } from '../../lib/statusVisual';
+import { FACT_SIGNALS, NEUTRAL_CHIP, signOf } from '../../lib/rowState';
 import { useSharedNow } from '../../state/useSharedNow';
 import { BellTime, HubRow, RowShell, useBellButton } from './BellRows';
 import { RowActions } from './BellRowActions';
@@ -70,8 +71,9 @@ import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { WithObjectMenu } from '../Shared/WithObjectMenu';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
+const ASKS = FACT_SIGNALS['needs-you'];
 const REASON_ICON: Record<string, LucideIcon> = {
-  question: MessageCircleQuestion,
+  question: ASKS.sign!,
   permission: ShieldAlert,
   plan: ClipboardCheck,
   review: GitPullRequest,
@@ -87,9 +89,9 @@ type Tab = 'now' | 'history';
 
 /** How each group is headed: its icon, its colour, its words. */
 const GROUP_HEAD: Record<BellGroupKey | 'waits', { icon: LucideIcon; label: string }> = {
-  waits: { icon: Clock, label: 'bell.group.waits' },
+  waits: { icon: signOf('waiting')!, label: 'bell.group.waits' },
   irreversible: { icon: ShieldAlert, label: 'bell.group.irreversible' },
-  chat: { icon: MessageCircleQuestion, label: 'bell.group.chat' },
+  chat: { icon: ASKS.going!, label: 'bell.group.chat' },
   visual: { icon: Eye, label: 'bell.group.visual' },
   decisions: { icon: Scale, label: 'bell.group.decisions' },
   sorted: { icon: Bot, label: 'bell.group.sorted' },
@@ -474,7 +476,7 @@ function DecideRow({ item, first, onOpen }: { item: InboxItem; first: boolean; o
     <RowShell
       attrs={{ 'data-testid': 'inbox-row', 'data-subject': item.subject, 'data-tier': item.tier }}
       icon={REASON_ICON[item.reason ?? ''] ?? KIND_ICON[item.kind]}
-      tint={WARNING_TEXT}
+      tint={ASKS.ink}
       first={first}
       onOpen={() => onOpen(item)}
       wrap
@@ -742,7 +744,7 @@ function HubDownBand() {
     try { await retryHub(); } finally { setBusy(false); }
   };
   return (
-    <div className={`flex items-center gap-2 flex-shrink-0 ${STATUS_CHIP.wait} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-down">
+    <div className={`flex items-center gap-2 flex-shrink-0 ${NEUTRAL_CHIP} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-down">
       <CloudOff size={14} className="flex-shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">{tr('bell.hubDown')}</span>
       <button type="button" tabIndex={-1} disabled={busy} onClick={() => void retry()} className={button.secondary} data-testid="bell-hub-retry">
@@ -767,7 +769,7 @@ function HubUnreadBand({ topics }: { topics: HubLiveTopic[] }) {
     try { await retryHub(); } finally { setBusy(false); }
   };
   return (
-    <div className={`flex items-center gap-2 flex-shrink-0 ${STATUS_CHIP.wait} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-unread" data-topics={topics.join(',')}>
+    <div className={`flex items-center gap-2 flex-shrink-0 ${NEUTRAL_CHIP} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-unread" data-topics={topics.join(',')}>
       <CloudOff size={14} className="flex-shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">{tr('bell.unread', { what: topics.map((t) => tr(`bell.unread.${t}`)).join(', ') })}</span>
       <button type="button" tabIndex={-1} disabled={busy} onClick={() => void retry()} className={button.secondary} data-testid="bell-unread-retry">

@@ -6,7 +6,7 @@
  */
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useEffect, useState } from 'react';
-import { CircleX, Clock3, Hand, HeartPulse, MessageCircleQuestion, Pause, Plug, Repeat, SquareKanban, TriangleAlert } from 'lucide-react';
+import { CircleX, Clock3, Hand, HeartPulse, Pause, Plug, Repeat, SquareKanban, TriangleAlert } from 'lucide-react';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { useT } from '../../hooks/useT';
 import { asksOf } from '../../lib/agentsNeed';
@@ -15,6 +15,7 @@ import { upNext, type AutomationItem } from '../../lib/automationList';
 import { silentSources } from '../../lib/automationsHead';
 import { openAgentsJobs } from '../../lib/agentsJobsLink';
 import type { JobRow } from '../../lib/agentsJobs';
+import { FACT_SIGNALS } from '../../lib/rowState';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { joinSources, type ReadSource } from '../../lib/readState';
 import { useAgentsJobsView } from '../../state/agentsJobsView';
@@ -42,6 +43,8 @@ import { openAsk } from './openAsk';
 import { useAgentsHealth } from './useAgentsHealth';
 import type { AgentsPageData } from './useAgentsPage';
 import { useAgo } from './useAgo';
+
+const Asks = FACT_SIGNALS['needs-you'].going!;
 
 const DAY = 86_400_000;
 /** What starts next: today, and at least this many when the day is almost over. */
@@ -120,19 +123,19 @@ export function NowView({ page }: { page: AgentsPageData }) {
   ];
 
   const switchOn = (item: AutomationItem, detail: string) => (
-    <Line key={item.id} icon={<Repeat size={15} className={WARNING_TEXT} />} title={item.title} detail={detail} onOpen={() => open(item)}>
+    <Line key={item.id} icon={<Repeat size={15} className={FACT_SIGNALS['needs-you'].ink} />} title={item.title} detail={detail} onOpen={() => open(item)}>
       <Button variant="ghost" size="compact" className="coarse:min-h-11" testId="now-remove" onClick={() => actions.remove(item)}>{tr('ag.takeAway')}</Button>
       <Button variant="primary" size="compact" className="coarse:min-h-11" testId="now-switch-on" onClick={actions.held(item) ? false : () => actions.enable(item, true)}>{tr('sj.switchOnShort')}</Button>
     </Line>
   );
   const dueWords = (at: number) => tr(at < midnight.getTime() ? 'ag.now.today' : 'ag.now.tomorrow', { time: clock.time(at) });
   const questions = asks.map((ask) => (
-    <Line key={ask.key} icon={<MessageCircleQuestion size={15} className={WARNING_TEXT} />} title={ask.question} detail={ask.from} onOpen={() => openAsk(ask)}>
+    <Line key={ask.key} icon={<Asks size={15} className={FACT_SIGNALS['needs-you'].ink} />} title={ask.question} detail={ask.from} onOpen={() => openAsk(ask)}>
       <Button variant="outline" size="compact" className="coarse:min-h-11" testId="now-answer" onClick={() => openAsk(ask)}>{tr('ag.now.answer')}</Button>
     </Line>
   ));
   const decide = toDecide.map((item) => (
-    <Line key={item.id} icon={<Hand size={15} className={WARNING_TEXT} />} title={item.title} detail={item.hub?.reason ?? when(item)} onOpen={() => open(item)}>{fix(item)}</Line>
+    <Line key={item.id} icon={<Hand size={15} className={FACT_SIGNALS['needs-you'].ink} />} title={item.title} detail={item.hub?.reason ?? when(item)} onOpen={() => open(item)}>{fix(item)}</Line>
   ));
   const due = dueSoon.map((item) => switchOn(item, dueWords(dateOf(item)!)));
   const rest = [...later.map((item) => switchOn(item, when(item))), ...passed.map((item) => switchOn(item, tr('ag.now.passed', { when: dateWords(new Date(dateOf(item)!)) })))];

@@ -1394,8 +1394,9 @@ annunciato come turno finito.
 
 ### Requirement: ATTN-12 — Pane, tab, riga, progetto e gruppo mostrano lo stesso tier
 
-Ogni superficie SHALL disegnare il tier del soggetto così: `working` (un turno aperto o un
-lavoro in background che aspetta) l'anello di lavoro, senza fill né numero; `needs-you` fill ambra; `finished(done)` non visto fill
+Ogni superficie SHALL disegnare il tier del soggetto così (LAYOUT-50): `working` con un turno aperto o un
+comando in corso il segno di lavoro, senza fill né numero, e con soli compiti attesi la clessidra; una domanda fissata vale
+`needs-you` per il colore, anche al lavoro; `needs-you` fill ambra; `finished(done)` non visto fill
 blu; `finished(error)` non visto fill rosso; visto o `idle` niente. Le superfici accese
 SHALL esporre `data-attention` col tier (`needs-you`, `done`, `error`) e il numero
 `max(1, non-letti)`. Riga e tab di progetto e card del gruppo SHALL mostrare il tier più

@@ -15,11 +15,15 @@ import type { OpenQuestion, ToolUserResponse } from '../../types';
 import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
 import { Button } from '../../ui/primitives/Button';
 import type { PendingAsk } from '../../state/pendingAsk';
-import { QUESTION_GLYPH } from '../Sidebar/QuestionsChip';
+import { FACT_SIGNALS } from '../../lib/rowState';
 import { AskClassChip } from './AskClassChip';
 import { OpenQuestionAnswer } from './OpenQuestionAnswer';
 import { ToolInputForm } from './ToolInputForm';
 import { questionImageRefs } from '../../../../shared/ask-images';
+
+const ASKS = FACT_SIGNALS['needs-you'];
+const Stopped = ASKS.sign!;
+const Going = ASKS.going!;
 
 export interface BlockingAsk {
   ask: PendingAsk;
@@ -106,9 +110,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null, consent = 
         className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 flex ${pictured ? 'max-h-[min(calc(var(--visible-h)*0.75),calc(var(--visible-h)-18rem))]' : 'max-h-[calc(var(--visible-h)*0.45)]'} flex-col gap-2 overflow-y-auto px-2.5 py-2 deck-enter`}
       >
         <div className="flex min-w-0 shrink-0 items-center gap-2 text-mini text-app-text-muted">
-          {isBlockingFront
-            ? <QUESTION_GLYPH.blocking size={13} className="flex-shrink-0 text-amber-500" aria-hidden="true" />
-            : <QUESTION_GLYPH.open size={13} className="flex-shrink-0" aria-hidden="true" />}
+          {isBlockingFront ? <Stopped size={13} className={`flex-shrink-0 ${ASKS.ink}`} aria-hidden="true" /> : <Going size={13} className={`flex-shrink-0 ${ASKS.ink}`} aria-hidden="true" />}
           <span className={`min-w-0 flex-1 truncate ${isBlockingFront ? 'font-medium text-app-text' : ''}`} data-testid="questions-deck-kind">
             {isBlockingFront ? tr('questionsDeck.blocking') : tr('questionsDeck.open')}
           </span>

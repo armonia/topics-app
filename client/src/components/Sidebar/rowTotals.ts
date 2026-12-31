@@ -23,6 +23,8 @@ export interface WantingRow { id: string; name: string; wants: Wants }
 export interface RowTotals {
   /** Rows that work, the summed items themselves included. */
   working: number;
+  /** Rows that wait for something that is not the person. */
+  waiting: number;
   /** Rows with something for the person, the summed items themselves included. */
   wanting: readonly WantingRow[];
   /** Rows nested under a chat, or under another of them. */
@@ -35,6 +37,7 @@ export interface RowTotals {
 
 export interface RowFacts {
   isWorking: (item: SidebarItem) => boolean;
+  isWaiting: (item: SidebarItem) => boolean;
   /** Null on a row with nothing and on an archived one. A muted chat keeps its mark, so it counts (MUTE-01). */
   wantsOf: (item: SidebarItem) => Wants | null;
   /** The chats that ask and have no row of their own: this row speaks for them. */
@@ -50,8 +53,8 @@ export function wantsOf(item: SidebarItem, attention: AttentionRows, questions: 
   const subject = item.topic ? topicSubject(item.topic.id) : item.terminal ? terminalSubject(item.terminal.id) : null;
   const tier = subject && item.notificationCount > 0 ? attentionOf(attention, subject).tier : null;
   if (tier === 'needs-you') return 'stopped';
-  if (tier === 'error') return 'failed';
   if (item.topic && questions.has(item.topic.id)) return 'asks';
+  if (tier === 'error') return 'failed';
   return item.notificationCount > 0 ? 'unread' : null;
 }
 
@@ -80,6 +83,7 @@ export function rowTotals(items: readonly SidebarItem[], facts: RowFacts): RowTo
   const cards = new Map<string, BoardTask>();
   const pages = new Set<string>();
   let working = 0;
+  let waiting = 0;
   let agents = 0;
   const walk = (list: readonly SidebarItem[] | undefined, nested: boolean) => {
     for (const item of list ?? []) {
@@ -88,6 +92,7 @@ export function rowTotals(items: readonly SidebarItem[], facts: RowFacts): RowTo
       if (nested) agents++;
       if (item.type !== 'project') {
         if (facts.isWorking(item)) working++;
+        else if (facts.isWaiting(item)) waiting++;
         const wants = facts.wantsOf(item);
         if (wants) wanting.push({ id: item.id, name: item.name, wants });
       }
@@ -107,14 +112,17 @@ export function rowTotals(items: readonly SidebarItem[], facts: RowFacts): RowTo
     }
   };
   walk(items, false);
-  return { working, wanting, agents, cards: [...cards.values()], pages: pages.size };
+  return { working, waiting, wanting, agents, cards: [...cards.values()], pages: pages.size };
 }
 
 /** The colour of a parent's number: the most urgent of its rows, in the order of `rowState`. */
 export function wantingState(rows: readonly WantingRow[]): RowState {
   const has = (wants: Wants) => rows.some((r) => r.wants === wants);
-  return has('stopped') ? 'needs-you' : has('failed') ? 'error' : has('asks') ? 'needs-you' : has('unread') ? 'unread' : 'still';
+  return has('stopped') || has('asks') ? 'needs-you' : has('failed') ? 'error' : has('unread') ? 'unread' : 'still';
 }
+
+/** Every row that asks goes on meanwhile: the sign of a parent is then the question's, not the bell. */
+export const allGoing = (rows: readonly WantingRow[]): boolean => rows.some((r) => r.wants === 'asks') && !rows.some((r) => r.wants === 'stopped');
 
 /** The tier of a parent with its rows: a channel that does not answer has no attention state of its own to bring one. */
 export const tierWith = (tier: AttentionTier | null, rows: readonly WantingRow[]): AttentionTier | null =>

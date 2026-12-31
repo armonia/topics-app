@@ -8,14 +8,15 @@
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Archive, Bot, ChevronDown, ChevronUp, Clock, FileDiff, Globe, PanelRight, Play, Server, Target, type LucideIcon } from 'lucide-react';
-import type { CloseState, CloseWait } from '../../../../shared/close-state';
+import type { CloseWait } from '../../../../shared/close-state';
 import { useLocale, useT } from '../../hooks/useT';
 import type { WorkLayout } from '../../lib/chatWorkLayout';
 import { CHAT_ROW_RISE_PROPERTY, CHAT_STATUS_CUT_PROPERTY } from '../../lib/selectionStyles';
-import { STATUS_ICON, STATUS_INK, type StatusTone } from '../../lib/statusVisual';
+import { FACT_SIGNALS, signOf } from '../../lib/rowState';
+import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
 import { useTopicAction } from '../../state/agentActionHooks';
-import type { OwnWait } from '../../state/chatOwnWaits';
-import { standingOf, type StandingKind } from '../../state/chatStanding';
+import { many, saidOf, type Said, type WaitFacts } from '../../state/chatSaid';
+import type { StandingKind } from '../../state/chatStanding';
 import type { ChatWait } from '../../state/chatWaits';
 import { useCloseState } from '../../state/closeStates';
 import { noticeActions, noticeSitsInChat, useNotices } from '../../state/notices';
@@ -28,102 +29,28 @@ import { Button, RowButton, TextButton } from '../../ui/primitives/Button';
 import { loaderActivityForAction } from '../Layout/loaderState';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { SystemNoticeBar } from '../System/SystemNoticeBar';
-import { isToday, requestArchive, waitText, waitTime } from './closeWaits';
+import { requestArchive, waitText } from './closeWaits';
 import { TurnTime, TurnUsage } from './TurnFigures';
 import type { TurnNow } from './turnNow';
 import { overComposer } from './useComposerDock';
 import { useTurnPulse } from './useTurnPulse';
 
-export interface WorkCounts {
-  agents: number; atWork: number; commands: number; servers: number; done: number; steps: number; files: number; questions: number;
-  /** Who works beside the chat, by name, and since when the oldest does. */
-  agentNames: readonly string[]; commandNames: readonly string[]; agentsSince?: number;
+export interface WorkCounts extends WaitFacts {
+  servers: number; done: number; steps: number; files: number;
+  commandNames: readonly string[];
   waits: readonly ChatWait[];
-  /** A mail or a fact of this computer it waits for: they have their own words and their hour. */
-  own: readonly OwnWait[];
   /** Pages its agents use that no window shows. */
   pages: readonly UnattendedPage[];
   /** The question is whole on screen: the way to it is not offered. */
   questionInView: boolean;
-  resuming: boolean;
   silentMs: number;
 }
 
-type Tr = ReturnType<typeof useT>;
-const many = (tr: Tr, key: string, n: number) => tr(n === 1 ? `${key}One` : key, { n: String(n) });
-
-/** Why nobody is at work, for the waits whose own words would not say it. */
-const STOPPED_WHY: Partial<Record<CloseWait['kind'], string>> = { unfinished: 'chat.standing.why.unfinished' };
-
-/** Waits the first row names; the list behind the panel has them all. */
-const NAMED = 2;
-
-/** The chat's own state, with no turn open. */
-interface Said {
-  kind: StandingKind;
-  text: string;
-  links?: readonly CloseWait[];
-  /** Until when, or since when (ms): never both. */
-  until?: string;
-  since?: number;
-  trouble?: string;
-  /** Nobody is at work on it: a card moved by hand, a page left open. The moving squares would say somebody is. */
-  still?: boolean;
-  /** What this sentence already names is not named again beside it. */
-  names?: 'agents' | 'own' | 'waits';
-}
-
-function listed(tr: Tr, waits: readonly ChatWait[]): string {
-  const more = waits.length - NAMED;
-  const shown = waits.slice(0, NAMED).map((w) => w.label).join(', ');
-  return more > 0 ? `${shown} ${more === 1 ? tr('chat.closeWaitMoreOne') : tr('chat.closeWaitMore', { n: String(more) })}` : shown;
-}
-
-/** What the chat waits for, from the most telling fact on record. With none, «Waiting» and no guess. */
-function waitsFor(tr: Tr, locale: string, c: WorkCounts, others: readonly ChatWait[], settling: readonly CloseWait[]): Said {
-  const kind = 'onItsOwn' as const;
-  if (c.atWork) {
-    const only = c.atWork === 1 && c.agentNames.length === 1 ? c.agentNames[0] : undefined;
-    return { kind, text: only ? tr('chat.now.agentNamed', { name: only }) : tr('chat.now.agents', { n: String(c.atWork) }), ...(c.agentsSince ? { since: c.agentsSince } : {}), ...(only ? { names: 'agents' as const } : {}) };
-  }
-  const own = c.own.find((w) => !w.expired);
-  if (own) return { kind, text: own.text, until: own.until, names: 'own', ...(own.trouble ? { trouble: own.trouble } : {}) };
-  if (others.length) {
-    const since = Math.min(...others.map((w) => w.since ?? Infinity));
-    return { kind, text: tr('chat.standing.waitsFor', { what: listed(tr, others) }), names: 'waits', ...(Number.isFinite(since) ? { since } : {}) };
-  }
-  if (c.agents) return { kind, text: many(tr, 'chat.standing.agentsWait', c.agents) };
-  if (c.commands) return { kind, text: many(tr, 'chat.standing.commands', c.commands) };
-  if (c.resuming) return { kind, text: tr('chat.standing.resuming') };
-  const hour = settling.length === 1 && settling[0]!.kind === 'time' ? settling[0]!.at : undefined;
-  if (hour) return { kind, text: tr(isToday(hour) ? 'chat.now.resumesAt' : 'chat.now.resumesOn', { at: waitTime(hour, locale) }) };
-  return settling.length ? { kind, text: tr('chat.closeWaiting'), links: settling } : { kind, text: tr('chat.now.waits') };
-}
-
-/** How a chat with no turn open stands, as one sentence; null at rest. */
-function saidOf(tr: Tr, locale: string, state: CloseState | null | undefined, c: WorkCounts, others: readonly ChatWait[]): Said | null {
-  const busy = c.agents + others.length + c.commands > 0 || c.own.some((w) => !w.expired) || c.resuming;
-  const standing = standingOf(state, false, busy);
-  if (standing?.kind === 'needsYou') {
-    const people = standing.waits.filter((w) => w.kind === 'person');
-    const asked = people.length < standing.waits.length || c.questions > 0;
-    return { kind: 'needsYou', text: asked ? many(tr, 'chat.standing.questions', Math.max(1, c.questions)) : tr('chat.standing.waitsFor', { what: people.map((w) => waitText(w, tr, locale)).join(', ') }) };
-  }
-  if (standing?.kind === 'onItsOwn' || busy) return { ...waitsFor(tr, locale, c, others, standing?.waits ?? []), still: !busy };
-  if (standing?.kind === 'stopped') {
-    const w = standing.waits.find((x) => x.kind !== 'goal');
-    // The field already says it, with «Try again» (`ChatInput`).
-    if (w?.kind === 'answer') return null;
-    const key = w && STOPPED_WHY[w.kind];
-    return { kind: 'stopped', text: tr('chat.standing.stoppedFor', { why: !w ? tr('chat.standing.nobody') : key ? tr(key) : tr('chat.standing.why.waits', { what: waitText(w, tr, locale) }) }) };
-  }
-  if (standing) return { kind: 'finished', text: tr('chat.standing.finished') };
-  // A wait that ran out with nothing else to say: the mail did not come.
-  const lapsed = c.own.find((w) => w.expired);
-  return lapsed ? { kind: 'onItsOwn', text: lapsed.text, until: lapsed.until, names: 'own', still: true } : null;
-}
-
-const SIGN: Partial<Record<StandingKind, StatusTone>> = { needsYou: 'wait', finished: 'ok', stopped: 'danger' };
+/** How it ended: the two states of a chat that are no fact of a row. */
+const ENDED: Partial<Record<StandingKind, 'ok' | 'danger'>> = { finished: 'ok', stopped: 'danger' };
+const ASKS = FACT_SIGNALS['needs-you'];
+const Stopped = ASKS.sign!;
+const Going = ASKS.going!;
 const TOUCH = 'coarse:min-h-11 coarse:min-w-11';
 /**
  * The place the panel always keeps: a breath, not a hole. It stands on it and
@@ -187,8 +114,8 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
   const own = counts.own.filter((w) => !w.expired);
   // At rest with a page of its agent still open: it keeps the computer awake, so it is said (NATDEL-06).
   const said: Said | null = running ? null : saidOf(tr, locale, state, counts, others)
-    ?? (counts.pages.length > 0 ? { kind: 'onItsOwn', text: tr('chat.now.pageOpen'), still: true } : null);
-  const asks = turn?.asks || said?.kind === 'needsYou';
+    ?? (counts.pages.length > 0 ? { kind: 'onItsOwn', fact: 'waiting', text: tr('chat.now.pageOpen'), still: true } : null);
+  const asks = turn?.asks || said?.fact === 'needs-you';
   /** Asked without stopping the turn: said beside it, and only where the question is out of sight. */
   const asksBeside = running && !turn?.asks && counts.questions > 0 && !counts.questionInView;
 
@@ -253,7 +180,7 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
             )}
             {two && (
               <div data-testid="chat-work-beside" className="flex h-4 min-w-0 items-center gap-1.5 pl-5.25 text-mini text-app-text-secondary">
-                {asksBeside && <span data-testid="chat-work-asks" className={`shrink-0 font-medium ${STATUS_INK.wait}`}>{many(tr, 'chat.standing.questions', counts.questions)}</span>}
+                {asksBeside && <span data-testid="chat-work-asks" className={`flex shrink-0 items-center gap-1 font-medium ${ASKS.ink}`}><Going size={12} aria-hidden="true" />{many(tr, 'chat.standing.questions', counts.questions)}</span>}
                 {beside.length > 0 && <Names names={beside} />}
                 {counts.pages.slice(0, 1).map((p) => <PageInUse key={p.contextId} page={p} more={counts.pages.length - 1} />)}
                 {figures}
@@ -295,8 +222,9 @@ function TurnRow({ topicId, sessionKey, turn, provider, onMessage }: { topicId: 
         data-slow={how === 'slow' || undefined} data-retry={how === 'retry' || undefined} data-waiting={how === 'waiting' || undefined}
         className="flex min-w-0 items-center gap-2"
       >
-        <SparkLoader size={13} className="shrink-0" state={how === 'waiting' ? 'waiting' : pending ? 'pending' : 'working'} activity={how === 'waiting' || pending ? undefined : loaderActivityForAction(action)} />
-        <span data-testid={turn?.tool && how === 'working' ? 'turn-running-tool' : 'turn-phrase'} title={words} className={`min-w-0 truncate font-medium ${how === 'waiting' ? STATUS_INK.wait : ''}`}>{words}</span>
+        {how === 'waiting' ? <Stopped size={13} aria-hidden="true" className={`shrink-0 ${ASKS.ink}`} />
+          : <SparkLoader size={13} className="shrink-0" state={pending ? 'pending' : 'working'} activity={pending ? undefined : loaderActivityForAction(action)} />}
+        <span data-testid={turn?.tool && how === 'working' ? 'turn-running-tool' : 'turn-phrase'} title={words} className={`min-w-0 truncate font-medium ${how === 'waiting' ? ASKS.ink : ''}`}>{words}</span>
         <TurnTime since={turn?.since} asks={!!turn?.asks} />
       </span>
       {turn?.live && !turn.asks && <span className="ml-auto flex shrink-0 text-mini"><TurnUsage live={turn.live} pulse={pulse} provider={provider} /></span>}
@@ -309,22 +237,23 @@ function SaidRow({ said, counts }: { said: Said; counts: WorkCounts }) {
   const tr = useT();
   const locale = useLocale();
   const now = useSharedNow();
-  const tone = SIGN[said.kind] ?? (said.still ? 'pending' : undefined);
-  const Icon = tone && STATUS_ICON[tone];
+  const ended = ENDED[said.kind];
+  const Icon = ended ? STATUS_ICON[ended] : signOf(said.fact);
+  const ink = ended ? STATUS_INK[ended] : FACT_SIGNALS[said.fact].ink;
   return (
     <>
-      {Icon ? <Icon size={13} aria-hidden="true" className={`shrink-0 ${STATUS_INK[tone]}`} />
-        : <span data-loader-state={counts.atWork ? 'working' : 'pending'} className="flex shrink-0"><SparkLoader size={13} state={counts.atWork ? 'working' : 'pending'} /></span>}
+      {Icon ? <Icon size={13} aria-hidden="true" data-fact={said.fact} className={`shrink-0 ${ink}`} />
+        : <span data-loader-state="working" className="flex shrink-0"><SparkLoader size={13} state="working" /></span>}
       <span data-testid="chat-standing" title={said.until ? `${said.text}, ${said.until}` : said.text} className="flex min-w-0 items-center gap-2">
-        <span className={`min-w-0 truncate font-medium ${said.kind === 'needsYou' ? STATUS_INK.wait : ''}`}>
+        <span className={`min-w-0 truncate font-medium ${said.fact === 'needs-you' ? ASKS.ink : ''}`}>
           {said.text}
           {said.links?.map((w, i) => <span key={w.key}>{i ? ', ' : ' '}<WaitName wait={w} text={waitText(w, tr, locale)} /></span>)}
         </span>
-        {said.trouble && <AlertTriangle size={13} role="img" aria-label={said.trouble} className={`shrink-0 ${STATUS_INK.wait}`} />}
+        {said.trouble && <AlertTriangle size={13} role="img" aria-label={said.trouble} className={`shrink-0 ${STATUS_INK.danger}`} />}
         {said.until && <span data-testid="chat-standing-until" className="shrink-0 whitespace-nowrap text-app-text-secondary">{said.until}</span>}
         {said.since !== undefined && !said.until && <span data-testid="chat-standing-since" className="shrink-0 whitespace-nowrap tabular-nums text-app-text-secondary">{formatRunningFor(Math.max(0, now - said.since))}</span>}
       </span>
-      {counts.silentMs > 0 && <span data-testid="chat-work-silent" className={`shrink-0 text-mini tabular-nums ${STATUS_INK.wait}`}>{tr('chat.background.stale', { t: formatElapsedCompact(counts.silentMs) })}</span>}
+      {counts.silentMs > 0 && <span data-testid="chat-work-silent" className="shrink-0 text-mini tabular-nums text-app-text-secondary">{tr('chat.background.stale', { t: formatElapsedCompact(counts.silentMs) })}</span>}
     </>
   );
 }

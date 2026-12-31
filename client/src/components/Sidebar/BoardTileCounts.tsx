@@ -1,5 +1,4 @@
 import type { ComponentProps } from 'react';
-import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
 import type { WorkCount, WorkCountKind } from '../../lib/boardTabCounts';
 import { useT } from '../../hooks/useT';
 import { useBoardWorkCounts } from '../Layout/BoardTabCounts';
@@ -11,6 +10,9 @@ import { BoardBrakeTag } from './BoardBrakeTag';
 import { DoorRow } from './DoorRow';
 import { TileCount } from './TileCount';
 import { workCountText } from './workCountText';
+import { FACT_SIGNALS } from '../../lib/rowState';
+
+const ASKS = { ...FACT_SIGNALS['needs-you'], sign: FACT_SIGNALS['needs-you'].sign! };
 
 /**
  * The Board tile's badge: what needs you (ATTN-16, the cards the board
@@ -71,7 +73,7 @@ const TEST_ID: Record<WorkCountKind, string> = {
 /** The glyph of one state of work, alone. */
 export function WorkCountGlyph({ kind, size = 12, onFill = false }: { kind: WorkCountKind; size?: number; onFill?: boolean }) {
   return kind === 'needsYou'
-    ? <STATUS_ICON.wait className={`h-3 w-3 shrink-0 ${onFill ? '' : STATUS_INK.wait}`} aria-hidden />
+    ? <ASKS.sign className={`h-3 w-3 shrink-0 ${onFill ? '' : ASKS.ink}`} aria-hidden />
     : <SparkLoader size={size} state={kind} onFill={onFill} className="shrink-0" />;
 }
 

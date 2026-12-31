@@ -1,12 +1,8 @@
-import { BellRing, MessageCircleQuestion } from 'lucide-react';
 import { useTopics } from '../../contexts/TopicsContext';
 import { useT } from '../../hooks/useT';
-import { STATUS_INK } from '../../lib/statusVisual';
+import { FACT_SIGNALS, signOf } from '../../lib/rowState';
 import { sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { RowCountChip } from './RowCountChip';
-
-/** The deck's own two glyphs: a question that stops the agent, and one that does not. */
-export const QUESTION_GLYPH = { blocking: BellRing, open: MessageCircleQuestion } as const;
 
 /**
  * The questions waiting for the person in one chat, or in every chat under a
@@ -47,11 +43,11 @@ function Chip({ open, blocking, chats, onFill = false, onOpen, ownId }: Omit<Que
   const { label, hidden } = useWords({ open, blocking, chats, ownId });
   return (
     <RowCountChip
-      icon={blocking > 0 ? QUESTION_GLYPH.blocking : QUESTION_GLYPH.open}
+      icon={signOf('needs-you', blocking === 0)!}
       count={open + blocking}
       label={label}
       tip={hidden}
-      ink={blocking > 0 ? STATUS_INK.wait : undefined}
+      ink={FACT_SIGNALS['needs-you'].ink}
       signal={blocking > 0 ? 'blocking' : 'open'}
       onToggle={onOpen && (() => onOpen(chats[0]))}
       onFill={onFill}
