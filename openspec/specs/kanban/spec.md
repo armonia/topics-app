@@ -6961,16 +6961,3 @@ When the pull request CI runs no e2e and the merge group runs the whole suite, t
 - **THEN** the checks line SHALL show "rimandato al gruppo di merge" and no red check SHALL be shown
 
 > Tests: `tests/e2e/board-checks-deferred.spec.ts`.
-
-
-### Requirement: KANBAN-LIST-01 — A list of cards reads the cards it waits on in one pass
-
-The list of a board SHALL say what each open card waits for, and SHALL read the
-cards that answer needs in one pass, without their long texts, instead of one
-whole card at a time.
-
-#### Scenario: more cards waiting cost no more whole reads
-- **GIVEN** a board where several cards are each blocked by another open card
-- **WHEN** the list of the board is read
-- **THEN** each blocked card names the card it waits for
-- **AND** the number of whole cards read does not grow with the number of waiting cards
