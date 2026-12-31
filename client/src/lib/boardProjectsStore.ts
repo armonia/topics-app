@@ -22,6 +22,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { boardApi, boardIdForPath, type BoardProjectRef, type BoardFamilyLink } from './board';
 import { projectNameFromId as nameInId, unregisteredProjectName } from '../../../shared/project-name';
 import { formatProjectFamilyLabel, mergedParentMap, projectFamilyLabel, type ProjectFamilyLabel } from '../../../shared/project-family';
+import { projectItemKey } from '../../../shared/sidebar-folders';
 import { subscribeFrames } from './wsFrameBus';
 import { projectRootOf } from '../state/projectRoots';
 import { registeredNameOfBoard, setProjectNames } from './projectLabel';
@@ -200,6 +201,22 @@ export function folderMemberCount(boardId: string): number {
 /** The family links, reactive. Empty until the index answers, and when nobody has a parent. */
 export function useBoardFamilies(enabled = true): BoardFamilyLink[] {
   return useSyncExternalStore(enabled ? subscribeBoardProjects : noopSubscribe, enabled ? getFamilies : getNoFamilies, getNoFamilies);
+}
+
+type MergedKeys = readonly (readonly [child: string, parent: string])[];
+let mergedKeys: { from: readonly unknown[]; keys: MergedKeys } = { from: [], keys: [] };
+
+/** Sidebar row ids of every merged project and its parent. Same array until the index changes. */
+export function getMergedProjectKeys(): MergedKeys {
+  const from = [projects, labelOnly, families];
+  if (from.every((v, i) => v === mergedKeys.from[i])) return mergedKeys.keys;
+  const paths = new Map([...(projects ?? []), ...labelOnly].map((p) => [p.projectId, p.path]));
+  const keys = [...mergedParentMap(families)].flatMap(([child, parent]) => {
+    const [a, b] = [paths.get(child), paths.get(parent)];
+    return a && b ? [[projectItemKey(a), projectItemKey(b)] as const] : [];
+  });
+  mergedKeys = { from, keys };
+  return keys;
 }
 
 const EMPTY_ORPHANS: string[] = [];
