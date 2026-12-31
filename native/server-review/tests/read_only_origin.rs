@@ -66,7 +66,7 @@ async fn a_read_only_origin_is_pushed_to_once() {
     let gh = Gh { spawn: Arc::new(Local), home: root.path().to_string_lossy().into_owned() };
     let cwd = work.to_string_lossy().into_owned();
     for _ in 0..2 {
-        let done = close_ci_draft(&gh, &cwd, "topics/done", "landed", false).await;
+        let done = close_ci_draft(&gh, &cwd, "topics/done", "landed", false, false).await;
         assert_eq!((done.branch_deleted, done.problems.len()), (false, 0), "{done:?}");
     }
     assert_eq!(fs::read_to_string(pushes).expect("asked once").lines().count(), 1);
