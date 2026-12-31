@@ -1,6 +1,6 @@
 import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes } from 'react';
-import { NEW_TAB_LABEL } from '../../lib/browserTabLabel';
+import { NEW_TAB_LABEL, shownTabName } from '../../lib/browserTabLabel';
 import { closeProjectPane } from '../../lib/projectTabRequests';
 import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
@@ -1514,7 +1514,7 @@ export function TopicTree({
       <BrowserSidebarItem
         key={item.id}
         bc={bc}
-        itemName={item.name === NEW_TAB_LABEL ? tr('newTab.title') : item.name}
+        itemName={shownTabName(item.name, tr)}
         isNewTab={item.name === NEW_TAB_LABEL}
         worktree={folderChip(item)}
         depth={depth}
@@ -1522,7 +1522,7 @@ export function TopicTree({
         isOpen={isOpen}
         pinned={!!item.pinned}
         onOpenBrowser={item.closed && onReopenClosedTab ? () => { reopenClosed(item); } : onOpenBrowser}
-        onCloseBrowser={item.closed ? undefined : folder ? () => closeProjectPane(folder, paneId, item.name) : onCloseBrowser}
+        onCloseBrowser={item.closed ? undefined : folder ? () => closeProjectPane(folder, paneId, shownTabName(item.name, tr)) : onCloseBrowser}
         onArchiveClosed={item.closed && onForgetClosedTab ? () => onForgetClosedTab(paneId, item.name) : undefined}
         tab={depth === 0 || inProject ? (allOpenPaneIds.has(paneId) ? 'open' : 'closed') : undefined}
         onTogglePin={onTogglePin
@@ -2209,7 +2209,7 @@ export function TopicTree({
           const calendarTile = item.type === 'browser' && isCalendarPageUrl(item.browser?.url)
             ? e.currentTarget as HTMLElement
             : undefined;
-          setPinOnlyMenu({ x: e.clientX, y: e.clientY, id: item.id, name: item.name, calendarTile });
+          setPinOnlyMenu({ x: e.clientX, y: e.clientY, id: item.id, name: shownTabName(item.name, tr), calendarTile });
         }
       }}
       // La fascia porta le TAB del progetto — chat, terminali, browser — con lo

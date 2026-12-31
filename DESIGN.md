@@ -582,3 +582,5 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 31/12 una pagina web cliccata nella colonna da un dispositivo che non l'aveva mai aperta dava una «Nuova tab» vuota → la
   riga apre dalla stessa fonte da cui è disegnata, su ogni dispositivo; se la pagina non c'è più lo dice in parole, senza
   aprire una tab vuota (SIDEBAR-PAGE-01).
+- 31/12 una chat aperta da un link toglieva la tastiera al menu appena aperto, e tornava davanti alle Impostazioni → il campo
+  della chat prende il cursore solo se nel frattempo non si è aperto o toccato altro (COMPOSER-FOCUS-01).

@@ -143,7 +143,10 @@ for (const width of [1440, 390] as const) {
       const lost = "browser:7d0e6c52-0009-4a4a-8a8a-000000000009";
       await pins(request, [lost]);
       await openColumn(page);
-      await column(page).locator(`[data-pinned-tile="${lost}"], [data-row-exit="${lost}"]`).first().click();
+      const pinned = column(page).locator(`[data-pinned-tile="${lost}"], [data-row-exit="${lost}"]`).first();
+      // With no name of its own it is called what its tab would be, in the language of the app.
+      await expect(pinned).toContainText("Nuova tab");
+      await pinned.click();
       await expect(page.getByTestId("toast").filter({ hasText: GONE })).toBeVisible({ timeout: 10_000 });
       await shot(page, `sparita-${width}-${test.info().project.name}`);
       expect((await rootTabs(request)).filter((id) => id.startsWith("browser:"))).toEqual([]);
