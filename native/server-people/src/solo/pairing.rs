@@ -1,6 +1,7 @@
 //! Pairing requests (`auth.ts`): they live in memory for three minutes, and a
 //! restart forgets them on purpose.
 
+use std::net::IpAddr;
 use std::sync::{Mutex, MutexGuard};
 
 use serde_json::{json, Value};
@@ -122,10 +123,9 @@ impl Pairing {
 /// `valutaQuota` (`pairing-quota.ts`).
 fn victim(pending: &[Entry], ip: Option<&str>) -> Option<String> {
     let oldest = |group: &mut dyn Iterator<Item = &Entry>| group.min_by_key(|e| e.created_at).map(|e| e.id.clone());
-    if let Some(ip) = ip.filter(|ip| !ip.is_empty()) {
-        if pending.iter().filter(|e| e.ip.as_deref() == Some(ip)).count() >= MAX_PER_IP {
-            return oldest(&mut pending.iter().filter(|e| e.ip.as_deref() == Some(ip)));
-        }
+    // The requests with no known address share one quota, as if they came from the same place.
+    if pending.iter().filter(|e| e.ip.as_deref() == ip).count() >= MAX_PER_IP {
+        return oldest(&mut pending.iter().filter(|e| e.ip.as_deref() == ip));
     }
     if pending.len() < MAX_TOTAL {
         return None;
@@ -155,34 +155,26 @@ pub(crate) fn code(bytes: [u8; 6]) -> String {
     format!("{}-{}", &out[..3], &out[3..])
 }
 
-/// `provenienzaDi`: where a request came from, in a word.
+/// `provenienzaDi`: where a request came from, in a word. The address is read, never
+/// matched as text: a name that starts like one is not one.
 pub fn origin_of(ip: Option<&str>) -> &'static str {
-    let Some(ip) = ip.filter(|ip| !ip.is_empty()) else { return "ignota" };
-    let low = super::trim(ip).to_lowercase();
-    let a = low.strip_prefix("::ffff:").unwrap_or(&low);
-    if a.is_empty() {
-        return "ignota";
-    }
-    if a == "::1" || a == "localhost" || a.starts_with("127.") {
+    let text = super::trim(ip.unwrap_or(""));
+    if text.eq_ignore_ascii_case("localhost") {
         return "locale";
     }
-    let hex4 = |p: &str| a.len() > 4 && a.as_bytes()[..4].iter().all(u8::is_ascii_hexdigit) && a.starts_with(p) && a.as_bytes()[4] == b':';
-    let second = |first: &str| a.strip_prefix(first).and_then(|r| r.split_once('.')).and_then(|(n, _)| n.parse::<u16>().ok());
-    if a.starts_with("10.")
-        || a.starts_with("192.168.")
-        || a.starts_with("169.254.")
-        || second("172.").is_some_and(|n| (16..=31).contains(&n))
-        // The shared block Tailscale hands to the owner's own devices.
-        || second("100.").is_some_and(|n| (64..=127).contains(&n))
-        || ["fe8", "fe9", "fea", "feb", "fc", "fd"].iter().any(|p| hex4(p))
-    {
-        return "lan";
-    }
-    let v4 = a.split('.').count() == 4 && a.split('.').all(|p| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()));
-    if v4 || a.contains(':') {
-        "internet"
-    } else {
-        "ignota"
+    let Ok(address) = text.parse::<IpAddr>() else { return "ignota" };
+    // An IPv6 that wraps an IPv4 is judged as that IPv4.
+    let address = address.to_canonical();
+    let near = match address {
+        // 100.64.0.0/10 is the shared block Tailscale hands to the owner's own devices.
+        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || (v4.octets()[0] == 100 && v4.octets()[1] & 0xc0 == 64),
+        // fc00::/7 unique-local and fe80::/10 link-local.
+        IpAddr::V6(v6) => v6.segments()[0] & 0xfe00 == 0xfc00 || v6.segments()[0] & 0xffc0 == 0xfe80,
+    };
+    match address {
+        _ if address.is_loopback() => "locale",
+        _ if near => "lan",
+        _ => "internet",
     }
 }
 
@@ -225,6 +217,17 @@ mod tests {
         }
         assert_eq!(pairing.add(entry("c", "10.9.9.9", 999)).as_deref(), Some("a1"));
         assert_eq!(pairing.entries().len(), 200);
+    }
+
+    #[test]
+    fn requests_with_no_address_share_one_quota() {
+        let pairing = Pairing::default();
+        let unknown = |id: &str, at| Entry { ip: None, ..entry(id, "", at) };
+        for i in 0..3 {
+            assert_eq!(pairing.add(unknown(&format!("u{i}"), i)), None);
+        }
+        assert_eq!(pairing.add(entry("known", "10.0.0.1", 3)), None);
+        assert_eq!(pairing.add(unknown("u3", 4)).as_deref(), Some("u0"));
     }
 
     #[test]
