@@ -441,7 +441,7 @@ pub(super) fn start(app: &Arc<App>) {
     let (sender, bell) = channel();
     *lock(&closing.bell) = Some(sender);
     let closing = Arc::downgrade(&closing);
-    std::thread::spawn(move || Closing::run(closing, bell));
+    std::thread::Builder::new().name("close-state".into()).spawn(move || Closing::run(closing, bell)).expect("a thread starts");
 }
 
 #[cfg(test)]

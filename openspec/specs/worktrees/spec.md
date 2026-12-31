@@ -359,7 +359,8 @@ known script output or is byte-identical to the main checkout's (a precious name
 unreadable folder or a passed ceiling keeps it); a symbolic link of the main checkout that points into it; a submodule; a commit of its HEAD or of
 its branch that no remote holds NOW (asked to the remote, not to `refs/remotes`; held means
 reachable from a branch of it or from a `refs/pull/<n>/head` it exposes), a commit on
-a local branch included; a process that works inside, or has a file of it open from anywhere, a running agent or one that can still be resumed,
+a local branch included (but where the project never publishes, `publish_mode = none`, what its
+local `main` holds counts as saved: its remote stands still); a process that works inside, or has a file of it open from anywhere, a running agent or one that can still be resumed,
 an open chat; a card that is not closed; somebody else's lock; no registration in git. In
 `saved` the branch SHALL always stay, a kept folder SHALL NOT be slimmed, folders without
 `.git` SHALL NOT be quarantined or purged, and git's registrations SHALL NOT be pruned.
@@ -439,6 +440,23 @@ server down with it.
 - **GIVEN** `worktree_gc_mode` unset and a clean folder whose commits are all on its remote, no card, no agent, nobody inside
 - **THEN** the folder SHALL go, its branch SHALL stay, and the command in the report SHALL put it back on the same commit
 - **AND** with one commit on its local branch only, the folder SHALL stay whole, no ref SHALL be written, and the report SHALL read `commit non pubblicati: 1`
+
+#### Scenario: a project that never publishes
+- **GIVEN** `publish_mode = none` and a clean folder whose commits are in the local `main` and on no remote
+- **THEN** the folder MAY go; with a commit outside `main` it SHALL stay, and on a publishing project the local `main` SHALL count for nothing
+
+The worktrees together SHALL hold at most `TOPICS_WORKTREES_MAX_GB` (default 40, 0 = no cap) of their OWN bytes, what removing
+them gives back: an APFS clone's shared blocks SHALL NOT count. Over it, the whole round SHALL remove through the same sweep the
+folders of no card or of a `done` one, the oldest first, until under; the others SHALL stay, and a round that ends over the cap
+SHALL say so in the log. The pass at a birth SHALL NOT weigh.
+
+The weights SHALL survive a restart (`disk-weights.json` in the folder of the cleanup; missing or unreadable = none known).
+A round SHALL weigh at most 20 folders, the never weighed first, then the oldest weights over 6 h; it SHALL remove nothing
+until every counted folder has a weight, and SHALL weigh a folder again right before removing it.
+
+#### Scenario: over the disk cap
+- **GIVEN** more own bytes than the cap, three finished folders, one with an open card, one with somebody inside, one with unsaved work
+- **THEN** the oldest finished SHALL go until under the cap, and the other three SHALL stay
 
 #### Scenario: a file nobody else has, in a folder that looks regenerable
 - **GIVEN** a clean, published folder and `out/video.mp4`, `build/notes.docx` or `run.log`, all ignored
