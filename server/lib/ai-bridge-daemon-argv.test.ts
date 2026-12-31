@@ -25,9 +25,9 @@ describe("how the ai-bridge daemon is launched", () => {
     const launch = aiBridgeDaemonLaunch({
       moduleDir: "/repo/server/lib",
       execPath: "/opt/homebrew/bin/bun",
-      exists: (p) => p === "/repo/server/ai-bridge.mjs",
+      exists: (p) => p === "/repo/runtime/bridges/ai-bridge.mjs",
     });
-    expect(launch).toEqual({ cmd: "/opt/homebrew/bin/bun", args: ["/repo/server/ai-bridge.mjs"] });
+    expect(launch).toEqual({ cmd: "/opt/homebrew/bin/bun", args: ["/repo/runtime/bridges/ai-bridge.mjs"] });
   });
 
   test("in the installed app: our own binary, asked to be the daemon", () => {

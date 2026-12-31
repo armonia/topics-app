@@ -98,7 +98,7 @@ function build(): Built {
     id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL,
     color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
   )`);
-  db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261124110000-projects-parent-merge.sql"), "utf8"));
+  db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261124110000-projects-parent-merge.sql"), "utf8"));
   // Every index the migrations build on the tables the list reads, taken from the
   // migration files: a hand-copied subset left `task_comments` with none, and the
   // timing below measured full scans the real database never does.

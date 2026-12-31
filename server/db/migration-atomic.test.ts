@@ -29,7 +29,7 @@ const schema = (db: Database) => db.query("SELECT type, name, tbl_name, sql FROM
 
 describe("a migration that fails halfway", () => {
   test("the disk filling up while the prompts are copied leaves column, prompts and registry as they were", () => {
-    const before = join(root, "base", "server", "db", "migrations");
+    const before = join(root, "base", "runtime", "db", "migrations");
     mkdirSync(before, { recursive: true });
     for (const f of readdirSync(MIGRATIONS)) if (f.endsWith(".sql") && parseInt(f, 10) < parseInt(MOVE, 10)) copyFileSync(join(MIGRATIONS, f), join(before, f));
     const db = open("full.db");

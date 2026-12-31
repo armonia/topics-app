@@ -99,9 +99,9 @@ describe("getMimeType vero: charset sui tipi testuali", () => {
 
   beforeAll(async () => {
     const base = mkdtempSync(join(tmpdir(), "served-mime-ctx-"));
-    const migDir = join(base, "server", "db", "migrations");
+    const migDir = join(base, "runtime", "db", "migrations");
     mkdirSync(migDir, { recursive: true });
-    const realMigDir = join(import.meta.dir, "..", "..", "server", "db", "migrations");
+    const realMigDir = join(import.meta.dir, "..", "..", "runtime", "db", "migrations");
     for (const f of readdirSync(realMigDir)) {
       if (f.endsWith(".sql")) writeFileSync(join(migDir, f), readFileSync(join(realMigDir, f), "utf-8"));
     }

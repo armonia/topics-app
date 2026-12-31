@@ -21,7 +21,7 @@ import type {
   BrowserActAction,
   IndexedElement,
 } from "./browser-tools";
-import { pointObject, describeImage } from "./integrations/moondream-client";
+import { pointObject, describeImage } from "../runtime/lib/moondream-client";
 import { playwrightOps, type BrowserOps } from "./browser-ops-adapter";
 import { ALL_BROWSERS, listChromeCookieHosts, scanAllBrowsersDryRun } from "./integrations/chrome-cookies";
 import { toServableUrl, isMediaRef, getLocalFileServing, mediaRefOfOwnOrigin } from "./browser-local-file-url";

@@ -196,7 +196,7 @@ describe("sendNotice: from the table to the wire", () => {
     tmpRoot = mkdtempSync(join(tmpdir(), "push-delivery-test-"));
     // VAPID keys land in the state dir: keep them out of the checkout.
     process.env.TOPICS_DATA_DIR = tmpRoot;
-    const migDir = join(tmpRoot, "server", "db", "migrations");
+    const migDir = join(tmpRoot, "runtime", "db", "migrations");
     mkdirSync(migDir, { recursive: true });
     const realMigDir = join(import.meta.dir, "db", "migrations");
     for (const f of readdirSync(realMigDir)) {

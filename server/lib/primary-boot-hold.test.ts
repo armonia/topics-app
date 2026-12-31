@@ -26,7 +26,7 @@ import {
 import { createNodeClient } from "../services/node-client";
 import { handlePrimaryHold } from "../routes/primary-hold";
 
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const PC = { id: "m-pc", name: "pc", baseUrl: "https://pc.example.test:3333" };
 const LINUX = { id: "m-linux", name: "linux", baseUrl: "https://linux.example.test:3333" };
 

@@ -5,7 +5,7 @@
  * A snapshot nobody restored is not a backup. Here the most recent copy is
  * decompressed into a scratch directory, passes `PRAGMA integrity_check`, then
  * `initDatabase` runs on it and the registered migrations must reach the number
- * of files in `server/db/migrations/` (188 on 22/10/2026).
+ * of files in `runtime/db/migrations/` (188 on 22/10/2026).
  *
  * And it must contain WORK. The migration count alone proves nothing about the
  * contents: `initDatabase` creates the schema and registers every migration on
@@ -68,7 +68,7 @@ export function restoreCheck(backupsDir: string, now: Date = new Date()): Restor
     process.env.DATA_DIR = scratch;
     const db = initDatabase(REPO_ROOT);
     const applied = (db.query("SELECT count(*) AS n FROM schema_migrations").get() as { n: number }).n;
-    const expected = readdirSync(join(REPO_ROOT, "server", "db", "migrations")).filter((f) => /^\d+-.+\.sql$/.test(f)).length;
+    const expected = readdirSync(join(REPO_ROOT, "runtime", "db", "migrations")).filter((f) => /^\d+-.+\.sql$/.test(f)).length;
     if (applied !== expected) throw new Error(`migrations registered ${applied}, expected ${expected}`);
 
     // The schema is there by construction: `initDatabase` creates it on any

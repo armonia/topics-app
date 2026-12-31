@@ -10,7 +10,7 @@ import type { EmbeddedMigration } from "./migrations-embedded";
 
 /** Every `migrations/*.sql`, by number and then by name (the runner's order). */
 export function embedMigrations(): EmbeddedMigration[] {
-  const dir = join(import.meta.dir, "migrations");
+  const dir = join(import.meta.dir, "..", "..", "runtime", "db", "migrations");
   const versionOf = (name: string) => parseInt(name, 10);
   const names = readdirSync(dir)
     .filter((name) => /^\d+-.+\.sql$/.test(name))

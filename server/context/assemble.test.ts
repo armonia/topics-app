@@ -26,7 +26,7 @@ import { initDatabase, closeDatabase } from "../db";
 import { updateAppSettings } from "../services/app-settings";
 import { languageDirective } from "../lib/topics-agent-prompt";
 
-/** La radice del repo: `initDatabase` legge da lì `server/db/migrations`. */
+/** La radice del repo: `initDatabase` legge da lì `runtime/db/migrations`. */
 const PROJECT_ROOT_FOR_MIGRATIONS = join(import.meta.dir, "..", "..");
 
 /**

@@ -11,7 +11,7 @@ import type { AppContext } from "../types";
 import { createReadableViewRouter } from "./readable-view";
 
 const SQL = ["20261121111141-readable-view-cache.sql", "20261128120000-readable-view-settings-phrases.sql"]
-  .map((f) => fs.readFileSync(path.join(import.meta.dir, "../db/migrations", f), "utf-8"))
+  .map((f) => fs.readFileSync(path.join(import.meta.dir, "../../runtime/db/migrations", f), "utf-8"))
   .join("\n");
 
 /** The views a NDJSON body carries, in order, and whether it ended with done. */

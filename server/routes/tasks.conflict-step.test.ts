@@ -39,7 +39,7 @@ function step(db: ReturnType<typeof freshDb>, dir: string, extra: Partial<Parame
       return true;
     },
     regenerate: async (cwd) => {
-      const names = readdirSync(join(cwd, "server/db/migrations")).sort();
+      const names = readdirSync(join(cwd, "runtime/db/migrations")).sort();
       writeFileSync(join(cwd, "server/db/migrations-embedded.ts"), names.map((n) => `${n}\n`).join(""));
       return { code: 0 };
     },
@@ -260,13 +260,13 @@ describe("a yes the person took back", () => {
 
 describe("the generated migrations list", () => {
   function listConflict() {
-    const dir = repo({ "scripts/gen-migrations-manifest.ts": "// generator\n", "server/db/migrations/1-base.sql": "a", "server/db/migrations-embedded.ts": "1-base.sql\n" });
+    const dir = repo({ "scripts/gen-migrations-manifest.ts": "// generator\n", "runtime/db/migrations/1-base.sql": "a", "server/db/migrations-embedded.ts": "1-base.sql\n" });
     git(dir, "checkout", "-q", "-b", "topics/m", "main");
-    commit(dir, "server/db/migrations/3-mine.sql", "c");
+    commit(dir, "runtime/db/migrations/3-mine.sql", "c");
     const sha = commit(dir, "server/db/migrations-embedded.ts", "1-base.sql\n3-mine.sql\n");
     git(dir, "push", "-q", "origin", "topics/m");
     git(dir, "checkout", "-q", "main");
-    commit(dir, "server/db/migrations/2-theirs.sql", "b");
+    commit(dir, "runtime/db/migrations/2-theirs.sql", "b");
     moveMain(dir, "server/db/migrations-embedded.ts", "1-base.sql\n2-theirs.sql\n");
     return { dir, sha };
   }

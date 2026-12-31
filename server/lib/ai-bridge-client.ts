@@ -1,5 +1,5 @@
 // AI Bridge client — the ONE server-side socket to the detached ai-bridge
-// daemon (server/ai-bridge.mjs). Modeled on the terminal PTY-bridge client
+// daemon (runtime/bridges/ai-bridge.mjs). Modeled on the terminal PTY-bridge client
 // (server/routes/terminal.ts): a singleton connection, spawn-the-daemon-if-
 // absent, reconnect-on-close, ping/pong watchdog. The daemon owns the `claude`
 // children, so this client can disconnect (server restart) and a fresh client
@@ -23,7 +23,7 @@ import { BridgeAckStalled, BridgeConnectionLost, BridgeSpawnRefused, isRetryable
 export { shouldRecycleSocket } from "./ai-bridge-errors";
 // runtime-dep-ok: a static import, not a spawn. The compiled server bundles this
 // module like any other, so there is no loose .mjs to miss and no runtime to run it.
-import { aiBridgeSocketPath, bridgeOutsideGuiSession, guiSessionName, socketIsFile } from "../pty-bridge-platform.mjs";
+import { aiBridgeSocketPath, bridgeOutsideGuiSession, guiSessionName, socketIsFile } from "../../runtime/bridges/pty-bridge-platform.mjs";
 
 import type { AttachResult, SessionHandlers, SessionInfo, SpawnOpts } from "./ai-bridge-types";
 export type { AttachResult, SessionHandlers, SessionInfo, SpawnOpts } from "./ai-bridge-types";

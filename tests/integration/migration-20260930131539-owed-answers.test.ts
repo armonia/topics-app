@@ -17,7 +17,7 @@ import { PROJECT_ROOT } from "./helpers";
 import { encodeCol } from "../../shared/message-blob";
 import { loadOwedAnswers, markAnswerNotOwed, markAnswerOwed } from "../../server/lib/owed-answers";
 
-const MIGRATION_SQL = fs.readFileSync(path.join(PROJECT_ROOT, "server/db/migrations/20260930131539-owed-answers.sql"), "utf-8");
+const MIGRATION_SQL = fs.readFileSync(path.join(PROJECT_ROOT, "runtime/db/migrations/20260930131539-owed-answers.sql"), "utf-8");
 const QUESTION = "Which branch do we ship?";
 
 function dbBefore(): Database {

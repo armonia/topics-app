@@ -48,7 +48,7 @@
         // The entry the SHIPPED binary is compiled from (scripts/build-server-sidecar.sh):
         // it picks between being the server and being the ai-bridge daemon.
         "server/sidecar-entry.ts!",
-        "server/ai-bridge.mjs!", // spawned as a detached daemon
+        "runtime/bridges/ai-bridge.mjs!", // spawned as a detached daemon
         "server/lib/disk-round-main.ts!", // spawned by path for one round of the disk map
         "scripts/check-expiring-quota.ts!", // run by hand or by a watcher: bun scripts/check-expiring-quota.ts [--hours 72] [--cap N]
         "scripts/ci-dynamic-server.ts!", // run by hand or cron: bun run scripts/ci-dynamic-server.ts [--dry-run]
@@ -73,7 +73,7 @@
         "scripts/hooks/session-neighbours.ts!", // reference session-start hook, enabled from hooks.json: bun run scripts/hooks/session-neighbours.ts
         "scripts/hooks/delegate-guard.ts!", // reference post-tool hook, enabled from hooks.json: bun run scripts/hooks/delegate-guard.ts
         "scripts/primary-watchdog.ts!", // run by deploy/primary/topics-watchdog.service
-        "server/pty-bridge.mjs!", // idem
+        "runtime/bridges/pty-bridge.mjs!", // idem
         "server/lib/serial-queue-survivor.ts", // spawned as a child process by serial-queue.test.ts
         "cli/topics.ts!", // the `topics` CLI binary
         // Loaded by bun before EVERY `bun test` of this repo (`preload` in
@@ -444,13 +444,14 @@
         // (server/lib/rrweb-recorder.ts). tsc reads this sibling instead of the
         // script, which has no exports; knip resolves the import to the .js and
         // would call the .d.ts unused.
-        "server/assets/rrweb.min.d.ts!",
+        "runtime/assets/rrweb.min.d.ts!",
         // `*.fixture.ts` = processo finto lanciato da un test con `bun <path>`
         // (es. l'agente ACP di `acp-provider.test.ts`): nessuno lo IMPORTA, il
         // riferimento è una stringa di path.
         "server/**/*.fixture.ts",
         "scripts/**/*.fixture.ts",
         "server/**/*.test.ts",
+        "runtime/**/*.test.ts",
         "shared/**/*.test.ts", // girati da `test:unit`, non importati da nessuno
         "relay/*.test.ts",     // idem, via `./relay` in `test:unit`
         "cli/**/*.test.ts",    // idem, via `./cli` in `test:unit`
@@ -476,6 +477,7 @@
       ],
       "project": [
         "server/**/*.{ts,mjs}!",
+        "runtime/**/*.{ts,mjs}!",
         "shared/**/*.ts!",
         "cli/**/*.ts!",
         "scripts/**/*.ts",

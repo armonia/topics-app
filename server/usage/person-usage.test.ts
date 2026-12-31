@@ -19,8 +19,8 @@ import { computeCalls, peopleUsage, personDetail, pointsPerHour, splitPoints, HO
 import { createUsageRouter, parseUsageRecord, insertUsageRecord } from "../routes/usage";
 import type { PeopleUsage } from "../../shared/person-usage";
 
-const MIGRATION = await Bun.file(join(import.meta.dir, "../db/migrations/20261117150000-person-identities.sql")).text();
-const PROJECT_MIGRATION = await Bun.file(join(import.meta.dir, "../db/migrations/20261118100000-usage-project-path.sql")).text();
+const MIGRATION = await Bun.file(join(import.meta.dir, "../../runtime/db/migrations/20261117150000-person-identities.sql")).text();
+const PROJECT_MIGRATION = await Bun.file(join(import.meta.dir, "../../runtime/db/migrations/20261118100000-usage-project-path.sql")).text();
 const OWNER = "owner-1";
 
 function makeDb(): Database {

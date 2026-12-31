@@ -7,7 +7,7 @@
  * WHY A JOURNAL. A native turn used to run inside the server process, so a
  * restart killed it: the chat showed "turn interrupted", the card redid its
  * turn, and the text already streamed was generated and paid for again. The
- * turn now runs in a process the AI broker hosts (`server/ai-bridge.mjs`),
+ * turn now runs in a process the AI broker hosts (`runtime/bridges/ai-bridge.mjs`),
  * which keeps every line in an append-only, offset-addressable store. A new
  * server re-reads the store from offset 0 and gets the whole turn so far,
  * every delta included, then follows the rest live: nothing is regenerated.

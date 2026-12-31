@@ -1,6 +1,6 @@
 // Il ponte PTY che QUESTA macchina esegue davvero.
 //
-// Il server sotto launchd usa `server/pty-bridge.mjs` a meno che
+// Il server sotto launchd usa `runtime/bridges/pty-bridge.mjs` a meno che
 // `TOPICS_PTY_BRIDGE_BIN` non sia impostata (lo fa solo Tauri). Le quattro
 // modifiche della campagna sui `kill` erano arrivate a entrambi i ponti, ma il
 // test — `desktop-tauri/pty-bridge/tests/kill.rs` — copriva solo quello Rust:
@@ -22,7 +22,7 @@ import { resolveNodeBin, nodeMancanteMessage } from "../../server/lib/test-node-
 import { slackMs } from "../helpers/time-slack";
 
 const ROOT = testTmpDir("pty-bridge-mjs");
-const BRIDGE = path.join(PROJECT_ROOT, "server", "pty-bridge.mjs");
+const BRIDGE = path.join(PROJECT_ROOT, "runtime", "bridges", "pty-bridge.mjs");
 const RUST_BRIDGE = process.env.TOPICS_PTY_BRIDGE_TEST_BIN;
 
 /** L'eseguibile Node con cui lanciare il ponte: il PATH di chi esegue i test

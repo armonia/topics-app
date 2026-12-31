@@ -38,8 +38,11 @@ pub fn spec_id_collision(git: &dyn Git, rules: &dyn CollisionRules, cwd: &str, r
 
 pub fn migration_number_collision(git: &dyn Git, rules: &dyn CollisionRules, repo: &str, branch: &str, default_branch: &str) -> Result<Option<String>, String> {
     let dir = rules.migrations_dir();
+    let legacy = rules.legacy_migrations_dir();
     let read = |reference: &str| -> Result<Vec<String>, String> {
-        let r = git.git(repo, &["ls-tree", "-r", "--name-only", reference, "--", &dir], &[])?;
+        let mut args = vec!["ls-tree", "-r", "--name-only", reference, "--", dir.as_str()];
+        args.extend(legacy.as_deref());
+        let r = git.git(repo, &args, &[])?;
         Ok(if r.code == 0 { lines(&r.stdout).map(str::to_string).collect() } else { Vec::new() })
     };
     let base = read(default_branch)?;

@@ -1,6 +1,6 @@
 /**
  * One-time migration: the principal agent's `SOUL.md` used to carry both the
- * generic base (now `server/agents/base/SOUL.md`) and the user's always-valid
+ * generic base (now `runtime/agents/base/SOUL.md`) and the user's always-valid
  * directives (now the rules layer, `<home>/RULES.md`). This splits the two out
  * of that file.
  *

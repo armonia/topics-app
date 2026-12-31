@@ -31,7 +31,7 @@ function dbFresco(): Database {
   const db = new Database(":memory:");
   db.run(TASKS_DDL);
   db.run("CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT, token_hash TEXT, created_at INTEGER, revoked_at INTEGER)");
-  db.run(readFileSync(join(RADICE, "server/db/migrations/083-grants.sql"), "utf8").replace(
+  db.run(readFileSync(join(RADICE, "runtime/db/migrations/083-grants.sql"), "utf8").replace(
     // La 083 travasa da `task_shares`, che qui non esiste: si tiene lo schema e
     // si lascia fuori il travaso.
     /INSERT OR IGNORE INTO grants[\s\S]*$/,
@@ -98,7 +98,7 @@ function withProjects(db: Database): Database {
     db.run(`CREATE TABLE IF NOT EXISTS ${t} (id TEXT PRIMARY KEY)`);
   }
   for (const m of MIGRATIONS_LEVELS) {
-    db.run(readFileSync(join(RADICE, "server/db/migrations", m), "utf8"));
+    db.run(readFileSync(join(RADICE, "runtime/db/migrations", m), "utf8"));
   }
   return db;
 }

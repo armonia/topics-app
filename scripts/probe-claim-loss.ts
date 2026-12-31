@@ -36,7 +36,7 @@ function machinesTableSql(root: string): string {
   }
 }
 
-const PRIMARY_STATE_MIGRATION = join(import.meta.dir, "../server/db/migrations/20261118110000-primary-state.sql");
+const PRIMARY_STATE_MIGRATION = join(import.meta.dir, "../runtime/db/migrations/20261118110000-primary-state.sql");
 /** Written in every row: a replica that contains it in clear text was not encrypted. */
 export const PLAINTEXT_MARKER = "claim-probe-plaintext-marker";
 

@@ -63,9 +63,9 @@ describe("the Rust twin gate", () => {
   });
 
   test("`Bun-only: <reason>` on a line of its own excuses the change", () => {
-    expect(run(["server/ai-bridge.mjs"], "fix\n\nBun-only: sidecar of the installed app").code).toBe(0);
-    expect(run(["server/ai-bridge.mjs"], "fix\n\nBun-only:\n").code).toBe(1);
-    expect(run(["server/ai-bridge.mjs"], "fix: no Bun-only: line here").code).toBe(1);
+    expect(run(["runtime/bridges/ai-bridge.mjs"], "fix\n\nBun-only: sidecar of the installed app").code).toBe(0);
+    expect(run(["runtime/bridges/ai-bridge.mjs"], "fix\n\nBun-only:\n").code).toBe(1);
+    expect(run(["runtime/bridges/ai-bridge.mjs"], "fix: no Bun-only: line here").code).toBe(1);
   });
 
   test("tests, fixtures and migrations are not production code", () => {
@@ -75,7 +75,7 @@ describe("the Rust twin gate", () => {
       "server/lib/partial-turn-fixture.ts",
       "server/routes/tasks-test-support.ts",
       "server/services/__fixtures__/run.json",
-      "server/db/migrations/20260101000000-x.sql",
+      "runtime/db/migrations/20260101000000-x.sql",
       "server/db/migrations-embedded.ts",
       "client/src/a.ts",
     ]) expect(isBunProduction(path)).toBe(false);

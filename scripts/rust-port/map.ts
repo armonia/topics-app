@@ -96,7 +96,7 @@ for (const file of sources) {
 // --- tables -------------------------------------------------------------------
 
 const tables = new Set<string>();
-for (const file of git("ls-files", "server/db/migrations").split("\n").filter((f) => f.endsWith(".sql"))) {
+for (const file of git("ls-files", "runtime/db/migrations").split("\n").filter((f) => f.endsWith(".sql"))) {
   for (const found of readFileSync(join(ROOT, file), "utf8").matchAll(/CREATE\s+(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`]?([a-z_][a-z0-9_]*)/gi)) {
     const name = found[1]!.toLowerCase();
     // Rebuild tables of a migration (`x_new`, `x_old`) are not tables of the schema.

@@ -54,7 +54,7 @@ describe("check-deadcode-blindspots — i pezzi puri", () => {
     // `server/ai-bridge-bridge.mjs!` → il `!` è un modificatore di knip, non
     // parte del glob: se restasse, il match non prenderebbe mai.
     expect(root!.entry.some((e) => e.endsWith("!"))).toBe(false);
-    expect(root!.entry).toContain("server/ai-bridge.mjs");
+    expect(root!.entry).toContain("runtime/bridges/ai-bridge.mjs");
     expect(client!.project).toContain("src/**/*.{ts,tsx}");
   });
 

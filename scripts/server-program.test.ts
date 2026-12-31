@@ -81,7 +81,7 @@ const OWN_BUILD = BUILD_JOBS[`${process.platform}-${process.arch}`]!;
 const ALL_JOBS = [...new Set([...Object.values(BUILD_JOBS), "build (windows-latest)", ...JOBS_EVERY_SYSTEM_NEEDS])];
 
 /** A repository with two ready releases, `old` in service, and the Rust server on. */
-async function machine(change: "server-rs/main.rs" | "native/a.rs" | "server/db/migrations/2.sql" | "client/app.ts") {
+async function machine(change: "server-rs/main.rs" | "native/a.rs" | "runtime/db/migrations/2.sql" | "client/app.ts") {
   const root = mkdtempSync(join(tmpdir(), "server-program-"));
   folders.push(root);
   const [repo, releases, home, ghDir] = ["repo", "releases", "home", "gh"].map((name) => join(root, name)) as [string, string, string, string];
@@ -98,7 +98,7 @@ async function machine(change: "server-rs/main.rs" | "native/a.rs" | "server/db/
     return git("rev-parse", "HEAD");
   };
   git("init", "-q", "-b", "main");
-  for (const path of ["server-rs/lib.rs", "native/lib.rs", "server/db/migrations/1.sql"]) put(join(repo, path), path);
+  for (const path of ["server-rs/lib.rs", "native/lib.rs", "runtime/db/migrations/1.sql"]) put(join(repo, path), path);
   const old = commit("client/index.ts");
   const next = commit(change);
   for (const sha of [old, next]) {
@@ -184,7 +184,7 @@ describe.skipIf(process.platform === "win32")("release.sh with the Rust server o
     expect(m.ran()).toBe(`${m.cached(m.old)} ${join(m.releases, m.next)}/`);
   });
 
-  for (const change of ["server-rs/main.rs", "native/a.rs", "server/db/migrations/2.sql"] as const) {
+  for (const change of ["server-rs/main.rs", "native/a.rs", "runtime/db/migrations/2.sql"] as const) {
     test(`new key (${change}), green run: its program is downloaded, kept and started`, async () => {
       const m = await machine(change);
       // A later commit with the same key was built, not the released one: that is enough.

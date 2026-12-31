@@ -14,7 +14,7 @@ import { createPrimaryRole, type PrimaryRole } from "./primary-role";
 import { DB_NAME, PRIMARY_STATE_FILE } from "./primary-switch";
 import { closeDatabase, initDatabase } from "../db";
 
-export const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+export const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 export const NOW = Date.parse("2026-11-28T12:00:00.000Z");
 export const IDENTITY = "AGE-SECRET-KEY-1TESTONLYNOTAREALKEY";
 export const REPO = join(import.meta.dir, "..", "..");

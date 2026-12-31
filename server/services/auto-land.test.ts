@@ -186,7 +186,7 @@ describe("mayLandAloneByPlace / classifyDelivery: technical code lands alone, a 
     "tests/unit/x.test.ts", "tests/integration/migration-071.test.ts", "tests/e2e/board.spec.ts", "tests/e2e/deep/a.spec.ts",
     // Technical code (owner's rule 09/11): it lands once the whole bar is green on the commit that lands.
     "server/lib/git-numstat.ts", "server/lib/serial-queue.ts", "server/services/task-dispatcher.ts", "server/routes/notes.ts",
-    "server/db/schema.ts", "server/db/migrations/20261109-x.sql", "shared/tool-detail.ts",
+    "server/db/schema.ts", "runtime/db/migrations/20261109-x.sql", "shared/tool-detail.ts",
     "server/services/project-store.ts", "newdir/anything.ts",
   ])("%s lands alone", (f) => {
     expect(mayLandAloneByPlace(f)).toBe(true);

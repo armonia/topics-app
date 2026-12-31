@@ -36,7 +36,7 @@ import {
 import type { AppContext } from "../types";
 
 const REPO = join(import.meta.dir, "..", "..");
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const LEASE_ENV = {
   [LEASE_ENDPOINT_ENV]: "https://lease.example.test",
   [LEASE_BUCKET_ENV]: "topics-lease",

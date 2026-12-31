@@ -215,7 +215,7 @@ describe("PERSON-SIG-16 the jobs already off when who switched them off starts t
     const db = new Database(":memory:");
     db.run("CREATE TABLE scheduled_jobs (id TEXT, enabled INTEGER)");
     db.run("INSERT INTO scheduled_jobs VALUES ('off', 0), ('on', 1)");
-    db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261224163314-scheduled-job-switched-off-by.sql"), "utf8"));
+    db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261224163314-scheduled-job-switched-off-by.sql"), "utf8"));
     expect(db.query("SELECT id, switched_off_by FROM scheduled_jobs ORDER BY id").all()).toEqual([{ id: "off", switched_off_by: "user" }, { id: "on", switched_off_by: null }]);
     db.close();
   });

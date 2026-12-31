@@ -23,7 +23,7 @@ import { Database } from "bun:sqlite";
 import { PROJECT_ROOT } from "./helpers";
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/077-fix-stale-opus-pricing.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/077-fix-stale-opus-pricing.sql"),
   "utf-8",
 );
 

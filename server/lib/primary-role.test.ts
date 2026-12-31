@@ -10,7 +10,7 @@ import { createPrimaryRole, LOCAL_MACHINE_ID_FILE, writeLocalMachineId, PAIRING_
 import { createModelProxyHandler, mintModelToken } from "../services/model-proxy";
 import { createTaskDispatcher } from "../services/task-dispatcher";
 
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 
 function fixture(localId = "m-local") {
   const dir = mkdtempSync(join(tmpdir(), "primary-role-"));

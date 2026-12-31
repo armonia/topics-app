@@ -45,7 +45,7 @@ export const AI_BRIDGE_DAEMON_FLAG = "--ai-bridge-daemon";
  * disk, which is only ever true in a checkout, where the runtime that would
  * read it is already the one running this code.
  */
-export const AI_BRIDGE_SCRIPT_REL = "../ai-bridge.mjs";
+export const AI_BRIDGE_SCRIPT_REL = "../../runtime/bridges/ai-bridge.mjs";
 
 export interface DaemonLaunchDeps {
   /** Directory of the module asking (defaults to this one). */

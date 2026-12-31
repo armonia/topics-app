@@ -402,6 +402,9 @@ impl CollisionRules for Collisions {
     fn migrations_dir(&self) -> String {
         migration_numbers::MIGRATIONS_DIR.to_string()
     }
+    fn legacy_migrations_dir(&self) -> Option<String> {
+        Some(migration_numbers::LEGACY_MIGRATIONS_DIR.to_string())
+    }
     fn number_collisions(&self, mine: &[String], base: &[String]) -> Vec<(i64, Vec<String>)> {
         // Migration counters are small whole numbers.
         migration_numbers::find_number_collisions(mine, base).into_iter().map(|c| (c.version as i64, c.files)).collect()

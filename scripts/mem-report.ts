@@ -196,7 +196,7 @@ async function serverSide(): Promise<ServerSideResult> {
     } catch { /* server non in ascolto su questa porta */ }
   }
   const scanned = sh(`pgrep -f 'topics-app/server.ts'`).split("\n").filter(Boolean).map(Number);
-  const bridges = sh(`pgrep -f 'server/pty-bridge.mjs|ai-bridge'`).split("\n").filter(Boolean).map(Number);
+  const bridges = sh(`pgrep -f 'runtime/bridges/pty-bridge.mjs|ai-bridge'`).split("\n").filter(Boolean).map(Number);
   return { rows: rowsFor([...new Set([...scanned, ...bridges])]), fromApi: false, scripts: [], baseUrl: "" };
 }
 

@@ -39,7 +39,7 @@ beforeAll(() => {
   db.run("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t1','T','t','topic:t1','now','now')");
   db.run("INSERT INTO messages (id, session_key, role, content, timestamp) VALUES ('m1','topic:t1','user','ciao','now')");
   closeDatabase();
-  migrationFiles = readdirSync(path.join(PROJECT_ROOT, "server/db/migrations")).filter((f) => /^\d+-.+\.sql$/.test(f)).length;
+  migrationFiles = readdirSync(path.join(PROJECT_ROOT, "runtime/db/migrations")).filter((f) => /^\d+-.+\.sql$/.test(f)).length;
 });
 
 afterAll(() => {
