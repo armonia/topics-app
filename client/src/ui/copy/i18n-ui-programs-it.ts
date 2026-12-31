@@ -486,7 +486,7 @@ export const PROGRAMS_COPY_IT: ProgramsCopy = {
       summary: { how: 'Com\'è finita', start: 'Iniziata alle', log: 'Nel Registro' },
     },
     who: { person: 'La persona al PC', armonia: 'Armonia' },
-    maskHalley: { title: 'Gestione utenti', user: 'Utente', password: 'Nuova password', expiry: 'Scadenza', expiryValue: 'mai (utenza di servizio)' },
+    maskRegistry: { title: 'Gestione utenti', user: 'Utente', password: 'Nuova password', expiry: 'Scadenza', expiryValue: 'mai (utenza di servizio)' },
     toast: {
       asked: (pc) => `Richiesta mandata a ${pc}`,
       askedBody: 'Aspetta il sì della persona al PC.',

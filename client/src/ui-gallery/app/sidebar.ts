@@ -98,8 +98,8 @@ export function sidebarModel(state: DemoState, persona: Persona, can: (p: Permis
   // The ProtocolloPro robot of the Consorzio stops on 05/11 (password changed in ProtocolloPro, n11) and stays stopped until a new one is
   // in the vault, from whichever screen, or while someone disconnected it: the strip asks the connection, as n16 does.
   const comunepro = connectionOf('comunepro');
-  const halleyNow = comunepro ? connectionState(comunepro, (state.slices.connections as ConnectionsSlice | undefined) ?? CONNECTIONS_INITIAL, (state.slices[VAULT_SLICE] as Vault | undefined) ?? {}) : 'connected';
-  const halleyStopped = persona.orgs.includes('nocera') && halleyNow !== 'connected';
+  const registryNow = comunepro ? connectionState(comunepro, (state.slices.connections as ConnectionsSlice | undefined) ?? CONNECTIONS_INITIAL, (state.slices[VAULT_SLICE] as Vault | undefined) ?? {}) : 'connected';
+  const registryStopped = persona.orgs.includes('nocera') && registryNow !== 'connected';
   const numbers: Array<[string, string]> = [['robot', String(robots)], ['agenti PC', '2'], ['collaudi', String(testing)]]; // allow-italian: fixture data, shown as written
   return {
     inboxCount: queue.length || undefined,
@@ -108,8 +108,8 @@ export function sidebarModel(state: DemoState, persona: Persona, can: (p: Permis
     orgs,
     activeId,
     system: can('view:flows')
-      ? halleyStopped
-        ? { tone: 'warn', headline: 'Robot ProtocolloPro fermo', detail: halleyNow === 'todo' ? 'scollegato' : 'dalle 09:50', numbers } // allow-italian: fixture data, shown as written
+      ? registryStopped
+        ? { tone: 'warn', headline: 'Robot ProtocolloPro fermo', detail: registryNow === 'todo' ? 'scollegato' : 'dalle 09:50', numbers } // allow-italian: fixture data, shown as written
         : { tone: 'ok', headline: 'Tutto ok', detail: `${live} flussi girano`, numbers } // allow-italian: fixture data, shown as written
       : undefined,
     identity: { name: persona.name, monogram: persona.monogram, color: persona.color, detail: role?.label ?? '' },

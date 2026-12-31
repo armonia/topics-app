@@ -4,10 +4,10 @@ import type { MaskModel } from '../../../../ui/programs/model';
 import { REMOTE_MAX_MINUTES, REMOTE_REASONS, type RemoteReason } from '../../../../ui/fixtures/programs';
 import type { ScreenCtx } from '../../kit';
 import { P } from '../../paths';
-import { saveHalleyPassword } from './halley-password';
+import { saveRegistryPassword } from './registry-password';
 import { INITIAL_PROGRAMS, type RemoteSession } from './state';
 import { clock, liveComputers, withDefaults } from './derive';
-import { accountingMask, halleyMask, invoiceAt, plainMask } from './masks';
+import { accountingMask, registryMask, invoiceAt, plainMask } from './masks';
 
 const MAX_MS = REMOTE_MAX_MINUTES * 60_000;
 
@@ -95,7 +95,7 @@ export function RemotePage({ ctx }: { ctx: ScreenCtx }) {
       return;
     }
     const at = clock(ctx.now);
-    const went = saveHalleyPassword(ctx, { resume: true });
+    const went = saveRegistryPassword(ctx, { resume: true });
     setTyped('');
     setRemote((s) => ({ ...s, passwordAt: at }));
     ctx.toast({ tone: 'ok', title: r.toast.passwordSaved, body: went > 0 ? r.toast.passwordSavedBody : r.toast.passwordSavedBodyNone });
@@ -115,7 +115,7 @@ export function RemotePage({ ctx }: { ctx: ScreenCtx }) {
     { id: 'cancel', label: r.live.cancelMask, onPress: clearPassword },
     { id: 'save', label: r.live.save, primary: true, onPress: savePassword },
   ];
-  if (reason.window === 'comunepro') mask = halleyMask(ctx.copy, typed, armonia && canSave ? setTyped : undefined, buttons);
+  if (reason.window === 'comunepro') mask = registryMask(ctx.copy, typed, armonia && canSave ? setTyped : undefined, buttons);
   else if (reason.window === 'pagapro') mask = accountingMask(st.agent.cursor, invoiceAt(st.agent.invoice));
   else if (reason.window === 'qgis') mask = plainMask(ctx.copy, 'MappePro', c.masks.qgisRows);
   else mask = plainMask(ctx.copy, c.masks.explorer, []);
