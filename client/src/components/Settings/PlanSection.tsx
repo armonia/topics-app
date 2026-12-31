@@ -1,4 +1,5 @@
 import { Check, Copy, CreditCard, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { useT } from '../../hooks/useT';
 import {
   chiaveMotivo, colpaNostra, giorniAllaScadenza,
@@ -43,14 +44,16 @@ export function PlanSection() {
     plan: piano, payment: pagamento, seats: posti, setSeats: setPosti, token: gettone, setToken: setGettone,
     errorKey: errore, busy: inCorso, copied: copiato, buy: compra, install: installa, remove: rimuovi, copyId,
   } = usePlan();
+  // Read when the level opens: a clock read while drawing gives two renders two answers.
+  const [now] = useState(() => Date.now());
 
   if (!piano) return null;
 
   const campo = 'flex-1 min-w-0 rounded border border-app-border bg-app-bg px-2 py-1 text-compact text-app-text coarse:min-h-11';
   const bottone = 'flex-shrink-0 rounded border border-app-border px-2 py-1 text-mini text-app-text hover:bg-app-hover disabled:opacity-50 coarse:min-h-11 coarse:min-w-11';
 
-  const giorni = giorniAllaScadenza(piano.expiresAt, Date.now());
-  const warnExpiry = scadenzaVicina(piano.expiresAt, Date.now());
+  const giorni = giorniAllaScadenza(piano.expiresAt, now);
+  const warnExpiry = scadenzaVicina(piano.expiresAt, now);
 
   return (
     <div className="space-y-2">

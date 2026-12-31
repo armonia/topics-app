@@ -1,5 +1,5 @@
 import '../../lib/i18n-people-words';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { profileApi, type ProfileStats } from '../../lib/api';
 import { copyText } from '../../lib/clipboard';
