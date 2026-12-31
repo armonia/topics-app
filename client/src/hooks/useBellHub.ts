@@ -27,6 +27,7 @@ import { useProxyActivity } from '../state/proxyActivity';
 import { NO_HUB, liveBellHub, urgentAccountEvents, type BellHub } from '../lib/bellGroups';
 import { accountEvents, automationSummary, type AccountEvent, type JarvisLinks } from '../lib/hubSystem';
 import { useBellExtras } from '../state/bellExtras';
+import type { HubLook } from '../lib/automationFaults';
 
 /**
  * The proxy's account events of the last day, one row per kind and account;
@@ -64,7 +65,7 @@ function downSinceOf(live: HubLiveState): number | null {
  * carries data), what the foot of the panel says; `downSince`: when it
  * stopped, while it does not.
  */
-export function useBellHub(): { hub: BellHub; present: boolean; answering: boolean; downSince: number | null; unread: HubLiveTopic[]; jarvis: JarvisLinks | null } {
+export function useBellHub(): { hub: BellHub; present: boolean; answering: boolean; downSince: number | null; unread: HubLiveTopic[]; jarvis: JarvisLinks | null; look: HubLook | null } {
   const live = useHubLive();
   const everRead = useHubEverRead();
   useEffect(() => { if (everRead) rememberHub(); }, [everRead]);
@@ -85,9 +86,9 @@ export function useBellHub(): { hub: BellHub; present: boolean; answering: boole
   // One object per change, not per render: the Dock's ledger is memoised on it.
   const downSince = present ? downSinceOf(live) : null;
   const unreadKey = answering ? unreadTopics(live).join(',') : '';
-  const jarvis = answering ? extras.jarvis : null;
+  const { jarvis, look } = extras;
   return useMemo(() => ({
     hub, present, answering, downSince,
-    unread: unreadKey ? (unreadKey.split(',') as HubLiveTopic[]) : [], jarvis,
-  }), [hub, present, answering, downSince, unreadKey, jarvis]);
+    unread: unreadKey ? (unreadKey.split(',') as HubLiveTopic[]) : [], jarvis, look,
+  }), [hub, present, answering, downSince, unreadKey, jarvis, look]);
 }

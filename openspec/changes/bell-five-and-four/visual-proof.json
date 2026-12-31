@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Sidebar/BellAskRows.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "The approved board of the bell: the question on top, its class and its card under it, one outlined button and the row's menu. Same row, chip and buttons as BellRows."
+  },
+  {
+    "component": "client/src/components/Sidebar/BellWaits.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No look of its own: the two lists of waits that were at the foot of the panel, now one closed group under «Other»."
+  }
+]

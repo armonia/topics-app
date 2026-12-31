@@ -347,7 +347,7 @@ function answers(items: FakeHubItem[], devPids: number[] = [], proxy: FakeProxy 
     },
     "automations/summary": { needsYou: 0, broken: 1, ok: 81, hidden: 0, runsToday: 412, calendar: { count: 3, next: { title: "Backup of the Mac", at: now + HOUR } } },
     automations: {
-      broken: [{ key: "gh:docs-reindex", title: "Reindex dell'indice documenti", reason: "ha fallito alle 21:26", last: { at: now - HOUR, outcome: "error" } }],
+      cards: {}, broken: [{ key: "gh:docs-reindex", provider: "github", title: "Reindex dell'indice documenti", level: "rotto", reason: "ha fallito alle 21:26", since: now - HOUR, last: { at: now - HOUR, outcome: "error" }, history: [{ at: now - HOUR, outcome: "error" }] }],
       ...(jobs.on ? { ...jobsAutomations(now), cards: {}, reminders: jobsReminders() } : {}),
     },
     contesto: { contradictions: { at: now - HOUR, items: [{ a: { file: "~/rules-a.md", text: "x" }, b: { file: "~/rules-b.md", text: "y" }, why: "una chiede i commenti in inglese, l'altra in italiano" }] } },

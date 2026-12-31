@@ -36,8 +36,6 @@ export interface ColumnState {
   isOpen: (item: SidebarItem) => boolean;
   isProjectOpen: (item: SidebarItem) => boolean;
   isTileOpen: (item: SidebarItem) => boolean;
-  /** The chat a folded project keeps in sight under its header. */
-  frontChatOf: (project: SidebarItem) => string | undefined;
 }
 
 export const tileKey = (id: string) => `tile:${id}`;
@@ -53,13 +51,8 @@ export function rowOf(item: SidebarItem, state: ColumnState): ColumnRow {
     const kids = under(item.subAgents);
     return { key: item.id, ids: idsOf(item), ...(state.isOpen(item) ? { shown: kids, folded: [] } : { shown: [], folded: kids }) };
   }
-  if (state.isProjectOpen(item)) return { key: item.id, ids: idsOf(item), shown: under(item.children), folded: [] };
-  const front = state.frontChatOf(item);
-  return {
-    key: item.id, ids: idsOf(item),
-    shown: under(item.children?.filter((c) => c.id === front)),
-    folded: under(item.children?.filter((c) => c.id !== front)),
-  };
+  const rows = under(item.children);
+  return { key: item.id, ids: idsOf(item), ...(state.isProjectOpen(item) ? { shown: rows, folded: [] } : { shown: [], folded: rows }) };
 }
 
 /** A pinned tile: a project's rows are drawn in its band; a chat's sub-agents have no place there. */

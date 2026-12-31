@@ -1,5 +1,5 @@
 /**
- * A FOLDER SPEAKS FOR ITS CHILDREN ONLY WHILE IT IS SHUT.
+ * A FOLDER SPEAKS FOR ITS CHILDREN WHILE IT IS SHUT, AND QUIETLY WHILE IT IS OPEN.
  *
  * A project row rolls up "something in here is working" into one loader plus one
  * clock. That roll-up is the ONLY way to know while the accordion is closed, and
@@ -13,8 +13,9 @@
  * What this file proves, on the rendered DOM and on video:
  *   1. closed folder + a working child  -> the project ROW carries the loader
  *      and the live clock, and no child row is on screen to repeat them;
- *   2. open folder                      -> the project row loses BOTH, and the
- *      child row carries its own loader;
+ *   2. open folder                      -> the project row loses the clock and
+ *      keeps a quieter mark (how many work, LAYOUT-47), and the child row
+ *      carries its own loader;
  *   3. closing it again brings them back, so what drives the gate is the
  *      accordion state and not the passing of time;
  *   4. the project TAB does the same against selection;
@@ -312,7 +313,8 @@ test.describe("Project folder loader", () => {
     await header.getByRole("button", { name: `Espandi ${PROJECT_NAME}` }).click();
     await expect(header.getByRole("button", { name: `Comprimi ${PROJECT_NAME}` })).toBeVisible();
     await expect(childRow).toBeVisible({ timeout: 15_000 });
-    await expect(rollupLoader, "the parent must not repeat the child").toHaveCount(0);
+    // Open, the parent keeps how many work (31/12), more quietly than the child: never its clock.
+    await expect(rollupLoader, "the parent says it more quietly").toHaveAttribute("data-quiet", "true");
     await expect(header.getByTestId("row-end"), "nor repeat its clock").toHaveAttribute("data-row-state", "still");
     await expect(childRow.locator("[data-loader-state]")).toBeVisible({ timeout: 15_000 });
     await beat(page);

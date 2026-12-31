@@ -20,12 +20,13 @@
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Page } from "@playwright/test";
-import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane, deleteTask } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, putAgentOnCard, resetPaneStore, resetProjectPanes, seedProjectPane, deleteTask } from "./helpers/api-fixtures";
 import { mkdirSync, realpathSync, writeFileSync } from "fs";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { cardWaitsOnPerson } from "../../shared/review-place-field";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 // Hermetic boundary: this file restarts from the globalSetup baseline, not from
@@ -461,7 +462,7 @@ test.describe("Kanban board", () => {
     // Since LAYOUT-43 (card 0b363072) the per-project chips are gone from the
     // Board row: the chip on each project's row says whose tasks they are.
     // What stays on the tile is the work in progress, and it must sit inside it.
-    await apiCreateTask(page.request, { text: `Count probe ${Date.now()}`, status: "in_progress" });
+    await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Count probe ${Date.now()}`, status: "in_progress" })).id);
     await resetPaneStore(page.request, []);
     await page.goto("/");
 
@@ -497,7 +498,7 @@ test.describe("Kanban board", () => {
       data: { status: "review" },
     });
     expect(patch.ok()).toBe(true);
-    await apiCreateTask(page.request, { text: `Tab count B ${stamp}`, status: "in_progress" });
+    await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Tab count B ${stamp}`, status: "in_progress" })).id);
 
     await resetPaneStore(page.request, []);
     await page.goto("/");
@@ -509,8 +510,10 @@ test.describe("Kanban board", () => {
     // stesso feed che alimenta la tab).
     const atteso = async (status: string) => {
       const r = await page.request.get(`${BASE}/api/all-boards/tasks`);
-      const { tasks } = (await r.json()) as { tasks: { status: string }[] };
-      return tasks.filter((t) => t.status === status).length;
+      const { tasks } = (await r.json()) as { tasks: (Parameters<typeof cardWaitsOnPerson>[0] & { status: string; dispatchState: string | null })[] };
+      // Not the columns: the number is every open card that waits for the person, in whatever column, and the ring the agents at work.
+      const open = tasks.filter((t) => t.status !== "done");
+      return (status === "review" ? open.filter(cardWaitsOnPerson) : open.filter((t) => t.dispatchState === "working" && !cardWaitsOnPerson(t))).length;
     };
 
     const tab = page.locator('[data-pane-id="__board__"]');
@@ -545,16 +548,16 @@ test.describe("Kanban board", () => {
   test("BOARD-16: la tab della board di progetto conta solo i task di quel progetto", async ({ page }) => {
     const stamp = Date.now();
     const OTHER_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-board-altro-${stamp}`);
-    await apiCreateTask(page.request, { text: `Solo mio ${stamp}`, status: "in_progress" });
-    await apiCreateTask(page.request, { text: `Di un altro ${stamp}`, status: "in_progress" }, OTHER_ID);
+    await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Solo mio ${stamp}`, status: "in_progress" })).id);
+    await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Di un altro ${stamp}`, status: "in_progress" }, OTHER_ID)).id);
 
     await page.goto("/");
     await openProjectBoard(page);
 
     const perProject = async (projectId: string) => {
       const r = await page.request.get(`${BASE}/api/boards/${projectId}/tasks`);
-      const { tasks } = (await r.json()) as { tasks: { status: string; parentTaskId: string | null }[] };
-      return tasks.filter((t) => t.status === "in_progress" && !t.parentTaskId).length;
+      const { tasks } = (await r.json()) as { tasks: { status: string; parentTaskId: string | null; dispatchState: string | null }[] };
+      return tasks.filter((t) => t.status === "in_progress" && t.dispatchState === "working" && !t.parentTaskId).length;
     };
     const mio = await perProject(PROJECT_ID);
     const altro = await perProject(OTHER_ID);

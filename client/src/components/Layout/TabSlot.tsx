@@ -57,7 +57,7 @@ import {
   TopicStreamingSpinner, ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner,
   SparkLoader,
 } from './StreamingIndicator';
-import { useBoardAttention, useBoardRunning, useBoardWorkCounts } from './BoardTabCounts';
+import { useBoardRunning, useBoardWaitGroups, useBoardWorkCounts } from './BoardTabCounts';
 
 /** The slot's width, in px. Fixed and always reserved (TABSLOT-02). */
 const SLOT_PX = 20;
@@ -148,8 +148,8 @@ function BrowserSlot(props: TabSlotProps) {
 
 /**
  * A board says its three numbers (`boardWorkCounts`), the same chips as the
- * sidebar's Board tile and project sub-tab: what needs you (its lit cards:
- * review, parked, a wait mid-turn, ATTN-16) with the still amber mark, what
+ * sidebar's Board tile and project sub-tab: what needs you (the cards the board
+ * itself paints amber, ATTN-16) with the still amber mark, what
  * works with the working loader, what waits on something that is not you
  * (checks, the land queue, a condition) with the pending loader. No single
  * generic loader any more: one ring could not say which of the three it was.
@@ -158,13 +158,13 @@ function BrowserSlot(props: TabSlotProps) {
 function BoardSlot(props: TabSlotProps) {
   const tr = useT();
   const projectPath = props.type === 'kanban' ? props.boardProjectPath : undefined;
-  const lit = useBoardAttention(projectPath);
-  const counts = useBoardWorkCounts(projectPath, lit.count);
+  const waits = useBoardWaitGroups(projectPath);
+  const counts = useBoardWorkCounts(projectPath);
   const working = counts.find((c) => c.kind === 'working')?.n ?? 0;
   const pending = counts.find((c) => c.kind === 'pending')?.n ?? 0;
   const timeLeft = runningSentence(tr, useBoardRunning(projectPath));
   const summary = [
-    ...lit.groups.map((g) => tr(`attention.board.reason.${g.status}`, { n: g.count })),
+    ...waits.map((g) => tr(`attention.board.reason.${g.status}`, { n: g.count })),
     ...(working > 0 ? [`${tr('board.counts.working', { n: working })}${timeLeft ? ` (${timeLeft})` : ''}`] : []),
     ...(pending > 0 ? [tr('board.counts.pending', { n: pending })] : []),
   ].join(' · ');

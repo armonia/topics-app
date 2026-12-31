@@ -101,7 +101,7 @@ for (const width of [375, 768, 1440]) {
     await open(page, width);
     const measure = () => page.evaluate(() => {
       const thinking = [...document.querySelectorAll('[data-testid="reasoning-row"]')].at(-1);
-      const row = [...document.querySelectorAll('[data-testid="chat-work-row"]:not([data-empty])')].find((el) => el.getClientRects().length);
+      const row = [...document.querySelectorAll('[data-testid="chat-work-row"]')].find((el) => el.getClientRects().length);
       return thinking && row ? row.getBoundingClientRect().top - thinking.getBoundingClientRect().bottom : null;
     });
     // The photo first: a failing build still leaves its picture.
