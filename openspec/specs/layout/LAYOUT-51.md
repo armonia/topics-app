@@ -1,4 +1,4 @@
-### Requirement: LAYOUT-50 — Un fatto, un segnale: lo stesso colore, segno e parole su ogni superficie
+### Requirement: LAYOUT-51 — Un fatto, un segnale: lo stesso colore, segno e parole su ogni superficie
 
 Riga, tab, tessera, card, progetto, cartella chiusa, telefono, campanella e fondo della chat SHALL leggere lo stato da una
 tabella sola (`client/src/lib/rowState.ts`), nell'ordine in cui vince:

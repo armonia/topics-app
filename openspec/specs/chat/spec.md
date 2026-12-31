@@ -6098,7 +6098,7 @@ Tre stati di lavoro, uno per significato, su OGNI superficie
   passa da solo;
 - **serve te** (`data-loader-state="waiting"`, ambra ferma): tocca alla persona.
 
-Sulle superfici della tabella unica (LAYOUT-50: riga, tab, tessera, card, fondo della chat) **aspetta** SHALL essere la
+Sulle superfici della tabella unica (LAYOUT-51: riga, tab, tessera, card, fondo della chat) **aspetta** SHALL essere la
 clessidra grigia ferma e **serve te** la campanella; un comando della chat ancora in corso è **lavora**.
 
 La chat col turno chiuso che aspetta il suo lavoro SHALL avere il segno

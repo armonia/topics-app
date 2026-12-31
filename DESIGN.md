@@ -526,7 +526,7 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   pallino blu del 27/12.
 - 31/12 «alcune tab hanno la domanda senza illuminarsi e altre invece sono gialle che hanno bisogno di me.. ci dovrebbe
   distinguere bene anche lo stato in attesa» → un fatto, un segnale: colore, segno e parole vengono da una tabella sola
-  (`client/src/lib/rowState.ts`, LAYOUT-50). Chi chiede è ambra anche al lavoro: campanella se è fermo, fumetto se va avanti.
+  (`client/src/lib/rowState.ts`, LAYOUT-51). Chi chiede è ambra anche al lavoro: campanella se è fermo, fumetto se va avanti.
   Chi aspetta altro è neutro, con la clessidra grigia e «Aspetta: …». Chi aspetta la persona per nome le chiede.
 - 28/12 «quante card si perdono però? potremmo sfruttare bene tutto lo spazio» → due righe di testo solo a chi chiede, a chi
   ha una novità e a chi è in errore; tutte le altre stanno su una. Che un lavoro è in corso lo dicono i puntini.

@@ -78,7 +78,7 @@ source of `chromeSignals.ts` and `popoverStyles.ts` SHALL NOT spell those pairs 
 
 ### Requirement: STATUS-VISUAL-01e — "Awaiting you" is amber with the bell
 
-`STATUS_ICON.wait` SHALL be the bell of the one table (LAYOUT-50). `DISPATCH_CHIP.needs_input`, the Board card chip with
+`STATUS_ICON.wait` SHALL be the bell of the one table (LAYOUT-51). `DISPATCH_CHIP.needs_input`, the Board card chip with
 key `board.card.awaitingYou`, the lit count of the Board row, the sidebar `needs-you` section and the mobile waiting door
 SHALL take amber and sign from that table; the Processes session chip SHALL use `STATUS_CHIP.wait` and `STATUS_ICON.wait`.
 

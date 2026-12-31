@@ -1,10 +1,10 @@
 /**
- * ONE FACT, ONE SIGNAL (LAYOUT-50): on the surfaces that say how a chat, a card
+ * ONE FACT, ONE SIGNAL (LAYOUT-51): on the surfaces that say how a chat, a card
  * or a project stands, the amber and the signs of a question and of a wait come
  * from the one table (`client/src/lib/rowState.ts`). A second place that picks
  * them is how a tab had the question and not the colour.
  *
- * @covers LAYOUT-50
+ * @covers LAYOUT-51
  */
 import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";

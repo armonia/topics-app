@@ -3,7 +3,7 @@ import type { AttentionTier } from '../types';
 import { STATUS_CHIP, STATUS_FIGURE, STATUS_ICON, STATUS_INK } from './statusVisual';
 
 /**
- * ONE FACT, ONE SIGNAL (LAYOUT-50): the table every surface reads, the rows, the
+ * ONE FACT, ONE SIGNAL (LAYOUT-51): the table every surface reads, the rows, the
  * tabs, the tiles, the cards, the bell and the foot of the chat. Most urgent first:
  *
  *   needs-you  it asks the person, stopped on them or going on meanwhile. Only

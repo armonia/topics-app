@@ -1394,7 +1394,7 @@ annunciato come turno finito.
 
 ### Requirement: ATTN-12 — Pane, tab, riga, progetto e gruppo mostrano lo stesso tier
 
-Ogni superficie SHALL disegnare il tier del soggetto così (LAYOUT-50): `working` con un turno aperto o un
+Ogni superficie SHALL disegnare il tier del soggetto così (LAYOUT-51): `working` con un turno aperto o un
 comando in corso il segno di lavoro, senza fill né numero, e con soli compiti attesi la clessidra; una domanda fissata vale
 `needs-you` per il colore, anche al lavoro; `needs-you` fill ambra; `finished(done)` non visto fill
 blu; `finished(error)` non visto fill rosso; visto o `idle` niente. Le superfici accese

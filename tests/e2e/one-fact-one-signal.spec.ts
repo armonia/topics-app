@@ -1,10 +1,10 @@
 /**
- * ONE FACT, ONE SIGNAL (LAYOUT-50): a question lights its row and its tab while the
+ * ONE FACT, ONE SIGNAL (LAYOUT-51): a question lights its row and its tab while the
  * agent works too, with the sign of work still by the name; a chat that waits says
  * for what, neutral, with the hourglass at its head and the words of the line over
  * its field; a shut project says the most urgent of what it holds.
  *
- * @covers LAYOUT-50, CHAT-WORK-02, ATTN-12
+ * @covers LAYOUT-51, CHAT-WORK-02, ATTN-12
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";

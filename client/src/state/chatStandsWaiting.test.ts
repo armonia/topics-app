@@ -1,4 +1,4 @@
-/** @covers LAYOUT-50, CHAT-WORK-02 */
+/** @covers LAYOUT-51, CHAT-WORK-02 */
 import { describe, expect, test } from 'bun:test';
 import type { CloseState, CloseWait } from '../../../shared/close-state';
 import { saidOf, saidWords, type WaitFacts } from './chatSaid';

@@ -265,7 +265,7 @@ test.describe("the column with twenty pieces of work", () => {
       await expect(row.getByTestId("row-work-time")).toHaveText("4 min");
       await sidebar.screenshot({ path: `${SHOTS}/column-sub-agent.png` });
 
-      // Its turn closed, it waits on an agent of its own: the hourglass, and never quiet (LAYOUT-50).
+      // Its turn closed, it waits on an agent of its own: the hourglass, and never quiet (LAYOUT-51).
       waiting = true;
       const again = await open(page, request, { working: false });
       if (!(await row.isVisible())) await again.locator(`[data-order-id="${topics[7]}"]`).getByTestId("subagents-accordion").click();
