@@ -400,8 +400,8 @@ anche quelle non connesse, stanno nel Profilo, che il menu della card apre.
 
 **LA CARD È L'UNICA PORTA.** SHALL portare la faccia, il NOME SENZA COGNOME e il
 CONSUMO di Topics (memoria, CPU, fluidità), e nessun altro numero. Un fatto
-sta in un posto solo: la card NON SHALL portare quanti agenti lavorano (è sul tasto
-Agenti), quante cose aspettano (è sulla campanella), i problemi del Sistema (sono righe
+sta in un posto solo: la card NON SHALL portare quanti agenti lavorano (li conta
+«Agenti e lavori» nel menu), quante cose aspettano (è sulla campanella), i problemi del Sistema (sono righe
 della campanella, HUBBR-06), le quote, il carico del Mac (è nel menu) né una spia
 di collegamento (SIDEBAR-STATUS-01). Il numero della memoria SHALL portare con
 un clic a Processi, dove si legge cosa pesa, e il suo tooltip SHALL dirlo; il
@@ -901,9 +901,9 @@ grande di una schermata SHALL scendere di un livello ancora invece di allungare
 il primo: la macchina in se' (processi, dischi, il server) e' l'esempio.
 
 Il pulsante che apre il menu NON SHALL portare un numero: accanto a un nome si
-legge come qualcosa che riguarda la persona. Quanti agenti lavorano SHALL dirlo il
-tasto Agenti in cima alla colonna; il suggerimento del pulsante e la coda di
-«Agenti e lavori» SHALL contare le righe che quel livello elenca.
+legge come qualcosa che riguarda la persona. Chi lavora lo dice la riga della sua
+chat; quanti sono SHALL dirlo il suggerimento del pulsante e la coda di «Agenti e
+lavori», contando le righe che quel livello elenca.
 
 #### Scenario: un gruppo con sottolivello
 - **GIVEN** un desktop col menu della card aperto
@@ -922,7 +922,8 @@ tasto Agenti in cima alla colonna; il suggerimento del pulsante e la coda di
 
 #### Scenario: due agenti al lavoro
 - **GIVEN** due sessioni che stanno rispondendo
-- **THEN** il tasto Agenti SHALL mostrare 2 e il pulsante in fondo alla colonna nessun numero
+- **THEN** il pulsante in fondo alla colonna NON SHALL mostrare un numero
+- **AND** la coda di «Agenti e lavori» SHALL dire 2
 - **AND** il livello degli agenti SHALL elencare quelle due sessioni
 
 #### Scenario: le prestazioni non si aprono dentro
