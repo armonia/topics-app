@@ -37,6 +37,7 @@ pub mod settings;
 pub mod step_owners;
 pub mod wake_rows;
 pub mod worktree_birth;
+pub mod write_fence;
 mod writer_watch;
 
 use std::convert::Infallible;

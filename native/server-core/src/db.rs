@@ -126,6 +126,7 @@ impl Db {
     }
 
     fn with_reader_cache(path: Option<PathBuf>, owned: impl IntoIterator<Item = String>, reader_cache_kib: i64) -> Self {
+        crate::write_fence::arm();
         Self {
             inner: Arc::new(Inner {
                 path,
