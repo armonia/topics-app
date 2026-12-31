@@ -32,6 +32,7 @@ const ALLOWED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/lib/command-process-groups.ts", snippet: `Bun.spawnSync(["ps", "-o", "stat="`, why: "leaderIsZombie: only when a launch cannot read the group of a leader that is still listed, the rare case of a command that ended before its launch answered; one short local ps, 2 s timeout. Never on a timer" },
   { file: "server/lib/primary-replica.ts", snippet: "spawnSync(shell[0]!", why: "the replica stop and start commands around the DB swap of a primary change, at boot before the server listens, 60 s timeout; empty by default, so most installations never run it" },
   { file: "server/lib/primary-replica.ts", snippet: "spawnSync(\"lsof\"", why: "who holds the live DB open, asked by a primary switch at the commit and at the boot restore (before the server listens), 10 s timeout; never on a timer" },
+  { file: "scripts/lib/server-program-signature.ts", snippet: "spawnSync(command, args", why: "signing the Rust program a release downloads: the release tools and the supervisor, before a server starts" },
   { file: "scripts/lib/path-env.ts", snippet: "execFileSync(shell", why: "the login shell's PATH, read once at boot" },
   { file: "server/lib/nome-installazione.ts", snippet: "execFileSync(\"/usr/sbin/scutil\"", why: "the computer name, memoized after the first read" },
   { file: "server/lib/lifecycle-losses.ts", snippet: "spawnSync(\"git\", [\"-C\", dir", why: "the loss counter's photo of a folder's uncommitted work (snapshotUncommitted, lostUncommitted): called only by the lifecycle proofs, never by the running server; 120 s timeout" },
@@ -87,6 +88,9 @@ describe("synchronous spawns in the server", () => {
   const files: string[] = [];
   walk(SERVER, files);
   walk(join(ROOT, "runtime"), files);
+  // Moved out of server/, still run by it.
+  walk(join(ROOT, "scripts", "lib"), files);
+  walk(join(ROOT, "scripts", "mail-adapters", "lib"), files);
   const calls = files.flatMap((f) => syncSpawnCalls(relative(ROOT, f), readFileSync(f, "utf8")));
 
   test("each one is listed with its reason", () => {

@@ -65,12 +65,11 @@ test("the committed module holds no list: it is what scripts/gen-migrations-mani
   const repoRoot = join(import.meta.dir, "..", "..");
   const root = mkdtempSync(join(tmpdir(), "manifest-restore-"));
   try {
-    mkdirSync(join(root, "scripts"));
-    mkdirSync(join(root, "server", "db"), { recursive: true });
+    mkdirSync(join(root, "scripts", "lib", "db"), { recursive: true });
     cpSync(join(repoRoot, "scripts", "gen-migrations-manifest.ts"), join(root, "scripts", "gen-migrations-manifest.ts"));
     expect(Bun.spawnSync([process.execPath, join(root, "scripts", "gen-migrations-manifest.ts")]).exitCode).toBe(0);
-    expect(readFileSync(join(import.meta.dir, "migrations-embedded.ts"), "utf-8"))
-      .toBe(readFileSync(join(root, "server", "db", "migrations-embedded.ts"), "utf-8"));
+    expect(readFileSync(join(repoRoot, "scripts", "lib", "db", "migrations-embedded.ts"), "utf-8"))
+      .toBe(readFileSync(join(root, "scripts", "lib", "db", "migrations-embedded.ts"), "utf-8"));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

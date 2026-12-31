@@ -111,7 +111,7 @@ describe("MACHINE-26 con la lease scaduta il ruolo non agisce", () => {
     };
     for (const [file, decisions] of Object.entries(gates)) {
       const src = code(file);
-      expect(src, file).toContain('import { isThisServerPrimary } from "../lib/primary-role"');
+      expect(src, file).toContain('import { isThisServerPrimary } from "../../scripts/lib/db/primary-role"');
       for (const d of decisions) expect(src, file).toContain(d);
       expect(src, file).not.toMatch(/getPrimaryRole\(|\.isPrimary\(|primary_state|primaryMachineId|getPrimaryLease|mayRunChannels|checkEffect/);
     }
