@@ -260,19 +260,18 @@ test.describe("agents and jobs", () => {
     await expect(level.getByTestId("agents-jobs-filter-waiting-count")).toHaveText(withTopics ? "4" : "3");
   });
 
-  test("a link opens the level on its filter; Automazioni opens on the gate and on the calendar, the late reminder kept", async ({ page }, testInfo) => {
+  test("a link opens the list in Settings on its filter; Automazioni opens on the gate and on the calendar, the late reminder kept", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
-    // The hub's `#work/<filter>` is Topics' `/lavori/<filter>`: the level opens on it, and the address is consumed.
+    // The hub's `#work/<filter>` is Topics' `/lavori/<filter>`: Settings opens on it, and the address is consumed.
     await page.goto("/lavori/finiti");
-    const level = page.getByTestId("agents-jobs-level");
-    await expect(level).toBeVisible({ timeout: 30_000 });
-    await expect(level).toHaveAttribute("data-filter", "finished");
+    const part = page.locator('[data-setting="agentsJobs"]');
+    await expect(part.getByTestId("agents-jobs-filter-finished")).toHaveAttribute("aria-checked", "true", { timeout: 30_000 });
     await expect.poll(() => new URL(page.url()).pathname).toBe("/");
 
     // The gate's card opens Topics' own Automazioni, not the hub's page.
-    await level.getByTestId("agents-jobs-filter-waiting").click();
-    const gate = level.getByTestId("agents-jobs-decide-card").filter({ hasText: "Pubblica la landing di acme-web" });
+    await part.getByTestId("agents-jobs-filter-waiting").click();
+    const gate = part.getByTestId("agents-jobs-row").filter({ hasText: "Pubblica la landing di acme-web" });
     await gate.getByTestId("agents-jobs-open-hub").click();
     const pane = page.getByTestId("agents-pane");
     await expect(pane).toBeVisible({ timeout: 15_000 });

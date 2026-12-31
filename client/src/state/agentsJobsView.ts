@@ -20,7 +20,7 @@ const NO_STORE: RequestInit = { cache: 'no-store' };
 const POLL_MS = 15_000;
 /** The automations are read one round in four: once a minute. */
 const AUTOMATIONS_EVERY = 4;
-interface HubReads {
+export interface HubReads {
   queue: unknown;
   diary: unknown;
   proxy: unknown;

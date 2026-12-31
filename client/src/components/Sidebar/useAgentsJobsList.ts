@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useT } from '../../hooks/useT';
 import { apiFetch } from '../../lib/shell/net';
 import { useSharedNow } from '../../state/useSharedNow';
-import { peekAgentsJobsFilter, takeAgentsJobsFilter } from '../../lib/agentsJobsLink';
+import { AGENTS_JOBS_FILTER_EVENT, peekAgentsJobsFilter, takeAgentsJobsFilter } from '../../lib/agentsJobsLink';
 import { useQuotaShare } from '../../state/quotaRate';
 import { useAgentsJobsView } from '../../state/agentsJobsView';
 import { setGateWaits } from '../../state/gateWaits';
@@ -27,7 +27,12 @@ export function useAgentsJobsList() {
   // render, consumed only once mounted: a render React throws away (a child that
   // suspends on its chunk, seen on WebKit) would otherwise eat the request.
   const [chosen, setChosen] = useState<JobFilter | null>(() => peekAgentsJobsFilter());
-  useEffect(() => { takeAgentsJobsFilter(); }, []);
+  useEffect(() => {
+    const asked = () => { const f = takeAgentsJobsFilter(); if (f) setChosen(f); };
+    takeAgentsJobsFilter();
+    window.addEventListener(AGENTS_JOBS_FILTER_EVENT, asked);
+    return () => window.removeEventListener(AGENTS_JOBS_FILTER_EVENT, asked);
+  }, []);
   const [timelineOpen, setTimelineOpen] = useState<string | null>(null);
   const filter = chosen ?? openingFilter(view);
   const [withdrawn, setWithdrawn] = useState<Set<string>>(() => new Set());

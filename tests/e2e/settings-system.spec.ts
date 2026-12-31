@@ -148,6 +148,16 @@ test.describe("without the usage hub", () => {
     await expect(page.getByTestId("perf-rust-front")).toBeInViewport();
   });
 
+  test("SETPAGE-13h: without the hub the search has no Processes; a link to the jobs opens this page", async ({ page }) => {
+    await stage(page, false);
+    await page.goto("/lavori/finiti");
+    await expect(spot(page, "agentsJobs").getByTestId("agents-jobs-filter-finished")).toHaveAttribute("aria-checked", "true", { timeout: 30_000 });
+    const search = page.getByTestId("settings-search");
+    await search.fill("memoria");
+    await expect(page.getByTestId("settings-hit-performance")).toBeVisible();
+    await expect(page.getByTestId("settings-hit-processes")).toHaveCount(0);
+  });
+
   test("SETPAGE-13c: a reading that fails says so and is asked again", async ({ page }) => {
     const s = await stage(page, false);
     for (const key of ["health", "services", "terminals", "disk"]) s.down.add(key);

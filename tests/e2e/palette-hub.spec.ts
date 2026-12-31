@@ -110,12 +110,11 @@ test.describe("palette: one entry per place of the hub", () => {
       await expect(page.getByTestId(place).first()).toBeVisible({ timeout: 20_000 });
     }
 
-    // The two levels of System, opened in the user menu.
+    // Agents and jobs is a part of the System page of Settings.
     await choose(page, "Agenti e lavori", "agents");
-    await expect(page.getByTestId("menu-system-status-menu")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("agents-jobs-level")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", "system", { timeout: 15_000 });
+    await expect(page.locator('[data-setting="agentsJobs"]')).toBeInViewport({ timeout: 15_000 });
     await closeAll(page);
-    await expect(page.getByTestId("agents-jobs-level")).toHaveCount(0);
 
     await choose(page, "Contesto", "context");
     await expect(page.getByTestId("context-level")).toBeVisible({ timeout: 15_000 });

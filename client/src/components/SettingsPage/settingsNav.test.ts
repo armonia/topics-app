@@ -74,3 +74,9 @@ describe('SETPAGE-02: the search finds a setting by what the person wants', () =
     }
   });
 });
+
+test('an entry this installation has not is not a result', () => {
+  const tr = (key: string) => (key.startsWith('settingsPage.words.') ? 'memoria' : key);
+  expect(searchSettings('processes', tr).map((h) => h.id)).toContain('processes');
+  expect(searchSettings('processes', tr, ['processes']).map((h) => h.id)).not.toContain('processes');
+});

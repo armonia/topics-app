@@ -94,12 +94,14 @@ const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
 const MAX_HITS = 7;
 
 /** Names first (a name that starts with the query above one that holds it), then synonyms. */
-export function searchSettings(query: string, tr: (key: string) => string): SettingHit[] {
+export function searchSettings(query: string, tr: (key: string) => string, absent: readonly string[] = []): SettingHit[] {
   const q = fold(query).trim();
   if (!q) return [];
   const words = q.split(/\s+/);
   const hits: Array<SettingHit & { rank: number }> = [];
   for (const entry of SETTINGS) {
+    // Not on this installation's page: a result would lead to nothing.
+    if (absent.includes(entry.id)) continue;
     const name = fold(tr(`settingsPage.item.${entry.id}`));
     const synonyms = tr(`settingsPage.words.${entry.id}`).split(/\s+/);
     const section = fold(tr(`settingsPage.section.${entry.section}`));
