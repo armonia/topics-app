@@ -1,5 +1,7 @@
 //! The cases of Bun's client tests (`server/lib/ai-bridge-*.test.ts`) against a
 //! fake daemon that answers exactly when the test says.
+//!
+//! @covers RUNTIME-27
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -288,7 +290,6 @@ async fn a_mute_daemon_is_asked_again_on_a_new_socket_then_fails_retryable() {
     assert!(error.message().starts_with("ai-bridge: ack timeout (list, muto da"), "{error}");
 }
 
-// @covers RUNTIME-27
 #[tokio::test]
 async fn a_wait_the_server_slept_through_says_so_in_the_failure() {
     let mut d = daemon();
