@@ -4,11 +4,13 @@
  * @covers KANBAN-107
  */
 import { afterEach, describe, expect, test } from 'bun:test';
+import type { WorkflowColumn } from '../../../../shared/workflow';
 import { type BoardTask } from '../../lib/board';
-import { columnIdOfDropTarget, dropsOnOtherProject, laneDropId, projectIdOfDropTarget, taskWaitsOnPerson, toggleCollapsed } from './boardLanes';
+import { columnIdOfDropTarget, columnTotals, dropsOnOtherProject, laneDropId, projectIdOfDropTarget, taskWaitsOnPerson, toggleCollapsed } from './boardLanes';
+import { gatheredIds, type Goal } from './goals';
 import {
   BOARD_COLLAPSED_PROJECTS_STORAGE_KEY, BOARD_GROUP_BY_STORAGE_KEY,
-  BOARD_THEN_BY_STORAGE_KEY, readBoardGroupBy, readBoardThenBy, readCollapsedProjects, writeBoardPreference, writeCollapsedProjects,
+  BOARD_THEN_BY_STORAGE_KEY, readBoardGroupBy, readBoardThenBy, nearestSlide, readCollapsedProjects, writeBoardPreference, writeCollapsedProjects,
 } from './boardGeometry';
 
 /** A card with the fields the lane's «waits for the person» rule reads. */
@@ -24,6 +26,45 @@ describe('taskWaitsOnPerson', () => {
     expect(taskWaitsOnPerson(cardOf('f', 'p', { status: 'review', stage: 'ci', reviewPlace: { section: 'moving', at: { key: 'board.review.at.checks' }, lands: true } }))).toBe(false);
     expect(taskWaitsOnPerson(cardOf('g', 'p', { status: 'done', awaitingAnswer: true }))).toBe(false);
     expect(taskWaitsOnPerson(cardOf('h', 'p', { status: 'todo' }))).toBe(false);
+  });
+});
+
+/** @covers KANBAN-108 */
+describe('columnTotals', () => {
+  const columns = [{ id: 'todo', base: 'todo', label: 'Todo' }, { id: 'in_progress', base: 'in_progress', label: 'In progress' }, { id: 'review', base: 'review', label: 'Review' }] as unknown as WorkflowColumn[];
+  const cards = [
+    cardOf('a', 'p1'), cardOf('b', 'p1', { dispatchState: 'waiting' }), cardOf('c', 'p2', { status: 'in_progress' }),
+    cardOf('d', 'p2', { status: 'in_progress' }), cardOf('e', 'p2', { status: 'review' }), cardOf('f', 'p3', { status: 'review' }),
+  ];
+
+  test('every column of the whole board is the sum of its projects', () => {
+    const whole = columnTotals(cards, columns);
+    const lanes = ['p1', 'p2', 'p3'].map((p) => columnTotals(cards.filter((t) => t.projectId === p), columns));
+    for (const c of columns) expect(whole[c.id]).toBe(lanes.reduce((sum, lane) => sum + lane[c.id]!, 0));
+    expect(whole).toEqual({ todo: 2, in_progress: 2, review: 2 });
+  });
+
+  test('the cards gathered in a version and the ones that wait stay in the number', () => {
+    const byId = new Map(cards.map((t) => [t.id, t]));
+    const gathered = gatheredIds([{ key: 'v', cardIds: ['c', 'e'] } as Goal], byId);
+    const drawn = columnTotals(cards.filter((t) => !gathered.has(t.id)), columns), whole = columnTotals(cards, columns);
+    expect(gathered.size).toBeGreaterThan(0);
+    for (const c of columns) expect(drawn[c.id]!).toBeLessThanOrEqual(whole[c.id]!);
+    expect(Object.values(whole).reduce((a, b) => a + b)).toBe(cards.length);
+  });
+
+  test('a column with nothing says 0, a closed card with no column on screen is not counted', () => {
+    expect(columnTotals([cardOf('z', 'p1', { status: 'done' })], columns)).toEqual({ todo: 0, in_progress: 0, review: 0 });
+  });
+});
+
+/** @covers KANBAN-108 */
+describe('nearestSlide', () => {
+  const slides = [{ id: 'backlog', left: -350, width: 374 }, { id: 'todo', left: 32, width: 374 }, { id: 'review', left: 414, width: 374 }];
+  test('the marked column is the one in the middle of the phone', () => {
+    expect(nearestSlide(slides, { left: 0, width: 390 })).toBe('todo');
+    expect(nearestSlide(slides.map((s) => ({ ...s, left: s.left - 300 })), { left: 0, width: 390 })).toBe('review');
+    expect(nearestSlide([], { left: 0, width: 390 })).toBeNull();
   });
 });
 

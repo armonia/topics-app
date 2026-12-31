@@ -55,11 +55,12 @@ import {
   BOARD_FRAME, BOARD_SHOW_DONE_STORAGE_KEY, COLUMNS_LANE_ROW, COLUMNS_ROW_GRID, COLUMNS_ROW_LIST, COLUMNS_ROW_OVERVIEW,
   readBoardShowDone, writeBoardPreference, type BoardLayout,
 } from './boardGeometry';
-import { laneDropId } from './boardLanes';
+import { columnTotals, laneDropId, taskWaitsOnPerson } from './boardLanes';
 import { ColumnsToggle, DensitySlider, DoneToggle, GroupSelectors, ViewSelector } from './BoardViewControls';
 import { BoardColumn } from './BoardColumn';
 import { BoardOverview } from './BoardOverview';
 import { BoardZoomHead } from './BoardZoomHead';
+import { ColumnTabs, type ColumnTab } from './ColumnTabs';
 import { useBoardZoom } from './useBoardZoom';
 import { FoldFlightContext } from './foldFlight';
 import { columnOfCard, reviewPlaceOf, splitWorking } from '../../lib/reviewPlace';
@@ -738,6 +739,20 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   const slides = narrow && !loading && !showArchived && !grouped && !single && detail === 'grid';
   const landing = useMemo(() => forYouColumn(shownColumns, byColumn), [shownColumns, byColumn]);
   useForYouLanding({ rowRef: columnsScrollRef, forYou: !!filters.forYou, slides, column: landing });
+  // Every card of each column, the ones inside a version included: the headers' numbers.
+  const totals = useMemo(() => columnTotals(matched, shownColumns), [matched, shownColumns]);
+  // A phone shows one column at a time: the row that names them all, for the flat board or for the open project.
+  const openGroup = overview && zoom.open && zoom.openLevel !== 'versions' ? overviewGroups.find((g) => g.key === zoom.open && g.children.length === 0) : undefined;
+  const tabsOn = narrow && boardLayout === 'grid' && viewHasColumns(detail) && !single && (overview ? !!openGroup : !grouped);
+  const columnTabs = useMemo((): ColumnTab[] => {
+    if (!tabsOn) return [];
+    const cards = openGroup ? openGroup.tasks as BoardTask[] : matched, counts = openGroup ? columnTotals(cards, shownColumns) : totals;
+    return shownColumns.map((c) => ({
+      id: c.id, label: c.id === c.base ? STATUS_LABEL[c.base] : c.label, count: (counts[c.id] ?? 0) + (c.base === 'done' ? doneUnloaded : 0),
+      waiting: c.id === 'review' && cards.some((t) => t.status === 'review' && taskWaitsOnPerson(t)),
+    }));
+  }, [tabsOn, openGroup, matched, shownColumns, totals, doneUnloaded]);
+  const tabsRow = useCallback(() => (openGroup ? columnsScrollRef.current?.querySelector<HTMLElement>('[data-open] [data-testid="board-lane-columns-row"]') ?? null : columnsScrollRef.current), [openGroup]);
   // One workflow column, on the flat board or inside a project lane.
   const renderColumn = (
     { id: columnKey, base: status, label: columnLabel }: (typeof boardColumns)[number],
@@ -756,6 +771,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       columnId={columnKey === status ? undefined : columnKey}
       label={columnKey === status ? undefined : columnLabel}
       tasks={columnTasks}
+      total={lane || merged ? undefined : totals[columnKey]}
       onOpen={openTask}
       onCreate={(text) => create(status, text)}
       canCreate={mode === 'project' && !showArchived}
@@ -1084,7 +1100,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           (the drawer positions itself; out of flow, the board re-expands). */}
       <div ref={drawerHostRef} className="flex min-h-0 flex-1">
         <div className="board-zoom-area relative flex min-w-0 flex-1 flex-col">
-          {viewHasColumns(detail) && !zoomOnBar && <BoardZoomHead {...zoom.control} />}
+          {viewHasColumns(detail) && !zoomOnBar && <BoardZoomHead {...zoom.control}>{tabsOn && <ColumnTabs tabs={columnTabs} rowOf={tabsRow} rowKey={openGroup?.key ?? ''} />}</BoardZoomHead>}
           {detail === 'workflow' ? (
             <WorkflowView columns={boardColumns} tasks={tasks} rules={workflow?.rules ?? null} onOpenKanban={() => setDetail('grid')} onOpenSettings={hasProject ? toggleSettings : undefined} />
           ) : detail === 'table' ? (

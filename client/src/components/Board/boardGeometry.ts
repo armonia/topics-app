@@ -59,6 +59,17 @@ export function columnWidthClass(layout: BoardLayout, isReview: boolean, reviewH
 
 /** On an ultrawide board the reading ceiling of a column would leave a third of the open tile empty: there its columns share the whole tile. */
 export const OPEN_TILE_COLUMNS = '@min-[120rem]/board:[&_[data-lane-column]]:max-w-none';
+/** The slide whose middle is nearest to the middle of the row. */
+export function nearestSlide(slides: readonly { id: string; left: number; width: number }[], row: { left: number; width: number }): string | null {
+  const middle = row.left + row.width / 2;
+  let best: { id: string; far: number } | null = null;
+  for (const s of slides) {
+    const far = Math.abs(s.left + s.width / 2 - middle);
+    if (!best || far < best.far) best = { id: s.id, far };
+  }
+  return best?.id ?? null;
+}
+
 
 /** The column frame, minus the width: the same box in the board and in the skeleton. */
 export const COLUMN_FRAME = 'flex flex-col rounded-lg border border-app-border bg-black/5 dark:bg-white/5';

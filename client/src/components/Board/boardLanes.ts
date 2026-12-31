@@ -7,7 +7,9 @@
  * column (`groupByStatus`, `columnOfTask`) is already decided, and a lane only
  * keeps the cards of its project in that same order. Grouping never reorders.
  */
+import type { WorkflowColumn } from '../../../../shared/workflow';
 import type { BoardTask } from '../../lib/board';
+import { columnOfCard } from '../../lib/reviewPlace';
 import { waitsOnPerson } from '../../lib/waitsOnPerson';
 
 export interface BoardLane {
@@ -28,6 +30,20 @@ export interface BoardLane {
  */
 export function taskWaitsOnPerson(task: Pick<BoardTask, 'status' | 'archived' | 'waitOnPerson' | 'reviewPlace'>): boolean {
   return waitsOnPerson(task);
+}
+
+/**
+ * How many cards each column has, wherever the page draws them: in the column,
+ * in a folded group or inside the card of a version. The header says this one,
+ * so the whole board's number is the sum of its projects'.
+ */
+export function columnTotals(tasks: readonly BoardTask[], columns: readonly WorkflowColumn[]): Record<string, number> {
+  const totals: Record<string, number> = Object.fromEntries(columns.map((c) => [c.id, 0]));
+  for (const t of tasks) {
+    const column = columnOfCard(columns, t);
+    if (column) totals[column.id] = (totals[column.id] ?? 0) + 1;
+  }
+  return totals;
 }
 
 /**

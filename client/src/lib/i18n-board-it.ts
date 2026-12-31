@@ -438,6 +438,8 @@ const BOARD_TOOLS_IT: Dict = {
   'board.square.working': '{title}, al lavoro',
   'board.square.idle': '{title}, ferma',
   'board.square.done': '{title}, chiusa',
+  'board.columns.jump': 'Vai alla colonna',
+  'board.column.inVersions': '{total} in tutto, {inside} dentro le versioni',
   'board.zoom.label': 'Quanto si vede della board',
   'board.zoom.projects': 'Progetti',
   'board.zoom.versions': 'Versioni',

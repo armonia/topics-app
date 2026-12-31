@@ -9,9 +9,9 @@ import type { ReactNode } from 'react';
 import type { WorkflowColumn } from '../../../../shared/workflow';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
-import { columnOfCard } from '../../lib/reviewPlace';
 import type { GroupKey, GroupNode } from './boardGrouping';
 import { NO_VALUE } from './boardGrouping';
+import { columnTotals } from './boardLanes';
 import { LaneCounts, ProjectGroupHeader } from './ProjectGroupHeader';
 import { DraftCard } from './DraftCard';
 import { CardSquares } from './CardSquares';
@@ -22,12 +22,7 @@ import '../../lib/i18n-card-words';
 
 /** A group's cards per column, for the header counts. */
 function countsOf(node: GroupNode, columns: readonly WorkflowColumn[]): { counts: Record<string, number>; total: number } {
-  const counts: Record<string, number> = Object.fromEntries(columns.map((c) => [c.id, 0]));
-  for (const t of node.tasks) {
-    const col = columnOfCard(columns, t as BoardTask);
-    if (col) counts[col.id] += 1;
-  }
-  return { counts, total: node.count };
+  return { counts: columnTotals(node.tasks as BoardTask[], columns), total: node.count };
 }
 
 export function GroupedBoard({ groups, levels, columns, showColumnCounts, wide, framed = false, collapsed, onToggle, forceOpenPath, labelOf, nameById, pathById, draftAbove, renderLeaf, onOpenCard }: {
