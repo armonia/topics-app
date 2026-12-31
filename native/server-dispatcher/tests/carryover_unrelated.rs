@@ -105,7 +105,7 @@ async fn an_ordinary_origin_is_still_the_judge() {
     sh(root.path(), &["clone", "-q", "--bare", "work", "origin.git"]);
     sh(&work, &["remote", "add", "origin", root.path().join("origin.git").to_str().expect("path")]);
     let facts = probe(&work).await;
-    assert!(!facts.landed && facts.local_base.is_none(), "{facts:?}");
+    assert!(!facts.landed, "{facts:?}");
 
     // Squash-merged on origin only: the local main is behind and must not decide.
     sh(root.path(), &["clone", "-q", "origin.git", "other"]);

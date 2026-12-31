@@ -7,6 +7,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
+use topics_server_core::readonly_origin;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_files::exec::WRITE;
 
