@@ -3,6 +3,7 @@ import { SettingLine } from '../../ui/settings/SettingList';
 import { usePageRows } from '../Shared/rowLook';
 import { Switch } from '../Shared/Switch';
 import { LevelFrameContext } from '../Shared/levelFrameContext';
+import { isListWide } from '../../lib/popoverStyles';
 
 /**
  * ONE PREFERENCE, ONE LINE: its name on the left, the control on the right.
@@ -33,7 +34,7 @@ export function PreferenceRow({ label, hint, children, testId, icon, setting, ch
   testId?: string;
   icon?: ReactNode;
 }) {
-  const below = useContext(LevelFrameContext).width === 'list';
+  const below = isListWide(useContext(LevelFrameContext).width);
   const gloss = hint && <span className={`block text-mini leading-snug text-app-text-muted${below ? ' basis-full' : ''}`}>{hint}</span>;
   const page = usePageRows();
   if (page) {
