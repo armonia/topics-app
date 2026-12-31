@@ -184,10 +184,10 @@ async function redirectGithub() {
 }
 
 /** What the system resolver of the Mac answers, the one the app asks. */
-const resolvedGithub = () => spawnSync("dscacheutil", ["-q", "host", "-a", "name", "github.com"], { encoding: "utf8" }).stdout.replace(/\s+/g, " ").trim();
+const resolvedGithub = () => spawnSync("/usr/bin/dscacheutil", ["-q", "host", "-a", "name", "github.com"], { encoding: "utf8" }).stdout.replace(/\s+/g, " ").trim();
 
 function forgetNames() {
-  asRoot(["dscacheutil", "-flushcache"]);
+  asRoot(["/usr/bin/dscacheutil", "-flushcache"]);
   asRoot(["killall", "-HUP", "mDNSResponder"]);
 }
 
