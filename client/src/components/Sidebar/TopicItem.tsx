@@ -224,8 +224,8 @@ export const TopicItem = memo(function TopicItem({
   const channelMark = CHANNEL_MARKS[topic.icon];
   const waitsOn = useStandsWaiting(topic.id);
   const askOfOwner = useAskOfOwner(topic.id);
-  // A command Topics holds stopped is not working: the second line says what it waits for.
-  const working = (loaderState !== null && (isStreaming || !waitsOn) || childWorks) && !swapFreeze;
+  // Neither a command Topics holds stopped nor a turn parked on the person is working.
+  const working = (loaderState !== null && loaderState !== 'waiting' && (isStreaming || !waitsOn) || childWorks) && !swapFreeze;
   const state = mostUrgent([
     rowState({
       tier: attention.lit ? attention.tier as AttentionTier : null,

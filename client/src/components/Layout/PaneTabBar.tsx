@@ -1316,13 +1316,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         const isSelected = activePaneId === pane.id;
         const isFullyActive = isSelected && groupIsFocused && isAppFocused;
         const isActiveDimmed = isSelected && !(groupIsFocused && isAppFocused);
-        // The attention TIER of the tab, from the server's attention state
-        // (notifications-redesign): amber 'needs-you', red 'error', blue 'done',
-        // only while the subject is LIT. A chat or a terminal seen by the
-        // person (in any window) is not lit, so there is no "seen" gate here
-        // any more: the state already says it. Codex and shell terminals get
-        // a tier too when the server lights them (a hook-less finished turn).
-        //
+        // The attention TIER of the tab, only while the subject is LIT: seen in any window, it is not.
         // A PROJECT has no subject of its own: its tier is the rollup of its
         // lit children (`projectAttention`). The one in front is neutral with
         // its number, like the open project in the column: the colour is on the

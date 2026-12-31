@@ -24,7 +24,6 @@ import { AskApprovedCards } from './AskApprovedCards';
 import { AskEnabledJobs } from './AskEnabledJobs';
 import '../../lib/i18n-surface-words';
 import { FACT_SIGNALS } from '../../lib/rowState';
-
 const ASKS = { ...FACT_SIGNALS['needs-you'], sign: FACT_SIGNALS['needs-you'].sign! };
 
 /** The message of a rejected submit: `{ status, message }` on HTTP errors, but anything can be thrown. */
