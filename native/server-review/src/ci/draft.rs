@@ -1,6 +1,9 @@
 //! The end of the draft pull request a delivery opened, and of its branch.
 
+use std::path::Path;
+
 use serde::Serialize;
+use topics_server_core::readonly_origin;
 
 use super::github::{GithubPort, PullRequestRef};
 use super::js;
@@ -31,6 +34,10 @@ pub async fn close_ci_draft(port: &dyn GithubPort, cwd: &str, branch: &str, reas
     let mut out = DraftCleanup::default();
     let branch = js::trim(branch);
     if branch.is_empty() {
+        return out;
+    }
+    // Nothing can be closed or deleted on a read-only origin: said once, by whoever found out.
+    if readonly_origin::is_read_only(Path::new(cwd)) {
         return out;
     }
     // Deleting on origin cannot be undone from here: these two are refused whatever was asked.
@@ -66,6 +73,7 @@ pub async fn close_ci_draft(port: &dyn GithubPort, cwd: &str, branch: &str, reas
     }
     match port.delete_remote_branch(cwd, branch).await {
         Ok(deleted) => out.branch_deleted = deleted,
+        Err(e) if readonly_origin::note_refusal(Path::new(cwd), &e) => {}
         Err(e) => out.problems.push(e),
     }
     out

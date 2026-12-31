@@ -6660,6 +6660,11 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **WHEN** the board would move it to review
 - **THEN** the card SHALL be parked with the reason and SHALL NOT enter review
 
+#### Scenario: origin is read-only
+- **GIVEN** a push refused because the repository is archived or the account has no write access
+- **WHEN** another publication or remote cleanup of that repository follows within an hour
+- **THEN** the system SHALL NOT push to origin again and SHALL have said it once in the log, while a protected branch, a hook or an unreachable network are not remembered
+
 #### Scenario: a node delivery whose push is slow but alive
 - **GIVEN** a node delivery whose push runs the pre-push hooks for longer than 30 s, within the push's own deadline (`SPAWN_TIMEOUT.commit`)
 - **WHEN** the board waits for the publish before review
