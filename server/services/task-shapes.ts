@@ -368,6 +368,8 @@ export interface Task extends CardWorkFields, CardAsks, AskAnswers {
   reviewPlace?: CardReviewPlace;
   /** The class the question for the person was asked under (`shared/ask-class.ts`); absent = none declared. */
   humanAskClass?: string;
+  /** Who asked `humanAsk`: an agent, or null (the server's own notice, or no question). Always sent. */
+  humanAskAuthor?: "agent" | null;
   /**
    * WHY this card is stuck in `todo`, in a sentence already written. `null`
    * outside `todo`, or with an agent already in flight (there the dispatch chip

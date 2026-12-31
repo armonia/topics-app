@@ -496,6 +496,9 @@ function mapRow(r: any, b: TaskBatch): Task {
       ...(r.human_ask ? { humanAsk: r.human_ask } : {}),
       ...(r.human_ask && r.human_ask_class ? { humanAskClass: r.human_ask_class } : {}),
       ...askFieldsOfRow(r.human_ask_fields, r.human_ask, b.comments.get(r.id)),
+      // Who ASKED (`humanAskBy` is who said its fields). Sent even when null: the page tells an agent's
+      // question from an automatic notice, and an absent key would not say which.
+      humanAskAuthor: r.human_ask_by ?? null,
       ...(r.land_intent ? { landIntent: r.land_intent } : {}),
       ...(r.land_intent_commit ? { landIntentCommit: r.land_intent_commit } : {}),
       // Delegation metadata is rare. Absence means an ordinary owner run, not

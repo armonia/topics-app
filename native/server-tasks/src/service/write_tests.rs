@@ -123,3 +123,29 @@ fn the_fields_of_a_question_are_read_back_and_drop_with_another_question() {
     assert!(update(serde_json::json!({ "humanAsk": "open question?" })).is_empty());
     assert_eq!(stored(), None);
 }
+
+#[test]
+fn every_read_of_a_card_says_who_asked_its_question() {
+    let db = database();
+    db.execute_batch(&format!(
+        "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('card', 'p', 'card', 'review', '{T0}', '{T0}');"
+    ))
+    .unwrap();
+    let ports = FakePorts::at(T0);
+    let svc = TaskService::new(&db, &ports);
+    let update = |actor: &str, by: &str, ask: &str| {
+        let args = serde_json::from_value(serde_json::json!({ "taskId": "card", "actor": actor, "by": by, "patch": { "humanAsk": ask, "humanAskClass": "decision" } })).unwrap();
+        serde_json::to_value(svc.update(&args).unwrap()).unwrap()
+    };
+    // The list of a board is written as text, without building the objects.
+    let listed = || -> serde_json::Value {
+        let input = crate::api::ListTasksInput { scope: "project".into(), project_id: Some("p".into()), ..Default::default() };
+        serde_json::from_str::<serde_json::Value>(&svc.project_list_json(&input).unwrap()).unwrap()[0].clone()
+    };
+
+    assert_eq!(update("agent", "agent", "A or B?")["humanAskAuthor"], serde_json::json!("agent"));
+    assert_eq!(listed()["humanAskAuthor"], serde_json::json!("agent"));
+    let noticed = update("human", "system", "The card reached its ceiling: run it again?");
+    assert_eq!(noticed.get("humanAskAuthor"), Some(&serde_json::Value::Null));
+    assert_eq!(listed().get("humanAskAuthor"), Some(&serde_json::Value::Null));
+}

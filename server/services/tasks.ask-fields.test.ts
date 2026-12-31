@@ -114,3 +114,16 @@ test("a comment a person must read that ends by asking carries the same fields, 
   db.run("UPDATE tasks SET status = 'in_progress' WHERE id = ?", [t.id]);
   expect(svc.get(t.id, { projectId: PID })!.task).toMatchObject({ humanAskShort: "Mando la mail?", humanAskOptions: ["Yes (recommended)", "No"], humanAskBy: "agent:api" });
 });
+
+test("every read of a card says who asked: an agent, or null for the server's own notice", () => {
+  const { svc, card, read } = delivered({ humanAsk: ASK, humanAskClass: "money", ...FIELDS });
+  const listed = () => svc.list({ scope: "project", projectId: PID }).find((t) => t.id === card.id)!;
+  // The update's answer is what `task:updated` carries to the page.
+  for (const seen of [card, read(), listed()]) expect(seen.humanAskAuthor).toBe("agent");
+  // The launch ceiling's notice, as `card-spend-cap.ts` writes it.
+  const noticed = svc.update({ taskId: card.id, actor: "human", by: "system", projectId: PID, patch: { status: "review", humanAsk: "The card reached its ceiling: run it again?", humanAskClass: "decision" } });
+  for (const seen of [noticed, read(), listed()]) {
+    expect(Object.keys(seen)).toContain("humanAskAuthor");
+    expect(seen.humanAskAuthor).toBeNull();
+  }
+});
