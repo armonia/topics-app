@@ -15,6 +15,7 @@
  */
 import { createContext, useContext } from 'react';
 import type { SidebarItem } from '@/lib/buildSidebarItems';
+import type { FolderNode } from '@/lib/sidebarFolderRows';
 import { topicBySessionKey } from '@/lib/topicList';
 import type { Topic } from '../../types';
 import { projectRootOf } from '../../state/projectRoots';
@@ -70,6 +71,15 @@ export function tileOf(item: SidebarItem, state: ColumnState): ColumnRow {
 /** A group or a section: its rows are drawn while it is open. */
 export const boxOf = (key: string, open: boolean, rows: readonly ColumnRow[]): ColumnRow =>
   ({ key, ids: [key], ...(open ? { shown: rows, folded: [] } : { shown: [], folded: rows }) });
+
+/**
+ * One of the person's folders, with what is filed in it: those rows are drawn
+ * here and nowhere else. No key: folded, the folder counts its chats by itself.
+ */
+export const folderOf = (node: FolderNode, searching: boolean, row: (item: SidebarItem) => ColumnRow): ColumnRow => {
+  const rows = node.entries.map((e) => ('folder' in e ? folderOf(e.folder, searching, row) : row(e.item)));
+  return { ids: [], ...(node.folder.open || searching ? { shown: rows, folded: [] } : { shown: [], folded: rows }) };
+};
 
 /** Whom to ask next for a subject with no row at all, nearest first: `project:` its parent, a chat its mother and its project. */
 export function climbFrom(
