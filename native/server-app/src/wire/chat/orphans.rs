@@ -178,7 +178,7 @@ mod tests {
         let app = crate::wire::nodes::test_app("orphan-tools");
         let mut asked = tool("ask", "ask_user_question", "running");
         asked["toolCall"]["args"] = json!({ "questions": [{ "question": "Which one?", "options": [{ "label": "A" }] }] });
-        asked["toolCall"]["userResponse"] = json!({ "answers": { "Which one?": "A" }, "submittedAt": "2026-12-31T10:00:00.000Z" });
+        asked["toolCall"]["userResponse"] = json!({ "kind": "questions", "answers": { "Which one?": "A" }, "submittedAt": "2026-12-31T10:00:00.000Z" });
         let rows = [("dead", json!([tool("one", "bash", "running")]).to_string()), ("asked", json!([asked]).to_string())];
         app.ctx
             .db
@@ -213,8 +213,8 @@ mod tests {
         assert_eq!(owed, 1, "the answer of the person was dropped");
     }
 
-    #[test]
-    fn a_turn_still_alive_keeps_its_tools() {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_turn_still_alive_keeps_its_tools() {
         let app = crate::wire::nodes::test_app("orphan-tools-alive");
         let blocks = json!([tool("one", "bash", "running")]).to_string();
         let db = super::super::resume::open_connection(&app).expect("db");

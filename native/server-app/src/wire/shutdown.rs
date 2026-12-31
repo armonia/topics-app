@@ -97,7 +97,7 @@ mod tests {
     async fn a_stop_ends_the_checks_and_marks_the_cards_at_work() {
         let app = crate::wire::nodes::test_app("shutdown");
         let card = "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('c', 'p', 'x', 'in_progress', 'x', 'x')";
-        app.ctx.db.write(move |db| db.execute_batch(&format!("PRAGMA foreign_keys = OFF; {card}"))).await.expect("card");
+        app.ctx.db.write(move |db| db.execute_batch(card)).await.expect("card");
         let dispatcher = Arc::new(Handle::spawn(Arc::new(DispatcherHost { app: app.clone() })).expect("dispatcher"));
         app.services.put(dispatcher.clone());
         let slot = RunSlot { run_id: 1, session_key: "topic:c".into(), ..RunSlot::default() };
