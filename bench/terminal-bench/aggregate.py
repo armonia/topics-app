@@ -1,38 +1,39 @@
-"""Merge the Harbor trials of the two arms into bench/results/terminal-bench-pilot-*.json.
+"""One round of run-round.sh as numbers per arm, each with the trials it stands on.
 
-Usage: aggregate.py <jobs dir>[,<jobs dir>...] <out json> <model> <effort> <dataset>
+Usage: aggregate.py <round dir> <out json> --arms A... [--samples N] [--model M] [--effort E] [--dataset D]
 
-With several jobs dirs (one run-pilot.sh run each, same tasks) every dir is one
-sample: per task and arm `passed` counts the samples that passed out of `of`,
-tokens are summed over the samples, and a task is complete only when both arms
-have all of them.
-
-Per task and arm: passed (reward == 1), tokens as Harbor's AgentContext holds
-them (n_input_tokens = input + cache read + cache write, n_cache_tokens = cache
-read, n_output_tokens), the exception if any, and an `infra` flag for failures
-that are not the model's answer (container or harness errors, a provider error
-that ended the Topics turn, Claude Code API retries). Pass rate and token sums
-are computed over the tasks both arms completed.
+The arms are compared on the cells (task and sample) every arm has finished; the
+others are counted in `left_out`. Per arm: quality (passed out of tried), tokens
+as Harbor's AgentContext holds them (n_input_tokens = input + cache read + cache
+write, n_cache_tokens = cache read, n_output_tokens), the share of the input read
+from the cache, and the seconds the agent worked (container and check left out).
+A trial with no token count is left out of the token numbers, not counted as
+zero: that is why every number carries its own `n`.
 """
+from __future__ import annotations
+
+import argparse
 import datetime
-import glob
 import json
 import os
-import sys
+import statistics
 
-jobs, out, model, effort, dataset = sys.argv[1:6]
-# Harness or environment failures. AgentTimeoutError is the task's own time
-# limit, scored as a fail like the official leaderboard does.
-INFRA_EXCEPTIONS = {"RuntimeError", "EnvironmentStartTimeoutError", "DockerError", "AgentSetupTimeoutError"}
+from round_rules import INFRA_EXCEPTIONS, over, trials
 
 
-def read_trial(path):
-    r = json.load(open(path))
-    trial_dir = os.path.dirname(path)
-    agent = r.get("agent_result") or {}
+def seconds(span: dict | None) -> float | None:
+    try:
+        start, end = (datetime.datetime.fromisoformat(span[k].replace("Z", "+00:00")) for k in ("started_at", "finished_at"))
+        return round((end - start).total_seconds(), 1)
+    except (TypeError, KeyError, AttributeError):
+        return None
+
+
+def row(trial: dict) -> dict:
+    agent = trial.get("agent_result") or {}
     meta = agent.get("metadata") or {}
-    exc = (r.get("exception_info") or {}).get("exception_type")
-    reward = ((r.get("verifier_result") or {}).get("rewards") or {}).get("reward")
+    exc = (trial.get("exception_info") or {}).get("exception_type")
+    # Failures that are not the model's answer. The trial still counts as failed.
     infra = []
     if exc in INFRA_EXCEPTIONS:
         infra.append(f"exception:{exc}")
@@ -40,104 +41,104 @@ def read_trial(path):
         infra.append(f"topics-turn-error:{meta.get('turnCause')}")
     if meta.get("error"):
         infra.append("topics-driver-error")
-    cc_log = os.path.join(trial_dir, "agent", "claude-code.txt")
-    if os.path.exists(cc_log):
-        retries = sum(1 for ln in open(cc_log, errors="replace") if '"subtype":"api_retry"' in ln)
+    log = os.path.join(os.path.dirname(trial.get("path") or ""), "agent", "claude-code.txt")
+    if os.path.exists(log):
+        with open(log, errors="replace") as f:
+            retries = sum('"subtype":"api_retry"' in line for line in f)
         if retries:
             infra.append(f"claude-code-api-retries:{retries}")
-    return r.get("task_name"), {
+    reward = ((trial.get("verifier_result") or {}).get("rewards") or {}).get("reward")
+    measured = agent.get("n_input_tokens") is not None and agent.get("n_output_tokens") is not None
+    return {
         "passed": reward == 1,
-        "reward": reward,
-        "input_tokens": agent.get("n_input_tokens") or 0,
-        "cache_read_tokens": agent.get("n_cache_tokens") or 0,
-        "output_tokens": agent.get("n_output_tokens") or 0,
+        "input_tokens": agent["n_input_tokens"] if measured else None,
+        "cache_read_tokens": (agent.get("n_cache_tokens") or 0) if measured else None,
+        "output_tokens": agent["n_output_tokens"] if measured else None,
+        "seconds": seconds(trial.get("agent_execution")),
         "exception": exc,
         "infra": infra,
-        # How the Topics turn ended (end_turn, max_tokens, error...); None for Claude Code.
         "turn_end": meta.get("turnEnd"),
+        # Only a card: whether it was delivered, and how many files came back from its worktree.
+        **({k: meta.get(k) for k in ("delivered", "carried", "nestedRepos", "queueSeconds")} if meta.get("arm") == "card" else {}),
     }
 
 
-dirs = jobs.split(",")
+def summary(rows: list[dict]) -> dict:
+    def number(value, n):
+        return {"value": value if n else None, "n": n}
 
-
-def read_arm(root, arm):
-    rows = {}
-    for f in sorted(glob.glob(f"{root}/{arm}/**/result.json", recursive=True)):
-        if os.path.basename(os.path.dirname(f)).count("__") != 1:
-            continue  # job-level result.json, not a trial
-        name, row = read_trial(f)
-        if name:
-            rows[name] = row
-    return rows
-
-
-def merge(samples):
-    """One row for a task over its samples; a single sample stays as it is."""
-    if len(dirs) == 1:
-        return samples[0]
+    tokens = [r for r in rows if r["input_tokens"] is not None]
+    times = [r["seconds"] for r in rows if r["seconds"] is not None]
+    total = {k: sum(r[k] for r in tokens) for k in ("input_tokens", "cache_read_tokens", "output_tokens")}
     return {
-        "passed": sum(s["passed"] for s in samples),
-        "of": len(samples),
-        **{k: sum(s[k] for s in samples) for k in ("input_tokens", "cache_read_tokens", "output_tokens")},
-        "infra": sorted({flag for s in samples for flag in s["infra"]}),
-        "samples": samples,
+        "passed": number(sum(r["passed"] for r in rows), len(rows)),
+        "pass_rate": number(round(sum(r["passed"] for r in rows) / len(rows), 4) if rows else None, len(rows)),
+        **{k: number(v, len(tokens)) for k, v in total.items()},
+        "cache_read_share": number(round(total["cache_read_tokens"] / total["input_tokens"], 4) if total["input_tokens"] else None, len(tokens)),
+        "seconds_median": number(round(statistics.median(times), 1) if times else None, len(times)),
+        "seconds_mean": number(round(statistics.mean(times), 1) if times else None, len(times)),
+        "infra": number(sum(bool(r["infra"]) for r in rows), len(rows)),
     }
 
 
-arms = {}
-for arm in ("topics", "claude-code"):
-    per_dir = [read_arm(d, arm) for d in dirs]
-    names = set.intersection(*(set(rows) for rows in per_dir))
-    arms[arm] = {name: merge([rows[name] for rows in per_dir]) for name in sorted(names)}
-
-planned = []
-for d in dirs:
-    tasks_file = os.path.join(d, "tasks.txt")
-    if os.path.exists(tasks_file):
-        planned += [t for t in open(tasks_file).read().split() if t not in planned]
-common = sorted(set(arms["topics"]) & set(arms["claude-code"]))
-
-
-def summary(rows):
-    n = len(common) * len(dirs)
+def aggregate(root: str, arms: list[str], samples: int) -> dict:
+    with open(os.path.join(root, "tasks.txt")) as f:
+        tasks = f.read().split()
+    cells: dict[tuple[str, int], dict[str, dict]] = {}
+    for task in tasks:
+        for sample in range(1, samples + 1):
+            done = {arm: [t for t in trials(root, sample, task, arm) if over(t)] for arm in arms}
+            cells[task, sample] = {arm: row(found[-1]) for arm, found in done.items() if found}
+    shared = {cell: found for cell, found in cells.items() if len(found) == len(arms)}
+    quota = None
+    path = os.path.join(root, "quota-round.json")
+    if os.path.exists(path):
+        with open(path) as f:
+            quota = json.load(f)
     return {
-        "passed": sum(rows[t]["passed"] for t in common),
-        "of": n,
-        "pass_rate": round(sum(rows[t]["passed"] for t in common) / n, 4) if n else None,
-        "input_tokens": sum(rows[t]["input_tokens"] for t in common),
-        "cache_read_tokens": sum(rows[t]["cache_read_tokens"] for t in common),
-        "output_tokens": sum(rows[t]["output_tokens"] for t in common),
-        "tasks_with_infra_flags": sorted(t for t in common if rows[t]["infra"]),
+        "schema": "bench-terminal-bench-round-v1",
+        "tasks": tasks, "samples": samples,
+        "cells_planned": len(cells), "cells_compared": len(shared),
+        "left_out": sorted(f"{task} s{sample}: {', '.join(a for a in arms if a not in found)}"
+                           for (task, sample), found in cells.items() if len(found) < len(arms)),
+        # From the first reading to the last one BEFORE a group: the last group is not in it.
+        "weekly_quota_points": quota["spent"] if quota else None,
+        "arms": {arm: summary([found[arm] for found in shared.values()]) for arm in arms},
+        "trials": [{"task": task, "sample": sample, "arm": arm, **r}
+                   for (task, sample), found in cells.items() for arm, r in found.items()],
     }
 
 
-quota_max = None
-vals = [json.loads(ln.split(" ", 1)[1])
-        for d in dirs if os.path.exists(os.path.join(d, "quota.log"))
-        for ln in open(os.path.join(d, "quota.log")) if " {" in ln]
-if vals:
-    quota_max = {"fiveHour": max(v["fiveHour"] for v in vals), "weekly": max(v["weekly"] for v in vals)}
+def table(result: dict) -> str:
+    """Every number is followed by the trials behind it, in brackets."""
+    def cell(number, show):
+        return "-" if number["value"] is None else f"{show(number['value'])} ({number['n']})"
 
-json.dump({
-    "schema": "bench-terminal-bench-pilot-v1",
-    "measured_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-    "dataset": dataset, "model": model, "effort": effort,
-    "max_output_tokens_per_call": int(os.environ.get("TOPICS_BENCH_MAX_TOKENS") or 0) or None,
-    "samples": len(dirs),
-    "tasks_planned": planned, "tasks": common, "n_tasks": len(common),
-    "tasks_missing": sorted(set(planned) - set(common)),
-    "token_definition": "input_tokens = input + cache read + cache write (Harbor n_input_tokens), "
-                        "cache_read_tokens = Harbor n_cache_tokens, output_tokens = Harbor n_output_tokens; "
-                        "a stream cut before its usage frame counts zero",
-    "quota_max_observed_pct": quota_max,
-    "topics": {**summary(arms["topics"]), "per_task": arms["topics"]},
-    "claude_code": {**summary(arms["claude-code"]), "per_task": arms["claude-code"]},
-    "regenerate": "bash bench/terminal-bench/run-pilot.sh  (env in bench/terminal-bench/README.md)",
-    # What run-pilot.sh runs for every task of tasks_planned, one line per arm.
-    "harbor_commands": {
-        arm: f"harbor run -d {dataset} -i <task> -n 1 -y -q -o <jobs>/{arm}/<task> "
-             f"-m anthropic/{model} --effort {effort} -a {agent_arg}"
-        for arm, agent_arg in (("topics", "topics_agent:TopicsNativeAgent"), ("claude-code", "claude-code"))
-    },
-}, open(out, "w"), indent=2)
+    lines = [f"{result['cells_compared']} of {result['cells_planned']} task samples finished on every arm; in brackets, the trials behind each number", "",
+             "| arm | passed | input tokens | output tokens | read from cache | median time | infra |",
+             "| --- | --- | --- | --- | --- | --- | --- |"]
+    for arm, s in result["arms"].items():
+        lines.append("| " + " | ".join([
+            arm, f"{s['passed']['value'] or 0} of {s['passed']['n']}", cell(s["input_tokens"], "{:,}".format),
+            cell(s["output_tokens"], "{:,}".format), cell(s["cache_read_share"], "{:.1%}".format),
+            cell(s["seconds_median"], "{:.0f} s".format), cell(s["infra"], str)]) + " |")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("root")
+    ap.add_argument("out")
+    ap.add_argument("--arms", nargs="+", required=True)
+    ap.add_argument("--samples", type=int, default=1)
+    for name in ("model", "effort", "dataset"):
+        ap.add_argument(f"--{name}")
+    a = ap.parse_args()
+    result = aggregate(a.root, a.arms, a.samples)
+    result = {"schema": result.pop("schema"), "measured_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "model": a.model, "effort": a.effort, "dataset": a.dataset, **result,
+              "regenerate": "bash bench/terminal-bench/run-round.sh  (env in bench/terminal-bench/README.md)"}
+    with open(a.out, "w") as f:
+        json.dump(result, f, indent=2)
+    print(table(result))
+    print(f"\nwritten {a.out}")
