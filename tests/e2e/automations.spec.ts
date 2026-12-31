@@ -358,23 +358,23 @@ test.describe("automations", () => {
     }
   });
 
-  test("the list is asked while the page is on screen, and not behind another tab", async ({ page, request }) => {
+  test("behind another tab the list is told so, and is asked again at once on return", async ({ page, request }) => {
     await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
     await fakeCron(page);
     let reads = 0;
     page.on("request", (r) => { if (r.method() === "GET" && new URL(r.url()).pathname === "/api/scheduled-jobs") reads++; });
     await goToApp(page);
     await openAutomations(page);
-    await expect.poll(() => reads, { timeout: 20_000 }).toBeGreaterThan(1);
+    await expect.poll(() => reads, { timeout: 20_000 }).toBeGreaterThan(0);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "profile" } })));
     await expect(page.getByTestId("agents-pane")).toBeHidden();
-    // Two beats of the reading, on the page's own clock: at most the read already on its way comes in.
+    // The observer that tells the page it is hidden reports after a frame is drawn.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))));
+    // The round itself (on screen, none behind) is in `useScheduledJobs.onScreen.test.tsx`. Here the wiring: a page
+    // that never learnt it was hidden would wait for its next round, fifteen seconds away, instead of reading now.
     const behind = reads;
-    await page.evaluate(() => new Promise((done) => setTimeout(done, 9_000)));
-    expect(reads).toBeLessThanOrEqual(behind + 1);
-    const settled = reads;
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
-    await expect.poll(() => reads, { timeout: 10_000 }).toBeGreaterThan(settled);
+    await expect.poll(() => reads, { timeout: 5_000 }).toBeGreaterThan(behind);
   });
 
   test("phone, 390 px: one column, the row opens in place, nothing wider than the screen", async ({ browser }, testInfo) => {
