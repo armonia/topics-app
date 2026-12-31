@@ -30,4 +30,10 @@ For each big card the server SHALL keep ready: cards done over total; per branch
 - **GIVEN** no write on board or Plan since the last pass and the same day
 - **THEN** the next pass SHALL compute nothing and push nothing
 
-> Tests: `server/services/plan-forecast.test.ts`, `shared/plan-forecast.test.ts`, `server/routes/plan-big-card.test.ts`.
+#### Scenario: a computation that takes seconds
+- **GIVEN** a forecast slow to compute, on a loaded machine
+- **WHEN** the server computes it
+- **THEN** it SHALL compute on a reader, and the one writer SHALL only store the result
+- **AND** a first date already stored SHALL NOT be replaced
+
+> Tests: `native/server-system-around/src/product/tests.rs`, `server/services/plan-forecast.test.ts`, `shared/plan-forecast.test.ts`, `server/routes/plan-big-card.test.ts`.

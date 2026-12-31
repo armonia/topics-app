@@ -35,7 +35,7 @@ struct Tree<'a> {
 }
 
 impl ConsumptionTreeDeps for Tree<'_> {
-    fn table(&self) -> Option<TreeTable> {
+    fn table(&self, _: Option<i64>) -> Option<TreeTable> {
         let tables = self.args["tables"].as_array()?;
         let t = tables.get(self.reads.replace(self.reads.get() + 1).min(tables.len().checked_sub(1)?))?;
         let number = |v: &Value| v.as_f64().unwrap_or(0.0);

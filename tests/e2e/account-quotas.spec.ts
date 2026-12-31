@@ -48,6 +48,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { goToApp } from "./helpers";
@@ -516,7 +517,7 @@ test.describe("accounts and quotas", () => {
     const page = await ctx.newPage();
     try {
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       // The menu with your name, the row and its tail, on the phone.
       await openProfileMenu(page);
       await expect(page.getByTestId("menu-account-quotas-tail")).toHaveText("Claude 92% · 6 account", { timeout: 20_000 });

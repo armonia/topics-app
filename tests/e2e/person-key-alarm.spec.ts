@@ -44,7 +44,7 @@ async function macWithKey(page: Page, server: { enrolled: boolean; fingerprint: 
 async function start(page: Page) {
   const asked = page.waitForResponse((r) => r.url().endsWith("/api/person-key"));
   await page.goto("/");
-  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible, [data-testid="sidebar-reopen"]:visible').first()).toBeVisible({ timeout: 15_000 });
   await asked;
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }

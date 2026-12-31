@@ -34,6 +34,7 @@
  * deletes a site carries both of them away.
  */
 
+import { createThrottledLocalWriter } from '../lib/throttledLocalWrite';
 import { siteHostOf } from '../lib/browserForgetSite';
 import { carriesSecret } from '../lib/urlSecrets';
 
@@ -109,6 +110,15 @@ const RECENCY_WEIGHTS: ReadonlyArray<{ withinDays: number; weight: number }> = [
  *  sparirebbe sotto uno aperto una volta sola. */
 const STALE_WEIGHT = 1;
 
+/**
+ * A visit is written at once the first time, then once a minute (page hide
+ * flushes): agents browsing all day rewrote both lists on every visit and
+ * title, and WebKit's localStorage journal keeps every rewrite (STORAGE-WAL-01).
+ */
+const HISTORY_WINDOW_MS = 60_000;
+const sitesWriter = createThrottledLocalWriter({ key: STORAGE_KEY, debounceMs: HISTORY_WINDOW_MS, firstWriteImmediate: true });
+const pagesWriter = createThrottledLocalWriter({ key: PAGES_KEY, debounceMs: HISTORY_WINDOW_MS, firstWriteImmediate: true });
+
 let sites: SiteEntry[] = load();
 let pages: PageVisit[] = loadPages();
 let agentsHidden = storage()?.getItem(HIDE_AGENTS_KEY) === '1';
@@ -160,6 +170,7 @@ function dropSavedSecrets(): void {
     sites = sites.map((s) => (carriesSecret(s.url) ? { ...s, url: homeOf(s.url), title: '' } : s));
     persist();
   }
+  persistNow();
 }
 
 function homeOf(url: string): string {
@@ -190,19 +201,17 @@ function isEntry(v: unknown): v is SiteEntry {
 }
 
 function persist(): void {
-  try {
-    storage()?.setItem(STORAGE_KEY, JSON.stringify(sites));
-  } catch {
-    /* quota piena o storage spento: la copia in memoria basta a questa sessione */
-  }
+  sitesWriter.write(() => JSON.stringify(sites));
 }
 
 function persistPages(): void {
-  try {
-    storage()?.setItem(PAGES_KEY, JSON.stringify(pages));
-  } catch {
-    /* as above: with no store the current session works just the same */
-  }
+  pagesWriter.write(() => JSON.stringify(pages));
+}
+
+/** A removal asked for, or a secret, does not wait for the window. */
+function persistNow(): void {
+  sitesWriter.flush();
+  pagesWriter.flush();
 }
 
 /**
@@ -349,6 +358,7 @@ export function forgetSite(host: string): boolean {
     sites.filter((s) => s.host !== host),
     hadPages ? pages.filter((p) => siteKeyOf(p.url) !== host) : undefined,
   );
+  persistNow();
   return true;
 }
 
@@ -389,6 +399,8 @@ export function __resetSiteHistory(): void {
   sites = [];
   pages = [];
   agentsHidden = false;
+  sitesWriter.discard();
+  pagesWriter.discard();
   show();
   try {
     storage()?.removeItem(HIDE_AGENTS_KEY);

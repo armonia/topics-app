@@ -64,9 +64,9 @@ function liveDeps(ctx: AppContext): ConsumptionTreeDeps {
       return found;
     },
     consumption: getSessionConsumption(ctx),
-    async table() {
+    async table(maxAgeMs) {
       watchedUntil = Date.now() + WATCHED_MS;
-      const fleet = await getFleetUsage();
+      const fleet = await getFleetUsage(undefined, maxAgeMs);
       const t = lastFleetTable();
       if (!fleet.supported || !t) return null;
       return {

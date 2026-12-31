@@ -15,12 +15,12 @@ export function FileCommands({ filePath, projectPath, openFile, actions }: {
           {actions && <div data-testid="file-bar-commands" className="flex items-center gap-1">{actions}</div>}
         </>
         : (
-          <CommandsMenu testId="file-commands">
-            <div className="flex flex-col gap-2 pb-2">
-              <BreadcrumbNav filePath={filePath} projectPath={projectPath} openFile={openFile} />
-              {actions && <div className="flex flex-wrap items-center gap-2 px-3">{actions}</div>}
-            </div>
-          </CommandsMenu>
+          // The path is not written again in here: the title says it, and the tab edits it (TABSHEET-01).
+          actions ? (
+            <CommandsMenu testId="file-commands">
+              <div className="flex flex-wrap items-center gap-2 px-3 pb-2">{actions}</div>
+            </CommandsMenu>
+          ) : null
         )}
     </PaneCommands>
   );

@@ -47,6 +47,7 @@ import {
   resetTerminalWorkspace,
   seedTerminalTopic,
 } from "./helpers/terminal-workspace";
+import { bringTabForward } from "./helpers/tab-front";
 
 hermetic(test);
 
@@ -195,10 +196,9 @@ async function leaveBrowserInBackground(
   topicId: string,
   watch: { opensSince: (since: number) => number },
 ): Promise<void> {
-  await projectTab(page, path).click();
+  await bringTabForward(projectTab(page, path));
   const browser = innerTab(page, `browser:${topicId}`);
-  await expect(browser).toBeVisible({ timeout: 15_000 });
-  await browser.click();
+  await bringTabForward(browser);
   await expect(browser).toHaveAttribute("data-active", "true");
   await expect
     .poll(() => watch.opensSince(0), { timeout: 15_000, message: "the browser, shown, mounts and attaches its pane socket" })
@@ -373,7 +373,7 @@ test.describe("open_browser_pane attaches the project pane", () => {
     try {
       await goToApp(page);
       await leaveBrowserInBackground(page, owner, ctx, watch);
-      await projectTab(page, other).click();
+      await bringTabForward(projectTab(page, other));
       await expect(projectTab(page, other)).toHaveAttribute("data-active", "true");
 
       // A reload with the OTHER project on screen: the owner's window is a tab
@@ -423,7 +423,7 @@ test.describe("open_browser_pane attaches the project pane", () => {
       await expect.poll(() => watch.opensSince(0), { timeout: 15_000 }).toBeGreaterThan(0);
       const visitsFrom = Date.now();
       for (const p of others) {
-        await projectTab(page, p).click();
+        await bringTabForward(projectTab(page, p));
         await expect(projectTab(page, p)).toHaveAttribute("data-active", "true");
       }
       // The owner is now the fourth most recent hidden window: after the dwell
@@ -477,7 +477,7 @@ test.describe("open_browser_pane attaches the project pane", () => {
       });
     });
     await goToApp(page);
-    await projectTab(page, owner).click();
+    await bringTabForward(projectTab(page, owner));
     await expect
       .poll(() => executor.held(), { timeout: 15_000, message: "the pane socket is open and its registration held" })
       .toBe(true);
@@ -517,7 +517,7 @@ test.describe("open_browser_pane attaches the project pane", () => {
       await expect.poll(() => watch.opensSince(0), { timeout: 15_000 }).toBeGreaterThan(0);
       const visitsFrom = Date.now();
       for (const p of others) {
-        await projectTab(page, p).click();
+        await bringTabForward(projectTab(page, p));
         await expect(projectTab(page, p)).toHaveAttribute("data-active", "true");
       }
       await expect
@@ -551,7 +551,7 @@ test.describe("open_browser_pane attaches the project pane", () => {
     try {
       await goToApp(page);
       await leaveBrowserInBackground(page, owner, ctx, watch);
-      await projectTab(page, other).click();
+      await bringTabForward(projectTab(page, other));
       await expect(projectTab(page, other)).toHaveAttribute("data-active", "true");
       const reloadedAt = Date.now();
       await page.reload();
@@ -596,7 +596,7 @@ test.describe("open_browser_pane attaches the project pane", () => {
     const watch = watchPage(page, ctx);
     try {
       await goToApp(page);
-      await projectTab(page, owner).click();
+      await bringTabForward(projectTab(page, owner));
       await expect.poll(() => watch.opensSince(0), { timeout: 15_000 }).toBeGreaterThan(0);
 
       // A tombstone for this context reaches the server (a close of the same

@@ -171,6 +171,45 @@ export const chatApi = {
   },
 
   /**
+   * Hands a message to the turn that is running (`steer: true`). `steerId` is
+   * null when the server took it with nothing to follow (the turn had just
+   * ended and it ran as its own turn): either way it is not ours to send.
+   */
+  async steer(data: ChatRequest): Promise<{ steerId: string | null }> {
+    const response = await apiFetch(`${API_BASE}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...data, steer: true }),
+    });
+    if (!response.ok) {
+      const { message, extra } = readErrorBody(await response.text(), response.statusText);
+      throw new ApiError(response.status, message, extra);
+    }
+    if (response.headers.get('content-type')?.includes('json')) {
+      // `queued`: the turn had stopped taking messages and the server holds it. It is followed all the same.
+      const body = await response.json() as { steered?: boolean; queued?: boolean; steerId?: string };
+      return { steerId: (body.steered || body.queued) && body.steerId ? body.steerId : null };
+    }
+    // A stream: read to its end, never cancelled, so the turn is not cut.
+    void (async () => {
+      const reader = response.body?.getReader();
+      if (reader) while (!(await reader.read()).done) { /* drain */ }
+    })().catch(() => {});
+    return { steerId: null };
+  },
+
+  /** Whether the turn running on the session takes messages. */
+  async takesSteer(sessionKey: string): Promise<boolean> {
+    const res = await request<{ accepting?: boolean }>(`/chat/steer?sessionKey=${encodeURIComponent(sessionKey)}`);
+    return res.accepting === true;
+  },
+
+  /** What became of a message handed to the running turn. */
+  async steerStatus(sessionKey: string, id: string): Promise<{ state: string; messageId?: string }> {
+    return request(`/chat/steer?sessionKey=${encodeURIComponent(sessionKey)}&id=${encodeURIComponent(id)}`);
+  },
+
+  /**
    * Ferma il turno in volo. `clearMessages` è una PROPOSTA: la chat si butta
    * solo se la risposta torna `cleared: true` — il server ricontrolla sul DB
    * (vedi `shared/clear-messages-policy.ts`) e vede anche le righe fuori dal

@@ -37,14 +37,16 @@ pub(super) async fn route(board: Option<Arc<Board>>, ctx: Ctx, method: Method, u
         if let Some(stored) = ctx.db.read(move |db| read_stored(db, &p, &t)).await? {
             return Ok::<_, DbError>(Some(stored));
         }
-        // Never seen: computed on the spot, on the writer that stores it.
-        let found = ctx.db.write(move |db| Forecaster::compute_one(db, &Rules::new(db, board), now_ms(), &project, &title)).await?;
-        Ok(found.map(|(forecast, news)| {
-            if news {
-                tell(&ctx.events, &forecast);
-            }
-            forecast
-        }))
+        // Never seen: computed on the spot, on a reader. The writer only keeps it.
+        let Some(one) = ctx.db.read(move |db| Forecaster::compute_one(db, &Rules::new(db, board), now_ms(), &project, &title)).await? else {
+            return Ok(None);
+        };
+        let one = Arc::new(one);
+        let kept = one.clone();
+        if ctx.db.write(move |db| kept.store(db)).await? {
+            tell(&ctx.events, &one.forecast);
+        }
+        Ok(Some(one.forecast.clone()))
     };
     match answered.await {
         Ok(Some(forecast)) => Reply::json(forecast),
@@ -60,9 +62,11 @@ async fn pass(app: &App, forecaster: &Arc<Forecaster>) -> Result<(), DbError> {
     if forecaster.is_seen(&state) {
         return Ok(());
     }
-    let round = forecaster.clone();
     let board = app.services.find::<Board>();
-    let changed = app.ctx.db.write(move |db| Ok(round.pass(db, &Rules::new(db, board), now))).await?;
+    // On a reader: it takes seconds on a loaded machine, and on the writer every other write waited for them.
+    let computed = app.ctx.db.read(move |db| Ok(Forecaster::compute_pass(db, &Rules::new(db, board), now))).await?;
+    let round = forecaster.clone();
+    let changed = app.ctx.db.write(move |db| Ok(round.store(db, computed))).await?;
     // Told after the commit: a screen that reads on the push finds the new row.
     changed.iter().for_each(|forecast| tell(&app.ctx.events, forecast));
     Ok(())

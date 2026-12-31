@@ -76,6 +76,24 @@ fn before_message(thread: &[PersistedTurn], message_rows: usize) -> &[PersistedT
     &thread[..end]
 }
 
+/// The thread without the cut answers at its end whose message is being sent
+/// again on its own row: behind them that row would read as history too.
+fn without_resent_cut(thread: &[PersistedTurn]) -> &[PersistedTurn] {
+    let resent = |r: &PersistedTurn| r.blocks.as_ref().and_then(Value::as_array).is_some_and(|b| b.iter().any(|b| b["kind"] == "ripreso"));
+    let empty = |r: &PersistedTurn| r.tool_calls.as_ref().is_none_or(|c| c.is_empty()) && (r.partial || is_blank_for_api(&r.content) || resent(r));
+    let mut end = thread.len();
+    let mut cut = false;
+    while end > 0 && thread[end - 1].role == "assistant" && empty(&thread[end - 1]) {
+        cut |= resent(&thread[end - 1]);
+        end -= 1;
+    }
+    if cut {
+        &thread[..end]
+    } else {
+        thread
+    }
+}
+
 /// Steered rows go back before the turn that read them.
 pub fn place_steered_rows(thread: &[PersistedTurn]) -> Vec<&PersistedTurn> {
     let ids: HashSet<&str> = thread.iter().filter_map(|r| r.id.as_deref()).collect();
@@ -105,7 +123,7 @@ pub fn history_from_persisted_thread(
     notes: &dyn ImageNotes,
 ) -> Vec<AgentMessage> {
     let mut rows = Vec::new();
-    for row in place_steered_rows(thread) {
+    for row in place_steered_rows(without_resent_cut(thread)) {
         let assistant = row.role == "assistant";
         let calls = row.tool_calls.as_deref().filter(|c| assistant && !c.is_empty());
         if let Some(calls) = calls {

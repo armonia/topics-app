@@ -2,7 +2,6 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type R
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, List, type LucideIcon } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { searchApi } from '../../lib/api';
-import { syncContentUnder } from '../../lib/contentUnderBar';
 import { useFindPaneId } from '../../state/findRegistry';
 import { registerPromptStep } from '../../state/promptStep';
 import { requestScrollToMessage } from '../../state/scrollToMessage';
@@ -80,8 +79,6 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
   const shown = !hidden && !!current?.id && (at !== null || reading.gone);
   // After a jump the arrows stay under the hand, and the message is right below them: its number is enough.
   const quoted = at === null || (reading.n === n && reading.gone);
-
-  useLayoutEffect(() => { if (navRef.current) syncContentUnder(navRef.current); }, [shown]);
 
   // From the keyboard the first ⌥↑ goes to the top of the answer being read,
   // which is what «my last message» means at the end of a long one.

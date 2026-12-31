@@ -16,6 +16,24 @@ import {
 } from '../../lib/stt';
 import { ascoltaLivello, messaggioTrascrittoVuoto, type SondaLivello } from '../../lib/livello-audio';
 
+interface Take {
+  recorder: MediaRecorder;
+  stream: MediaStream;
+  /** Misura il segnale mentre si registra: serve solo se il trascritto torna vuoto. */
+  probe: SondaLivello | null;
+  chunks: Blob[];
+  sessionKey: string;
+}
+
+/** Closes a recording nobody will send. */
+function release(take: Take): void {
+  take.recorder.ondataavailable = null;
+  take.recorder.onstop = null;
+  if (take.recorder.state !== 'inactive') take.recorder.stop();
+  take.probe?.chiudi();
+  take.stream.getTracks().forEach(track => track.stop());
+}
+
 export function useVoiceRecording(
   sendMessage: (sessionKey: string, content: string) => Promise<boolean>,
   sessionKey: string,
@@ -41,16 +59,14 @@ export function useVoiceRecording(
   const [uploading, setUploading] = useState(false);
   // The audio lives only here: an unmount would drop it.
   usePaneHold(isRecording || uploading);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  // The session the recording STARTED on. ChatPane persists across topic
-  // switches (reconcile-not-remount, see its fastMode effects), so
-  // stopRecording's closure would otherwise read the CURRENT sessionKey — a
-  // voice note recorded on topic A but stopped after switching to B was
-  // delivered into B's history.
-  const recordingSessionKeyRef = useRef<string | null>(null);
+  // One recording, everything it holds. `sessionKey` is the session it STARTED
+  // on: ChatPane persists across topic switches, and a note recorded on A and
+  // stopped on B was delivered into B's history.
+  const takeRef = useRef<Take | null>(null);
+  const openingRef = useRef<Promise<boolean> | null>(null);
+  // Bumped by every cancel: a microphone that answers afterwards is closed at once.
+  const generationRef = useRef(0);
 
   const onErrorRef = useRef(onError);
   useEffect(() => { onErrorRef.current = onError; }, [onError]);
@@ -59,53 +75,98 @@ export function useVoiceRecording(
   const tr = useT();
   const trRef = useRef(tr);
   trRef.current = tr;
-  /** Misura il segnale mentre si registra: serve solo se il trascritto torna vuoto. */
-  const sondaRef = useRef<SondaLivello | null>(null);
 
-  const startRecording = useCallback(async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: SPEECH_AUDIO_CONSTRAINTS });
-      streamRef.current = stream;
-      sondaRef.current = ascoltaLivello(stream);
-      const mimeType = pickRecorderMimeType();
-      const options: MediaRecorderOptions = {
-        ...(mimeType ? { mimeType } : {}),
-        audioBitsPerSecond: SPEECH_BITS_PER_SECOND,
-      };
-      const recorder = new MediaRecorder(stream, options);
-      mediaRecorderRef.current = recorder;
-      audioChunksRef.current = [];
-      recorder.ondataavailable = (e) => { if (e.data.size > 0) audioChunksRef.current.push(e.data); };
-      recordingSessionKeyRef.current = sessionKey;
-      recorder.start(100);
-      setIsRecording(true);
-      setRecordingTime(0);
-      recordingTimerRef.current = setInterval(() => setRecordingTime(t => t + 1), 1000);
-    } catch (err) {
-      console.error('Failed to start recording:', err);
-      onErrorRef.current?.(micErrorMessage(err, trRef.current));
-    }
-  }, [sessionKey]);
+  const clearTimer = useCallback(() => {
+    if (recordingTimerRef.current) { clearInterval(recordingTimerRef.current); recordingTimerRef.current = null; }
+  }, []);
+
+  /** Closes the microphone and throws the audio away: nothing is sent. */
+  const cancelRecording = useCallback(() => {
+    generationRef.current += 1;
+    openingRef.current = null;
+    const take = takeRef.current;
+    takeRef.current = null;
+    if (take) release(take);
+    clearTimer();
+    setIsRecording(false);
+    setRecordingTime(0);
+  }, [clearTimer]);
+
+  /** Resolves false when the microphone did not open, or was cancelled while opening. */
+  const startRecording = useCallback((): Promise<boolean> => {
+    if (takeRef.current) return Promise.resolve(true);
+    if (openingRef.current) return openingRef.current;
+    const generation = generationRef.current;
+    const opening = (async () => {
+      let stream: MediaStream | null = null;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: SPEECH_AUDIO_CONSTRAINTS });
+        if (generation !== generationRef.current) {
+          stream.getTracks().forEach(track => track.stop());
+          return false;
+        }
+        const mimeType = pickRecorderMimeType();
+        const recorder = new MediaRecorder(stream, {
+          ...(mimeType ? { mimeType } : {}),
+          audioBitsPerSecond: SPEECH_BITS_PER_SECOND,
+        });
+        const take: Take = { recorder, stream, probe: ascoltaLivello(stream), chunks: [], sessionKey };
+        recorder.ondataavailable = (e) => { if (e.data.size > 0) take.chunks.push(e.data); };
+        recorder.start(100);
+        takeRef.current = take;
+        // A call coming in takes the microphone: the track ends, or on a phone
+        // goes mute. A desktop's mute key is not an interruption.
+        const interrupted = () => {
+          if (takeRef.current !== take) return;
+          cancelRecording();
+          onErrorRef.current?.(trRef.current('chat.recording.interrupted'));
+        };
+        const phone = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+        for (const track of stream.getAudioTracks()) {
+          track.addEventListener('ended', interrupted);
+          if (phone) track.addEventListener('mute', interrupted);
+        }
+        setIsRecording(true);
+        setRecordingTime(0);
+        recordingTimerRef.current = setInterval(() => setRecordingTime(t => t + 1), 1000);
+        return true;
+      } catch (err) {
+        console.error('Failed to start recording:', err);
+        stream?.getTracks().forEach(track => track.stop());
+        onErrorRef.current?.(micErrorMessage(err, trRef.current));
+        return false;
+      } finally {
+        if (generation === generationRef.current) openingRef.current = null;
+      }
+    })();
+    openingRef.current = opening;
+    return opening;
+  }, [sessionKey, cancelRecording]);
 
   const stopRecording = useCallback(async (): Promise<void> => {
+    const take = takeRef.current;
+    // Still opening: there is nothing to send, only a microphone to close.
+    if (!take) { cancelRecording(); return; }
+    takeRef.current = null;
+    clearTimer();
+    setIsRecording(false);
+    setRecordingTime(0);
+    // Already on: the pane stays held while the recorder flushes its last piece.
+    setUploading(true);
     return new Promise((resolve) => {
-      const recorder = mediaRecorderRef.current;
-      if (!recorder || recorder.state === 'inactive') { resolve(); return; }
-      recorder.onstop = async () => {
-        if (recordingTimerRef.current) { clearInterval(recordingTimerRef.current); recordingTimerRef.current = null; }
+      const { recorder } = take;
+      const finish = async () => {
         // La sonda si chiude col microfono: il picco che ha raccolto resta
         // leggibile dopo, ed e' quello che serve al messaggio.
-        sondaRef.current?.chiudi();
-        if (streamRef.current) { streamRef.current.getTracks().forEach(track => track.stop()); streamRef.current = null; }
+        take.probe?.chiudi();
+        take.stream.getTracks().forEach(track => track.stop());
         const mimeType = recorder.mimeType || 'audio/webm';
         const ext = extForMime(mimeType);
-        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        const blob = new Blob(take.chunks, { type: mimeType });
         const file = new File([blob], `voice-${Date.now()}.${ext}`, { type: mimeType });
-        setIsRecording(false);
-        setRecordingTime(0);
         // Silence is not a message: drop an empty/header-only capture instead of
         // uploading it and sending a `[Voice message: …]` bubble for it.
-        if (audioChunksRef.current.length === 0 || blob.size < MIN_VOICE_BLOB_BYTES) {
+        if (take.chunks.length === 0 || blob.size < MIN_VOICE_BLOB_BYTES) {
           console.warn(`[voice] discarded empty recording (${blob.size}B) — nothing sent`);
           // E lo DICE. Questo ramo era muto, e su un telefono non c'è nessuna
           // console dove leggere il `console.warn`: premevi, parlavi, mollavi, e
@@ -113,14 +174,12 @@ export function useVoiceRecording(
           // motivo per cui la nota vocale "non funziona" senza una diagnosi.
           // Il numero serve: dice se il microfono non ha aperto affatto (0
           // spezzoni) o se ha prodotto solo l'intestazione del contenitore.
-          onErrorRef.current?.(messaggioNotaVuota(audioChunksRef.current.length, blob.size, mimeType, trRef.current));
-          segnalaNotaVuota(audioChunksRef.current.length, blob.size, mimeType, 'nota-vocale');
-          audioChunksRef.current = [];
-          recordingSessionKeyRef.current = null;
+          onErrorRef.current?.(messaggioNotaVuota(take.chunks.length, blob.size, mimeType, trRef.current));
+          segnalaNotaVuota(take.chunks.length, blob.size, mimeType, 'nota-vocale');
+          setUploading(false);
           resolve();
           return;
         }
-        setUploading(true);
         try {
           // Caricamento e trascrizione IN PARALLELO: sono due viaggi indipendenti
           // e in serie raddoppiavano l'attesa fra «stop» e la bolla in chat.
@@ -158,7 +217,7 @@ export function useVoiceRecording(
             onErrorRef.current?.(
               transcription
                 ? messaggioTrascrittoVuoto({
-                    sonda: sondaRef.current,
+                    sonda: take.probe,
                     provider: transcription.provider,
                     durataMs: transcription.durationMs,
                   })
@@ -166,32 +225,34 @@ export function useVoiceRecording(
             );
           }
           // Deliver to the session the recording STARTED on, not whatever
-          // topic is active at stop time (see recordingSessionKeyRef above).
-          await sendMessage(recordingSessionKeyRef.current ?? sessionKey, spoken ? `${spoken}\n\n${marker}` : marker);
+          // topic is active at stop time (see `takeRef` above).
+          await sendMessage(take.sessionKey, spoken ? `${spoken}\n\n${marker}` : marker);
         } catch (err) {
           console.error('Voice upload failed:', err);
           onErrorRef.current?.(trRef.current('voice.uploadFailed', { reason: err instanceof Error ? err.message : trRef.current('stt.unknownError') }));
         }
-        finally { setUploading(false); recordingSessionKeyRef.current = null; }
+        finally { setUploading(false); }
         resolve();
       };
-      recorder.stop();
+      recorder.onstop = () => { void finish(); };
+      if (recorder.state === 'inactive') void finish();
+      else recorder.stop();
     });
-  }, [sendMessage, sessionKey]);
+  }, [sendMessage, clearTimer, cancelRecording]);
 
   useEffect(() => {
     return () => {
-      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') mediaRecorderRef.current.stop();
-      sondaRef.current?.chiudi();
-      if (streamRef.current) streamRef.current.getTracks().forEach(track => track.stop());
+      generationRef.current += 1;
+      clearTimer();
+      if (takeRef.current) release(takeRef.current);
+      takeRef.current = null;
     };
-  }, []);
+  }, [clearTimer]);
 
   const formatRecordingTime = (seconds: number): string => {
     const m = Math.floor(seconds / 60); const s = seconds % 60;
     return `${m}:${s.toString().padStart(2, '0')}`;
   };
 
-  return { isRecording, recordingTime, voiceUploading: uploading, startRecording, stopRecording, formatRecordingTime };
+  return { isRecording, recordingTime, voiceUploading: uploading, startRecording, stopRecording, cancelRecording, formatRecordingTime };
 }

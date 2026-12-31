@@ -11,6 +11,7 @@ const SYSTEM_ROW_EN: Dict = {
   'system.rowProblems': '{n} to fix',
   'userBar.memory': 'Memory used by Topics, app and server: {value}',
   'userBar.memoryPartial': 'Memory used by Topics, app and server: about {value}, one of the two parts cannot be measured from here',
+  'userBar.memoryOpens': 'Click: opens Processes, with what weighs now',
   'userBar.cpu': 'Processor used by Topics, app and server: {value} of the whole Mac (100% = every core busy)',
   'userBar.fps': 'Topics smoothness: {fps} frames per second, lowest {min} in the last {span}; under 30 it is lagging',
   'userBar.fpsNow': 'Topics smoothness: {fps} frames per second; under 30 it is lagging',

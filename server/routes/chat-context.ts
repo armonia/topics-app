@@ -65,7 +65,9 @@ export function assembleTurnContext(turn: ChatTurnScope, opts?: { whole?: boolea
         providerStrategy: "history-aware",
         userMessageOverride: { content: turnUserContent, messageId: lastUserMsg?.id },
         includeLastUserInHistory: false,
-        ...(carried.length > 0 ? { alsoInUserMessage: carried.map((c) => c.rowId) } : {}),
+        // The turn's own row too: it is not the newest user row when others were
+        // written after it, or when a resume sends a stored one again.
+        ...(carried.length > 0 || turn.leadRow ? { alsoInUserMessage: [...carried.map((c) => c.rowId), ...(turn.leadRow ? [turn.leadRow] : [])] } : {}),
         planMode,
         // Per-turn flag OR topic-persisted preference — either opts in.
         // Mirrors the resolution logic for `fastModeActive` further down

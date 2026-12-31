@@ -36,6 +36,11 @@ for (const width of [1440, 390]) {
     const ring = page.getByTestId("chat-input-context-ring");
     await expect(ring).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("composer-controls")).toHaveCount(0);
+    // On the phone the caret puts the words on their own row (CHAT-FIELD-03): this is the card at rest.
+    if (width === 390) {
+      await field.blur();
+      await expect.poll(async () => (await page.getByTestId("composer-row").boundingBox())!.height).toBeLessThan(64);
+    }
     const [f, r] = [(await field.boundingBox())!, (await ring.boundingBox())!];
     expect(Math.abs(f.y + f.height / 2 - (r.y + r.height / 2)), "the ring is on the row of the words").toBeLessThan(8);
     expect(f.width, "the words keep the room").toBeGreaterThan(width === 390 ? 150 : 500);

@@ -89,7 +89,7 @@ recheckRecentDeliveries(sinceIso: string): number {
       return rows.length;
     },
 
-addComment({ taskId, author: rawAuthor, content, mentions, media, projectId, questionOptions, kind, once, replaces, messageId, origin, quiet, agentNote }): TaskComment {
+addComment({ id: givenId, taskId, author: rawAuthor, content, mentions, media, projectId, questionOptions, kind, once, replaces, messageId, origin, quiet, agentNote }): TaskComment {
       // The kind is whitelisted, never passed through: an unknown value reads
       // as a plain comment, so a typo at a call site costs a visible row rather
       // than a hidden one. 'service' = the dispatcher's own bookkeeping, marked
@@ -196,7 +196,7 @@ addComment({ taskId, author: rawAuthor, content, mentions, media, projectId, que
         ).run(taskId, author, commentKind, `${opening}%`);
       }
 
-      const id = uuid();
+      const id = givenId ?? uuid();
       const ts = now();
       const recordedOrigin = origin ?? ((author === "system" || author === "dispatcher" || author === "verifier") ? "system" : null);
       // Optional columns are ASSEMBLED, not branched on: `origin` alone already
