@@ -6,15 +6,16 @@
  * Only the channels, whose state comes in half a megabyte, are as the page last
  * read them.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { useTabNotifications } from '../hooks/useTabNotifications';
-import { asksOf, automationsNeed, jobsOnBell } from '../lib/agentsNeed';
-import { setupFaults } from '../lib/automationFaults';
+import { asksOf, jobsOnBell } from '../lib/agentsNeed';
+import { closedAutomationRows, setupFaults } from '../lib/automationFaults';
 import { toFixCount } from '../lib/automations';
-import { rereadAgentsBeside, useAgentsBeside } from './agentsBeside';
+import { refreshAgentsBeside, useAgentsBeside } from './agentsBeside';
 import { useBellHubPart } from './bellHubPart';
 import { useHubEverRead, useHubLive } from './hubLive';
 import { useSystemHealth } from './systemHealth';
+import { useSharedNow } from './useSharedNow';
 
 interface PageNeed {
   /** The rows of «Needs you» that are not questions, and all of «Broken». */
@@ -32,7 +33,7 @@ export function publishAgentsNeed(next: PageNeed | null): void {
   if (next?.rows === page?.rows && next?.channelsDown === page?.channelsDown) return;
   page = next;
   if (next) channelsDown = next.channelsDown;
-  else void rereadAgentsBeside();
+  else refreshAgentsBeside();
   for (const l of listeners) l();
 }
 
@@ -42,13 +43,20 @@ export function useAgentsNeed(): { asks: number; toFix: number; total: number } 
   const summary = useHubLive().automations;
   const present = useHubEverRead();
   const { problems } = useSystemHealth();
-  const { toSwitchOn, checkRed } = useAgentsBeside();
+  const { jobs, checkRed } = useAgentsBeside();
+  const now = useSharedNow();
   const seen = useSyncExternalStore(subscribe, () => page);
   const mute = useSyncExternalStore(subscribe, () => channelsDown);
   const asks = asksOf(bell.layout).length;
   const counted = present && summary?.data !== undefined ? toFixCount(summary.data) ?? 0 : 0;
-  const closed = () => automationsNeed([...new Set([...toSwitchOn, ...jobsOnBell(bell.layout)])], present ? hub?.look ?? null : null, counted)
-    + setupFaults(problems ?? []).broken.length + Number(checkRed) + Number(mute) + Number(present && hub?.downSince != null);
+  const onBell = jobsOnBell(bell.layout).sort().join();
+  useEffect(() => { refreshAgentsBeside(); }, [onBell]);
+  const closed = () => {
+    const look = present ? hub?.look ?? null : null;
+    // Before the hub's list is read, its own count stands.
+    return closedAutomationRows(look?.rows ?? [], jobs ?? [], now) + (look?.silent ?? counted)
+      + setupFaults(problems ?? []).broken.length + Number(checkRed) + Number(mute) + Number(present && hub?.downSince != null);
+  };
   const toFix = seen ? seen.rows : closed();
   return { asks, toFix, total: asks + toFix };
 }
