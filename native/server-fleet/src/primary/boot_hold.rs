@@ -98,6 +98,8 @@ struct Tracker {
     confirmed: HashSet<String>,
     /// Nodes that answered with a newer epoch, or another primary at this one.
     disputing: HashSet<String>,
+    /// Nodes the wait ended without.
+    unconfirmed: Vec<PrimaryHoldNode>,
 }
 
 pub struct BootHold {
@@ -122,16 +124,17 @@ impl BootHold {
         let active = self.role.is_boot_hold_active();
         let epoch = self.role.epoch();
         let Some((deps, confirmed)) = self.snapshot() else {
-            return PrimaryHoldStatus { active, epoch, confirmed: Vec::new(), missing: Vec::new() };
+            return PrimaryHoldStatus { active, epoch, confirmed: Vec::new(), missing: Vec::new(), unconfirmed: Vec::new() };
         };
         let decision = boot_hold_decision((deps.paired_nodes)(), &confirmed);
-        PrimaryHoldStatus { active, epoch, confirmed: decision.confirmed, missing: if active { decision.missing } else { Vec::new() } }
+        let unconfirmed = self.tracker().as_ref().map(|t| t.unconfirmed.clone()).unwrap_or_default();
+        PrimaryHoldStatus { active, epoch, confirmed: decision.confirmed, missing: if active { decision.missing } else { Vec::new() }, unconfirmed }
     }
 
     /// Once at boot, for a primary at an epoch above 0 with a paired node.
     pub fn start(&self, deps: HoldDeps) {
         let deps = Arc::new(deps);
-        *self.tracker() = Some(Tracker { deps: deps.clone(), confirmed: HashSet::new(), disputing: HashSet::new() });
+        *self.tracker() = Some(Tracker { deps: deps.clone(), confirmed: HashSet::new(), disputing: HashSet::new(), unconfirmed: Vec::new() });
         self.role.hold_internal_writes_until_nodes_answer();
         (deps.on_change)(&self.status());
     }
@@ -151,7 +154,7 @@ impl BootHold {
     /// Every answer of a `/api/nodes/*` URL; the last missing one releases the wait.
     pub fn note_node_answer(&self, url: &str, headers: &dyn RequestHeaders) {
         if !self.role.is_boot_hold_active() {
-            return;
+            return self.note_late_answer(url, headers);
         }
         let Some((deps, _)) = self.snapshot() else { return };
         let Some(node) = (deps.node_for)(url) else { return };
@@ -178,6 +181,23 @@ impl BootHold {
         }
     }
 
+    /// A node taken as off that answers after all: the notice about it goes.
+    fn note_late_answer(&self, url: &str, headers: &dyn RequestHeaders) {
+        let Some((deps, _)) = self.snapshot() else { return };
+        if self.tracker().as_ref().is_none_or(|t| t.unconfirmed.is_empty()) {
+            return;
+        }
+        let ours = self.role.state();
+        let Some(node) = (deps.node_for)(url) else { return };
+        if !node_confirms(&read_node_state(headers), ours.epoch, ours.primary_machine_id.as_deref()) {
+            return;
+        }
+        if let Some(t) = self.tracker().as_mut() {
+            t.unconfirmed.retain(|n| n.id != node.id);
+        }
+        (deps.on_change)(&self.status());
+    }
+
     /// The grace is over: the nodes that said nothing are taken as off, and a
     /// computer that is off is serving nobody. A node that disputes this one
     /// keeps the wait.
@@ -193,6 +213,9 @@ impl BootHold {
         if !against.is_empty() {
             (deps.log)(&format!("[primary] still not writing: {} names another primary or a newer epoch", names(against)));
             return false;
+        }
+        if let Some(t) = self.tracker().as_mut() {
+            t.unconfirmed.clone_from(&silent);
         }
         self.end(&format!("no confirmation in time, taken as off: {}", names(silent.iter().collect())));
         true

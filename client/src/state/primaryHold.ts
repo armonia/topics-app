@@ -26,7 +26,9 @@ function readNodes(value: unknown): PrimaryHoldNode[] {
 export function readHold(value: unknown): PrimaryHoldStatus | null {
   const hold = value as Partial<Record<keyof PrimaryHoldStatus, unknown>> | null;
   if (!hold || typeof hold.active !== 'boolean') return null;
+  const unconfirmed = readNodes(hold.unconfirmed);
   return {
+    ...(unconfirmed.length > 0 && { unconfirmed }),
     active: hold.active,
     epoch: typeof hold.epoch === 'number' ? hold.epoch : 0,
     confirmed: readNodes(hold.confirmed),
@@ -36,7 +38,11 @@ export function readHold(value: unknown): PrimaryHoldStatus | null {
 
 /** "Mac mini, PC" from the missing nodes; a node without a name shows its id. */
 export function missingNamesLine(hold: PrimaryHoldStatus): string {
-  return hold.missing.map((node) => node.name.trim() || node.id).join(', ');
+  return namesLine(hold.missing);
+}
+
+export function namesLine(nodes: readonly PrimaryHoldNode[]): string {
+  return nodes.map((node) => node.name.trim() || node.id).join(', ');
 }
 
 /**
