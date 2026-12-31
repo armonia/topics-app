@@ -35,16 +35,10 @@
  * because this is the card you glance at, and «is it fine» is the question that
  * gets asked all day.
  *
- * The work signals (agents running, turns waiting) went the other way, INTO the
- * menu: two families of digits in one 240px row is the pile this redesign was
- * called in to undo, and the sentence that explains them was always in the
- * panel anyway. One number comes back out, as a pill and not as a glyph: how
- * many agents are WORKING right now, a chat waiting on work its last turn left
- * running included, because that is the one figure you want without opening
- * anything, and it is the same list the menu names row by row
- * (`useActiveAgentRows`, `activeAgentCount`), so the pill and the list cannot
- * disagree. The card says that number wherever it says one: the pill, the
- * working digit in the menu's tail and the tooltip's phrase.
+ * NO NUMBER ON YOUR NAME (31/12): how many agents work is on the Agents tile,
+ * and what waits for you is on the bell. A count beside a name reads as
+ * something about the person, and it was not. The tooltip still says it in
+ * words, from the rows the System level lists (`activeAgentCount`).
  */
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Monitor, Smartphone } from 'lucide-react';
@@ -60,9 +54,8 @@ import { useIdentityMenuData, type IdentityMenuData } from '@/hooks/useIdentityM
 import { OPEN_USER_MENU_EVENT, type OpenUserMenuDetail, type UserMenuRequest } from '@/lib/openUserMenu';
 import { useLoadSampler } from '@/hooks/useLoadSampler';
 import { friendChips, firstName } from './friendChips';
-import { activeAgentCount, pendingAgentCount, useActiveAgentRows, useAgentActivityCounts } from '@/state/signals';
+import { activeAgentCount, useActiveAgentRows, useAgentActivityCounts } from '@/state/signals';
 import { useOutsideAgents } from '../../state/atWork';
-import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useTopics, useTerminalSessions } from '@/contexts/TopicsContext';
 import { useLocale, useT } from '@/hooks/useT';
 import { FpsFigureChip, LoadFigureChips } from './UserBarFigures';
@@ -179,15 +172,10 @@ function UserCard({ identity, commands }: {
   const roster = useTerminalSessions();
   const topics = useTopics();
   const agentCounts = useAgentActivityCounts(roster, topics);
-  // The badge and the working digit in the tail of the menu's system row count
-  // the SAME rows the menu lists, through one function (active-agent-row): a
-  // chat waiting on its job is one of them.
   const agentRows = useActiveAgentRows(roster, topics);
   // WHO IS AT WORK, one number (`state/atWork`): the bell's foot and System's
   // «Agenti e lavori» say the same, the hub's agents outside Topics included.
   const activeAgents = activeAgentCount(agentRows) + useOutsideAgents();
-  const pendingAgents = pendingAgentCount(agentRows);
-  const agentsTitle = tr('statusBar.signals.working', { n: activeAgents - pendingAgents });
   // The card is always mounted, so it is the window's one reader of the load.
   const load = useLoadSampler();
 
@@ -220,12 +208,8 @@ function UserCard({ identity, commands }: {
   const DeviceIcon = local ? Monitor : Smartphone;
 
   const awaitingDone = agentCounts ? agentCounts.awaiting - agentCounts.awaitingInput : 0;
-  // THE TOOLTIP'S PHRASE SAYS THE SAME NUMBER. The route's `workingSessions`
-  // counts open streams and busy terminals, so it leaves a chat waiting on
-  // background work out by construction: composed from it, the tooltip read
-  // "no agent at work" beside a badge reading 1. The open chats, the board
-  // tasks, the project and the sessions outside Topics stay the route's. The
-  // Discord presence keeps the route's number whole: it names no list.
+  // The route's `workingSessions` leaves a chat waiting on background work out,
+  // so the phrase takes the number of the rows the System level lists.
   const summary = counts ? presenceSummary({ ...counts, workingSessions: activeAgents }, locale) : null;
   const waiting = [
     agentCounts && agentCounts.awaitingInput > 0
@@ -286,18 +270,6 @@ function UserCard({ identity, commands }: {
           <LoadFigureChips load={load} onMemory={openProcesses} />
           <FpsFigureChip />
         </span>
-        {/* AGENTS AT WORK, as a pill. Last on the row, after the
-            load numbers. Rendered
-            only above zero, so a closed test can ask for its absence. */}
-        {activeAgents > 0 && (
-          <span data-testid="identity-agents-badge" className="flex flex-shrink-0 items-center">
-            <NotificationBadge
-              count={activeAgents}
-              title={agentsTitle}
-              ariaLabel={agentsTitle}
-            />
-          </span>
-        )}
       </button>
 
       {/* The boundary only ever shows on a COLD open (no hover, no focus

@@ -152,7 +152,7 @@ test("the phone's door to the bell has the bell's name and number", async ({ bro
     const n = (await bell.getAttribute("data-notification-count"))!;
     await expect(door).toContainText("Da guardare");
     // Said once: the profile beside it is a face and nothing more.
-    await expect(page.getByTestId("mobile-chrome-profile-count")).toHaveCount(0);
+    await expect(page.getByTestId("mobile-chrome-profile").locator("[data-notification-count]")).toHaveCount(0);
     await expect(door).toHaveAccessibleName(`Da guardare: ${n}`);
     await door.tap();
     const panel = page.getByTestId("inbox-panel");

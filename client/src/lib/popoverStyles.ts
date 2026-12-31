@@ -62,6 +62,8 @@ export const POPOVER_MARGIN = 8;
 export const MENU_WIDTH = {
   /** Commands, and every level of a menu of commands. */
   menu: 240,
+  /** The menu of a row of the sidebar, and its levels: chat, project, folder, page, terminal. One width, whatever the row. */
+  row: 320,
   /** A list to search or read, or a short form. */
   list: 320,
   /** A form with buttons beside its fields, a panel of data. */

@@ -69,6 +69,17 @@ describe('MENU-01: one scale of menu widths', () => {
     expect(files.flatMap((f) => widthViolations(f, readFileSync(join(SRC, f), 'utf8')))).toEqual([]);
   });
 
+  test('every menu a row of the sidebar opens has the one width of a row', () => {
+    const cursor = files.filter((f) => f.startsWith('components/Sidebar/') || f === 'components/Modals/ContextMenu.tsx');
+    const others = cursor.flatMap((f) => {
+      const code = readFileSync(join(SRC, f), 'utf8');
+      return [...code.matchAll(/<ContextMenuPortal(?=[\s>])/g)]
+        .filter((m) => !/\bwidth="row"/.test(code.slice(m.index, tagEnd(code, m.index + m[0].length))))
+        .map((m) => `${f}:${code.slice(0, m.index).split('\n').length}`);
+    });
+    expect(others).toEqual([]);
+  });
+
   test('the rail sees each way of writing one', () => {
     expect(widthViolations('a.tsx', '<Menu open minWidth={230}>')).toHaveLength(1);
     expect(widthViolations('a.tsx', '<ContextMenuPortal x={1} width={250}>')).toHaveLength(1);

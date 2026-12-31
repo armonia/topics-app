@@ -24,7 +24,6 @@ import { Menu } from '../Shared/Menu';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useT } from '../../hooks/useT';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
-import { bellSum } from '../../lib/bellGroups';
 import { CLOSE_INBOX_EVENT, OPEN_INBOX_EVENT, type OpenInboxDetail } from '../../lib/inboxEvents';
 import { TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
 import { retryingChunk } from '../../lib/chunkReloadGuard';
@@ -51,9 +50,7 @@ export function useInboxBadge() {
   const { bell } = useTabNotifications();
   const badge = { count: bell.total, tone: bell.tone };
   const label = bell.total === 0 ? tr('inbox.title') : tr('inbox.button.total', { n: bell.total });
-  /** What the bell lists under «Other»: it asks nothing and is in no number. */
-  const other = bellSum(bell.layout.other);
-  return { model: bell.model, badge, other, label, variant: BADGE_VARIANT[badge.tone] };
+  return { model: bell.model, badge, label, variant: BADGE_VARIANT[badge.tone] };
 }
 
 export function Inbox({

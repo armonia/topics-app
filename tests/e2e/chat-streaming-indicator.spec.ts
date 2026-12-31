@@ -588,20 +588,20 @@ test.describe("Chat waiting on background work", () => {
 
     const row = page.getByRole("treeitem", { name: new RegExp(bgTopicName) }).first();
     const line = page.locator(WORK_LINE);
-    // The card's badge counts this chat among the active agents (BGVIS-03).
-    const badge = page.getByTestId("identity-agents-badge");
+    // The Agents tile counts this chat among the active agents (BGVIS-03).
+    const working = page.getByTestId("sidebar-agents-work");
     await expect(line).toBeVisible({ timeout: 15_000 });
     await expect(row.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
-    await expect(badge.locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
+    await expect(working).toContainText("1", { timeout: 10_000 });
 
     const stop = page.locator('[data-composer-action="stop"]');
     await expect(stop).toBeVisible();
     await stop.click();
     // Well under the 15 s poll interval: the glyph, the line and the agent row
-    // (the badge is drawn only above zero) all go with the Stop.
+    // (the tile's count is drawn only above zero) all go with the Stop.
     await expect(line).toBeHidden({ timeout: 3_000 });
     await expect(row.locator("[data-loader-state]")).toHaveCount(0);
-    await expect(badge).toHaveCount(0, { timeout: 3_000 });
+    await expect(working).toHaveCount(0, { timeout: 3_000 });
     await expect(page.locator('[data-composer-action="stop"]')).toHaveCount(0);
   });
 

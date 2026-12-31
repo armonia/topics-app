@@ -2,7 +2,8 @@
 
 Ogni menu, tendina e sottomenu SHALL prendere la larghezza da una scala sola
 (`MENU_WIDTH` in `lib/popoverStyles.ts`), per ruolo: 240 px un menu di comandi e
-i suoi livelli, 320 px una lista con ricerca o un modulo breve, 420 px un
+i suoi livelli, 320 px il menu di una riga della colonna e i suoi livelli, uguale per
+chat, progetto, cartella, pagina e terminale, 320 px una lista con ricerca o un modulo breve, 420 px un
 pannello. Nessun menu SHALL superare la finestra meno 16 px. Una `Select` SHALL
 seguire il suo grilletto fra 160 e 320 px. Il menu utente e il pannello degli avvisi di sistema, che si
 aprono da una riga larga quanto la colonna, SHALL essere largo quanto quella riga e partire dal suo
@@ -23,7 +24,7 @@ riga, larga quanto la riga, col nome e il controllo da soli sulla prima.
 #### Scenario: un titolo di 80 caratteri
 - **GIVEN** una chat con un titolo di 80 caratteri
 - **WHEN** apro il suo menu e passo su Cambia colore, Disposizione e Sposta
-- **THEN** il menu e ogni livello sono larghi 240 px e nessuna riga ne esce
+- **THEN** il menu e ogni livello sono larghi 320 px, come il menu di un progetto, e nessuna riga ne esce
 - **WHEN** scelgo Archivia
 - **THEN** il menu è chiuso e la domanda sta nel dialogo di conferma dell'app
 

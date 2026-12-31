@@ -2581,6 +2581,7 @@ export function TopicTree({
           x={tabMenu.x}
           y={tabMenu.y}
           ariaLabel={tabMenu.name}
+          width="row"
           onSelect={(id) => tabMenu.entries.find((e) => e.item.id === id)?.run()}
           onClose={() => setTabMenu(null)}
         />,
@@ -2589,6 +2590,7 @@ export function TopicTree({
       {pinOnlyMenu && (
         <ContextMenuPortal
           open
+          width="row"
           x={pinOnlyMenu.x}
           y={pinOnlyMenu.y}
           onClose={() => setPinOnlyMenu(null)}
@@ -2626,8 +2628,7 @@ export function TopicTree({
       {projectContextMenu && (
         <ContextMenuPortal
           open
-          // One width for the menu and the level it opens, which holds a form.
-          width="list"
+          width="row"
           x={projectContextMenu.x}
           y={projectContextMenu.y}
           onClose={() => setProjectContextMenu(null)}
@@ -2937,6 +2938,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
       {ctxMenu && (
           <ContextMenuPortal
             open
+            width="row"
             x={ctxMenu.x}
             y={ctxMenu.y}
             onClose={() => setCtxMenu(null)}
@@ -3028,7 +3030,7 @@ function TouchProjectAddMenu({ pp, allArchived, onNewTopicInProject, onAddProjec
       >
         <Plus size={14} />
       </button>
-      <DropdownPortal open={open} anchorRef={overflowBtnRef} onClose={close}>
+      <DropdownPortal open={open} width="row" anchorRef={overflowBtnRef} onClose={close}>
         {onAddProjectPane && (
           <button onClick={(e) => { e.stopPropagation(); onAddProjectPane(pp, 'browser'); close(); }} className={POPOVER_ITEM} data-testid="project-new-tab">
             <Plus size={14} className="flex-shrink-0" />
@@ -3337,6 +3339,7 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
       {ctxMenu && (
         <ContextMenuPortal
           open
+          width="row"
           x={ctxMenu.x}
           y={ctxMenu.y}
           onClose={() => setCtxMenu(null)}

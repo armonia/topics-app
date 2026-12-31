@@ -26,7 +26,7 @@ const CONTRACT: ReadonlyArray<readonly [number, string, Door]> = [
   [1, 'number on the avatar', element('identity-block')],
   [2, 'a quota running out, in the bell since the user bar holds only you and Topics', element('bell-quota')],
   [3, 'the machine this runs on', element('menu-system-performance')],
-  [4, 'agents at work badge', element('identity-agents-badge')],
+  [4, 'agents at work, on the Agents tile', element('sidebar-agents-work')],
   [5, 'search in the header', element('mobile-chrome-search')],
   [6, 'the plus menu, now the field of a new tab', element('browser-new-tab-input')],
   [7, 'permission mode of a new session', element('session-profile-pill')],

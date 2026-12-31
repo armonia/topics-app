@@ -48,6 +48,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { closeProfileMenu, openSystemLevel } from "./helpers/open-perf-panel";
 import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
@@ -268,6 +269,12 @@ test.describe("accounts and quotas", () => {
     await expect(pane.getByTestId("account-card")).toHaveCount(4, { timeout: 20_000 });
     await expect(pane.getByTestId("accounts-count")).toHaveText("6");
     await expect(card(page, "prof-d")).toHaveAttribute("data-state", "off");
+    // A plan past 90%, and the menu with your name says no quota: not on the card, not on a row, not in System.
+    await openSystemLevel(page);
+    for (const part of [page.getByTestId("profile-menu"), page.getByTestId("menu-system-status-menu")]) {
+      await expect(part).not.toContainText(/%|Claude|Codex|Muse/);
+    }
+    await closeProfileMenu(page);
     // Its last week reading (100%) is from a week already reset: no bar, not an old full one.
     await expect(card(page, "prof-d").getByTestId("account-bar-week")).toHaveAttribute("data-pct", "");
     // What the state alone hides: the pace to the five-hour limit, the model paused, the priority, the week gone.
