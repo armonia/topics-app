@@ -26,7 +26,8 @@ import { chatWake } from "../mail/waits/chat-wake";
 import { startSubagentWakes } from "../services/subagent-wake";
 import { automation, projectIdOfTopic, turnGate, type AutomationSource } from "../services/turn-gate";
 import { abandonCutTurn, adoptNativeChildrenAtBoot, archiveEndedChildChats, ENDED_CHILD_SWEEP_MS } from "../lib/native-subagents";
-import { recomposeAttentionOnBootYielding } from "../attention/store";
+import { openQuestions, recomposeAttentionOnBootYielding } from "../attention/store";
+import { startDecideReminder } from "../notices/decide-reminder";
 import { rebuildExternalWaits } from "../attention/external-waits";
 import { attentionBootReader } from "../attention/boot-reader";
 import { chatSubjectOfSession, configureAttentionWire, wireHumanHolds } from "../attention/wire";
@@ -683,6 +684,8 @@ export function bootReattach(scope: AfterGovernor) {
       }
       // The waits outside the CLI (BGVIS-11) live in the database: they come back now, over the reread table.
       rebuildExternalWaits();
+      // Only now: before the reread, a question may still look open (NOTIF-ROUTE-07).
+      startDecideReminder({ db: ctx.db, questions: openQuestions, topicOf: ctx.getTopicById, sendToPerson: ctx.sendToPerson });
     });
 
   survivingTurnsAdopted

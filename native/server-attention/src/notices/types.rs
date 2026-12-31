@@ -91,6 +91,9 @@ pub const WAV_HEADER_BYTES: usize = 44;
 
 pub const NOTICE_REPEAT_MAX: i64 = 5;
 
+/// How often an unanswered «decide» may ring again, in minutes. Off unless chosen.
+pub const DECIDE_AGAIN_MINUTES: [i64; 3] = [2, 5, 15];
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NoticeSound {
     pub id: String,

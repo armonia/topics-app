@@ -39,7 +39,7 @@ import { z } from 'zod/mini';
 import { AGENT_ACTIONS } from './agent-action';
 import { CLOSE_WAIT_KINDS } from './close-state';
 import { welcomeMessageSchema, formatZodIssues } from './ws-handshake';
-import { attentionHistorySchema, attentionInitSchema, attentionUpdatedSchema, noticeTestSchema } from './ws-outbound-attention';
+import { attentionHistorySchema, attentionInitSchema, attentionUpdatedSchema, noticeRingSchema, noticeTestSchema } from './ws-outbound-attention';
 
 /**
  * EVERY cause a turn can end with - this list IS the wire contract.
@@ -1703,6 +1703,7 @@ const OUTBOUND_SCHEMAS = {
   // Cronologia delle notifiche
   // Lo stato di attenzione (notifications-redesign)
   'notice:test': noticeTestSchema,
+  'notice:ring': noticeRingSchema,
   'attention:init': attentionInitSchema,
   'attention:updated': attentionUpdatedSchema,
   'attention:history': attentionHistorySchema,
@@ -1770,6 +1771,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'message:media': 'topic',
   'message:new': 'global',
   'notice:test': 'global',
+  'notice:ring': 'global',
   'open-project': 'global',
   'open-tab': 'global',
   'pane:focus-suggest': 'global',

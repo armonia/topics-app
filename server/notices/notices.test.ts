@@ -31,6 +31,7 @@ import { DEFAULT_NOTICE_PREFERENCE, routeNotice } from "./routing";
 
 const MIGRATION = "20261223135516-notice-preferences.sql";
 const OWN_SOUNDS = "20261231043000-notice-own-sounds.sql";
+const AGAIN = "20261231113000-notice-decide-repeat.sql";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)";
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
 
@@ -71,7 +72,7 @@ beforeAll(() => {
   const real = join(import.meta.dir, "..", "db", "migrations");
   const copy = (f: string) => writeFileSync(join(target, f), readFileSync(join(real, f), "utf-8"));
   // An installation of yesterday, with its data, that updates.
-  for (const f of readdirSync(real)) if (f.endsWith(".sql") && f !== MIGRATION) copy(f);
+  for (const f of readdirSync(real)) if (f.endsWith(".sql") && f !== MIGRATION && f !== AGAIN) copy(f);
   initDatabase(root);
   const db = getDatabase();
   const now = Date.now();
@@ -86,6 +87,7 @@ beforeAll(() => {
   closeDatabase();
   copy(MIGRATION);
   copy(OWN_SOUNDS);
+  copy(AGAIN);
   initDatabase(root);
   owner = noticePersonOf(getDatabase(), null);
 });
@@ -181,8 +183,28 @@ describe("a choice", () => {
     expect((await choose("everything", { mac: false })).status).toBe(404);
     const { body } = await call("GET", "/api/notifications/preferences");
     expect(body.types.map((t: { type: string }) => t.type)).toEqual([...NOTICE_TYPES]);
-    expect(body.types[2]).toEqual({ type: "quota", mac: false, phone: true, sound: { on: true, id: "classic", volume: 10, repeat: 1, quietHours: null } });
+    expect(body.types[2]).toEqual({ type: "quota", mac: false, phone: true, sound: { on: true, id: "classic", volume: 10, repeat: 1, quietHours: null, againMin: null } });
     expect(body.sounds).toEqual([...NOTICE_SOUND_IDS]);
+  });
+
+  /** @covers NOTIF-ROUTE-07 */
+  test("ringing again is chosen for «decide» alone, from 2, 5 or 15 minutes or never", async () => {
+    for (const againMin of [2, 5, 15, null]) {
+      expect((await choose("decide", { sound: { againMin } })).body.sound.againMin).toBe(againMin);
+    }
+    await choose("decide", { sound: { againMin: 15 } });
+    for (const wrong of [0, 1, 10, 60, "5", true]) expect((await choose("decide", { sound: { againMin: wrong } })).status).toBe(400);
+    for (const type of NOTICE_TYPES.filter((t) => t !== "decide")) {
+      expect((await choose(type, { sound: { againMin: 5 } })).status).toBe(400);
+      expect((await choose(type, { sound: { againMin: null } })).status).toBe(400);
+    }
+    // All or nothing: a list with another type writes nothing for «decide» either.
+    expect((await call("PUT", "/api/notifications/preferences", { types: ["decide", "finished"], patch: { sound: { againMin: 2 } } })).status).toBe(400);
+    expect(readNoticePreference(getDatabase(), owner, "decide").sound.againMin).toBe(15);
+    expect((await call("PUT", "/api/notifications/preferences", { types: ["decide"], patch: { sound: { againMin: 2 } } })).status).toBe(200);
+    // Another choice of the same type keeps it.
+    await choose("decide", { sound: { volume: 20 } });
+    expect(readNoticePreference(getDatabase(), owner, "decide").sound.againMin).toBe(2);
   });
 
   test("a sound that left stands for its nearest, stored or received", async () => {

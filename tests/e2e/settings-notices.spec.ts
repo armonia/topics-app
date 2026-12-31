@@ -2,7 +2,7 @@
  * WHERE EACH NOTICE ARRIVES, AND ITS SOUND: the choices are made with the real
  * controls and read back after a reload, and nothing sounds unless pressed.
  *
- * @covers NOTIF-ROUTE-03, NOTIF-ROUTE-04, NOTIF-ROUTE-05, NOTIF-ROUTE-06, SETPAGE-01
+ * @covers NOTIF-ROUTE-03, NOTIF-ROUTE-04, NOTIF-ROUTE-05, NOTIF-ROUTE-06, NOTIF-ROUTE-07, SETPAGE-01
  */
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
@@ -53,6 +53,8 @@ test.afterEach(async ({ request }) => {
     headers: { "X-Topics-Action-Origin": "interface" },
     data: { types: ["decide", "broken", "quota", "look", "finished"], patch: { mac: true, phone: true, sound: { on: true, id: "classic", volume: 50, repeat: 1, quietHours: null } } },
   });
+  // «Ring again» is for «decide» alone, so it goes back on its own.
+  await request.put(`${E2E_BASE}/api/notifications/preferences/decide`, { headers: { "X-Topics-Action-Origin": "interface" }, data: { sound: { againMin: null } } });
 });
 
 test("NOTIF-ROUTE-04: the sound chosen stays after a reload, and plays once, only when its card is pressed", async ({ page }) => {
@@ -237,4 +239,28 @@ test("NOTIF-ROUTE-06f: on a phone the volume has the whole line to move on", asy
   await openNotifications(page);
   const rail = await page.getByTestId("notice-volume").getByRole("slider").boundingBox();
   expect(rail!.width).toBeGreaterThan(120);
+});
+
+test("NOTIF-ROUTE-07: «Decide» rings once to start with; 5 minutes is chosen and found again after a reload", async ({ page }) => {
+  const heard = await countSounds(page);
+  await goToApp(page);
+  await openNotifications(page);
+  const row = page.getByTestId("notice-again");
+  await expect(page.getByTestId("notice-again-0")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("notice-again-5").click();
+  await expect(page.getByTestId("notice-again-5")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("notice-repeat-1"), "how many in a row stays as it was").toHaveAttribute("aria-checked", "true");
+
+  await page.reload();
+  await goToApp(page);
+  await openNotifications(page);
+  await expect(page.getByTestId("notice-again-5")).toHaveAttribute("aria-checked", "true");
+
+  // Only «decide» has it.
+  await page.getByTestId("notice-pick-finished").click();
+  await expect(row).toHaveCount(0);
+  await page.getByTestId("notice-pick-decide").click();
+  await page.getByTestId("notice-again-0").click();
+  await expect(page.getByTestId("notice-again-0")).toHaveAttribute("aria-checked", "true");
+  expect(await heard(), "choosing made a sound").toEqual({ contexts: 0, starts: 0 });
 });

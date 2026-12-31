@@ -21,6 +21,8 @@ use serde_json::{json, Value};
 use topics_server_attention::api::{
     badge_count, collect_needs_you, is_attention_subject, job_subject, record_subject_notice, resolve_dock_count, resolve_finished_seen_after_hours, terminal_id_of_subject, topic_id_of_subject, validate_waiting_open, AttentionStore, CardLookup, NotificationRecordInput, PushService, WaitingStore,
 };
+use topics_server_attention::notices::decide_reminder::{Reminder, TICK_MS};
+use topics_server_attention::notices::preferences::notice_person_of;
 use topics_server_attention::notices::types::NoticeType;
 use topics_server_attention::notify::delivery::PushTransport;
 use topics_server_attention::api::HttpTransport;
@@ -29,11 +31,13 @@ use topics_server_attention::ports::{AttentionPorts, NotificationPorts};
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 use topics_server_core::{dirs, js, settings, Caller, Ctx, Reply, Role};
 use topics_server_db::{notification_log as log_table, SystemEnv};
+use topics_server_hub::local::LocalHub;
 use topics_server_metering::schedule::agent::Store;
 use topics_server_metering::schedule::deliver::owner_alert::{OwnerAlert, OwnerAlertRequest, Raised};
 use topics_server_metering::schedule::deliver::send::Sender;
 use topics_server_metering::schedule::ports;
 use topics_server_metering::schedule::store::Fail;
+use topics_server_tasks::pure::board_base::project_id_for_path;
 
 use crate::App;
 
@@ -327,6 +331,39 @@ pub fn install(app: &Arc<App>) {
     let waiting = WaitingStore::new(Some(file), Box::new(js::now_ms), Some(Box::new(move |id: &str| locked(&cards).get(id).cloned())), &WAITING_KINDS);
     app.services.put(Arc::new(Mutex::new(waiting)));
     app.services.put(notices);
+}
+
+/// «Decide» rings again while a question waits (`startDecideReminder`). Started
+/// once the boot has read the attention table again (NOTIF-ROUTE-07).
+pub(super) async fn run_decide_reminder(app: Arc<App>) {
+    if quiet_skip("decide reminder") {
+        return;
+    }
+    // A connection of its own: the store is locked while it answers, and its badge reads the other one.
+    let Some(db) = open_connection(&app) else { return };
+    let db = Arc::new(Mutex::new(db));
+    loop {
+        tokio::time::sleep(Duration::from_millis(TICK_MS)).await;
+        let (app, db) = (app.clone(), db.clone());
+        if let Err(error) = off_thread(move || ring_decisions(&app, &locked(&db))).await {
+            eprintln!("[notices] decide reminder: {error}");
+        }
+    }
+}
+
+fn ring_decisions(app: &App, db: &Connection) {
+    let Some(store) = app.services.find::<Mutex<AttentionStore>>() else { return };
+    let env = topics_server_machine::Env::from_process();
+    let zone = topics_server_machine::time::device_zone(Some(db), &env).iana_name().unwrap_or("UTC").to_string();
+    let reminder = Reminder { db, now_ms: js::now_ms(), device_zone: &zone, project_id_for_path: &project_id_for_path };
+    let rings = match reminder.ring_open_decisions(|| locked(&store).open_questions()) {
+        Ok(rings) => rings,
+        Err(error) => return eprintln!("[notices] decide reminder failed: {error}"),
+    };
+    let Some(hub) = app.services.find::<LocalHub>() else { return };
+    for (person, frame) in rings {
+        hub.send_to_windows(&frame, &|device| notice_person_of(db, device, false) == person);
+    }
 }
 
 fn answer_or_500(result: Result<Response, String>) -> Response {

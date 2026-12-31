@@ -133,7 +133,16 @@ fn refused(what: &str) -> Response {
     http::json(403, Person::only_body(what))
 }
 
-/// The same change to several types, in one transaction: one signature for all of them.
+/// What each type is asked to change: `changes`, one patch per type, or `types` with the same `patch` for all.
+fn wanted_changes(body: &Value) -> Option<Vec<(NoticeType, Value)>> {
+    let wanted: Option<Vec<_>> = match body["changes"].as_object() {
+        Some(changes) => changes.iter().map(|(name, patch)| Some((NoticeType::parse(name)?, patch.clone()))).collect(),
+        None => body["types"].as_array()?.iter().map(|name| Some((NoticeType::parse(name.as_str()?)?, body["patch"].clone()))).collect(),
+    };
+    wanted.filter(|w| !w.is_empty())
+}
+
+/// A change to several types, in one transaction: one signature for all of them.
 async fn change_many(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -> Response {
     let (parts, bytes) = match http::read(request, http::BODY_CAP).await {
         Ok(read) => read,
@@ -143,8 +152,7 @@ async fn change_many(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Req
         return refused("choosing where the person's notices go");
     }
     let body = http::parse(&bytes).unwrap_or(Value::Null);
-    let types: Option<Vec<NoticeType>> = body["types"].as_array().filter(|t| !t.is_empty()).and_then(|t| t.iter().map(|v| v.as_str().and_then(NoticeType::parse)).collect());
-    let Some(types) = types else { return http::error(400, "types must be a list of notice types") };
+    let Some(wanted) = wanted_changes(&body) else { return http::error(400, "types must be a list of notice types") };
     let me = match person(&ctx).await {
         Ok(me) => me,
         Err(response) => return response,
@@ -152,8 +160,8 @@ async fn change_many(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Req
     let written = ctx.db.write(move |db| {
         let now = js::iso_time(js::now_ms());
         let tx = db.unchecked_transaction()?;
-        for notice in types {
-            let next = match patch_notice_preference(&read_notice_preference(&tx, &me, notice), &body["patch"]) {
+        for (notice, patch) in wanted {
+            let next = match patch_notice_preference(&read_notice_preference(&tx, &me, notice), &patch, notice) {
                 Ok(next) => next,
                 // Dropped without a commit: nothing of the change stays.
                 Err(why) => return Ok(Err(why)),
@@ -188,7 +196,7 @@ async fn change(ctx: Ctx, Extension(app): Extension<Arc<App>>, Path(kind): Path<
     };
     let body = http::parse(&bytes).unwrap_or(Value::Null);
     let written = ctx.db.write(move |db| {
-        let next = match patch_notice_preference(&read_notice_preference(db, &me, notice), &body) {
+        let next = match patch_notice_preference(&read_notice_preference(db, &me, notice), &body, notice) {
             Ok(next) => next,
             Err(why) => return Ok(Err(why)),
         };
@@ -301,6 +309,17 @@ mod tests {
         assert_eq!(body["sounds"], json!(NOTICE_SOUND_IDS));
         assert_eq!(body["ownSound"], Value::Null);
         assert_eq!(body["types"].as_array().map(Vec::len), Some(5));
-        assert_eq!(body["types"][0], json!({ "type": "decide", "mac": true, "phone": true, "sound": { "id": "classic", "volume": 50, "repeat": 1, "on": true, "quietHours": null } }));
+        assert_eq!(body["types"][0], json!({ "type": "decide", "mac": true, "phone": true, "sound": { "id": "classic", "volume": 50, "repeat": 1, "on": true, "quietHours": null, "againMin": null } }));
+    }
+
+    #[test]
+    fn several_types_change_together_with_one_patch_or_one_each() {
+        let names = |body: Value| wanted_changes(&body).map(|w| w.iter().map(|(t, p)| (t.as_str(), p.clone())).collect::<Vec<_>>());
+        let quiet = json!({ "mac": false });
+        assert_eq!(names(json!({ "types": ["look", "finished"], "patch": quiet })), Some(vec![("look", quiet.clone()), ("finished", quiet.clone())]));
+        assert_eq!(names(json!({ "changes": { "look": quiet } })), Some(vec![("look", quiet.clone())]));
+        for wrong in [json!({}), json!({ "changes": {} }), json!({ "types": [], "patch": quiet }), json!({ "changes": { "nope": quiet } }), json!({ "types": ["nope"] })] {
+            assert_eq!(names(wrong), None);
+        }
     }
 }

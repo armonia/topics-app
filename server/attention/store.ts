@@ -161,6 +161,7 @@ function ensureLoaded(): void {
           lastTurn: parseJson<AttentionLastTurn | null>(r.last_turn, null),
           seenAt: (r.seen_at as string | null) ?? null,
           background: parseJson<AttentionTaskMap>(r.background, {}),
+          askedAt: (r.asked_at as string | null) ?? null,
           updatedAt: String(r.updated_at),
         });
       }
@@ -191,17 +192,17 @@ function persist(row: SavedRow): boolean {
   try {
     db.run(
       `INSERT INTO subject_attention
-         (subject, state, reason, outcome, detail, since, epoch, epoch_cause, seen_epoch, last_turn, seen_at, background, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (subject, state, reason, outcome, detail, since, epoch, epoch_cause, seen_epoch, last_turn, seen_at, background, asked_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(subject) DO UPDATE SET
          state = excluded.state, reason = excluded.reason, outcome = excluded.outcome, detail = excluded.detail,
          since = excluded.since, epoch = excluded.epoch, epoch_cause = excluded.epoch_cause,
          seen_epoch = excluded.seen_epoch, last_turn = excluded.last_turn, seen_at = excluded.seen_at,
-         background = excluded.background, updated_at = excluded.updated_at`,
+         background = excluded.background, asked_at = excluded.asked_at, updated_at = excluded.updated_at`,
       [
         row.subject, row.state, row.reason, row.outcome, row.detail, row.since, row.epoch, row.epochCause,
         row.seenEpoch, row.lastTurn ? JSON.stringify(row.lastTurn) : null, row.seenAt,
-        Object.keys(row.background).length ? JSON.stringify(row.background) : null, row.updatedAt,
+        Object.keys(row.background).length ? JSON.stringify(row.background) : null, row.askedAt, row.updatedAt,
       ],
     );
     return true;
@@ -215,7 +216,7 @@ function blankRow(subject: string): SavedRow {
   const at = nowIso();
   return {
     subject, state: "idle", reason: null, outcome: null, detail: null, since: at,
-    epoch: 0, epochCause: null, seenEpoch: 0, lastTurn: null, seenAt: null, background: {}, updatedAt: at,
+    epoch: 0, epochCause: null, seenEpoch: 0, lastTurn: null, seenAt: null, background: {}, askedAt: null, updatedAt: at,
   };
 }
 
@@ -610,6 +611,8 @@ function recompose(subject: string, opts: RecomposeOpts): AttentionSnapshot {
     row.epoch += 1;
     row.epochCause = composition.cause;
     newEpoch = true;
+    // Only a question announced live can ring again (NOTIF-ROUTE-07).
+    row.askedAt = opts.live && composition.state === "needs-you" ? nowIso() : null;
     if (opts.live && inFrontOfThePerson(subject)) {
       // Born seen (section 6): no count, no unseen row, no push.
       bornSeen = true;
@@ -691,6 +694,14 @@ function recompose(subject: string, opts: RecomposeOpts): AttentionSnapshot {
  */
 function composeAttentionForAnnounce(e: Entry): AttentionComposition {
   return composeAttention({ ...inputsOf(e), seenAt: null });
+}
+
+/** The questions still open, with when each was first announced: what may ring again (NOTIF-ROUTE-07). */
+export function openQuestions(): { subject: string; askedAt: string }[] {
+  ensureLoaded();
+  const out: { subject: string; askedAt: string }[] = [];
+  for (const { row } of entries.values()) if (row.state === "needs-you" && row.askedAt) out.push({ subject: row.subject, askedAt: row.askedAt });
+  return out;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

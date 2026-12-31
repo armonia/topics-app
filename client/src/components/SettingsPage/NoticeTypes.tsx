@@ -12,6 +12,7 @@ import { noticesApi, type NoticePreferencesView, type NoticePreferenceView } fro
 import { decodeWav, encodeWav } from '../../lib/notify/ownSound';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { PressArea } from '../../ui/primitives/Bare';
+import { usePageRows } from '../Shared/rowLook';
 import { SettingGroup } from '../../ui/settings/SettingList';
 import { NoticeScene } from './notices/NoticeScene';
 import { SendTest } from './notices/SendTest';
@@ -37,6 +38,13 @@ export function NoticeTypes({ on, heard }: { /** All the notices, on or off. */ 
   const [own, setOwn] = useState<OwnSound | null>(null);
   const [type, setType] = useState<NoticeType>(NOTICE_TYPES[0]);
   const [failed, setFailed] = useState(false);
+  // The search can land on the row that only «decide» has: pick that type, or there is nothing to show.
+  const lit = usePageRows()?.lit;
+  const [litSeen, setLitSeen] = useState(lit);
+  if (lit !== litSeen) {
+    setLitSeen(lit);
+    if (lit === 'noticeAgain') setType('decide');
+  }
 
   const show = ({ types }: NoticePreferencesView) => setPreferences(Object.fromEntries(types.map((p) => [p.type, p])));
   useEffect(() => {

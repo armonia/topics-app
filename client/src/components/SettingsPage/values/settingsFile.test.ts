@@ -24,7 +24,7 @@ const IN_FILE = [
   'tabs', 'order', 'boardRow', 'archived', 'closeArchives', 'pinnedClosable', 'footMemory', 'footCpu', 'footFps',
   'notices', 'topicsSound', 'noticeWhileOpen',
   ...['decide', 'broken', 'quota', 'look', 'finished'].flatMap((type) => [`noticeChannels.${type}`, `noticeSound.${type}`, `noticeRepeat.${type}`]),
-  'noticeVolume', 'quietHours', 'dockCount', 'finishedSeen',
+  'noticeVolume', 'noticeAgain', 'quietHours', 'dockCount', 'finishedSeen',
   'sessionModel', 'effort', 'fast', 'subagentModel', 'commandLimit', 'mediaCleanup', 'cleanup.proofDays', 'cleanup.videoDays',
   'subagentCap.child', 'subagentCap.chain', 'subagentCap.parent', 'diskFloor', 'copiesPerProject', 'idleBranch', 'quarantineDays',
   'otherCopies', 'rustBuild', 'finishedPhrases', 'browserCacheCleanup', 'browserAllCleanup', 'browserCleanupDays',

@@ -9,7 +9,7 @@ import '../../../lib/i18n-settings-words';
 import '../../../lib/i18n-perf-words';
 import '../../../lib/i18n-surface-words';
 import {
-  DEFAULT_NOTICE_CHOICE, NOTICE_REPEAT_MAX, NOTICE_SOUND_IDS, NOTICE_TYPES, OWN_SOUND_ID, type NoticeType,
+  DECIDE_AGAIN_MINUTES, DEFAULT_NOTICE_CHOICE, NOTICE_REPEAT_MAX, NOTICE_SOUND_IDS, NOTICE_TYPES, OWN_SOUND_ID, type DecideAgainMinutes, type NoticeType,
 } from '../../../../../shared/notice-routing';
 import {
   DEFAULT_COMMAND_MAX_MINUTES, DEFAULT_MEDIA_CLEANUP, DEFAULT_PROJECT_LIMIT_PCT, DEFAULT_READABLE_VIEW_ON,
@@ -218,6 +218,14 @@ const volume: Entry<PerType<number>> = {
   file: { parse: (raw, v) => perType(raw, volume.read(v) ?? {}, whole(0, 100)) },
 };
 
+const again: Entry<DecideAgainMinutes | null> = {
+  id: 'noticeAgain', setting: 'noticeAgain', name: item('noticeAgain'), initial: DEFAULT_NOTICE_CHOICE.sound.againMin,
+  read: (v) => { const p = v.notices?.types.decide; return p && (p.sound.againMin ?? null); },
+  write: (value) => ({ notices: { decide: { sound: { againMin: value } } } }),
+  say: (n, _v, tr) => (n === null ? tr('settingsPage.never') : tr('settingsPage.again.minutes', { n })),
+  file: { parse: oneOf<DecideAgainMinutes | null>([null, ...DECIDE_AGAIN_MINUTES]) },
+};
+
 const HOUR = /^([01]\d|2[0-3]):[0-5]\d$/;
 const hours = (raw: unknown): FromFile<Hours> | null => {
   if (raw === null) return accept(null);
@@ -258,6 +266,7 @@ const NOTICES = [
   { ...flag('noticeWhileOpen', 'notifyEvenWhenFocused'), name: (tr: SayKey) => tr('notif.level.focused') },
   ...NOTICE_TYPES.flatMap(typeEntries),
   volume,
+  again,
   quiet,
   server({
     id: 'dockCount', key: 'dockCount', initial: 'lit' as string,

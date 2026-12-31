@@ -1,4 +1,4 @@
-import type { NoticeDeviceChannel, NoticeSound, NoticeTestOutcome, NoticeType } from '../../../shared/notice-routing';
+import type { NoticeDeviceChannel, NoticeSound, NoticeTestOutcome, NoticeType, DecideAgainMinutes } from '../../../shared/notice-routing';
 import { ApiError, API_BASE, request } from './apiBase';
 import { announceSaved } from './settingSaved';
 import type { runNoticeTest } from './notify/noticeTest';
@@ -17,7 +17,7 @@ async function written<T>(answer: Promise<T>): Promise<T> {
 export interface NoticePreferencePatch {
   mac?: boolean;
   phone?: boolean;
-  sound?: Partial<NoticeSound> & { on?: boolean; quietHours?: { from: string; to: string; tz?: string | null } | null };
+  sound?: Partial<NoticeSound> & { on?: boolean; quietHours?: { from: string; to: string; tz?: string | null } | null; againMin?: DecideAgainMinutes | null };
 }
 
 /** The person's choice for one type, as the server reads it. */
@@ -25,7 +25,7 @@ export type NoticePreferenceView = {
   type: NoticeType;
   mac: boolean;
   phone: boolean;
-  sound: NoticeSound & { on: boolean; quietHours?: { from: string; to: string; tz: string | null } | null };
+  sound: NoticeSound & { on: boolean; quietHours?: { from: string; to: string; tz: string | null } | null; againMin?: DecideAgainMinutes | null };
 };
 
 /** Every type, and the name of the person's own sound when there is one. */

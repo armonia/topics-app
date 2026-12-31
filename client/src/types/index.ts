@@ -1352,8 +1352,16 @@ export interface WSNoticeTestMessage {
   sound: NoticeSound | null;
 }
 
+/** An unanswered «decide» rings again: a sound alone, `id` is one per round. */
+export interface WSNoticeRingMessage {
+  type: 'notice:ring';
+  id: string;
+  sound: NoticeSound;
+}
+
 export type WSMessage =
   | WSNoticeTestMessage
+  | WSNoticeRingMessage
   | WSAttentionInitMessage
   | WSAttentionUpdatedMessage
   | WSAttentionHistoryMessage

@@ -182,6 +182,7 @@ fn read_row(r: &Row) -> (SavedRow, bool) {
         last_turn: json_object("last_turn"),
         seen_at: opt("seen_at"),
         background: json_object("background").unwrap_or_default(),
+        asked_at: opt("asked_at"),
         updated_at: string_of(&column(r, "updated_at")),
     };
     (row, renamed)
@@ -196,18 +197,19 @@ fn load_rows(db: &Connection) -> topics_server_core::rusqlite::Result<Vec<(Saved
 fn write_row(db: &Connection, row: &SavedRow) -> topics_server_core::rusqlite::Result<usize> {
     db.execute(
         "INSERT INTO subject_attention
-           (subject, state, reason, outcome, detail, since, epoch, epoch_cause, seen_epoch, last_turn, seen_at, background, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           (subject, state, reason, outcome, detail, since, epoch, epoch_cause, seen_epoch, last_turn, seen_at, background, asked_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(subject) DO UPDATE SET
            state = excluded.state, reason = excluded.reason, outcome = excluded.outcome, detail = excluded.detail,
            since = excluded.since, epoch = excluded.epoch, epoch_cause = excluded.epoch_cause,
            seen_epoch = excluded.seen_epoch, last_turn = excluded.last_turn, seen_at = excluded.seen_at,
-           background = excluded.background, updated_at = excluded.updated_at",
+           background = excluded.background, asked_at = excluded.asked_at, updated_at = excluded.updated_at",
         params![
             row.subject, row.state, row.reason, row.outcome, row.detail, row.since, row.epoch, row.epoch_cause, row.seen_epoch,
             row.last_turn.as_ref().map(|t| stringify(&Value::Object(t.clone()))),
             row.seen_at,
             (!row.background.is_empty()).then(|| stringify(&Value::Object(row.background.clone()))),
+            row.asked_at,
             row.updated_at
         ],
     )
@@ -367,6 +369,7 @@ impl AttentionStore {
             last_turn: None,
             seen_at: None,
             background: Map::new(),
+            asked_at: None,
             updated_at: at,
         }
     }
@@ -608,6 +611,8 @@ impl AttentionStore {
         let cause = if is_lit(composition.state) { composition.cause.clone().filter(|c| !c.is_empty()) } else { None };
         if let Some(cause) = cause {
             let front = opts.live && self.in_front(subject);
+            // Only a question announced live can ring again (NOTIF-ROUTE-07).
+            let asked = (opts.live && composition.state == "needs-you").then(|| self.now_iso());
             let e = &mut self.entries.list[i];
             let changed = e.row.epoch_cause.as_deref() != Some(cause.as_str());
             let late = composition.state == "finished" && e.row.last_turn.as_ref().is_some_and(|t| truthy(t.get("late")));
@@ -622,6 +627,7 @@ impl AttentionStore {
                 e.row.epoch += 1;
                 e.row.epoch_cause = Some(cause);
                 new_epoch = true;
+                e.row.asked_at = asked;
                 if front {
                     // Born seen: no count, no unseen row, no push.
                     born_seen = true;
@@ -774,6 +780,13 @@ impl AttentionStore {
     }
 
     /// A turn opens. `dispatched`: a board agent's turn, whose subject is its card.
+    /// The questions still open, `(subject, first announced at)`: what may ring again (NOTIF-ROUTE-07).
+    pub fn open_questions(&mut self) -> Vec<(String, String)> {
+        self.ensure_loaded();
+        let rows = self.entries.list.iter().map(|e| &e.row);
+        rows.filter(|row| row.state == "needs-you").filter_map(|row| Some((row.subject.clone(), row.asked_at.clone()?))).collect()
+    }
+
     pub fn turn_started(&mut self, subject: &str, dispatched: Option<bool>, archived: Option<bool>) -> Value {
         let i = self.entry_of(subject);
         self.clear_grace(i);

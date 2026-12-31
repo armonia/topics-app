@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { AudioLines } from 'lucide-react';
-import { DEFAULT_NOTICE_SOUND, NOTICE_REPEAT_MAX, NOTICE_TYPES, type NoticeType } from '../../../../../shared/notice-routing';
+import { DECIDE_AGAIN_MINUTES, DEFAULT_NOTICE_SOUND, NOTICE_REPEAT_MAX, NOTICE_TYPES, type DecideAgainMinutes, type NoticeType } from '../../../../../shared/notice-routing';
 import { useT } from '../../../hooks/useT';
 import type { NoticePreferencePatch } from '../../../lib/apiNotices';
 import { Button } from '../../../ui/primitives/Button';
@@ -63,6 +63,8 @@ export function SoundRules({ type, preferences, onChange }: { type: NoticeType; 
   const tr = useT();
   const sound = preferences[type]?.sound;
   const repeat = sound?.repeat ?? DEFAULT_NOTICE_SOUND.repeat;
+  const again = preferences.decide?.sound.againMin ?? null;
+  const setAgain = (againMin: DecideAgainMinutes | null) => void onChange(['decide'], { sound: { againMin } });
   const quiet = quietView(preferences);
   const ready = Object.keys(preferences).length > 0;
   const hours = (from: string, to: string) => ({ sound: { quietHours: { from, to, tz: quietZone(window.location.origin, Intl.DateTimeFormat().resolvedOptions().timeZone) } } });
@@ -89,6 +91,18 @@ export function SoundRules({ type, preferences, onChange }: { type: NoticeType; 
           options={Array.from({ length: NOTICE_REPEAT_MAX }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))}
         />
       </PreferenceRow>
+      {type === 'decide' && (
+        <PreferenceRow
+          wide setting="noticeAgain" label={tr('settingsPage.item.noticeAgain')} hint={tr(again ? 'settingsPage.again.on' : 'settingsPage.again.off')}
+          changed={<Changed value={again} initial={null} say={tr('settingsPage.never')} onReset={setAgain} />}
+        >
+          <Segmented
+            value={String(again ?? 0)} ariaLabel={tr('settingsPage.item.noticeAgain')} testId="notice-again" unset={!ready}
+            onChange={(v) => setAgain(DECIDE_AGAIN_MINUTES.find((n) => String(n) === v) ?? null)}
+            options={[{ value: '0', label: tr('settingsPage.never') }, ...DECIDE_AGAIN_MINUTES.map((n) => ({ value: String(n), label: tr('settingsPage.again.minutes', { n }) }))]}
+          />
+        </PreferenceRow>
+      )}
       <SwitchRow
         setting="quietHours" label={tr('settingsPage.item.quietHours')} hint={tr(quiet ? 'settingsPage.quiet.on' : 'settingsPage.quiet.off')} testId="notice-quiet"
         checked={quiet !== null} disabled={!ready}

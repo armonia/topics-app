@@ -75,7 +75,7 @@ export function createNoticePreferencesRouter(ctx: AppContext): RouteHandler {
         ? Object.entries(changes)
         : Array.isArray(body?.types) ? body.types.map((type: unknown) => [type, body.patch]) : [];
       if (wanted.length === 0 || !wanted.every((w): w is [(typeof NOTICE_TYPES)[number], unknown] => isNoticeType(w[0]))) return json({ error: "types must be a list of notice types" }, 400);
-      const next = wanted.map(([type, patch]) => ({ type, choice: patchNoticePreference(readNoticePreference(ctx.db, personId, type), patch) }));
+      const next = wanted.map(([type, patch]) => ({ type, choice: patchNoticePreference(readNoticePreference(ctx.db, personId, type), patch, type) }));
       for (const { choice } of next) {
         if ("error" in choice) return json(choice, 400);
         if (choice.sound.id === OWN_SOUND_ID && readOwnSoundName(ctx.db, personId) === null) return json({ error: "no sound of your own" }, 400);
@@ -88,7 +88,7 @@ export function createNoticePreferencesRouter(ctx: AppContext): RouteHandler {
     if (change) {
       const type = change[1];
       if (!isNoticeType(type)) return json({ error: "unknown notice type" }, 404);
-      const next = patchNoticePreference(readNoticePreference(ctx.db, personId, type), body);
+      const next = patchNoticePreference(readNoticePreference(ctx.db, personId, type), body, type);
       if ("error" in next) return json(next, 400);
       if (next.sound.id === OWN_SOUND_ID && readOwnSoundName(ctx.db, personId) === null) return json({ error: "no sound of your own" }, 400);
       writeNoticePreference(ctx.db, personId, type, next);
