@@ -32,6 +32,8 @@ const SETTINGS_SYSTEM_IT: Dict = {
   'settingsSystem.perf.disk': 'Disco',
   'settingsSystem.perf.diskFree': '{free} liberi',
   'settingsSystem.perf.notMeasured': 'non misurato',
+  'settingsSystem.perf.split': 'Di chi è',
+  'settingsSystem.perf.resident': 'Memoria in RAM',
   'settingsSystem.perf.response': 'Risposta ai gesti',
   'settingsSystem.perf.slowest': 'Gesto più lento',
   'settingsSystem.perf.storage': 'Spazio salvato dal browser',

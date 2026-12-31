@@ -99,6 +99,7 @@ export function PerfSection() {
     memoryEvictionEnabled, memoryPressure, nativeGit, nativeGitEnabled, nativeFileTree, nativeFileTreeEnabled,
     rustBridgeEnabled, rustFrontEnabled, rustGateEnabled,
   } = usePerfPanel();
+  const totalMemMB = footprint.totalMB;
 
   return (
     <div className="px-2 pt-2 pb-1 space-y-2 border-b border-app-border">

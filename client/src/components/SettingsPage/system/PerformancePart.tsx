@@ -8,6 +8,7 @@ import { useSyncExternalStore } from 'react';
 import { useLocale, useT } from '../../../hooks/useT';
 import { useFpsActive } from '../../../lib/fpsMonitor';
 import { formatCpuPercent } from '../../../hooks/usePerfMetrics';
+import { DANGER_TEXT, WARNING_TEXT } from '../../../lib/popoverStyles';
 import { quantitaBreve, rigaVoce } from '../../../lib/featureWeightText';
 import { formatMemoryMB } from '../../../lib/formatMemory';
 import { forgetKeptSite, keptSites, subscribeKeptSites } from '../../../lib/keptSites';
@@ -20,6 +21,7 @@ import { usePaneStore } from '../../../state/pane/store';
 import { Button } from '../../../ui/primitives/Button';
 import { LoadingState } from '../../../ui/primitives/States';
 import { SettingGroup } from '../../../ui/settings/SettingList';
+import { MachineBusyLine } from '../../Shared/MachineBusyLine';
 import { NotRead } from '../../Shared/NotRead';
 import { BrowserStoreReapRows } from '../../Sidebar/BrowserStoreReapRows';
 import { useInteractionFacts } from '../../Sidebar/useInteractionFacts';
@@ -49,6 +51,7 @@ export function PerformancePart({ seen, disk }: { seen: boolean; disk: ReturnTyp
   const machineMem = machineMemPct(machine);
   const share = (n: number | null) => (n === null ? tr('settingsSystem.perf.notMeasured') : `${Math.round(n)}%`);
   const unread = !status && !!p.statusError;
+  const cpuOf = (pct: number | null) => (pct === null ? null : tr('perf.cpuTotal', { pct: formatCpuPercent(pct) }));
   const spawns = status?.processSpawns;
   const spawnCount = (group: Record<string, number>) => Object.values(group).reduce((total, n) => total + n, 0);
   const bridge = status?.server.ptyBridge;
@@ -80,10 +83,13 @@ export function PerformancePart({ seen, disk }: { seen: boolean; disk: ReturnTyp
             />
           </div>
         )}
-        {verdict && <p data-testid="perf-verdict" className={`mt-2 text-compact font-medium ${verdict.color}`}>{verdict.text}</p>}
+        {verdict && <p data-testid="perf-verdict" className={`mt-2 text-compact font-medium ${inkOf(verdict.color)}`}>{verdict.text}</p>}
       </SettingGroup>
 
       <SettingGroup title={tr('settingsSystem.perf.whole')} description={tr('settingsSystem.perf.wholeHint')}>
+        <div className="px-3.5 py-2.5" data-testid="perf-machine-busy">
+          <MachineBusyLine shares={status?.machine} bar={false} />
+        </div>
         <Share id="cpu" name={tr('settingsSystem.perf.cpu')} pct={machineCpu} value={share(machineCpu)} />
         <Share id="memory" name={tr('settingsSystem.perf.memory')} pct={machineMem} value={share(machineMem)} />
         <Share
@@ -93,13 +99,32 @@ export function PerformancePart({ seen, disk }: { seen: boolean; disk: ReturnTyp
         />
       </SettingGroup>
 
+      {status && (
+        <SettingGroup title={tr('settingsSystem.perf.split')}>
+          <Fact
+            testId="settings-split-app" name={tr('perf.tileApp')} title={tr('perf.tileAppTitle')}
+            value={[mem ? formatMemoryMB(mem.totalMB) : tr('perf.na'), cpuOf(footprint.deviceCpu)].filter(Boolean).join(' · ')}
+          />
+          <Fact
+            testId="settings-split-agents" name={tr('perf.tileAgents', { n: p.serverSideProcs })} title={p.serverSideTitle}
+            value={[p.serverSideMemMB !== null ? formatMemoryMB(p.serverSideMemMB) : tr('perf.na'), cpuOf(footprint.serverCpu)].filter(Boolean).join(' · ')}
+          />
+          {mem && !isPartial && (
+            <Fact
+              testId="settings-split-resident" name={tr('settingsSystem.perf.resident')}
+              value={[tr('perf.residentInline', { mb: mem.residentMB }), p.compressedMB > 0 ? tr('perf.compressedInline', { n: p.compressedMB }) : null].filter(Boolean).join(' ')}
+            />
+          )}
+        </SettingGroup>
+      )}
+
       <SettingGroup title={tr('settingsSystem.perf.response')}>
         <RefreshRateRow />
         <div data-testid="perf-interaction">
-          <Fact name={tr('settingsSystem.perf.slowest')} value={interaction.worst.text} valueClass={interaction.worst.color} testId="perf-interaction-worst" />
+          <Fact name={tr('settingsSystem.perf.slowest')} value={interaction.worst.text} valueClass={inkOf(interaction.worst.color)} testId="perf-interaction-worst" />
           {interaction.p95 && <p data-testid="perf-interaction-p95" className="px-3.5 pb-2 text-compact tabular-nums text-app-text-secondary">{interaction.p95}</p>}
         </div>
-        <Fact name={tr('settingsSystem.perf.storage')} value={interaction.storage.text} valueClass={interaction.storage.color} testId="perf-storage" />
+        <Fact name={tr('settingsSystem.perf.storage')} value={interaction.storage.text} valueClass={inkOf(interaction.storage.color)} testId="perf-storage" />
       </SettingGroup>
 
       {p.vociPeso.length > 0 && (
@@ -215,6 +240,13 @@ export function PerformancePart({ seen, disk }: { seen: boolean; disk: ReturnTyp
       </SettingGroup>
     </div>
   );
+}
+
+/** The menu's alarm colours, in the inks that stay legible on a light page. */
+function inkOf(color: string): string | undefined {
+  if (color.includes('red')) return DANGER_TEXT;
+  if (color.includes('amber')) return WARNING_TEXT;
+  return undefined;
 }
 
 /** One figure with its recent history; `floor` is the smallest top of its scale. */

@@ -76,7 +76,7 @@ export function AgentsJobsPart() {
         <div data-testid="agents-jobs-hub-down" className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 py-2.5 text-prose ${WARNING_TEXT}`}>
           <CloudOff size={14} className="flex-none" aria-hidden="true" />
           <span className="min-w-0 flex-1 basis-48">{hub.okAt !== null ? tr('agentsJobs.hubDownSince', { t: downFor, time: clock(hub.okAt) }) : tr('agentsJobs.hubDown')}</span>
-          <Button variant="outline" size="compact" className="coarse:h-11" testId="agents-jobs-retry" onClick={hub.reread}>{tr('agentsJobs.retry')}</Button>
+          <Button variant="outline" size="compact" className="coarse:h-11" testId="agents-jobs-retry" onClick={() => { hub.reread(); }}>{tr('agentsJobs.retry')}</Button>
         </div>
       )}
       {sections.length === 0 && (

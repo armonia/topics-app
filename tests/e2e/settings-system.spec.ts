@@ -200,6 +200,9 @@ test.describe("without the usage hub", () => {
     await openSystem(page, "performance");
     await expect(page.getByTestId("settings-figure-memory")).toBeVisible();
     await expect(page.getByTestId("settings-whole-disk")).toContainText("64");
+    // What the menu's level said in its headline and its two halves.
+    await expect(page.getByTestId("perf-machine-busy")).not.toBeEmpty();
+    await expect(page.getByTestId("settings-split-agents")).toContainText(/\d/);
     await page.getByTestId("kept-site-forget").click();
     await expect(page.getByTestId("kept-site")).toHaveCount(0);
     await expect(page.getByTestId("settings-sites-empty")).toBeVisible();
