@@ -239,7 +239,7 @@ fn column(db: &Connection, sql: &str) -> rusqlite::Result<Vec<String>> {
 // ── Project folders (`services/project-path-resolver.ts`) ──
 
 fn workspace_dir(env: &Env) -> PathBuf {
-    env.app.ctx.data_dir.join("workspace")
+    crate::wire::capacity::peaks::app_data_dir(&env.app).join("workspace")
 }
 
 /// `path.resolve` of an absolute path.
