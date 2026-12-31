@@ -21,7 +21,7 @@ import path from "node:path";
 import { PROJECT_ROOT, testTmpDir } from "./index";
 
 const HELPER_MODULE = path.join(PROJECT_ROOT, "tests/integration/helpers/index.ts");
-const DB_MODULE = path.join(PROJECT_ROOT, "server/db.ts");
+const DB_MODULE = path.join(PROJECT_ROOT, "scripts/lib/db/db.ts");
 const REPORT_ENV = "TEST_TMP_DIR_CLEANUP_REPORT";
 
 /**

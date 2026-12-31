@@ -15,7 +15,7 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use crate::off_loop::off_the_loop_of;
 use crate::writer_watch::{held_here, inside_a_write, AskedWrite, WriterHold};
 
-/// `PRAGMA busy_timeout` of `server/db.ts`.
+/// `PRAGMA busy_timeout` of `scripts/lib/db/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 const READERS: usize = 4;
 /// Page cache of one reader, in KiB. It holds what the file map cannot: the pages
@@ -29,8 +29,10 @@ const CHAT_READER_CACHE_KIB: i64 = 8_000;
 const KEPT_STATEMENTS: usize = 64;
 /// How much of the database file a reader maps instead of copying into its cache.
 /// The mapped pages are the system's file cache: one copy for every reader, and
-/// the system takes them back when memory runs short.
-const MAPPED_BYTES: i64 = 1 << 30;
+/// the system takes them back when memory runs short. The whole file has to fit:
+/// what lies past the map is read with one system call per page, and the newest rows
+/// are the ones at the end.
+const MAPPED_BYTES: i64 = 16 << 30;
 
 #[derive(Debug)]
 pub enum DbError {
@@ -338,6 +340,15 @@ mod tests {
         let db = Connection::open(&path).unwrap();
         db.execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE mine (v INTEGER); CREATE TABLE theirs (v INTEGER);").unwrap();
         path
+    }
+
+    /// @covers PERF-DB-01
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reader_maps_a_database_of_several_gigabytes() {
+        let db = Db::new(Some(fixture("mapped")), ["mine".to_string()]);
+        let mapped: i64 = db.read(|c| c.query_row("PRAGMA mmap_size", [], |r| r.get(0))).await.unwrap();
+        // SQLite's own limit cuts any request at 2 GB unless the build raises it.
+        assert!(mapped >= 8 << 30, "mapped {mapped}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

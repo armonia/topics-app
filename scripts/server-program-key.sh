@@ -1,6 +1,6 @@
 #!/bin/bash
 # The key of the Rust server a commit needs: one hash over the git trees its program is built
-# from (native/, server-rs/ and the migrations: runtime/db/migrations, or server/db/migrations on a
+# out of (native/, server-rs/ and the migrations: runtime/db/migrations, or server/db/migrations on a
 # commit from before they moved). Two commits with the same key run the same
 # program. CI stamps it into the build (.github/workflows/server-rs.yml), and release.sh and
 # start-prod.sh compare it (scripts/server-program.ts).

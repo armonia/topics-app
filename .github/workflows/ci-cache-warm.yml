@@ -95,7 +95,7 @@ jobs:
           triple="$(rustc -vV | sed -n 's/host: //p')"
           ext=""
           case "$triple" in *windows*) ext=".exe" ;; esac
-          for s in topics-server pty-bridge webrtc-bridge turn-host; do
+          for s in topics-server-rust topics-ai-bridge pty-bridge webrtc-bridge turn-host; do
             touch "desktop-tauri/src-tauri/binaries/$s-$triple$ext"
           done
           (cd desktop-tauri/src-tauri && cargo check && cargo test --lib --no-run)

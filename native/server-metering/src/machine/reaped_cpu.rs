@@ -1,4 +1,4 @@
-//! `server/lib/reaped-children-cpu.ts`: the CPU of processes already gone. Two
+//! `scripts/lib/bridge/reaped-children-cpu.ts`: the CPU of processes already gone. Two
 //! readings of the process table see only who is alive at both ends; what was
 //! started and finished in between is in neither. The kernel keeps that time on
 //! the parent that waited for it, and the growth of that counter is the CPU the

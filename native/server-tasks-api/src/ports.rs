@@ -311,6 +311,7 @@ ports! {
     fn review_ready_reading(comments);
     fn archived_sentence(comments);
     fn pressed_a_dead_quick_reply(comments, answer_to, text);
+    fn resumes_nobody(comments, text);
     fn ci_evidence_names_a_job(cmd);
     fn is_fallback_engine(value);
     fn is_reminder_sync_source(source);

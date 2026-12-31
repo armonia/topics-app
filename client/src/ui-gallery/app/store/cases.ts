@@ -17,7 +17,7 @@ export interface LiveCase extends CaseSeed {
 
 /**
  * The protocol number a case has now. The fixture of a case still waiting for confirmation carries the number that
- * Halley will give it, but the number is assigned by the confirmation, so until then the case has none.
+ * ProtocolloPro will give it, but the number is assigned by the confirmation, so until then the case has none.
  */
 export function protocolOf(seed: CaseSeed, live?: CaseLive): CaseSeed['protocol'] {
   if (live?.protocol) return live.protocol;

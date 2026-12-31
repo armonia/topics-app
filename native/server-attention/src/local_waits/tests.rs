@@ -13,7 +13,7 @@ use crate::post::waits::wake::{ChatWakeTarget, Wake};
 
 /// 2026-12-26T10:00:00Z.
 const NOW: i64 = 1_798_279_200_000;
-const SCHEMA: &str = include_str!("../../../../server/db/migrations/20261226154600-local-waits.sql");
+const SCHEMA: &str = include_str!("../../../../runtime/db/migrations/20261226154600-local-waits.sql");
 
 #[derive(Default)]
 struct World {

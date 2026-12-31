@@ -23,7 +23,7 @@ pub use consistency::{Consistency, Project};
 pub use problems::{collect, types, Agent, Chat, Contradiction, Input, Job, Tool};
 
 /// The base soul of the checkout this binary was built from, for a bundle without one.
-const SHIPPED_BASE_SOUL: &str = include_str!("../../../../server/agents/base/SOUL.md");
+const SHIPPED_BASE_SOUL: &str = include_str!("../../../../runtime/agents/base/SOUL.md");
 /// The agent the channel engine gives a scheduled job that names none.
 const ENGINE_JOB_AGENT: &str = "main";
 
@@ -138,7 +138,7 @@ pub fn read(env: &Env, root: &Path, rows: Rows, fleet: &Value) -> Result<Value, 
         _ => path.to_string(),
     };
     let records = read_agents(&home, expand)?;
-    let base = std::fs::read(root.join("server").join("agents").join("base").join("SOUL.md"))
+    let base = std::fs::read(root.join("runtime").join("agents").join("base").join("SOUL.md"))
         .map_or_else(|_| SHIPPED_BASE_SOUL.to_string(), |b| String::from_utf8_lossy(&b).into_owned());
     let mut agents = Vec::new();
     for record in &records {

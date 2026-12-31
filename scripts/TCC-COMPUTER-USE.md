@@ -84,7 +84,7 @@ hot-reload — only this ~30-line wrapper is signed/frozen).
 
 Chat-topic Claude sessions are non-detached children of the server, so they are
 covered by the fix. **Interactive terminal** Claude sessions are spawned through
-`server/pty-bridge.mjs`, which is `spawn(..., { detached: true })` + `unref()`
+`runtime/bridges/pty-bridge.mjs`, which is `spawn(..., { detached: true })` + `unref()`
 (`server/routes/terminal.ts`) and reparents to launchd (PPID 1) — escaping the
 job tree. `AssociatedBundleIdentifiers` may not reach it. If terminal-session
 computer-use is also needed, the follow-up is to either keep the bridge a child

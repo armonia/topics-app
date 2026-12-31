@@ -25,11 +25,11 @@ function factsOf(cards: OrbitCard[], flows: OpsFlow[], id: string): BoardCardFac
 }
 
 describe('boardCardLines', () => {
-  test('SG-4131 (ORBIT): the agent reads the report, the step is the same job, no checker yet', () => {
+  test('SG-4131 (VERDEA): the agent reads the report, the step is the same job, no checker yet', () => {
     expect(boardCardLines(factsOf(ORBIT_CARDS, ORBIT_OPS_FLOWS, 'SG-4131'))).toEqual({ step: false, doing: true, reviewer: false });
   });
 
-  test('CT-S02 (ORBIT): the agent found the expired contract, step and checker add nothing now', () => {
+  test('CT-S02 (VERDEA): the agent found the expired contract, step and checker add nothing now', () => {
     expect(boardCardLines(factsOf(ORBIT_CARDS, ORBIT_OPS_FLOWS, 'CT-S02'))).toEqual({ step: false, doing: true, reviewer: false });
   });
 

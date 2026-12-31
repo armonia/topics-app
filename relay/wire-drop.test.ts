@@ -7,7 +7,7 @@
 import { describe, expect, it } from "bun:test";
 import worker from "./src/worker";
 import { SessioneRelay } from "./src/relay-do";
-import { creaProxyTubo } from "../server/services/relay-client";
+import { creaProxyTubo } from "../scripts/lib/relay-client";
 import { leggiFramePayload } from "../shared/relay-protocol";
 
 const FILE = new Uint8Array(1024 * 1024).map((_, i) => i % 251);

@@ -1,4 +1,4 @@
-//! `server/lib/fleet-summary.ts`: the pure half of the fleet usage, turning a
+//! `scripts/lib/usage/fleet-summary.ts`: the pure half of the fleet usage, turning a
 //! `ps` snapshot and a set of roots into totals. No I/O, no state.
 
 use std::collections::{HashMap, HashSet};

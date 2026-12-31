@@ -54,7 +54,7 @@ function chiavi(): void {
 
   console.log(`
 ── CHIAVE PUBBLICA ──────────────────────────────────────────────────────────
-Va nel codice, in server/lib/licenza.ts:
+Va nel codice, in scripts/lib/licenza.ts:
 
   export const CHIAVI_INTEGRATE: readonly string[] = [
     "${KID}:${pub.toString("base64url")}",

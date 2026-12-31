@@ -48,7 +48,7 @@ pub trait LedgerIo {
 }
 
 /// The guard both servers run, one detached shell per frozen tree.
-const GUARD_SCRIPT: &str = include_str!("../../../../server/lib/thaw-guard.sh");
+const GUARD_SCRIPT: &str = include_str!("../../../../runtime/lib/thaw-guard.sh");
 /// `FREEZE_MAX_MS`: nothing stays stopped longer.
 const GUARD_MAX_SECONDS: u64 = 600;
 

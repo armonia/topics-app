@@ -1,4 +1,4 @@
-//! `server/lib/atomic-write.ts`: a temp next to the file, then a rename, so a
+//! `scripts/lib/state/atomic-write.ts`: a temp next to the file, then a rename, so a
 //! reader sees the old file or the new one, never a truncated one.
 
 use std::io::{self, Write};

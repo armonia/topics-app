@@ -315,7 +315,7 @@ function listedOf(rows: readonly NeedsYouRow[]): Counted[] {
   }));
 }
 
-/** The phone's badge leaves the same ones out (`countsOnBell`). */
+/** The phone's badge leaves the same ones out (`counts_on_bell` of the server). */
 export { isStaleWait as isStale };
 
 /** With the Dock on that list, each question of a card is a row of it. */

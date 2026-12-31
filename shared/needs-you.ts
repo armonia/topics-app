@@ -5,7 +5,7 @@
  * agents asked while they go on (one row each, `shared/person-turns.ts`), the
  * entries of the waiting registry and the chats that ask for an answer. A thing
  * that lives in two places is ONE row: an entry that names an open card yields to
- * the card. The push badge counts these rows (`countsOnBell`); the Dock, the tray
+ * the card. The push badge counts these rows (`counts_on_bell`, in Rust); the Dock, the tray
  * and the PWA badge do when the `dockCount` setting is `needs-you`.
  */
 
@@ -36,30 +36,6 @@ export interface NeedsYouRow {
   recommended?: string | null;
 }
 
-/** One row per card: when a card and an entry name the same task, the card wins. */
-export function mergeNeedsYou(rows: readonly NeedsYouRow[]): NeedsYouRow[] {
-  const cardIds = new Set(rows.filter((r) => r.source === "card" && r.taskId).map((r) => r.taskId));
-  // What the entry knows that the card does not: its deadline and its recommended answer.
-  const lent = new Map<string, NeedsYouRow>();
-  for (const r of rows) if (r.source !== "card" && r.taskId && cardIds.has(r.taskId)) lent.set(r.taskId, r);
-  const seen = new Set<string>();
-  const out: NeedsYouRow[] = [];
-  for (const r of rows) {
-    if (r.source !== "card" && r.taskId && cardIds.has(r.taskId)) continue;
-    if (seen.has(r.key)) continue;
-    seen.add(r.key);
-    const from = r.source === "card" && r.taskId ? lent.get(r.taskId) : undefined;
-    out.push(from ? { ...r, due: r.due ?? from.due, recommended: r.recommended ?? from.recommended ?? null } : r);
-  }
-  // Deadlines first (nearest first), then the longest wait.
-  return out.sort((a, b) => {
-    if (a.due !== null && b.due !== null) return a.due - b.due;
-    if (a.due !== null) return -1;
-    if (b.due !== null) return 1;
-    return (a.since ?? Number.MAX_SAFE_INTEGER) - (b.since ?? Number.MAX_SAFE_INTEGER);
-  });
-}
-
 /** A wait nobody touched for this long, with no deadline ahead, is history: it stops counting. */
 const STALE_AFTER_MS = 7 * 86_400_000;
 
@@ -76,12 +52,6 @@ export function cardCallOf(askClass: string | null | undefined, since: number | 
   const cls = parseAskClass(askClass);
   if (!cls || !(PERSON_ASK_CLASSES as readonly string[]).includes(cls)) return "sorted";
   return cls === "decision" && isStaleWait({ since, due: null }, now) ? "old" : "person";
-}
-
-/** Is the row one of those the bell counts? The cards only a person can decide, the chats that ask, the entries not gone stale. */
-export function countsOnBell(row: Pick<NeedsYouRow, "source" | "reason" | "class" | "since" | "due">, now: number): boolean {
-  if (row.source === "card") return row.reason !== "parked" && cardCallOf(row.class, row.since, now) === "person";
-  return row.source !== "entry" || !isStaleWait(row, now);
 }
 
 /** What the badges count: the lit subjects (default) or the rows of the needs-you list. */

@@ -15,7 +15,7 @@ use crate::history::Git;
 use crate::ports::{timeouts, Output, Runner};
 
 /// Generated list: regenerated from its sources, never part of a card's own work.
-pub const MIGRATIONS_MANIFEST: &str = "server/db/migrations-embedded.ts";
+pub const MIGRATIONS_MANIFEST: &str = "scripts/lib/db/migrations-embedded.ts";
 const MANIFEST_SCRIPT: &str = "scripts/gen-migrations-manifest.ts";
 
 fn ask(runner: &dyn Runner, cwd: &str, args: &[&str]) -> Output {

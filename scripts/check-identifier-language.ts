@@ -49,7 +49,7 @@
  *   bun run scripts/check-identifier-language.ts --update-baseline
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -77,7 +77,7 @@ const DICTS = process.env.IDENTIFIER_LANGUAGE_DICT
       "/usr/share/dict/american-english",
     ];
 
-const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
+const ROOTS = ["client/src", "runtime", "shared", "scripts", "tests"];
 
 /**
  * Words this project uses that no dictionary carries: coinages, abbreviations,
@@ -86,6 +86,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // Invented product names of the sample programs in the UI preview.
+  "comunepro", "visurepro", "pagapro",
   // addon: the native Node library Topics loads (`server/lib/native-addon.ts`).
   "addon",
   // releasing: present participle of "release"; the dictionary has only the stem spelled with its "e".
@@ -111,13 +113,13 @@ export const PROJECT_WORDS = new Set([
   "hobbies",
   // pausable: a command that survives being stopped and continued (`server/services/machine-heat.ts`).
   "pausable",
-  // datagram: one message of a unix or UDP datagram socket (`server/lib/primary-watchdog.ts`, sd_notify).
+  // datagram: one message of a unix or UDP datagram socket (`scripts/lib/primary-watchdog.ts`, sd_notify).
   "datagram",
   // policies: plural of "policy", the permission policy of many chats at once (`server/lib/permission-policy.ts`).
   "policies",
-  // bsize: the block-size field of the OS statfs answer, read to turn free blocks into GB (`server/lib/worktree-disk.ts`, MACHINE-36).
+  // bsize: the block-size field of the OS statfs answer, read to turn free blocks into GB (`scripts/lib/git/worktree-disk.ts`, MACHINE-36).
   "bsize",
-  // fullest: the worktree volume with the least free space, the one the node disk floor reads (`server/lib/worktree-disk.ts`, MACHINE-36).
+  // fullest: the worktree volume with the least free space, the one the node disk floor reads (`scripts/lib/git/worktree-disk.ts`, MACHINE-36).
   "fullest",
   // brotli: the HTTP compression format (`Content-Encoding: br`) the JSON answers use (`server/lib/compress-json.ts`, WIRE-02).
   "brotli",
@@ -125,7 +127,7 @@ export const PROJECT_WORDS = new Set([
   "cgroup",
   // meminfo: Linux /proc/meminfo, where the primary on a Linux server reads its own available memory (`server/services/dispatch-capacity.ts`, MACHINE-25).
   "meminfo",
-  // mailwatch: the name of the legacy mail watcher script whose importance classes become rules (`server/mail/rules/mailwatch-classes.ts`, change posta-in-tempo-reale step 7).
+  // mailwatch: the name of the legacy mail watcher script whose importance classes become rules (`mail/rules/mailwatch-classes.ts`, change posta-in-tempo-reale step 7).
   "mailwatch",
   // boottime: Linux CLOCK_BOOTTIME, the clock that counts suspend, which the primary lease measures on (`server/lib/primary-lease-clocks.ts`, MACHINE-26).
   "boottime",
@@ -151,9 +153,9 @@ export const PROJECT_WORDS = new Set([
   "uid",
   // fseventsd: the macOS file-events daemon whose recorder alarm trims the agent seats (card c20661ce).
   "fseventsd",
-  // nfd: Unicode Normalization Form D, the decomposed form a file name takes on macOS (`server/lib/primary-switch-files-citations.test.ts`).
+  // nfd: Unicode Normalization Form D, the decomposed form a file name takes on macOS (`scripts/lib/primary-switch-files-citations.test.ts`).
   "nfd",
-  // longest: a plain English superlative the dictionary lacks (`longestExistingFile` in `server/lib/primary-switch-files.ts`).
+  // longest: a plain English superlative the dictionary lacks (`longestExistingFile` in `scripts/lib/primary-switch-files.ts`).
   "longest",
   // ndjson: newline-delimited JSON, the streaming format of the readable-view route (`server/routes/readable-view.ts`); the dictionary lacks it.
   "ndjson",
@@ -162,11 +164,11 @@ export const PROJECT_WORDS = new Set([
   // ubuntu, aws, pem: product and format names used as test fixture identifiers
   // (`server/lib/machine-security-ssh.test.ts`, `server/lib/secret-redaction.test.ts`).
   "ubuntu", "aws", "pem",
-  // litestream: the SQLite replication tool the primary claim restores from (`server/lib/primary-claim-litestream.test.ts`); a product name, not a word.
+  // litestream: the SQLite replication tool the primary claim restores from (`primary-claim-litestream.test.ts`); a product name, not a word.
   "litestream",
   // plaintext: the cryptography term for unencrypted data (`scripts/probe-claim-loss.ts` checks the replica never holds it); the dictionary lacks it.
   "plaintext",
-  // gws: the Google Workspace CLI the reference Gmail mailbox adapter calls (`server/mail/inbox/gmail-adapter.ts`); it is a command name, not a word.
+  // gws: the Google Workspace CLI the reference Gmail mailbox adapter calls (`scripts/mail-adapters/lib/gmail-adapter.ts`); it is a command name, not a word.
   "gws",
   // unsubscribe: the name every subscribe/unsubscribe pair in the client stores uses (`client/src/lib/keyedListeners.ts`); the dictionary lacks it.
   "unsubscribe",
@@ -599,8 +601,8 @@ export const PROJECT_WORDS = new Set([
   "editable", "embedded", "evaluator", "evaluators", "families", "mapping", "modified", "newer", "numeric",
   "oddities", "planned", "rerecord", "slowest", "startup", "summaries", "updating", "using", "weakest",
   // Proper nouns of the organizations preview's example data: the two example
-  // organizations (Consorzio di Nocera, ORBIT), the programs and services their
-  // flows talk to (Halley, PEC = certified e-mail, Normattiva, BURC = the
+  // organizations (Consorzio di Pontesempio, VERDEA), the programs and services their
+  // flows talk to (ProtocolloPro, PEC = certified e-mail, Normattiva, BURC = the
   // regional bulletin, WhatsApp). The code names the thing it simulates.
   "burc", "halley", "nocera", "normattiva", "pec", "orbit", "whatsapp",
   // Platforms and devices the code has to name to test them. Proper nouns: no
@@ -745,7 +747,7 @@ export const PROJECT_WORDS = new Set([
   // as its service (`gws gmail ...`): the list of its methods that SEND mail
   // has no other honest name than the service it belongs to.
   "gmail",
-  // `imap`: the mail protocol the IMAP mailbox adapter speaks (`server/mail/inbox/imap-adapter.ts`); `uid` and `uids`
+  // `imap`: the mail protocol the IMAP mailbox adapter speaks (`scripts/mail-adapters/lib/imap-adapter.ts`); `uid` and `uids`
   // are its message identifiers (RFC 3501 UID), the word every IMAP client and library uses.
   "imap", "uid", "uids",
   // `pubsub`: the product name of Google Pub/Sub, the transport of the Gmail `watch` (a pull subscription);
@@ -772,7 +774,7 @@ export const PROJECT_WORDS = new Set([
   "emptied", // a past participle the 1934 list lacks, like `held` (`observeTasksEmptied`, 2026-10-09)
   // ciphertext, decrypt, keygen: crypto vocabulary newer than the 1934 list
   // (`encrypt` is there, `decrypt` is not); `keygen` is the exact binary name
-  // (`age-keygen`) the secret store spawns (`server/lib/secret-store.ts`).
+  // (`age-keygen`) the secret store spawns (`scripts/lib/auth/secret-store.ts`).
   "ciphertext", "decrypt", "keygen",
 ]);
 
@@ -912,6 +914,8 @@ if (import.meta.main) {
     // stack trace it printed said nothing about the deletion that caused it.
     let source: string;
     try {
+      // A link is a pointer to a tracked file that is read at its own path.
+      if (lstatSync(join(ROOT, file)).isSymbolicLink()) continue;
       source = readFileSync(join(ROOT, file), "utf8");
     } catch {
       continue;

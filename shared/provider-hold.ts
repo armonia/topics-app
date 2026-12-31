@@ -42,16 +42,6 @@ export const PLAN_USAGE_WARN_AT = 50;
  */
 export const PLAN_DISPATCH_HOLD_AT = 90;
 
-/**
- * The tighter margin, in percent of the five-hour window. Past it the dispatcher
- * starts only cards of client projects and urgent ones, and with a client's chat
- * turn live it starts none: the room left is the chat's.
- */
-export const PLAN_CLIENT_MARGIN_AT = 70;
-
-/** The priority (0 to 4, higher is more urgent; 3 is high, 2 the default and held) from which a card starts past `PLAN_CLIENT_MARGIN_AT`. */
-export const PLAN_PRIORITY_CARD_MIN = 3;
-
 export interface ProviderHold {
   /** When the provider is expected to accept requests again (ms epoch). */
   untilMs: number;
@@ -110,44 +100,8 @@ export interface DispatchSpendStop {
   taskIds: string[];
 }
 
-/**
- * Every provider hits its own wall on its own plan: the memo in
- * `server/lib/provider-hold.ts` is one map keyed by this. Claude's several
- * runtime aliases (native, the CLI, its team variant, jcode) share one plan
- * and so one key; anything not recognised carries no known hold (an API-only
- * provider, for instance).
- */
-export function providerHoldKey(provider: string): 'claude' | 'codex' | null {
-  if (provider === 'codex') return 'codex';
-  if (provider === 'topics' || provider === 'claude-code' || provider === 'claude-code-team' || provider === 'jcode') return 'claude';
-  return null;
-}
-
 /** The name a person reads for a hold key, in logs and queue reasons. */
 export function providerHoldLabel(key: 'claude' | 'codex'): string {
   return key === 'codex' ? 'Codex' : 'Claude';
 }
 
-/**
- * Whether a card's `dispatch_error` is the dispatcher's own "the provider's
- * plan is spent / near its limit" reason. The dispatcher writes it as
- * `<label>: <why>` (`task-dispatcher-hold.ts`, `taskPlanWait`), so the label
- * is the marker; a wait an agent declared has another prefix and never matches.
- */
-export function isPlanWaitReason(error: string | null | undefined): boolean {
-  if (!error) return false;
-  return error.startsWith(`${providerHoldLabel('claude')}: `) || error.startsWith(`${providerHoldLabel('codex')}: `);
-}
-
-/**
- * The end an error declares for itself: `(resets_at: 2026-11-20T08:00:00Z)`, an ISO
- * instant in UTC. A provider, or a proxy standing in front of one, that stops a request
- * because the plan is spent can say WHEN it is worth asking again with that tail; the
- * reader needs to know nothing about who wrote it. Ms epoch, or null when the text
- * declares none.
- */
-export function readDeclaredReset(text: string | null | undefined): number | null {
-  const m = /resets_at:\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/.exec(text ?? "");
-  const at = m ? Date.parse(m[1]) : NaN;
-  return Number.isFinite(at) ? at : null;
-}

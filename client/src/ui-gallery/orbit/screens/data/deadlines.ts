@@ -1,5 +1,5 @@
 /**
- * Every deadline of ORBIT in one list, computed from the live world: the due
+ * Every deadline of VERDEA in one list, computed from the live world: the due
  * day of every card of the kanban, and for every contract its end, the last
  * day to give notice and the next day of each obligation, read the way
  * «Contratti» reads them (a notice whose day has passed drops out, an (allow-italian: quotes the Italian interface)

@@ -14,6 +14,11 @@ pub(super) mod delivery;
 pub(super) mod failure;
 mod launch;
 pub(super) mod machines;
+
+/// The checkout of a board's project on this machine.
+pub(super) fn project_path(app: &crate::App, project_id: &str) -> Option<String> {
+    machines::project_path(app, project_id)
+}
 mod report;
 #[cfg(test)]
 mod e2e_tests;

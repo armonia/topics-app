@@ -486,15 +486,15 @@ function projectRows(budgets: Record<string, number | null>, rows: ProjectRows, 
 /**
  * The Claude proxy's raw rows of the week, in its shape: per day two Opus 5.5
  * rows, one Sonnet 5.5 and one Haiku 5.5, on two accounts. Each row is a minute
- * before `now` minus whole days, so it is always inside the window.
+ * before `now` minus whole days, less just after midnight so «today» is not zero.
  */
 function proxyRows(now: number): unknown[] {
   const rows: unknown[] = [];
   const r = (ts: number, model: string, account: string, inputTokens: number, outputTokens: number, cacheReadTokens: number, cacheCreationTokens: number) =>
     ({ ts, repo: "/w/acme-web", branch: "main", model, account, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, cwd: "/w/acme-web" });
+  const back = Math.min(60_000, (now - new Date(now).setHours(0, 0, 0, 0)) / 2);
   for (let d = 0; d < 7; d++) {
-    const ts = now - d * 24 * HOUR - 60_000;
-    const swing = 1 + (d % 3) * 0.25;
+    const ts = now - d * 24 * HOUR - back, swing = 1 + (d % 3) * 0.25;
     rows.push(r(ts, "claude-opus-5-5", "lavoro@example.com", 4_000, Math.round(900_000 * swing), 60_000_000, 1_200_000));
     rows.push(r(ts - 1000, "claude-opus-5-5", "riserva@example.com", 2_000, 400_000, 30_000_000, 500_000));
     rows.push(r(ts - 2000, "claude-sonnet-5-5", "lavoro@example.com", 3_000, Math.round(600_000 * swing), 40_000_000, 800_000));

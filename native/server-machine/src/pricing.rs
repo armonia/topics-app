@@ -1,4 +1,4 @@
-//! `shared/model-pricing.ts` and `calculateCostWithCache` of `server/usage/pricing.ts`.
+//! `shared/model-pricing.ts` and `calculateCostWithCache` of `scripts/lib/usage/pricing.ts`.
 
 use std::sync::OnceLock;
 

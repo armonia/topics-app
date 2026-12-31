@@ -1,7 +1,7 @@
 /**
- * ORBIT edition: «Dati» (tables, rows, deadlines) and «Conoscenza» (documents, procedures, laws). (allow-italian: quotes the Italian interface)
+ * VERDEA edition: «Dati» (tables, rows, deadlines) and «Conoscenza» (documents, procedures, laws). (allow-italian: quotes the Italian interface)
  * Values in `i18n-ui-orbit-data-it.ts` and `i18n-ui-orbit-data-en.ts`; only product words,
- * the words of ORBIT's work arrive with the data.
+ * the words of VERDEA's work arrive with the data.
  */
 
 /** A table of «Dati», by address segment: the ones the world lists, then `contratti` and `comuni`. (allow-italian: quotes the Italian interface) */

@@ -1,4 +1,4 @@
-//! The detached daemon (`server/ai-bridge.mjs`): it owns the CLI children so a
+//! The detached daemon (`runtime/bridges/ai-bridge.mjs`): it owns the CLI children so a
 //! turn outlives the server, and keeps each child's stdout in an append-only,
 //! offset-addressed store a client replays from.
 //!

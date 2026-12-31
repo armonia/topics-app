@@ -45,7 +45,7 @@ describe('the sentence cut both sides share', () => {
   });
 
   test('a lone path, a number or a very short word is not worth translating', () => {
-    for (const s of ['src/server/db.ts', '42', 'ok.', 'Dr.']) expect(isTranslatableSentence(s)).toBe(false);
+    for (const s of ['src/scripts/lib/db/db.ts', '42', 'ok.', 'Dr.']) expect(isTranslatableSentence(s)).toBe(false);
     expect(isTranslatableSentence(ONE)).toBe(true);
   });
 });

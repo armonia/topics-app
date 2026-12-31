@@ -17,6 +17,26 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# The server program: the one the caller names (CI downloads or builds it once, a
+# release has its own), else built here. Before HOME moves below, or cargo loses
+# its toolchain.
+SERVER_BIN="${TOPICS_TEST_SERVER_BIN:-}"
+if [ -z "$SERVER_BIN" ]; then
+  # The program already downloaded for these very sources (server-program.ts). A release.sh of
+  # before this one runs the smoke of a new release without naming it, and the hourly release
+  # has no cargo in its PATH.
+  KEY="$(bash "$REPO_ROOT/scripts/server-program-key.sh" "$REPO_ROOT" 2>/dev/null || true)"
+  KEPT="${TOPICS_HOME:-$HOME/.topics}/server-rs/$KEY/topics-server-rs"
+  if [ -n "$KEY" ] && [ -x "$KEPT" ] \
+    && [ -z "$(git -C "$REPO_ROOT" status --porcelain -- native server-rs runtime/db/migrations 2>/dev/null)" ]; then
+    SERVER_BIN="$KEPT"
+  fi
+fi
+if [ -z "$SERVER_BIN" ]; then
+  cargo build --release --manifest-path "$REPO_ROOT/server-rs/Cargo.toml" --bin topics-server-rs
+  SERVER_BIN="${CARGO_TARGET_DIR:-$REPO_ROOT/server-rs/target}/release/topics-server-rs"
+fi
+
 export BUN_PORT="${BUN_PORT:-13334}"
 # The scratch root, CANONICAL — `/private/tmp` on macOS, `/tmp` on Linux. Same
 # rule as `dataDirForPort` in tests/e2e/helpers/test-server.ts, and it has to
@@ -39,7 +59,7 @@ export TOPICS_TOOLING_DIR="${TOPICS_TOOLING_DIR:-$DATA_DIR/tooling}"
 #
 # Qui c'era `export TOPICS_DATA_DIR="${TOPICS_DATA_DIR:-$DATA_DIR}"`: una
 # riga-ponte che copiava un nome nell'altro perche' `DATA_DIR` la leggeva solo
-# `server/db.ts` e tutto il resto dello stato passava da `resolveStateDir`, che
+# `scripts/lib/db/db.ts` e tutto il resto dello stato passava da `resolveStateDir`, che
 # guardava solo `TOPICS_DATA_DIR`. Senza il ponte, i server di test scrivevano
 # `topics.json`, `unread.json`, `uploads/`, `context-files/`, `messages/` e
 # `data/usage/` DENTRO LA CARTELLA VIVA (misurato il 25/08: quattro shard sulla
@@ -47,7 +67,7 @@ export TOPICS_TOOLING_DIR="${TOPICS_TOOLING_DIR:-$DATA_DIR/tooling}"
 # boot, 253 test non eseguiti).
 #
 # Adesso `resolveStateDir` legge ENTRAMBE le variabili con una precedenza
-# dichiarata (`server/lib/data-dir.ts`), ed e' l'unico posto del server che le
+# dichiarata (`scripts/lib/state/data-dir.ts`), ed e' l'unico posto del server che le
 # legge: `DATA_DIR` qui sopra isola TUTTO lo stato da sola. Il ponte non serve
 # piu' e il cancello che tiene in piedi l'unione e'
 # `tests/unit/state-dir-single-door.test.ts`.
@@ -55,13 +75,13 @@ export TOPICS_TOOLING_DIR="${TOPICS_TOOLING_DIR:-$DATA_DIR/tooling}"
 # compete with the dev server (which holds ~/.topics/daemon-process.lock).
 export TOPICS_HOME="${TOPICS_HOME:-$DATA_DIR/.topics-home}"
 # Isolate the app data root (workspace, media, sessions) from the real user:
-# server/lib/data-dir.ts falls back to a folder in the real home when
+# scripts/lib/state/data-dir.ts falls back to a folder in the real home when
 # APP_DATA_DIR is unset. HOME itself is also overridden below for any other `~`-relative
 # reads (e.g. utils.ts's ALLOWED_FILE_BASES, media dirs) — this is safe for
 # PTY-spawned `claude`/`codex` terminal sessions specifically, since
 # server/routes/terminal.ts pins THEIR env to `realHome()` (the real OS
 # account home via getpwuid), not `process.env.HOME`, precisely so a sandboxed
-# HOME here never leaks into those spawns (see server/utils/path-env.ts).
+# HOME here never leaks into those spawns (see scripts/lib/path-env.ts).
 export APP_DATA_DIR="${APP_DATA_DIR:-$DATA_DIR/.app-data}"
 export HOME="$DATA_DIR/.home"
 # XDG INSIDE THE ISOLATED HOME (same values testServerEnv() sets, for whoever
@@ -275,7 +295,7 @@ if [ "$MAX_AGE_SEC" -gt 0 ] 2>/dev/null; then
       kill -TERM "$SERVER_PID" 2>/dev/null
     fi ) </dev/null >/dev/null 2>&1 &
 fi
-# The argument is a name tag, and server.ts ignores it: after `exec` this
+# The argument is a name tag, and the server ignores it: after `exec` this
 # script's name is gone from the process, and the tests' port guard
 # (tests/e2e/helpers/port-guard.ts) kills a listener only if it is a test server.
-exec bun run --preload ./tests/setup/file-person-key.ts server.ts --started-by=start-test-server
+exec env TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$REPO_ROOT" "$SERVER_BIN" --started-by=start-test-server

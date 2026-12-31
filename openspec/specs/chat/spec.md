@@ -5247,7 +5247,7 @@ madre), scelta 4 (il 409 `turn_in_progress`).
 Per un ramo con runtime `claude-cli`, alla creazione la rotta SHALL leggere
 l'id di sessione della madre (`claude_code_sessions`) e il suo transcript,
 dovunque la CLI l'abbia archiviato (`findClaudeTranscript`,
-`server/lib/claude-transcript-path.ts`: prima sotto la cwd attuale della
+`scripts/lib/usage/claude-transcript-path.ts`: prima sotto la cwd attuale della
 madre, poi in ogni cartella di `~/.claude/projects`; una madre spostata di
 progetto dopo i suoi turni ha il transcript sotto la cwd di prima, e la CLI la
 riprende lo stesso), prendere

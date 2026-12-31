@@ -9,7 +9,6 @@ import { describe, expect, test } from 'bun:test';
 import { NO_HUB, bellLayout, bellSum, cardAsk, type BellCard, type BellEntry, type BellOpenQuestion } from './bellGroups';
 import { bellAutomations } from './bellAutomations';
 import { boardWorkCounts } from './boardTabCounts';
-import { countsOnBell } from '../../../shared/needs-you';
 import { isSameThing, saidThing } from './bellSameThing';
 import { bellText, repeatedFailure, serverNotice } from './bellText';
 import { inboxModel } from './inboxModel';
@@ -144,14 +143,6 @@ describe('HUBBR-06: the bell says things, not places on a disk', () => {
     expect(same('Merge request 437 of the studio', 'Merge request 423 of the studio')).toBe(false);
     expect(same('Add Refine to the studio?', 'Add Observer to the studio?')).toBe(false);
     expect(same('Merge it?', 'Merge it?')).toBe(false);
-  });
-});
-
-describe('HOLD-31: the badge of the phone counts what the bell counts', () => {
-  test('the same cards, by the same rule', () => {
-    const waiting = CARDS.filter((c) => c.status !== 'done' && !c.archived && !['checks', 'working'].includes(c.id));
-    const rows = waiting.map((c) => ({ source: 'card' as const, reason: 'human_ask' as const, class: c.humanAskClass ?? null, since: c.reviewAt ? Date.parse(c.reviewAt) : null, due: null }));
-    expect(rows.filter((r) => countsOnBell(r, NOW)).length).toBe(8);
   });
 });
 

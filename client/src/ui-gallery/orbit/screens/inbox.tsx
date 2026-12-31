@@ -1,5 +1,5 @@
 /**
- * ORBIT edition, area `inbox`: «Da fare» (allow-italian: quotes the Italian interface), the landing page of
+ * VERDEA edition, area `inbox`: «Da fare» (allow-italian: quotes the Italian interface), the landing page of
  * the app, as one list of cards grouped by flow (first), the same cards on a
  * kanban and per stage, a card, and one of its originals large (addresses in
  * `../paths.ts`). Which flow or stage is on show is a filter, not an address.

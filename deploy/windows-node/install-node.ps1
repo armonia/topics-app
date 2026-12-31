@@ -32,10 +32,10 @@ Say "installer: $((Get-Item $file).Length) bytes"
 # Note: the processes of the S4U session (node server, MCP bridges) cannot be closed
 # from here: whoever launches this task over ssh stops them (node-prep, ensure_version).
 # The shell relaunches itself after an update and the watchdog (scheduled task)
-# relaunches the server: without stopping them first, topics-server.exe reopens
+# relaunches the server: without stopping them first, the server reopens
 # between the stop and the NSIS write and the installer exits 5 (access denied).
 # Bundle sidecars (externalBin in tauri.conf.json): all must be closed and all replaced.
-$sidecars = @("topics-server", "pty-bridge", "webrtc-bridge")
+$sidecars = @("topics-server-rust", "topics-ai-bridge", "pty-bridge", "webrtc-bridge")
 function Get-Hashes {
   $h = @{}
   foreach ($s in $sidecars) {
@@ -48,15 +48,16 @@ $hashBefore = Get-Hashes
 $tasks = @("topics-watchdog", "topics-node")
 foreach ($t in $tasks) { Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue }
 function Stop-Topics {
-  # Also the `topics-server.exe --topics-mcp-bridge` bridges: they keep the file open.
+  # Also the `--topics-mcp-bridge` bridges: they keep the file open. `topics-server`
+  # is the server of earlier releases, still running on a node not yet updated.
   $end = (Get-Date).AddSeconds(60)
   do {
-    $procs = @(Get-Process app, topics-server, pty-bridge, webrtc-bridge -ErrorAction SilentlyContinue)
+    $procs = @(Get-Process app, topics-server, topics-server-rust, topics-ai-bridge, pty-bridge, webrtc-bridge -ErrorAction SilentlyContinue)
     if ($procs.Count -eq 0) { return $true }
     $procs | Stop-Process -Force -ErrorAction SilentlyContinue
     $procs | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
   } while ((Get-Date) -lt $end)
-  return (@(Get-Process app, topics-server, pty-bridge, webrtc-bridge -ErrorAction SilentlyContinue).Count -eq 0)
+  return (@(Get-Process app, topics-server, topics-server-rust, topics-ai-bridge, pty-bridge, webrtc-bridge -ErrorAction SilentlyContinue).Count -eq 0)
 }
 if (-not (Stop-Topics)) { Say "KO processes still alive after 60 s" }
 $p = Start-Process -FilePath $file -ArgumentList "/S" -PassThru -Wait

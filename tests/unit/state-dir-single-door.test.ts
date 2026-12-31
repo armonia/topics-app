@@ -21,7 +21,7 @@
  * gate would notice until a suite died. THIS is the gate that notices — and it
  * is why the bridge line could be removed.
  *
- * Scope: the server runtime (`server/`, `shared/`), tests excluded. Command
+ * Scope: `shared/`, tests excluded. Command
  * line tools under `scripts/` are OUTSIDE consumers — they locate somebody
  * else's database from the shell — so they read the variable on purpose.
  */
@@ -29,10 +29,10 @@ import { describe, test, expect } from "bun:test";
 import { readFileSync, readdirSync, rmSync, statSync } from "fs";
 import { tmpdir } from "os";
 import { join, relative } from "path";
-import { envDataDir, resolveDataDir, resolveSecretsDir, resolveStateDir } from "../../server/lib/data-dir";
+import { envDataDir, resolveDataDir, resolveSecretsDir, resolveStateDir } from "../../scripts/lib/state/data-dir";
 
 const ROOT = join(import.meta.dir, "..", "..");
-const THE_DOOR = "server/lib/data-dir.ts";
+const THE_DOOR = "scripts/lib/state/data-dir.ts";
 
 /**
  * Any read of the two variables off any env object, comments included: plain
@@ -61,9 +61,9 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 }
 
 describe("STATE-DIR-DOOR-01 · una sola porta per la cartella di stateDir", () => {
-  test("nessun file del server legge DATA_DIR o TOPICS_DATA_DIR da solo", () => {
+  test("nessun modulo condiviso legge DATA_DIR o TOPICS_DATA_DIR da solo", () => {
     const offenders: string[] = [];
-    for (const file of [...sourceFiles(join(ROOT, "server")), ...sourceFiles(join(ROOT, "shared"))]) {
+    for (const file of sourceFiles(join(ROOT, "shared"))) {
       const rel = relative(ROOT, file);
       if (rel === THE_DOOR) continue;
       const lines = readFileSync(file, "utf8").split("\n");
