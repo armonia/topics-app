@@ -9,9 +9,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runMigrations } from "../db";
-import { MIGRATION_STEPS } from "./migration-steps";
-import { splitSql } from "./split-sql";
+import { runMigrations } from "../../scripts/lib/db/db";
+import { MIGRATION_STEPS } from "../../scripts/lib/db/migration-steps";
+import { splitSql } from "../../scripts/lib/db/split-sql";
 
 const BASE = join(import.meta.dir, "..", "..");
 const MIGRATIONS = join(import.meta.dir, "migrations");

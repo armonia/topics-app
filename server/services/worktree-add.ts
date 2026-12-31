@@ -10,7 +10,7 @@
 import { cpSync, existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { turnHostBinary } from "../providers/native/turn-host-binary";
-import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 import { worktreeGitArgs } from "./worktree-platform";
 import { WorktreeOperationError } from "./worktree-folder-removal";
 

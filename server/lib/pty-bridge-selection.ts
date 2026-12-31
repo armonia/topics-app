@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { join, resolve } from "node:path";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import type { PtyBridgeReason } from "../../shared/pty-bridge";
 
 export type PtyBridgeSelection = { cmd: string; args: string[]; implementation: "rust" | "node"; reason: PtyBridgeReason; path: string | null };

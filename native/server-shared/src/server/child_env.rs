@@ -1,4 +1,4 @@
-//! `server/lib/child-env.ts`: what a long-lived child process inherits.
+//! `scripts/lib/bridge/child-env.ts`: what a long-lived child process inherits.
 
 use crate::api::Env;
 

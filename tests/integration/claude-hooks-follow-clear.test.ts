@@ -13,7 +13,7 @@ import { _setClaudeSessionsDirForTests } from "../../server/lib/claude-live-sess
 import { parkIdleClaudeSessions } from "../../server/routes/terminal";
 import { _terminalSessionsForTests } from "../../server/routes/terminal-shared";
 import { type TerminalSession } from "../../server/routes/terminal-state";
-import { getDatabase } from "../../server/db";
+import { getDatabase } from "../../scripts/lib/db/db";
 
 const ROOT = testTmpDir("claude-hooks-follow-clear");
 const CLI_SESSIONS = join(ROOT, "cli-sessions");

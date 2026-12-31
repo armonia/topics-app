@@ -1,6 +1,6 @@
 import type { AppContext, RouteHandler } from "../types";
-import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { augmentPath } from "../utils/path-env";
+import { runBounded, SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { augmentPath } from "../../scripts/lib/path-env";
 import { ownedByTopicsMessage, runningInTopics } from "../schedule/ownership";
 import { listCronRuns, syncCronRuns } from "../lib/cron-runs";
 

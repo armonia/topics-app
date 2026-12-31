@@ -141,7 +141,7 @@ pub trait EndpointValidation {
     fn validate(&self, input: &serde_json::Value) -> Option<serde_json::Value>;
 }
 
-/// `writeFileAtomic` of `server/lib/atomic-write.ts`.
+/// `writeFileAtomic` of `scripts/lib/state/atomic-write.ts`.
 pub trait AtomicWrite {
     fn write_file_atomic(&self, path: &std::path::Path, data: &[u8], mode: u32) -> std::io::Result<()>;
 }

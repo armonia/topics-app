@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "path";
 import { spawnedChildOf, toolAllowedByPolicy, isSpawnedChildSession } from "./subagent-tool-policy";
 import { insertSubagent } from "./subagent-store";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 
 describe("native sub-agent tool policy", () => {
   test("a child never sees ask_user_question, even when its profile grants it", () => {

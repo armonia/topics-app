@@ -4,13 +4,13 @@
  */
 import { handlePrimaryReclaim, handlePrimarySwitch } from "./primary-switch-trigger";
 import { handlePrimaryClaim, handlePrimaryRelease } from "./primary-claim-trigger";
-import { readState, uptimeMsSince } from "../services/daemon-state";
+import { readState, uptimeMsSince } from "../../scripts/lib/state/daemon-state";
 import { aiBridgeEnabled } from "../providers/claude-code";
 import { nativeDetachedEnabled } from "../providers/native/detached-turn";
 import { isAllowedHost, isLoopbackAddress, resolveAllowedOrigins } from "../lib/auth-gate";
 import { isLocalTransport } from "../lib/tunnel";
 import { peerAddress } from "../lib/front-channel";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import type { Server } from "bun";
 import type { WSData } from "../types";
 import type { AfterHttp } from "../boot/scope";

@@ -17,7 +17,7 @@
  * dispatcher and `check:bloat` counts its lines. Annotations are spelled out
  * for the same reason given there (importing them back would be a cycle).
  */
-import { HttpAnswerError, httpJson, type ParsedArgs } from "./topics-http";
+import { HttpAnswerError, httpJson, type ParsedArgs } from "../../scripts/lib/topics-http";
 import { COMPARE_MAX_OPTIONS, COMPARE_MIN_OPTIONS, VIEW_ID_RE, viewSummary, type ViewSpec } from "../../shared/views";
 import { TABLE_MAX_COLUMNS, TABLE_MAX_ROWS } from "../../shared/views-table";
 import { STEP_MODES, TIMELINE_MAX_ALTERNATIVES, TIMELINE_MAX_STEPS } from "../../shared/views-timeline";

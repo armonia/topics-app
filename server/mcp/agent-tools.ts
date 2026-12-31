@@ -1,8 +1,8 @@
 /** Sub-agent tools: spawn_agent, send_to_agent, read_agent, list_agents, stop_agent. */
-import { httpJson } from "./topics-http";
+import { httpJson } from "../../scripts/lib/topics-http";
 import { subagentWakeText } from "../lib/subagent-wake-text";
 import type { SubAgentResult } from "../lib/subagent-result";
-import type { ParsedArgs } from "./topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 
 /**
  * The one call that legitimately takes minutes: a spawn with `isolation:

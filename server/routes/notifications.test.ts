@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test"
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { configureNotificationRegistry, __resetNotificationRegistry } from "../notification-registry";
 import { configureAttentionStore, resetAttentionStore } from "../attention/store";
 import { createNotificationsRouter } from "./notifications";

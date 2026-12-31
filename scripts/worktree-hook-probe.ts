@@ -33,7 +33,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { topicsWorktreeHooksSettings } from "../server/lib/topics-hooks";
+import { topicsWorktreeHooksSettings } from "./lib/topics-hooks";
 
 const NAME = "probe-x";
 const keep = process.argv.includes("--keep");

@@ -8,7 +8,7 @@
  * Fail open: a fetch or a merge-tree that cannot answer (no tree line on stdout, an exit other than 1) lets the
  * delivery through; the land still refuses a branch that does not merge.
  */
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
 import type { Database } from "bun:sqlite";
 import { changedBy, defaultGit, probeMerge, type Git } from "./conflict-git";
 import { conflictInstructions, conflictRounds, MAX_CONFLICT_ROUNDS, recordConflictRound } from "./conflict-step";

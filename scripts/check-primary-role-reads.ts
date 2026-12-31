@@ -2,7 +2,7 @@
 /**
  * "AM I THE PRIMARY?" IS ANSWERED IN ONE PLACE: `getPrimaryRole()`.
  *
- * The role lives in `server/lib/primary-role.ts`. A second reader of the same
+ * The role lives in `scripts/lib/db/primary-role.ts`. A second reader of the same
  * facts (the role table, `primaryMachineId`, the lease, the state file) can
  * disagree with it, and that is how two machines end up both believing they
  * run the channels.
@@ -55,14 +55,13 @@ import { Glob } from "bun";
 import ts from "typescript";
 
 const ROOT = join(import.meta.dir, "..");
-const ROLE = "server/lib/primary-role.ts";
+const ROLE = "scripts/lib/db/primary-role.ts";
 const BOOT = "server/boot/core.ts";
-const PROBES = ["scripts/primary-switch-probe.ts", "scripts/probe-claim-loss.ts"];
 /** This gate names what it looks for. */
 const GATE = "scripts/check-primary-role-reads.ts";
 
-const D_ALLOWED = new Set([ROLE, BOOT, "server/lib/primary-switch.ts", "server/lib/primary-switch-markers.ts", ...PROBES]);
-const E_ALLOWED = new Set([ROLE, BOOT, ...PROBES]);
+const D_ALLOWED = new Set([ROLE, BOOT, "server/lib/primary-switch.ts", "server/lib/primary-switch-markers.ts"]);
+const E_ALLOWED = new Set([ROLE, BOOT]);
 /** Files that read the chosen machine as data (headers, a manifest field), never to decide. */
 const DATA_READERS = new Set(["server/lib/primary-boot-hold.ts", "server/lib/primary-claim.ts"]);
 /** The lease is built by its module, wired at boot, and handed over by a claim. */
@@ -100,7 +99,7 @@ export interface Hit {
 
 function isOutOfScope(rel: string): boolean {
   // `migrations-embedded.ts` is generated from the `.sql` files, which are out of scope too.
-  return /\.test\.ts$|-test-support\.ts$|\.fixture\.ts$/.test(rel) || rel.startsWith("runtime/db/migrations/") || rel === "server/db/migrations-embedded.ts";
+  return /\.test\.ts$|-test-support\.ts$|\.fixture\.ts$/.test(rel) || rel.startsWith("runtime/db/migrations/") || rel === "scripts/lib/db/migrations-embedded.ts";
 }
 
 const COMPARISONS = new Set([

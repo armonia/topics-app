@@ -1,9 +1,9 @@
 import type { TerminalSessionType } from "../../shared/terminal-session-types";
 import { basename } from "path";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { homedir } from "os";
 import { isAgentWorkspace, lowerPriority } from "../lib/low-priority";
-import { augmentPath, realHome } from "../utils/path-env";
+import { augmentPath, realHome } from "../../scripts/lib/path-env";
 import { resolveCodexBin } from "../lib/codex-bin";
 import { resolveClaudeBin } from "../lib/claude-bin";
 import { claudePaneArgs } from "./claude-pane-args";
@@ -13,7 +13,7 @@ import { discoverCodexSessionId, codexRolloutExists, codexRolloutPath } from "..
 import { deriveCodexSessionTitle } from "../lib/codex-transcript-title";
 import { discoverOpencodeSessionId, deriveOpencodeSessionTitle } from "../lib/opencode-session";
 import { writeMcpConfigForSession } from "../providers/claude-code";
-import { claudeTranscriptPath } from "../lib/claude-transcript-path";
+import { claudeTranscriptPath } from "../../scripts/lib/usage/claude-transcript-path";
 import { restoreSweptTranscript } from "../lib/transcript-keeper";
 import { getSubagent, setSubagentState } from "../lib/subagent-store";
 import { deriveClaudeSessionTitle } from "../lib/claude-transcript-title";

@@ -9,7 +9,7 @@ import { Database } from "bun:sqlite";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPrimaryRole } from "./primary-role";
+import { createPrimaryRole } from "../../scripts/lib/db/primary-role";
 import { localReceiver } from "./primary-switch-test-support";
 import { DB_NAME, writeIncomingChunk } from "./primary-switch";
 

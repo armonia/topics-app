@@ -7,8 +7,8 @@
  * and both hand the text back inside a frame the text cannot close.
  */
 import type { Database } from "bun:sqlite";
-import type { ReadAdapter } from "../inbox/contract";
-import type { Mailbox } from "../inbox/mailboxes";
+import type { ReadAdapter } from "../../../scripts/mail-adapters/lib/contract";
+import type { Mailbox } from "../../../scripts/mail-adapters/lib/mailboxes";
 import { frameMailText } from "./frame";
 
 export class MailReadRefused extends Error {}

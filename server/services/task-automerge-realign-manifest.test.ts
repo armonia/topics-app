@@ -15,7 +15,7 @@ import { slackMs } from "../../tests/helpers/time-slack";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const BRANCH = "topics/ramo-vecchio";
-const MANIFEST = "server/db/migrations-embedded.ts";
+const MANIFEST = "scripts/lib/db/migrations-embedded.ts";
 const WITH_REAL_GIT = slackMs(30_000);
 const REORDER_SUBJECT = "Reorder the migrations manifest after the merge";
 const sorted = "import a from './migrations/001-a.sql';\nimport b from './migrations/002-b.sql';\nimport c from './migrations/003-c.sql';\n";

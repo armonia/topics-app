@@ -1,7 +1,7 @@
 /**
  * I POSTI, nel punto in cui il gesto avviene davvero.
  *
- * `server/lib/licenza.ts` sa rispondere «c'è posto?», e lo sapeva già: la
+ * `scripts/lib/licenza.ts` sa rispondere «c'è posto?», e lo sapeva già: la
  * domanda però non gliela faceva nessuno, mentre `POST
  * /api/auth/orgs/:id/members` aggiungeva membri senza chiedere niente. Due
  * risposte alla stessa domanda, e quella che contava era l'altra — la porta
@@ -32,7 +32,7 @@ import { join } from "node:path";
 import { readFileSync } from "node:fs";
 
 import { createAuthRouter } from "../../server/routes/auth";
-import { creaServizioLicenza, type CaricoGettone } from "../../server/lib/licenza";
+import { creaServizioLicenza, type CaricoGettone } from "../../scripts/lib/licenza";
 import { TASKS_DDL } from "../../server/db/test-schema";
 
 const RADICE = join(import.meta.dir, "..", "..");

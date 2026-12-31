@@ -24,7 +24,6 @@ bun run bench                       # collect, print the table, write bench/resu
 bun run bench --markdown            # the same rows as the table below
 bun run bench --update-readme       # refresh the generated block in this file
 bun run bench --max-age-days 30     # exit 1 if any published number is older than that
-bun run scripts/bench/first-request.ts   # tokens of a new chat's first native request, in process, no server
 bun run bench --require-all         # exit 1 if a declared harness never ran on this machine
 ```
 
@@ -38,11 +37,8 @@ Three exits: `0` report produced, `1` the report cannot be trusted (an artefact
 is unreadable, a number lost its machine or its day, a row is staler than asked
 for), `2` nothing measurable at all.
 
-`first-request.ts` builds the body with the native provider's own functions on
-a new chat of this repo (`--project DIR` for another folder) and writes
-`bench/results/first-request.json`. With `ANTHROPIC_API_KEY` set the totals are
-counted by the API (`count_tokens`); without it they are characters / 3.5 and
-the row says `est`.
+The `first-request` rows are the last record of what the old server sent: its
+script measured that server's own request and went with it.
 
 ## The numbers
 

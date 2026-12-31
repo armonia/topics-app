@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeDatabase } from "./db";
+import { closeDatabase } from "../scripts/lib/db/db";
 import type { AppContext, Topic } from "./types";
 import { createAppContext } from "./utils";
 

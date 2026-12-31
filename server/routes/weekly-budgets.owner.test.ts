@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL } from "../db/test-schema";
 import { setRootAnchorForTests } from "../lib/person-key-store";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import type { AppContext } from "../types";
 import { parseHubBudgets, setHubBudgetSnapshotForTests } from "../usage/hub-project-budget";
 import { createUsageRouter } from "./usage";

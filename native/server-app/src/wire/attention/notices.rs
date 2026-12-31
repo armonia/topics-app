@@ -86,7 +86,7 @@ pub(super) fn open_connection(app: &App) -> Option<Connection> {
     opened.map_err(|error| eprintln!("[attention] no database: {error}")).ok()
 }
 
-/// `server/lib/quiet-mode.ts`.
+/// `scripts/lib/db/quiet-mode.ts`.
 pub(super) fn quiet_skip(what: &str) -> bool {
     let quiet = std::env::var("TOPICS_QUIET").is_ok_and(|v| ["1", "true", "yes"].contains(&v.trim().to_ascii_lowercase().as_str()));
     if !quiet {

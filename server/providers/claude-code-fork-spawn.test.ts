@@ -20,12 +20,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join } from "path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { ClaudeCodeProvider } from "./claude-code";
 import { planClaudeSessionStart } from "./claude-code-session";
 import { buildClaudeArgs } from "./claude/args";
 import { insertChatFork } from "../lib/chat-fork-store";
-import { claudeTranscriptCandidates } from "../lib/claude-transcript-path";
+import { claudeTranscriptCandidates } from "../../scripts/lib/usage/claude-transcript-path";
 import { createWorktreeStore } from "../services/worktree-store";
 import { SidechainTracker } from "./claude/sidechain-tracker";
 

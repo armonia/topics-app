@@ -155,7 +155,7 @@ async fn a_conflict_on_the_migrations_list_alone_is_cured_with_no_agent() {
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["config", "user.name", "t"]);
     git(&repo, &["config", "user.email", "t@example.invalid"]);
-    let list = "server/db/migrations-embedded.ts";
+    let list = "scripts/lib/db/migrations-embedded.ts";
     for (file, text) in [("bun.lock", ""), ("scripts/gen-migrations-manifest.ts", "// generator\n"), ("runtime/db/migrations/1-base.sql", "a"), (list, "1-base.sql\n")] {
         commit(&repo, file, text);
     }
@@ -170,7 +170,7 @@ async fn a_conflict_on_the_migrations_list_alone_is_cured_with_no_agent() {
     green_card(&app, &repo);
     dispatcher(&app);
     let bin = folder.0.join("bin");
-    program(&bin, "bun", "ls runtime/db/migrations > server/db/migrations-embedded.ts");
+    program(&bin, "bun", "ls runtime/db/migrations > scripts/lib/db/migrations-embedded.ts");
     fake_path(&desk(&app), &bin);
     let project = value(&app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
     let before = git(&repo, &["rev-parse", "topics/card"]);

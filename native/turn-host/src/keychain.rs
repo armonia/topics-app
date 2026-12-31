@@ -175,7 +175,7 @@ fn stamp_of(path: &Path) -> Option<(SystemTime, u64)> {
     settled.then_some((modified, meta.len()))
 }
 
-/// The documents read at one stamp of the database (`server/lib/secret-cache.ts`).
+/// The documents read at one stamp of the database (`scripts/lib/auth/secret-cache.ts`).
 struct Kept {
     stamp: (SystemTime, u64),
     at: Instant,

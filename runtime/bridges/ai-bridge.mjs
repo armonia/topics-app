@@ -42,7 +42,7 @@ function realHome() {
 //    (server/providers/claude/row-turn.ts). An older daemon ignores the field.
 // 4: every reply to a request echoes the request's `rid`, so the client pairs an
 //    ack with the request it answers instead of with the oldest one of its shape
-//    (server/lib/ai-bridge-client.ts, handleFrame). Broadcasts carry none.
+//    (scripts/lib/bridge/ai-bridge-client.ts, handleFrame). Broadcasts carry none.
 // 5: `spawn` takes `pool: { key, max, lifetime }`: the session is one of several
 //    sharing a host process, the daemon multiplexing that process's pipes (see
 //    "Pooled hosts" below). Everything else about it (store, attach, replay,

@@ -2,8 +2,8 @@ import { spawn } from "node:child_process";
 import { readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { SPAWN_TIMEOUT } from "./bounded-spawn";
-import { runGit } from "./run-git";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
 
 /**
  * Release mode: the server runs from an immutable release folder

@@ -11,8 +11,8 @@ import { permissionModeForAutonomy, PERMISSION_PROMPT_TOOL } from "../lib/autono
 import { spawn } from "child_process";
 import { hasClaudeSessionSignal } from "./claude-session-signal";
 import { createInterface } from "readline";
-import { getAiBridgeClient, type AiBridgeClient, type SessionInfo } from "../lib/ai-bridge-client";
-import { createLineFolder } from "../lib/ndjson-lines";
+import { getAiBridgeClient, type AiBridgeClient, type SessionInfo } from "../../scripts/lib/bridge/ai-bridge-client";
+import { createLineFolder } from "../../scripts/lib/bridge/ndjson-lines";
 import { unlinkSync, readFileSync } from "fs";
 import type {
   AIProvider,
@@ -26,7 +26,7 @@ import type {
   AbortReason,
 } from "./types";
 import { probeBinaryPath } from "../utils/executable";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { agentWorkspaceForSession } from "../lib/agent-workspace";
 import { demoteAgentCli } from "./agent-cli-priority";
 import { SidechainTracker, isSubAgentToolName } from "./claude/sidechain-tracker";
@@ -64,7 +64,7 @@ import { resolveWakeSource } from "./claude/wake-source";
 import { attentionBackgroundOf, type AttentionBackground, backgroundWorkKey, closedWork, type ClosedWork, describeBackgroundWork, hasArmedCron, hasLiveTasks, hasTaskWork, isWakeQueued, newBackgroundWork, noteBackgroundLine, wakeQueuedUntil, type BackgroundWorkDetail } from "./claude/background-work";
 import { observePlanUsage } from "./native/usage-window";
 import { cachedLiveModels, declaredWindows, liveModelIds } from "./native/model-catalog";
-import { readClaudeSubscription, refreshClaudeSubscription, type ClaudeSubscription } from "./claude/subscription";
+import { readClaudeSubscription, refreshClaudeSubscription, type ClaudeSubscription } from "../../scripts/lib/auth/subscription";
 import { noteApiHealth, silentTurnEnd } from "./claude/api-outage";
 import { readFastMode, fastModeCommand, fastModeMultiplier, sameFastMode, type FastModeInfo, type FastModeStatus } from "./fast-mode";
 import { getSnapshotManager } from "./snapshot-manager";
@@ -83,11 +83,11 @@ import { armTurnDeadline, type TurnDeadline } from "../lib/turn-deadline";
 import { cancelled, classifyResultEvent, type StopCause, type TurnEndInfo } from "./stop-reason";
 import { warnThrottled } from "../lib/warn-throttled";
 import { clearSessionCliPid, setSessionCliPid } from "./session-pids";
-import { cachedClaudeModels, claudeModelGenerations, defaultChatModel, discoverClaudeModels, newestOfFamily } from "./claude-models";
+import { cachedClaudeModels, claudeModelGenerations, defaultChatModel, discoverClaudeModels, newestOfFamily } from "../../scripts/lib/auth/claude-models";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { lastMainAssistant, mainAssistantForText } from "../lib/chat-fork";
 import { consumeFork } from "../lib/chat-fork-store";
-import { findClaudeTranscript } from "../lib/claude-transcript-path";
+import { findClaudeTranscript } from "../../scripts/lib/usage/claude-transcript-path";
 import { restoreSweptTranscript } from "../lib/transcript-keeper";
 import { handoffFromStore } from "./handoff";
 import { loadActiveBranchForReplay, renderRecapPrologue, renderReplayPrologue } from "./claude/history-replay";

@@ -14,7 +14,7 @@ import { statfsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildNodeVersionReport } from "./node-version-report";
-import { fullestWorktreeVolume, readVolume, type StatFs } from "./worktree-disk";
+import { fullestWorktreeVolume, readVolume, type StatFs } from "../../scripts/lib/git/worktree-disk";
 import { worktreeDiskPct } from "./machine-metrics";
 import { nodeWorktreeFreeGb, worktreeDiskRoots } from "../services/worktree-root";
 import { createDispatchResourceBlockFromInputs } from "../services/dispatch-memory-inputs";

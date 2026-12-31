@@ -20,7 +20,7 @@ import {
   REPO_READ_DIRS,
 } from "../services/mac-bridge";
 import { connectRelay, createRelayReader, relaySwitches } from "../services/mac-bridge-relay";
-import { quietSkip } from "../lib/quiet-mode";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 
 export interface MacBridgeWiring {
   cloud: CloudBridge;

@@ -15,7 +15,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import { PROJECT_ROOT } from "./helpers";
-import { initDatabase, closeDatabase } from "../../server/db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 
 const NAME = "20261001220421-command-runs.sql";
 const MIGRATION_SQL = readFileSync(join(PROJECT_ROOT, "runtime/db/migrations", NAME), "utf-8");

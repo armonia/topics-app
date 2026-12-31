@@ -9,7 +9,7 @@ import { EFFORT_TIERS } from '../../shared/effort';
 import { providerHoldKey } from '../../shared/provider-hold';
 import type { ProvidersSnapshot } from '../../shared/types';
 import { claudeEarlyStop, isProviderHeld } from '../lib/provider-hold';
-import { claudeModelGenerations, familyOf } from '../providers/claude-models';
+import { claudeModelGenerations, familyOf } from '../../scripts/lib/auth/claude-models';
 import type { AIProvider } from '../providers/types';
 import { readCodexModels } from '../providers/codex/models';
 import { pickCodingTaskPlan, prefer, supportedEfforts, type CodingModel } from './task-auto-plan';

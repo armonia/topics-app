@@ -34,7 +34,7 @@ test("the root lint gate runs the server target over server/, runtime/, shared/ 
   const scripts = JSON.parse(readFileSync(join(import.meta.dir, "../package.json"), "utf8")).scripts as Record<string, string>;
   expect(scripts.lint).toContain("bun run lint:server");
   expect(scripts["lint:server"]).toBe("bun run scripts/lint.ts server");
-  expect(LINT_TARGET_PATHS.server).toEqual(["server", "runtime", "shared", "server.ts"]);
+  expect(LINT_TARGET_PATHS.server).toEqual(["server", "runtime", "shared", "scripts/lib", "server.ts"]);
 });
 
 describe("touchedLintPlan: what a pull request lints", () => {

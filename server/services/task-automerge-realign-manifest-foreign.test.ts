@@ -22,7 +22,7 @@ import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const BRANCH = "topics/card";
 const ROUND = "topics/round-1";
-const MANIFEST = "server/db/migrations-embedded.ts";
+const MANIFEST = "scripts/lib/db/migrations-embedded.ts";
 const WITH_REAL_GIT = slackMs(30_000);
 const sorted = "import a from './migrations/001-a.sql';\nimport c from './migrations/002-c.sql';\nimport b from './migrations/003-b.sql';\n";
 

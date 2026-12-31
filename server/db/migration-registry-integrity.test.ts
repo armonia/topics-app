@@ -25,7 +25,7 @@ import { mkdtempSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { initDatabase, closeDatabase } from "../db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..");
 const dataRoot = mkdtempSync(join(tmpdir(), "registro-migrazioni-"));

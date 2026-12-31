@@ -1,7 +1,7 @@
 /** Browser pane tools: open, close, list and focus panes, Chrome import, and the generic browser_* bridge. */
 import { READ_ONLY_BROWSER_ENDPOINTS } from "../browser-tool-spec";
-import { bridgeAuthHeaders, httpJson, lostRequestError, loopbackInit, REQUEST_TIMEOUT_MS } from "./topics-http";
-import type { ParsedArgs } from "./topics-http";
+import { bridgeAuthHeaders, httpJson, lostRequestError, loopbackInit, REQUEST_TIMEOUT_MS } from "../../scripts/lib/topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 import { hasLeftLogin, waitForLoginExit } from "./login-wait";
 import { scanBrowsersForDomains, type BrowserCookieScan } from "../integrations/chrome-cookies";
 

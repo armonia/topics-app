@@ -13,10 +13,10 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeDatabase, initDatabase } from "../db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 import type { PrimaryHoldStatus } from "../../shared/primary-hold";
 import { bootHoldRefusal, gatedRefusal, setPrimaryFence } from "./primary-fence";
-import { createPrimaryRole, fenceInternalWrites, initPrimaryRole, isThisServerPrimary, onStaleAnswer, type PrimaryRole } from "./primary-role";
+import { createPrimaryRole, fenceInternalWrites, initPrimaryRole, isThisServerPrimary, onStaleAnswer, type PrimaryRole } from "../../scripts/lib/db/primary-role";
 import { readRetired } from "./primary-switch";
 import { nodeForUrl, wireReplacedPrimary } from "./primary-replaced";
 import {

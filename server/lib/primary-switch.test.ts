@@ -10,14 +10,14 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPrimaryRole, isThisServerPrimary } from "./primary-role";
+import { createPrimaryRole, isThisServerPrimary } from "../../scripts/lib/db/primary-role";
 import { localReceiver } from "./primary-switch-test-support";
 import { bootPrimaryChange, gatedRefusal, holdRetiredRole, reclaimPrimary, retiredRefusal, setPrimaryFence } from "./primary-fence";
 import {
   applyPendingPrimaryChange, commitIncoming, countRows, DB_NAME, INCOMING_DIR, isRefusedWhenRetired,
   isSafeBundleName, MOVED_CODE, OUTGOING_DIR, readRetired, RETIRED_FILE, type RetiredState, writeIncomingChunk,
 } from "./primary-switch";
-import { caricaChiavi, verificaGettone } from "./licenza";
+import { caricaChiavi, verificaGettone } from "../../scripts/lib/licenza";
 import { leggiInstallationId } from "../services/relay-config";
 import { encryptedChannelError } from "../routes/primary-switch-trigger";
 import { findCliTranscript } from "./subagent-migration";

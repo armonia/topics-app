@@ -1,6 +1,6 @@
 /**
  * `bun --preload` for a child process that must die between the temp write
- * and the rename of a tmp + rename write (`server/lib/atomic-write.ts`): the
+ * and the rename of a tmp + rename write (`scripts/lib/state/atomic-write.ts`): the
  * first `renameSync` whose destination ends with `$KILL_ON_RENAME_OF` SIGKILLs
  * the process, the way a kill -9 or a power cut would land in that window.
  * Every other rename goes through untouched.

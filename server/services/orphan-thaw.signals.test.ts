@@ -10,7 +10,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createThawGuard } from "../../runtime/lib/thaw-guard";
-import { readEnvOrigin } from "../lib/detached-lineage";
+import { readEnvOrigin } from "../../scripts/lib/bridge/detached-lineage";
 import { readProcessStates, readStartTimes } from "../lib/process-snapshot";
 import { ofPersonalShell, parseProcRows, readOrphanTable, sweepOrphans } from "./orphan-thaw";
 

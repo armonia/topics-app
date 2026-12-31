@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, unlinkSync } from "fs";
 import { isAbsolute, relative, resolve, sep } from "path";
-import { instanceEntryPath, TOPIC_MEMORY } from "../lib/instance-files";
+import { instanceEntryPath, TOPIC_MEMORY } from "../../scripts/lib/instance-files";
 import type { AppContext, RouteHandler } from "../types";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 

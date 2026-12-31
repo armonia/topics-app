@@ -10,7 +10,7 @@ import { mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { PROJECT_ROOT } from "./helpers";
-import { closeDatabase, initDatabase } from "../../server/db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 
 let root: string | null = null;
 const savedDataDir = process.env.DATA_DIR;

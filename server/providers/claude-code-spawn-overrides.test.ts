@@ -14,7 +14,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { getTopicSpawnOverridesForSession } from "./claude-code-session";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..");

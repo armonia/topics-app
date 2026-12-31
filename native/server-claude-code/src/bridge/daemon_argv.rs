@@ -1,4 +1,4 @@
-//! How the detached daemon is launched (`server/lib/ai-bridge-daemon-argv.ts`):
+//! How the detached daemon is launched (`scripts/lib/bridge/ai-bridge-daemon-argv.ts`):
 //! always our own executable, never a runtime looked up on PATH.
 
 use std::path::{Component, Path, PathBuf};

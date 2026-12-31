@@ -76,12 +76,12 @@
  * for that lesson on 2026-09-02 (two turns stuck for hours on a promise that
  * waited for a death that never came), and this runner is modelled on it.
  */
-import { trackServerJob } from "../lib/server-jobs";
+import { trackServerJob } from "../../scripts/lib/bridge/server-jobs";
 import { readFileSync } from "node:fs";
 import { spawn as nodeSpawn } from "node:child_process";
 import { join } from "node:path";
 import { killProcessTree } from "../lib/process-tree";
-import { topicsHome } from "./daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 
 export const HOOK_EVENTS = ["pre-tool", "post-tool", "session-start", "turn-end", "task-deliver", "worktree-create", "node-run"] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];

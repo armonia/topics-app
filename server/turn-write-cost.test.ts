@@ -34,7 +34,7 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase } from "./db";
+import { closeDatabase } from "../scripts/lib/db/db";
 import { createAppContext } from "./utils";
 import { createBlockPersistThrottle } from "./lib/block-persist-throttle";
 import type { AppContext, ContentBlock, Topic, ToolCall } from "./types";

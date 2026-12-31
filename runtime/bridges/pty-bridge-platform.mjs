@@ -6,7 +6,7 @@
 //
 // Every branch here already exists in the twin bridge in Rust
 // (desktop-tauri/pty-bridge: TRUE_PROG/TRUE_ARGS, transport::pid_path_for,
-// build_env) and in the server (server/utils/path-env.ts). The Node bridge is
+// build_env) and in the server (scripts/lib/path-env.ts). The Node bridge is
 // what a checkout actually runs — including the Windows checkout — and it was
 // the only one of the three still assuming unix.
 

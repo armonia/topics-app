@@ -40,7 +40,7 @@ beforeAll(async () => {
   setEnv("TOPICS_AI_BRIDGE", "1");
   setEnv("TOPICS_AI_BRIDGE_SOCKET", SOCK);
 
-  const { initDatabase, getDatabase } = await import("../db");
+  const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
   initDatabase(REPO_ROOT);
   seedTopic = (sessionKey, id) => {
     const now = new Date().toISOString();
@@ -50,15 +50,15 @@ beforeAll(async () => {
   };
   const { ClaudeCodeProvider } = await import("./claude-code");
   ProviderCtor = ClaudeCodeProvider;
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
 });
 
 afterAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   try {
-    const { closeDatabase } = await import("../db");
+    const { closeDatabase } = await import("../../scripts/lib/db/db");
     closeDatabase();
   } catch { /* best-effort: DB may not have been opened */ }
   try {
@@ -118,7 +118,7 @@ async function seedSurvivingSession(sessionKey: string, topicId: string): Promis
   const provA = new ProviderCtor({ type: "claude-code", defaultWorkspace: tempDir });
   const hA = makeHandler();
   provA.sendChat(sessionKey, "ciao", hA.handler).catch(() => { /* A muore al riavvio */ });
-  const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+  const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
   const bridge = getAiBridgeClient();
   const endOffset = async () => (await bridge.list()).find((s) => s.id === sessionKey)?.endOffset ?? 0;
   // Lo store è completo quando ha smesso di crescere: il figlio ha finito di
@@ -151,7 +151,7 @@ describe("boot · un solo replay dello store per sessione", () => {
 
     // Il contatore: ogni `attach` sul client del ponte, con i byte che il
     // daemon ha effettivamente rispedito ([from, endOffset]).
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const bridge = getAiBridgeClient() as any;
     const vero = bridge.attach.bind(bridge);
     const attacchi: Array<{ id: string; from: number; bytes: number }> = [];
@@ -254,7 +254,7 @@ describe("boot · un solo replay dello store per sessione", () => {
     await waitFor(() => h.asks.length > 0, 10_000);
     expect(h.asks).toContain("toolu_boot");
 
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     try { getAiBridgeClient().kill(sessionKey); } catch { /* pulizia best-effort */ }
   }, 40_000);
 
@@ -271,7 +271,7 @@ describe("boot · un solo replay dello store per sessione", () => {
 
     // Con la promessa, invece, lo scan resta — e una SECONDA sonda risponde da
     // quello, senza spedire di nuovo lo store.
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const bridge = getAiBridgeClient() as any;
     const vero = bridge.attach.bind(bridge);
     let attach = 0;
@@ -330,7 +330,7 @@ describe("boot · the agent's lines after the last result", () => {
     const sessionKey = "topic:boot-bg-agent";
     await seedSurvivingSession(sessionKey, "t-boot-bg-agent");
     const prov = new ProviderCtor({ type: "claude-code", defaultWorkspace: tempDir });
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     try {
       // Before the fix: "open", and the boot adopted a turn nobody had opened.
       expect(await prov.brokerTurnState(sessionKey, { park: true })).toBe("idle");
@@ -383,7 +383,7 @@ describe("boot · the agent's lines after the last result", () => {
     const sessionKey = "topic:boot-bg-twice";
     await seedSurvivingSession(sessionKey, "t-boot-bg-twice");
     const prov = new ProviderCtor({ type: "claude-code", defaultWorkspace: tempDir });
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     try {
       expect(await Promise.all([prov.brokerTurnState(sessionKey, { park: true }), prov.brokerTurnState(sessionKey)])).toEqual(["idle", "idle"]);
       expect(prov.hasBackgroundWork(sessionKey)).toBe(true);
@@ -426,7 +426,7 @@ describe("boot · the agent's lines after the last result", () => {
     const sessionKey = "topic:boot-bg-final";
     await seedSurvivingSession(sessionKey, "t-boot-bg-final");
     const prov = new ProviderCtor({ type: "claude-code", defaultWorkspace: tempDir });
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     try {
       expect(prov.hasBackgroundWork(sessionKey)).toBe(false);
       expect(await prov.brokerTurnState(sessionKey)).toBe("open");
@@ -448,7 +448,7 @@ describe("boot · the agent's lines after the last result", () => {
     const sessionKey = "topic:boot-compact-over";
     await seedSurvivingSession(sessionKey, "t-boot-compact-over");
     const prov = new ProviderCtor({ type: "claude-code", defaultWorkspace: tempDir });
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     try {
       expect(await prov.brokerTurnState(sessionKey)).toBe("idle");
     } finally {
@@ -464,7 +464,7 @@ describe("boot · the agent's lines after the last result", () => {
     setEnv("TOPICS_CLAUDE_CLI_PATH", storeCli("bg-stale", events.slice(0, firstResult + 1)));
     const sessionKey = "topic:boot-bg-stale";
     await seedSurvivingSession(sessionKey, "t-boot-bg-stale");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const bridge = getAiBridgeClient() as any;
     const vero = bridge.attach.bind(bridge);
     try {
@@ -516,7 +516,7 @@ describe("boot · the agent's lines after the last result", () => {
     ]));
     const sessionKey = "topic:boot-cron-two";
     await seedSurvivingSession(sessionKey, "t-boot-cron-two");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const bridge = getAiBridgeClient() as any;
     const vero = bridge.attach.bind(bridge);
     const from: number[] = [];
@@ -549,7 +549,7 @@ describe("boot · the agent's lines after the last result", () => {
     ], 0.3));
     const sessionKey = "topic:boot-cron-row-mark";
     seedTopic(sessionKey, "t-boot-cron-row-mark");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const bridge = getAiBridgeClient() as any;
     // The row's message is marked in the store; the server goes away once the child has written it all.
     // The daemon writes the mark before the message reaches the CLI, so a store
@@ -586,7 +586,7 @@ describe("boot · the agent's lines after the last result", () => {
     ]));
     const sessionKey = "topic:boot-cron-fire-started";
     await seedSurvivingSession(sessionKey, "t-boot-cron-fire-started");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const prov = new ProviderCtor({ type: "claude-code", defaultWorkspace: tempDir });
     try {
       expect(await prov.brokerTurnState(sessionKey)).toBe("idle");
@@ -607,7 +607,7 @@ describe("boot · the agent's lines after the last result", () => {
     ]));
     const sessionKey = "topic:boot-cron-past-bound";
     await seedSurvivingSession(sessionKey, "t-boot-cron-past-bound");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const prov = new ProviderCtor({ type: "claude-code", defaultWorkspace: tempDir });
     try {
       expect(await prov.brokerTurnState(sessionKey)).toBe("idle");
@@ -635,7 +635,7 @@ describe("boot · the agent's lines after the last result", () => {
     ]));
     const sessionKey = "topic:boot-cron-fire-completed";
     await seedSurvivingSession(sessionKey, "t-boot-cron-fire-completed");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const prov = new ProviderCtor({ type: "claude-code", defaultWorkspace: tempDir });
     try {
       expect(await prov.brokerTurnState(sessionKey)).toBe("idle");

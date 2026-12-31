@@ -1,4 +1,4 @@
-//! `server/lib/server-jobs.ts`: what the server itself starts, and for whom.
+//! `scripts/lib/bridge/server-jobs.ts`: what the server itself starts, and for whom.
 //!
 //! A command the server spawns (a chat's `bash`, a card's pre-review check, a
 //! hook) is a child of the server: without this register its CPU reads as the

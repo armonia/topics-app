@@ -13,9 +13,9 @@ import { mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { createMachinesRouter } from "./machines";
-import { initPrimaryRole } from "../lib/primary-role";
+import { initPrimaryRole } from "../../scripts/lib/db/primary-role";
 import { createMachineStore } from "../services/machine-store";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import type { AppContext } from "../types";
 
 const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");

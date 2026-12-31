@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { weightOf } from "./child-weight";
 import { childEstimate } from "./subagent-store";
-import { createTranscriptUsageReader } from "../services/transcript-usage";
+import { createTranscriptUsageReader } from "../../scripts/lib/usage/transcript-usage";
 
 const usage = (over: Partial<{ billableTokens: number; cacheReadTokens: number; costUsd: number }> = {}) => ({
   inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, cacheReadTokens: 0, billableTokens: 0, ...over,

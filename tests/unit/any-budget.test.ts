@@ -25,7 +25,7 @@ describe("check:any-budget — il cricchetto sugli any", () => {
     // 144 files (utils.ts, db.ts...) stayed out and the ceiling counted 332 of 445 (12/11).
     const files = trackedFiles();
     expect(files).toContain("server/utils.ts");
-    expect(files).toContain("server/db.ts");
+    expect(files).toContain("scripts/lib/db/db.ts");
     expect(files).toContain("server.ts");
     expect(files.filter((f) => /^server\/[^/]+\.ts$/.test(f)).length).toBeGreaterThan(50);
   });

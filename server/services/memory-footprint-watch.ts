@@ -25,10 +25,10 @@
  */
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { PsRow } from "../lib/fleet-summary";
-import { procFootprintKB, resolveFleetRoots, responsiblePid, snapshot } from "../lib/fleet-usage";
+import type { PsRow } from "../../scripts/lib/usage/fleet-summary";
+import { procFootprintKB, resolveFleetRoots, responsiblePid, snapshot } from "../../scripts/lib/usage/fleet-usage";
 import { getAppSettings } from "./app-settings";
-import { topicsHome } from "./daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { parseSettings } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
 

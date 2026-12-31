@@ -16,7 +16,7 @@ import { describe, expect, test, beforeAll, afterAll, beforeEach, afterEach } fr
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initDatabase, closeDatabase } from "../db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 import { updateAppSettings } from "../services/app-settings";
 import { restoreTimeZone, systemClock, systemDay } from "../../tests/helpers/system-clock";
 import {

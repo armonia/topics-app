@@ -22,7 +22,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import { PROJECT_ROOT } from "./helpers";
-import { initDatabase, closeDatabase, refreshPlannerStats } from "../../server/db";
+import { initDatabase, closeDatabase, refreshPlannerStats } from "../../scripts/lib/db/db";
 import { createTaskService } from "../../server/services/tasks";
 
 const NAME = "20260930195818-tasks-done-recency-index.sql";

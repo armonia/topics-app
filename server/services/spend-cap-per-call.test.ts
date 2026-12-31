@@ -17,7 +17,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bookSessionCost, type SessionLedger } from "./task-dispatcher-spend-cap";
-import { createTranscriptUsageReader, ZERO_USAGE, type SessionUsage } from "./transcript-usage";
+import { createTranscriptUsageReader, ZERO_USAGE, type SessionUsage } from "../../scripts/lib/usage/transcript-usage";
 import { addUsage } from "./dispatch-usage";
 import { readNativeUsage, recordTurnUsage, resetNativeUsage } from "../providers/native-usage-registry";
 

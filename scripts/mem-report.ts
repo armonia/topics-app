@@ -34,7 +34,7 @@ import { spawnSync } from "child_process";
 import { existsSync, statSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { resolveAppDataDir } from "../server/lib/data-dir";
+import { resolveAppDataDir } from "./lib/state/data-dir";
 
 const JSON_OUT = process.argv.includes("--json");
 

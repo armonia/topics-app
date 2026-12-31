@@ -27,7 +27,7 @@ import {
   listProviders,
 } from "./index";
 import { resolveAcpAgents } from "./index";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

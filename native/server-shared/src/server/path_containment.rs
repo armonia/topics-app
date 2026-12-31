@@ -1,4 +1,4 @@
-//! `server/lib/path-containment.ts`: is a path inside a directory, by the rules
+//! `scripts/lib/bundle/path-containment.ts`: is a path inside a directory, by the rules
 //! of a platform. The caller passes REAL paths: `..` is normalised, a symlink
 //! is not.
 //!

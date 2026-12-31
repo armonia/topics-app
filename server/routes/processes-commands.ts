@@ -1,6 +1,6 @@
 import { openSync, closeSync, writeFileSync } from "fs";
 import type { AppContext } from "../types";
-import { augmentEnv } from "../utils/path-env";
+import { augmentEnv } from "../../scripts/lib/path-env";
 import { killProcessTree } from "../lib/process-tree";
 import { getDescendantPids } from "../lib/process-tree";
 import { commandArgv, endedWhileAway, jobArgv, readExitCode } from "../lib/command-process";

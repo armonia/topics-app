@@ -27,7 +27,7 @@ const { registerProvider, removeProvider } = await import("../../server/provider
 registerProvider({ type: "openai", apiKey: "" } as never);
 afterAll(async () => {
   try { removeProvider("openai"); } catch { /* already gone */ }
-  const { closeDatabase } = await import("../../server/db");
+  const { closeDatabase } = await import("../../scripts/lib/db/db");
   closeDatabase();
 });
 

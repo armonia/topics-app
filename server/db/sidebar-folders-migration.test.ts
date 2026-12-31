@@ -10,7 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectIdForPath } from "../../shared/board-base";
-import { runMigrations } from "../db";
+import { runMigrations } from "../../scripts/lib/db/db";
 
 const MIGRATIONS = join(import.meta.dir, "migrations");
 const FOLDERS = readdirSync(MIGRATIONS).find((f) => f.endsWith("-sidebar-folders.sql"))!;

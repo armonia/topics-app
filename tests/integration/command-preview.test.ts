@@ -16,7 +16,7 @@ import { sayCall, sayToolLine } from "../../client/src/lib/doing";
 import { t } from "../../client/src/lib/i18n";
 import { loadToolWords } from "../../client/src/lib/toolWords";
 import type { ToolCall as ClientToolCall } from "../../client/src/types";
-import { getDatabase } from "../../server/db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { insertSubagent } from "../../server/lib/subagent-store";
 import { liveWorkOf } from "../../server/routes/live-work";
 import { COMMAND_PREVIEW_CHARS } from "../../shared/command-preview";

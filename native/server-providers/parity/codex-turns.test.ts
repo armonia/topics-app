@@ -64,7 +64,7 @@ const before = { ...process.env };
 let modules: Awaited<ReturnType<typeof load>>;
 async function load() {
   return {
-    db: await import("../../../server/db"),
+    db: await import("../../../scripts/lib/db/db"),
     codex: await import("../../../server/providers/codex"),
     bin: await import("../../../server/lib/codex-bin"),
     handoff: await import("../../../server/providers/handoff"),
