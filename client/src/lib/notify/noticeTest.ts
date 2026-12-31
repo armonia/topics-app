@@ -12,7 +12,7 @@ interface NoticeTestDeps {
   /** False when the system would drop the banner. */
   bannersAllowed: () => Promise<boolean>;
   show: () => void;
-  play: (sound: NoticeSound) => boolean;
+  play: (sound: NoticeSound) => Promise<boolean>;
 }
 
 export async function runNoticeTest(sound: NoticeSound | null, deps: NoticeTestDeps): Promise<{ banner: NoticeTestOutcome; sound: NoticeTestOutcome }> {
@@ -20,6 +20,6 @@ export async function runNoticeTest(sound: NoticeSound | null, deps: NoticeTestD
   if (deps.focusSilencing) return { banner: 'do_not_disturb', sound: 'do_not_disturb' };
   const allowed = await deps.bannersAllowed();
   if (allowed) deps.show();
-  const played: NoticeTestOutcome = !sound || !deps.notificationsSound ? 'off' : deps.play(sound) ? 'delivered' : 'failed';
+  const played: NoticeTestOutcome = !sound || !deps.notificationsSound ? 'off' : await deps.play(sound) ? 'delivered' : 'failed';
   return { banner: allowed ? 'delivered' : 'denied', sound: played };
 }

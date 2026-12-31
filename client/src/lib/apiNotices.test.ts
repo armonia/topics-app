@@ -26,6 +26,15 @@ describe('noticesApi', () => {
     expect(new Headers(seen[0].init.headers).get('X-Topics-Action-Origin')).toBe('interface');
   });
 
+  test('a file of the person is one write, with the mark and as a gesture', async () => {
+    const seen = record();
+    await noticesApi.keepOwnSound('look', 'Bell', new Uint8Array([82, 73, 255]));
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toEndWith('/api/notifications/own-sound');
+    expect([seen[0].init.method, seen[0].init.body, seen[0].init.personGesture]).toEqual(['PUT', '{"type":"look","name":"Bell","wav":"Ukn/"}', true]);
+    expect(new Headers(seen[0].init.headers).get('X-Topics-Action-Origin')).toBe('interface');
+  });
+
   test('a test notice carries the mark and never asks for a signature', async () => {
     const seen = record();
     await noticesApi.sendTest('decide');

@@ -1,5 +1,6 @@
-import { NOTICE_SOUNDS, NOTICE_TYPES, isNoticeType } from "../../shared/notice-routing";
+import { NOTICE_SOUND_IDS, NOTICE_TYPES, OWN_SOUND_ID, isNoticeType } from "../../shared/notice-routing";
 import { isPersonByInterface, isPersonForOwnSetting, personOnlyBody } from "../lib/person-signature";
+import { parseOwnSound, readOwnSoundName, readOwnSoundWav, writeOwnSound } from "../notices/own-sound";
 import { noticePersonOf, patchNoticePreference, readNoticePreference, writeNoticePreference } from "../notices/preferences";
 import { createNoticeTester } from "../notices/test-notice";
 import { sendNotice } from "../push-service";
@@ -8,8 +9,10 @@ import type { AppContext, RouteHandler } from "../types";
 /**
  * WHERE THE NOTICES GO, for whoever asks:
  *
- *   GET  /api/notifications/preferences              → the five types, and the sounds to pick from
+ *   GET  /api/notifications/preferences              → the five types, the sounds to pick from, the name of the person's own
  *   PUT  /api/notifications/preferences/:type        → changes the fields given, leaves the others
+ *   GET  /api/notifications/own-sound                → the person's own sound, a WAV
+ *   PUT  /api/notifications/own-sound {type,name,wav} → keeps it and gives it to that type
  *   POST /api/notifications/test {type}              → a real notice, with the outcome per channel
  *   POST /api/notifications/test/:id/answer          → the window that drew it says how it went
  *
@@ -30,23 +33,45 @@ export function createNoticePreferencesRouter(ctx: AppContext): RouteHandler {
     const answer = pathname.match(/^\/api\/notifications\/test\/([^/]+)\/answer$/);
     const isList = method === "GET" && pathname === "/api/notifications/preferences";
     const isTest = method === "POST" && pathname === "/api/notifications/test";
-    if (!isList && !isTest && !(change && method === "PUT") && !(answer && method === "POST")) return null;
+    const isOwn = pathname === "/api/notifications/own-sound" && (method === "GET" || method === "PUT");
+    if (!isList && !isTest && !isOwn && !(change && method === "PUT") && !(answer && method === "POST")) return null;
 
     const identity = ctx.requestIdentity?.(req) ?? null;
     const personId = noticePersonOf(ctx.db, identity?.deviceId, identity?.role);
     const view = (type: (typeof NOTICE_TYPES)[number]) => ({ type, ...readNoticePreference(ctx.db, personId, type) });
 
-    if (isList) return json({ types: NOTICE_TYPES.map(view), sounds: Object.keys(NOTICE_SOUNDS) });
+    const list = () => json({ types: NOTICE_TYPES.map(view), sounds: NOTICE_SOUND_IDS, ownSound: readOwnSoundName(ctx.db, personId) });
 
-    if (change ? !(await isPersonForOwnSetting(req, ctx.db)) : !isPersonByInterface(req, ctx.db)) {
-      return json(personOnlyBody(change ? "choosing where the person's notices go" : "testing the person's notices"), 403);
+    if (isList) return list();
+    if (isOwn && method === "GET") {
+      const wav = readOwnSoundWav(ctx.db, personId);
+      if (!wav) return json({ error: "no sound of your own" }, 404);
+      return new Response(wav, { headers: { "Content-Type": "audio/wav", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+    }
+
+    const isChoice = isOwn || !!change;
+    if (isChoice ? !(await isPersonForOwnSetting(req, ctx.db)) : !isPersonByInterface(req, ctx.db)) {
+      return json(personOnlyBody(isChoice ? "choosing where the person's notices go" : "testing the person's notices"), 403);
     }
     const body = await readJSON(req);
+    if (isOwn) {
+      const type = body?.type;
+      if (!isNoticeType(type)) return json({ error: "type must be a notice type" }, 400);
+      const sound = parseOwnSound(body);
+      if ("error" in sound) return json(sound, 400);
+      const current = readNoticePreference(ctx.db, personId, type);
+      ctx.db.transaction(() => {
+        writeOwnSound(ctx.db, personId, sound);
+        writeNoticePreference(ctx.db, personId, type, { ...current, sound: { ...current.sound, on: true, id: OWN_SOUND_ID } });
+      })();
+      return list();
+    }
     if (change) {
       const type = change[1];
       if (!isNoticeType(type)) return json({ error: "unknown notice type" }, 404);
       const next = patchNoticePreference(readNoticePreference(ctx.db, personId, type), body);
       if ("error" in next) return json(next, 400);
+      if (next.sound.id === OWN_SOUND_ID && readOwnSoundName(ctx.db, personId) === null) return json({ error: "no sound of your own" }, 400);
       writeNoticePreference(ctx.db, personId, type, next);
       return json(view(type));
     }

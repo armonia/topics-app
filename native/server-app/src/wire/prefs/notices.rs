@@ -5,15 +5,18 @@
 
 use std::sync::{Arc, OnceLock};
 
+use axum::body::Body;
 use axum::extract::{Extension, Path, Request};
+use axum::http::{header, HeaderValue};
 use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::Router;
 use serde_json::{json, Map, Value};
 use topics_server_attention::api::PushService;
+use topics_server_attention::notices::own_sound::{parse_own_sound, read_own_sound_name, read_own_sound_wav, write_own_sound};
 use topics_server_attention::notices::preferences::{patch_notice_preference, preference_json, read_notice_preference, write_notice_preference};
 use topics_server_attention::notices::test_notice::{NoticeTester, Test};
-use topics_server_attention::notices::types::{NoticeType, NOTICE_SOUND_IDS, NOTICE_TYPES};
+use topics_server_attention::notices::types::{NoticeType, NOTICE_SOUND_IDS, NOTICE_TYPES, OWN_SOUND_ID};
 use topics_server_attention::notify::service::NoticeAudience;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{js, Ctx, Role};
@@ -33,6 +36,7 @@ pub fn router() -> Router<Ctx> {
     Router::new()
         .route("/api/notifications/preferences", get(list).fallback(http::unmatched))
         .route("/api/notifications/preferences/{type}", put(change).fallback(http::unmatched))
+        .route("/api/notifications/own-sound", get(own_sound).put(keep_own_sound).fallback(http::unmatched))
         .route("/api/notifications/test", post(test).fallback(http::unmatched))
         .route("/api/notifications/test/{id}/answer", post(answer).fallback(http::unmatched))
 }
@@ -49,13 +53,71 @@ fn view(db: &Connection, person: &str, notice: NoticeType) -> Value {
     Value::Object(out)
 }
 
+fn list_view(db: &Connection, person: &str) -> Value {
+    json!({ "types": NOTICE_TYPES.map(|t| view(db, person, t)), "sounds": NOTICE_SOUND_IDS, "ownSound": read_own_sound_name(db, person) })
+}
+
 async fn list(ctx: Ctx) -> Response {
     let me = match person(&ctx).await {
         Ok(me) => me,
         Err(response) => return response,
     };
-    match ctx.db.read(move |db| Ok(NOTICE_TYPES.map(|t| view(db, &me, t)))).await {
-        Ok(types) => http::ok(json!({ "types": types, "sounds": NOTICE_SOUND_IDS })),
+    match ctx.db.read(move |db| Ok(list_view(db, &me))).await {
+        Ok(list) => http::ok(list),
+        Err(why) => http::db_failed(why),
+    }
+}
+
+async fn own_sound(ctx: Ctx) -> Response {
+    let me = match person(&ctx).await {
+        Ok(me) => me,
+        Err(response) => return response,
+    };
+    match ctx.db.read(move |db| read_own_sound_wav(db, &me)).await {
+        Ok(Some(wav)) => {
+            let mut response = Response::new(Body::from(wav));
+            for (name, value) in [(header::CONTENT_TYPE, "audio/wav"), (header::CACHE_CONTROL, "no-store"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")] {
+                response.headers_mut().insert(name, HeaderValue::from_static(value));
+            }
+            response
+        }
+        Ok(None) => http::error(404, "no sound of your own"),
+        Err(why) => http::db_failed(why),
+    }
+}
+
+/// Keeps the file and gives it to the type it was chosen for, in one write.
+async fn keep_own_sound(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -> Response {
+    let (parts, bytes) = match http::read(request, http::BODY_CAP).await {
+        Ok(read) => read,
+        Err(response) => return response,
+    };
+    if !person_for_own_setting(&Person::new(&app, &ctx), &parts, &bytes) {
+        return refused("choosing where the person's notices go");
+    }
+    let body = http::parse(&bytes).unwrap_or(Value::Null);
+    let Some(notice) = body["type"].as_str().and_then(NoticeType::parse) else { return http::error(400, "type must be a notice type") };
+    let sound = match parse_own_sound(&body) {
+        Ok(sound) => sound,
+        Err(why) => return http::error(400, &why),
+    };
+    let me = match person(&ctx).await {
+        Ok(me) => me,
+        Err(response) => return response,
+    };
+    let written = ctx.db.write(move |db| {
+        let now = js::iso_time(js::now_ms());
+        let mut next = read_notice_preference(db, &me, notice);
+        next.sound.on = true;
+        next.sound.sound.id = OWN_SOUND_ID.into();
+        let tx = db.unchecked_transaction()?;
+        write_own_sound(&tx, &me, &sound, &now)?;
+        write_notice_preference(&tx, &me, notice, &next, &now)?;
+        tx.commit()?;
+        Ok(list_view(db, &me))
+    });
+    match written.await {
+        Ok(list) => http::ok(list),
         Err(why) => http::db_failed(why),
     }
 }
@@ -90,6 +152,9 @@ async fn change(ctx: Ctx, Extension(app): Extension<Arc<App>>, Path(kind): Path<
             Ok(next) => next,
             Err(why) => return Ok(Err(why)),
         };
+        if next.sound.sound.id == OWN_SOUND_ID && read_own_sound_name(db, &me).is_none() {
+            return Ok(Err("no sound of your own".into()));
+        }
         write_notice_preference(db, &me, notice, &next, &js::iso_time(js::now_ms()))?;
         Ok(Ok(view(db, &me, notice)))
     });
@@ -187,7 +252,8 @@ mod tests {
         let owner = Caller { role: Some(Role::Owner), address: IpAddr::V4(Ipv4Addr::LOCALHOST), via_tunnel: false, ..Caller::unknown() };
         let (status, body) = topics_server_attention::inprocess::get(app.router(), app.ctx.clone(), owner, "/api/notifications/preferences").await.unwrap();
         assert_eq!(status, 200);
-        assert_eq!(body["sounds"], json!(["classic", "rise", "low"]));
+        assert_eq!(body["sounds"], json!(NOTICE_SOUND_IDS));
+        assert_eq!(body["ownSound"], Value::Null);
         assert_eq!(body["types"].as_array().map(Vec::len), Some(5));
         assert_eq!(body["types"][0], json!({ "type": "decide", "mac": true, "phone": true, "sound": { "id": "classic", "volume": 50, "repeat": 1, "on": true, "quietHours": null } }));
     }
