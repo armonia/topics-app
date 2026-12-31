@@ -52,7 +52,6 @@ const AUTOMATIONS_IT: Dict = {
   'auto.refusal.gateway': '{what}: il pianificatore di Jarvis non risponde.',
   'auto.refusal.notRun': 'Non eseguita: Jarvis non l’ha avviata, forse è già in corso.',
   'auto.refusal.refused': '{what}: Jarvis l’ha rifiutata.',
-  'auto.refusal.unsigned': '{what}: serve la tua firma.',
   'auto.what.run': 'Esecuzione non partita',
   'auto.what.enable': 'Non accesa',
   'auto.what.disable': 'Non spenta',

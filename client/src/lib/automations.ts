@@ -599,8 +599,7 @@ export function jobRequest(jobId: string, c: JobCommand): { path: string; method
 }
 
 /** Why a command was refused, for the view to word: the scheduler's English stays out. */
-export function refusalOf(status: number, code?: unknown): 'gateway' | 'notRun' | 'refused' | 'unsigned' {
-  if (code === 'person_only') return 'unsigned';
+export function refusalOf(status: number): 'gateway' | 'notRun' | 'refused' {
   if (status === 409) return 'notRun';
   if (status === 502 || status === 503 || status === 504) return 'gateway';
   return 'refused';
