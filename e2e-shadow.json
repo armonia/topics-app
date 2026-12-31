@@ -2,54 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "sidebar-row-trail.spec.ts",
-      "title": "the arrow of a waiting parent takes the ink of its name, light and dark",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')",
-      "sha": "35a4f0bb8948d8f5febb59855ff60410032357eb",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51889835915",
-      "shard": "8",
-      "at": "2026-12-26T03:55:58.567Z"
-    },
-    {
-      "file": "topics-archive-boot.spec.ts",
-      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"c94c8396-1a58-4533-86a0-aef7891b9b57\"\nReceived string:        \"{\\\"2bfaaaf8-c589-457f-ba49-c93d433c456d\\\":{\\\"id\\\":\\\"2bfaaaf8-c589-457f-ba49-c93d433c456d\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:2bfaaaf8\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-26T03:32:49.515Z\\\",\\\"updatedAt\\\":\\\"2026-12-26T03:32:49.515Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"7722591b-691d-41c6-8c38-c9a60898…",
-      "sha": "35a4f0bb8948d8f5febb59855ff60410032357eb",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51889835915",
-      "shard": "8",
-      "at": "2026-12-26T03:55:58.567Z"
-    },
-    {
-      "file": "project-channel-view.spec.ts",
-      "title": "on a phone the Channel section opens inside the window and shows the messages",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: no + menu with a pane-add-menu-kanban entry found",
-      "sha": "35a4f0bb8948d8f5febb59855ff60410032357eb",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51889835915",
-      "shard": "4",
-      "at": "2026-12-26T03:49:28.436Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"5e4d165e-c741-4f09-a303-3e31947721a5\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798256236755\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "35a4f0bb8948d8f5febb59855ff60410032357eb",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51889835915",
-      "shard": "4",
-      "at": "2026-12-26T03:49:28.436Z"
-    },
-    {
       "file": "questions-badge.spec.ts",
       "title": "twelve questions read whole at 768",
       "project": "webkit",
@@ -24000,6 +23952,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/53018803347",
       "shard": "6",
       "at": "2026-12-31T19:08:47.453Z"
+    },
+    {
+      "file": "chat-live-work.spec.ts",
+      "title": "the output a command redirects to a file shows in its log",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('subagents-strip').locator('[data-testid=\"live-command-row\"][data-process-id=\"bd593293-aece-4487-901f-00e6605b45a7\"]').getByRole('button').first()",
+      "sha": "e9e9f610bdbd09338d6329a94e200bc97f1fea4e",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53019289780",
+      "shard": "2",
+      "at": "2026-12-31T19:17:46.856Z"
+    },
+    {
+      "file": "sidebar-one-motion.spec.ts",
+      "title": "a project in front folds to the chat it shows, in the same one motion",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: box takes its time, it does not snap: [{\"key\":\"box\",\"start\":472,\"end\":472,\"from\":70,\"to\":175,\"maxStep\":0.40625,\"backwards\":0,\"steps\":0},{\"key\":\"last\",\"start\":472,\"end\":472,\"from\":271,\"to\":376,\"maxStep\":0.40625,\"backwards\":0,\"steps\":0},{\"key\":\"arrow\",\"start\":146,\"end\":472,\"from\":0,\"to\":90,\"maxStep\":0.615009,\"backwards\":0,\"steps\":1}]\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 100\nReceived:   0",
+      "sha": "e9e9f610bdbd09338d6329a94e200bc97f1fea4e",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53019289780",
+      "shard": "7",
+      "at": "2026-12-31T19:25:13.534Z"
+    },
+    {
+      "file": "settings-page.spec.ts",
+      "title": "SETPAGE-04: theme, text and density change the app, stay after a reload, and go back with one press",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  getByTestId('settings-theme-light')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('settings-theme-light')\n    23 × locator resolved to <button role=\"radio\" type=\"button\" tabindex=\"-1\" aria-checked=\"false\" data-testid=\"settings-theme-light\" class=\"group min-w-0 rounded-lg text-left\">…</button>\n       - unexpected value \"false\"",
+      "sha": "e9e9f610bdbd09338d6329a94e200bc97f1fea4e",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53019289780",
+      "shard": "7",
+      "at": "2026-12-31T19:25:13.534Z"
+    },
+    {
+      "file": "message-banner-single-delivery.spec.ts",
+      "title": "due finestre nascoste, un turno finito → un banner solo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 1\nReceived: 2",
+      "sha": "e9e9f610bdbd09338d6329a94e200bc97f1fea4e",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53019289780",
+      "shard": "1",
+      "at": "2026-12-31T19:18:39.612Z"
     }
   ]
 }
