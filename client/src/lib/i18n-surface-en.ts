@@ -33,6 +33,7 @@ const SURFACE_EN: Dict = {
   'chat.edit.dismissed': 'Dismissed',
   'chat.edit.retry': 'Retry',
   'chat.message.queued': 'Queued',
+  'chat.message.heldPaused': 'Held: project paused',
   'chat.drop.files': 'Drop files here',
   'chat.tool.error': 'Error',
   'chat.tool.exit': 'exit {code}',

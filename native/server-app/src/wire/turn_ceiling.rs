@@ -366,12 +366,8 @@ async fn send_from<R: Route + Send + Sync + 'static>(
                 }
                 failures = HELD_FAILURES.min(failures + 1);
             }
-            over => {
-                if over == HeldSend::Paused {
-                    route.leave_line(session_key, payload);
-                }
-                return Ok(over);
-            }
+            // Paused again: it stays listed, and the next turn a person opens carries it.
+            over => return Ok(over),
         }
         let wait = if failures == HELD_FAILURES { every * HELD_SLOW } else { every };
         tokio::select! {

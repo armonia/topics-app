@@ -141,11 +141,8 @@ export function useProjectBrowserPanes({
 
     const ensureBrowserPaneAndNavigate = (rawUrl: string, targetGroupId?: string, spawnerKey?: string, contextId?: string) => {
       if (!rawUrl) return;
-      // Rewrite localhost/127.0.0.1/*.local → the LAN https host for remote/mobile
-      // clients, exactly as the standalone path does (usePaneOrdering). Without it
-      // a project browser opened from another device gets a raw localhost URL it
-      // can't reach (white pane) — and seedPaneUrl would persist that dead URL.
-      // On Tauri/local this is a passthrough, so desktop behaviour is unchanged.
+      // The pane stores the address as asked for: whoever loads the page may
+      // not be this device. See resolveBrowserNavigateUrl.
       const url = resolveBrowserNavigateUrl(rawUrl);
       // Prefer the explicit target, then the group hosting the requesting chat
       // or terminal. Focus is only a fallback for requests without a spawner.
