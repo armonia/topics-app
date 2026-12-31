@@ -324,7 +324,10 @@ pub fn rehydrate_history(
     host: &dyn EngineHost,
     notes: &dyn ImageNotes,
 ) -> Vec<AgentMessage> {
-    let Some(Ok(rows)) = store.map(|s| s.load_active_thread(session_key)) else { return Vec::new() };
+    let Some(store) = store else { return Vec::new() };
+    let Ok(rows) = store.load_active_thread(session_key) else { return Vec::new() };
     let thread = super::history_source::persisted_turns(&rows);
+    // Cutting the carried rows twice took an unanswered message of the person with them.
+    let message_rows = if store.leaves_out_waiting() { 1 } else { message_rows };
     history_from_persisted_thread(&thread, message_rows, window_tokens, host, notes)
 }
