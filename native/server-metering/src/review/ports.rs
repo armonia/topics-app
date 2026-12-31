@@ -98,6 +98,10 @@ pub trait ReviewDoors {
     fn person_paths(&mut self, project_id: &str) -> Vec<Value>;
     /// `unit_ran_in_ci`: the pull request CI ran the unit suite green on this very commit.
     fn inspect(&mut self, card: &ScheduledReviewCard, files: &[String], unit_ran_in_ci: bool) -> Result<InspectionReport, String>;
+    /// The branch the card's repository integrates on.
+    fn work_branch(&mut self, _card: &ScheduledReviewCard) -> String {
+        "main".to_owned()
+    }
     fn false_main_claims(&mut self, card: &ScheduledReviewCard) -> Result<Option<Vec<String>>, String>;
     fn on_main(&mut self, card: &ScheduledReviewCard) -> Result<Option<OnMain>, String>;
     fn outside_main(&mut self, card: &ScheduledReviewCard) -> Result<BranchRest, String>;

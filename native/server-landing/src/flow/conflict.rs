@@ -2,10 +2,11 @@
 //! the review sweep and the reconciler knock on, and what a land that hit a
 //! conflict does with the card.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
-use topics_server_core::{reconciler_mode, step_owners};
+use topics_server_core::{reconciler_mode, step_owners, work_branch};
 
 use super::words::{closed_on_purpose, stayed_closed_line};
 use super::{filled, owned, text, Flow};
@@ -163,6 +164,8 @@ impl Flow {
     /// the machine, unless a person closed it.
     pub(super) fn land_conflict(&self, project: &str, task: &str, to_merge: Option<&str>, seen: Seen<'_>) -> Result<(), String> {
         let files = seen.realign.map(|rc| rc.files.as_slice()).or(seen.pull_request).or(seen.merge).unwrap_or_default();
+        let repo = self.ports.host.integration_repo(task);
+        let work = repo.map_or_else(|| "main".to_owned(), |repo| work_branch::of(Path::new(&repo)));
         let on = |files: &[String]| format!(" su {} file: {}", files.len(), named(files)); // allow-italian: note on the card
         let conflict_line = match seen.pull_request {
             Some(pr) => {
@@ -232,7 +235,7 @@ impl Flow {
                 step.sent(&back)
             }
             None => {
-                self.send_back_after_land(project, task, &conflict_instructions(&Instructions { files, who: &[], new_branch: None, node: false, work: None }));
+                self.send_back_after_land(project, task, &conflict_instructions(&Instructions { files, who: &[], new_branch: None, node: false, work: Some(&work) }));
                 Ok(())
             }
         }
