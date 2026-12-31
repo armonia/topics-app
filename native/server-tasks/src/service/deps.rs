@@ -1,7 +1,9 @@
 //! Dependencies between cards: who waits for whom, what a still card waits for,
 //! and the chain check that mends the links nobody else would.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use serde_json::{json, Value};
 
@@ -152,31 +154,105 @@ pub(crate) struct Look<'a> {
     svc: &'a TaskService<'a>,
     now_ms: i64,
     auto_dispatch: bool,
-    rows: HashMap<String, Option<Row>>,
+    rows: HashMap<String, Option<Rc<Row>>>,
+    blockers: HashMap<String, Rc<Vec<String>>>,
+    retry_caps: HashMap<String, i64>,
+    /// The open pull request wait of each chat that has one.
+    pull_requests: OnceCell<HashMap<String, Option<String>>>,
 }
 
 impl<'a> Look<'a> {
     pub(crate) fn new(svc: &'a TaskService<'a>) -> Self {
-        Self { svc, now_ms: ms_of(&svc.ports.now()).unwrap_or(0), auto_dispatch: read_global_dispatch(svc.db), rows: HashMap::new() }
+        Self {
+            svc,
+            now_ms: ms_of(&svc.ports.now()).unwrap_or(0),
+            auto_dispatch: read_global_dispatch(svc.db),
+            rows: HashMap::new(),
+            blockers: HashMap::new(),
+            retry_caps: HashMap::new(),
+            pull_requests: OnceCell::new(),
+        }
     }
 
-    fn row(&mut self, id: &str) -> Result<Option<Row>> {
+    fn row(&mut self, id: &str) -> Result<Option<Rc<Row>>> {
         if let Some(hit) = self.rows.get(id) {
             return Ok(hit.clone());
         }
-        let found = get_task_row(self.svc, id)?;
+        let found = get_task_row(self.svc, id)?.map(Rc::new);
         self.rows.insert(id.to_string(), found.clone());
         Ok(found)
     }
 
+    /// Reads these cards and the chain below them a level at a time. Asked one card
+    /// at a time, the same facts were three queries for every open card of a board,
+    /// at every read of it (a tenth of all the server's work, 31/12). What is not
+    /// gathered is still read when it is asked for.
+    fn gather(&mut self, mut ids: Vec<String>) -> Result<()> {
+        while !ids.is_empty() {
+            let found = rows(self.svc.db, "SELECT * FROM tasks WHERE id IN (SELECT value FROM json_each(?))", &[&id_param(&ids)])?;
+            for id in ids {
+                self.rows.insert(id, None);
+            }
+            ids = self.keep(found.into_iter().map(Rc::new))?;
+        }
+        Ok(())
+    }
+
+    /// Keeps these rows and the blockers of the open ones; answers the cards they
+    /// name that are still to be read.
+    fn keep(&mut self, found: impl Iterator<Item = Rc<Row>>) -> Result<Vec<String>> {
+        let mut named = Vec::new();
+        let mut open: Vec<String> = Vec::new();
+        for row in found {
+            let Some(id) = text(&row, "id") else { continue };
+            let status = text(&row, "status");
+            // Nothing below a closed card is ever looked at.
+            if status.as_deref() != Some("done") && !truthy(&row, "archived") {
+                if status.as_deref() == Some("todo") {
+                    named.extend(truthy_text(&row, "parent_task_id"));
+                }
+                open.push(id.clone());
+            }
+            self.rows.insert(id, Some(row));
+        }
+        let mut below: HashMap<String, Vec<String>> = open.iter().map(|id| (id.clone(), Vec::new())).collect();
+        for link in rows(
+            self.svc.db,
+            "SELECT id AS of_id, blocked_by_task_id AS id, 0 AS ord FROM tasks \
+              WHERE COALESCE(blocked_by_task_id, '') != '' AND id IN (SELECT value FROM json_each(?1)) \
+             UNION ALL SELECT task_id, blocker_id, rowid FROM task_blockers WHERE task_id IN (SELECT value FROM json_each(?1)) ORDER BY ord",
+            &[&id_param(&open)],
+        )? {
+            let (Some(of), Some(id)) = (text(&link, "of_id"), text(&link, "id")) else { continue };
+            let list = below.entry(of).or_default();
+            if !list.contains(&id) {
+                named.push(id.clone());
+                list.push(id);
+            }
+        }
+        self.blockers.extend(below.into_iter().map(|(id, list)| (id, Rc::new(list))));
+        let mut seen = HashSet::new();
+        named.retain(|id| !self.rows.contains_key(id) && seen.insert(id.clone()));
+        Ok(named)
+    }
+
+    fn blockers_of(&mut self, id: &str) -> Result<Rc<Vec<String>>> {
+        if let Some(hit) = self.blockers.get(id) {
+            return Ok(hit.clone());
+        }
+        let found = Rc::new(blocker_ids(self.svc, id)?);
+        self.blockers.insert(id.to_string(), found.clone());
+        Ok(found)
+    }
+
     /// Blockers that still hold, with their rows.
-    fn open_blockers(&mut self, id: &str) -> Result<Vec<(String, Row)>> {
+    fn open_blockers(&mut self, id: &str) -> Result<Vec<(String, Rc<Row>)>> {
         let mut out = Vec::new();
-        for blocker in blocker_ids(self.svc, id)? {
-            let Some(row) = self.row(&blocker)? else { continue };
+        for blocker in self.blockers_of(id)?.iter() {
+            let Some(row) = self.row(blocker)? else { continue };
             let landed = text(&row, "status").as_deref() == Some("review") && text(&row, "landing_state").as_deref() == Some("landed");
             if !truthy(&row, "archived") && text(&row, "status").as_deref() != Some("done") && !landed {
-                out.push((blocker, row));
+                out.push((blocker.clone(), row));
             }
         }
         Ok(out)
@@ -185,14 +261,23 @@ impl<'a> Look<'a> {
     /// The open pull request wait of the card's chat.
     pub(crate) fn pull_request_wait(&self, row: &Row) -> Option<String> {
         let topic = truthy_text(row, "assigned_topic_id").or_else(|| truthy_text(row, "topic_id"))?;
-        let found = one(
-            self.svc.db,
-            "SELECT w.repo, w.pr_number FROM pr_waits w JOIN topics t ON t.session_key = w.session_key \
-             WHERE t.id = ? AND w.state = 'open' AND w.expires_at > ? ORDER BY w.created_at LIMIT 1",
-            &[&topic, &self.svc.ports.now()],
-        );
-        let row = found.ok().flatten()?;
-        Some(format!("{}#{}", text(&row, "repo")?, int(&row, "pr_number")?))
+        let open = self.pull_requests.get_or_init(|| {
+            let found = rows(
+                self.svc.db,
+                "SELECT t.id AS topic, w.repo, w.pr_number FROM pr_waits w JOIN topics t ON t.session_key = w.session_key \
+                 WHERE w.state = 'open' AND w.expires_at > ? ORDER BY w.created_at",
+                &[&self.svc.ports.now()],
+            );
+            let mut open = HashMap::new();
+            for row in found.unwrap_or_default() {
+                let Some(topic) = text(&row, "topic") else { continue };
+                let named = text(&row, "repo").zip(int(&row, "pr_number")).map(|(repo, number)| format!("{repo}#{number}"));
+                // The first asked is the one a card shows.
+                open.entry(topic).or_insert(named);
+            }
+            open
+        });
+        open.get(&topic).cloned().flatten()
     }
 
     /// A step is left with its parent while that one is queued, has an agent on
@@ -278,15 +363,20 @@ impl<'a> Look<'a> {
         })
     }
 
-    fn retry_cap(&self, row: &Row) -> Result<i64> {
+    fn retry_cap(&mut self, row: &Row) -> Result<i64> {
         let project = text(row, "project_id").unwrap_or_default();
+        if let Some(cap) = self.retry_caps.get(&project) {
+            return Ok(*cap);
+        }
         let found = one(self.svc.db, "SELECT dispatch_retry_cap FROM board_settings WHERE project_id = ?", &[&project])?;
-        Ok(found.and_then(|r| int(&r, "dispatch_retry_cap")).unwrap_or(2))
+        let cap = found.and_then(|r| int(&r, "dispatch_retry_cap")).unwrap_or(2);
+        self.retry_caps.insert(project, cap);
+        Ok(cap)
     }
 
     /// The cards at the bottom of every chain under this one: those that wait
     /// for no other card, in the order the blockers were written.
-    fn roots_of(&mut self, id: &str) -> Result<Vec<(String, Row)>> {
+    fn roots_of(&mut self, id: &str) -> Result<Vec<(String, Rc<Row>)>> {
         let mut seen = HashSet::from([id.to_string()]);
         let mut stack = self.open_blockers(id)?;
         stack.reverse();
@@ -377,13 +467,15 @@ pub(crate) fn chain_of(svc: &TaskService, found: &[Row]) -> Result<Chain> {
     for r in &later {
         chain.blocking.entry(text(r, "of_id").unwrap_or_default()).or_default().push(edge(r));
     }
+    // The answer may hold a projection of the row: judged on the whole one.
+    let open: Vec<String> = found
+        .iter()
+        .filter(|row| text(row, "status").as_deref() != Some("done") && !truthy(row, "archived"))
+        .filter_map(|row| text(row, "id"))
+        .collect();
     let mut look = Look::new(svc);
-    for row in found {
-        let Some(id) = text(row, "id") else { continue };
-        // The answer may hold a projection of the row: judged on the whole one.
-        if text(row, "status").as_deref() == Some("done") || truthy(row, "archived") {
-            continue;
-        }
+    look.gather(open.clone())?;
+    for id in open {
         let Some(full) = look.row(&id)? else { continue };
         if let Some(wait) = look.wait(&id, &full)? {
             chain.waits.insert(id, wait);
@@ -458,7 +550,10 @@ fn open_cards(svc: &TaskService) -> Result<Vec<Row>> {
 pub(crate) fn chain_check(svc: &TaskService) -> Result<Vec<ChainBreak>> {
     let mut look = Look::new(svc);
     let mut out = Vec::new();
-    for row in open_cards(svc)? {
+    let cards: Vec<Rc<Row>> = open_cards(svc)?.into_iter().map(Rc::new).collect();
+    let below = look.keep(cards.iter().cloned())?;
+    look.gather(below)?;
+    for row in cards {
         for (kind, at) in judge(&mut look, &row)? {
             let id = text(&row, "id").unwrap_or_default();
             out.push(ChainBreak { task_id: id, project_id: text(&row, "project_id").unwrap_or_default(), kind, at });
