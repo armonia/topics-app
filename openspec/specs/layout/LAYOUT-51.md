@@ -19,7 +19,8 @@ chiede; se aspetta un'altra persona o un'altra chat è un'attesa come le altre. 
 agente o una card di quella chat è ancora in corso: una domanda aperta di una chat ferma ha la campanella.
 
 IL SEGNO STA IN TESTA dove la colonna della freccia è libera, e al posto dell'icona di una card sotto la sua chat; dove in
-testa c'è già una freccia, un marchio o l'icona di un progetto SHALL stare dopo il nome, dentro la pillola del numero. Su una
+testa c'è già una freccia, un marchio o l'icona di un progetto SHALL stare dopo il nome, dentro la pillola del numero; una
+sola domanda di una sola chat è il segno senza numero. Su una
 tab SHALL stare nel suo unico posto in fondo.
 
 UNA FONTE SOLA PER L'ATTESA. La riga di una chat e la riga sopra il suo campo SHALL dire la stessa attesa con le stesse

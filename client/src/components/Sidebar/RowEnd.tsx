@@ -58,7 +58,7 @@ export function RowSign({ state, count, label, waits, onPress, testId, fell, atW
   if (state === 'waiting') return <>{!led && <StateSign state={state} shape label={waits?.text ?? label} waits={waits} testId={testId} />}{work && <span className={led ? 'sign-lead' : 'sign-after'}>{work}</span>}</>;
   return (
     <>
-      <StateSign state={state} count={count} label={label} going={going} sign={!led} onPress={onPress} testId={testId} />
+      <StateSign state={state} count={count} label={label} going={going} sign={!led} alone={!!inside && inside.n === 0} onPress={onPress} testId={testId} />
       {/* It never leaves: the pills give way to it, and only then the name. */}
       {work && <span className="sign-after">{work}</span>}
     </>
