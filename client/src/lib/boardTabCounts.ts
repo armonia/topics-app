@@ -1,26 +1,24 @@
 /**
- * boardTabCounts: how a card stands, and how many cards of a board stand so.
+ * boardTabCounts: how much work sits behind a «Board» tab, by state of work.
  *
- * ONE RULE (`cardStanding`) for every surface that says a number or a colour of
- * a card: the squares of the board and their legend (`cardTone`), the sidebar's
- * Board tile, the board tab, a project's board chip, the new tab page. Before,
- * the tile read the lit rows of the attention state: closed cards stayed in it,
- * cards that waited outside Review were missing, and one screen said two numbers.
+ * The arithmetic lives HERE, out of the drawing: it is the part that can be
+ * checked without mounting anything, and the surfaces that use it (the tab,
+ * the sidebar's Board tile, a project's board chip) must count the SAME way
+ * or one board says two numbers in two places on the screen.
  */
 import { isAgentWorking } from '../../../shared/board-base';
-import { trayLitGroups, trayLitReason, type TrayGroup } from '../../../shared/tray-board';
 import { waitsOnPerson } from './waitsOnPerson';
 import type { BoardTask } from './board';
 
 /**
- * THE THREE NUMBERS OF A BOARD, one per way a card stands (`loaderState.ts`,
- * `statusVisual.ts`). A card is in ONE of them, never in two:
+ * THE THREE NUMBERS OF A BOARD, one per state of work (`loaderState.ts`,
+ * `statusVisual.ts`), on the tab, the global tile and a project's board chip:
  *
- *   needsYou  it waits for the person (`waitsOnPerson`, the board's own filter), even
- *             with its agent still on it: amber, the "your turn" mark, still
- *   working   an agent is on it now: the working loader
- *   pending   it waits on something that is not you: in Todo deferred on a
- *             condition (`dispatch_state = waiting`), or past its agent and
+ *   needsYou  the lit cards (ATTN-16: review, parked, a wait mid-turn): amber,
+ *             the "your turn" mark, still
+ *   working   a card in progress (its agent at work, or no wait known): the working loader
+ *   pending   a card waiting on something that is not you: in Todo deferred on
+ *             a condition (`dispatch_state = waiting`), or past its agent and
  *             waiting on its checks (`checks_state = running`): the pending
  *             loader. The land queue is not here: the global feed drops
  *             its land intent (`FEED_OMITTED_TASK_FIELDS`), so no count can read it
@@ -37,48 +35,41 @@ export interface WorkCount {
 
 export const WORK_COUNT_ORDER: readonly WorkCountKind[] = ['needsYou', 'working', 'pending'];
 
-export type StandingCard = Pick<BoardTask, 'status' | 'archived' | 'dispatchState' | 'waitOnPerson' | 'reviewPlace'> & Partial<Pick<BoardTask, 'checksState'>>;
+type WorkCard = Pick<BoardTask, 'status' | 'archived' | 'dispatchState' | 'checksState' | 'waitOnPerson' | 'reviewPlace'>;
 
-/** How one card stands, or null: closed, archived, or still with nobody on it (a queue is not work). */
-export function cardStanding(t: StandingCard): WorkCountKind | null {
-  if (t.status === 'done' || t.archived) return null;
-  if (waitsOnPerson(t)) return 'needsYou';
-  if (t.status !== 'review' && (t.dispatchState === 'starting' || t.dispatchState === 'working')) return 'working';
+/** Whether one card works, waits on something that is not you, or neither. */
+export function cardWorkKind(t: WorkCard): 'working' | 'pending' | null {
   if (t.status === 'todo') return t.dispatchState === 'waiting' ? 'pending' : null;
-  // In review without waiting on a person is the CI phase.
-  const pastAgent = (t.status === 'in_progress' || t.status === 'review') && !isAgentWorking(t.dispatchState);
-  return pastAgent && t.checksState === 'running' ? 'pending' : null;
+  const agent = isAgentWorking(t.dispatchState);
+  if (t.status === 'in_progress' && agent) return 'working';
+  // The CI phase is a review card that does not wait on a person (`waitsOnPerson`).
+  const pastAgent = t.status === 'in_progress' || (t.status === 'review' && !waitsOnPerson(t));
+  if (pastAgent && !agent && t.checksState === 'running') return 'pending';
+  // In progress with no wait known: the column says it is being worked on, and
+  // a card does not sit there without an agent for long (`boardOrder` refuses
+  // the move by hand). Counted as work, as the column always was.
+  return t.status === 'in_progress' ? 'working' : null;
 }
 
-/** How many of these cards wait for the person and how many are at work: the pill of a chat, of a project and of a folder. */
-export function cardsStanding(cards: readonly StandingCard[]): { waiting: number; working: number } {
-  const stand = cards.map(cardStanding);
-  return { waiting: stand.filter((s) => s === 'needsYou').length, working: stand.filter((s) => s === 'working').length };
-}
-
-type CountedCard = StandingCard & Pick<BoardTask, 'projectId'>;
-
-/** One board, several (a parent plus the projects merged into it), or none: every board. */
-type Boards = string | readonly string[] | null | undefined;
-
-/** The cards a board draws. `tasks` is the board's feed: a step is in it only when it has no open card to sit in. */
-function cardsOn<T extends CountedCard>(tasks: readonly T[] | null | undefined, projectId: Boards): readonly T[] {
-  return (tasks ?? []).filter((t) => !projectId || (typeof projectId === 'string' ? t.projectId === projectId : projectId.includes(t.projectId)));
-}
-
-/** The three numbers for a board, cards and not the things they ask. */
-export function boardWorkCounts(tasks: readonly CountedCard[] | null | undefined, projectId: Boards): WorkCount[] {
-  const n: Record<WorkCountKind, number> = { needsYou: 0, working: 0, pending: 0 };
-  for (const t of cardsOn(tasks, projectId)) {
-    const kind = cardStanding(t);
-    if (kind) n[kind]++;
+/**
+ * The three numbers for a board. `lit` is the needs-you count from the
+ * attention state (the caller's rollup, as the inbox counts it); `projectId`
+ * restricts working and pending to one board (or a parent and its merged
+ * projects), omitted it counts every board.
+ */
+export function boardWorkCounts(
+  tasks: readonly (WorkCard & Pick<BoardTask, 'projectId'>)[] | null | undefined,
+  projectId: string | readonly string[] | null | undefined,
+  lit: number,
+): WorkCount[] {
+  let working = 0;
+  let pending = 0;
+  for (const t of tasks ?? []) {
+    if (projectId && !(typeof projectId === 'string' ? t.projectId === projectId : projectId.includes(t.projectId))) continue;
+    const kind = cardWorkKind(t);
+    if (kind === 'working') working++;
+    else if (kind === 'pending') pending++;
   }
+  const n: Record<WorkCountKind, number> = { needsYou: lit, working, pending };
   return WORK_COUNT_ORDER.map((kind) => ({ kind, n: n[kind] })).filter((c) => c.n > 0);
-}
-
-/** The cards behind the needs-you number, by why they wait: what the tab's tooltip says the number is made of. */
-export function boardWaitGroups(tasks: readonly (CountedCard & Pick<BoardTask, 'id' | 'text'>)[] | null | undefined, projectId: Boards): TrayGroup[] {
-  return trayLitGroups(cardsOn(tasks, projectId).filter((t) => cardStanding(t) === 'needsYou').map((t) => ({
-    id: t.id, title: t.text, projectId: t.projectId, reason: trayLitReason(t.status === 'review' ? 'review' : t.waitOnPerson?.reason),
-  })));
 }

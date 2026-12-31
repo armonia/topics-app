@@ -20,7 +20,7 @@ describe('chat speaks one language', () => {
   });
 
   test('the row of figures speaks quota, never dollars at list price', () => {
-    const turn = { latencyMs: 252_000, promptTokens: 48_210, cacheReadTokens: 40_100, cacheCreationTokens: 0, cacheCreation1hTokens: 0, completionTokens: 3_120, costCents: 41, model: 'claude-sonnet-4-5' };
+    const turn = { variant: 'inline' as const, latencyMs: 252_000, promptTokens: 48_210, cacheReadTokens: 40_100, cacheCreationTokens: 0, cacheCreation1hTokens: 0, completionTokens: 3_120, costCents: 41, model: 'claude-sonnet-4-5' };
     const draw = (extra: object) => renderToStaticMarkup(createElement(MessageMetaFooter, { ...turn, ...extra }));
     const plan = draw({ provider: 'topics', quotaPct: 0.31 });
     expect(plan).toContain('4 min 12 s');

@@ -3,7 +3,7 @@
  * the card line (client), and the top-bar menu (which reads them from
  * `GET /api/machine/heat`). Calm says nothing.
  */
-import type { HeatCauseKind, HeatSnapshot, HeatWeight } from "./machine-heat";
+import type { HeatSnapshot, HeatWeight } from "./machine-heat";
 
 export const HEAT_WORDS_IT: Record<string, string> = {
   "heat.signal": "{machine} carico", // allow-italian: the IT catalogue, read by client and server
@@ -17,17 +17,7 @@ export const HEAT_WORDS_IT: Record<string, string> = {
   "heat.weight.agents": "agenti di Topics", // allow-italian: the IT catalogue, read by client and server
   "heat.weight.system.Mac": "macOS", // allow-italian: the IT catalogue, read by client and server
   "heat.weight.system.computer": "il sistema", // allow-italian: the IT catalogue, read by client and server
-  "heat.line.chat": "1 chat in attesa", // allow-italian: the IT catalogue, read by client and server
-  "heat.line.chats": "{n} chat in attesa", // allow-italian: the IT catalogue, read by client and server
-  "heat.line.job": "1 lavoro in pausa", // allow-italian: the IT catalogue, read by client and server
-  "heat.line.jobs": "{n} lavori in pausa", // allow-italian: the IT catalogue, read by client and server
-  "heat.ends.compile": "finisce la compilazione", // allow-italian: the IT catalogue, read by client and server
-  "heat.ends.check": "finisce il controllo", // allow-italian: the IT catalogue, read by client and server
-  "heat.ends.test": "finiscono i test", // allow-italian: the IT catalogue, read by client and server
-  "heat.ends.agents": "finisce un agente", // allow-italian: the IT catalogue, read by client and server
-  "heat.ends.Mac": "il Mac si libera", // allow-italian: the IT catalogue, read by client and server
-  "heat.ends.computer": "il computer si libera", // allow-italian: the IT catalogue, read by client and server
-  "heat.freeIn": "Si libera fra {time}.", // allow-italian: the IT catalogue, read by client and server
+  "heat.inLine": "{n} in fila", // allow-italian: the IT catalogue, read by client and server
   "heat.chats.one": "1 chat riprende da sola, i tuoi messaggi partono subito", // allow-italian: the IT catalogue, read by client and server
   "heat.chats.many": "{n} chat riprendono da sole, i tuoi messaggi partono subito", // allow-italian: the IT catalogue, read by client and server
   "heat.jobs.one": "1 lavoro in pausa riprende da solo", // allow-italian: the IT catalogue, read by client and server
@@ -41,8 +31,7 @@ export const HEAT_WORDS_IT: Record<string, string> = {
   "heat.whySince": ", da {time}", // allow-italian: the IT catalogue, read by client and server
   "heat.whyUnknown": "Nessun programma pesa più degli altri: è la somma di tutti.", // allow-italian: the IT catalogue, read by client and server
   "heat.held.none": "Non è fermo niente: va solo più piano.", // allow-italian: the IT catalogue, read by client and server
-  "heat.chatsWhen": "Le chat partono una alla volta, quando {ends}.", // allow-italian: the IT catalogue, read by client and server
-  "heat.jobsWhen": "I lavori in pausa riprendono quando {ends}.", // allow-italian: the IT catalogue, read by client and server
+  "heat.chatsHow": "Le chat partono una alla volta, appena c'è posto.", // allow-italian: the IT catalogue, read by client and server
   "heat.open": "Apri i consumi", // allow-italian: the IT catalogue, read by client and server
   "heat.resume": "Riprendi ora", // allow-italian: the IT catalogue, read by client and server
   "heat.resumeNamed": "Riprendi ora {title}", // allow-italian: the IT catalogue, read by client and server
@@ -67,17 +56,7 @@ export const HEAT_WORDS_EN: Record<string, string> = {
   "heat.weight.agents": "Topics agents",
   "heat.weight.system.Mac": "macOS",
   "heat.weight.system.computer": "the system",
-  "heat.line.chat": "1 chat waiting",
-  "heat.line.chats": "{n} chats waiting",
-  "heat.line.job": "1 job paused",
-  "heat.line.jobs": "{n} jobs paused",
-  "heat.ends.compile": "the build ends",
-  "heat.ends.check": "the check ends",
-  "heat.ends.test": "the tests end",
-  "heat.ends.agents": "an agent ends",
-  "heat.ends.Mac": "the Mac is free",
-  "heat.ends.computer": "the computer is free",
-  "heat.freeIn": "Free in {time}.",
+  "heat.inLine": "{n} in line",
   "heat.chats.one": "1 chat resumes by itself, your messages start at once",
   "heat.chats.many": "{n} chats resume by themselves, your messages start at once",
   "heat.jobs.one": "1 paused job resumes by itself",
@@ -91,8 +70,7 @@ export const HEAT_WORDS_EN: Record<string, string> = {
   "heat.whySince": ", for {time}",
   "heat.whyUnknown": "No program stands out: it is all of them together.",
   "heat.held.none": "Nothing is held: it is only slower.",
-  "heat.chatsWhen": "The chats start one at a time, when {ends}.",
-  "heat.jobsWhen": "The paused jobs go on when {ends}.",
+  "heat.chatsHow": "The chats start one at a time, as soon as there is room.",
   "heat.open": "Open consumption",
   "heat.resume": "Resume now",
   "heat.resumeNamed": "Resume now {title}",
@@ -151,23 +129,9 @@ export function heatSignal(heat: HeatSnapshot, nowMs: number, tr: Translate): st
   return signalOf(heat, tr, heatHeld(heat, tr)[0] ?? heatTimeLeft(heat.resumeAt, nowMs));
 }
 
-/** What the held work starts after: a kind of the agents' work, or null when only the whole computer can say. */
-function awaited(heat: HeatSnapshot): HeatCauseKind | "agents" | null {
-  const kind = heat.cause ? heat.cause.kind : heat.heaviest?.kind;
-  return kind === "compile" || kind === "check" || kind === "test" || kind === "agents" ? kind : null;
-}
-
-/**
- * The same in the few characters of the column: what weighs and until when, «Mac busy · build · ~4 min». With no
- * estimate it says who waits, «Mac busy · 2 chats waiting», never a made-up time. A press says what for.
- */
+/** The same in the few characters of the column: «Mac busy · Chrome · 8 in line». A press says the rest (`heatExplained`). */
 export function heatLine(heat: HeatSnapshot, nowMs: number, tr: Translate): string {
-  const left = heatTimeLeft(heat.resumeAt, nowMs);
-  const { waiting = 0, paused } = heat;
-  if (left || waiting === 0) return signalOf(heat, tr, left);
-  const chats = Math.max(0, waiting - paused.length);
-  const [what, n] = chats > 0 ? ["chat", chats] : ["job", paused.length];
-  return `${capital(tr("heat.signal", { machine: heat.machine }))} · ${n === 1 ? tr(`heat.line.${what}`) : tr(`heat.line.${what}s`, { n })}`;
+  return signalOf(heat, tr, heat.waiting ? tr("heat.inLine", { n: heat.waiting }) : heatTimeLeft(heat.resumeAt, nowMs));
 }
 
 /** The line of a chat or card that waits: «Waits for the build · ~4 min». It says of itself, not of the computer. */
@@ -177,7 +141,7 @@ export function heatWait(heat: HeatSnapshot, nowMs: number, tr: Translate): stri
   return [lead, heatTimeLeft(heat.resumeAt, nowMs)].filter(Boolean).join(" · ");
 }
 
-/** The explanation, one plain sentence each: what it means for the person, what weighs and since when, when it goes on. */
+/** The explanation, one plain sentence each: what it means for the person, what weighs and since when, how the chats start. */
 export function heatExplained(heat: HeatSnapshot, nowMs: number, tr: Translate): string[] {
   const { cause, heaviest, waiting = 0 } = heat;
   const minutes = heat.causeSince ? Math.floor((nowMs - heat.causeSince) / 60_000) : 0;
@@ -185,12 +149,10 @@ export function heatExplained(heat: HeatSnapshot, nowMs: number, tr: Translate):
   const job = cause?.project ? tr("heat.whyJob", { job: cause.name, project: cause.project }) : cause?.name;
   const what = job ?? (heaviest && weightName(heaviest, heat.machine, tr));
   const held = heatHeld(heat, tr);
-  const left = heatTimeLeft(heat.resumeAt, nowMs);
-  const ends = tr(`heat.ends.${awaited(heat) ?? heat.machine}`);
   return [
     ...(held.length > 0 ? held.map((line) => `${line}.`) : [tr("heat.held.none")]),
     what ? tr("heat.why", { what, since }) : tr("heat.whyUnknown"),
-    ...(left ? [tr("heat.freeIn", { time: left })] : waiting > 0 ? [tr(waiting > heat.paused.length ? "heat.chatsWhen" : "heat.jobsWhen", { ends })] : []),
+    ...(waiting > heat.paused.length ? [tr("heat.chatsHow")] : []),
   ];
 }
 

@@ -27,8 +27,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { AgentMeter } from '../Board/WorkMeter';
 import { DoorSheetHeader } from '../Shared/DoorSheet';
 import {
-  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, CircleAlert, Ellipsis, CircleCheck, CircleX, Clock, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest,
-  MessageCircleQuestion, MessageSquare, PauseCircle, Scale, Settings, ShieldAlert, SquareCheck, Stethoscope, TerminalSquare,
+  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, KeyRound, CircleAlert, Ellipsis, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
+  MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, Stethoscope, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
 import type { WSMessage } from '../../types';
@@ -50,9 +50,6 @@ import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { bellSum, type BellEntry, type BellGroup, type BellGroupKey } from '../../lib/bellGroups';
 import type { HubLiveTopic } from '../../state/hubLive';
 import type { HistoryFilter } from '../../lib/bellHistory';
-import { bellText, repeatedFailure } from '../../lib/bellText';
-import { channelName } from '../../lib/channelColumn';
-import { cleanPreviewText } from '../../state/topicPreviews';
 import { openSubject } from '../../lib/openSubject';
 import { openUserMenu } from '../../lib/openUserMenu';
 import { WARNING_TEXT, DANGER_TEXT } from '../../lib/popoverStyles';
@@ -62,8 +59,8 @@ import { BellTime, HubRow, RowShell, useBellButton } from './BellRows';
 import { RowActions } from './BellRowActions';
 import { History } from './BellHistory';
 import { StaleList } from './BellStale';
-import { CardRow, QuestionRow } from './BellAskRows';
-import { AgentWaits, useAgentWaitsCount } from './BellWaits';
+import { MailWaitsList } from '../MailWaits/MailWaitsList';
+import { LocalWaitsList } from '../LocalWaits/LocalWaitsList';
 import { EmptyState } from '../../ui/primitives/EmptyState';
 import { Button } from '../../ui/primitives/Button';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
@@ -86,14 +83,16 @@ const KIND_ICON: Record<InboxKind, LucideIcon> = { chat: MessageSquare, terminal
 type Tab = 'now' | 'history';
 
 /** How each group is headed: its icon, its colour, its words. */
-const GROUP_HEAD: Record<BellGroupKey | 'waits', { icon: LucideIcon; label: string }> = {
-  waits: { icon: Clock, label: 'bell.group.waits' },
+const GROUP_HEAD: Record<BellGroupKey, { icon: LucideIcon; label: string }> = {
+  blocked: { icon: Hand, label: 'bell.group.blocked' },
+  failed: { icon: CircleX, label: 'bell.group.failed' },
+  account: { icon: KeyRound, label: 'bell.group.account' },
+  ask: { icon: Hand, label: 'bell.group.ask' },
   irreversible: { icon: ShieldAlert, label: 'bell.group.irreversible' },
   chat: { icon: MessageCircleQuestion, label: 'bell.group.chat' },
   visual: { icon: Eye, label: 'bell.group.visual' },
-  decisions: { icon: Scale, label: 'bell.group.decisions' },
-  similar: { icon: Copy, label: 'bell.group.similar' },
-  sorted: { icon: Bot, label: 'bell.group.sorted' },
+  recent: { icon: CalendarClock, label: 'bell.group.recent' },
+  decisions: { icon: Bot, label: 'bell.group.decisions' },
   stale: { icon: CalendarClock, label: 'bell.group.stale' },
   cards: { icon: SquareCheck, label: 'bell.group.cards' },
   broken: { icon: CircleX, label: 'bell.group.broken' },
@@ -118,15 +117,11 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   const history = useNotificationHistory(onWSMessage);
   const reloadHistory = history.reload;
   useEffect(() => { if (tab === 'history') reloadHistory(); }, [tab, reloadHistory]);
-  // One scroller for the two tabs: each starts from its top, not from where the other was left.
-  useEffect(() => { listRef.current?.scrollTo({ top: 0 }); }, [tab]);
   // THE LEDGER the button counts: the same groups, so «Ora» says the button's number.
   const { bell } = useTabNotifications();
   const { layout, total: nowCount } = bell;
   const partial = bell.hub.present && !bell.hub.answering;
   const { present, answering, downSince, unread, jarvis } = bell.hub;
-  const agentWaits = useAgentWaitsCount();
-  const about = nowCount === 1 ? tr('inbox.number.aboutOne') : tr('inbox.number.about', { n: nowCount });
   // WHO IS AT WORK, the foot: the same rows and the same number as the identity
   // pill and System's «Agenti e lavori» (`state/atWork`), outside Topics included.
   const agentRows = useActiveAgentRows(useTerminalSessions(), useTopics());
@@ -168,8 +163,6 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   }, [onClose]);
   const markSeen = useCallback((item: InboxItem) => sendAttentionSeenItems([item.seen]), []);
   const markAll = useCallback(() => sendAttentionSeenItems(markAllSeenItems(model)), [model]);
-  // A focus moved by code after a click is no `:focus-visible` in WebKit, the engine of the Mac app: the row a key lands on says it is.
-  const focusByKey = (el: HTMLElement | null | undefined) => el?.focus({ focusVisible: true });
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-inbox-row]') ?? [])];
     const at = rows.indexOf(document.activeElement as HTMLElement);
@@ -177,7 +170,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
       e.preventDefault();
       if (!rows.length) return;
       const next = e.key === 'ArrowDown' ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
-      focusByKey(rows[at === -1 ? 0 : next]);
+      rows[at === -1 ? 0 : next].focus();
       return;
     }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -190,7 +183,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
       // The focus stays in the panel: on the row that takes the place of the marked one, or on the list.
       const refocus = (from: number) => requestAnimationFrame(() => {
         const after = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-inbox-row]') ?? [])];
-        focusByKey(after[Math.min(from, after.length - 1)] ?? listRef.current);
+        (after[Math.min(from, after.length - 1)] ?? listRef.current)?.focus();
       });
       if (e.shiftKey) {
         markAll();
@@ -209,8 +202,6 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   // Tabs and settings: in the phone's door sheet header, or in the desktop card's head.
   const row = (entry: BellEntry, first: boolean) => (entry.source === 'topics'
     ? <DecideRow key={entry.key} item={entry.item} first={first} onOpen={openItem} />
-    : entry.source === 'card' ? <CardRow key={entry.key} entry={entry} first={first} onNavigate={onClose} />
-    : entry.source === 'open-question' ? <QuestionRow key={entry.key} entry={entry} first={first} onNavigate={onClose} />
     : <HubRow key={entry.key} entry={entry} first={first} onNavigate={onClose} onShowAccounts={showAccounts} jarvis={jarvis} />);
 
   const headerActions = (
@@ -230,7 +221,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
               }`}
             >
               {tr(t === 'now' ? 'inbox.tab.now' : 'inbox.tab.history')}
-              {t === 'now' && (nowCount > 0 || partial) && <span className="text-app-text-muted tabular-nums" title={about} data-testid="inbox-now-count">{nowCount}{partial ? '+' : ''}</span>}
+              {t === 'now' && (nowCount > 0 || partial) && <span className="text-app-text-muted tabular-nums" data-testid="inbox-now-count">{nowCount}{partial ? '+' : ''}</span>}
             </button>
           ))}
         </div>
@@ -309,21 +300,17 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
                 {layout.groups.map((g) => <Fold key={g.key} group={g}>{() => <ul>{g.entries.map((e) => row(e, false))}</ul>}</Fold>)}
               </section>
             )}
-            {layout.other.length + agentWaits > 0 && (
-              <OtherSection count={`${bellSum(layout.other) + agentWaits}${partial ? '+' : ''}`}>
+            {layout.other.length > 0 && (
+              <OtherSection count={`${bellSum(layout.other)}${partial ? '+' : ''}`}>
                 {layout.other.map((g) => (
                   <Fold key={g.key} group={g}>
-                    {() => (
-                      <>
-                        <ul>{g.entries.filter((e) => g.key !== 'stale' || e.source !== 'waiting').map((e) => row(e, false))}</ul>
-                        {g.key === 'stale' && <StaleList entries={g.entries} />}
-                      </>
-                    )}
+                    {() => (g.key === 'stale' ? <StaleList entries={g.entries} /> : <ul>{g.entries.map((e) => row(e, false))}</ul>)}
                   </Fold>
                 ))}
-                {agentWaits > 0 && <Fold group={{ key: 'waits', count: agentWaits }}>{() => <AgentWaits />}</Fold>}
               </OtherSection>
             )}
+            <MailWaitsList />
+            <LocalWaitsList />
           </>
         ) : (
           <>
@@ -380,19 +367,18 @@ function SectionHead({ label, count, children }: { label: string; count: number;
 const FOLD_ROW = 'w-full flex items-center gap-2.5 text-left text-app-text hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors';
 
 /** A group closed to one line: its number is what it opens. */
-function Fold({ group, children }: { group: BellGroup | { key: 'waits'; count: number }; children: () => ReactNode }) {
+function Fold({ group, children }: { group: BellGroup; children: () => ReactNode }) {
   const tr = useT();
   const { isTouch } = useMobile();
   const [open, setOpen] = useState(false);
   const { icon: Icon, label } = GROUP_HEAD[group.key];
-  const count = 'entries' in group ? group.entries.length : group.count;
   return (
-    <div data-testid={`bell-group-${group.key}`} data-bell-group={group.key} data-count={count}>
+    <div data-testid={`bell-group-${group.key}`} data-bell-group={group.key} data-count={group.entries.length}>
       <button type="button" data-inbox-row="" tabIndex={-1} aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${FOLD_ROW} ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'}`} data-testid="bell-fold">
         <FoldArrow open={open} className="-mr-1 text-app-text-muted" />
         <Icon size={15} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
         <span className="min-w-0 flex-1">{tr(label)}</span>
-        <span className="tabular-nums text-app-text-muted">{count}</span>
+        <span className="tabular-nums text-app-text-muted">{group.entries.length}</span>
       </button>
       {open && children()}
     </div>
@@ -422,16 +408,12 @@ const SWIPE_COMMIT_PX = 72;
 /** The words of a row of Topics that waits: what it asks on top, where it is under it. */
 function decideText(item: InboxItem, tr: ReturnType<typeof useT>): { title: string; detail: string | null } {
   // A job's title is what it waits on (its name, and the step when it is a workflow), or the job whose round failed.
-  if (item.kind === 'job') {
-    const again = repeatedFailure(item.title);
-    if (again) return { title: again.name, detail: tr('bell.failed.times', { n: again.times }) };
-    return { title: item.title, detail: tr(isFailedRound(item) ? 'bell.topics.jobFailed' : item.reason === 'parked' ? 'bell.topics.jobUnsigned' : 'bell.topics.jobAsks') };
-  }
+  if (item.kind === 'job') return { title: item.title, detail: tr(isFailedRound(item) ? 'bell.topics.jobFailed' : 'bell.topics.job') };
   switch (item.reason) {
     case 'question':
-      return item.detail ? { title: bellText(item.detail, tr), detail: item.title } : { title: item.title, detail: null };
+      return item.detail ? { title: item.detail, detail: item.title } : { title: item.title, detail: null };
     case 'permission':
-      return item.detail ? { title: tr('bell.topics.permission', { tool: bellText(item.detail, tr) }), detail: item.title } : { title: item.title, detail: null };
+      return item.detail ? { title: tr('bell.topics.permission', { tool: item.detail }), detail: item.title } : { title: item.title, detail: null };
     case 'review':
       return { title: tr('bell.topics.review', { title: item.title }), detail: item.detail };
     case 'plan':
@@ -480,7 +462,6 @@ function DecideRow({ item, first, onOpen }: { item: InboxItem; first: boolean; o
       tint={WARNING_TEXT}
       first={first}
       onOpen={() => onOpen(item)}
-      wrap
       title={title}
       at={item.since}
       verbs={[
@@ -513,9 +494,6 @@ function DecideRow({ item, first, onOpen }: { item: InboxItem; first: boolean; o
   );
 }
 
-/** A chat's name without the state sign a channel wears in front of it, as the column writes it. */
-const finishedTitle = (name: string): string => channelName(name.replace(/^#\s*(?=\p{Extended_Pictographic})/u, '')).replace(/^[-\s]+(?=\S)/, '');
-
 /**
  * A row of «Finite»: one line (title, where and what, the time on the right)
  * and the blue dot of the unseen, which becomes «Mark seen» under the pointer.
@@ -528,12 +506,11 @@ function FinishedRow({ item, first, onOpen, onMarkSeen }: { item: InboxItem; fir
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const Icon = item.tier === 'error' ? CircleAlert : item.kind === 'card' ? SquareCheck : item.kind === 'terminal' ? TerminalSquare : CircleCheck;
   const tint = item.tier === 'error' ? DANGER_TEXT : 'text-app-text-tertiary';
-  const title = finishedTitle(item.title);
-  const said = item.detail ? cleanPreviewText(item.detail) : '';
-  // A chat that ended with nothing to say is its name alone: how many messages it has is not what it said.
-  const second = said
-    ? [item.project, said, item.unread > 1 ? tr('inbox.messages', { n: item.unread }) : null].filter(Boolean).join(' · ')
-    : item.tier === 'error' ? tr('inbox.reason.error') : '';
+  const second = [
+    item.project,
+    item.detail,
+    item.unread > 1 ? tr('inbox.messages', { n: item.unread }) : null,
+  ].filter(Boolean).join(' · ') || tr(`inbox.reason.${item.reason ?? item.tier}`);
 
   const swipe = {
     onPointerDown: (e: ReactPointerEvent) => { if (e.pointerType !== 'mouse') start.current = { x: e.clientX, y: e.clientY, id: e.pointerId }; },
@@ -553,7 +530,7 @@ function FinishedRow({ item, first, onOpen, onMarkSeen }: { item: InboxItem; fir
   };
   const copy = useCopyWithToast();
   const rowMenu = useObjectMenu({
-    label: title,
+    label: item.title,
     testId: 'inbox-row-menu',
     items: [
       { id: 'open', label: tr('objectMenu.open'), icon: ExternalLink, run: () => onOpen(item) },
@@ -583,9 +560,8 @@ function FinishedRow({ item, first, onOpen, onMarkSeen }: { item: InboxItem; fir
         >
           <Icon size={isMobile ? 16 : 15} className={`flex-shrink-0 ${tint}`} aria-hidden="true" />
           <span className={`min-w-0 flex-1 ${isMobile ? 'block' : 'flex items-baseline gap-1.5'}`}>
-            <span className={`font-medium text-app-text truncate ${isMobile ? 'block text-body-lg leading-[19px]' : `flex-[0_1_auto] min-w-0 text-compact ${second ? 'max-w-[80%]' : ''}`}`}>{title}</span>
-            {/* The name keeps its room: what was said takes what is left of the line. */}
-            {second && <span className={`text-app-text-secondary truncate ${isMobile ? 'block text-prose' : 'flex-[1_1_0%] min-w-0 text-compact'}`} data-testid="inbox-finished-said">{second}</span>}
+            <span className={`font-medium text-app-text truncate ${isMobile ? 'block text-body-lg leading-[19px]' : 'flex-shrink-0 max-w-[60%] text-compact'}`}>{item.title}</span>
+            <span className={`text-app-text-secondary truncate ${isMobile ? 'block text-prose' : 'flex-[1_1_auto] text-compact'}`}>{second}</span>
           </span>
           <BellTime at={item.since} className={`ml-auto text-app-text-muted ${isMobile ? 'text-prose' : 'text-compact'}`} />
         </button>

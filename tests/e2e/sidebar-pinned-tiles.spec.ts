@@ -4,8 +4,7 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import fs from "node:fs";
 import { E2E_BASE } from "./helpers/test-server";
-import { createTopic, deleteTopic, putAgentOnCard } from "./helpers/api-fixtures";
-import { waitForLayoutSettled } from "./helpers/layout";
+import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { moveTabToGroupViaSheet } from "./helpers/tab-sheet";
@@ -259,8 +258,6 @@ test.describe("Sidebar — tessere fissate", () => {
     const bareKey = `project:${senzaIcona}`;
     await setPins(page, [a.id, b.id, bareKey], [[a.id, b.id, bareKey]]);
     await gotoSidebar(page);
-    await expect(tiles(page)).toHaveCount(3, { timeout: 15000 });
-    await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
 
     // L'INCHIOSTRO, non le scatole. Misurare i box dei figli non distingue il
     // centrato dal non centrato: il nome e' `flex-1`, quindi la sua SCATOLA
@@ -298,8 +295,6 @@ test.describe("Sidebar — tessere fissate", () => {
         const nodi = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         for (let n = nodi.nextNode(); n; n = nodi.nextNode()) {
           if (!n.textContent?.trim()) continue;
-          // The sign of a state is in the corner, out of the flow: not what is centred.
-          if (n.parentElement?.closest(".state-sign")) continue;
           const rg = document.createRange();
           rg.selectNodeContents(n);
           const b = rg.getBoundingClientRect();
@@ -344,33 +339,6 @@ test.describe("Sidebar — tessere fissate", () => {
     }
   });
 
-  for (const count of [2, 3, 4]) test(`TILE-CENTRO-c: a project's name is in the middle while its icon is asked for, and stays there (${count} on the row)`, async ({ page, request }) => {
-    // The answer about the icon is held: a slower engine or server keeps that moment on screen.
-    let answer = () => {};
-    const held = new Promise<void>((resolve) => { answer = resolve; });
-    await page.route(/\/api\/projects\/icon(\?|$)/, async (route) => { await held; await route.fallback(); });
-    const bare = `${canonicalTmpRoot()}/nudo-${Date.now()}`;
-    fs.mkdirSync(bare, { recursive: true });
-    const chats: string[] = [];
-    for (let i = 1; i < count; i++) chats.push((await createTopic(request, `E2E-Attesa-${i}-${Date.now()}`)).id);
-    created.push(...chats);
-    const pins = [...chats, `project:${bare}`];
-    await setPins(page, pins, [pins]);
-    await gotoSidebar(page);
-    const name = tiles(page).last().getByTestId("pinned-tile-name");
-    const off = () => name.evaluate((el) => {
-      const tile = el.closest('[data-testid="pinned-tile"]')!.getBoundingClientRect(), box = el.getBoundingClientRect();
-      return box.width === 0 ? null : Math.abs((box.left + box.right) / 2 - (tile.left + tile.right) / 2);
-    });
-    await expect(name).toBeVisible({ timeout: 15000 });
-    expect(await off(), "asked, not answered yet").toBeLessThanOrEqual(0.5);
-    const answered = page.waitForResponse(/\/api\/projects\/icon(\?|$)/);
-    answer();
-    await answered;
-    await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
-    expect(await off(), "answered: no icon").toBeLessThanOrEqual(0.5);
-  });
-
   test("TILE-CENTRO-b: il centraggio non dipende dal FONT ne' dalla DENSITA'", async ({ page, request }) => {
     // IL CONFINE CHE HA FATTO CADERE TILE-32 IN CI.
     //
@@ -397,7 +365,6 @@ test.describe("Sidebar — tessere fissate", () => {
     const chiave = `project:${nudo}`;
     await setPins(page, [a.id, b2.id, c2.id, chiave], [[a.id, b2.id, c2.id, chiave]]);
     await gotoSidebar(page);
-    await expect(tiles(page)).toHaveCount(4, { timeout: 15000 });
 
     const misura = async () => tiles(page).evaluateAll((els) =>
       els.map((el) => {
@@ -418,8 +385,9 @@ test.describe("Sidebar — tessere fissate", () => {
           // appena create appiccicava un pezzo di inchiostro al bordo destro e
           // il centraggio risultava fuori di ~13px: il rosso accusava il font,
           // che non c'entrava niente — bastava il retry, dove il badge non
-          // c'era, per tornare a 0px.
-          if ((n.parentElement as HTMLElement | null)?.closest(".state-sign")) continue;
+          // c'era, per tornare a 0px. `data-notification-count` e' l'appiglio
+          // che il badge espone apposta, e non parla nessuna lingua.
+          if ((n.parentElement as HTMLElement | null)?.closest("[data-notification-count]")) continue;
           const rg = document.createRange(); rg.selectNodeContents(n);
           const b = rg.getBoundingClientRect();
           const clip = (n.parentElement as HTMLElement).getBoundingClientRect();
@@ -756,12 +724,8 @@ test.describe("Sidebar — tessere fissate", () => {
     // Un fissato serve solo a far esistere la griglia su cui lasciar cadere.
     await page.request.put(`${E2E_BASE}/api/ui-state/panels`, { data: { openPanels: [t.id] } });
     await setPins(page, [gia.id]);
-    // A pin made before the server's first answer is overwritten by it (useSidebarState): the gesture waits for that answer.
-    const known = page.waitForResponse((r) => r.url().includes("/api/ui-state/sidebar-state") && r.request().method() === "GET");
     await gotoSidebar(page);
-    await (await known).finished();
     await expect(tiles(page)).toHaveCount(1, { timeout: 15000 });
-    await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
     await expect(page.locator(`[data-pane-id="${t.id}"]`).first()).toBeVisible({ timeout: 10000 });
 
     await page.evaluate((paneId) => {
@@ -1111,12 +1075,7 @@ test.describe("Sidebar — il ritmo verticale del blocco fissati", () => {
       ]) {
         const res = await request.post(`${E2E_BASE}/api/boards/_none/tasks`, { data: { text, status } });
         expect(res.ok()).toBe(true);
-        const { id } = (await res.json()) as { id: string };
-        creati.push(id);
-        if (status !== "in_progress") continue;
-        await putAgentOnCard(request, id);
-        // The page is open, and that route tells no window: an edit of the card does.
-        expect((await request.patch(`${E2E_BASE}/api/boards/_none/tasks/${id}`, { data: { priority: 3 } })).ok()).toBe(true);
+        creati.push((await res.json()).id as string);
       }
 
       // Niente da aprire: nessun chevron, nessuna fascia.
@@ -1713,34 +1672,29 @@ test.describe("Sidebar — il riordino si vede muovere", () => {
   }
 
   test("TILE-28: riordinando dentro la riga le celle attraversano lo spazio", async ({ page, request }) => {
-    // The suite asks every context for reduced motion, and there `useCellFlip` moves nothing (TILE-28b): this one asks for motion.
+    // La config della suite chiede `reducedMotion: "reduce"` a TUTTI i contesti, e
+    // `useCellFlip` in quel caso salta l'animazione apposta. Questo test misura
+    // proprio l'animazione, quindi deve chiedere il movimento per se stesso: senza,
+    // `animati.length` e' zero per costruzione e il rosso non dice niente sul
+    // codice. Il fratello TILE-28b copre il ramo opposto.
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const ids = await threeOnOneRow(page, request, "Flip");
-    // The motion is read at three moments of its own clock, not frame by frame: 150 ms can be over
-    // before a busy machine draws two frames, and then a cell that did cross looked like a jump.
-    await page.evaluate((key) => {
-      const animate = Element.prototype.animate;
-      Element.prototype.animate = function (...args) {
-        const motion = animate.apply(this, args);
-        if ((this as HTMLElement).dataset?.pinnedCell !== key) return motion;
-        motion.pause();
-        const at = (ms: number) => { motion.currentTime = ms; return this.getBoundingClientRect().x; };
-        // The first motion only: the drag ends with no drop, and the cell goes back.
-        (window as unknown as { crossing?: number[] }).crossing ??= [0, 40, 80].map(at);
-        motion.currentTime = 0;
-        motion.play();
-        return motion;
-      };
-    }, ids[0]);
-    // The last goes to the head: the first slides one place to the right.
+    // C va in testa: A scivola di un posto a destra, e deve vedersi scivolare.
     const { frames, ordine } = await campiona(page, ids[2], ids[0]);
-    expect(ordine, "the reorder must have happened").toEqual([ids[2], ids[0], ids[1]]);
-    const crossing = await page.evaluate(() => (window as unknown as { crossing?: number[] }).crossing ?? []);
-    const end = frames[frames.length - 1];
-    expect(crossing, "the cell moves through the space between").toHaveLength(3);
-    for (const [a, b] of [[crossing[0], crossing[1]], [crossing[1], crossing[2]], [crossing[2], end.x + 1]]) expect(b).toBeGreaterThan(a);
-    // And it ends at zero: a motion that never goes out leaves the cell askew.
-    expect(end.t, "no translation left at the end").toBe("none");
+
+    expect(ordine, "il riordino deve essere avvenuto").toEqual([ids[2], ids[0], ids[1]]);
+
+    const animati = frames.filter(f => f.t !== "none");
+    expect(animati.length, "la cella deve passare per fotogrammi traslati").toBeGreaterThanOrEqual(2);
+
+    // Non basta che una traslazione ci sia: deve CAMBIARE. Una `transform` fissa
+    // sarebbe un salto travestito.
+    const posizioni = new Set(frames.map(f => f.x));
+    expect(posizioni.size, "e attraversare posizioni intermedie distinte").toBeGreaterThanOrEqual(3);
+
+    // E finire a zero: un FLIP che non si spegne lascia la cella storta, e ogni
+    // riordino successivo parte da un errore accumulato.
+    expect(frames[frames.length - 1].t, "a fine corsa nessuna traslazione residua").toBe("none");
   });
 
   test("TILE-28b: chi ha chiesto meno movimento non lo riceve", async ({ page, request }) => {
@@ -2530,9 +2484,6 @@ test.describe("Sidebar — la tessera ci sta dentro", () => {
     const strette = [chiaveProj, chat.id, ...riempitivi];
     await setPins(page, strette, [strette]);
     await gotoSidebar(page);
-    // This device remembers the three of before until the server's answer lands.
-    await expect(tiles(page)).toHaveCount(strette.length, { timeout: 15000 });
-    await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
     const minuscola = tileNamed(page, "e2e-tile-centro");
     await expect(minuscola).toBeVisible({ timeout: 15000 });
     const withoutSpace = await minuscola.evaluate((t: HTMLElement) => {

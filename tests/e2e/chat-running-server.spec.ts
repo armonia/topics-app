@@ -123,7 +123,7 @@ test.describe("a server the chat started", () => {
       await expect.poll(async () => (await request.get(`http://127.0.0.1:${port}/`).then((r) => r.text()).catch(() => "")), { timeout: 10_000 }).toBe("SRVCARD-OK");
       await expect(page.locator(WORK_LINE).getByTestId("chat-work-servers")).toHaveText("1", { timeout: 10_000 });
       await expect(page.locator(AT_WORK)).toHaveCount(0, { timeout: 10_000 });
-      await expect(page.locator(WORK_LINE).getByTestId("chat-standing")).toHaveCount(0);
+      await expect(page.locator(WORK_LINE).getByTestId("chat-standing")).toHaveText("");
       await openChatWork(page);
       // One row of the strip: its name and its address, and no wake.
       const row = page.locator(ROW).filter({ hasText: "SRVCARD-SERVER" });

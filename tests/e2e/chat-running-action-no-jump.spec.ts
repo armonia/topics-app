@@ -19,8 +19,8 @@
  * held at one a second, and still carry the timer past its first two-digit
  * value (the window starts after the turn did, so it ends past 10 s).
  *
- * At 375 px the panel over the field stays inside the screen: the sentence of the
- * tool truncates, the time stays whole.
+ * At 375 px the working row must stay inside the screen: the tool text
+ * truncates, the numbers stay visible.
  *
  * @covers CHAT-TOOL-13
  */
@@ -58,7 +58,7 @@ function record(scroller: Locator, ms: number): Promise<{ samples: Sample[]; anc
         }
       }
       const a = anchorIdx === null ? null : el.querySelector<HTMLElement>(`[data-index="${anchorIdx}"]`);
-      out.push({ calls: document.querySelector('[data-testid="turn-figures"]')?.getAttribute("data-calls") ?? null, t: Math.round(performance.now() - t0), top: el.scrollTop, h: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth, bottom: el.scrollHeight - el.scrollTop - el.clientHeight, anchor: a ? a.getBoundingClientRect().top : null });
+      out.push({ calls: document.querySelector('[data-testid="turn-multiplier"]')?.getAttribute("data-calls") ?? null, t: Math.round(performance.now() - t0), top: el.scrollTop, h: el.scrollHeight, ch: el.clientHeight, sw: el.scrollWidth, cw: el.clientWidth, bottom: el.scrollHeight - el.scrollTop - el.clientHeight, anchor: a ? a.getBoundingClientRect().top : null });
       if (performance.now() - t0 < duration) requestAnimationFrame(tick); else done({ samples: out, anchorIndex: anchorIdx });
     };
     requestAnimationFrame(tick);
@@ -87,6 +87,7 @@ function watchSizes(page: Page): Promise<void> {
     });
     const roots = [
       document.querySelector("[data-virtuoso-scroller]"),
+      document.querySelector('[data-testid="live-turn-dock"]'),
       document.querySelector('[data-testid="chat-work-row"]'),
       document.querySelector("textarea")?.parentElement?.parentElement?.parentElement,
     ];
@@ -121,8 +122,7 @@ async function openScene(page: Page, request: APIRequestContext, chatPage: { mes
   await expect(page.getByTestId("chat-work-plan")).toHaveText("5 di 7", { timeout: 15_000 });
   await chatPage.sendMessage("scene 60 every 500");
   await expect(page.getByTestId("tool-call-row-toolu_silent").getByTestId("shell-silent-status")).toBeVisible({ timeout: 30_000 });
-  // In a narrow chat the figures give way to the words: there, but not drawn.
-  await expect(page.getByTestId("turn-usage").first()).toBeAttached({ timeout: 15_000 });
+  await expect(page.getByTestId("turn-usage").first()).toBeVisible({ timeout: 15_000 });
   return topic;
 }
 
@@ -189,20 +189,29 @@ test.describe("a running shell action", () => {
     }
   }
 
-  test("keeps the panel inside a 375px screen", async ({ page, request, chatPage }) => {
+  test("keeps the working row inside a 375px screen", async ({ page, request, chatPage }) => {
     removeCli = installFakeCli(resolve(__dirname, "helpers/fake-claude-silent-tool.ts"));
     await page.setViewportSize({ width: 375, height: 700 });
     const name = `no-jump-375-${Date.now()}`;
     const topic = await openScene(page, request, chatPage, name);
     try {
       await page.screenshot({ path: test.info().outputPath("working-row-375.png") });
-      const panel = page.locator('[data-testid="chat-work-row"]');
-      const tool = panel.getByTestId("turn-running-tool");
-      await expect(tool).toBeVisible();
-      const [box, words, time] = [(await panel.boundingBox())!, (await tool.boundingBox())!, (await panel.getByTestId("turn-timer").boundingBox())!];
-      expect(box.x + box.width, "the panel ends inside the screen").toBeLessThanOrEqual(375);
-      expect(words.x + words.width, "the sentence gives way to the time").toBeLessThanOrEqual(time.x);
-      expect(time.x + time.width, "the time is whole inside the panel").toBeLessThanOrEqual(box.x + box.width);
+      const rows = page.locator('[data-turn-loader="true"]:visible');
+      await expect(rows.first()).toBeVisible();
+      const parts = await rows.evaluateAll((els) => els.map((el) => {
+        const box = (sel: string) => { const n = el.querySelector(sel); if (!n) return null; const r = n.getBoundingClientRect(); return { left: r.left, right: r.right }; };
+        const r = el.getBoundingClientRect();
+        return { row: { left: r.left, right: r.right }, tool: box('[data-testid="turn-running-tool"]'), numbers: box('[data-testid="turn-loader-numbers"]') };
+      }));
+      console.log(`ROW375 ${JSON.stringify(parts)}`);
+      expect(parts.some((p) => p.tool !== null), "a row shows the running tool").toBe(true);
+      for (const p of parts) {
+        expect(p.numbers, "the numbers are rendered").not.toBeNull();
+        expect(p.row.right, "the working row ends inside the screen").toBeLessThanOrEqual(375);
+        expect(p.numbers!.right, "the numbers end inside the screen").toBeLessThanOrEqual(375);
+        expect(p.numbers!.left, "the numbers start inside the screen").toBeGreaterThanOrEqual(0);
+        if (p.tool) expect(p.tool.right, "the tool text ends before the numbers").toBeLessThanOrEqual(p.numbers!.left);
+      }
     } finally {
       await deleteTopic(request, topic.id);
     }

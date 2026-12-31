@@ -3,7 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import IT from "../../../client/src/lib/i18n-it";
 
 /** The row over the composer, when it is there: with nothing to say and nothing to open its place is empty. */
-export const WORK_LINE = '[data-testid="chat-work-row"]';
+export const WORK_LINE = '[data-testid="chat-work-row"]:not([data-empty])';
 
 /** Opens the chat's work (the panel of a wide chat, the sheet of a narrow one) and gives it back. */
 export async function openChatWork(page: Page): Promise<Locator> {

@@ -35,9 +35,6 @@ import { useTopicChangeSet } from '../../hooks/useTopicChangeSet';
 import { ChangedFileList } from '../Git/ChangedFileList';
 import { rowFromTopicChange, type ChangedFileRow } from '../Git/changedFiles';
 import { diffFocusFor } from '../Board/constants';
-import { findByTaskRef } from '../../../../shared/task-tool';
-import { useBoardTasks } from '../../lib/boardTasksStore';
-import { changesMerged } from '../../lib/changesMerged';
 import { changesBaseFor } from '../../lib/changesStripBranch';
 import { openTaskInApp } from '../../lib/openTaskLink';
 import { changedFileOpen } from '../../lib/changesStripOpen';
@@ -90,8 +87,6 @@ export function ChangedFilesStrip({ topic, changes }: ChangedFilesStripProps) {
   }, [rows, changeSet]);
   const source = useMemo<DiffPanelSource>(() => ({ kind: 'topic', topicId: topic.id }), [topic.id]);
   const taskId = changes?.taskId;
-  const board = useBoardTasks(!!taskId);
-  const merged = changesMerged(changes, findByTaskRef(board, taskId)?.landingState);
   const cardFocus = opened ?? changeSet?.stat[0]?.path ?? null;
 
   const openPlain = useCallback((file: ChangedFileRow) => {
@@ -129,11 +124,6 @@ export function ChangedFilesStrip({ topic, changes }: ChangedFilesStripProps) {
             ? tr('chat.changes.summaryBranch', { n: String(rows.length), branch: against.branch, base: against.base })
             : tr('chat.changes.summaryTurn', { n: String(rows.length) })}
         </span>
-        {merged && (
-          <span data-testid="chat-changes-merged" data-state={merged.state} className="flex-shrink-0 text-mini text-app-text">
-            {merged.state === 'someToMerge' ? tr('chat.changes.someToMerge', { n: String(merged.n) }) : tr(`chat.changes.${merged.state}`)}
-          </span>
-        )}
         {/* Words, not a second button: the whole row opens the panel. */}
         {!open && (
           <span data-testid="chat-changes-see-diff" className="ml-auto flex-shrink-0 text-mini font-medium text-app-text-secondary">

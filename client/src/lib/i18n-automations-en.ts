@@ -247,7 +247,6 @@ const AUTOMATIONS_EN: Dict = {
   'auto.run.model': 'Model',
   'auto.run.tokens': '{n} tokens',
   'auto.tech.title': 'Technical details',
-  'auto.tech.label': 'Label',
   'auto.tech.system': 'System',
   'auto.tech.exit': 'Exit',
   'auto.tech.code': 'code {n}',

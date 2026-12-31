@@ -22,6 +22,8 @@ interface Props {
   latencyMs?: number | null;
   /** What the duration measures, when it is not the whole turn: the work done by a turn parked on a question. */
   latencyTitle?: string;
+  /** Word before the duration, when the bare figure would read as something else («lavorato 8s»). */
+  latencyPrefix?: string;
   promptTokens?: number | null;
   completionTokens?: number | null;
   /** List price in cents: shown only on a metered API key, otherwise it only splits the consumption by share. */
@@ -43,6 +45,8 @@ interface Props {
   /** Only for a message with no action toolbar above it (a grouped one): elsewhere copy already lives there. */
   onCopy?: () => void;
   copied?: boolean;
+  /** `inline`: the items of the row `MessageBubble` opens under a finished message. `block`: a row of its own, for a turn parked on a question. */
+  variant?: 'block' | 'inline';
 }
 
 const ITEM = 'flex flex-shrink-0 items-center gap-1';
@@ -54,7 +58,7 @@ const FLAT = 'tap-expand !h-3.5 !rounded-xs !p-0 !font-normal !text-inherit hove
  * model, how much. The rest fades in on hover or focus in room it already had,
  * so nothing moves; a click opens the whole account.
  */
-export function MessageMetaFooter({ latencyMs, latencyTitle, promptTokens, completionTokens, costCents, quotaPct, cacheReadTokens, cacheCreationTokens, cacheCreation1hTokens, model, provider, rate, onCopy, copied }: Props) {
+export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, promptTokens, completionTokens, costCents, quotaPct, cacheReadTokens, cacheCreationTokens, cacheCreation1hTokens, model, provider, rate, onCopy, copied, variant = 'block' }: Props) {
   const tr = useT();
   const locale = useLocale();
   const { hasHover } = useMobile();
@@ -81,15 +85,15 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, promptTokens, compl
   return (
     <div
       data-testid="message-meta-footer"
-      // The items of the row `MessageBubble` opens under the message.
-      className="contents"
+      data-variant={variant}
+      className={variant === 'inline' ? 'contents' : 'group mt-2 flex h-3.5 w-full items-center gap-x-3 whitespace-nowrap text-mini leading-3.5 text-app-text-muted'}
     >
       <span ref={figuresRef} className="flex flex-shrink-0">
         <Button variant="ghost" size="sm" testId="message-figures" expanded={open} onClick={toggle} className={`${FLAT} !gap-3`}>
           {duration && (
             <span className={ITEM} data-testid="message-duration" title={latencyTitle ?? tr('chat.meta.turnDurationTitle')}>
               <Timer size={11} aria-hidden="true" />
-              {duration}
+              {latencyPrefix ? `${latencyPrefix} ${duration}` : duration}
             </span>
           )}
           {amount && (

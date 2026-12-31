@@ -306,6 +306,7 @@ const APP_WORKSPACE_IT = {
   'folders.created': 'Cartella «{name}» creata',
   'folders.failed': 'Cartella non aggiornata: {why}',
   'folders.working': '{n} al lavoro',
+  'folders.waiting': '{n} in attesa di una risposta',
   // Qui c'erano quattro `settings.language*`: nessuna superficie le ha mai
   // chiamate. Il selettore della lingua in Impostazioni scrive le sue etichette
   // in chiaro, bilingui, perché è l'unico posto che si deve poter leggere anche

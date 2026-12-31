@@ -7,20 +7,18 @@ import { buildFolderRows, type FolderRows } from '../../lib/sidebarFolderRows';
 import { emptyProject } from '../../lib/sidebarProjectFamilies';
 import { useSidebarFolders } from '../../lib/sidebarFoldersStore';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
-import { projectChildSubjects } from '../../state/attentionRollups';
+import { askedOf, boardLitCards, projectChildSubjects } from '../../state/attentionRollups';
 import { attentionOf, rollupAttention, type AttentionRows, type SubjectAttention } from '../../state/attention';
+import { useQuestionsByChat } from '../../state/chatQuestions';
 import { useBoardTasks } from '../../lib/boardTasksStore';
 import { boardIdForPath } from '../../lib/board';
-import { cardsStanding } from '../../lib/boardTabCounts';
 import { topicSubject } from '../../../../shared/attention';
 import type { Topic, TerminalSessionInfo } from '../../types';
 import type { FolderCounts } from './SidebarFolders';
-import { cardsBeyond } from './rowTotals';
-import type { TotalsOf } from './useRowTotals';
 
 export function useSidebarFolderRows(
   items: SidebarItem[],
-  { query, topics, terminalSessions, attention, totalsOf }: { query: string; topics: Record<string, Topic>; terminalSessions: readonly TerminalSessionInfo[]; attention: AttentionRows; totalsOf: TotalsOf },
+  { query, topics, terminalSessions, attention }: { query: string; topics: Record<string, Topic>; terminalSessions: readonly TerminalSessionInfo[]; attention: AttentionRows },
 ): FolderRows & { countsOf: (inside: SidebarItem[]) => FolderCounts } {
   const tree = useSidebarFolders();
   const rows = useMemo(() => buildFolderRows(items, tree, {
@@ -33,6 +31,7 @@ export function useSidebarFolderRows(
     },
   }), [items, tree, query, topics]);
 
+  const questions = useQuestionsByChat();
   const tasks = useBoardTasks();
   const countsOf = useCallback((inside: SidebarItem[]): FolderCounts => {
     const subjects = new Map<string, string | null>(); // subject, and the chat it is when it is one
@@ -54,20 +53,22 @@ export function useSidebarFolderRows(
     walk(inside);
     const views: SubjectAttention[] = [];
     const chats: string[] = [];
+    let waiting = 0;
     let working = 0;
+    let ringing = 0;
     for (const [subject, chat] of subjects) {
       const view = attentionOf(attention, subject);
       views.push(view);
       if (chat) chats.push(chat);
-      if (view.tier === 'working') working++;
+      const asks = !!chat && questions.has(chat);
+      if (asks || (view.lit && view.tier === 'needs-you')) waiting++;
+      else if (view.tier === 'working') working++;
+      if (asks || view.lit) ringing++;
     }
     const open = tasks.filter((t) => t.status !== 'done' && boards.has(t.projectId));
-    // The rule of the project's own pill and of the Board tile: a folder never says another number.
-    const own = cardsStanding(open);
-    const totals = totalsOf(inside);
-    const beyond = cardsBeyond(totals.cards, boards);
-    return { tier: rollupAttention(views).tier, working, chats, cards: open.length + beyond.open, cardsWaiting: own.waiting + beyond.waiting, cardsWorking: own.working + beyond.working, lastActivity, totals };
-  }, [topics, terminalSessions, attention, tasks, totalsOf]);
+    const cardsWaiting = boards.size ? askedOf(boardLitCards(attention, tasks, [...boards]).map((c) => c.attention)) : 0;
+    return { tier: rollupAttention(views).tier, waiting, working, ringing, chats, cards: open.length, cardsWaiting, lastActivity };
+  }, [topics, terminalSessions, attention, questions, tasks]);
 
   return { ...rows, countsOf };
 }

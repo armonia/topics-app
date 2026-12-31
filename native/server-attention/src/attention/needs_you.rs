@@ -72,23 +72,10 @@ fn question_row(q: &Value, task_id: Option<&str>) -> Value {
 /// `STALE_AFTER_MS`: a wait nobody touched for this long, with no deadline ahead, is history.
 const STALE_AFTER_MS: i64 = 7 * 86_400_000;
 
-/// The classes of a question only a person can answer (`PERSON_ASK_CLASSES`).
-const PERSON_ASK_CLASSES: [&str; 6] = ["visual", "money", "public", "people", "irreversible", "decision"];
-
-/// `cardCallOf(..) === "person"`: a class only a person can answer, and a decision not older than seven days.
-fn is_persons_call(row: &Value, now: i64) -> bool {
-    let class = row["class"].as_str().unwrap_or("").trim().to_lowercase();
-    let old = class == "decision" && row["since"].as_i64().is_some_and(|since| now - since > STALE_AFTER_MS);
-    PERSON_ASK_CLASSES.contains(&class.as_str()) && !old
-}
-
-/// `countsOnBell`: the cards only a person can decide, the chats that ask, the entries not gone stale.
+/// `countsOnBell`: a park nobody asked about and a stale entry are listed, not counted.
 pub fn counts_on_bell(row: &Value, now: i64) -> bool {
-    if row["source"] == "card" {
-        return row["reason"] != "parked" && is_persons_call(row, now);
-    }
     let stale = row["since"].as_i64().is_some_and(|since| now - since > STALE_AFTER_MS) && !row["due"].as_i64().is_some_and(|due| due > now);
-    row["source"] != "entry" || !stale
+    row["reason"] != "parked" && !(row["source"] == "entry" && stale)
 }
 
 fn ms(iso: &Value) -> Option<i64> {

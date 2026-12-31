@@ -5,7 +5,6 @@ import { useMobile } from '../../hooks/useMobile';
 import { useBellActions } from '../../hooks/useBellPanel';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import type { BellEntry } from '../../lib/bellGroups';
-import { bellText } from '../../lib/bellText';
 import { Button } from '../../ui/primitives/Button';
 import { BellTime } from './BellRows';
 
@@ -38,9 +37,9 @@ export function StaleList({ entries }: { entries: BellEntry[] }) {
       <ul>
         {items.map((item) => (
           <li key={item.id}>
-            <label className={`flex items-center gap-2.5 cursor-pointer hover:bg-app-hover ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8 px-3 text-compact'}`} title={bellText(item.why ?? item.title, tr)} data-testid="bell-stale-row">
-              <input type="checkbox" checked={ticked.has(item.id)} onChange={() => toggle(item.id)} aria-label={tr('bell.stale.tick', { title: bellText(item.title, tr) })} />
-              <span className="min-w-0 flex-1 truncate text-app-text">{bellText(item.title, tr)}</span>
+            <label className={`flex items-center gap-2.5 cursor-pointer hover:bg-app-hover ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8 px-3 text-compact'}`} title={item.why ?? item.title} data-testid="bell-stale-row">
+              <input type="checkbox" checked={ticked.has(item.id)} onChange={() => toggle(item.id)} aria-label={tr('bell.stale.tick', { title: item.title })} />
+              <span className="min-w-0 flex-1 truncate text-app-text">{item.title}</span>
               {item.since !== null && <BellTime at={item.since} className="text-app-text-muted" />}
             </label>
           </li>

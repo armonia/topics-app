@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, test } from 'bun:test';
 import {
-  automationJarvisText, automationKeyOfLink, automationSummary, hubPlaceOfLink, jarvisHref, jarvisLinks, macStrain, meterLevel, ramLine, closeWaitingBody, firingAlerts, quotaLines, servicesDown, waitingItems,
+  automationJarvisText, automationKeyOfLink, automationSummary, hubPlaceOfLink, jarvisHref, jarvisLinks, macStrain, meterLevel, ramLine, closeWaitingBody, failedJobs, firingAlerts, quotaLines, servicesDown, waitingItems,
 } from './hubSystem';
 
 const SERVICES = { at: 1, services: [
@@ -107,6 +107,8 @@ describe('HUBBR-03: the hub readers', () => {
       .toEqual({ needsYou: 1, broken: 4, ok: 81, runsToday: 9209, next: { title: 'Backup', at: 50 } });
     expect(automationSummary({})).toEqual({ needsYou: 0, broken: 0, ok: 0, runsToday: 0, next: null });
     expect(automationSummary(null)).toBeNull();
+    expect(failedJobs({ broken: [{ key: 'gh:x', title: 'Parametri paghe', reason: 'ha fallito domenica', last: { at: 9, outcome: 'error' } }, { key: 'k' }] }))
+      .toEqual([{ key: 'gh:x', title: 'Parametri paghe', at: 9, reason: 'ha fallito domenica' }]);
   });
 
   test('the Mac under strain: the red level or a full sustained swap, never a busy Mac', () => {

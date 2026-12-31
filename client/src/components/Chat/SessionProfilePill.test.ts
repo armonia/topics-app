@@ -52,7 +52,7 @@ test('a chat on its default profile shows the model alone, through Topics or not
 });
 
 test('an effort of its own, or Fast against the default, shows on the pill', () => {
-  expect(pill({ effort: 'low' })).toMatchObject({ label: 'Opus 5.5', effort: 'Basso', fast: false });
+  expect(pill({ effort: 'low' })).toMatchObject({ label: 'Opus 5.5', effort: 'low', fast: false });
   expect(pill({ fastMode: true })).toMatchObject({ effort: null, fast: true });
 });
 
@@ -62,5 +62,5 @@ test('the default is the session profile first, then the provider', () => {
   // A project that defaults to max and Fast on: the same values depart from nothing.
   expect(pill({ effort: 'max', fastMode: true }, { effort: 'max', fast: true })).toMatchObject({ effort: null, fast: false });
   // Against that profile the provider's tier is a departure.
-  expect(pill({ effort: 'xhigh' }, { effort: 'max' }).effort).toBe('Molto alto');
+  expect(pill({ effort: 'xhigh' }, { effort: 'max' }).effort).toBe('xhigh');
 });

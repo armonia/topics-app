@@ -7,7 +7,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
-import { cardAtWork, dropRowScene, openRowScene, ROWS, seedRowScene, SHOP, STUDIO, type RowScene } from "./helpers/row-scene";
+import { dropRowScene, openRowScene, ROWS, seedRowScene, SHOP, STUDIO, type RowScene } from "./helpers/row-scene";
 import { E2E_BASE } from "./helpers/test-server";
 
 hermetic(test);
@@ -20,12 +20,7 @@ const api = `${E2E_BASE}/api/sidebar-folders`;
 
 let scene: RowScene;
 let made: string[] = [];
-test.beforeAll(async ({ request }) => {
-  scene = await seedRowScene(request);
-  // One card at work beside the one in review: the pill of the project has both its inks to read.
-  const { board, id } = await cardAtWork(request, scene, "Prove del pagamento");
-  scene.cards.push([board, id]);
-});
+test.beforeAll(async ({ request }) => { scene = await seedRowScene(request); });
 test.afterEach(async ({ request }) => {
   for (const id of made.reverse()) await request.delete(`${api}/${id}`).catch(() => {});
   made = [];
@@ -113,7 +108,6 @@ for (const theme of ["light", "dark"] as const) {
       const row = (name: string) => page.getByRole("treeitem", { name, exact: true });
       await expect(row(ROWS.asks)).toBeVisible();
       await expect(row(ROWS.failed)).toBeVisible();
-      await expect(page.getByTestId(`project-board-${SHOP}`).locator("[data-count]")).toHaveCount(2);
       await page.mouse.move(900, 700);
       for (const color of [null, ...COLORS]) {
         await paint(page, request, { [OUTER]: [outer, color] });

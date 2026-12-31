@@ -2,23 +2,14 @@
  * THE CARDS A CHAT OPENED, grouped under that chat's sidebar row.
  *
  * Only the cards still in play are nested: queued (`todo`), being worked and
- * waiting for review, and any other that waits for the person, or the project
- * would count one no chat shows. A closed, failed or parked card has nothing
- * left for the row to say, so it stays on the board only.
+ * waiting for review. A closed, failed or parked card has nothing left for the
+ * row to say, so it stays on the board only.
  */
 import type { BoardTask } from '@/lib/board';
-import { cardStanding } from '@/lib/boardTabCounts';
 import { taskCardPhase, type TaskCardPhase } from '@/lib/taskCardState';
 
 /** The phases nested, in the order the nest lists them: what moves first, then what waits on you. */
 const NESTED_CARD_ORDER: readonly TaskCardPhase[] = ['working', 'review', 'todo'];
-
-/** Its place in the nest, or null when it stays on the board only. */
-function nestedPhase(t: BoardTask): TaskCardPhase | null {
-  const phase = taskCardPhase(t);
-  if (NESTED_CARD_ORDER.includes(phase)) return phase;
-  return cardStanding(t) === 'needsYou' ? 'review' : null;
-}
 
 /**
  * Open cards by the topic that opened them; a topic with none has no entry.
@@ -27,11 +18,11 @@ function nestedPhase(t: BoardTask): TaskCardPhase | null {
 export function openCardsByTopic(tasks: readonly BoardTask[]): Map<string, BoardTask[]> {
   const byTopic = new Map<string, BoardTask[]>();
   for (const t of tasks) {
-    if (!t.openerTopicId || !nestedPhase(t)) continue;
+    if (!t.openerTopicId || !NESTED_CARD_ORDER.includes(taskCardPhase(t))) continue;
     const list = byTopic.get(t.openerTopicId);
     if (list) list.push(t); else byTopic.set(t.openerTopicId, [t]);
   }
-  const rank = (t: BoardTask) => NESTED_CARD_ORDER.indexOf(nestedPhase(t)!);
+  const rank = (t: BoardTask) => NESTED_CARD_ORDER.indexOf(taskCardPhase(t));
   for (const list of byTopic.values()) list.sort((x, y) => rank(x) - rank(y));
   return byTopic;
 }

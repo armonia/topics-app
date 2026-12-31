@@ -423,9 +423,8 @@ test.describe("Sidebar folders", () => {
 
       // At any depth the ends of the rows stand on one line: a box inside a box moved its times off the others.
       const ends = () => page.evaluate(() => {
-        // Where a row's own room ends: its pills or its time stand flush there (sidebar-state-by-name.spec.ts).
-        const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="sidebar-folder-e2e-wrap"] .row-card:has(> .row-end)')].filter((e) => e.getClientRects().length > 0);
-        const at = rows.map((e) => { const cs = getComputedStyle(e); return Math.round((e.getBoundingClientRect().right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth)) * 10) / 10; });
+        const rows = [...document.querySelectorAll('[data-testid="sidebar-folder-e2e-wrap"] .row-card > .row-end')].filter((e) => e.getClientRects().length > 0);
+        const at = rows.map((e) => Math.round(e.getBoundingClientRect().right * 10) / 10);
         return { rows: at.length >= 4, lines: new Set(at).size };
       });
       await expect.poll(ends).toEqual({ rows: true, lines: 1 });
@@ -596,9 +595,8 @@ test.describe("Sidebar folders", () => {
 
   test("TOPIC-FOLDER-03k: a shut folder says how many of its chats work", async ({ page, request }) => {
     const chat = await createTopic(request, `own-busy-${STAMP}`);
-    const second = await createTopic(request, `own-busy-too-${STAMP}`);
     try {
-      await makeFolder(request, "e2e-busy", { items: [chat.id, second.id] });
+      await makeFolder(request, "e2e-busy", { items: [chat.id] });
       const ws = await interceptWebSocket(page);
       await open(page);
       const header = folderBox(page, "e2e-busy").locator("[data-sidebar-folder-head]");
@@ -606,20 +604,13 @@ test.describe("Sidebar folders", () => {
       await head(page, "e2e-busy").click();
       await expect(head(page, "e2e-busy")).toHaveAttribute("aria-expanded", "false");
       ws.send(attentionUpdated(`topic:${chat.id}`, { state: "working" }));
-      // The moving mark by its name says it: alone for one, with the number from two on.
-      await expect(header.getByTestId("row-state")).toHaveAttribute("data-state", "working");
-      await expect(header.getByTestId("row-state")).toHaveText("");
+      await expect(header.getByTestId("folder-working")).toHaveText("1");
       await expect(header.getByTestId("row-end")).toHaveAttribute("data-row-state", "working");
-      ws.send(attentionUpdated(`topic:${second.id}`, { state: "working" }));
-      await expect(header.getByTestId("row-state")).toHaveText("2");
-      await expect(header.getByTestId("row-state")).toHaveAccessibleName("2 al lavoro");
-      // Open, its rows say it themselves and the header repeats it more quietly.
+      // Open, its rows say it themselves.
       await head(page, "e2e-busy").click();
-      await expect(header.getByTestId("row-working")).toHaveText("2");
-      await expect(header.getByTestId("row-working")).toHaveAttribute("data-quiet", "true");
+      await expect(header.getByTestId("folder-working")).toHaveCount(0);
       await expect(header.getByTestId("row-end")).toHaveAttribute("data-row-state", "still");
     } finally {
-      await deleteTopic(request, second.id).catch(() => {});
       await deleteTopic(request, chat.id).catch(() => {});
     }
   });

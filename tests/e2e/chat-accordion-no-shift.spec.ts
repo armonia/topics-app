@@ -649,8 +649,8 @@ test.describe("a fold opened by hand: at the true end of the chat", () => {
     await expect.poll(async () => (await geometry()).room, { message: `room after the close ${JSON.stringify(closed)}: a wheel down takes it away` }).toBe(0);
     const after = await geometry();
     console.log(`ACCORDION room closed=${JSON.stringify(closed)} after-wheel=${JSON.stringify(after)}`);
-    // The last row rests on the composer again: the gutter (40, the room the line of the chat rises in) and its margin, not an empty view.
-    expect(after.blank!, "the last row is back above the composer").toBeLessThanOrEqual(48);
+    // The last row rests on the composer again: the gutter, not an empty view.
+    expect(after.blank!, "the last row is back above the composer").toBeLessThanOrEqual(40);
   });
 
   test("a docked list open while the agent writes: the newest output stays in sight", async ({ page, request }) => {

@@ -13,7 +13,7 @@ import { GO_TO_PANE_EVENT, type GoToPaneDetail } from '@/lib/windowTabs';
 import { closeProjectPane } from '@/lib/projectTabRequests';
 import { ROW_GLYPH, ROW_LEAD_SLOT, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { DoorRow } from './DoorRow';
-import { RowEnd, RowTitle } from './RowEnd';
+import { RowEnd } from './RowEnd';
 import { RowSplitMap } from './RowSplitMap';
 
 export function ProjectFileRow({ item, depth, isInFront }: {
@@ -46,7 +46,7 @@ export function ProjectFileRow({ item, depth, isInFront }: {
       <span className={ROW_LEAD_SLOT} data-row-glyph-slot="glyph">
         <Icon size={ROW_GLYPH} aria-hidden="true" className="text-app-text-secondary" />
       </span>
-      <RowTitle><span className={`${TAB_LABEL_TYPE} truncate`} data-row-name="file">{name}</span></RowTitle>
+      <span className={`${TAB_LABEL_TYPE} min-w-0 flex-1 truncate`} data-row-name="file">{name}</span>
       <RowSplitMap paneId={paneId} />
       <RowEnd state="still" />
     </DoorRow>

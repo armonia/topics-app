@@ -995,16 +995,6 @@ export async function holdDispatchReconcile(request: APIRequestContext, ms: numb
 }
 
 /**
- * Puts an agent on a card in progress: with nobody on it the card is at work for no count of the app.
- * No turn is behind it, so the reconcile is held; a spec longer than two minutes holds it again.
- */
-export async function putAgentOnCard(request: APIRequestContext, taskId: string): Promise<void> {
-  await holdDispatchReconcile(request, 120_000);
-  const res = await request.post(`${BASE}/api/test/tasks/${taskId}/dispatch-state`, { data: { state: "working" }, ignoreHTTPSErrors: true });
-  expect(res.ok(), await res.text()).toBe(true);
-}
-
-/**
  * Wait for the server to have a return in full: no window holds a tab of a
  * project any more, and the project's saved layout lists `chatIds`. Past this,
  * the debounced saves and their echoes have nothing left to move.
