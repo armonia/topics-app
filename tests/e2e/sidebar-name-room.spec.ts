@@ -76,7 +76,7 @@ const rows = (page: Page) => page.evaluate(() => [...document.querySelectorAll<H
   return {
     name: name.textContent!, cut: name.scrollWidth - name.clientWidth, width: at(name.getBoundingClientRect().width), nameEnd: at(name.getBoundingClientRect().right),
     top: at(row.getBoundingClientRect().top), pill: pill ? at(pill.left) : null, pillEnd: pill ? at(pill.right) : null,
-    out: [...row.querySelectorAll(".row-count")].some((p) => getComputedStyle(p).opacity !== "1"), lane: !!row.querySelector(":scope > .row-actions"),
+    out: [...row.querySelectorAll(".row-count")].some((p) => getComputedStyle(p).opacity !== "1"), lane: parseFloat(getComputedStyle(row).getPropertyValue("--lane")) > 0,
     timed: !!time?.textContent && time.getClientRects().length > 0,
     commands: [...row.querySelectorAll(".row-actions, .row-add")].filter((c) => getComputedStyle(c).opacity === "1")
       .flatMap((c) => [...c.querySelectorAll("button")]).map((b) => b.getBoundingClientRect()).map((c) => [at(c.left), at(c.right)] as const),

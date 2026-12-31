@@ -187,15 +187,15 @@ test("a parent is the sum of its rows, folded and open", async ({ browser, reque
   } finally { await context.close(); }
 });
 
-/** What a press on each pill of a row reaches, along its middle, and whether a command lies over any of them or over its sign. */
+/** What a press on each pill of a row reaches, along its middle, and whether a command lies over any of them; its coloured number is one. */
 const pressed = (row: import("@playwright/test").Locator) => row.evaluate((el) => {
-  const pills = [...el.querySelectorAll<HTMLElement>(".row-count")].filter((p) => p.getBoundingClientRect().width > 5);
-  const commands = [...el.querySelectorAll<HTMLElement>(":scope > .row-actions button")].map((b) => b.getBoundingClientRect()).filter((b) => b.width > 0);
+  const pills = [...el.querySelectorAll<HTMLElement>('.row-count, .state-sign:not([data-state="working"])')].filter((p) => p.getBoundingClientRect().width > 5);
+  const commands = [...el.querySelectorAll<HTMLElement>(":scope > :is(.row-actions, .row-add) button")].map((b) => b.getBoundingClientRect()).filter((b) => b.width > 0);
   return pills.map((p) => {
     const r = p.getBoundingClientRect();
     return {
       id: p.dataset.testid, opacity: getComputedStyle(p).opacity, covered: commands.some((c) => c.left < r.right - 0.1 && c.right > r.left + 0.1),
-      stolen: [r.left + 1, r.left + r.width / 2, r.right - 1].filter((x) => document.elementFromPoint(x, r.top + r.height / 2)?.closest(".row-actions")).length,
+      stolen: [r.left + 1, r.left + r.width / 2, r.right - 1].filter((x) => document.elementFromPoint(x, r.top + r.height / 2)?.closest(".row-actions, .row-add")).length,
     };
   });
 });
@@ -210,7 +210,7 @@ for (const width of [256, 288]) test(`under the pointer nothing moves and no com
       return [r.left, r.right, r.top].map((v) => Math.round(v * 10) / 10).join(" ");
     }));
     const project = (name: string) => page.locator(".row-card").filter({ has: page.getByTestId(`project-toggle-${name}`) });
-    for (const target of [...[ROWS.family, ROWS.both, KIDS[0], ROWS.still].map((name) => page.getByRole("treeitem", { name, exact: true })), project(SHOP), project(STUDIO)]) {
+    for (const target of [...[ROWS.family, ROWS.both, ROWS.unread, ROWS.still].map((name) => page.getByRole("treeitem", { name, exact: true })), project(SHOP), project(STUDIO)]) {
       await page.mouse.move(1000, 800);
       const rail = target.locator("> .row-actions");
       await expect(rail).toHaveCSS("opacity", "0");
@@ -219,19 +219,15 @@ for (const width of [256, 288]) test(`under the pointer nothing moves and no com
       await expect(rail).toHaveCSS("opacity", "1");
       const name = await target.locator("[data-row-name]").first().textContent();
       expect(await at(), `«${name}»: something moved under the pointer`).toEqual(rest);
-      const pills = await pressed(target);
+      // With no counts the circle is at the end, in the place of the time.
+      const pills = await target.locator(".row-counts").count() ? await pressed(target) : [];
       expect(pills.filter((p) => p.covered || p.stolen > 0 || p.opacity !== "1"), `«${name}»: a pill under a command`).toEqual([]);
       if (pills.length === 0) await expect(target.locator("> .row-end")).toHaveCSS("opacity", "0");
-      // Neither over the sign, that can be a number to press.
-      const sign = target.locator(".state-sign").last();
-      if (await sign.count()) expect((await sign.boundingBox())!.x + (await sign.boundingBox())!.width, `«${name}»: the circle over the sign`).toBeLessThanOrEqual((await rail.locator("button").last().boundingBox())!.x + 0.5);
     }
-    // A press on the last pill of a chat opens what it counts, and the chat stays.
+    // A press on the pill of a chat is the pill's: nothing begins to close.
     const both = page.getByRole("treeitem", { name: ROWS.both, exact: true });
-    const last = both.locator("button.row-count").last();
-    const open = await last.getAttribute("aria-expanded");
-    await last.click();
-    await expect(last).toHaveAttribute("aria-expanded", open === "true" ? "false" : "true");
+    await both.locator("button.row-count:not([data-fold])").click();
+    await expect(both).toHaveAttribute("aria-selected", "true");
     await expect(page.locator('.row-actions[data-pending="true"]')).toHaveCount(0);
   } finally { await context.close(); }
 });
@@ -241,12 +237,17 @@ test("under a finger the circle of the chat in front comes after its pills, and 
   const page = await context.newPage();
   try {
     await openScene(page, request, 256);
-    const row = page.getByRole("treeitem", { name: ROWS.family, exact: true });
+    const row = page.getByRole("treeitem", { name: ROWS.both, exact: true });
     await row.locator("[data-row-name]").tap();
     await expect(row).toHaveAttribute("aria-selected", "true");
+    await expect.poll(async () => (await pressed(row)).length, { timeout: 10_000 }).toBeGreaterThan(0);
     const pills = await pressed(row);
-    expect(pills.length).toBeGreaterThan(0);
     expect(pills.filter((p) => p.covered || p.stolen > 0 || p.opacity !== "1")).toEqual([]);
+    // Nor does the wide target of the last pill take the press of the circle beside it.
+    expect(await row.locator("> .row-actions button").last().evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("button") === el;
+    })).toBe(true);
   } finally { await context.close(); }
 });
 

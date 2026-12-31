@@ -111,7 +111,7 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
             data-lan={s.lan || undefined}
             // Which side its gap is on: always toward the pill that stays.
             data-fold={stays ? undefined : at < byPlace.indexOf(staying[0]!) ? 'before' : 'after'}
-            style={own && ({ '--need': own } as CSSProperties)}
+            style={{ '--need': own } as CSSProperties}
             className={cn('row-count', s.onPress && 'tap-expand-y')}
           >
             <Icon size={11} aria-hidden="true" />
