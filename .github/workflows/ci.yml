@@ -209,6 +209,8 @@ jobs:
       # newer tip's full run judges this tree and writes the verdict on this commit.
       proven: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'true' || steps.proof.outputs.proven }}
       superseded: ${{ steps.supersede.outputs.superseded }}
+      # The merge_group run that judged this commit: `living-doc` publishes the reports it left.
+      queue_run: ${{ steps.queue.outputs.run }}
       # true when the diff touches client/src or tests/e2e (ci-changes.ts SCREENS_TRIGGERS):
       # a pull request then runs `pr-screens`, the touched specs and their shots.
       screens: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.screens }}
@@ -3472,11 +3474,15 @@ jobs:
   # not exist there). The openspec lint, which can be fixed in the repo, is a
   # blocking step of `gates`; here it only guards what gets published.
   #
+  # A PUSH THE QUEUE ALREADY JUDGED RUNS NO TEST: the reports are those of the merge group
+  # that tested this same commit (`queue_run`). Without it the job skipped every push that
+  # came from the queue, that is nearly all of them, and the page stood still.
+  #
   # Two pushes close together publish in the order they FINISH: an older run
   # with slower shards can land after a newer one, until the next push.
   living-doc:
     needs: [changes, unit, e2e, light-placement]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.e2e != 'false' && (needs.e2e.result == 'success' || needs.e2e.result == 'failure') }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.changes.outputs.queue_run != '' || (needs.changes.outputs.e2e != 'false' && (needs.e2e.result == 'success' || needs.e2e.result == 'failure'))) }}
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     timeout-minutes: 15
     # The job can be red (its own row says so) without turning the run red:
@@ -3520,6 +3526,8 @@ jobs:
           pattern: specflow-e2e-report-*
           path: specflow-reports
           merge-multiple: true
+          run-id: ${{ needs.changes.outputs.queue_run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Download the unit JUnit
         uses: actions/download-artifact@v4
@@ -3527,6 +3535,8 @@ jobs:
         with:
           name: specflow-unit-junit
           path: test-results
+          run-id: ${{ needs.changes.outputs.queue_run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Merge the shard reports
         run: |
