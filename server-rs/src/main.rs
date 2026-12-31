@@ -43,6 +43,8 @@ fn main() {
         }
         return;
     }
+    // Before the first line and the first thread: the server outlives whoever reads its log.
+    topics_server_rs::log_relay::outlive_the_reader();
     // A paired node's service outranks the work it runs (`server/lib/low-priority.ts`).
     topics_server_shared::server::low_priority::raise_node_service();
     // Before anybody opens a database.
