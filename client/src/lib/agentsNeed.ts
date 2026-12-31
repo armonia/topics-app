@@ -51,7 +51,8 @@ export function asksOf(layout: BellLayout): Ask[] {
 
 /** The automations of Topics on the bell, by id: when they change, the list of the jobs is worth reading again. */
 export function jobsOnBell(layout: BellLayout): string[] {
-  return countedEntries(layout).flatMap((entry) => (entry.source === 'topics' && entry.item.kind === 'job' ? entry.item.id : []));
+  // The bell counts only the ones stopped on an ok; the others are in it all the same, under «Other».
+  return [...countedEntries(layout), ...layout.other.flatMap((group) => group.entries)].flatMap((entry) => (entry.source === 'topics' && entry.item.kind === 'job' ? entry.item.id : []));
 }
 
 const DAY = 86_400_000;

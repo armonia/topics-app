@@ -90,7 +90,7 @@ describe("a question on a card", () => {
     expect(lines()).toBe(1);
   });
 
-  test("a card is a row for each question; its approval does not add one, and the phone says the same number", async () => {
+  test("a card is a row for each question; its approval does not add one, and the phone counts the card once, the approval never", async () => {
     await ask("Warm or cool?");
     await ask("Which size?");
     const finished = (await (await call(board, "POST", "/api/boards/pX/tasks", { text: "a finished one", status: "in_progress" }))!.json()).id;
@@ -103,7 +103,8 @@ describe("a question on a card", () => {
     expect(rows().map((r) => [r.source, r.title, r.taskId])).toEqual(expect.arrayContaining([
       ["card", "Warm or cool?", card], ["card", "Which size?", card], ["card", "a finished one", finished], ["chat", "From a chat?", null],
     ]));
-    expect(badgeCount("lit", rows(), Date.now())).toBe(4);
+    // The card with its two questions, and the chat: the finished one asks nothing only the person can answer.
+    expect(badgeCount("lit", rows(), Date.parse("2026-12-30T10:00:00Z"))).toBe(2);
     db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [card]);
     expect(rows()).toHaveLength(4); // delivered with its questions open: still two things, not three
   });

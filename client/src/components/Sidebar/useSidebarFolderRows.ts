@@ -7,12 +7,12 @@ import { buildFolderRows, type FolderRows } from '../../lib/sidebarFolderRows';
 import { emptyProject } from '../../lib/sidebarProjectFamilies';
 import { useSidebarFolders } from '../../lib/sidebarFoldersStore';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
-import { askedOf, boardLitCards, projectChildSubjects } from '../../state/attentionRollups';
+import { projectChildSubjects } from '../../state/attentionRollups';
 import { attentionOf, rollupAttention, type AttentionRows, type SubjectAttention } from '../../state/attention';
 import { useQuestionsByChat } from '../../state/chatQuestions';
 import { useBoardTasks } from '../../lib/boardTasksStore';
 import { boardIdForPath } from '../../lib/board';
-import { cardWorkKind } from '../../lib/boardTabCounts';
+import { cardStanding } from '../../lib/boardTabCounts';
 import { topicSubject } from '../../../../shared/attention';
 import type { Topic, TerminalSessionInfo } from '../../types';
 import type { FolderCounts } from './SidebarFolders';
@@ -69,10 +69,11 @@ export function useSidebarFolderRows(
       if (asks || view.lit) ringing++;
     }
     const open = tasks.filter((t) => t.status !== 'done' && boards.has(t.projectId));
-    const cardsWaiting = boards.size ? askedOf(boardLitCards(attention, tasks, [...boards]).map((c) => c.attention)) : 0;
+    // The rule of the project's own pill and of the Board tile: a folder never says another number.
+    const stand = (kind: 'needsYou' | 'working') => open.filter((t) => cardStanding(t) === kind).length;
     const totals = totalsOf(inside);
     const beyond = cardsBeyond(totals.cards, boards);
-    return { tier: rollupAttention(views).tier, waiting, working, ringing, chats, cards: open.length + beyond.open, cardsWaiting: cardsWaiting + beyond.waiting, cardsWorking: open.filter((t) => cardWorkKind(t) === 'working').length + beyond.working, lastActivity, totals };
+    return { tier: rollupAttention(views).tier, waiting, working, ringing, chats, cards: open.length + beyond.open, cardsWaiting: stand('needsYou') + beyond.waiting, cardsWorking: stand('working') + beyond.working, lastActivity, totals };
   }, [topics, terminalSessions, attention, questions, tasks, totalsOf]);
 
   return { ...rows, countsOf };

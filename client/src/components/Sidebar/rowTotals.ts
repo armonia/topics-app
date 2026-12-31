@@ -9,7 +9,7 @@
 import type { BoardTask } from '@/lib/board';
 import { NEW_TAB_LABEL } from '@/lib/browserTabLabel';
 import type { SidebarItem } from '@/lib/buildSidebarItems';
-import { taskCardPhase } from '@/lib/taskCardState';
+import { cardStanding } from '@/lib/boardTabCounts';
 
 export interface RowTotals {
   /** Chats, terminals and channels whose row says «at work». */
@@ -57,6 +57,6 @@ export function rowTotals(items: readonly SidebarItem[], facts: RowFacts): RowTo
 /** Cards on boards already counted whole, plus those the chats opened elsewhere: how many, how many wait for the person and how many work. */
 export function cardsBeyond(cards: readonly BoardTask[], boards: ReadonlySet<string>): { open: number; waiting: number; working: number } {
   const elsewhere = cards.filter((c) => !boards.has(c.projectId));
-  const inPhase = (phase: ReturnType<typeof taskCardPhase>) => elsewhere.filter((c) => taskCardPhase(c) === phase).length;
-  return { open: elsewhere.length, waiting: inPhase('review'), working: inPhase('working') };
+  const stand = (kind: ReturnType<typeof cardStanding>) => elsewhere.filter((c) => cardStanding(c) === kind).length;
+  return { open: elsewhere.length, waiting: stand('needsYou'), working: stand('working') };
 }

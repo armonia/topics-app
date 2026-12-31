@@ -7,11 +7,11 @@ import type { Database } from "bun:sqlite";
 import { recordSubjectNotice } from "../attention/owner-notices";
 import { closeHold, getAttention, markAttentionSeen, openHold, turnEnded } from "../attention/store";
 import { jobSubject } from "../../shared/attention";
-import { syncAutomationAttention, type AutomationBell } from "./attention-sync";
+import { SWITCH_ON, syncAutomationAttention, type AutomationBell } from "./attention-sync";
 import { createWorkflowAction, type WorkflowOptions } from "./workflow";
 
 const bell: AutomationBell = {
-  waits: (jobId, waitId, words) => { openHold(jobSubject(jobId), "automation", { kind: "permission", id: waitId, text: words }); },
+  waits: (jobId, waitId, words) => { openHold(jobSubject(jobId), "automation", { kind: waitId === SWITCH_ON ? "parked" : "permission", id: waitId, text: words }); },
   clear: (jobId) => { closeHold(jobSubject(jobId), "automation"); },
   recovered: (jobId) => {
     const at = getAttention(jobSubject(jobId));

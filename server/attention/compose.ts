@@ -8,9 +8,9 @@
  */
 import { isExternalWaitKind, type AttentionOutcome, type AttentionReason, type AttentionState, type AttentionTaskMap } from "../../shared/attention";
 
-/** A person in the middle: a question, a permission, a plan to approve. */
+/** A person in the middle: a question, a permission, a plan to approve; `parked`, something that never started and waits to be switched on. */
 export interface AttentionHold {
-  kind: "question" | "permission" | "plan";
+  kind: "question" | "permission" | "plan" | "parked";
   /** Identifies THIS wait: a new wait is a new epoch, the same one re-said is not. */
   id: string;
   text?: string | null;
@@ -114,7 +114,7 @@ const IDLE: AttentionComposition = { state: "idle", reason: null, outcome: null,
  *
  *   1. archived, deleted or closed      -> idle
  *   2. topic of a board agent           -> idle (the card is the subject)
- *   3. a wait open                      -> needs-you(question|permission|plan)
+ *   3. a wait open                      -> needs-you(question|permission|plan|parked)
  *   4. card in review / parked / asking -> needs-you(review|parked|question)
  *   5. turn open                        -> working
  *   6. last turn error, not seen        -> finished(error)

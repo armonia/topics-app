@@ -4,7 +4,7 @@ import { useT } from '../../hooks/useT';
 import { boardIdForPath } from '../../lib/board';
 import { openChatWithQuestions } from '../../state/chatQuestions';
 import { useProjectWorkStart } from '../../state/signals';
-import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
+import { useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { RowCounts, type RowSegment } from './RowCounts';
 import { RowEnd } from './RowEnd';
 import { cardsBeyond, type RowTotals } from './rowTotals';
@@ -34,7 +34,7 @@ export function ProjectRowTail({ signals, name, totals, openCards, onOpenBoard, 
   const { projectPath, here, folded } = signals;
   const since = useProjectWorkStart(projectPath);
   const state = useProjectRowState(signals);
-  const counts = useBoardWorkCounts(projectPath, useBoardAttention(projectPath).count);
+  const counts = useBoardWorkCounts(projectPath);
   const beyond = cardsBeyond(totals.cards, new Set([boardIdForPath(projectPath)]));
   const waits = (counts.find((c) => c.kind === 'needsYou')?.n ?? 0) + beyond.waiting;
   const running = (counts.find((c) => c.kind === 'working')?.n ?? 0) + beyond.working;
