@@ -622,13 +622,11 @@ export interface PersonWithProfile {
   lastSeenAt: number | null;
   /** Only ever present on your own profile. */
   privacy?: ProfilePrivacy;
-  /** Where I stand with them, from `GET /api/people/:id` only. The address
-   *  book does not carry it: a list has no button to draw. */
+  /** Where I stand with them, from `GET /api/people/:id` only: a list has no button to draw. */
   friendship?: FriendshipState;
 }
 
-/** A person in one of the three friendship lists, with the moment the relation
- *  reached the state that put it in that list. */
+/** A person in one of the three friendship lists, and when they entered it. */
 export type FriendPerson = PersonWithProfile & { since: number };
 
 /** A row in a followers/following list: enough to draw a face and follow back. */

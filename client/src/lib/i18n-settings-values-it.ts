@@ -39,7 +39,7 @@ const SETTINGS_VALUES_IT: Dict = {
   'settingsValues.transfer.applied': 'Cambiate {n} impostazioni.',
   'settingsValues.transfer.partial': 'Non tutto è stato salvato. Quello che è entrato si può annullare.',
   'settingsValues.transfer.nothing': 'Niente è stato salvato. Premi di nuovo «Applica».',
-  'settingsValues.transfer.undo': 'Annulla',
+  'settingsValues.transfer.undo': 'Annulla modifica',
   'settingsValues.transfer.undone': 'Rimesso tutto com’era.',
   'settingsValues.transfer.undoFailed': 'Non tutto è tornato com’era. Premi di nuovo «Annulla».',
   'settingsValues.transfer.unknown': 'Voci che qui non esistono, saltate: {names}',
