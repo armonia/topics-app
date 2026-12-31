@@ -42,11 +42,12 @@ import { ProjectRowTail } from './ProjectRowTail';
 import { RowCounts } from './RowCounts';
 import { RowEnd, RowSign, RowTitle } from './RowEnd';
 import { ProjectRowSign } from './ProjectRowSign';
-import { useRowTotals } from './useRowTotals';
+import { RowTotalsContext, useRowTotals } from './useRowTotals';
+import { unlistedAsking, wantingState, wantingWords, type RowTotals } from './rowTotals';
 import { RowLine } from './RowLine';
 import { WantedLine } from './RowSecondLine';
 import { useChatCounts } from './useChatCounts';
-import { numberBeyondQuestions, rowsWithSomething } from './rowNumbers';
+import { numberBeyondQuestions } from './rowNumbers';
 import { QuestionPlacesContext, boxOf, climbFrom, folderOf, placeQuestions, rowOf, sectionKeyOf, spaceKey, tileOf, useQuestionsHere, type ColumnRow, type ColumnState, type QuestionPlaces } from './questionPlaces';
 import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { TopicCardRows } from './TopicCardsNest';
@@ -60,7 +61,7 @@ import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
 import { attentionFillFor, useBrowserLoading, useSessionActivity, useSessionLastActivity } from '@/state/signals';
 import { useTerminalLoaderState } from '@/state/agentActionHooks';
-import { fillsRow, wantsPerson, mostUrgent, rowState } from '@/lib/rowState';
+import { fillsRow, wantsPerson, mostUrgent, rowState, type RowState } from '@/lib/rowState';
 import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows, useLitAttentionRows, useTerminalAttention } from '@/state/attention';
 import { isAccordionOpen, readOpenedAccordions, summarizeSubagents, toggledAccordions, writeOpenedAccordions } from '@/lib/subagentAccordion';
 import { useChildren } from '@/state/childWork';
@@ -180,21 +181,6 @@ function saveCollapsedGroups(ids: Set<string>): void {
 // come le altre due, leggeva `Date.now()` dentro il render — quindi il numero si
 // congelava al primo disegno della riga. Ora è il componente `RelativeTime`, che
 // prende il tempo dal tick condiviso e si ri-renderizza da solo.
-
-/** «2 da guardare: Lavori aperti · build» dai figli che il builder ha già
- *  calcolato. Gemello di `describeProjectAttention` (che parte dagli store, per
- *  la tab): qui la lista dei figli è già in mano, e ricalcolarla dagli store
- *  vorrebbe dire due walk che possono divergere. `undefined` quando non c'è
- *  niente da dire, così `title` non nasce vuoto. */
-function describeChildAttention(children: SidebarItem[] | undefined): string | undefined {
-  const ringing = (children ?? []).filter((c) => c.notificationCount > 0);
-  if (!ringing.length) return undefined;
-  // Subjects, like the project's number: one per lit child, whatever its unread.
-  const total = ringing.length;
-  const shown = ringing.slice(0, 4).map((c) => c.name);
-  const rest = ringing.length - shown.length;
-  return `${total} da guardare: ${shown.join(' · ')}${rest > 0 ? ` · +altri ${rest}` : ''}`;
-}
 
 /** A pinned folder as a tile: a shortcut that opens the folder where it is. */
 function folderItem(folder: { id: string; name: string }): SidebarItem {
@@ -676,8 +662,6 @@ export function TopicTree({
   // The pages of each chat's browser window, nested the same way. Not on a
   // phone, which has no chat window: there a page is a tab.
   const pagesByTopic = useTopicPages(!isMobile);
-  // What a folder, a project and a chat with chats under it say of what they hold.
-  const totalsOf = useRowTotals({ attention, children: liveChildren, cards: cardsByTopic, pages: isMobile ? NO_PAGES : pagesByTopic });
 
   const toggleProject = useCallback((item: SidebarItem) => {
     const isFolder = item.children?.some(child => child.inFolder);
@@ -990,6 +974,12 @@ export function TopicTree({
     const { rows, closedAppRows } = closedAppRowsLast(filteredItems.filter(i => !i.pinned && !stripPaneIds?.has(sidebarItemPaneId(i))));
     return [...rows, ...closedAppRows];
   }, [filteredItems, stripPaneIds]);
+  // What a folder, a project and a chat with chats under it say of what they hold.
+  const unlisted = useMemo(() => unlistedAsking(filteredItems, questions, climbFrom(topics, mergedParentOf, () => undefined), (id) => topics[id]?.name ?? ''), [filteredItems, questions, topics, mergedParentOf]);
+  const totalsOf = useRowTotals({ attention, questions, unlisted, children: liveChildren, cards: cardsByTopic, pages: isMobile ? NO_PAGES : pagesByTopic });
+  /** What a row with others under it says of theirs, once one of them has something. */
+  const insideOf = (id: string, { wanting }: RowTotals) => (wanting.some((r) => r.id !== id)
+    ? { insideCount: wanting.length, insideState: wantingState(wanting), insideWords: wantingWords(tr, wanting) } : {});
   // The person's folders take their rows out of the list; a pinned one is in both.
   const folderRows = useSidebarFolderRows(filteredItems, { query: searchQuery, topics, terminalSessions, attention, totalsOf });
   const unpinnedItems = useMemo(() => withoutFiled(unpinnedAll, folderRows.filed), [unpinnedAll, folderRows.filed]);
@@ -1367,6 +1357,7 @@ export function TopicTree({
         worktree={worktree}
         cards={allCards.length > 0 && toggle ? { cards: allCards, open: toggle.open, onToggle: toggle.onToggle } : undefined}
         atWork={totals?.working}
+        {...(totals && insideOf(item.id, totals))}
         pages={allPages > 0 && toggle ? { pages: pages ?? [], total: allPages, open: toggle.open, onToggle: toggle.onToggle } : undefined}
         /* Niente `onTogglePin`: la riga chat non ha più un menu suo dove
            metterlo — il «...» apre il menu del tasto destro, che il «Fissa» ce
@@ -1450,6 +1441,7 @@ export function TopicTree({
     const isOpen = allOpenPaneIds.has(paneId);
     const subAgents = item.subAgents || [];
     const toggle = subAgents.length > 0 ? subagentsToggle(item.id, subAgents) : undefined;
+    const totals = subAgents.length > 0 ? totalsOf([item]) : null;
 
     const row = (
       <TerminalSidebarItem
@@ -1475,7 +1467,8 @@ export function TopicTree({
         onArchiveClosed={item.closed && onForgetClosedTab ? () => onForgetClosedTab(paneId, item.name) : undefined}
         tab={depth === 0 || inProject ? (isOpen ? 'open' : 'closed') : undefined}
         subagents={toggle}
-        atWork={subAgents.length > 0 ? totalsOf([item]).working : undefined}
+        atWork={totals?.working}
+        {...(totals && insideOf(item.id, totals))}
         onOpenAsProject={onOpenAsProject}
         // La stessa rete del drop e delle tessere: un terminale chiuso vive in
         // sidebar solo finché è fissato, e la voce di menu non lo dice.
@@ -1635,10 +1628,9 @@ export function TopicTree({
     const folderFilled = isProjectFocused;
     // The loudest lit child, said by the folded row (`ProjectRowTail`).
     const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
-    // Folded, the row says the questions apart. Open, its number is how many rows under it have something for the person, questions included.
-    const ringing = isExpanded ? rowsWithSomething(item, questions) : numberBeyondQuestions(item, questions);
-    const signals = { projectPath: pp, folded: !isExpanded, tier: projTier, here: questionPlaces.get(item.id) ?? NOBODY, ringing: ringing.count };
-    const totals = totalsOf(children);
+    // The project itself, not its children: a chat that asks with no row is said here.
+    const totals = totalsOf([item]);
+    const signals = { projectPath: pp, folded: !isExpanded, tier: projTier, here: questionPlaces.get(item.id) ?? NOBODY, wanting: totals.wanting };
     // The project's own board, as a chip on the name's line, open or folded:
     // only when the board holds open cards for it (a project with no tasks shows none).
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
@@ -1840,7 +1832,7 @@ export function TopicTree({
             <ProjectGlyphSlot path={pp} />
             <ProjectRowName signals={signals} name={item.name} lastActivity={item.lastActivity} />
           </button>
-          <ProjectRowSign signals={signals} atWork={totals.working} askingNames={signals.here.map((id) => topics[id]?.name).filter(Boolean).join(', ')} ringingWords={describeChildAttention(ringing.children)} />
+          <ProjectRowSign signals={signals} atWork={totals.working} />
           {/* The empty stretch between the name and the counts answers like the name. Never under 8px: with none, the
               gaps it takes back drew the first sign over the last letters (LAYOUT-46). */}
           <span aria-hidden className="flex-1 self-stretch min-w-2 -mx-2" onClick={pressName} />
@@ -2312,6 +2304,7 @@ export function TopicTree({
 
   return (
     <QuestionPlacesContext.Provider value={questionPlaces}>
+    <RowTotalsContext.Provider value={totalsOf}>
     <div role="tree" aria-label={tr('sidebar.tree')} className="flex flex-col h-full min-h-0">
       {/* SOTTO NIENTE, SOPRA L'HEADER: il primo spazio non è come gli altri.
           `sidebar-column` (index.css) azzera il mezzo passo del primo elemento;
@@ -2773,6 +2766,7 @@ export function TopicTree({
         </Dialog>
       )}
     </div>
+    </RowTotalsContext.Provider>
     </QuestionPlacesContext.Provider>
   );
 }
@@ -2815,9 +2809,13 @@ interface TerminalSidebarItemProps {
   subagents?: SubagentsToggleState;
   /** How many work here, itself and what it launched. */
   atWork?: number;
+  /** Its rows with something for the person, itself included, once one it launched has. */
+  insideCount?: number;
+  insideState?: RowState;
+  insideWords?: string;
 }
 
-function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount = 0, isTouch, depth = 0, projectName, pinned, lastActivity, onTerminalClick, onCloseTerminal, onOpenAsProject, onTogglePin, onArchiveClosed, tab, subagents, atWork, worktree }: TerminalSidebarItemProps) {
+function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount = 0, isTouch, depth = 0, projectName, pinned, lastActivity, onTerminalClick, onCloseTerminal, onOpenAsProject, onTogglePin, onArchiveClosed, tab, subagents, atWork, insideCount = 0, insideState = 'still', insideWords = '', worktree }: TerminalSidebarItemProps) {
   const tr = useT();
   // UN menu solo, da tutte e tre le porte: tasto destro, «tieni premuto», «...».
   // null = chiuso; posizionato sul cursore, agganciato al viewport come quello
@@ -2845,7 +2843,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
     subagents?.needsYou && !subagents.open ? 'needs-you' : 'still',
   ]);
   const activity = useSessionActivity(s.id);
-  const counts = useChatCounts({ here, state, subagents, onAsk: openChatWithQuestions });
+  const counts = useChatCounts({ here, state: insideState === 'needs-you' ? insideState : state, subagents, onAsk: openChatWithQuestions });
   const wants = wantsPerson(state);
   /** Something is written under the name. */
   const second = fillsRow(state);
@@ -2906,7 +2904,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         <span className="flex-1 min-w-0 flex flex-col justify-center row-words">
           <RowTitle>
             <span data-row-name="terminal" className={`truncate-tight ${second ? 'font-semibold' : ''}`}>{s.name}</span>
-            <RowSign state={state} atWork={atWork} open={subagents?.open} />
+            <RowSign state={state} count={insideCount || undefined} atWork={atWork} open={subagents?.open} inside={{ n: insideCount, state: insideState, words: insideWords }} label={fillsRow(state) && insideCount > 0 ? insideWords : undefined} />
           </RowTitle>
           {wants ? <WantedLine state={state} attention={attention} /> : second ? <span className="row-second flex min-w-0"><TerminalStatusLine subjectId={s.id} /></span>
             : state === 'working' && <RowLine work={work} leads={subagents ? 2 : 1} />}
@@ -2933,7 +2931,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         )}
         <ElsewhereGlyph paneId={`terminal:${s.id}`} />
       </div>
-      <RowCounts segments={counts} name={s.name} lead={subagents ? 32 : 16} quiet={subagents?.open} />
+      <RowCounts segments={counts} name={s.name} lead={subagents ? 32 : 16} quiet={subagents?.open} yields={insideCount > 0 && !!atWork} />
       <RowEnd
         state={state}
         since={state === 'working' ? activity?.turnSince ?? attention.since : attention.since}
