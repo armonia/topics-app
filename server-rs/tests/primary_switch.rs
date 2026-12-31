@@ -75,7 +75,8 @@ fn daemon(server: &Server, path: &str, body: Value) -> (u16, Value) {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let state: Value = serde_json::from_str(&std::fs::read_to_string(server.root.join("topics/daemon-state.json")).unwrap()).unwrap();
-        let headers = format!("Authorization: Bearer {}\r\nContent-Type: application/json\r\n", state["token"].as_str().unwrap());
+        let signed = support::person::signs(path, &body.to_string());
+        let headers = format!("Authorization: Bearer {}\r\nContent-Type: application/json\r\n{signed}", state["token"].as_str().unwrap());
         let answer = raw(server.port(), "POST", path, &headers, body.to_string().as_bytes());
         if answer.0 != 401 || Instant::now() > deadline {
             return answer;
@@ -192,6 +193,7 @@ fn node(mode: Node, dir: PathBuf, sender: Arc<AtomicU16>) -> (String, Arc<Mutex<
 /// A started server that knows the fake node as a paired machine called `peer`.
 fn sender(name: &str, mode: Node) -> (Server, Arc<Mutex<Seen>>) {
     let mut server = Server::new(name, false);
+    support::person::register(&server.root);
     server.start();
     let port = Arc::new(AtomicU16::new(server.port()));
     let (url, seen) = node(mode, server.root.join("node"), port);

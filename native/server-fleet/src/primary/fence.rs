@@ -34,7 +34,9 @@ impl Refusal {
 }
 
 fn is_open_during_boot_hold(pathname: &str, method: &str) -> bool {
-    method.eq_ignore_ascii_case("POST") && (pathname == "/api/machines/pair" || pathname == PRIMARY_HOLD_RELEASE_PATH)
+    // The person's key and its code are files, not the database, and ending the wait takes their signature.
+    let open = ["/api/machines/pair", "/api/person-key", "/api/person-key/code", PRIMARY_HOLD_RELEASE_PATH];
+    method.eq_ignore_ascii_case("POST") && open.contains(&pathname)
 }
 
 pub struct Fence {
