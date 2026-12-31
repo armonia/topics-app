@@ -406,6 +406,8 @@ ports! {
     fn mail_waits_get(wait_id);
     fn mail_waits_cancel(wait_id);
     fn pr_waits_create(input);
+    fn pr_waits_get(wait_id);
+    fn pr_waits_cancel(wait_id);
     /// `{wait, happened}` of `LocalWaits.create`.
     fn local_waits_create(input);
     fn local_waits_get(wait_id);

@@ -14,6 +14,7 @@ use serde::Serialize;
 use serde_json::Value;
 use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::rusqlite::{params, Connection, OptionalExtension, Row};
+use topics_server_core::wake_rows::wake_stored;
 use topics_server_core::{Db, DbError};
 
 use super::js;
@@ -325,9 +326,20 @@ impl PrWaits {
         Ok(())
     }
 
+    /// An open wait, or a fired one whose message is not in the chat yet: neither wakes anybody.
     pub async fn cancel(&self, id: &str) -> Result<bool, DbError> {
         let of = id.to_string();
-        let changed = self.db.write(move |db| db.execute("UPDATE pr_waits SET state = 'cancelled' WHERE id = ? AND state = 'open'", [of])).await? > 0;
+        let mut changed = self.db.write(move |db| db.execute("UPDATE pr_waits SET state = 'cancelled' WHERE id = ? AND state = 'open'", [of])).await? > 0;
+        if !changed {
+            if let Some(fired) = self.get(id).await?.filter(|w| w.wake_state == "pending") {
+                let (session, of) = (fired.session_key, id.to_string());
+                if !self.db.read(move |db| wake_stored(db, &session, &of)).await? {
+                    let of = id.to_string();
+                    let sql = "UPDATE pr_waits SET wake_state = 'dropped' WHERE id = ? AND wake_state = 'pending'";
+                    changed = self.db.write(move |db| db.execute(sql, [of])).await? > 0;
+                }
+            }
+        }
         if changed {
             (self.on_changed)(id);
         }

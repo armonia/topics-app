@@ -32,6 +32,7 @@ pub mod secret_cache;
 pub mod server_jobs;
 pub mod settings;
 pub mod step_owners;
+pub mod wake_rows;
 pub mod worktree_birth;
 mod writer_watch;
 
