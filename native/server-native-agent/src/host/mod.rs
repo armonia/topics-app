@@ -179,7 +179,7 @@ impl NativeAgent {
         let detached = self.detached(Arc::new(session::Sessions(self.clone())));
         let tools = tool_deps(self.tool_ports(), self.guard_ports(), detached);
         let wiring = Wiring { access: self.access.clone(), fleet: None, tools, guards: self.guard_ports() };
-        let engine = crate::engine::Engine { host: Arc::new(engine::Host { holds: self.holds.clone() }), deps: Arc::new(wiring), client: reqwest::Client::new() };
+        let engine = crate::engine::Engine { host: Arc::new(engine::Host { holds: self.holds.clone() }), deps: Arc::new(wiring), client: crate::outbound_client::client() };
         crate::engine::request::probe_model(&engine, model, PROBE_TIMEOUT_MS).await
     }
 
