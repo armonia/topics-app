@@ -1158,12 +1158,12 @@ export function activeAgentRowsFrom(
   return { working: marked, awaitingInput, finished };
 }
 
-/** The agents at work: the number on the card's badge, counted from the same rows the menu lists. */
+/** The agents at work: the number in the card's tooltip, counted from the same rows the menu lists. */
 export function activeAgentCount(rows: Pick<ActiveAgentRows, 'working'>): number {
   return rows.working.length;
 }
 
-/** Of those, the ones that wait on their own work (`pending`): the indigo digit beside the blue one. */
+/** Of those, the ones that wait on their own work (`pending`), said when nobody else is at work. */
 export function pendingAgentCount(rows: Pick<ActiveAgentRows, 'working'>): number {
   return rows.working.filter((r) => r.pending).length;
 }
