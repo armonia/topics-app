@@ -21,8 +21,9 @@ La quota delle cache e' una, 10 GB, e GitHub toglie la voce letta meno di recent
 sono scritti 27 GB e le due voci di main erano sparite 50 minuti dopo che un gruppo le aveva lette. Fuori da main
 NON SHALL essere salvate le voci grandi che legge solo il loro ambito: `ci.yml` SHALL non mettere in cache
 `node_modules` (l'installazione dura circa 6 secondi senza e 4 con), `channels.yml` SHALL solo leggere sulle pull
-request, e la cache Rust di `sidecar-smoke.yml` SHALL salvare solo sui push.
+request, la cache Rust di `sidecar-smoke.yml` SHALL salvare solo sui push, e `tauri-macos-check.yml` SHALL solo leggere
+la voce del Mac scritta su main (stessa `shared-key`, stessi `workspaces`).
 
 #### Scenario: una voce grande salvata da una pull request o da un gruppo
-- **GIVEN** un passo che rimette in cache `node_modules`, o che salva da una pull request in quei due workflow
+- **GIVEN** un passo che rimette in cache `node_modules`, o che salva da una pull request in quei tre workflow
 - **THEN** `tests/unit/rust-cache.test.ts` SHALL diventare rosso

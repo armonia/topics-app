@@ -1,6 +1,6 @@
 /**
  * The view contract (GENUI-01): what an agent may send, what it becomes, and
- * who wins on a metric. The fixture is the real comparison of topic:11111111.
+ * who wins on a metric. The fixture is an invented comparison of topic:11111111.
  *
  * @covers GENUI-01, GENUI-03
  */
@@ -15,7 +15,7 @@ const ok = (input: unknown): CompareViewSpec => {
 };
 
 describe("normalizeViewSpec", () => {
-  test("the real comparison passes whole: three options, one recommended, photos and metrics kept", () => {
+  test("the sample comparison passes whole: three options, one recommended, photos and metrics kept", () => {
     const spec = ok(staysCompare("/Users/x/.topics/media/sample-stays/img"));
     expect(spec.options.map((o) => o.title)).toEqual(["Casa Campione", "Faro Finto", "Hotel Segnaposto"]);
     expect(spec.options.filter((o) => o.recommended).map((o) => o.title)).toEqual(["Faro Finto"]);

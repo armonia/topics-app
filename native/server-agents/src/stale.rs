@@ -53,7 +53,7 @@ async fn get(client: &reqwest::Client, base: &str, token: &str, path: &str) -> R
 
 /// `queryStaleThreads`.
 pub async fn query(base: &str, token: &str, guild: &str, now_ms: i64, max_hours: f64) -> Result<Vec<Value>, String> {
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+    let client = crate::outbound_client::client_builder().timeout(std::time::Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
     let me = get(&client, base, token, "/users/@me").await?;
     // The guild goes into the path: it may not leave its segment.
     if !guild.bytes().all(|b| b.is_ascii_alphanumeric()) {

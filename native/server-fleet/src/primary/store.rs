@@ -301,7 +301,10 @@ impl S3LeaseStore {
         let builder = hyper_rustls::HttpsConnectorBuilder::new()
             .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
             .map_err(|e| e.to_string())?;
-        let client = Client::builder(TokioExecutor::new()).build(builder.https_or_http().enable_http1().build());
+        let mut tcp = HttpConnector::new();
+        tcp.enforce_http(false);
+        tcp.set_connect_timeout(Some(crate::connect_ceiling::CONNECT_CEILING));
+        let client = Client::builder(TokioExecutor::new()).build(builder.https_or_http().enable_http1().wrap_connector(tcp));
         let key = settings.key.split('/').map(encode_segment).collect::<Vec<_>>().join("/");
         let url = format!("{}/{}/{key}", settings.endpoint, encode_segment(&settings.bucket));
         Ok(Self { settings, url, secrets, client })

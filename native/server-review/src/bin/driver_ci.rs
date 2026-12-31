@@ -549,7 +549,7 @@ async fn answer(call: &str, a: Value, wire: Arc<Wire>) -> Result<Value, String> 
                 Err(_) => json!({"interrupted": true, "now": host.now.load(Ordering::Relaxed)}),
             }
         }
-        "closeCiDraft" => draft_json(close_ci_draft(port, s(&a, "cwd"), s(&a, "branch"), s(&a, "reason"), a["closePr"] == true).await),
+        "closeCiDraft" => draft_json(close_ci_draft(port, s(&a, "cwd"), s(&a, "branch"), s(&a, "reason"), a["closePr"] == true, a["keepBranch"] == true).await),
         "supersedePreviousDelivery" => to(supersede_previous_delivery(port, round(), s(&a, "sha"), &parsed::<PullRequestRef>(&a["pr"])?).await),
         "closeOtherRounds" => to(close_other_rounds(port, round(), a["keep"].as_i64(), s(&a, "comment")).await),
         "supersedeEarlierRounds" => to(supersede_earlier_rounds(port, s(&a, "cwd"), s(&a, "taskId"), s(&a, "baseBranch")).await),

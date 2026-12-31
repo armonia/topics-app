@@ -706,7 +706,7 @@ impl RepoReads for LandingHost {
         status_of(trees::commit_status_from_repo(self, Path::new(repo), Some(commit), main_ref))
     }
     fn branch_is_merged(&self, repo: &str, branch: &str) -> bool {
-        trees::branch_status_from_repo(Path::new(repo), Some(branch), "main") == trees::BranchStatus::Merged
+        trees::branch_status_from_repo(Path::new(repo), Some(branch), &topics_server_core::work_branch::of(Path::new(repo))) == trees::BranchStatus::Merged
     }
     fn branch_exists(&self, repo: &str, branch: &str) -> bool {
         trees::branch_exists_in_repo(Path::new(repo), Some(branch))
@@ -864,10 +864,11 @@ impl LandingDesk {
         self.flow.get_or_init(|| flow::build(self.flow_host(), self.queue.clone()))
     }
 
-    /// Why the card cannot be landed here, asked before anything is written.
-    fn land_refusal(&self, task_id: &str) -> Option<String> {
+    /// Why the branch of the card cannot be touched right now. A land is not asked:
+    /// it cuts the turn after the merge. These two doors cut nothing.
+    fn branch_busy(&self, task_id: &str) -> Option<String> {
         if self.flow_host().turn_may_be_live(task_id) || self.flow_host().assigned_session_is_live(task_id) {
-            return Some(not_wired("server-dispatcher::TaskDispatcher (a turn of this card may be live and nobody can cut it)"));
+            return Some("a turn of this card may be live: try again when it ends".to_string());
         }
         None
     }
@@ -876,21 +877,14 @@ impl LandingDesk {
         LandRunOpts { force, signer: Some(signer.to_string()).filter(|s| !s.is_empty()), ..LandRunOpts::default() }
     }
 
-    /// `enqueueLand`: through the CI phase of a board that has one. An error
-    /// means nothing was queued and nothing written.
+    /// `enqueueLand`: through the CI phase of a board that has one.
     pub(crate) fn enqueue_land(&self, project_id: &str, task_id: &str, force: bool, signer: &str) -> Result<LandingTicket, String> {
-        if let Some(why) = self.land_refusal(task_id) {
-            return Err(why);
-        }
         Ok(self.flow().enqueue_land(project_id, task_id, Self::options(force, signer)))
     }
 
     /// `landDirect`: the land behind the CI phase, for the phase itself. `None`
     /// options are those of a person.
     pub(crate) fn land_direct(&self, project_id: &str, task_id: &str, force: bool, signer: &str) -> Result<LandingTicket, String> {
-        if let Some(why) = self.land_refusal(task_id) {
-            return Err(why);
-        }
         let opts = self.held_options(task_id).unwrap_or_else(|| Self::options(force, signer));
         Ok(self.flow().land_direct(project_id, task_id, opts))
     }
@@ -927,9 +921,6 @@ impl LandingDesk {
     /// `enqueueLandOnDone`: a card dragged to Done lands when the board's switch
     /// says so.
     pub(crate) fn enqueue_land_on_done(&self, project_id: &str, task_id: &str, branch: &str) -> Result<Option<LandingTicket>, String> {
-        if let Some(why) = self.land_refusal(task_id) {
-            return Err(why);
-        }
         Ok(self.flow().enqueue_land_on_done(project_id, task_id, branch))
     }
 
@@ -938,12 +929,9 @@ impl LandingDesk {
         self.flow().hold_done_for_silent_ci(project_id, task_id)
     }
 
-    /// Why this server must not merge the card on its own: what refuses a land a
-    /// person asks, and a card somebody took.
+    /// Why this server must not merge the card on its own: a card somebody took. An
+    /// open turn is the lander's to wait for.
     fn auto_land_refusal(&self, task_id: &str) -> Option<String> {
-        if let Some(why) = self.land_refusal(task_id) {
-            return Some(why);
-        }
         let held = self.host.read(|db| {
             let known = db.query_row("SELECT 1 FROM tasks WHERE id = ?1", [task_id], |_| Ok(())).optional()?;
             Ok(known.and_then(|()| topics_server_core::step_owners::is_held(db, task_id).ok()))
@@ -1079,7 +1067,7 @@ impl LandingDesk {
     /// `tryMerge` on its own, with the refusals of a land: the flow is what writes
     /// on the card.
     pub(crate) fn try_merge(&self, task_id: &str, title: &str) -> Result<AutoMergeResult, String> {
-        if let Some(why) = self.land_refusal(task_id) {
+        if let Some(why) = self.branch_busy(task_id) {
             return Err(why);
         }
         self.auto_merge.try_merge(task_id, title, None).map_err(|t| t.0)
@@ -1098,7 +1086,7 @@ impl LandingDesk {
     }
 
     pub(crate) fn realign(&self, task_id: &str) -> Result<RealignOutcome, String> {
-        if let Some(why) = self.land_refusal(task_id) {
+        if let Some(why) = self.branch_busy(task_id) {
             return Err(why);
         }
         self.auto_merge.realign(task_id).map_err(|t| t.0)

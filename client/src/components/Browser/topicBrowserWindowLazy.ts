@@ -19,16 +19,17 @@
  * `import()` as opaque (every export of the target would count as used).
  */
 import { useEffect, useState, type ComponentProps, type ComponentType } from 'react';
+import { retryingChunk } from '../../lib/chunkReloadGuard';
 import { lazyWarm, warm } from '../../lib/lazyWarm';
 import { registerTopicWindowDoor } from '../../lib/topicWindowDoor';
 // Type-only: erased from the output, so the body stays out of this chunk.
 import type { TopicBrowserWindow as Window } from './TopicBrowserWindow';
 import type { TopicBrowserMode } from '../../state/topicBrowserWindow';
 
-const loadTopicBrowserWindow = async () => {
+const loadTopicBrowserWindow = retryingChunk('TopicBrowserWindow', async () => {
   const { TopicBrowserWindow: Component } = await import('./TopicBrowserWindow');
   return { TopicBrowserWindow: Component };
-};
+});
 
 export const TopicBrowserWindow: ComponentType<ComponentProps<typeof Window>> = lazyWarm(
   loadTopicBrowserWindow,
@@ -37,7 +38,7 @@ export const TopicBrowserWindow: ComponentType<ComponentProps<typeof Window>> = 
 
 // Destructured, not handed around whole: a bare `import()` is opaque to knip
 // and would make every export of the store immortal.
-const loadStore = async () => {
+const store = retryingChunk('topicBrowserWindow', async () => {
   const {
     getTopicWindow, subscribeTopicWindows, ensureTopicWindowLoaded, topicBrowserWindow,
     findTopicHoldingSheet, findTopicOwningPromoted,
@@ -46,14 +47,12 @@ const loadStore = async () => {
     getTopicWindow, subscribeTopicWindows, ensureTopicWindowLoaded, topicBrowserWindow,
     findTopicHoldingSheet, findTopicOwningPromoted,
   };
-};
-let storePromise: ReturnType<typeof loadStore> | null = null;
-const store = () => (storePromise ??= loadStore());
+});
 
 /** The window store, for eager code that has to ASK it something (where a page
  *  lives, for the chat's browser markers). Same lazy chunk, same promise. */
 export const loadTopicWindowStore = store;
-export type TopicWindowStore = Awaited<ReturnType<typeof loadStore>>;
+export type TopicWindowStore = Awaited<ReturnType<typeof store>>;
 
 /** What the eager side knows about a topic's window: enough to lay out around
  *  it, not enough to draw it. */

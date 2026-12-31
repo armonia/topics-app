@@ -12,7 +12,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createTerminalSession, createTopic, deleteTerminalSession, deleteTopic, resetPaneStore, seedPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
-import { sweepChromeLabels, setTheme, readLabel, BACKDROP_SPREAD_FLOOR } from "./helpers/chrome-contrast";
+import { sweepChromeLabels, setTheme, readLabel, ONE_LEVEL } from "./helpers/chrome-contrast";
 import { AA_TESTO } from "./helpers/contrast";
 import { behindTheBar } from "./helpers/behind-bar";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
@@ -145,11 +145,17 @@ for (const [name, scene] of Object.entries(SCENES)) {
       expect(rest.first, "and right after it").toBeLessThanOrEqual(scene.headed ? 72 : 64);
     }).toPass({ timeout: 20_000 });
     let passed: string[] = [];
+    let scrolled = 0;
     for (const by of [30, 60, 90, 120, 160, 220]) {
-      passed = (await behindTheBar(page, by)).behind;
+      const at = await behindTheBar(page, by);
+      scrolled = at.scrolled;
+      passed = at.behind;
       if (passed.length) break;
     }
-    expect(passed, "the content passes behind the bar").not.toEqual([]);
+    expect(scrolled, "the content moved").toBeGreaterThan(0);
+    // The Mac's translucent window paints no ground: there the page ends at the bar, and nothing is drawn behind it.
+    if (await page.evaluate(() => document.documentElement.classList.contains("native-frost"))) expect(passed, "nothing drawn behind the bar").toEqual([]);
+    else expect(passed, "the content passes behind the bar").not.toEqual([]);
     await expect.poll(() => page.locator("[data-split-card][data-content-under]").count(), { message: "and the bar has its veil" }).toBeGreaterThan(0);
   });
 }
@@ -467,8 +473,8 @@ for (const dark of [true, false]) for (const name of BEHIND) {
         words.push(said);
         if (ratio < AA_TESTO) pale.push(said);
       }
-      console.log(`[BAR ${name} ${dark ? "dark" : "light"}] title ${sweep.worst!.ratio.toFixed(2)}:1, spread ${Math.max(sweep.spread, sweep.spreadBarra).toFixed(4)}; ${words.join(" | ")}`);
-      expect(Math.max(sweep.spread, sweep.spreadBarra), `${name}: something moves behind the bar`).toBeGreaterThan(BACKDROP_SPREAD_FLOOR);
+      console.log(`[BAR ${name} ${dark ? "dark" : "light"}] title ${sweep.worst!.ratio.toFixed(2)}:1, moving ${sweep.moving.toFixed(4)}; ${words.join(" | ")}`);
+      expect(sweep.moving, `${name}: something is read through the bar`).toBeLessThan(ONE_LEVEL);
       expect(pale, `${name}: the words of the commands keep AA`).toEqual([]);
       expect(sweep.worst!.ratio, `${name}: the title keeps AA`).toBeGreaterThanOrEqual(AA_TESTO);
     } finally { if (session) await deleteTerminalSession(request, session.id); }
