@@ -4,7 +4,7 @@
 //! nothing else: a process outside any sandbox and one in another turn's sandbox stay. Real `sandbox-exec`, real
 //! supervisor (`detach-run`), macOS only.
 #![cfg(target_os = "macos")]
-use jarvis_channels::detach_run::{Proc, Run, Spec};
+use jarvis_channels::detach_run::{reap_sandboxed, sandboxed_with, Proc, Run, Spec};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -99,4 +99,54 @@ async fn the_end_of_a_walled_run_kills_what_it_left_in_its_sandbox_and_nothing_e
     let _ = other_turn.kill();
     let _ = outside.wait();
     let _ = other_turn.wait();
+}
+
+/// Kills and collects the child also when an assertion fails.
+struct Child(std::process::Child);
+
+impl Drop for Child {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// `sleep` under `profile`, returned once it runs inside the sandbox (the shell writes `ready` from there).
+fn sandboxed_sleep(profile: &Path, ready: &Path) -> Child {
+    let script = format!("echo $$ > '{}'; exec sleep 3706", ready.display());
+    let child = Child(std::process::Command::new("/usr/bin/sandbox-exec").arg("-f").arg(profile).args(["/bin/sh", "-c", &script]).spawn().unwrap());
+    pid_in(ready);
+    child
+}
+
+/// Services of macOS and apps such as Beeper run in sandboxes of their own that may read the folder of the mark: they
+/// answered like a process of the turn (reads the mark, not the system file) and were killed at every end of a guest
+/// turn. No signal is sent before the list is checked: a wrong list on a developer's Mac would take those down too.
+#[test]
+fn a_program_whose_own_sandbox_reads_the_whole_folder_stays() {
+    let home = dir("folder-reader");
+    let (turn, mark) = turn_profile(&home, "turno-4545");
+    let reader = home.join("reader.sb");
+    std::fs::write(&reader, "(version 1)\n(allow default)\n(deny file-read-data (literal \"/private/etc/shells\"))\n").unwrap();
+    let mut guest = sandboxed_sleep(&turn, &home.join("guest.pid"));
+    let mut bystander = sandboxed_sleep(&reader, &home.join("bystander.pid"));
+    let found = sandboxed_with(&mark);
+    assert!(found.contains(&(guest.0.id() as i32)), "the turn's process is found: {found:?}");
+    assert!(!found.contains(&(bystander.0.id() as i32)), "a program that reads the whole folder is not of the turn: {found:?}");
+    assert_eq!(reap_sandboxed(&mark), 1, "only the turn's process is stopped");
+    assert!(gone_within_child(&mut guest.0, Duration::from_secs(5)), "the turn's process is gone");
+    assert!(matches!(bystander.0.try_wait(), Ok(None)), "the folder reader stays");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// Like `gone_within`, for a child of this test: a killed child stays a zombie, alive for signal 0, until collected.
+fn gone_within_child(child: &mut std::process::Child, d: Duration) -> bool {
+    let end = std::time::Instant::now() + d;
+    while std::time::Instant::now() < end {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    false
 }
