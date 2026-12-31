@@ -87,6 +87,7 @@ export function DiskSection() {
       {map && (
         <>
           {map.paused && <p className="text-compact text-app-text-muted" data-testid="disk-paused">{t('disk.paused')}</p>}
+          {map.measuring && map.progress && <p className="text-compact text-app-text-muted" data-testid="disk-progress">{t('disk.progress', map.progress)}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-mini text-app-text-muted" data-testid="disk-measured-at">
               {map.measuredAt ? t('disk.measuredAt', { when: when(map.measuredAt) }) : t('disk.neverMeasured')}
