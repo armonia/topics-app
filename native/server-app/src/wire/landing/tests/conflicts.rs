@@ -150,7 +150,7 @@ async fn a_conflict_on_the_migrations_list_alone_is_cured_with_no_agent() {
     let app = app(&folder);
     let repo = folder.0.join("repo");
     std::fs::create_dir_all(repo.join("runtime/db/migrations")).unwrap();
-    std::fs::create_dir_all(repo.join("server/db")).unwrap();
+    std::fs::create_dir_all(repo.join("scripts/lib/db")).unwrap();
     std::fs::create_dir_all(repo.join("scripts")).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["config", "user.name", "t"]);
