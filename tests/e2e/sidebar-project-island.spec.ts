@@ -219,8 +219,7 @@ test.describe("sidebar: an open project is one card", () => {
       await expect(opener.getByTestId("topic-cards-chip"), "the chip sits in the row of the chat that opened the cards").toHaveCount(1);
       await expect(chip.locator("[data-count]")).toHaveAttribute("data-count", "2");
       await expect(page.getByTestId("topic-card-row")).toHaveCount(0);
-      // With a mouse the row's circle is over its last chip: the arrow opens the same rows.
-      if (vp.touch) await chip.click(); else await opener.getByTestId("subagents-accordion").click();
+      await chip.click();
       const cardRows = page.getByTestId("topic-card-row");
       await expect(cardRows).toHaveText([/Sistemare il footer/, /Testi della home/]);
       expect(await cardRows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.phase)), "open phases only").toEqual(["working", "todo"]);
@@ -666,9 +665,7 @@ test.describe("sidebar: an open project is one card", () => {
       // the kanban inside THIS project's window, not the general one.
       const projectBoard = page.locator(`[data-testid="project-window"][data-project-path="${paths[OPEN]}"]`).getByTestId("kanban-board");
       await expect(projectBoard).toHaveCount(0);
-      // With a mouse the row's circle is over its last chip: the board is in the menu.
-      if (vp.touch) await boardChip.click();
-      else { await projectRow(page, OPEN).click({ button: "right" }); await page.getByTestId("project-open-board").click(); }
+      await boardChip.click();
       await expect(projectBoard).toBeVisible({ timeout: 15_000 });
       if (!vp.touch) await expect(boardChip, "the project stays open").toBeVisible();
       await context.close();
@@ -748,7 +745,7 @@ test.describe("sidebar: an open project is one card", () => {
       if (!touch) await projectRow(other, OPEN).hover();
       expectOnNameLine(await placeOfChip(other, OPEN), touch);
       await other.screenshot({ path: test.info().outputPath(`three-counts-${width}.png`) });
-      // With a mouse the row's circle is over its last pill: the board is in the menu.
+      // By the pill under a finger, by the row's menu with a mouse: the two ways.
       if (touch) await chip.tap();
       else { await projectRow(other, OPEN).click({ button: "right" }); await other.getByTestId("project-open-board").click(); }
       await expect(other.getByTestId("kanban-board").first()).toBeVisible({ timeout: 15_000 });
