@@ -288,7 +288,7 @@ test("a stopped agent says what it asks, and the closed project says the sum", a
   await expect(row(page, STOPPED)).toHaveCount(0);
   await expectAsked(header, 2);
   await expect(sign(header)).toHaveAttribute("title", new RegExp(STOPPED));
-  expect(await inColumn(page)).toBe(3);
+  expect(await inColumn(page)).toBe(2);
   expect(await nameAt()).toBe(left);
   // Its sign leads to the chat whose agent is stopped (under a mouse the row's commands lie over it).
   await sign(header).dispatchEvent("click");
@@ -609,9 +609,9 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
     await shot(page, `riga-${width}`);
     await page.getByTestId(`project-chevron-${PROJECT}`).click();
     const project = page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) });
-    // Two rows ask, the one still in sight with its twelve and the stopped one.
+    // Two rows ask, the one with its twelve and the stopped one: shut, the project alone says so.
     await expectAsked(project, 2);
-    expect(await inColumn(page)).toBe(14);
+    expect(await inColumn(page)).toBe(2);
     expect(await lettersRead(project)).toBe(PROJECT.length);
     await shot(page, `progetto-chiuso-${width}`);
   });

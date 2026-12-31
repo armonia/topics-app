@@ -76,7 +76,7 @@ function keepTalking(live: Awaited<ReturnType<typeof openRowScene>>): () => void
   let n = 0;
   const timer = setInterval(() => {
     n++;
-    live.send(attentionUpdated(`topic:${scene.ids[ROWS.family]}`, { state: "working", since: Date.now() - n * 100 }));
+    live.send(attentionUpdated(`topic:${scene.ids[ROWS.family]}`, { state: "working", since: new Date(Date.now() - n * 100).toISOString() }));
     live.send(attentionUpdated(`topic:${scene.ids[ROWS.still]}`, n % 2 ? { state: "working" } : { state: "finished", unread: 1 }));
     live.send({ type: "sidebar-folders:updated" });
   }, 120);
@@ -112,7 +112,7 @@ for (const width of [256, 288, 390]) {
         await route.fulfill({ response: answer });
       });
       await press(page, "folder", OUTER);
-      await page.waitForTimeout(700);
+      await expect(page.locator(folder(OUTER)).locator(".row-card")).toHaveCount(1);
       await press(page, "folder", OTHER);
       const [outer, other] = await Promise.all([watch(page, folder(OUTER), 5_000), watch(page, folder(OTHER), 5_000)]);
       expect.soft(outer, "the first one shut").toEqual([]);
@@ -136,17 +136,17 @@ for (const width of [256, 288, 390]) {
   test(`a list read before the press does not open again what was shut (${width})`, async ({ browser, request }) => {
     const { page, live, close } = await openScene(browser, request, width);
     try {
-      let old = 0;
+      let held = false, read = false;
       await page.route(FOLDERS_API, async (route) => {
-        if (route.request().method() !== "GET" || old > 0) return route.fallback();
-        old++;
+        if (route.request().method() !== "GET" || held) return route.fallback();
+        held = true;
         const answer = await route.fetch();
+        read = true;
         await new Promise((r) => setTimeout(r, 1_500));
         await route.fulfill({ response: answer });
       });
       live.send({ type: "sidebar-folders:updated" });
-      await expect.poll(() => old).toBe(1);
-      await page.waitForTimeout(300);
+      await expect.poll(() => read).toBe(true);
       await press(page, "folder", OUTER);
       expect(await watch(page, folder(OUTER), 3_000)).toEqual([]);
     } finally { await close(); }
