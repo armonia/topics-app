@@ -14,7 +14,7 @@ import type { Permission, RoleDef } from '../org/people';
 import type { OrbitAgent, OrbitPersona, OrbitTeam } from '../orbit-org/people';
 
 /** The areas of the Consorzio, as the cards, the team page and the filters name them (the same ids as the teams). */
-export const NOCERA_AREA_LABEL: Record<string, string> = {
+export const PONTESEMPIO_AREA_LABEL: Record<string, string> = {
   direzione: 'Direzione', // allow-italian: fixture data, shown as written
   protocollo: 'Protocollo e segreteria', // allow-italian: fixture data, shown as written
   ragioneria: 'Ragioneria', // allow-italian: fixture data, shown as written
@@ -27,75 +27,75 @@ export const NOCERA_AREA_LABEL: Record<string, string> = {
 };
 
 /** Every permission the Consorzio edition knows, in the order the team page lists them. */
-export const NOCERA_PERMISSIONS: Permission[] = [
+export const PONTESEMPIO_PERMISSIONS: Permission[] = [
   'view:inbox', 'view:flows', 'view:contracts', 'view:data', 'view:knowledge', 'view:programs', 'view:team', 'view:settings',
   'edit:data', 'edit:contracts', 'approve:contracts', 'sign:contracts', 'edit:structure', 'approve', 'run:tests', 'admin', 'export',
 ];
 
 const WORK: Permission[] = ['view:inbox', 'view:flows', 'view:data', 'view:knowledge', 'view:programs', 'view:team', 'edit:data'];
 
-export const NOCERA_ROLES: RoleDef[] = [
+export const PONTESEMPIO_ROLES: RoleDef[] = [
   {
-    id: 'nocera-direzione', label: 'Direzione', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-direzione', label: 'Direzione', // allow-italian: fixture data, shown as written
     description: 'Vede tutto, approva e firma provvedimenti, concessioni e pagamenti, decide chi può fare cosa.', // allow-italian: fixture data, shown as written
-    permissions: NOCERA_PERMISSIONS,
+    permissions: PONTESEMPIO_PERMISSIONS,
   },
   {
-    id: 'nocera-protocollo', label: 'Protocollo e segreteria', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-protocollo', label: 'Protocollo e segreteria', // allow-italian: fixture data, shown as written
     description: 'Conferma cosa arriva in PEC, lo protocolla e lo smista ai team.', // allow-italian: fixture data, shown as written
     permissions: [...WORK, 'export'],
   },
   {
-    id: 'nocera-ragioneria', label: 'Ragioneria', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-ragioneria', label: 'Ragioneria', // allow-italian: fixture data, shown as written
     description: 'Fatture passive, liquidazioni e pagamenti; vede i contratti con i fornitori.', // allow-italian: fixture data, shown as written
     permissions: [...WORK, 'view:contracts', 'export'],
   },
   {
-    id: 'nocera-catasto', label: 'Catasto e ruoli', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-catasto', label: 'Catasto e ruoli', // allow-italian: fixture data, shown as written
     description: 'Catasto consortile, avvisi di contributo, sgravi e rimborsi.', // allow-italian: fixture data, shown as written
     permissions: WORK,
   },
   {
-    id: 'nocera-tecnica', label: 'Tecnico e manutenzione', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-tecnica', label: 'Tecnico e manutenzione', // allow-italian: fixture data, shown as written
     description: 'Segnalazioni dal territorio, sopralluoghi, interventi e concessioni idrauliche.', // allow-italian: fixture data, shown as written
     permissions: [...WORK, 'view:contracts'],
   },
   {
-    id: 'nocera-polizia', label: 'Polizia idraulica', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-polizia', label: 'Polizia idraulica', // allow-italian: fixture data, shown as written
     description: 'Accertamenti, verbali e notifiche di polizia idraulica.', // allow-italian: fixture data, shown as written
     permissions: WORK,
   },
   {
-    id: 'nocera-irrigazione', label: 'Irrigazione', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-irrigazione', label: 'Irrigazione', // allow-italian: fixture data, shown as written
     description: 'Richieste di turno nei bacini di irrigazione collettiva.', // allow-italian: fixture data, shown as written
     permissions: WORK,
   },
   {
-    id: 'nocera-legale', label: 'Legale e gare', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-legale', label: 'Legale e gare', // allow-italian: fixture data, shown as written
     description: 'Ricorsi, accessi agli atti, gare, contratti e incarichi ai legali; approva prima della firma.', // allow-italian: fixture data, shown as written
     permissions: [...WORK, 'view:contracts', 'view:settings', 'edit:contracts', 'approve:contracts', 'approve', 'export'],
   },
   {
-    id: 'nocera-personale', label: 'Personale', // allow-italian: fixture data, shown as written
+    id: 'pontesempio-personale', label: 'Personale', // allow-italian: fixture data, shown as written
     description: 'Contratti a termine, visite mediche, certificati e comunicazioni obbligatorie.', // allow-italian: fixture data, shown as written
     permissions: [...WORK, 'view:contracts', 'edit:contracts'],
   },
 ];
 
-export const NOCERA_PERSONAS: OrbitPersona[] = [
-  { id: 'cn-dg', name: 'Direttore generale (esempio)', short: 'Direttore gen.', monogram: 'DG', color: '#0f766e', role: 'nocera-direzione', area: 'direzione', orgs: ['nocera'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-protocollo', name: 'Responsabile del protocollo (esempio)', short: 'Resp. protocollo', monogram: 'PR', color: '#15803d', role: 'nocera-protocollo', area: 'protocollo', orgs: ['nocera'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-ragioneria', name: 'Responsabile della ragioneria (esempio)', short: 'Resp. ragioneria', monogram: 'RA', color: '#1d4ed8', role: 'nocera-ragioneria', area: 'ragioneria', orgs: ['nocera'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-catasto', name: 'Responsabile catasto e ruoli (esempio)', short: 'Resp. catasto', monogram: 'CA', color: '#92400e', role: 'nocera-catasto', area: 'catasto', orgs: ['nocera'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-tecnico', name: 'Responsabile tecnico (esempio)', short: 'Resp. tecnico', monogram: 'TE', color: '#0369a1', role: 'nocera-tecnica', area: 'tecnica', orgs: ['nocera'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-polizia', name: 'Ufficiale idraulico (esempio)', short: 'Uff. idraulico', monogram: 'UI', color: '#b45309', role: 'nocera-polizia', area: 'polizia', orgs: ['nocera'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-irrigazione', name: 'Responsabile irrigazione (esempio)', short: 'Resp. irrigazione', monogram: 'IR', color: '#0e7490', role: 'nocera-irrigazione', area: 'irrigazione', orgs: ['nocera'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-legale', name: 'Avvocato interno (esempio)', short: 'Avv. interno', monogram: 'AV', color: '#7c3aed', role: 'nocera-legale', area: 'legale', orgs: ['nocera'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-personale', name: 'Responsabile del personale (esempio)', short: 'Resp. personale', monogram: 'PE', color: '#be185d', role: 'nocera-personale', area: 'personale', orgs: ['nocera'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+export const PONTESEMPIO_PERSONAS: OrbitPersona[] = [
+  { id: 'cn-dg', name: 'Direttore generale (esempio)', short: 'Direttore gen.', monogram: 'DG', color: '#0f766e', role: 'pontesempio-direzione', area: 'direzione', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cn-protocollo', name: 'Responsabile del protocollo (esempio)', short: 'Resp. protocollo', monogram: 'PR', color: '#15803d', role: 'pontesempio-protocollo', area: 'protocollo', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cn-ragioneria', name: 'Responsabile della ragioneria (esempio)', short: 'Resp. ragioneria', monogram: 'RA', color: '#1d4ed8', role: 'pontesempio-ragioneria', area: 'ragioneria', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cn-catasto', name: 'Responsabile catasto e ruoli (esempio)', short: 'Resp. catasto', monogram: 'CA', color: '#92400e', role: 'pontesempio-catasto', area: 'catasto', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cn-tecnico', name: 'Responsabile tecnico (esempio)', short: 'Resp. tecnico', monogram: 'TE', color: '#0369a1', role: 'pontesempio-tecnica', area: 'tecnica', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cn-polizia', name: 'Ufficiale idraulico (esempio)', short: 'Uff. idraulico', monogram: 'UI', color: '#b45309', role: 'pontesempio-polizia', area: 'polizia', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cn-irrigazione', name: 'Responsabile irrigazione (esempio)', short: 'Resp. irrigazione', monogram: 'IR', color: '#0e7490', role: 'pontesempio-irrigazione', area: 'irrigazione', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cn-legale', name: 'Avvocato interno (esempio)', short: 'Avv. interno', monogram: 'AV', color: '#7c3aed', role: 'pontesempio-legale', area: 'legale', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cn-personale', name: 'Responsabile del personale (esempio)', short: 'Resp. personale', monogram: 'PE', color: '#be185d', role: 'pontesempio-personale', area: 'personale', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
 ];
 
-/** The teams in the order of the old preview; the nine agents are a team of their own (`NOCERA_AGENTS_TEAM`). */
-export const NOCERA_TEAMS: OrbitTeam[] = [
+/** The teams in the order of the old preview; the nine agents are a team of their own (`PONTESEMPIO_AGENTS_TEAM`). */
+export const PONTESEMPIO_TEAMS: OrbitTeam[] = [
   { id: 'direzione', label: 'Direzione', lead: 'cn-dg', does: 'Vede tutto, approva e firma provvedimenti, concessioni e pagamenti, decide chi può fare cosa.' }, // allow-italian: fixture data, shown as written
   { id: 'protocollo', label: 'Protocollo e segreteria', lead: 'cn-protocollo', does: 'PEC in arrivo, protocollo e smistamento ai team, albo.' }, // allow-italian: fixture data, shown as written
   { id: 'ragioneria', label: 'Ragioneria', lead: 'cn-ragioneria', does: 'Fatture passive, liquidazioni e pagamenti.' }, // allow-italian: fixture data, shown as written
@@ -108,11 +108,11 @@ export const NOCERA_TEAMS: OrbitTeam[] = [
 ];
 
 /** The team the nine agents of Topics form: no leader, no permissions to give. */
-export const NOCERA_AGENTS_TEAM = { id: 'agenti', label: 'Agenti' } as const; // allow-italian: fixture data, shown as written
+export const PONTESEMPIO_AGENTS_TEAM = { id: 'agenti', label: 'Agenti' } as const; // allow-italian: fixture data, shown as written
 
-export const NOCERA_DEFAULT_PERSONA = 'cn-dg';
+export const PONTESEMPIO_DEFAULT_PERSONA = 'cn-dg';
 
-export const NOCERA_AGENTS: OrbitAgent[] = [
+export const PONTESEMPIO_AGENTS: OrbitAgent[] = [
   { id: 'ag-pec', name: 'Agente PEC e protocollo', does: 'legge la PEC, riconosce il tipo, propone il team e calcola le scadenze', area: 'protocollo' }, // allow-italian: fixture data, shown as written
   { id: 'ag-fatture', name: 'Agente fatture passive', does: 'legge la fattura, la abbina a ordine e determina, prepara la liquidazione', area: 'ragioneria' }, // allow-italian: fixture data, shown as written
   { id: 'ag-irrigazione', name: 'Agente turni irrigui', does: 'legge la richiesta, verifica bacino e particella, propone giorno e ora', area: 'irrigazione' }, // allow-italian: fixture data, shown as written

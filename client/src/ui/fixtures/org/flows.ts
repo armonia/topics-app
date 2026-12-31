@@ -17,7 +17,7 @@ import type { FlowSeed } from './types';
 
 export const FLOWS: FlowSeed[] = [
   {
-    id: 'pec', org: 'nocera', name: 'PEC in arrivo → protocollo', // allow-italian: fixture data, shown as written
+    id: 'pec', org: 'pontesempio', name: 'PEC in arrivo → protocollo', // allow-italian: fixture data, shown as written
     trigger: 'arriva una PEC sulla casella protocollo@', // allow-italian: fixture data, shown as written
     office: 'protocollo', status: 'attivo', version: 4, perMonth: 1204, // allow-italian: state identifier, not shown
     steps: [
@@ -50,7 +50,7 @@ export const FLOWS: FlowSeed[] = [
     ],
   },
   {
-    id: 'fatture', org: 'nocera', name: 'Fattura passiva → pagamento', // allow-italian: fixture data, shown as written
+    id: 'fatture', org: 'pontesempio', name: 'Fattura passiva → pagamento', // allow-italian: fixture data, shown as written
     trigger: 'arriva una fattura dallo SdI', // allow-italian: fixture data, shown as written
     office: 'ragioneria', status: 'attivo', version: 2, perMonth: 204, // allow-italian: state identifier, not shown
     steps: [
@@ -68,7 +68,7 @@ export const FLOWS: FlowSeed[] = [
     ],
   },
   {
-    id: 'irrigua', org: 'nocera', name: 'Richiesta irrigua → turno', // allow-italian: fixture data, shown as written
+    id: 'irrigua', org: 'pontesempio', name: 'Richiesta irrigua → turno', // allow-italian: fixture data, shown as written
     trigger: 'arriva una richiesta dal modulo sul sito', // allow-italian: fixture data, shown as written
     office: 'irrigazione', status: 'attivo', version: 1, perMonth: 388, // allow-italian: state identifier, not shown
     steps: [
@@ -82,7 +82,7 @@ export const FLOWS: FlowSeed[] = [
     ],
   },
   {
-    id: 'gara', org: 'nocera', name: 'Gara → determina', // allow-italian: fixture data, shown as written
+    id: 'gara', org: 'pontesempio', name: 'Gara → determina', // allow-italian: fixture data, shown as written
     trigger: 'a mano, dalla chat', // allow-italian: fixture data, shown as written
     office: 'legale', status: 'attivo', version: 1, perMonth: 9, // allow-italian: state identifier, not shown
     steps: [
@@ -99,7 +99,7 @@ export const FLOWS: FlowSeed[] = [
     ],
   },
   {
-    id: 'personale', org: 'nocera', name: 'Scadenzario personale', // allow-italian: fixture data, shown as written
+    id: 'personale', org: 'pontesempio', name: 'Scadenzario personale', // allow-italian: fixture data, shown as written
     trigger: 'ogni giorno alle 7', // allow-italian: fixture data, shown as written
     office: 'amministrazione', status: 'attivo', version: 1, perMonth: 105, // allow-italian: state identifier, not shown
     steps: [
@@ -110,7 +110,7 @@ export const FLOWS: FlowSeed[] = [
     ],
   },
   {
-    id: 'segnalazioni', org: 'nocera', name: 'Segnalazione dal territorio → intervento', // allow-italian: fixture data, shown as written
+    id: 'segnalazioni', org: 'pontesempio', name: 'Segnalazione dal territorio → intervento', // allow-italian: fixture data, shown as written
     trigger: 'arriva una segnalazione (WhatsApp, telefono)', // allow-italian: fixture data, shown as written
     office: 'manutenzione', status: 'attivo', version: 1, perMonth: 64, // allow-italian: state identifier, not shown
     steps: [
@@ -124,7 +124,7 @@ export const FLOWS: FlowSeed[] = [
     ],
   },
   {
-    id: 'concessioni', org: 'nocera', name: 'Concessione o autorizzazione idraulica', // allow-italian: fixture data, shown as written
+    id: 'concessioni', org: 'pontesempio', name: 'Concessione o autorizzazione idraulica', // allow-italian: fixture data, shown as written
     trigger: 'arriva una richiesta di attraversamento o scarico', // allow-italian: fixture data, shown as written
     office: 'tecnico', status: 'collaudo', version: 1, perMonth: 10, // allow-italian: state identifier, not shown
     steps: [
@@ -139,7 +139,7 @@ export const FLOWS: FlowSeed[] = [
     ],
   },
   {
-    id: 'verbale', org: 'nocera', name: 'Verbale di polizia idraulica', // allow-italian: fixture data, shown as written
+    id: 'verbale', org: 'pontesempio', name: 'Verbale di polizia idraulica', // allow-italian: fixture data, shown as written
     trigger: "arriva il verbale dell'ufficiale idraulico", // allow-italian: fixture data, shown as written
     office: 'tecnico', status: 'collaudo', version: 1, perMonth: 6, // allow-italian: state identifier, not shown
     steps: [
@@ -151,7 +151,7 @@ export const FLOWS: FlowSeed[] = [
     ],
   },
   {
-    id: 'accesso', org: 'nocera', name: 'Accesso agli atti', // allow-italian: fixture data, shown as written
+    id: 'accesso', org: 'pontesempio', name: 'Accesso agli atti', // allow-italian: fixture data, shown as written
     trigger: 'arriva una PEC con «accesso»', // allow-italian: fixture data, shown as written
     office: 'protocollo', status: 'bozza', version: 1, perMonth: 0, // allow-italian: state identifier, not shown
     steps: [

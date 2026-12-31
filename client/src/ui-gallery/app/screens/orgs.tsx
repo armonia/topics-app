@@ -32,17 +32,17 @@ const callTitle = (p: Record<string, string>, ctx: ScreenCtx) => {
 
 const SCREENS: ScreenDef[] = [
   {
-    id: 'n17', path: '/board', org: 'nocera', nav: 'board', needs: 'view:board', samples: boardSamples,
+    id: 'n17', path: '/board', org: 'pontesempio', nav: 'board', needs: 'view:board', samples: boardSamples,
     title: boardTitle,
     render: (p, ctx) => renderBoard(p, ctx),
   },
   {
-    id: 'n17', path: '/board/:org', org: 'nocera', nav: 'board', needs: 'view:board', samples: boardSamples,
+    id: 'n17', path: '/board/:org', org: 'pontesempio', nav: 'board', needs: 'view:board', samples: boardSamples,
     title: boardTitle,
     render: (p, ctx) => renderBoard(p, ctx),
   },
   {
-    id: 'n18', path: '/panoramica', org: 'nocera', nav: 'overview', needs: 'view:overview', samples: [P.overview()],
+    id: 'n18', path: '/panoramica', org: 'pontesempio', nav: 'overview', needs: 'view:overview', samples: [P.overview()],
     title: (_p, ctx) => ctx.copy.overview.title,
     render: (_p, ctx) => renderOverview(ctx),
   },
@@ -89,7 +89,7 @@ const SCREENS: ScreenDef[] = [
 function search(ctx: ScreenCtx): SearchEntry[] {
   const s = ctx.copy.orgs.search;
   const [board] = ctx.slice<BoardSlice>('board', BOARD_INITIAL);
-  const orgPath = { nocera: P.overview(), orbit: P.orbitOverview(), armonia: P.org('armonia'), euro: P.org('euro') } as const;
+  const orgPath = { pontesempio: P.overview(), orbit: P.orbitOverview(), armonia: P.org('armonia'), euro: P.org('euro') } as const;
   const entries: SearchEntry[] = ORGS.filter((o) => ctx.persona.orgs.includes(o.id)).map((o) => ({
     id: `org:${o.id}`,
     group: s.organizations,

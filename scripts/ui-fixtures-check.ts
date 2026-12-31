@@ -126,11 +126,11 @@ for (const period of ["week", "month", "year"] as const) {
     }
     const stuck = o.model.tiles.find((t) => t.id === "k-stuck");
     const owner = PERSONAS.find((p) => p.id === "attilio")!;
-    const queue = queueFor(state, owner, "nocera").length;
+    const queue = queueFor(state, owner, "pontesempio").length;
     check(Number(stuck?.value) === queue, `panoramica: «ferme» dice ${stuck?.value}, la coda di Da fare ne ha ${queue}`);
   }
 }
-for (const f of FLOWS.filter((x) => x.org === "nocera" && x.status === "attivo")) {
+for (const f of FLOWS.filter((x) => x.org === "pontesempio" && x.status === "attivo")) {
   check(overviewFlows().some((r) => r.id === f.id), `panoramica: manca il flusso attivo ${f.id}`);
 }
 /* the same month errors on the flow page and in the overview */
@@ -168,7 +168,7 @@ checkOrbitCards(check);
 checkOrbitContracts(check);
 
 /* ---- queue ---- */
-const queue = CASES.filter((c) => c.org === "nocera" && c.status === "da-confermare");
+const queue = CASES.filter((c) => c.org === "pontesempio" && c.status === "da-confermare");
 check(queue.length > 0, "la coda di Da fare è vuota all'inizio");
 
 console.log(`${checks} controlli, ${problems.length} problemi`);

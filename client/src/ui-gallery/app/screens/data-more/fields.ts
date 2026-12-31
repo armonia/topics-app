@@ -96,7 +96,7 @@ function casesOfTable(table: string): CaseSeed[] {
   const kinds: Record<string, string[] | undefined> = {
     pratiche: undefined, ricorsi: ['ricorso'], fatture: ['fattura'], 'richieste-irrigue': ['irrigazione'], concessioni: ['concessione'],
   };
-  return CASES.filter((c) => c.org === 'nocera' && (!kinds[table] || kinds[table]?.includes(c.kind)));
+  return CASES.filter((c) => c.org === 'pontesempio' && (!kinds[table] || kinds[table]?.includes(c.kind)));
 }
 
 interface Candidate {

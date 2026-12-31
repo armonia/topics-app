@@ -41,7 +41,7 @@ export function SchemaScreen({ ctx }: { ctx: ScreenCtx }) {
   const [added] = ctx.slice<FieldsAdded>('dataFieldsAdded', {});
   const [dialog, setDialog] = useState<{ name: string; about: string; tried: boolean } | null>(null);
   const canEdit = ctx.can('edit:structure');
-  const cases = orgCases(ctx.state, 'nocera');
+  const cases = orgCases(ctx.state, 'pontesempio');
 
   const countOf = (s: TypeSeed): string => {
     if (s.group === 'programs' || s.countText) return s.countText ?? s.home;
@@ -92,7 +92,7 @@ export function SchemaScreen({ ctx }: { ctx: ScreenCtx }) {
       states: current.id === 'pratica' ? CASE_STATES.map((label, i) => ({ id: label, label, state: i < 4 ? 'done' as const : i === 4 ? 'current' as const : 'todo' as const })) : undefined,
       fields: fieldRows(fields),
       links: current.links.map((l) => ({ id: l.to, label: labelOf(l.to), fieldKind: kindOf(l.to), how: l.how })),
-      usedBy: current.table ? [{ label: t.flows, value: String(FLOWS.filter((f) => f.org === 'nocera').length) }, { label: t.mcp, value: t.readOnly }] : [],
+      usedBy: current.table ? [{ label: t.flows, value: String(FLOWS.filter((f) => f.org === 'pontesempio').length) }, { label: t.mcp, value: t.readOnly }] : [],
       keep: current.keep ? [{ label: t.keepPeriod, value: current.keep.period }, ...(current.keep.sealed ? [{ label: t.keepSealed, value: current.keep.sealed }] : [])] : [],
       chain: chainIds.map((id, i) => ({ id, label: labelOf(id), fieldKind: kindOf(id), how: i > 0 ? TYPE_SEEDS.find((x) => x.id === chainIds[i - 1])?.links.find((l) => l.to === id)?.how : undefined })),
       tableLabel: undefined,

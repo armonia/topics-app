@@ -21,10 +21,10 @@ import { QUOTA_SURFACES } from "../../shared/usage-shapes";
 hermetic(test);
 test.describe.configure({ mode: "serial", timeout: 150_000 });
 
-const NAMES = ["Oscilloscopio3D", "topics-app", "katana-web", "darkroom", "pawmart-remake", "corso-ai-nocera", "armonia-site"];
+const NAMES = ["Oscilloscopio3D", "topics-app", "katana-web", "darkroom", "pawmart-remake", "corso-ai-pontesempio", "armonia-site"];
 const SHORT = "aia";
 /** Longer than its row at 256: the name is cut, and the first sign still stands clear of it. */
-const LONG = "corso-ai-nocera-terza-edizione-serale";
+const LONG = "corso-ai-pontesempio-terza-edizione-serale";
 const ROOT = `${canonicalTmpRoot()}/e2e-name-wins-${Date.now().toString(36)}`;
 const pathOf = (name: string) => `${ROOT}/${name}`;
 const chats: Record<string, string> = {};

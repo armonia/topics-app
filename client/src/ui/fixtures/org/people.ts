@@ -98,11 +98,11 @@ export const ROLES: RoleDef[] = [
 ];
 
 export const PERSONAS: Persona[] = [
-  { id: 'attilio', name: 'Attilio', monogram: 'A', color: '#1f2937', role: 'operatore', orgs: ['nocera', 'orbit', 'armonia', 'euro'], offices: [], home: '/panoramica', example: false },
-  { id: 'direzione', name: 'Direttore generale (esempio)', monogram: 'DG', color: '#0f766e', role: 'direzione', orgs: ['nocera'], offices: [], home: '/panoramica', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'legale', name: 'Avvocato dell\'ente (esempio)', monogram: 'AV', color: '#7c3aed', role: 'legale', orgs: ['nocera'], offices: ['legale'], home: '/oggi', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'protocollo', name: 'Operatore del protocollo (esempio)', monogram: 'OP', color: '#15803d', role: 'protocollo', orgs: ['nocera'], offices: ['protocollo'], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'lettura', name: 'Revisore dei conti (esempio)', monogram: 'RC', color: '#64748b', role: 'lettura', orgs: ['nocera'], offices: [], home: '/panoramica', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'attilio', name: 'Attilio', monogram: 'A', color: '#1f2937', role: 'operatore', orgs: ['pontesempio', 'orbit', 'armonia', 'euro'], offices: [], home: '/panoramica', example: false },
+  { id: 'direzione', name: 'Direttore generale (esempio)', monogram: 'DG', color: '#0f766e', role: 'direzione', orgs: ['pontesempio'], offices: [], home: '/panoramica', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'legale', name: 'Avvocato dell\'ente (esempio)', monogram: 'AV', color: '#7c3aed', role: 'legale', orgs: ['pontesempio'], offices: ['legale'], home: '/oggi', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'protocollo', name: 'Operatore del protocollo (esempio)', monogram: 'OP', color: '#15803d', role: 'protocollo', orgs: ['pontesempio'], offices: ['protocollo'], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'lettura', name: 'Revisore dei conti (esempio)', monogram: 'RC', color: '#64748b', role: 'lettura', orgs: ['pontesempio'], offices: [], home: '/panoramica', example: true }, // allow-italian: fixture data, shown as written
   { id: 'orbit-cc', name: 'Operatrice call center VERDEA (esempio)', monogram: 'CC', color: '#b45309', role: 'call-center', orgs: ['orbit'], offices: ['call-center'], home: '/orbit/call-center', example: true }, // allow-italian: fixture data, shown as written
 ];
 
@@ -125,7 +125,7 @@ export const OFFICE_LABEL: Record<Office, string> = {
 
 /** The organizations, as the sidebar groups them (they add up, there is no switcher). */
 export const ORGS: Array<{ id: OrgKey; name: string; monogram: string; color: string }> = [
-  { id: 'nocera', name: 'Consorzio di Pontesempio', monogram: 'CN', color: '#15803d' },
+  { id: 'pontesempio', name: 'Consorzio di Pontesempio', monogram: 'CN', color: '#15803d' },
   { id: 'orbit', name: 'VERDEA', monogram: 'SA', color: '#b45309' },
   { id: 'armonia', name: 'Armonia', monogram: 'A', color: '#1f2937' },
   { id: 'euro', name: 'Impianti Modello', monogram: 'EI', color: '#c53030' },

@@ -45,7 +45,7 @@ const sectionTitle = (ctx: ScreenCtx, section: SettingsSection) => ctx.copy.app.
 const screens: ScreenDef[] = PAGES.map((page) => ({
   id: page.id,
   path: P.settings(page.section),
-  org: 'nocera',
+  org: 'pontesempio',
   nav: 'settings',
   needs: 'view:settings',
   samples: [P.settings(page.section)],

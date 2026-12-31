@@ -12,21 +12,21 @@
  */
 import type { OrgWords } from '../../copy/org-words';
 import type { OrgWorld } from '../world-types';
-import { NOCERA_CARDS, NOCERA_STAGES } from './cards';
-import { NOCERA_CONTRACTS } from './contracts';
-import { NOCERA_TOWNS } from './data';
-import { NOCERA_OPS_FLOWS, NOCERA_SPLITS } from './flows';
-import { NOCERA_KNOWLEDGE_COLLECTIONS, NOCERA_KNOWLEDGE_DOCS, NOCERA_KNOWLEDGE_QUESTIONS } from './knowledge';
+import { PONTESEMPIO_CARDS, PONTESEMPIO_STAGES } from './cards';
+import { PONTESEMPIO_CONTRACTS } from './contracts';
+import { PONTESEMPIO_TOWNS } from './data';
+import { PONTESEMPIO_OPS_FLOWS, PONTESEMPIO_SPLITS } from './flows';
+import { PONTESEMPIO_KNOWLEDGE_COLLECTIONS, PONTESEMPIO_KNOWLEDGE_DOCS, PONTESEMPIO_KNOWLEDGE_QUESTIONS } from './knowledge';
 import {
-  NOCERA_CERTIFICATIONS, NOCERA_CERTIFICATIONS_SOURCE, NOCERA_IDENTITY, NOCERA_NUMBERS, NOCERA_NUMBERS_SOURCE, NOCERA_SERVED_SOURCE,
+  PONTESEMPIO_CERTIFICATIONS, PONTESEMPIO_CERTIFICATIONS_SOURCE, PONTESEMPIO_IDENTITY, PONTESEMPIO_NUMBERS, PONTESEMPIO_NUMBERS_SOURCE, PONTESEMPIO_SERVED_SOURCE,
 } from './organization';
 import {
-  NOCERA_AGENTS, NOCERA_AGENTS_TEAM, NOCERA_AREA_LABEL, NOCERA_DEFAULT_PERSONA, NOCERA_PERMISSIONS, NOCERA_PERSONAS, NOCERA_ROLES, NOCERA_TEAMS,
+  PONTESEMPIO_AGENTS, PONTESEMPIO_AGENTS_TEAM, PONTESEMPIO_AREA_LABEL, PONTESEMPIO_DEFAULT_PERSONA, PONTESEMPIO_PERMISSIONS, PONTESEMPIO_PERSONAS, PONTESEMPIO_ROLES, PONTESEMPIO_TEAMS,
 } from './people';
-import { NOCERA_PROGRAMS } from './programs';
-import { NOCERA_STEP_DATA } from './step-data';
+import { PONTESEMPIO_PROGRAMS } from './programs';
+import { PONTESEMPIO_STEP_DATA } from './step-data';
 
-export const NOCERA_WORDS: OrgWords = {
+export const PONTESEMPIO_WORDS: OrgWords = {
   name: 'Consorzio di Pontesempio', // allow-italian: fixture data, shown as written
   articled: { the: 'il Consorzio di Pontesempio', of: 'del Consorzio di Pontesempio', from: 'dal Consorzio di Pontesempio', for: 'per il Consorzio di Pontesempio', inAll: 'in tutto il Consorzio' }, // allow-italian: fixture data, shown as written
   legalName: 'Consorzio di Bonifica di Pontesempio', // allow-italian: fixture data, shown as written
@@ -101,26 +101,26 @@ export const NOCERA_WORDS: OrgWords = {
   },
 };
 
-export const NOCERA_WORLD: OrgWorld = {
-  key: 'nocera',
+export const PONTESEMPIO_WORLD: OrgWorld = {
+  key: 'pontesempio',
   name: 'Consorzio di Pontesempio', // allow-italian: fixture data, shown as written
   shortName: 'Consorzio di Pontesempio', // allow-italian: fixture data, shown as written
   monogram: 'CN',
   color: '#15803d',
-  words: NOCERA_WORDS,
+  words: PONTESEMPIO_WORDS,
 
-  stages: NOCERA_STAGES,
-  cards: NOCERA_CARDS,
-  opsFlows: NOCERA_OPS_FLOWS,
-  contracts: NOCERA_CONTRACTS,
-  towns: NOCERA_TOWNS,
-  programs: NOCERA_PROGRAMS,
-  stepData: NOCERA_STEP_DATA,
-  flowSplits: NOCERA_SPLITS,
+  stages: PONTESEMPIO_STAGES,
+  cards: PONTESEMPIO_CARDS,
+  opsFlows: PONTESEMPIO_OPS_FLOWS,
+  contracts: PONTESEMPIO_CONTRACTS,
+  towns: PONTESEMPIO_TOWNS,
+  programs: PONTESEMPIO_PROGRAMS,
+  stepData: PONTESEMPIO_STEP_DATA,
+  flowSplits: PONTESEMPIO_SPLITS,
   knowledge: {
-    collections: NOCERA_KNOWLEDGE_COLLECTIONS,
-    docs: NOCERA_KNOWLEDGE_DOCS,
-    questions: NOCERA_KNOWLEDGE_QUESTIONS,
+    collections: PONTESEMPIO_KNOWLEDGE_COLLECTIONS,
+    docs: PONTESEMPIO_KNOWLEDGE_DOCS,
+    questions: PONTESEMPIO_KNOWLEDGE_QUESTIONS,
     /* The day each fixed document was last loaded or updated in Topics; the book is the PDF of March 2026. */
     updated: {
       'lr-9-2024': '2025-06-06',
@@ -138,25 +138,25 @@ export const NOCERA_WORLD: OrgWorld = {
     },
   },
   organization: {
-    identity: NOCERA_IDENTITY,
-    certifications: NOCERA_CERTIFICATIONS,
-    certificationsSource: NOCERA_CERTIFICATIONS_SOURCE,
-    numbers: NOCERA_NUMBERS,
-    numbersSource: NOCERA_NUMBERS_SOURCE,
-    servedSource: NOCERA_SERVED_SOURCE,
+    identity: PONTESEMPIO_IDENTITY,
+    certifications: PONTESEMPIO_CERTIFICATIONS,
+    certificationsSource: PONTESEMPIO_CERTIFICATIONS_SOURCE,
+    numbers: PONTESEMPIO_NUMBERS,
+    numbersSource: PONTESEMPIO_NUMBERS_SOURCE,
+    servedSource: PONTESEMPIO_SERVED_SOURCE,
   },
   people: {
-    areaLabel: NOCERA_AREA_LABEL,
-    permissions: NOCERA_PERMISSIONS,
-    roles: NOCERA_ROLES,
-    personas: NOCERA_PERSONAS,
-    teams: NOCERA_TEAMS,
-    agentsTeam: NOCERA_AGENTS_TEAM,
-    defaultPersona: NOCERA_DEFAULT_PERSONA,
-    agents: NOCERA_AGENTS,
-    managerRole: 'nocera-direzione', // allow-italian: role id, compared by value
+    areaLabel: PONTESEMPIO_AREA_LABEL,
+    permissions: PONTESEMPIO_PERMISSIONS,
+    roles: PONTESEMPIO_ROLES,
+    personas: PONTESEMPIO_PERSONAS,
+    teams: PONTESEMPIO_TEAMS,
+    agentsTeam: PONTESEMPIO_AGENTS_TEAM,
+    defaultPersona: PONTESEMPIO_DEFAULT_PERSONA,
+    agents: PONTESEMPIO_AGENTS,
+    managerRole: 'pontesempio-direzione', // allow-italian: role id, compared by value
     /* The Consorzio has no read-only role: no person has this one and no team is called so. */
-    viewerRole: 'nocera-lettura', // allow-italian: role id, compared by value
+    viewerRole: 'pontesempio-lettura', // allow-italian: role id, compared by value
     managerTeam: 'direzione', // allow-italian: team id, compared by value
     viewerTeam: 'lettura', // allow-italian: team id, compared by value
     directorId: 'cn-dg',
@@ -165,17 +165,17 @@ export const NOCERA_WORLD: OrgWorld = {
   },
 
   /* The Consorzio publishes its own tenders: there is no «take part in a tender» rule, so no `tender` role. */
-  flowRoles: { variants: 'nocera-contratti', reports: 'nocera-segnalazioni' },
+  flowRoles: { variants: 'pontesempio-contratti', reports: 'pontesempio-segnalazioni' },
   flowIcons: {
-    'nocera-pec': 'file-text',
-    'nocera-fatture': 'receipt',
-    'nocera-irrigazione': 'droplets',
-    'nocera-segnalazioni': 'wrench',
-    'nocera-concessioni': 'map',
-    'nocera-polizia': 'gavel',
-    'nocera-contributi': 'wallet',
-    'nocera-personale': 'users',
-    'nocera-contratti': 'file-pen',
+    'pontesempio-pec': 'file-text',
+    'pontesempio-fatture': 'receipt',
+    'pontesempio-irrigazione': 'droplets',
+    'pontesempio-segnalazioni': 'wrench',
+    'pontesempio-concessioni': 'map',
+    'pontesempio-polizia': 'gavel',
+    'pontesempio-contributi': 'wallet',
+    'pontesempio-personale': 'users',
+    'pontesempio-contratti': 'file-pen',
   },
   programRoles: {
     send: ['send', 'pec-aruba'],
@@ -183,14 +183,14 @@ export const NOCERA_WORLD: OrgWorld = {
     writes: ['comunepro', 'visurepro', 'pagapro', 'publisys', 'palegal', 'traspare', 'm365'],
   },
   dataTables: [
-    { id: 'pec', flows: ['nocera-pec'] }, // allow-italian: address segment and flow id, compared by value
-    { id: 'fatture', flows: ['nocera-fatture'] }, // allow-italian: address segment and flow id, compared by value
-    { id: 'irrigazione', flows: ['nocera-irrigazione'] }, // allow-italian: address segment and flow id, compared by value
-    { id: 'segnalazioni', flows: ['nocera-segnalazioni', 'nocera-concessioni'] }, // allow-italian: address segment and flow ids, compared by value
-    { id: 'verbali', flows: ['nocera-polizia'] }, // allow-italian: address segment and flow id, compared by value
-    { id: 'contributi', flows: ['nocera-contributi'] }, // allow-italian: address segment and flow id, compared by value
-    { id: 'personale', flows: ['nocera-personale'] }, // allow-italian: address segment and flow id, compared by value
-    { id: 'gare', flows: ['nocera-contratti'] }, // allow-italian: address segment and flow id, compared by value
+    { id: 'pec', flows: ['pontesempio-pec'] }, // allow-italian: address segment and flow id, compared by value
+    { id: 'fatture', flows: ['pontesempio-fatture'] }, // allow-italian: address segment and flow id, compared by value
+    { id: 'irrigazione', flows: ['pontesempio-irrigazione'] }, // allow-italian: address segment and flow id, compared by value
+    { id: 'segnalazioni', flows: ['pontesempio-segnalazioni', 'pontesempio-concessioni'] }, // allow-italian: address segment and flow ids, compared by value
+    { id: 'verbali', flows: ['pontesempio-polizia'] }, // allow-italian: address segment and flow id, compared by value
+    { id: 'contributi', flows: ['pontesempio-contributi'] }, // allow-italian: address segment and flow id, compared by value
+    { id: 'personale', flows: ['pontesempio-personale'] }, // allow-italian: address segment and flow id, compared by value
+    { id: 'gare', flows: ['pontesempio-contratti'] }, // allow-italian: address segment and flow id, compared by value
   ],
   dataViews: [
     { id: 'stuckReports', table: 'segnalazioni', stopped: true }, // allow-italian: address segment, compared by value
@@ -206,8 +206,8 @@ export const NOCERA_WORLD: OrgWorld = {
     cards: ['PEC-2418', 'SG-2420', 'CT-2398', 'VP-2395'],
     cardOriginals: [['PEC-2418', 'pec'], ['CT-2398', 'schema']], // allow-italian: original ids, compared by value
     persons: ['cn-legale', 'ag-contratti', 'cn-protocollo', 'ag-segnalazioni'],
-    flows: ['nocera-pec', 'nocera-contratti', 'nocera-fatture'],
-    flowSteps: [['nocera-pec', 's3'], ['nocera-contratti', 's6']],
+    flows: ['pontesempio-pec', 'pontesempio-contratti', 'pontesempio-fatture'],
+    flowSteps: [['pontesempio-pec', 's3'], ['pontesempio-contratti', 's6']],
     programs: ['comunepro', 'visurepro', 'pagapro', 'qgis'],
     contracts: ['ct-ingegneria-lotto1', 'ct-energia-pozzi', 'ct-albo-legali', 'ct-noleggio-escavatori'],
     clauses: [['ct-ingegneria-lotto1', 'art-1'], ['ct-energia-pozzi', 'art-8']],

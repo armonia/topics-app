@@ -16,7 +16,7 @@ import { original } from './originals';
 
 export const CASE_2418: CaseSeed = {
   id: '2418',
-  org: 'nocera',
+  org: 'pontesempio',
   kind: 'ricorso',
   title: 'Ricorso CGT, azienda agricola', // allow-italian: fixture data, shown as written
   subject: 'Ricorso avverso avviso di pagamento 2025', // allow-italian: fixture data, shown as written

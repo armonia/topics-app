@@ -19,7 +19,7 @@ import { DOCS_INIT, DOCS_SLICE, type DocsState } from './knowledge-more/state';
 
 const docsOf = (ctx: ScreenCtx): DocsState => (ctx.state.slices[DOCS_SLICE] as DocsState | undefined) ?? DOCS_INIT;
 
-const COMMON = { org: 'nocera' as const, nav: 'knowledge' as const, needs: 'view:knowledge' as const };
+const COMMON = { org: 'pontesempio' as const, nav: 'knowledge' as const, needs: 'view:knowledge' as const };
 
 export const KNOWLEDGE_AREA: AreaModule = {
   screens: [

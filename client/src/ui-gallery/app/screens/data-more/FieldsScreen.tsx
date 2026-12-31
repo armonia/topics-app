@@ -91,7 +91,7 @@ export function FieldsScreen({ ctx, table }: { ctx: ScreenCtx; table: string }) 
 
   /* ---- the form of the selected field ---- */
   const formula = selected.calc;
-  const sampleCase = formula ? CASES.find((c) => c.org === 'nocera' && c.deadlines.some((dl) => !dl.id.startsWith('avviso') && (dl.id.includes(formula.deadline) || dl.label.toLowerCase().includes(formula.deadline)))) : undefined;  // allow-italian: id of the fixture data, not shown
+  const sampleCase = formula ? CASES.find((c) => c.org === 'pontesempio' && c.deadlines.some((dl) => !dl.id.startsWith('avviso') && (dl.id.includes(formula.deadline) || dl.label.toLowerCase().includes(formula.deadline)))) : undefined;  // allow-italian: id of the fixture data, not shown
   const sampleDeadline = sampleCase?.deadlines.find((dl) => dl.id.includes(formula?.deadline ?? '#') || dl.label.toLowerCase().includes(formula?.deadline ?? '#'));
   const form: FieldFormModel = {
     id: selected.id,
