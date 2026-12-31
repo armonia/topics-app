@@ -50,6 +50,12 @@ export function cardStanding(t: StandingCard): WorkCountKind | null {
   return pastAgent && t.checksState === 'running' ? 'pending' : null;
 }
 
+/** How many of these cards wait for the person and how many are at work: the pill of a chat, of a project and of a folder. */
+export function cardsStanding(cards: readonly StandingCard[]): { waiting: number; working: number } {
+  const stand = cards.map(cardStanding);
+  return { waiting: stand.filter((s) => s === 'needsYou').length, working: stand.filter((s) => s === 'working').length };
+}
+
 type CountedCard = StandingCard & Pick<BoardTask, 'projectId'>;
 
 /** One board, several (a parent plus the projects merged into it), or none: every board. */

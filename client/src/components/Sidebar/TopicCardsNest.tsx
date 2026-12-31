@@ -3,6 +3,7 @@ import { useT } from '../../hooks/useT';
 import type { BoardTask } from '@/lib/board';
 import { buildTaskLink, openTaskInApp } from '@/lib/openTaskLink';
 import { openTopicInApp } from '@/lib/deepLinkEntry';
+import { cardStanding } from '@/lib/boardTabCounts';
 import { taskCardPhase } from '@/lib/taskCardState';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
 import { cardWork } from '@/lib/meterReading';
@@ -58,7 +59,8 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
     <>
       {cards.map((c) => {
         const phase = taskCardPhase(c);
-        const state: RowState = phase === 'working' ? 'working' : phase === 'review' ? 'needs-you' : 'still';
+        const standing = cardStanding(c);
+        const state: RowState = standing === 'needsYou' ? 'needs-you' : standing === 'working' ? 'working' : 'still';
         const own = cardWork(c);
         const work = c.status === 'in_progress' && own.state !== 'done' ? own : null;
         return (
@@ -75,10 +77,10 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
             under={state === 'working' && <RowLine work={work} leads={1} />}
             // A card that waits says what for in place of the line, beside the name: this row has no second line of words.
             beside={work?.held && <span data-testid="card-held" data-reason={work.held.reason} title={tr(`meter.why.${work.held.reason}`)} className="shrink-0 whitespace-nowrap text-mini text-app-text-secondary">{tr(`sidebar.cards.held.${work.held.reason}`)}</span>}
-            sign={<RowSign state={state} label={phase === 'review' ? tr('sidebar.cards.review') : undefined} />}
+            sign={<RowSign state={state} label={state === 'needs-you' && phase === 'review' ? tr('sidebar.cards.review') : undefined} />}
             end={<RowEnd
               state={state}
-              since={phase === 'review' ? Date.parse(c.updatedAt) : null}
+              since={state === 'needs-you' ? Date.parse(c.updatedAt) : null}
               last={c.updatedAt}
               time={work ? <WorkedMinutes work={work} /> : undefined}
             />}

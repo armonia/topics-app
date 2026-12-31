@@ -8,7 +8,10 @@ import { describe, expect, test } from 'bun:test';
 import type { BoardTask } from '@/lib/board';
 import { NEW_TAB_LABEL } from '@/lib/browserTabLabel';
 import type { SidebarItem } from '@/lib/buildSidebarItems';
+import { boardWorkCounts, cardsStanding } from '@/lib/boardTabCounts';
 import { cardsBeyond, rowTotals } from './rowTotals';
+import { openCardsByTopic } from './topicCards';
+import { cardsSegment } from './useChatCounts';
 
 const row = (id: string, type: SidebarItem['type'], over: Partial<SidebarItem> = {}): SidebarItem =>
   ({ id, type, name: id, icon: '', lastActivity: 0, notificationCount: 0, archived: false, ...over }) as SidebarItem;
@@ -52,5 +55,33 @@ describe('the totals of a parent', () => {
     const moved = card('moved', 'elsewhere', 'in_progress');
     const runs = { ...card('runs', 'elsewhere', 'in_progress'), dispatchState: 'working' } as unknown as BoardTask;
     expect(cardsBeyond([asks, moved, runs], new Set())).toEqual({ open: 3, waiting: 1, working: 1 });
+  });
+
+  test('a project is the sum of its chats plus the cards no chat opened, waiting and at work', () => {
+    const of = (id: string, opener: string | null, over: object) => ({ ...card(id, 'shop'), openerTopicId: opener, ...over }) as unknown as BoardTask;
+    const place = (section: string) => ({ status: 'review', reviewPlace: section === 'you' ? { section, reason: { key: 'k', vars: {} }, lands: true } : { section, at: { key: 'k' }, lands: true } });
+    const tasks = [
+      of('yours', 'mother', place('you')),
+      // In review with its checks running, or on its way by itself: not the person's.
+      of('checks', 'mother', { ...place('moving'), checksState: 'running' }),
+      of('sorted', 'grandchild', place('moving')),
+      of('asks', 'grandchild', { status: 'in_progress', dispatchState: 'working', waitOnPerson: { reason: 'question' } }),
+      of('runs', 'grandchild', { status: 'in_progress', dispatchState: 'working' }),
+      // Stopped on a question: the board counts it, so its chat shows it.
+      of('parked', 'mother', { status: 'in_progress', dispatchState: 'failed', waitOnPerson: { reason: 'parked' } }),
+      of('loose', null, place('you')),
+      of('loose-runs', null, { status: 'in_progress', dispatchState: 'working' }),
+    ];
+    const byChat = openCardsByTopic(tasks);
+    const chats = ['mother', 'grandchild'].map((id) => cardsStanding(byChat.get(id)!));
+    expect(chats).toEqual([{ waiting: 2, working: 0 }, { waiting: 1, working: 1 }]);
+    const loose = cardsStanding(tasks.filter((t) => !t.openerTopicId));
+    const board = (kind: string) => boardWorkCounts(tasks, 'shop').find((c) => c.kind === kind)?.n ?? 0;
+    expect(board('needsYou')).toBe(chats[0]!.waiting + chats[1]!.waiting + loose.waiting);
+    expect(board('working')).toBe(chats[0]!.working + chats[1]!.working + loose.working);
+    // The pill says that number, and is not lit for a card that waits on nobody.
+    const tr = ((key: string, v?: { n: number }) => `${key} ${v?.n ?? ''}`) as unknown as Parameters<typeof cardsSegment>[0];
+    expect(cardsSegment(tr, byChat.get('mother')!)).toMatchObject({ n: 3, urgent: true, label: 'rowState.cardsWait 2 · sidebar.cards.many 3' });
+    expect(cardsSegment(tr, [tasks[1]!])).toMatchObject({ n: 1, urgent: false, working: false });
   });
 });
