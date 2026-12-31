@@ -2,7 +2,7 @@ import type { ConnectionStatus } from '../../types';
 import { DegradedNotice } from './DegradedNotice';
 import { LateNotice } from './LateNotice';
 import { LinkNotice } from './LinkNotice';
-import { ServerFallbackNotice } from './ServerFallbackNotice';
+import { ServerStartNotice } from './ServerStartNotice';
 import { HeatNotice, PlanNotice, PrimaryHoldNotice } from '../../app/lazyHosts';
 import { useMachineHeat } from '../../state/machineHeat';
 import { usePlanUsage } from '../../state/planUsage';
@@ -17,7 +17,7 @@ export function NoticeSources({ wsStatus, dataNotice }: { wsStatus?: ConnectionS
   return (
     <>
       <DegradedNotice wsStatus={wsStatus} />
-      <ServerFallbackNotice />
+      <ServerStartNotice />
       <LinkNotice dataNotice={connected ? dataNotice : null} />
       {connected && planned && <LateNotice><PlanNotice /></LateNotice>}
       <LateNotice><PrimaryHoldNotice /></LateNotice>

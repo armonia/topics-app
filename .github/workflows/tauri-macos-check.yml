@@ -53,7 +53,7 @@ jobs:
           cd desktop-tauri/src-tauri
           triple="$(rustc -vV | sed -n 's/host: //p')"
           mkdir -p binaries
-          for s in topics-server pty-bridge webrtc-bridge turn-host; do
+          for s in topics-server-rust topics-ai-bridge pty-bridge webrtc-bridge turn-host; do
             touch "binaries/$s-$triple"
           done
 
@@ -168,7 +168,7 @@ jobs:
         shell: bash
         run: |
           rustup target add aarch64-apple-darwin
-          for s in topics-server pty-bridge webrtc-bridge turn-host; do
+          for s in topics-server-rust topics-ai-bridge pty-bridge webrtc-bridge turn-host; do
             touch "binaries/$s-aarch64-apple-darwin"
           done
           cargo build --example refresh_rate --target aarch64-apple-darwin

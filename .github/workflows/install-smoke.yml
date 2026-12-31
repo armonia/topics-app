@@ -149,15 +149,17 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$RUNNER_OS" = macOS ]; then
-            binary=/Applications/Topics.app/Contents/MacOS/topics-server
+            binary=/Applications/Topics.app/Contents/MacOS/topics-server-rust
+            [ -x "$binary" ] || binary=/Applications/Topics.app/Contents/MacOS/topics-server
             index="$(find /Applications/Topics.app/Contents/Resources -path '*/public/index.html' | head -1)"
           else
             package_name="$(dpkg-deb -f "$(find "$RUNNER_TEMP/install-smoke/previous" -maxdepth 1 -type f | head -1)" Package)"
-            binary="$(dpkg -L "$package_name" | awk '/\/topics-server$/ { print; exit }')"
+            binary="$(dpkg -L "$package_name" | awk '/\/topics-server-rust$/ { print; exit }')"
+            [ -n "$binary" ] || binary="$(dpkg -L "$package_name" | awk '/\/topics-server$/ { print; exit }')"
             index="$(dpkg -L "$package_name" | awk '/\/public\/index\.html$/ { print; exit }')"
           fi
-          [ -x "$binary" ] || { echo "::error title=Avvio::Sidecar topics-server non trovato dopo l'installazione di $PREVIOUS_TAG"; exit 1; }
-          # Started the way the app starts it (desktop-tauri/src-tauri/src/lib.rs): with the page the
+          [ -x "$binary" ] || { echo "::error title=Avvio::Sidecar server non trovato dopo l'installazione di $PREVIOUS_TAG"; exit 1; }
+          # Started the way the app starts it (desktop-tauri/src-tauri/src/sidecar_boot.rs): with the page the
           # package carries and the Rust PTY bridge beside it when there is one.
           [ -n "$index" ] || { echo "::error title=Installazione::public/index.html assente nell'installazione di $PREVIOUS_TAG"; exit 1; }
           bridge_env=(TOPICS_DISABLE_PTY_BRIDGE=1)
@@ -170,7 +172,7 @@ jobs:
             cd "$work"
             env NO_TLS=1 BUN_PORT="$port" SERVER_HOST=127.0.0.1 \
               TOPICS_DATA_DIR="$work/data" DATA_DIR="$work/data/data" TOPICS_HOME="$work/home" \
-              TOPICS_PUBLIC_DIR="$(dirname "$index")" "${bridge_env[@]}" TOPICS_EMBEDDED=1 HOME="$work/home" \
+              TOPICS_PUBLIC_DIR="$(dirname "$index")" "${bridge_env[@]}" TOPICS_EMBEDDED=1 HOME="$work/home" TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$work/data" \
               "$binary" > "$log" 2>&1
           ) &
           pid=$!
@@ -202,10 +204,14 @@ jobs:
           PREVIOUS_TAG: ${{ needs.select-releases.outputs.previous }}
         shell: pwsh
         run: |
-          $binary = Get-ChildItem "$env:ProgramFiles\Topics" -Filter topics-server.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $binary) { $binary = Get-ChildItem "$env:ProgramFiles" -Filter topics-server.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 }
-          if (-not $binary) { Write-Host "::error title=Avvio::topics-server.exe non trovato dopo l'installazione di ${env:PREVIOUS_TAG}"; exit 1 }
-          # Started the way the app starts it (desktop-tauri/src-tauri/src/lib.rs): with the page the
+          $binary = $null
+          foreach ($name in 'topics-server-rust.exe', 'topics-server.exe') {
+            $binary = Get-ChildItem "$env:ProgramFiles\Topics" -Filter $name -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $binary) { $binary = Get-ChildItem "$env:ProgramFiles" -Filter $name -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 }
+            if ($binary) { break }
+          }
+          if (-not $binary) { Write-Host "::error title=Avvio::topics-server-rust.exe non trovato dopo l'installazione di ${env:PREVIOUS_TAG}"; exit 1 }
+          # Started the way the app starts it (desktop-tauri/src-tauri/src/sidecar_boot.rs): with the page the
           # package carries and the Rust PTY bridge beside it when there is one.
           $index = Get-ChildItem $binary.DirectoryName -Filter index.html -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Directory.Name -eq 'public' } | Select-Object -First 1
           if (-not $index) { Write-Host "::error title=Installazione::public/index.html assente nell'installazione di ${env:PREVIOUS_TAG}"; exit 1 }
@@ -215,6 +221,7 @@ jobs:
           $env:NO_TLS = '1'; $env:BUN_PORT = '18341'; $env:SERVER_HOST = '127.0.0.1'
           $env:TOPICS_DATA_DIR = "$work/data"; $env:DATA_DIR = "$work/data/data"; $env:TOPICS_HOME = "$work/home"
           $env:TOPICS_PUBLIC_DIR = $index.DirectoryName; $env:TOPICS_EMBEDDED = '1'; $env:HOME = "$work/home"
+          $env:TOPICS_RUST_SOLO = '1'; $env:TOPICS_FRONT_ROOT = "$work/data"
           if (Test-Path $bridge) { $env:TOPICS_PTY_BRIDGE_BIN = $bridge; $bridgeEnv = 'TOPICS_PTY_BRIDGE_BIN' } else { $env:TOPICS_DISABLE_PTY_BRIDGE = '1'; $bridgeEnv = 'TOPICS_DISABLE_PTY_BRIDGE' }
           $log = "$env:RUNNER_TEMP/install-smoke/logs/server-previous"
           $stdout = "$log.out.log"; $stderr = "$log.err.log"
@@ -275,15 +282,17 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$RUNNER_OS" = macOS ]; then
-            binary=/Applications/Topics.app/Contents/MacOS/topics-server
+            binary=/Applications/Topics.app/Contents/MacOS/topics-server-rust
+            [ -x "$binary" ] || binary=/Applications/Topics.app/Contents/MacOS/topics-server
             index="$(find /Applications/Topics.app/Contents/Resources -path '*/public/index.html' | head -1)"
           else
             package_name="$(dpkg-deb -f "$(find "$RUNNER_TEMP/install-smoke/current" -maxdepth 1 -type f | head -1)" Package)"
-            binary="$(dpkg -L "$package_name" | awk '/\/topics-server$/ { print; exit }')"
+            binary="$(dpkg -L "$package_name" | awk '/\/topics-server-rust$/ { print; exit }')"
+            [ -n "$binary" ] || binary="$(dpkg -L "$package_name" | awk '/\/topics-server$/ { print; exit }')"
             index="$(dpkg -L "$package_name" | awk '/\/public\/index\.html$/ { print; exit }')"
           fi
-          [ -x "$binary" ] || { echo "::error title=Avvio::Sidecar topics-server non trovato dopo l'aggiornamento a $CURRENT_TAG"; exit 1; }
-          # Started the way the app starts it (desktop-tauri/src-tauri/src/lib.rs): with the page the
+          [ -x "$binary" ] || { echo "::error title=Avvio::Sidecar server non trovato dopo l'aggiornamento a $CURRENT_TAG"; exit 1; }
+          # Started the way the app starts it (desktop-tauri/src-tauri/src/sidecar_boot.rs): with the page the
           # package carries and the Rust PTY bridge beside it when there is one.
           [ -n "$index" ] || { echo "::error title=Installazione::public/index.html assente nell'installazione di $CURRENT_TAG"; exit 1; }
           bridge_env=(TOPICS_DISABLE_PTY_BRIDGE=1)
@@ -296,7 +305,7 @@ jobs:
             cd "$work"
             env NO_TLS=1 BUN_PORT="$port" SERVER_HOST=127.0.0.1 \
               TOPICS_DATA_DIR="$work/data" DATA_DIR="$work/data/data" TOPICS_HOME="$work/home" \
-              TOPICS_PUBLIC_DIR="$(dirname "$index")" "${bridge_env[@]}" TOPICS_EMBEDDED=1 HOME="$work/home" \
+              TOPICS_PUBLIC_DIR="$(dirname "$index")" "${bridge_env[@]}" TOPICS_EMBEDDED=1 HOME="$work/home" TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$work/data" \
               "$binary" > "$log" 2>&1
           ) &
           pid=$!
@@ -328,10 +337,14 @@ jobs:
           CURRENT_TAG: ${{ needs.select-releases.outputs.current }}
         shell: pwsh
         run: |
-          $binary = Get-ChildItem "$env:ProgramFiles\Topics" -Filter topics-server.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $binary) { $binary = Get-ChildItem "$env:ProgramFiles" -Filter topics-server.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 }
-          if (-not $binary) { Write-Host "::error title=Avvio::topics-server.exe non trovato dopo l'aggiornamento a ${env:CURRENT_TAG}"; exit 1 }
-          # Started the way the app starts it (desktop-tauri/src-tauri/src/lib.rs): with the page the
+          $binary = $null
+          foreach ($name in 'topics-server-rust.exe', 'topics-server.exe') {
+            $binary = Get-ChildItem "$env:ProgramFiles\Topics" -Filter $name -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $binary) { $binary = Get-ChildItem "$env:ProgramFiles" -Filter $name -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 }
+            if ($binary) { break }
+          }
+          if (-not $binary) { Write-Host "::error title=Avvio::topics-server-rust.exe non trovato dopo l'aggiornamento a ${env:CURRENT_TAG}"; exit 1 }
+          # Started the way the app starts it (desktop-tauri/src-tauri/src/sidecar_boot.rs): with the page the
           # package carries and the Rust PTY bridge beside it when there is one.
           $index = Get-ChildItem $binary.DirectoryName -Filter index.html -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Directory.Name -eq 'public' } | Select-Object -First 1
           if (-not $index) { Write-Host "::error title=Installazione::public/index.html assente nell'installazione di ${env:CURRENT_TAG}"; exit 1 }
@@ -341,6 +354,7 @@ jobs:
           $env:NO_TLS = '1'; $env:BUN_PORT = '18342'; $env:SERVER_HOST = '127.0.0.1'
           $env:TOPICS_DATA_DIR = "$work/data"; $env:DATA_DIR = "$work/data/data"; $env:TOPICS_HOME = "$work/home"
           $env:TOPICS_PUBLIC_DIR = $index.DirectoryName; $env:TOPICS_EMBEDDED = '1'; $env:HOME = "$work/home"
+          $env:TOPICS_RUST_SOLO = '1'; $env:TOPICS_FRONT_ROOT = "$work/data"
           if (Test-Path $bridge) { $env:TOPICS_PTY_BRIDGE_BIN = $bridge; $bridgeEnv = 'TOPICS_PTY_BRIDGE_BIN' } else { $env:TOPICS_DISABLE_PTY_BRIDGE = '1'; $bridgeEnv = 'TOPICS_DISABLE_PTY_BRIDGE' }
           $log = "$env:RUNNER_TEMP/install-smoke/logs/server-current"
           $stdout = "$log.out.log"; $stderr = "$log.err.log"
