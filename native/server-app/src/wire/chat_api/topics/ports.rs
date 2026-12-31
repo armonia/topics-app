@@ -678,7 +678,9 @@ impl TopicsPorts for Ports<'_> {
             return false;
         }
         let canonical = self.canonical_project_path(path);
-        !self.projects().iter().any(|p| !p.path.is_empty() && is_within(&canonical, &p.path))
+        // A path that does not exist yet keeps its `..` as written and would climb out once the folder appears.
+        let climbs = std::path::Path::new(&canonical).components().any(|part| part == std::path::Component::ParentDir);
+        climbs || !self.projects().iter().any(|p| !p.path.is_empty() && is_within(&canonical, &p.path))
     }
     fn client_project_path_error(&self) -> &str {
         "path must be inside a known project"
