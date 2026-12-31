@@ -235,6 +235,35 @@ pub async fn is_signed_by_person(req: &PersonRequest, ctx: &PersonContext<'_>, p
     passkey_is_valid(req, ctx.now, port) || is_signed_by_this_app(req, ctx, port).await
 }
 
+/// A signature of the person by `key`, the one the caller trusts for this
+/// action, or by their passkey. The key the port reads is not consulted.
+pub fn is_signed_with(req: &PersonRequest, ctx: &PersonContext<'_>, port: &impl PersonPort, key: Option<&str>) -> bool {
+    if resolve_request_signer(&req.headers, ctx.db, ctx.home, port) != RequestSigner::Human {
+        return false;
+    }
+    passkey_is_valid(req, ctx.now, port) || key.and_then(public_key).is_some_and(|key| signature_is_valid(req, &key, ctx.now))
+}
+
+/// Whether one of `keys`, or a passkey, signed this request at the moment it
+/// says. For an order kept and read again later, on any computer: no clock
+/// window and no nonce, so the caller binds what the body names.
+pub fn was_signed(req: &PersonRequest, port: &impl PersonPort, keys: &[String]) -> bool {
+    let by_passkey = || {
+        let header = js_trim(&port.passkey_header(&req.headers)?).to_string();
+        let mut parts = header.split('.');
+        let (ts_text, nonce) = (parts.next()?, parts.next()?);
+        let at: f64 = (time_shape(ts_text) && nonce_shape(nonce)).then(|| ts_text.parse().ok())??;
+        let payload = req.signed_payload(&req.body_digest()?, ts_text, nonce)?;
+        Some(port.passkey_assertion_is_valid(&header, &payload, at, at))
+    };
+    let by_key = || {
+        let (ts_text, nonce, signature) = split_signature(js_trim(req.headers.get(&PERSON_SIGNATURE_HEADER.to_ascii_lowercase())?))?;
+        let payload = req.signed_payload(&req.body_digest()?, ts_text, nonce)?;
+        Some(keys.iter().filter_map(|raw| public_key(raw)).any(|key| check_signature(&key, &payload, signature)))
+    };
+    by_passkey().unwrap_or(false) || by_key().unwrap_or(false)
+}
+
 /// `isPersonByInterface`: for the actions that ask for a click and nothing more.
 pub fn is_person_by_interface(headers: &Headers, db: Option<&Connection>, home: &str, port: &impl PersonPort) -> bool {
     resolve_request_signer(headers, db, home, port) == RequestSigner::Human

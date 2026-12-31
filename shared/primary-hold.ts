@@ -14,6 +14,8 @@ export interface PrimaryHoldStatus {
   epoch: number;
   confirmed: PrimaryHoldNode[];
   missing: PrimaryHoldNode[];
+  /** This server writes, but these nodes never confirmed it since the boot. */
+  unconfirmed?: PrimaryHoldNode[];
 }
 
 export const PRIMARY_HOLD_PATH = "/api/machines/primary-hold";

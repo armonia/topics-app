@@ -1,7 +1,7 @@
 //! The server outlives whoever reads its log: with the reader of its pipe gone it still
 //! answers. Every line used to panic, and a request closed its connection with no answer.
 //!
-//! @covers RUSTSRV-31
+//! @covers RUSTSRV-32
 #![cfg(unix)]
 
 use std::io::{PipeReader, Read, Write};
