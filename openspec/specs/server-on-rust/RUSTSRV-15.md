@@ -1,4 +1,4 @@
-### Requirement: RUSTSRV-17 - A card delivered while its turn is open can still be landed
+### Requirement: RUSTSRV-15 - A card delivered while its turn is open can still be landed
 
 The automatic land SHALL wait for the card's open turn and report no failure for
 having been offered the card meanwhile; once the turn is over the card lands. A
