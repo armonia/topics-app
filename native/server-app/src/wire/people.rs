@@ -70,7 +70,7 @@ impl People {
         let tls = var("NO_TLS").is_none_or(|v| v.is_empty()) && certs.join("fullchain.pem").is_file() && certs.join("key.pem").is_file();
         Self {
             pairing: Pairing::default(),
-            client: Default::default(),
+            client: crate::outbound_client::client(),
             github_api: github::API.to_string(),
             relay: OnceLock::new(),
             license: OnceLock::new(),

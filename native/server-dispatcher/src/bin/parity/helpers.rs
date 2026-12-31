@@ -419,6 +419,7 @@ async fn carry(name: &str, a: &Value) -> Answer {
                 task_id: t(a, "taskId"),
                 project_store_id: t(a, "projectStoreId"),
                 base_branch: s(a, "baseBranch"),
+                work_branch: "main",
                 published_only: b(a, "publishedOnly"),
                 landing_state: s(a, "landingState"),
                 land_intent: s(a, "landIntent"),
@@ -436,11 +437,12 @@ async fn carry(name: &str, a: &Value) -> Answer {
                 fresh_reason: None,
                 card_note: None,
                 uncommitted: None,
+                local_base: None,
             };
             Ok(json!(co::release_deferred_worktree(&carried)))
         }
         "carryOverKickoffNote" => Ok(json!(co::carry_over_kickoff_note(t(a, "branch"), &strings(a, "uncommitted")))),
-        "mergeConflictNote" => Ok(json!(co::merge_conflict_note(t(a, "branch"), t(a, "baseBranch"), &strings(a, "files")))),
+        "mergeConflictNote" => Ok(json!(co::merge_conflict_note(t(a, "branch"), t(a, "baseBranch"), false, &strings(a, "files")))),
         "freshStartKickoffNote" => Ok(json!(co::fresh_start_kickoff_note(t(a, "reason")))),
         "liveAttemptSession" => {
             let busy = strings(a, "busy");

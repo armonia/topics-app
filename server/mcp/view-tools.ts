@@ -1,8 +1,8 @@
 /**
  * `show_view`: THE AGENT SENDS DATA, TOPICS DRAWS IT (GENUI-01).
  *
- * The comparison of three stays in topic:64095902 was a 12 KB HTML page the
- * agent wrote by hand into `~/.topics/media/sitges-alloggi/` and then opened in
+ * The comparison of three stays in topic:11111111 was a 12 KB HTML page the
+ * agent wrote by hand into `~/.topics/media/sample-stays/` and then opened in
  * the browser pane. Every such page is a new design, and none of them follow
  * the app's theme or fit a phone. This tool takes the same content as typed
  * data; the chat draws it with the client's components, and the same data is
@@ -38,7 +38,7 @@ const OPTION_ITEM = {
   type: "object",
   properties: {
     title: { type: "string", description: "The option's name." },
-    subtitle: { type: "string", description: "One line of context: kind, source, rating ('Suite in boutique hotel · Airbnb · 4.62 of 101')." },
+    subtitle: { type: "string", description: "One line of context: kind, source, rating ('Suite in boutique hotel · CasaDemo · 4.50 of 80')." },
     price: {
       type: "object",
       description: "Final price, as a number.",
@@ -63,7 +63,7 @@ const OPTION_ITEM = {
     metrics: { type: "array", items: METRIC_ITEM, description: "Up to 8 comparable numbers (minutes on foot, size, rating)." },
     link: {
       type: "object",
-      properties: { url: { type: "string", description: "https only." }, label: { type: "string", description: "e.g. 'Open on Booking'." } },
+      properties: { url: { type: "string", description: "https only." }, label: { type: "string", description: "e.g. 'Open on HotelDemo'." } },
       required: ["url"],
     },
     recommended: { type: "boolean", description: "Mark THE option you would pick, at most one. Say why in `verdict`." },
@@ -106,7 +106,7 @@ const STEP_ITEM = {
     day: { type: "string", description: "Heading the step sits under ('Monday 19'). Repeat it on every step of that day." },
     time: { type: "string", description: "HH:MM, 24h." },
     mode: { type: "string", enum: [...STEP_MODES] },
-    title: { type: "string", description: "The leg: 'Bus 1149 from T1 to Sitges'." },
+    title: { type: "string", description: "The leg: 'Bus 999 from T1 to Lidofinto'." },
     detail: { type: "string" },
     duration: { type: "string", description: "'32 min', '3 h 19'." },
     price: PRICE,
@@ -134,7 +134,7 @@ export const SHOW_VIEW_TOOL = {
     type: "object",
     properties: {
       view: { type: "string", enum: ["compare", "table", "timeline"], description: "Which view. Default 'compare'." },
-      title: { type: "string", description: "What it shows, with the key constraint: 'Sitges, 19-21 Oct, 2 nights for 2'." },
+      title: { type: "string", description: "What it shows, with the key constraint: 'Lidofinto, 13-15 May, 2 nights for 2'." },
       subtitle: { type: "string", description: "Optional one line under the title (what prices include, where data comes from)." },
       verdict: { type: "string", description: "One sentence: what you would pick and why. Shown above the data." },
       options: { type: "array", minItems: COMPARE_MIN_OPTIONS, maxItems: COMPARE_MAX_OPTIONS, items: OPTION_ITEM, description: "compare only." },

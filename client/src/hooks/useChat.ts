@@ -55,6 +55,7 @@ type QueuedMessage
 import { insertBeside } from './ownBubble';
 import { shouldAdoptIntoPlaceholder } from './streamCatchupMerge';
 import { useQueueRetry } from './chatQueue';
+import { installQueueHandover } from './queueHandover';
 import { useBranchActions } from './chatBranches';
 import { useHistoryLoader } from './chatHistory';
 import { useSendPipeline } from './chatSend';
@@ -1165,6 +1166,8 @@ export function useChat() {
       delete (window as unknown as { __topicsMessageSweep?: typeof sweep }).__topicsMessageSweep;
     };
   }, [forgetSessionCaches, pendingQueueRef]);
+  // A phone's waiting messages go to the server when the app is hidden (CHAT-QUEUE-12).
+  useEffect(() => installQueueHandover((sk) => drainTurnQueueRef.current?.(sk)), []);
   const { drainQueue, retryExpired, dismissExpiredSession } = useQueueRetry({ drainingRef, isSendLocked, setExpiredMessages, setPendingQueue, sendMessageRef });
 
   return {

@@ -240,6 +240,8 @@ export type WaitReason = "swap" | "load" | "measuring" | "room" | "spacing" | "t
  * a load nobody here causes still lets the round through after 30 minutes.
  */
 export const LOAD_CEILING_PER_CORE = 2;
+/** Above this no command starts, whatever was already waited: no budget opens it. */
+const LOAD_HARD_CEILING_PER_CORE = 3;
 
 /**
  * The three budgets, and the three clocks that spend them. `calmFloor` is the
@@ -378,6 +380,9 @@ export function releaseDecision(i: DecisionInput): {
   // something else is not spent here.
   const spentMs = i.spent[budget];
   if (!i.held.measurable) return { release: true, wait: null, anyway: false, heldBy: null, budgetMs, spentMs };
+  if ((i.loadPerCore ?? 0) > LOAD_HARD_CEILING_PER_CORE && (!held || spentMs >= budgetMs)) {
+    return { release: false, wait: "load", anyway: false, heldBy: "load", budgetMs: i.maxWaitMs, spentMs: i.spent.load };
+  }
   // The budget comes before every reason to hold: see the fail-open paragraph
   // above. Nothing here can hold a round longer than its budget.
   const bootGrace = held === "swap" && i.sinceBootMs != null && i.sinceBootMs >= 0 && i.sinceBootMs < BOOT_GRACE_MS;

@@ -313,6 +313,14 @@ impl NodeDeliveryMeter {
         Ok(true)
     }
 
+    /// The legs ran out with the run still waiting or running: it ends before its checkout goes,
+    /// or it would start later in a folder that is gone or lent to another card.
+    fn give_up_pending(&self, task_id: &str) -> Result<(), String> {
+        self.ports.cancel_gate(task_id)?;
+        self.give_up(task_id, "non misurato: la corsa non è finita entro il tetto (macchina troppo carica o comandi troppo lunghi)"); // allow-italian: note on the card
+        Ok(())
+    }
+
     /// Gets a place. `None`: the ceiling passed, GitHub has an answer now, or the server stops.
     fn place(&self, task_id: &str, patience: Option<Patience<'_>>) -> Option<Slot<'_>> {
         let mut turn = self.slots.queue();
@@ -475,13 +483,19 @@ impl NodeDeliveryMeter {
         let lease = Lease(Arc::new(Mutex::new(checkout)));
         let at = self.at(task_id, &lease);
         let mut away = 0;
+        let mut pending = true;
         for _ in 0..self.limits.max_legs {
             if !self.ports.run_gate(task_id, &card.project_id, self.limits.leg, at.clone())? {
+                pending = false;
                 break;
             }
             if self.is_abandoned(task_id, &mut away)? {
                 return Ok(BeforeReview::NotMeasured);
             }
+        }
+        if pending {
+            self.give_up_pending(task_id)?;
+            return Ok(BeforeReview::NotMeasured);
         }
         drop(lease);
         // A round cut by the shutdown measured nothing.
@@ -526,6 +540,7 @@ impl NodeDeliveryMeter {
         let lease = Lease(Arc::new(Mutex::new(checkout)));
         let at = self.at(task_id, &lease);
         let mut away = 0;
+        let mut pending = true;
         for _ in 0..self.limits.max_legs {
             // A command on a folder that is gone measures nothing: redo the checkout instead.
             if !self.ports.exists(&lease.now().cwd()) {
@@ -538,11 +553,15 @@ impl NodeDeliveryMeter {
                 continue;
             }
             if !self.ports.run_gate(task_id, &card.project_id, self.limits.leg, at.clone())? {
+                pending = false;
                 break;
             }
             if self.is_abandoned(task_id, &mut away)? {
                 return Ok(());
             }
+        }
+        if pending {
+            return self.give_up_pending(task_id);
         }
         drop(lease);
         if self.ports.stopping() {

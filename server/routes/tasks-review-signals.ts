@@ -4,7 +4,6 @@
  */
 import { registerReviewSignals, type ReviewedCard } from "../services/tasks/review-signals";
 import { sameCommit } from "../../shared/land-stops";
-import { unmeasuredInReview } from "./tasks-review-sweep";
 import type { TasksCore } from "./tasks-scope";
 
 export interface ReviewSignalSources {
@@ -14,7 +13,7 @@ export interface ReviewSignalSources {
   landInFlight(projectId: string, taskId: string): boolean;
   autoLander: { offeredCommit(taskId: string): string | null; isWaiting(taskId: string): boolean };
   nodeMeter: { isMeasuring(taskId: string): boolean; isQueued(taskId: string): boolean };
-  reviewSweep: { isMeasuring(taskId: string): boolean; willMeasure(taskId: string, commit: string): boolean };
+  reviewSweep: { unmeasuredInReview(card: ReviewedCard): boolean; isMeasuring(taskId: string): boolean; willMeasure(taskId: string, commit: string): boolean };
 }
 
 export function wireReviewSignals({ db, opts, landInFlight, autoLander, nodeMeter, reviewSweep }: ReviewSignalSources) {
@@ -25,7 +24,7 @@ export function wireReviewSignals({ db, opts, landInFlight, autoLander, nodeMete
 
   const checksQueued = (card: ReviewedCard): boolean => {
     if (nodeMeter.isMeasuring(card.id) || nodeMeter.isQueued(card.id) || reviewSweep.isMeasuring(card.id)) return true;
-    return sweeps && unmeasuredInReview(card) && reviewSweep.willMeasure(card.id, card.deliveryCommit!);
+    return sweeps && reviewSweep.unmeasuredInReview(card) && reviewSweep.willMeasure(card.id, card.deliveryCommit!);
   };
 
   registerReviewSignals(db, {

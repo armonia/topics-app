@@ -118,7 +118,7 @@ fn images_of(result: &Value, name: &str) -> Vec<crate::images::RawImage> {
 
 /// The client for the Topics server: it serves https with a self-signed certificate on loopback.
 pub fn client() -> Option<reqwest::Client> {
-    reqwest::Client::builder().danger_accept_invalid_certs(true).build().ok()
+    crate::outbound_client::client_builder().danger_accept_invalid_certs(true).build().ok()
 }
 
 fn max_wait() -> Duration {

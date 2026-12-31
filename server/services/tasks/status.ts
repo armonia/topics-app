@@ -1308,6 +1308,7 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
         markReopened(taskId, row.status, "todo", "agent", by ?? "agent");
         return rowToTask(getTaskRow(taskId));
       }
+      refuseSecondMailWait(db, taskId, "");
       const untilCard = untilTaskId?.trim() ? resolveUntilCard(db, taskId, untilTaskId) : null; // before any write: a bad id is an error, not a half wait
       const askedMins = clampInt(minutes ?? 15, 1, 1440), ts = now();
       const detto = reason && reason.trim() ? reason.trim() : "";

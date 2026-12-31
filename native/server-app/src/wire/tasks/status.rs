@@ -323,7 +323,7 @@ impl StatusPorts for Board {
         if matches!(branch.as_str(), "" | "HEAD" | "main" | "master") {
             return None;
         }
-        let base = if git(&root, &["rev-parse", "--verify", "--quiet", "origin/main^{commit}"]).is_some() { "origin/main" } else { "main" };
+        let base = topics_server_core::work_branch::published(std::path::Path::new(&root));
         let ahead = git(&root, &["rev-list", "--count", &format!("{base}..{branch}")])?;
         (ahead.parse::<u64>().ok()? > 0).then_some(branch)
     }

@@ -34,7 +34,7 @@ pub struct DeliveryReference {
 pub fn resolve_delivery_reference(
     deps: &dyn DeliveryReferenceDeps, repo: &str, branch: &str, worktree: Option<&str>, task_id: &str,
 ) -> Option<DeliveryReference> {
-    let main_ref = deps.resolve_main_ref(repo).unwrap_or_else(|| "main".into());
+    let main_ref = deps.resolve_main_ref(repo).unwrap_or_else(|| topics_server_core::work_branch::of(std::path::Path::new(repo)));
     let pointer = deps.delivery_pointer(repo, branch, &main_ref, &deps.card_own_branches(task_id))?;
     let stat = deps.worktree_diff_stat(worktree.unwrap_or(repo), branch, &main_ref);
     Some(DeliveryReference { branch: pointer.branch, commit: pointer.commit, repo_path: repo.into(), stat })

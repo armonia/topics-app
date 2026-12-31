@@ -29,6 +29,11 @@ mod turns;
 
 pub(crate) use sweeps::busy_sessions;
 pub(crate) use turns::Headless;
+
+/// Stops a turn through the route of the Stop.
+pub(crate) async fn abort_turn(app: &Arc<App>, session_key: &str, cause: &str) -> Result<(), String> {
+    turns::abort_turn(app, session_key, cause).await
+}
 pub(crate) use state::{set_turn, TurnEnds};
 
 /// Within the shutdown's limit for one step.

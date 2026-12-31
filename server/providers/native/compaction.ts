@@ -74,7 +74,7 @@ export const COMPACT_AT_UNMEASURED = 0.75;
  *
  * Target equal to the threshold means no headroom: the history came out at
  * 149.6k on a 150k threshold and the next round compacted again. On
- * topic:64095902 (08/10), 68 compactions in 34 hours left 40 histories at
+ * topic:11111111 (08/10), 68 compactions in 34 hours left 40 histories at
  * >=145k, including four compactions in seven minutes. Each changed the
  * request prefix, so the prompt cache never held; the 20% gap then bought a
  * few rounds before the next rewrite. The 11/10 measurement found 182
