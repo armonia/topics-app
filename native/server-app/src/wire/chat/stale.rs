@@ -290,7 +290,7 @@ pub(super) fn end_reattach_leg(app: &Arc<App>, handle: &Handle, session_key: &st
 
 /// Arms the timer on a thread of its own: a pass reads and writes the database.
 pub(super) fn start(app: Arc<App>, handle: Handle) {
-    std::thread::spawn(move || {
+    std::thread::Builder::new().name("stale-streams".into()).spawn(move || {
         let mut state = SweepState::default();
         loop {
             std::thread::sleep(std::time::Duration::from_millis(stale_tick_ms(STALE_CHECK_MS).max(1) as u64));
@@ -298,7 +298,7 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
                 eprintln!("[StaleStream] silent streams are not swept: {error}");
             }
         }
-    });
+    }).expect("a thread starts");
 }
 
 pub(super) fn pass(app: &Arc<App>, handle: &Handle, state: &mut SweepState) -> Result<(), String> {

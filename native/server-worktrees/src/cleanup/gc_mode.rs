@@ -74,7 +74,7 @@ const SERVER_ENV_FILE: &str = "server-env.json";
 /// From the notice to the first folder that goes, counted from the time on disk.
 const NOTICE_WAIT_MS: i64 = 24 * HOUR_MS;
 
-fn write_state(dir: &Path, name: &str, value: &Value) -> std::io::Result<()> {
+pub(super) fn write_state(dir: &Path, name: &str, value: &Value) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!("{name}.{}.tmp", std::process::id()));
     std::fs::write(&tmp, format!("{}\n", js::stringify(value)))?;

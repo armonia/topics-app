@@ -48,7 +48,7 @@ use topics_server_chat_around::utils::{store, topics};
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_core::rusqlite::{self, params, types::ValueRef, Connection};
-use topics_server_core::{dirs, js, Ctx, Reply};
+use topics_server_core::{dirs, js, pane_marks, Ctx, Reply};
 use topics_server_db::Database;
 use topics_server_fleet::api::commands::Commands;
 use topics_server_fleet::api::processes::SpawnOptions;
@@ -314,6 +314,9 @@ impl Archive<'_> {
                 continue;
             }
             seq += 1;
+            if key == pane_marks::PANE_STORE_KEY {
+                pane_marks::date_closes(&mut value, seq);
+            }
             transaction.execute(
                 "UPDATE ui_state SET value = ?, payload_version = 2, server_seq = ?, updated_at = datetime('now') WHERE key = ?",
                 params![js::stringify(&value), seq, key],
