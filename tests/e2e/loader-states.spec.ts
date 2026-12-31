@@ -246,9 +246,11 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
       if (width === WIDTHS[0]![0]) {
         await system.getByTestId("menu-system-agents").click();
         const agents = page.getByTestId("menu-system-agents-menu");
-        await expect(agents.getByTestId("active-agent-row").filter({ hasText: NAME.working })).toBeVisible({ timeout: 15_000 });
+        // Somebody waits for you, so the level opens on them; who works is one filter away.
+        await expect(agents.getByTestId("awaiting-agent-row").filter({ hasText: NAME.waiting })).toBeVisible({ timeout: 15_000 });
+        await agents.getByTestId("agents-jobs-filter-running").click();
+        await expect(agents.getByTestId("active-agent-row").filter({ hasText: NAME.working })).toBeVisible();
         await expect(agents.getByTestId("active-agent-row").filter({ hasText: NAME.pending })).toBeVisible();
-        await expect(agents.getByTestId("awaiting-agent-row").filter({ hasText: NAME.waiting })).toBeVisible();
         await page.keyboard.press("Escape");
       }
     }

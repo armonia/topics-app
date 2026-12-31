@@ -27,7 +27,7 @@ import { bundleDrift } from './bundleDrift';
 import { reportLoadFailure } from '@/lib/chunkReloadGuard';
 import { apiFetch } from '../../lib/shell/net';
 import { useHubEverRead, useHubLive } from '@/state/hubLive';
-import { useActiveAgentRows } from '@/state/signals';
+import { pendingAgentCount, useActiveAgentRows } from '@/state/signals';
 import { useOutsideAgents } from '../../state/atWork';
 import { useTopics, useTerminalSessions } from '@/contexts/TopicsContext';
 import { PALLINO_ATTESA } from './chromeSignals';
@@ -181,7 +181,7 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, terminals
   // Who works counts the hub's agents outside Topics too (Claude Code elsewhere, Codex, Muse,
   // sub-agents, workflow agents): the same number as the identity pill and the bell's foot (`state/atWork`).
   // The ones that wait on their own work are said apart, beside the ones at work.
-  const pendingN = agentRows.working.filter((r) => r.pending).length;
+  const pendingN = pendingAgentCount(agentRows);
   const atWork = agentRows.working.length - pendingN + useOutsideAgents();
   const lastChange = useLastChangeTime();
   const { updateAvailable } = useServiceWorkerUpdate();
