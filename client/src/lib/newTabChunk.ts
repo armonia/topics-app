@@ -7,6 +7,16 @@
  */
 import type { NewTabPage } from '../components/Browser/NewTabPage';
 import type { FieldOver } from '../components/Shared/FieldOver';
+import { retryingChunk } from './chunkReloadGuard';
+
+const importPage = retryingChunk('NewTabPage', async () => {
+  const { NewTabPage } = await import('../components/Browser/NewTabPage');
+  return { NewTabPage };
+});
+const importOver = retryingChunk('FieldOver', async () => {
+  const { FieldOver } = await import('../components/Shared/FieldOver');
+  return { FieldOver };
+});
 
 let page: typeof NewTabPage | null = null;
 let over: typeof FieldOver | null = null;
@@ -23,9 +33,9 @@ export function newTabPageFailure(): unknown {
 
 async function load(): Promise<void> {
   try {
-    const { NewTabPage } = await import('../components/Browser/NewTabPage');
+    const { NewTabPage } = await importPage();
     page = NewTabPage;
-    const { FieldOver } = await import('../components/Shared/FieldOver');
+    const { FieldOver } = await importOver();
     over = FieldOver;
   } catch (e) {
     // Asked again next time: the failure is of this attempt, not of the page.

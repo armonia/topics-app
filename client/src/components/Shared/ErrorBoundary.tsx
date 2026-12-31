@@ -1,8 +1,9 @@
 import { Component, type ReactNode } from 'react';
 import { Check, Copy, Frown, RefreshCw } from 'lucide-react';
-import { isChunkLoadError, signalChunkFailure } from '../../lib/chunkReloadGuard';
+import { CHUNK_RECOVERED_EVENT, isChunkLoadError, isChunkUnreachable, signalChunkFailure } from '../../lib/chunkReloadGuard';
 import { copyText } from '../../lib/clipboard';
 import { reloadForNewBundle } from '../../lib/devBundleReload';
+import { retryFailedBodies } from '../../lib/lazyWarm';
 import { t as translate, resolveLocale, FALLBACK_LOCALE, type Locale } from '../../lib/i18n';
 import { loadSettings } from '../../lib/settings';
 
@@ -61,6 +62,21 @@ export class ErrorBoundary extends Component<Props, State> {
     this.state = { hasError: false, error: null };
   }
 
+  componentDidMount() {
+    window.addEventListener('online', this.onNetworkBack);
+    window.addEventListener(CHUNK_RECOVERED_EVENT, this.onNetworkBack);
+  }
+
+  componentWillUnmount() {
+    window.removeEventListener('online', this.onNetworkBack);
+    window.removeEventListener(CHUNK_RECOVERED_EVENT, this.onNetworkBack);
+  }
+
+  /** The network is back, seen by the browser or by another part that loaded: this one comes back without a press. */
+  onNetworkBack = () => {
+    if (isChunkUnreachable(this.state.error)) this.handleReset();
+  };
+
   static getDerivedStateFromError(error: Error): State {
     return { hasError: true, error };
   }
@@ -71,8 +87,9 @@ export class ErrorBoundary extends Component<Props, State> {
     // A lazy chunk that 404s against a rebuilt bundle lands here as a dead
     // "Panel error". Signal it so the DevBundleToast surfaces a reload prompt
     // even if this boundary sits in a hidden pane the user isn't looking at,
-    // marked as a failed chunk so the prompt says a part did not load.
-    if (isChunkLoadError(error)) signalChunkFailure();
+    // marked as a failed chunk so the prompt says a part did not load. Not with
+    // no network: this screen says it, and the window is not on an old build.
+    if (isChunkLoadError(error) && !isChunkUnreachable(error)) signalChunkFailure();
   }
 
   /** What "copy the details" puts on the clipboard: the whole error, stack included. */
@@ -94,33 +111,38 @@ export class ErrorBoundary extends Component<Props, State> {
 
   // Clearing the error state re-renders the same children — which, for a
   // transient render bug, recovers. For a MISSING chunk it just re-throws, so
-  // that case gets a real (cache-busted) reload instead.
+  // that case gets a real (cache-busted) reload instead. A chunk nobody answered
+  // for is asked for again, and the rest of the window stays as it is.
   handleReset = () => {
+    retryFailedBodies();
     this.setState({ hasError: false, error: null, componentStack: null, copied: false });
   };
 
   render() {
     if (this.state.hasError) {
-      const chunkError = isChunkLoadError(this.state.error);
+      const offline = isChunkUnreachable(this.state.error);
+      const chunkError = !offline && isChunkLoadError(this.state.error);
       const locale = currentLocale();
       const tr = (key: string): string => translate(key, locale);
       const reason = shortReason(this.state.error);
       const fallback = (
         <div className="flex flex-col items-center justify-center h-full p-6 text-center">
           <div className="mb-3">
-            {chunkError ? (
+            {chunkError || offline ? (
               <RefreshCw className="w-8 h-8 mx-auto" aria-hidden="true" />
             ) : (
               <Frown className="w-8 h-8 mx-auto" aria-hidden="true" />
             )}
           </div>
           <h2 className="text-title font-semibold text-app-text mb-1">
-            {chunkError
+            {offline
+              ? tr('crash.offline.title')
+              : chunkError
               ? tr('crash.staleBundle.title')
               : tr(this.props.fallbackMessageKey ?? 'crash.generic.title')}
           </h2>
           <p className="text-compact text-app-text-muted mb-4 max-w-xs">
-            {chunkError ? tr('crash.staleBundle.body') : tr('crash.generic.body')}
+            {tr(offline ? 'crash.offline.body' : chunkError ? 'crash.staleBundle.body' : 'crash.generic.body')}
           </p>
           {/* The reason stays, and stays raw: it is the diagnostic, not copy,
               and translating it would be translating the evidence. It gets a
