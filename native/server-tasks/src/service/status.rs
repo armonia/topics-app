@@ -10,6 +10,7 @@ mod waits;
 pub(crate) use caps::*;
 pub(crate) use lifecycle::*;
 pub use lifecycle::{WaitBranch, WaitSeat};
+pub use waits::Sweep;
 pub(crate) use parked::*;
 pub(crate) use update::update;
 pub(crate) use waits::*;

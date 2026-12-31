@@ -964,6 +964,33 @@ mod live {
                 Ok(id) => id,
                 Err(r) => return r,
             };
+            let closed = self.closed_and_archived(id).await;
+            let sent = self.post_text(id, text, delivery).await;
+            if closed {
+                self.rearchive(id).await;
+            }
+            sent
+        }
+
+        /// A thread closed on request and still archived: nobody wrote in it since, so what we post must not reopen it.
+        async fn closed_and_archived(&self, id: u64) -> bool {
+            let Some(rec) = &self.recovery else { return false };
+            if !crate::status_dots::was_closed(&rec.db, &id.to_string()) {
+                return false;
+            }
+            matches!(ChannelId::new(id).to_channel(&self.http).await, Ok(serenity::all::Channel::Guild(g)) if g.thread_metadata.is_some_and(|m| m.archived))
+        }
+
+        async fn rearchive(&self, id: u64) {
+            if let Err(e) = ChannelId::new(id).edit_thread(&self.http, serenity::builder::EditThread::new().archived(true)).await {
+                eprintln!("{}: thread {id} chiuso e rimasto aperto, ci riprova il giro dei pallini: {e}", self.account);
+                if let Some(rec) = &self.recovery {
+                    crate::status_dots::request_close(&rec.db, &id.to_string());
+                }
+            }
+        }
+
+        async fn post_text(&self, id: u64, text: &str, delivery: Option<&str>) -> SendResult {
             // dell'invio resta l'id del primo pezzo
             let mut first = None;
             for (i, c) in chunks(text, MAX).into_iter().enumerate() {
@@ -987,6 +1014,15 @@ mod live {
                 Ok(id) => id,
                 Err(r) => return r,
             };
+            let closed = self.closed_and_archived(id).await;
+            let sent = self.post_attachment(id, chat, path, caption, thread, delivery).await;
+            if closed {
+                self.rearchive(id).await;
+            }
+            sent
+        }
+
+        async fn post_attachment(&self, id: u64, chat: &str, path: &str, caption: &str, thread: Option<&str>, delivery: Option<&str>) -> SendResult {
             // il file sparito non torna: ritentare non serve
             let file = match CreateAttachment::path(path).await {
                 Ok(f) => f,
@@ -1061,6 +1097,12 @@ mod live {
 
         pub fn with_status_owners(mut self, owners: Vec<String>) -> Self {
             self.status_owners = owners;
+            self
+        }
+
+        #[cfg(test)]
+        pub(crate) fn with_http(mut self, http: serenity::all::Http) -> Self {
+            self.http = Arc::new(http);
             self
         }
 
@@ -1637,6 +1679,104 @@ mod tests {
             }
         });
         serenity::http::HttpBuilder::new("t").proxy(base).ratelimiter_disabled(true).build()
+    }
+
+    /// A fake Discord holding one thread (id 5) the way the real one does: a message posted in it reopens it.
+    /// Returns its address, whether the thread is archived, and the writes it received in order.
+    #[cfg(feature = "discord")]
+    #[allow(clippy::type_complexity)]
+    fn fake_thread() -> (String, std::sync::Arc<std::sync::Mutex<(bool, String, Vec<String>)>>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.local_addr().unwrap());
+        let state = std::sync::Arc::new(std::sync::Mutex::new((false, "lavoro".to_string(), Vec::new())));
+        let shared = state.clone();
+        std::thread::spawn(move || {
+            for s in server.incoming().flatten() {
+                let mut reader = BufReader::new(s);
+                let (mut request, mut line, mut length) = (String::new(), String::new(), 0usize);
+                reader.read_line(&mut request).unwrap();
+                while reader.read_line(&mut line).unwrap() > 2 {
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                    line.clear();
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+                let mut t = shared.lock().unwrap();
+                let answer = if request.starts_with("POST") && request.contains("/messages") {
+                    t.0 = false;
+                    t.2.push(format!("message {}", body["content"].as_str().unwrap_or("")));
+                    history_message(at_ms(crate::store::now_ms()), "5", "x", true)
+                } else {
+                    if request.starts_with("PATCH") {
+                        if let Some(a) = body["archived"].as_bool() {
+                            t.0 = a;
+                            t.2.push(format!("archived {a}"));
+                        }
+                        if let Some(n) = body["name"].as_str() {
+                            t.1 = n.to_string();
+                        }
+                    }
+                    serde_json::json!({ "id": "5", "guild_id": crate::status_dots::guild(), "type": 11, "name": t.1, "parent_id": "9", "position": 0, "permission_overwrites": [],
+                        "thread_metadata": { "archived": t.0, "auto_archive_duration": 1440, "archive_timestamp": "2026-12-26T00:00:00+00:00", "locked": false } })
+                };
+                drop(t);
+                let answer = answer.to_string();
+                let _ = write!(reader.into_inner(), "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len());
+            }
+        });
+        (base, state)
+    }
+
+    // @covers CHTHREAD-06
+    // 20/12 15:12: «thread chiudi» archived, then «Chiuso.» one second later reopened the thread; 26/12 22:22: an
+    // automatic notice did it again.
+    #[cfg(feature = "discord")]
+    #[tokio::test]
+    async fn a_close_asked_during_a_turn_happens_after_the_answer_and_holds() {
+        use crate::status_dots::{TEST_API, defer_close, run_pending_closes};
+        let (base, thread) = fake_thread();
+        TEST_API.with(|b| *b.borrow_mut() = base.clone());
+        let db = crate::store::open(":memory:").unwrap();
+        db.lock().unwrap().execute("INSERT INTO turns(key,channel,chat,thread,chat_type,text,status,created) VALUES('k','discord','9','5','group','chiudi','pending',0)", []).unwrap();
+        // more accounts than are connected: the close runs alone, without the dots round after it
+        let dots: crate::status_dots::Config = serde_json::from_value(serde_json::json!({ "enabled": true, "guildId": crate::status_dots::guild() })).unwrap();
+        let dots = crate::status_dots::Config { accounts: usize::MAX, ..dots };
+        let home = std::env::temp_dir().join(format!("jc-deferred-close-{}", std::process::id()));
+        let serve = || run_pending_closes(&db, &dots, "t", "default", &home);
+        let discord = super::live::Discord::new("default", "t")
+            .with_http(serenity::http::HttpBuilder::new("t").proxy(base).ratelimiter_disabled(true).build())
+            .with_recovery(Recovery { db: db.clone(), chats: vec![], all_in: vec![] });
+        let channels = std::collections::HashMap::from([("discord".to_string(), std::sync::Arc::new(discord) as std::sync::Arc<dyn Channel>)]);
+        let outbox = crate::outbox::Outbox::new(db.clone(), channels, None);
+        let say = |text: &str, origin: &str| {
+            outbox.enqueue(crate::outbox::Message { channel: "discord", chat: "9", thread: Some("5"), text, origin, media: None }).unwrap();
+        };
+
+        assert!(defer_close(&db, "5"));
+        serve();
+        say("Chiuso.", "turno:1");
+        db.lock().unwrap().execute("UPDATE turns SET status='done'", []).unwrap();
+        serve();
+        assert!(thread.lock().unwrap().2.is_empty(), "closed with the answer still queued");
+        outbox.tick().await;
+        serve();
+        assert_eq!(thread.lock().unwrap().2, ["message Chiuso.", "archived true"]);
+        assert!(thread.lock().unwrap().0);
+
+        say("È diventata una card.", "card:1");
+        outbox.tick().await;
+        assert!(thread.lock().unwrap().0, "an automatic notice reopened the closed thread");
+
+        // a person writes there (Discord reopens it): what we answer leaves it open
+        thread.lock().unwrap().0 = false;
+        say("Riprendo.", "turno:2");
+        outbox.tick().await;
+        assert!(!thread.lock().unwrap().0);
+        let _ = std::fs::remove_dir_all(home);
     }
 
     #[cfg(feature = "discord")]
