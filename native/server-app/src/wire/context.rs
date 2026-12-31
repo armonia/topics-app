@@ -6,6 +6,7 @@ mod envelope;
 mod host;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Path as Segment, RawQuery};
@@ -72,7 +73,31 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         )
 }
 
-pub fn start(_app: &Arc<App>) {}
+/// How often the transcripts are looked at for the tools they used.
+const USAGE_EVERY: Duration = Duration::from_secs(60);
+/// The boot has better things to read first.
+const USAGE_AFTER: Duration = Duration::from_secs(5);
+
+/// The count behind the page of the tool sources: a few files a round, so the
+/// first full count takes some minutes.
+pub fn start(app: &Arc<App>) {
+    count_tools(app, USAGE_AFTER, USAGE_EVERY);
+}
+
+fn count_tools(app: &Arc<App>, first: Duration, every: Duration) {
+    let app = Arc::downgrade(app);
+    let counting = std::thread::Builder::new().name("tool-usage".into()).spawn(move || {
+        std::thread::sleep(first);
+        while let Some(app) = app.upgrade() {
+            app.services.get::<State>().scan_tool_usage(&paths(&app));
+            drop(app);
+            std::thread::sleep(every);
+        }
+    });
+    if let Err(error) = counting {
+        eprintln!("[tool-usage] no thread, the tool sources stay uncounted: {error}");
+    }
+}
 
 fn not_found() -> Response {
     (StatusCode::NOT_FOUND, "Not Found").into_response()
@@ -92,5 +117,41 @@ async fn own(app: Arc<App>, ctx: Ctx, method: Method, uri: Uri, query: Option<St
         Ok(Some(reply)) => Reply::json_status(reply.status, reply.body),
         Ok(None) => not_found(),
         Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::Request as Call;
+    use serde_json::Value;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    /// The page of the tool sources, from its own address: the sessions that used
+    /// a tool are counted by the timer, not by a request.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_tool_sources_say_how_many_sessions_used_them() {
+        let app = crate::wire::nodes::test_app("tool-usage");
+        let claude = paths(&app).claude_home;
+        std::fs::create_dir_all(claude.join("projects/one")).unwrap();
+        std::fs::write(claude.join("settings.json"), r#"{"permissions":{"deny":["WebFetch"]}}"#).unwrap();
+        let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"WebFetch","input":{}}]}}"#;
+        std::fs::write(claude.join("projects/one/s1.jsonl"), format!("{line}\n")).unwrap();
+        start(&app);
+        let routes = app.router();
+        let mut last = Value::Null;
+        for _ in 0..80 {
+            let call = Call::get("/api/tool-sources").header("host", "localhost").body(Body::empty()).unwrap();
+            let answer = routes.clone().oneshot(call).await.unwrap();
+            let bytes = axum::body::to_bytes(answer.into_body(), 1 << 20).await.unwrap();
+            last = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            let used = last["sources"].as_array().into_iter().flatten().find(|s| s["id"] == "builtin:WebFetch").map(|s| s["sessions"].clone());
+            if used == Some(1.into()) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("nobody counted the transcript: {last}");
     }
 }
