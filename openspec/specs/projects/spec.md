@@ -666,6 +666,13 @@ The existing invariants SHALL hold: one probe per path at a time, an UNVERIFIED 
 
 When a project is archived (`POST /api/projects/:id/archive`) or deleted (`DELETE /api/projects/:id`), the server SHALL remove that project's `project:<path>` pin from the saved sidebar state and SHALL broadcast the new pin list, so the sidebar does not keep a row for a project that no longer lives there. Pins of other projects SHALL stay untouched.
 
+Deleting a project SHALL also stop the turns its chats have in progress; the chats stay. Archiving its row SHALL NOT stop them.
+
+#### Scenario: A project is deleted while a chat works
+- **GIVEN** a project with a chat in the middle of a turn, and a chat of another project that works too
+- **WHEN** the first project is deleted
+- **THEN** its chat SHALL be there with its turn stopped, and the other SHALL go on
+
 #### Scenario: A pinned project is archived
 - **GIVEN** a project pinned in the sidebar
 - **WHEN** it is archived or deleted
