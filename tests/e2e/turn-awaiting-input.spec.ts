@@ -55,7 +55,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     await resetPaneStore(request, [topicId]);
   });
 
-  test("dice «in attesa della tua risposta», non una frase di lavoro in corso", async ({ page, chatPage }) => {
+  test("dice «Aspetta la tua risposta», non una frase di lavoro in corso", async ({ page, chatPage }) => {
 
     test.info().annotations.push({ type: "spec", description: "CHAT-WAIT-01" });
     const ws = await interceptWebSocket(page);
@@ -109,7 +109,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     });
 
     await expect(strip).toHaveAttribute("data-waiting", "true", { timeout: 10_000 });
-    await expect(page.getByTestId("turn-phrase").first()).toHaveText("in attesa della tua risposta");
+    await expect(page.getByTestId("turn-phrase").first()).toHaveText("Aspetta la tua risposta");
     // Accanto alla frase d'attesa NON resta nessun numero: anche fermo, un
     // cronometro lì si legge come il tempo che stai facendo perdere, e la
     // domanda diventa un conto alla rovescia. L'umano l'ha detto quattro volte.
@@ -119,7 +119,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // millisecondo nuovo è attesa, e l'attesa si sottrae.
     const durata = page.getByTestId("message-duration").last();
     await expect(durata).toBeVisible({ timeout: 10_000 });
-    await expect(durata).toHaveAttribute("title", /in attesa di te/);
+    await expect(durata).toHaveAttribute("title", /il tempo della tua risposta non conta/);
     const primaLettura = await durata.textContent();
     await page.waitForTimeout(2_200);
     expect(await durata.textContent()).toBe(primaLettura);
@@ -136,7 +136,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       result: "ok",
     });
     await expect(strip).not.toHaveAttribute("data-waiting", "true", { timeout: 10_000 });
-    await expect(page.getByTestId("turn-phrase").first()).not.toHaveText("in attesa della tua risposta");
+    await expect(page.getByTestId("turn-phrase").first()).not.toHaveText("Aspetta la tua risposta");
     // A domanda chiusa il cronometro TORNA in riga, e conta il LAVORO con
     // l'attesa sottratta: il tempo che ci ha messo l'umano non diventa merito
     // o colpa dell'agente.
@@ -225,7 +225,6 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // Evidenza durevole: la riga d'attesa E la striscia di chiusura sotto,
     // nella stessa immagine — è il confronto che la lamentela chiedeva.
     await page.getByTestId("chat-streaming-indicator").first()
-      .locator("xpath=..")
       .screenshot({ path: "test-results/turno-in-attesa-chiusura.png" });
 
     // Arriva la risposta ⇒ il turno riparte: la chiusura sparisce e i numeri

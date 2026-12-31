@@ -32,6 +32,17 @@ function callsOf(msg: ChatMessage): ToolCall[] {
   return calls.length ? calls : [...(msg.toolCalls ?? [])];
 }
 
+/** The question the turn is parked on, or undefined while it works. */
+export const askedCall = (msg: ChatMessage): ToolCall | undefined => callsOf(msg).findLast((c) => isAwaitingHuman(c.status));
+
+/** How long a turn parked on `asked` has worked: from its start to the question, less the answers it waited for before. */
+export function workedUntil(msg: ChatMessage, asked: ToolCall): number | undefined {
+  const from = Date.parse(msg.timestamp);
+  if (asked.startedAt === undefined || !Number.isFinite(from)) return undefined;
+  const waited = callsOf(msg).reduce((ms, c) => (c !== asked && c.userInputSchema && c.startedAt !== undefined && c.endedAt !== undefined ? ms + Math.max(0, c.endedAt - c.startedAt) : ms), 0);
+  return Math.max(0, asked.startedAt - from - waited);
+}
+
 export function turnNow(messages: readonly ChatMessage[], tr: Tr): TurnNow {
   const live = liveAssistantRow(messages);
   const from = live ?? messages.findLast((m) => m.role === 'user');

@@ -1,7 +1,7 @@
 /**
  * @covers CHAT-FIELD-02
- * The session controls live in the one row of the composer card (they had a low
- * bar of their own under it, card 067a1f5b), and the card ends close to the
+ * The session controls live in the composer card, on the row under the words (they had a
+ * low bar of their own outside it, card 067a1f5b), and the card ends close to the
  * window's bottom.
  */
 import { expect, test, type WebSocketRoute } from "@playwright/test";
@@ -27,7 +27,7 @@ test.describe("composer controls bar", () => {
     await resetPaneStore(request, [topicId]);
   });
 
-  test("one row in the card, nothing under it, and the usual model only in the «+»", async ({ page }) => {
+  test("the controls in the card, nothing under it, and the usual model only in the «+»", async ({ page }) => {
     await goToApp(page);
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));

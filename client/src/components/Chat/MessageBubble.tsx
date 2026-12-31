@@ -43,6 +43,7 @@ import { hoverRevealClass } from '../../lib/hoverReveal';
 import { useLongPress } from '../../hooks/useLongPress';
 import { useDismissable } from '../../hooks/useDismissable';
 import { MediaSizesContext } from './mediaBox';
+import { askedCall, workedUntil } from './turnNow';
 import { useLiveFloor } from './useLiveFloor';
 import '../../lib/i18n-surface-words';
 
@@ -178,6 +179,7 @@ export const MessageBubble = memo(function MessageBubble({
   // (a ghost partial left earlier by a lost stream:end must not paint a second
   // indicator under the real turn).
   const liveTurn = msg.role === 'assistant' && !!msg.partial && isLast !== false;
+  const asked = useMemo(() => (liveTurn ? askedCall(msg) : undefined), [liveTurn, msg]);
   const wide = useMemo(
     () => msg.role === 'assistant' && (messageHasView(msg.blocks, msg.toolCalls) || holdsSessionMessage(msg)),
     [msg],
@@ -671,9 +673,10 @@ export const MessageBubble = memo(function MessageBubble({
           {/* While the turn runs this row is empty and keeps its 14px: what the
               turn is doing is said by the panel over the field, once
               (CHAT-WORK-02), and the time, duration and cost that land here at
-              its end move nothing (`chat-turn-end-still`). */}
-          {liveTurn && <div data-testid="message-meta-row" data-live="true" aria-hidden="true" className="mt-0.5 h-3.5" />}
-          {!liveTurn && (!isWorkOnlyAssistant(msg) || hasTurnMetrics) && msg.timestamp && !(msg.role === 'user' && (msg.queued || msg.partial)) && (
+              its end move nothing (`chat-turn-end-still`). Parked on a question it
+              closes like a finished message, with what it has spent (CHAT-WAIT-01). */}
+          {liveTurn && !asked && <div data-testid="message-meta-row" data-live="true" aria-hidden="true" className="mt-0.5 h-3.5" />}
+          {(asked || !liveTurn) && (asked || !isWorkOnlyAssistant(msg) || hasTurnMetrics) && msg.timestamp && !(msg.role === 'user' && (msg.queued || msg.partial)) && (
             <div
               data-testid="message-meta-row"
               // EXACTLY 14px, the live row's box: `min-h` let the 11px text's
@@ -691,10 +694,10 @@ export const MessageBubble = memo(function MessageBubble({
                 <Clock size={11} aria-hidden="true" />
                 {formatTimestamp(msg.timestamp, tr, locale)}
               </span>
-              {msg.role === 'assistant' && !msg.partial && (
+              {msg.role === 'assistant' && (asked || !msg.partial) && (
                 <MessageMetaFooter
-                  variant="inline"
-                  latencyMs={msg.latencyMs}
+                  latencyMs={asked ? workedUntil(msg, asked) : msg.latencyMs}
+                  latencyTitle={asked ? tr('chat.meta.workedSoFar') : undefined}
                   promptTokens={msg.usagePromptTokens}
                   cacheReadTokens={msg.cacheReadTokens}
                   cacheCreationTokens={msg.cacheCreationTokens}

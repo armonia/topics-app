@@ -181,8 +181,8 @@ test.describe("the room of a finished turn", () => {
         });
         await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0, { timeout: 40_000 });
         await expect(page.getByTestId("message-duration").last()).toBeVisible({ timeout: 15_000 });
-        // DELIBERATE FIXED WAIT: that nothing moves any more is what is measured.
-        await page.waitForTimeout(1_200);
+        // Nothing moves any more: the answer has rested for sixty painted frames.
+        await expect.poll(() => page.evaluate(() => { const last = (window as unknown as { __tops: number[] }).__tops.slice(-60); return last.length === 60 && new Set(last).size === 1; }), { timeout: 10_000 }).toBe(true);
         const tops = await page.evaluate(() => (window as unknown as { __tops: number[] }).__tops);
         const back = tops.slice(1).filter((top, i) => top < tops[i]! - 1);
         expect(back, "the answer never goes back up").toEqual([]);

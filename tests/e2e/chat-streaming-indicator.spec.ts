@@ -8,7 +8,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { VIDEO_ON } from "./video-evidence";
-import { WORK_LINE } from "./helpers/chat-work";
+import { openChatWork, WORK_LINE } from "./helpers/chat-work";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -17,9 +17,7 @@ hermetic(test);
 const BASE = E2E_BASE;
 
 /**
- * The turn-activity indicator (playful rotating phrase + soft-glow dot + a live
- * turn timer) replaces the old three bouncing dots and the "Streaming..." row,
- * and a user-sent message must always snap the view to the bottom. Record video
+ * The turn's state in the panel over the field (what it does, a live timer), and that a user-sent message must always snap the view to the bottom. Record video
  * so the indicator + timer + snap are durable evidence, not just a green tick.
  *
  * @covers CHAT-01
@@ -47,7 +45,7 @@ test.describe("Chat streaming indicator", () => {
     await resetPaneStore(request, [topicId]);
   });
 
-  test("shows a playful phrase + a live ticking timer (no bounce dots)", async ({ page, chatPage }) => {
+  test("says what the turn does and for how long (no bounce dots)", async ({ page, chatPage }) => {
     await goToApp(page);
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
@@ -76,12 +74,12 @@ test.describe("Chat streaming indicator", () => {
     // The indicator is up…
     await expect(chatPage.streamingIndicator).toBeVisible({ timeout: 15_000 });
 
-    // …with a non-empty playful phrase (ends with the ellipsis, no digits)…
+    // …with a sentence, and no digits in it…
     const phrase = chatPage.streamingIndicator.locator('[data-testid="turn-phrase"]');
     await expect(phrase).toBeVisible();
     const phraseText = (await phrase.textContent())?.trim() ?? "";
     expect(phraseText.length).toBeGreaterThan(1);
-    expect(phraseText).toMatch(/…$/);
+    expect(phraseText).toBe("Ragiona");
     expect(phraseText).not.toMatch(/\d/);
 
     // …and NONE of the old three-dot bounce animation remains.
@@ -167,12 +165,10 @@ test.describe("Chat streaming indicator", () => {
 
     await expect(chatPage.streamingIndicator).toHaveAttribute("data-slow", "true", { timeout: 10_000 });
     await expect(chatPage.streamingIndicator.locator('[data-testid="turn-phrase"]'))
-      .toContainText(/stream lento/i);
+      .toContainText(/stream è lento/i);
 
-    // E il CONTENUTO del messaggio non è stato toccato. L'indicatore vive dentro
-    // la lista, quindi cercare la frase lì dentro trova l'indicatore stesso: il
-    // segno che distingue l'annotazione vecchia è il `⏱` (che l'indicatore non
-    // usa), insieme al separatore `---` con cui veniva incollata.
+    // E il CONTENUTO del messaggio non è stato toccato: il segno dell'annotazione
+    // vecchia è il `⏱`, che nessun altro usa.
     await expect(chatPage.messageList).not.toContainText("⏱");
 
     inject!(JSON.stringify({ type: "stream:resumed", sessionKey, topicId }));
@@ -573,7 +569,7 @@ test.describe("Chat waiting on background work", () => {
     await unmockChatStream(page);
   });
 
-  test("the composer's Stop clears the glyph and the line at once, without waiting for the poll", async ({ page, chatPage }) => {
+  test("the Stop of the list clears the glyph and the line at once, without waiting for the poll", async ({ page, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "BGVIS-02" });
     // The poll keeps saying "background" on purpose: whatever goes away right
     // after the Stop went away because of the Stop, not of a poll. What the
@@ -594,8 +590,10 @@ test.describe("Chat waiting on background work", () => {
     await expect(row.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
     await expect(badge.locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
 
-    const stop = page.locator('[data-composer-action="stop"]');
-    await expect(stop).toBeVisible();
+    // The field's Stop is the turn's alone: with none open there is the microphone. This work stops from the list.
+    await expect(page.locator('[data-composer-action="stop"]')).toHaveCount(0);
+    const stop = (await openChatWork(page)).getByTestId("chat-work-stop");
+    await expect(stop).toHaveText("Ferma tutti");
     await stop.click();
     // Well under the 15 s poll interval: the glyph, the line and the agent row
     // (the badge is drawn only above zero) all go with the Stop.

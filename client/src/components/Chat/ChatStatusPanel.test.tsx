@@ -172,6 +172,12 @@ describe('the row of a chat', () => {
     expect(row.says()).toContain('Aspetta un agente: Listino');
     expect(row.says()).toContain('usa example.com');
   });
+  test('at rest, a page its agent left open is still said', () => {
+    const page = { contextId: 'c', topicId: TOPIC, url: 'https://example.com/a', site: 'example.com', card: false };
+    const row = draw(null, { pages: [page] });
+    expect(row.says()).toContain('Tiene aperta una pagina');
+    expect(row.says()).toContain('usa example.com');
+  });
   test('nothing on record of what it waits for: waiting, and no guess', () => {
     expect(draw({ phase: 'working', waits: [], handoff: null }).says()).toContain('In attesa');
   });
