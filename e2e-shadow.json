@@ -3,30 +3,6 @@
   "flakes": [
     {
       "file": "questions-badge.spec.ts",
-      "title": "a merged project's question is on the parent's row while it is folded",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  getByTestId('project-toggle-vetrina')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for getByTestId('project-toggle-vetrina')\n    23 × locator resolved to 1 element\n       - unexpected value \"1\"",
-      "sha": "d5588e6cb3a1df059bde15f55bc1d5e843f0f22e",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51875315639",
-      "shard": "7",
-      "at": "2026-12-26T01:42:07.830Z"
-    },
-    {
-      "file": "questions-badge.spec.ts",
-      "title": "every chip of a lit row reads on its fill, light at 375",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByRole('treeitem', { name: 'Rifinire la landing', exact: true })\nExpected: \"needs-you\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Rifinire la landing', exact: true })",
-      "sha": "d5588e6cb3a1df059bde15f55bc1d5e843f0f22e",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51875315639",
-      "shard": "7",
-      "at": "2026-12-26T01:42:07.830Z"
-    },
-    {
-      "file": "questions-badge.spec.ts",
       "title": "every chip of a lit row reads on its fill, dark at 375",
       "project": "webkit",
       "attempts": 2,
@@ -24000,6 +23976,30 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52869600494",
       "shard": "1",
       "at": "2026-12-31T00:52:03.970Z"
+    },
+    {
+      "file": "board-goal-card.spec.ts",
+      "title": "the goal commands never push the board bar past its edge, dark",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('board-group-by').first()\n    - locator resolved to <button type=\"button\" role=\"combobox\" aria-expanded=\"false\" aria-haspopup=\"dialog\" aria-label=\"Raggruppa per\" data-testid=\"board-group-by\" class=\"flex items-center gap-1.5 rounded-md border border-app-border bg-surface px-2 py-1 coarse:min-h-11 coarse:px-3 coarse:text-body-lg text-compact text-app-text transition-colors hover:bg-app-hover disabled:cursor-not-allowed disabled:opacity-50 h-6 coarse:h-11 min-w-0 max-w-32 shrink max-xl:max-w-48 !py-0 text…",
+      "sha": "bbe0faae65da88b6465f63167f588d538e5dd2ad",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52876615671",
+      "shard": "1",
+      "at": "2026-12-31T01:40:20.641Z"
+    },
+    {
+      "file": "queued-answer.spec.ts",
+      "title": "an answer reads the same waiting, corrected, sent and reloaded at 1280",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: Protocol error (Playwright.navigate): Frame with specified is not from the specified page\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "bbe0faae65da88b6465f63167f588d538e5dd2ad",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52876615671",
+      "shard": "5",
+      "at": "2026-12-31T01:38:56.907Z"
     }
   ]
 }
