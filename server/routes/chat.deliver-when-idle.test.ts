@@ -13,7 +13,7 @@ import { createChatRouter } from "./chat";
 import { createChatAbortRoutes } from "./topics-abort";
 import type { AIProvider, StreamHandler } from "../providers/types";
 import type { AppContext, Topic } from "../types";
-import { resetTurnSteer } from "../lib/turn-steer";
+import { openSteerTarget, resetTurnSteer } from "../lib/turn-steer";
 import { createChannelRecall } from "../lib/channel-recall";
 
 const ROOT = testTmpDir("chat-idle");
@@ -222,5 +222,44 @@ describe("deliver when idle", () => {
     expect(userRows(sk, "from the phone")).toHaveLength(1);
     expect(await statusOf(sk, first.steerId)).toMatchObject({ state: "taken" });
     await endTurns();
+  }, 20_000);
+
+  test("the Stop is written down: after a restart it still answers held, by id or by key", async () => {
+    const sk = topic("handed-restart");
+    expect((await post(sk, "long work")).status).toBe(200);
+    const extra = { deliverWhenIdle: true, handedOver: true, clientMessageId: "k-hand-3" };
+    const { steerId } = await (await post(sk, "from the phone", extra)).json();
+    // Its answer lost, the phone asks by its key.
+    expect(await statusOf(sk, "k-hand-3")).toMatchObject({ state: "pending" });
+    await stop(sk);
+    // What a restart, or six hours, forget.
+    resetTurnSteer();
+    expect(await statusOf(sk, steerId)).toMatchObject({ state: "held" });
+    expect(await statusOf(sk, "k-hand-3")).toMatchObject({ state: "held" });
+    await endTurns();
+    // The person sends it after all: the old Stop says nothing more of it.
+    expect((await post(sk, "long work again")).status).toBe(200);
+    await post(sk, "from the phone", extra);
+    expect(await statusOf(sk, "k-hand-3")).toMatchObject({ state: "pending" });
+    await endTurns();
+  }, 20_000);
+
+  test("«send now» takes a handed-over message out of the line and into the turn, once", async () => {
+    const sk = topic("handed-now");
+    expect((await post(sk, "long work")).status).toBe(200);
+    const extra = { deliverWhenIdle: true, handedOver: true, clientMessageId: "k-hand-4" };
+    const { steerId } = await (await post(sk, "from the phone", extra)).json();
+    openSteerTarget(sk);
+    const now = await (await post(sk, "from the phone", { steer: true, clientMessageId: "k-hand-4" })).json();
+    expect(now).toMatchObject({ steered: true });
+    expect(now.steerId).not.toBe(steerId);
+    // The phone asks by its key: the turn has it now, not the line.
+    expect(await statusOf(sk, "k-hand-4")).toMatchObject({ state: "pending" });
+    // A Stop no longer takes it as a handed-over one.
+    await stop(sk);
+    expect(await statusOf(sk, now.steerId)).not.toMatchObject({ state: "held" });
+    await endTurns();
+    await Bun.sleep(150);
+    expect(userRows(sk, "from the phone").length).toBeLessThanOrEqual(1);
   }, 20_000);
 });

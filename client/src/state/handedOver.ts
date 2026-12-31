@@ -5,17 +5,25 @@
  * written then left only when the phone was opened again. As the app is hidden
  * the queue goes to the server's line (`hooks/queueHandover.ts`), and the copy
  * stays here, marked, until the server says the chat has it. Every send uses
- * the copy's own id as its key, so sending twice stores once.
+ * the copy's own id as its key, so sending twice stores once. A request with no
+ * answer may have arrived: the copy stays marked until the server, asked by
+ * that key, says what became of it.
  */
 import type { chatApi } from '../lib/apiChat';
 import { ApiError } from '../lib/apiBase';
-import { getQueue, holdQueue, liftedStop, nameHandedOver, releaseSteered, removeTurn, stopHolds, type QueuedTurn } from './chatQueue';
-import { lastStopOf } from './serverTurn';
+import { getQueue, holdQueue, isHeld, liftedStop, nameHandedOver, releaseSteered, removeTurn, stopHolds, type QueuedTurn } from './chatQueue';
+import { lastStopOf, serverTurnOf } from './serverTurn';
 
 export type HandoverApi = Pick<typeof chatApi, 'handOver' | 'steerStatus'>;
 
 /** Posts not answered yet: asked about, they are pending, not to be sent again. */
 const inFlight = new Set<string>();
+
+const isDuplicate = (err: unknown): boolean => err instanceof ApiError && (err as { code?: unknown }).code === 'duplicate_message';
+
+/** The server said no, and stored nothing. A timeout or a gateway's 5xx says nothing of the message. */
+const refused = (err: unknown): boolean =>
+  err instanceof ApiError && err.status !== 408 && (err.status < 500 || (err.status === 503 && typeof err.code === 'string'));
 
 /**
  * Posts one marked item. The request has left when this returns its promise, not
@@ -41,9 +49,43 @@ export async function postHandedOver(sessionKey: string, item: QueuedTurn, api: 
     // Held where it cannot be followed: the queue sends it again, under the same key.
     else releaseSteered(sessionKey, item.id);
   } catch (err) {
-    if (err instanceof ApiError && (err as { code?: unknown }).code === 'duplicate_message') removeTurn(sessionKey, item.id);
-    // Refused or never arrived: it is an ordinary waiting message again.
-    else releaseSteered(sessionKey, item.id);
+    if (isDuplicate(err)) removeTurn(sessionKey, item.id);
+    // Refused: an ordinary waiting message again. Otherwise it may be on the server: asked about.
+    else if (refused(err)) releaseSteered(sessionKey, item.id);
+  } finally {
+    inFlight.delete(item.id);
+  }
+}
+
+/**
+ * «Send now» on a message left with the server: it joins the running turn under
+ * its own key, ahead of what was written after it. False: it has not, and what
+ * follows must not overtake it.
+ */
+export async function steerHandedOver(sessionKey: string, item: QueuedTurn, api: Pick<typeof chatApi, 'steer'>): Promise<boolean> {
+  if (inFlight.has(item.id)) return false;
+  inFlight.add(item.id);
+  const { fastMode, provider, model } = item.options ?? {};
+  // The server renames it: until it answers, only the key finds it.
+  nameHandedOver(sessionKey, item.id, '');
+  try {
+    const { steerId, queued } = await api.steer({
+      sessionKey,
+      messages: [{ role: 'user', content: item.content }],
+      clientMessageId: item.id,
+      origin: 'composer',
+      ...(fastMode ? { fastMode } : {}),
+      ...(provider ? { provider } : {}),
+      ...(model ? { model } : {}),
+    });
+    if (!steerId) return false;
+    // `queued`: the turn takes no messages any more, and it is still in the line.
+    nameHandedOver(sessionKey, item.id, steerId, !queued);
+    return true;
+  } catch (err) {
+    if (!isDuplicate(err)) return false;
+    removeTurn(sessionKey, item.id);
+    return true;
   } finally {
     inFlight.delete(item.id);
   }
@@ -60,20 +102,21 @@ export async function settleHandedOver(sessionKey: string, item: QueuedTurn, api
   if (inFlight.has(item.id)) return 1;
   const stopped = () => stopHolds(lastStopOf(sessionKey), liftedStop(sessionKey), item);
   let status: { state: string; messageId?: string } = { state: 'unknown' };
-  if (item.steer?.id) {
-    try {
-      status = await api.steerStatus(sessionKey, item.steer.id);
-    } catch (err) {
-      // 404: a server that restarted. Other failures are asked again.
-      if (!(err instanceof ApiError && err.status === 404)) return 1;
-    }
+  try {
+    // No id: the answer to its request never came. The server knows it by its key.
+    status = await api.steerStatus(sessionKey, item.steer?.id || item.id);
+  } catch (err) {
+    // 404: a server that restarted. Other failures are asked again.
+    if (!(err instanceof ApiError && err.status === 404)) return 1;
   }
   if (status.state === 'taken' || (status.state === 'returned' && status.messageId)) removeTurn(sessionKey, item.id);
   else if (status.state === 'pending' || status.state === 'returned') return 1;
   else if (status.state === 'held') giveBack(sessionKey, item.id);
   // The server gave up on it: the person decides.
   else if (status.state === 'failed') { releaseSteered(sessionKey, item.id); holdQueue(sessionKey); }
-  else if (stopped()) giveBack(sessionKey, item.id);
+  else if (isHeld(sessionKey) || stopped()) giveBack(sessionKey, item.id);
+  // Nothing heard of the chat's turns yet, and a Stop may be in it: wait.
+  else if (!serverTurnOf(sessionKey)) return 1;
   // No answer, or a server that forgot: said again, the key stores it once.
   else {
     await postHandedOver(sessionKey, item, api);

@@ -9,7 +9,7 @@ import { userRowMarks } from "../lib/user-row-marks";
 import { keyTakenBy, rowStoredUnderKey } from "../lib/client-message-key";
 import { attendedBySteer, steeredMark } from "../lib/chat-turn-origin";
 import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, steerState, takesSteer, waitingCarried, waitingInLine, type SteerItem, type SteerMeta } from "../lib/turn-steer";
-import { bindWire, claimWired, getWaiting, holdForStop, joinLine, leaveLine, releaseLine, renameWaiting, restoreLine, settleLine, storedLine } from "../lib/waiting-messages";
+import { bindWire, claimWired, getWaiting, holdForStop, joinLine, leaveLine, releaseLine, renameWaiting, restoreLine, settleLine, storedLine, wasHandedBack } from "../lib/waiting-messages";
 import { internalRequest, isInternalRequest } from "../lib/abort-cause";
 import { onTurnEnded } from "../lib/turn-ended";
 import { getActiveGoal } from "../services/goals";
@@ -227,8 +227,20 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
     const sessionKey = url.searchParams.get("sessionKey") ?? "";
     const id = url.searchParams.get("id") ?? "";
     if (!id) return json({ accepting: takesSteer(sessionKey) });
-    const state = steerState(sessionKey, id);
+    const state = steerState(sessionKey, id) ?? followedByKey(sessionKey, id);
     return state ? json(state) : json({ error: "unknown steer id", code: "steer_unknown" }, 404);
+  }
+
+  /**
+   * A phone whose request was never answered asks by the message's own key, and
+   * one that asks late asks of a Stop memory has forgotten (CHAT-QUEUE-12).
+   */
+  function followedByKey(sessionKey: string, id: string) {
+    const listed = getWaiting(sessionKey, id);
+    if (listed) return steerState(sessionKey, listed.id) ?? { state: listed.stopped ? "held" : "pending" };
+    const row = rowStoredUnderKey(ctx.db, sessionKey, id);
+    if (row) return { state: "taken", messageId: row };
+    return wasHandedBack(sessionKey, id) ? { state: "held" } : null;
   }
 
   /** The end of the session's turn, or the retry delay when no end is announced. */
@@ -461,8 +473,9 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route, r
       const kept = getWaiting(sessionKey, key);
       // A person's Stop holds it: the chat's next turn carries it.
       if (kept?.stopped) { finish(); return; }
-      // Handed over by a phone and out of the line: a Stop gave it back (CHAT-QUEUE-12), or a turn had it.
-      const gone = () => item.meta.replay?.handedOver === true && !getWaiting(sessionKey, key);
+      // Handed over by a phone and out of the line, or listed again under another id: a Stop gave it back
+      // (CHAT-QUEUE-12), a turn had it, or «send now» gave it to the running turn.
+      const gone = () => item.meta.replay?.handedOver === true && getWaiting(sessionKey, key)?.id !== item.id;
       if (gone()) { finish(); return; }
       // Claimed by the turn that survived with the CLI, or already decided by it (read, stopped): not this try's.
       if (wired && !kept?.restored) { finish(); return; }

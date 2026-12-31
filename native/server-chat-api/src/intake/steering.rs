@@ -305,9 +305,10 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
         if state.room.get(session_key, &key).is_some_and(|w| w.stopped) {
             return ReplayOutcome::Held;
         }
-        // Handed over by a phone and out of the line: a Stop gave it back
-        // (CHAT-QUEUE-12), or a turn had it.
-        let gone = || item.meta.replay["handedOver"] == Value::Bool(true) && state.room.get(session_key, &key).is_none();
+        // Handed over by a phone and out of the line, or listed again under
+        // another id: a Stop gave it back (CHAT-QUEUE-12), a turn had it, or
+        // «send now» gave it to the running turn.
+        let gone = || item.meta.replay["handedOver"] == Value::Bool(true) && state.room.get(session_key, &key).is_none_or(|w| w.id != item.id);
         if gone() {
             return ReplayOutcome::Held;
         }

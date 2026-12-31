@@ -378,9 +378,9 @@ export function markSteered(sessionKey: string, batch: QueuedTurn[], sentAs: { c
   return item;
 }
 
-/** The server answered a handed-over message: what to ask about from now on. */
-export function nameHandedOver(sessionKey: string, id: string, steerId: string): void {
-  setQueue(sessionKey, readFresh(sessionKey).map((i) => (i.id === id && i.steer?.handedOver ? { ...i, steer: { ...i.steer, id: steerId } } : i)));
+/** The server answered a handed-over message: what to ask about from now on. `joined`: the running turn has it, as any steered one. */
+export function nameHandedOver(sessionKey: string, id: string, steerId: string, joined?: boolean): void {
+  setQueue(sessionKey, readFresh(sessionKey).map((i) => (i.id === id && i.steer?.handedOver ? { ...i, steer: { id: steerId, ...(joined ? {} : { handedOver: true as const }) } } : i)));
 }
 
 /** The running turn gave a message back unread: it waits to be sent again, under the same key. */
@@ -646,7 +646,8 @@ export function isHeld(sessionKey: string): boolean {
  * holds nothing (`stopHolds`).
  */
 function holdForStop(sessionKey: string, stop: TurnRef): void {
-  const head = waitingTurns(sessionKey)[0];
+  // Handed-over ones count too: the Stop is written down before a relaunch forgets it.
+  const head = getQueue(sessionKey).find((i) => !i.steer || i.steer.handedOver);
   if (!head || !stopHolds(stop, liftedStop(sessionKey), head)) return;
   // The hold keeps the newest Stop of the boot. The one this window pressed is
   // written by `stopSession` before the server has said it, so `stop` (this

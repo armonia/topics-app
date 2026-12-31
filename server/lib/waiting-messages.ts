@@ -116,7 +116,11 @@ export function joinLine(sessionKey: string, waiting: WaitingMessage): void {
     }
     return;
   }
-  if (!waiting.volatile) save(sessionKey, waiting);
+  if (!waiting.volatile) {
+    save(sessionKey, waiting);
+    // Accepted again: what an earlier Stop said of this key is over.
+    tryWrite(() => db?.prepare(`DELETE FROM handed_back_messages WHERE session_key = ? AND message_key = ?`).run(sessionKey, waiting.key));
+  }
   lines.set(sessionKey, [...(lines.get(sessionKey) ?? []), waiting]);
 }
 
@@ -196,12 +200,28 @@ export function dropTakenLine(sessionKey: string): void {
 
 /**
  * A person's Stop: what a phone handed over (CHAT-QUEUE-12) leaves the line
- * unsent, for the phone kept its copy and holds it as a Stop asks. Their ids.
+ * unsent, for the phone kept its copy and holds it as a Stop asks. Written down
+ * first (`wasHandedBack`). Their ids.
  */
 export function dropHandedOver(sessionKey: string): string[] {
   const back = (lines.get(sessionKey) ?? []).filter((w) => !w.taken && w.body.handedOver === true);
-  for (const waiting of back) leaveLine(sessionKey, waiting.key);
+  for (const waiting of back) {
+    tryWrite(() => db?.prepare(`INSERT OR REPLACE INTO handed_back_messages (session_key, message_key, id) VALUES (?, ?, ?)`).run(sessionKey, waiting.key, waiting.id));
+    leaveLine(sessionKey, waiting.key);
+  }
+  if (back.length > 0) tryWrite(() => db?.prepare(`DELETE FROM handed_back_messages WHERE at < datetime('now', '-30 days')`).run());
   return back.map((w) => w.id);
+}
+
+/** Did a person's Stop give this message back to its phone? Asked by its id or by its key. */
+export function wasHandedBack(sessionKey: string, idOrKey: string): boolean {
+  return !!db?.query(`SELECT 1 FROM handed_back_messages WHERE session_key = ? AND (id = ? OR message_key = ?)`).get(sessionKey, idOrKey, idOrKey);
+}
+
+/** A handed-over message asked to join the running turn: out of the line, for that turn to take. */
+export function leaveHandedOver(sessionKey: string, key: string): void {
+  const listed = getWaiting(sessionKey, key);
+  if (listed && !listed.taken && listed.body.handedOver === true) leaveLine(sessionKey, key);
 }
 
 /** May the turn that `body` asks for carry this message too? */

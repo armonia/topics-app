@@ -5,7 +5,7 @@
  */
 import { chatApi } from '../lib/apiChat';
 import { ApiError } from '../lib/apiBase';
-import { settleHandedOver, type HandoverApi } from './handedOver';
+import { settleHandedOver, steerHandedOver, type HandoverApi } from './handedOver';
 import { claimBatch, getQueue, holdQueue, isCommand, markSteered, mergeBatch, releaseClaim, releaseHold, removeTurn, requeueFront, releaseSteered } from './chatQueue';
 
 export type SteerApi = Pick<typeof chatApi, 'steer' | 'steerStatus'> & Partial<HandoverApi>;
@@ -28,6 +28,10 @@ export async function settleUntilBack(sessionKey: string, api: SteerApi = chatAp
 /** Hands everything still waiting to the running turn. What the server refuses goes back where it was. */
 export async function steerQueued(sessionKey: string, clientId: string, api: SteerApi = chatApi): Promise<void> {
   releaseHold(sessionKey);
+  // What the server's line holds was written first: it joins this turn first.
+  for (const item of getQueue(sessionKey)) {
+    if (item.steer?.handedOver && !(await steerHandedOver(sessionKey, item, api))) return;
+  }
   for (;;) {
     const batch = claimBatch(sessionKey, clientId);
     const head = batch[0];

@@ -175,7 +175,7 @@ export const chatApi = {
    * null when the server took it with nothing to follow (the turn had just
    * ended and it ran as its own turn): either way it is not ours to send.
    */
-  async steer(data: ChatRequest): Promise<{ steerId: string | null }> {
+  async steer(data: ChatRequest): Promise<{ steerId: string | null; queued?: true }> {
     const response = await apiFetch(`${API_BASE}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -188,7 +188,7 @@ export const chatApi = {
     if (response.headers.get('content-type')?.includes('json')) {
       // `queued`: the turn had stopped taking messages and the server holds it. It is followed all the same.
       const body = await response.json() as { steered?: boolean; queued?: boolean; steerId?: string };
-      return { steerId: (body.steered || body.queued) && body.steerId ? body.steerId : null };
+      return { steerId: (body.steered || body.queued) && body.steerId ? body.steerId : null, ...(body.queued ? { queued: true as const } : {}) };
     }
     // A stream: read to its end, never cancelled, so the turn is not cut.
     void (async () => {
