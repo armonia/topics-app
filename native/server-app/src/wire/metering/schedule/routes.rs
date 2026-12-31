@@ -206,7 +206,7 @@ async fn answer(schedule: Arc<Schedule>, req: Request) -> Response {
         let cli = Cli { home: me.db.ctx.home.clone() };
         let events = me.db.ctx.events.clone();
         let publish = move |frame: Value| events.publish(frame);
-        CronRouter { cli: &cli, publish: &publish, host: &host }.handle(&db, &request)
+        CronRouter { cli: &cli, publish: &publish }.handle(&db, &request)
     })
     .await;
     // What a route started or closed is pumped and delivered as after a tick.

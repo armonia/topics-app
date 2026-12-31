@@ -194,67 +194,6 @@ async fn reserved_scheduled_cards_are_born_off_and_only_a_signature_switches_the
     assert_eq!((status, &born_on["enabled"], &born_on["awaitingOwner"]), (201, &json!(true), &json!(false)), "{born_on}");
 }
 
-/// @covers PERSON-SIG-06, PERSON-SIG-16
-#[tokio::test(flavor = "multi_thread")]
-async fn reserved_a_scheduled_card_that_is_on_changes_only_with_the_signature() {
-    let mine = key(38);
-    let (_at, app) = with_key("gates-card-edit", &mine).await;
-    let cards = "/api/boards/p/scheduled-cards";
-    let card = |text: &str, cron: &str| json!({ "text": text, "status": "todo", "labels": [], "cron": cron, "timeZone": "UTC" });
-    let mut asked_on = card("Weekly", "0 9 * * 1");
-    asked_on["enabled"] = json!(true);
-    let (status, made) = sent(&app, Who::Signed(&mine), "POST", cards, asked_on).await;
-    assert_eq!((status, &made["enabled"]), (201, &json!(true)), "{made}");
-    let id = made["id"].as_str().expect("id").to_string();
-    let path = format!("{cards}/{id}");
-    let content = |app: &Arc<App>| read(app, &format!("SELECT json_extract(action_json, '$.text') || ', ' || json_extract(schedule_json, '$.expr') FROM scheduled_jobs WHERE id = '{id}'"));
-
-    // The mark alone changes neither the text nor the hour.
-    for changed in [card("Another", "0 9 * * 1"), card("Weekly", "0 3 * * 1")] {
-        person_only(&sent(&app, Who::Mark, "PATCH", &path, changed).await, "a card that is on");
-        assert_eq!((content(&app).as_str(), row(&app, &id).as_str()), ("Weekly, 0 9 * * 1", "1 0"), "nothing changed");
-    }
-    // The same content again is no change.
-    let same = sent(&app, Who::Mark, "PATCH", &path, card("Weekly", "0 9 * * 1")).await;
-    assert_eq!((same.0, row(&app, &id).as_str()), (200, "1 0"), "{}", same.1);
-    let signed = sent(&app, Who::Signed(&mine), "PATCH", &path, card("Weekly", "0 10 * * 1")).await;
-    assert_eq!((signed.0, content(&app).as_str(), row(&app, &id).as_str()), (200, "Weekly, 0 10 * * 1", "1 0"), "{}", signed.1);
-
-    // An agent's change is saved, and the approval goes with it.
-    let agents = sent(&app, Who::Agent(&mine), "PATCH", &path, card("Theirs", "0 10 * * 1")).await;
-    assert_eq!((agents.0, content(&app).as_str(), row(&app, &id).as_str()), (200, "Theirs, 0 10 * * 1", "0 1"), "{}", agents.1);
-    let told = bell(&app, &id).await;
-    assert!(told.contains("The scheduled card \"Theirs\" was changed without your signature"), "{told}");
-
-    // Switching it off is anyone's.
-    let on = sent(&app, Who::Signed(&mine), "PATCH", &path, json!({ "enabled": true })).await;
-    assert_eq!((on.0, row(&app, &id).as_str()), (200, "1 0"), "{}", on.1);
-    let off = sent(&app, Who::Mark, "PATCH", &path, json!({ "enabled": false })).await;
-    assert_eq!((off.0, row(&app, &id).as_str()), (200, "0 0"), "{}", off.1);
-}
-
-/// The job is one Topics runs itself: who passes the gate is stopped right after it,
-/// and the scheduler of the machine is never called.
-///
-/// @covers PERSON-SIG-06, PERSON-SIG-16
-#[tokio::test(flavor = "multi_thread")]
-async fn reserved_jobs_of_the_scheduler_start_only_with_the_signature() {
-    let (mine, theirs) = (key(39), key(40));
-    let (_at, app) = with_key("gates-cron", &mine).await;
-    let job = json!({ "id": "gates-cron-job", "name": "Daily", "schedule": { "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" }, "action": { "kind": "command", "argv": ["true"], "cwd": "/" } });
-    let (status, made) = sent(&app, Who::Signed(&mine), "POST", "/api/scheduled-jobs", job).await;
-    assert_eq!((status, &made["enabled"]), (201, &json!(true)), "{made}");
-
-    let path = "/api/cron/jobs/gates-cron-job";
-    for (what, method, path, body) in [("switching it on", "PATCH", path.to_string(), json!({ "enabled": true })), ("running it", "POST", format!("{path}/run"), json!({}))] {
-        for who in [Who::Mark, Who::Signed(&theirs), Who::Agent(&mine)] {
-            person_only(&sent(&app, who, method, &path, body.clone()).await, what);
-        }
-        let signed = sent(&app, Who::Signed(&mine), method, &path, body).await;
-        assert_eq!(signed.0, 409, "{what}, signed: {}", signed.1);
-    }
-}
-
 /// @covers PERSON-SIG-06
 #[tokio::test(flavor = "multi_thread")]
 async fn reserved_scheduled_jobs_start_only_with_the_signature() {

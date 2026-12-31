@@ -4,8 +4,6 @@ In this requirement, and for scheduled jobs only, "the person's signature" means
 
 `scheduledDelivery.agentJobs` SHALL be `ask` by default. With `auto` a scheduled job created without the person's signature SHALL be born as asked (on by default), a `deliver` of `{to:"owner"}` included, and a `PATCH enabled:true` without the signature SHALL pass, both only for what the fixed refusals and the permission policy let through (PERMPOL-08); scheduled cards stay reserved. A `PUT /api/app-settings` that moves the value in force from `ask` to `auto` SHALL answer 403 without the person's signature and leave the setting as it was; from `auto` to `ask`, and every other change of that JSON, SHALL pass without it, except a new or different `owner` or `adapter` in force, which SHALL answer 403 the same way, in both modes: the receiver and the sending command are part of what the person approved. Removing one, or clearing the whole setting, SHALL be the person's too, in the sense above: with no key their click passes, an agent's credential answers 403. A `PUT /api/app-settings` text value holding a lone surrogate or starting with a byte order mark (U+FEFF, U+FFFE) SHALL answer 400 and change nothing, since the store would read back another text than the one judged. `scheduledDelivery` SHALL be a JSON object, else 400, and SHALL be stored re-serialised from what was parsed. While the value is `ask` (and for a scheduled card in both modes), a `PATCH` without the signature that changes the action, the schedule, the project or the delivery of a job not already waiting SHALL take its approval away: the job is switched off, waits for the owner and they are told. The same request carrying the interface mark SHALL answer 403 `person_only` and change nothing, so the app signs it and the approval stays. Postponing a one-time job, and taking a job that is on out of shadow mode, SHALL count as a change of its schedule and as switching it on; with `auto`, a change of the schedule is judged (PERMPOL-08). So a job or a card that was on before this rule keeps running as it was, but an unsigned change of its hour now switches it off. A `POST .../run` without the signature on a job that is switched off SHALL answer 403.
 
-A job of `jarvis-channels` SHALL be switched on (`PATCH /api/cron/jobs/:id` with `enabled:true`) or run (`POST /api/cron/jobs/:id/run`) only by the person, in both modes and whether it is on or off: what it runs is not known to Topics, so nobody else's start can be judged. Any other request SHALL answer 403 `person_only` and the scheduler SHALL NOT be called. Switching one off stays open.
-
 Without the signature the only delivery that passes is `{to:"owner"}`, in both modes. A job asked on with any other delivery SHALL be born off and wait for the owner. An unsigned `PATCH` that switches such a job on, or `POST .../run` while it is off, SHALL answer 403; one that moves the delivery of a job there, or changes the content of a job that delivers there, SHALL take its approval away.
 
 At most 20 jobs started without the person's signature SHALL be on at once in the installation. The next one SHALL be off and wait for the owner, and one notice a day SHALL tell them the limit is reached.
@@ -20,16 +18,6 @@ A signed request that switches a job on, runs one that is off or converts it int
 - **GIVEN** a registered key and `agentJobs` at `auto`
 - **WHEN** an unsigned POST creates a job with a delivery, or an unsigned PATCH turns a job on
 - **THEN** the job, which the permission policy let through, is on with its next run and nothing waits for the owner, while the same PATCH on a scheduled card answers 403
-
-#### Scenario: A job of the other scheduler
-- **GIVEN** a registered key
-- **WHEN** a request with the interface mark alone, or with an agent credential, switches on or runs a `jarvis-channels` job
-- **THEN** it answers 403 and the scheduler is not called, while the signed request passes and `enabled:false` needs no signature
-
-#### Scenario: A scheduled card that is on, edited on its board
-- **GIVEN** a registered key and a scheduled card that is on
-- **WHEN** its text or its hour is changed on the board without the signature
-- **THEN** from the interface it answers 403 and nothing changes; from an agent the card is off, waits for the person and they are told
 
 #### Scenario: A delivery to someone else
 - **GIVEN** a registered key and `agentJobs` at `auto`

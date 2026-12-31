@@ -52,7 +52,6 @@ const AUTOMATIONS_EN: Dict = {
   'auto.refusal.gateway': '{what}: the Jarvis scheduler does not answer.',
   'auto.refusal.notRun': 'Not run: Jarvis did not start it, it may be running already.',
   'auto.refusal.refused': '{what}: Jarvis refused it.',
-  'auto.refusal.unsigned': '{what}: your signature is needed.',
   'auto.what.run': 'Run not started',
   'auto.what.enable': 'Not switched on',
   'auto.what.disable': 'Not switched off',

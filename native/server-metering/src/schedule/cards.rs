@@ -129,32 +129,20 @@ impl CardsService {
         self.view(db, &id)
     }
 
-    /// `input.unsigned` is there when the person did not sign: `interface`, the app
-    /// before it asks them, or `agent`. What an approved card creates, and when, is
-    /// theirs as for any job (PERSON-SIG-16): the app is refused so that it signs, an
-    /// agent's change takes the approval away.
     pub fn update(&self, db: &Connection, id: &str, project_id: &str, input: &Value) -> Outcome<Value> {
         let current = self.live(db, id, project_id)?;
         let value = self.validate(project_id, input)?;
-        let same = |stored: &str, asked: &str| serde_json::from_str::<Value>(stored).ok() == serde_json::from_str::<Value>(asked).ok();
-        let changed = !same(&current.schedule_json, &value.schedule_json) || !same(&current.action_json, &value.action_json);
-        let unsigned = input["unsigned"].as_str().filter(|_| changed && current.awaiting_owner == 0);
-        if unsigned == Some("interface") {
-            return Err(JobsError::new("Only the person can change a scheduled card they approved.", 403));
-        }
-        let revoke = unsigned.is_some();
         let stamp = iso(self.host.now_ms())?;
-        let on = !revoke && input["enabled"] == json!(true);
+        let on = input["enabled"] == json!(true);
         // An edit that says nothing about `enabled` never switches the recurrence on.
         let enabled = match input.get("enabled") {
-            None if !revoke => current.enabled,
-            _ => i64::from(on),
+            None => current.enabled,
+            Some(_) => i64::from(on),
         };
-        let awaiting_owner = if revoke { 1 } else if on { 0 } else { current.awaiting_owner };
         store::run(
             db,
             "UPDATE scheduled_jobs SET name=?, schedule_json=?, action_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=? AND project_id=?",
-            params![js_head(&value.text, 120), value.schedule_json, value.action_json, enabled, awaiting_owner, iso(value.next)?, value.next_zone, stamp, id, project_id],
+            params![js_head(&value.text, 120), value.schedule_json, value.action_json, enabled, if on { 0 } else { current.awaiting_owner }, iso(value.next)?, value.next_zone, stamp, id, project_id],
         )?;
         self.view(db, id)
     }
