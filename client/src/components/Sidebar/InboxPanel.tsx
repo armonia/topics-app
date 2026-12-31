@@ -94,6 +94,7 @@ const GROUP_HEAD: Record<BellGroupKey | 'waits', { icon: LucideIcon; label: stri
   chat: { icon: ASKS.going!, label: 'bell.group.chat' },
   visual: { icon: Eye, label: 'bell.group.visual' },
   decisions: { icon: Scale, label: 'bell.group.decisions' },
+  similar: { icon: Copy, label: 'bell.group.similar' },
   sorted: { icon: Bot, label: 'bell.group.sorted' },
   stale: { icon: CalendarClock, label: 'bell.group.stale' },
   cards: { icon: SquareCheck, label: 'bell.group.cards' },

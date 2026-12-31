@@ -54,7 +54,7 @@ export function useInboxBadge() {
   const label = bell.total === 0 ? tr('inbox.title') : tr('inbox.button.total', { n: bell.total });
   /** What the number counts, said under the pointer: the Board's tile counts something else, the cards that stand on you. */
   const about = bell.total === 0 ? undefined : bell.total === 1 ? tr('inbox.number.aboutOne') : tr('inbox.number.about', { n: bell.total });
-  /** What the bell lists under «Other»: it asks nothing and is in no number. */
+  /** What the bell lists under «Other»: it asks nothing and is in no number, but for the notes that sound like another. */
   const other = bellSum(bell.layout.other);
   return { model: bell.model, badge, other, label, about, variant: BADGE_VARIANT[badge.tone] };
 }
