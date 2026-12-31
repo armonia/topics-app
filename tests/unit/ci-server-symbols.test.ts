@@ -3,7 +3,7 @@
  * fail never hold back the program they belong to. The behaviour on the real tools is
  * scripts/ops/ci-server-symbols-test.sh; this reads the workflow.
  *
- * @covers RUSTSRV-15
+ * @covers RUSTSRV-17
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

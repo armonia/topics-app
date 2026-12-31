@@ -12,6 +12,7 @@ use crate::call::{
     either, field, match_route, not_found, object, ok, param, refuse, reply, revalidate, spread, status, str_of, string, strings, task_not_found,
     truthy, utf16_len, Call, Routed,
 };
+use crate::feed::{feed_page, feed_rows, DONE_FEED_LIMIT};
 use crate::guards::{
     after_agent_update, as_task_status, created, fail_in, fan_out_gate, filter_media, parse_patch, patch_global_orchestrator_task,
     proven_global_orchestrator, proven_session, refuse_archived, reject_delivery_patch, reject_unexpected_global_fields,
@@ -21,8 +22,6 @@ use crate::guests::{match_guest_task_action, GuestAction};
 use crate::patch::{js_trim, Parsed, Scope};
 use crate::ports::PortError;
 
-/// How many CLOSED cards the global feed carries.
-const DONE_FEED_LIMIT: u32 = 120;
 /// Cap of the comments an AGENT writes; people are uncapped.
 const AGENT_COMMENT_MAX_CHARS: usize = 600;
 const PUBLISH_STATUS_TTL_MS: i64 = 30_000;
@@ -180,24 +179,10 @@ fn feed_query(call: &mut Call) -> Routed {
     let from = page::parse_from(call.req.param("from"));
     guarded(call, |call| {
         let wanted = as_task_status(call, raw.as_deref())?;
-        let input = object([
-            ("scope", Some(json!("all"))),
-            ("status", Some(wanted).filter(|s| !s.is_null())),
-            ("rootsOnly", Some(json!(true))),
-            ("includeOrphanSubtasks", Some(json!(true))),
-            ("doneLimit", Some(json!(DONE_FEED_LIMIT))),
-        ]);
-        let tasks = call.ports.to_feed_task(call.ports.svc_list(input)?)?;
         // `conditionalJson`: an unchanged feed answers 304 with no body.
         let body = match from {
-            None => json!({ "tasks": tasks }),
-            // One page (FEEDCOST-06), cut in id order so that a card that moves changes its own page only.
-            Some(from) => {
-                let mut rows = tasks.as_array().cloned().unwrap_or_default();
-                rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-                let (rows, next) = page::take_page(&rows, from);
-                json!({ "tasks": rows, "next": next })
-            }
+            None => json!({ "tasks": feed_rows(call, wanted)? }),
+            Some(from) => feed_page(call, raw, wanted, from)?,
         };
         Ok(Some(revalidate(call, reply(&body, 200))))
     })
