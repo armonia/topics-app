@@ -62,6 +62,13 @@ the pause get no row and are carried by no other turn.
 
 A waiting message sent again that meets the machine ceiling SHALL stay in the
 chat's line while the ceiling holds it, so that one turn still takes them all.
+Once a turn carries it, `GET /api/chat/steer` SHALL say `taken` with its row,
+also when that turn is the message's own: its sender waits on that answer.
+
+#### Scenario: a held message starts its own turn
+- **GIVEN** a message answered 202 because the machine was full
+- **WHEN** a place frees and it starts a turn
+- **THEN** its status is `taken`, with the id of its row, and no longer `pending`
 
 #### Scenario: a person writes in a chat the pause holds a message for
 - **GIVEN** an agent's message held by the paused project of a chat
