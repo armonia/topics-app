@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { readBells, type WatchSource } from "./contract";
+import { readBells, type WatchSource } from "../../../scripts/mail-adapters/lib/contract";
 import { createInbox, type InboxOptions } from "./inbox";
 import { clock, createTestDb, mailbox, message, scriptedAdapter, type TestDb } from "./inbox-test-support";
 import { readState } from "./store";

@@ -455,7 +455,7 @@ tools/out/win/probe/
 /primary-precopy/
 /primary-outgoing/
 /*.prima-*
-# Instance files of server/lib/instance-files.ts kept under STATE_DIR, the checkout root
+# Instance files of scripts/lib/instance-files.ts kept under STATE_DIR, the checkout root
 # when the server runs from a checkout: the web push signing keys, the licence and the topics' context files.
 /vapid-keys.json
 /license-token

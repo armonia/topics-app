@@ -13,7 +13,7 @@
  */
 import type { AppContext, RouteHandler } from "../types";
 import { listNativeUsage } from "../providers/native-usage-registry";
-import { unknownPricedModels } from "../usage/pricing";
+import { unknownPricedModels } from "../../scripts/lib/usage/pricing";
 import { projectUsage, type ProjectUsageResult } from "../usage/project-usage";
 import { getSessionConsumption } from "../services/session-consumption-wiring";
 import { getConsumptionTree } from "../services/consumption-tree-wiring";
@@ -39,7 +39,7 @@ import type { TopSessionsResult } from "../../shared/top-sessions";
 import type { CardLiveWeightsAnswer } from "../../shared/card-live-weight";
 import { cardLiveWeights } from "../lib/card-live-weight";
 import { cpus } from "node:os";
-import { authorForSender, mergeChannelPerson, parseSender, senderAllowed, type Sender } from "../lib/person-identities";
+import { authorForSender, mergeChannelPerson, parseSender, senderAllowed, type Sender } from "../../scripts/lib/person-identities";
 
 /**
  * The per-project aggregate is a GROUP BY over the whole `messages` table, and

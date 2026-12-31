@@ -13,7 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, initDatabase } from "../db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { getAppSettings, updateAppSettings } from "../services/app-settings";
 import { resetCalendarCache } from "../services/calendar-feed";
 import { createAppSettingsRouter } from "./app-settings";
@@ -87,7 +87,7 @@ async function put(body: unknown): Promise<{ status: number; body: any }> {
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "calendar-route-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "..", "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

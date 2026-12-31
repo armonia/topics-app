@@ -44,7 +44,7 @@ const ROOT = join(import.meta.dir, "..");
 const BASELINE = join(ROOT, "scripts", "module-mock-restore-baseline.json");
 
 /** Where test files live. Same roots `test:unit` runs. */
-const ROOTS = ["client/src", "server", "shared", "tests", "scripts", "relay", "cli"];
+const ROOTS = ["client/src", "server", "runtime", "shared", "tests", "scripts", "relay", "cli"];
 
 interface BaselineFile {
   readonly $schema?: string;

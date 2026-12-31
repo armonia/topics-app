@@ -1,6 +1,6 @@
 import { spawnCapped } from "./ci-evidence";
 import type { GithubJob } from "./ci-evidence";
-import { classifyEjection } from "./merge-queue-ejection";
+import { classifyEjection } from "../../scripts/lib/ci/merge-queue-ejection";
 
 /**
  * What GitHub says about the CI of one exact commit: the CI workflow, and the «Rust server» one when the

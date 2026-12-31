@@ -109,6 +109,10 @@ pub struct SpecDoc {
 pub trait CollisionRules {
     fn req_id_collisions(&self, main_specs: &[SpecDoc], change_specs: &[SpecDoc]) -> Vec<String>;
     fn migrations_dir(&self) -> String;
+    /// A folder they lived in before, still read on old bases and branches.
+    fn legacy_migrations_dir(&self) -> Option<String> {
+        None
+    }
     /// `(version, files)`.
     fn number_collisions(&self, mine: &[String], base: &[String]) -> Vec<(i64, Vec<String>)>;
 }

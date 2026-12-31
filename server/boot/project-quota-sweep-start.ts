@@ -16,7 +16,7 @@ import { deliverPauseToOwner } from "../services/project-pause-fallback";
 import { getAppSettings } from "../services/app-settings";
 import { createDeliveryRegistry } from "../schedule/deliver/registry";
 import { createSender } from "../schedule/deliver/send";
-import { parseDeliverySettings } from "../schedule/deliver/settings";
+import { parseDeliverySettings } from "../../server/schedule/deliver/settings";
 import type { AppContext } from "../types";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 

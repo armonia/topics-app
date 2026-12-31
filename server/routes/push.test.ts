@@ -20,7 +20,7 @@ import { describe, expect, test, beforeAll, afterAll, beforeEach } from "bun:tes
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase, getDatabase } from "../db";
+import { initDatabase, closeDatabase, getDatabase } from "../../scripts/lib/db/db";
 import { deliverableSubscriptions } from "../push-recipients";
 import { createAuthRouter, dimenticaPush } from "./auth";
 import { createPushRouter } from "./push";
@@ -137,7 +137,7 @@ function rows(): { endpoint: string; device_id: string | null; enabled: number; 
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "push-route-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "..", "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

@@ -38,7 +38,7 @@ const previousWatchdogMs = process.env.TOPICS_AI_BRIDGE_WATCHDOG_MS;
 const previousPongMs = process.env.TOPICS_AI_BRIDGE_PONG_MS;
 process.env.TOPICS_AI_BRIDGE_WATCHDOG_MS = "1000";
 process.env.TOPICS_AI_BRIDGE_PONG_MS = "3000";
-const { AiBridgeClient } = await import("./ai-bridge-client");
+const { AiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** The loop, held: nothing else in this process runs meanwhile. Atomics.wait

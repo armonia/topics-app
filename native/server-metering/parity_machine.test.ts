@@ -16,9 +16,9 @@ import os, { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as machine from "../../shared/machine-budget";
 import { isCiEvidenceCheck } from "../../shared/board-contract";
-import { diskBudgetConfig, evaluateDiskBudget } from "../../server/lib/disk-budget";
+import { diskBudgetConfig, evaluateDiskBudget } from "../../scripts/lib/retention/disk-budget";
 import { indexNearLimit, indexUsagePercent } from "../../server/memory/index-budget";
-import * as tokens from "../../server/lib/session-token";
+import * as tokens from "../../scripts/lib/bridge/session-token";
 import * as nodeTokens from "../../server/services/node-client-token";
 import * as quota from "../../server/services/agent-job-quota";
 import { topicSessionKeyMatchesSql } from "../../server/services/agent-census";
@@ -39,9 +39,9 @@ import { parseClaudeUsageLimit } from "../../server/providers/claude/usage-limit
 import { runProjectQuotaPauseSweep } from "../../server/services/project-quota-sweep";
 import * as pause from "../../server/services/project-pause";
 import * as projectLimit from "../../server/usage/project-limit";
-import * as fleet from "../../server/lib/fleet-usage";
-import * as fleetSummary from "../../server/lib/fleet-summary";
-import * as cores from "../../server/lib/machine-cores";
+import * as fleet from "../../scripts/lib/usage/fleet-usage";
+import * as fleetSummary from "../../scripts/lib/usage/fleet-summary";
+import * as cores from "../../scripts/lib/usage/machine-cores";
 import { startDriver } from "./driver";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-machine-")));

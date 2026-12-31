@@ -21,10 +21,10 @@
  * `maxDecisions` (default 5) is how many questions are shown with their options,
  * `maxLines` (default 28) caps the whole text.
  */
+import type { AdapterConfig, Destination } from "../../../scripts/mail-adapters/lib/delivery-adapter";
 import { deviceTimeZone } from "../../lib/device-time-zone";
 
-export interface AdapterConfig { argv: string[]; env: Record<string, string> }
-export interface Destination { channel: string; chat: string; thread: string }
+export type { AdapterConfig, Destination };
 export interface QuietHours { from: string; to: string; tz: string | null }
 export type AgentJobMode = "ask" | "auto";
 export interface DigestSettings { hours: number[]; maxDecisions: number; maxLines: number; tz: string | null }

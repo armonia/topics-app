@@ -8,13 +8,13 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { photographWork } from "../../server/services/land-carry";
 import { withWorktreeIndex } from "../../server/services/turn-checkpoints";
-import { commitWorktreeResidue } from "../../server/services/worktree-residue";
+import { commitWorktreeResidue } from "../../scripts/lib/git/worktree-residue";
 import { worktreeDirtProbe, amendWithStagedRewrite } from "../../server/services/task-automerge";
 import { snapshotParentAsBundle } from "../../server/lib/subagent-bundle";
 import { createFilesRouter } from "../../server/routes/files";
 import { gitEnv } from "../setup/bun-test-preload";
-import { runGit } from "../../server/lib/run-git";
-import { runBounded } from "../../server/lib/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
 
 const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", env: gitEnv() });
 

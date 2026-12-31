@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL } from "../db/test-schema";
 import { setRootAnchorForTests } from "../lib/person-key-store";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import type { AppContext } from "../types";
 import { parseHubBudgets, setHubBudgetSnapshotForTests } from "../usage/hub-project-budget";
 import { createUsageRouter } from "./usage";
@@ -25,8 +25,8 @@ function db(): Database {
   d.run("CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT, project_path TEXT, archived INTEGER NOT NULL DEFAULT 0)");
   d.run(TASKS_FK_STUBS_DDL);
   d.run("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, path TEXT, archived INTEGER NOT NULL DEFAULT 0)");
-  d.run(readFileSync(join(import.meta.dir, "../db/migrations/20261206211712-hub-budget-overrides.sql"), "utf8"));
-  d.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261209040303-budget-pass-expiry.sql"), "utf8"));
+  d.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261206211712-hub-budget-overrides.sql"), "utf8"));
+  d.exec(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261209040303-budget-pass-expiry.sql"), "utf8"));
   d.run("INSERT INTO projects (id, name, path) VALUES ('p-zeno', 'zenocms', ?)", [DIR]);
   return d;
 }

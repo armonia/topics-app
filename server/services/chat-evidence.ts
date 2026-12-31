@@ -9,7 +9,7 @@ import type { Database } from "bun:sqlite";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { decodeCol } from "../../shared/message-blob";
-import type { MoveToTrash } from "../lib/trash";
+import type { MoveToTrash } from "../../scripts/lib/git/trash";
 import { cardEvidenceDir, chatEvidenceDir } from "./card-close";
 
 const KEPT_TEXT = new Set([".md", ".markdown", ".txt", ".prompt"]);

@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 
 const isWindows = process.platform === 'win32';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const bridge = path.join(root, 'server', 'pty-bridge.mjs');
+const bridge = path.join(root, 'runtime', 'bridges', 'pty-bridge.mjs');
 const stamp = `${process.pid}-${Date.now().toString(36)}`;
 const socket = isWindows
   ? `\\\\.\\pipe\\topics-pty-probe-${stamp}`

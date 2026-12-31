@@ -26,7 +26,7 @@
  */
 import { basename } from "node:path";
 import { isAbsoluteServerPath } from "../lib/absolute-path";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { isValidWorktreeName } from "../utils/worktree-naming";
 import { nameForAdopted } from "./worktree-root-gc";
 import { isWorktreeCreator, pathKey, type OwnerMarker, type WorktreeCreator } from "./worktree-owner";

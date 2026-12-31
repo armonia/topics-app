@@ -1,4 +1,4 @@
-//! `server/db/split-sql.ts`: the statements of a SQL script, one by one.
+//! `scripts/lib/db/split-sql.ts`: the statements of a SQL script, one by one.
 //!
 //! The boundaries are SQLite's own: a `;` outside strings, quoted names and
 //! comments, except inside CREATE TRIGGER, which only ends at `; END ;`.

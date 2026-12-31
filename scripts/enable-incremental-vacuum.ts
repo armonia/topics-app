@@ -29,7 +29,7 @@
 import { Database } from "bun:sqlite";
 import { constants, copyFileSync, existsSync, statSync, statfsSync, unlinkSync, writeFileSync } from "fs";
 import { dirname, join, resolve } from "path";
-import { resolveDataDir, stateDirTarget } from "../server/lib/data-dir";
+import { resolveDataDir, stateDirTarget } from "./lib/state/data-dir";
 
 export const BACKUP_SUFFIX = ".pre-incremental-vacuum";
 export const FAILED_MARKER_SUFFIX = ".incremental-vacuum-failed";

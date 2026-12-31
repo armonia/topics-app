@@ -22,7 +22,7 @@ pattern!(E2E_FOLDER, "(^|/)e2e/");
 /// Folders of the repository with installed packages of their own: the root and the web client.
 const PACKAGE_DIRS: [&str; 2] = ["", "client"];
 /// The roots of the unit suite the CI runs (`SUITE_ROOTS` of `scripts/test-unit-shards.ts`).
-const CI_UNIT_ROOTS: [&str; 8] = ["client/src", "server", "shared", "relay", "tests/unit", "tests/integration", "scripts", "cli"];
+const CI_UNIT_ROOTS: [&str; 9] = ["client/src", "server", "runtime", "shared", "relay", "tests/unit", "tests/integration", "scripts", "cli"];
 const TURN_HOST_CRATE: &str = "native/turn-host";
 
 /// Where a checkout has its own turn host, once built.

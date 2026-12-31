@@ -19,7 +19,7 @@ import {
   PRIMARY_STATE_FILE, restoreSpaceNeeded, sha256File, snapshotDatabase, SPACE_MARGIN_BYTES, type SwitchManifest, writeIncomingChunk,
 } from "./primary-switch";
 
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const roots: string[] = [];
 const open: Database[] = [];
 

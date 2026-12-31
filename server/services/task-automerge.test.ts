@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { chooseMergeTarget, createTaskAutoMerge, landFallout, normalizePatch, worktreeDirtProbe, worktreeRealDirt, type GitRunResult, type LandSkipCode, type TaskMergeTarget } from "./task-automerge";
-import { worktreeRegistrationLost } from "./worktree-registration";
+import { worktreeRegistrationLost } from "../../scripts/lib/git/worktree-registration";
 
 /**
  * THE PROBE HAS THREE ANSWERS, NOT TWO. A folder whose `.git` is a `gitdir:`
@@ -418,8 +418,8 @@ describe("task-automerge", () => {
       if (key === "ls-tree -r") {
         const ref = args[3];
         return ref === "main"
-          ? { code: 0, stdout: "server/db/migrations/089-retirements.sql\n", stderr: "" }
-          : { code: 0, stdout: "server/db/migrations/089-task-dispatch-weight.sql\n", stderr: "" };
+          ? { code: 0, stdout: "runtime/db/migrations/089-retirements.sql\n", stderr: "" }
+          : { code: 0, stdout: "runtime/db/migrations/089-task-dispatch-weight.sql\n", stderr: "" };
       }
       return { code: 0, stdout: "", stderr: "" };
     };
@@ -442,7 +442,7 @@ describe("task-automerge", () => {
       if (key === "symbolic-ref --short") return { code: 0, stdout: "main\n", stderr: "" };
       if (key === "status --porcelain") return { code: 0, stdout: "", stderr: "" };
       if (key === "rev-list --count") return { code: 0, stdout: "3\n", stderr: "" };
-      if (key === "ls-tree -r") return { code: 0, stdout: "server/db/migrations/089-retirements.sql\n", stderr: "" };
+      if (key === "ls-tree -r") return { code: 0, stdout: "runtime/db/migrations/089-retirements.sql\n", stderr: "" };
       if (key === "merge --no-ff") return { code: 0, stdout: "", stderr: "" };
       if (key === "rev-parse --short") return { code: 0, stdout: "abc1234\n", stderr: "" };
       return { code: 0, stdout: "", stderr: "" };
@@ -472,11 +472,11 @@ describe("task-automerge", () => {
           ? {
               code: 0,
               stdout:
-                "server/db/migrations/20260812094300-notification-log.sql\n" +
-                "server/db/migrations/20260812120000-preview-retired.sql\n",
+                "runtime/db/migrations/20260812094300-notification-log.sql\n" +
+                "runtime/db/migrations/20260812120000-preview-retired.sql\n",
               stderr: "",
             }
-          : { code: 0, stdout: "server/db/migrations/20260812094300-notification-log.sql\n", stderr: "" };
+          : { code: 0, stdout: "runtime/db/migrations/20260812094300-notification-log.sql\n", stderr: "" };
       }
       if (key === "merge --no-ff") return { code: 0, stdout: "", stderr: "" };
       if (key === "rev-parse --short") return { code: 0, stdout: "abc1234\n", stderr: "" };
@@ -491,7 +491,7 @@ describe("task-automerge", () => {
     // sembra ovvio che due file con lo stesso numero siano un guasto. Lo erano
     // finche' `schema_migrations` aveva `version` come chiave primaria e il
     // runner saltava per NUMERO. Oggi la chiave e' il NOME
-    // (`server/db.ts`: `name TEXT PRIMARY KEY`, e il salto e' `applied.has(file)`),
+    // (`scripts/lib/db/db.ts`: `name TEXT PRIMARY KEY`, e il salto e' `applied.has(file)`),
     // quindi due migration nate nello stesso SECONDO in due worktree che non si
     // vedevano si applicano ENTRAMBE: nessuna delle due dipende dall'altra, e non
     // c'e' nessun ordine atteso da rompere.
@@ -507,8 +507,8 @@ describe("task-automerge", () => {
       if (key === "ls-tree -r") {
         const ref = args[3];
         return ref === "main"
-          ? { code: 0, stdout: "server/db/migrations/20260812094300-notification-log.sql\n", stderr: "" }
-          : { code: 0, stdout: "server/db/migrations/20260812094300-altra-cosa.sql\n", stderr: "" };
+          ? { code: 0, stdout: "runtime/db/migrations/20260812094300-notification-log.sql\n", stderr: "" }
+          : { code: 0, stdout: "runtime/db/migrations/20260812094300-altra-cosa.sql\n", stderr: "" };
       }
       if (key === "merge --no-ff") return { code: 0, stdout: "", stderr: "" };
       if (key === "rev-parse --short") return { code: 0, stdout: "abc1234\n", stderr: "" };

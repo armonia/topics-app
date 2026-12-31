@@ -1,5 +1,5 @@
 /**
- * The page of one card of «Da fare» (allow-italian: quotes the Italian interface) in the ORBIT edition,
+ * The page of one card of «Da fare» (allow-italian: quotes the Italian interface) in the VERDEA edition,
  * and one of its originals opened large. On a desktop the cards of the flow
  * stay in view on the left, folded into one column; on a phone the card fills
  * the screen. Every action goes through `actions.ts`, so a card taken, moved,

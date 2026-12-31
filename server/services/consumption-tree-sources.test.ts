@@ -11,9 +11,9 @@ import { createConsumptionTree, type ConsumptionTreeDeps, type TreeTable } from 
 import { createSessionConsumption, type ConsumptionDeps } from "./session-consumption";
 import { runReviewChecks } from "./review-checks";
 import { applyTurnEffects } from "../providers/native/turn-effects";
-import { _resetServerJobs, listEndedJobs, trackServerJob, listServerJobs, type EndedJob } from "../lib/server-jobs";
+import { _resetServerJobs, listEndedJobs, trackServerJob, listServerJobs, type EndedJob } from "../../scripts/lib/bridge/server-jobs";
 import { createSupervisedPids, nodeWaiters, projectOfFolder } from "../lib/consumption-sources";
-import { procCwd } from "../lib/fleet-usage";
+import { procCwd } from "../../scripts/lib/usage/fleet-usage";
 import { deriveQueueReason, NODE_UNREACHABLE_ERROR } from "../../shared/board-queue-reason";
 import type { ConsumptionNode } from "../../shared/consumption-tree";
 

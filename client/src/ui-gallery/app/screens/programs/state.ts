@@ -84,7 +84,7 @@ export const INITIAL_PROGRAMS: ProgramsState = {
   addedPcs: [],
   versions: {},
   agent: { cursor: 3, status: 'live', times: SEED_AGENT_TIMES, invoice: 0, registered: 0, personAtPc: false },
-  remote: { status: 'idle', pc: 'PC-PROTOCOLLO-01', reason: 'halley-password', keyboardBy: 'armonia' },
+  remote: { status: 'idle', pc: 'PC-PROTOCOLLO-01', reason: 'registry-password', keyboardBy: 'armonia' },
   archived: [],
   fetched: {},
   researched: {},

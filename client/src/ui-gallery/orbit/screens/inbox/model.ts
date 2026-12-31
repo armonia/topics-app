@@ -1,5 +1,5 @@
 /**
- * From the live cards of ORBIT to what the kanban, the list, the stage view
+ * From the live cards of VERDEA to what the kanban, the list, the stage view
  * and the card page draw: who has a card and since when, the step of the flow
  * it is at in words, its dates and states, the columns it may move to and why
  * not. Every number comes from `model/live.ts` and `model/stages.ts`, so the

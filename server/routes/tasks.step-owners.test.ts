@@ -14,8 +14,8 @@ import { createTaskService, type TaskService } from "../services/tasks";
 import { writeWorkflowRules } from "../services/board-workflow";
 import { cardOwners, isHeld, markConflictForPerson, markConflictResolvedByAi } from "../services/step-owners";
 import { turnOf } from "../../shared/step-owners";
-import { mintSessionToken, sessionHeaders } from "../lib/session-token";
-import { topicsHome } from "../services/daemon-state";
+import { mintSessionToken, sessionHeaders } from "../../scripts/lib/bridge/session-token";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { call, freshDb, makeCtx, rawCall } from "./tasks-test-support";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 

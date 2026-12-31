@@ -3,7 +3,7 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { commitStatusFromRepo } from "./branch-status";
+import { commitStatusFromRepo } from "../../scripts/lib/git/branch-status";
 import { outsideOrUndone, workOnMain, workOnPublishedMain } from "./work-on-main";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 

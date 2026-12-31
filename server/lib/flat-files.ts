@@ -10,10 +10,10 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative, sep } from "node:path";
-import { isOwnGitRoot } from "./git-own-root";
+import { isOwnGitRoot } from "../../scripts/lib/git/git-own-root";
 import { isProtectedFromWalk, protectedDirExcludes } from "./protected-app-data";
-import { runGit } from "./run-git";
-import { SPAWN_TIMEOUT } from "./bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
 
 const DEFAULT_EXCLUDES = ["node_modules", ".git", ".next", "dist", "build", ".DS_Store", "__pycache__", ".cache", ".turbo", ".vercel", ".output", "coverage", ".nyc_output", ".parcel-cache", "target", ".backups"];
 

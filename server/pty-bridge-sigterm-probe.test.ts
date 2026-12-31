@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const BRIDGE = join(import.meta.dir, "pty-bridge.mjs");
+const BRIDGE = join(import.meta.dir, "../runtime/bridges/pty-bridge.mjs");
 
 function orphanHelpers(): string[] {
   const ps = execFileSync("ps", ["-axww", "-o", "pid=,ppid=,command="], { encoding: "utf8" });

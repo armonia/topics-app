@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * scripts/ui-orbit-stability.mjs - does an edition (ORBIT, or the Consorzio
+ * scripts/ui-orbit-stability.mjs - does an edition (VERDEA, or the Consorzio
  * with `--entry consorzio`) stay the same after a person has gone around it
  * for a while?
  *
@@ -43,12 +43,12 @@ const ORBIT_ROUTES = [
   "/flussi",
   "/conoscenza/documenti",
   "/conoscenza/contratti",
-  "/conoscenza/contratti/c-castelmodello",
+  "/conoscenza/contratti/c-marinella",
   "/conoscenza/dati/scadenzario",
   "/squadra",
 ];
 const ENTRY = arg("entry") ?? "orbit";
-/** The screens an entry other than ORBIT is walked through: the first example of each, read from the page. */
+/** The screens an entry other than VERDEA is walked through: the first example of each, read from the page. */
 const SCREENS = ["orbit-list", "orbit-kanban", "orbit-stages", "orbit-card", "orbit-flows", "orbit-knowledge", "orbit-contracts", "orbit-contract", "orbit-deadlines", "orbit-team"];
 const ROUNDS = Number(arg("rounds") ?? "5");
 /** Pending timeouts may differ by this much: the last screen's own fades and debounces. */

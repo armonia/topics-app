@@ -297,7 +297,7 @@ mod tests {
             input_tokens INT, output_tokens INT, cache_read_tokens INT, cost_usd REAL, total_tokens INT);
         CREATE INDEX idx_usage_session ON usage_records(session_key);
         CREATE TABLE schema_migrations (version INTEGER NOT NULL, name TEXT PRIMARY KEY, applied_at TEXT NOT NULL);";
-    const SPEND_INDEX: &str = include_str!("../../../server/db/migrations/20261222223953-messages-spend-index.sql");
+    const SPEND_INDEX: &str = include_str!("../../../runtime/db/migrations/20261222223953-messages-spend-index.sql");
 
     fn database() -> Connection {
         let db = Connection::open_in_memory().unwrap();
@@ -382,7 +382,7 @@ mod tests {
     #[test]
     fn one_migration_marks_the_estimates() {
         // `estimate_query` skips the rows newer than it: another writer has to change that query.
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/db/migrations");
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/db/migrations");
         let mut writers: Vec<String> = std::fs::read_dir(folder)
             .unwrap()
             .map(|file| file.unwrap())

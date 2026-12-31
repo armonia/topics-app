@@ -16,7 +16,7 @@ import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
 import { redoneBranch } from "../services/conflict-step";
 import { createTaskService } from "../services/tasks";
 import { createTaskAutoMerge } from "../services/task-automerge";
-import { deliveryPointer } from "../services/own-commits";
+import { deliveryPointer } from "../../scripts/lib/git/own-commits";
 import { createConflictStep, MAX_CONFLICT_ROUNDS } from "../services/conflict-step";
 import { defaultGit, type Git } from "../services/conflict-git";
 import { setCardChoice } from "../services/step-owners";
@@ -39,8 +39,8 @@ function step(db: ReturnType<typeof freshDb>, dir: string, extra: Partial<Parame
       return true;
     },
     regenerate: async (cwd) => {
-      const names = readdirSync(join(cwd, "server/db/migrations")).sort();
-      writeFileSync(join(cwd, "server/db/migrations-embedded.ts"), names.map((n) => `${n}\n`).join(""));
+      const names = readdirSync(join(cwd, "runtime/db/migrations")).sort();
+      writeFileSync(join(cwd, "scripts/lib/db/migrations-embedded.ts"), names.map((n) => `${n}\n`).join(""));
       return { code: 0 };
     },
     changed: () => {},
@@ -260,14 +260,14 @@ describe("a yes the person took back", () => {
 
 describe("the generated migrations list", () => {
   function listConflict() {
-    const dir = repo({ "scripts/gen-migrations-manifest.ts": "// generator\n", "server/db/migrations/1-base.sql": "a", "server/db/migrations-embedded.ts": "1-base.sql\n" });
+    const dir = repo({ "scripts/gen-migrations-manifest.ts": "// generator\n", "runtime/db/migrations/1-base.sql": "a", "scripts/lib/db/migrations-embedded.ts": "1-base.sql\n" });
     git(dir, "checkout", "-q", "-b", "topics/m", "main");
-    commit(dir, "server/db/migrations/3-mine.sql", "c");
-    const sha = commit(dir, "server/db/migrations-embedded.ts", "1-base.sql\n3-mine.sql\n");
+    commit(dir, "runtime/db/migrations/3-mine.sql", "c");
+    const sha = commit(dir, "scripts/lib/db/migrations-embedded.ts", "1-base.sql\n3-mine.sql\n");
     git(dir, "push", "-q", "origin", "topics/m");
     git(dir, "checkout", "-q", "main");
-    commit(dir, "server/db/migrations/2-theirs.sql", "b");
-    moveMain(dir, "server/db/migrations-embedded.ts", "1-base.sql\n2-theirs.sql\n");
+    commit(dir, "runtime/db/migrations/2-theirs.sql", "b");
+    moveMain(dir, "scripts/lib/db/migrations-embedded.ts", "1-base.sql\n2-theirs.sql\n");
     return { dir, sha };
   }
 
@@ -281,7 +281,7 @@ describe("the generated migrations list", () => {
     expect(git(dir, "rev-parse", "origin/topics/m")).toBe(head);
     git(dir, "merge-base", "--is-ancestor", sha, head);
     git(dir, "merge-base", "--is-ancestor", "origin/main", head);
-    expect(git(dir, "show", `${head}:server/db/migrations-embedded.ts`)).toBe("1-base.sql\n2-theirs.sql\n3-mine.sql");
+    expect(git(dir, "show", `${head}:scripts/lib/db/migrations-embedded.ts`)).toBe("1-base.sql\n2-theirs.sql\n3-mine.sql");
   }, 30_000);
 
   test("a run cut between the push and the local branch adopts what is on origin", async () => {

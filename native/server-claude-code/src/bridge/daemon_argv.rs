@@ -1,4 +1,4 @@
-//! How the detached daemon is launched (`server/lib/ai-bridge-daemon-argv.ts`):
+//! How the detached daemon is launched (`scripts/lib/bridge/ai-bridge-daemon-argv.ts`):
 //! always our own executable, never a runtime looked up on PATH.
 
 use std::path::{Component, Path, PathBuf};
@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 pub const AI_BRIDGE_DAEMON_FLAG: &str = "--ai-bridge-daemon";
 
 /// The daemon script of a checkout, relative to `server/lib`.
-const AI_BRIDGE_SCRIPT_REL: &str = "../ai-bridge.mjs";
+const AI_BRIDGE_SCRIPT_REL: &str = "../../runtime/bridges/ai-bridge.mjs";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {

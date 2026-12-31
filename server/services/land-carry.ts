@@ -16,7 +16,7 @@
  *     the live folder changed is merged three-way (`git merge-file`); if that
  *     conflicts, nothing is moved and the land stops with its own code.
  */
-import { isOwnGitRoot } from "../lib/git-own-root";
+import { isOwnGitRoot } from "../../scripts/lib/git/git-own-root";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

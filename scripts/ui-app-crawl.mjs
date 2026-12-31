@@ -35,7 +35,7 @@
  * any console error, exception or failed request fail the run. So does a
  * control of the browser drawn anywhere on the way (a native select, a date
  * or range input, a visible native checkbox, a `title` tooltip), on the
- * place and inside every menu or dialog a click opened, and, for the ORBIT
+ * place and inside every menu or dialog a click opened, and, for the VERDEA
  * edition, a retired word of its glossary in the text on screen.
  *
  *   node scripts/ui-app-crawl.mjs [--entry orbit|consorzio] [--only n01,x06] [--persona legale] [--max 400] [--shard 1/3]
@@ -49,7 +49,7 @@
  * check of one screen takes minutes and not the hour of the full crawl.
  * Both default to off: with neither the crawl is the one it always was.
  *
- * `--entry orbit` crawls the ORBIT edition (`orbit.html`) and `--entry consorzio` the
+ * `--entry orbit` crawls the VERDEA edition (`orbit.html`) and `--entry consorzio` the
  * Consorzio edition (`consorzio.html`) instead of `app.html`.
  *
  * Exit 0: every click did something and the page logged no error.

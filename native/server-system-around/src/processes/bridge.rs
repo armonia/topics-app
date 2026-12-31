@@ -233,7 +233,7 @@ fn is_built(path: &Path) -> bool {
 /// binary. `root` is the checkout, where Bun used the folder of its own source.
 pub fn resolve_pty_bridge_command(root: &Path, db: &Connection, override_path: Option<&str>) -> PtyBridgeSelection {
     let built = checkout_rust_bridge_path(root).filter(|p| is_built(p));
-    let node = root.join("server/pty-bridge.mjs").to_string_lossy().into_owned();
+    let node = root.join("runtime/bridges/pty-bridge.mjs").to_string_lossy().into_owned();
     let binary = built.as_ref().map(|p| p.to_string_lossy().into_owned());
     choose_pty_bridge_command(&PtyBridgeInput {
         enabled: rust_pty_bridge_enabled(db),

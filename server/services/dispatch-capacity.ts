@@ -44,7 +44,7 @@
 // 1: il tetto non si muove, e la porta resta aperta a quello dopo. Si stringe
 // solo quando gli agenti vivi costano davvero più di così.
 //
-// La misura è quella della flotta (`server/lib/fleet-usage.ts`), la stessa che
+// La misura è quella della flotta (`scripts/lib/usage/fleet-usage.ts`), la stessa che
 // usa il gate del task pesante: due freni che leggono due sonde diverse sono
 // due freni che prima o poi si contraddicono.
 
@@ -53,15 +53,15 @@ import { statfsSync } from "node:fs";
 import { readLinuxAvailableMb, readTextSync, type ReadText } from "../lib/available-memory";
 import { spawnSync } from "node:child_process";
 import type { Database } from "bun:sqlite";
-import { fleetLoadSync, fleetSessionCoreUnits, type FleetLoadReading } from "../lib/fleet-usage";
-import { machineCpuPct as sampleMachineCpuPct } from "../lib/machine-cpu";
+import { fleetLoadSync, fleetSessionCoreUnits, type FleetLoadReading } from "../../scripts/lib/usage/fleet-usage";
+import { machineCpuPct as sampleMachineCpuPct } from "../../scripts/lib/bridge/machine-cpu";
 import { cardMemPeakGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
 import { checkQueueSnapshot } from "../lib/heavy-check-queue";
-import { machineCores } from "../lib/machine-cores";
+import { machineCores } from "../../scripts/lib/usage/machine-cores";
 import { MEM_WINDOW_MS, parseSwapTotalMB, parseSwapUsedMB, type HeldMemory, type MemSample } from "./mem-signal";
 import { formatMemoryOwners, type MemoryFamily } from "./memory-owners";
 import { parsePressureLevel, type MacMemoryPressureCause } from "./mac-memory-pressure-gate";
-import { recordServerSpawn } from "../lib/spawn-metrics";
+import { recordServerSpawn } from "../../scripts/lib/bridge/spawn-metrics";
 
 // La forma sta in `shared/board.ts` (la legge la UI delle impostazioni board).
 export type { DispatchCapacity } from "../../shared/board";

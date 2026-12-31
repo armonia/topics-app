@@ -20,7 +20,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, existsSync, statSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, dirname } from "node:path";
-import { runBounded } from "./bounded-spawn";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
 import { disabledSkillNames, skillDirs } from "./slash-command-source";
 import { thinkingGenerationOf } from "./thinking-generation";
 

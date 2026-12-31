@@ -17,7 +17,7 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase, getDatabase } from "../db";
+import { initDatabase, closeDatabase, getDatabase } from "../../scripts/lib/db/db";
 import { ClaudeCodeProvider } from "./claude-code";
 import { getOrCreateClaudeSessionId } from "./claude-code-session";
 
@@ -25,7 +25,7 @@ let tmpRoot: string;
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "cc-reset-session-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "..", "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

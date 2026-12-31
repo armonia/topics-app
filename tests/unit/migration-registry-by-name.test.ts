@@ -19,7 +19,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase } from "../../server/db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 
 const daPulire: string[] = [];
 
@@ -50,11 +50,11 @@ const BASE_FILE = "000-base.sql";
 const BASE_SQL =
   "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, session_key TEXT, sort_order INTEGER, parent_id TEXT);";
 
-/** Un baseDir con `server/db/migrations/` popolata a mano, più il suo DATA_DIR. */
+/** Un baseDir con `runtime/db/migrations/` popolata a mano, più il suo DATA_DIR. */
 function baseConMigrations(files: Record<string, string>): { baseDir: string; dataDir: string } {
   const baseDir = mkdtempSync(join(tmpdir(), "registry-"));
   daPulire.push(baseDir);
-  const dir = join(baseDir, "server", "db", "migrations");
+  const dir = join(baseDir, "runtime", "db", "migrations");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, BASE_FILE), BASE_SQL);
   for (const [name, sql] of Object.entries(files)) writeFileSync(join(dir, name), sql);

@@ -15,7 +15,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ToolUsageIndex } from "./tool-usage";
-import { indiceRigheMain } from "../services/landing-verdict";
+import { indiceRigheMain } from "../../scripts/lib/git/landing-verdict";
 
 
 /** Runs `work` while a ticker counts the turns the loop gets: one per slice of work if the scan hands the turn back. */

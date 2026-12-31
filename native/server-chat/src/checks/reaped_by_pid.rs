@@ -1,4 +1,4 @@
-//! `createReapedByPid` of `server/lib/reaped-children-cpu.ts`: CPU seconds spent
+//! `createReapedByPid` of `scripts/lib/bridge/reaped-children-cpu.ts`: CPU seconds spent
 //! since the previous reading by processes that are gone, keyed by the live pid
 //! that reaped them: the reaper is whose work it was.
 

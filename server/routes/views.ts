@@ -22,7 +22,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import type { AppContext, RouteHandler } from "../types";
-import { resolveDataDir } from "../lib/data-dir";
+import { resolveDataDir } from "../../scripts/lib/state/data-dir";
 import { normalizeViewSpec, parseViewSpec, VIEW_ID_RE, viewPath, type ViewSpec } from "../../shared/views";
 import { MCP_APP_MIME, documentOf, renderViewFragment, viewResourceUri, type ViewLanguage } from "../views/view-html";
 

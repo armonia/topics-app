@@ -11,7 +11,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultRunGit } from "./own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { canonicalPath, listRepoWorktrees, readOwnerMarker } from "./worktree-owner";
 import { checkRelocation, runRelocation, type RelocateDeps, type RelocateRow } from "./worktree-relocate";

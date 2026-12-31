@@ -24,7 +24,7 @@ const RADICE = join(import.meta.dir, "..", "..");
 const AMMESSI = new Set([
   "server/lib/grants-query.ts",
   // Le migration SONO lo schema: è il posto in cui `subject_type` deve comparire.
-  "server/db/migrations",
+  "runtime/db/migrations",
 ]);
 
 function esplora(dir: string, acc: string[] = []): string[] {

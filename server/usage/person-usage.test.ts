@@ -13,14 +13,14 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { authorForSender, channelOnlyPeople, mergeChannelPerson, parseSender, senderAllowed } from "../lib/person-identities";
+import { authorForSender, channelOnlyPeople, mergeChannelPerson, parseSender, senderAllowed } from "../../scripts/lib/person-identities";
 import { backfillMessageSenders, lastSenderTag } from "../../scripts/backfill-message-senders";
 import { computeCalls, peopleUsage, personDetail, pointsPerHour, splitPoints, HOUR_MS, type Call } from "./person-usage";
 import { createUsageRouter, parseUsageRecord, insertUsageRecord } from "../routes/usage";
 import type { PeopleUsage } from "../../shared/person-usage";
 
-const MIGRATION = await Bun.file(join(import.meta.dir, "../db/migrations/20261117150000-person-identities.sql")).text();
-const PROJECT_MIGRATION = await Bun.file(join(import.meta.dir, "../db/migrations/20261118100000-usage-project-path.sql")).text();
+const MIGRATION = await Bun.file(join(import.meta.dir, "../../runtime/db/migrations/20261117150000-person-identities.sql")).text();
+const PROJECT_MIGRATION = await Bun.file(join(import.meta.dir, "../../runtime/db/migrations/20261118100000-usage-project-path.sql")).text();
 const OWNER = "owner-1";
 
 function makeDb(): Database {
@@ -280,7 +280,7 @@ describe("(d) POST /api/usage/records", () => {
 });
 
 describe("(e) merging two people", () => {
-  // foreign keys on, as in server/db.ts: a reference the merge forgot would stop the DELETE
+  // foreign keys on, as in scripts/lib/db/db.ts: a reference the merge forgot would stop the DELETE
   const withMergeTables = (db: Database) => { db.run("PRAGMA foreign_keys = ON"); return db; };
 
   test("the channel person folds into the other: identities, messages, records and tasks follow, the row goes", () => {

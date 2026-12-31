@@ -3,8 +3,8 @@
  * is refused with nobody waiting for the answer.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
-import { topicsHome } from "../services/daemon-state";
+import { mintSessionToken, SESSION_TOKEN_HEADER } from "../../scripts/lib/bridge/session-token";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { bouncesSinceHuman, DELIVERY_REFUSED_NOTE, MAX_AUTO_BOUNCES, RED_BOUNCE_NOTE } from "../services/red-bounce";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 

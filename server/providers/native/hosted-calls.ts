@@ -12,7 +12,7 @@
 
 import { randomUUID } from "node:crypto";
 import { providerHold } from "../../lib/provider-hold";
-import { topicsHome } from "../../services/daemon-state";
+import { topicsHome } from "../../../scripts/lib/state/daemon-state";
 import { topicsAppBaseUrl } from "../claude-code";
 import type { ProviderDoneMessage, SideCallPurpose, StreamHandler } from "../types";
 import type { TurnEndInfo } from "../stop-reason";

@@ -17,7 +17,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { executeTool } from "./tools";
-import { initDatabase, closeDatabase, getDatabase } from "../../db";
+import { initDatabase, closeDatabase, getDatabase } from "../../../scripts/lib/db/db";
 import { NativeProvider } from "./provider";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "bash-missing-cwd-")));
@@ -59,7 +59,7 @@ describe("native session: its folder follows the topic", () => {
 
   beforeAll(() => {
     const root = join(base, "db");
-    const migDir = join(root, "server", "db", "migrations");
+    const migDir = join(root, "runtime", "db", "migrations");
     mkdirSync(migDir, { recursive: true });
     const real = join(import.meta.dir, "..", "..", "db", "migrations");
     for (const f of readdirSync(real)) if (f.endsWith(".sql")) writeFileSync(join(migDir, f), readFileSync(join(real, f), "utf-8"));

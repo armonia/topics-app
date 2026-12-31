@@ -16,7 +16,7 @@ import { adoptTransfer, claimPrimaryLease, initializeLease } from "./primary-lea
 import {
   bootHoldStatus, releaseBootHoldByHand, releaseBootHoldForLease, resetBootHold, startLeaseBootHold,
 } from "./primary-boot-hold";
-import { isBootHoldActive } from "./primary-role";
+import { isBootHoldActive } from "../../scripts/lib/db/primary-role";
 import {
   bootHolder, FakeBucket, FakeChannel, FakeMachine, makeLease, outgoing, runFor, serverAtEpoch3,
 } from "./primary-lease-test-support";

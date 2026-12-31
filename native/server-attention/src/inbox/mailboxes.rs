@@ -1,4 +1,4 @@
-//! `server/mail/inbox/mailboxes.ts`: the declared mailboxes, one list to receive and to send.
+//! `scripts/mail-adapters/lib/mailboxes.ts`: the declared mailboxes, one list to receive and to send.
 
 use std::collections::HashSet;
 

@@ -1,4 +1,4 @@
-//! The handle of `server/db.ts`: opening, the write fence of a primary switch,
+//! The handle of `scripts/lib/db/db.ts`: opening, the write fence of a primary switch,
 //! the writes owed before closing. The TypeScript module keeps one in a global;
 //! here the caller owns it.
 

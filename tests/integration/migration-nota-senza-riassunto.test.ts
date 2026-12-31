@@ -26,7 +26,7 @@ import path from "node:path";
 import { PROJECT_ROOT } from "./helpers";
 
 const SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/20260820235900-nota-senza-riassunto-visibile.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/20260820235900-nota-senza-riassunto-visibile.sql"),
   "utf-8",
 );
 
@@ -123,7 +123,7 @@ describe("la nota «senza riassunto» storica", () => {
  */
 describe("il completamento dell'ordine", () => {
   const ORDINE = fs.readFileSync(
-    path.join(PROJECT_ROOT, "server/db/migrations/20260821000500-nota-senza-riassunto-ordine.sql"),
+    path.join(PROJECT_ROOT, "runtime/db/migrations/20260821000500-nota-senza-riassunto-ordine.sql"),
     "utf-8",
   );
 

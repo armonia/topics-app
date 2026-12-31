@@ -22,7 +22,7 @@
  *
  * Guests never get here: `/api/hub` is not in `isGuestAllowedPath`'s allowlist.
  */
-import { senderAllowed } from "../lib/person-identities";
+import { senderAllowed } from "../../scripts/lib/person-identities";
 import { isPersonForOwnSetting, personOnlyBody } from "../lib/person-signature";
 import type { AppContext, RouteHandler } from "../types";
 import { validateWaitingOpen, type WaitingStore } from "../attention/waiting-items";

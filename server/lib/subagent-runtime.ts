@@ -14,11 +14,11 @@
  * child's `subagents` row (`lib/subagent-store.ts`), not here.
  */
 import fs from "fs";
-import { getDatabase, isDatabaseOpen } from "../db";
+import { getDatabase, isDatabaseOpen } from "../../scripts/lib/db/db";
 import { warnThrottled } from "./warn-throttled";
 import { resetStaleSweep, sweepStaleResults } from "./subagent-stale-sweep";
 import { noteSubagentWaitChanged } from "./subagent-wait-events";
-import { claudeTranscriptPath } from "./claude-transcript-path";
+import { claudeTranscriptPath } from "../../scripts/lib/usage/claude-transcript-path";
 import {
   childModel, emptyTally, endingChildTurn, tallyAwaitsBackground, forgetTurns, pendingTallyTurns, resultKey, tallyLines, tallyTurnDurationMs, turnDurationMs,
   type SubAgentEnding, type SubAgentOutcome, type SubAgentResult, type TranscriptTally,

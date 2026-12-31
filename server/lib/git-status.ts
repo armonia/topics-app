@@ -26,11 +26,11 @@ import { gitRead, parsePorcelainZ, repoPrefixOf, scopeToPrefix, statusOfPrefix }
 import type { PorcelainEntry } from "./git-porcelain";
 import { attachNumstats, NUMSTAT_MAX_FILES, readNumstats } from "./git-numstat";
 import { gitStatusGeneration, invalidateGitCache, roundsInFlight } from "./git-status-cache";
-import { recordServerSpawn } from "./spawn-metrics";
+import { recordServerSpawn } from "../../scripts/lib/bridge/spawn-metrics";
 import { readNativeGitNumstat, readNativeGitStatus, recordNativeGitNumstatFallbacks } from "./native-git-status";
 import { gitRelativeDate } from "./git-relative-date";
 import type { GitStatus } from "../../shared/git-status";
-import { SPAWN_TIMEOUT, spawnBounded } from "./bounded-spawn";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 export type { GitStatus } from "../../shared/git-status";
 
 /** A porcelain entry with its per-side line counts attached (`lib/git-numstat.ts`). */

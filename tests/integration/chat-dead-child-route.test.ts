@@ -28,7 +28,7 @@ const setEnv = (k: string, v: string) => { saved[k] = process.env[k]; process.en
 
 beforeAll(async () => {
   setupTestDataDir(join(ROOT, "data"));
-  const { __resetAiBridgeClientForTests } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   setEnv("HOME", ROOT);
   setEnv("TOPICS_AI_BRIDGE", "1");
@@ -45,7 +45,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   try {
     const pid = sock.replace(/\.sock$/, ".pid");
@@ -76,7 +76,7 @@ describe("a child dead between turns, through the real route", () => {
     } as unknown as Topic);
 
     const { ClaudeCodeProvider } = await import("../../server/providers/claude-code");
-    const { getAiBridgeClient } = await import("../../server/lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const provider = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: ROOT });
     provider.start();
     const p = provider as unknown as { processes: Map<string, { alive: boolean }> };

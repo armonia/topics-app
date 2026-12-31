@@ -31,7 +31,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTaskService, type TaskService } from "./tasks";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
-import { branchStatusFromRepo, commitStatusFromRepo } from "./branch-status";
+import { branchStatusFromRepo, commitStatusFromRepo } from "../../scripts/lib/git/branch-status";
 import { classifyLanding } from "./landing-audit";
 import { worktreeDirtProbe } from "./task-automerge";
 import { abandonNoticeFromRepo } from "./worktree-abandon-notice";

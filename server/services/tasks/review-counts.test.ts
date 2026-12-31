@@ -8,7 +8,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { runMigrations } from "../../db";
+import { runMigrations } from "../../../scripts/lib/db/db";
 import { createTaskService } from "../tasks";
 import { scheduledReviewCmd } from "../../../shared/land-stops";
 import { toFeedTask } from "../../../shared/board-feed";

@@ -1,9 +1,9 @@
 import { join, resolve } from "node:path";
 import { pastRootsFromRows } from "./worktree-root-ledger";
-import { topicsHome } from "./daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { resolveWorktreeRootSetting } from "./app-settings";
 import { WORKTREE_ROOT_FOLDER } from "../../shared/worktree-settings";
-import { fullestWorktreeVolume, type StatFs } from "../lib/worktree-disk";
+import { fullestWorktreeVolume, type StatFs } from "../../scripts/lib/git/worktree-disk";
 
 /**
  * THE WORKTREE ROOT, and why it is not `homedir()`.

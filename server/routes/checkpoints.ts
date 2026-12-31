@@ -2,7 +2,7 @@ import { readFileSync, existsSync, mkdirSync } from "fs";
 import { join } from "path";
 import type { AppContext, RouteHandler } from "../types";
 import { truncateSessionAfter } from "../db/message-tree";
-import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 
 /**
  * Run a git command via async subprocess. The prior execSync froze Bun's single

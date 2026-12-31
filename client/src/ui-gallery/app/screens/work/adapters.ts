@@ -19,7 +19,7 @@ import { caseSeed } from '../../store/cases';
 import { P } from '../../paths';
 import { ageLabel, daysFromToday, formatShortDay, hm, historyAt } from './format';
 
-/** Where a case opens: ORBIT's cases live under their own organization. */
+/** Where a case opens: VERDEA's cases live under their own organization. */
 export const recordPathOf = (c: { id: string; org: string }) => (c.org === 'orbit' ? P.orbitRecord(c.id) : P.record(c.id));
 
 /* ---------- deadlines ---------- */

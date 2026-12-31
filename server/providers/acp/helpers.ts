@@ -9,7 +9,7 @@
  * senza spostare comportamento: nessuno di questi legge `this`, quindi il
  * confine e' gia' dove sta il taglio.
  */
-import { getDatabase } from "../../db";
+import { getDatabase } from "../../../scripts/lib/db/db";
 import { JsonRpcRemoteError, RPC_METHOD_NOT_FOUND } from "./jsonrpc";
 import type { ChatMessage } from "../types";
 

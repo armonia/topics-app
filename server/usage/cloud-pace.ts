@@ -23,7 +23,7 @@
 import { latestReadings } from "./quota-readings";
 import { accountsFromHistory, MAX_READING_AGE_MS } from "./account-weeks";
 import { readHistory, usageHistoryFile, type QuotaHistorySample } from "./person-usage";
-import { ACCOUNT_QUOTA_THRESHOLD, type CloudAccountRow } from "../providers/claude-cloud/accounts";
+import { ACCOUNT_QUOTA_THRESHOLD, type CloudAccountRow } from "../../scripts/lib/auth/accounts";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import { rememberedSessionCost, rememberSessionCost, type EndedSession } from "./cloud-pace-memory";
 

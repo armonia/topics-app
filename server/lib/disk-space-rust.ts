@@ -15,7 +15,7 @@ import { dlopen, FFIType } from "bun:ffi";
 import { closeSync, constants, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { runBounded } from "./bounded-spawn";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
 import { onlyOurs, type ClearTarget, type Hold, type LeftAlone } from "./disk-space-target";
 
 /** What Cargo writes at the top of `debug`. A built program stands next to its own `.d`; any other name is a person's. */

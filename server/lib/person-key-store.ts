@@ -14,7 +14,7 @@
 import { createHash, createPublicKey, type KeyObject } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 
 const ED25519_KEY_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 

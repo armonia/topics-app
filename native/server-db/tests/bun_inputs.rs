@@ -1,4 +1,4 @@
-//! Rows a real file can hold, where the crate has to do what `server/db.ts`
+//! Rows a real file can hold, where the crate has to do what `scripts/lib/db/db.ts`
 //! does. Every expected value was read from Bun 1.4.5 on the same file.
 
 use std::path::PathBuf;

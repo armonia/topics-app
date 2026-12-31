@@ -5,8 +5,8 @@
  */
 import type { Database } from "bun:sqlite";
 import { NOTICE_REPEAT_MAX, NOTICE_SOUND_IDS, noticeSoundIdOf, OWN_SOUND_ID, type NoticeType } from "../../shared/notice-routing";
-import { actingPersonId } from "../lib/orgs";
-import { parseQuietHours } from "../schedule/deliver/settings";
+import { actingPersonId } from "../../scripts/lib/orgs";
+import { parseQuietHours } from "../../server/schedule/deliver/settings";
 import { DEFAULT_NOTICE_PREFERENCE, type NoticePreference } from "./routing";
 
 /** The key of an installation that has no owner row yet. */

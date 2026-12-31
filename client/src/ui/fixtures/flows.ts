@@ -4,7 +4,7 @@
  * The case is the one of the "organizzazioni" scenario (an appeal to the tax
  * court against the 2025 contribution notice, served by certified mail on
  * 05/11/2026): the court, the 60-day term of art. 23 D.Lgs. 546/1992 and the
- * programs in use are real; the appellant, the codes and the amounts are an
+ * programs in use are invented; the appellant, the codes and the amounts are an
  * example. Volumes per month are an example too, and say "stima".
  */
 import type { FieldRef } from '../types';
@@ -52,7 +52,7 @@ export const CERTIFIED_MAIL_FLOW: FlowModel & Required<Pick<FlowModel, 'branch'>
             produces: [{ kind: 'legal', name: 'Ricorso' }],
           },
           {
-            id: 'b', marker: 'b', actors: [{ kind: 'program', name: 'Prunes', tone: 'blue' }],
+            id: 'b', marker: 'b', actors: [{ kind: 'program', name: 'CatastoPro', tone: 'blue' }],
             title: "Trova il contribuente e l'avviso contestato", // allow-italian: fixture data, shown as written
             uses: [{ kind: 'legal', name: 'Ricorso.ricorrente' }],
             produces: [{ kind: 'record', name: 'Contribuente' }, { kind: 'record', name: 'Avviso di pagamento' }], // allow-italian: fixture data, shown as written
@@ -72,7 +72,7 @@ export const CERTIFIED_MAIL_FLOW: FlowModel & Required<Pick<FlowModel, 'branch'>
             due: 'entro 4 h', // allow-italian: fixture data, shown as written
           },
           {
-            id: 'e', marker: 'e', actors: [{ kind: 'program', name: 'Halley', tone: 'green' }],
+            id: 'e', marker: 'e', actors: [{ kind: 'program', name: 'ProtocolloPro', tone: 'green' }],
             title: 'Prepara la bozza di protocollo e il fascicolo «Contenzioso»', // allow-italian: fixture data, shown as written
             note: "la registra l'ufficio protocollo", // allow-italian: fixture data, shown as written
             produces: [{ kind: 'number', name: 'Protocollo n.' }, { kind: 'number', name: 'Fascicolo' }],
@@ -94,12 +94,12 @@ export const CERTIFIED_MAIL_FLOW: FlowModel & Required<Pick<FlowModel, 'branch'>
         meta: '210 al mese · 7 passi · Ruoli e riscossione', // allow-italian: fixture data, shown as written
         steps: [
           { id: 'b1', marker: 'a', actors: [{ kind: 'ai' }], title: 'Estrae contribuente, tributo e richiesta', produces: [{ kind: 'record', name: 'Istanza' }] }, // allow-italian: fixture data, shown as written
-          { id: 'b2', marker: 'b', actors: [{ kind: 'program', name: 'Prunes', tone: 'blue' }], title: 'Trova il contribuente e la sua posizione', uses: [{ kind: 'record', name: 'Istanza' }], produces: [{ kind: 'record', name: 'Contribuente' }] }, // allow-italian: fixture data, shown as written
+          { id: 'b2', marker: 'b', actors: [{ kind: 'program', name: 'CatastoPro', tone: 'blue' }], title: 'Trova il contribuente e la sua posizione', uses: [{ kind: 'record', name: 'Istanza' }], produces: [{ kind: 'record', name: 'Contribuente' }] }, // allow-italian: fixture data, shown as written
           { id: 'b3', marker: 'c', actors: [{ kind: 'rule' }], title: 'Calcola il termine di risposta', produces: [{ kind: 'number', name: 'Scadenza' }] }, // allow-italian: fixture data, shown as written
-          { id: 'b4', marker: 'd', actors: [{ kind: 'program', name: 'Halley', tone: 'green' }], title: "Protocolla l'istanza", produces: [{ kind: 'number', name: 'Protocollo n.' }] }, // allow-italian: fixture data, shown as written
+          { id: 'b4', marker: 'd', actors: [{ kind: 'program', name: 'ProtocolloPro', tone: 'green' }], title: "Protocolla l'istanza", produces: [{ kind: 'number', name: 'Protocollo n.' }] }, // allow-italian: fixture data, shown as written
           { id: 'b5', marker: 'e', actors: [{ kind: 'person' }], title: 'Istruttoria del Catasto e ruoli', due: 'entro 10 giorni' }, // allow-italian: fixture data, shown as written
           { id: 'b6', marker: 'f', actors: [{ kind: 'person' }], title: 'Provvedimento firmato e notificato con SEND', trailing: 'card in Board' }, // allow-italian: fixture data, shown as written
-          { id: 'b7', marker: 'g', actors: [{ kind: 'program', name: 'TeamSystem', tone: 'violet' }], title: 'Rimborso: ordina il pagamento', uses: [{ kind: 'record', name: 'Contribuente' }] }, // allow-italian: fixture data, shown as written
+          { id: 'b7', marker: 'g', actors: [{ kind: 'program', name: 'ContabilePro', tone: 'violet' }], title: 'Rimborso: ordina il pagamento', uses: [{ kind: 'record', name: 'Contribuente' }] }, // allow-italian: fixture data, shown as written
         ],
       },
       {
@@ -108,7 +108,7 @@ export const CERTIFIED_MAIL_FLOW: FlowModel & Required<Pick<FlowModel, 'branch'>
         steps: [
           { id: 'c1', marker: 'a', actors: [{ kind: 'ai' }], title: 'Estrae ente, oggetto e scadenza', produces: [{ kind: 'mail', name: 'Comunicazione' }] }, // allow-italian: fixture data, shown as written
           { id: 'c2', marker: 'b', actors: [{ kind: 'rule' }], title: "Assegna all'ufficio secondo il titolario", note: 'sotto 90% decide una persona' }, // allow-italian: fixture data, shown as written
-          { id: 'c3', marker: 'c', actors: [{ kind: 'program', name: 'Halley', tone: 'green' }], title: 'Protocolla la comunicazione', produces: [{ kind: 'number', name: 'Protocollo n.' }] }, // allow-italian: fixture data, shown as written
+          { id: 'c3', marker: 'c', actors: [{ kind: 'program', name: 'ProtocolloPro', tone: 'green' }], title: 'Protocolla la comunicazione', produces: [{ kind: 'number', name: 'Protocollo n.' }] }, // allow-italian: fixture data, shown as written
           { id: 'c4', marker: 'd', actors: [{ kind: 'person' }], title: "L'ufficio prepara la risposta", due: 'entro 5 giorni' }, // allow-italian: fixture data, shown as written
           { id: 'c5', marker: 'e', actors: [{ kind: 'person' }], title: 'Firma e invio', trailing: 'card in Board' }, // allow-italian: fixture data, shown as written
         ],
@@ -121,7 +121,7 @@ export const CERTIFIED_MAIL_FLOW: FlowModel & Required<Pick<FlowModel, 'branch'>
         steps: [
           { id: 'f1', marker: 'a', actors: [{ kind: 'ai' }], title: 'Riconosce la richiesta di accesso e chi la fa', produces: [{ kind: 'person', name: 'Richiedente' }] }, // allow-italian: fixture data, shown as written
           { id: 'f2', marker: 'b', actors: [{ kind: 'rule' }], title: 'Calcola la scadenza dei 30 giorni', produces: [{ kind: 'number', name: 'Scadenza' }] }, // allow-italian: fixture data, shown as written
-          { id: 'f3', marker: 'c', actors: [{ kind: 'program', name: 'Halley', tone: 'green' }], title: 'Annota la richiesta nel registro degli accessi' }, // allow-italian: fixture data, shown as written
+          { id: 'f3', marker: 'c', actors: [{ kind: 'program', name: 'ProtocolloPro', tone: 'green' }], title: 'Annota la richiesta nel registro degli accessi' }, // allow-italian: fixture data, shown as written
           { id: 'f4', marker: 'd', actors: [{ kind: 'person' }], title: 'Avvisa i controinteressati e valuta', due: 'entro 5 giorni' }, // allow-italian: fixture data, shown as written
           { id: 'f5', marker: 'e', actors: [{ kind: 'person' }], title: 'Risposta firmata e inviata', trailing: 'card in Board' }, // allow-italian: fixture data, shown as written
         ],
@@ -150,7 +150,7 @@ export const CERTIFIED_MAIL_FLOW: FlowModel & Required<Pick<FlowModel, 'branch'>
         ],
       },
       {
-        label: 'Da Prunes · passo b', // allow-italian: fixture data, shown as written
+        label: 'Da CatastoPro · passo b', // allow-italian: fixture data, shown as written
         rows: [
           { field: { kind: 'record', name: 'Contribuente' }, label: 'codice', value: 'C-0048213' }, // allow-italian: fixture data, shown as written
           { field: { kind: 'record', name: 'Avviso' }, label: 'anno e importo', value: '2025 · 1.248 €' }, // allow-italian: fixture data, shown as written
@@ -164,7 +164,7 @@ export const CERTIFIED_MAIL_FLOW: FlowModel & Required<Pick<FlowModel, 'branch'>
         ],
       },
       {
-        label: 'Da Halley · passo e', // allow-italian: fixture data, shown as written
+        label: 'Da ProtocolloPro · passo e', // allow-italian: fixture data, shown as written
         rows: [{ field: { kind: 'number', name: 'Protocollo' }, label: 'numero', value: 'dopo la conferma' }], // allow-italian: fixture data, shown as written
       },
     ],
@@ -290,10 +290,10 @@ export const STEP_DETAIL: Record<string, Record<string, StepDetail>> = {
   'orbit-segnalazioni': {
     s1: { uses: [f('mail', 'Segnalazione')], produces: [f('record', 'Indirizzo'), f('folder', 'Tipo di servizio'), f('folder', 'Urgenza')] }, // allow-italian: fixture data, shown as written
     s7: { note: 'stesso indirizzo entro 50 m', uses: [f('record', 'Indirizzo'), f('number', 'Servizi aperti')] }, // allow-italian: fixture data, shown as written
-    s2: { uses: [f('record', 'Indirizzo')], produces: [f('number', 'Ordine SAP')], phase: 'registration' }, // allow-italian: fixture data, shown as written
+    s2: { uses: [f('record', 'Indirizzo')], produces: [f('number', 'Ordine OrdiniPro')], phase: 'registration' }, // allow-italian: fixture data, shown as written
     s8: { uses: [f('record', 'Indirizzo')], produces: [f('number', 'Turno'), f('number', 'Mezzo')], phase: 'check' }, // allow-italian: fixture data, shown as written
     s3: { uses: [f('number', 'Turno'), f('number', 'Mezzo')], due: 'entro 2 h' }, // allow-italian: fixture data, shown as written
-    s4: { uses: [f('number', 'Ordine SAP')], phase: 'work' }, // allow-italian: fixture data, shown as written
+    s4: { uses: [f('number', 'Ordine OrdiniPro')], phase: 'work' }, // allow-italian: fixture data, shown as written
     s6: { uses: [f('number', 'Turno')] }, // allow-italian: fixture data, shown as written
     s5: { trailing: 'sempre', phase: 'registration' }, // allow-italian: fixture data, shown as written
   },
@@ -316,12 +316,12 @@ export const STEP_DETAIL: Record<string, Record<string, StepDetail>> = {
 
 /** What each program does in the examples, for the row label of the by-office view. */
 export const PROGRAM_ROLE: Record<string, string> = {
-  Halley: 'protocollo e atti', // allow-italian: fixture data, shown as written
-  Prunes: 'catasto, ruoli, riscossione', // allow-italian: fixture data, shown as written
-  TeamSystem: 'contabilità', // allow-italian: fixture data, shown as written
-  Publisys: 'paghe', // allow-italian: fixture data, shown as written
-  Traspare: 'gare telematiche', // allow-italian: fixture data, shown as written
-  SAP: 'ordini di servizio', // allow-italian: fixture data, shown as written
+  ProtocolloPro: 'protocollo e atti', // allow-italian: fixture data, shown as written
+  CatastoPro: 'catasto, ruoli, riscossione', // allow-italian: fixture data, shown as written
+  ContabilePro: 'contabilità', // allow-italian: fixture data, shown as written
+  TributiPro: 'paghe', // allow-italian: fixture data, shown as written
+  GarePro: 'gare telematiche', // allow-italian: fixture data, shown as written
+  OrdiniPro: 'ordini di servizio', // allow-italian: fixture data, shown as written
 };
 
 /** The stage of the by-office view of the PEC flow, per step (the legal path A). */

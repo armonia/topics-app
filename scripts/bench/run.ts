@@ -165,7 +165,7 @@ const SOURCES: Array<Omit<SourceRef, "present" | "error">> = [
     tag: "first-request",
     file: "bench/results/first-request.json",
     kind: "report",
-    rerun: "bun run scripts/bench/first-request.ts",
+    rerun: "nothing: the script measured the old server's request and went with it; the artefact is the last record",
   },
   { tag: "ink", file: "tests/e2e/ink-budget.json", kind: "gate", rerun: "bun run check:ink" },
   { tag: "drag", file: "scripts/drag-frames-baseline.json", kind: "gate", rerun: "bun run check:drag" },

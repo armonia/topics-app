@@ -19,7 +19,7 @@
  *
  * The Claude plan is a fact of the machine's credentials, which the isolated
  * server does not have: the providers snapshot is passed through with the two
- * labels the server would add (`server/providers/claude/subscription.ts`), on
+ * labels the server would add (`scripts/lib/auth/subscription.ts`), on
  * HTTP and on the socket. Every other read is the real server's.
  *
  * Video on: this is behaviour, and the recording is the proof.

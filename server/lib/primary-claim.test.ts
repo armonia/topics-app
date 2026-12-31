@@ -19,7 +19,7 @@ import { AGE_IDENTITY_ENV, claimPrimary, RESTORE_OUTPUT_ENV, runClaimCommand } f
 import {
   createPrimaryRole, guardNodesCall, initPrimaryRole, lastCallFromPrimary, PRIMARY_EPOCH_HEADER, PRIMARY_MACHINE_HEADER, type PrimaryRole,
   resetLastCallFromPrimary,
-} from "./primary-role";
+} from "../../scripts/lib/db/primary-role";
 import { applyPendingPrimaryChange, DB_NAME, INCOMING_DIR, MANIFEST_FILE, PRIMARY_STATE_FILE, type SwitchManifest } from "./primary-switch";
 import { createMachineStore } from "../services/machine-store";
 import {
