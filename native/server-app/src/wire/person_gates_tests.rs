@@ -18,12 +18,15 @@ use topics_server_core::{Caller, Role};
 use topics_server_system_around::security::person_key::{key_fingerprint, PersonKeyCode, PersonKeys};
 use tower::ServiceExt;
 
+use super::anchored_tests::anchored;
 use super::switch_on_tests::{built, built_with_front, Scratch};
 use crate::App;
 
-/// Who sends a request; all of them write the interface mark.
+/// Who sends a request; all of them but the first write the interface mark.
 #[derive(Clone, Copy)]
 enum Who<'a> {
+    /// No mark: a script on this computer.
+    Bare,
     /// The mark and nothing else.
     Mark,
     /// The mark and a signature made with this key.
@@ -59,7 +62,10 @@ fn signature(key: &SigningKey, method: &str, path: &str, body: &str) -> String {
 
 async fn sent(app: &Arc<App>, who: Who<'_>, method: &str, path: &str, body: Value) -> (u16, Value) {
     let body = body.to_string();
-    let mut request = Request::builder().method(method).uri(path).header("host", "localhost").header("content-type", "application/json").header("x-topics-action-origin", "interface");
+    let mut request = Request::builder().method(method).uri(path).header("host", "localhost").header("content-type", "application/json");
+    if !matches!(who, Who::Bare) {
+        request = request.header("x-topics-action-origin", "interface");
+    }
     if let Who::Signed(key) | Who::Agent(key) = who {
         request = request.header("x-topics-person-signature", signature(key, method, path, &body));
     }
@@ -192,6 +198,114 @@ async fn reserved_scheduled_cards_are_born_off_and_only_a_signature_switches_the
 
     let (status, born_on) = sent(&app, Who::Signed(&mine), "POST", cards, asked_on).await;
     assert_eq!((status, &born_on["enabled"], &born_on["awaitingOwner"]), (201, &json!(true), &json!(false)), "{born_on}");
+}
+
+/// The `jarvis-channels` of the test, first on the PATH the server builds: it writes
+/// down what it is asked. The answer is all it was asked so far.
+fn scheduler(app: &Arc<App>) -> impl Fn() -> String {
+    let bin = app.ctx.home.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let (file, asked) = (bin.join("jarvis-channels"), bin.join("asked"));
+    std::fs::write(&file, format!("#!/bin/sh\necho \"$*\" >> '{}'\necho '{{\"ok\":true,\"jobs\":[]}}'\n", asked.display())).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    move || std::fs::read_to_string(&asked).unwrap_or_default()
+}
+
+/// A job of the other scheduler starts with a click, and with nobody else's request.
+async fn a_click_starts_a_job_of_the_scheduler(app: &Arc<App>) {
+    let asked = scheduler(app);
+    let agent = key(39);
+    let path = "/api/cron/jobs/nightly";
+    let run = format!("{path}/run");
+    let starts = [("PATCH", path, json!({ "enabled": true }), "cron enable --id nightly"), ("POST", run.as_str(), json!({}), "cron run --id nightly --json")];
+    for (method, path, body, _) in &starts {
+        for who in [Who::Bare, Who::Agent(&agent)] {
+            person_only(&sent(app, who, method, path, body.clone()).await, path);
+        }
+    }
+    assert_eq!(asked(), "", "the scheduler heard nothing");
+    for (method, path, body, command) in starts {
+        let clicked = sent(app, Who::Mark, method, path, body).await;
+        assert_eq!(clicked.0, 200, "{path}: {}", clicked.1);
+        assert!(asked().contains(command), "{command}: {}", asked());
+    }
+    let off = sent(app, Who::Agent(&agent), "PATCH", path, json!({ "enabled": false })).await;
+    assert_eq!(off.0, 200, "{}", off.1);
+    assert!(asked().contains("cron disable --id nightly"), "switching off is anyone's: {}", asked());
+}
+
+/// As approved by hand, on or off: with no key on macOS no route approves a card.
+async fn approve(app: &Arc<App>, id: &str, on: bool) {
+    let id = id.to_string();
+    // A second notice of the same card within ten seconds is not written: the first ones are made old.
+    let old = "UPDATE notification_log SET created_at = '2026-01-01T00:00:00.000Z'";
+    app.ctx
+        .db
+        .write(move |db| {
+            db.execute(old, [])?;
+            db.execute("UPDATE scheduled_jobs SET enabled = ?1, awaiting_owner = 0 WHERE id = ?2", (on, &id))
+        })
+        .await
+        .unwrap();
+}
+
+/// The text and the hour of an approved scheduled card: the person's click changes
+/// them and leaves it approved, an agent's change takes the approval away.
+async fn a_click_changes_an_approved_card(app: &Arc<App>) {
+    let agent = key(38);
+    let cards = "/api/boards/p/scheduled-cards";
+    let card = |text: &str, cron: &str| json!({ "text": text, "status": "todo", "labels": [], "cron": cron, "timeZone": "UTC" });
+    let (status, made) = sent(app, Who::Mark, "POST", cards, card("Weekly", "0 9 * * 1")).await;
+    assert_eq!(status, 201, "{made}");
+    let id = made["id"].as_str().expect("id").to_string();
+    let path = format!("{cards}/{id}");
+    let content = || read(app, &format!("SELECT json_extract(action_json, '$.text') || ', ' || json_extract(schedule_json, '$.expr') FROM scheduled_jobs WHERE id = '{id}'"));
+    let told = || read(app, &format!("SELECT COUNT(*) || '' FROM notification_log WHERE group_key = 'job:{id}' AND title = 'An agent changed the scheduled card \"Theirs\"'"));
+
+    for (on, approved) in [(true, "1 0"), (false, "0 0")] {
+        approve(app, &id, on).await;
+        for (text, cron) in [("Weekly report", "0 9 * * 1"), ("Weekly report", "0 10 * * 1"), ("Weekly", "0 9 * * 1")] {
+            let clicked = sent(app, Who::Mark, "PATCH", &path, card(text, cron)).await;
+            assert_eq!((clicked.0, content(), row(app, &id).as_str()), (200, format!("{text}, {cron}"), approved), "{}", clicked.1);
+        }
+        // The same content again is no change, whoever sends it.
+        let same = sent(app, Who::Agent(&agent), "PATCH", &path, card("Weekly", "0 9 * * 1")).await;
+        assert_eq!((same.0, row(app, &id).as_str()), (200, approved), "{}", same.1);
+    }
+    assert_eq!(told(), "0", "nothing to tell so far");
+
+    for (who, on, cron, notices) in [(Who::Agent(&agent), true, "0 9 * * 1", "1"), (Who::Bare, false, "0 3 * * 1", "2")] {
+        approve(app, &id, on).await;
+        let theirs = sent(app, who, "PATCH", &path, card("Theirs", cron)).await;
+        assert_eq!((theirs.0, content(), row(app, &id).as_str()), (200, format!("Theirs, {cron}"), "0 1"), "{}", theirs.1);
+        assert_eq!((&theirs.1["awaitingOwner"], theirs.1.get("approvalRemoved")), (&json!(true), None), "{}", theirs.1);
+        assert_eq!(told(), notices, "the person is told on the bell");
+        // Already waiting: one more change is not told again, and a click on the text does not approve it.
+        for who in [Who::Agent(&agent), Who::Mark] {
+            let more = sent(app, who, "PATCH", &path, card("Theirs", "0 5 * * 1")).await;
+            assert_eq!((more.0, row(app, &id).as_str(), told().as_str()), (200, "0 1", notices), "{}", more.1);
+        }
+    }
+}
+
+/// @covers PERSON-SIG-16
+#[tokio::test(flavor = "multi_thread")]
+async fn with_a_key_registered_a_click_is_enough_for_the_persons_own_automations() {
+    let (_at, app) = with_key("gates-click-key", &key(37)).await;
+    a_click_starts_a_job_of_the_scheduler(&app).await;
+    a_click_changes_an_approved_card(&app).await;
+}
+
+/// The gate of macOS on any system: the root anchor is on and holds no key.
+///
+/// @covers PERSON-SIG-16
+#[tokio::test(flavor = "multi_thread")]
+async fn on_macos_without_a_key_the_click_passes() {
+    let (_at, app) = anchored("gates-click-macos", None).await;
+    // What is reserved to the signature is refused here, so what passes below asks for none.
+    person_only(&sent(&app, Who::Mark, "PATCH", "/api/boards/p/scheduled-cards/none", json!({ "enabled": true })).await, "switching a card on");
+    a_click_starts_a_job_of_the_scheduler(&app).await;
+    a_click_changes_an_approved_card(&app).await;
 }
 
 /// @covers PERSON-SIG-06
