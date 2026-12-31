@@ -42,7 +42,7 @@ const MIGRAZIONI = ["080-devices.sql", "082-task-shares.sql", "083-grants.sql"];
 /** Le tabelle che questo file usa: vedi `alterMigrationsAfter`. */
 const TABLES_HERE = ["orgs", "people", "devices", "grants", "task_shares"];
 const alterazioniSuccessive = (dopo: string) => alterMigrationsAfter(dopo, TABLES_HERE, RADICE);
-function dbFresco(): Database {
+function databaseBefore084(): Database {
   const db = new Database(":memory:");
   // Le due tabelle a cui le migration si agganciano con una FK, e da cui
   // `/api/auth/shared` va a prendere il contenuto vero.
@@ -56,12 +56,19 @@ function dbFresco(): Database {
   return db;
 }
 
+/** Before the people, with what a device says of itself: the routes write it at pairing. */
+function dbFresco(): Database {
+  const db = databaseBefore084();
+  db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", "20261231103000-device-user-agent.sql"), "utf8"));
+  return db;
+}
+
 /**
- * `dbFresco` plus 084. An owner is a person in `installation_owners`, which
+ * The same plus 084. An owner is a person in `installation_owners`, which
  * exists from 084 on: below it every device is confined, whatever its `role`.
  */
 function freshDbWithPeople(): Database {
-  const db = dbFresco();
+  const db = databaseBefore084();
   for (const m of ["084-people-orgs.sql", ...alterazioniSuccessive("084-people-orgs.sql")]) {
     db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
   }
