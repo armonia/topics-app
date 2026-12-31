@@ -26,7 +26,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { projectStep } from "./helpers/motion-contract";
-import { createTopic, deleteTask, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
+import { createTopic, deleteTask, deleteTopic, putAgentOnCard, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { expectOnNameLine, placeOfChip } from "./helpers/board-chip";
@@ -112,6 +112,7 @@ test.describe("sidebar: an open project is one card", () => {
   const paths: Record<string, string> = {};
   const ids: Record<string, string[]> = {};
   let hub: FakeHub | null = null;
+  let atWork = "";
 
   test.beforeAll(async ({ request }) => {
     // The hub with automations to fix, so the Automazioni tile wears its badge.
@@ -152,7 +153,10 @@ test.describe("sidebar: an open project is one card", () => {
     for (const [text, status, originTopicId] of [["Sistemare il footer", "in_progress", opener], ["Testi della home", "todo", opener], ["SEO delle pagine", "todo", undefined], ["Logo nuovo", "done", opener]] as const) {
       await ensureBoardProject(request, board);
       const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status, ...(originTopicId ? { originTopicId } : {}) } });
-      if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
+      expect(res.ok(), await res.text()).toBe(true);
+      const { id } = (await res.json()) as { id: string };
+      tasks.push([board, id]);
+      if (status === "in_progress") atWork = id;
     }
     // Twelve cards awaiting you, opened by no chat: the Board tile's badge has two
     // figures, as in the owner's shot of 18/12 («26» over the glyph).
@@ -162,6 +166,9 @@ test.describe("sidebar: an open project is one card", () => {
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
     }
   });
+
+  // Before each: the hold on the reconcile is shorter than the file.
+  test.beforeEach(({ request }) => putAgentOnCard(request, atWork));
 
   test.afterAll(async ({ request }) => {
     await hub?.close();
@@ -714,6 +721,7 @@ test.describe("sidebar: an open project is one card", () => {
         expect(res.ok(), `card ${status} ${i} created`).toBe(true);
         const id = ((await res.json()) as { id: string }).id;
         tasks.push([board, id]);
+        if (status === "in_progress") await putAgentOnCard(request, id);
         // A queued card counts as pending only while it waits on something.
         if (status === "todo") {
           const bound = await request.post(`${E2E_BASE}/api/test/tasks/${id}/bind-topic`, { data: { topicId: ids[OPEN]![0]!, dispatchState: "waiting" } });

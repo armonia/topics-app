@@ -20,7 +20,7 @@
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Page } from "@playwright/test";
-import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane, deleteTask } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, putAgentOnCard, resetPaneStore, resetProjectPanes, seedProjectPane, deleteTask } from "./helpers/api-fixtures";
 import { mkdirSync, realpathSync, writeFileSync } from "fs";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
@@ -497,7 +497,7 @@ test.describe("Kanban board", () => {
       data: { status: "review" },
     });
     expect(patch.ok()).toBe(true);
-    await apiCreateTask(page.request, { text: `Tab count B ${stamp}`, status: "in_progress" });
+    await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Tab count B ${stamp}`, status: "in_progress" })).id);
 
     await resetPaneStore(page.request, []);
     await page.goto("/");
@@ -509,8 +509,9 @@ test.describe("Kanban board", () => {
     // stesso feed che alimenta la tab).
     const atteso = async (status: string) => {
       const r = await page.request.get(`${BASE}/api/all-boards/tasks`);
-      const { tasks } = (await r.json()) as { tasks: { status: string }[] };
-      return tasks.filter((t) => t.status === status).length;
+      const { tasks } = (await r.json()) as { tasks: { status: string; dispatchState: string | null }[] };
+      // In progress with nobody on it is not at work: the ring counts agents, not the column.
+      return tasks.filter((t) => t.status === status && (status !== "in_progress" || t.dispatchState === "working")).length;
     };
 
     const tab = page.locator('[data-pane-id="__board__"]');
@@ -545,16 +546,16 @@ test.describe("Kanban board", () => {
   test("BOARD-16: la tab della board di progetto conta solo i task di quel progetto", async ({ page }) => {
     const stamp = Date.now();
     const OTHER_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-board-altro-${stamp}`);
-    await apiCreateTask(page.request, { text: `Solo mio ${stamp}`, status: "in_progress" });
-    await apiCreateTask(page.request, { text: `Di un altro ${stamp}`, status: "in_progress" }, OTHER_ID);
+    await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Solo mio ${stamp}`, status: "in_progress" })).id);
+    await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Di un altro ${stamp}`, status: "in_progress" }, OTHER_ID)).id);
 
     await page.goto("/");
     await openProjectBoard(page);
 
     const perProject = async (projectId: string) => {
       const r = await page.request.get(`${BASE}/api/boards/${projectId}/tasks`);
-      const { tasks } = (await r.json()) as { tasks: { status: string; parentTaskId: string | null }[] };
-      return tasks.filter((t) => t.status === "in_progress" && !t.parentTaskId).length;
+      const { tasks } = (await r.json()) as { tasks: { status: string; parentTaskId: string | null; dispatchState: string | null }[] };
+      return tasks.filter((t) => t.status === "in_progress" && t.dispatchState === "working" && !t.parentTaskId).length;
     };
     const mio = await perProject(PROJECT_ID);
     const altro = await perProject(OTHER_ID);
