@@ -1,250 +1,29 @@
 /**
  * @covers RUSTSRV-05
- * The routes and commands of `chat-around`: the Rust handlers against Bun's, on
- * the same inputs. Collaborators are replaced on both sides by the same `world`,
- * and both sides must call them in the same order with the same arguments.
- * The module mocks are process wide: run this file on its own.
+ * The routes and commands of `chat-around`: the Rust handlers held to what Bun's
+ * answered on the same inputs (`parity.routes.cases.json`). Collaborators are
+ * replaced by the `world`, and Rust must call them in the order Bun did, with
+ * the same arguments.
  *
  *   cargo build --release --manifest-path native/server-chat-around/Cargo.toml
  *   bun test ./native/server-chat-around/parity.routes.test.ts
  */
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { recordedCases } from "../recorded";
 import { startDriver } from "./driver";
 
 type Json = any;
-const S = resolve(import.meta.dir, "../../server");
-let world: Json = {};
-let log: Json[] = [];
-const call = (name: string, ...args: Json[]): Json => {
-  log.push([name, ...args]);
-  const keyed = typeof args[0] === "string" ? world[`${name}:${args[0]}`] : undefined;
-  const answer = structuredClone(keyed ?? world[name] ?? null);
-  if (answer && typeof answer === "object" && "__throw" in answer) throw new Error(answer.__throw);
-  return answer;
-};
 const plain = (v: Json) => JSON.parse(JSON.stringify(v));
-const mod = (path: string, exports: Record<string, unknown>) => mock.module(join(S, path), () => exports);
-
-// --- the collaborators of the Bun modules -------------------------------------
-mod("services/global-orchestrator-session", {
-  isGlobalOrchestratorSession: (_db: Json, k: string) => !!call("orchestratorSession", k),
-  isGlobalOrchestratorTopic: (_db: Json, id: string) => !!call("orchestratorTopic", id),
-});
-mod("lib/topics-agent-prompt", { topicsAgentSystemPrompt: () => call("systemPrompt") });
-mod("lib/topics-hook-script", { claudePaneSettings: () => call("paneSettings") });
-mod("lib/subagent-launch", { launchArgs: (l: Json) => call("launchArgs", l) });
-mod("lib/native-parity", { listSkills: (home: string, cwd: string) => call("nativeSkills", home, cwd) ?? [] });
-mod("lib/slash-command-source", {
-  listSlashCommandFiles: ({ home, cwd }: Json) => call("commandFiles", home, cwd) ?? [],
-  disabledSkillNames: (home: string, cwd: string) => new Set(call("disabledSkills", home, cwd) ?? []),
-  engineCommandsFor: (q: Json) => call("engineCommands", q.sessionKey ?? null, q.provider, q.projectPath ?? null),
-});
-class CodedError extends Error { constructor(m: string, public code?: string) { super(m); } }
-mod("lib/session-control-core", {
-  switchTopicCore: (_t: Json, id: string) => {
-    const r = call("switchTopic", id);
-    return r?.__fail ? { ok: false, message: r.__fail, code: r.code } : { ok: true, toTopicId: r };
-  },
-  createTopicCore: (_t: Json, title: string) => ({ topic: { id: call("createTopic", title) } }),
-});
-mod("services/project-path-resolver", { scaffoldNewProject: (name: string, o: Json) => call("scaffold", name, o.knownDirs) });
-// person key
-mod("lib/person-key-code", { sendPersonKeyCode: async () => { const r = call("sendCode"); return r?.error ? { ok: false, ...r } : { ok: true }; } });
-const listeners: Record<string, (v: Json) => void> = {};
-mod("lib/person-signature", {
-  isPairedOwnerDevice: () => !!call("pairedOwner"),
-  isVerifiedPerson: async () => !!call("verifiedPerson"),
-  personKeyStatus: async () => call("keyStatus") ?? {},
-  enrollPersonKey: async (_h: string, key: Json, replace: Json, code: Json) => {
-    const r = call("enroll", key ?? null, replace ?? null, code ?? null);
-    return r?.error ? { ok: false, ...r } : { ok: true, replaced: !!r?.replaced };
-  },
-});
-mod("lib/person-key-approval", { mayAnnounceEnrollRequest: () => null, consumePersonKeyApproval: () => null, announceEnrollRequest: () => null, approvePersonKey: (f: string) => call("approve", f), onEnrollRequest: (f: (v: Json) => void) => { listeners.enroll = f; } });
-mod("lib/person-key-store", { onPersonKeyChange: (f: (v: Json) => void) => { listeners.change = f; }, rootAnchorPath: () => (call("rootAnchor") ? "/anchor" : null) });
-mod("lib/person-passkey", { parsePasskeyRegistration: () => null, installPasskey: () => null,
-  readPasskeys: () => call("passkeys") ?? [],
-  registerPasskey: async (b: Json) => { const r = call("registerPasskey", b); return r?.error ? { ok: false, ...r } : { ok: true, ...r }; },
-});
-mod("push-service", { sendNotice: () => null, sendPushToAll: async (p: Json) => { call("push", p); } });
-mod("lib/request-signer", { resolveRequestSigner: () => ({ kind: call("signerHuman") ? "human" : "agent" }) });
-mod("services/daemon-state", { topicsHome: () => "/topics-home" });
-// live work
-mod("db", { getDatabase: () => ({}), bestEffortWrite: (write: () => void) => write() });
-mod("lib/subagent-store", { subagentPlan: () => null,
-  runningSubagents: (_db: Json, k?: string) => call("running", k ?? null) ?? [],
-  endedSubagents: (_db: Json, k: string) => call("ended", k) ?? [],
-  lastUnreportedTurn: (_db: Json, id: string) => call("unreportedTurn", id),
-  getSubagent: (_db: Json, id: string) => call("subagent", id),
-});
-mod("lib/subagent-runtime", { childPhase: (id: string) => call("phase", id) });
-mod("lib/live-work", { liveWorkRows: (input: Json) => { log.push(["liveWorkRows", plain(input)]); return structuredClone(world.rows ?? []); }, endedTtlMs: () => 1000 });
-mod("lib/child-weight", {
-  subagentPlan: (_db: Json, id: string) => call("plan", id) ?? null,
-  nativeChildWeight: (_db: Json, c: Json) => call("nativeWeight", c.id),
-  cliChildWeight: (c: Json) => call("cliWeight", c.id),
-});
-mod("services/task-dispatcher", { summarizeToolInput: (n: string, i: Json) => call("summarize", n, i ?? null) ?? "" });
-mod("routes/processes", { liveCommandsOf: (id: string) => call("commands", id) });
-mod("routes/terminal", { liveCliChildren: (k: string) => call("cliChildren", k) ?? [] });
-// browser bridge
-const dispatch = async (tool: string, args: Json, context: string) => call("dispatch", tool, args, context);
-mod("boot/resolve-context-topic", { findTopicIdByBrowserContextId: () => null });
-mod("browser-tool-dispatcher", { dispatchBrowserToolCallByContext: dispatch, resolveContextIdForTopic: (t: Json) => call("contextIdForTopic", t.id) });
-mod("routes/browser-login-request", {
-  announceLoginRequest: (_d: Json, o: Json) => { call("loginRequest", o.contextId, o.detached, o.topicId ?? null, o.sessionKey ?? null); },
-  routeLoginDone: async (_req: Json, pathname: string) => { log.push(["loginDone", pathname]); return null; },
-});
-mod("routes/browser-bridge-focus", { makeFocusPaneFlow: () => async (ctx: string) => !!call("focusPane", ctx) });
-mod("routes/browser-open-pane-flow", {
-  filingChatOf: (t: Json, hostOf?: (t: Json) => string | null) => (t.subagentOf ? hostOf?.(t) : null) ?? t.id,
-  makeOpenPaneFlow: (deps: Json) => async (o: Json) => {
-    const { announce, service: _s, onNavigationThrow, title, ...rest } = o;
-    log.push(["openPane", plain({ contextId: rest.contextId, url: rest.url, ...(title === undefined ? {} : { title }), projectPath: rest.projectPath, surface: rest.surface, forceOpen: rest.forceOpen, navigationFatal: rest.navigationFatal })]);
-    announce(o.url);
-    const r = world.openPane ?? {};
-    if (r.__throw) throw new Error(r.__throw);
-    if (r.thrown !== undefined) onNavigationThrow(r.thrown);
-    return deps.json(r.body ?? null, r.status ?? 200);
-  },
-});
-mod("routes/browser-auto-open", {
-  nativePageDeps: () => ({}),
-  maybeOpenPaneForPageOp: async (d: Json, a: Json) => {
-    const isTask = d.isTaskTopic(a.topic);
-    log.push(["autoOpen", a.toolName, a.contextId, isTask, d.attempts.has(a.contextId)]);
-    if (world.autoOpen) d.attempts.set(a.contextId, world.autoOpen);
-  },
-});
-const BRIDGED = { observe: "browser_observe", save_state: "browser_save_state", "list-tabs": undefined } as Json;
-mod("browser-tool-spec", { BRIDGED_BROWSER_ENDPOINTS: BRIDGED });
-mod("browser-tools-handler", { resolveAgentNavUrl: (u: string) => call("resolveUrl", u) ?? u });
-mod("browser-native-delegate", { nativeDelegateRegistry: { paneState: (id: string) => call("nativePane", id), listDelegated: () => [], isDelegated: () => false, delegateOp: async () => null } });
-mod("browser-tab-inventory", { collectLiveContextIds: () => new Set(call("liveIds") ?? []), listBrowserTabs: async (_d: Json, own: Json) => call("listTabs", own) });
-mod("lib/agent-auth", { agentAuthOk: () => world.token !== false });
-mod("lib/browser-bridge-warn", { bridgeErrorText: (e: Error) => e.message, warnBridgeServerError: (t: string, c: string, s: number, r: Json) => { call("warn", t, c, s, r instanceof Error ? r.message : String(r)); } });
-mod("lib/port-project-owner", { checkPortOwnership: async () => null, formatPortWarning: () => "", realPortOwnerDeps: () => ({}) });
-// outbound
-class OutboundConfigError extends Error { constructor(m: string, public variable?: string) { super(m); } }
-class OutboundStagingError extends Error {}
-const config = (name: string, ...args: Json[]) => {
-  const r = call(name, ...args);
-  if (r?.__config) throw new OutboundConfigError(r.__config, r.variable);
-  return r;
-};
-let gateDepsSeen: Json = null;
-mod("lib/outbound-config", {
-  OutboundConfigError,
-  readMailConfig: () => config("mailRoster"),
-  pickAccount: (_r: Json, a?: string) => config("pickAccount", a ?? null),
-  readGoogleConfig: () => config("googleConfig"),
-  readGoogleClient: (f: string) => config("googleClient", f),
-});
-mod("lib/outbound-cli", {
-  resolveCliPath: (cli: string | undefined) => config("resolveCli", cli ?? null),
-  runCli: async (o: Json) => call("runCli", o.file, o.argv, o.env, o.timeoutMs),
-});
-mod("lib/outbound-gate", {
-  confirmOutbound: async (deps: Json, r: Json) => {
-    gateDepsSeen = deps;
-    return call("confirm", { sessionKey: r.sessionKey, toolName: r.toolName, header: r.header, summary: r.summary, digest: r.digest, legMs: r.legMs, hold: r.hold ?? null }) ?? { state: "confirmed" };
-  },
-  findWaitingToolRow: (c: Json) => (c.blocks === "W" ? {} : null),
-});
-mod("lib/outbound-mail-ledger", { MAIL_DELIVERY_KIND: "mail", mailDeliveryKey: (k: Json) => (typeof k === "string" && k ? k : null) });
-mod("routes/outbound-mail-send", {
-  childEnv: (extra: Json) => extra,
-  shortSubject: (s: string) => s,
-  createMailSend: ({ json }: Json) => ({
-    ledger: { registry: {
-      get: (k: string) => { const s = call("ledgerState", k); return s == null ? undefined : { state: s }; },
-      payloadOf: (k: string) => call("ledgerPayload", k) ?? undefined,
-      hold: (k: string, _kind: string, p: Json) => !!call("ledgerHold", k, plain(p)),
-      updatePayload: (k: string, p: Json) => { call("ledgerUpdate", k, plain(p)); },
-      drop: (k: string, r: string) => !!call("ledgerDrop", k, r),
-      start: (k: string) => !!call("ledgerStart", k),
-    } },
-    answerKnown: (k: string, hold?: string) => { const r = call("answerKnown", k, hold ?? null); return json(r.body, r.status); },
-    sendConfirmed: async (p: Json, a: Json, k: Json) => { const r = call("sendConfirmed", plain(p), a, k); return { body: r.body, status: r.status }; },
-  }),
-});
-mod("lib/outbound-staging", {
-  OutboundStagingError,
-  freezeAttachments: (k: string, files: Json) => {
-    const r = call("freeze", k, files);
-    if (r?.__config) throw new OutboundStagingError(r.__config);
-    return r;
-  },
-  discardStaging: (d: string) => { call("discard", d); },
-});
-mod("lib/outbound-summary", {
-  announcedCut: (t: string) => t,
-  gmailSendsMail: (p: Json) => p.method === "send",
-  decodeRawMail: (b: Json) => b?.mail ?? null,
-  googleWriteSummary: (p: Json) => `${p.call}|${p.params ?? "null"}|${p.body ?? "null"}|${p.maxChars}`,
-});
-mod("lib/turn-body-flush", { flushTurnBody: (k: string) => { call("flush", k); } });
-mod("lib/ask-user-bridge", { deliverAnswer: () => {} });
-mod("services/agent-census", { boardTaskForSession: (_db: Json, k: string) => call("card", k) });
-mod("services/tasks", {
-  createTaskService: () => ({
-    addComment: (a: Json) => { const id = call("comment", a.taskId, a.projectId, a.content, a.questionOptions, a.messageId, !!a.quiet); return id ? { id } : null; },
-    get: (id: string) => { const t = call("task", id); return t ? { task: t } : undefined; },
-  }),
-});
-
-let kimiSpec: Json = null;
-mod("lib/cli-bin", { HOME: "/h", WINDOWS_NPM_DIR: "/h/npm", createBinResolver: (spec: Json) => { kimiSpec = spec; return { resolve: () => null, resetCache: () => {} }; } });
-
-// --- the harness ---------------------------------------------------------------
-const reply = (body: Json, status = 200) => new Response(JSON.stringify(body), { status });
-const ctx: Json = {
-  db: { prepare: () => ({ all: (k: string) => call("rows", k) ?? [] }) },
-  json: reply,
-  readJSON: async (req: Request) => { try { return await req.json(); } catch { return null; } },
-  matchRoute: (pathname: string, pattern: string) => {
-    const want = pattern.split("/"), got = pathname.split("/");
-    if (want.length !== got.length) return null;
-    const params: Record<string, string> = {};
-    for (let i = 0; i < want.length; i++) {
-      if (want[i]!.startsWith(":")) params[want[i]!.slice(1)] = decodeURIComponent(got[i]!);
-      else if (want[i] !== got[i]) return null;
-    }
-    return params;
-  },
-  slugify: (n: string) => n.toLowerCase().replaceAll(" ", "-"),
-  getTopicById: (id: string) => call("topicById", id),
-  getTopicBySessionKey: (k: string) => call("topicBySession", k),
-  loadLocalMessages: (k: string, o?: Json) => call(o ? "leanMessages" : "messages", k) ?? [],
-  hydrateMessageBodies: (m: Json[]) => { call("hydrate", m[0].id); },
-  saveSingleTopic: (t: Json) => { call("saveTopic", plain(t.browserState ? t : { ...t, updatedAt: "<now>" })); },
-  broadcastToAll: (f: Json) => { call("broadcast", plain(f.topic ? { ...f, topic: { ...f.topic, updatedAt: "<now>" } } : f)); },
-  isStreaming: (k: string) => call("streaming", k),
-  updateToolCallFields: (k: string, id: string, fields: Json, o: Json) => { call("updateToolCall", k, id, fields, o.rowId); },
-};
 
 const driver = startDriver();
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-routes-")));
-let bun: Json = {};
-beforeAll(async () => {
-  bun = {
-    ...(await import(join(S, "routes/commandRouting"))),
-    ...(await import(join(S, "routes/clearPolicy"))),
-    ...(await import(join(S, "routes/subagentProcesses"))),
-    ...(await import(join(S, "routes/claude-pane-args"))),
-    ...(await import(join(S, "lib/env-alias"))),
-    ...(await import(join(S, "lib/slash-command-menu"))),
-    ...(await import(join(S, "control-tools"))),
-    ...(await import(join(S, "routes/autoname"))),
-    ...(await import(join(S, "routes/person-key"))),
-    ...(await import(join(S, "routes/live-work"))),
-    ...(await import(join(S, "routes/browser-bridge"))),
-    ...(await import(join(S, "routes/outbound"))),
-  };
-});
+const cases = recordedCases(import.meta.path, { root });
+const was = cases.take;
+/** One hash of a long answer, the folder of the run written by name. */
+const digest = (value: unknown) => Bun.hash(JSON.stringify(value).replaceAll(root, "{{root}}")).toString(36);
 afterAll(() => { driver.stop(); rmSync(root, { recursive: true, force: true }); });
 
 const rust = async (fn: string, ...args: Json[]) => {
@@ -252,38 +31,24 @@ const rust = async (fn: string, ...args: Json[]) => {
   if (answer.err) throw new Error(answer.err);
   return answer.ok as Json;
 };
-const reset = (w: Json) => { world = w; log = []; };
-
-/** One request through a Bun router, as `{answer}` or `{thrown}`. */
-async function ask(router: Json, r: Json): Promise<Json> {
-  const url = new URL(`http://topics${r.path}`);
-  const req = new Request(url, { method: r.method ?? "POST", body: (r.method ?? "POST") === "GET" ? undefined : r.body });
-  try {
-    const res = await router(req, url, url.pathname, r.method ?? "POST");
-    return { answer: res ? { status: res.status, body: await res.json() } : null };
-  } catch {
-    return { thrown: true };
-  }
-}
-const same = (a: Json, b: Json) => expect(a).toEqual(plain(b));
+const same = (a: Json, b: Json) => expect(a).toEqual(b);
 
 // --- the cases -----------------------------------------------------------------
 describe("pure decisions", () => {
   test("command routing", async () => {
     const names = [null, "", "  ", " codex ", "claude-code-team", "claude-code", " x "];
     for (const a of names) {
-      same(await rust("reasoningElsewhereMessage", a), bun.reasoningElsewhereMessage(a));
+      same(await rust("reasoningElsewhereMessage", a), was("reasoning elsewhere"));
       for (const b of names) {
-        same(await rust("declaredProviderName", a, b), bun.declaredProviderName(a, b) ?? null);
+        same(await rust("declaredProviderName", a, b), was("declared provider"));
         const table: Json = { codex: "m1", "claude-code": "m2" };
-        same(await rust("fallbackModelFor", a, b, table), bun.fallbackModelFor(a, b, (n: string) => ({ defaultModel: () => table[n] ?? null })));
+        same(await rust("fallbackModelFor", a, b, table), was("fallback model"));
       }
     }
   });
   test("clear policy", async () => {
     for (const reset of [false, true]) for (const send of [false, true]) {
-      const provider = { ...(reset ? { resetSession() {} } : {}), ...(send ? { sendToSession() {} } : {}) };
-      same(await rust("clearActionFor", reset, send), bun.clearActionFor(provider));
+      same(await rust("clearActionFor", reset, send), was("clear action"));
     }
   });
   test("sub-agent processes", async () => {
@@ -293,7 +58,7 @@ describe("pure decisions", () => {
       { sessionKey: "subagent", label: "L", createdAt: "c", status: null },
       { sessionKey: "topic:a", status: "active" }, { label: "x" }, { sessionKey: "x:subagent:y", label: "", createdAt: "" },
     ];
-    same(await rust("subagentProcesses", sessions, "NOW"), bun.subagentProcesses(sessions, () => "NOW"));
+    same(await rust("subagentProcesses", sessions, "NOW"), was("subagent processes"));
   });
   test("claude pane argv", async () => {
     const w = { systemPrompt: "be nice \"é\"", paneSettings: { hooks: { a: 1.0 }, effortLevel: "x" }, launchArgs: ["--model", "m"] };
@@ -302,29 +67,19 @@ describe("pure decisions", () => {
       { resume: "", sessionId: "s", launch: { model: "m" }, effort: "low" }, { skipPermissions: true, launch: null, effort: "", mcp: { path: "/c.json", strict: true } },
       { skipPermissions: false, mcp: { path: "/c.json", strict: false } },
     ]) {
-      reset(w);
-      same(await rust("claudePaneArgs", input, w), bun.claudePaneArgs(input));
+      same(await rust("claudePaneArgs", input, w), was("pane argv"));
     }
   });
   test("deprecated env alias warns once", async () => {
-    const said: string[] = [];
-    const warn = console.warn;
-    console.warn = (m: string) => { said.push(m); };
-    bun.__resetDeprecatedEnvWarnings();
     await rust("resetEnv");
-    bun.warnDeprecatedEnv("OLD", "NEW");
-    bun.warnDeprecatedEnv("OLD", "NEW");
-    console.warn = warn;
-    expect([await rust("warnDeprecatedEnv", "OLD", "NEW"), await rust("warnDeprecatedEnv", "OLD", "NEW")]).toEqual([said[0]!, null]);
-    expect(said).toHaveLength(1);
+    expect([await rust("warnDeprecatedEnv", "OLD", "NEW"), await rust("warnDeprecatedEnv", "OLD", "NEW")]).toEqual(was("env alias"));
   });
   test("where kimi is looked for", async () => {
-    await import(join(S, "lib/kimi-bin"));
-    same(await rust("kimiSpec", "/h", "/h/npm"), kimiSpec);
+    same(await rust("kimiSpec", "/h", "/h/npm"), was("kimi spec"));
   });
   test("google verbs and the digest", async () => {
-    for (const m of ["", " ", "list", "LIST", "getProfile", "send", "insert", "schema", "readonly", "delete", " Export "]) same(await rust("googleCallWrites", m), bun.googleCallWrites(m));
-    for (const parts of [[], ["a", 1, 1.5, null, true], ["é\u2028\"\\", { b: 1, "2": 2 }], [1e21, 1e-7, -0, [["f", 3, "h"]]]]) same(await rust("payloadDigest", parts), bun.payloadDigest(parts));
+    for (const m of ["", " ", "list", "LIST", "getProfile", "send", "insert", "schema", "readonly", "delete", " Export "]) same(await rust("googleCallWrites", m), was("google writes"));
+    for (const parts of [[], ["a", 1, 1.5, null, true], ["é\u2028\"\\", { b: 1, "2": 2 }], [1e21, 1e-7, -0, [["f", 3, "h"]]]]) same(await rust("payloadDigest", parts), was("payload digest"));
   });
 });
 
@@ -337,9 +92,9 @@ describe("slash menu", () => {
     for (const [i, text] of texts.entries()) {
       const file = join(root, `d${i}.md`);
       writeFileSync(file, text);
-      same(await rust("describeSlashFile", file), bun.describeSlashFile(file));
+      same(await rust("describeSlashFile", file), was("describe slash"));
     }
-    same(await rust("describeSlashFile", join(root, "none.md")), bun.describeSlashFile(join(root, "none.md")));
+    same(await rust("describeSlashFile", join(root, "none.md")), was("describe slash"));
   });
   test("per engine", async () => {
     const skill = join(root, "vai.md"), bare = join(root, "bare.md");
@@ -352,9 +107,7 @@ describe("slash menu", () => {
       for (const found of [null, { from: "chat", commands }, { from: "engine", commands }, { from: "project", commands: marked }, { from: "chat", commands: [] }]) {
         const w = { commandFiles, engineCommands: found, disabledSkills: ["off-skill"], nativeSkills: [{ name: "s", description: "n".repeat(120) }] };
         const q = { provider, sessionKey: "k", projectPath: "/p", cwd: "/c", home: "/h" };
-        reset(w);
-        const entries = plain(bun.slashMenuEntries(q));
-        expect(await rust("slashMenu", w, q)).toEqual({ entries, log: plain(log) });
+        expect(await rust("slashMenu", w, q)).toEqual(was("slash menu"));
       }
     }
   });
@@ -362,7 +115,7 @@ describe("slash menu", () => {
 
 describe("control tools", () => {
   test("the list", async () => {
-    same(await rust("controlSpecs"), { specs: bun.CONTROL_TOOL_SPECS, tools: bun.controlTools, is: [true, false] });
+    same(await rust("controlSpecs"), was("control specs"));
   });
   const cases: Array<[string, Json, Json]> = [
     ["switch_topic", {}, {}], ["switch_topic", { topic_id: 3 }, {}], ["switch_topic", { topic_id: "x" }, { switchTopic: "t9" }], ["switch_topic", { topic_id: "x" }, { switchTopic: { __fail: "no such", code: "not_found" } }],
@@ -376,21 +129,10 @@ describe("control tools", () => {
   test("dispatch, with its errors", async () => {
     const topic = { id: "t1" };
     for (const [name, args, w] of cases) {
-      reset(w);
-      const deps: Json = {
-        resolveProjectRef: (r: string) => call("resolveProjectRef", r),
-        bindTopicToProject: (id: string, dir: string) => { call("bind", id, dir); return true; },
-        workspaceDir: "/w",
-        listProjectDirs: () => call("listProjectDirs") ?? [],
-        onProjectCreated: (t: Json, dir: string) => { call("projectCreated", t.id, dir); },
-        ...(w.resolveTab === "unwired" ? {} : { resolveTab: (r: string) => call("resolveTab", r) }),
-      };
-      let out: Json;
-      try { out = { ok: await bun.dispatchControlToolCall(name, args, topic, deps) }; } catch (e: Json) { out = { message: e.message, code: e.code ?? null }; }
       // An unwired resolver is asked only to say it is not there.
       const got = await rust("control", { listProjectDirs: [], ...w }, name, args, topic);
       if (w.resolveTab === "unwired") got.log = got.log.filter((l: Json) => l[0] !== "resolveTab");
-      expect({ name, args, ...got }).toEqual(plain({ name, args, ...out, log }));
+      expect(plain({ name, args, ...got })).toEqual(was("control"));
     }
   });
 });
@@ -431,18 +173,10 @@ describe("auto-name", () => {
     try {
       for (const [i, w] of worlds.entries()) {
         for (const r of [{ path: "/api/topics/t1/auto-name" }, { path: "/api/topics/t1/auto-name", method: "GET" }]) {
-          reset(w);
-          const router = bun.createAutoNameRouter(ctx, {
-            detectProjectPathFromMessages: () => call("detectProjectPath"),
-            bindTopicToProject: (id: string, dir: string) => { call("bind", id, dir); return true; },
-            resolveProvider: () => ({ complete: async (m: Json) => ({ content: call("complete", m[0].content) ?? "" }) }),
-          });
-          const out = await ask(router, r);
-          await Bun.sleep(5);
           const got = await rust("autoName", w, r);
           // How often each side reads the topic is its own business.
           const reads = (l: Json[]) => l.filter((e) => e[0] !== "topicById");
-          expect({ i, ...got, log: reads(got.log) }).toEqual(plain({ i, ...out, log: reads(log) }));
+          expect(plain({ i, ...got, log: reads(got.log) })).toEqual(was("auto-name"));
         }
       }
     } finally {
@@ -474,19 +208,12 @@ describe("person key", () => {
   );
   test("routes", async () => {
     for (const [w, r] of cases) {
-      reset(w);
-      const out = await ask(bun.createPersonKeyRoutes(ctx), r);
-      expect({ r, ...(await rust("personKey", w, r)) }).toEqual(plain({ r, ...out, log }));
+      expect(plain({ r, ...(await rust("personKey", w, r)) })).toEqual(was("person key"));
     }
   });
   test("key change and enrol notices", async () => {
-    bun.createPersonKeyRoutes(ctx);
     for (const to of ["abc", null]) {
-      reset({});
-      const change = { type: "person-key:changed", to };
-      listeners.change!(change);
-      listeners.enroll!("ffff");
-      same((await rust("personKeyEvents", {}, change, "ffff")).log, log);
+      same((await rust("personKeyEvents", {}, { type: "person-key:changed", to }, "ffff")).log, was("person key events"));
     }
   });
 });
@@ -512,12 +239,8 @@ describe("live work", () => {
   test("the strip and the children of every chat", async () => {
     for (const variant of variants) {
       const w = { ...base, ...variant };
-      reset(w);
-      const work = bun.liveWorkOf(ctx, { id: "top", sessionKey: "k" });
-      expect(await rust("liveWork", w, { id: "top", sessionKey: "k" })).toEqual(plain({ work, log }));
-      reset(w);
-      const children = bun.liveChildrenOf(ctx);
-      expect(await rust("liveChildren", w)).toEqual(plain({ work: children, log }));
+      expect(await rust("liveWork", w, { id: "top", sessionKey: "k" })).toEqual(was("live work"));
+      expect(await rust("liveChildren", w)).toEqual(was("live children"));
     }
   });
 });
@@ -554,24 +277,8 @@ describe("browser bridge", () => {
         for (const body of bodies) {
           // The same request twice: the second sees what the router remembered.
           const requests = [{ path, body }, { path, body }];
-          reset(w);
-          const router = bun.createBrowserBridgeRouter(ctx, {
-            getTerminalSessionById: (id: string) => call("terminal", id) ?? undefined,
-            taskForTopic: (id: string) => { const t = call("taskForTopic", id); return t ? { id: t } : null; },
-            taskByIdPrefix: () => null,
-            browserNavigatedTopics: { add: (id: string) => { log.push(["navigated", id]); } },
-            persistTaskTab: (...a: Json[]) => { call("persistTaskTab", ...a); },
-            attachLoginHandle: (...a: Json[]) => { call("attachLogin", ...a); },
-            paneAttachedTo: (id: string) => !!call("paneAttached", id),
-            paneWaitMs: 0,
-            browserHostTopicOf: (t: Json) => call("hostTopic", t.id),
-          }, w.service === false ? undefined : ({ getUrl: () => null, destroyContext: async (id: string) => { call("destroyContext", id); }, listContexts: () => [] } as Json));
-          const realNow = Date.now;
-          Date.now = () => 1_700_000_000_000;
-          const answers: Json[] = [];
-          try { for (const r of requests) answers.push(await ask(router, r)); } finally { Date.now = realNow; }
           const got = await rust("browser", w, requests);
-          expect({ i, path, body, ...got }).toEqual(plain({ i, path, body, answers, log }));
+          expect([i, path, body, digest(plain(got))]).toEqual([i, path, body, was("browser")]);
           compared++;
         }
       }
@@ -633,9 +340,7 @@ describe("outbound", () => {
   test("both doors", async () => {
     for (const [i, [variant, r]] of cases.entries()) {
       const w = { ...base, ...variant };
-      reset(w);
-      const out = await ask(bun.createOutboundRouter(ctx, { env: {} }), r);
-      expect({ i, ...(await rust("outbound", w, r)) }).toEqual(plain({ i, ...out, log }));
+      expect({ i, hash: digest(plain(await rust("outbound", w, r))) }).toEqual({ i, hash: was("outbound") });
     }
   });
   test("what the gate is given", async () => {
@@ -643,20 +348,10 @@ describe("outbound", () => {
       [{ streaming: { unattended: true, messageId: "m" }, rows: [{ id: "r0", blocks: null }, { id: "r1", blocks: "W", waiting: true }], topicBySession: { id: "t" }, comment: "c", task: { id: "t" } }, "r1"],
       [{ rows: { __throw: "db" }, comment: { __throw: "no" } }, null],
     ] as Array<[Json, Json]>) {
-      reset({ ...base, confirm: { state: "pending" } });
-      await ask(bun.createOutboundRouter(ctx, { env: {} }), { path: mail, body: mailBody() });
-      reset(w);
-      const deps = gateDepsSeen;
-      const unattended = deps.unattended("s1");
-      const row = deps.lastToolRow("s1", "tool")?.id ?? null;
-      deps.paint({ sessionKey: "s1", toolCallId: "tc", schema: { q: 1 }, rowId: rowId ?? undefined });
-      const commented = deps.comment({ taskId: "t", projectId: "p", content: "c", options: ["y"], sessionKey: "s1" });
-      expect(await rust("gate", w, rowId)).toEqual(plain({ unattended, row, commented, log }));
+      expect(await rust("gate", w, rowId)).toEqual(was("gate"));
     }
   });
   test("sizes as a person reads them", async () => {
-    // `humanBytes` is private in Bun: the same expression.
-    const human = (b: number) => (b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${Math.round(b / 1024)} KB` : `${(b / (1024 * 1024)).toFixed(1)} MB`);
-    for (const b of [0, 1023, 1024, 1536, 2560, 1048575, 1048576, 1310720, 1835008, 5_000_000, 999_999_999]) same(await rust("humanBytes", b), human(b));
+    for (const b of [0, 1023, 1024, 1536, 2560, 1048575, 1048576, 1310720, 1835008, 5_000_000, 999_999_999]) same(await rust("humanBytes", b), was("human bytes"));
   });
 });
