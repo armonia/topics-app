@@ -277,3 +277,31 @@ describe("check-spec-coverage: R8, an id ADDED twice", () => {
     expect(out).not.toContain(ruleHeader("R8"));
   });
 });
+
+describe("check-spec-coverage: claims written in Rust", () => {
+  const rustCase = async (body: string) => {
+    const root = fixtureRoot();
+    write(root, "openspec/specs/demo/spec.md", BASE_SPEC);
+    write(root, "native/demo/src/lib.rs", body);
+    return run(root);
+  };
+
+  test("a comment in a file with tests covers the requirement", async () => {
+    for (const proof of ["#[test]\nfn a() {}", '#[tokio::test(flavor = "multi_thread")]\nasync fn a() {}', "#[cfg(test)]\nmod tests;"]) {
+      const { code, out } = await rustCase(`//! ${COVERS_TAG} BASE-01\n${proof}\n`);
+      expect(out).not.toContain(ruleHeader("R2"));
+      expect(code).toBe(0);
+    }
+  });
+
+  test("a comment in a file without tests covers nothing", async () => {
+    const { code, out } = await rustCase(`/// ${COVERS_TAG} BASE-01\npub fn a() {}\n`);
+    expect(out).toContain(ruleHeader("R2"));
+    expect(code).toBe(1);
+  });
+
+  test("a string is not a claim", async () => {
+    const { code } = await rustCase(`#[test]\nfn a() { let _ = "${COVERS_TAG} BASE-01"; }\n`);
+    expect(code).toBe(1);
+  });
+});
