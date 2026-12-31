@@ -12,14 +12,20 @@ import { emptyProject, foldMergedProjects } from './sidebarProjectFamilies';
 import { boardIdForPath } from './board';
 
 const realFetch = globalThis.fetch;
-afterAll(() => { globalThis.fetch = realFetch; });
+// The stores live as long as the process: the next file finds them empty again.
+afterAll(async () => {
+  [stored, registered] = [{ folders: [], items: [] }, []];
+  await read();
+  globalThis.fetch = realFetch;
+});
 
 const [art, scope] = ['/w/art', '/w/art/scope'];
 const [parent, child] = [boardIdForPath(art), boardIdForPath(scope)];
-const stored = {
+const filed = {
   folders: [{ id: 'lab', name: 'Lab', color: null, icon: null, parentId: null, open: true, position: 0 }],
   items: [{ key: `project:${scope}`, folderId: 'lab', position: 0 }],
 };
+let stored: { folders: unknown[]; items: unknown[] } = filed;
 let mode: 'accorpa' | 'separa' = 'accorpa';
 let registered = [art, scope];
 const sent: string[] = [];
@@ -56,7 +62,7 @@ test('merged, the parent is drawn in the folder with the child inside; apart, ea
     apart();
     await read();
     expect(drawnKeys()).toEqual([`project:${scope}`]);
-    expect(getSidebarFolders()).toEqual(stored);
+    expect(getSidebarFolders()).toEqual(filed);
   }
   expect(sent).toEqual([]);
 });
