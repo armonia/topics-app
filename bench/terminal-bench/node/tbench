@@ -1,0 +1,56 @@
+#!/bin/bash
+# Terminal-Bench rounds on the cloud node, from the Mac.
+#   tbench start  before|after    start, or resume after a stop
+#   tbench stop   before|after    end once the trials now running are over
+#   tbench kill   before|after    end now, cutting the running trials
+#   tbench status before|after    progress, spend, result
+#   tbench install                copy these files here (~/.topics/tbench) and to the node
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+HOME_DIR="$HOME/.topics/tbench" # a worktree goes away, the launchd job must not go with it
+NODE=topics-permanent-node
+LABEL=com.topics.tbench-keeper
+PLIST="$HOME_DIR/$LABEL.plist"
+JOB="gui/$(id -u)/$LABEL"
+verb="${1:-}" round="${2:-}"
+[ "$verb" = install ] || [[ "$round" =~ ^(before|after|trial)$ ]] || { sed -n 2,7p "$0"; exit 2; }
+running() { launchctl print "$JOB" 2>/dev/null | grep -q 'state = running'; }
+
+case "$verb" in
+  install)
+    if running; then echo "a round is running: stop it first"; exit 1; fi
+    mkdir -p "$HOME_DIR"
+    [ "$HERE" = "$HOME_DIR" ] || cp "$HERE"/*.py "$HERE"/*.sh "$HERE"/*.env "$HERE"/*.service "$HERE/tbench" "$HOME_DIR/"
+    scp -q "$HERE"/*.py "$HERE/round-unit.sh" "$HERE/cleanup.sh" "$HERE"/*.env "$NODE:/root/bench/round/"
+    scp -q "$HERE/tbench-round@.service" "$NODE:/etc/systemd/system/"
+    ssh "$NODE" 'systemctl daemon-reload; cd /root/bench/round; umask 077
+      [ -s token ] || python3 -c "import secrets;print(\"tb_\"+secrets.token_urlsafe(32))" > token
+      python3 -c "import json;t=open(\"token\").read().strip();json.dump({\"claudeAiOauth\":{\"accessToken\":t,\"refreshToken\":None,\"expiresAt\":4102444800000,\"scopes\":[\"user:inference\"]}},open(\"credentials.json\",\"w\"))"' ;;
+  start)
+    if running; then echo "a round is running: stop it first"; exit 1; fi
+    ssh "$NODE" "mkdir -p /root/bench/jobs/$round && cd /root/bench/jobs/$round && for f in ENDED STOP; do [ ! -e \$f ] || unlink \$f; done"
+    cat > "$PLIST" <<XML
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>$LABEL</string>
+<key>ProgramArguments</key><array><string>/usr/bin/caffeinate</string><string>-i</string><string>/bin/bash</string><string>$HOME_DIR/mac-keeper.sh</string><string>$round</string></array>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+<key>StandardOutPath</key><string>$HOME_DIR/keeper.log</string>
+<key>StandardErrorPath</key><string>$HOME_DIR/keeper.log</string>
+</dict></plist>
+XML
+    launchctl bootout "$JOB" 2>/dev/null || true
+    launchctl bootstrap "gui/$(id -u)" "$PLIST"
+    echo "started: $round. Follow it with: $HOME_DIR/tbench status $round" ;;
+  stop) ssh "$NODE" "touch /root/bench/jobs/$round/STOP"; echo "ends after the trials now running" ;;
+  kill)
+    ssh "$NODE" "echo killed > /root/bench/jobs/$round/ENDED; systemctl stop tbench-round@$round"
+    launchctl bootout "$JOB" 2>/dev/null || true
+    echo "stopped now" ;;
+  status)
+    if running; then echo "Mac side: running"; else echo "Mac side: off"; fi
+    ssh "$NODE" "python3 /root/bench/round/status.py $round" ;;
+  *) sed -n 2,7p "$0"; exit 2 ;;
+esac
