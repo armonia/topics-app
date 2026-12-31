@@ -60,7 +60,7 @@
     "reference": "No earlier version: the mail rules panel is new (rule P9). Shots come from tests/e2e/mail-rules.spec.ts, run on CI."
   },
   {
-    "component": "client/src/components/Project/FileExplorer.tsx",
+    "component": "client/src/components/System/PrimaryHoldNotice.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -70,7 +70,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Project/GitChanges.tsx",
+    "component": "client/src/ui/primitives/Field.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -1640,7 +1640,27 @@
     "reference": "before-1440.jpg"
   },
   {
+    "component": "client/src/components/Project/FileExplorer.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
     "component": "client/src/components/Project/FileSearch.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/GitChanges.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -2460,16 +2480,6 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/System/PrimaryHoldNotice.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "before-1440.jpg"
-  },
-  {
     "component": "client/src/components/System/SystemNotice.tsx",
     "widths": {
       "375": "review-375.jpg",
@@ -3241,16 +3251,6 @@
   },
   {
     "component": "client/src/ui/primitives/DocumentViewer.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "before-1440.jpg"
-  },
-  {
-    "component": "client/src/ui/primitives/Field.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
