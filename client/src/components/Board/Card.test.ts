@@ -47,7 +47,8 @@ describe('il corpo della colonna', () => {
     // Il numero accanto al nome della colonna risponde a «quanti ce ne sono»,
     // non a «quanti se ne vedono». Closed cards left on the server count too:
     // the mounted proof is in taskTopicsRoutingChip.test.tsx.
-    expect(src).toContain('{tasks.length + unloaded}');
+    // And so do the ones drawn inside a version (`columnTotals`, boardLanes.test.ts).
+    expect(src).toContain('{(total ?? tasks.length) + unloaded}');
   });
 });
 
