@@ -199,6 +199,10 @@ async fn a_message_still_in_line_is_not_history_until_it_is_the_one_being_sent()
     assert_eq!(read, ["before", "noted", "asked"]);
     let words = threads.person_words("s").expect("rows");
     assert_eq!(words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), ["before", "asked"]);
+    // Delivered, both are history.
+    database.connection().execute("DELETE FROM waiting_messages", []).expect("delivered");
+    let read: Vec<Value> = threads.load_active_thread("s").expect("rows").iter().map(|m| m["content"].clone()).collect();
+    assert_eq!(read, ["before", "noted", "held", "asked"]);
     drop(database);
     std::fs::remove_dir_all(dir).ok();
 }
