@@ -45,6 +45,16 @@ describe("per-frame topic scans", () => {
     expect(listings()).toBe(first);
   });
 
+  test("the project work roll-up reads the chats with a turn open, not every topic", () => {
+    let reads = 0;
+    const raw = countedMap().topics;
+    const topics = new Proxy(raw, { get(target, key) { reads++; return Reflect.get(target, key); } });
+    projectWorkFrom("/work/app", topics, [], signals(), new Map());
+    const first = reads;
+    for (let i = 1; i < CALLS; i++) expect(projectWorkFrom("/work/app", topics, [], signals(), new Map()).active).toEqual(["t3"]);
+    expect(reads - first).toBeLessThan(CALLS * 5);
+  });
+
   test("the agents' grouping lists the map once, not once per frame", () => {
     const { topics, listings } = countedMap();
     groupAgentSessions(topics, new Set(["t3"]), new Set());

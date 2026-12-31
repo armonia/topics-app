@@ -100,7 +100,7 @@ impl Connection {
     pub fn pipe(to_browser: std::fs::File, from_browser: std::fs::File) -> Arc<Self> {
         use std::io::{BufRead, BufReader, Write};
         let (conn, mut rx) = Self::new();
-        std::thread::spawn(move || {
+        std::thread::Builder::new().name("cdp-write".into()).spawn(move || {
             let mut to_browser = to_browser;
             while let Some(text) = rx.blocking_recv() {
                 // An empty message is the request to hang up.
@@ -111,9 +111,9 @@ impl Connection {
                     break;
                 }
             }
-        });
+        }).expect("a thread starts");
         let reader = conn.clone();
-        std::thread::spawn(move || {
+        std::thread::Builder::new().name("cdp-read".into()).spawn(move || {
             let mut from_browser = BufReader::with_capacity(64 * 1024, from_browser);
             let mut buf = Vec::new();
             loop {
@@ -129,7 +129,7 @@ impl Connection {
                 }
             }
             reader.shutdown();
-        });
+        }).expect("a thread starts");
         conn
     }
 
