@@ -55,8 +55,7 @@ import { TopicPageRows } from './TopicPagesNest';
 import { useTopicPages } from '../../state/topicBrowserPages';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { TintedProjectShell } from './TintedProjectShell';
-import { ownTints, type Tintable } from '@/lib/ownTint';
-import type { FolderNode } from '@/lib/sidebarFolderRows';
+import { ownTint } from '@/lib/ownTint';
 import { ProjectFileRow } from './ProjectFileRow';
 import { ScrollThumb } from './ScrollThumb';
 import { openCardsByTopic } from './topicCards';
@@ -984,16 +983,6 @@ export function TopicTree({
   // The person's folders take their rows out of the list; a pinned one is in both.
   const folderRows = useSidebarFolderRows(filteredItems, { query: searchQuery, topics, terminalSessions, attention, totalsOf });
   const unpinnedItems = useMemo(() => withoutFiled(unpinnedAll, folderRows.filed), [unpinnedAll, folderRows.filed]);
-  // The colour of every row that holds others, picked or its own (TOPIC-FOLDER-04). A chat with nobody under it takes its box's.
-  const tints = useMemo(() => {
-    const ofItem = (item: SidebarItem): Tintable[] => {
-      const kids = [...(item.children ?? []), ...(item.subAgents ?? [])].flatMap(ofItem);
-      const holds = item.type === 'project' || kids.length > 0 || !!item.subAgents?.length || cardsByTopic.has(item.id) || pagesByTopic.has(item.id);
-      return holds ? [{ id: item.id, kids }] : [];
-    };
-    const ofFolder = (node: FolderNode): Tintable => ({ id: node.folder.id, picked: node.folder.color, kids: node.entries.flatMap((e) => ('folder' in e ? [ofFolder(e.folder)] : ofItem(e.item))) });
-    return ownTints([...folderRows.roots.map(ofFolder), ...unpinnedItems.flatMap(ofItem)]);
-  }, [folderRows.roots, unpinnedItems, cardsByTopic, pagesByTopic]);
 
   /**
    * Sfissare, con la rete quando serve.
@@ -1405,7 +1394,7 @@ export function TopicTree({
   };
 
   /** An open chat wraps what is under it in its own colour (index.css); shut, it is a row like the others. */
-  const wrapOf = (id: string, depth: number) => ({ 'data-wrap-tint': '', style: { '--island-tint': tints.get(id), '--wrap-start': rowIndent(depth) } as React.CSSProperties });
+  const wrapOf = (id: string, depth: number) => ({ 'data-wrap-tint': '', style: { '--island-tint': ownTint(id), '--wrap-start': rowIndent(depth) } as React.CSSProperties });
 
   // The accordion that holds a parent's sub-agents: a header with the count, a
   // dot while one works and an amber one while one waits on the person, the
@@ -1661,7 +1650,7 @@ export function TopicTree({
     const rowsOpen = isExpanded && children.length > 0;
 
     return (
-      <TintedProjectShell key={item.id} open={rowsOpen} projectPath={pp} own={tints.get(item.id)}
+      <TintedProjectShell key={item.id} open={rowsOpen} projectPath={pp}
         member={item.inFolder}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
         data-project-folder={boardIdForPath(pp)}
@@ -2088,7 +2077,6 @@ export function TopicTree({
       nodes={folderRows.roots}
       countsOf={folderRows.countsOf}
       holdsFront={holdsFront}
-      tints={tints}
       searching={!!searchQuery.trim()}
       pinned={pinnedIds}
       onTogglePin={onTogglePin}

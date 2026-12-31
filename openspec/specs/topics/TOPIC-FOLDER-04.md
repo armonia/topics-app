@@ -7,17 +7,21 @@ capo dentro ogni contenitore: lo stesso colore scelto è uguale a ogni profondit
 
 Una chat con figli SHALL avere la sua solo da aperta, per avvolgerli. Una chat senza figli SHALL prendere quella di chi la contiene.
 
-Una tinta di fabbrica NON SHALL essere uguale a quella del vicino sopra o sotto, né a quella del contenitore, e SHALL stare ad
-almeno 30 gradi dai colori degli stati (ambra, rosso, blu), che restano i più forti della colonna. Finché un contenitore ha
-una tinta per ogni riga, l'ordine delle righe NON SHALL cambiarle. Ogni testo SHALL restare almeno a 4,5:1, in chiaro e scuro.
+LA TINTA NON CAMBIA MAI DA SOLA. Quella di fabbrica SHALL venire solo dall'id: aggiungere, spostare, chiudere, archiviare o
+riaprire una riga NON SHALL cambiare quella di nessuna, neppure la sua, e SHALL essere la stessa su ogni dispositivo. Due vicini
+uguali possono capitare. Finché l'icona di un progetto non ha risposto, il progetto SHALL restare senza tinta.
 
-#### Scenario: una cartella senza colore con due progetti
-- **GIVEN** una cartella e due progetti senza colore né icona
-- **THEN** la cartella e i due progetti hanno tre tinte diverse, le stesse dopo un ricarico e se si scambiano di posto
+Una tinta di fabbrica SHALL stare ad almeno 30 gradi dai colori degli stati (ambra, rosso, blu), che restano i più forti della
+colonna. Ogni testo SHALL restare almeno a 4,5:1, in chiaro e scuro.
+
+#### Scenario: una riga nuova, spostata, archiviata, riaperta
+- **GIVEN** sette cartelle senza colore scelto
+- **WHEN** se ne aggiunge una, se ne sposta una anche dentro un'altra, se ne archivia una e la si riapre
+- **THEN** ognuna ha ancora la tinta di prima
 
 #### Scenario: il colore scelto dalla persona
-- **GIVEN** una cartella a cui la persona ha dato un colore
-- **THEN** la cartella ha quello, e le righe accanto con una tinta di fabbrica ne hanno un'altra
+- **GIVEN** una cartella a cui la persona dà un colore
+- **THEN** la cartella ha quello, e le altre tengono il loro
 
 #### Scenario: una riga che chiede fra le tinte
 - **GIVEN** un progetto con la sua tinta e dentro una chat che chiede, una in errore e una con novità
