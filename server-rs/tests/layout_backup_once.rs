@@ -8,11 +8,10 @@ use std::time::{Duration, Instant};
 
 use support::Server;
 
-/// Two owners take the same copy, at boot and every five minutes, and 24 copies
-/// are kept: two hours of history become one.
+/// One owner takes the copy: with two, the 24 copies kept cover one hour instead
+/// of two.
 /// @covers RUNTIME-14
 #[test]
-#[ignore = "known defect: wire/db.rs and wire/system_around/jobs (boot.rs, timers.rs) both take the copy, so the history kept is one hour instead of two"]
 fn a_boot_takes_one_copy_of_the_layout() {
     let mut server = Server::new("layout-copy", false);
     server.start();
