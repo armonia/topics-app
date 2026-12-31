@@ -34,7 +34,13 @@ export function deviceSeenLine(
   now = Date.now(),
 ): string {
   const seen = d.connected ? t('devices.connectedNow') : t('devices.seen', { quando: deviceWhen(d.lastSeenAt, t, locale, now) });
-  return d.firstIp ? `${seen} · ${t('devices.fromIp', { ip: d.firstIp.replace(/^::ffff:/, '') })}` : seen;
+  const address = deviceAddress(d, t);
+  return address ? `${seen} · ${address}` : seen;
+}
+
+/** «from 192.168.1.4», the address the device paired from. */
+export function deviceAddress(d: Pick<PairedDevice, 'firstIp'>, t: Translate): string {
+  return d.firstIp ? t('devices.fromIp', { ip: d.firstIp.replace(/^::ffff:/, '') }) : '';
 }
 
 /** «revoked 2 d ago». */

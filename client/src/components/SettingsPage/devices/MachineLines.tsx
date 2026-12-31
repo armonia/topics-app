@@ -45,7 +45,7 @@ export function HubLine({ machine: m, node, hub, health, tr, locale }: {
     <EntryRow
       data-testid="hub-machine-row" data-machine={m.id} data-on={String(m.on ?? true)} data-level={m.level} data-node={node?.id}
       icon={m.kind === 'cloud' ? Cloud : Monitor}
-      title={<span className="min-w-0 break-all">{m.name}</span>}
+      title={<span className="min-w-0 break-words">{m.name}</span>}
       sub={detail && <span data-testid="hub-machine-detail">{detail}</span>}
     >
       {node && (
@@ -72,7 +72,7 @@ export function NodeLine({ node: n, health }: { node: Machine; health: Health })
       <EntryRow
         data-testid={`node-row-${n.id}`}
         icon={isCloudNode(n) ? Cloud : Server}
-        title={<><span className="min-w-0 break-all">{n.name}{n.slots === 0 ? ` (${tr('settings.machines.slots.paused')})` : ''}</span>{mark}</>}
+        title={<><span className="min-w-0 break-words">{n.name}{n.slots === 0 ? ` (${tr('settings.machines.slots.paused')})` : ''}</span>{mark}</>}
         sub={(
           <>
             {!online && <span>{tr('devices.nodeSeen', { when: deviceWhen(Date.parse(n.lastHeartbeatAt) || null, tr, locale) })}</span>}

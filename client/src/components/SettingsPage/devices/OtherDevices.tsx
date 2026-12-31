@@ -4,16 +4,17 @@
  * recognise shows up. The revoked ones keep their date under their own title.
  */
 import { useState } from 'react';
-import { Copy, Monitor, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { Copy, Ellipsis, Monitor, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useActiveLocale, useT } from '../../../hooks/useT';
 import { useDeviceEdit, type RunDeviceGesture } from '../../../hooks/useDeviceEdit';
 import { moveDevice } from '../../../lib/devicesApi';
 import type { DevicePerson, DevicesSnapshot, PairedDevice } from '../../../lib/devicesRead';
-import { deviceRevokedLine, deviceSeenLine } from '../../../lib/deviceAudit';
+import { deviceAddress, deviceRevokedLine, deviceWhen } from '../../../lib/deviceAudit';
 import { isAppLoopbackOrigin } from '../../../lib/shell/net';
 import { SettingGroup } from '../../../ui/settings/SettingList';
 import { Button } from '../../../ui/primitives/Button';
 import { PressArea } from '../../../ui/primitives/Bare';
+import { MenuButton } from '../../../ui/primitives/Menu';
 import { FoldArrow } from '../../../ui/primitives/FoldArrow';
 import { PALLINO_OK } from '../../Sidebar/chromeSignals';
 import { useCopyWithToast, useObjectMenu } from '../../Shared/ObjectMenu';
@@ -21,7 +22,6 @@ import { WithObjectMenu } from '../../Shared/WithObjectMenu';
 import { NotRead } from '../../Shared/NotRead';
 import { SecurityRow } from '../../Sidebar/MachineSecurityMark';
 import { healthOf, useMachineHealth } from '../../../state/machineHealthStore';
-import { Select } from '../../Shared/Select';
 import { EmptyLine, EntryRow, StateMark, TOUCH } from '../EntryRow';
 import { DeviceEditRow } from './DeviceName';
 import { deviceIcon } from './deviceIcon';
@@ -119,6 +119,7 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
   });
   if (edit.mode !== 'read') return <DeviceEditRow device={d} edit={edit} />;
   const owner = people.length > 1 ? d.person ?? null : null;
+  const address = deviceAddress(d, tr);
   return (
     <EntryRow
       {...menu.target}
@@ -127,33 +128,39 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
       icon={deviceIcon(d.name)}
       title={(
         <>
-          <span data-testid="device-name" className="min-w-0 break-all">{d.name}</span>
+          <span data-testid="device-name" className="min-w-0 break-words">{d.name}</span>
           {d.role === 'guest' && <span className="rounded bg-app-hover px-1 text-mini text-app-text-secondary" title={tr('devices.guestTitle')}>{tr('devices.guest')}</span>}
         </>
       )}
       sub={(
         <>
-          <span data-testid="device-seen">{deviceSeenLine(d, tr, locale)}</span>
-          {owner && <> · <span data-testid="device-owner">{tr('devices.ofPerson', { nome: owner.name })}</span></>}
+          {address && <span data-testid="device-seen">{address}</span>}
+          {owner && <>{address && ' · '}<span data-testid="device-owner">{tr('devices.ofPerson', { nome: owner.name })}</span></>}
         </>
       )}
     >
       {menu.menu}
-      {d.connected && <span aria-hidden="true" className={`h-2 w-2 flex-none rounded-full ${PALLINO_OK}`} />}
-      {people.length > 1 && (
-        <span className="flex items-center gap-1.5">
-          <Users size={14} aria-hidden="true" className="text-app-text-secondary" />
-          <Select
-            testId="device-whose" align="right" ariaLabel={tr('devices.whoseOf', { nome: d.name })}
-            value={d.person?.id ?? ''} placeholder={tr('devices.whose')}
-            options={people.map((p) => ({ value: p.id, label: p.owner ? `${p.name} ${tr('devices.you')}` : p.name }))}
-            onChange={(id) => { void run(moveDevice(d.id, id)); }}
-            className="max-w-48"
-          />
-        </span>
-      )}
-      <Button variant="ghost" icon={Pencil} className={TOUCH} label={tr('devices.renameName', { nome: d.name })} testId="device-rename" onClick={edit.startRename}>{tr('devices.rename')}</Button>
-      <Button variant="danger" className={TOUCH} label={tr('devices.revokeName', { nome: d.name })} testId="device-revoke" onClick={() => edit.setMode('confirm')}>{tr('devices.revokeShort')}</Button>
+      {d.connected
+        ? <StateMark dot={PALLINO_OK} testId="device-when">{tr('sdev.now')}</StateMark>
+        : <span data-testid="device-when" className="text-compact text-app-text-secondary">{deviceWhen(d.lastSeenAt, tr, locale)}</span>}
+      <Button variant="ghost" className={TOUCH} label={tr('devices.revokeName', { nome: d.name })} testId="device-revoke" onClick={() => edit.setMode('confirm')}>{tr('devices.revokeShort')}</Button>
+      <span data-testid="device-more" className="flex">
+        <MenuButton
+          iconOnly icon={Ellipsis} variant="ghost" align="right" label={tr('sdev.more', { name: d.name })}
+          className="coarse:[&>button]:h-11 coarse:[&>button]:w-11"
+          items={[
+            { id: 'rename', label: tr('devices.rename'), icon: Pencil },
+            ...(people.length > 1 ? [
+              { id: 'whose', label: tr('devices.whose'), heading: true },
+              ...people.map((p) => ({ id: `person:${p.id}`, label: p.owner ? `${p.name} ${tr('devices.you')}` : p.name, checked: p.id === d.person?.id })),
+            ] : []),
+          ]}
+          onSelect={(id) => {
+            if (id === 'rename') edit.startRename();
+            else void run(moveDevice(d.id, id.slice('person:'.length)));
+          }}
+        />
+      </span>
     </EntryRow>
   );
 }

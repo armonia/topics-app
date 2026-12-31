@@ -11,6 +11,8 @@ const SETTINGS_DEVICES_EN: Dict = {
   'sdev.others': 'Your other devices',
   'sdev.others.desc': 'They see your chats until you revoke them.',
   'sdev.others.empty': 'No other device. Press “Connect” to add your phone.',
+  'sdev.now': 'Now',
+  'sdev.more': 'More about {name}',
   'sdev.connect': 'Link',
   'sdev.connect.step1': 'On the other device, open Topics at this address:',
   'sdev.connect.local': 'This address only works on this computer. From the other device, use this computer’s network address.',

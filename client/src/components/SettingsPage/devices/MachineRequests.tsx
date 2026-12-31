@@ -35,11 +35,13 @@ export function PendingRequest({ request, remote }: { request: DelegatedMachineR
             {request.code && <span className="block">{t('sdev.request.code', { code: request.code })}</span>}
             {what && <span className="block">{what}</span>}
             <span className="block">{t(request.purpose === 'catalog' ? 'settings.machines.remote.catalogScope' : 'settings.machines.remote.scope')}</span>
+            <span className="mt-2 flex flex-wrap gap-2">
+              <Select value={chosen.projectId} options={remote.projectOptions} onChange={(projectId) => choose({ ...chosen, projectId })} ariaLabel={t('settings.machines.remote.checkout')} placeholder={t('settings.machines.remote.chooseCheckout')} className="max-w-56" />
+              <Select value={chosen.personId} options={remote.ownerOptions} onChange={(personId) => choose({ ...chosen, personId })} ariaLabel={t('settings.machines.remote.identity')} placeholder={t('settings.machines.remote.chooseIdentity')} className="max-w-56" />
+            </span>
           </>
         )}
       >
-        <Select value={chosen.projectId} options={remote.projectOptions} onChange={(projectId) => choose({ ...chosen, projectId })} ariaLabel={t('settings.machines.remote.checkout')} placeholder={t('settings.machines.remote.chooseCheckout')} className="max-w-56" />
-        <Select value={chosen.personId} options={remote.ownerOptions} onChange={(personId) => choose({ ...chosen, personId })} ariaLabel={t('settings.machines.remote.identity')} placeholder={t('settings.machines.remote.chooseIdentity')} className="max-w-56" />
         <Button variant="outline" className={TOUCH} testId="remote-node-deny" onClick={busy ? false : () => void remote.decide(request, false)}>{t('settings.machines.remote.deny')}</Button>
         <Button variant="primary" className={TOUCH} testId="remote-node-approve" onClick={busy || !chosen.projectId || !chosen.personId ? false : () => void remote.decide(request, true)}>{t('settings.machines.remote.approve')}</Button>
       </EntryRow>

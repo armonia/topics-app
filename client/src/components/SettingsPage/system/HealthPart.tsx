@@ -116,7 +116,7 @@ export function HealthPart({ seen }: { seen: boolean }) {
       {fine.length > 0 && (
         <>
           <SubHead>{tr('settingsSystem.health.fine')}</SubHead>
-          <ul data-testid="settings-health-fine" className="grid gap-px bg-app-border @xl:grid-cols-2">
+          <ul data-testid="settings-health-fine" className="grid gap-px overflow-hidden rounded-b-lg bg-app-border @xl:grid-cols-2">
             {fine.map((s) => (
               <li key={s.id} data-testid={`settings-health-ok-${s.id}`} data-state={s.state} className="flex min-w-0 items-center gap-3 bg-surface px-3.5 py-2.5">
                 <Check size={14} className={`flex-none ${s.state === 'off' ? 'text-app-text-muted' : 'text-emerald-600 dark:text-emerald-400'}`} aria-hidden="true" />

@@ -11,6 +11,8 @@ const SETTINGS_DEVICES_IT: Dict = {
   'sdev.others': 'Gli altri tuoi dispositivi',
   'sdev.others.desc': 'Vedono le tue chat finché non li revochi.',
   'sdev.others.empty': 'Nessun altro dispositivo. Premi «Collega» per aggiungere il telefono.',
+  'sdev.now': 'Adesso',
+  'sdev.more': 'Altro su {name}',
   'sdev.connect': 'Collega',
   'sdev.connect.step1': 'Sull’altro dispositivo apri Topics a questo indirizzo:',
   'sdev.connect.local': 'Questo indirizzo vale solo su questo computer. Dall’altro dispositivo usa l’indirizzo di rete di questo computer.',

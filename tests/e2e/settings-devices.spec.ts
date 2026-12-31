@@ -90,15 +90,17 @@ test("SETPAGE-11a: rename, move, revoke with the question, and the revoked keep 
   const phone = row(page, "iPhone");
   await expect(phone.getByTestId("device-seen")).toContainText("192.168.1.4");
 
-  await phone.getByTestId("device-rename").click();
+  await phone.getByTestId("device-more").getByRole("button").click();
+  await page.getByRole("menuitem", { name: "Rinomina" }).click();
   const field = page.getByTestId("device-rename-field");
   await field.fill("Telefono di Anna Prova");
   await field.press("Enter");
   await expect(row(page, "Telefono di Anna Prova")).toBeVisible();
   expect(state.devices[0]!.name).toBe("Telefono di Anna Prova");
 
-  await row(page, "Telefono di Anna Prova").getByTestId("device-whose").click();
-  await page.getByRole("option", { name: "Bruno Prova" }).click();
+  await row(page, "Telefono di Anna Prova").getByTestId("device-more").getByRole("button").click();
+  await expect(page.getByRole("menuitemradio", { name: "Anna Prova (tu)" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("menuitemradio", { name: "Bruno Prova" }).click();
   await expect.poll(() => state.moved).toBe("p2");
 
   await row(page, "Telefono di Anna Prova").getByTestId("device-revoke").click();

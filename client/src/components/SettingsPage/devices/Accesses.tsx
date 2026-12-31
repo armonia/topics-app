@@ -40,14 +40,13 @@ export function Accesses() {
           <div key={r.id} data-testid="connection-row" data-status={r.status}>
             <EntryRow
               icon={KeyRound}
-              title={<span className="min-w-0 break-all">{r.name}</span>}
+              title={<span className="min-w-0 break-words">{r.name}</span>}
               sub={(
                 <>
                   <span className={`block ${connectionTone(r.status)}`} data-testid="connection-status">
                     {t(`connections.status.${r.status}`, { t: r.status === 'expired' ? nextConnectionRound(r) : connectionWhen(r.expiresAt) })}
                   </span>
-                  <span className="block">{t(`connections.kind.${r.kind}`)}{r.account ? ` · ${r.account}` : ''}{r.usedBy ? ` · ${r.usedBy}` : ''}</span>
-                  <span className="block" data-testid="connection-last-check">{r.lastCheckAt ? t('connections.lastCheck', { t: connectionWhen(r.lastCheckAt) }) : t('connections.neverChecked')}</span>
+                  <span className="block">{t(`connections.kind.${r.kind}`)}{r.account ? ` · ${r.account}` : ''}{r.usedBy ? ` · ${r.usedBy}` : ''} · <span data-testid="connection-last-check">{r.lastCheckAt ? t('connections.lastCheck', { t: connectionWhen(r.lastCheckAt) }) : t('connections.neverChecked')}</span></span>
                   {renewRefused === r.id && <span className="block text-red-700 dark:text-red-400" role="alert">{t('connections.needsSignature')}</span>}
                 </>
               )}
