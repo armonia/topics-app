@@ -21,6 +21,7 @@ import { boardWorkCounts } from "../../../client/src/lib/boardTabCounts";
 import { taskWaitsOnPerson } from "../../../client/src/components/Board/boardLanes";
 import { NO_HUB, bellLayout } from "../../../client/src/lib/bellGroups";
 import type { BoardTask } from "../../../client/src/lib/board";
+import { cardCallOf } from "../../../shared/needs-you";
 
 const db = new Database(":memory:");
 const say = console.log;
@@ -65,14 +66,19 @@ function counted(project: string | null) {
   const feed = tasks.map((t) => toFeedTask(t)) as unknown as BoardTask[];
   const bell = bellLayout({ model: { waiting: [], finished: [] }, hub: NO_HUB, cards: feed, now: Date.now() });
   const ids = (list: readonly string[]) => [...list].sort();
-  const bellIds = [...bell.top, ...bell.groups.flatMap((g) => g.entries)].map((e) => e.key.replace("card:", ""));
+  const idOf = (e: { key: string }) => e.key.replace("card:", "");
+  const counts = [...bell.top, ...bell.groups.flatMap((g) => g.entries)].map(idOf);
+  // What the bell lists without counting it: whoever runs the board sorts it.
+  const lists = bell.other.filter((g) => g.key === "sorted" || g.key === "stale").flatMap((g) => g.entries).map(idOf);
   return {
     badge: boardWorkCounts(feed, project).find((c) => c.kind === "needsYou")?.n ?? 0,
     badgeIds: ids(boardLitCards(rows, feed, project).map((c) => c.id)),
     // The rows alone, with no feed read yet: what the tab says in the first frames after a reload.
     rowIds: ids(boardLitCards(rows, null, project).map((c) => c.id)),
     bell: bell.total,
-    bellIds: ids(bellIds),
+    bellIds: ids([...counts, ...lists]),
+    bellCounts: ids(counts),
+    onlyYours: ids(feed.filter((t) => t.status === "review" && taskWaitsOnPerson(t) && cardCallOf(t.humanAskClass, null, Date.now()) === "person").map((t) => t.id)),
     section: ids(feed.filter((t) => t.status === "review" && taskWaitsOnPerson(t)).map((t) => t.id)),
     needsYou: ids(collectNeedsYou({ cards: tasks, entries: [], snapshots: [] }).map((r) => r.taskId!)),
   };
@@ -111,7 +117,10 @@ describe("the same number everywhere", () => {
       expect(c.rowIds).toEqual(c.section);
       expect(c.bellIds).toEqual(c.section);
       expect(c.needsYou).toEqual(c.section);
-      expect([c.badge, c.bell]).toEqual([c.section.length, c.section.length]);
+      // The board's number is all of them; the bell's, the ones nobody else can answer.
+      expect(c.badge).toBe(c.section.length);
+      expect(c.bellCounts).toEqual(c.onlyYours);
+      expect(c.bell).toBe(c.onlyYours.length);
     });
   }
 
