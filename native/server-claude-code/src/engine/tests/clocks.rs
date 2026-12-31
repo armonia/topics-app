@@ -209,6 +209,7 @@ async fn a_monitor_delivering_is_news() {
     assert!(h.p.has_background_work("m"));
 }
 
+/// @covers CCLI-02
 /// `claude-code-ask-clocks`: the lifetime cap.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_cap_waits_for_a_person_and_for_a_turn_in_flight() {

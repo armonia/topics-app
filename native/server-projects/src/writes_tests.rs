@@ -229,6 +229,7 @@ fn patch_validates_and_changes_families() {
     assert!(w.ask("PATCH", &one, json!({})).reply.body["parentId"].is_null());
 }
 
+/// @covers PROJECT-15
 #[test]
 fn archive_drops_the_pin_with_a_new_sequence() {
     let w = world("pin");
@@ -258,6 +259,7 @@ fn session_defaults_ask_for_the_providers_only_when_one_is_named() {
     assert_eq!(done.reply.body["project"]["provider"], "codex");
 }
 
+/// @covers PROJECT-05
 #[test]
 fn icon_is_served_only_for_known_folders_and_stays_inside() {
     let w = world("icon");

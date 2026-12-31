@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
+/// @covers MCPSRV-01
 #[test]
 fn the_server_program_answers_mcp_on_stdio() {
     let home = std::env::temp_dir().join(format!("topics-mcp-flag-{}", std::process::id()));

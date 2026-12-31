@@ -106,6 +106,7 @@ pub fn session_title(path: &Path) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// @covers CODEXSESS-01, TITLE-02
     #[test]
     fn a_rollout_is_found_by_folder_and_titled_by_its_last_prompt() {
         let root = std::env::temp_dir().join(format!("s5-codex-{}", std::process::id()));

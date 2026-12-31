@@ -1147,6 +1147,7 @@ mod tests {
         }
     }
 
+    /// @covers GIT-HUNK-01
     #[test]
     fn a_patch_renumbers_the_new_side() {
         let diff = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,2 +1,3 @@\n a\n+x\n b\n@@ -9,2 +10,2 @@ fn y\n-c\n+d\n e\n";

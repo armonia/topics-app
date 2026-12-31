@@ -375,6 +375,7 @@ fn a_node_that_refuses_is_left_for_the_next_one() {
     assert!(refusing.creates().is_empty());
 }
 
+/// @covers KANBAN-137
 #[test]
 fn a_restart_mid_run_takes_the_run_back_without_a_second_launch() {
     let node = FakeNode::start(Mode::Works);

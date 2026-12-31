@@ -280,6 +280,7 @@ impl DigestPorts for Digest {
     }
 }
 
+/// @covers HOLD-43
 #[test]
 fn the_digest_goes_out_once_per_slot_and_its_reply_answers_the_card() {
     let dir = std::env::temp_dir().join(format!("attention-digest-{}", std::process::id()));

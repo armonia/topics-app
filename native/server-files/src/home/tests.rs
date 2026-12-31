@@ -47,6 +47,7 @@ fn code<T: std::fmt::Debug>(result: Result<T>) -> &'static str {
     result.expect_err("refused").code
 }
 
+/// @covers HOME-FILE-01
 #[test]
 fn outside_the_home_nothing_is_listed_read_written_or_moved() {
     let f = Fixture::new("outside");
@@ -66,6 +67,7 @@ fn outside_the_home_nothing_is_listed_read_written_or_moved() {
     assert_eq!(fs::read_to_string(&file).unwrap(), "theirs");
 }
 
+/// @covers HOME-FILE-03
 #[cfg(unix)]
 #[test]
 fn a_link_that_leads_out_is_listed_and_nothing_behind_it_is_reachable() {

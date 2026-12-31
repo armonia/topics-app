@@ -416,6 +416,7 @@ pub async fn person_key_status(home: &str, port: &impl PersonPort) -> Value {
 mod small_order_tests {
     use base64::Engine;
 
+    /// @covers PERSON-SIG-13
     /// The points of order 1, 2, 4 and 8 and their non-canonical spellings, as
     /// `person-key-store.ts` lists them; the top bit is the sign of x.
     #[test]

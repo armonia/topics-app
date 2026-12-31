@@ -604,6 +604,7 @@ mod tests {
         assert!(found[0].detail.contains("sul ramo topics/r3 di ~/o")); // allow-italian: the Bun finding
     }
 
+    /// @covers KANBAN-PUBLISHED-BRANCH-01
     #[test]
     fn only_a_branch_never_published_sends_the_delivery_back() {
         let off = |unpublished| Fake { off: Some(OffMain { repo: "~/o".into(), branches: vec!["topics/r3".into()], unpublished }), ..Fake::default() };
