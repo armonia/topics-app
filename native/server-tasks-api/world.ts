@@ -297,6 +297,8 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     mail_waits_get: (id) => opts.mailWaits().get(id),
     mail_waits_cancel: (id) => opts.mailWaits().cancel(id),
     pr_waits_create: (input) => opts.prWaits().create({ ...input, prNumber: input.prNumber ?? Number.NaN }),
+    pr_waits_get: (id) => opts.prWaits().get(id),
+    pr_waits_cancel: (id) => opts.prWaits().cancel(id),
     mail_wait_screen_routes: async (method, pathname, query) => {
       const res = mailWaitScreenRoutes({
         req: new Request(`http://x${pathname}?${new URLSearchParams(query)}`), method, pathname, waits: opts.mailWaits?.() ?? null,

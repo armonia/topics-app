@@ -1085,6 +1085,19 @@ fn pr_wait_create(call: &mut Call, session_key: &str) -> Routed {
     }
 }
 
+fn pr_wait_delete(call: &mut Call, session_key: &str, wait_id: &str) -> Routed {
+    if !call.has("prWaits")? {
+        return refuse(503, "the pull request waits are not running", "unavailable");
+    }
+    // A wait is withdrawn by its own chat.
+    let wait = call.ports.pr_waits_get(json!(wait_id))?;
+    if wait.is_null() || field(&wait, "sessionKey") != session_key {
+        return not_found("wait not found");
+    }
+    let cancelled = call.ports.pr_waits_cancel(json!(wait_id))?;
+    ok(object([("waitId", Some(json!(wait_id))), ("cancelled", Some(cancelled))]))
+}
+
 fn mail_wait_delete(call: &mut Call, session_key: &str, project_id: &str, wait_id: &str) -> Routed {
     if !call.has("mailWaits")? {
         return refuse(503, "the mail waits are not running", "unavailable");
@@ -1450,6 +1463,13 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
         let key = crate::call::decode_component(param(&p, "sessionKey"))?;
         return match proven_session(call, &key)? {
             Ok(_) => pr_wait_create(call, &key),
+            Err(refusal) => Ok(Some(refusal)),
+        };
+    }
+    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/pr-waits/:waitId")?.filter(|_| m == "DELETE") {
+        let key = crate::call::decode_component(param(&p, "sessionKey"))?;
+        return match proven_session(call, &key)? {
+            Ok(_) => pr_wait_delete(call, &key, param(&p, "waitId")),
             Err(refusal) => Ok(Some(refusal)),
         };
     }
