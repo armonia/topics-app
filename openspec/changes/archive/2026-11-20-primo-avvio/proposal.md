@@ -102,7 +102,7 @@ nessun campo nuovo nel DB a parte quel flag.
 
    *Verificato sul Windows 11 reale il 2026-08-26*, chiamando l'endpoint dal
    binario compilato: risponde `Claude Code installato=true` con il percorso
-   assoluto `C:\Users\user\.local\bin\claude.exe`, e `Codex`, `opencode`,
+   assoluto `C:\Users\dev\.local\bin\claude.exe`, e `Codex`, `opencode`,
    `Gemini CLI` a `false` con `path: null`. Cioè il riquadro 2 ha già tutti i
    dati che gli servono — nome, presenza, percorso, comando di installazione,
    URL — e non serve scrivere niente lato server per disegnarlo.

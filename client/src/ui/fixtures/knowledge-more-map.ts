@@ -42,18 +42,18 @@ export const MAP_OFFICES: MapOfficeSeed[] = [
     listed: [
       { id: 'p-stagionali', label: 'Conteggio giornate stagionali', holders: ['RPE'] }, // allow-italian: fixture data, shown as written
       { id: 'p-tempo-det', label: 'Scadenze dei contratti a tempo determinato', holders: ['RPE'] }, // allow-italian: fixture data, shown as written
-      { id: 'p-paghe', label: 'Invio dei dati delle paghe a Publisys', holders: ['RPE', 'RR'] }, // allow-italian: fixture data, shown as written
+      { id: 'p-paghe', label: 'Invio dei dati delle paghe a PaghePro', holders: ['RPE', 'RR'] }, // allow-italian: fixture data, shown as written
     ],
   },
   {
     id: 'ruoli', label: 'Ruoli e riscossione', activities: 26, written: 54, singles: 6, // allow-italian: fixture data, shown as written
-    riskiest: 'Emissione del ruolo in Prunes', // allow-italian: fixture data, shown as written
+    riskiest: 'Emissione del ruolo in CatastoPro', // allow-italian: fixture data, shown as written
     holder: { code: 'RU', label: 'Responsabile ruoli e riscossione' }, // allow-italian: fixture data, shown as written
     listed: [
-      { id: 'r-ruolo', label: 'Emissione del ruolo in Prunes', holders: ['RU'], interview: 'intervista-catasto' }, // allow-italian: fixture data, shown as written
+      { id: 'r-ruolo', label: 'Emissione del ruolo in CatastoPro', holders: ['RU'], interview: 'intervista-catasto' }, // allow-italian: fixture data, shown as written
       { id: 'r-rimborso', label: 'Rimborso di un contributo pagato due volte', holders: ['RU', 'RR'], procedure: 'rimborso-contributo-doppio' }, // allow-italian: fixture data, shown as written
       { id: 'r-sgravio', label: 'Istanza di sgravio', holders: ['RU'], interview: 'intervista-catasto' }, // allow-italian: fixture data, shown as written
-      { id: 'r-classifica', label: 'Classifica degli immobili', holders: ['RU', 'TEC'], norm: 'piano-classifica-1996/riparto' }, // allow-italian: fixture data, shown as written
+      { id: 'r-classifica', label: 'Classifica degli immobili', holders: ['RU', 'TEC'], norm: 'piano-classifica-1998/riparto' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
@@ -64,7 +64,7 @@ export const MAP_OFFICES: MapOfficeSeed[] = [
       { id: 't-idrovore', label: 'Manovre idrovore in piena', holders: ['TEC'] }, // allow-italian: fixture data, shown as written
       { id: 't-verbale', label: 'Verbale di polizia idraulica', holders: ['TEC', 'RP'], procedure: 'verbale-polizia-idraulica', norm: 'lr-7-2025/a10c2' }, // allow-italian: fixture data, shown as written
       { id: 't-concessione', label: 'Concessione di attraversamento', holders: ['TEC', 'RP'], procedure: 'concessione-attraversamento', norm: 'rd-368/a134' }, // allow-italian: fixture data, shown as written
-      { id: 't-turno', label: "Turno irriguo d'emergenza", holders: ['TEC', 'OP'], procedure: 'turno-irriguo-emergenza', norm: 'piano-classifica-1996/irrigazione' }, // allow-italian: fixture data, shown as written
+      { id: 't-turno', label: "Turno irriguo d'emergenza", holders: ['TEC', 'OP'], procedure: 'turno-irriguo-emergenza', norm: 'piano-classifica-1998/irrigazione' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
@@ -89,12 +89,12 @@ export const MAP_OFFICES: MapOfficeSeed[] = [
   },
   {
     id: 'legale', label: 'Legale', activities: 22, written: 68, singles: 3, // allow-italian: fixture data, shown as written
-    riskiest: 'Gare sotto soglia su Traspare', // allow-italian: fixture data, shown as written
+    riskiest: 'Gare sotto soglia su GarePro', // allow-italian: fixture data, shown as written
     holder: { code: 'AVV', label: 'Avvocato interno' }, // allow-italian: fixture data, shown as written
     listed: [
-      { id: 'l-gare', label: 'Gare sotto soglia su Traspare', holders: ['AVV'] }, // allow-italian: fixture data, shown as written
+      { id: 'l-gare', label: 'Gare sotto soglia su GarePro', holders: ['AVV'] }, // allow-italian: fixture data, shown as written
       { id: 'l-giudizio', label: 'Costituzione in giudizio contro un ricorso', holders: ['AVV', 'RU'], procedure: 'costituzione-in-giudizio', norm: 'dlgs-546-1992/a23c1' }, // allow-italian: fixture data, shown as written
-      { id: 'l-contenzioso', label: 'Aggiornamento del fascicolo in PA Legal', holders: ['AVV'] }, // allow-italian: fixture data, shown as written
+      { id: 'l-contenzioso', label: 'Aggiornamento del fascicolo in LegalePro', holders: ['AVV'] }, // allow-italian: fixture data, shown as written
     ],
   },
 ];

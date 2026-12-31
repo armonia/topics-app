@@ -28,9 +28,9 @@ export function withDefaults(s: Partial<ProgramsState> | undefined): ProgramsSta
   return { ...INITIAL_PROGRAMS, ...s, agent: { ...INITIAL_PROGRAMS.agent, ...s?.agent }, remote: { ...INITIAL_PROGRAMS.remote, ...s?.remote } };
 }
 
-/** The programs as the screens read them: the slice, plus the Halley robot's password from the vault. */
+/** The programs as the screens read them: the slice, plus the ProtocolloPro robot's password from the vault. */
 export interface ProgramsView extends ProgramsState {
-  /** HH:mm the Halley robot's new password was saved; empty while it is still the one Halley changed on 05/11. */
+  /** HH:mm the ProtocolloPro robot's new password was saved; empty while it is still the one ProtocolloPro changed on 05/11. */
   halleyPasswordAt: string;
 }
 
@@ -47,7 +47,7 @@ export function flowsUsing(program: ProgramSeed): FlowSeed[] {
   return FLOWS.filter((f) => f.org === 'pontesempio' && f.steps.some((s) => s.program && names.includes(fold(s.program))));
 }
 
-/** The channels a program provides (PEC Aruba is the PEC box, Microsoft 365 the office mailboxes and Teams). */
+/** The channels a program provides (PEC il gestore is the PEC box, Microsoft 365 the office mailboxes and Teams). */
 export function channelsUsing(program: ProgramSeed): ChannelSeed[] {
   const names = [fold(program.name), fold(program.maker ?? '')];
   return CHANNELS.filter((ch) => names.includes(fold(ch.provider)));
@@ -160,7 +160,7 @@ export function searchDocuments(query: string): DocumentLocation[] {
 
 /**
  * The access lines of a program (user, password, last check), the same on the list's panel and on the program's
- * page. Halley's robot password reads «scaduta il 05/11» until the new one is saved, then the time it was saved.
+ * page. ProtocolloPro's robot password reads «scaduta il 05/11» until the new one is saved, then the time it was saved.
  */
 export function accessLinesOf(seed: AccessSeed, st: ProgramsView, c: UiCopy['programs']): Array<{ label: string; value: string }> {
   const check = st.checks[seed.id];

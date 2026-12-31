@@ -515,7 +515,7 @@ export const PROGRAMS_COPY_IT: ProgramsCopy = {
       askedBody: 'Decide chi è davanti al PC.',
       endedTitle: (pc) => `Sessione di controllo su ${pc} chiusa`,
     },
-    desktopWindows: { teamsystem: 'TeamSystem', halley: 'Halley', qgis: 'QGIS', desktop: 'Esplora file' },
+    desktopWindows: { teamsystem: 'TeamSystem', halley: 'Halley', qgis: 'MappePro', desktop: 'Esplora file' },
   },
   masks: {
     explorer: 'Esplora file',

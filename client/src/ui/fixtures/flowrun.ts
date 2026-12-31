@@ -3,8 +3,8 @@
  * type recognizer, an AI block, a fixed rule, a robot), the versions of a
  * flow, and the runs of the example flows.
  *
- * What is real: the organization, its programs (Halley, Prunes, TeamSystem,
- * Publisys, PA Legal, Traspare), the 60-day term of art. 23 D.Lgs. 546/1992,
+ * What is invented: the organization, its programs (ProtocolloPro, CatastoPro, ContabilePro,
+ * TributiPro, LegalePro, GarePro), the 60-day term of art. 23 D.Lgs. 546/1992,
  * the kinds of mail the protocol receives. What is an example, and the
  * screens say so: the people, the taxpayers, the case numbers, the volumes
  * (a stima, equal to the flows list), the percentages of the checks.
@@ -52,13 +52,13 @@ export const RULE_FIELDS: ConditionField[] = [
 const ALWAYS_PERSON_TABLE = {
   name: 'Enti sempre a persona', // allow-italian: fixture data, shown as written
   items: [
-    'giustizia-amministrativa.it', 'pec.anticorruzione.it', 'pec.regione.campania.it', 'pec.interno.it', 'pec.agenziaentrate.it',
+    'giustizia-amministrativa.it', 'pec.anticorruzione.it', 'pec.regione.valdesempio.example', 'pec.interno.it', 'pec.agenziaentrate.it',
     'pec.giustizia.it', 'pec.mef.it', 'pec.prefettura.borgoprova.it', 'pec.corteconti.it', 'pec.avvocaturastato.it', 'pec.cgt.borgoprova.it',
   ],
 };
 
-/** The knowledge a step may read: the real documents of the organization first. */
-export const KNOWLEDGE_POOL = ['Titolario 2024', 'Organigramma', 'Procedure interne', 'L.R. 7/2025', 'Regolamento di Polizia Idraulica', 'Piano di Classifica del Territorio']; // allow-italian: fixture data, shown as written
+/** The knowledge a step may read: the documents of the organization first. */
+export const KNOWLEDGE_POOL = ['Titolario 2024', 'Organigramma', 'Procedure interne', 'L.R. 9/2024', 'Regolamento di Polizia Idraulica', 'Piano di Classifica del Territorio']; // allow-italian: fixture data, shown as written
 
 /* ---------- classification of the PEC (w02) ---------- */
 
@@ -227,7 +227,7 @@ const robotStep = (id: string, title: string, page: string, fields: Array<[strin
 });
 
 const ROBOT_PROGRAMS: Record<string, { user: string; hours: string; steps: RobotStepModel[]; checks: string }> = {
-  Halley: {
+  ProtocolloPro: {
     user: 'robot.protocollo',
     hours: 'lun-ven 7-20', // allow-italian: fixture data, shown as written
     checks: 'La pagina deve contenere «Protocollo in arrivo» · il numero deve comparire entro 10 secondi · se un campo non si trova il robot si ferma, non improvvisa.', // allow-italian: fixture data, shown as written
@@ -240,7 +240,7 @@ const ROBOT_PROGRAMS: Record<string, { user: string; hours: string; steps: Robot
       robotStep('r6', '6 · Legge il numero', 'HALLEY · Arrivo', [['N.', '2026/…']], { detail: 'diventa il campo', sources: [{ kind: 'file', name: 'protocollo' }], result: 'N. 2026/…' }), // allow-italian: fixture data, shown as written
     ],
   },
-  Prunes: {
+  CatastoPro: {
     user: 'robot.catasto',
     hours: 'lun-ven 7-20', // allow-italian: fixture data, shown as written
     checks: 'La scheda deve mostrare il codice contribuente cercato · la ricerca deve dare un solo risultato · se i risultati sono due il robot si ferma e lo dice.', // allow-italian: fixture data, shown as written
@@ -254,7 +254,7 @@ const ROBOT_PROGRAMS: Record<string, { user: string; hours: string; steps: Robot
 };
 
 function robotConfig(flow: FlowSeed, step: FlowStepSeed): RobotConfig {
-  const program = step.program ?? 'Halley';
+  const program = step.program ?? 'ProtocolloPro';
   const preset = ROBOT_PROGRAMS[program] ?? {
     user: `robot.${(step.office ?? flow.office).slice(0, 10)}`,
     hours: 'lun-ven 7-20', // allow-italian: fixture data, shown as written
@@ -266,8 +266,8 @@ function robotConfig(flow: FlowSeed, step: FlowStepSeed): RobotConfig {
       robotStep('r4', '4 · Legge il risultato', `${program.toUpperCase()} · Scheda`, [['Esito', 'registrato']], { detail: 'diventa il campo', sources: [{ kind: 'number', name: 'esito' }], result: 'registrato' }), // allow-italian: fixture data, shown as written
     ],
   };
-  const total = program === 'Halley' ? 412 : 120 + (hash(program) % 200);
-  const failed = program === 'Halley' ? 1 : hash(program) % 3;
+  const total = program === 'ProtocolloPro' ? 412 : 120 + (hash(program) % 200);
+  const failed = program === 'ProtocolloPro' ? 1 : hash(program) % 3;
   const random = stream(hash(flow.id + step.id));
   return {
     type: 'robot',
@@ -291,7 +291,7 @@ function robotConfig(flow: FlowSeed, step: FlowStepSeed): RobotConfig {
       days: Array.from({ length: 30 }, (_, i) => ({ value: 0.35 + random() * 0.65, failed: failed > 0 && i === 29 })),
       ok: total - failed,
       total,
-      medianSec: program === 'Halley' ? 31 : 18 + (hash(program) % 40),
+      medianSec: program === 'ProtocolloPro' ? 31 : 18 + (hash(program) % 40),
     },
   };
 }
@@ -362,7 +362,7 @@ const OLD_SUMMARIES = [
   'Prima versione: legge e smista, tutto passa da una persona', // allow-italian: fixture data, shown as written
   'Aggiunta la tabella degli enti che vanno sempre a una persona', // allow-italian: fixture data, shown as written
   'Le scadenze del ricorso si calcolano con la regola', // allow-italian: fixture data, shown as written
-  'Soglia di fiducia al 90% e registrazione in Halley', // allow-italian: fixture data, shown as written
+  'Soglia di fiducia al 90% e registrazione in ProtocolloPro', // allow-italian: fixture data, shown as written
 ];
 
 export function baseVersions(flow: FlowSeed): VersionSeed[] {
@@ -437,15 +437,15 @@ interface PoolItem { t: string; ty: string; c: number; u?: number; l?: boolean }
 const PEC_POOL: PoolItem[] = [
   { t: 'Newsletter fornitore', ty: 'G', c: 99 }, // allow-italian: fixture data, shown as written
   { t: 'Avviso INPS, comunicazione DURC', ty: 'C', c: 94 }, // allow-italian: fixture data, shown as written
-  { t: 'Comune di Angoli, lavori', ty: 'C', c: 88 }, // allow-italian: fixture data, shown as written
+  { t: 'Comune di Agrumeto, lavori', ty: 'C', c: 88 }, // allow-italian: fixture data, shown as written
   { t: 'Istanza di rateizzazione, contribuente', ty: 'B', c: 97 }, // allow-italian: fixture data, shown as written
   { t: 'Ente locale, convocazione', ty: 'C', c: 87 }, // allow-italian: fixture data, shown as written
   { t: 'Fattura Enel energia, ottobre', ty: 'E', c: 98, u: 1 }, // allow-italian: fixture data, shown as written
-  { t: 'Regione Campania, nota L.R. 7/2025', ty: 'C', c: 95, l: true }, // allow-italian: fixture data, shown as written
+  { t: 'Regione Valdesempio, nota L.R. 9/2024', ty: 'C', c: 95, l: true }, // allow-italian: fixture data, shown as written
   { t: 'Richiesta irrigua, bacino 3', ty: 'D', c: 98 }, // allow-italian: fixture data, shown as written
-  { t: 'Segnalazione allagamento, Castel San Giorgio', ty: 'D', c: 96 }, // allow-italian: fixture data, shown as written
+  { t: 'Segnalazione allagamento, Castel Prova', ty: 'D', c: 96 }, // allow-italian: fixture data, shown as written
   { t: 'Ricorso CGT, contribuente', ty: 'A', c: 96, l: true }, // allow-italian: fixture data, shown as written
-  { t: 'Comune di Rioprova, lavori via Lanterna', ty: 'C', c: 91 }, // allow-italian: fixture data, shown as written
+  { t: 'Comune di Rioprova, lavori via Esempio', ty: 'C', c: 91 }, // allow-italian: fixture data, shown as written
   { t: 'Istanza di sgravio, contribuente', ty: 'B', c: 95 }, // allow-italian: fixture data, shown as written
   { t: 'Pubblicità software gestionale', ty: 'G', c: 99 }, // allow-italian: fixture data, shown as written
   { t: 'Invito a un convegno', ty: 'G', c: 98 }, // allow-italian: fixture data, shown as written
@@ -464,7 +464,7 @@ const PEC_POOL: PoolItem[] = [
 /** Yesterday: the 38 PEC the test of version 5 is run on (n09). */
 const YESTERDAY_SPECIAL: PoolItem[] = [
   { t: 'Avviso INPS', ty: 'C', c: 86 }, // allow-italian: fixture data, shown as written
-  { t: 'Comune di Angoli, lavori', ty: 'C', c: 88 }, // allow-italian: fixture data, shown as written
+  { t: 'Comune di Agrumeto, lavori', ty: 'C', c: 88 }, // allow-italian: fixture data, shown as written
   { t: 'Ente locale, convocazione', ty: 'C', c: 87 }, // allow-italian: fixture data, shown as written
   { t: 'Comune di Solata, nota', ty: 'C', c: 89 }, // allow-italian: fixture data, shown as written
   { t: 'Richiesta di accesso agli atti', ty: 'F', c: 93 }, // allow-italian: fixture data, shown as written
@@ -473,7 +473,7 @@ const YESTERDAY_SPECIAL: PoolItem[] = [
 const at = (day: string, minutes: number) =>
   `${day}T${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}:00+01:00`;
 export const TODAY = '2026-11-06';
-/** When the Halley robot stopped on its refused password (the Registro says 09:50). */
+/** When the ProtocolloPro robot stopped on its refused password (the Registro says 09:50). */
 const ROBOT_STOPPED_AT = at('2026-11-06', 590);
 export const YESTERDAY = '2026-11-05';
 
@@ -482,7 +482,7 @@ const PEC_FIRST_TEN = [461, 478, 490, 502, 510, 524, 531, 538, 545, 552];
 
 function pecRuns(flow: FlowSeed): RunSeed[] {
   const stepIds = flow.steps.map((s) => s.id);
-  const robotId = flow.steps.find((s) => s.kind === 'robot' && s.program === 'Halley')?.id ?? stepIds[stepIds.length - 1];
+  const robotId = flow.steps.find((s) => s.kind === 'robot' && s.program === 'ProtocolloPro')?.id ?? stepIds[stepIds.length - 1];
   const personId = flow.steps.find((s) => s.kind === 'person')?.id ?? stepIds[stepIds.length - 1];
   const pathOf = (ty: string, person: boolean): string[] => {
     // The legal path is its own steps (s1, s2, a to g): b1 onwards are the paths of the other types, not steps of a type A run.
@@ -613,7 +613,7 @@ export function runsOf(flowId: string): RunSeed[] {
   return sorted;
 }
 
-/** The run that stopped: the robot could not enter Halley after the password change. */
+/** The run that stopped: the robot could not enter ProtocolloPro after the password change. */
 export const STUCK_RUN = { flow: 'pec', id: 'e-0412' };
 
 /** What the robot saw on the page it stopped on, as the run page draws it. */

@@ -28,25 +28,25 @@ const step = (id: string, stage: StageId, actor: OpsFlowStep['actor'], title: st
 export const PONTESEMPIO_OPS_FLOWS: OpsFlow[] = [
   {
     id: 'pontesempio-pec', name: 'PEC da protocollare', outcome: 'PEC protocollata e assegnata al team', area: 'protocollo', // allow-italian: fixture data, shown as written
-    source: 'PEC sulla casella protocollo, da PEC Aruba', agent: 'ag-pec', stuckAfterHours: 24, // allow-italian: fixture data, shown as written
+    source: 'PEC sulla casella protocollo, da PEC il gestore', agent: 'ag-pec', stuckAfterHours: 24, // allow-italian: fixture data, shown as written
     trigger: 'arriva una PEC sulla casella protocollo', status: 'attivo', version: 4, perMonth: 1204, // allow-italian: fixture data, shown as written
-    programs: ['PEC Aruba', 'Prunes', 'Halley'],
+    programs: ['PEC il gestore', 'CatastoPro', 'ContaPro'],
     steps: [
       step('s1', 'arrivo', agent('ag-pec'), 'Legge la PEC e gli allegati: mittente, oggetto, firme e ricevuta di consegna'), // allow-italian: fixture data, shown as written
       step('s2', 'lavorazione', agent('ag-pec'), 'Riconosce il tipo di PEC e propone il team e la voce del titolario'), // allow-italian: fixture data, shown as written
-      step('s3', 'lavorazione', program('Prunes'), "Trova il contribuente e l'avviso contestato nel catasto consortile"), // allow-italian: fixture data, shown as written
+      step('s3', 'lavorazione', program('CatastoPro'), "Trova il contribuente e l'avviso contestato nel catasto consortile"), // allow-italian: fixture data, shown as written
       step('s4', 'lavorazione', rule, 'Calcola le scadenze: 60 giorni per costituirsi in giudizio, 30 per un accesso agli atti'), // allow-italian: fixture data, shown as written
       step('s5', 'verifica', person('cn-protocollo'), 'Il Protocollo verifica il tipo, il team e la scadenza'), // allow-italian: fixture data, shown as written
       step('s6', 'verifica', person('cn-legale'), "L'avvocato interno verifica ricorsi e atti giudiziari: parti, corte, termini"), // allow-italian: fixture data, shown as written
       step('s7', 'approvazione', person('cn-dg'), "La direzione approva l'incarico al legale o la risposta firmata"), // allow-italian: fixture data, shown as written
-      step('s8', 'fatto', program('Halley'), "Protocolla in Halley, apre il fascicolo e assegna l'atto al team"), // allow-italian: fixture data, shown as written
+      step('s8', 'fatto', program('ContaPro'), "Protocolla in ContaPro, apre il fascicolo e assegna l'atto al team"), // allow-italian: fixture data, shown as written
     ],
   },
   {
     id: 'pontesempio-fatture', name: 'Fattura passiva', outcome: 'pagamento', area: 'ragioneria', // allow-italian: fixture data, shown as written
     source: 'fatture elettroniche dei fornitori, dallo SdI', agent: 'ag-fatture', stuckAfterHours: 48, // allow-italian: fixture data, shown as written
     trigger: 'arriva una fattura dallo SdI', status: 'attivo', version: 2, perMonth: 204, // allow-italian: fixture data, shown as written
-    programs: ['TeamSystem'],
+    programs: ['PersonalePro'],
     steps: [
       step('s1', 'arrivo', agent('ag-fatture'), 'Legge la fattura elettronica: fornitore, righe, imponibile e IVA'), // allow-italian: fixture data, shown as written
       step('s2', 'lavorazione', rule, 'Verifica IVA, split payment, CIG e fornitore'), // allow-italian: fixture data, shown as written
@@ -54,17 +54,17 @@ export const PONTESEMPIO_OPS_FLOWS: OpsFlow[] = [
       step('s4', 'lavorazione', rule, 'Fissa la scadenza a 30 giorni dal ricevimento'), // allow-italian: fixture data, shown as written
       step('s5', 'verifica', person('cn-ragioneria'), 'La Ragioneria verifica le differenze e risponde allo SdI: accettata o rifiutata'), // allow-italian: fixture data, shown as written
       step('s6', 'approvazione', person('cn-dg'), "Il dirigente dà il visto, a seconda dell'importo"), // allow-italian: fixture data, shown as written
-      step('s7', 'fatto', program('TeamSystem'), 'Registra la liquidazione in TeamSystem e prepara il mandato di pagamento'), // allow-italian: fixture data, shown as written
+      step('s7', 'fatto', program('PersonalePro'), 'Registra la liquidazione in PersonalePro e prepara il mandato di pagamento'), // allow-italian: fixture data, shown as written
     ],
   },
   {
     id: 'pontesempio-irrigazione', name: 'Turno irriguo', outcome: 'turno assegnato', area: 'irrigazione', // allow-italian: fixture data, shown as written
     source: 'richieste dal modulo sul sito dell\'ente', agent: 'ag-irrigazione', stuckAfterHours: 24, // allow-italian: fixture data, shown as written
     trigger: 'arriva una richiesta di turno dal modulo sul sito', status: 'attivo', version: 1, perMonth: 388, // allow-italian: fixture data, shown as written
-    programs: ['Prunes'],
+    programs: ['CatastoPro'],
     steps: [
       step('s1', 'arrivo', agent('ag-irrigazione'), 'Legge la richiesta: bacino, particella, coltura e giorni richiesti'), // allow-italian: fixture data, shown as written
-      step('s2', 'lavorazione', program('Prunes'), 'Verifica bacino e particella nel catasto consortile'), // allow-italian: fixture data, shown as written
+      step('s2', 'lavorazione', program('CatastoPro'), 'Verifica bacino e particella nel catasto consortile'), // allow-italian: fixture data, shown as written
       step('s3', 'lavorazione', rule, 'Cerca turni già assegnati nello stesso bacino negli stessi giorni'), // allow-italian: fixture data, shown as written
       step('s4', 'lavorazione', agent('ag-irrigazione'), 'Propone giorno e ora del turno'), // allow-italian: fixture data, shown as written
       step('s5', 'verifica', person('cn-irrigazione'), 'Il tecnico del bacino verifica la proposta'), // allow-italian: fixture data, shown as written
@@ -76,11 +76,11 @@ export const PONTESEMPIO_OPS_FLOWS: OpsFlow[] = [
     id: 'pontesempio-segnalazioni', name: 'Segnalazione dal territorio', outcome: 'intervento', area: 'tecnica', // allow-italian: fixture data, shown as written
     source: 'WhatsApp, telefono e mail di cittadini e comuni', agent: 'ag-segnalazioni', stuckAfterHours: 12, // allow-italian: fixture data, shown as written
     trigger: 'arriva una segnalazione (WhatsApp, telefono, mail)', status: 'attivo', version: 1, perMonth: 64, // allow-italian: fixture data, shown as written
-    programs: ['QGIS'],
+    programs: ['MappePro'],
     steps: [
       step('s1', 'arrivo', agent('ag-segnalazioni'), 'Legge la segnalazione: luogo, canale e tipo di problema (ostruzione, allagamento, rifiuti)'), // allow-italian: fixture data, shown as written
       step('s2', 'lavorazione', rule, 'Cerca segnalazioni già aperte sullo stesso canale'), // allow-italian: fixture data, shown as written
-      step('s3', 'lavorazione', program('QGIS'), 'Localizza il canale e il tratto sulla mappa del reticolo'), // allow-italian: fixture data, shown as written
+      step('s3', 'lavorazione', program('MappePro'), 'Localizza il canale e il tratto sulla mappa del reticolo'), // allow-italian: fixture data, shown as written
       step('s4', 'lavorazione', agent('ag-segnalazioni'), 'Propone la squadra e la priorità del sopralluogo'), // allow-italian: fixture data, shown as written
       step('s5', 'verifica', person('cn-tecnico'), "Il responsabile tecnico verifica la segnalazione e l'urgenza"), // allow-italian: fixture data, shown as written
       step('s6', 'approvazione', person('cn-dg'), 'La direzione approva gli interventi fuori programma'), // allow-italian: fixture data, shown as written
@@ -91,27 +91,27 @@ export const PONTESEMPIO_OPS_FLOWS: OpsFlow[] = [
     id: 'pontesempio-concessioni', name: 'Concessione idraulica', outcome: 'concessione o autorizzazione', area: 'tecnica', // allow-italian: fixture data, shown as written
     source: 'richieste di attraversamento o scarico in un canale consortile', agent: 'ag-concessioni', stuckAfterHours: 72, // allow-italian: fixture data, shown as written
     trigger: 'arriva una richiesta di attraversamento o scarico', status: 'collaudo', version: 1, perMonth: 10, // allow-italian: fixture data, shown as written
-    programs: ['PEC Aruba', 'Prunes', 'QGIS', 'AutoCAD', 'Halley'],
+    programs: ['PEC il gestore', 'CatastoPro', 'MappePro', 'DisegnoPro', 'ContaPro'],
     steps: [
       step('s1', 'arrivo', agent('ag-concessioni'), 'Legge la richiesta: opera, canale, comune e richiedente'), // allow-italian: fixture data, shown as written
-      step('s2', 'lavorazione', program('Prunes'), 'Verifica proprietà e particella nel catasto consortile'), // allow-italian: fixture data, shown as written
-      step('s3', 'lavorazione', program('QGIS'), 'Mostra il tracciato sulla mappa e la distanza dal canale'), // allow-italian: fixture data, shown as written
-      step('s4', 'lavorazione', program('AutoCAD'), "Legge le tavole DWG dell'opera e chiede l'integrazione se manca qualcosa"), // allow-italian: fixture data, shown as written
+      step('s2', 'lavorazione', program('CatastoPro'), 'Verifica proprietà e particella nel catasto consortile'), // allow-italian: fixture data, shown as written
+      step('s3', 'lavorazione', program('MappePro'), 'Mostra il tracciato sulla mappa e la distanza dal canale'), // allow-italian: fixture data, shown as written
+      step('s4', 'lavorazione', program('DisegnoPro'), "Legge le tavole DWG dell'opera e chiede l'integrazione se manca qualcosa"), // allow-italian: fixture data, shown as written
       step('s5', 'lavorazione', agent('ag-concessioni'), 'Prepara il disciplinare e calcola il canone'), // allow-italian: fixture data, shown as written
       step('s6', 'verifica', person('cn-tecnico'), 'Il responsabile tecnico fa il sopralluogo e dà il parere'), // allow-italian: fixture data, shown as written
       step('s7', 'approvazione', person('cn-dg'), 'La direzione firma la concessione'), // allow-italian: fixture data, shown as written
-      step('s8', 'fatto', program('PEC Aruba'), 'Invia la concessione via PEC e la protocolla in Halley'), // allow-italian: fixture data, shown as written
+      step('s8', 'fatto', program('PEC il gestore'), 'Invia la concessione via PEC e la protocolla in ContaPro'), // allow-italian: fixture data, shown as written
     ],
   },
   {
     id: 'pontesempio-polizia', name: 'Polizia idraulica', outcome: 'verbale notificato', area: 'polizia', // allow-italian: fixture data, shown as written
     source: "verbali dell'ufficiale idraulico e del sorvegliante", agent: 'ag-polizia', stuckAfterHours: 72, // allow-italian: fixture data, shown as written
     trigger: "arriva il verbale dell'ufficiale idraulico", status: 'collaudo', version: 1, perMonth: 6, // allow-italian: fixture data, shown as written
-    programs: ['QGIS', 'Halley', 'SEND'],
+    programs: ['MappePro', 'ContaPro', 'SEND'],
     steps: [
       step('s1', 'arrivo', agent('ag-polizia'), 'Legge il verbale: luogo, violazione, norma violata e soggetto'), // allow-italian: fixture data, shown as written
-      step('s2', 'lavorazione', program('QGIS'), "Localizza l'opera o il tratto sul reticolo e sulla fascia di rispetto"), // allow-italian: fixture data, shown as written
-      step('s3', 'lavorazione', program('Halley'), 'Protocolla il verbale e apre il fascicolo'), // allow-italian: fixture data, shown as written
+      step('s2', 'lavorazione', program('MappePro'), "Localizza l'opera o il tratto sul reticolo e sulla fascia di rispetto"), // allow-italian: fixture data, shown as written
+      step('s3', 'lavorazione', program('ContaPro'), 'Protocolla il verbale e apre il fascicolo'), // allow-italian: fixture data, shown as written
       step('s4', 'lavorazione', agent('ag-polizia'), 'Prepara la notifica e calcola i 30 giorni per gli scritti difensivi'), // allow-italian: fixture data, shown as written
       step('s5', 'verifica', person('cn-polizia'), "L'ufficiale idraulico verifica il verbale e la notifica"), // allow-italian: fixture data, shown as written
       step('s6', 'verifica', person('cn-legale'), 'Il Legale verifica la norma e la sanzione'), // allow-italian: fixture data, shown as written
@@ -123,10 +123,10 @@ export const PONTESEMPIO_OPS_FLOWS: OpsFlow[] = [
     id: 'pontesempio-contributi', name: 'Istanza di sgravio', outcome: 'sgravio, rimborso o diniego', area: 'catasto', // allow-italian: fixture data, shown as written
     source: 'istanze di sgravio o rimborso dei contributi consortili', agent: 'ag-contributi', stuckAfterHours: 72, // allow-italian: fixture data, shown as written
     trigger: "arriva un'istanza di sgravio o di rimborso", status: 'collaudo', version: 1, perMonth: 38, // allow-italian: fixture data, shown as written
-    programs: ['Prunes', 'Microsoft 365', 'SEND', 'TeamSystem'],
+    programs: ['CatastoPro', 'Microsoft 365', 'SEND', 'PersonalePro'],
     steps: [
       step('s1', 'arrivo', agent('ag-contributi'), "Legge l'istanza: contribuente, tributo, anno e richiesta"), // allow-italian: fixture data, shown as written
-      step('s2', 'lavorazione', program('Prunes'), 'Trova il contribuente, i suoi immobili e gli avvisi emessi'), // allow-italian: fixture data, shown as written
+      step('s2', 'lavorazione', program('CatastoPro'), 'Trova il contribuente, i suoi immobili e gli avvisi emessi'), // allow-italian: fixture data, shown as written
       step('s3', 'lavorazione', rule, 'Calcola il termine di risposta'), // allow-italian: fixture data, shown as written
       step('s4', 'lavorazione', agent('ag-contributi'), 'Prepara il conteggio e la bozza del provvedimento'), // allow-italian: fixture data, shown as written
       step('s5', 'verifica', person('cn-catasto'), "Il Catasto e ruoli verifica l'istruttoria e il conteggio"), // allow-italian: fixture data, shown as written
@@ -136,11 +136,11 @@ export const PONTESEMPIO_OPS_FLOWS: OpsFlow[] = [
   },
   {
     id: 'pontesempio-personale', name: 'Scadenza del personale', outcome: 'rinnovo, proroga o chiusura', area: 'personale', // allow-italian: fixture data, shown as written
-    source: 'contratti a termine, visite mediche e certificati da Publisys', agent: 'ag-personale', stuckAfterHours: 24, // allow-italian: fixture data, shown as written
+    source: 'contratti a termine, visite mediche e certificati da PaghePro', agent: 'ag-personale', stuckAfterHours: 24, // allow-italian: fixture data, shown as written
     trigger: 'ogni giorno alle 7', status: 'attivo', version: 1, perMonth: 105, // allow-italian: fixture data, shown as written
-    programs: ['Publisys', 'Microsoft 365'],
+    programs: ['PaghePro', 'Microsoft 365'],
     steps: [
-      step('s1', 'arrivo', program('Publisys'), 'Ogni giorno alle 7 legge contratti a termine, visite e certificati'), // allow-italian: fixture data, shown as written
+      step('s1', 'arrivo', program('PaghePro'), 'Ogni giorno alle 7 legge contratti a termine, visite e certificati'), // allow-italian: fixture data, shown as written
       step('s2', 'lavorazione', rule, 'Trova quelli che scadono entro 30 giorni'), // allow-italian: fixture data, shown as written
       step('s3', 'lavorazione', agent('ag-personale'), 'Prepara la scheda di ogni scadenza e la bozza di lettera'), // allow-italian: fixture data, shown as written
       step('s4', 'verifica', person('cn-personale'), 'Il Personale decide: rinnovo, proroga o chiusura'), // allow-italian: fixture data, shown as written
@@ -152,17 +152,17 @@ export const PONTESEMPIO_OPS_FLOWS: OpsFlow[] = [
     id: 'pontesempio-contratti', name: 'Contratti, gare e incarichi', outcome: 'determina e scadenze', area: 'legale', // allow-italian: fixture data, shown as written
     source: 'capitolati, bandi, accordi quadro e richieste di incarico a un legale', agent: 'ag-contratti', stuckAfterHours: 72, // allow-italian: fixture data, shown as written
     trigger: "si apre una gara, un accordo quadro o un incarico", status: 'attivo', version: 1, perMonth: 9, // allow-italian: fixture data, shown as written
-    programs: ['Traspare', 'PA Legal', 'Microsoft 365', 'Halley'],
+    programs: ['GarePro', 'LegalePro', 'Microsoft 365', 'ContaPro'],
     steps: [
       step('s1', 'arrivo', agent('ag-contratti'), 'Legge il capitolato, il bando o la richiesta di incarico'), // allow-italian: fixture data, shown as written
       step('s2', 'lavorazione', agent('ag-contratti'), 'Estrae oggetto, importo, CIG e requisiti'), // allow-italian: fixture data, shown as written
       step('s3', 'lavorazione', rule, 'Verifica il CIG e la soglia della procedura'), // allow-italian: fixture data, shown as written
-      step('s4', 'lavorazione', program('Traspare'), 'Apre la procedura sulla piattaforma di gara'), // allow-italian: fixture data, shown as written
+      step('s4', 'lavorazione', program('GarePro'), 'Apre la procedura sulla piattaforma di gara'), // allow-italian: fixture data, shown as written
       step('s5', 'lavorazione', agent('ag-contratti'), 'Prepara la bozza di determina'), // allow-italian: fixture data, shown as written
       step('s6', 'verifica', person('cn-tecnico'), 'Il responsabile del procedimento verifica i requisiti'), // allow-italian: fixture data, shown as written
       step('s7', 'verifica', person('cn-legale'), "L'avvocato interno verifica la determina"), // allow-italian: fixture data, shown as written
       step('s8', 'approvazione', person('cn-dg'), 'La direzione firma la determina'), // allow-italian: fixture data, shown as written
-      step('s9', 'fatto', program('Halley'), "Protocolla la determina, la pubblica all'albo e fissa le scadenze"), // allow-italian: fixture data, shown as written
+      step('s9', 'fatto', program('ContaPro'), "Protocolla la determina, la pubblica all'albo e fissa le scadenze"), // allow-italian: fixture data, shown as written
     ],
   },
 ];

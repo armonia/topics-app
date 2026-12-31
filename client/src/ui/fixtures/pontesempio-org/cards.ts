@@ -10,9 +10,9 @@
  * or left in its column longer than its flow's `stuckAfterHours`; every other
  * open card entered its column more recently than that.
  *
- * Real: the comuni, canals, torrents and basins (Libro dell'anno 2025 of the allow-italian: quotes the words on screen
- * Consorzio, `DATI-VERI.md`), the norms, the programs, the sede and the PEC
- * address of the Consorzio. An example: every private person, farm, company and
+ * Everything here is invented: comuni, canals, rules as applied, programs, seat and
+ * PEC address, every private person, farm, company and firm, every amount, CIG,
+ * protocol, invoice and form number, every date of a
  * firm, every amount, CIG, protocol, invoice and form number, every date of a
  * single case; each original says so on its last line. Cases 2381-2421 are the
  * ones of the old preview (`../org/cases/`), moved into the new shape and given
@@ -29,11 +29,11 @@ const agentWorker = (id: string, doing: string, since: string): Worker => ({ kin
 const personWorker = (id: string, doing: string, since: string): Worker => ({ kind: 'person', id, doing, since });
 const read = (label: string, value: string, doc: string, quote: string, confidence: number): CardValue => ({ label, value, doc, quote, confidence });
 
-/** The last line of every original: they are all examples (`DATI-VERI.md`: no real persons, amounts or case numbers). */
+/** The last line of every original: they are all examples (invented persons, amounts and case numbers). */
 const EXAMPLE_NOTE = "Documento di esempio per l'anteprima di Topics: persone, numeri e importi non reali."; // allow-italian: fixture data, shown as written
 const paper = (id: string, name: string, kind: CardOriginal['kind'], from: string, when: string, lines: string[]): CardOriginal => ({ id, name, kind, from, at: when, lines: [...lines, EXAMPLE_NOTE] });
 
-/** The lines the Consorzio repeats on what it receives and sends (public data of the Consorzio). */
+/** The lines the Consorzio repeats on what it receives and sends (invented data of the Consorzio). */
 const PEC_TO = 'A: protocollo@pec.pontesempio.example';
 const BUYER = 'Cessionario/committente: CONSORZIO DI BONIFICA DI PONTESEMPIO, codice fiscale 00000000000'; // allow-italian: fixture data, shown as written
 const VAT_NOTE = 'Esigibilità IVA: S (scissione dei pagamenti), art. 17-ter DPR 633/1972'; // allow-italian: fixture data, shown as written
@@ -84,7 +84,7 @@ const PEC: OrbitCard[] = [
       entry('arrivo', at('11-06', '09:21'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-06', '09:30'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
     ],
-    worker: agentWorker('ag-pec', "cerca in Prunes il contribuente dal numero dell'avviso", at('11-06', '09:31')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-pec', "cerca in CatastoPro il contribuente dal numero dell'avviso", at('11-06', '09:31')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-protocollo', due: '2026-12-07', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC di una società di Scalandra', 'mail', 'PEC della società', at('11-06', '09:20'), [ // allow-italian: fixture data, shown as written
@@ -105,8 +105,8 @@ const PEC: OrbitCard[] = [
   },
   {
     id: 'PEC-2421', flow: 'pontesempio-pec', step: 's2', // allow-italian: fixture data, shown as written
-    title: 'Regione Campania chiede i dati dei Consorzi per la L.R. 7/2025', // allow-italian: fixture data, shown as written
-    detail: 'Regione Campania · nota del 05/11/2026 · risposta entro 20 giorni', place: 'Regione Campania', // allow-italian: fixture data, shown as written
+    title: 'Regione Valdesempio chiede i dati dei Consorzi per la L.R. 1/2020', // allow-italian: fixture data, shown as written
+    detail: 'Regione Valdesempio · nota del 05/11/2026 · risposta entro 20 giorni', place: 'Regione Valdesempio', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-06', '08:15'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-06', '08:24'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
@@ -115,8 +115,8 @@ const PEC: OrbitCard[] = [
     reviewer: 'cn-protocollo', due: '2026-11-26', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('nota', 'Nota della Regione, ricognizione dei dati', 'mail', 'PEC della Regione', at('11-06', '08:14'), [ // allow-italian: fixture data, shown as written
-        'Regione Campania, Giunta Regionale · Prot. n. 2026.0541234 del 05/11/2026', // allow-italian: fixture data, shown as written
-        'Oggetto: L.R. 6 giugno 2025, n. 7. Attuazione: ricognizione dei dati dei Consorzi per il riordino dei comprensori e per il Piano comprensoriale di bonifica.', // allow-italian: fixture data, shown as written
+        'Regione Valdesempio, Giunta Regionale · Prot. n. 2026.0541234 del 05/11/2026', // allow-italian: fixture data, shown as written
+        'Oggetto: L.R. 10 febbraio 2020, n. 1. Attuazione: ricognizione dei dati dei Consorzi per il riordino dei comprensori e per il Piano comprensoriale di bonifica.', // allow-italian: fixture data, shown as written
         'Si chiede a ciascun Consorzio di trasmettere, entro 20 giorni dal ricevimento della presente, i seguenti dati:', // allow-italian: fixture data, shown as written
         'a) superficie del comprensorio di attuale operatività;', // allow-italian: fixture data, shown as written
         'b) consistenza della rete idraulica e delle opere, distinguendo canali di bonifica, promiscui e irrigui;', // allow-italian: fixture data, shown as written
@@ -127,8 +127,8 @@ const PEC: OrbitCard[] = [
       ]),
     ],
     values: [
-      read('Mittente', 'Regione Campania, Giunta Regionale', 'nota', 'Regione Campania, Giunta Regionale', 98), // allow-italian: fixture data, shown as written
-      read('Norma', 'L.R. 7/2025', 'nota', 'L.R. 6 giugno 2025, n. 7', 99), // allow-italian: fixture data, shown as written
+      read('Mittente', 'Regione Valdesempio, Giunta Regionale', 'nota', 'Regione Valdesempio, Giunta Regionale', 98), // allow-italian: fixture data, shown as written
+      read('Norma', 'L.R. 1/2020', 'nota', 'L.R. 10 febbraio 2020, n. 1', 99), // allow-italian: fixture data, shown as written
       read('Termine di risposta', 'entro 26/11/2026', 'nota', 'entro 20 giorni dal ricevimento della presente', 80), // allow-italian: fixture data, shown as written
       read('Dati richiesti', 'superficie, rete, personale al 31/12/2025, classifica, difesa del suolo', 'nota', 'personale in servizio al 31/12/2025, per qualifica', 93), // allow-italian: fixture data, shown as written
       read('Firma', 'del legale rappresentante', 'nota', 'firmati dal legale rappresentante', 95), // allow-italian: fixture data, shown as written
@@ -138,7 +138,7 @@ const PEC: OrbitCard[] = [
   {
     id: 'PEC-2418', flow: 'pontesempio-pec', step: 's6', lane: 'pA', // allow-italian: fixture data, shown as written
     title: 'Ricorso alla Corte di giustizia tributaria contro un avviso 2025', // allow-italian: fixture data, shown as written
-    detail: 'Castel San Giorgio · azienda agricola (esempio) · avviso 2025/0048213/01 · 1.248,00 euro', place: 'Castel San Giorgio', // allow-italian: fixture data, shown as written
+    detail: 'Castel Prova · azienda agricola (esempio) · avviso 2025/0048213/01 · 1.248,00 euro', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-05', '09:12'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-05', '09:20'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
@@ -157,7 +157,7 @@ const PEC: OrbitCard[] = [
       paper('ricorso', 'Ricorso alla Corte di giustizia tributaria', 'letter', 'allegato alla PEC', at('11-05', '09:12'), [ // allow-italian: fixture data, shown as written
         'CORTE DI GIUSTIZIA TRIBUTARIA DI PRIMO GRADO DI BORGOPROVA', // allow-italian: fixture data, shown as written
         "RICORSO con istanza di sospensione dell'atto impugnato (art. 47 D.Lgs. 546/1992)", // allow-italian: fixture data, shown as written
-        'AZIENDA AGRICOLA ESEMPIO s.s., con sede in Castel San Giorgio (SA)', // allow-italian: fixture data, shown as written
+        'AZIENDA AGRICOLA ESEMPIO s.s., con sede in Castel Prova (XX)', // allow-italian: fixture data, shown as written
         "avverso l'avviso di pagamento n. 2025/0048213/01 del 31/08/2026, relativo al contributo consortile per l'anno 2025 di euro 1.248,00", // allow-italian: fixture data, shown as written
         'fondo al foglio 14, particelle 210 e 214, della superficie complessiva di ettari 2.76.80', // allow-italian: fixture data, shown as written
         'Il fondo della ricorrente non trae alcun beneficio diretto e specifico dalle opere del Consorzio', // allow-italian: fixture data, shown as written
@@ -166,7 +166,7 @@ const PEC: OrbitCard[] = [
     values: [
       read('Tipo di PEC', 'ricorso alla Corte di giustizia tributaria, con sospensione', 'ricorso', "RICORSO con istanza di sospensione dell'atto impugnato", 96), // allow-italian: fixture data, shown as written
       read('Atto impugnato', 'avviso 2025/0048213/01, 1.248,00 euro', 'ricorso', "avverso l'avviso di pagamento n. 2025/0048213/01 del 31/08/2026", 97), // allow-italian: fixture data, shown as written
-      read('Particelle', 'Castel San Giorgio, foglio 14, particelle 210 e 214', 'ricorso', 'foglio 14, particelle 210 e 214', 95), // allow-italian: fixture data, shown as written
+      read('Particelle', 'Castel Prova, foglio 14, particelle 210 e 214', 'ricorso', 'foglio 14, particelle 210 e 214', 95), // allow-italian: fixture data, shown as written
       read('Motivo principale', 'il fondo non trarrebbe beneficio dalle opere', 'ricorso', 'non trae alcun beneficio diretto e specifico dalle opere del Consorzio', 88), // allow-italian: fixture data, shown as written
       read('Termine di costituzione', '04/01/2027, 60 giorni dalla notifica', 'pec', 'Il giorno 05/11/2026 alle ore 09:12:04', 71), // allow-italian: fixture data, shown as written
     ],
@@ -175,7 +175,7 @@ const PEC: OrbitCard[] = [
   {
     id: 'PEC-2419', flow: 'pontesempio-pec', step: 's5', lane: 'pF', // allow-italian: fixture data, shown as written
     title: 'Accesso civico alle concessioni di due canali', // allow-italian: fixture data, shown as written
-    detail: "Pontesempio · associazione (esempio) · Canale dei Mulini e Canale Ginepro", place: 'Pontesempio', // allow-italian: fixture data, shown as written
+    detail: "Pontesempio · associazione (esempio) · Canale delle Noci e Canale Ginepro", place: 'Pontesempio', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-05', '16:20'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-05', '16:31'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
@@ -187,12 +187,12 @@ const PEC: OrbitCard[] = [
       paper('pec', 'PEC dell\'Associazione Esempio APS', 'mail', 'PEC dell\'associazione', at('11-05', '16:20'), [ // allow-italian: fixture data, shown as written
         'Per conto di: associazione.esempio@pec.esempio.it', // allow-italian: fixture data, shown as written
         PEC_TO,
-        'Oggetto: POSTA CERTIFICATA: Richiesta di accesso agli atti, concessioni Canale dei Mulini e Canale Ginepro', // allow-italian: fixture data, shown as written
+        'Oggetto: POSTA CERTIFICATA: Richiesta di accesso agli atti, concessioni Canale delle Noci e Canale Ginepro', // allow-italian: fixture data, shown as written
         "si trasmette in allegato l'istanza di accesso civico generalizzato dell'Associazione Esempio APS, firmata digitalmente dal legale rappresentante", // allow-italian: fixture data, shown as written
       ]),
       paper('istanza', 'Istanza di accesso', 'letter', 'allegato alla PEC', at('11-05', '16:20'), [ // allow-italian: fixture data, shown as written
         "Oggetto: istanza di accesso civico generalizzato ai sensi dell'art. 5, comma 2, del D.Lgs. 33/2013.", // allow-italian: fixture data, shown as written
-        "1. l'elenco delle concessioni e autorizzazioni idrauliche per attraversamenti e scarichi rilasciate negli anni 2024 e 2025 sul Canale dei Mulini e sul Canale Ginepro", // allow-italian: fixture data, shown as written
+        "1. l'elenco delle concessioni e autorizzazioni idrauliche per attraversamenti e scarichi rilasciate negli anni 2024 e 2025 sul Canale delle Noci e sul Canale Ginepro", // allow-italian: fixture data, shown as written
         "2. copia dei verbali di accertamento redatti negli stessi anni dall'ufficiale idraulico per scarichi non autorizzati nei medesimi canali", // allow-italian: fixture data, shown as written
         "L'istanza non richiede motivazione (art. 5, comma 3, D.Lgs. 33/2013).", // allow-italian: fixture data, shown as written
         'Il procedimento si conclude con provvedimento espresso e motivato nel termine di trenta giorni dalla presentazione dell\'istanza (art. 5, comma 6, D.Lgs. 33/2013).', // allow-italian: fixture data, shown as written
@@ -200,7 +200,7 @@ const PEC: OrbitCard[] = [
     ],
     values: [
       read('Tipo di PEC', 'accesso civico generalizzato', 'istanza', "istanza di accesso civico generalizzato ai sensi dell'art. 5, comma 2, del D.Lgs. 33/2013", 74), // allow-italian: fixture data, shown as written
-      read('Canali', 'Canale dei Mulini, Canale Ginepro', 'istanza', 'sul Canale dei Mulini e sul Canale Ginepro', 98), // allow-italian: fixture data, shown as written
+      read('Canali', 'Canale delle Noci, Canale Ginepro', 'istanza', 'sul Canale delle Noci e sul Canale Ginepro', 98), // allow-italian: fixture data, shown as written
       read('Documenti chiesti', 'concessioni 2024-2025 e verbali di accertamento', 'istanza', 'rilasciate negli anni 2024 e 2025', 90), // allow-italian: fixture data, shown as written
       read('Termine di risposta', 'entro 05/12/2026, 30 giorni', 'istanza', 'nel termine di trenta giorni dalla presentazione', 82), // allow-italian: fixture data, shown as written
     ],
@@ -294,7 +294,7 @@ const PEC: OrbitCard[] = [
   },
   {
     id: 'PEC-2411', flow: 'pontesempio-pec', step: 's8', lane: 'pC', // allow-italian: fixture data, shown as written
-    title: 'Certificato di collaudo della Vasca Santa Croce', // allow-italian: fixture data, shown as written
+    title: 'Certificato di collaudo della Vasca Santa Prova', // allow-italian: fixture data, shown as written
     detail: 'Pontesempio Alta · studio tecnico (esempio) · protocollo 2026/0018302', place: 'Pontesempio Alta', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-30', '09:15'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
@@ -302,22 +302,22 @@ const PEC: OrbitCard[] = [
       entry('verifica', at('10-30', '14:00'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
       entry('fatto', at('11-03', '10:10'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
     ],
-    worker: agentWorker('ag-pec', 'ha protocollato in Halley con il numero 2026/0018302 e assegnato la PEC al Tecnico', at('11-03', '10:10')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-pec', 'ha protocollato in ContaPro con il numero 2026/0018302 e assegnato la PEC al Tecnico', at('11-03', '10:10')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-protocollo', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con il certificato di collaudo', 'mail', 'PEC dello studio tecnico', at('10-30', '09:14'), [ // allow-italian: fixture data, shown as written
         'Da: studio.tecnico.esempio@pec.esempio.it', // allow-italian: fixture data, shown as written
         PEC_TO,
-        'Oggetto: trasmissione del certificato di collaudo, Vasca Santa Croce', // allow-italian: fixture data, shown as written
-        'Si trasmette il certificato di collaudo statico della Vasca Santa Croce, in Comune di Pontesempio Alta.', // allow-italian: fixture data, shown as written
+        'Oggetto: trasmissione del certificato di collaudo, Vasca Santa Prova', // allow-italian: fixture data, shown as written
+        'Si trasmette il certificato di collaudo statico della Vasca Santa Prova, in Comune di Pontesempio Alta.', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
       read('Tipo di PEC', 'certificato di collaudo', 'pec', 'certificato di collaudo statico', 96), // allow-italian: fixture data, shown as written
       read('Mittente', 'studio tecnico (esempio)', 'pec', 'Da: studio.tecnico.esempio@pec.esempio.it', 92), // allow-italian: fixture data, shown as written
-      read('Opera', 'Vasca Santa Croce, Pontesempio Alta', 'pec', 'Vasca Santa Croce, in Comune di Pontesempio Alta', 97), // allow-italian: fixture data, shown as written
+      read('Opera', 'Vasca Santa Prova, Pontesempio Alta', 'pec', 'Vasca Santa Prova, in Comune di Pontesempio Alta', 97), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Protocollata in Halley e assegnata al Tecnico: il certificato va nel fascicolo della vasca.', // allow-italian: fixture data, shown as written
+    proposal: 'Protocollata in ContaPro e assegnata al Tecnico: il certificato va nel fascicolo della vasca.', // allow-italian: fixture data, shown as written
   },
 ];
 
@@ -326,7 +326,7 @@ const PEC: OrbitCard[] = [
 const INVOICES: OrbitCard[] = [
   {
     id: 'FT-2414', flow: 'pontesempio-fatture', step: 's1', // allow-italian: fixture data, shown as written
-    title: 'Fattura per il collaudo statico della Vasca Santa Croce', // allow-italian: fixture data, shown as written
+    title: 'Fattura per il collaudo statico della Vasca Santa Prova', // allow-italian: fixture data, shown as written
     detail: 'Studio Tecnico Esempio · fattura 41/PA · 3.904,00 euro', place: 'Pontesempio Alta', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:11'), 'agent:ag-fatture')], // allow-italian: fixture data, shown as written
     worker: agentWorker('ag-fatture', 'legge la fattura: fornitore, righe, imponibile e IVA', at('11-06', '10:12')), // allow-italian: fixture data, shown as written
@@ -336,7 +336,7 @@ const INVOICES: OrbitCard[] = [
         'Fattura elettronica n. 41/PA del 05/11/2026, consegnata dallo SdI il 06/11/2026', // allow-italian: fixture data, shown as written
         'Cedente/prestatore: STUDIO TECNICO ESEMPIO, IT04567890123', // allow-italian: fixture data, shown as written
         BUYER,
-        'Prestazione: collaudo statico della Vasca Santa Croce, Pontesempio Alta', // allow-italian: fixture data, shown as written
+        'Prestazione: collaudo statico della Vasca Santa Prova, Pontesempio Alta', // allow-italian: fixture data, shown as written
         'Imponibile: 3.200,00 euro', // allow-italian: fixture data, shown as written
         'IVA 22%: 704,00 euro', // allow-italian: fixture data, shown as written
         VAT_NOTE,
@@ -345,7 +345,7 @@ const INVOICES: OrbitCard[] = [
     ],
     values: [
       read('Fornitore', 'Studio Tecnico Esempio', 'fattura', 'STUDIO TECNICO ESEMPIO, IT04567890123', 97), // allow-italian: fixture data, shown as written
-      read('Prestazione', 'collaudo statico della Vasca Santa Croce', 'fattura', 'collaudo statico della Vasca Santa Croce', 96), // allow-italian: fixture data, shown as written
+      read('Prestazione', 'collaudo statico della Vasca Santa Prova', 'fattura', 'collaudo statico della Vasca Santa Prova', 96), // allow-italian: fixture data, shown as written
       read('Imponibile', '3.200,00 euro', 'fattura', 'Imponibile: 3.200,00 euro', 99), // allow-italian: fixture data, shown as written
       read('IVA', '704,00 euro', 'fattura', 'IVA 22%: 704,00 euro', 99), // allow-italian: fixture data, shown as written
       read('Totale', '3.904,00 euro', 'fattura', 'Totale documento: 3.904,00 euro', 99), // allow-italian: fixture data, shown as written
@@ -356,19 +356,19 @@ const INVOICES: OrbitCard[] = [
   {
     id: 'FT-2412', flow: 'pontesempio-fatture', step: 's3', // allow-italian: fixture data, shown as written
     title: 'Energia elettrica dei pozzi irrigui, ottobre', // allow-italian: fixture data, shown as written
-    detail: 'Energia Esempio S.p.A. · fattura 2026/4471 · 29.743,60 euro · 55 punti di prelievo', // allow-italian: fixture data, shown as written
+    detail: 'Energia Esempio S.p.A. · fattura 2026/4471 · 29.743,60 euro · 32 punti di prelievo', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-04', '08:10'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-04', '08:20'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
     ],
-    worker: agentWorker('ag-fatture', 'abbina le letture dei 55 punti di prelievo al contratto di fornitura', at('11-04', '08:20')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-fatture', 'abbina le letture dei 32 punti di prelievo al contratto di fornitura', at('11-04', '08:20')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-ragioneria', due: '2026-12-04', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('fattura', 'Fattura 2026/4471, energia dei pozzi', 'invoice', 'SdI', at('11-04', '08:09'), [ // allow-italian: fixture data, shown as written
         'Fattura elettronica n. 2026/4471 del 03/11/2026, consegnata dallo SdI il 04/11/2026', // allow-italian: fixture data, shown as written
         'Cedente/prestatore: ENERGIA ESEMPIO S.P.A., IT01234509876', // allow-italian: fixture data, shown as written
         BUYER,
-        'Fornitura di energia elettrica ai pozzi irrigui, ottobre 2026, 55 punti di prelievo', // allow-italian: fixture data, shown as written
+        'Fornitura di energia elettrica ai pozzi irrigui, ottobre 2026, 32 punti di prelievo', // allow-italian: fixture data, shown as written
         'Consumo: 118.600 kWh · CIG derivato B6D3E18F27', // allow-italian: fixture data, shown as written
         'Imponibile: 24.380,00 euro', // allow-italian: fixture data, shown as written
         'IVA 22%: 5.363,60 euro', // allow-italian: fixture data, shown as written
@@ -379,7 +379,7 @@ const INVOICES: OrbitCard[] = [
     ],
     values: [
       read('Fornitore', 'Energia Esempio S.p.A.', 'fattura', 'ENERGIA ESEMPIO S.P.A., IT01234509876', 97), // allow-italian: fixture data, shown as written
-      read('Punti di prelievo', '55', 'fattura', '55 punti di prelievo', 96), // allow-italian: fixture data, shown as written
+      read('Punti di prelievo', '32', 'fattura', '32 punti di prelievo', 96), // allow-italian: fixture data, shown as written
       read('CIG', 'B6D3E18F27', 'fattura', 'CIG derivato B6D3E18F27', 95), // allow-italian: fixture data, shown as written
       read('Imponibile', '24.380,00 euro', 'fattura', 'Imponibile: 24.380,00 euro', 99), // allow-italian: fixture data, shown as written
       read('IVA', '5.363,60 euro', 'fattura', 'IVA 22%: 5.363,60 euro', 99), // allow-italian: fixture data, shown as written
@@ -549,7 +549,7 @@ const INVOICES: OrbitCard[] = [
       entry('approvazione', at('10-30', '15:00'), 'cn-ragioneria'), // allow-italian: fixture data, shown as written
       entry('fatto', at('11-02', '12:20'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
     ],
-    worker: agentWorker('ag-fatture', 'ha registrato la liquidazione in TeamSystem e preparato il mandato di pagamento', at('11-02', '12:20')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-fatture', 'ha registrato la liquidazione in PersonalePro e preparato il mandato di pagamento', at('11-02', '12:20')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-ragioneria', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('fattura', 'Fattura 156, pulizia della Vasca Pigne', 'invoice', 'SdI', at('10-26', '08:59'), [ // allow-italian: fixture data, shown as written
@@ -610,7 +610,7 @@ const IRRIGATION: OrbitCard[] = [
       read('Coltura', 'cavolfiore', 'modulo', 'Coltura: cavolfiore', 99), // allow-italian: fixture data, shown as written
       read('Giorni richiesti', '9 e 10 novembre, ore 6-12', 'modulo', 'lunedì 9 e martedì 10 novembre 2026, dalle 6 alle 12', 94), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Controllare bacino e particella in Prunes, poi proporre lunedì 9 novembre alle 6 se il bacino è libero.', // allow-italian: fixture data, shown as written
+    proposal: 'Controllare bacino e particella in CatastoPro, poi proporre lunedì 9 novembre alle 6 se il bacino è libero.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'IR-2423', flow: 'pontesempio-irrigazione', step: 's2', // allow-italian: fixture data, shown as written
@@ -622,7 +622,7 @@ const IRRIGATION: OrbitCard[] = [
     ],
     worker: personWorker('cn-irrigazione', 'ha chiesto la delega del proprietario al richiedente', at('11-05', '16:40')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-irrigazione', due: '2026-11-10', priority: 'normale', // allow-italian: fixture data, shown as written
-    blocked: { reason: 'la particella è intestata a un altro nome in Prunes: chiesta la delega del proprietario al richiedente', since: at('11-05', '16:40') }, // allow-italian: fixture data, shown as written
+    blocked: { reason: 'la particella è intestata a un altro nome in CatastoPro: chiesta la delega del proprietario al richiedente', since: at('11-05', '16:40') }, // allow-italian: fixture data, shown as written
     originals: [
       paper('modulo', 'Richiesta di turno, spinaci a Pievetta', 'form', 'modulo del sito', at('11-05', '15:29'), irrigationForm( // allow-italian: fixture data, shown as written
         'Orto Esempio di un affittuario', 'Pievetta', 'foglio 8, particella 402', 'n. 6', 'spinaci', '1,00 ha', // allow-italian: fixture data, shown as written
@@ -663,8 +663,8 @@ const IRRIGATION: OrbitCard[] = [
   },
   {
     id: 'IR-2421', flow: 'pontesempio-irrigazione', step: 's5', // allow-italian: fixture data, shown as written
-    title: 'Turno per i broccoli a Ortolano sul Rioprova, in parte sovrapposto', // allow-italian: fixture data, shown as written
-    detail: 'Ortolano sul Rioprova · bacino n. 4 · 1,40 ha · giovedì 12 novembre', place: 'Ortolano sul Rioprova', // allow-italian: fixture data, shown as written
+    title: 'Turno per i broccoli a Ortolano sul Rio, in parte sovrapposto', // allow-italian: fixture data, shown as written
+    detail: 'Ortolano sul Rio · bacino n. 4 · 1,40 ha · giovedì 12 novembre', place: 'Ortolano sul Rio', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-04', '15:20'), 'agent:ag-irrigazione'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-04', '15:30'), 'agent:ag-irrigazione'), // allow-italian: fixture data, shown as written
@@ -673,8 +673,8 @@ const IRRIGATION: OrbitCard[] = [
     worker: personWorker('cn-irrigazione', 'decide se spostare il turno alle 12 per non sovrapporlo', at('11-05', '10:15')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-irrigazione', due: '2026-11-12', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
-      paper('modulo', 'Richiesta di turno, broccoli a Ortolano', 'form', 'modulo del sito', at('11-04', '15:19'), irrigationForm( // allow-italian: fixture data, shown as written
-        'Fratelli Esempio s.s.', 'Ortolano sul Rioprova', 'foglio 14, particella 63', 'n. 4', 'broccoli', '1,40 ha', // allow-italian: fixture data, shown as written
+      paper('modulo', 'Richiesta di turno, broccoli a San Fittizio', 'form', 'modulo del sito', at('11-04', '15:19'), irrigationForm( // allow-italian: fixture data, shown as written
+        'Fratelli Esempio s.s.', 'Ortolano sul Rio', 'foglio 14, particella 63', 'n. 4', 'broccoli', '1,40 ha', // allow-italian: fixture data, shown as written
         'giovedì 12 novembre 2026, dalle 6 alle 12', 'a pioggia', '04/11/2026 alle 15:19', // allow-italian: fixture data, shown as written
       )),
       paper('calendario', 'Calendario dei turni del bacino n. 4', 'sheet', 'calendario dei turni', at('11-05', '08:58'), [ // allow-italian: fixture data, shown as written
@@ -685,7 +685,7 @@ const IRRIGATION: OrbitCard[] = [
     ],
     values: [
       read('Bacino', 'n. 4', 'modulo', 'Bacino di irrigazione n. 4', 96), // allow-italian: fixture data, shown as written
-      read('Particella', 'Ortolano sul Rioprova, foglio 14, particella 63', 'modulo', 'foglio 14, particella 63', 96), // allow-italian: fixture data, shown as written
+      read('Particella', 'Ortolano sul Rio, foglio 14, particella 63', 'modulo', 'foglio 14, particella 63', 96), // allow-italian: fixture data, shown as written
       read('Coltura', 'broccoli', 'modulo', 'Coltura: broccoli', 99), // allow-italian: fixture data, shown as written
       read('Turni sovrapposti', '1, dalle 6 alle 10', 'calendario', 'Turno già assegnato: dalle 6 alle 10, pozzo n. 12', 81), // allow-italian: fixture data, shown as written
     ],
@@ -705,7 +705,7 @@ const IRRIGATION: OrbitCard[] = [
     reviewer: 'cn-dg', due: '2026-11-07', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('modulo', 'Richiesta di turno, serra a Poggioprova', 'form', 'modulo del sito', at('11-05', '11:14'), irrigationForm( // allow-italian: fixture data, shown as written
-        'Serre Esempio s.s.', 'Poggioprova', 'foglio 6, particella 221', 'n. 3', 'ortaggi in serra', '0,50 ha', // allow-italian: fixture data, shown as written
+        'Selvette Esempio s.s.', 'Poggioprova', 'foglio 6, particella 221', 'n. 3', 'ortaggi in serra', '0,50 ha', // allow-italian: fixture data, shown as written
         'domenica 8 novembre 2026, dalle 6 alle 10', 'a goccia', '05/11/2026 alle 11:14', // allow-italian: fixture data, shown as written
       )),
     ],
@@ -730,7 +730,7 @@ const IRRIGATION: OrbitCard[] = [
     reviewer: 'cn-irrigazione', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('modulo', 'Richiesta di turno, spinaci a Boscofinto', 'form', 'modulo del sito', at('11-03', '07:49'), irrigationForm( // allow-italian: fixture data, shown as written
-        'Agricola Esempio Vesuvio s.s.', 'Boscofinto', 'foglio 2, particella 330', 'n. 7', 'spinaci', '0,90 ha', // allow-italian: fixture data, shown as written
+        'Agricola Esempio Collina s.s.', 'Boscofinto', 'foglio 2, particella 330', 'n. 7', 'spinaci', '0,90 ha', // allow-italian: fixture data, shown as written
         'mercoledì 4 novembre 2026, dalle 6 alle 12', 'a pioggia', '03/11/2026 alle 07:49', // allow-italian: fixture data, shown as written
       )),
     ],
@@ -825,7 +825,7 @@ const REPORTS: OrbitCard[] = [
   {
     id: 'SG-2422', flow: 'pontesempio-segnalazioni', step: 's2', // allow-italian: fixture data, shown as written
     title: 'Griglia del Canale Airone, seconda segnalazione', // allow-italian: fixture data, shown as written
-    detail: 'Castel San Giorgio · WhatsApp · stessa griglia di SG-2420', place: 'Castel San Giorgio', // allow-italian: fixture data, shown as written
+    detail: 'Castel Prova · WhatsApp · stessa griglia di SG-2420', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-06', '09:55'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-06', '09:57'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
@@ -834,13 +834,13 @@ const REPORTS: OrbitCard[] = [
     reviewer: 'cn-tecnico', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('whatsapp', 'WhatsApp di un residente', 'mail', 'WhatsApp del Consorzio', at('11-06', '09:55'), [ // allow-italian: fixture data, shown as written
-        "09:55 Buongiorno, la griglia sul Canale Airone a Castel San Giorgio è piena e l'acqua arriva sulla strada del ponticello.", // allow-italian: fixture data, shown as written
-        '09:56 Posizione condivisa: Castel San Giorgio, ponticello sul Canale Airone (posizione di esempio)', // allow-italian: fixture data, shown as written
+        "09:55 Buongiorno, la griglia sul Canale Airone a Castel Prova è piena e l'acqua arriva sulla strada del ponticello.", // allow-italian: fixture data, shown as written
+        '09:56 Posizione condivisa: Castel Prova, ponticello sul Canale Airone (posizione di esempio)', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
       read('Canale', 'Canale Airone', 'whatsapp', 'la griglia sul Canale Airone', 97), // allow-italian: fixture data, shown as written
-      read('Luogo', 'Castel San Giorgio, ponticello sul Canale Airone', 'whatsapp', 'Castel San Giorgio, ponticello sul Canale Airone', 96), // allow-italian: fixture data, shown as written
+      read('Luogo', 'Castel Prova, ponticello sul Canale Airone', 'whatsapp', 'Castel Prova, ponticello sul Canale Airone', 96), // allow-italian: fixture data, shown as written
       read('Tipo di problema', 'griglia piena, acqua sulla strada', 'whatsapp', "l'acqua arriva sulla strada del ponticello", 92), // allow-italian: fixture data, shown as written
     ],
     proposal: 'È la stessa griglia di SG-2420: unire le due segnalazioni e rispondere che la squadra è in arrivo.', // allow-italian: fixture data, shown as written
@@ -849,7 +849,7 @@ const REPORTS: OrbitCard[] = [
   {
     id: 'SG-2418', flow: 'pontesempio-segnalazioni', step: 's4', // allow-italian: fixture data, shown as written
     title: 'Vegetazione e detriti nel Torrente Mirtilla', // allow-italian: fixture data, shown as written
-    detail: 'Mercatello di Sopra · mail della protezione civile comunale · a monte della Vasca Ciottoli', place: 'Mercatello di Sopra', // allow-italian: fixture data, shown as written
+    detail: 'Mercatello di Sopra · mail della protezione civile comunale · a monte della Vasca Ciliegi', place: 'Mercatello di Sopra', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-06', '06:50'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-06', '07:05'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
@@ -859,14 +859,14 @@ const REPORTS: OrbitCard[] = [
     originals: [
       paper('mail', 'Mail della protezione civile comunale', 'mail', 'mail del Comune', at('11-06', '06:49'), [ // allow-italian: fixture data, shown as written
         'Da: protezione.civile@comune-esempio.it', // allow-italian: fixture data, shown as written
-        'Oggetto: vegetazione e detriti in alveo, Torrente Mirtilla, a monte della Vasca Ciottoli', // allow-italian: fixture data, shown as written
+        'Oggetto: vegetazione e detriti in alveo, Torrente Mirtilla, a monte della Vasca Ciliegi', // allow-italian: fixture data, shown as written
         "Il tratto interessato è lungo circa 400 metri e la sezione si è ridotta in modo evidente dopo le piogge.", // allow-italian: fixture data, shown as written
         "Con l'allerta meteo prevista per domenica si teme un'esondazione alla prossima piena.", // allow-italian: fixture data, shown as written
         "Si chiede un intervento entro lunedì.", // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Luogo', 'a monte della Vasca Ciottoli, Mercatello di Sopra', 'mail', 'a monte della Vasca Ciottoli', 95), // allow-italian: fixture data, shown as written
+      read('Luogo', 'a monte della Vasca Ciliegi, Mercatello di Sopra', 'mail', 'a monte della Vasca Ciliegi', 95), // allow-italian: fixture data, shown as written
       read('Canale', 'Torrente Mirtilla', 'mail', 'Torrente Mirtilla', 98), // allow-italian: fixture data, shown as written
       read('Tipo di problema', 'vegetazione e detriti in alveo', 'mail', 'vegetazione e detriti in alveo', 97), // allow-italian: fixture data, shown as written
       read('Tratto del canale', 'circa 400 metri', 'mail', 'lungo circa 400 metri', 82), // allow-italian: fixture data, shown as written
@@ -877,7 +877,7 @@ const REPORTS: OrbitCard[] = [
   {
     id: 'SG-2420', flow: 'pontesempio-segnalazioni', step: 's5', // allow-italian: fixture data, shown as written
     title: 'Griglia ostruita sul Canale Airone, acqua sulla strada', // allow-italian: fixture data, shown as written
-    detail: 'Castel San Giorgio · WhatsApp del Consorzio · ponticello sul Canale Airone', place: 'Castel San Giorgio', // allow-italian: fixture data, shown as written
+    detail: 'Castel Prova · WhatsApp del Consorzio · ponticello sul Canale Airone', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-06', '07:46'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-06', '07:55'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
@@ -888,9 +888,9 @@ const REPORTS: OrbitCard[] = [
     originals: [
       paper('whatsapp', 'WhatsApp di un cittadino', 'mail', 'WhatsApp del Consorzio', at('11-06', '07:46'), [ // allow-italian: fixture data, shown as written
         'Cittadino (esempio) · canale WhatsApp del Consorzio · venerdì 6 novembre 2026', // allow-italian: fixture data, shown as written
-        "07:46 Buongiorno, scrivo per segnalare che a Castel San Giorgio la griglia del Canale Airone sotto il ponticello è completamente ostruita da rami e plastica. L'acqua è uscita sulla strada.", // allow-italian: fixture data, shown as written
+        "07:46 Buongiorno, scrivo per segnalare che a Castel Prova la griglia del Canale Airone sotto il ponticello è completamente ostruita da rami e plastica. L'acqua è uscita sulla strada.", // allow-italian: fixture data, shown as written
         '07:47 foto di esempio · griglia ostruita e acqua sulla strada', // allow-italian: fixture data, shown as written
-        '07:48 Posizione condivisa: Castel San Giorgio, ponticello sul Canale Airone (posizione di esempio)', // allow-italian: fixture data, shown as written
+        '07:48 Posizione condivisa: Castel Prova, ponticello sul Canale Airone (posizione di esempio)', // allow-italian: fixture data, shown as written
         "07:49 Stanotte ha piovuto molto e le auto passano a fatica. C'è anche un'abitazione con il cortile allagato.", // allow-italian: fixture data, shown as written
         '07:52 Consorzio: grazie, la segnalazione è registrata con il numero 2420. Un operatore la prende in carico in giornata. Per un pericolo immediato chiami il 112.', // allow-italian: fixture data, shown as written
         "08:05 Grazie. La squadra di manutenzione farà il sopralluogo entro domani mattina. Se l'acqua sale ancora, ci scriva qui.", // allow-italian: fixture data, shown as written
@@ -901,7 +901,7 @@ const REPORTS: OrbitCard[] = [
       ]),
     ],
     values: [
-      read('Luogo', 'Castel San Giorgio, ponticello sul Canale Airone', 'whatsapp', 'Castel San Giorgio, ponticello sul Canale Airone', 96), // allow-italian: fixture data, shown as written
+      read('Luogo', 'Castel Prova, ponticello sul Canale Airone', 'whatsapp', 'Castel Prova, ponticello sul Canale Airone', 96), // allow-italian: fixture data, shown as written
       read('Canale', 'Canale Airone', 'whatsapp', 'la griglia del Canale Airone', 98), // allow-italian: fixture data, shown as written
       read('Tipo di problema', 'griglia ostruita, acqua sulla strada', 'whatsapp', 'completamente ostruita da rami e plastica', 95), // allow-italian: fixture data, shown as written
       read('Danni', 'un cortile allagato', 'whatsapp', "un'abitazione con il cortile allagato", 84), // allow-italian: fixture data, shown as written
@@ -910,8 +910,8 @@ const REPORTS: OrbitCard[] = [
   },
   {
     id: 'SG-2419', flow: 'pontesempio-segnalazioni', step: 's6', // allow-italian: fixture data, shown as written
-    title: 'Frana di sponda sul Canale Lauro, intervento fuori programma', // allow-italian: fixture data, shown as written
-    detail: 'Castel San Giorgio · rapporto del sorvegliante · 14.600,00 euro stimati', place: 'Castel San Giorgio', // allow-italian: fixture data, shown as written
+    title: 'Frana di sponda sul Canale Tiglio, intervento fuori programma', // allow-italian: fixture data, shown as written
+    detail: 'Castel Prova · rapporto del sorvegliante · 14.600,00 euro stimati', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-05', '17:40'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-05', '17:50'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
@@ -921,15 +921,15 @@ const REPORTS: OrbitCard[] = [
     worker: personWorker('cn-dg', 'deve approvare un intervento fuori programma da 14.600 euro', at('11-06', '09:20')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-dg', due: '2026-11-09', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
-      paper('rapporto', 'Rapporto del sorvegliante', 'sheet', 'sorvegliante di Castel San Giorgio', at('11-05', '17:38'), [ // allow-italian: fixture data, shown as written
-        'Rapporto del sorvegliante di Castel San Giorgio, 05/11/2026', // allow-italian: fixture data, shown as written
-        'Canale Lauro, sponda sinistra: franato un tratto di circa 12 metri, la sezione si è ridotta di un terzo.', // allow-italian: fixture data, shown as written
+      paper('rapporto', 'Rapporto del sorvegliante', 'sheet', 'sorvegliante di Castel Prova', at('11-05', '17:38'), [ // allow-italian: fixture data, shown as written
+        'Rapporto del sorvegliante di Castel Prova, 05/11/2026', // allow-italian: fixture data, shown as written
+        'Canale Tiglio, sponda sinistra: franato un tratto di circa 12 metri, la sezione si è ridotta di un terzo.', // allow-italian: fixture data, shown as written
         'Serve il ripristino con escavatore e posa di massi: 3 giorni di lavoro con la squadra.', // allow-italian: fixture data, shown as written
         'Costo stimato: 14.600,00 euro, fuori dal programma di manutenzione.', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Luogo', 'Canale Lauro, sponda sinistra', 'rapporto', 'Canale Lauro, sponda sinistra', 97), // allow-italian: fixture data, shown as written
+      read('Luogo', 'Canale Tiglio, sponda sinistra', 'rapporto', 'Canale Tiglio, sponda sinistra', 97), // allow-italian: fixture data, shown as written
       read('Tipo di problema', 'frana di sponda, circa 12 metri', 'rapporto', 'franato un tratto di circa 12 metri', 95), // allow-italian: fixture data, shown as written
       read('Squadra', 'squadra di manutenzione con escavatore a noleggio, 3 giorni', 'rapporto', '3 giorni di lavoro con la squadra', 88), // allow-italian: fixture data, shown as written
       read('Costo stimato', '14.600,00 euro', 'rapporto', 'Costo stimato: 14.600,00 euro', 96), // allow-italian: fixture data, shown as written
@@ -966,8 +966,8 @@ const REPORTS: OrbitCard[] = [
   },
   {
     id: 'SG-2415', flow: 'pontesempio-segnalazioni', step: 's7', // allow-italian: fixture data, shown as written
-    title: 'Plastica e rami nel Canale dei Mulini, ripulito', // allow-italian: fixture data, shown as written
-    detail: 'Castel San Giorgio · mail di un residente · squadra intervenuta il 04/11', place: 'Castel San Giorgio', // allow-italian: fixture data, shown as written
+    title: 'Plastica e rami nel Canale delle Noci, ripulito', // allow-italian: fixture data, shown as written
+    detail: 'Castel Prova · mail di un residente · squadra intervenuta il 04/11', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-03', '12:05'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-03', '12:15'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
@@ -979,14 +979,14 @@ const REPORTS: OrbitCard[] = [
     originals: [
       paper('mail', 'Mail di un residente', 'mail', 'mail del residente', at('11-03', '12:04'), [ // allow-italian: fixture data, shown as written
         'Da: residente.esempio@mail.esempio.it', // allow-italian: fixture data, shown as written
-        'Oggetto: plastica e rami nel Canale dei Mulini', // allow-italian: fixture data, shown as written
-        'Passando lungo il Canale dei Mulini, a Castel San Giorgio, ho visto molta plastica e rami che si fermano sotto il ponte della strada comunale.', // allow-italian: fixture data, shown as written
+        'Oggetto: plastica e rami nel Canale delle Noci', // allow-italian: fixture data, shown as written
+        'Passando lungo il Canale delle Noci, a Castel Prova, ho visto molta plastica e rami che si fermano sotto il ponte della strada comunale.', // allow-italian: fixture data, shown as written
         'Vi chiedo di intervenire prima che arrivino le piogge.', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Luogo', 'Castel San Giorgio, ponte della strada comunale', 'mail', 'sotto il ponte della strada comunale', 92), // allow-italian: fixture data, shown as written
-      read('Canale', 'Canale dei Mulini', 'mail', 'Canale dei Mulini', 98), // allow-italian: fixture data, shown as written
+      read('Luogo', 'Castel Prova, ponte della strada comunale', 'mail', 'sotto il ponte della strada comunale', 92), // allow-italian: fixture data, shown as written
+      read('Canale', 'Canale delle Noci', 'mail', 'Canale delle Noci', 98), // allow-italian: fixture data, shown as written
       read('Tipo di problema', 'plastica e rami', 'mail', 'molta plastica e rami', 94), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Fatto il 04/11: la squadra ha ripulito il tratto e il Tecnico ha risposto al residente con le foto del dopo.', // allow-italian: fixture data, shown as written
@@ -998,8 +998,8 @@ const REPORTS: OrbitCard[] = [
 const CONCESSIONS: OrbitCard[] = [
   {
     id: 'CO-2398', flow: 'pontesempio-concessioni', step: 's7', // allow-italian: fixture data, shown as written
-    title: 'Attraversamento del Canale Lauro con una tubazione', // allow-italian: fixture data, shown as written
-    detail: "Castel San Giorgio · società (esempio) · canone 380,00 euro l'anno · parere favorevole", place: 'Castel San Giorgio', // allow-italian: fixture data, shown as written
+    title: 'Attraversamento del Canale Tiglio con una tubazione', // allow-italian: fixture data, shown as written
+    detail: "Castel Prova · società (esempio) · canone 380,00 euro l'anno · parere favorevole", place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-19', '10:10'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-19', '10:20'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
@@ -1010,19 +1010,19 @@ const CONCESSIONS: OrbitCard[] = [
     reviewer: 'cn-dg', due: '2026-11-13', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('disciplinare', 'Disciplinare di concessione, bozza', 'letter', "bozza dell'agente", at('11-05', '11:30'), [ // allow-italian: fixture data, shown as written
-        'Disciplinare di concessione n. 12/2026: attraversamento del Canale Lauro con una tubazione, Castel San Giorgio', // allow-italian: fixture data, shown as written
+        'Disciplinare di concessione n. 12/2026: attraversamento del Canale Tiglio con una tubazione, Castel Prova', // allow-italian: fixture data, shown as written
         'Concessionario: Idrica Esempio S.r.l.', // allow-italian: fixture data, shown as written
         'Il concessionario versa un canone annuo di euro 380,00', // allow-italian: fixture data, shown as written
         "Il concessionario è tenuto alla manutenzione dell'opera e solleva il Consorzio da ogni responsabilità.", // allow-italian: fixture data, shown as written
       ]),
       paper('parere', 'Parere del Tecnico dopo il sopralluogo', 'letter', 'Tecnico e manutenzione', at('11-03', '15:30'), [ // allow-italian: fixture data, shown as written
-        'Parere del Tecnico, sopralluogo del 03/11/2026 sul Canale Lauro', // allow-italian: fixture data, shown as written
+        'Parere del Tecnico, sopralluogo del 03/11/2026 sul Canale Tiglio', // allow-italian: fixture data, shown as written
         'Parere favorevole, con la prescrizione di posare la tubazione sotto il fondo del canale.', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Opera', 'attraversamento con tubazione', 'disciplinare', 'attraversamento del Canale Lauro con una tubazione', 96), // allow-italian: fixture data, shown as written
-      read('Canale', 'Canale Lauro', 'disciplinare', 'Canale Lauro', 98), // allow-italian: fixture data, shown as written
+      read('Opera', 'attraversamento con tubazione', 'disciplinare', 'attraversamento del Canale Tiglio con una tubazione', 96), // allow-italian: fixture data, shown as written
+      read('Canale', 'Canale Tiglio', 'disciplinare', 'Canale Tiglio', 98), // allow-italian: fixture data, shown as written
       read('Richiedente', 'Idrica Esempio S.r.l.', 'disciplinare', 'Concessionario: Idrica Esempio S.r.l.', 97), // allow-italian: fixture data, shown as written
       read('Canone', "380,00 euro l'anno", 'disciplinare', 'canone annuo di euro 380,00', 94), // allow-italian: fixture data, shown as written
       read('Parere', 'favorevole, tubazione sotto il fondo del canale', 'parere', 'Parere favorevole, con la prescrizione di posare la tubazione sotto il fondo del canale', 96), // allow-italian: fixture data, shown as written
@@ -1062,7 +1062,7 @@ const CONCESSIONS: OrbitCard[] = [
   {
     id: 'CO-2386', flow: 'pontesempio-concessioni', step: 's6', // allow-italian: fixture data, shown as written
     title: 'Ponticello carrabile sul Canale Ginepro', // allow-italian: fixture data, shown as written
-    detail: 'Castel San Giorgio · società agricola (esempio) · foglio 9, particella 512 · integrazioni ricevute', place: 'Castel San Giorgio', // allow-italian: fixture data, shown as written
+    detail: 'Castel Prova · società agricola (esempio) · foglio 9, particella 512 · integrazioni ricevute', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-14', '10:22'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-14', '10:30'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
@@ -1073,8 +1073,8 @@ const CONCESSIONS: OrbitCard[] = [
     originals: [
       paper('domanda', 'Domanda di concessione, protocollo 2026/0017488', 'letter', 'PEC della società', at('10-14', '10:22'), [ // allow-italian: fixture data, shown as written
         'Prot. n. 2026/0017488 del 14/10/2026', // allow-italian: fixture data, shown as written
-        'Oggetto: domanda di concessione per la realizzazione di un attraversamento del Canale Ginepro con ponticello carrabile, in Comune di Castel San Giorgio.', // allow-italian: fixture data, shown as written
-        'SOCIETÀ AGRICOLA ESEMPIO S.r.l., proprietaria del fondo censito al Catasto terreni del Comune di Castel San Giorgio al foglio 9, particella 512', // allow-italian: fixture data, shown as written
+        'Oggetto: domanda di concessione per la realizzazione di un attraversamento del Canale Ginepro con ponticello carrabile, in Comune di Castel Prova.', // allow-italian: fixture data, shown as written
+        'SOCIETÀ AGRICOLA ESEMPIO S.r.l., proprietaria del fondo censito al Catasto terreni del Comune di Castel Prova al foglio 9, particella 512', // allow-italian: fixture data, shown as written
         "ponticello carrabile in calcestruzzo armato, di luce netta 4,00 m e larghezza 5,00 m, per l'accesso dei mezzi agricoli al fondo", // allow-italian: fixture data, shown as written
         'ai sensi del R.D. 368/1904 e del Regolamento di Polizia Idraulica del Consorzio', // allow-italian: fixture data, shown as written
       ]),
@@ -1086,7 +1086,7 @@ const CONCESSIONS: OrbitCard[] = [
     values: [
       read('Opera', 'ponticello carrabile in calcestruzzo, luce 4,00 m, larghezza 5,00 m', 'domanda', 'di luce netta 4,00 m e larghezza 5,00 m', 96), // allow-italian: fixture data, shown as written
       read('Canale', 'Canale Ginepro', 'domanda', 'Canale Ginepro', 98), // allow-italian: fixture data, shown as written
-      read('Particella', 'Castel San Giorgio, foglio 9, particella 512', 'domanda', 'foglio 9, particella 512', 97), // allow-italian: fixture data, shown as written
+      read('Particella', 'Castel Prova, foglio 9, particella 512', 'domanda', 'foglio 9, particella 512', 97), // allow-italian: fixture data, shown as written
       read('Richiedente', 'Società agricola Esempio S.r.l.', 'domanda', 'SOCIETÀ AGRICOLA ESEMPIO S.r.l.', 97), // allow-italian: fixture data, shown as written
       read('Documenti mancanti', 'nessuno dopo il 03/11', 'integrazione', 'sezione trasversale quotata, verifica idraulica della sezione di deflusso, titolo di proprietà', 90), // allow-italian: fixture data, shown as written
     ],
@@ -1103,7 +1103,7 @@ const CONCESSIONS: OrbitCard[] = [
       entry('approvazione', at('10-30', '09:45'), 'cn-tecnico'), // allow-italian: fixture data, shown as written
       entry('fatto', at('11-03', '11:30'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
     ],
-    worker: agentWorker('ag-concessioni', "ha inviato la concessione via PEC e l'ha protocollata in Halley", at('11-03', '11:30')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-concessioni', "ha inviato la concessione via PEC e l'ha protocollata in ContaPro", at('11-03', '11:30')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-tecnico', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('concessione', 'Concessione 9/2026, scarico nel Canale Mulino Vecchio', 'letter', 'Direzione, firmata', at('11-03', '11:00'), [ // allow-italian: fixture data, shown as written
@@ -1126,9 +1126,9 @@ const CONCESSIONS: OrbitCard[] = [
 
 /* ---------- Polizia idraulica (4) ---------- */
 
-/** The opening of every report of the ufficiale idraulico (the authority of hydraulic police since L.R. 7/2025, art. 10 c.2). */
+/** The opening of every report of the ufficiale idraulico (the authority of hydraulic police since L.R. 1/2020, art. 10 c.2). */
 const officerOpening = (day: string, hour: string, stream: string, comune: string) =>
-  `Il giorno ${day} 2026, alle ore ${hour}, l'ufficiale idraulico del Consorzio di Bonifica di Pontesempio, Autorità di Polizia Idraulica ai sensi dell'art. 10, comma 2, della L.R. Campania 7/2025, durante il servizio di vigilanza sul ${stream} in Comune di ${comune}, ha accertato`; // allow-italian: fixture data, shown as written
+  `Il giorno ${day} 2026, alle ore ${hour}, l'ufficiale idraulico del Consorzio di Bonifica di Pontesempio, Autorità di Polizia Idraulica ai sensi dell'art. 10, comma 2, della L.R. Valdesempio 1/2020, durante il servizio di vigilanza sul ${stream} in Comune di ${comune}, ha accertato`; // allow-italian: fixture data, shown as written
 
 const POLICE: OrbitCard[] = [
   {
@@ -1179,7 +1179,7 @@ const POLICE: OrbitCard[] = [
         'Il fatto viola l\'art. 96, lettera f), del R.D. 523/1904, che vieta lo smovimento del terreno a distanza inferiore a 4 metri dal ciglio.', // allow-italian: fixture data, shown as written
         "Dalle visure il fondo risulta di proprietà di un'impresa edile (esempio), qui indicata come trasgressore.", // allow-italian: fixture data, shown as written
         "Il presente verbale sarà notificato al trasgressore entro 90 giorni dall'accertamento (art. 14 L. 689/1981), tramite la piattaforma SEND.", // allow-italian: fixture data, shown as written
-        'La sanzione è determinata secondo la L.R. Campania 13/1983.', // allow-italian: fixture data, shown as written
+        'La sanzione è determinata secondo la L.R. Valdesempio 3/1985.', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
@@ -1189,12 +1189,12 @@ const POLICE: OrbitCard[] = [
       read('Tratto del canale', 'Bracciolo, foglio 7, particella 233, sponda destra', 'verbale', 'foglio 7, particella 233', 96), // allow-italian: fixture data, shown as written
       read('Termine di notifica', 'entro 18/01/2027', 'verbale', "entro 90 giorni dall'accertamento", 86), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Verbale completo di norma e termini: notifica via SEND entro il 18/01/2027; la sanzione la fissa la L.R. 13/1983.', // allow-italian: fixture data, shown as written
+    proposal: 'Verbale completo di norma e termini: notifica via SEND entro il 18/01/2027; la sanzione la fissa la L.R. 3/1985.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'VP-2402', flow: 'pontesempio-polizia', step: 's7', // allow-italian: fixture data, shown as written
     title: 'Scarico non autorizzato nel Canale Quercia', // allow-italian: fixture data, shown as written
-    detail: 'Ortolano sul Rioprova · verbale 41/2026 · officina (esempio) · notifica entro il 26/01/2027', place: 'Ortolano sul Rioprova', // allow-italian: fixture data, shown as written
+    detail: 'Ortolano sul Rio · verbale 41/2026 · officina (esempio) · notifica entro il 26/01/2027', place: 'Ortolano sul Rio', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-29', '09:00'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-29', '09:10'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
@@ -1206,18 +1206,18 @@ const POLICE: OrbitCard[] = [
     originals: [
       paper('verbale', 'Verbale di accertamento n. 41/2026', 'letter', 'ufficiale idraulico', at('10-29', '08:55'), [ // allow-italian: fixture data, shown as written
         'VERBALE DI ACCERTAMENTO DI VIOLAZIONE AMMINISTRATIVA n. 41/2026', // allow-italian: fixture data, shown as written
-        officerOpening('28 ottobre', '09:15', 'Canale Quercia', 'Ortolano sul Rioprova'), // allow-italian: fixture data, shown as written
+        officerOpening('28 ottobre', '09:15', 'Canale Quercia', 'Ortolano sul Rio'), // allow-italian: fixture data, shown as written
         "uno scarico di acque di lavaggio di un'officina (esempio) direttamente nel canale, senza concessione.", // allow-italian: fixture data, shown as written
         'Il fatto viola il R.D. 368/1904 e il Regolamento di Polizia Idraulica del Consorzio, che vietano lo scarico nei canali senza concessione.', // allow-italian: fixture data, shown as written
         "Il presente verbale sarà notificato al trasgressore entro 90 giorni dall'accertamento (art. 14 L. 689/1981), tramite la piattaforma SEND.", // allow-italian: fixture data, shown as written
-        'La sanzione è determinata secondo la L.R. Campania 13/1983.', // allow-italian: fixture data, shown as written
+        'La sanzione è determinata secondo la L.R. Valdesempio 3/1985.', // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
       read('Violazione', "scarico di acque di lavaggio di un'officina nel canale, senza concessione", 'verbale', "uno scarico di acque di lavaggio di un'officina (esempio) direttamente nel canale, senza concessione", 93), // allow-italian: fixture data, shown as written
       read('Norma violata', 'R.D. 368/1904 e Regolamento di Polizia Idraulica', 'verbale', 'Il fatto viola il R.D. 368/1904 e il Regolamento di Polizia Idraulica del Consorzio', 90), // allow-italian: fixture data, shown as written
-      read('Tratto del canale', 'Canale Quercia, Ortolano sul Rioprova', 'verbale', 'sul Canale Quercia in Comune di Ortolano sul Rioprova', 96), // allow-italian: fixture data, shown as written
-      read('Sanzione', 'secondo la L.R. Campania 13/1983', 'verbale', 'La sanzione è determinata secondo la L.R. Campania 13/1983.', 85), // allow-italian: fixture data, shown as written
+      read('Tratto del canale', 'Canale Quercia, Ortolano sul Rio', 'verbale', 'sul Canale Quercia in Comune di Ortolano sul Rio', 96), // allow-italian: fixture data, shown as written
+      read('Sanzione', 'secondo la L.R. Valdesempio 3/1985', 'verbale', 'La sanzione è determinata secondo la L.R. Valdesempio 3/1985.', 85), // allow-italian: fixture data, shown as written
       read('Termine di notifica', 'entro 26/01/2027', 'verbale', "entro 90 giorni dall'accertamento", 86), // allow-italian: fixture data, shown as written
     ],
     proposal: "L'ufficiale idraulico e il Legale hanno verificato: firma della notifica via SEND, che parte appena firmata.", // allow-italian: fixture data, shown as written
@@ -1225,7 +1225,7 @@ const POLICE: OrbitCard[] = [
   {
     id: 'VP-2399', flow: 'pontesempio-polizia', step: 's8', // allow-italian: fixture data, shown as written
     title: 'Fascia di rispetto del Canale Airone occupata, notificata con SEND', // allow-italian: fixture data, shown as written
-    detail: 'Castel San Giorgio · verbale 35/2026 · impresa (esempio) · notifica del 03/11', place: 'Castel San Giorgio', // allow-italian: fixture data, shown as written
+    detail: 'Castel Prova · verbale 35/2026 · impresa (esempio) · notifica del 03/11', place: 'Castel Prova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-13', '09:20'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-13', '09:35'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
@@ -1238,7 +1238,7 @@ const POLICE: OrbitCard[] = [
     originals: [
       paper('verbale', 'Verbale di accertamento n. 35/2026', 'letter', 'ufficiale idraulico', at('10-13', '09:15'), [ // allow-italian: fixture data, shown as written
         'VERBALE DI ACCERTAMENTO DI VIOLAZIONE AMMINISTRATIVA n. 35/2026', // allow-italian: fixture data, shown as written
-        officerOpening('12 ottobre', '11:20', 'Canale Airone', 'Castel San Giorgio'), // allow-italian: fixture data, shown as written
+        officerOpening('12 ottobre', '11:20', 'Canale Airone', 'Castel Prova'), // allow-italian: fixture data, shown as written
         "l'occupazione della fascia di rispetto di 4 metri con un deposito di materiali edili (esempio), senza autorizzazione.", // allow-italian: fixture data, shown as written
       ]),
       paper('send', 'Attestazione SEND', 'form', 'SEND', at('11-03', '16:40'), [ // allow-italian: fixture data, shown as written
@@ -1251,7 +1251,7 @@ const POLICE: OrbitCard[] = [
     ],
     values: [
       read('Violazione', 'occupazione della fascia di rispetto con materiali edili', 'verbale', "l'occupazione della fascia di rispetto di 4 metri con un deposito di materiali edili", 94), // allow-italian: fixture data, shown as written
-      read('Tratto del canale', 'Canale Airone, Castel San Giorgio', 'verbale', 'sul Canale Airone in Comune di Castel San Giorgio', 96), // allow-italian: fixture data, shown as written
+      read('Tratto del canale', 'Canale Airone, Castel Prova', 'verbale', 'sul Canale Airone in Comune di Castel Prova', 96), // allow-italian: fixture data, shown as written
       read('Notifica', 'presa in carico da SEND il 03/11/2026 alle 16:35', 'send', 'Presa in carico 03/11/2026 16:35', 99), // allow-italian: fixture data, shown as written
       read('Data di perfezionamento', 'il settimo giorno dopo la consegna', 'send', 'il settimo giorno successivo alla consegna al domicilio digitale', 85), // allow-italian: fixture data, shown as written
     ],
@@ -1283,7 +1283,7 @@ const CONTRIBUTIONS: OrbitCard[] = [
       read('Anno', '2026', 'istanza', 'contributo consortile 2026', 98), // allow-italian: fixture data, shown as written
       read('Richiesta', 'sgravio totale per esproprio del 22/06/2025', 'istanza', 'espropriato con decreto del 22/06/2025', 90), // allow-italian: fixture data, shown as written
     ],
-    proposal: "Cercare in Prunes il contribuente e la particella; se il decreto è anteriore all'avviso 2026, sgravio totale di 96,30 euro.", // allow-italian: fixture data, shown as written
+    proposal: "Cercare in CatastoPro il contribuente e la particella; se il decreto è anteriore all'avviso 2026, sgravio totale di 96,30 euro.", // allow-italian: fixture data, shown as written
   },
   {
     id: 'RC-2422', flow: 'pontesempio-contributi', step: 's4', // allow-italian: fixture data, shown as written
@@ -1325,11 +1325,11 @@ const CONTRIBUTIONS: OrbitCard[] = [
       entry('lavorazione', at('11-04', '11:50'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-05', '16:20'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-catasto', 'confronta la trascrizione del 20/03/2025 con la visura e con Prunes', at('11-06', '09:00')), // allow-italian: fixture data, shown as written
+    worker: personWorker('cn-catasto', 'confronta la trascrizione del 20/03/2025 con la visura e con CatastoPro', at('11-06', '09:00')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-catasto', due: '2026-12-04', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('istanza', 'Istanza di sgravio e voltura', 'letter', 'PEC della società', at('11-04', '11:37'), [ // allow-italian: fixture data, shown as written
-        'IMMOBILIARE ESEMPIO S.r.l., Mercatello di Sopra (SA)', // allow-italian: fixture data, shown as written
+        'IMMOBILIARE ESEMPIO S.r.l., Mercatello di Sopra (XX)', // allow-italian: fixture data, shown as written
         'Oggetto: istanza di sgravio del contributo consortile 2026 e richiesta di voltura. Avviso di pagamento n. 2026/0063390/01 del 30/09/2026, codice contribuente C-0063390.', // allow-italian: fixture data, shown as written
         'relativo al contributo consortile per l\'anno 2026 di euro 217,40, riferito al terreno censito al Catasto terreni del Comune di Mercatello di Sopra, foglio 22, particella 1187', // allow-italian: fixture data, shown as written
         'il terreno è stato venduto con atto di compravendita del 12/03/2025, trascritto presso il Servizio di Pubblicità Immobiliare di Borgoprova il 20/03/2025', // allow-italian: fixture data, shown as written
@@ -1352,7 +1352,7 @@ const CONTRIBUTIONS: OrbitCard[] = [
   },
   {
     id: 'RC-2419', flow: 'pontesempio-contributi', step: 's6', // allow-italian: fixture data, shown as written
-    title: 'Diniego di sgravio, fondo servito dal Canale Frana', // allow-italian: fixture data, shown as written
+    title: 'Diniego di sgravio, fondo servito dal Canale Felce', // allow-italian: fixture data, shown as written
     detail: 'Rioprova · azienda agricola (esempio) · contributo 2025 · 284,00 euro confermati', place: 'Rioprova', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('10-30', '10:20'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
@@ -1370,7 +1370,7 @@ const CONTRIBUTIONS: OrbitCard[] = [
       ]),
       paper('bozza', 'Bozza del diniego', 'letter', "bozza dell'agente", at('11-03', '08:50'), [ // allow-italian: fixture data, shown as written
         'Provvedimento di diniego di sgravio, contributo 2025, codice contribuente C-0031207', // allow-italian: fixture data, shown as written
-        'Il fondo ricade nel perimetro di contribuenza e il suo scolo è servito dal Canale Frana: si nega lo sgravio e si conferma l\'importo di euro 284,00.', // allow-italian: fixture data, shown as written
+        'Il fondo ricade nel perimetro di contribuenza e il suo scolo è servito dal Canale Felce: si nega lo sgravio e si conferma l\'importo di euro 284,00.', // allow-italian: fixture data, shown as written
         'Contro il provvedimento è ammesso ricorso alla Corte di giustizia tributaria di primo grado di Borgoprova entro 60 giorni dalla notifica.', // allow-italian: fixture data, shown as written
       ]),
     ],
@@ -1381,7 +1381,7 @@ const CONTRIBUTIONS: OrbitCard[] = [
       read('Motivo', 'il fondo non trarrebbe vantaggio dalle opere', 'istanza', 'non trarrebbe alcun vantaggio dalle opere del Consorzio', 90), // allow-italian: fixture data, shown as written
       read('Importo dovuto', '284,00 euro, confermato', 'bozza', "si conferma l'importo di euro 284,00", 93), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Diniego motivato: il fondo è nel perimetro di contribuenza e servito dal Canale Frana; il Catasto e ruoli ha verificato, serve la tua firma.', // allow-italian: fixture data, shown as written
+    proposal: 'Diniego motivato: il fondo è nel perimetro di contribuenza e servito dal Canale Felce; il Catasto e ruoli ha verificato, serve la tua firma.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'RC-2404', flow: 'pontesempio-contributi', step: 's7', // allow-italian: fixture data, shown as written
@@ -1400,7 +1400,7 @@ const CONTRIBUTIONS: OrbitCard[] = [
       paper('provvedimento', 'Provvedimento di rimborso, protocollo 2026/0018318', 'letter', 'Direzione, firmato', at('11-03', '11:00'), [ // allow-italian: fixture data, shown as written
         'Prot. n. 2026/0018318 del 03/11/2026', // allow-italian: fixture data, shown as written
         'Oggetto: provvedimento di rimborso del contributo consortile 2025 versato due volte. Vostra istanza prot. n. 2026/0017983 del 26/10/2026, codice contribuente C-0057104.', // allow-italian: fixture data, shown as written
-        "accertato in Prunes che l'avviso risulta pagato il 14/04/2026 e di nuovo il 16/04/2026, per euro 342,60 ciascuna volta;", // allow-italian: fixture data, shown as written
+        "accertato in CatastoPro che l'avviso risulta pagato il 14/04/2026 e di nuovo il 16/04/2026, per euro 342,60 ciascuna volta;", // allow-italian: fixture data, shown as written
         'il rimborso di euro 342,60 a favore della Impresa Esempio S.r.l., mediante bonifico sul conto indicato nell\'istanza, entro 30 giorni dalla notifica del presente provvedimento.', // allow-italian: fixture data, shown as written
       ]),
       paper('send', 'Attestazione SEND', 'form', 'SEND', at('11-05', '09:03'), [ // allow-italian: fixture data, shown as written
@@ -1431,11 +1431,11 @@ const STAFF: OrbitCard[] = [
     title: 'Visita medica periodica in scadenza, operaio', // allow-italian: fixture data, shown as written
     detail: 'Matricola 0388 · operaio addetto ai canali (esempio) · scadenza 28/11/2026', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '07:00'), 'agent:ag-personale')], // allow-italian: fixture data, shown as written
-    worker: agentWorker('ag-personale', 'ha letto da Publisys le scadenze di oggi', at('11-06', '07:00')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-personale', 'ha letto da PaghePro le scadenze di oggi', at('11-06', '07:00')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-personale', due: '2026-11-28', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
-      paper('elenco', 'Elenco delle scadenze di Publisys', 'sheet', 'Publisys, ogni giorno alle 7', at('11-06', '07:00'), [ // allow-italian: fixture data, shown as written
-        'Publisys · visite mediche e certificati · elenco del 06/11/2026, ore 07:00', // allow-italian: fixture data, shown as written
+      paper('elenco', 'Elenco delle scadenze di PaghePro', 'sheet', 'PaghePro, ogni giorno alle 7', at('11-06', '07:00'), [ // allow-italian: fixture data, shown as written
+        'PaghePro · visite mediche e certificati · elenco del 06/11/2026, ore 07:00', // allow-italian: fixture data, shown as written
         'Matricola 0388, operaio addetto ai canali (esempio): visita medica periodica, scadenza 28/11/2026', // allow-italian: fixture data, shown as written
         'Ultima visita: 28/11/2025, idoneo senza limitazioni', // allow-italian: fixture data, shown as written
       ]),
@@ -1458,8 +1458,8 @@ const STAFF: OrbitCard[] = [
     worker: agentWorker('ag-personale', 'prepara la scheda della scadenza e la bozza di lettera', at('11-06', '07:05')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-personale', due: '2026-11-30', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
-      paper('scheda', 'Scheda del contratto, da Publisys', 'sheet', 'Publisys', at('11-06', '07:00'), [ // allow-italian: fixture data, shown as written
-        'Publisys · contratti a termine · elenco del 06/11/2026', // allow-italian: fixture data, shown as written
+      paper('scheda', 'Scheda del contratto, da PaghePro', 'sheet', 'PaghePro', at('11-06', '07:00'), [ // allow-italian: fixture data, shown as written
+        'PaghePro · contratti a termine · elenco del 06/11/2026', // allow-italian: fixture data, shown as written
         'Matricola 0431, operaio addetto ai canali (esempio)', // allow-italian: fixture data, shown as written
         'Contratto a tempo determinato dal 01/12/2025 al 30/11/2026', // allow-italian: fixture data, shown as written
         'Durata fin qui: 12 mesi · scade fra 24 giorni', // allow-italian: fixture data, shown as written
@@ -1485,8 +1485,8 @@ const STAFF: OrbitCard[] = [
     worker: personWorker('cn-personale', 'deve decidere se prenotare la visita o sospendere l\'uso del mezzo', at('11-05', '08:10')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-personale', due: '2026-11-20', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
-      paper('scheda', 'Scheda del certificato, da Publisys', 'sheet', 'Publisys', at('11-04', '07:00'), [ // allow-italian: fixture data, shown as written
-        'Publisys · certificati · elenco del 04/11/2026', // allow-italian: fixture data, shown as written
+      paper('scheda', 'Scheda del certificato, da PaghePro', 'sheet', 'PaghePro', at('11-04', '07:00'), [ // allow-italian: fixture data, shown as written
+        'PaghePro · certificati · elenco del 04/11/2026', // allow-italian: fixture data, shown as written
         'Matricola 0215, conducente di escavatore (esempio): certificato di idoneità alla guida dei mezzi, scadenza 20/11/2026', // allow-italian: fixture data, shown as written
         'Senza il certificato rinnovato il dipendente non può guidare il mezzo dopo la scadenza.', // allow-italian: fixture data, shown as written
       ]),
@@ -1515,8 +1515,8 @@ const STAFF: OrbitCard[] = [
     worker: personWorker('cn-dg', 'deve approvare la proroga prima della lettera', at('11-05', '17:30')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-dg', due: '2026-11-30', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
-      paper('scheda', 'Scheda del contratto, da Publisys', 'sheet', 'Publisys', at('10-30', '07:00'), [ // allow-italian: fixture data, shown as written
-        'Publisys · contratti a termine · elenco del 30/10/2026', // allow-italian: fixture data, shown as written
+      paper('scheda', 'Scheda del contratto, da PaghePro', 'sheet', 'PaghePro', at('10-30', '07:00'), [ // allow-italian: fixture data, shown as written
+        'PaghePro · contratti a termine · elenco del 30/10/2026', // allow-italian: fixture data, shown as written
         'Matricola 0507, impiegato amministrativo (esempio)', // allow-italian: fixture data, shown as written
         'Contratto a tempo determinato dal 01/12/2025 al 30/11/2026', // allow-italian: fixture data, shown as written
       ]),
@@ -1576,7 +1576,7 @@ const TENDERS: OrbitCard[] = [
     reviewer: 'cn-legale', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('schema', 'Schema di convenzione, difesa del suolo', 'letter', 'PEC del Comune di Solata', at('11-06', '09:48'), [ // allow-italian: fixture data, shown as written
-        "Oggetto: schema di convenzione per l'esercizio delle funzioni di difesa del suolo, ai sensi dell'art. 4 della L.R. Campania 7/2025", // allow-italian: fixture data, shown as written
+        "Oggetto: schema di convenzione per l'esercizio delle funzioni di difesa del suolo, ai sensi dell'art. 4 della L.R. Valdesempio 1/2020", // allow-italian: fixture data, shown as written
         'Ambito: Vallone Tufo e Vallone Castagno, Comune di Solata', // allow-italian: fixture data, shown as written
         'Durata: 3 anni dalla firma', // allow-italian: fixture data, shown as written
         'Importo massimo degli interventi: euro 120.000,00', // allow-italian: fixture data, shown as written
@@ -1586,7 +1586,7 @@ const TENDERS: OrbitCard[] = [
       read('Oggetto', 'difesa del suolo sul Vallone Tufo e sul Vallone Castagno', 'schema', 'Ambito: Vallone Tufo e Vallone Castagno, Comune di Solata', 94), // allow-italian: fixture data, shown as written
       read('Importo', '120.000,00 euro', 'schema', 'Importo massimo degli interventi: euro 120.000,00', 96), // allow-italian: fixture data, shown as written
       read('Durata', '3 anni dalla firma', 'schema', 'Durata: 3 anni dalla firma', 97), // allow-italian: fixture data, shown as written
-      read('Requisiti', 'funzioni delegate, art. 4 della L.R. 7/2025', 'schema', "ai sensi dell'art. 4 della L.R. Campania 7/2025", 90), // allow-italian: fixture data, shown as written
+      read('Requisiti', 'funzioni delegate, art. 4 della L.R. 1/2020', 'schema', "ai sensi dell'art. 4 della L.R. Valdesempio 1/2020", 90), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Confrontare lo schema con la convenzione già in vigore e preparare la bozza di determina per la firma della Direzione.', // allow-italian: fixture data, shown as written
     links: { contract: 'ct-convenzione-difesa-suolo' }, // allow-italian: fixture data, shown as written
@@ -1594,7 +1594,7 @@ const TENDERS: OrbitCard[] = [
   {
     id: 'CT-2403', flow: 'pontesempio-contratti', step: 's5', // allow-italian: fixture data, shown as written
     title: "Primo incarico del lotto 1 dell'accordo quadro di ingegneria", // allow-italian: fixture data, shown as written
-    detail: 'Canale Lauro · progettazione esecutiva del ripristino della sponda · 38.500,00 euro', // allow-italian: fixture data, shown as written
+    detail: 'Canale Tiglio · progettazione esecutiva del ripristino della sponda · 38.500,00 euro', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-03', '10:00'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-04', '10:00'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
@@ -1604,13 +1604,13 @@ const TENDERS: OrbitCard[] = [
     originals: [
       paper('richiesta', 'Richiesta di incarico del Tecnico', 'mail', 'Tecnico e manutenzione', at('11-03', '09:58'), [ // allow-italian: fixture data, shown as written
         "Oggetto: richiesta di incarico sul lotto 1 dell'accordo quadro per i servizi di ingegneria 2026-2028", // allow-italian: fixture data, shown as written
-        'Servizio: progettazione esecutiva del ripristino della sponda del Canale Lauro, Castel San Giorgio', // allow-italian: fixture data, shown as written
+        'Servizio: progettazione esecutiva del ripristino della sponda del Canale Tiglio, Castel Prova', // allow-italian: fixture data, shown as written
         'Importo stimato: euro 38.500,00, oltre cassa previdenziale e IVA · CIG derivato B7C21A94D3', // allow-italian: fixture data, shown as written
         "Requisiti: l'operatore è l'aggiudicatario del lotto 1 dell'accordo quadro", // allow-italian: fixture data, shown as written
       ]),
     ],
     values: [
-      read('Oggetto', 'progettazione esecutiva del ripristino della sponda del Canale Lauro', 'richiesta', 'progettazione esecutiva del ripristino della sponda del Canale Lauro', 97), // allow-italian: fixture data, shown as written
+      read('Oggetto', 'progettazione esecutiva del ripristino della sponda del Canale Tiglio', 'richiesta', 'progettazione esecutiva del ripristino della sponda del Canale Tiglio', 97), // allow-italian: fixture data, shown as written
       read('Importo', '38.500,00 euro, più cassa e IVA', 'richiesta', 'Importo stimato: euro 38.500,00', 96), // allow-italian: fixture data, shown as written
       read('CIG', 'B7C21A94D3', 'richiesta', 'CIG derivato B7C21A94D3', 98), // allow-italian: fixture data, shown as written
       read('Requisiti', "aggiudicatario del lotto 1 dell'accordo quadro", 'richiesta', "l'operatore è l'aggiudicatario del lotto 1 dell'accordo quadro", 95), // allow-italian: fixture data, shown as written
@@ -1622,19 +1622,19 @@ const TENDERS: OrbitCard[] = [
   {
     id: 'CT-2397', flow: 'pontesempio-contratti', step: 's4', // allow-italian: fixture data, shown as written
     title: 'Gabbioni e geotessile per le sponde, CIG non ancora rilasciato', // allow-italian: fixture data, shown as written
-    detail: 'Fornitura · 78.000,00 euro · richiesta di preventivi su Traspare', // allow-italian: fixture data, shown as written
+    detail: 'Fornitura · 78.000,00 euro · richiesta di preventivi su GarePro', // allow-italian: fixture data, shown as written
     history: [
       entry('arrivo', at('11-03', '10:00'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-04', '09:30'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
     ],
     worker: personWorker('cn-legale', 'aspetta il CIG dalla piattaforma di gara', at('11-04', '16:00')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-legale', due: '2026-11-20', priority: 'normale', // allow-italian: fixture data, shown as written
-    blocked: { reason: 'la piattaforma Traspare non ha ancora rilasciato il CIG: richiesto il 04/11', since: at('11-04', '16:00') }, // allow-italian: fixture data, shown as written
+    blocked: { reason: 'la piattaforma GarePro non ha ancora rilasciato il CIG: richiesto il 04/11', since: at('11-04', '16:00') }, // allow-italian: fixture data, shown as written
     originals: [
       paper('capitolato', 'Capitolato della fornitura', 'tender', 'Tecnico e manutenzione', at('11-03', '09:58'), [ // allow-italian: fixture data, shown as written
         'Capitolato speciale: fornitura di gabbioni metallici e geotessile per il ripristino delle sponde dei canali', // allow-italian: fixture data, shown as written
         'Importo a base di gara: euro 78.000,00, oltre IVA', // allow-italian: fixture data, shown as written
-        'Procedura: sotto soglia, richiesta di preventivi ad almeno tre operatori sulla piattaforma Traspare', // allow-italian: fixture data, shown as written
+        'Procedura: sotto soglia, richiesta di preventivi ad almeno tre operatori sulla piattaforma GarePro', // allow-italian: fixture data, shown as written
         "Consegna entro 30 giorni dall'ordine.", // allow-italian: fixture data, shown as written
       ]),
     ],
@@ -1643,7 +1643,7 @@ const TENDERS: OrbitCard[] = [
       read('Importo', '78.000,00 euro, più IVA', 'capitolato', 'Importo a base di gara: euro 78.000,00, oltre IVA', 97), // allow-italian: fixture data, shown as written
       read('Procedura', 'sotto soglia, preventivi ad almeno tre operatori', 'capitolato', 'richiesta di preventivi ad almeno tre operatori', 93), // allow-italian: fixture data, shown as written
     ],
-    proposal: 'Appena arriva il CIG: aprire la richiesta di preventivi su Traspare, con scadenza delle offerte dopo 10 giorni.', // allow-italian: fixture data, shown as written
+    proposal: 'Appena arriva il CIG: aprire la richiesta di preventivi su GarePro, con scadenza delle offerte dopo 10 giorni.', // allow-italian: fixture data, shown as written
   },
   {
     id: 'CT-2404', flow: 'pontesempio-contratti', step: 's7', // allow-italian: fixture data, shown as written
@@ -1699,7 +1699,7 @@ const TENDERS: OrbitCard[] = [
       read('CIG', 'B5D80F31E2', 'determina', 'CIG derivato B5D80F31E2', 98), // allow-italian: fixture data, shown as written
       read('Requisiti', 'verificati dal RUP', 'determina', 'ha verificato i requisiti', 93), // allow-italian: fixture data, shown as written
     ],
-    proposal: "Determina verificata dal responsabile del procedimento e dall'avvocato interno: serve la firma, poi protocollo in Halley e pubblicazione all'albo.", // allow-italian: fixture data, shown as written
+    proposal: "Determina verificata dal responsabile del procedimento e dall'avvocato interno: serve la firma, poi protocollo in ContaPro e pubblicazione all'albo.", // allow-italian: fixture data, shown as written
     links: { contract: 'ct-ingegneria-lotto2' }, // allow-italian: fixture data, shown as written
   },
   {
@@ -1713,7 +1713,7 @@ const TENDERS: OrbitCard[] = [
       entry('approvazione', at('11-03', '15:00'), 'cn-legale'), // allow-italian: fixture data, shown as written
       entry('fatto', at('11-04', '14:30'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
     ],
-    worker: agentWorker('ag-contratti', "ha protocollato la determina in Halley, l'ha pubblicata all'albo e ha fissato le scadenze", at('11-04', '14:30')), // allow-italian: fixture data, shown as written
+    worker: agentWorker('ag-contratti', "ha protocollato la determina in ContaPro, l'ha pubblicata all'albo e ha fissato le scadenze", at('11-04', '14:30')), // allow-italian: fixture data, shown as written
     reviewer: 'cn-legale', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('determina', 'Determina di impegno, protocollo 2026/0018340', 'letter', 'Direzione, firmata', at('11-04', '14:00'), [ // allow-italian: fixture data, shown as written

@@ -55,8 +55,8 @@ process.on("unhandledRejection", (e) => { console.error(`${SCRIPT}: errore non g
 
 /** What each entry must show in its sidebar, and what it must never show: one organization, the right one. */
 const ORG = {
-  orbit: { has: /ORBIT/, not: /Consorzio/i },
-  consorzio: { has: /Consorzio/i, not: /ORBIT/ },
+  orbit: { has: /VERDEA/, not: /Consorzio/i },
+  consorzio: { has: /Consorzio/i, not: /VERDEA/ },
 }[ENTRY];
 if (!ORG) {
   console.error(`${SCRIPT}: --entry must be orbit or consorzio`);

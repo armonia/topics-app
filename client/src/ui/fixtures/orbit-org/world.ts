@@ -1,5 +1,5 @@
 /**
- * ORBIT as a world: the data of this folder assembled in the shape the screens
+ * VERDEA as a world: the data of this folder assembled in the shape the screens
  * of `client/src/ui-gallery/orbit/` read (`../world-types.ts`), plus the words,
  * ids and samples that used to be written in those screens. Nothing here
  * changes a datum; it only gives each one its place.
@@ -22,9 +22,9 @@ import { ORBIT_WORDS } from './words';
 
 export const ORBIT_WORLD: OrgWorld = {
   key: 'orbit',
-  name: 'ORBIT',
-  shortName: 'ORBIT',
-  monogram: 'SA',
+  name: 'VERDEA',
+  shortName: 'VERDEA',
+  monogram: 'VE',
   color: '#b45309',
   words: ORBIT_WORDS,
 
@@ -48,7 +48,7 @@ export const ORBIT_WORLD: OrgWorld = {
       'ccnl-servizi-ambientali': '2024-07-10',
       'carta-qualita-marinella': '2024-11-30',
       certificazioni: '2026-11-01',
-      'albo-gestori': '2026-06-29',
+      'albo-gestori': '2026-05-15',
       'portale-arera': '2026-11-06',
     },
   },

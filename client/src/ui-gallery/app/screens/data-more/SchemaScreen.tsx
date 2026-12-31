@@ -130,7 +130,7 @@ export function SchemaScreen({ ctx }: { ctx: ScreenCtx }) {
     id: m.id,
     label: m.label,
     summary: m.summary,
-    home: m.home === 'topics' ? t.homeTopics : m.home === 'prunes' ? 'Prunes' : m.home === 'halley' ? 'Halley' : 'TeamSystem',
+    home: m.home === 'topics' ? t.homeTopics : m.home === 'prunes' ? 'CatastoPro' : m.home === 'halley' ? 'ProtocolloPro' : 'ContabilePro',
     rows: m.total ? fmt.format(m.total) : String(buildRows(m.id, ctx.state, ctx.persona, [], [], {}).length),
     fields: fieldsOf(m.id, edits, added).length,
   }));

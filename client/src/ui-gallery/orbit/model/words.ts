@@ -1,5 +1,5 @@
 /**
- * How the ORBIT admin places (programs, team, settings) say a column, a
+ * How the VERDEA admin places (programs, team, settings) say a column, a
  * moment and a name: the tone and label of a stage, `oggi 10:25` for a time, (allow-italian: quotes the Italian interface)
  * the full name of a persona or agent id.
  */

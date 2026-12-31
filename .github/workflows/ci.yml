@@ -2373,7 +2373,7 @@ jobs:
   #     using the PC, when it sees the job below running. It publishes PC_CI=1
   #     on the repository while it can take shards; with PC_CI=0 the job does
   #     not wait for it.
-  #  2. The permanent node topics-permanent-node (one Hetzner cx53 always on, 29.49 EUR a
+  #  2. The permanent node topics-permanent-node (one rented server always on, a flat
   #     month, shared with a Topics node that comes first): 4 persistent
   #     runners `permanent` and one `permanent-prep` (deploy/permanent-node/ci-runners.sh). A
   #     run books the idle ones by adding its own label to them

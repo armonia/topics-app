@@ -3,9 +3,9 @@
  * team and its invitations, sharing with an outside person, the connections
  * of the organization and the month of the log that cannot be edited.
  *
- * Real: the programs the Consorzio uses (Halley, Prunes, TeamSystem, Publisys,
- * PA Legal, Traspare, QGIS, Microsoft 365, PEC Aruba; `DATI-VERI.md`), the
- * Regione Campania as a possible outside reader. An example, and labelled so:
+ * Invented too: the programs the Consorzio uses (ProtocolloPro, CatastoPro, ContabilePro, TributiPro,
+ * LegalePro, GarePro, MappePro, Microsoft 365, PEC il gestore), the
+ * Regione Valdesempio as a possible outside reader. An example, and labelled so:
  * every person (a role, never a name), every address (the `esempio` domain), (allow-italian: quotes the Italian interface)
  * every count of a day in test or of passes, every protocol number. Volumes
  * of a test are estimates derived from the flow's monthly volume.
@@ -111,10 +111,10 @@ export const TESTABLE_THINGS: TestableThing[] = [
   { id: 'ai-righe-fattura', name: 'Legge righe, importi e IVA', kind: 'ai', version: 3, status: 'attivo', fixed: 64, stability: 99.1, checkedDaysAgo: 0, approvedBy: 'Responsabile della ragioneria' }, // allow-italian: fixture data, shown as written
   { id: 'rule-scadenze-ricorso', name: 'Scadenze del ricorso', kind: 'rule', version: 2, status: 'attivo', fixed: 24, stability: 100, checkedDaysAgo: 0, approvedBy: 'Avvocato interno' }, // allow-italian: fixture data, shown as written
   { id: 'rule-canone', name: 'Calcolo del canone di concessione', kind: 'rule', version: 1, status: 'attivo', fixed: 16, stability: 100, checkedDaysAgo: 0, approvedBy: 'Direttore' }, // allow-italian: fixture data, shown as written
-  { id: 'robot-halley', name: 'Robot Halley, protocollo', kind: 'robot', version: 3, status: 'da-rifare', fixed: 12, stability: 100, checkedDaysAgo: 0, approvedBy: 'Responsabile del protocollo', connection: 'halley', lastFailure: 'password cambiata in Halley il 05/11, fermo dalle 09:50' }, // allow-italian: fixture data, shown as written
-  { id: 'robot-prunes', name: 'Robot Prunes, catasto', kind: 'robot', version: 2, status: 'attivo', fixed: 30, stability: 100, checkedDaysAgo: 0, approvedBy: 'Responsabile del catasto', connection: 'prunes' }, // allow-italian: fixture data, shown as written
-  { id: 'robot-teamsystem', name: 'Agente TeamSystem, registrazioni', kind: 'robot', version: 2, status: 'attivo', fixed: 18, stability: 100, checkedDaysAgo: 0, approvedBy: 'Responsabile della ragioneria', connection: 'teamsystem' }, // allow-italian: fixture data, shown as written
-  { id: 'robot-traspare', name: 'Robot Traspare, gare', kind: 'robot', version: 1, status: 'da-rifare', fixed: 8, stability: null, checkedDaysAgo: 4, approvedBy: 'Responsabile del servizio tecnico', connection: 'traspare', lastFailure: 'il portale ha chiesto un nuovo accesso' }, // allow-italian: fixture data, shown as written
+  { id: 'robot-halley', name: 'Robot ProtocolloPro, protocollo', kind: 'robot', version: 3, status: 'da-rifare', fixed: 12, stability: 100, checkedDaysAgo: 0, approvedBy: 'Responsabile del protocollo', connection: 'halley', lastFailure: 'password cambiata in ProtocolloPro il 05/11, fermo dalle 09:50' }, // allow-italian: fixture data, shown as written
+  { id: 'robot-prunes', name: 'Robot CatastoPro, catasto', kind: 'robot', version: 2, status: 'attivo', fixed: 30, stability: 100, checkedDaysAgo: 0, approvedBy: 'Responsabile del catasto', connection: 'prunes' }, // allow-italian: fixture data, shown as written
+  { id: 'robot-teamsystem', name: 'Agente ContabilePro, registrazioni', kind: 'robot', version: 2, status: 'attivo', fixed: 18, stability: 100, checkedDaysAgo: 0, approvedBy: 'Responsabile della ragioneria', connection: 'teamsystem' }, // allow-italian: fixture data, shown as written
+  { id: 'robot-traspare', name: 'Robot GarePro, gare', kind: 'robot', version: 1, status: 'da-rifare', fixed: 8, stability: null, checkedDaysAgo: 4, approvedBy: 'Responsabile del servizio tecnico', connection: 'traspare', lastFailure: 'il portale ha chiesto un nuovo accesso' }, // allow-italian: fixture data, shown as written
   { id: 'data-ricorsi', name: 'Tabella Ricorsi, campi', kind: 'data', version: 4, status: 'attivo', fixed: 18, stability: 100, checkedDaysAgo: 0, approvedBy: 'Direttore' }, // allow-italian: fixture data, shown as written
   { id: 'proc-rimborso', name: 'Procedura rimborso doppio', kind: 'procedure', version: 1, status: 'collaudo', fixed: 12, stability: null, checkedDaysAgo: 3 }, // allow-italian: fixture data, shown as written
   { id: 'sys-anonimizzazione', name: 'Anonimizzazione', kind: 'system', version: 2, status: 'attivo', fixed: 96, stability: 100, checkedDaysAgo: 0, approvedBy: 'Armonia' }, // allow-italian: fixture data, shown as written
@@ -237,7 +237,7 @@ export const SEED_SHARES: ShareSeed[] = [
   },
   {
     id: 'sh-2', scope: { kind: 'view', id: 'particelle-rioprova', label: 'Particelle del bacino Rioprova sulla mappa' }, // allow-italian: fixture data, shown as written
-    to: { email: 'ufficio.bonifica@pec.esempio.it', label: 'Regione Campania, ufficio bonifica (esempio)' }, // allow-italian: fixture data, shown as written
+    to: { email: 'ufficio.bonifica@pec.esempio.it', label: 'Regione Valdesempio, ufficio bonifica (esempio)' }, // allow-italian: fixture data, shown as written
     can: 'view', until: '2026-11-30', watermark: true,
     includes: { contributor: false, sameContributor: false, assistant: false },
     createdAt: `${addDays(DEMO_TODAY, -6)}T16:05:00+01:00`, by: 'attilio', code: 'p3x8q1',
@@ -285,15 +285,15 @@ export interface ConnectionSeed {
 }
 
 export const CONNECTIONS: ConnectionSeed[] = [
-  { id: 'pec-aruba', name: 'PEC Aruba, protocollo@', how: 'lettura e invio con conferma', method: 'mail', state: 'connected', by: 'protocollo', lastUse: `${DEMO_TODAY}T10:28:00+01:00`, rights: 'send', what: 'La casella certificata del protocollo, dove arrivano ricorsi e comunicazioni.' }, // allow-italian: fixture data, shown as written
+  { id: 'pec-aruba', name: 'PEC il gestore, protocollo@', how: 'lettura e invio con conferma', method: 'mail', state: 'connected', by: 'protocollo', lastUse: `${DEMO_TODAY}T10:28:00+01:00`, rights: 'send', what: 'La casella certificata del protocollo, dove arrivano ricorsi e comunicazioni.' }, // allow-italian: fixture data, shown as written
   { id: 'microsoft-365', name: 'Microsoft 365', how: "con l'account di chi accede", method: 'official', state: 'connected', by: 'attilio', lastUse: `${DEMO_TODAY}T10:05:00+01:00`, rights: 'read', what: "Posta, calendario e Teams dell'organizzazione, con l'account di chi accede." }, // allow-italian: fixture data, shown as written
-  { id: 'halley', name: 'Halley, protocollo', how: 'con utente dedicato', method: 'robot', state: 'error', problem: 'password cambiata in Halley il 05/11', by: 'protocollo', lastUse: `${DEMO_TODAY}T09:50:00+01:00`, rights: 'readwrite', what: 'Protocollo, atti e albo: il robot protocolla e prepara i fascicoli.' }, // allow-italian: fixture data, shown as written
-  { id: 'prunes', name: 'Prunes, catasto e ruoli', how: 'direttamente sul database', method: 'read', state: 'connected', by: 'attilio', lastUse: `${DEMO_TODAY}T10:15:00+01:00`, rights: 'read', what: 'Catasto consortile, ruoli e riscossione: contribuenti, avvisi, particelle.' }, // allow-italian: fixture data, shown as written
-  { id: 'teamsystem', name: 'TeamSystem, contabilità', how: 'registrazione fatture', method: 'agent', state: 'connected', by: 'attilio', lastUse: `${addDays(DEMO_TODAY, -1)}T17:40:00+01:00`, rights: 'readwrite', what: 'La contabilità: le fatture passive si registrano da un agente sul PC della Ragioneria.' }, // allow-italian: fixture data, shown as written
-  { id: 'publisys', name: 'Publisys, paghe', how: 'lettura di contratti a termine e certificati', method: 'robot', state: 'connected', by: 'attilio', lastUse: `${DEMO_TODAY}T07:00:00+01:00`, rights: 'read', what: 'Le paghe: serve allo scadenzario del personale, ogni giorno alle 7.' }, // allow-italian: fixture data, shown as written
-  { id: 'qgis', name: 'QGIS', how: 'tavole e perimetri', method: 'agent', state: 'connected', by: 'attilio', lastUse: `${addDays(DEMO_TODAY, -1)}T14:22:00+01:00`, rights: 'read', what: 'Le tavole del comprensorio: il Tecnico le carica sulle pratiche.' }, // allow-italian: fixture data, shown as written
-  { id: 'traspare', name: 'Traspare, gare telematiche', how: 'sul portale di gara', method: 'robot', state: 'error', problem: 'il portale ha chiesto un nuovo accesso', by: 'attilio', lastUse: `${addDays(DEMO_TODAY, -4)}T11:10:00+01:00`, rights: 'readwrite', what: 'Il portale delle gare: il robot apre le procedure e legge gli esiti.' }, // allow-italian: fixture data, shown as written
-  { id: 'pa-legal', name: 'PA Legal, contenzioso', how: 'fascicoli dei ricorsi', method: 'read', state: 'todo', rights: 'read', what: 'Il contenzioso: collegarlo porta i fascicoli dei ricorsi accanto alle pratiche.' }, // allow-italian: fixture data, shown as written
+  { id: 'halley', name: 'ProtocolloPro, protocollo', how: 'con utente dedicato', method: 'robot', state: 'error', problem: 'password cambiata in ProtocolloPro il 05/11', by: 'protocollo', lastUse: `${DEMO_TODAY}T09:50:00+01:00`, rights: 'readwrite', what: 'Protocollo, atti e albo: il robot protocolla e prepara i fascicoli.' }, // allow-italian: fixture data, shown as written
+  { id: 'prunes', name: 'CatastoPro, catasto e ruoli', how: 'direttamente sul database', method: 'read', state: 'connected', by: 'attilio', lastUse: `${DEMO_TODAY}T10:15:00+01:00`, rights: 'read', what: 'Catasto consortile, ruoli e riscossione: contribuenti, avvisi, particelle.' }, // allow-italian: fixture data, shown as written
+  { id: 'teamsystem', name: 'ContabilePro, contabilità', how: 'registrazione fatture', method: 'agent', state: 'connected', by: 'attilio', lastUse: `${addDays(DEMO_TODAY, -1)}T17:40:00+01:00`, rights: 'readwrite', what: 'La contabilità: le fatture passive si registrano da un agente sul PC della Ragioneria.' }, // allow-italian: fixture data, shown as written
+  { id: 'publisys', name: 'TributiPro, paghe', how: 'lettura di contratti a termine e certificati', method: 'robot', state: 'connected', by: 'attilio', lastUse: `${DEMO_TODAY}T07:00:00+01:00`, rights: 'read', what: 'Le paghe: serve allo scadenzario del personale, ogni giorno alle 7.' }, // allow-italian: fixture data, shown as written
+  { id: 'qgis', name: 'MappePro', how: 'tavole e perimetri', method: 'agent', state: 'connected', by: 'attilio', lastUse: `${addDays(DEMO_TODAY, -1)}T14:22:00+01:00`, rights: 'read', what: 'Le tavole del comprensorio: il Tecnico le carica sulle pratiche.' }, // allow-italian: fixture data, shown as written
+  { id: 'traspare', name: 'GarePro, gare telematiche', how: 'sul portale di gara', method: 'robot', state: 'error', problem: 'il portale ha chiesto un nuovo accesso', by: 'attilio', lastUse: `${addDays(DEMO_TODAY, -4)}T11:10:00+01:00`, rights: 'readwrite', what: 'Il portale delle gare: il robot apre le procedure e legge gli esiti.' }, // allow-italian: fixture data, shown as written
+  { id: 'pa-legal', name: 'LegalePro, contenzioso', how: 'fascicoli dei ricorsi', method: 'read', state: 'todo', rights: 'read', what: 'Il contenzioso: collegarlo porta i fascicoli dei ricorsi accanto alle pratiche.' }, // allow-italian: fixture data, shown as written
 ];
 
 /* ---------- the log (n15) ---------- */
@@ -308,8 +308,8 @@ export interface LogActor {
 export const LOG_ACTORS: LogActor[] = [
   { id: 'ai:classifica', kind: 'ai', label: 'Classifica' }, // allow-italian: fixture data, shown as written
   { id: 'ai:bozza', kind: 'ai', label: 'Bozza' }, // allow-italian: fixture data, shown as written
-  { id: 'robot:halley', kind: 'robot', label: 'Halley' },
-  { id: 'robot:prunes', kind: 'robot', label: 'Prunes' },
+  { id: 'robot:halley', kind: 'robot', label: 'ProtocolloPro' },
+  { id: 'robot:prunes', kind: 'robot', label: 'CatastoPro' },
   { id: 'access:armonia', kind: 'access', label: 'Armonia' },
   { id: 'access:mcp', kind: 'access', label: 'Claude via MCP' },
   { id: 'system:notte', kind: 'system', label: 'Controllo notturno' }, // allow-italian: fixture data, shown as written
@@ -340,22 +340,22 @@ export const SEED_LOG: SeedLogLine[] = [
   { day: 0, time: '02:30:00', who: 'system:notte', what: 'Ha rigiocato i casi fissi', detail: 'tutti i flussi attivi, nessuna differenza', to: { kind: 'testAll', id: '' }, kind: 'test' }, // allow-italian: fixture data, shown as written
   { day: 1, time: '17:40:12', who: 'robot:prunes', what: 'Ha letto il contribuente', subject: '2418 Ricorso CGT (esempio)', detail: 'codice C-0048213, sola lettura', to: { kind: 'record', id: '2418' }, kind: 'case' }, // allow-italian: fixture data, shown as written
   { day: 1, time: '12:41:12', who: 'ai:bozza', what: 'Ha scritto una bozza', subject: '2418 Ricorso CGT (esempio)', detail: 'incarico al legale, 2 fonti citate', to: { kind: 'record', id: '2418' }, kind: 'case' }, // allow-italian: fixture data, shown as written
-  { day: 1, time: '12:41:08', who: 'protocollo', what: 'Ha corretto il fascicolo', subject: '2418 Ricorso CGT (esempio)', detail: 'fascicolo: Ricorsi 2025 / Castel San Giorgio (proposta AI: Contenzioso 2026)', to: { kind: 'record', id: '2418' }, kind: 'case' }, // allow-italian: fixture data, shown as written
+  { day: 1, time: '12:41:08', who: 'protocollo', what: 'Ha corretto il fascicolo', subject: '2418 Ricorso CGT (esempio)', detail: 'fascicolo: Ricorsi 2025 / Castel Prova (proposta AI: Contenzioso 2026)', to: { kind: 'record', id: '2418' }, kind: 'case' }, // allow-italian: fixture data, shown as written
   { day: 1, time: '11:58:40', who: 'direzione', what: 'Ha chiesto alla Conoscenza', detail: '«chi contesta gli scarichi abusivi», 3 fonti', to: { kind: 'knowledge', id: '' }, kind: 'knowledge' }, // allow-italian: fixture data, shown as written
   { day: 1, time: '09:12:30', who: 'ai:classifica', what: 'Ha riconosciuto una PEC', subject: '2418 Ricorso CGT (esempio)', detail: 'ricorso, ufficio Legale, fiducia 96%', to: { kind: 'record', id: '2418' }, kind: 'case' }, // allow-italian: fixture data, shown as written
   { day: 2, time: '15:20:00', who: 'attilio', what: 'Ha invitato una persona', detail: 'revisore.esterno@pec.esempio.it, sola lettura', to: { kind: 'settings', id: 'squadra' }, kind: 'permission' }, // allow-italian: fixture data, shown as written
   { day: 2, time: '11:12:00', who: 'access:mcp', what: 'Accesso di Claude via MCP', detail: 'sola lettura su Dati e Conoscenza', to: { kind: 'settings', id: 'sicurezza' }, kind: 'access' }, // allow-italian: fixture data, shown as written
   { day: 3, time: '10:15:00', who: 'attilio', what: 'Ha avviato il collaudo della versione 5', subject: 'Flusso PEC → protocollo', detail: 'soglia 90% → 85%, nuovo blocco «accesso atti», 7 giorni', to: { kind: 'flowTest', id: 'pec' }, kind: 'test' }, // allow-italian: fixture data, shown as written
   { day: 4, time: '11:10:00', who: 'robot:prunes', what: 'Ha letto il catasto', subject: 'Flusso Richiesta irrigua → turno', detail: '12 particelle, sola lettura', to: { kind: 'flow', id: 'irrigua' }, kind: 'structure' }, // allow-italian: fixture data, shown as written
-  { day: 4, time: '10:50:00', who: 'attilio', what: 'Ha segnato il collegamento Traspare da rifare', detail: 'il portale ha chiesto un nuovo accesso', to: { kind: 'settings', id: 'persone' }, kind: 'setting' }, // allow-italian: fixture data, shown as written
+  { day: 4, time: '10:50:00', who: 'attilio', what: 'Ha segnato il collegamento GarePro da rifare', detail: 'il portale ha chiesto un nuovo accesso', to: { kind: 'settings', id: 'persone' }, kind: 'setting' }, // allow-italian: fixture data, shown as written
   { day: 5, time: '16:30:00', who: 'attilio', what: 'Ha avviato il collaudo della versione 1', subject: 'Flusso Concessione idraulica', detail: 'prima versione, 7 giorni', to: { kind: 'flowTest', id: 'concessioni' }, kind: 'test' }, // allow-italian: fixture data, shown as written
   { day: 5, time: '09:30:00', who: 'access:mcp', what: 'Accesso di Claude via MCP', detail: 'sola lettura su Dati e Conoscenza', to: { kind: 'settings', id: 'sicurezza' }, kind: 'access' }, // allow-italian: fixture data, shown as written
-  { day: 6, time: '16:05:00', who: 'attilio', what: 'Ha condiviso una vista con un esterno', subject: 'Particelle del bacino Rioprova', detail: 'Regione Campania, ufficio bonifica (esempio), sola lettura, fino al 30/11/2026', to: { kind: 'settings', id: 'condivisioni' }, kind: 'share' }, // allow-italian: fixture data, shown as written
+  { day: 6, time: '16:05:00', who: 'attilio', what: 'Ha condiviso una vista con un esterno', subject: 'Particelle del bacino Rioprova', detail: 'Regione Valdesempio, ufficio bonifica (esempio), sola lettura, fino al 30/11/2026', to: { kind: 'settings', id: 'condivisioni' }, kind: 'share' }, // allow-italian: fixture data, shown as written
   { day: 8, time: '14:00:00', who: 'direzione', what: 'Ha approvato la procedura «Concessione di attraversamento»', detail: 'seconda approvazione, versione 2', to: { kind: 'knowledge', id: '' }, kind: 'knowledge' }, // allow-italian: fixture data, shown as written
   { day: 9, time: '09:40:00', who: 'attilio', what: 'Ha dato lettura del flusso gare al Tecnico', detail: 'ruolo Sola lettura: vede i flussi, non li modifica', to: { kind: 'settings', id: 'struttura' }, kind: 'permission' }, // allow-italian: fixture data, shown as written
   { day: 12, time: '10:00:00', who: 'direzione', what: 'Ha approvato la versione 4 del flusso PEC', subject: 'Flusso PEC → protocollo', detail: 'dopo 7 giorni di collaudo', to: { kind: 'flowTest', id: 'pec' }, kind: 'test' }, // allow-italian: fixture data, shown as written
-  { day: 14, time: '15:10:00', who: 'protocollo', what: 'Ha confermato la classificazione', subject: '2411 Segnalazione di allagamento (esempio)', detail: 'Canale Ginepro, Castel San Giorgio', to: { kind: 'record', id: '2411' }, kind: 'case' }, // allow-italian: fixture data, shown as written
-  { day: 18, time: '11:20:00', who: 'attilio', what: 'Ha attivato il collegamento con Publisys', detail: 'sola lettura, contratti a termine e certificati', to: { kind: 'settings', id: 'persone' }, kind: 'setting' }, // allow-italian: fixture data, shown as written
+  { day: 14, time: '15:10:00', who: 'protocollo', what: 'Ha confermato la classificazione', subject: '2411 Segnalazione di allagamento (esempio)', detail: 'Canale Ginestra, Castel Prova', to: { kind: 'record', id: '2411' }, kind: 'case' }, // allow-italian: fixture data, shown as written
+  { day: 18, time: '11:20:00', who: 'attilio', what: 'Ha attivato il collegamento con TributiPro', detail: 'sola lettura, contratti a termine e certificati', to: { kind: 'settings', id: 'persone' }, kind: 'setting' }, // allow-italian: fixture data, shown as written
   { day: 21, time: '09:05:00', who: 'attilio', what: 'Ha cambiato le regole di conservazione del registro', detail: '10 anni, non modificabile', to: { kind: 'settings', id: 'registro' }, kind: 'setting' }, // allow-italian: fixture data, shown as written
-  { day: 27, time: '10:30:00', who: 'attilio', what: 'Ha collegato PEC Aruba, protocollo@', detail: 'lettura e invio con conferma', to: { kind: 'settings', id: 'persone' }, kind: 'setting' }, // allow-italian: fixture data, shown as written
+  { day: 27, time: '10:30:00', who: 'attilio', what: 'Ha collegato PEC il gestore, protocollo@', detail: 'lettura e invio con conferma', to: { kind: 'settings', id: 'persone' }, kind: 'setting' }, // allow-italian: fixture data, shown as written
 ];

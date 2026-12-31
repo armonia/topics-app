@@ -1,8 +1,8 @@
 /**
  * Fixture of x01: the Consorzio's records as a table, filtered on the legal
  * office's open appeals. Counts, codes and protocol numbers are an example;
- * parties are described, never named. Prunes and Halley are the programs the
- * Consorzio really uses (DATI-VERI.md).
+ * parties are described, never named. CatastoPro and ProtocolloPro are the programs the
+ * Consorzio uses in this invented story.
  */
 import type { CaseKind, CaseStatus, Office } from './org/types';
 
@@ -73,23 +73,23 @@ export const TABLE_METAS: TableMeta[] = [
   { id: 'fatture', label: 'Fatture', home: 'topics', total: DECLARED_TOTALS.fatture, summary: 'Fatture passive arrivate dallo SdI, in attesa di registrazione e pagamento.' }, // allow-italian: fixture data, shown as written
   { id: 'richieste-irrigue', label: 'Richieste irrigue', home: 'topics', total: DECLARED_TOTALS.richiesteIrrigue, summary: 'Turni irrigui chiesti nei 7 bacini di irrigazione collettiva.' }, // allow-italian: fixture data, shown as written
   { id: 'concessioni', label: 'Concessioni', home: 'topics', summary: 'Attraversamenti e scarichi in canali consortili.' }, // allow-italian: fixture data, shown as written
-  { id: 'contribuenti', label: 'Contribuenti', home: 'prunes', summary: 'Si leggono da Prunes: qui compaiono solo quelli che hanno una pratica.' }, // allow-italian: fixture data, shown as written
+  { id: 'contribuenti', label: 'Contribuenti', home: 'prunes', summary: 'Si leggono da CatastoPro: qui compaiono solo quelli che hanno una pratica.' }, // allow-italian: fixture data, shown as written
   { id: 'canali', label: 'Canali e opere', home: 'topics', summary: 'Le aste e i canali del comprensorio, con le pratiche che li riguardano.' }, // allow-italian: fixture data, shown as written
-  { id: 'fornitori', label: 'Fornitori', home: 'teamsystem', total: DECLARED_TOTALS.fornitori, summary: 'Anagrafica fornitori di TeamSystem, con l\'IBAN usato per i pagamenti.' }, // allow-italian: fixture data, shown as written
+  { id: 'fornitori', label: 'Fornitori', home: 'teamsystem', total: DECLARED_TOTALS.fornitori, summary: 'Anagrafica fornitori di ContabilePro, con l\'IBAN usato per i pagamenti.' }, // allow-italian: fixture data, shown as written
 ];
 
 /** Where the programs of the Consorzio open: ids of `P.program()`. */
 export const PROGRAM_OF_HOME: Record<string, string> = { prunes: 'prunes', halley: 'halley', teamsystem: 'teamsystem' };
 
-/** Canals and works that DATI-VERI.md names; `kind` is what the source calls them. */
+/** Invented canals and works; `kind` is what the source calls them. */
 export const CANALS: Array<{ id: string; name: string; kind: string; comune?: string; source: string; match: string }> = [
-  { id: 'fiume-rioprova', name: 'Fiume Rioprova', kind: 'Asta principale', source: 'Libro dell\'anno 2025', match: 'rioprova' }, // allow-italian: fixture data, shown as written
-  { id: 'torrente-mirtilla', name: 'Torrente Mirtilla', kind: 'Asta principale', source: 'Libro dell\'anno 2025', match: 'mirtilla' }, // allow-italian: fixture data, shown as written
-  { id: 'torrente-canaletta', name: 'Torrente Canaletta', kind: 'Asta principale', source: 'Libro dell\'anno 2025', match: 'canaletta' }, // allow-italian: fixture data, shown as written
-  { id: 'alveo-comune-di valle', name: 'Alveo Comune di Valle', kind: 'Asta principale', source: 'Libro dell\'anno 2025', match: 'di valle' }, // allow-italian: fixture data, shown as written
-  { id: 'canale-dei-mulini', name: 'Canale dei Mulini', kind: 'Canale', source: 'Lavori 2025', match: 'mulini' }, // allow-italian: fixture data, shown as written
-  { id: 'canale-lauro', name: 'Canale Lauro', kind: 'Canale', source: 'Lavori 2025', match: 'lauro' }, // allow-italian: fixture data, shown as written
-  { id: 'canale-macchione', name: 'Canale Ginepro', kind: 'Canale', comune: 'Castel San Giorgio', source: 'Lavori 2025', match: 'macchione' }, // allow-italian: fixture data, shown as written
+  { id: 'fiume-rioprova', name: 'Fiume Rioprova', kind: 'Asta principale', source: 'Relazione annuale 2025', match: 'rioprova' }, // allow-italian: fixture data, shown as written
+  { id: 'torrente-valchiara', name: 'Torrente Valchiara', kind: 'Asta principale', source: 'Relazione annuale 2025', match: 'valchiara' }, // allow-italian: fixture data, shown as written
+  { id: 'torrente-ombrosa', name: 'Torrente Ombrosa', kind: 'Asta principale', source: 'Relazione annuale 2025', match: 'ombrosa' }, // allow-italian: fixture data, shown as written
+  { id: 'alveo-comune-pontesempio', name: 'Alveo Comune di Pontesempio', kind: 'Asta principale', source: 'Relazione annuale 2025', match: 'alveo comune' }, // allow-italian: fixture data, shown as written
+  { id: 'canale-delle-ruote', name: 'Canale delle Ruote', kind: 'Canale', source: 'Lavori 2025', match: 'ruote' }, // allow-italian: fixture data, shown as written
+  { id: 'canale-betulla', name: 'Canale Betulla', kind: 'Canale', source: 'Lavori 2025', match: 'betulla' }, // allow-italian: fixture data, shown as written
+  { id: 'canale-ginestra', name: 'Canale Ginestra', kind: 'Canale', comune: 'Castel Prova', source: 'Lavori 2025', match: 'ginestra' }, // allow-italian: fixture data, shown as written
   { id: 'torrente-sassoso', name: 'Torrente Sassoso', kind: 'Torrente', comune: 'Bracciolo', source: 'Lavori 2025', match: 'sassoso' }, // allow-italian: fixture data, shown as written
 ];
 
@@ -106,10 +106,10 @@ export interface SupplierSeed {
 
 export const SUPPLIERS: SupplierSeed[] = [
   { id: 'idraulica-sud', name: 'Idraulica Sud srl', iban: 'IT…7781', since: 2023, invoices: 14, note: 'IBAN nuovo in fattura 1201: in quarantena' }, // allow-italian: fixture data, shown as written
-  { id: 'pompe-campania', name: 'Pompe Campania snc', iban: 'IT…3456', since: 2019, invoices: 41 }, // allow-italian: fixture data, shown as written
-  { id: 'elettrica-agro', name: 'Elettrica dell\'Agro srl', iban: 'IT…2204', since: 2021, invoices: 29 }, // allow-italian: fixture data, shown as written
-  { id: 'ricambi-di valle', name: 'Ricambi di Valle snc', iban: 'IT…9018', since: 2020, invoices: 22 }, // allow-italian: fixture data, shown as written
-  { id: 'carburanti-sele', name: 'Carburanti del Sele spa', iban: 'IT…4410', since: 2018, invoices: 63 }, // allow-italian: fixture data, shown as written
+  { id: 'pompe-valdesempio', name: 'Pompe Valdesempio snc', iban: 'IT…3456', since: 2019, invoices: 41 }, // allow-italian: fixture data, shown as written
+  { id: 'elettrica-piano', name: 'Elettrica del Piano srl', iban: 'IT…2204', since: 2021, invoices: 29 }, // allow-italian: fixture data, shown as written
+  { id: 'ricambi-pontesempio', name: 'Ricambi Pontesempio snc', iban: 'IT…9018', since: 2020, invoices: 22 }, // allow-italian: fixture data, shown as written
+  { id: 'carburanti-colle', name: 'Carburanti del Colle spa', iban: 'IT…4410', since: 2018, invoices: 63 }, // allow-italian: fixture data, shown as written
 ];
 
 /** A saved view: the filters, grouping and order of a table under a name. */
@@ -158,7 +158,7 @@ export const EXTRA_DEADLINES: ExtraDeadline[] = [
   { id: 'x-pagamento-1187', date: '2026-11-30', label: 'Pagamento fattura 1187', office: 'ragioneria', about: 'Enel ottobre', writer: 'flow', writerLabel: 'flusso fatture', note: 'Programmata sul mandato di pagamento.', state: 'scheduled' }, // allow-italian: fixture data, shown as written
   { id: 'x-fine-contratto', date: '2026-12-02', label: 'Fine contratto a termine', office: 'amministrazione', about: 'operaio stagionale', writer: 'schedule', writerLabel: 'scadenzario', note: 'Avviso inviato il 02/11.', example: true }, // allow-italian: fixture data, shown as written
   { id: 'x-relazione-ruoli', date: '2026-12-15', label: 'Relazione sui ruoli', office: 'direzione', about: '', writer: 'person', writerLabel: 'a mano', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'x-piano-comprensoriale', date: '2026-12-31', label: 'Piano comprensoriale, avvio dei lavori', office: 'tecnico', about: 'L.R. 7/2025 art. 5', writer: 'knowledge', writerLabel: 'Conoscenza', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'x-piano-comprensoriale', date: '2026-12-31', label: 'Piano comprensoriale, avvio dei lavori', office: 'tecnico', about: 'L.R. 9/2024 art. 5', writer: 'knowledge', writerLabel: 'Conoscenza', example: true }, // allow-italian: fixture data, shown as written
 ];
 
 /** The columns of each table, with the words of the sector («Contrib.», «Prot.»). */
@@ -213,7 +213,7 @@ export const TABLE_COLUMNS: Record<string, ColumnSeed[]> = {
 };
 
 /** The program that holds a taxpayer, a protocol or a supplier, as the cell of the table names it. */
-export const PROGRAM_NAME: Record<string, string> = { prunes: 'Prunes', halley: 'Halley', teamsystem: 'TeamSystem' };
+export const PROGRAM_NAME: Record<string, string> = { prunes: 'CatastoPro', halley: 'ProtocolloPro', teamsystem: 'ContabilePro' };
 
 export const SUPPLIER_STATE_LABEL = { ok: 'In regola', hold: 'In quarantena' } as const; // allow-italian: fixture data, shown as written
 
@@ -241,7 +241,7 @@ export interface FieldSeed {
     min?: number;
   };
   filledBy: FilledBy;
-  /** Where in the flow, or which program: «passo a», «Prunes». */
+  /** Where in the flow, or which program: «passo a», «CatastoPro». */
   filledNote?: string;
   editableBy: string;
   /** For a computed date: what it counts from and how. */
@@ -271,7 +271,7 @@ export const FIELD_SEEDS: Record<string, FieldSeed[]> = {
     f({ id: 'pratica', label: 'pratica', type: 'link', linkTo: 'Pratica', required: true, rule: { kind: 'exists', text: 'obbligatorio, una sola' }, filledBy: 'flow', filledNote: 'PEC', editableBy: 'nessuno', source: 'case.id' }), // allow-italian: fixture data, shown as written
     f({ id: 'autorita', label: 'autorità', type: 'choice', required: true, rule: { kind: 'list', text: 'TAR · CTP/CGT · Tribunale · Corte d\'appello · Cassazione', list: ['TAR', 'CTP', 'CGT', 'Tribunale', 'Corte d\'appello', 'Cassazione'] }, filledBy: 'ai', filledNote: 'passo a', editableBy: 'Legale', source: 'case.field:autorit' }), // allow-italian: fixture data, shown as written
     f({ id: 'numero-ruolo', label: 'numero di ruolo', type: 'text', required: false, rule: { kind: 'format', text: 'formato NNNN/AAAA', pattern: '^\\d{1,5}/\\d{4}$' }, filledBy: 'ai', filledNote: 'passo a', editableBy: 'Legale', source: 'case.field:ruolo' }), // allow-italian: fixture data, shown as written
-    f({ id: 'ricorrente', label: 'ricorrente', type: 'link', linkTo: 'Contribuente', required: true, rule: { kind: 'exists', text: 'se esiste in Prunes' }, filledBy: 'program', filledNote: 'Prunes', editableBy: 'Legale', source: 'case.counterpart' }), // allow-italian: fixture data, shown as written
+    f({ id: 'ricorrente', label: 'ricorrente', type: 'link', linkTo: 'Contribuente', required: true, rule: { kind: 'exists', text: 'se esiste in CatastoPro' }, filledBy: 'program', filledNote: 'CatastoPro', editableBy: 'Legale', source: 'case.counterpart' }), // allow-italian: fixture data, shown as written
     f({ id: 'valore-causa', label: 'valore della causa', type: 'money', required: false, rule: { kind: 'range', text: '≥ 0', min: 0 }, filledBy: 'ai', editableBy: 'Legale', source: 'case.amount' }), // allow-italian: fixture data, shown as written
     f({ id: 'notificato-il', label: 'notificato il', type: 'date', required: true, rule: { kind: 'notFuture', text: 'non nel futuro' }, filledBy: 'pec', editableBy: 'nessuno', source: 'case.notified' }), // allow-italian: fixture data, shown as written
     f({ id: 'camera-consiglio', label: 'camera di consiglio', type: 'date', required: false, rule: { kind: 'none', text: 'dal decreto di fissazione' }, filledBy: 'ai', filledNote: 'passo a', editableBy: 'Legale', source: 'case.field:camera' }), // allow-italian: fixture data, shown as written
@@ -284,14 +284,14 @@ export const FIELD_SEEDS: Record<string, FieldSeed[]> = {
     f({ id: 'oggetto', label: 'oggetto', type: 'text', required: true, rule: { kind: 'required', text: 'obbligatorio' }, filledBy: 'ai', filledNote: 'passo «Riconosce il tipo»', editableBy: 'tutti', source: 'case.subject' }), // allow-italian: fixture data, shown as written
     f({ id: 'tipo', label: 'tipo', type: 'choice', required: true, rule: { kind: 'list', text: 'uno dei tipi di pratica', list: Object.values(KIND_TYPE).map((t) => t?.letter ?? '') }, filledBy: 'ai', filledNote: 'passo «Riconosce il tipo»', editableBy: 'tutti', source: 'case.type' }), // allow-italian: fixture data, shown as written
     f({ id: 'ufficio', label: 'ufficio', type: 'choice', required: true, rule: { kind: 'required', text: 'dal titolario' }, filledBy: 'rule', filledNote: 'titolario', editableBy: 'tutti', source: 'case.office' }), // allow-italian: fixture data, shown as written
-    f({ id: 'protocollo', label: 'protocollo', type: 'link', linkTo: 'Protocollo', required: true, rule: { kind: 'format', text: 'numero di Halley', pattern: '^\\d+(/\\d{4})?$' }, filledBy: 'program', filledNote: 'Halley', editableBy: 'tutti', source: 'case.protocol' }), // allow-italian: fixture data, shown as written
-    f({ id: 'contribuente', label: 'contribuente', type: 'link', linkTo: 'Contribuente', required: false, rule: { kind: 'exists', text: 'se c\'è' }, filledBy: 'program', filledNote: 'Prunes', editableBy: 'Ruoli, Legale', source: 'case.counterpart' }), // allow-italian: fixture data, shown as written
+    f({ id: 'protocollo', label: 'protocollo', type: 'link', linkTo: 'Protocollo', required: true, rule: { kind: 'format', text: 'numero di ProtocolloPro', pattern: '^\\d+(/\\d{4})?$' }, filledBy: 'program', filledNote: 'ProtocolloPro', editableBy: 'tutti', source: 'case.protocol' }), // allow-italian: fixture data, shown as written
+    f({ id: 'contribuente', label: 'contribuente', type: 'link', linkTo: 'Contribuente', required: false, rule: { kind: 'exists', text: 'se c\'è' }, filledBy: 'program', filledNote: 'CatastoPro', editableBy: 'Ruoli, Legale', source: 'case.counterpart' }), // allow-italian: fixture data, shown as written
     f({ id: 'scadenze', label: 'scadenze', type: 'number', linkTo: 'Scadenza', required: false, rule: { kind: 'none', text: 'regole del percorso' }, filledBy: 'rule', editableBy: 'ufficio, Direzione', source: 'case.deadlines' }), // allow-italian: fixture data, shown as written
     f({ id: 'documenti', label: 'documenti', type: 'number', linkTo: 'Allegato', required: true, rule: { kind: 'range', text: 'almeno uno', min: 1 }, filledBy: 'pec', editableBy: 'ufficio', source: 'case.documents' }), // allow-italian: fixture data, shown as written
     f({ id: 'dati-giudiziari', label: 'dati giudiziari', type: 'yesNo', required: false, rule: { kind: 'none', text: 'sì per il tipo A, cifrati' }, filledBy: 'rule', editableBy: 'Legale, Direzione', source: 'case.judicial' }), // allow-italian: fixture data, shown as written
   ],
   fatture: [
-    f({ id: 'fornitore', label: 'fornitore', type: 'link', linkTo: 'Fornitore', required: true, rule: { kind: 'exists', text: 'esiste in TeamSystem' }, filledBy: 'program', filledNote: 'TeamSystem', editableBy: 'Ragioneria', source: 'case.counterpart' }), // allow-italian: fixture data, shown as written
+    f({ id: 'fornitore', label: 'fornitore', type: 'link', linkTo: 'Fornitore', required: true, rule: { kind: 'exists', text: 'esiste in ContabilePro' }, filledBy: 'program', filledNote: 'ContabilePro', editableBy: 'Ragioneria', source: 'case.counterpart' }), // allow-italian: fixture data, shown as written
     f({ id: 'numero', label: 'numero', type: 'text', required: true, rule: { kind: 'required', text: 'obbligatorio, unico per fornitore' }, filledBy: 'pec', filledNote: 'SdI', editableBy: 'nessuno', source: 'case.protocol' }), // allow-italian: fixture data, shown as written
     f({ id: 'importo', label: 'importo', type: 'money', required: true, rule: { kind: 'range', text: '> 0 e entro il solito del fornitore', min: 0 }, filledBy: 'pec', filledNote: 'SdI', editableBy: 'nessuno', source: 'case.amount' }), // allow-italian: fixture data, shown as written
     f({ id: 'iban', label: 'IBAN', type: 'text', required: true, rule: { kind: 'format', text: 'cifra di controllo valida, uguale a quello registrato', pattern: '^IT' }, filledBy: 'pec', filledNote: 'SdI', editableBy: 'Ragioneria', source: 'case.none' }), // allow-italian: fixture data, shown as written
@@ -299,14 +299,14 @@ export const FIELD_SEEDS: Record<string, FieldSeed[]> = {
     f({ id: 'stato-pagamento', label: 'stato del pagamento', type: 'choice', required: false, rule: { kind: 'list', text: 'da registrare · registrata · programmata · pagata', list: ['da registrare', 'registrata', 'programmata', 'pagata'] }, filledBy: 'flow', filledNote: 'fatture', editableBy: 'Ragioneria', source: 'case.none' }), // allow-italian: fixture data, shown as written
   ],
   fornitori: [
-    f({ id: 'nome', label: 'ragione sociale', type: 'text', required: true, rule: { kind: 'required', text: 'obbligatoria' }, filledBy: 'program', filledNote: 'TeamSystem', editableBy: 'Ragioneria', source: 'supplier.name' }), // allow-italian: fixture data, shown as written
-    f({ id: 'iban', label: 'IBAN', type: 'text', required: true, rule: { kind: 'format', text: 'IBAN italiano, cifra valida, mascherato qui', pattern: '^IT' }, filledBy: 'program', filledNote: 'TeamSystem', editableBy: 'Ragioneria, con motivo', source: 'supplier.iban' }), // allow-italian: fixture data, shown as written
-    f({ id: 'dal', label: 'fornitore dal', type: 'number', required: false, rule: { kind: 'range', text: 'anno, dal 2000', min: 2000 }, filledBy: 'program', filledNote: 'TeamSystem', editableBy: 'nessuno', source: 'supplier.since' }), // allow-italian: fixture data, shown as written
+    f({ id: 'nome', label: 'ragione sociale', type: 'text', required: true, rule: { kind: 'required', text: 'obbligatoria' }, filledBy: 'program', filledNote: 'ContabilePro', editableBy: 'Ragioneria', source: 'supplier.name' }), // allow-italian: fixture data, shown as written
+    f({ id: 'iban', label: 'IBAN', type: 'text', required: true, rule: { kind: 'format', text: 'IBAN italiano, cifra valida, mascherato qui', pattern: '^IT' }, filledBy: 'program', filledNote: 'ContabilePro', editableBy: 'Ragioneria, con motivo', source: 'supplier.iban' }), // allow-italian: fixture data, shown as written
+    f({ id: 'dal', label: 'fornitore dal', type: 'number', required: false, rule: { kind: 'range', text: 'anno, dal 2000', min: 2000 }, filledBy: 'program', filledNote: 'ContabilePro', editableBy: 'nessuno', source: 'supplier.since' }), // allow-italian: fixture data, shown as written
   ],
   contribuenti: [
-    f({ id: 'codice', label: 'codice', type: 'text', required: true, rule: { kind: 'format', text: 'C- e sette cifre', pattern: '^C-\\d{7}$' }, filledBy: 'program', filledNote: 'Prunes', editableBy: 'nessuno', source: 'taxpayer.code' }), // allow-italian: fixture data, shown as written
-    f({ id: 'nome', label: 'contribuente', type: 'text', required: true, rule: { kind: 'required', text: 'obbligatorio' }, filledBy: 'program', filledNote: 'Prunes', editableBy: 'nessuno', source: 'taxpayer.name' }), // allow-italian: fixture data, shown as written
-    f({ id: 'comune', label: 'comune', type: 'text', required: false, rule: { kind: 'none', text: 'dei comuni del comprensorio' }, filledBy: 'program', filledNote: 'Prunes', editableBy: 'nessuno', source: 'taxpayer.comune' }), // allow-italian: fixture data, shown as written
+    f({ id: 'codice', label: 'codice', type: 'text', required: true, rule: { kind: 'format', text: 'C- e sette cifre', pattern: '^C-\\d{7}$' }, filledBy: 'program', filledNote: 'CatastoPro', editableBy: 'nessuno', source: 'taxpayer.code' }), // allow-italian: fixture data, shown as written
+    f({ id: 'nome', label: 'contribuente', type: 'text', required: true, rule: { kind: 'required', text: 'obbligatorio' }, filledBy: 'program', filledNote: 'CatastoPro', editableBy: 'nessuno', source: 'taxpayer.name' }), // allow-italian: fixture data, shown as written
+    f({ id: 'comune', label: 'comune', type: 'text', required: false, rule: { kind: 'none', text: 'dei comuni del comprensorio' }, filledBy: 'program', filledNote: 'CatastoPro', editableBy: 'nessuno', source: 'taxpayer.comune' }), // allow-italian: fixture data, shown as written
   ],
   canali: [
     f({ id: 'nome', label: 'nome', type: 'text', required: true, rule: { kind: 'required', text: 'obbligatorio, unico' }, filledBy: 'person', editableBy: 'Tecnico', source: 'canal.name' }), // allow-italian: fixture data, shown as written
@@ -353,18 +353,18 @@ export interface TypeSeed {
 }
 
 export const TYPE_SEEDS: TypeSeed[] = [
-  { id: 'pec', label: 'PEC', group: 'incoming', fieldKind: 'mail', about: 'Ogni messaggio arrivato dalla casella certificata.', home: 'PEC Aruba', countText: '1.204/mese, stima', links: [{ to: 'pratica', how: '1 di origine' }, { to: 'allegato', how: 'molti' }] }, // allow-italian: fixture data, shown as written
+  { id: 'pec', label: 'PEC', group: 'incoming', fieldKind: 'mail', about: 'Ogni messaggio arrivato dalla casella certificata.', home: 'PEC il gestore', countText: '1.204/mese, stima', links: [{ to: 'pratica', how: '1 di origine' }, { to: 'allegato', how: 'molti' }] }, // allow-italian: fixture data, shown as written
   { id: 'allegato', label: 'Allegato', group: 'incoming', fieldKind: 'file', about: 'Un file arrivato con un messaggio o scritto da una bozza.', home: 'Topics', countText: '3.870', links: [{ to: 'pratica', how: 'uno solo' }] }, // allow-italian: fixture data, shown as written
-  { id: 'pratica', label: 'Pratica', group: 'organization', fieldKind: 'folder', about: 'ogni PEC diventa una pratica', home: 'Topics', table: 'pratiche', keep: { period: '10 anni', sealed: 'cifrati' }, links: [{ to: 'pec', how: '1 di origine' }, { to: 'allegato', how: 'molti' }, { to: 'protocollo', how: '1, in Halley' }, { to: 'contribuente', how: '0 o 1, in Prunes' }, { to: 'scadenza', how: 'molte' }] }, // allow-italian: fixture data, shown as written
+  { id: 'pratica', label: 'Pratica', group: 'organization', fieldKind: 'folder', about: 'ogni PEC diventa una pratica', home: 'Topics', table: 'pratiche', keep: { period: '10 anni', sealed: 'cifrati' }, links: [{ to: 'pec', how: '1 di origine' }, { to: 'allegato', how: 'molti' }, { to: 'protocollo', how: '1, in ProtocolloPro' }, { to: 'contribuente', how: '0 o 1, in CatastoPro' }, { to: 'scadenza', how: 'molte' }] }, // allow-italian: fixture data, shown as written
   { id: 'scadenza', label: 'Scadenza', group: 'organization', fieldKind: 'calendar', about: 'Un termine con la norma che lo fissa e come è calcolato.', home: 'Topics', links: [{ to: 'pratica', how: 'una sola' }] }, // allow-italian: fixture data, shown as written
   { id: 'ricorso', label: 'Ricorso', group: 'organization', fieldKind: 'legal', about: 'Una pratica di tipo A, con autorità, ruolo e termini di giudizio.', home: 'Topics', table: 'ricorsi', links: [{ to: 'pratica', how: 'è una pratica' }, { to: 'contribuente', how: 'il ricorrente' }] }, // allow-italian: fixture data, shown as written
   { id: 'fattura', label: 'Fattura', group: 'organization', fieldKind: 'number', about: 'Una fattura passiva arrivata dallo SdI.', home: 'Topics', table: 'fatture', links: [{ to: 'fornitore', how: '1' }, { to: 'pratica', how: 'è una pratica' }] }, // allow-italian: fixture data, shown as written
-  { id: 'contribuente', label: 'Contribuente', group: 'programs', fieldKind: 'record', about: 'Chi paga il contributo di bonifica: si legge, non si copia.', home: 'Prunes', table: 'contribuenti', links: [{ to: 'pratica', how: 'molte' }, { to: 'particella', how: 'molte' }] }, // allow-italian: fixture data, shown as written
-  { id: 'avviso', label: 'Avviso di pagamento', group: 'programs', fieldKind: 'record', about: 'L\'avviso di contributo emesso da Prunes.', home: 'Prunes', links: [{ to: 'contribuente', how: '1' }] }, // allow-italian: fixture data, shown as written
-  { id: 'protocollo', label: 'Protocollo', group: 'programs', fieldKind: 'number', about: 'Il numero che Halley dà a ogni atto in entrata e in uscita.', home: 'Halley', links: [{ to: 'pratica', how: 'una' }] }, // allow-italian: fixture data, shown as written
-  { id: 'fornitore', label: 'Fornitore', group: 'programs', fieldKind: 'record', about: 'L\'anagrafica di TeamSystem, con l\'IBAN dei pagamenti.', home: 'TeamSystem', table: 'fornitori', links: [{ to: 'fattura', how: 'molte' }] }, // allow-italian: fixture data, shown as written
-  { id: 'particella', label: 'Particella', group: 'territory', fieldKind: 'folder', about: 'Foglio e particella del catasto, collegata al canale che la attraversa.', home: 'Prunes e QGIS', links: [{ to: 'contribuente', how: 'uno o più' }, { to: 'canale', how: '0 o 1' }] }, // allow-italian: fixture data, shown as written
-  { id: 'canale', label: 'Canale', group: 'territory', fieldKind: 'link', about: 'Un\'asta o un canale della rete idraulica consortile.', home: 'Topics e QGIS', table: 'canali', links: [{ to: 'particella', how: 'molte' }, { to: 'documento', how: 'molti' }] }, // allow-italian: fixture data, shown as written
+  { id: 'contribuente', label: 'Contribuente', group: 'programs', fieldKind: 'record', about: 'Chi paga il contributo di bonifica: si legge, non si copia.', home: 'CatastoPro', table: 'contribuenti', links: [{ to: 'pratica', how: 'molte' }, { to: 'particella', how: 'molte' }] }, // allow-italian: fixture data, shown as written
+  { id: 'avviso', label: 'Avviso di pagamento', group: 'programs', fieldKind: 'record', about: 'L\'avviso di contributo emesso da CatastoPro.', home: 'CatastoPro', links: [{ to: 'contribuente', how: '1' }] }, // allow-italian: fixture data, shown as written
+  { id: 'protocollo', label: 'Protocollo', group: 'programs', fieldKind: 'number', about: 'Il numero che ProtocolloPro dà a ogni atto in entrata e in uscita.', home: 'ProtocolloPro', links: [{ to: 'pratica', how: 'una' }] }, // allow-italian: fixture data, shown as written
+  { id: 'fornitore', label: 'Fornitore', group: 'programs', fieldKind: 'record', about: 'L\'anagrafica di ContabilePro, con l\'IBAN dei pagamenti.', home: 'ContabilePro', table: 'fornitori', links: [{ to: 'fattura', how: 'molte' }] }, // allow-italian: fixture data, shown as written
+  { id: 'particella', label: 'Particella', group: 'territory', fieldKind: 'folder', about: 'Foglio e particella del catasto, collegata al canale che la attraversa.', home: 'CatastoPro e MappePro', links: [{ to: 'contribuente', how: 'uno o più' }, { to: 'canale', how: '0 o 1' }] }, // allow-italian: fixture data, shown as written
+  { id: 'canale', label: 'Canale', group: 'territory', fieldKind: 'link', about: 'Un\'asta o un canale della rete idraulica consortile.', home: 'Topics e MappePro', table: 'canali', links: [{ to: 'particella', how: 'molte' }, { to: 'documento', how: 'molti' }] }, // allow-italian: fixture data, shown as written
   { id: 'documento', label: 'Documento', group: 'territory', fieldKind: 'file', about: 'Un atto, un verbale o una tavola che parla di un canale o di una pratica.', home: 'Conoscenza', links: [{ to: 'canale', how: 'molti' }, { to: 'norma', how: 'cita' }] }, // allow-italian: fixture data, shown as written
   { id: 'norma', label: 'Norma', group: 'territory', fieldKind: 'legal', about: 'Un articolo di legge o di regolamento che una pratica o un documento cita.', home: 'Conoscenza', links: [{ to: 'documento', how: 'citata da molti' }] }, // allow-italian: fixture data, shown as written
 ];
@@ -402,7 +402,7 @@ export const TYPE_FIELDS: Record<string, FieldSeed[]> = {
   pec: [
     small('mittente', 'mittente', 'text', true, 'pec', undefined, 'indirizzo PEC', 'nessuno'), // allow-italian: fixture data, shown as written
     small('oggetto', 'oggetto', 'text', true, 'pec', undefined, 'come scritto dal mittente', 'nessuno'), // allow-italian: fixture data, shown as written
-    small('ricevuta', 'ricevuta di consegna', 'date', true, 'pec', 'PEC Aruba', 'data e ora della consegna', 'nessuno'), // allow-italian: fixture data, shown as written
+    small('ricevuta', 'ricevuta di consegna', 'date', true, 'pec', 'PEC il gestore', 'data e ora della consegna', 'nessuno'), // allow-italian: fixture data, shown as written
     small('allegati', 'allegati', 'number', false, 'pec', undefined, 'zero o più', 'nessuno'), // allow-italian: fixture data, shown as written
   ],
   allegato: [
@@ -417,18 +417,18 @@ export const TYPE_FIELDS: Record<string, FieldSeed[]> = {
     small('pratica', 'pratica', 'link', true, 'flow', undefined, 'una sola', 'nessuno'), // allow-italian: fixture data, shown as written
   ],
   avviso: [
-    small('numero', 'numero', 'text', true, 'program', 'Prunes', 'anno/codice/progressivo', 'nessuno'), // allow-italian: fixture data, shown as written
-    small('importo', 'importo', 'money', true, 'program', 'Prunes', '≥ 0', 'nessuno'), // allow-italian: fixture data, shown as written
+    small('numero', 'numero', 'text', true, 'program', 'CatastoPro', 'anno/codice/progressivo', 'nessuno'), // allow-italian: fixture data, shown as written
+    small('importo', 'importo', 'money', true, 'program', 'CatastoPro', '≥ 0', 'nessuno'), // allow-italian: fixture data, shown as written
   ],
   protocollo: [
-    small('numero', 'numero', 'text', true, 'program', 'Halley', 'anno/progressivo', 'nessuno'), // allow-italian: fixture data, shown as written
-    small('data', 'data', 'date', true, 'program', 'Halley', 'non nel futuro', 'nessuno'), // allow-italian: fixture data, shown as written
-    small('fascicolo', 'fascicolo', 'text', false, 'program', 'Halley', 'dal titolario', 'Protocollo'), // allow-italian: fixture data, shown as written
+    small('numero', 'numero', 'text', true, 'program', 'ProtocolloPro', 'anno/progressivo', 'nessuno'), // allow-italian: fixture data, shown as written
+    small('data', 'data', 'date', true, 'program', 'ProtocolloPro', 'non nel futuro', 'nessuno'), // allow-italian: fixture data, shown as written
+    small('fascicolo', 'fascicolo', 'text', false, 'program', 'ProtocolloPro', 'dal titolario', 'Protocollo'), // allow-italian: fixture data, shown as written
   ],
   particella: [
-    small('comune', 'comune', 'text', true, 'program', 'Prunes', 'comune del comprensorio', 'nessuno'), // allow-italian: fixture data, shown as written
-    small('foglio', 'foglio', 'text', true, 'program', 'Prunes', 'catasto', 'nessuno'), // allow-italian: fixture data, shown as written
-    small('particella', 'particella', 'text', true, 'program', 'Prunes', 'catasto', 'nessuno'), // allow-italian: fixture data, shown as written
+    small('comune', 'comune', 'text', true, 'program', 'CatastoPro', 'comune del comprensorio', 'nessuno'), // allow-italian: fixture data, shown as written
+    small('foglio', 'foglio', 'text', true, 'program', 'CatastoPro', 'catasto', 'nessuno'), // allow-italian: fixture data, shown as written
+    small('particella', 'particella', 'text', true, 'program', 'CatastoPro', 'catasto', 'nessuno'), // allow-italian: fixture data, shown as written
   ],
   documento: [
     small('titolo', 'titolo', 'text', true, 'person', undefined, 'obbligatorio', 'Segreteria'), // allow-italian: fixture data, shown as written

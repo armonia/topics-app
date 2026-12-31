@@ -113,7 +113,7 @@ export const SETTINGS_COPY_EN: SettingsCopy = {
       flows: { name: 'Flows', exists: 'board, columns per project, questions with buttons, cron, webhooks', toBuild: 'ordered steps, paths, data between steps, versions, testing', base: 'our own engine on top of the board' },
       data: { name: 'Data', exists: 'nothing', toBuild: 'tables, fields, views, history of every row', base: 'Postgres' },
       knowledge: { name: 'Knowledge', exists: 'memory of a single chat', toBuild: 'collections per organization, articles, permissions, approval', base: 'Postgres with pgvector' },
-      views: { name: 'Views', exists: 'browser and document panes', toBuild: 'views per case (map, drawing), shareable presentations', base: 'QGIS via MCP' },
+      views: { name: 'Views', exists: 'browser and document panes', toBuild: 'views per case (map, drawing), shareable presentations', base: 'MappePro via MCP' },
       channels: { name: 'Channels', exists: 'nothing', toBuild: 'email, certified mail and WhatsApp as channels, horizontal and vertical', base: 'our own' },
       programs: { name: 'Programs', exists: 'browser in a pane, terminals', toBuild: 'search for the programs in use, migration advice', base: 'our own' },
       anonymization: { name: 'Anonymization', exists: 'nothing', toBuild: 'placeholders before the AI, real values back in Topics', base: 'Presidio (MIT) with Italian recognisers' },
@@ -537,7 +537,7 @@ export const SETTINGS_COPY_EN: SettingsCopy = {
     fallbackReply: 'the appellant',
   },
   compliance: {
-    scopes: { pontesempio: 'Consorzio di Pontesempio', orbit: 'ORBIT', topics: 'Topics' },
+    scopes: { pontesempio: 'Consorzio di Pontesempio', orbit: 'VERDEA', topics: 'Topics' },
     groups: {
       documents: 'Documents and archive · from the sector package',
       personal: 'Personal data and security',

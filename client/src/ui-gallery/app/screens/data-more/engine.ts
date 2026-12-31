@@ -42,7 +42,7 @@ export interface EngineRow {
 
 const STATUS_ORDER: Record<CaseStatus, number> = { 'da-confermare': 0, 'in-lavorazione': 1, 'in-attesa': 2, chiusa: 3 };
 
-/** The code of a taxpayer in Prunes: the example one of case 2418, and a stable one for the rest. */
+/** The code of a taxpayer in CatastoPro: the example one of case 2418, and a stable one for the rest. */
 export function taxpayerCode(caseId: string): string {
   if (caseId === '2418') return 'C-0048213';
   let h = 0;

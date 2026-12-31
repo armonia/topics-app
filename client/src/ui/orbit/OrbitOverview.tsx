@@ -31,7 +31,7 @@ function ShareBar({ value }: { value: number }) {
 }
 
 /**
- * The overview of ORBIT (s04): four headline numbers and every flow's month
+ * The overview of VERDEA (s04): four headline numbers and every flow's month
  * side by side. Tiles and rows lead to what is behind them when their
  * handlers are passed.
  */

@@ -1,14 +1,14 @@
 /**
  * Case 2420: a report from the territory on WhatsApp, a blocked grate on the
- * Canale Airone in Castel San Giorgio with water on the road. Flow
+ * Canale Airone in Castel Prova with water on the road. Flow (allow-italian: invented names)
  * `segnalazioni`, office Manutenzione, urgent. The same report the protocol
  * queue of `../../inbox.ts` shows as the blocked grate on the Canale Airone.
  *
- * Real: Castel San Giorgio and its canals (DATI-VERI.md, `../../views.ts`),
- * the maintenance done with the Consorzio's own workers and vehicles. An
- * example: the citizen, the number, the photo (a drawing, captioned so), the
- * position, the 24-hour rule (an internal rule, declared as an example).
- * WhatsApp reports are not protocolled.
+ * All invented: Castel Prova and its canals, the maintenance crews, the (allow-italian: invented names)
+ * citizen, the number, the photo (a drawing, captioned so), the position and
+ * the 24-hour rule. WhatsApp reports are not protocolled.
+ *
+ *
  */
 import type { CaseSeed } from '../types';
 import { original } from './originals';
@@ -27,7 +27,7 @@ export const CASE_2420: CaseSeed = {
   status: 'da-confermare',
   urgent: true,
   assignee: 'protocollo',
-  comune: 'Castel San Giorgio',
+  comune: 'Castel Prova', // allow-italian: fixture data, shown as written
   proposal: 'Manutenzione · sopralluogo entro 07/11', // allow-italian: fixture data, shown as written
   fields: [
     {
@@ -38,11 +38,11 @@ export const CASE_2420: CaseSeed = {
     {
       id: 'canale', label: 'Canale', value: 'Canale Airone', confidence: 96, consulted: 2, // allow-italian: fixture data, shown as written
       source: { doc: 'd-whatsapp', page: 1, before: 'la griglia del ', highlight: 'Canale Airone', after: ' sotto il ponticello' }, // allow-italian: fixture data, shown as written
-      reasoning: ['Il nome nel messaggio e la posizione condivisa cadono sullo stesso tratto in QGIS', { source: { id: 'd-qgis', label: 'localizzazione', page: 1 } }, '.'], // allow-italian: fixture data, shown as written
+      reasoning: ['Il nome nel messaggio e la posizione condivisa cadono sullo stesso tratto nel programma delle mappe', { source: { id: 'd-qgis', label: 'localizzazione', page: 1 } }, '.'], // allow-italian: fixture data, shown as written
     },
     {
-      id: 'comune', label: 'Comune', value: 'Castel San Giorgio', confidence: 98, consulted: 2, // allow-italian: fixture data, shown as written
-      source: { doc: 'd-whatsapp', page: 1, before: 'Posizione condivisa: ', highlight: 'Castel San Giorgio', after: ', ponticello sul Canale Airone' }, // allow-italian: fixture data, shown as written
+      id: 'comune', label: 'Comune', value: 'Castel Prova', confidence: 98, consulted: 2, // allow-italian: fixture data, shown as written
+      source: { doc: 'd-whatsapp', page: 1, before: 'Posizione condivisa: ', highlight: 'Castel Prova', after: ', ponticello sul Canale Airone' }, // allow-italian: fixture data, shown as written
       reasoning: ['Comune del comprensorio Alto: lo scrive il cittadino e lo conferma la posizione.'], // allow-italian: fixture data, shown as written
     },
     {
@@ -67,7 +67,7 @@ export const CASE_2420: CaseSeed = {
   ],
   steps: [
     { id: 'ricevuta', label: 'Ricevuta', flowStep: 's1', state: 'done', at: '2026-11-06 07:46', by: 'WhatsApp' }, // allow-italian: fixture data, shown as written
-    { id: 'localizzata', label: 'Localizzata', flowStep: 's2', state: 'done', at: '2026-11-06 07:50', by: 'QGIS' }, // allow-italian: fixture data, shown as written
+    { id: 'localizzata', label: 'Localizzata', flowStep: 's2', state: 'done', at: '2026-11-06 07:50', by: 'MappePro' }, // allow-italian: fixture data, shown as written
     { id: 'confermata', label: 'Confermata', flowStep: 's3', state: 'current' }, // allow-italian: fixture data, shown as written
     { id: 'sopralluogo', label: 'Sopralluogo', flowStep: 's4', state: 'todo' }, // allow-italian: fixture data, shown as written
     { id: 'intervento', label: 'Intervento', flowStep: 's5', state: 'todo' }, // allow-italian: fixture data, shown as written
@@ -82,9 +82,9 @@ export const CASE_2420: CaseSeed = {
       ...original('2420', 'd-whatsapp', 1),
     },
     {
-      id: 'd-qgis', name: 'Localizzazione QGIS', kind: 'image', // allow-italian: fixture data, shown as written
-      detail: 'da QGIS · 1 pagina', // allow-italian: fixture data, shown as written
-      from: 'QGIS',
+      id: 'd-qgis', name: 'Localizzazione sulla mappa', kind: 'image', // allow-italian: fixture data, shown as written
+      detail: 'dal programma delle mappe · 1 pagina', // allow-italian: fixture data, shown as written
+      from: 'MappePro',
       summary: [{ text: 'Il punto inviato cade a 12 m dalla griglia di monte del ponticello sul Canale Airone.', page: 1 }], // allow-italian: fixture data, shown as written
       ...original('2420', 'd-qgis', 1),
     },
@@ -92,7 +92,7 @@ export const CASE_2420: CaseSeed = {
   history: [
     { at: '2026-11-06 07:46', who: 'WhatsApp', what: 'Messaggio con foto e posizione', doc: 'd-whatsapp' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-06 07:47', who: 'AI', what: 'Riconosciuta come segnalazione dal territorio, urgente: acqua sulla strada' }, // allow-italian: fixture data, shown as written
-    { at: '2026-11-06 07:50', who: 'QGIS', what: 'Punto sul Canale Airone, Castel San Giorgio', doc: 'd-qgis' }, // allow-italian: fixture data, shown as written
+    { at: '2026-11-06 07:50', who: 'MappePro', what: 'Punto sul Canale Airone, Castel Prova', doc: 'd-qgis' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-06 07:52', who: 'Flusso segnalazioni', what: 'Risposta automatica al cittadino con il numero 2420' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-06 08:05', who: 'Assistente della pratica', what: 'Risposta al cittadino: sopralluogo entro domani mattina' }, // allow-italian: fixture data, shown as written
     { at: '2026-11-06 08:07', who: 'WhatsApp', what: "Il cittadino scrive che l'acqua è ferma, la griglia ancora piena" }, // allow-italian: fixture data, shown as written
@@ -104,14 +104,14 @@ export const CASE_2420: CaseSeed = {
       { kind: 'heading', lines: ['Ordine di intervento', 'Squadra di manutenzione'] }, // allow-italian: fixture data, shown as written
       {
         kind: 'paragraph',
-        text: ['Segnalazione 2420 del 06/11/2026, ore 07:46, via WhatsApp', { source: { id: 'd-whatsapp', label: 'conversazione', page: 1 } }, ': griglia ostruita sul Canale Airone a Castel San Giorgio, sotto il ponticello stradale, con acqua sulla strada', { source: { id: 'd-qgis', label: 'QGIS', page: 1 } }, '.'], // allow-italian: fixture data, shown as written
+        text: ['Segnalazione 2420 del 06/11/2026, ore 07:46, via WhatsApp', { source: { id: 'd-whatsapp', label: 'conversazione', page: 1 } }, ': griglia ostruita sul Canale Airone a Castel Prova, sotto il ponticello stradale, con acqua sulla strada', { source: { id: 'd-qgis', label: 'MappePro', page: 1 } }, '.'], // allow-italian: fixture data, shown as written
       },
       {
         kind: 'paragraph',
         lead: 'Intervento richiesto.', // allow-italian: fixture data, shown as written
         text: ['Sopralluogo entro sabato 07/11 alle 07:46, rimozione del materiale dalla griglia e pulizia del tratto a monte. Foto prima e dopo nella pratica.'], // allow-italian: fixture data, shown as written
       },
-      { kind: 'proposal', text: "Avvisare la Polizia municipale di Castel San Giorgio: c'è acqua sulla strada e un cortile allagato, il transito va segnalato finché la squadra non arriva." }, // allow-italian: fixture data, shown as written
+      { kind: 'proposal', text: "Avvisare la Polizia municipale di Castel Prova: c'è acqua sulla strada e un cortile allagato, il transito va segnalato finché la squadra non arriva." }, // allow-italian: fixture data, shown as written
     ],
   },
   assistant: {
@@ -138,7 +138,7 @@ export const CASE_2420: CaseSeed = {
       title: 'Ordine di intervento inviato', // allow-italian: fixture data, shown as written
       lines: [
         'Ordine n. 2026/0412 (esempio) alla squadra di manutenzione', // allow-italian: fixture data, shown as written
-        'Luogo: Canale Airone, Castel San Giorgio, griglia sotto il ponticello', // allow-italian: fixture data, shown as written
+        'Luogo: Canale Airone, Castel Prova, griglia sotto il ponticello', // allow-italian: fixture data, shown as written
         'Sopralluogo entro sabato 07/11 alle 07:46', // allow-italian: fixture data, shown as written
         'Cittadino avvisato su WhatsApp alle 10:31', // allow-italian: fixture data, shown as written
       ],

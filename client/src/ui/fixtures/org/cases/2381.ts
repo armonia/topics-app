@@ -2,11 +2,11 @@
  * Case 2381: a request for an irrigation turn handed in at the counter,
  * served and closed. Flow `irrigua`, office Irrigazione.
  *
- * Real: San Fittizio in the Consorzio's area, the collective
- * irrigation network of 7 districts fed by wells (DATI-VERI.md). An example:
- * the farm, the parcel, the district number (the sources do not name the 7
- * districts, so the form marks the number as an example), the well, the
+ * All invented: San Fittizio, the collective irrigation network of 7 districts
+ * fed by wells, the farm, the parcel, the district number, the well and the
  * 3-day rule (declared as an internal example).
+ *
+ *
  */
 import type { CaseSeed } from '../types';
 import { original } from './originals';

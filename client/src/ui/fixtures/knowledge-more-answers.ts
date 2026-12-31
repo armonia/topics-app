@@ -14,7 +14,7 @@ export const SUGGESTIONS: string[] = [
 ];
 
 /** The passages the composed answer rests on, by the id the search uses: `k:<item>/<article>`. */
-export const CURATED_SOURCES = ['k:lr-7-2025/a10c2', 'k:libro-anno-2025/p444', 'k:libro-anno-2025/p447'];
+export const CURATED_SOURCES = ['k:lr-7-2025/a10c2', 'k:libro-anno-2025/p212', 'k:libro-anno-2025/p215'];
 
 /**
  * The words of the first suggestion that must all be in a question for the
@@ -24,12 +24,12 @@ export const CURATED_SOURCES = ['k:lr-7-2025/a10c2', 'k:libro-anno-2025/p444', '
 export const CURATED_ANSWER: { stems: string[]; parts: Array<string | { n: number }> } = {
   stems: ['conte', 'sanzi', 'canal'],
   parts: [
-    'Il Consorzio stesso: dalla L.R. 7/2025 è Autorità di Polizia Idraulica e accerta e contesta le violazioni del R.D. 368/1904 sulle opere di bonifica ', // allow-italian: fixture data, shown as written
+    'Il Consorzio stesso: dalla L.R. 1/2020 è Autorità di Polizia Idraulica e accerta e contesta le violazioni del R.D. 368/1904 sulle opere di bonifica ', // allow-italian: fixture data, shown as written
     { n: 0 },
     { n: 1 },
     '. Il servizio lo svolgono l\'ufficiale idraulico e il sorvegliante, ufficiali di polizia giudiziaria nei limiti del servizio ', // allow-italian: fixture data, shown as written
     { n: 2 },
-    '. Le sanzioni seguono la L.R. 13/1983 e i proventi vanno alla gestione e alla manutenzione delle opere vigilate ', // allow-italian: fixture data, shown as written
+    '. Le sanzioni seguono la L.R. 3/1985 e i proventi vanno alla gestione e alla manutenzione delle opere vigilate ', // allow-italian: fixture data, shown as written
     { n: 0 },
     '.',
   ],

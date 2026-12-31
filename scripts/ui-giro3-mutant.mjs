@@ -87,10 +87,10 @@ const MUTATIONS = [
   },
   {
     id: "p8",
-    what: "the page of a new tab offers a «Nuovo SAP» that opens a program",
+    what: "the page of a new tab offers a «Nuovo OrdiniPro» that opens a program",
     file: "ui/shell/NewTabScreen.tsx",
     from: "<h2 className=\"text-headline font-semibold text-app-text\">{title}</h2>",
-    to: "<h2 className=\"text-headline font-semibold text-app-text\">{title}</h2><button type=\"button\" onClick={() => onOpen('/programmi')}>Nuovo SAP</button>",
+    to: "<h2 className=\"text-headline font-semibold text-app-text\">{title}</h2><button type=\"button\" onClick={() => onOpen('/programmi')}>Nuovo OrdiniPro</button>",
   },
   {
     id: "p9",

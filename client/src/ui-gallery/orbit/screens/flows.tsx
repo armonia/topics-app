@@ -1,5 +1,5 @@
 /**
- * ORBIT edition, area `flows`: the list of the flows (orbit-flows), one flow
+ * VERDEA edition, area `flows`: the list of the flows (orbit-flows), one flow
  * with its steps and the live cards at each, and one step (orbit-flow). Search
  * finds flows and steps. The wiring is in `flows/`, the state of the flows
  * (pause, tries) in `../model/flows.ts`.

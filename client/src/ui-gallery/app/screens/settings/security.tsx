@@ -196,7 +196,7 @@ export function SecurityPage({ ctx }: { ctx: ScreenCtx }) {
   const sessions = SESSIONS.filter((x) => st.sessions.includes(x.id));
   const others = sessions.filter((x) => !x.current);
   const robotName = ROBOTS[0].name;
-  // The robot here is Halley's: its password is the one in the vault every screen reads (the stopped run, Programmi, the sidebar).
+  // The robot here is ProtocolloPro's: its password is the one in the vault every screen reads (the stopped run, Programmi, the sidebar).
   const halleySaved = halleyPasswordSavedAt(vaultSlice(ctx)[0]);
 
   const checking = isRunning(ctx, 'security-check');

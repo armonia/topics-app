@@ -1,6 +1,6 @@
 /**
  * Who uses the preview, and what each of them may see and do. People are
- * roles, never invented names: the only real person is the Armonia operator
+ * roles, never invented names: the only named person is the Armonia operator
  * (Attilio, who runs the preview). The selector at the foot of the sidebar
  * switches between them, and the container hides surfaces and disables
  * actions from these tables, so permissions are something you can try.
@@ -12,7 +12,7 @@ export type Permission =
   | 'view:today' | 'view:inbox' | 'view:flows' | 'view:data' | 'view:knowledge' | 'view:views'
   | 'view:channels' | 'view:programs' | 'view:overview' | 'view:settings' | 'view:board'
   | 'view:callcenter'
-  /** The ORBIT edition: contracts and the team page have their own surface. */
+  /** The VERDEA edition: contracts and the team page have their own surface. */
   | 'view:contracts' | 'view:team'
   /** Write a contract: a new version, a comment on a clause, a variation. */
   | 'edit:contracts'
@@ -103,7 +103,7 @@ export const PERSONAS: Persona[] = [
   { id: 'legale', name: 'Avvocato dell\'ente (esempio)', monogram: 'AV', color: '#7c3aed', role: 'legale', orgs: ['pontesempio'], offices: ['legale'], home: '/oggi', example: true }, // allow-italian: fixture data, shown as written
   { id: 'protocollo', name: 'Operatore del protocollo (esempio)', monogram: 'OP', color: '#15803d', role: 'protocollo', orgs: ['pontesempio'], offices: ['protocollo'], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
   { id: 'lettura', name: 'Revisore dei conti (esempio)', monogram: 'RC', color: '#64748b', role: 'lettura', orgs: ['pontesempio'], offices: [], home: '/panoramica', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'orbit-cc', name: 'Operatrice call center ORBIT (esempio)', monogram: 'CC', color: '#b45309', role: 'call-center', orgs: ['orbit'], offices: ['call-center'], home: '/orbit/call-center', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'orbit-cc', name: 'Operatrice call center VERDEA (esempio)', monogram: 'CC', color: '#b45309', role: 'call-center', orgs: ['orbit'], offices: ['call-center'], home: '/orbit/call-center', example: true }, // allow-italian: fixture data, shown as written
 ];
 
 export const DEFAULT_PERSONA = 'attilio';
@@ -126,7 +126,7 @@ export const OFFICE_LABEL: Record<Office, string> = {
 /** The organizations, as the sidebar groups them (they add up, there is no switcher). */
 export const ORGS: Array<{ id: OrgKey; name: string; monogram: string; color: string }> = [
   { id: 'pontesempio', name: 'Consorzio di Pontesempio', monogram: 'CN', color: '#15803d' },
-  { id: 'orbit', name: 'ORBIT', monogram: 'SA', color: '#b45309' },
+  { id: 'orbit', name: 'VERDEA', monogram: 'SA', color: '#b45309' },
   { id: 'armonia', name: 'Armonia', monogram: 'A', color: '#1f2937' },
   { id: 'euro', name: 'Impianti Modello', monogram: 'EI', color: '#c53030' },
 ];

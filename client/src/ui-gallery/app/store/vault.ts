@@ -2,7 +2,7 @@
  * The robots' passwords in the vault (the server's keychain): for each
  * reference, when it was last saved. The preview never keeps a password.
  *
- * WHY ONE STORE. The Halley robot's password is one fact that six places tell:
+ * WHY ONE STORE. The ProtocolloPro robot's password is one fact that six places tell:
  * the run that stopped (n11) and its step, the programs list (w06), remote
  * control (e02), security (g04), connections (n16), the sidebar strip. When each kept its own
  * copy, saving it in one place left the others saying the robot was still
@@ -23,5 +23,5 @@ export function vaultSlice(ctx: ScreenCtx) {
   return ctx.slice<Vault>(VAULT_SLICE, {});
 }
 
-/** When the Halley robot's password was last saved (ISO); empty while it is still the one Halley changed on 05/11. */
+/** When the ProtocolloPro robot's password was last saved (ISO); empty while it is still the one ProtocolloPro changed on 05/11. */
 export const halleyPasswordSavedAt = (vault: Vault | undefined): string => vault?.[HALLEY_VAULT] ?? '';

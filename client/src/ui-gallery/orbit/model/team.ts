@@ -1,5 +1,5 @@
 /**
- * The team of ORBIT as the screens read it: the teams with their leader, the
+ * The team of VERDEA as the screens read it: the teams with their leader, the
  * people and the agents with what each has in hand (from the live cards and
  * contracts), and the flows a team works on.
  */

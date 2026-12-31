@@ -5,7 +5,7 @@
  * the laws and procedures that cite it; it opens on the kanban, in the stages
  * or as the card itself. A contract shows its facts, today's alerts, its
  * obligations (each opening its clause), versions and linked cards. A town
- * shows its service, the public source, its contracts, open cards and
+ * shows its service, the sample source, its contracts, open cards and
  * deadlines. The arrows walk the rows in the order the table had.
  */
 import type { ReactNode } from 'react';

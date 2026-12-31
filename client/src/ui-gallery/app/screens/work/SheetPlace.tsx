@@ -22,10 +22,10 @@ import { sheetOf } from './sheet';
 
 /** The program page a place name of the sheet opens. */
 const PROGRAM_PAGE: Record<string, string> = {
-  Halley: 'halley',
-  Prunes: 'prunes',
-  TeamSystem: 'teamsystem',
-  QGIS: 'qgis',
+  ProtocolloPro: 'halley',
+  CatastoPro: 'prunes',
+  ContabilePro: 'teamsystem',
+  MappePro: 'qgis',
   'SharePoint Legale': 'm365',
 };
 
