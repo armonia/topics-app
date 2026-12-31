@@ -6,9 +6,9 @@ import { isComposingKey } from '../../lib/isComposingKey';
 import { answerFromComposer } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
-import { X, Paperclip, MicOff, Volume2, VolumeX, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2, Check, Cpu, ShieldCheck, Zap } from 'lucide-react';
+import { X, Paperclip, MicOff, Volume2, VolumeX, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2, Check, ChevronRight, Cpu, Gauge, ShieldCheck, Zap, type LucideIcon } from 'lucide-react';
 import { RowButton } from '../../ui/primitives/Button';
-import { policyLabelKey, topicOverridesPolicy } from '../../lib/permissionPolicy';
+import { PERMISSION_POLICY_CHOICES, policyBlurbKey, policyLabelKey, topicOverridesPolicy } from '../../lib/permissionPolicy';
 import { readableAnswers } from '../../../../shared/open-questions';
 import { decideComposerAction, offersVoice } from './composerAction';
 import type { ComposerFieldHeight } from './useComposerFieldHeight';
@@ -24,8 +24,7 @@ import { ResumePicker } from './ResumePicker';
 import { SuggestionMenu } from '../Shared/SuggestionMenu';
 import { rememberSlashNames } from '../../state/knownSlashNames';
 import { canAnswerWithText, findPendingAsk } from '../../state/pendingAsk';
-import { useServerTurnAsked, useTopicBackgroundTasks, useTopicLoading } from '../../state/signals';
-import { composerStopsTasks } from '../../state/backgroundWork';
+import { useServerTurnAsked, useTopicLoading } from '../../state/signals';
 import { turnLooksUnanswered, interruptedTurnOf, turnCauseKey } from './turnError';
 import { useServerResume } from '../../hooks/useServerResume';
 import type { Topic, ChatMessage, UpdateTopicRequest, WSMessage } from '../../types';
@@ -46,7 +45,9 @@ import { errMessage } from '../../lib/errMessage';
 import { fixedFrame } from '../../lib/fixedFrame';
 import { visibleBottom } from '../../lib/onScreenKeyboard';
 import { topicsApi, uploadApi, slashCommandsApi, type CustomSlashCommand } from '../../lib/api';
-import { SessionProfilePill, type ProfileSection } from './SessionProfilePill';
+import { SessionProfilePill, type ProfileSaid, type ProfileSection } from './SessionProfilePill';
+import { SubmenuItem } from '../Shared/SubmenuItem';
+import type { PermissionPolicy } from '../../../../shared/types';
 import { useProjectIdForPath } from '../../hooks/useProjectIdForPath';
 import { modelCommandSuggestions } from '../Shared/ModelSelector/modelCommand';
 import { ContextRing } from '../Shared/ContextRing';
@@ -112,6 +113,22 @@ interface SlashMenuItem {
 // Le AZIONI stanno in cima e i comandi sotto: il «+» lo apri per allegare un
 // file, non per leggere l'elenco degli slash.
 
+const NOTHING_SAID: ProfileSaid = { model: '', effort: '', effortDeparts: false };
+
+const policyName = (p: PermissionPolicy | null, tr: ReturnType<typeof useT>): string => (p ? tr(policyLabelKey(p)) : tr('permissionPolicy.followBlurb'));
+
+/** One thing the message leaves with: its name, its value (in colour when this chat departs from the usual), and the way to change it. */
+function ProfileRow({ testId, icon: Icon, label, value, departs = false, onClick, className }: { testId: string; icon: LucideIcon; label: string; value: string; departs?: boolean; onClick: () => void; className: string }) {
+  return (
+    <RowButton data-testid={testId} data-departs={departs || undefined} onClick={onClick} className={`${className} text-app-text`}>
+      <Icon size={14} aria-hidden="true" />
+      <span className="shrink-0">{label}</span>
+      <span data-testid={`${testId.replace('-row', '')}-said`} className={`ml-auto min-w-0 truncate pl-3 text-mini ${departs ? 'text-primary' : 'text-app-text-secondary'}`}>{value}</span>
+      <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-app-text-tertiary" />
+    </RowButton>
+  );
+}
+
 function AddMenu({
   isCallActive, isListening, isSpeaking, autoTTS,
   voiceCallSupported, sttSupported, uploading,
@@ -149,11 +166,11 @@ function AddMenu({
   openToolsRef?: React.MutableRefObject<((returnFocus?: HTMLElement | null) => void) | null>;
   /** This composer's pane is the focused one: a door with no anchor (the palette) opens here. */
   paneFocused: boolean;
-  /** The model and effort in use, and the panel that changes them. */
-  profile?: { said: string; open: () => void };
-  fast?: { on: boolean; toggle: () => void };
-  /** Set only when this chat departs from the usual permissions: a click takes it back. */
-  policy?: { said: string; reset: () => void };
+  /** The model and effort in use, and the panel that changes them, on the part asked for. */
+  profile?: { said: ProfileSaid; open: (section?: ProfileSection) => void };
+  fast?: { on: boolean };
+  /** How this chat asks for permissions; null follows the project. */
+  policy?: { value: PermissionPolicy | null; set: (policy: PermissionPolicy | null) => void };
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -168,9 +185,9 @@ function AddMenu({
   }, [openToolsRef, allowSlashCommands]);
 
   // The permissions decide whether the agent may touch the files: departing from the usual shows on the «+» itself.
-  const anyActive = isCallActive || isListening || isSpeaking || autoTTS || !!policy;
+  const anyActive = isCallActive || isListening || isSpeaking || autoTTS || !!policy?.value;
   // `coarse:min-h-11`: a menu row is 44 tall under a finger (it was 30, usability audit 04/10).
-  const rowClass = 'w-full px-3 py-1.5 text-left flex items-center gap-2.5 text-compact transition-colors hover:bg-app-hover disabled:opacity-40 disabled:pointer-events-none coarse:min-h-11';
+  const rowClass = 'w-full px-3 py-1.5 text-left flex items-center gap-2.5 text-compact transition-colors hover:bg-app-hover disabled:opacity-40 disabled:pointer-events-none coarse:min-h-11 [&>svg]:shrink-0';
 
   return (
     <>
@@ -180,7 +197,7 @@ function AddMenu({
         onClick={() => setOpen(!open)}
         data-testid="composer-add-menu"
         data-composer-more=""
-        data-departs={policy ? '' : undefined}
+        data-departs={policy?.value ? '' : undefined}
         {...{
           [HOME_ANCHOR_ATTR]: allowSlashCommands ? 'tools' : undefined,
           [HOME_ANCHOR_FOCUSED_ATTR]: allowSlashCommands && paneFocused ? '' : undefined,
@@ -205,27 +222,20 @@ function AddMenu({
           restoreFocus=false preserva il comportamento storico di non riprendersi
           il fuoco alla chiusura. */}
       <Menu open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} align="left" restoreFocus={false}>
-        {profile && (
-          <RowButton data-testid="composer-model-row" onClick={() => { setOpen(false); requestAnimationFrame(profile.open); }} className={`${rowClass} text-app-text`}>
-            <Cpu size={14} />
-            <span className="shrink-0">{tr('chat.composer.model')}</span>
-            <span data-testid="composer-model-said" className="ml-auto min-w-0 truncate pl-3 text-mini text-app-text-secondary">{profile.said}</span>
-          </RowButton>
-        )}
-        {fast && (
-          <RowButton role="menuitemcheckbox" aria-checked={fast.on} data-testid="composer-fast-row" onClick={() => { fast.toggle(); setOpen(false); }} className={`${rowClass} ${fast.on ? 'text-amber-600 dark:text-amber-400' : 'text-app-text'}`}>
-            <Zap size={14} fill={fast.on ? 'currentColor' : 'none'} />
-            {tr('chat.profile.fast')}
-            {fast.on && <Check size={14} className="ml-auto" aria-hidden="true" />}
-          </RowButton>
-        )}
+        {/* What the message leaves with, first: each row says its value and opens what changes it. */}
+        {profile && <ProfileRow testId="composer-model-row" icon={Cpu} label={tr('chat.composer.model')} value={profile.said.model} onClick={() => { setOpen(false); requestAnimationFrame(() => profile.open()); }} className={rowClass} />}
+        {profile?.said.effort && <ProfileRow testId="composer-effort-row" icon={Gauge} label={tr('chat.composer.effort')} value={profile.said.effort} departs={profile.said.effortDeparts} onClick={() => { setOpen(false); requestAnimationFrame(() => profile.open('effort')); }} className={rowClass} />}
         {policy && (
-          <RowButton data-testid="composer-permission-policy" title={tr('permissionPolicy.composerReset')} onClick={() => { policy.reset(); setOpen(false); }} className={`${rowClass} text-primary`}>
-            <ShieldCheck size={14} />
-            <span className="min-w-0 truncate">{policy.said}</span>
-            <span className="ml-auto shrink-0 pl-3 text-mini text-app-text-secondary">{tr('chat.composer.policyReset')}</span>
-          </RowButton>
+          <SubmenuItem icon={ShieldCheck} label={tr('permissionPolicy.topic.title')} testId="composer-permission-policy" rowClassName="min-h-0! py-1.5! text-compact! coarse:min-h-11!" tail={<span className={`min-w-0 truncate pl-3 text-mini ${policy.value ? 'text-primary' : 'text-app-text-secondary'}`}>{policyName(policy.value, tr)}</span>}>
+            {[null, ...PERMISSION_POLICY_CHOICES].map((p) => (
+              <RowButton key={p ?? 'follow'} role="menuitemradio" aria-checked={policy.value === p} data-testid={`composer-policy-${p ?? 'follow'}`} title={p ? tr(policyBlurbKey(p)) : undefined} onClick={() => { policy.set(p); setOpen(false); }} className={`${rowClass} text-app-text`}>
+                <span className="min-w-0 flex-1 truncate">{policyName(p, tr)}</span>
+                {policy.value === p && <Check size={14} className="shrink-0 text-primary" aria-hidden="true" />}
+              </RowButton>
+            ))}
+          </SubmenuItem>
         )}
+        {fast && <ProfileRow testId="composer-fast-row" icon={Zap} label={tr('chat.composer.fast')} value={tr(fast.on ? 'chat.composer.fastOn' : 'chat.composer.fastOff')} departs={fast.on} onClick={() => { setOpen(false); requestAnimationFrame(() => profile?.open('fast')); }} className={rowClass} />}
         {(profile || fast || policy) && <div className="my-1 h-px bg-app-border" />}
         {/* Allegare è la ragione per cui questo menu si apre: prima delle azioni. */}
         {allowAttachments && <button
@@ -417,7 +427,7 @@ interface ChatInputProps {
   onTopicsRoutingChange?: (next: boolean) => void;
   /** Quanto può fare da sé la chat. Sempre in vista nel composer: decide
    *  `--permission-mode` della sessione, cioè se l'agente può toccare i file. */
-  onPermissionPolicyChange?: (policy: import('../../../../shared/types').PermissionPolicy | null) => void;
+  onPermissionPolicyChange?: (policy: PermissionPolicy | null) => void;
   /** Per-topic effort-tier override (migration 033). null = provider default. */
   effort?: string | null;
   onEffortChange?: (effort: string | null) => void;
@@ -537,7 +547,6 @@ export function ChatInput({
   // The work a closed turn left running, from the attention state: the Stop
   // is offered while there is any the CLI can stop, whatever the tier (even a
   // `finished(error)` with a Bash still in flight, ATTN-12).
-  const backgroundWork = composerStopsTasks(useTopicBackgroundTasks(topic?.id));
   const serverTurnAsked = useServerTurnAsked();
   // Context pills state. Excluded pills derive from the topic's SERVER-side
   // disabledContextSources (id format `file:<path>` — the same channel the
@@ -686,7 +695,7 @@ export function ChatInput({
   // `/model` text, a red «Uso: /effort», an envelope estimate that disagreed
   // with the ring). The picker and the popover own their open state, so they
   // hand their door up; the inspector's state lives here.
-  const [profileSaid, setProfileSaid] = useState('');
+  const [profileSaid, setProfileSaid] = useState<ProfileSaid>(NOTHING_SAID);
   const openModelRef = useRef<((mode?: 'open' | 'toggle', section?: ProfileSection) => void) | null>(null);
   // `/context` puts the focus inside the inspector it opens (CMDUI-02).
   const focusContextOnOpenRef = useRef(false);
@@ -1655,16 +1664,8 @@ export function ChatInput({
               </div>
             )}
 
-            {/* LA CARD È UNA RIGA: «+», il testo, il microfono o l'invio. Erano
-                due — il testo sopra e i tre gesti sotto — e a riposo la card
-                costava il doppio dell'altezza per dire la stessa cosa.
-                Qui accanto al testo ci stanno solo pochi quadratini da 32px, non
-                il gruppo dei controlli di sessione (che è largo ~330px ed è per
-                questo che è finito FUORI, sotto la card): il campo si tiene
-                tutto il resto della larghezza.
-                `items-end`: quando il testo va a capo la colonna cresce verso
-                l'alto e i bottoni restano incollati al fondo, allineati alla
-                riga che stai scrivendo. */}
+            {/* The words on top, across the whole card; under them «+» on the left,
+                model, context and the send place on the right (`composerStyles`). */}
             <div
               data-testid="composer-row"
               data-filled={hasContent ? '' : undefined}
@@ -1680,8 +1681,7 @@ export function ChatInput({
               }}
               className={`relative flex items-end gap-1 px-1.5 py-1.5 coarse:gap-1.5 ${COMPOSER_ROW_STACKS}`}
             >
-              {/* Over the column of the send buttons, which is empty that high
-                  up: it covers no text and the row keeps its width. */}
+              {/* Over the words' own corner, which their padding leaves free. */}
               {fieldHeight.overflows && (
                 <button
                   type="button"
@@ -1718,9 +1718,9 @@ export function ChatInput({
                 allowSlashCommands={!isGlobalOrchestrator}
                 openToolsRef={openToolsRef}
                 paneFocused={isFocused}
-                profile={onProviderOverrideChange && !isGlobalOrchestrator ? { said: profileSaid, open: () => openModelRef.current?.() } : undefined}
-                fast={fastUi && onToggleFastMode ? { on: !!fastMode, toggle: onToggleFastMode } : undefined}
-                policy={onPermissionPolicyChange && topicOverridesPolicy(topic.permissionPolicy) ? { said: tr(policyLabelKey(topic.permissionPolicy)), reset: () => onPermissionPolicyChange(null) } : undefined}
+                profile={onProviderOverrideChange && !isGlobalOrchestrator ? { said: profileSaid, open: (section) => openModelRef.current?.('open', section) } : undefined}
+                fast={fastUi && onToggleFastMode ? { on: !!fastMode } : undefined}
+                policy={onPermissionPolicyChange && !isGlobalOrchestrator ? { value: topicOverridesPolicy(topic.permissionPolicy) ? topic.permissionPolicy : null, set: onPermissionPolicyChange } : undefined}
               />
 
               {/* `min-w-16` è il pavimento del campo: con `flex-1` la base è
@@ -1739,8 +1739,7 @@ export function ChatInput({
                 aria-label={tr('chat.composer.inputAria', { name: chatLabel(topic.name, tr) })}
                 aria-describedby="chat-input-hint"
                 placeholder={awaitingAnswer ? tr('chat.answerPlaceholder') : replyingTo ? tr('chat.composer.placeholderReply') : topic.projectPath && !isMobile ? tr('chat.composer.placeholderProject') : tr('chat.composer.placeholder')}
-                // Stacked, the enlarge button sits over the words' own corner.
-                className={`${COMPOSER_TEXTAREA} ${COMPOSER_FIELD_STACKS} ${ONE_LINE_PLACEHOLDER} ${isMobile ? 'text-title' : 'text-prose'} ${fieldHeight.overflows ? 'max-md:pr-12' : ''}`}
+                className={`${COMPOSER_TEXTAREA} ${COMPOSER_FIELD_STACKS} ${ONE_LINE_PLACEHOLDER} ${isMobile ? 'text-title' : 'text-prose'} ${fieldHeight.overflows ? 'pr-12' : ''}`}
                 style={{ minHeight: '32px' }}
                 rows={1}
                 disabled={uploading}
@@ -1750,7 +1749,7 @@ export function ChatInput({
               {/* In coda alla riga un posto solo: il microfono a campo vuoto,
                   l'invio appena c'è qualcosa da mandare. `flex-shrink-0`: non si
                   stringe MAI. */}
-              <div className="flex items-center gap-0.5 flex-shrink-0 max-md:ml-auto">
+              <div className="flex items-center gap-0.5 flex-shrink-0 ml-auto">
                 {/* What the message leaves with, inside the card: the model when it is not the usual one, and how full the context is. */}
                 {!isGlobalOrchestrator && <>
                 {onProviderOverrideChange && (
@@ -1851,7 +1850,6 @@ export function ChatInput({
                     busy: currentStreaming,
                     hasContent: message.trim().length > 0 || pendingFiles.length > 0 || pendingImages.length > 0,
                     awaitingAnswer,
-                    backgroundWork,
                   };
                   const action = decideComposerAction(state);
                   // While recording it stays whatever happens to the chat: it is
@@ -1861,11 +1859,10 @@ export function ChatInput({
                   ) : null;
                   if (voiceActive) return voice;
                   if (voice && action.kind === 'disabled') return voice;
-                  const stopTitle = !currentStreaming && backgroundWork ? tr('chat.send.stopBackground') : tr('chat.send.stopStreaming');
+                  const stopTitle = tr('chat.send.stopStreaming');
 
                   if (action.kind === 'stop') {
-                    return (<>
-                      {voice}
+                    return (
                       <button
                         type="button"
                         onClick={onStop}
@@ -1876,7 +1873,7 @@ export function ChatInput({
                       >
                         <Square size={12} fill="currentColor" />
                       </button>
-                    </>);
+                    );
                   }
 
                   const isQueue = action.kind === 'queue';

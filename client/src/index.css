@@ -2824,6 +2824,10 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   .system-notice[data-more] .notice-title { display: block; overflow: hidden; text-overflow: ellipsis; }
   .system-notice[data-more] .notice-title::first-letter { text-transform: uppercase; }
 }
+/* The same notice as a sign: its words stay for a screen reader. */
+.notice-sign { position: relative; display: flex; width: 28px; min-height: 0 !important; height: 24px; flex: none; align-items: center; justify-content: center; border-radius: 6px; }
+.notice-sign [data-notice] > :not(.notice-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.notice-sign [data-notice] { flex: none; }
 .notice-icon { display: inline-flex; flex: none; width: 14px; justify-content: center; color: var(--primary); }
 .notice-icon > span { color: inherit; }
 .notice-icon[data-tone="wait"] { color: var(--color-amber-700); }
@@ -3871,6 +3875,18 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
 }
 .dark .hover-lift:hover {
   box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+}
+
+/* One line of names, cut with an ellipsis; under the pointer of its panel it slides to its end. */
+.slides-to-end { overflow: hidden; container-type: inline-size; flex: 1 1 auto; }
+.slides-to-end > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .group\/work:hover .slides-to-end > span {
+    width: max-content;
+    overflow: visible;
+    transform: translateX(min(0px, 100cqw - 100%));
+    transition: transform 3s linear 0.4s;
+  }
 }
 
 /* Turn activity indicator — the playful "thinking" line + live timer that
@@ -6055,13 +6071,14 @@ details[open] > :not(summary) {
  * answer, a warning, the bare words of a card's composer) while the rows pass
  * behind it: this is its ground. The page's own colour, so at rest it is not
  * there; it ends on a clean edge. */
-/* In a chat it is there only with something in it besides the work row, which has its own
- * (`:has`), and it runs on under the field: no slice of text between the two. */
+/* In a chat it is there only with something in it (`:has`; the status panel's place empty, or
+ * with its way in alone, is nothing), and it runs on under the field: no slice of text between
+ * the two. */
 .over-field { --under-field: calc(var(--composer-gap) + 1rem); margin-bottom: calc(-1 * var(--under-field)); padding-bottom: var(--under-field); }
 .foot-ground,
-.over-field:has(> :not([data-testid="chat-work-row"], [data-testid="chat-work-place"])) { background-color: var(--bg-surface); }
+.over-field:has(> :not([data-testid="chat-work-row"], [data-quiet])) { background-color: var(--bg-surface); }
 /* Over the translucent window the ground is the bars': a blur alone would smear the lines that pass. */
-html.native-frost :is(.foot-ground, .over-field:has(> :not([data-testid="chat-work-row"], [data-testid="chat-work-place"]))) {
+html.native-frost :is(.foot-ground, .over-field:has(> :not([data-testid="chat-work-row"], [data-quiet]))) {
   background-color: color-mix(in srgb, var(--bar-ground) var(--bar-veil), transparent);
   -webkit-backdrop-filter: var(--bar-blur);
   backdrop-filter: var(--bar-blur);

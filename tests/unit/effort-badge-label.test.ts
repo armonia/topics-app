@@ -4,14 +4,18 @@
  */
 import { describe, expect, test } from "bun:test";
 import { effortBadgeLabel } from "../../client/src/lib/effortBadgeLabel";
+import IT from "../../client/src/lib/i18n-it";
+
+const tr = (key: string) => (IT as Record<string, string>)[key] ?? key;
 
 describe("effortBadgeLabel", () => {
   test("shows the tier when one is known", () => {
-    expect(effortBadgeLabel("high")).toBe("high");
+    expect(effortBadgeLabel("high", tr)).toBe("Alto");
+    expect(effortBadgeLabel("xhigh", tr)).toBe("Molto alto");
   });
   test("falls back to auto when no tier is known (provider Automatic)", () => {
-    expect(effortBadgeLabel(null)).toBe("auto");
-    expect(effortBadgeLabel(undefined)).toBe("auto");
-    expect(effortBadgeLabel("")).toBe("auto");
+    expect(effortBadgeLabel(null, tr)).toBe("Auto");
+    expect(effortBadgeLabel(undefined, tr)).toBe("Auto");
+    expect(effortBadgeLabel("", tr)).toBe("Auto");
   });
 });

@@ -6,6 +6,7 @@ import type { RowState } from '../../lib/rowState';
 import { taskCardPhase } from '../../lib/taskCardState';
 import { sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { togglePageAudio, useAudiblePages } from '../../state/pageAudio';
+import { openUnattendedPage, useUnattendedPages } from '../../state/unattendedPages';
 import type { RowSegment } from './RowCounts';
 import type { SubagentsToggleState } from './SubagentsToggle';
 import type { TopicCardsChipState } from './TopicCardsNest';
@@ -88,6 +89,7 @@ export function useChatCounts({ topicId, here, state, subagents, cards, pages, s
   const tr = useT();
   const asked = useQuestionSegment(here, state, onAsk);
   const sound = useSoundSegment(topicId, pages);
+  const inUse = useUnattendedPages({ topicId, taskIds: cards?.cards.map((c) => c.id) });
   const out: RowSegment[] = [sound, asked].filter((s) => s !== null);
   if (subagents && subagents.count > 0) {
     out.push({
@@ -96,7 +98,13 @@ export function useChatCounts({ topicId, here, state, subagents, cards, pages, s
     });
   }
   if (cards) out.push({ ...cardsSegment(tr, cards.cards), onPress: cards.onToggle, expanded: cards.open, testId: 'topic-cards-chip' });
-  if (pages) {
+  // Used by an agent with no window showing it: it keeps the app awake, so it is said before the counts that give way (NATDEL-06).
+  if (inUse.length > 0) {
+    out.unshift({
+      id: 'pages', icon: Globe, n: inUse.length, working: true, testId: 'pages-in-use-chip', onPress: () => { void openUnattendedPage(inUse[0]!); },
+      label: tr('sidebar.backgroundPages.tip', { sites: [...new Set(inUse.map((p) => p.site))].join(', ') }),
+    });
+  } else if (pages) {
     out.push({
       id: 'pages', icon: Globe, n: pages.pages.length, onPress: pages.onToggle, expanded: pages.open, testId: 'topic-pages-chip',
       label: pages.pages.length === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: pages.pages.length }),
