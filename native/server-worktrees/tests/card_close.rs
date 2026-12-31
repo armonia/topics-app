@@ -150,6 +150,23 @@ fn run_sql(base: &Path, sql: &str) {
     Connection::open(base.join("topics.db")).expect("db").execute_batch(sql).expect("sql");
 }
 
+/// @covers WORKTREE-23
+#[test]
+fn a_closed_card_takes_the_evidence_folder_left_under_a_former_root_too() {
+    let b = Bench::new();
+    let former = card_evidence_dir(&b.base.join("former"), "t");
+    write(&former.join("old.png"), "png");
+    let host = Arc::new(b.host(json!({})));
+    let closer = b.closer(&host);
+    closer.also_clean(b.base.join("former"));
+    closer.close("t");
+    let end = Instant::now() + Duration::from_secs(60);
+    while (b.evidence.exists() || former.exists()) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!b.evidence.exists() && !former.exists(), "{:?}", host.taken());
+}
+
 #[test]
 fn merged_work_leaves_nothing_behind_and_the_attachment_still_opens() {
     let b = Bench::new();
