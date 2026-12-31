@@ -6,7 +6,7 @@
  * chat-channel classes stay outside (see the "out of scope" section in the change).
  */
 import type { Database } from "bun:sqlite";
-import type { Mailbox } from "../inbox/mailboxes";
+import type { Mailbox } from "../../../scripts/mail-adapters/lib/mailboxes";
 import { createRule, listRules } from "./store";
 import type { MailRule } from "./types";
 

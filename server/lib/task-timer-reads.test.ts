@@ -11,7 +11,7 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, initDatabase } from "../db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { OLDEST_WORKING_BOARD_SQL, WORKING_TASKS_COUNT_SQL } from "./task-timer-reads";
 
 let tmpRoot: string;

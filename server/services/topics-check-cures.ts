@@ -17,7 +17,7 @@ import { AGENT_ASSIGNEE, BOUNCE_CURE_NOTE, bounceCuredAt, CAUSE_TEXT, hasRecorde
 import type { Task, TaskService } from "./tasks";
 import { availableMemGB, DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB } from "./dispatch-capacity";
 import type { HeldMemory } from "./mem-signal";
-import { fullestWorktreeVolume } from "../lib/worktree-disk";
+import { fullestWorktreeVolume } from "../../scripts/lib/git/worktree-disk";
 import { worktreeRootDir } from "./worktree-root";
 import { resolveAgentRuntime, resolveWorktreeDiskFloorGb } from "./app-settings";
 import { gateAutomationCard } from "./card-dedupe";

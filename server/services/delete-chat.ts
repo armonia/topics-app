@@ -25,7 +25,7 @@ import type { MemoryStore } from "../memory/stores";
 import { chatFolders, collectChatFiles, type ChatFileRoots, type ChatScan } from "../lib/chat-files";
 import { beginWatch, BY_SESSION_KEY, BY_TOPIC_ID, endWatch } from "../lib/chat-rows";
 import { chatMemoryCards, removeMemoryCard, type ChatMemoryCards } from "../lib/chat-memory-cards";
-import type { TrashResult } from "../lib/trash";
+import type { TrashResult } from "../../scripts/lib/git/trash";
 import { removeTranscripts, transcriptPaths, unreachableEngines, type EngineSession, type TranscriptHomes } from "../lib/chat-transcripts";
 import type { DeletionFailure, DeletionOutcome, DeletionPart } from "../../shared/delete-chat";
 

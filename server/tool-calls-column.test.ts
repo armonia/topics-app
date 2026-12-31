@@ -23,7 +23,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import { Database } from "bun:sqlite";
-import { closeDatabase } from "./db";
+import { closeDatabase } from "../scripts/lib/db/db";
 import { createAppContext } from "./utils";
 import type { AppContext, ContentBlock, Topic, ToolCall } from "./types";
 

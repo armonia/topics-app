@@ -36,7 +36,7 @@ delete process.env.ANTHROPIC_BASE_URL;
 const { NEVER_STARTED_MESSAGE, resyncDetachedTurn, runDetachedTurn, reattachDetachedTurn, abortDetachedTurn, liveDetachedSessions, awaitStrayTurn, brokerIdFor, forwardHostLog, steerDetachedTurn } = await import("./detached-turn");
 const { turnHostBinary, TurnHostStartError } = await import("./turn-host-binary");
 const { offerSteer, openSteerTarget, resetTurnSteer, setSteerSink, steerState } = await import("../../lib/turn-steer");
-const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../lib/ai-bridge-client");
+const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../../scripts/lib/bridge/ai-bridge-client");
 const { clearProviderHold, holdForApiDown, providerHold, setProviderHold } = await import("../../lib/provider-hold");
 import type { TurnSpec } from "./turn-spec";
 import type { AgentMessage } from "./agent-loop";

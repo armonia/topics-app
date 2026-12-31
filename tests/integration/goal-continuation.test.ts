@@ -122,7 +122,7 @@ function blocksOf(row: { blocks: string | null }): ContentBlock[] {
 }
 
 async function close() {
-  const { closeDatabase } = await import("../../server/db");
+  const { closeDatabase } = await import("../../scripts/lib/db/db");
   closeDatabase();
 }
 

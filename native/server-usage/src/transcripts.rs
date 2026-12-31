@@ -1,6 +1,6 @@
 //! The calls of a Claude Code transcript: `server/usage/transcript-calls.ts` (only
 //! what `people` reads of it) and `findClaudeTranscript` of
-//! `server/lib/claude-transcript-path.ts`. A transcript grows by appending: a later
+//! `scripts/lib/usage/claude-transcript-path.ts`. A transcript grows by appending: a later
 //! read parses only the new bytes.
 
 use std::borrow::Cow;

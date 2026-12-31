@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { createSessionConsumption, type ConsumptionDeps, type ConsumptionTask, type UsageReading } from "./session-consumption";
 import { topicSessionKey } from "./agent-census";
-import { createDetachedLineage } from "../lib/detached-lineage";
+import { createDetachedLineage } from "../../scripts/lib/bridge/detached-lineage";
 import { projectIdForPath } from "../../shared/board";
 
 /**

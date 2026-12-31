@@ -24,16 +24,16 @@ import {
   readSync, realpathSync, renameSync, rmSync, statfsSync, statSync, writeFileSync, writeSync,
 } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-import { writeFileAtomic } from "./atomic-write";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 import { readRetired, RETIRED_FILE, type RetiredPhase, type RetiredState, writeRestoreStatus, writeRetired } from "./primary-switch-markers";
 import { refuseIfHeld, replicaWatching, REPLICA_START_ENV, REPLICA_STOP_ENV, runReplicaCommand, type ReplicaCommands } from "./primary-replica";
-import { LIVE_DB_NAME, RETIRED_DB_NAME } from "./data-dir";
+import { LIVE_DB_NAME, RETIRED_DB_NAME } from "../../scripts/lib/state/data-dir";
 import {
   ID_SEGMENT, INSTANCE_ENTRIES, instanceBaseDir, instanceEntryPath, KEPT_TRANSCRIPTS,
   CONTEXT_FILES, MEDIA, UPLOADS, VIEWS, type InstanceDirs, type InstanceEntry, type InstanceKind,
-} from "./instance-files";
+} from "../../scripts/lib/instance-files";
 import { findCliTranscript } from "./subagent-migration";
-import { workingSetMediaRelativePaths } from "./primary-switch-files";
+import { workingSetMediaRelativePaths } from "../../scripts/lib/primary-switch-files";
 
 /** The tables whose row counts must be identical before and after the move. */
 export const SWITCH_TABLES = ["tasks", "messages", "topics"] as const;

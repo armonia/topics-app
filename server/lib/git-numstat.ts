@@ -35,7 +35,7 @@
  * è cambiato niente» di un file che è cambiato del tutto, quindi si porta il
  * flag e il pannello scrive «bin» invece di due zeri.
  */
-import { SPAWN_TIMEOUT, spawnBounded } from "./bounded-spawn";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 
 export interface Numstat {
   added: number;

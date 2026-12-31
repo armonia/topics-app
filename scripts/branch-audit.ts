@@ -12,7 +12,7 @@
  *
  *   identico     ogni file-sorgente unico che il ramo tocca è byte-identico su
  *                main (`git diff --quiet <ramo> main -- <file>`). È il criterio
- *                di `server/services/branch-status.ts` caso (2), ed è quello che
+ *                di `scripts/lib/git/branch-status.ts` caso (2), ed è quello che
  *                autorizza la cancellazione: non c'è niente da perdere.
  *   riassorbito  il diff del ramo si toglie da main senza conflitti
  *                (`git apply --reverse --check` contro un indice temporaneo

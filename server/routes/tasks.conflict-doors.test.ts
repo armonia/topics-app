@@ -20,9 +20,9 @@ import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
 import { nodeRunDelivery } from "../services/node-run-head";
 import { MAX_AUTO_BOUNCES, RED_BOUNCE_NOTE } from "../services/red-bounce";
 import { MAX_ROUNDS } from "../services/bounce-rounds";
-import { deliveryPointer } from "../services/own-commits";
+import { deliveryPointer } from "../../scripts/lib/git/own-commits";
 import { strayBranches } from "../services/stray-branches";
-import { defaultRunGit as runGit } from "../services/own-commits";
+import { defaultRunGit as runGit } from "../../scripts/lib/git/own-commits";
 
 afterAll(dropRepos);
 

@@ -16,7 +16,7 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase } from "../../db";
+import { closeDatabase } from "../../../scripts/lib/db/db";
 import { createAppContext } from "../../utils";
 import { nativeHistorySource, nativePersonRows } from "./history-source";
 import { personWordsOfThread } from "./compaction-user-words";

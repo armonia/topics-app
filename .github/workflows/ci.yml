@@ -168,7 +168,7 @@ jobs:
   #
   # Four jobs wait for it: `prepare-e2e` and `e2e`, `process-groups` and `tauri`.
   # `unit`, `gates` and `check` do NOT: they always run, so the verdicts the
-  # board reads from them (UNIT_JOB, GATES_JOB in server/services/ci-evidence.ts)
+  # board reads from them (UNIT_JOB and GATES_JOB of the delivery check)
   # never depend on a path.
   #
   # NOT `on.pull_request.paths`. A workflow that a path filter keeps from starting

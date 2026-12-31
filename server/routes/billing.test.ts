@@ -18,7 +18,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBillingRouter, isBillingWebhookPath } from "./billing";
-import { creaServizioLicenza, type CaricoGettone } from "../lib/licenza";
+import { creaServizioLicenza, type CaricoGettone } from "../../scripts/lib/licenza";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, newKey, personRequest } from "../lib/person-signature-test-support";
 import type { AppContext } from "../types";
 

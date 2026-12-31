@@ -14,7 +14,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PrimaryHoldStatus } from "../../shared/primary-hold";
-import { fenceInternalWrites, initPrimaryRole, isThisServerPrimary, type PrimaryRole, releaseBootHold } from "./primary-role";
+import { fenceInternalWrites, initPrimaryRole, isThisServerPrimary, type PrimaryRole, releaseBootHold } from "../../scripts/lib/db/primary-role";
 import { setPrimaryFence } from "./primary-fence";
 import { bootHoldStatus, resetBootHold } from "./primary-boot-hold";
 import { PrimaryLease, WINDOW_MS } from "./primary-lease";

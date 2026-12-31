@@ -34,7 +34,7 @@ import net from "node:net";
 import { mkdtempSync, rmSync, existsSync, writeFileSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLineFolder } from "../server/lib/ndjson-lines";
+import { createLineFolder } from "./lib/bridge/ndjson-lines";
 
 // ---------------------------------------------------------------- args ----
 
@@ -181,7 +181,7 @@ async function main(): Promise<void> {
 
   // Import DOPO che l'env è stato scritto: il costruttore del client legge lì
   // socket e store dir.
-  const { AiBridgeClient } = await import("../server/lib/ai-bridge-client");
+  const { AiBridgeClient } = await import("./lib/bridge/ai-bridge-client");
   const client = new AiBridgeClient();
 
   const folded = new Map<string, { bytes: number; lines: number; done: (() => void) | null }>();

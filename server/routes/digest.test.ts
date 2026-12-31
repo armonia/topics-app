@@ -11,7 +11,7 @@ import { createDigestRouter } from "./digest";
 import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 import { boardCommentPoster, cardQuestionOf, createDigestService } from "../digest/service";
-import { parseDeliverySettings } from "../schedule/deliver/settings";
+import { parseDeliverySettings } from "../../server/schedule/deliver/settings";
 import type { SendRequest } from "../schedule/deliver/send";
 import { _resetRoutedAsks, pendingRoutedAsk, routeAskToTaskThread } from "../services/board-ask-routing";
 import { cancelAsk } from "../lib/ask-user-bridge";

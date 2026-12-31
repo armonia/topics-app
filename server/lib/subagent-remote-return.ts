@@ -9,9 +9,9 @@
 import type { BundleResult } from "../services/node-client";
 import { plantCarriedBranch } from "../services/branch-on-origin";
 import { adoptCarriedBranch } from "./subagent-bundle";
-import type { GitRunner } from "../services/own-commits";
-import { SPAWN_TIMEOUT } from "./bounded-spawn";
-import { runGit } from "./run-git";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
 
 export interface SettleRemoteChildInput {
   /** The parent's own checkout, where the branch is adopted. */

@@ -1,15 +1,15 @@
 import { existsSync, realpathSync } from "fs";
 import { homedir } from "os";
 import { join, relative, sep } from "path";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { isTopicsSpawned } from "../lib/ghost-script";
 import type { AppContext } from "../types";
 import { killProcessTree } from "../lib/process-tree";
 import { getDescendantPids } from "../lib/process-tree";
 import { isBroadCwd } from "../lib/broad-cwd";
 import { getListeningPorts } from "../lib/listening-ports";
-import { recordServerSpawn } from "../lib/spawn-metrics";
-import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
+import { recordServerSpawn } from "../../scripts/lib/bridge/spawn-metrics";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 import { loadProcessRegistry, saveState } from "./processes-persist";
 import { reconcileBackgroundShells } from "./processes-shells";
 import { broadcastScriptsUpdate, getPortsForProcess } from "./processes-snapshot";

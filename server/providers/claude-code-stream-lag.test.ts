@@ -53,7 +53,7 @@ done
 }
 
 async function seedTopic(sessionKey: string, id: string) {
-  const { initDatabase, getDatabase } = await import("../db");
+  const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
   initDatabase(REPO_ROOT);
   const now = new Date().toISOString();
   getDatabase().prepare(
@@ -98,7 +98,7 @@ function expectContiguous(text: string): void {
  * daemon's `endOffset`.
  */
 async function lagBytes(provider: any, sessionKey: string): Promise<number> {
-  const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+  const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
   const store = join(getAiBridgeClient().storeDir, `${sessionKey.replace(/[^A-Za-z0-9_.-]/g, "_")}.ndjson`);
   const pp = provider.processes.get(sessionKey);
   if (!existsSync(store) || !pp) return -1;
@@ -132,14 +132,14 @@ beforeAll(async () => {
   setEnv("HOME", tempDir);
   setEnv("TOPICS_AI_BRIDGE", "1");
   setEnv("TOPICS_AI_BRIDGE_SOCKET", SOCK);
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
 });
 
 afterAll(async () => {
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
-  try { const { closeDatabase } = await import("../db"); closeDatabase(); } catch { /* not opened */ }
+  try { const { closeDatabase } = await import("../../scripts/lib/db/db"); closeDatabase(); } catch { /* not opened */ }
   try {
     const pidPath = SOCK.replace(/\.sock$/, ".pid");
     if (existsSync(pidPath)) process.kill(Number(readFileSync(pidPath, "utf8").trim()), "SIGTERM");
@@ -156,7 +156,7 @@ describe("claude-code provider · a live turn catches up by itself (B1)", () => 
     await seedTopic(sessionKey, "t-lag-det");
     setEnv("TOPICS_CLAUDE_CLI_PATH", writeCountingCli("cli-detached.sh", 400, "0.05"));
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const provider: any = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     provider.start();
     const sink = counting();
@@ -186,7 +186,7 @@ describe("claude-code provider · a live turn catches up by itself (B1)", () => 
     await seedTopic(sessionKey, "t-lag-sock");
     setEnv("TOPICS_CLAUDE_CLI_PATH", writeCountingCli("cli-socket.sh", 400, "0.05"));
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const provider: any = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     provider.start();
     const sink = counting();
@@ -233,7 +233,7 @@ describe("claude-code provider · a live turn catches up by itself (B1)", () => 
     await seedTopic(sessionKey, "t-lag-sock-ok");
     setEnv("TOPICS_CLAUDE_CLI_PATH", writeCountingCli("cli-socket-ok.sh", 400, "0.05"));
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const provider: any = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     provider.start();
     const sink = counting();
@@ -279,7 +279,7 @@ done
     chmodSync(cli, 0o755);
     setEnv("TOPICS_CLAUDE_CLI_PATH", cli);
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const provider: any = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     provider.start();
     const sink = counting();
@@ -305,7 +305,7 @@ describe("claude-code provider · a rescue that cannot act says why (B2)", () =>
     const sessionKey = "topic:lag-orphan";
     await seedTopic(sessionKey, "t-lag-orphan");
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const { rescueByOwner } = await import("../lib/stale-stream-sweep");
     const provider: any = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     provider.start();
@@ -351,7 +351,7 @@ done
     chmodSync(cli, 0o755);
     setEnv("TOPICS_CLAUDE_CLI_PATH", cli);
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const provider: any = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     provider.start();
     let reattachCount = 0;
@@ -386,7 +386,7 @@ describe("claude-code provider · a re-attach never folds a byte twice", () => {
     await seedTopic(sessionKey, "t-lag-overlap");
     setEnv("TOPICS_CLAUDE_CLI_PATH", writeCountingCli("cli-overlap.sh", 1500, "0"));
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const provider: any = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: tempDir });
     provider.start();
     const sink = counting();
@@ -435,7 +435,7 @@ done
     chmodSync(cli, 0o755);
     setEnv("TOPICS_CLAUDE_CLI_PATH", cli);
     const { ClaudeCodeProvider } = await import("./claude-code");
-    const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
+    const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
     const client: any = getAiBridgeClient();
 
     // Server 1 runs one whole turn; its child stays alive and idle in the daemon.

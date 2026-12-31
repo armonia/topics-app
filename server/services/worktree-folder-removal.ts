@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { NotificationRecordInput } from "../../shared/notification-log";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import { isWorktreeJunk } from "./worktree-junk";
 import { removalMeansAlive } from "./worktree-platform";
 

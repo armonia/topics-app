@@ -76,7 +76,7 @@ describe("the Rust twin gate", () => {
       "server/routes/tasks-test-support.ts",
       "server/services/__fixtures__/run.json",
       "runtime/db/migrations/20260101000000-x.sql",
-      "server/db/migrations-embedded.ts",
+      "scripts/lib/db/migrations-embedded.ts",
       "client/src/a.ts",
     ]) expect(isBunProduction(path)).toBe(false);
     expect(isBunProduction("server/context/startup-harnesses.ts")).toBe(true);

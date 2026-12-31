@@ -1,6 +1,6 @@
 /** `disk_usage`: what takes the disk space, read from the last saved measure. Nothing is measured or removed. */
 import type { DiskFolder, DiskMachines, DiskMap, DiskSpaceState } from "../../shared/disk-map";
-import { httpJson, type ParsedArgs } from "./topics-http";
+import { httpJson, type ParsedArgs } from "../../scripts/lib/topics-http";
 
 export const DISK_TOOLS = [
   {

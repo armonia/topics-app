@@ -20,8 +20,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { runGit } from "../lib/run-git";
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
 
 export const PROOF_WIDTHS = [375, 768, 1440, 3440] as const;
 /** The width whose shot also serves as the before/after reference. */

@@ -1,4 +1,4 @@
-//! The packed form of an old transcript (`server/lib/transcript-retention.ts`):
+//! The packed form of an old transcript (`scripts/lib/retention/transcript-retention.ts`):
 //! `<path>.gz`, read back as text.
 
 use std::io::Read;

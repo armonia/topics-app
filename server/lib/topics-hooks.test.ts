@@ -14,7 +14,7 @@ import { join } from "node:path";
 import {
   mergeHooks, topicsHookCommand, topicsHooksSettings, topicsWorktreeHooksSettings,
   TOPICS_HOOK_EVENTS, WORKTREE_HOOK_EVENTS, type HooksBlock,
-} from "./topics-hooks";
+} from "../../scripts/lib/topics-hooks";
 import { WORKTREE_HOOK_SCRIPT, worktreeHookPath } from "./topics-hook-script";
 import { buildClaudeArgs } from "../providers/claude/args";
 import { resolveClaudeWorktreeHooks, type AppSettings } from "../services/app-settings";

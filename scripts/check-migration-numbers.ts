@@ -23,7 +23,7 @@
  * default). Le migration già sulla base sono APPLICATE sui database vivi:
  * non si rinominano, e infatti nessuno dei due cancelli le guarda.
  *
- * La seconda rete sta a valle, nel runner (`server/db.ts`): il registro
+ * La seconda rete sta a valle, nel runner (`scripts/lib/db/db.ts`): il registro
  * `schema_migrations` è indicizzato per NOME file, quindi due migration con lo
  * stesso numero si applicano comunque entrambe, in ordine (numero, nome). Prima
  * il registro era indicizzato per numero e la seconda `089` sarebbe stata

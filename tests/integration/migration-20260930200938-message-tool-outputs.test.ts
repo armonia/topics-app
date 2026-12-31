@@ -15,7 +15,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import { PROJECT_ROOT } from "./helpers";
-import { initDatabase, closeDatabase } from "../../server/db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 import { encodeCol, decodeCol } from "../../shared/message-blob";
 import { backfillToolOutputsTick, restoreFromStore } from "../../server/lib/tool-output-store";
 

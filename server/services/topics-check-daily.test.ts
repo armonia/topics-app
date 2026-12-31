@@ -12,7 +12,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import type { Database } from "bun:sqlite";
 import { zonedWallToMs } from "../lib/device-time-zone";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { logActivity, logStreamError, logStreamHardTimeout } from "../db/activity-log";
 import { createTaskService } from "./tasks";
 import { createCures } from "./topics-check-cures";

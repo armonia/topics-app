@@ -28,8 +28,8 @@
 // prova con un db temporaneo e due file finti invece che con una macchina viva.
 
 import type { Database } from "bun:sqlite";
-import { ZERO_USAGE, type SessionUsage } from "./transcript-usage";
-import { claudeTranscriptPath } from "../lib/claude-transcript-path";
+import { ZERO_USAGE, type SessionUsage } from "../../scripts/lib/usage/transcript-usage";
+import { claudeTranscriptPath } from "../../scripts/lib/usage/claude-transcript-path";
 
 /** Somma componente per componente. `billableTokens` resta input+output+cacheWrite. */
 export function addUsage(a: SessionUsage, b: SessionUsage): SessionUsage {

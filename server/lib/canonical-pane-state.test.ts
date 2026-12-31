@@ -6,9 +6,9 @@
  * @covers PROJ-ID-04
  */
 import { describe, it, expect } from "bun:test";
-import { canonicalPaneSnapshot, projectPanesKeyRenames, projectPaneId } from "./canonical-pane-state";
+import { canonicalPaneSnapshot, projectPanesKeyRenames, projectPaneId } from "../../scripts/lib/db/canonical-pane-state";
 import { projectPanesKey } from "../../shared/project-keys";
-import { computeCascade } from "../services/pane-retirement-cascade";
+import { computeCascade } from "../../shared/pane-retirement-cascade";
 
 const RAW = "/workspace/link/app";
 const CANON = "/workspace/real/app";

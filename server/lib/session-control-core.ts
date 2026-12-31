@@ -21,7 +21,7 @@
  * themselves so the UI converges identically no matter which surface called.
  */
 import type { Topic } from "../types";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { childPolicyPin, legacyAutonomyForPolicy } from "./permission-policy";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 

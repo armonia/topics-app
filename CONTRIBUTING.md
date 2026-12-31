@@ -8,7 +8,7 @@ Thanks for your interest in contributing! Here's how you can help.
 2. Clone your fork: `git clone https://github.com/YOUR_USERNAME/topics-app.git`, then `cd topics-app`
 3. Install dependencies: `bun install --frozen-lockfile`, then `(cd client && bun install --frozen-lockfile)`
 4. Build the client: `bun run build:client`
-5. Start the server: `bun run start`
+5. Start the server: `bun run start` (builds the Rust server: it needs a Rust toolchain, see rustup.rs)
 6. Install the git hooks: `bun run hooks:git`
 
 The hooks in step 6 are not optional decoration. `pre-push` refuses to publish
@@ -60,11 +60,11 @@ modo con node_modules già in casa. L'invariante è controllata da
 
 ### Hot reload (recommended)
 
-Start the two dev servers once — they pick up every change automatically, no
-manual rebuilds or restarts needed:
+Start the two dev servers. The client picks up every change by itself; the
+server is compiled, so restart it after a change to its sources:
 
 ```bash
-# Terminal 1 — server, auto-restarts on file changes
+# Terminal 1: the Rust server, built and started (run it again after a change)
 bun run dev:server
 
 # Terminal 2 — client, Vite dev server with HMR (http://localhost:5173)
@@ -123,7 +123,7 @@ boot the server writes ONE shared wrapper script
 next to the token) and the spawns register it for 7 hook events
 (`SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`,
 `PostToolUse`, `Notification`, `Stop`). The definition lives in
-`server/lib/topics-hooks.ts`. A `claude` typed by hand in a shell pane, or
+`scripts/lib/topics-hooks.ts`. A `claude` typed by hand in a shell pane, or
 launched outside Topics, is not tracked.
 
 To track every Claude session of the machine anyway, install the same hooks
@@ -332,7 +332,7 @@ creates `runtime/db/migrations/<UTC timestamp>-<slug>.sql`.
 **A data migration that has to read `messages.blocks` cannot be SQL alone**: above
 512 bytes that column is a zstd blob and `json_valid(blocks)` is 0 for it, so an
 `UPDATE ... WHERE json_valid(blocks)` silently skips most real rows. Put the work in
-`server/db/migration-steps.ts`, keyed by the migration file name: the runner calls it
+`scripts/lib/db/migration-steps.ts`, keyed by the migration file name: the runner calls it
 in the same transaction, right after the SQL (the file still needs one statement), and
 the test must store its fixtures through `encodeCol`.
 

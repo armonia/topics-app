@@ -21,7 +21,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { writeFileAtomic } from "./atomic-write";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 
 /** This process, for its whole life. */
 export const PROCESS_NONCE = randomUUID();

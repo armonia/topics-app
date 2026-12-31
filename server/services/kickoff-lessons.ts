@@ -10,7 +10,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveAppDataDir } from "../lib/data-dir";
+import { resolveAppDataDir } from "../../scripts/lib/state/data-dir";
 
 export const LESSONS_FILE_NAME = "lessons.md";
 /** Hard cap on the lines carried into the kickoff; the rest is dropped. */

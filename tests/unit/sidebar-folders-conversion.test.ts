@@ -16,10 +16,10 @@ import { buildFolderRows, withoutFiled } from "../../client/src/lib/sidebarFolde
 import { emptyProject } from "../../client/src/lib/sidebarProjectFamilies";
 import { paneReducer } from "../../client/src/state/pane/reducers/panes";
 import { blankPaneState, overTheWire } from "../../client/src/state/pane/testSupport";
-import { runMigrations } from "../../server/db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import { loadFolderTree } from "../../server/services/sidebar-folders";
 import { restoreSidebarFolders } from "../../scripts/lib/sidebar-folder-restore";
-import { projectPaneId } from "../../server/lib/canonical-pane-state";
+import { projectPaneId } from "../../scripts/lib/db/canonical-pane-state";
 
 const MIGRATIONS = join(import.meta.dir, "../../runtime/db/migrations");
 const FOLDERS = readdirSync(MIGRATIONS).find((f) => f.endsWith("-sidebar-folders.sql"))!;

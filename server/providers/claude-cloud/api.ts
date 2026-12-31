@@ -3,7 +3,7 @@
 // depends on its shape lives in this file, so if it changes only one place is touched.
 // Shape measured on 26/10/2026 on real sessions (payloads from the CLI's --debug-file).
 
-import { forgetRefusedSecrets } from "../native/auth";
+import { forgetRefusedSecrets } from "../../../scripts/lib/auth/auth";
 
 export const CLOUD_BETA = "ccr-byoc-2025-07-29";
 const DEFAULT_API = "https://api.anthropic.com";

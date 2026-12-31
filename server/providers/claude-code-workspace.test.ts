@@ -14,7 +14,7 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase, getDatabase } from "../db";
+import { initDatabase, closeDatabase, getDatabase } from "../../scripts/lib/db/db";
 import { getTopicWorkspaceForSession } from "../lib/agent-workspace";
 
 let tmpRoot: string;

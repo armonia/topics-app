@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import webpush from "web-push";
 import { deliverPush, type DeliveryTarget, type VapidDetails } from "./push-delivery";
-import { initDatabase, closeDatabase, getDatabase } from "./db";
+import { initDatabase, closeDatabase, getDatabase } from "../scripts/lib/db/db";
 
 // The decryptor web-push itself is built on, resolved from web-push's own
 // location: it is what a receiving device does with the body.

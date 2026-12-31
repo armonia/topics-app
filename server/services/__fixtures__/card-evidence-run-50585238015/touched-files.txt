@@ -33,7 +33,7 @@ scripts/identifier-language-baseline.json
 server/boot/machine-health.ts
 server/boot/post-listen.ts
 server/boot/timers-shutdown.ts
-server/db/migrations-embedded.ts
+scripts/lib/db/migrations-embedded.ts
 server/db/migrations/20261213190000-power-around-scheduled-jobs.sql
 server/db/migrations/20261213190100-process-reaper.sql
 server/db/migrations/20261213190200-machine-health-settings.sql

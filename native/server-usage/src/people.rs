@@ -1,5 +1,5 @@
 //! `GET /api/usage/people` and `/:personId`: `server/usage/person-usage.ts`, with
-//! `channelOnlyPeople` of `server/lib/person-identities.ts`. The counting rules
+//! `channelOnlyPeople` of `scripts/lib/person-identities.ts`. The counting rules
 //! are in the header of the first.
 
 use std::collections::{HashMap, HashSet};

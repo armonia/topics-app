@@ -1,7 +1,7 @@
 /** Process tools: run_script and the list, read, wait and stop of tracked processes. */
 import { formatPortsInUse } from "../lib/occupied-ports";
-import { httpJson } from "./topics-http";
-import type { ParsedArgs } from "./topics-http";
+import { httpJson } from "../../scripts/lib/topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 import type { ProcessOutputResp, ProcessWaitResp, RunScriptResp, ScriptRow, ScriptsResp } from "./bridge-shared";
 
 export async function callRunScript(

@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runMigrations } from "../../../../server/db";
+import { runMigrations } from "../../../../scripts/lib/db/db";
 import { createAccountRouter } from "../../../../server/routes/account";
 import { createAuthRouter } from "../../../../server/routes/auth";
 import { createPeopleRouter } from "../../../../server/routes/people";

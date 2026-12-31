@@ -16,7 +16,7 @@
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { topicsHome } from "../server/services/daemon-state";
+import { topicsHome } from "./lib/state/daemon-state";
 import { hasStableSignature, signingIdentity, signProgram } from "./lib/server-program-signature";
 import { healthyKeys } from "./server-way-back";
 

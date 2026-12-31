@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "fs";
 import { gunzipSync } from "zlib";
 import { join } from "path";
-import { readTranscriptJsonl } from "../lib/transcript-retention";
+import { readTranscriptJsonl } from "../../scripts/lib/retention/transcript-retention";
 import type { AppContext, RouteHandler, StoredMessage } from "../types";
 import type { ContentBlock } from "../../shared/types";
 import type { AIProvider } from "../providers";

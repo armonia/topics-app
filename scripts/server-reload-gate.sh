@@ -9,7 +9,7 @@
 #
 #   • il modulo non esiste ancora → il server non parte più e il loop di
 #     riavvio gira a vuoto (19 giri di «Cannot find module ./inline-sent-state
-#     from server/context/adapt.ts» il 3 agosto): app giù, ogni sessione persa;
+#     from context/adapt.ts» il 3 agosto): app giù, ogni sessione persa;
 #   • il modulo esiste ma non esporta ancora quel nome → il server PARTE, e la
 #     rottura salta fuori solo quando qualcuno passa di lì. È così che
 #     `createHumanWaitLedger is not defined` ha ucciso un turno vivo su
@@ -29,7 +29,7 @@
 # ─── Cancello migration SQL (2026-08-17) ────────────────────────────────────
 #
 # Il bun build prova l'albero JS, ma le migration SQL non passano di lì:
-# server/db.ts le applica all'avvio, e una .sql con un errore di sintassi fa
+# scripts/lib/db/db.ts le applica all'avvio, e una .sql con un errore di sintassi fa
 # morire il boot. Salvare un file sotto runtime/db/migrations/ lo applica al DB
 # vivo in pochi secondi, e la finestra fra «salvo» e «me ne accorgo» è il danno.
 #
@@ -93,11 +93,11 @@ if [ ! -d "$MIGRATIONS_DIR" ]; then
   exit 0
 fi
 
-# Il DB vivo: stessa logica di server/db.ts:
+# Il DB vivo: stessa logica di scripts/lib/db/db.ts:
 #   1. $DATA_DIR (variabile d'ambiente, uguale a quella del server)
 #   2. <APP_DIR>/data  (default del server quando DATA_DIR non è impostata)
 #   3. ~/.topics/app-data/data  (ultimo ripiego del server, resolveStateDir in
-#      server/lib/data-dir.ts, quando la cartella del repo non è scrivibile)
+#      scripts/lib/state/data-dir.ts, quando la cartella del repo non è scrivibile)
 #
 # Prima usavamo la vecchia radice dei dati dell'app come primo ripiego: sbagliato,
 # perché il DB vivo è in <APP_DIR>/data e il cancello non trovava niente.

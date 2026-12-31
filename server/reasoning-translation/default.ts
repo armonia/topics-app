@@ -8,8 +8,8 @@
  */
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
-import { getDatabase } from "../db";
-import { resolveAppDataDir } from "../lib/data-dir";
+import { getDatabase } from "../../scripts/lib/db/db";
+import { resolveAppDataDir } from "../../scripts/lib/state/data-dir";
 import { getAppSettings } from "../services/app-settings";
 import { AppleReasoningTranslator } from "./apple-adapter";
 import { ReasoningTranslationService, sqliteTranslationStore } from "./service";

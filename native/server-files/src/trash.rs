@@ -1,4 +1,4 @@
-//! Deleting means moving to the trash (`server/lib/trash.ts`). Never `rm`.
+//! Deleting means moving to the trash (`scripts/lib/git/trash.ts`). Never `rm`.
 
 use std::path::{Path, PathBuf};
 

@@ -40,7 +40,7 @@ function writeCli(name: string, body: string): string {
   return p;
 }
 async function seedTopic(sessionKey: string, id: string) {
-  const { initDatabase, getDatabase } = await import("../db");
+  const { initDatabase, getDatabase } = await import("../../scripts/lib/db/db");
   initDatabase(REPO_ROOT);
   const now = new Date().toISOString();
   getDatabase().prepare(
@@ -77,15 +77,15 @@ beforeAll(async () => {
   setEnv("HOME", tempDir);
   setEnv("TOPICS_AI_BRIDGE", "1");
   setEnv("TOPICS_AI_BRIDGE_SOCKET", SOCK);
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
 });
 afterAll(async () => {
   const { ClaudeCodeProvider } = await import("./claude-code");
   ClaudeCodeProvider.observeWokenTurns(() => false);
-  const { __resetAiBridgeClientForTests } = await import("../lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("../../scripts/lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
-  try { const { closeDatabase } = await import("../db"); closeDatabase(); } catch { /* */ }
+  try { const { closeDatabase } = await import("../../scripts/lib/db/db"); closeDatabase(); } catch { /* */ }
   try {
     const pidPath = SOCK.replace(/\.sock$/, ".pid");
     if (existsSync(pidPath)) process.kill(Number(readFileSync(pidPath, "utf8").trim()), "SIGTERM");
@@ -101,8 +101,8 @@ afterAll(async () => {
  */
 async function restartWithScanCapped(sessionKey: string, firstTurn: (p: any) => Promise<void>) {
   const { ClaudeCodeProvider } = await import("./claude-code");
-  const { getAiBridgeClient } = await import("../lib/ai-bridge-client");
-const { BridgeAckStalled } = await import("../lib/ai-bridge-errors");
+  const { getAiBridgeClient } = await import("../../scripts/lib/bridge/ai-bridge-client");
+const { BridgeAckStalled } = await import("../../scripts/lib/bridge/ai-bridge-errors");
   const client: any = getAiBridgeClient();
   const first = await newProvider();
   await firstTurn(first);

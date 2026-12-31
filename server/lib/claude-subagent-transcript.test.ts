@@ -9,7 +9,7 @@ import {
   discoverClaudeSubAgentSessionId,
   normalizePromptSnippet,
 } from "./claude-subagent-transcript";
-import { claudeProjectDirName } from "./claude-transcript-path";
+import { claudeProjectDirName } from "../../scripts/lib/usage/claude-transcript-path";
 
 // Fake ~/.claude/projects tree, driven via the `root` override.
 let root: string;

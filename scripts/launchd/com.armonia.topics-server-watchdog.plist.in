@@ -3,7 +3,7 @@
 <!--
   Watchdog of the server loop: every minute it asks /__daemon/healthz, and when
   the answer is missing for five minutes it samples the process and restarts it
-  (server/lib/loop-watchdog.ts). A TEMPLATE, filled in by the installer:
+  (scripts/lib/loop-watchdog.ts). A TEMPLATE, filled in by the installer:
     bun scripts/install-db-snapshot.ts --job server-watchdog
   Look without acting:  bun scripts/server-watchdog.ts --dry-run
 -->

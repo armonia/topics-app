@@ -70,7 +70,7 @@ describe("the old gateway's name", () => {
     expect(isAllowed("openspec/changes/archive/2026-01-01-x/proposal.md")).toBe(true);
     // A neighbour of an allowed file is not allowed.
     expect(isAllowed("shared/agent-home.ts")).toBe(false);
-    expect(isAllowed("server/lib/data-dir.ts")).toBe(false);
+    expect(isAllowed("scripts/lib/state/data-dir.ts")).toBe(false);
     expect(isAllowed("server/lib/other.ts")).toBe(false);
     expect(isAllowed("openspec/changes/other/proposal.md")).toBe(false);
     expect(isAllowed("CHANGELOG.md.bak")).toBe(false);

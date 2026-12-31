@@ -15,7 +15,7 @@ import { describe, expect, test, beforeAll, afterAll, beforeEach } from "bun:tes
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase, getDatabase } from "../db";
+import { initDatabase, closeDatabase, getDatabase } from "../../scripts/lib/db/db";
 import { DEFAULT_AGENT_RUNTIME } from "../../shared/types";
 import {
   getAppSettings,

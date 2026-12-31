@@ -2,8 +2,8 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { scanWorkspaceProjects } from "./project-path-resolver";
 import { isBroadCwd, homeDir } from "../lib/broad-cwd";
-import { isInsideDir } from "../lib/path-containment";
-import { resolveAppDataDir } from "../lib/data-dir";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
+import { resolveAppDataDir } from "../../scripts/lib/state/data-dir";
 
 /**
  * knownProjectDirs — l'UNIONE delle directory di progetto che il server già
@@ -67,7 +67,7 @@ export function topicProjectPathsOf(db: { query: (sql: string) => { all: () => u
   return (db.query("SELECT DISTINCT project_path AS p FROM topics WHERE project_path IS NOT NULL AND project_path != ''").all() as Array<{ p: string }>).map((r) => r.p);
 }
 
-/** The app data root (one rule, `server/lib/data-dir.ts`) plus `workspace`. */
+/** The app data root (one rule, `scripts/lib/state/data-dir.ts`) plus `workspace`. */
 function defaultWorkspaceDir(): string {
   return join(resolveAppDataDir(), "workspace");
 }

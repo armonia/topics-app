@@ -1,4 +1,4 @@
-//! The migration runner of `server/db.ts`.
+//! The migration runner of `scripts/lib/db/db.ts`.
 //!
 //! The registry is keyed by FILE NAME; `version` (the leading number) only
 //! orders. Each migration, its step and its registry row are one transaction.

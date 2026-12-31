@@ -105,7 +105,7 @@ beforeAll(async () => {
 }, 30_000);
 
 afterAll(async () => {
-  const { closeDatabase } = await import("../../server/db");
+  const { closeDatabase } = await import("../../scripts/lib/db/db");
   closeDatabase();
 });
 

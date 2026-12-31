@@ -7,7 +7,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { atomicTempPath, writeFileAtomic } from "./atomic-write";
+import { atomicTempPath, writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 import { isOrphanTmp } from "../usage/store";
 
 const dir = mkdtempSync(join(tmpdir(), "atomic-write-"));

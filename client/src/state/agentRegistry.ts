@@ -1,4 +1,4 @@
-/** The agents registry read from `/api/agent-config` (server/routes/agent-config.ts). */
+/** The agents registry read from `/api/agent-config`. */
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../lib/shell/net';
 import type { ReadState } from '../lib/readState';

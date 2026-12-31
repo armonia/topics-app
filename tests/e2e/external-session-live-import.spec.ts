@@ -20,7 +20,7 @@ import { mkdirSync, writeFileSync, appendFileSync, utimesSync } from "fs";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { beat, didascalia } from "./helpers/evidence";
-import { claudeProjectDirName } from "../../server/lib/claude-transcript-path";
+import { claudeProjectDirName } from "../../scripts/lib/usage/claude-transcript-path";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 
 hermetic(test);

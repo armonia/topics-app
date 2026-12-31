@@ -8,7 +8,7 @@
  * a hole nor a double. Never the body: the table has no column for it.
  */
 import type { Database } from "bun:sqlite";
-import type { ContractMessage } from "./contract";
+import type { ContractMessage } from "../../../scripts/mail-adapters/lib/contract";
 
 export interface StoredMessage extends ContractMessage {
   rowId: number;

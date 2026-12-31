@@ -4,13 +4,13 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { ensureBranchOnOrigin, isPlainBranchName } from "../../../server/services/branch-on-origin";
-import { branchContentIsOnMain, branchExistsInRepo, branchStatusFromRepo, commitIsAncestor, commitStatusFromRepo, filterUniqueSourceFiles, publishedMainRef } from "../../../server/services/branch-status";
-import { changeUndoneOn } from "../../../server/services/change-undone";
+import { branchContentIsOnMain, branchExistsInRepo, branchStatusFromRepo, commitIsAncestor, commitStatusFromRepo, filterUniqueSourceFiles, publishedMainRef } from "../../../scripts/lib/git/branch-status";
+import { changeUndoneOn } from "../../../scripts/lib/git/change-undone";
 import { cardTag } from "../../../server/services/ci-supersede";
-import { excludeStdin, listOwnCommits } from "../../../server/services/own-commits";
+import { excludeStdin, listOwnCommits } from "../../../scripts/lib/git/own-commits";
 import { conflictedFiles } from "../../../server/services/scheduled-review-inspect";
 import { landedMergeRange } from "../../../server/services/task-diff-range";
-import { isOwnGitRoot } from "../../../server/lib/git-own-root";
+import { isOwnGitRoot } from "../../../scripts/lib/git/git-own-root";
 
 export const DRIVER = process.env.TOPICS_LANDING_HISTORY_DRIVER ?? join(
   process.env.CARGO_TARGET_DIR ?? join(import.meta.dir, "../target"),

@@ -9,7 +9,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { writeFileAtomic } from "./atomic-write";
+import { writeFileAtomic } from "../../scripts/lib/state/atomic-write";
 
 /** Next to `primary-state.json`: present on a server that handed the primary over. */
 export const RETIRED_FILE = "primary-retired.json";

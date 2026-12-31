@@ -1,4 +1,4 @@
-//! `server/services/sidebar-folder-windows.ts`: what a saved UI record says
+//! `scripts/lib/db/sidebar-folder-windows.ts`: what a saved UI record says
 //! about the old container projects, rewritten as they become folders. Their
 //! pins pass to the folder and their windows close. Pure: the step writes.
 

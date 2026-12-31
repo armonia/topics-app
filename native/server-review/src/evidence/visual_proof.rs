@@ -18,7 +18,7 @@ pub const PROOF_WIDTHS: [u32; 4] = [375, 768, 1440, 3440];
 /// The width whose shot also serves as the before and after reference.
 const REFERENCE_WIDTH: &str = "1440";
 const BEFORE_NAME: &str = "before-1440.jpg";
-/// `SPAWN_TIMEOUT.write` and `.commit` of `server/lib/bounded-spawn.ts`.
+/// `SPAWN_TIMEOUT.write` and `.commit` of `scripts/lib/git/bounded-spawn.ts`.
 const WRITE_TIMEOUT_MS: u64 = 120_000;
 const COMMIT_TIMEOUT_MS: u64 = 300_000;
 /// The limits `execFileSync` puts on the questions to git.

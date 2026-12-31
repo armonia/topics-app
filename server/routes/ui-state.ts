@@ -27,8 +27,8 @@ import { basename, isAbsolute, join } from "node:path";
 import { projectPathTokensIn } from "../services/known-project-dirs";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
-import { canonicalPaneSnapshot, projectPanesKeyRenames, type UiStateKeyRename } from "../lib/canonical-pane-state";
-import { datePaneCloses, isPaneOpen, markPaneClosed } from "../lib/pane-close-marks";
+import { canonicalPaneSnapshot, projectPanesKeyRenames, type UiStateKeyRename } from "../../scripts/lib/db/canonical-pane-state";
+import { datePaneCloses, isPaneOpen, markPaneClosed } from "../../scripts/lib/db/pane-close-marks";
 import { PROJECT_PANES_PREFIX } from "../../shared/project-keys";
 import { dropArchivedBrowserPanesInDb } from "../services/ui-state-orphan-cleanup";
 

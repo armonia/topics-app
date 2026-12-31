@@ -10,12 +10,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createJobsService, JobsError } from "../jobs-service";
 import { buildEngine, fakeRunner, migratedDb } from "../command-test-support";
-import { createSpawnAdapter, type AdapterCall, type AdapterResult } from "./adapter";
+import { createSpawnAdapter, type AdapterCall, type AdapterResult } from "../../../scripts/mail-adapters/lib/delivery-adapter";
 import { createOwnerAlert } from "./owner-alert";
 import { createDeliveryRegistry } from "./registry";
 import { createRunDelivery, textToSend } from "./run-delivery";
 import { createSender } from "./send";
-import { parseDeliverySettings, OWNER_ALERT_ENV, type DeliverySettings } from "./settings";
+import { parseDeliverySettings, OWNER_ALERT_ENV, type DeliverySettings } from "../../../server/schedule/deliver/settings";
 
 const DELIVERY_SQL = readFileSync(join(import.meta.dir, "../../../runtime/db/migrations/20261126100000-scheduled-delivery.sql"), "utf8").replace(/ALTER TABLE app_settings[^;]*;/g, "");
 const ADAPTER = { argv: ["/bin/send", "--chat", "{chat}", "--key", "{key}"], env: {} };

@@ -11,9 +11,9 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { ownIgnoredAt } from "../lib/own-ignored-file";
-import type { GitRunner } from "./own-commits";
-import { ARCHIVE_REF_PREFIX, writeArchiveRef } from "./worktree-archive";
+import { ownIgnoredAt } from "../../scripts/lib/git/own-ignored-file";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
+import { ARCHIVE_REF_PREFIX, writeArchiveRef } from "../../scripts/lib/git/worktree-archive";
 import { worktreeAdminDir } from "./worktree-owner";
 import { hasInitializedSubmodules } from "./worktree-relocate";
 

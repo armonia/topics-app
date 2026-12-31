@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { mainPushGit, pushMainToOrigin, sweepUnpushedMains } from "./main-on-origin";
-import type { GitRunner } from "./own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const git = (cwd: string, ...a: string[]) => {

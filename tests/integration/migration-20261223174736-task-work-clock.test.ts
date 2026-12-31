@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { PROJECT_ROOT } from "./helpers";
-import { closeDatabase, initDatabase } from "../../server/db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { createTaskService } from "../../server/services/tasks";
 
 let root: string | null = null;

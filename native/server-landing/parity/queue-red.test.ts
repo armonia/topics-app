@@ -11,8 +11,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import fixture from "../../../scripts/ci-quarantine-queue.fixture.json";
 import { applyEvents, type Event } from "../../../scripts/ci-quarantine-rules";
 import { collect, type GroupJob, type GroupRun, type QueueSource } from "../../../scripts/ci-quarantine-queue";
-import { judgeQueueRed } from "../../../server/services/ci-queue-red-hold";
-import { decideEjection, type EjectionEvidence } from "../../../server/services/merge-queue-ejection";
+import { judgeQueueRed } from "../../../scripts/lib/ci/ci-queue-red-hold";
+import { decideEjection, type EjectionEvidence } from "../../../scripts/lib/ci/merge-queue-ejection";
 import { emptyState, parseState, type State } from "../../../shared/ci-quarantine";
 import { dice, startDriver, type Json } from "./github-driver";
 

@@ -17,7 +17,7 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase, getDatabase } from "./db";
+import { closeDatabase, getDatabase } from "../scripts/lib/db/db";
 import { createAppContext } from "./utils";
 import { createTopicsRouter } from "./routes/topics";
 import { RESTART_INTERRUPTED_MARKER, runBootPartialSweep } from "./lib/boot-partial-sweep";

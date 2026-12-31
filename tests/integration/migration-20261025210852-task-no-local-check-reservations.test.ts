@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { closeDatabase, initDatabase } from "../../server/db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { cleanupTestDataDir, setupTestDataDir, testTmpDir } from "./helpers";
 
 const ROOT = testTmpDir("migration-no-local-check-reservations");

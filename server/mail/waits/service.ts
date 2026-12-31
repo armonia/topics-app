@@ -10,9 +10,9 @@
  * the two repeats a delivery the key makes harmless.
  */
 import type { Database } from "bun:sqlite";
-import type { Mailbox } from "../inbox/mailboxes";
+import type { Mailbox } from "../../../scripts/mail-adapters/lib/mailboxes";
 import { readState, type StoredMessage } from "../inbox/store";
-import { isReadable } from "../inbox/mailboxes";
+import { isReadable } from "../../../scripts/mail-adapters/lib/mailboxes";
 import { describeWaits, type WaitView } from "./view";
 import {
   cancelWait, countOpen, createWait, expireDue, getWait, listOpenWaits, listVisibleWaits, markWake, matchWaits, nextExpiry, pendingWakes,

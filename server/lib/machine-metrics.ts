@@ -8,11 +8,11 @@
  */
 import os from "node:os";
 import { existsSync, readFileSync } from "node:fs";
-import { fullestWorktreeVolume, type StatFs } from "./worktree-disk";
+import { fullestWorktreeVolume, type StatFs } from "../../scripts/lib/git/worktree-disk";
 import { worktreeRootDir } from "../services/worktree-root";
 import type { MachineMetrics } from "../../shared/machine-overview";
 import { machineSharesNow } from "../services/dispatch-capacity";
-import { machineCores } from "./machine-cores";
+import { machineCores } from "../../scripts/lib/usage/machine-cores";
 
 const REBOOT_FLAG = "/var/run/reboot-required";
 

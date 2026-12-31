@@ -21,7 +21,7 @@
  * build that heats the computer by itself would be stopped again the moment it
  * resumes, for ever.
  */
-import { causeKindOf, loadsThisComputer, ON_CPU_PCT, STANDS_OUT_CPU_PCT, type Heaviest, type HeatProcess } from "../lib/heat-jobs";
+import { causeKindOf, loadsThisComputer, ON_CPU_PCT, STANDS_OUT_CPU_PCT, type Heaviest, type HeatProcess } from "../../scripts/lib/usage/heat-jobs";
 import type { HeatJobRef, HeatLevel, HeatSnapshot } from "../../shared/machine-heat";
 import { FREEZE_MAX_MS } from "../../shared/swap-freeze";
 

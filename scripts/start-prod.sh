@@ -435,7 +435,7 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # Release mode first (scripts/release-run-dir.sh): an immutable folder, built and checked
   # before `current` moved to it, with the state kept here in APP_DIR. The checkout is then
   # only the git source, and what is dirty or on another branch in it does not matter.
-  # TOPICS_STATE_ROOT is not a data instance (server/lib/data-dir.ts): sockets and secrets
+  # TOPICS_STATE_ROOT is not a data instance (scripts/lib/state/data-dir.ts): sockets and secrets
   # stay those of the server that ran from the checkout, so the live bridges are re-adopted.
   if _rel=$("$CODE_DIR/scripts/release-run-dir.sh"); then
     RUN_DIR="$_rel"

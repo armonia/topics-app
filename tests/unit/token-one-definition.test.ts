@@ -28,9 +28,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createTranscriptUsageReader } from "../../server/services/transcript-usage";
+import { createTranscriptUsageReader } from "../../scripts/lib/usage/transcript-usage";
 import { readResultUsage } from "../../server/providers/claude/events";
-import { accumulateTurnUsage, emptyTurnUsage, turnUsageWire } from "../../server/usage/turn-usage";
+import { accumulateTurnUsage, emptyTurnUsage, turnUsageWire } from "../../scripts/lib/usage/turn-usage";
 import { contextTokens, costTokens, partsFromMessage, partsFromTask } from "../../shared/token-cost";
 
 /** Un giro di chiamate al modello, come lo vedrebbero i due lati. */

@@ -11,8 +11,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { decideOffload, parseOffloadGuardConfig } from "../server/lib/offload-guard";
-import { topicsHome } from "../server/services/daemon-state";
+import { decideOffload, parseOffloadGuardConfig } from "./lib/offload-guard";
+import { topicsHome } from "./lib/state/daemon-state";
 
 function main(): number {
   try {

@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPrimaryRole, LOCAL_MACHINE_ID_FILE, writeLocalMachineId, PAIRING_MACHINE_HEADER, PRIMARY_EPOCH_HEADER, STALE_EPOCH_CODE } from "./primary-role";
+import { createPrimaryRole, LOCAL_MACHINE_ID_FILE, writeLocalMachineId, PAIRING_MACHINE_HEADER, PRIMARY_EPOCH_HEADER, STALE_EPOCH_CODE } from "../../scripts/lib/db/primary-role";
 import { createModelProxyHandler, mintModelToken } from "../services/model-proxy";
 import { createTaskDispatcher } from "../services/task-dispatcher";
 

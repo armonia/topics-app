@@ -114,7 +114,7 @@ describe("il riallineamento prima del land finisce nel thread", () => {
       autoMerge: {
         tryMerge: async () => ({
           status: "conflict", branch: "topics/ramo-vecchio",
-          realignConflict: { behind: 3, files: ["server/db.ts", "client/src/App.tsx"] },
+          realignConflict: { behind: 3, files: ["scripts/lib/db/db.ts", "client/src/App.tsx"] },
         }),
         buildClient: async () => ({ code: 0, stderr: "" }),
       } as any,
@@ -129,7 +129,7 @@ describe("il riallineamento prima del land finisce nel thread", () => {
     expect(after.task.status).toBe("in_progress");
     // The thread names the files, and says that NOTHING was landed.
     const thread = after.comments.map((c) => c.content).join("\n");
-    expect(thread).toContain("server/db.ts");
+    expect(thread).toContain("scripts/lib/db/db.ts");
     expect(thread).toContain("client/src/App.tsx");
     expect(thread).toContain("Non ho landato niente");
     // The history line tells the two causes apart.
@@ -139,7 +139,7 @@ describe("il riallineamento prima del land finisce nel thread", () => {
     expect(r).toHaveLength(1);
     // @covers KANBAN-CONFLICT-REBASE-01
     expect(r[0][1]).toContain("git rebase origin/main");
-    expect(r[0][1]).toContain("server/db.ts");
+    expect(r[0][1]).toContain("scripts/lib/db/db.ts");
     expect(r[0][1]).not.toContain("git merge origin/main");
   });
 
@@ -159,7 +159,7 @@ describe("il riallineamento prima del land finisce nel thread", () => {
       autoMerge: {
         tryMerge: async () => ({
           status: "conflict", branch: "topics/ramo-vecchio",
-          realignConflict: { behind: 3, files: ["server/db.ts"] },
+          realignConflict: { behind: 3, files: ["scripts/lib/db/db.ts"] },
         }),
         buildClient: async () => ({ code: 0, stderr: "" }),
       } as any,
@@ -176,6 +176,6 @@ describe("il riallineamento prima del land finisce nel thread", () => {
     // The hand-off (the files, git rebase main) is in the thread: the fresh session has nothing else.
     const thread = after.comments.map((c) => c.content).join("\n");
     expect(thread).toContain("git rebase origin/main");
-    expect(thread).toContain("server/db.ts");
+    expect(thread).toContain("scripts/lib/db/db.ts");
   });
 });

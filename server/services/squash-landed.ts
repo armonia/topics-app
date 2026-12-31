@@ -23,7 +23,7 @@
  * never waved through by a coincidence of wording.
  */
 import { cardTag } from "./ci-supersede";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import { normalizePatch } from "./task-automerge";
 
 /** How far back to compare PATCH content on the files the card touched: the cost of `patchFingerprint` per commit, paid only when (a)/(b) found nothing. */

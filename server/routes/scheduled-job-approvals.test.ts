@@ -7,9 +7,9 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { INTERFACE_MARK } from "../lib/person-signature-test-support";
-import { mintSessionToken, sessionHeaders } from "../lib/session-token";
+import { mintSessionToken, sessionHeaders } from "../../scripts/lib/bridge/session-token";
 import { AGENT_JOBS_ON_LIMIT } from "../schedule/jobs-service";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { commandJob, openJobsHarness, type JobsHarness } from "../../tests/helpers/scheduled-job-harness";
 
 let h: JobsHarness;

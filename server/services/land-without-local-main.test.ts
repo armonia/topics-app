@@ -3,7 +3,7 @@
  */
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { createTaskAutoMerge, landFallout } from "./task-automerge";
-import { landedRefSync } from "./integration-branch";
+import { landedRefSync } from "../../scripts/lib/git/integration-branch";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";

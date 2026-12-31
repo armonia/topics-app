@@ -1,5 +1,5 @@
 //! Where worktrees live and how full that disk is: `server/services/worktree-root.ts`,
-//! `server/lib/worktree-disk.ts` and `server/lib/worktree-roots.ts`.
+//! `scripts/lib/git/worktree-disk.ts` and `server/lib/worktree-roots.ts`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};

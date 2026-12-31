@@ -22,9 +22,9 @@ import { probeResumeGit, resolveCarriedWorktree } from "./task-dispatcher-carryo
 import { freshDb, PID, svc } from "./tasks-test-db";
 import { reviveAgentWorktree } from "./worktree-for-agent";
 import { createCleanupGate, type CleanupRoad } from "./cleanup-gate";
-import { hasTrash, moveToTrashDir } from "../lib/trash";
+import { hasTrash, moveToTrashDir } from "../../scripts/lib/git/trash";
 import { cleanupMode, recordServerEnvMode, worktreeGcModeLoosens } from "./worktree-gc-mode";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import type { ProjectStore } from "./project-store";
 import { createWorktreeGcRunner, type WorktreeGcDeps } from "./worktree-gc-runner";
 import { createWorktreeManager } from "./worktree-manager";
