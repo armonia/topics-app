@@ -336,9 +336,10 @@ export function spawnedServerHostEnv(): Record<string, string> {
  * this cwd with the default socket would attach to the PRODUCTION bridge and
  * its startup reconcile would kill every session missing from its empty DB.
  *
- * `root` must come from `testTmpDir`.
+ * `root` must come from `testTmpDir`. `extraEnv` adds to the environment built
+ * here (a test that drives `/api/test/*` passes `TOPICS_E2E: "1"`).
  */
-export async function spawnRealServer(root: string): Promise<RealServer> {
+export async function spawnRealServer(root: string, extraEnv: Record<string, string> = {}): Promise<RealServer> {
   if (!isUnderTestTmp(root)) {
     throw new Error(`spawnRealServer: "${root}" does not come from testTmpDir(); a fixed path is not hermetic.`);
   }
@@ -371,6 +372,7 @@ export async function spawnRealServer(root: string): Promise<RealServer> {
       TOPICS_AI_BRIDGE: "0",
       TOPICS_AI_BRIDGE_SOCKET: path.join(root, "ai.sock"),
       ...spawnedServerHostEnv(),
+      ...extraEnv,
     },
     stdout: "pipe",
     stderr: "pipe",

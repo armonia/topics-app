@@ -995,12 +995,6 @@ export default defineConfig({
         // the DOM of the engine that ships.
         "**/project-chat-live-turn.spec.ts",
         "**/chat-join-mid-turn.spec.ts",
-        // The capped resume notice reaches both windows open on the chat,
-        // written by the real sweep, with no reload.
-        "**/ripresa-capped-live.spec.ts",
-        // A resend the chat route refused: its traced row reaches both windows,
-        // one of them hidden at write time, with no reload.
-        "**/ripresa-resend-refused-live.spec.ts",
         // «Fork into a new chat» and `/fork`: the new tab with the copied
         // history and its «Forked from» line, filmed on the engine that ships.
         "**/chat-fork-new-chat.spec.ts",
