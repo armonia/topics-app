@@ -758,9 +758,7 @@ export default defineConfig({
         "**/bell-and-back.spec.ts",
         "**/bell-short.spec.ts",
         // The anatomy of a row, to the tenth of a point: the desktop shell, the iPad and the iPhone draw it with WebKit.
-        "**/sidebar-row-anatomy.spec.ts",
-        // The same fact, the same signal on the rows, the tabs and the line over the field (LAYOUT-51).
-        "**/one-fact-one-signal.spec.ts",
+        "**/sidebar-row-anatomy.spec.ts", "**/one-fact-one-signal.spec.ts",
         // Who gives way to a project's name, to the tenth of a point: same reason.
         "**/sidebar-name-room.spec.ts",
         // What a browser remembers of a module that failed is its own business: the desktop shell and the phone are WebKit.
