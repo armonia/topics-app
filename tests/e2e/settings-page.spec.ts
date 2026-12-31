@@ -392,7 +392,7 @@ test.describe("Working copies", () => {
     await expect(page.getByRole("combobox", { name: "Modello che impagina" })).toContainText("Haiku 5.5");
 
     const free = page.getByTestId("settings-free-models");
-    await expect(free).toContainText("Modelli gratuiti · 2");
+    await expect(free).toContainText("2 modelli · Gratuiti oggi");
     await expect(page.getByTestId("settings-free-model")).toHaveCount(0);
     await free.getByRole("button").click();
     await expect(page.getByTestId("settings-free-model")).toHaveCount(2);
