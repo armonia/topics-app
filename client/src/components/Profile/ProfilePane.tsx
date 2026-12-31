@@ -41,6 +41,9 @@ import { ProfileHomeTools } from './ProfileHomeTools';
 function panelFor(pagina: PageProfile | undefined): ProfilePanel {
   if (pagina === 'privacy') return 'privacy';
   if (pagina === 'followers') return 'friends';
+  // The two counters of the header, asked for by name (the Settings page).
+  if (pagina === 'followersList') return 'followers';
+  if (pagina === 'followingList') return 'following';
   // The two panels that came from the Settings panel (USERMENU-05).
   if (pagina === 'people') return 'people';
   if (pagina === 'outside') return 'outside';
@@ -58,6 +61,7 @@ export function ProfilePane() {
   const [personId, setPersonId] = useState<string | null>(() => requested?.personId ?? null);
   const [panel, setPanel] = useState<ProfilePanel>(() => panelFor(requested?.pagina));
   const [page, setPage] = useState<PageProfile>(() => requested?.pagina ?? 'profile');
+  const [orgId, setOrgId] = useState<string | undefined>(() => requested?.orgId);
 
   useEffect(() => {
     const go = (e: Event) => {
@@ -65,6 +69,7 @@ export function ProfilePane() {
       if (!chiesta?.pagina) return;
       setPersonId(chiesta.personId ?? null);
       setPage(chiesta.pagina);
+      setOrgId(chiesta.orgId);
       setPanel(panelFor(chiesta.pagina));
       dimenticaPaginaProfilo();
     };
@@ -91,7 +96,7 @@ export function ProfilePane() {
       <div className="under-chrome-scroll scroll-under-chrome min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 md:px-5">
         <ProfileHomeTools />
         {page === 'organization' ? (
-          <OrganizationPage onBack={() => setPage('profile')} />
+          <OrganizationPage initialOrgId={orgId} onBack={() => setPage('profile')} />
         ) : personId !== null ? (
           <PersonProfile personId={personId} onBack={() => setPersonId(null)} />
         ) : (

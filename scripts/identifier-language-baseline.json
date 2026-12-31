@@ -503,8 +503,7 @@
       "LIVELLI",
       "acceso",
       "livello",
-      "stato",
-      "vivo"
+      "stato"
     ],
     "client/src/components/Settings/IdentitySection.test.tsx": [
       "Membro",
@@ -541,19 +540,12 @@
       "vivo"
     ],
     "client/src/components/Settings/PlanSection.tsx": [
-      "StatoPagamento",
-      "StatoPiano",
       "bottone",
-      "compra",
-      "conferma",
-      "giorni",
-      "installa",
-      "rimuovi"
+      "giorni"
     ],
     "client/src/components/Settings/ProfileStatsSection.tsx": [
       "Cifra",
       "Sparkline",
-      "tok",
       "vivo"
     ],
     "client/src/components/Settings/accountState.test.ts": [

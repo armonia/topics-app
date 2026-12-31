@@ -15,27 +15,17 @@
 import '../../lib/i18n-settings-words';
 import { useState } from 'react';
 import { Download, RefreshCw, Check, AlertCircle, Rocket, Sparkles, ChevronRight, RotateCcw } from 'lucide-react';
-import { updateTitle, useUpdater } from '@/lib/updater';
+import { useUpdater } from '@/lib/updater';
 import { useSidecarIntegrity, shouldWarnAboutSidecars } from '@/lib/sidecarIntegrity';
 import { useServiceWorkerUpdate } from '@/hooks/useServiceWorkerUpdate';
 import { useSystemStatus } from '@/hooks/useSystemStatus';
 import { isDesktop } from '@/lib/shell';
 import { useT } from '@/hooks/useT';
 import type { BundleDrift } from './bundleDrift';
+import { updateOffer } from './updateOffer';
+import { buildAge, platformLabel } from './versionFacts';
 import { VersionChip } from './VersionChip';
 import { Spinner } from '../Shared/Spinner';
-
-function platformLabel(): string {
-  // The desktop shell (Tauri) exposes no native platform field — derive it from
-  // the UA so a Tauri mac/win/linux build isn't mislabelled as "Web".
-  if (isDesktop) {
-    const ua = navigator.userAgent;
-    if (/Mac/i.test(ua)) return 'macOS';
-    if (/Win/i.test(ua)) return 'Windows';
-    if (/Linux/i.test(ua)) return 'Linux';
-  }
-  return 'Web';
-}
 
 export function VersionPanel({
   appVersion,
@@ -86,16 +76,7 @@ export function VersionPanel({
   // due render darebbero due risposte). Il pannello vive quanto resta aperto,
   // quindi un valore fissato all'apertura e' anche quello giusto: nessuno tiene
   // aperto un dropdown abbastanza da vedere «2 min fa» diventare «3 min fa».
-  const [buildAgo] = useState(() => {
-    const t = Date.parse(buildDate ?? '');
-    if (!Number.isFinite(t)) return null;
-    const min = Math.floor((Date.now() - t) / 60_000);
-    if (min < 1) return tr('version.agoNow');
-    if (min < 60) return tr('version.agoMin', { n: min });
-    const h = Math.floor(min / 60);
-    if (h < 24) return tr('version.agoHours', { n: h });
-    return tr('version.agoDays', { n: Math.floor(h / 24) });
-  });
+  const [buildAgo] = useState(() => buildAge(buildDate ?? '', Date.now(), tr));
   // «AUTO» VUOL DIRE CHE NON DEVI FARE NIENTE, e allora non si chiede niente.
   //
   // Col flag `topics-dev.json` acceso le finestre si ricaricano DA SOLE a ogni
@@ -235,85 +216,56 @@ function UpdateBox({
   onInstall: () => void;
 }) {
   const tr = useT();
-  // Web (no Electron updater): surface the service-worker update if any.
-  if (!available) {
-    return swUpdate ? (
-      <button
-        onClick={() => window.location.reload()}
-        className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-mini font-medium bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
-      >
-        <Download size={12} /> {tr('version.swReady')}
-      </button>
-    ) : (
-      <div className="text-mini text-app-text-muted">{tr('version.webUpToDate')}</div>
-    );
-  }
+  const offer = updateOffer({ available, status: { state, progress, error, version: newVersion }, swUpdate, autoUpdate });
+  const text = offer.text ? tr(offer.text.key, offer.text.params) : '';
+  const label = offer.action ? tr(offer.action.labelKey) : '';
+  const quiet = 'w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-mini font-medium hover:bg-app-hover text-app-text-secondary transition-colors';
+  const primary = 'w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-mini font-medium bg-primary/10 text-primary hover:bg-primary/20 transition-colors';
+  const line = 'flex items-center gap-1.5 text-mini text-app-text-muted';
 
-  if (state === 'checking') {
-    return <div className="flex items-center gap-1.5 text-mini text-app-text-muted"><Spinner size="sm" tone="current" /> {tr('version.checking')}</div>;
-  }
-  if (state === 'update-available') {
-    // In automatico si DICE che sta arrivando, non si chiede di scaricarla: il
-    // bottone «Scarica» accanto a un aggiornamento che si installa da solo fa
-    // credere che senza quel clic non succeda niente.
-    if (autoUpdate) {
+  switch (offer.kind) {
+    // Web (no native updater): surface the service-worker update if any.
+    case 'web-ready':
+      return <button onClick={() => window.location.reload()} className={primary}><Download size={12} /> {label}</button>;
+    case 'web-current':
+      return <div className="text-mini text-app-text-muted">{text}</div>;
+    case 'checking':
+      return <div className={line}><Spinner size="sm" tone="current" /> {text}</div>;
+    case 'auto':
+      return <div className={line}><RefreshCw size={12} />{text}</div>;
+    case 'available':
       return (
-        <div className="flex items-center gap-1.5 text-mini text-app-text-muted">
-          <RefreshCw size={12} />
-          {tr('version.autoArriving', { v: newVersion ? ` v${newVersion}` : '' })}
+        <div className="space-y-1.5">
+          <div className="text-mini text-app-text">{text}</div>
+          <button onClick={onDownload} className={primary}><Download size={12} /> {label}</button>
         </div>
       );
-    }
-    return (
-      <div className="space-y-1.5">
-        <div className="text-mini text-app-text">{tr('version.available', { v: newVersion ? ` v${newVersion}` : '' })}</div>
-        {/* One button: the shell downloads and installs in the same call, so
-            "Download" alone promised a step that ended with nothing waiting. */}
-        <button onClick={onDownload} className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-mini font-medium bg-primary/10 text-primary hover:bg-primary/20 transition-colors">
-          <Download size={12} /> {tr('update.downloadInstall')}
-        </button>
-      </div>
-    );
+    case 'current':
+      return (
+        <div className="space-y-1.5">
+          <div className={line}><Check size={12} /> {text}</div>
+          <button onClick={onCheck} className={quiet}><RefreshCw size={12} /> {label}</button>
+        </div>
+      );
+    case 'downloading':
+      return <div className={line}><Download size={12} /> {text}</div>;
+    case 'ready':
+      return (
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-mini text-emerald-500"><Check size={12} /> {text}</div>
+          <button onClick={onInstall} className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-mini font-medium bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 transition-colors">
+            <Rocket size={12} /> {label}
+          </button>
+        </div>
+      );
+    case 'error':
+      return (
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-mini text-red-500"><AlertCircle size={12} /> {text}</div>
+          <button onClick={onCheck} className={quiet}><RefreshCw size={12} /> {label}</button>
+        </div>
+      );
+    default:
+      return <button onClick={onCheck} className={quiet}><RefreshCw size={12} /> {label}</button>;
   }
-  if (state === 'up-to-date') {
-    // The answer to a check the user asked for. Without it the popover redrew
-    // the same "Check for updates" button and the click looked like a no-op.
-    return (
-      <div className="space-y-1.5">
-        <div className="flex items-center gap-1.5 text-mini text-app-text-muted"><Check size={12} /> {tr('update.title.upToDate')}</div>
-        <button onClick={onCheck} className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-mini font-medium hover:bg-app-hover text-app-text-secondary transition-colors">
-          <RefreshCw size={12} /> {tr('version.check')}
-        </button>
-      </div>
-    );
-  }
-  if (state === 'downloading') {
-    return <div className="flex items-center gap-1.5 text-mini text-app-text-muted"><Download size={12} /> {tr('version.downloading', { pct: progress !== undefined ? `${Math.round(progress)}%` : '' })}</div>;
-  }
-  if (state === 'ready') {
-    return (
-      <div className="space-y-1.5">
-        <div className="flex items-center gap-1.5 text-mini text-emerald-500"><Check size={12} /> {tr('version.ready')}</div>
-        <button onClick={onInstall} className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-mini font-medium bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 transition-colors">
-          <Rocket size={12} /> {tr('version.installRestart')}
-        </button>
-      </div>
-    );
-  }
-  if (state === 'error') {
-    return (
-      <div className="space-y-1.5">
-        <div className="flex items-center gap-1.5 text-mini text-red-500"><AlertCircle size={12} /> {tr(updateTitle({ state: 'error', error }).key)}</div>
-        <button onClick={onCheck} className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-mini font-medium hover:bg-app-hover text-app-text-secondary transition-colors">
-          <RefreshCw size={12} /> {tr('common.retry')}
-        </button>
-      </div>
-    );
-  }
-  // idle
-  return (
-    <button onClick={onCheck} className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-mini font-medium hover:bg-app-hover text-app-text-secondary transition-colors">
-      <RefreshCw size={12} /> {tr('version.check')}
-    </button>
-  );
 }

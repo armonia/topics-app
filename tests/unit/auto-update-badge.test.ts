@@ -19,6 +19,7 @@
 import { describe, it, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { updateOffer } from "../../client/src/components/Sidebar/updateOffer";
 
 const RADICE = resolve(import.meta.dir, "../..");
 const POPOVER = readFileSync(resolve(RADICE, "client/src/components/Sidebar/VersionPanel.tsx"), "utf8");
@@ -41,12 +42,11 @@ describe("in automatico l'app non chiede di aggiornare a mano", () => {
   });
 
   it("con l'auto acceso NON compare il bottone «Scarica»", () => {
-    // Il ramo dell'automatico deve stare PRIMA del blocco che disegna il
-    // bottone: dopo, sarebbe codice morto e il difetto resterebbe identico.
-    const branchAuto = POPOVER.indexOf("if (autoUpdate)");
-    const buttonDownload = POPOVER.indexOf("onClick={onDownload}");
-    expect(branchAuto, "il ramo dell'automatico deve esistere").toBeGreaterThan(0);
-    expect(branchAuto, "…e venire prima del bottone che deve evitare").toBeLessThan(buttonDownload);
+    // What is offered is decided in one place (`updateOffer`), read by the menu
+    // and by the Settings page: in automatic mode it offers nothing.
+    const offer = updateOffer({ available: true, status: { state: "update-available" }, swUpdate: false, autoUpdate: true });
+    expect(offer).toMatchObject({ kind: "auto", action: null });
+    expect(POPOVER).toContain("updateOffer(");
   });
 
   it("dice comunque che sta arrivando: silenzio no, gesto inutile nemmeno", () => {

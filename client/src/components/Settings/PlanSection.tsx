@@ -1,14 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, CreditCard, Trash2 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { useConfirm } from '../../hooks/useConfirm';
-import { openExternalOnce } from '../../lib/openExternal';
 import {
-  chiaveErroreCheckout, chiaveMotivo, colpaNostra, giorniAllaScadenza,
+  chiaveMotivo, colpaNostra, giorniAllaScadenza,
   mostraMotivo, POSTI_MAX_ACQUISTO, POSTI_MIN_ACQUISTO, postiValidi, scadenzaVicina,
-  siPuoComprare, type StatoPagamento, type StatoPiano,
+  siPuoComprare,
 } from './pianoState';
-import { apiFetch } from '../../lib/shell/net';
+import { usePlan } from './usePlan';
 
 /**
  * IL PIANO: cosa questa installazione può fare, e come si cambia.
@@ -42,100 +39,10 @@ import { apiFetch } from '../../lib/shell/net';
  */
 export function PlanSection() {
   const t = useT();
-  const conferma = useConfirm();
-  const [piano, setPiano] = useState<StatoPiano | null>(null);
-  const [pagamento, setPagamento] = useState<StatoPagamento | null>(null);
-  const [posti, setPosti] = useState(POSTI_MIN_ACQUISTO);
-  const [gettone, setGettone] = useState('');
-  const [errore, setErrore] = useState<string | null>(null);
-  const [inCorso, setInCorso] = useState(false);
-  const [copiato, setCopiato] = useState(false);
-
-  const carica = useCallback(async () => {
-    try {
-      const [l, b] = await Promise.all([
-        apiFetch('/api/license', { credentials: 'same-origin' }).then((r) => r.json()),
-        apiFetch('/api/billing', { credentials: 'same-origin' }).then((r) => r.json()),
-      ]) as [StatoPiano, StatoPagamento];
-      setPiano(l);
-      setPagamento(b);
-    } catch {
-      // Le due rotte sono locali e rispondono sempre `200` per costruzione: se
-      // non rispondono è il server a essere giù, e allora non si inventa uno
-      // stato — la sezione resta vuota invece di dichiarare un piano che non
-      // abbiamo letto.
-      setPiano(null);
-    }
-  }, []);
-
-  useEffect(() => { void carica(); }, [carica]);
-
-  const compra = useCallback(async () => {
-    setInCorso(true);
-    setErrore(null);
-    try {
-      const r = await apiFetch('/api/billing/checkout', {
-        method: 'POST',
-        credentials: 'same-origin',
-        // Without the interface mark the server does not read the request as the person's, signed or not.
-        headers: { 'Content-Type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
-        body: JSON.stringify({ seats: postiValidi(posti) }),
-        // With a key registered the server refuses it unsigned: this click may ask for the signature.
-        personGesture: true,
-      });
-      const b = await r.json().catch(() => null) as { ok?: boolean; url?: string; code?: string } | null;
-      if (!r.ok || !b?.ok || !b.url) { setErrore(chiaveErroreCheckout(b?.code)); return; }
-      // FUORI, sempre: il pagamento avviene sul dominio di Stripe, e dentro una
-      // pane dell'app sarebbe una schermata di pagamento senza barra degli
-      // indirizzi — cioè senza il solo modo che una persona ha di sapere a chi
-      // sta dando la carta.
-      openExternalOnce(b.url);
-    } catch {
-      setErrore(chiaveErroreCheckout('unreachable'));
-    } finally {
-      setInCorso(false);
-    }
-  }, [posti]);
-
-  const installa = useCallback(async () => {
-    const g = gettone.trim();
-    if (!g) return;
-    setInCorso(true);
-    setErrore(null);
-    try {
-      const r = await apiFetch('/api/license', {
-        method: 'PUT',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: g }),
-      });
-      const b = await r.json().catch(() => null) as (StatoPiano & { error?: string }) | null;
-      if (!r.ok || b?.error) {
-        // Il rifiuto porta il MOTIVO, e il motivo è la cosa utile: «rifiutato»
-        // e basta è ciò che trasforma un problema di distribuzione in un
-        // sospetto di truffa.
-        setErrore(b?.reason ? chiaveMotivo(b.reason) : 'plan.checkoutErr.generic');
-        return;
-      }
-      setGettone('');
-      await carica();
-    } catch {
-      setErrore('plan.checkoutErr.unreachable');
-    } finally {
-      setInCorso(false);
-    }
-  }, [gettone, carica]);
-
-  const rimuovi = useCallback(async () => {
-    if (!await conferma({ title: t('plan.remove'), body: t('plan.removeConfirm'), irreversible: true })) return;
-    setInCorso(true);
-    try {
-      await apiFetch('/api/license', { method: 'DELETE', credentials: 'same-origin' });
-      await carica();
-    } finally {
-      setInCorso(false);
-    }
-  }, [conferma, t, carica]);
+  const {
+    plan: piano, payment: pagamento, seats: posti, setSeats: setPosti, token: gettone, setToken: setGettone,
+    errorKey: errore, busy: inCorso, copied: copiato, buy: compra, install: installa, remove: rimuovi, copyId,
+  } = usePlan();
 
   if (!piano) return null;
 
@@ -236,11 +143,7 @@ export function PlanSection() {
               {piano.installationId}
             </code>
             <button
-              onClick={() => {
-                void navigator.clipboard?.writeText(piano.installationId);
-                setCopiato(true);
-                setTimeout(() => setCopiato(false), 1500);
-              }}
+              onClick={copyId}
               title={t('plan.copyId')}
               aria-label={t('plan.copyId')}
               className={bottone}
