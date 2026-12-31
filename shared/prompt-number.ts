@@ -14,30 +14,6 @@ import type { ContentBlock } from "./types";
  *  the model. Twin of `isMachineRow` on the client. */
 export const MACHINE_ROW_KINDS = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job", "card-born"] as const;
 
-/** Does a row carry one of those marks? Blocks as parsed JSON. */
-export function hasMachineMark(blocks: readonly { kind?: unknown }[] | null | undefined): boolean {
-  return Array.isArray(blocks) && blocks.some((b) => (MACHINE_ROW_KINDS as readonly unknown[]).includes(b?.kind));
-}
-
-/**
- * The same rule as SQL, for readers that do not load `blocks` (lean reads, the
- * sidebar previews). `encodeCol` (`shared/message-blob.ts`) never compresses a
- * value that carries one of these marks, so a `LIKE` reads them and a
- * compressed blob is a real turn.
- *
- * The `typeof` guard says that in SQL. Without it the six `LIKE`s scanned every
- * zstd blob byte by byte (assistant rows up to 789 KB) for a match that cannot
- * exist: the archived sidebar previews read 11,950 pages instead of 2,872.
- */
-export const MACHINE_ROW_SQL = `(typeof(blocks) = 'text' AND (${MACHINE_ROW_KINDS.map((k) => `blocks LIKE '%"kind":"${k}"%'`).join(" OR ")}))`;
-
-/**
- * The line a chat gets when its request becomes a card (`services/card-origin-notice.ts`).
- * It is written while the turn that opened the card still runs, so it sits under
- * that turn's report: the readers of a chat's last words step over it.
- */
-export const CARD_NOTICE_SQL = `(typeof(blocks) = 'text' AND blocks LIKE '%"kind":"card-born"%')`;
-
 /** The gateway's context envelope: a user-role row that is not a prompt (exported for the SQL twin of this test). */
 export const CONTEXT_PREFIX = "[Chat messages since your last reply";
 
@@ -62,9 +38,6 @@ export const opensLikeMachine = (content: string): boolean => MACHINE_TEXT_PREFI
 /** A row another session wrote (an agent, a channel): shown as a message, but not the person's. */
 const isAgentBlock = (b: { kind?: unknown; byAgent?: unknown; route?: unknown }): boolean =>
   b.kind === "agent-message" || (b.kind === "steered" && (b.byAgent === true || !!b.route));
-
-/** The rows `isPersonPrompt` refuses by their blocks, as SQL (same guard as `MACHINE_ROW_SQL`). */
-export const NOT_PERSON_ROW_SQL = `(${MACHINE_ROW_SQL} OR (typeof(blocks) = 'text' AND (blocks LIKE '%"kind":"agent-message"%' OR (blocks LIKE '%"kind":"steered"%' AND (blocks LIKE '%"byAgent":true%' OR blocks LIKE '%"route":{%')))))`;
 
 export interface NumberableMessage {
   id: string;

@@ -1864,6 +1864,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
  * call site per accontentare una regola di assegnabilità, non per correggere un
  * bug. Il vincolo sul `type` invece paga subito: un broadcast con un tipo NUOVO
  * (o costruito da una `string` qualsiasi) non compila finché non ha uno schema.
+ * @knipignore read as source by native/server-hub tests
  */
 export interface OutboundMessage {
   type: OutboundType;

@@ -23,10 +23,6 @@ import { projectIdForPath } from "./board";
 export const MERGE_MODES = ["accorpa", "separa"] as const;
 export type MergeMode = (typeof MERGE_MODES)[number];
 
-export function isMergeMode(v: unknown): v is MergeMode {
-  return typeof v === "string" && (MERGE_MODES as readonly string[]).includes(v);
-}
-
 /** What the family logic needs from a `projects` row. */
 export interface FamilyRow {
   /** `projects.id`. */

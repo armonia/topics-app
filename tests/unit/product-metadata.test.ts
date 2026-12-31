@@ -51,18 +51,16 @@ const NPM_NAME = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
  * red on an edit that made the document TRUE. Reading the list out of the code
  * means a new provider carries its own exemption.
  *
- * Parsed, not imported: `server/providers/index.ts` reaches
- * `services/app-settings` -> `getDatabase()`, and a doc test must never open
- * the real SQLite database. Same trick, same reason, as product-docs.test.ts.
+ * Parsed out of the Rust registry, as product-docs.test.ts does.
  */
 function providerModes(): Set<string> {
-  const src = read("server/providers/index.ts");
-  const block = src.match(/const PROVIDER_PREFERENCE_ORDER\s*=\s*\[([\s\S]*?)\]/);
+  const src = read("native/server-providers/src/registry/registry.rs");
+  const block = src.match(/const PREFERENCE_ORDER[^=]*=\s*\[([\s\S]*?)\]/);
   if (!block) {
     // Thrown, not `expect`ed: this runs at module load, where a failed
     // assertion has no test to attach to and would surface as a crash with no
     // name on it.
-    throw new Error("PROVIDER_PREFERENCE_ORDER no longer parses out of server/providers/index.ts");
+    throw new Error("PROVIDER_PREFERENCE_ORDER no longer parses out of the Rust registry");
   }
   const names = [...block[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
   if (names.length < 2) {

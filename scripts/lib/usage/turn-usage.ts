@@ -108,37 +108,3 @@ export function turnUsageParts(u: TurnUsage): {
   };
 }
 
-/**
- * Le quote di un turno in corso NELLA FORMA in cui si salvano e si mandano sul
- * filo: `messages` (migration 070) e il frame `stream:usage`
- * (`shared/ws-outbound.ts`) usano gli stessi nomi e lo stesso contratto.
- *
- * PERCHÉ UNA FUNZIONE E NON CINQUE CAMPI SCRITTI A MANO. Perché scritti a mano
- * erano sbagliati. Il call site copiava `live.cacheCreation` — il totale
- * ANNIDATO — dentro `cacheCreationTokens`, che è disgiunto, e la stessa
- * scrittura finiva contata due volte: in produzione 351 righe con
- * `cache_creation_tokens = cache_creation_1h_tokens`, ~60M token di eccesso, e
- * una striscia che mostrava «X da cache · Y nuovi» con X+Y diverso dal totale.
- * La traduzione esisteva già venti righe sopra, ma si chiamava «per il prezzo»
- * e nessuno pensò che servisse anche alla riga. Adesso è una porta sola: chi
- * persiste o trasmette passa di qui, e `chat.ts` non nomina più i campi grezzi
- * (`tests/unit/no-raw-turn-usage.test.ts` lo tiene fermo).
- */
-export interface TurnUsageWire {
-  promptTokens: number;
-  completionTokens: number;
-  cacheReadTokens: number;
-  cacheCreationTokens: number;
-  cacheCreation1hTokens: number;
-}
-
-export function turnUsageWire(u: TurnUsage): TurnUsageWire {
-  const p = turnUsageParts(u);
-  return {
-    promptTokens: u.prompt,
-    completionTokens: u.completion,
-    cacheReadTokens: p.cacheRead,
-    cacheCreationTokens: p.cacheCreation5m,
-    cacheCreation1hTokens: p.cacheCreation1h,
-  };
-}

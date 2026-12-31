@@ -103,6 +103,16 @@ cmd_build() {
   say "node $("$node" --version) da $node"
   say "build ${sha:0:10} in $d"
 
+  # The program before anything long: until CI has built it there is nothing to boot.
+  local program=""
+  if git -C "$REPO" cat-file -e "$sha:server-rs" 2>/dev/null; then
+    program=$(server_program ensure "$REPO" "$sha") || {
+      say "WAITING, ${sha:0:10} not built (current stays on $(link_target current)): $program"
+      remove_release "$sha"
+      exit 5
+    }
+  fi
+
   # Dependencies: Bun's global cache makes a frozen install a few seconds of clonefile.
   ( cd "$d" && "$bun" install --frozen-lockfile ) >>"$LOG" 2>&1 || fail "bun install (root)"
   ( cd "$d/client" && "$bun" install --frozen-lockfile ) >>"$LOG" 2>&1 || fail "bun install (client)"
@@ -154,7 +164,7 @@ cmd_build() {
 
   # Boot smoke: the release's own isolated test server must come up and serve its bundle.
   if [ "${RELEASE_SMOKE:-1}" = 1 ]; then
-    smoke "$d" "$bun" || fail "smoke: il server della release non parte o non serve il bundle"
+    TOPICS_TEST_SERVER_BIN="$program" smoke "$d" "$bun" || fail "smoke: il server della release non parte o non serve il bundle"
   fi
 
   # State, linked after the smoke so the smoke never sees it: every top-level entry of the

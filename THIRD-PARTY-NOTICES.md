@@ -24,11 +24,8 @@ At runtime and build time Topics also uses, among others:
 
 Server:
 
-- `@anthropic-ai/sdk` (Anthropic SDK): MIT
-- `@xterm/headless`: MIT
 - `node-pty`: MIT
 - `playwright-core`: Apache-2.0
-- `web-push`: MPL-2.0
 - `zod`: MIT
 - **Bun** (server runtime): MIT
 

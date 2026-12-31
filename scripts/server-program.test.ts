@@ -234,7 +234,7 @@ describe.skipIf(process.platform === "win32")("release.sh and the program of a r
     });
   }
 
-  for (const job of new Set(["build (ubuntu-latest)", "contract (with-bun)", "contract (without-bun)", OWN_BUILD])) {
+  for (const job of new Set(["build (ubuntu-latest)", "contract (without-bun)", OWN_BUILD])) {
     test(`new key, ${job} red: the release waits and the log names it`, async () => {
       const m = await machine("server-rs/main.rs");
       m.runs([{ commit: m.next, conclusion: "failure", jobs: { ...green(), [job]: "failure" } }]);

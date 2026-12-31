@@ -35,6 +35,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import type { AgentToolsInventory } from "../shared/agent-tools";
+import { buildServerBinary } from "../scripts/lib/server-binary";
 
 const TOPICS_HOME = process.env.TOPICS_HOME || join(homedir(), ".topics");
 
@@ -258,16 +259,24 @@ async function cmdDaemon(sub: string) {
     return cmdAuth("status"); // identical surface
   }
   if (sub === "start") {
-    // Spawn `bun run server.ts` detached. The repo path is whatever the
-    // caller cd'd from; for a globally-installed CLI the user must have
-    // cloned the repo somewhere — we honour TOPICS_REPO env.
+    // Build the server program and spawn it detached. The repo path is whatever
+    // the caller cd'd from; for a globally-installed CLI the user must have
+    // cloned the repo somewhere: we honour TOPICS_REPO env.
     const repo = process.env.TOPICS_REPO || process.cwd();
-    if (!existsSync(join(repo, "server.ts"))) {
-      console.error(`error: server.ts not found at ${repo}. Set TOPICS_REPO.`);
+    if (!existsSync(join(repo, "server-rs", "Cargo.toml"))) {
+      console.error(`error: server-rs not found at ${repo}. Set TOPICS_REPO.`);
       process.exit(1);
     }
-    const child = spawn("bun", ["run", "server.ts"], {
+    let program: string;
+    try {
+      program = buildServerBinary(repo);
+    } catch (err) {
+      console.error(`error: ${errorText(err)}`);
+      process.exit(1);
+    }
+    const child = spawn(program, [], {
       cwd: repo, detached: true, stdio: "ignore",
+      env: { ...process.env, TOPICS_RUST_SOLO: "1", TOPICS_FRONT_ROOT: repo },
     });
     // Watch for an early crash so we don't claim success on a child that
     // immediately exits (e.g. port already in use, bad TOPICS_REPO).

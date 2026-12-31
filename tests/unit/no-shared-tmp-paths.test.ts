@@ -43,7 +43,7 @@ const REPO_ROOT = join(import.meta.dir, "../..");
  * sotto Playwright, fuori da `test:unit`; `client/src`, `shared` e `relay` non
  * ci sono per la ragione spiegata in testa al file.
  */
-const SCAN_ROOTS = ["tests/unit", "tests/integration", "server", "scripts"];
+const SCAN_ROOTS = ["tests/unit", "tests/integration", "scripts"];
 const SKIP_DIRS = new Set(["node_modules", "dist", "build", ".git"]);
 
 /** L'unica via d'uscita: una ragione scritta in coda alla riga. */
