@@ -143,7 +143,7 @@ where
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let client = reqwest::Client::builder()
+    let client = crate::outbound_client::client_builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .http1_only()
