@@ -353,6 +353,11 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
         }
     });
 
+    // Claude sessions opened outside Topics, only with the port set. Aborted with
+    // the doors, which also removes its state file.
+    let mut doors = doors;
+    doors.extend(crate::external_proxy::boot(dirs::topics_home()));
+
     watchdog.arm();
     let mut asked = stop.subscribe();
     let _ = asked.wait_for(Option::is_some).await;
