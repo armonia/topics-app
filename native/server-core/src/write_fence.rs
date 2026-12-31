@@ -108,6 +108,8 @@ mod tests {
 
         set(&dir.join("a.db"), false);
         write(&fenced).unwrap();
+        // Windows does not remove a file a connection still holds open.
+        drop([fenced, other]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
