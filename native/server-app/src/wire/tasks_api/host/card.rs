@@ -125,8 +125,9 @@ fn stray(path: &str, delivered: &str, redone: impl Fn(Vec<String>) -> Vec<String
         if branch == delivered || ask(&["rev-parse", "--verify", "--quiet", &full]).code != 0 {
             continue;
         }
-        let origin = "refs/remotes/origin/main";
-        let base = if ask(&["rev-parse", "--verify", "--quiet", origin]).code == 0 { origin } else { "refs/heads/main" };
+        let work = topics_server_core::work_branch::of(Path::new(path));
+        let (origin, local) = (format!("refs/remotes/origin/{work}"), format!("refs/heads/{work}"));
+        let base = if ask(&["rev-parse", "--verify", "--quiet", &origin]).code == 0 { &origin } else { &local };
         let count = ask(&["rev-list", "--count", &full, "--not", &format!("refs/heads/{delivered}"), base]);
         if count.code != 0 {
             return None;
@@ -257,7 +258,7 @@ pub(super) fn branch_status(env: &Env, task_id: &str) -> Value {
     let (Some(branch), Some(repo)) = (wt.branch.filter(|b| !b.is_empty()), project_path(env, &wt.project_id)) else { return Value::Null };
     match env.app.services.find::<LandingDesk>() {
         Some(desk) => json!(desk.merged_branches.status(&desk.host, Path::new(&repo), Some(&branch))),
-        None => json!(branch_status_from_repo(Path::new(&repo), Some(&branch), "main")),
+        None => json!(branch_status_from_repo(Path::new(&repo), Some(&branch), &topics_server_core::work_branch::of(Path::new(&repo)))),
     }
 }
 
@@ -320,9 +321,10 @@ struct Released {
 
 impl Released {
     fn on_main(&self, commit: &str) -> Option<bool> {
-        match commit_is_ancestor(&self.repo, commit, "main") {
+        let work = topics_server_core::work_branch::of(&self.repo);
+        match commit_is_ancestor(&self.repo, commit, &work) {
             Some(true) => Some(true),
-            _ => commit_is_ancestor(&self.repo, commit, "origin/main"),
+            _ => commit_is_ancestor(&self.repo, commit, &format!("origin/{work}")),
         }
     }
 }
@@ -332,7 +334,7 @@ impl ReleasedDeliveryDeps for Released {
         self.on_main(commit)
     }
     fn branch_in_main(&self, branch: &str) -> bool {
-        self.on_main(&format!("refs/heads/{branch}")) == Some(true) || branch_status_from_repo(&self.repo, Some(branch), "main") == BranchStatus::Merged
+        self.on_main(&format!("refs/heads/{branch}")) == Some(true) || branch_status_from_repo(&self.repo, Some(branch), &topics_server_core::work_branch::of(&self.repo)) == BranchStatus::Merged
     }
     fn worktrees(&self) -> Option<Vec<ListedWorktree>> {
         let listed = list_repo_worktrees(&self.repo)?;

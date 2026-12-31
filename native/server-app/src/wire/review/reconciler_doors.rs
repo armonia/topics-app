@@ -30,8 +30,9 @@ pub(super) fn is_sha(commit: &str) -> bool {
 }
 
 pub(super) fn merge_base_of(machine: &Machine, repo: &Path, commit: &str) -> Option<String> {
-    machine.run_git(repo, &["fetch", "--quiet", "origin", "main"], WRITE_MS, &[]);
-    ["origin/main", "main"].iter().find_map(|main| {
+    let work = topics_server_core::work_branch::of(repo);
+    machine.run_git(repo, &["fetch", "--quiet", "origin", &work], WRITE_MS, &[]);
+    [format!("origin/{work}"), work].iter().find_map(|main| {
         let base = machine.run_git(repo, &["merge-base", main, commit], QUERY_MS, &[]);
         (base.code == 0).then(|| base.stdout.trim().to_string())
     })

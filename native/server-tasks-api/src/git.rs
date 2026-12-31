@@ -1,6 +1,8 @@
 //! `tasks-git.ts`: the bounded git of the tasks routes. The spawn itself (and
 //! its policy) stays `lib/run-git.ts`, behind [`Ports::run_git`].
 
+use std::path::Path;
+use topics_server_core::work_branch;
 use serde_json::{json, Value};
 
 use crate::call::{field, strings};
@@ -34,7 +36,8 @@ fn lines(text: &str) -> impl Iterator<Item = &str> {
 /// The files whose own change differs between two deliveries of one card, each
 /// read against its own merge base with origin/main. `None`: git cannot say.
 pub fn own_changes_between(ports: &dyn Ports, repo: &str, from: &str, to: &str) -> Result<Option<Vec<String>>, PortError> {
-    let base = |c: &str| -> Result<String, PortError> { Ok(js_trim(&out(ports, repo, &["merge-base", c, "origin/main"])?.out).to_string()) };
+    let main = format!("origin/{}", work_branch::of(Path::new(repo)));
+    let base = |c: &str| -> Result<String, PortError> { Ok(js_trim(&out(ports, repo, &["merge-base", c, &main])?.out).to_string()) };
     let (b1, b2) = (base(from)?, base(to)?);
     if b1.is_empty() || b2.is_empty() {
         return Ok(None);
@@ -96,7 +99,8 @@ pub struct OwnCommit {
 /// The branch's own non-merge commits after `since`; `None` for an unknown base.
 pub fn own_commits_since(ports: &dyn Ports, cwd: &str, since: &str) -> Result<Option<Vec<OwnCommit>>, PortError> {
     let range = format!("{since}..HEAD");
-    let run = out(ports, cwd, &["log", "--no-merges", "--name-only", "--format=%x01%H", &range, "--not", "origin/main"])?;
+    let main = format!("origin/{}", work_branch::of(Path::new(cwd)));
+    let run = out(ports, cwd, &["log", "--no-merges", "--name-only", "--format=%x01%H", &range, "--not", &main])?;
     Ok((run.code == 0).then(|| {
         run.out
             .split('\u{1}')

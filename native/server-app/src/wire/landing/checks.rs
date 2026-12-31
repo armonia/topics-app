@@ -162,7 +162,10 @@ impl FlowChecks for Host {
         checks_api::has_touched_tests(Path::new(cwd))
     }
     fn is_mac_only_diff(&self, cwd: &str) -> bool {
-        checks_api::is_mac_only_diff(Path::new(cwd), &["origin/main", "main"])
+        {
+            let base = topics_server_core::work_branch::of(Path::new(cwd));
+            checks_api::is_mac_only_diff(Path::new(cwd), &[&format!("origin/{base}"), &base])
+        }
     }
     fn run(&self, batch: &LocalRun<'_>, lane: &dyn Lane, news: &mut dyn FnMut(usize, CheckNews)) -> Result<Vec<CheckRun>, Interrupt> {
         let Some(brakes) = self.brakes() else { return Err(Interrupt::Shutdown) };
@@ -261,7 +264,8 @@ impl FlowChecks for Host {
     fn supersede_earlier_rounds(&self, cwd: &str, task_id: &str) {
         let Some(review) = self.words().filter(|_| !quiet()) else { return };
         let (cwd, task) = (cwd.to_string(), task_id.to_string());
-        let done = self.wait(async move { ci_api::supersede_earlier_rounds(&*review.github(), &cwd, &task, ci_api::CI_BASE_BRANCH).await });
+        let base = topics_server_core::work_branch::of(Path::new(&cwd));
+        let done = self.wait(async move { ci_api::supersede_earlier_rounds(&*review.github(), &cwd, &task, &base).await });
         if let Ok(done) = done {
             done.problems.iter().for_each(|p| eprintln!("[checks] {task_id}: {p}"));
         }

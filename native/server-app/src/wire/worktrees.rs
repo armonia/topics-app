@@ -72,7 +72,7 @@ pub fn install(app: &Arc<App>) {
 /// and with a branch its tips too (`commitOutsideMain`). `None`: git cannot tell. Blocks.
 pub(crate) fn delivery_landed(app: &Arc<App>, repo: &Path, commit: &str, branch: Option<&str>) -> Option<bool> {
     let branches = host::Branches(host::Neighbours::new(app));
-    let landed = match wt::commit_status_from_repo(&branches, repo, Some(commit), "main") {
+    let landed = match wt::commit_status_from_repo(&branches, repo, Some(commit), &topics_server_core::work_branch::of(repo)) {
         wt::CommitStatus::Merged => true,
         wt::CommitStatus::Unmerged | wt::CommitStatus::Reverted => false,
         wt::CommitStatus::Gone | wt::CommitStatus::Empty => return None,
