@@ -2788,28 +2788,36 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 :is(.row-counts, [data-worktree-chip]) ~ .row-end { display: none; }
 .row-card > [data-worktree-chip] { order: 2; }
 
-/* A COMMAND IS NEVER OVER A PILL, AND MOVES NOTHING. On a row with pills the circle has a lane of its own before them, kept
- * at rest too (`--lane`): a press meant for a pill never closes the row. On a row without, it takes the place of the time. A
- * turn to stop goes over the mark of work, which goes out: it opens nothing. The «+» of an open project is before the
- * lane, over the end of the name's stretch, which fades under it. */
+/* A COMMAND IS NEVER OVER A PILL, AND MOVES NOTHING. On a row with pills the circle stands right before them: in the place of
+ * the mark of work, which opens nothing and goes out; over the end of the name, which fades; or, after a coloured number,
+ * that can be pressed too, in a lane kept for it at rest (`--lane`). A turn to stop needs the mark's place and the lane. With
+ * no pills it takes the place of the time. The «+» of an open project is before the circle, by the same rule. */
 .row-add { display: none; }
 @media (hover: hover) {
   .row-add {
-    display: flex; position: relative; z-index: 20; order: 1; flex: none; width: 0; justify-content: flex-end; margin-left: -8px;
+    display: flex; position: relative; right: calc(14px - var(--lane)); z-index: 20; order: 1; flex: none; width: 0; justify-content: flex-end; margin-left: -8px;
     opacity: 0; pointer-events: none; transition: opacity 100ms ease;
   }
   .row-add > * { flex: none; }
-  .row-card:is(:hover, :focus-visible, :has(:focus-visible)) > .row-add { opacity: 1; pointer-events: auto; }
-  .row-card:is(:hover, :focus-visible, :has(:focus-visible)):has(> .row-add) > .row-room { mask-image: linear-gradient(to left, transparent 26px, #000 34px); }
-  .row-card:is(:hover, :focus-visible, :has(:focus-visible)):has(> .row-actions) > .row-room > .row-trail { opacity: 0; }
-  .row-card:has(> .row-counts) > .row-actions {
-    --row-action-box: 20px; position: relative; inset: auto; transform: none; order: 1; flex: none; width: 0; justify-content: flex-end; margin: 0 14px 0 -8px;
+  .row-card:has(> .row-counts):has(> .row-actions) {
+    &:has(> .row-actions[data-stop]), &:has(.state-sign:not([data-state="working"])):not(:has(.sign-after)) { --lane: 14px; }
+    &:has(> .row-add):has(.state-sign:not([data-state="working"])):not(:has(.sign-after)) { --lane: 34px; }
+    &:has(> .row-add):has(.sign-after) { --lane: 15px; }
+    &:has(> .row-add):has(.sign-after [data-count]) { --lane: 7px; }
+    > .row-add button { width: 20px; }
   }
-  .row-card:has(> .row-counts) > .row-actions button { width: 20px; left: 20px; position: relative; }
-  .row-card:has(> .row-counts):has(> .row-actions) { --lane: 14px; }
-  .row-card:hover:has(> .row-counts):has(> .row-actions[data-stop]) .state-sign[data-state="working"] { opacity: 0; }
+  .row-card:has(> .row-counts) > .row-actions {
+    --row-action-box: 20px; position: relative; inset: auto; transform: none; order: 1; flex: none; width: 0; justify-content: flex-end; margin: 0 var(--lane) 0 -8px;
+  }
+  .row-card:has(> .row-counts) > .row-actions button { width: 20px; left: calc(6px + var(--lane)); position: relative; }
   .row-card > [data-worktree-chip] { transition: opacity 100ms ease; }
-  .row-card:is(:hover, :focus-visible, :has(:focus-visible), :has(> .row-actions[data-pending="true"])):has(> .row-actions) > [data-worktree-chip]:not(:has(~ .row-counts)) { opacity: 0; }
+  .row-card:is(:hover, :focus-visible, :has(:focus-visible), :has(> .row-actions[data-pending="true"])) {
+    &:has(> .row-counts):has(> .row-actions):not(:has(.state-sign)) > :is(.row-words, .row-room) { mask-image: linear-gradient(to left, transparent 14px, #000 24px); }
+    &:has(> .row-add):not(:has(.state-sign)) > .row-room { mask-image: linear-gradient(to left, transparent calc(40px - var(--lane)), #000 calc(48px - var(--lane))); }
+    &:has(> .row-actions) > .row-room > .row-trail, &:has(> .row-actions) > [data-worktree-chip]:not(:has(~ .row-counts)),
+    &:has(> .row-counts):has(> .row-actions) .state-sign[data-state="working"] { opacity: 0; }
+    > .row-add { opacity: 1; pointer-events: auto; }
+  }
 }
 /* Under a finger the row in front keeps its circle in sight: at the very end, after its pills or its time. */
 @media (hover: none) { .row-card:not(.nav-tile) > .row-actions { order: 4; } }
