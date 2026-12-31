@@ -166,7 +166,7 @@ async function redirectGithub() {
   step("github.com is this machine");
   certificate();
   // Some Windows images keep IIS's service listening.
-  if (OS === "windows") spawnSync("net.exe", ["stop", "w3svc"]);
+  if (OS === "windows") spawnSync(`${process.env.SystemRoot}\\System32\\net.exe`, ["stop", "w3svc"]);
   const args = [process.execPath, join(import.meta.dir, "mirror.ts"), toFolder, join(work, "leaf.crt"), join(work, "leaf.key"), work];
   const out = openSync(join(logs, "mirror.log"), "a");
   const [command, ...rest] = OS === "windows" || isRoot() ? args : ["sudo", ...args];

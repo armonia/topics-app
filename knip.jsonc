@@ -503,7 +503,7 @@
   // to build and probe the on-device translation helper; both ship with the Mac, not with the repo.
   // `WebKitWebDriver` comes from the `webkit2gtk-driver` system package and is run only by
   // scripts/bench/webkit-rest-bar.ts, on Linux.
-  "ignoreBinaries": ["WebKitWebDriver", "cmp", "net.exe", "reg.exe","footprint", "xcode-select", "swiftc", "pkill", "pgrep", "du", "tsc", "sqlite3", "ffmpeg", "ffprobe", "codex", "vm_stat", "mkfifo", "trash", "openssl", "age-keygen", "age", "litestream", "dd"],
+  "ignoreBinaries": ["WebKitWebDriver", "cmp","footprint", "xcode-select", "swiftc", "pkill", "pgrep", "du", "tsc", "sqlite3", "ffmpeg", "ffprobe", "codex", "vm_stat", "mkfifo", "trash", "openssl", "age-keygen", "age", "litestream", "dd"],
   // NON è un import: è il primo argomento di
   // Components declared AND consumed inside their own file (a local card
   // registry, the sub-components of one screen) are exported only so the file
