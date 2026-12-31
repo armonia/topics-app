@@ -54,7 +54,13 @@ pub(crate) mod shared;
 #[cfg(all(test, unix))]
 mod anchored_tests;
 #[cfg(all(test, unix))]
+mod person_gates_tests;
+#[cfg(all(test, unix))]
 pub(crate) mod slow_git;
+#[cfg(all(test, unix))]
+mod project_allowlist_tests;
+#[cfg(test)]
+mod pairing_origin_tests;
 #[cfg(test)]
 mod automation_bell_tests;
 #[cfg(test)]

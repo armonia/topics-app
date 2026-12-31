@@ -284,6 +284,9 @@ impl TaskStore for Fake {
         }))
     }
     fn list(&self, input: Value) -> PortResult<Vec<Value>> {
+        if let Some(fail) = self.take("list").filter(|f| !f.is_null()) {
+            return Err(thrown(&fail));
+        }
         let wanted = |card: &Value, key: &str| match input.get(key).and_then(Value::as_str) {
             Some(value) => arg(card, key) == value,
             None => true,

@@ -18,12 +18,14 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::{dirs, js, paths, Ctx, Db, Reply, Role};
 use topics_server_fleet::api::commands::*;
 use topics_server_fleet::api::processes as machine;
+use topics_server_shared::server::agent_auth::agent_auth_ok;
 use topics_server_system_around::api::{latest_runs, CommandRun, ListenAddress};
 use topics_server_system_around::housekeeping::log_buffer;
 use topics_server_system_around::processes::{command_runs, command_services, ports::CommandFilesPort};
 
 use super::host::{block, guard, Frames, WireHost};
 use super::{loops, password, Fleet};
+use crate::wire::chat_around::person::headers_of;
 use crate::App;
 
 const SCRIPTS_CACHE_MS: i64 = SCRIPTS_CACHE_TTL as i64;
@@ -337,15 +339,22 @@ fn start_script(state: &State, project_path: &str, script: &str, tty: bool, owne
 }
 
 /// `POST /api/scripts/run`: the UI's button.
-async fn run_script(state: State, bytes: Bytes) -> Response {
+async fn run_script(state: State, ctx: Ctx, headers: HeaderMap, bytes: Bytes) -> Response {
     let body = body_of(&bytes);
     let (Some(project), Some(script)) = (truthy_text(&body["projectPath"]), truthy_text(&body["scriptName"])) else {
         return failed(400, "projectPath and scriptName required");
     };
     let tty = body["tty"] != Value::Bool(false);
-    blocking(move || match start_script(&state, &project, &script, tty, None) {
-        Ok(started) => Reply::json(started_json(&started)),
-        Err(why) => failed(500, format!("Failed to spawn: {why}")),
+    // An agent with its token is not a paired device naming folders.
+    let outsider = ctx.caller.device.is_some() && !agent_auth_ok(&headers_of(&headers), &dirs::topics_home().to_string_lossy());
+    blocking(move || {
+        if outsider && !crate::wire::files::device_may_name(&state.app, &project) {
+            return failed(400, "path must be inside a known project");
+        }
+        match start_script(&state, &project, &script, tty, None) {
+            Ok(started) => Reply::json(started_json(&started)),
+            Err(why) => failed(500, format!("Failed to spawn: {why}")),
+        }
     })
     .await
 }
@@ -902,7 +911,7 @@ pub(super) fn router(app: &Arc<App>, fleet: Arc<Fleet>, own: Db) -> Router<Ctx> 
         }};
     }
     Router::new()
-        .route("/api/scripts/run", post(route!(|s, bytes: Bytes| run_script(s, bytes))))
+        .route("/api/scripts/run", post(route!(|s, ctx: Ctx, h: HeaderMap, bytes: Bytes| run_script(s, ctx, h, bytes))))
         .route("/api/scripts", get(route!(|s, q: RawQuery| list_scripts(s, q.0))))
         .route("/api/scripts/{id}/output", get(route!(|s, p: Segments<String>, q: RawQuery| script_output(s, p.0, q.0))))
         .route("/api/scripts/{id}/end", get(route!(|s, p: Segments<String>| script_end(s, p.0))))

@@ -114,5 +114,5 @@ pub trait Dispatch: Send + Sync {
     fn park_node_run(&self, task_id: &str, note: &str) -> impl std::future::Future<Output = Option<bool>> + Send;
     fn drain(&self, reason: &str);
     fn undrain(&self, reason: &str);
-    fn revoke_delegated_capability(&self, capability_id: &str) -> impl std::future::Future<Output = usize> + Send;
+    fn revoke_delegated_capability(&self, capability_id: &str) -> impl std::future::Future<Output = Result<usize, String>> + Send;
 }
