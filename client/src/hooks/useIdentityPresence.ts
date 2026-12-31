@@ -58,13 +58,15 @@ export interface PresenceIdentity {
   orgs: OrgWithPresence[];
   /** Me, from the address book: the face and the name on the first row. */
   io: PersonWithProfile | null;
+  /** Who of my organisations is here now, me excluded: read off the address book, with no call per organisation. */
+  matesHere: string[];
   /** `false` until the first round trip is back, so the rows do not flicker. */
   pronto: boolean;
   /** The organisations were asked for and did not answer: not the same as none. */
   failed: boolean;
 }
 
-const EMPTY: PresenceIdentity = { orgs: [], io: null, pronto: false, failed: false };
+const EMPTY: PresenceIdentity = { orgs: [], io: null, matesHere: [], pronto: false, failed: false };
 
 /** Me, as the last read left me on this device: the card's first frame says my
  *  name, not the machine's until the address book answers. */
@@ -155,7 +157,8 @@ export function useIdentityPresence({ orgs: withOrgs = false, intervalMs = INTER
       };
     }));
 
-    setStato({ orgs: withMembers, io, pronto: true, failed });
+    const matesHere = facceOnline(rubrica.filter((p) => p.sameOrg), rubrica, mioId, adesso).map((p) => p.id);
+    setStato({ orgs: withMembers, io, matesHere, pronto: true, failed });
   }, [withOrgs]);
 
   useEffect(() => {

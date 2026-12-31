@@ -502,7 +502,7 @@ test.describe("presence dell'organizzazione, a schermo", () => {
     const menu = await openMenu(page);
     await expect(menu.getByTestId("account-requests")).toHaveText("1 da accettare", { timeout: 20000 });
     await clipShot(page, menu, join(SHOTS, "pannello-amici.png"));
-    await menu.getByTestId("account-identity").click();
+    await menu.getByTestId("menu-people").click();
     const request = page.getByTestId("settings-request-b");
     await expect(request).toBeInViewport({ timeout: 20000 });
     await expect(request).toContainText("Bruno Verdi");

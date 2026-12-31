@@ -610,6 +610,8 @@ export interface PersonWithProfile {
   /** `null` when this person does not publish their figures. */
   stats: StatsPersonClient | null;
   isMe: boolean;
+  /** In one of my organisations; only the address book says it. */
+  sameOrg?: boolean;
   /** `null` when this person does not publish their followers. */
   counts: FollowCounts | null;
   /** Whether I follow them. The relation is one way, so the other direction is

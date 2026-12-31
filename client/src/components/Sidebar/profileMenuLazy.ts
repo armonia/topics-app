@@ -26,7 +26,9 @@ import { lazyWarm, warm } from '@/lib/lazyWarm';
 // bare `import()` as opaque and every export of the module counts as used, so
 // a dead export in ProfileMenu.tsx would go blind (`check:deadcode-blindspots`).
 const loadProfileMenu = async () => {
-  const { ProfileMenu: Body } = await import('./ProfileMenu');
+  const [{ ProfileMenu: Body }, { refreshWeekUse }] = await Promise.all([import('./ProfileMenu'), import('@/state/weekUse')]);
+  // Asked on the hover, so the menu opens with its figure.
+  void refreshWeekUse();
   return { ProfileMenu: Body };
 };
 

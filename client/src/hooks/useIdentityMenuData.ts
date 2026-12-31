@@ -19,6 +19,8 @@ export interface IdentityMenuData {
   session: SessionState;
   who: LabelIdentity;
   friends: FriendPresence;
+  /** Friends and people of my organisations here now, each counted once. */
+  here: number;
 }
 
 export function useIdentityMenuData(): IdentityMenuData {
@@ -33,6 +35,7 @@ export function useIdentityMenuData(): IdentityMenuData {
     session,
     who: etichettaIdentita(presence.io, session),
     friends,
+    here: new Set([...friends.faces.map((f) => f.id), ...presence.matesHere]).size,
   };
 }
 

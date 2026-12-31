@@ -1,9 +1,9 @@
 /**
- * THE USER MENU IS AS WIDE AS THE COLUMN, AND FOUR DOORS.
+ * THE USER MENU IS AS WIDE AS THE COLUMN, AND SIX DOORS.
  *
  * Measured, because only a browser knows: the menu starts and ends where the
  * user card does, at every width of the column, and never goes under the width
- * of a list. Then its rows, exactly four, one fact each, and each one the door of
+ * of a list. Then its rows, exactly six, one fact each, and each one the door of
  * its page in one press, on the desktop and on the phone; and the road from every
  * row that left it to the place that took it in: two presses at most, and by name
  * from the page's search and from ⌘K.
@@ -54,10 +54,10 @@ async function expectAcross(card: Locator, menu: Locator): Promise<void> {
 const rowsOf = (menu: Locator) => menu.evaluate((panel) => [...panel.querySelectorAll("button, a, input, select, textarea, [role=button], [role=menuitem]")]
   .map((el) => el.getAttribute("data-testid")));
 
-const ROWS = ["account-identity", "topics-menu-settings-row", "menu-system-status", "menu-version"];
+const ROWS = ["account-identity", "menu-usage", "menu-people", "topics-menu-settings-row", "menu-system-status", "menu-version"];
 
 /** The page each row opens in one press. «Settings» goes back to where it was left. */
-const DOORS: ReadonlyArray<readonly [string, string]> = [["account-identity", "people"], ["menu-system-status", "system"], ["menu-version", "help"]];
+const DOORS: ReadonlyArray<readonly [string, string]> = [["account-identity", "people"], ["menu-people", "people"], ["menu-system-status", "system"], ["menu-version", "help"]];
 
 for (const scheme of ["light", "dark"] as const) {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 3440, height: 1440 }]) {
@@ -65,7 +65,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize(viewport);
       // 400 is where the column stops: 420 is asked for, and clamped, as a drag past the end is.
-      for (const [asked, drawn] of [[256, 256], [320, 320], [420, 400]] as const) {
+      for (const [asked, drawn] of [[256, 256], [288, 288], [320, 320], [420, 400]] as const) {
         await goToApp(page);
         await setSidebarWidth(page, asked);
         const { card, menu } = await openMenu(page);
@@ -136,7 +136,7 @@ test("USERMENU-09c: on the phone the same rows, as wide as the sheet, each big e
   await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", "index");
 });
 
-test("USERMENU-01e: exactly four rows, and each opens its page in one press", async ({ page }) => {
+test("USERMENU-01e: exactly six rows, and each opens its page in one press", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await goToApp(page);
   const pane = page.getByTestId("settings-pane");
@@ -161,7 +161,7 @@ test("USERMENU-01f: on the phone too, and a row pressed again after going back t
   await goToApp(page);
   const pane = page.getByTestId("settings-pane");
   const sheet = page.getByTestId("sidebar-topics-menu-panel");
-  for (const [row, section] of [...DOORS, DOORS[2]!]) {
+  for (const [row, section] of [...DOORS, DOORS[3]!]) {
     await openProfileMenu(page);
     expect((await rowsOf(sheet)).filter((id) => id !== "sheet-grabber")).toEqual(ROWS);
     await expect(sheet.locator("[aria-haspopup], [aria-expanded], .lucide-chevron-right")).toHaveCount(0);
@@ -201,9 +201,9 @@ test("USERMENU-01c: a row says one fact at its end, or none", async ({ page }) =
 /** Every row that left the menu: the presses to its new place, its name for the search and for ⌘K, and what proves the arrival. */
 const MOVED: ReadonlyArray<{ was: string; press: readonly string[]; search: [string, string]; palette: [string, string]; there: string }> = [
   { was: "accounts and quotas", press: ["topics-menu-settings-row", "settings-nav-agents"], search: ["account", "providers"], palette: ["Provider", "providers"], there: "settings-section-agents" },
-  { was: "usage", press: ["topics-menu-settings-row", "settings-nav-agents"], search: ["consumi", "consumption"], palette: ["Consumi", "usage"], there: "settings-open-dashboard" },
-  { was: "friends", press: ["account-identity"], search: ["amici", "friends"], palette: ["Amici", "friends"], there: "settings-friend-p2" },
-  { was: "organizations", press: ["account-identity"], search: ["organizzazioni", "organizations"], palette: ["Organizzazioni", "organizations"], there: "settings-org-o1" },
+  { was: "usage in the settings", press: ["topics-menu-settings-row", "settings-nav-agents"], search: ["consumi", "consumption"], palette: ["Consumi", "usage"], there: "settings-open-dashboard" },
+  { was: "friends", press: ["menu-people"], search: ["amici", "friends"], palette: ["Amici", "friends"], there: "settings-friend-p2" },
+  { was: "organizations", press: ["menu-people"], search: ["organizzazioni", "organizations"], palette: ["Organizzazioni", "organizations"], there: "settings-org-o1" },
   { was: "live terminals", press: ["menu-system-status", "settings-system-jump-terminals"], search: ["terminali", "terminals"], palette: ["", ""], there: "settings-terminals" },
   { was: "devices", press: ["topics-menu-settings-row", "settings-nav-devices"], search: ["dispositivi", "devices"], palette: ["Macchine", "machines"], there: "settings-this-device" },
   { was: "agents and jobs", press: ["menu-system-status", "settings-system-jump-agentsJobs"], search: ["lavori", "agentsJobs"], palette: ["", ""], there: "agents-jobs-filter" },
@@ -241,7 +241,7 @@ for (const { was, press, search, palette, there } of MOVED) {
   });
 }
 
-test("USERMENU-09d: who asks to be your friend is said on your row, and the press opens the answer", async ({ page }) => {
+test("USERMENU-09d: who asks to be your friend is said on the people's row, and the press opens the answer", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await stubIdentity(page, { orgs: [], members: [], people: [{ id: "io", displayName: "Utente Locale", isMe: true }], friends: [] });
   await page.route("**/api/friendships", (r) => r.fulfill(json({
@@ -251,6 +251,95 @@ test("USERMENU-09d: who asks to be your friend is said on your row, and the pres
   await goToApp(page);
   const { menu } = await openMenu(page);
   await expect(menu.getByTestId("account-requests")).toHaveText("1 da accettare");
-  await menu.getByTestId("account-identity").click();
+  await expect(menu.getByTestId("menu-people").getByTestId("account-requests")).toBeVisible();
+  await menu.getByTestId("menu-people").click();
   await expect(page.getByTestId("settings-friend-accept-p3")).toBeInViewport({ timeout: 15_000 });
+});
+
+const HOUR = 3_600_000;
+const person = (id: string, displayName: string, over: object = {}) => ({
+  id, displayName, email: null, githubLogin: null, github: null, stats: null, counts: null, isMe: false,
+  viewerFollows: false, followsViewer: false, sameOrg: false, lastSeenAt: Date.now(), ...over,
+});
+
+/** A hub with two accounts, `used` percent of their week gone, at `pointsPerHour`; and the people around. */
+async function stageFigures(page: Page, { used, pointsPerHour }: { used: [number, number]; pointsPerHour: number }) {
+  const asked: string[] = [];
+  const note = (body: unknown) => (r: import("@playwright/test").Route) => { asked.push(new URL(r.request().url()).pathname); return r.fulfill(json(body)); };
+  const reset = Math.round((Date.now() + 48 * HOUR) / 1000);
+  const account = (name: string, pct: number, isActive: boolean) => ({ name, label: `${name}@example.com`, isActive, priority: 0, rateLimits: { sevenD: { utilization: pct / 100, reset } } });
+  await stubIdentity(page, { orgs: [], members: [], people: [{ id: "io", displayName: "Utente Locale", isMe: true }], friends: [] });
+  await page.route("**/api/hub-live", (r) => r.fulfill(json({ pace: { data: [], at: Date.now() } })));
+  await page.route("**/api/switchboard/profiles", note({ profiles: [account("uno", used[0], true), account("due", used[1], false)] }));
+  await page.route("**/api/quota-readings", note([]));
+  await page.route("**/api/usage/quota**", note({
+    read: true, total: 0, views: {}, week: [], pace: { reliable: true, pointsPerHour, hoursRead: 48, lastReadMs: Date.now() },
+  }));
+  // Bruno is a friend and a co-member: one person. Dario only follows: neither. Elena is away.
+  await page.route(/\/api\/people(\?[^/]*)?$/, (r) => r.fulfill(json({ people: [
+    person("io", "Utente Locale", { isMe: true, sameOrg: true }), person("b", "Bruno Prova", { sameOrg: true }), person("c", "Carla Prova", { sameOrg: true }),
+    person("d", "Dario Prova", { followsViewer: true }), person("e", "Elena Prova", { sameOrg: true, lastSeenAt: Date.now() - HOUR }),
+  ] })));
+  await page.route("**/api/friendships", (r) => r.fulfill(json({ incoming: [], outgoing: [], friends: [{ ...person("b", "Bruno Prova"), since: 0 }] })));
+  return asked;
+}
+
+test("USERMENU-01g: the week over every account, and who is here, each once; opening again asks for nothing", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const asked = await stageFigures(page, { used: [100, 62], pointsPerHour: 0.2 });
+  await goToApp(page);
+  await setSidebarWidth(page, 256);
+  const { card, menu } = await openMenu(page);
+  const week = menu.getByTestId("menu-usage-week");
+  await expect(week).toHaveText("81% della settimana");
+  await expect(week, "the other account still lasts").not.toHaveAttribute("data-short", "true");
+  await expect(menu.getByTestId("menu-people-here")).toHaveText("2 qui adesso");
+  await expectAcross(card, menu);
+  const cut = await menu.evaluate((el) => [...el.querySelectorAll("span")].filter((s) => s.scrollWidth > s.clientWidth + 1 && getComputedStyle(s).textOverflow === "ellipsis").map((s) => s.textContent));
+  expect(cut).toEqual([]);
+
+  const before = asked.length;
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  const again = await openMenu(page);
+  await expect(again.menu.getByTestId("menu-usage-week")).toHaveText("81% della settimana");
+  expect(asked.length, asked.join(" ")).toBe(before);
+
+  await again.menu.getByTestId("menu-usage").click();
+  await expect(page.getByTestId("hub-usage-section")).toBeVisible({ timeout: 20_000 });
+  await expect(again.menu).toHaveCount(0);
+});
+
+test("USERMENU-01h: amber when the week does not last, and nothing at all without a reading", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await stageFigures(page, { used: [100, 90], pointsPerHour: 2 });
+  await goToApp(page);
+  const { menu } = await openMenu(page);
+  await expect(menu.getByTestId("menu-usage-week")).toHaveAttribute("data-short", "true");
+  await expect(menu.getByTestId("menu-usage")).toHaveAccessibleName(/non basta fino al rinnovo/);
+
+  await page.route("**/api/switchboard/profiles", (r) => r.fulfill({ status: 502, body: "{}" }));
+  await page.route(/\/api\/people(\?[^/]*)?$/, (r) => r.fulfill(json({ people: [person("io", "Utente Locale", { isMe: true })] })));
+  await page.route("**/api/friendships", (r) => r.fulfill(json({ incoming: [], outgoing: [], friends: [] })));
+  await goToApp(page);
+  const { menu: bare } = await openMenu(page);
+  await expect(bare.getByTestId("menu-version-tail")).toBeVisible();
+  await expect(bare.getByTestId("menu-usage-week")).toHaveCount(0);
+  await expect(bare.getByTestId("menu-people-here")).toHaveCount(0);
+});
+
+test("USERMENU-01i: the figures arrive without moving a row", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await stageFigures(page, { used: [81, 81], pointsPerHour: 0.2 });
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route("**/api/switchboard/profiles", async (r) => { await held; await r.fallback(); });
+  await goToApp(page);
+  const { menu } = await openMenu(page);
+  const tops = () => menu.evaluate((el) => [...el.querySelectorAll("button")].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; }));
+  await expect(menu.getByTestId("menu-usage-week")).toHaveCount(0);
+  const empty = await tops();
+  answer();
+  await expect(menu.getByTestId("menu-usage-week")).toHaveText("81% della settimana");
+  expect(await tops()).toEqual(empty);
 });

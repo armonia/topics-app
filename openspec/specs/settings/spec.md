@@ -331,17 +331,30 @@ nuovo nella stessa richiesta, senza che serva riavviare l'applicazione.
 - **GIVEN** una cartella che contiene la riga di comando dell'agente
 - **THEN** SHALL essere accettato il binario trovato dentro
 
-### Requirement: USERMENU-01 — Il menu utente ha quattro righe, e ognuna apre la sua pagina
+### Requirement: USERMENU-01 — Il menu utente ha sei righe, e ognuna apre la sua pagina
 
-Il menu utente SHALL avere esattamente quattro righe, in ordine: la persona,
-Impostazioni (SETPAGE-08), Sistema, Aiuto e versione. Un clic su una riga SHALL
-aprire la sua pagina delle Impostazioni e chiudere il menu: «Profilo e piano»,
-la pagina dov'era rimasta, «Sistema», «Aiuto e versione». Il menu NON SHALL avere
+Nel menu sta ciò che cambia da solo e si guarda al volo; nelle Impostazioni ciò che
+si regola ogni tanto. Il menu utente SHALL avere esattamente sei righe, in ordine: la
+persona, Consumi, Amici e organizzazioni, Impostazioni (SETPAGE-08), Sistema, Aiuto e
+versione. Un clic su una riga SHALL aprire la sua pagina e chiudere il menu: «Profilo
+e piano», la pagina Consumi, «Profilo e piano» sugli Amici, la pagina delle
+Impostazioni dov'era rimasta, «Sistema», «Aiuto e versione». Il menu NON SHALL avere
 livelli, né frecce a destra. Senza un account la riga della persona SHALL esserci
 lo stesso: è la strada per accedere (USERMENU-05).
 
-In coda ogni riga SHALL dire un fatto solo, o niente: chi aspetta una risposta
-alla sua richiesta di amicizia, e allora la riga apre gli Amici; la scorciatoia;
+In coda ogni riga SHALL dire un fatto solo, o niente:
+
+- Consumi: quanta quota della settimana è usata, su tutti gli account a cui il lavoro
+  può andare; in tono d'avviso SOLO quando non basta fino al rinnovo, con la regola
+  della pagina Consumi (`quotaAnswer`). Senza il proxy degli account vale la finestra
+  del piano; senza una lettura la coda è vuota, mai uno zero;
+- Amici e organizzazioni: quante richieste aspettano una risposta, in tono d'avviso;
+  altrimenti quante persone sono qui adesso fra amici e organizzazioni, ognuna contata
+  una volta, in verde; altrimenti niente. Chi segue o è seguito e basta non conta.
+
+I due numeri SHALL restare in memoria: riaprire il menu NON SHALL chiedere niente al
+server entro cinque minuti, e un numero che arriva NON SHALL spostare una riga.
+Le altre code dicono la scorciatoia;
 quanti problemi ha il Sistema, se ce ne sono; l'aggiornamento pronto, altrimenti
 la versione, in tono d'avviso quando il codice a schermo è più vecchio del server.
 Nessun nome SHALL essere tagliato dal fatto che gli sta accanto.
@@ -350,8 +363,8 @@ Ciò che si guarda ogni tanto NON SHALL avere una riga sua, e SHALL stare a due
 clic dal menu aperto, col suo nome nella ricerca delle Impostazioni e nel campo
 (⌘K):
 
-- Account e quote, Consumi: pagina «Modelli e account»;
-- Accesso, Piano, Amici, Organizzazioni: pagina «Profilo e piano»;
+- Account e quote: pagina «Modelli e account»;
+- Accesso, Piano: pagina «Profilo e piano»;
 - Terminali vivi, Agenti e lavori, Prestazioni, Processi, Spazio su disco, la
   salute, e le porte di Contesto, Strumenti, Memorie e Funzionalità: «Sistema»;
 - Dispositivi e Macchine: pagina «Dispositivi»;
@@ -374,11 +387,17 @@ cambio, senza «Salva».
 - **THEN** la pagina ha la classe `dark`
 - **AND** `GET /api/ui-state/theme` rilegge `dark`
 
-#### Scenario: quattro righe, quattro porte
+#### Scenario: sei righe, sei porte
 - **GIVEN** il desktop e un telefono a 390 px, con o senza usage hub
 - **WHEN** apro il menu utente e premo una riga
-- **THEN** le righe sono quattro e nessuna apre un livello
+- **THEN** le righe sono sei e nessuna apre un livello
 - **AND** il menu è chiuso e la pagina è aperta su quella sezione
+
+#### Scenario: la settimana non basta
+- **GIVEN** due account, uno finito e uno con posto, a un ritmo che arriva al rinnovo
+- **WHEN** apro il menu utente
+- **THEN** «Consumi» dice la quota usata su tutti e due, in grigio
+- **AND** è in tono d'avviso solo quando a quel ritmo finiscono entrambi prima
 
 #### Scenario: la stessa riga due volte dal telefono
 - **GIVEN** un telefono con la pagina tornata all'indice da «Sistema»
@@ -387,7 +406,7 @@ cambio, senza «Salva».
 
 #### Scenario: una voce uscita dal menu
 - **GIVEN** una richiesta di amicizia in attesa e il menu utente aperto
-- **WHEN** premo la riga col mio nome
+- **WHEN** premo la riga «Amici e organizzazioni»
 - **THEN** ci sono gli amici, con un segno su chi c'è adesso, e le richieste con Accetta e Rifiuta
 
 ### Requirement: USERMENU-02 — La pagina «Colonna» dice lo stato che c'è, non quello che verrà
@@ -615,7 +634,7 @@ giù, Home ed End. Nelle pagine di preferenze il segmento SHALL essere un
 `radiogroup` (frecce sinistra e destra cambiano e applicano), il passo uno
 `spinbutton`, l'interruttore `role="switch"`.
 
-Sotto 768 px le quattro righe SHALL essere nel menu del titolo, con bersagli di
+Sotto 768 px le sei righe SHALL essere nel menu del titolo, con bersagli di
 almeno 44 px, e ognuna SHALL aprire la pagina a tutto schermo, con la via per
 tornare all'indice.
 
@@ -642,10 +661,10 @@ a mano. Con `prefers-reduced-motion: reduce` nulla SHALL animarsi.
 - **WHEN** cambio il tema dal segmento
 - **THEN** l'indicatore è al posto nuovo nello stesso frame, senza transizione
 
-### Requirement: USERMENU-09 — Sul telefono il menu del titolo ha le stesse quattro righe
+### Requirement: USERMENU-09 — Sul telefono il menu del titolo ha le stesse sei righe
 
 Sotto 768 px il menu del titolo SHALL avere lo stesso contenuto del menu utente
-del desktop: le quattro righe di USERMENU-01, con le stesse porte. SHALL essere lo
+del desktop: le sei righe di USERMENU-01, con le stesse porte. SHALL essere lo
 stesso componente montato in due host, non una seconda copia.
 
 #### Scenario: accedere e revocare dal telefono

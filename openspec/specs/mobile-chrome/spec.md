@@ -31,7 +31,7 @@ l'app di Claude). La lista SHALL partire a `--sat`, con le due porte a filo
 Il desktop non cambia.
 
 Il foglio del titolo (che sul telefono È il menu utente) SHALL avere un piano
-solo: le stesse quattro righe del menu del desktop, ognuna con la sua pagina (USERMENU-01).
+solo: le stesse sei righe del menu del desktop, ognuna con la sua pagina (USERMENU-01).
 
 #### Scenario: niente riga in alto, i comandi nel Profilo
 - **GIVEN** un viewport da telefono sulla home
