@@ -1781,6 +1781,10 @@ export interface AppSettings {
    * command and ⌘W leaves it open, so the pins are always at hand. View level.
    */
   pinnedClosable: boolean;
+  /** The figures on the user card, at the foot of the column: each can be put away. */
+  footMemory: boolean;
+  footCpu: boolean;
+  footFps: boolean;
 }
 
 // Qui c'erano due descrizioni senza lettori. `ScriptProcess`: la UI degli

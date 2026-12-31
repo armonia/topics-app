@@ -24,8 +24,8 @@ const of = (section: SettingsSection, ids: readonly string[]): SettingEntry[] =>
 
 export const SETTINGS: readonly SettingEntry[] = [
   ...of('appearance', ['theme', 'fontSize', 'density', 'chatWidth', 'language', 'openAtLogin', 'timeZone', 'floatingSplits']),
-  ...of('sidebar', ['tabs', 'order', 'boardRow', 'archived', 'closeArchives', 'pinnedClosable']),
-  ...of('notifications', ['notices', 'noticeTypes', 'dockCount', 'finishedSeen']),
+  ...of('sidebar', ['tabs', 'order', 'boardRow', 'archived', 'closeArchives', 'pinnedClosable', 'footMemory', 'footCpu', 'footFps']),
+  ...of('notifications', ['notices', 'noticeTypes', 'noticeWhileOpen', 'dockCount', 'finishedSeen', 'noticeAppClosed']),
   ...of('agents', [
     'providers', 'defaultProvider', 'defaultModel', 'effort', 'fast', 'subagentModel',
     'runtime', 'checkpoints', 'keepAwake', 'commandLimit', 'relaunch', 'readable', 'mediaCleanup',

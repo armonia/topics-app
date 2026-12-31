@@ -386,6 +386,16 @@ describe("send a test", () => {
     expect((await send("decide")).body.channels).toEqual({ mac: "no_device", phone: "delivered", sound: "no_device" });
   }));
 
+  test("a test for one channel leaves the other alone", async () => {
+    let asked = 0;
+    windows = () => { asked++; return 0; };
+    const to = (channel: unknown) => call("POST", "/api/notifications/test", { type: "decide", channel });
+    expect((await to("phone")).body.channels).toEqual({ mac: "off", phone: "delivered", sound: "off" });
+    expect([asked, reached]).toEqual([0, ["my-phone"]]);
+    expect((await to("mac")).body.channels.phone).toBe("off");
+    expect((await to("tablet")).status).toBe(400);
+  });
+
   test("a channel not chosen stays quiet and says so", async () => {
     await choose("look", { mac: false, phone: false });
     let asked = 0;

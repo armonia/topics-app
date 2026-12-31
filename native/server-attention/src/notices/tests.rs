@@ -159,7 +159,7 @@ fn one(delivered: usize) -> DeliverySummary {
 }
 
 fn test_of(person: &str, now_ms: i64) -> Test<'_> {
-    Test { person_id: person, notice: NoticeType::Look, preference: NoticePreference::default(), now_ms, device_zone: "UTC" }
+    Test { person_id: person, notice: NoticeType::Look, only: None, preference: NoticePreference::default(), now_ms, device_zone: "UTC" }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -193,4 +193,16 @@ async fn with_no_window_the_push_answers_and_the_seventh_test_waits() {
     let refused = tester.send(test_of("ada", LATE + 2), |_, _| 0, push).await.err().map(|e| e.retry_after_ms);
     assert_eq!(refused, Some(59_998));
     assert!(tester.send(test_of("bob", LATE + 2), |_, _| 0, push).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_test_for_one_channel_leaves_the_other_alone() {
+    let tester = NoticeTester::default();
+    let push = |_, _, _| async { Ok(one(1)) };
+    let phone = Test { only: Some(NoticeDeviceChannel::Phone), ..test_of("ada", LATE) };
+    let result = tester.send(phone, |_, _| panic!("no window is asked"), push).await.ok();
+    assert_eq!(result, Some(NoticeTestResult { mac: "off".into(), phone: "delivered".into(), sound: "off".into() }));
+    let mac = Test { only: Some(NoticeDeviceChannel::Mac), ..test_of("ada", LATE) };
+    let result = tester.send(mac, |_, _| 0, push).await.ok().unwrap();
+    assert_eq!((result.mac.as_str(), result.phone.as_str()), ("delivered", "off"));
 }

@@ -13,7 +13,7 @@ import type { AppContext, RouteHandler } from "../types";
  *   PUT  /api/notifications/preferences/:type        → changes the fields given, leaves the others
  *   GET  /api/notifications/own-sound                → the person's own sound, a WAV
  *   PUT  /api/notifications/own-sound {type,name,wav} → keeps it and gives it to that type
- *   POST /api/notifications/test {type}              → a real notice, with the outcome per channel
+ *   POST /api/notifications/test {type, channel?}    → a real notice, with the outcome per channel
  *   POST /api/notifications/test/:id/answer          → the window that drew it says how it went
  *
  * The person is always the request's own identity: no route takes one from the
@@ -80,7 +80,9 @@ export function createNoticePreferencesRouter(ctx: AppContext): RouteHandler {
       return ok ? json({ ok: true }) : json({ error: "no test waits for this answer" }, 404);
     }
     if (!isNoticeType(body?.type)) return json({ error: "type must be a notice type" }, 400);
-    const result = await testerOf().send(personId, body.type);
+    const { channel } = body;
+    if (channel !== undefined && channel !== "mac" && channel !== "phone") return json({ error: "channel must be mac or phone" }, 400);
+    const result = await testerOf().send(personId, body.type, channel);
     if ("retryAfterMs" in result) return json({ error: "too many tests", code: "rate_limited", ...result }, 429);
     return json({ type: body.type, channels: result });
   };

@@ -51,6 +51,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   closeArchives: false,
   // A pin is never closed by accident.
   pinnedClosable: false,
+  footMemory: true,
+  footCpu: true,
+  footFps: true,
 };
 
 const STORAGE_KEY = 'app-settings';

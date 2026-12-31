@@ -16,7 +16,7 @@ use topics_server_attention::api::PushService;
 use topics_server_attention::notices::own_sound::{parse_own_sound, read_own_sound_name, read_own_sound_wav, write_own_sound};
 use topics_server_attention::notices::preferences::{patch_notice_preference, preference_json, read_notice_preference, write_notice_preference};
 use topics_server_attention::notices::test_notice::{NoticeTester, Test};
-use topics_server_attention::notices::types::{NoticeType, NOTICE_SOUND_IDS, NOTICE_TYPES, OWN_SOUND_ID};
+use topics_server_attention::notices::types::{NoticeDeviceChannel, NoticeType, NOTICE_SOUND_IDS, NOTICE_TYPES, OWN_SOUND_ID};
 use topics_server_attention::notify::service::NoticeAudience;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{js, Ctx, Role};
@@ -175,6 +175,12 @@ async fn test(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -
     }
     let body = http::parse(&bytes).unwrap_or(Value::Null);
     let Some(notice) = body["type"].as_str().and_then(NoticeType::parse) else { return http::error(400, "type must be a notice type") };
+    let only = match &body["channel"] {
+        Value::Null => None,
+        Value::String(channel) if channel == "mac" => Some(NoticeDeviceChannel::Mac),
+        Value::String(channel) if channel == "phone" => Some(NoticeDeviceChannel::Phone),
+        _ => return http::error(400, "channel must be mac or phone"),
+    };
     let me = match person(&ctx).await {
         Ok(me) => me,
         Err(response) => return response,
@@ -199,7 +205,7 @@ async fn test(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -
         let (sender, person_id) = (sender.clone(), me.clone());
         async move { sender.send_notice(notice, payload, Some(NoticeAudience { person_id, channel })).await }
     };
-    let test = Test { person_id: &me, notice, preference, now_ms: js::now_ms(), device_zone: &zone };
+    let test = Test { person_id: &me, notice, only, preference, now_ms: js::now_ms(), device_zone: &zone };
     match tester().send(test, to_person, push).await {
         Ok(channels) => http::ok(json!({ "type": notice.as_str(), "channels": channels })),
         Err(many) => http::json(429, json!({ "error": "too many tests", "code": "rate_limited", "retryAfterMs": many.retry_after_ms })),

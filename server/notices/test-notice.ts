@@ -7,7 +7,7 @@
  * answer that counts, since the windows of one Mac draw one banner.
  */
 import type { Database } from "bun:sqlite";
-import type { NoticeTestOutcome, NoticeType } from "../../shared/notice-routing";
+import type { NoticeDeviceChannel, NoticeTestOutcome, NoticeType } from "../../shared/notice-routing";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import type { DeliverySummary } from "../push-delivery";
 import type { NoticeAudience, OutgoingPushPayload } from "../push-service";
@@ -69,11 +69,13 @@ export function createNoticeTester(deps: NoticeTesterDeps) {
   }
 
   return {
-    async send(personId: string, type: NoticeType): Promise<NoticeTestResult | { retryAfterMs: number }> {
+    /** `only`: the one channel to try. The other answers `off`, and nothing leaves for it. */
+    async send(personId: string, type: NoticeType, only?: NoticeDeviceChannel): Promise<NoticeTestResult | { retryAfterMs: number }> {
       const retryAfterMs = take(personId);
       if (retryAfterMs > 0) return { retryAfterMs };
       const preference = readNoticePreference(deps.db, personId, type);
-      const route = routeNotice({ type }, preference, new Date(now()));
+      const chosen = routeNotice({ type }, preference, new Date(now()));
+      const route = { ...chosen, mac: chosen.mac && only !== "phone", phone: chosen.phone && only !== "mac" };
       const title = "Avviso di prova"; // allow-italian: push text, product default language
       const body = "Se lo leggi, questo canale funziona."; // allow-italian: push text, product default language
       const push = (channel: "mac" | "phone") =>

@@ -42,6 +42,8 @@ pub struct TooMany {
 pub struct Test<'a> {
     pub person_id: &'a str,
     pub notice: NoticeType,
+    /// The one channel to try: the other answers `off`, and nothing leaves for it.
+    pub only: Option<NoticeDeviceChannel>,
     pub preference: NoticePreference,
     pub now_ms: i64,
     pub device_zone: &'a str,
@@ -113,7 +115,9 @@ impl NoticeTester {
         if retry_after_ms > 0 {
             return Err(TooMany { retry_after_ms });
         }
-        let route = route_notice(false, false, &test.preference, test.now_ms, test.device_zone).route;
+        let mut route = route_notice(false, false, &test.preference, test.now_ms, test.device_zone).route;
+        route.mac &= test.only != Some(NoticeDeviceChannel::Phone);
+        route.phone &= test.only != Some(NoticeDeviceChannel::Mac);
         let payload = || OutgoingPushPayload { title: TITLE.into(), body: BODY.into(), tag: Some("notice-test".into()), url: Some("/".into()), ..Default::default() };
         let phone = async { if route.phone { push_outcome(push(test.notice, payload(), NoticeDeviceChannel::Phone).await) } else { "off".into() } };
         let mac_push = async { if route.mac { push_outcome(push(test.notice, payload(), NoticeDeviceChannel::Mac).await) } else { "off".into() } };

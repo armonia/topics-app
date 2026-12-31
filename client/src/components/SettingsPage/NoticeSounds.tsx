@@ -19,7 +19,8 @@ import { SettingGroup } from '../../ui/settings/SettingList';
 import { walkRadios } from '../../ui/settings/walkRadios';
 import { Segmented } from '../Shared/Segmented';
 import { NOTICE_TYPE_WORDS, NO_SOUND, soundCards, soundChoice, soundName, type SoundChoice } from './noticeTypesModel';
-import { useSoundWaves, WAVE_BARS, waveOf, type Wave } from './useSoundWaves';
+import { useSoundWaves, waveOf, type Wave } from './useSoundWaves';
+import { WaveBars } from './notices/WaveBars';
 
 /** The person's own sound; the samples arrive after the name. */
 export interface OwnSound { name: string; samples: Float32Array | null }
@@ -124,21 +125,6 @@ function CardWords({ name, about }: { name: string; about: string }) {
       <span className="block truncate text-prose font-medium leading-4.5 text-app-text">{name}</span>
       <span className="block text-compact leading-4 text-app-text-secondary">{about}</span>
     </span>
-  );
-}
-
-const BAR_STEP = 3;
-const WAVE_HEIGHT = 24;
-
-function WaveBars({ wave }: { wave: Wave }) {
-  return (
-    <svg viewBox={`0 0 ${WAVE_BARS * BAR_STEP} ${WAVE_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true" className="h-full w-full" fill="currentColor">
-      {wave.bars.map((height, i) => {
-        // The quietest stretch keeps a dot, so the length of the sound still reads.
-        const tall = Math.max(2, height * (WAVE_HEIGHT - 2));
-        return <rect key={i} x={i * BAR_STEP} y={(WAVE_HEIGHT - tall) / 2} width={1.8} height={tall} rx={0.9} />;
-      })}
-    </svg>
   );
 }
 
