@@ -285,7 +285,7 @@ test.describe("split, from zero", () => {
       await expect(row(page, two.name)).toBeVisible({ timeout: 20_000 });
 
       await openBeside(page, two.name, /^(Apri a destra|Open on the right)$/);
-      const map = project.locator("xpath=..").getByTestId("split-mini-map");
+      const map = project.locator('xpath=ancestor::*[contains(@class, "row-head")][1]').getByTestId("split-mini-map");
       await expect(map).toHaveCount(1, { timeout: 10_000 });
       await expect(map.locator(":scope > span > span")).toHaveCount(2);
     } finally {

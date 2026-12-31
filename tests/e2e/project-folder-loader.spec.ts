@@ -241,7 +241,7 @@ async function armBackgroundSibling(page: Page, request: APIRequestContext) {
  *  roll-up loader and the roll-up clock. The accordion children are siblings of
  *  it, so nothing below can leak into these locators. */
 function projectHeader(page: Page) {
-  return projectRow(page, PROJECT_NAME).locator("xpath=..");
+  return projectRow(page, PROJECT_NAME).locator('xpath=ancestor::*[contains(@class, "row-head")][1]');
 }
 
 test.describe("Project folder loader", () => {

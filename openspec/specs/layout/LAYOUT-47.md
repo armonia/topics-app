@@ -26,7 +26,8 @@ IL NOME VINCE. Quando non ci sta tutto, SHALL uscire prima l'orario, intero, poi
 urgente prima; il nome SHALL tenere comunque le sue prime sedici lettere. La prima pillola resta sempre e il suo
 suggerimento le dice tutte. Decide il CSS, senza misure in JavaScript.
 
-Col mouse i comandi SHALL comparire sopra la fine della riga, senza spostare niente e senza coprire le pillole. Col
+Col mouse i comandi SHALL comparire sopra la fine della riga, senza spostare niente e senza coprire le pillole. Il «+» di
+un progetto compare prima delle pillole (LAYOUT-46). Col
 dito NON SHALL essere in vista su una riga a riposo: stanno nel menu della pressione lunga, che comprende «Chiudi».
 
 #### Scenario: una riga ferma e una che ha bisogno di te

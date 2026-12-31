@@ -1,0 +1,34 @@
+### Requirement: BUNDLE-TOAST-03 — Un pezzo dell'app perso per colpa della rete si riprende da solo
+
+Quando un pezzo dell'app (un pannello, la chat, la barra laterale, un avviso) non arriva perché la rete è cambiata,
+è caduta o il server riparte, l'app SHALL chiederlo di nuovo da sola: subito, poi con attese crescenti per circa 16
+secondi, e subito quando il browser dice che la rete è tornata. Nel frattempo SHALL restare lo stato di caricamento
+che c'è già, senza pagina d'errore e senza avviso di ricarica; dopo 4 secondi di tentativi SHALL dire «Ci mette più del
+solito: riprovo da solo», perché un pannello vuoto e muto per 16 secondi sembra rotto. La pagina NON SHALL ricaricarsi da sola.
+
+La causa SHALL essere decisa chiedendo al server quel pezzo, non dal testo dell'errore, che è lo stesso: se il pezzo
+non esiste più è una versione vecchia, e l'avviso di BUNDLE-TOAST-02 SHALL uscire subito, senza attese.
+
+Un browser ricorda per tutta la vita del documento ogni file che non è arrivato, anche quelli condivisi da più pezzi:
+il nuovo tentativo SHALL riportare anche loro, e nessun modulo SHALL girare in due copie.
+
+Se la rete non torna, il pannello SHALL dire «Connessione assente» con «Riprova», che chiede quel pezzo senza
+ricaricare la finestra. L'errore tecnico del browser NON SHALL stare in vista: lo porta il pulsante «Copia i dettagli». A rete tornata SHALL riprendersi anche senza premere.
+
+#### Scenario: la rete cambia mentre la chat si carica
+- **GIVEN** i primi tre caricamenti del pezzo della chat interrotti, col server che risponde
+- **THEN** la chat SHALL aprirsi, senza che una pagina d'errore o un avviso sia mai comparso
+
+#### Scenario: la rete cade su tutti i pezzi insieme
+- **GIVEN** ogni pezzo caricato all'apertura interrotto una volta
+- **THEN** la barra laterale e la chat SHALL aprirsi, senza pagina d'errore
+
+#### Scenario: rete assente, poi torna
+- **GIVEN** la rete assente oltre l'ultimo tentativo
+- **THEN** SHALL comparire «Connessione assente», non «Nuova versione disponibile»
+- **WHEN** la rete torna e si preme «Riprova»
+- **THEN** la chat SHALL aprirsi nello stesso documento
+
+#### Scenario: il pezzo non esiste più
+- **GIVEN** il pezzo della chat che risponde 404
+- **THEN** «Nuova versione disponibile» SHALL uscire subito
