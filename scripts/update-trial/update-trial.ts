@@ -146,8 +146,10 @@ function certificate() {
   run("openssl", ["x509", "-req", "-days", "3", "-in", at("leaf.csr"), "-CA", at("ca.crt"), "-CAkey", at("ca.key"), "-CAcreateserial", "-extfile", at("leaf.ext"), "-out", at("leaf.crt")]);
   if (OS === "windows") run("certutil.exe", ["-addstore", "-f", "Root", at("ca.crt")]);
   else if (OS === "macos") {
-    asRoot(["security", "authorizationdb", "write", "com.apple.trust-settings.admin", "allow"]);
-    asRoot(["security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain", at("ca.crt")]);
+    // Spares the password dialog where macOS still lets the right be rewritten; some versions refuse it.
+    spawnSync("sudo", ["-n", "security", "authorizationdb", "write", "com.apple.trust-settings.admin", "allow"]);
+    const trusted = spawnSync("sudo", ["-n", "security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain", at("ca.crt")], { encoding: "utf8", timeout: 60_000 });
+    check(trusted.status === 0, `the system trusts the certificate of the run (exit ${trusted.status} ${trusted.stderr ?? ""} ${trusted.error?.message ?? ""})`);
   } else {
     asRoot(["cp", at("ca.crt"), "/usr/local/share/ca-certificates/topics-update-trial.crt"]);
     asRoot(["update-ca-certificates"]);
