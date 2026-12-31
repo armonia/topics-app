@@ -1,8 +1,8 @@
 /**
  * THE NAME HAS ALL THE ROOM BEFORE ITS PILLS: a project in a folder is cut only
  * when it reaches them, the pills end on one line whatever the names, and under
- * the pointer or the keyboard the commands move nothing: the circle takes the
- * place of the last pill, the end of a long name fades under the «+».
+ * the pointer or the keyboard the commands move nothing: the circle has a lane
+ * of its own before the pills, the end of a long name fades under the «+».
  *
  * @covers LAYOUT-46, LAYOUT-47, TOPIC-FOLDER-03
  */
@@ -24,6 +24,8 @@ const TIMED = "ricette-della-nonna-e-altre-storie";
 const FOLDER = "Studio";
 const SHUT = "Lavori della casa in campagna e altro";
 /** The gap between a name and its first pill, and a letter's worth of rounding. */
+/** The lane of the circle, kept before the pills of a row that has one. */
+const LANE = 20;
 const GAP = 8.5;
 
 let root = "";
@@ -69,12 +71,12 @@ const toggle = (page: Page, name: string) => page.getByTestId(`project-toggle-${
 const rows = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-testid="sidebar-folders"] .row-head')].map((row) => {
   const name = row.querySelector<HTMLElement>("[data-row-name]")!;
   const pill = row.querySelector(".row-counts")?.getBoundingClientRect();
-  const last = row.querySelector<HTMLElement>(".row-count:last-child");
   const time = row.querySelector<HTMLElement>(".row-end-time");
   const at = (v: number) => Math.round(v * 10) / 10;
   return {
     name: name.textContent!, cut: name.scrollWidth - name.clientWidth, width: at(name.getBoundingClientRect().width), nameEnd: at(name.getBoundingClientRect().right),
-    top: at(row.getBoundingClientRect().top), pill: pill ? at(pill.left) : null, pillEnd: pill ? at(pill.right) : null, out: last ? getComputedStyle(last).opacity === "0" : false,
+    top: at(row.getBoundingClientRect().top), pill: pill ? at(pill.left) : null, pillEnd: pill ? at(pill.right) : null,
+    out: [...row.querySelectorAll(".row-count")].some((p) => getComputedStyle(p).opacity !== "1"), lane: parseFloat(getComputedStyle(row).getPropertyValue("--lane")) > 0,
     timed: !!time?.textContent && time.getClientRects().length > 0,
     commands: [...row.querySelectorAll(".row-actions, .row-add")].filter((c) => getComputedStyle(c).opacity === "1")
       .flatMap((c) => [...c.querySelectorAll("button")]).map((b) => b.getBoundingClientRect()).map((c) => [at(c.left), at(c.right)] as const),
@@ -84,15 +86,15 @@ type Row = Awaited<ReturnType<typeof rows>>[number];
 /** What no pointer may move. */
 const placed = ({ name, top, width, nameEnd, pill, pillEnd }: Row) => ({ name, top, width, nameEnd, pill, pillEnd });
 
-/** `row` shows `n` commands and nothing of it moved: the last one where the pill was, the others before it. */
+/** `row` shows `n` commands and nothing of it moved: the circle in its lane before the pills, the «+» before the lane. */
 function expectClear(rest: Row, row: Row, n: number, how: string): void {
   const at = `«${row.name}», ${how}`;
   expect(row.commands.length, `${at}: its commands`).toBe(n);
   expect(placed(row), `${at}: the row moved`).toEqual(placed(rest));
   const ends = row.commands.map(([, right]) => right).sort((a, b) => a - b);
-  expect(row.out, `${at}: the pill is still read under the circle`).toBe(true);
-  expect(ends.at(-1)!, `${at}: the circle is not at the end`).toBeGreaterThanOrEqual(row.pillEnd! - 0.1);
-  for (const right of ends.slice(0, -1)) expect(right, `${at}: the «+» over the pill`).toBeLessThanOrEqual(row.pill! + 4);
+  expect(row.out, `${at}: a pill went out`).toBe(false);
+  expect(ends.at(-1)!, `${at}: the circle over a pill`).toBeLessThanOrEqual(row.pill! + 0.1);
+  for (const right of ends.slice(0, -1)) expect(right, `${at}: the «+» in the lane of the circle`).toBeLessThanOrEqual(row.pill! - LANE + 0.1);
 }
 
 for (const width of [256, 288]) {
@@ -114,7 +116,7 @@ for (const width of [256, 288]) {
     const ladder = rest.filter((r) => LADDER.includes(r.name));
 
     // Cut only where it reaches its pill.
-    expect(rest.filter((r) => r.cut > 0 && r.pill! - r.nameEnd > GAP).map((r) => [r.name, r.nameEnd, r.pill]), "cut with room before the pill").toEqual([]);
+    expect(rest.filter((r) => r.cut > 0 && r.pill! - r.nameEnd > GAP + (r.lane ? LANE : 0)).map((r) => [r.name, r.nameEnd, r.pill]), "cut with room before the pill").toEqual([]);
     expect(rest.filter((r) => r.pill !== null && r.pill - r.nameEnd < 5.9).map((r) => r.name), "a name with no air before its pill").toEqual([]);
     expect(rest.filter((r) => r.timed).map((r) => r.name), "a time beside the pills").toEqual([]);
     // Short or long, folder or project: one line of pills, to the half pixel.

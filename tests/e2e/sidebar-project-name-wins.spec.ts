@@ -156,7 +156,7 @@ for (const view of [
           await expect(row("Oscilloscopio3D").locator("> .row-actions")).toHaveCSS("opacity", "1", { timeout: 1_000 });
         }).toPass({ timeout: 15_000 });
         expect(await places()).toEqual(before);
-        await expect(chip, "the last capsule gives its place to the circle").toHaveCSS("opacity", "0");
+        await expect(chip, "the pill stays in sight beside the circle").toHaveCSS("opacity", "1");
         await name.click({ button: "right" });
         await openProjectUsage(page);
         await expect(page.getByTestId("project-row-facts")).toContainText("52% del limite");

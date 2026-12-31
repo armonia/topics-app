@@ -62,7 +62,7 @@ nome di un progetto o di una cartella, o le prime sedici a quello di una chat ma
 sue prime sedici lettere; quello di un progetto o di una cartella SHALL restare intero (LAYOUT-46). Una pillola resta sempre, le
 domande se ci sono, se no le card, e il suo suggerimento le dice tutte. Decide il CSS, senza misure in JavaScript.
 
-Col mouse i comandi SHALL comparire in fondo alla riga, al posto dell'orario o dell'ultima pillola, senza spostare niente (LAYOUT-46). Col
+Col mouse i comandi SHALL comparire subito prima delle pillole, o al posto dell'orario, senza spostare niente (LAYOUT-46). Col
 dito NON SHALL essere in vista su una riga a riposo, e nemmeno sulle porte Agenti e Board: stanno nel menu della pressione
 lunga, che comprende «Chiudi». Durante il conto alla rovescia il cerchio SHALL tornare, per annullare.
 

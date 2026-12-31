@@ -84,7 +84,7 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
   const calm = staying.filter((s) => !FIRST_OUT.includes(s.id)).length - 1;
   const all = byPlace.map((s) => s.label).join(' · ');
   /** The width of row a segment needs; the one that always stays needs none. The agents outside Topics leave even when alone. */
-  const room = (px: number) => `calc(${letters} * var(--row-letter) + ${Math.ceil(lead + FIXED + px)}px + var(--sign-room) + var(--glyph-room))`;
+  const room = (px: number) => `calc(${letters} * var(--row-letter) + ${Math.ceil(lead + FIXED + px)}px + var(--sign-room) + var(--glyph-room) + var(--lane-room))`;
   const need = (s: RowSegment) => {
     const i = staying.indexOf(s);
     if (i === 0 && s.id !== 'outside' && (s.urgent || !yields)) return undefined;
@@ -95,10 +95,6 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
       {byPlace.map((s, at) => {
         const own = need(s);
         const stays = own === undefined;
-        // The last pill in sight gives its place to the command (index.css): it is this one when those after it have left.
-        const next = staying.find((other) => byPlace.indexOf(other) > at);
-        const after = next && need(next);
-        const fold = { ...(own && { '--need': own }), ...(after && { '--after': after }) } as CSSProperties;
         const Icon = s.icon;
         const Tag = s.onPress ? 'button' : 'span';
         return (
@@ -115,8 +111,7 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
             data-lan={s.lan || undefined}
             // Which side its gap is on: always toward the pill that stays.
             data-fold={stays ? undefined : at < byPlace.indexOf(staying[0]!) ? 'before' : 'after'}
-            data-after={after ? '' : undefined}
-            style={fold}
+            style={{ '--need': own } as CSSProperties}
             className={cn('row-count', s.onPress && 'tap-expand-y')}
           >
             <Icon size={11} aria-hidden="true" />

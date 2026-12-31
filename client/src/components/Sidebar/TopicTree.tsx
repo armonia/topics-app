@@ -2654,7 +2654,6 @@ export function TopicTree({
           onClose={() => setProjectContextMenu(null)}
         >
           <ProjectFolderMenu projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
-          {/* With a mouse the row's circle takes the place of its last pill, the board's door: the board is here too. */}
           {onAddProjectPane && (
             <RowMenuItem icon={Kanban} label={tr('sidebar.projectBoard', { name: projectContextMenu.projectName })} testId="project-open-board" onClick={() => { onAddProjectPane(projectContextMenu.projectPath, 'kanban'); setProjectContextMenu(null); }} />
           )}

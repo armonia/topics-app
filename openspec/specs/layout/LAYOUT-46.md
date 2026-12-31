@@ -10,13 +10,15 @@ Decide il CSS, senza misure in JavaScript. Il nome NON SHALL cambiare posto quan
 l'ultima lettera e ciò che segue il nome SHALL restare almeno 6 px, anche quando il nome è tagliato dai puntini. I nomi letti
 ad alta voce della riga SHALL essere nella lingua dell'app.
 
-AL PASSAGGIO DEL MOUSE NIENTE SI SPOSTA E NIENTE SI ACCORCIA. Il cerchio che chiude SHALL comparire in fondo alla riga, dove finisce
-l'orario o l'ultima pillola: quella SHALL spegnersi finché il cerchio c'è, e tornare quando il puntatore va via. Con due
-comandi (un turno da fermare) si spengono le ultime due. Una cartella non ha comandi e le sue pillole restano. Ciò che
-quella pillola apre SHALL essere anche nel menu della riga: la board di un progetto è la voce «Board di …». Il «+» di un
-progetto aperto SHALL comparire subito prima delle pillole, e la fine del nome che ci arriva sotto SHALL sfumare. Dalla
-tastiera i comandi SHALL comparire allo stesso modo; se il fuoco è su una pillola, quella SHALL restare in vista, il
-cerchio aspettare, e Invio SHALL aprire ciò che la pillola apre, non la riga. Il fuoco lasciato da un clic NON SHALL tenerli accesi.
+AL PASSAGGIO DEL MOUSE NIENTE SI SPOSTA, E UN COMANDO NON STA MAI SOPRA UNA PILLOLA: chi va a premerne una non deve chiudere
+la riga. Su una riga con pillole il cerchio che chiude SHALL stare subito prima di loro: al posto dei puntini di chi lavora, che
+non aprono niente e si spengono finché c'è; sulla fine del nome, che sfuma; oppure, dopo un numero colorato, in una corsia sua,
+riservata anche a riposo. Ogni pillola, compreso il numero colorato, resta in vista e si preme per intero. Senza pillole SHALL stare in fondo, al posto dell'orario. «Ferma», su
+un turno al lavoro, SHALL prendere il posto dei puntini, e il cerchio la corsia. Il «+» di un progetto
+aperto SHALL comparire subito prima del cerchio, con la stessa regola. Una cartella non ha
+comandi e non ha corsia. Dalla tastiera i comandi SHALL comparire allo stesso modo, e Invio su una pillola SHALL aprire ciò che
+la pillola apre, non la riga. Il fuoco lasciato da un clic NON SHALL tenerli accesi. Col dito il cerchio è solo sulla riga
+davanti, dopo l'ultima pillola, e nemmeno lì la copre.
 
 Un'età SHALL scriversi con lo spazio («5 min», «3 h»), da una funzione sola (`ageText`).
 
@@ -33,4 +35,4 @@ Un'età SHALL scriversi con lo spazio («5 min», «3 h»), da una funzione sola
 - **GIVEN** progetti in una cartella, ciascuno con una pillola, coi nomi sempre più lunghi
 - **THEN** le pillole finiscono tutte sulla stessa verticale, e un nome è tagliato solo se arriva alla sua pillola
 - **WHEN** il puntatore o il fuoco arriva sulla riga
-- **THEN** nome, segno e pillole restano dove sono, l'ultima pillola è spenta e il cerchio è al suo posto
+- **THEN** nome, segno e pillole restano dove sono e in vista, e il cerchio sta prima delle pillole, mai sopra una di loro
