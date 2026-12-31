@@ -12,7 +12,8 @@ use tower::ServiceExt;
 use super::notices::locked;
 use crate::App;
 
-const SOON: Duration = Duration::from_secs(2);
+// Two seconds on a computer in use; a loaded Windows runner took longer to write the row.
+const SOON: Duration = Duration::from_secs(10);
 
 async fn call(app: &Arc<App>, method: &str, uri: &str, body: Value) -> (u16, Value) {
     let mut request = axum::http::Request::builder()
