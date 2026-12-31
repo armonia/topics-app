@@ -2,11 +2,12 @@
 //! that outlive their request.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
-use topics_server_core::js;
+use topics_server_core::{js, work_branch};
 
 use super::land::Hand;
 use super::words::*;
@@ -423,7 +424,8 @@ impl Flow {
         // The checks measure the tree that lands.
         if !same_delivery && !self.ports.checks.queue_skips_realign(queue) {
             if let Some(answer) = self.ports.host.realign_for_checks(task_id) {
-                match self.after_realign(task_id, project_id, answer) {
+                let work = before.as_ref().map_or_else(|| "main".to_owned(), |b| work_branch::of(Path::new(&b.cwd)));
+                match self.after_realign(task_id, project_id, &work, answer) {
                     Ok(commit) => realigned_commit = commit,
                     Err(comment) => return Some(ChecksLeg::Verdict(ChecksVerdict { ok: false, comment })),
                 }
@@ -461,7 +463,7 @@ impl Flow {
     }
 
     /// What the realign did: `Ok` the commit to measure, `Err` the verdict it already is.
-    fn after_realign(&self, task_id: &str, project_id: &str, answer: Result<RealignOutcome, String>) -> Result<Option<String>, String> {
+    fn after_realign(&self, task_id: &str, project_id: &str, work: &str, answer: Result<RealignOutcome, String>) -> Result<Option<String>, String> {
         let outcome = answer.unwrap_or_else(|error| RealignOutcome::Blocked {
             reason: format!("riallineamento fallito: {error}"), // allow-italian: note on the card
             files: None,
@@ -472,23 +474,23 @@ impl Flow {
             RealignOutcome::Done { note, commit } => {
                 if let Some(note) = note.filter(|n| !n.is_empty()) {
                     // A trace, not the gate.
-                    let _ = self.note(task_id, Some("service"), &format!("Riallineato su main prima dei check: {note}")); // allow-italian: note on the card
+                    let _ = self.note(task_id, Some("service"), &format!("Riallineato su {work} prima dei check: {note}")); // allow-italian: note on the card
                 }
                 Ok(commit)
             }
             // The gates could not measure the merge: the checks run on the tree as it is.
             RealignOutcome::Blocked { unmeasured: true, reason, .. } => {
-                let _ = self.note(task_id, Some("service"), &format!("Riallineamento su main non misurato, check partiti sul ramo com'è: {reason}")); // allow-italian: note on the card
+                let _ = self.note(task_id, Some("service"), &format!("Riallineamento su {work} non misurato, check partiti sul ramo com'è: {reason}")); // allow-italian: note on the card
                 Ok(None)
             }
             RealignOutcome::Blocked { reason, kept, .. } => {
                 let comment = if kept {
-                    format!("{MERGED_GATE_RED_NOTE}, cancello statico rosso, check non partiti**: {reason}. La fusione con main è già committata nel tuo worktree: non rifarla. Correggi ciò che il cancello boccia, rilancia i cancelli veloci del progetto, committa, poi rimetti in review con update_task(status=\"review\").") // allow-italian: wording the agent reads
+                    format!("{MERGED_GATE_RED_NOTE}, cancello statico rosso, check non partiti**: {reason}. La fusione con {work} è già committata nel tuo worktree: non rifarla. Correggi ciò che il cancello boccia, rilancia i cancelli veloci del progetto, committa, poi rimetti in review con update_task(status=\"review\").") // allow-italian: wording the agent reads
                 } else {
-                    format!("{REALIGN_FAILED_NOTE}, check non partiti**: {reason}. Nel worktree rifai la base: `git fetch origin && git rebase origin/main` (su un nodo il `main` locale è vecchio e non mostra il conflitto; mai un merge di main nel ramo), risolvi durante la rebase, `git rebase --continue`, poi rimetti in review con update_task(status=\"review\").") // allow-italian: wording the agent reads
+                    format!("{REALIGN_FAILED_NOTE}, check non partiti**: {reason}. Nel worktree rifai la base: `git fetch origin && git rebase origin/{work}` (su un nodo il `{work}` locale è vecchio e non mostra il conflitto; mai un merge di {work} nel ramo), risolvi durante la rebase, `git rebase --continue`, poi rimetti in review con update_task(status=\"review\").") // allow-italian: wording the agent reads
                 };
                 // The verdict counts more than its record.
-                let row = json!({ "name": "realign", "cmd": "git merge origin/main", "ok": false, "code": 1, "ms": 0, "timedOut": false, "tail": reason });
+                let row = json!({ "name": "realign", "cmd": format!("git merge origin/{work}"), "ok": false, "code": 1, "ms": 0, "timedOut": false, "tail": reason });
                 let record = ChecksRecord { task_id, state: Some("fail"), commit: None, runs: Some(vec![row]), progress: None, ci: None };
                 let recorded = self.ports.cards.record_checks(&record).map(|_| ()).and_then(|()| self.note(task_id, Some("comment"), &comment));
                 if recorded.is_ok() {

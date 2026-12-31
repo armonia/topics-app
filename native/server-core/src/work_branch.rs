@@ -26,6 +26,29 @@ pub fn pull_request_base(repo: &Path, github_default: Option<&str>) -> Option<St
     configured(repo).or_else(|| github_default.filter(|b| !b.is_empty()).map(str::to_owned))
 }
 
+/// A text written for a repository that works on `main`, naming `branch`
+/// instead: every whole word `main` or `MAIN`. For templates only, never for a
+/// text that already carries a path or a log.
+pub fn name_in(text: &str, branch: &str) -> String {
+    if branch.is_empty() || branch == "main" {
+        return text.to_owned();
+    }
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for (at, _) in text.to_ascii_lowercase().match_indices("main") {
+        let found = &text[at..at + 4];
+        if (found != "main" && found != "MAIN") || word(text[..at].chars().next_back()) || word(text[at + 4..].chars().next()) {
+            continue;
+        }
+        out.push_str(&text[done..at]);
+        out.push_str(branch);
+        done = at + 4;
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
 /// `origin/<branch>` where this checkout has a copy of it, else the local branch.
 /// Nothing is fetched.
 pub fn published(repo: &Path) -> String {

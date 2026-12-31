@@ -496,6 +496,22 @@ fn a_warning_that_was_there_before_the_restart_keeps_the_new_binary() {
     assert_eq!(std::fs::read_to_string(a.service_binary()).unwrap(), NEW_SCRIPT);
 }
 
+/// A count that moves is the same warning. On 31/12 «1 turni fermi» read «2 turni fermi» after the restart and the sound
+/// binary was being sent back, with every new turn held until the old one was in place.
+/// @covers LOSSLESS-07
+#[test]
+fn a_warning_whose_count_moved_keeps_the_new_binary() {
+    let a = Machine::new("back-count", "Darwin");
+    Machine::assert_ok(&a.install_script(GOOD_SCRIPT, &[]));
+    let out = a.install_script(NEW_SCRIPT, &[
+        ("JC_HEALTH_BASE_CMD", "echo '⚠️ Canali: 1 turni fermi in coda da oltre mezz'\\''ora; 1 lavori aperti da oltre 3 ore'; exit 1"),
+        ("JC_HEALTH_CMD", "echo '⚠️ Canali: 2 turni fermi in coda da oltre mezz'\\''ora; 1 lavori aperti da oltre 3 ore'; exit 1"),
+    ]);
+    Machine::assert_ok(&out);
+    assert!(!said(&out).contains("rientrato"), "{}", said(&out));
+    assert_eq!(std::fs::read_to_string(a.service_binary()).unwrap(), NEW_SCRIPT);
+}
+
 /// A warning that the restart added still sends the binary back, even next to one that was there before.
 /// @covers LOSSLESS-07
 #[test]

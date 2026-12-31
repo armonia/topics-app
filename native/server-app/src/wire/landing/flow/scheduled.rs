@@ -73,6 +73,10 @@ impl ReviewDoors for Pass<'_> {
     fn inspect(&mut self, _: &Card, files: &[String], unit_ran_in_ci: bool) -> Result<review::InspectionReport, String> {
         reshape!(self.doors.inspect(files, unit_ran_in_ci)?)
     }
+    fn work_branch(&mut self, card: &Card) -> String {
+        let repo = self.host.integration_repo(&card.id);
+        repo.map_or_else(|| "main".to_owned(), |repo| topics_server_core::work_branch::of(Path::new(&repo)))
+    }
     fn false_main_claims(&mut self, _: &Card) -> Result<Option<Vec<String>>, String> {
         self.doors.false_main_claims()
     }

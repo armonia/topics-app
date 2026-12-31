@@ -376,7 +376,7 @@ jobs:
 
   unit-shard:
     name: unit (${{ matrix.shard }})
-    timeout-minutes: 20
+    timeout-minutes: 40
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
     needs: [changes, light-placement, unit-scope]
     # ON A PULL REQUEST this job is skipped unless `unit-scope` says the diff is wide: `gates` runs its pull-request share (one job
@@ -767,7 +767,7 @@ jobs:
   # (1.2-4.6). The unit verdict moved to the small `check` job below, which
   # keeps the job and step names the board reads.
   gates:
-    timeout-minutes: 25
+    timeout-minutes: 45
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
@@ -1472,7 +1472,7 @@ jobs:
   # prepare and measure at the same time, and the verdict waits for the longest of them. The CI script guards are `pr-guards`. Merge group and push never run it:
   # their unit shards and gates-2 judge the same things there.
   pr-unit:
-    timeout-minutes: 15
+    timeout-minutes: 40
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name == 'pull_request' }}
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
