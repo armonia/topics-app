@@ -13,6 +13,7 @@ use topics_server_native_agent::tools::shape;
 use topics_server_prompt::StreamRegistry;
 use topics_server_tasks_api::{Answer, PortError};
 
+use crate::wire::capacity::peaks::app_data_dir;
 use crate::wire::tasks_api::{not_wired, Env};
 use crate::App;
 use topics_server_prompt::service::PromptService;
@@ -161,7 +162,7 @@ fn roots(env: &Env) -> Roots {
 fn app_roots(app: &App) -> Roots {
     let state = dirs::state_dir(&app.root);
     let context = state.join("context-files");
-    Roots::new(&state, context, dirs::app_data_dir(), dirs::topics_home(), dirs::home(), None)
+    Roots::new(&state, context, app_data_dir(app), dirs::topics_home(), dirs::home(), None)
 }
 
 /// The allowlist of attachments, for a route outside the tasks router.
