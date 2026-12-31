@@ -791,13 +791,14 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     queueMicrotask(() => {
       for (const paneId of parked) {
         tracePaneAttach('parked focus drained', { projectPath, paneId });
-        window.dispatchEvent(new CustomEvent('topics:focus-project-pane', {
-          detail: { projectPath, paneId },
-          cancelable: true,
-        }));
+        const request = new CustomEvent('topics:focus-project-pane', { detail: { projectPath, paneId }, cancelable: true });
+        window.dispatchEvent(request);
+        // Closed somewhere else between the row and the click: the project opens
+        // without it, and says so instead of showing another tab in silence.
+        if (!request.defaultPrevented && paneId.startsWith('browser:')) toast.info(tr('app.pageGone'));
       }
     });
-  }, [projectPath]);
+  }, [projectPath, toast, tr]);
 
   // Drain any reopen parked for THIS project by openBrowserPane's not-open path:
   // when a pinned browser is reopened while its ProjectWindow is closed, that
