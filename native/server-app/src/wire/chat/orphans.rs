@@ -15,7 +15,6 @@ use topics_server_core::rusqlite::{self, named_params, params, params_from_iter,
 use topics_server_fleet::api::nodes::finalize_orphaned_running_tools;
 use topics_server_fleet::ports::nodes::{OrphanRow, OrphanStore, OwedAnswer, OwedMark, ScanWindow};
 use topics_server_shared::server::abort_cause::MACHINE_STOP_CAUSE_LIST;
-use topics_server_shared::services::daemon_state;
 use topics_server_system_around::integrations::owed_answers::mark_answer_owed;
 
 use super::ports::MessageColumns;
@@ -145,19 +144,28 @@ fn verdict_for(blocks: &[Value], marker: &str) -> Option<Value> {
     silent.then(|| json!({ "kind": "error", "text": marker }))
 }
 
-/// The rows since the previous start and those of the chats cut now. No previous start
-/// on record: the whole thirty days.
+/// When the last cleanup ran. Not `daemon-state.json`: a clean stop removes it, and every
+/// restart walked the whole thirty days before the first request.
+fn last_scan_file() -> std::path::PathBuf {
+    topics_server_core::dirs::topics_home().join("orphan-tools-scan")
+}
+
+/// The rows since the last cleanup and those of the chats cut now. No cleanup on record:
+/// the whole thirty days.
 fn window(sessions: HashSet<String>) -> Option<ScanWindow> {
-    let home = topics_server_core::dirs::topics_home().to_string_lossy().into_owned();
-    let started = daemon_state::date_parse(&daemon_state::read_state(&home)?.started_at);
-    started.is_finite().then(|| ScanWindow { since: iso_time(started as i64 - SCAN_MARGIN_MS), sessions: sessions.into_iter().collect() })
+    let last: i64 = std::fs::read_to_string(last_scan_file()).ok()?.trim().parse().ok()?;
+    Some(ScanWindow { since: iso_time(last - SCAN_MARGIN_MS), sessions: sessions.into_iter().collect() })
 }
 
 /// `live`: the chats whose turn outlived the restart, whose tools can still deliver.
 /// Before the answer relay starts: it reads the marks this leaves.
 pub(super) fn close_open_tools(db: Connection, live: &HashSet<String>, cut: HashSet<String>) -> usize {
-    let scan = window(live.iter().cloned().chain(cut).collect());
-    finalize_orphaned_running_tools(&Store(Mutex::new(db)), live, scan.as_ref(), now_ms()).len()
+    let (now, scan) = (now_ms(), window(live.iter().cloned().chain(cut).collect()));
+    let owed = finalize_orphaned_running_tools(&Store(Mutex::new(db)), live, scan.as_ref(), now).len();
+    if let Err(error) = std::fs::write(last_scan_file(), now.to_string()) {
+        eprintln!("[ripresa] the next start reads thirty days again: {error}");
+    }
+    owed
 }
 
 #[cfg(test)]
@@ -226,5 +234,13 @@ mod tests {
         close_open_tools(db, &HashSet::from(["topic:live".to_string()]), HashSet::new());
         let after: Sql = app.ctx.db.read_blocking(|db| db.query_row("SELECT blocks FROM messages WHERE id = 'm'", [], |r| r.get(0))).expect("read");
         assert!(MessageColumns.decode_col(&after).unwrap_or_default().contains("\"running\""));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_second_start_does_not_walk_the_thirty_days() {
+        std::fs::create_dir_all(topics_server_core::dirs::topics_home()).expect("home");
+        let app = crate::wire::nodes::test_app("orphan-tools-window");
+        close_open_tools(super::super::resume::open_connection(&app).expect("db"), &HashSet::new(), HashSet::new());
+        assert!(window(HashSet::new()).is_some_and(|w| w.since > iso_time(now_ms() - 2 * SCAN_MARGIN_MS)));
     }
 }
