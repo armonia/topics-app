@@ -48,9 +48,9 @@ export function ChangedSettings() {
                 </PressArea>
               )}
               sub={tr(`settingsPage.section.${section}`)}
+              action={<ChangedMark said value={first} label={tr('settingsPage.reset', { value: first })} onReset={() => { void reset(entry); }} />}
             >
               <span data-testid={`changed-value-${entry.id}`} className="min-w-0 max-w-full break-words text-prose font-medium text-app-text">{entry.say(value, values, tr)}</span>
-              <ChangedMark said value={first} label={tr('settingsPage.reset', { value: first })} onReset={() => { void reset(entry); }} />
             </EntryRow>
           );
         })}

@@ -5,13 +5,14 @@ import { shellKind } from '../lib/shell';
 import { notificationStatus, notifyNative, webNotificationPermission } from '../lib/shell/app';
 import { noticesApi } from '../lib/apiNotices';
 import { describeNativeNotifications } from '../lib/notificationStatus';
-import { playNoticeSound } from '../lib/notify/noticeSound';
+import { loadNoticeSamples, playNoticeSound } from '../lib/notify/noticeSound';
 import { runNoticeTest } from '../lib/notify/noticeTest';
 import { noticeChannelOfDevice } from '../../../shared/notice-routing';
 import { initFocusStatus, isFocusSilencing } from '../lib/shell/focus';
 import { bannerClaimant, claimMessageBanner } from '../lib/notify/messageBannerClaim';
 import { announceBannerOf, createAnnounceLedger, ringSoundOf } from '../lib/notify/announceBanner';
 import { isPushSubscribed } from '../state/pushDevice';
+import { whenIdle } from '../lib/whenIdle';
 
 interface CompletionNotifierProps {
   /** WS subscription registrar from useWebSocket().onMessage. */
@@ -62,6 +63,7 @@ export function useCompletionNotifier({ onWSMessage, settings }: CompletionNotif
   // "notify normally" default). See lib/shell/focus.ts.
   useEffect(() => {
     initFocusStatus();
+    whenIdle(() => { loadNoticeSamples().catch(() => { /* asked again by the first sound */ }); });
   }, []);
 
   const settingsRef = useRefMirror(settings);

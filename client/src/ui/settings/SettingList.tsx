@@ -91,6 +91,8 @@ export function ChangedMark({ value, label, said, onReset }: { value: string; la
       onClick={onReset}
       className={clsx(
         'inline-flex min-h-6 max-w-full items-center gap-1 text-left rounded-md bg-app-hover px-1.5 text-mini text-app-text-secondary transition-colors hover:text-app-text coarse:min-h-11 coarse:px-3',
+        // Alone on its line it takes the whole of it (`action` of `EntryRow`).
+        said && 'grow justify-center',
       )}
     >
       <Undo2 size={11} aria-hidden="true" className="flex-none text-primary" />

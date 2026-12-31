@@ -1,28 +1,19 @@
-import { DEFAULT_NOTICE_SOUND, NOTICE_SAMPLE_RATE, OWN_SOUND_ID, noticeSoundIdOf, type NoticeSound, type NoticeSoundId } from '../../../../shared/notice-routing';
-import { noticesApi } from '../apiNotices';
-import { noticeSoundSamples, type GeneratedSound } from './noticeSoundSynth';
-import { decodeWav } from './ownSound';
+import { DEFAULT_NOTICE_SOUND, NOTICE_SAMPLE_RATE, noticeSoundIdOf, type NoticeSound } from '../../../../shared/notice-routing';
 
 /** At volume 50 `classic` peaks at 0.18, as the tone always did: discreet even on a loud system. */
 const FULL_GAIN = 0.53;
 const PAUSE_S = 0.18;
 
-/** The samples of a sound. The person's own is asked to the server each time: another window may have changed it. */
-async function samplesOf(id: NoticeSoundId): Promise<Float32Array> {
-  if (id === OWN_SOUND_ID) {
-    const own = await noticesApi.ownSound().then(decodeWav, () => null);
-    // Gone or unreachable: the usual sound, not silence.
-    return own ?? noticeSoundSamples(DEFAULT_NOTICE_SOUND.id as GeneratedSound);
-  }
-  return noticeSoundSamples(id);
-}
+/** Loaded ahead, while the app is idle: a window open for days still rings after an update took its files away. */
+export const loadNoticeSamples = () => import('./noticeSamples');
 
 /** Plays a notice's sound with WebAudio. False when it could not start; it never throws. */
 export async function playNoticeSound(sound: NoticeSound): Promise<boolean> {
   if (sound.volume <= 0) return true;
   // A sound of a newer server: the usual one, not silence.
-  const samples = await samplesOf(noticeSoundIdOf(sound.id) ?? DEFAULT_NOTICE_SOUND.id);
-  return playSamples(samples, sound) !== null;
+  const id = noticeSoundIdOf(sound.id) ?? DEFAULT_NOTICE_SOUND.id;
+  const samples = await loadNoticeSamples().then((m) => m.samplesOf(id)).catch(() => null);
+  return samples !== null && playSamples(samples, sound) !== null;
 }
 
 let stopPreview: (() => void) | null = null;

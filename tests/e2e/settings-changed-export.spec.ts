@@ -55,7 +55,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  await setServer(request, { finishedSeenAfterHours: null });
+  await setServer(request, { finishedSeenAfterHours: null, dockCount: null });
   await request.put(`${E2E_BASE}/api/notifications/preferences`, {
     headers: INTERFACE,
     data: { types: TYPES, patch: { mac: true, phone: true, sound: { on: true, id: "classic", volume: 50, repeat: 1, quietHours: null } } },
@@ -85,6 +85,32 @@ test("SETPAGE-14: a change is counted, listed with the value of before, and goes
   await expect(page.getByTestId("settings-changed-none")).toBeVisible();
   await expect(page.getByTestId("settings-nav-changed")).toHaveCount(0);
   expect(await textSize(page)).toBe(13);
+});
+
+test("SETPAGE-14c: the longest value of before stays whole on the phone: its button goes under the name, across the row", async ({ page, request }) => {
+  await setServer(request, { dockCount: "needs-you", finishedSeenAfterHours: 24 });
+  for (const width of [375, 390, 1440]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 812 });
+    await goToApp(page);
+    await openPlace(page, "changed");
+    const measure = (id: string, name: string) => page.getByTestId(`changed-${id}`).evaluate((row, label) => {
+      const button = [...row.querySelectorAll("button")].find((b) => b.textContent === label)!;
+      const text = document.createRange(); text.selectNodeContents(button.lastChild!);
+      const [r, b, n] = [row, button, row.querySelector('[data-testid^="changed-open-"]')!].map((el) => el.getBoundingClientRect());
+      const css = getComputedStyle(row);
+      return {
+        lines: new Set([...text.getClientRects()].map((c) => Math.round(c.top))).size,
+        cut: button.scrollWidth > button.clientWidth + 1,
+        under: b!.top >= n!.bottom,
+        spare: Math.round(r!.width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - b!.width),
+      };
+    }, name);
+    await expect(page.getByTestId("changed-dockCount")).toBeVisible();
+    const long = await measure("dockCount", "Torna a Tutto ciò che è acceso");
+    expect(long, `${width}`).toMatchObject({ lines: 1, cut: false, under: width < 768 });
+    if (width < 768) expect(long.spare, `${width}: across the row`).toBeLessThanOrEqual(1);
+    expect(await measure("finishedSeen", "Torna a Mai"), `${width}: a short one stays beside`).toMatchObject({ lines: 1, cut: false, under: false });
+  }
 });
 
 test("SETPAGE-15: export, change, import: nothing moves before «Apply», and «Undo» puts it back", async ({ page, request }) => {
