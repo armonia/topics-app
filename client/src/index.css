@@ -2822,26 +2822,16 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   .row-card > [data-worktree-chip] { transition: opacity 100ms ease; }
   .row-card:is(:hover, :focus-visible, :has(:focus-visible), :has(> .row-actions[data-pending="true"])) {
     &:has(> .row-counts):has(> .row-actions):not(:has(.state-sign)) > :is(.row-words, .row-room) { mask-image: linear-gradient(to left, transparent 14px, #000 24px); }
+    /* No pills and the coloured number at the very end (`--number`, measured when the row is pointed at: AppSidebar): the circle is
+     * before it, and of the two lines only the number is left there. Never with CSS anchors: WebKit crashed on them. */
+    &[data-number-last] {
+      > .row-actions { right: var(--number); }
+      > :is(.row-words, .row-room) { mask: linear-gradient(to left, transparent var(--fade), #000 calc(var(--fade) + 8px)), linear-gradient(#000 0 0) top right / calc(var(--number) - 5px) 20px no-repeat; }
+    }
     &:has(> .row-add):not(:has(.state-sign)) > .row-room { mask-image: linear-gradient(to left, transparent calc(40px - var(--lane)), #000 calc(48px - var(--lane))); }
     &:has(> .row-actions) > .row-room > .row-trail, &:has(> .row-actions) > [data-worktree-chip]:not(:has(~ .row-counts)),
     &:has(> .row-counts):has(> .row-actions) .state-sign[data-state="working"] { opacity: 0; }
     > .row-add { opacity: 1; pointer-events: auto; }
-  }
-}
-/* A row with no pills whose name is long has its coloured number at the very end, where the circle comes: there it stands before
- * the number, over the end of the name (`--number`, measured when the row is pointed at: AppSidebar). Never with CSS anchors:
- * WebKit crashed on them when a row lost its sign. */
-@media (hover: hover) {
-  .row-card[data-number-last]:not(.nav-tile, :has(> .row-counts)) {
-    > .row-actions { right: var(--number); }
-    /* The row's own colour from the circle to the edge, under it and under the number: no letter of either line is left there. */
-    &:has(> .row-end[data-fill])::after {
-      content: ""; position: absolute; inset: 1px 0; z-index: 19; border-radius: inherit; background: inherit; opacity: 0; pointer-events: none;
-      left: calc(100% - var(--number) - 32px); mask-image: linear-gradient(to right, transparent, #000 8px);
-    }
-    &:has(> .row-actions[data-stop])::after { left: calc(100% - var(--number) - 60px); }
-    &:is(:hover, :focus-visible, :has(:focus-visible), :has(> .row-actions[data-pending="true"]))::after { opacity: 1; }
-    .state-sign { position: relative; z-index: 21; }
   }
 }
 /* Under a finger the row in front keeps its circle in sight: at the very end, after its pills or its time. */
