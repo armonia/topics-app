@@ -15,6 +15,6 @@ import { join } from "node:path";
 const lib = readFileSync(join(import.meta.dir, "../../desktop-tauri/src-tauri/src/lib.rs"), "utf8");
 
 test("the WAL guard is the plugin set up right after single-instance", () => {
-  const plugins = [...lib.matchAll(/^\s*\.plugin\(\s*([\w:]+)/gm)].map((m) => m[1]);
-  expect(plugins.slice(0, 2)).toEqual(["tauri_plugin_single_instance::init", "webview_wal_boot::plugin"]);
+  const chain = [...lib.matchAll(/^\s*\.plugin\(\s*([\w:]+)/gm)].map((m) => m[1]);
+  expect(chain.slice(0, 2)).toEqual(["tauri_plugin_single_instance::init", "webview_wal_boot::plugin"]);
 });
