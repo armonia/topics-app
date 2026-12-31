@@ -116,7 +116,7 @@ function SoundCard({ choice, name, about, checked, disabled, onPick, wave, playe
         <span className={clsx(PICTURE, 'relative')}>
           {wave && <WaveBars wave={wave} />}
           {wave && played > 0 && (
-            <span key={played} className="sound-played absolute inset-0 text-primary" style={{ '--sound-length': `${wave.seconds}s` } as CSSProperties}>
+            <span key={played} className="sound-played absolute inset-0 text-primary" style={{ '--sound-length': `${Math.round(wave.seconds * 1000)}ms` } as CSSProperties}>
               <WaveBars wave={wave} />
             </span>
           )}
