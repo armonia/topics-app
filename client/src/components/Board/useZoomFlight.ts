@@ -201,7 +201,7 @@ const shift = (from: Box, to: Box): string => `translate(${from.left - to.left}p
 
 /** The squares that move alike, in one layer: a tile that slides carries all of its own with ONE animation. */
 class Squads {
-  private all = new Map<string, { layer: HTMLElement; frames: Keyframe[] }>();
+  private all = new Map<string, { frames: Keyframe[]; squares: { id: string; look: string; at: Box }[] }>();
   constructor(private front: HTMLElement, private origin: Box) {}
   /** `travel`: the moments it leaves and lands. */
   add(id: string, a: Form, from: Box, to: Box, seen: [number, number], travel: readonly [number, number]): void {
@@ -210,20 +210,33 @@ class Squads {
     const key = still ? `${Math.round(from.left - to.left)},${Math.round(from.top - to.top)},${seen}` : id;
     let squad = this.all.get(key);
     if (!squad) {
-      const el = document.createElement('div');
-      Object.assign(el.style, { position: 'absolute', inset: '0', transformOrigin: `${to.left - this.origin.left}px ${to.top - this.origin.top}px` });
       const start = { transform: still ? shift(from, to) : `${shift(from, to)} scale(${scale})`, opacity: seen[0] }, end = { transform: 'none', opacity: seen[1] };
-      squad = { layer: el, frames: [start, ...(travel[0] > 0 ? [{ ...start, offset: travel[0] }] : []), ...(travel[1] < 1 ? [{ ...end, offset: travel[1] }] : []), end] };
+      squad = { squares: [], frames: [start, ...(travel[0] > 0 ? [{ ...start, offset: travel[0] }] : []), ...(travel[1] < 1 ? [{ ...end, offset: travel[1] }] : []), end] };
       this.all.set(key, squad);
     }
-    const square = document.createElement('span');
-    square.className = a.look;
-    square.setAttribute('data-zoom-copy', id);
-    place(square, to, this.origin);
-    squad.layer.append(square);
+    squad.squares.push({ id, look: a.look, at: to });
   }
   launch(run: (el: HTMLElement, frames: Keyframe[]) => void): void {
-    for (const { layer: el, frames } of this.all.values()) { this.front.append(el); run(el, frames); }
+    for (const { frames, squares } of this.all.values()) {
+      const left = Math.min(...squares.map((s) => s.at.left)), top = Math.min(...squares.map((s) => s.at.top));
+      const area: Box = { left, top, width: Math.max(...squares.map((s) => s.at.left + s.at.width)) - left, height: Math.max(...squares.map((s) => s.at.top + s.at.height)) - top };
+      const spots = squares.map(({ id, look, at }) => {
+        const square = document.createElement('span');
+        square.className = look;
+        square.setAttribute('data-zoom-copy', id);
+        place(square, at, squares.length === 1 ? this.origin : area);
+        return square;
+      });
+      let el = spots[0]!;
+      if (spots.length > 1) {
+        el = document.createElement('div');
+        place(el, area, this.origin);
+        el.append(...spots);
+      }
+      el.style.transformOrigin = '0 0';
+      this.front.append(el);
+      run(el, frames);
+    }
   }
 }
 
