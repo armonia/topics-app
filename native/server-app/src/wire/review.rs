@@ -38,6 +38,7 @@ use topics_server_landing::ports::flow::{ChecksLeg as LandingLeg, Interrupt};
 use topics_server_core::{Ctx, Db};
 use topics_server_attention::post::waits::wake::{ChatWakeTarget, Wake as ChatWake};
 use topics_server_prompt::service::PromptService;
+use topics_server_metering::machine::governor::{add_freezable_source, FreezableRun as GovernedRun};
 use topics_server_review::api::ci::{self as ci_api, PrWaits, Spawn, Spawned, CALL_TIMEOUT_MS};
 use topics_server_shared::server::{project_scripts, quiet_mode};
 use topics_server_system_around::integrations::backlog_triage;
@@ -416,7 +417,32 @@ impl cp::CheckWords for ReviewHost {
     }
 }
 
-/// Kept here: the governor that freezes runs (`server-metering`) has no door for them yet.
+/// What the load brake weighs and stops, and what the queue counts: the commands of
+/// the checks, as they are at that instant.
+fn offer_runs_to_the_governor(host: &ReviewHost) {
+    let inner = Arc::downgrade(&host.0);
+    add_freezable_source(move || {
+        let inner = inner.upgrade()?;
+        let runs = lock(&inner.runs).clone();
+        Some(runs.into_iter().filter_map(governed).collect())
+    });
+}
+
+fn governed(run: Arc<cp::FreezableRun>) -> Option<GovernedRun> {
+    let (stopped, let_go) = (run.clone(), run.clone());
+    Some(GovernedRun {
+        id: run.id.clone(),
+        pid: i32::try_from(run.pid).ok()?,
+        name: run.name.clone(),
+        task_id: run.task_id.clone(),
+        started_at: run.started_at as f64,
+        tree_kb: run.tree_kb(),
+        queued: run.queued(),
+        on_freeze: Some(Arc::new(move || stopped.frozen())),
+        on_thaw: Some(Arc::new(move |_| let_go.thawed())),
+    })
+}
+
 impl cp::RunRegistry for ReviewHost {
     fn register_run(&self, run: Arc<cp::FreezableRun>) {
         let mut runs = lock(&self.0.runs);
@@ -1951,6 +1977,7 @@ fn chat_preview_cap(forced: Option<&str>) -> usize {
 pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(reconciler_reviews::TopicsReviews::new(app)));
     let host = ReviewHost::new(app);
+    offer_runs_to_the_governor(&host);
     app.services.put(Arc::new(host.clone()));
     let lanes = process_checks_lanes();
     app.services.put(Arc::new(ChecksGate::new(Arc::new(host.clone()), lanes)));

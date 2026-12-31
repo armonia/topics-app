@@ -111,6 +111,27 @@ async fn a_silent_turn_is_closed_only_when_its_process_is_gone() {
     assert!(answer(&app).0.contains("Response timed out"), "{:?}", answer(&app));
 }
 
+/// The engine of a turn the clock gave up can still answer. Its words went to the window
+/// and not to the row: at the next reload they were gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_that_comes_after_the_close_stays_on_the_row_under_the_cut() {
+    let (app, fake) = with_fake("live-late").await;
+    *lock(&fake.alive) = Some(false);
+    let mut turn = silent_turn(&app, 100, 600_000);
+    assert!(run(&mut turn, || !answer(&app).1).await, "never closed");
+    let cut = answer(&app).0;
+    turn.on_event(ProviderEvent::Done(Value::Null));
+    assert_eq!(answer(&app).0, cut, "the turn ending twice wrote something");
+
+    turn.on_event(ProviderEvent::TextDelta("The words ".into()));
+    turn.on_event(ProviderEvent::TextDelta("that came late.".into()));
+    turn.on_event(ProviderEvent::Done(Value::Null));
+    assert_eq!(answer(&app), (format!("{cut}\n\nThe words that came late."), false));
+    let blocks = app.ctx.db.read_blocking(|db| db.query_row("SELECT blocks FROM messages WHERE session_key = 'topic:b' AND role = 'assistant'", [], |r| r.get(0))).expect("blocks");
+    let blocks = topics_server_db::decode_col(&blocks).expect("readable").unwrap_or_default();
+    assert!(blocks.contains("Response timed out") && blocks.contains("The words that came late."), "{blocks}");
+}
+
 /// CHAT-REL-03, the hard cap.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_hard_cap_spares_a_live_process_and_closes_a_provider_that_cannot_tell() {

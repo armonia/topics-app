@@ -185,6 +185,13 @@ impl Resume {
         let (confirmed, may_live) = self.broker_sessions(&db, &half_written);
         let kept = self.app.services.get::<KeptPartials>();
         let swept = kept.run_boot_partial_sweep(&db, confirmed, &may_live).map_err(|e| e.to_string())?;
+        // Not without the list: a tool of a turn still running would read as interrupted.
+        if confirmed {
+            let owed = super::orphans::close_open_tools(db, &may_live, half_written);
+            if owed > 0 {
+                eprintln!("[ripresa] boot: {owed} answer(s) nobody collected go out as the next message");
+            }
+        }
         Ok((swept.cleared, swept.kept))
     }
 
