@@ -5,7 +5,8 @@
     "RECOMPOSE-01": "provato dagli 11 test Rust di desktop-tauri/src-tauri/src/window_recompose.rs (cargo test --lib window_recompose); il conteggio legge solo test ts/tsx",
     "RUSTSRV-09": "provato dal test Rust server-rs/tests/newer_checkout.rs, che avvia il binario vero (cargo test --manifest-path server-rs/Cargo.toml --test newer_checkout); il conteggio legge solo test ts/tsx",
     "RUSTSRV-14": "provato dai test Rust di native/server-core/src/db.rs (cargo test --manifest-path native/server-core/Cargo.toml db::) e server-rs/tests/memory.rs (solo Linux); il conteggio legge solo test ts/tsx",
-    "IDLE-06": "provato dai test Rust di native/server-system-around/tests/housekeeping.rs, native/server-files/src/ignored.rs e, in native/server-app, dispatcher/host_ports, jobs/placement e chat_around/close_state (cargo test --lib); il conteggio legge solo test ts/tsx"
+    "IDLE-06": "provato dai test Rust di native/server-system-around/tests/housekeeping.rs, native/server-files/src/ignored.rs e, in native/server-app, dispatcher/host_ports, jobs/placement e chat_around/close_state (cargo test --lib); il conteggio legge solo test ts/tsx",
+    "SESSREPLAY-01": "provato dai test Rust di native/server-session-replay/src: verdict.rs (ogni numero fallisce da solo), measure.rs (il punto in cui la cache si perde), recording.rs (nessuna parola nella registrazione), history.rs (un braccio non misurato resta vuoto) (cargo test --manifest-path native/server-session-replay/Cargo.toml); il conteggio legge solo test ts/tsx"
   },
   "motiviPenzolanti": {},
   "scoperti": [
@@ -14,7 +15,8 @@
     "LOSSLESS-07",
     "RECOMPOSE-01",
     "RUSTSRV-09",
-    "RUSTSRV-14"
+    "RUSTSRV-14",
+    "SESSREPLAY-01"
   ],
   "ambigui": [],
   "penzolanti": [],
