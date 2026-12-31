@@ -362,8 +362,6 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
                 // Held by the machine ceiling, which sends it from now on. It stays
                 // in line: the turn that opens first still carries it with the others.
                 Ok(Answer::Json { status: 202, body }) if body["code"] == "machine_busy" => return ReplayOutcome::Parked,
-                // Restored into a project still paused: the pause holds it again, listed as before.
-                Ok(Answer::Json { status: 202, body }) if body["code"] == "project_paused" => return ReplayOutcome::Parked,
                 Ok(Answer::Sse { .. }) => None,
                 Ok(Answer::Json { status, .. }) if (200..300).contains(&status) => None,
                 Ok(Answer::Json { status: 409, body }) if body["code"] == "duplicate_message" => {

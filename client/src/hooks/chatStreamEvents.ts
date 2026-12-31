@@ -680,15 +680,6 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
     if (event.type?.startsWith('stream:') || event.type === 'message:media') {
       handleStreamEvent(event);
     }
-    // A held message has gone to a turn, or been dropped: its row loses the mark.
-    if (event.type === 'message:unheld') {
-      const { sessionKey: sk, messageId } = event;
-      setMessages(prev => {
-        const rows = prev[sk];
-        if (!rows?.some(m => m.id === messageId)) return prev;
-        return { ...prev, [sk]: rows.map(m => (m.id === messageId ? { ...m, blocks: m.blocks?.filter(b => b.kind !== 'held') } : m)) };
-      });
-    }
     // The durable name of a message this window sent: the row the server
     // stored with a bubble's key takes that bubble's place, whether this
     // window still streams the turn or the send already ended (a 500, a Stop,
