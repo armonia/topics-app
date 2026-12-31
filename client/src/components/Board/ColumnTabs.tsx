@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
 import { STATUS_CHIP } from '../../lib/statusVisual';
+import { PressArea } from '../../ui/primitives/Bare';
 import { nearestSlide } from './boardGeometry';
 
 export interface ColumnTab { id: string; label: string; count: number; /** One of its cards waits for the person. */ waiting: boolean }
@@ -56,14 +57,14 @@ export function ColumnTabs({ tabs, rowOf, rowKey }: {
   return (
     <nav ref={nav} data-testid="board-column-tabs" aria-label={tr('board.columns.jump')} className="scrollbar-none relative flex w-full overflow-x-auto">
       {tabs.map((t) => (
-        <button
-          key={t.id} type="button" data-column={t.id} data-testid={`board-column-tab-${t.id}`} aria-current={at === t.id || undefined} onClick={() => go(t.id)}
+        <PressArea
+          key={t.id} data-column={t.id} data-testid={`board-column-tab-${t.id}`} aria-current={at === t.id || undefined} onClick={() => go(t.id)}
           className={`relative flex h-11 min-w-11 flex-auto shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-1.5 text-compact leading-4 ${at === t.id ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}
         >
           {t.label}
           <span data-waiting={t.waiting || undefined} className={`rounded-xs px-1 tabular-nums ${t.waiting ? `font-semibold ${STATUS_CHIP.wait}` : 'bg-black/5 dark:bg-white/10'}`}>{t.count}</span>
           {at === t.id && <span aria-hidden="true" className="absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-app-text" />}
-        </button>
+        </PressArea>
       ))}
     </nav>
   );

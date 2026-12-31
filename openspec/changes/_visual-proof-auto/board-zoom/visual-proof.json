@@ -68,5 +68,15 @@
       "3440": "title-3440-light.jpg"
     },
     "reference": "title-1440-light.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ColumnTabs.tsx",
+    "widths": {
+      "375": "title-375-light.jpg",
+      "768": "title-768-light.jpg",
+      "1440": "title-1440-light.jpg",
+      "3440": "title-3440-light.jpg"
+    },
+    "reference": "title-1440-light.jpg"
   }
 ]
