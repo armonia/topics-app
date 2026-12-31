@@ -51,8 +51,27 @@ SHALL wait for the chat with no limit. A message to a sub-agent held by the paus
 SHALL wait while the child is busy, and a refusal that will not end by itself
 SHALL be told to the parent with the words.
 
+A message with words that the project pause holds SHALL have its row in the chat
+from the moment it is held, shown with the reason (project paused), and
+`read_chat_messages` SHALL say the same. It SHALL stay in the chat's line: the
+next turn a person opens SHALL carry it with their message, once, and when the
+project goes on it SHALL NOT start a second turn. A turn that asks for another
+model or provider, or one that a person writes while a turn is already running,
+MAY leave it to a later turn. A goal nudge, a resumed turn and a command held by
+the pause get no row and are carried by no other turn.
+
 A waiting message sent again that meets the machine ceiling SHALL stay in the
 chat's line while the ceiling holds it, so that one turn still takes them all.
+
+#### Scenario: a person writes in a chat the pause holds a message for
+- **GIVEN** an agent's message held by the paused project of a chat
+- **WHEN** a person writes in that chat
+- **THEN** their turn reads both, the chat holds one row each, and the held message is not sent again
+
+#### Scenario: a held message is visible across a restart
+- **GIVEN** a message held by the project pause
+- **WHEN** the server is started again and a person writes in the chat
+- **THEN** their turn reads it on the row already written
 
 #### Scenario: a full machine when the chat gets free
 - **GIVEN** five messages waiting on a busy chat and no place under the machine ceiling
