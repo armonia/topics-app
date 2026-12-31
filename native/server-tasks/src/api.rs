@@ -864,6 +864,10 @@ impl TaskService<'_> {
     pub fn record_landing_state(&self, task_id: &str, state: &str, checked_at: &str, witnessed: bool) -> Result<()> {
         crate::service::land::record_landing_state(self, task_id, state, checked_at, witnessed)
     }
+    /// Whether the cleanups of this card leave its branches on origin (LAND-36).
+    pub fn keep_remote_branch(&self, task_id: &str, keep: bool) -> Result<()> {
+        crate::service::land::keep_remote_branch(self, task_id, keep)
+    }
     /// The card as it is when the command is blank; `None` when there is none.
     pub fn propose_deploy(&self, task_id: &str, command: &str) -> Result<Option<Task>> {
         crate::service::land::propose_deploy(self, task_id, command)

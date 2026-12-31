@@ -1,6 +1,7 @@
 /**
  * THE DRAFT AND THE ORIGIN BRANCH CLOSE AT THE DOORS THAT CLOSE THE BRANCH.  @covers LAND-05
  * @covers KANBAN-NODE-PUSH-01
+ * @covers LAND-36
  *
  * Split out of `tasks.landing.test.ts` on 17/09, when that file had blown
  * through `check:bloat` at 1,076 lines. The remote half of the reap shares
@@ -10,6 +11,8 @@ import { test, expect, describe, beforeEach } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
 import { projectIdForPath } from "../services/tasks";
+import { closeCiDraft, type CloseCiDraftInput } from "../services/ci-evidence";
+import { fakePort } from "../services/ci-evidence.testkit";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 
 /**
@@ -133,6 +136,34 @@ describe("the draft and the origin branch are closed at the doors that end the b
     await new Promise((r) => setTimeout(r, 20));
     expect(swept).toHaveLength(1);
     expect(swept[0]).toMatchObject({ branch: "topics/scartato", closePr: true });
+  });
+
+  // @covers LAND-36
+  // Through the real `closeCiDraft` with a fake GitHub: the claim is about what
+  // reaches origin, not about which flag travels.
+  test("superseded with `keepBranch` closes the pull request and never deletes the branch, not even on a later archive", async () => {
+    const closed: number[] = [];
+    const deleted: string[] = [];
+    let open: { number: number; url: string } | null = { number: 78, url: "u" };
+    const { port } = fakePort({
+      branch: async () => ({ ok: true, value: "main" }),
+      openPullRequest: async () => ({ ok: true, value: open }),
+      closePullRequest: async (_cwd, _repo, number) => { closed.push(number); open = null; return { ok: true, value: "closed" }; },
+      deleteRemoteBranch: async (_cwd, branch) => { deleted.push(branch); return { ok: true, value: "deleted" }; },
+    });
+    const router = routerWith({ closeDelivery: (i: CloseCiDraftInput) => closeCiDraft(i, { port }) });
+    const id = await delivered(router);
+    await call(router, "POST", `/api/boards/${PID}/tasks/${id}/review`, { decision: "approve", force: true, superseded: true, keepBranch: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(closed).toEqual([78]);
+    expect(deleted).toEqual([]);
+    const receipt = comments(id).find((c) => c.includes("Pulizia su GitHub"));
+    expect(receipt).toContain("#78");
+    expect(receipt).toContain("`topics/scartato` resta su origin");
+
+    await call(router, "DELETE", `/api/boards/${PID}/tasks/${id}`, undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(deleted).toEqual([]);
   });
 
   test("un'approvazione normale e un rifiuto NON toccano niente", async () => {

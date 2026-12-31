@@ -205,6 +205,10 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
             let witnessed = first["witnessed"] == json!(true);
             write(env, move |s| s.record_landing_state(&task, &state, &at, witnessed).map(|()| Value::Null))
         }
+        "keep_remote_branch" => {
+            let (task, keep) = (field("taskId"), first["keep"] == json!(true));
+            write(env, move |s| s.keep_remote_branch(&task, keep).map(|()| Value::Null))
+        }
         "questions_answered" => {
             let given = card_questions::read_given_answers(arg(args, 1)).unwrap_or_default();
             read(env, |s| Ok(card_questions::questions_answered(s.db, &id, &given).map_or(Value::Null, Value::Array)))

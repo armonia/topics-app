@@ -459,6 +459,6 @@ pub(super) fn close_delivery(env: &Env, input: &Value) -> Answer {
         return Err(PortError::new("close_delivery: no checkout"));
     }
     let gh = Gh { spawn: spawner(), home: env.app.root.to_string_lossy().into_owned() };
-    let done = block(ci::close_ci_draft(&gh, &cwd, &text("branch"), &text("reason"), input["closePr"] == json!(true)))?;
+    let done = block(ci::close_ci_draft(&gh, &cwd, &text("branch"), &text("reason"), input["closePr"] == json!(true), input["keepBranch"] == json!(true)))?;
     serde_json::to_value(done).map_err(|e| PortError::new(e.to_string()))
 }

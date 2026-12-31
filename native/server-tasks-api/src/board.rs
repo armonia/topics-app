@@ -807,6 +807,9 @@ fn review(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Ro
         // Closed on purpose without landing: an explicit gesture of the reviewer.
         if approve && superseded {
             let _ = call.ports.svc_record_landing_state(json!({ "taskId": task_id, "state": "superseded", "checkedAt": js::iso_time(js::now_ms()) }));
+            // Stored on the card: the archive sweeps it again later. Written before the sweep,
+            // and a failed write stops it, since a deleted branch does not come back.
+            call.ports.svc_keep_remote_branch(json!({ "taskId": task_id, "keep": body.get("keepBranch") == Some(&json!(true)) }))?;
             sweep_later(call, project_id, task_id, "Closed by the Topics board: the card was approved as superseded, this branch will not land.", vec![], "a superseded approval");
         }
         if dispatching && approve && done {
