@@ -2697,6 +2697,8 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
  * (`rowFill.test.ts`). `--fill-chip` darkens under white and under black alike: a lighter plate took white below it. */
 .row-card:has(> .row-end[data-fill]), [data-tile-fill] {
   --text-secondary: var(--fill-soft); --text-tertiary: var(--fill-soft); --text-muted: var(--fill-soft); --text-hover: var(--text);
+  /* The ground of a chip follows too: the theme's own stayed dark under the dark ink of amber, and a chip read as a black bar. */
+  --bg-hover: var(--fill-chip);
   background-color: var(--fill); color: var(--text);
 }
 .row-card:has(> .row-end[data-fill="needs-you"]), [data-tile-fill="needs-you"] {
