@@ -6961,3 +6961,4 @@ When the pull request CI runs no e2e and the merge group runs the whole suite, t
 - **THEN** the checks line SHALL show "rimandato al gruppo di merge" and no red check SHALL be shown
 
 > Tests: `tests/e2e/board-checks-deferred.spec.ts`.
+
