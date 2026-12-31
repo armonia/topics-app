@@ -715,6 +715,8 @@ test.describe("sidebar: an open project is one card", () => {
           const bound = await request.post(`${E2E_BASE}/api/test/tasks/${id}/bind-topic`, { data: { topicId: ids[OPEN]![0]!, dispatchState: "waiting" } });
           expect(bound.ok(), `card ${status} ${i} set waiting`).toBe(true);
         }
+        // A card in progress counts as working only with its agent on it.
+        if (status === "in_progress") await putAgentAtWork(request, board, id);
       }
     }
     for (const [width, touch] of [[1440, false], [375, true]] as const) {
