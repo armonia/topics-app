@@ -145,7 +145,7 @@ export function handoffFromStore(
   const personWords = personWordsFor(sessionKey);
   // THE BUDGET IS CHECKED ON THE TEXT, not on the messages. `compact` measures
   // the message array; the written text adds a line per call, and on a chat
-  // with 1,483 tool calls (topic:64095902, 09/10) a 60k budget came out at
+  // with 1,483 tool calls (topic:11111111, 09/10) a 60k budget came out at
   // ~84k. So: write, measure, and compact tighter until the text fits.
   let budget = target;
   let text = "";

@@ -6,9 +6,9 @@ Nessun «Da decidere»: niente spesa, niente dati di persone, niente di irrevers
 
 ## Perché
 
-Attilio, 08/10: «una intelligent ui da integrare in topics direttamente come quella nuova [gli Artifacts di Claude] … sia interna a topics sia che la apre su browser, già pronta al top per qualsiasi cosa e non ai slop». Oggi un agente che confronta tre alloggi (topic:64095902) scrive un `index.html` a mano, lo serve su una porta sua (`127.0.0.1:8790`) e lo apre nel browser: ogni volta uno stile diverso, una pagina che muore col processo, niente in chat.
+Attilio, 08/10: «una intelligent ui da integrare in topics direttamente come quella nuova [gli Artifacts di Claude] … sia interna a topics sia che la apre su browser, già pronta al top per qualsiasi cosa e non ai slop». Oggi un agente che confronta tre alloggi (topic:11111111) scrive un `index.html` a mano, lo serve su una porta sua (`127.0.0.1:8790`) e lo apre nel browser: ogni volta uno stile diverso, una pagina che muore col processo, niente in chat.
 
-Stesso tema, seconda richiesta: nella stessa chat le tab Topics si moltiplicavano. Causa misurata nel DB: non il `name` di `open_browser_pane` (le aperture di una chat hanno sempre lo stesso contesto, `resolveContextIdForTopic` ignora il nome fuori dai task), ma i **figli di `spawn_agent`**: «Terza opzione alloggio» (`00dbd71f`) e «Treni Huesca» (`1b40143d`) sono topic a sé, non stanno in nessuna tab, quindi nessuno rivendicava il loro `browser:navigate` e il ripiego `browser:force-open` apriva una tab di layout per figlio.
+Stesso tema, seconda richiesta: nella stessa chat le tab Topics si moltiplicavano. Causa misurata nel DB: non il `name` di `open_browser_pane` (le aperture di una chat hanno sempre lo stesso contesto, `resolveContextIdForTopic` ignora il nome fuori dai task), ma i **figli di `spawn_agent`**: «Terza opzione alloggio» (`00dbd71f`) e «Treni Borgofinto» (`1b40143d`) sono topic a sé, non stanno in nessuna tab, quindi nessuno rivendicava il loro `browser:navigate` e il ripiego `browser:force-open` apriva una tab di layout per figlio.
 
 ## Studio (una pagina)
 

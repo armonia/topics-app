@@ -21,7 +21,7 @@ import { createWaitingStore } from "../../server/attention/waiting-items";
 import { validateOutbound } from "../../shared/ws-outbound";
 import { normalizeViewSpec } from "../../shared/views";
 import { doorToDoorTimeline, trainsTable } from "../../tests/e2e/fixtures/trip-views";
-import { staysCompare } from "../../tests/e2e/fixtures/sitges-compare";
+import { staysCompare } from "../../tests/e2e/fixtures/sample-compare";
 import * as brief from "../../server/lib/brief-sections";
 import * as warn from "../../server/lib/browser-bridge-warn";
 import * as httpLog from "../../server/lib/http-log";
