@@ -8,8 +8,8 @@
  * loudest thing in the column.
  */
 
-/** Never reorder nor add: every row would change colour. Four, so pale that a fifth between two of them read as one of the two. */
-export const OWN_TINTS = ['#84cc16', '#10b981', '#8b5cf6', '#d946ef'] as const;
+/** Never reorder nor add: every row would change colour. The six that, as pale as they are drawn, stand farthest from each other. */
+export const OWN_TINTS = ['#a3e635', '#65a30d', '#10b981', '#8b5cf6', '#c026d3', '#ec4899'] as const;
 
 /** FNV-1a, read from its high bits: the low ones follow the last letters only. */
 export function ownTint(id: string): string {

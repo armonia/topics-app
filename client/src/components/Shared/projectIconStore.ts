@@ -501,6 +501,9 @@ function armLiveUpdates(): void {
   document.addEventListener('visibilitychange', onFront);
 }
 
+/** The server itself said there is no icon. A slow or missing answer reads as 'none' too, and the icon comes later. */
+export const hasNoIcon = (path: string): boolean => { const e = cache()[path]; return e?.s === 'none' && e.v === true; };
+
 /**
  * The same store without React: what a surface would read for `path`, and the
  * call a surface makes when it mounts. The hooks below are these two plus a
