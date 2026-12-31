@@ -64,7 +64,7 @@ test("clicking a card under its chat puts the tab on that chat", async ({ page, 
     removeTmpDir(PROJECT_PATH);
     const video = page.video();
     await page.close();
-    // The file is there once the recording is over, not when the page closes.
-    if (video) await video.saveAs(test.info().outputPath("card-follows-chat.webm"));
+    // The file is there once the recording is over, not when the page closes; a machine that records none has no file.
+    await video?.saveAs(test.info().outputPath("card-follows-chat.webm")).catch(() => {});
   }
 });

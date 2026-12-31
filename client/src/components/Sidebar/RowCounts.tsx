@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { STATUS_INK } from '../../lib/statusVisual';
+import { STATUS_FIGURE } from '../../lib/statusVisual';
 import { cn } from '../../lib/utils';
 
 /** One count of a row: its sub-agents, its cards, its pages, its servers, its questions. */
@@ -113,7 +113,7 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
             <Icon size={11} aria-hidden="true" />
             <span className="row-figures">
               {figuresOf(s).map((f, second) => {
-                const figure = <span key={f.kind ?? 'all'} data-count={f.n} data-kind={f.kind} className={cn('cap-box', f.kind && STATUS_INK[f.kind])}>{f.n}</span>;
+                const figure = <span key={f.kind ?? 'all'} data-count={f.n} data-kind={f.kind} className={cn('cap-box', f.kind && STATUS_FIGURE[f.kind])}>{f.n}</span>;
                 return second ? <span key="more" className="row-figure-more" style={{ '--need': room(s) } as CSSProperties}>{figure}</span> : figure;
               })}
             </span>

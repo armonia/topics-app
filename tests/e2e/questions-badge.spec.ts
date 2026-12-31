@@ -570,7 +570,7 @@ for (const theme of ["light", "dark"] as const) for (const [width, height] of [[
       expect(await figures.count(), `${name}: a count to measure`).toBeGreaterThan(0);
       for (const figure of await asking.locator(".row-count:not([data-fold]) [data-count]").all()) {
         await read("count", figure, AA_TESTO);
-        await read("glyph", figure.locator("xpath=..").locator("svg").first(), AA_GRAFICA);
+        await read("glyph", figure.locator("xpath=ancestor::*[contains(@class,'row-count')][1]").locator("svg").first(), AA_GRAFICA);
       }
       await read("sign", sign(asking).locator("span"), AA_TESTO);
       if (name === "error") await read("word", asking.locator(".row-ask-lead"), AA_TESTO);
