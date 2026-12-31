@@ -59,6 +59,12 @@ export class SquareSheet {
     this.draw(0);
   }
 
+  /** WebKit gives a canvas's memory back late, and caps what they hold in total: empty it as the flight goes. */
+  release(): void {
+    if (this.canvas) this.canvas.width = this.canvas.height = 0;
+    this.canvas = null;
+  }
+
   draw(t: number): void {
     const ctx = this.canvas?.getContext('2d');
     if (!ctx || t === this.drawn) return;

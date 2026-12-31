@@ -360,16 +360,23 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     };
     const items = new Map<string, Item>(), jobs: [HTMLElement, Keyframe[], number?][] = [], fresh: HTMLElement[] = [];
     const run = (el: HTMLElement, frames: Keyframe[]) => { jobs.push([el, frames]); };
+    /** The copies that move whole, by the way they move. */
+    const alike = new Map<string, { frames: Keyframe[]; wraps: HTMLElement[] }>();
+    const together = (wrap: HTMLElement, frames: Keyframe[]) => {
+      const key = JSON.stringify(frames), group = alike.get(key);
+      if (group) group.wraps.push(wrap);
+      else alike.set(key, { frames, wraps: [wrap] });
+    };
     /** A copy that moves whole, with no change of size. */
     const slide = (key: string, form: Form, from: Box, to: Box, seen: [number, number]) => {
       const wrap = copyIn(front, form, rowBox, key);
-      run(wrap, [{ transform: shift(from, form.laid), opacity: seen[0] }, { transform: shift(to, form.laid), opacity: seen[1] }]);
+      together(wrap, [{ transform: shift(from, form.laid), opacity: seen[0] }, { transform: shift(to, form.laid), opacity: seen[1] }]);
     };
 
     /** What stays behind fades where it stands; in a hop before anything passes over it. */
     const leave = (key: string, form: Form) => {
       const wrap = copyIn(front, form, rowBox, key), transform = shift(form.box, form.laid);
-      run(wrap, hop ? [{ transform, opacity: 1 }, { transform, opacity: 0, offset: 0.3 }, { transform, opacity: 0 }] : [{ transform, opacity: 1 }, { transform, opacity: 0 }]);
+      together(wrap, hop ? [{ transform, opacity: 1 }, { transform, opacity: 0, offset: 0.3 }, { transform, opacity: 0 }] : [{ transform, opacity: 1 }, { transform, opacity: 0 }]);
     };
     /** One square on its own path; `ends`: how much of it is seen where it leaves and where it lands. */
     const fleck = (paint: Paint, path: Path, ends: [number, number], opened: boolean) => {
@@ -476,6 +483,18 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     }
 
     // From here on the page is written, never read.
+    // Those that move exactly alike are one layer with one animation: in a hop, all that stays behind.
+    for (const { frames, wraps } of alike.values()) {
+      let moved = wraps[0]!;
+      if (wraps.length > 1) {
+        // No size of its own: the layer is as large as what it holds, not as the board.
+        moved = document.createElement('div');
+        Object.assign(moved.style, { position: 'absolute', left: '0', top: '0' });
+        wraps[0]!.before(moved);
+        moved.append(...wraps);
+      }
+      run(moved, frames);
+    }
     for (const el of fresh) el.setAttribute(NEW, '');
     for (const key of items.keys()) shell.frames.get(key)?.style.setProperty('visibility', 'hidden');
     drop(p.old);
@@ -513,7 +532,7 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     clock.oncancel = land;
     startWhenShown(animations, () => flight.current === flying);
     const follow = () => {
-      if (flight.current !== flying) return;
+      if (flight.current !== flying) { sheet.release(); return; }
       sheet.draw(progressOf(flying));
       requestAnimationFrame(follow);
     };
