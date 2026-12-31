@@ -26,8 +26,8 @@
  * ends the wait by hand (`POST /__daemon/primary-release`). Exit 0 released,
  * 1 not waiting.
  *
- * The Rust server takes these commands only with the person's signature, which
- * this script cannot make: the refusal says so, and the Topics app does them
+ * The Rust server takes these commands only with the person's signature (their
+ * passkey, or a key an administrator installed), which this script cannot make: the refusal says so, and the Topics app does them
  * (tray, "Nodo principale"; the banner for the wait). `claim` first prints how
  * old the copy is and what it lacks (`POST /__daemon/primary-claim-preview`).
  */

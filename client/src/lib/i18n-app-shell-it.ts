@@ -62,7 +62,7 @@ const APP_SHELL_IT = {
   'app.unsent.discard': 'Scarta',
   'app.unsent.retryAll': 'Riprova tutti',
   'app.unsent.discardAll': 'Scarta tutti',
-  'app.primaryHold.waiting': 'Questo computer aspetta che i nodi confermino che è ancora il principale: finché non rispondono non scrive.',
+  'app.primaryHold.waiting': 'Questo computer aspetta che i nodi confermino che è ancora il principale: finché non rispondono, o dopo un minuto non vengono dati per spenti, non scrive.',
   'app.primaryHold.missing': 'Mancano: {names}.',
   'app.primaryHold.writeAnyway': 'Scrivi comunque',
   'app.primaryHold.confirmTitle': 'Scrivere comunque?',

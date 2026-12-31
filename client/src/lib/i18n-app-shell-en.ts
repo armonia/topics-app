@@ -62,7 +62,7 @@ const APP_SHELL_EN = {
   'app.unsent.discard': 'Discard',
   'app.unsent.retryAll': 'Retry all',
   'app.unsent.discardAll': 'Discard all',
-  'app.primaryHold.waiting': 'This computer is waiting for the nodes to confirm it is still the primary: until they answer it does not write.',
+  'app.primaryHold.waiting': 'This computer is waiting for the nodes to confirm it is still the primary: until they answer, or are taken as off after a minute, it does not write.',
   'app.primaryHold.missing': 'Missing: {names}.',
   'app.primaryHold.writeAnyway': 'Write anyway',
   'app.primaryHold.confirmTitle': 'Write anyway?',

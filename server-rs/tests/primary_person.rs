@@ -1,6 +1,6 @@
 //! What holds a primary to one computer and to the person: it is recorded at
 //! epoch 1 without ever having moved, so a replaced one is refused, and it moves
-//! or is taken only with the person's signature.
+//! or is taken only with the signature of a key the person installed.
 #![cfg(unix)]
 
 mod support;
@@ -60,7 +60,7 @@ fn code(answer: &(u16, Value)) -> (u16, &str) {
 
 fn started(name: &str) -> Server {
     let mut server = Server::new(name, false);
-    person::register(&server.root);
+    person::register(&mut server);
     server.start();
     server
 }
@@ -86,6 +86,37 @@ fn the_primary_moves_only_with_the_persons_signature() {
     assert_eq!(code(&raw(server.port(), "POST", release, &person::signs(release, "{}"), "{}")), (409, "not_waiting"));
     let claim = "/__daemon/primary-claim";
     assert_eq!(code(&daemon(&server, claim, &person::signs(claim, "{}"))), (409, "already_primary"));
+}
+
+/// Off macOS, with nobody to ask, the key in the home folder signs ordinary
+/// actions; any process of the user writes it, so it never moves the primary.
+/// @covers RUSTSRV-31
+#[test]
+fn a_key_an_agent_writes_in_the_home_folder_moves_nothing() {
+    use base64::Engine as _;
+    use ed25519_dalek::{Signer as _, SigningKey};
+    use sha2::{Digest, Sha256};
+
+    let agent = SigningKey::from_bytes(&[9; 32]);
+    let mut server = Server::new("agent-key", false);
+    let public = base64::engine::general_purpose::STANDARD.encode(agent.verifying_key().to_bytes());
+    std::fs::write(server.root.join("topics/person-key.pub"), public + "\n").unwrap();
+    server.start();
+    let signs = |target: &str| {
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+        let nonce = format!("{ts:032x}");
+        let digest: String = Sha256::digest(b"{}").iter().map(|b| format!("{b:02x}")).collect();
+        let signed = agent.sign(format!("v2\nPOST\n{target}\n{digest}\n{ts}\n{nonce}").as_bytes());
+        let signature = base64::engine::general_purpose::STANDARD.encode(signed.to_bytes());
+        format!("X-Topics-Action-Origin: interface\r\nX-Topics-Person-Signature: {ts}.{nonce}.{signature}\r\n")
+    };
+    for command in ["primary-claim", "primary-switch", "primary-reclaim", "primary-release"] {
+        let path = format!("/__daemon/{command}");
+        std::thread::sleep(Duration::from_millis(5));
+        assert_eq!(code(&daemon(&server, &path, &signs(&path))), (403, "person_only"), "{command}\n{}", server.log());
+    }
+    let release = "/api/machines/primary-hold/release";
+    assert_eq!(code(&raw(server.port(), "POST", release, &signs(release), "{}")), (403, "person_only"), "{}", server.log());
 }
 
 /// A node that keeps the headers of every call, and can have been claimed.
@@ -141,14 +172,15 @@ fn wait_for(what: &str, server: &Server, done: impl Fn() -> bool) {
     }
 }
 
+/// Epoch 1 is only the record of who was always the primary: nothing to wait for.
 /// @covers RUSTSRV-31
 #[test]
-fn a_primary_that_never_moved_declares_epoch_one_and_waits_for_its_nodes() {
+fn a_primary_that_never_moved_declares_epoch_one_and_writes_at_once() {
     let (server, heard) = never_moved("never-moved", Arc::default());
     let (primary, epoch) = recorded(&server);
     assert!(primary.is_some() && epoch == 1, "{primary:?} {epoch}\n{}", server.log());
     let written = raw(server.port(), "POST", "/api/topics", "", &json!({ "name": "early" }).to_string());
-    assert_eq!(code(&written), (503, "primary_waiting_for_nodes"), "{written:?}\n{}", server.log());
+    assert!(written.0 < 300, "{written:?}\n{}", server.log());
     wait_for("the node is told the epoch", &server, || heard.lock().unwrap().iter().any(|h| h.contains("x-topics-primary-epoch: 1\r\n")));
 }
 
@@ -206,4 +238,50 @@ fn a_node_paired_before_learns_its_primary_at_the_first_boot() {
         server.restart("-TERM");
         assert_eq!(recorded(&server), (Some("old-primary".into()), 1), "{name}\n{}", server.log());
     }
+}
+
+/// The node of today: paired before pairings carried the computer's name, so it
+/// knows no primary and would take itself for it. The primary's own call says it.
+/// @covers RUSTSRV-31
+#[test]
+fn a_node_that_knows_no_primary_learns_it_from_the_primarys_call() {
+    use sha2::{Digest, Sha256};
+
+    let mut server = Server::new("learns", false);
+    // Loopback would make the caller the owner, with no device.
+    let tunnel = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    server.env.push(("TOPICS_TUNNEL_HTTP_PORT".into(), tunnel.to_string()));
+    person::register(&mut server);
+    server.start();
+    let db = database(&server);
+    db.execute_batch(
+        "INSERT OR IGNORE INTO people (id, display_name, created_at, updated_at) VALUES ('me', 'me', 0, 0);
+         INSERT OR IGNORE INTO installation_owners (person_id, added_at) VALUES ('me', 0);",
+    )
+    .unwrap();
+    let cookie = |device: &str| format!("{device}{}", "c".repeat(40));
+    for device in ["server-a", "server-b", "a-person"] {
+        let hash: String = Sha256::digest(cookie(device).as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        db.execute("INSERT INTO devices (id, name, token_hash, created_at, person_id) VALUES (?1, ?1, ?2, unixepoch() * 1000, 'me')", [device, &hash]).unwrap();
+    }
+    db.execute_batch("INSERT INTO node_devices (device_id, machine_id, created_at) VALUES ('server-a', NULL, 0), ('server-b', NULL, 0)").unwrap();
+    drop(db);
+    server.restart("-TERM");
+    assert_eq!(recorded(&server), (None, 0), "two nameless pairings name nobody");
+    let claim = "/__daemon/primary-claim";
+    assert_eq!(code(&daemon(&server, claim, &person::signs(claim, "{}"))), (409, "already_primary"));
+
+    let calls = |device: &str, path: &str| {
+        let headers = format!("Cookie: topics_device={}\r\nx-topics-primary-epoch: 1\r\nx-topics-primary-machine: the-primary\r\n", cookie(device));
+        raw(tunnel, "GET", path, &headers, "")
+    };
+    calls("a-person", "/api/nodes/capabilities");
+    assert_eq!(recorded(&server), (None, 0), "only a server's credential says who commands");
+    // With two nameless pairings the node lets neither steer it, the probe's call included.
+    assert_eq!(calls("server-b", "/api/nodes/capabilities").0, 403);
+    assert_eq!(recorded(&server), (Some("the-primary".into()), 1), "{}", server.log());
+    let channel: String = database(&server).query_row("SELECT channel_device_id FROM primary_state", [], |r| r.get(0)).unwrap();
+    assert_eq!(channel, "server-b");
+    assert_eq!(calls("server-b", "/api/nodes/worktrees").0, 200, "{}", server.log());
+    assert_eq!(code(&daemon(&server, claim, &person::signs(claim, "{}"))), (409, "no_restore_command"), "a secondary: {}", server.log());
 }

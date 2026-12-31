@@ -144,6 +144,20 @@ impl Person {
         verdict.unwrap_or(false)
     }
 
+    /// As `signed`, but only a key an administrator installed, or a passkey:
+    /// for what moves the whole installation to another computer. Blocking.
+    pub fn signed_by_installed_key(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        let request = PersonRequest::new(method, &format!("http://localhost{target}"), headers_of(headers), Some(body.to_vec()), false);
+        let home = Self::home();
+        self.prepare(&request.headers);
+        let installed = self.keys().installed();
+        let verdict = self.app.ctx.db.read_blocking(|db| {
+            let context = PersonContext { db: Some(db), home: &home, now: now_ms() as f64, require_signature: None };
+            Ok(person_signature::is_signed_with(&request, &context, self, installed.as_deref()))
+        });
+        verdict.unwrap_or(false)
+    }
+
     /// `isSignedByThisApp`: the key of the app of this machine signed this very
     /// request; no passkey and no missing key stands in. Blocking, as `verified`.
     pub fn signed_by_this_app(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
