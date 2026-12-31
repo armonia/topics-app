@@ -134,6 +134,8 @@ const ATTENTION_IT: Dict = {
   'bell.topics.permission': 'Permesso: {tool}',
   'bell.topics.review': 'Review: {title}',
   'bell.topics.job': 'Automazione ferma: serve il tuo ok',
+  'bell.topics.jobStarted': 'Partito senza chiederti. Puoi spegnerlo.',
+  'bell.action.switchOff': 'Spegni',
   'bell.topics.jobFailed': 'Ultimo giro fallito',
   'bell.topics.plan': 'Piano: {title}',
   'bell.footer.idle': 'nessuno al lavoro',

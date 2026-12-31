@@ -2,7 +2,7 @@
 
 Con `agentJobs` su `auto` (PERSON-SIG-16) un lavoro a comando che una richiesta senza firma accende, riscrive da acceso, sposta a un altro orario, toglie dalla prova (`shadow: false`) o fa girare da spento SHALL essere giudicato prima di partire, come un `run_command`: prima i divieti fissi di PERMPOL-03, sul comando con le sue variabili, su ciò che una shell riceve con `-c` o da stdin e nella cartella in cui parte; poi la policy. La policy SHALL essere la più stretta fra quella del progetto, quella della cartella indicata e, se la richiesta porta la credenziale di una chat, quella della chat. Una cartella SHALL valere per il posto in cui porta davvero, collegamenti e `..` seguiti, anche quando è il progetto a essere scritto con un collegamento.
 
-Un divieto fisso o un deny del revisore SHALL rispondere 403 con la ragione e non scrivere niente. Con la policy `ask`, o se il revisore segnala o non risponde, il lavoro SHALL restare spento in attesa della persona, che viene avvisata; far girare un lavoro spento SHALL rispondere 403. Con una chiave registrata, dall'interfaccia la richiesta senza firma SHALL rispondere `person_only`, così l'app la firma; senza chiave il clic è della persona (PERSON-SIG-16) e non viene giudicato. Ciò che la persona firma SHALL partire senza passare dalla policy; i divieti fissi (PERMPOL-03) valgono a ogni avvio anche per i suoi lavori.
+Un divieto fisso o un deny del revisore SHALL rispondere 403 con la ragione e non scrivere niente. Con la policy `ask` il lavoro SHALL restare spento in attesa della persona, che viene avvisata, e lo stesso vale per un workflow; far girare un lavoro spento SHALL rispondere 403. Se invece il revisore segnala o non risponde, l'interruttore della persona vale: il lavoro SHALL partire, e la persona SHALL essere avvisata nella campanella e sulla riga del lavoro di chi l'ha acceso e di che cosa ha segnalato il revisore, con il modo di spegnerlo; non le viene chiesto niente. Restano come prima il deny, la consegna ad altri, il lavoro spento dalla persona e il limite dei lavori accesi (PERSON-SIG-16). Con una chiave registrata, dall'interfaccia la richiesta senza firma SHALL rispondere `person_only`, così l'app la firma; senza chiave il clic è della persona (PERSON-SIG-16) e non viene giudicato. Ciò che la persona firma SHALL partire senza passare dalla policy; i divieti fissi (PERMPOL-03) valgono a ogni avvio anche per i suoi lavori.
 
 A ogni avvio il server SHALL riapplicare i divieti fissi, e SHALL NOT avviare un comando diverso da quello giudicato né uno la cui policy è diventata più stretta: il giro chiude `failed_to_start` con il motivo, e nessun modello è interpellato. La chat di un lavoro ad agente acceso senza la persona SHALL nascere con una policy non più larga di quella con cui è stato giudicato; un lavoro che tiene la sua chat (`chatMode: keep`) SHALL aprirne una nuova quando la vecchia è più larga del giudizio.
 
@@ -23,7 +23,12 @@ Un lavoro o una card accesi dalla persona, o esistenti prima di questa regola, S
 #### Scenario: il revisore decide
 - **GIVEN** `agentJobs` su `auto` e un progetto con policy `review`
 - **WHEN** un agente crea un lavoro a comando
-- **THEN** con allow parte all'ora prevista senza un secondo giudizio, con deny riceve 403, con flag o senza risposta il lavoro aspetta la persona
+- **THEN** con allow parte all'ora prevista senza un secondo giudizio, con deny riceve 403, con flag o senza risposta parte lo stesso e la persona è avvisata, con il motivo del revisore e il tasto per spegnerlo
+
+#### Scenario: accensione di un lavoro segnalato
+- **GIVEN** `agentJobs` su `auto`, un progetto con policy `review` e un lavoro a comando spento, non dalla persona
+- **WHEN** un agente lo accende o lo fa girare e il revisore lo segnala
+- **THEN** la richiesta passa e la persona è avvisata
 
 #### Scenario: il mondo cambia dopo l'accensione
 - **GIVEN** un lavoro giudicato e acceso

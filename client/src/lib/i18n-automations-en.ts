@@ -336,6 +336,7 @@ const AUTOMATIONS_EN: Dict = {
   'sj.everyN': 'every {n} min',
   'sj.noNext': 'no next round',
   'sj.waits': 'waiting for you to switch it on',
+  'sj.flagged': 'started without your ok, the reviewer flagged: {reason}',
   'sj.by.you': 'by you',
   'sj.by.agent': 'by an agent {name}',
   'sj.by.importer': 'imported',

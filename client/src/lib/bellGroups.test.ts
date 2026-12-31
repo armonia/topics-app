@@ -293,6 +293,13 @@ describe('HUBBR-07: the diary in History', () => {
 });
 
 describe('AUTO-05: a failed round of an automation is counted', () => {
+  // @covers PERMPOL-08
+  test('a job an agent switched on by itself is told among the finished, not among the failures', () => {
+    const l = layout({ model: { waiting: [], finished: [{ ...topicsItem('job:j2', NOW - HOUR, 'done'), kind: 'job' }] } });
+    expect(l.finished.map((i) => i.subject)).toEqual(['job:j2']);
+    expect(keys(all(l))).toEqual([]);
+  });
+
   test('it is on the number, not folded under «Other», and not marked seen with the finished ones', () => {
     // The row the server sends for a round that failed (`turnEnded` with an error).
     const row = { subject: 'job:j1', state: 'finished', reason: null, outcome: 'error', detail: 'Sites down', since: new Date(NOW - HOUR).toISOString(), epoch: 1, seenEpoch: 0, lit: true, unread: 0, turnUnseen: true, lastTurnAt: new Date(NOW - HOUR).toISOString(), background: [] } as const;
