@@ -140,7 +140,8 @@ describe('statusVisual wiring', () => {
     expect(sections).toMatch(/key: 'needs-you', icon: signOf\('needs-you'\)/);
 
     const mobile = elementAround(read('Sidebar/MobileChromeBar.tsx'), 'testId="mobile-chrome-waiting"');
-    expect(mobile).toContain('<ASKS.sign');
+    // A door with a number of its own colour: never the bell of who asks (LAYOUT-51).
+    expect(mobile).toContain('<CircleAlert');
   });
 
   test('STATUS-VISUAL-01f: "working" is the sky of in_progress, never the green of done', () => {

@@ -29,7 +29,8 @@ parole (CHAT-WORK-02), e le card quella che dice il server. Un comando della cha
 aspetta soltanto NON SHALL contare fra chi lavora nei totali di chi la contiene; chiusi, un progetto e una cartella SHALL
 mostrare la clessidra se dentro qualcuno aspetta e niente di più urgente c'è.
 
-Una superficie che sceglie da sé l'ambra o quei segni SHALL far cadere la prova.
+Una superficie che sceglie da sé l'ambra o quei segni SHALL far cadere la prova, e così una campanella «ti chiede» disegnata in un
+altro colore: la porta «Chat ferme» del telefono, che ha un numero blu, tiene il cerchio col punto esclamativo.
 
 #### Scenario: chiede mentre lavora
 - **GIVEN** una chat al lavoro con una domanda fissata

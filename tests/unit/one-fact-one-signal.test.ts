@@ -20,7 +20,7 @@ const SURFACES = [
   "components/Sidebar/TopicItem.tsx", "components/Sidebar/StateGlyph.tsx", "components/Shared/StateSign.tsx", "components/Shared/FactSign.tsx", "components/Sidebar/RowEnd.tsx",
   "components/Sidebar/RowSecondLine.tsx", "components/Sidebar/QuestionsChip.tsx", "components/Sidebar/useProjectRowState.ts", "components/Sidebar/SidebarFolders.tsx",
   "components/Sidebar/TopicTree.tsx", "components/Sidebar/PinnedTile.tsx", "components/Sidebar/ChannelRow.tsx", "components/Sidebar/TopicCardsNest.tsx",
-  "components/Sidebar/SpaceGroups.tsx", "components/Sidebar/BoardTileCounts.tsx", "components/Sidebar/RowCounts.tsx", "components/Sidebar/MobileChromeBar.tsx",
+  "components/Sidebar/SpaceGroups.tsx", "components/Sidebar/BoardTileCounts.tsx", "components/Sidebar/RowCounts.tsx",
   "components/Sidebar/InboxPanel.tsx", "components/Sidebar/BellAskRows.tsx", "components/Layout/PaneTabBar.tsx", "components/Layout/TabSlot.tsx",
   "components/Board/Card.tsx", "components/Board/CardChain.tsx", "components/Board/constants.ts", "components/Board/atoms.tsx",
   "components/Chat/ChatStatusPanel.tsx", "components/Chat/QuestionsDeck.tsx", "components/Chat/ToolInputForm.tsx", "components/Chat/ToolCallRow.tsx",
@@ -49,6 +49,17 @@ export function picks(source: string, amber: boolean): string[] {
   return [...new Set([...(amber ? text.match(AMBER) ?? [] : []), ...(text.match(SIGNS) ?? [])])];
 }
 
+/** The bell of who asks, by any of the names it is drawn with. */
+const BELL = /<(?:ASKS\.sign|STATUS_ICON\.wait|Stopped)\b|<FactSign state="needs-you"/g;
+/** The amber it goes with: the table's ink, chip or edge, or the ink of a ground that is amber already. */
+const ITS_AMBER = /\bASKS\.(?:ink|chip)|\['needs-you'\]\.(?:ink|chip)|\bWARNING_TEXT\b|\bSTATUS_(?:INK|CHIP)\.wait\b|\bON_FILL_/;
+
+/** The bells of a source drawn in an ink that is not amber: in their own tag, or in the box right around them. */
+export function paleBells(source: string): string[] {
+  const text = code(source);
+  return [...text.matchAll(BELL)].filter((m) => !ITS_AMBER.test(text.slice(Math.max(0, m.index - 260), text.indexOf("/>", m.index) + 2))).map((m) => m[0]);
+}
+
 const read = (file: string) => Bun.file(join(SRC, file)).text();
 
 describe("one fact, one signal", () => {
@@ -66,6 +77,17 @@ describe("one fact, one signal", () => {
     const deaf: string[] = [];
     for (const file of SURFACES) if (!/from '[^']*(?:lib\/rowState|\/FactSign|\/rowTotals|\/StateSign|\/RowEnd|\/QuestionsChip)'/.test(await read(file))) deaf.push(file);
     expect(deaf).toEqual([]);
+  });
+
+  test("the bell means «asks you» and is amber wherever it is drawn: a door with a number of another colour has a sign of its own", async () => {
+    const pale: string[] = [];
+    for (const file of new Glob("components/**/*.tsx").scanSync(SRC)) {
+      if (file.includes(".test.")) continue;
+      for (const bell of paleBells(await read(file))) if (!NOT_A_STATE[`${file} ${bell}`]) pale.push(`${file} ${bell}`);
+    }
+    expect(pale).toEqual([]);
+    // The phone's «Chats waiting», as it was on 31/12: a bell with a blue number.
+    expect(paleBells('const D = () => <span className="relative flex"><ASKS.sign {...BAR_GLYPH} aria-hidden="true" /><NotificationBadge count={2} /></span>;')).toEqual(["<ASKS.sign"]);
   });
 
   test("the guard sees a use outside the table", () => {

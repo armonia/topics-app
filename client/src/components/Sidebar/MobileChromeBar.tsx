@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { CircleUser, LayoutGrid, Rows3, Search, SquareKanban, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleUser, LayoutGrid, Rows3, Search, SquareKanban, type LucideIcon } from 'lucide-react';
 import { getPaneConfig } from '@/state/pane/adapters/paneConfig';
 import { useMobile } from '@/hooks/useMobile';
 import { useOnScreenKeyboard } from '@/lib/onScreenKeyboard';
@@ -10,9 +10,6 @@ import { useInboxBadge } from './Inbox';
 import { useT } from '@/hooks/useT';
 import { iniziali, useProfileIdentity } from './useProfileIdentity';
 import { useLoadSampler } from '@/hooks/useLoadSampler';
-import { FACT_SIGNALS } from '../../lib/rowState';
-
-const ASKS = { ...FACT_SIGNALS['needs-you'], sign: FACT_SIGNALS['needs-you'].sign! };
 
 /**
  * LE CINQUE PORTE, IN FONDO ALLO SCHERMO — cerca · aggiungi · board · in attesa · profilo.
@@ -403,7 +400,8 @@ function WaitingDoor({ waitingCount, onClick, forma }: { waitingCount: number; o
       accessibleName={tr(bell ? 'inbox.button.total' : 'sidebar.waitingDoorName', { n: count })}
     >
       <span className="relative flex">
-        <ASKS.sign {...BAR_GLYPH} aria-hidden="true" />
+        {/* A door, not a state: its number is not amber, so it never wears the bell of who asks (LAYOUT-51). */}
+        <CircleAlert {...BAR_GLYPH} aria-hidden="true" />
         <NotificationBadge count={count} variant={bell ? 'needsYou' : 'default'} className="absolute -top-1.5 left-full -ml-2" />
       </span>
     </BottoneFila>

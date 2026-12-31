@@ -15,7 +15,7 @@
 // l'intestazione di `Board/GlobalCapControl.test.tsx`), e questo modulo ha un
 // test unitario che lo monta — `SessionActivity.test.ts`.
 import { useEffect, useState } from 'react';
-import { signOf } from '../../lib/rowState';
+import { FACT_SIGNALS, signOf } from '../../lib/rowState';
 import { useT } from '../../hooks/useT';
 import { sayCall } from '../../lib/doing';
 import { useSessionActivity, useSubjectLastActivity, useTopicWaitingOn, type SessionActivitySignal } from '../../state/signals';
@@ -157,7 +157,7 @@ function SessionActivityText({ subjectId, className = '', timeElsewhere = false 
       className={`truncate-tight text-mini tabular-nums ${tone} ${className}`}
       title={title}
     >
-      {!activity.working && activity.tier === 'input' ? <Stopped size={10} className="mr-1 inline-block align-[-1px]" aria-hidden="true" data-testid="activity-waiting-glyph" /> : null}
+      {!activity.working && activity.tier === 'input' ? <Stopped size={10} className={`mr-1 inline-block align-[-1px] ${FACT_SIGNALS['needs-you'].ink}`} aria-hidden="true" data-testid="activity-waiting-glyph" /> : null}
       {lead}
       {elapsed ? <span className={timeClass ?? ''} data-testid="activity-elapsed">{elapsed}</span> : null}
       {trail}
