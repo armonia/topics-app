@@ -18,7 +18,7 @@ CREATE TABLE installation_owners (person_id TEXT, is_default INTEGER);
 CREATE TABLE notice_preferences (
   person_id TEXT NOT NULL, type TEXT NOT NULL,
   mac INTEGER NOT NULL DEFAULT 1, phone INTEGER NOT NULL DEFAULT 1, sound INTEGER NOT NULL DEFAULT 1,
-  sound_id TEXT NOT NULL DEFAULT 'classic', sound_volume INTEGER NOT NULL DEFAULT 50, sound_repeat INTEGER NOT NULL DEFAULT 1,
+  sound_id TEXT NOT NULL DEFAULT 'classic', sound_volume INTEGER NOT NULL DEFAULT 50, sound_repeat INTEGER NOT NULL DEFAULT 1, sound_again_min INTEGER,
   quiet_from TEXT, quiet_to TEXT, quiet_tz TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (person_id, type));
 CREATE TABLE notice_own_sounds (person_id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, wav BLOB NOT NULL, updated_at TEXT NOT NULL);
 ";
@@ -60,7 +60,7 @@ fn silenced_says_nothing_born_seen_pushes_nothing_quiet_hours_stop_the_sound() {
     assert!(!silenced.announce && !silenced.push && !silenced.route.mac && silenced.route.sound.is_none());
     let seen = route(false, true, &preference);
     assert!(seen.announce && !seen.push && seen.route.sound.is_some());
-    preference = patch_notice_preference(&preference, &json!({ "sound": { "quietHours": { "from": "22:00", "to": "08:00" } } })).unwrap();
+    preference = patch_notice_preference(&preference, &json!({ "sound": { "quietHours": { "from": "22:00", "to": "08:00" } } }), NoticeType::Decide).unwrap();
     let quiet = route(false, false, &preference);
     assert!(quiet.push && quiet.route.mac && quiet.route.sound.is_none());
 }
@@ -81,7 +81,7 @@ fn preferences_are_patched_written_and_read_back_and_default_when_unreadable() {
     let default = read_notice_preference(&db, "ada", NoticeType::Look);
     assert_eq!(default, NoticePreference::default());
     let patch = json!({ "mac": false, "sound": { "id": "low", "volume": 80, "repeat": 3, "on": false, "quietHours": { "from": "22:00", "to": "7:00", "tz": "Europe/Rome" } } });
-    let next = patch_notice_preference(&default, &patch).unwrap();
+    let next = patch_notice_preference(&default, &patch, NoticeType::Quota).unwrap();
     write_notice_preference(&db, "ada", NoticeType::Look, &next, "2026-01-01T00:00:00.000Z").unwrap();
     assert_eq!(read_notice_preference(&db, "ada", NoticeType::Look), next);
     db.execute("UPDATE notice_preferences SET sound_id = 'later'", []).unwrap();
@@ -103,7 +103,7 @@ fn a_patch_that_is_not_one_is_refused_with_its_reason() {
         (json!({ "sound": { "id": "bell" } }), "sound.id must be one of: glow, drop, wood, chime, string, breath, beacon, steps, classic, own"),
         (json!({ "sound": { "quietHours": { "from": "25:00", "to": "1:00" } } }), "sound.quietHours must be null or { from: \"22:00\", to: \"08:00\", tz? }"),
     ] {
-        assert_eq!(patch_notice_preference(&current, &patch).unwrap_err(), why);
+        assert_eq!(patch_notice_preference(&current, &patch, NoticeType::Quota).unwrap_err(), why);
     }
 }
 
@@ -113,7 +113,7 @@ fn a_sound_that_left_stands_for_its_nearest_stored_or_received() {
     db.execute_batch("INSERT INTO notice_preferences (person_id, type, sound_id, updated_at) VALUES ('ada', 'look', 'low', 'x'), ('ada', 'quota', 'gong', 'x');").unwrap();
     assert_eq!(read_notice_preference(&db, "ada", NoticeType::Look).sound.sound.id, "beacon");
     assert_eq!(read_notice_preference(&db, "ada", NoticeType::Quota).sound.sound.id, "classic");
-    let patched = patch_notice_preference(&NoticePreference::default(), &json!({ "sound": { "id": "rise" } })).unwrap();
+    let patched = patch_notice_preference(&NoticePreference::default(), &json!({ "sound": { "id": "rise" } }), NoticeType::Look).unwrap();
     assert_eq!(patched.sound.sound.id, "chime");
 }
 
@@ -205,4 +205,24 @@ async fn a_test_for_one_channel_leaves_the_other_alone() {
     let mac = Test { only: Some(NoticeDeviceChannel::Mac), ..test_of("ada", LATE) };
     let result = tester.send(mac, |_, _| 0, push).await.ok().unwrap();
     assert_eq!((result.mac.as_str(), result.phone.as_str()), ("delivered", "off"));
+}
+
+/// NOTIF-ROUTE-07: chosen for «decide» alone, from 2, 5 or 15 minutes or never.
+#[test]
+fn ringing_again_is_for_decide_alone() {
+    let db = db();
+    let default = NoticePreference::default();
+    let patch = |minutes: serde_json::Value, notice| patch_notice_preference(&default, &json!({ "sound": { "againMin": minutes } }), notice);
+    for minutes in [2, 5, 15] {
+        let next = patch(json!(minutes), NoticeType::Decide).unwrap();
+        write_notice_preference(&db, "ada", NoticeType::Decide, &next, "now").unwrap();
+        assert_eq!(read_notice_preference(&db, "ada", NoticeType::Decide).sound.again_min, Some(minutes));
+    }
+    assert_eq!(patch(json!(null), NoticeType::Decide).unwrap().sound.again_min, None);
+    for wrong in [json!(0), json!(1), json!(10), json!(60), json!("5"), json!(true)] {
+        assert!(patch(wrong.clone(), NoticeType::Decide).is_err(), "{wrong}");
+    }
+    for notice in NOTICE_TYPES.into_iter().filter(|t| *t != NoticeType::Decide) {
+        assert!(patch(json!(5), notice).is_err() && patch(json!(null), notice).is_err());
+    }
 }

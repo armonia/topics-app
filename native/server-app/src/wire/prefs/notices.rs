@@ -153,7 +153,7 @@ async fn change_many(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Req
         let now = js::iso_time(js::now_ms());
         let tx = db.unchecked_transaction()?;
         for notice in types {
-            let next = match patch_notice_preference(&read_notice_preference(&tx, &me, notice), &body["patch"]) {
+            let next = match patch_notice_preference(&read_notice_preference(&tx, &me, notice), &body["patch"], notice) {
                 Ok(next) => next,
                 // Dropped without a commit: nothing of the change stays.
                 Err(why) => return Ok(Err(why)),
@@ -188,7 +188,7 @@ async fn change(ctx: Ctx, Extension(app): Extension<Arc<App>>, Path(kind): Path<
     };
     let body = http::parse(&bytes).unwrap_or(Value::Null);
     let written = ctx.db.write(move |db| {
-        let next = match patch_notice_preference(&read_notice_preference(db, &me, notice), &body) {
+        let next = match patch_notice_preference(&read_notice_preference(db, &me, notice), &body, notice) {
             Ok(next) => next,
             Err(why) => return Ok(Err(why)),
         };
@@ -301,6 +301,6 @@ mod tests {
         assert_eq!(body["sounds"], json!(NOTICE_SOUND_IDS));
         assert_eq!(body["ownSound"], Value::Null);
         assert_eq!(body["types"].as_array().map(Vec::len), Some(5));
-        assert_eq!(body["types"][0], json!({ "type": "decide", "mac": true, "phone": true, "sound": { "id": "classic", "volume": 50, "repeat": 1, "on": true, "quietHours": null } }));
+        assert_eq!(body["types"][0], json!({ "type": "decide", "mac": true, "phone": true, "sound": { "id": "classic", "volume": 50, "repeat": 1, "on": true, "quietHours": null, "againMin": null } }));
     }
 }

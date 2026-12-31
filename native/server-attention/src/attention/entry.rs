@@ -25,6 +25,8 @@ pub struct SavedRow {
     pub last_turn: Option<Map<String, Value>>,
     pub seen_at: Option<String>,
     pub background: TaskMap,
+    /// When the current epoch's question was first announced; none when it is no live question.
+    pub asked_at: Option<String>,
     pub updated_at: String,
 }
 
@@ -49,6 +51,7 @@ impl SavedRow {
         stringify(&json!([
             self.state, or_null(self.reason.as_deref()), or_null(self.outcome.as_deref()), or_null(self.detail.as_deref()), self.since, self.epoch,
             or_null(self.epoch_cause.as_deref()), self.seen_epoch, self.last_turn, or_null(self.seen_at.as_deref()), self.background,
+            or_null(self.asked_at.as_deref()),
         ]))
     }
 }

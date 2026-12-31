@@ -35,7 +35,7 @@ use topics_server_tasks::pure::board_questions::{is_thread_speech, parse_questio
 
 use tokio::sync::Notify;
 
-use super::notices::{locked, open_connection};
+use super::notices::{locked, open_connection, run_decide_reminder};
 use super::Questions;
 use crate::wire::claude_code::ClaudeCodeEngine;
 use crate::wire::tasks::Board;
@@ -322,6 +322,8 @@ pub fn start(app: &Arc<App>) {
     tokio::task::spawn_blocking(move || {
         recompose(&app, &db, runtime.clone());
         read_waits(&app, &db, true);
+        // Only now: before the reread, a question may still look open (NOTIF-ROUTE-07).
+        runtime.spawn(run_decide_reminder(app.clone()));
         runtime.spawn(async move {
             let db = Arc::new(Mutex::new(db));
             let nudge = app.services.get::<WaitsNudge>();
