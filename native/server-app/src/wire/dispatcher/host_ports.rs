@@ -276,7 +276,7 @@ impl HostPorts for DispatcherHost {
             let Some(branch) = branch.filter(|b| !b.is_empty()) else { return Ok(false) };
             let Some(repo) = repo.filter(|r| !r.is_empty()) else { return Ok(true) };
             // Anything but a proven merge counts as work.
-            Ok(worktrees::branch_status_from_repo(Path::new(&repo), Some(&branch), "main") != worktrees::BranchStatus::Merged)
+            Ok(worktrees::branch_status_from_repo(Path::new(&repo), Some(&branch), &topics_server_core::work_branch::of(Path::new(&repo))) != worktrees::BranchStatus::Merged)
         }))
     }
 
@@ -285,7 +285,7 @@ impl HostPorts for DispatcherHost {
         let folder = self.cell("SELECT abs_path FROM worktrees WHERE id = ?", worktree_id).filter(|_| ours);
         let branch = self.worktree_branch(worktree_id);
         Some(on_thread(move || {
-            let read = folder.filter(|f| Path::new(f).exists()).and_then(|f| worktrees::worktree_diff_stat(Path::new(&f), branch.as_deref(), "main"));
+            let read = folder.filter(|f| Path::new(f).exists()).and_then(|f| worktrees::worktree_diff_stat(Path::new(&f), branch.as_deref(), &topics_server_core::work_branch::of(Path::new(&f))));
             read.map(|stat| serde_json::to_value(stat).map_err(|e| PortError::new(e.to_string()))).transpose()
         }))
     }

@@ -503,7 +503,7 @@ impl FlowHost for Host {
     /// The only reader closes a card on an empty branch: "cannot tell" keeps it open.
     fn own_commit_files(&self, cwd: &str) -> Result<Option<usize>, String> {
         let db = self.app()?.ctx.db.clone();
-        let found = topics_server_tasks_api::own_commit_files(&git_ports(db), cwd, "main").map_err(|e| e.to_string())?;
+        let found = topics_server_tasks_api::own_commit_files(&git_ports(db), cwd, &topics_server_core::work_branch::of(std::path::Path::new(cwd))).map_err(|e| e.to_string())?;
         Ok(found.and_then(|files| files.as_array().map(Vec::len)))
     }
     /// Nothing here: the hourly release job of the machine takes what was landed.

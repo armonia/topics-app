@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use topics_server_core::other_base::other_base_reason;
+use topics_server_core::work_branch;
 
 use super::text;
 use crate::ports::CardPorts;
@@ -215,7 +216,7 @@ pub fn read_card_pull_request(ports: &dyn PullRequestSource, cwd: &str, branch: 
     let parsed: Value = serde_json::from_str(&r.out).map_err(|e| format!("gh api graphql: unreadable answer ({e})"))?;
     let repository = &parsed["data"]["repository"];
     let Some(nodes) = repository["pullRequests"]["nodes"].as_array() else { return Err("gh api graphql: no pull requests in the answer".into()) };
-    Ok(nodes.first().and_then(|n| parse_card_pull_request(n, repository["defaultBranchRef"]["name"].as_str())))
+    Ok(nodes.first().and_then(|n| parse_card_pull_request(n, work_branch::pull_request_base(Path::new(cwd), repository["defaultBranchRef"]["name"].as_str()).as_deref())))
 }
 
 /// `createPublishCardBranch`: the refusal of a publication, if any.

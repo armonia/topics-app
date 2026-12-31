@@ -185,8 +185,9 @@ fn landing_files(repo: &str, commit: &str) -> Option<Vec<String>> {
             }
         }
     }
-    let mut base = "refs/heads/main".to_string();
-    let remote = "refs/remotes/origin/main";
+    let work = topics_server_core::work_branch::of(std::path::Path::new(repo));
+    let mut base = format!("refs/heads/{work}");
+    let remote = &format!("refs/remotes/origin/{work}");
     if let Some((0, out)) = git(repo, &["rev-parse", "--verify", "--quiet", &format!("{remote}^{{commit}}")], 30) {
         if !out.trim().is_empty() && matches!(git(repo, &["merge-base", "--is-ancestor", &base, remote], 30), Some((0, _))) {
             base = remote.to_string();

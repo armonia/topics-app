@@ -150,7 +150,7 @@ impl ConflictStep<'_> {
             return Ok(ConflictPlan::Send(Box::new(SendBack { message, files, new_branch: None, task })));
         };
         let runner = self.conflicts.runner();
-        let base = main_ref_of(runner, &repo);
+        let base = &main_ref_of(runner, &repo);
         let probe = probe_merge(runner, &|out| self.conflicts.conflicted_files(out), &repo, base, &commit);
         if let MergeProbe::Conflict(seen) = &probe {
             for file in seen.iter().filter(|f| !files.contains(f)).cloned().collect::<Vec<_>>() {
@@ -252,7 +252,7 @@ impl ConflictStep<'_> {
         let last = self.read(|db| rows(db, task_id, ROUND))?.pop().filter(|r| r.owner.as_deref() == Some("human"));
         if let Some((before, at)) = last.and_then(|r| Some((r.quote?, r.at))).filter(|(before, _)| !same_commit(Some(before), Some(&commit))) {
             let runner = self.conflicts.runner();
-            let same = same_work(runner, &repo, main_ref_of(runner, &repo), &before, &commit);
+            let same = same_work(runner, &repo, &main_ref_of(runner, &repo), &before, &commit);
             // Read after the git calls: a word written while they ran counts too.
             let withdrawn = yes_withdrawn(&self.card(task_id).map(|b| b.comments).unwrap_or_default(), &at);
             if same && !withdrawn {
