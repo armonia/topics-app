@@ -11,7 +11,9 @@ import { openContextMenuAt } from '../../hooks/useLongPress';
 import { useTouchDrag } from '../../hooks/useTouchDrag';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useProjectIcon } from '../Shared/projectIconStore';
-import { useTileNumbers } from './rowNumbers';
+import { useTileNumbers, useTileWanting } from './rowNumbers';
+import { wantingWords } from './rowTotals';
+import { useT } from '../../hooks/useT';
 import { StateSign } from '../Shared/StateSign';
 import { useAsked } from './useChatCounts';
 import { fillsRow, rowState } from '../../lib/rowState';
@@ -272,13 +274,15 @@ export function PinnedTile({
     item.type === 'terminal' ? getTerminalSessionFromPaneId(item.id) ?? undefined : undefined,
   );
   const tier = attention ?? topicTier ?? termTier;
+  const tr = useT();
   const { askingChats, shownCount } = useTileNumbers(item);
+  const wanting = useTileWanting(item);
   // The five states of a row, with the same sign: a tile and a row of the same thing never say two different things.
   const chatLoader = useTopicLoaderState(item.type === 'chat' ? item.id : undefined);
   const projectLoader = useProjectLoaderState(item.type === 'project' ? item.projectPath ?? undefined : undefined);
   const loader = chatLoader ?? projectLoader;
   const asked = useAsked(askingChats);
-  const state = rowState({ tier, working: loader !== null && loader !== 'waiting', asks: askingChats.length > 0, news: focused ? 0 : shownCount });
+  const state = rowState({ tier, working: loader !== null && loader !== 'waiting', asks: askingChats.length > 0 || !!wanting?.some((r) => r.wants === 'asks'), news: focused ? 0 : wanting?.length ?? shownCount });
 
   const folderId = folderIdOfPin(item.id);
   const Glyph = (item.type === 'utility' ? UTILITY_ICONS[item.icon] : undefined) ?? TYPE_ICONS[item.type];
@@ -713,7 +717,7 @@ export function PinnedTile({
           icon. It goes under the pointer, where the «+» lands. */}
       {state !== 'still' && (
         <span className={`flex flex-shrink-0 items-center group-hover/cell:invisible ${isRow ? 'relative' : 'pinned-tile-count'}`}>
-          <StateSign state={state} count={state === 'needs-you' ? asked.n : item.type === 'project' ? shownCount : 1} />
+          <StateSign state={state} count={wanting?.length || (state === 'needs-you' ? asked.n : 1)} label={wanting?.length && state !== 'working' ? wantingWords(tr, wanting) : undefined} />
         </span>
       )}
 

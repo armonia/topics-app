@@ -23,8 +23,7 @@ LA RIGA SI COLORA PER INTERO: ambra «ha bisogno di te», blu «da leggere», ro
 sul colore SHALL avere un contrasto di almeno 4,5:1, a riposo e sotto il puntatore, nei due temi. La riga davanti SHALL
 tenere il suo colore e avere un bordo dell'inchiostro della riga; il fuoco da tastiera SHALL essere un secondo bordo,
 fuori. Un progetto chiuso SHALL avere il colore dello stato più urgente di ciò che nasconde; aperto SHALL restare grigio
-e portare quel colore nel solo numero. Quel numero SHALL essere quante righe sotto di lui
-hanno qualcosa per la persona, una ciascuna, comprese quelle con una domanda fissata. Una tessera fissata SHALL usare gli stessi colori. Dove la colonna della freccia
+e portare quel colore nel solo numero. Una tessera fissata SHALL usare gli stessi colori e lo stesso numero. Dove la colonna della freccia
 è vuota, chi chiede SHALL avere la campanella e chi è in errore il triangolo: la forma accanto al colore.
 
 I conti di una riga (domande, server accesi, agenti fuori da Topics, sotto-agenti, pagine, card) SHALL stare
@@ -40,7 +39,17 @@ I TOTALI SUI PADRI. Una cartella, un progetto e una chat con altre sotto SHALL d
 ogni livello, ogni cosa una volta sola, chiusi e aperti allo stesso modo: i sotto-agenti, le pagine (quelle nelle finestre
 delle chat e quelle aperte come tab; una nuova tab vuota non lo è), le card. Un progetto conta anche le card della sua board che
 nessuna chat ha aperto. Quante righe lavorano, il padre compreso se lavora, SHALL stare accanto ai puntini; con una sola i puntini bastano.
-Se c'è anche qualcosa per la persona, prima il suo numero colorato, poi i puntini, più quieti. Aperto, il padre SHALL
+Se c'è anche qualcosa per la persona, prima il suo numero colorato, poi i puntini, più quieti.
+
+IL NUMERO PER LA PERSONA È UNO SOLO, A OGNI LIVELLO: quante righe hanno qualcosa per lei, una ciascuna (chi è fermo su di lei o le
+chiede, chi ha finito ed è da leggere, chi è in errore). Su una cartella, un progetto e una chat madre SHALL essere la somma delle
+righe che contengono, sé compresa se ha qualcosa, uguale aperti e chiusi; una riga in due posti conta una volta, una archiviata o
+silenziosa mai; una chat che chiede e non ha una riga conta sulla prima riga sopra di lei. Il colore SHALL essere quello dello
+stato più urgente, e il suggerimento SHALL dire la composizione («2 chiedono, 2 da leggere, 1 errore») coi primi nomi. Una chat
+madre SHALL averlo quando una delle sue ha qualcosa, e NON SHALL cambiare colore per questo: al lavoro tiene i suoi puntini. Una
+chat senza altre sotto dice quante domande o messaggi ha.
+
+Aperto, il padre SHALL
 essere più quieto delle sue righe, con un contrasto di almeno 4,5:1. I totali SHALL partire dalle righe disegnate, mai da tutte le chat.
 
 IL NOME VINCE, E CHI LAVORA SI LEGGE SEMPRE. Su una riga stretta SHALL restare il nome, il segno dello stato, i puntini con
@@ -82,3 +91,9 @@ UN RAGGIO SOLO. Le schede della colonna e i riquadri delle sezioni nella barra d
 - **THEN** ogni numero del progetto è la somma di quelli delle sue righe, e ogni numero della cartella la somma dei progetti
 - **WHEN** il progetto e la cartella si chiudono
 - **THEN** i numeri restano gli stessi
+
+#### Scenario: chi ha qualcosa per te, dalla chat alla cartella
+- **GIVEN** in una cartella un progetto con una chat che chiede, una da leggere, una in errore, una al lavoro con una domanda
+  fissata e una madre al lavoro con sotto una chat da leggere
+- **THEN** la madre dice 1 in blu accanto ai puntini e la sua riga resta senza colore
+- **AND** il progetto dice 5 in ambra e la cartella lo stesso, aperti e chiusi, e il suggerimento dice «2 chiedono, 2 da leggere, 1 errore»

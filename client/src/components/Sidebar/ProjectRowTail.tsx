@@ -1,15 +1,12 @@
-import { fillsRow } from '../../lib/rowState';
 import { Kanban, SquareTerminal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { boardIdForPath } from '../../lib/board';
-import { openChatWithQuestions } from '../../state/chatQuestions';
 import { useProjectWorkStart } from '../../state/signals';
 import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { RowCounts, type RowSegment } from './RowCounts';
 import { RowEnd } from './RowEnd';
 import { cardsBeyond, type RowTotals } from './rowTotals';
 import { useProjectRowState, type ProjectRowSignals } from './useProjectRowState';
-import { useQuestionSegment } from './useChatCounts';
 import { totalSegments } from './useRowTotals';
 import { useOutsideAgents } from '../../state/outsideAgents';
 import { workCountText } from './workCountText';
@@ -31,7 +28,7 @@ export function ProjectRowTail({ signals, name, totals, openCards, onOpenBoard, 
   lastActivity?: number | string | null;
 }) {
   const tr = useT();
-  const { projectPath, here, folded } = signals;
+  const { projectPath, folded } = signals;
   const since = useProjectWorkStart(projectPath);
   const state = useProjectRowState(signals);
   const counts = useBoardWorkCounts(projectPath, useBoardAttention(projectPath).count);
@@ -39,7 +36,6 @@ export function ProjectRowTail({ signals, name, totals, openCards, onOpenBoard, 
   const waits = (counts.find((c) => c.kind === 'needsYou')?.n ?? 0) + beyond.waiting;
   const running = (counts.find((c) => c.kind === 'working')?.n ?? 0) + beyond.working;
   const cards = openCards + beyond.open;
-  const asked = useQuestionSegment(here, state, openChatWithQuestions);
   const board: RowSegment | null = onOpenBoard && cards > 0 ? {
     id: 'cards', icon: Kanban, n: cards, split: { waiting: waits, working: running }, urgent: waits > 0, onPress: onOpenBoard, testId: `project-board-${name}`,
     working: running > 0,
@@ -47,11 +43,10 @@ export function ProjectRowTail({ signals, name, totals, openCards, onOpenBoard, 
   } : null;
   const outside = useOutsideAgents(projectPath);
   const segments = totalSegments(tr, totals, 'project', board, { onPress: onToggle, expanded: !folded });
-  if (asked) segments.push(asked);
   if (outside) segments.push({ id: 'outside', icon: SquareTerminal, n: outside.n, label: outside.label, testId: 'project-hub-working' });
   return (
     <>
-      <RowCounts segments={segments} name={name} lead={16} whole quiet={!folded} yields={totals.working > 0 && fillsRow(state)} />
+      <RowCounts segments={segments} name={name} lead={16} whole quiet={!folded} yields={totals.working > 0 && totals.wanting.length > 0} />
       <RowEnd state={state} since={state === 'working' ? since : null} last={lastActivity} plain={!folded} />
     </>
   );
