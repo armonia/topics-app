@@ -1,8 +1,11 @@
 import { useEffect, useState, type RefObject } from 'react';
 
-/** Is the element drawn on screen? A page kept alive behind another tab is not (`display: none` has no box). */
-export function useOnScreen(ref: RefObject<HTMLElement | null>): boolean {
-  const [on, setOn] = useState(true);
+/**
+ * Is the element drawn on screen? A page kept alive behind another tab is not (`display: none` has no box).
+ * `initial` is the answer until the first one arrives: false where nothing may be read blind.
+ */
+export function useOnScreen(ref: RefObject<HTMLElement | null>, initial = true): boolean {
+  const [on, setOn] = useState(() => initial || typeof IntersectionObserver === 'undefined');
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;

@@ -27,6 +27,8 @@ export function highestSeverity(problems: HealthProblem[]): HealthSeverity | nul
 // One reading shared by every reader: the panel and the sidebar number always
 // show the same list, and a reload from one updates the other at once.
 let current: HealthProblem[] | null = null;
+// True while the last read did not answer: with no list at all, a reader says so instead of waiting.
+let failed = false;
 let inFlight: Promise<void> | null = null;
 let inFlightFresh = false;
 let readers = 0;
@@ -47,7 +49,9 @@ export function reloadSystemHealth(fresh = false): Promise<void> {
       const next = parseHealth(await readJson(`/api/system/agents-health${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' }));
       // An unchanged list keeps its identity: the bell's ledger reads it, and a
       // new array every round would re-render everything that shows a badge.
-      if (next && JSON.stringify(next) !== JSON.stringify(current)) { current = next; emit(); }
+      const changed = !!next && JSON.stringify(next) !== JSON.stringify(current);
+      if (changed) current = next;
+      if (changed || failed !== !next) { failed = !next; emit(); }
     } finally {
       inFlight = null;
     }
@@ -69,8 +73,11 @@ function getSnapshot(): HealthProblem[] | null {
   return current;
 }
 
+const getFailed = (): boolean => failed;
+
 export function useSystemHealth() {
   const problems = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const unread = useSyncExternalStore(subscribe, getFailed, getFailed);
   useEffect(() => {
     if (readers++ === 0) {
       void reloadSystemHealth();
@@ -84,7 +91,7 @@ export function useSystemHealth() {
   }, []);
   // The Health section reads fresh: it is opened, or its refresh button pressed,
   // mostly right after a fix, and the server cache is 30 s.
-  return { problems, reload: reloadFresh };
+  return { problems, failed: unread, reload: reloadFresh };
 }
 
 const reloadFresh = (): Promise<void> => reloadSystemHealth(true);

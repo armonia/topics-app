@@ -12,23 +12,12 @@
  *
  * Switched off from the View menu, «show live terminals» (`showLiveTerminals`).
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { CornerDownLeft, SquareTerminal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { POPOVER_ITEM } from '../../lib/popoverStyles';
-import {
-  fetchLiveTerminals,
-  fetchLiveTerminalScreen,
-  groupLiveTerminals,
-  liveTerminalDetail,
-  liveTerminalLabel,
-  sendToLiveTerminal,
-  type LiveTerminal,
-} from '../../lib/liveTerminals';
+import { groupLiveTerminals, liveTerminalDetail, liveTerminalLabel, type LiveTerminal } from '../../lib/liveTerminals';
+import { openTopicsTerminal, useLiveTerminalList, useTerminalScreen } from './useLiveTerminals';
 import { SubmenuItem } from './SubmenuItem';
-
-const LIST_REFRESH_MS = 3000;
-const SCREEN_REFRESH_MS = 1500;
 
 const SECTION_CLASS = 'px-3 pt-2 pb-1 text-mini font-semibold text-app-text-muted uppercase tracking-wider';
 
@@ -54,24 +43,11 @@ export function LiveTerminalsLevel({ onClose }: { onClose: () => void }) {
 /** The list itself. Asked for when the level opens, refreshed only while it stays open. */
 function LiveTerminalsList({ onClose }: { onClose: () => void }) {
   const tr = useT();
-  const [rows, setRows] = useState<LiveTerminal[] | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    const load = () => {
-      fetchLiveTerminals()
-        .then((r) => { if (live) { setRows(r); setFailed(false); } })
-        .catch(() => { if (live) setFailed(true); });
-    };
-    load();
-    const timer = setInterval(load, LIST_REFRESH_MS);
-    return () => { live = false; clearInterval(timer); };
-  }, []);
+  const { rows, failed } = useLiveTerminalList();
 
   const openTopics = (t: LiveTerminal) => {
     onClose();
-    window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: t.sessionId, name: t.title } }));
+    openTopicsTerminal(t);
   };
 
   const groups = rows ? groupLiveTerminals(rows) : [];
@@ -137,44 +113,7 @@ function RowText({ t }: { t: LiveTerminal }) {
  */
 function TerminalPeek({ terminal }: { terminal: LiveTerminal }) {
   const tr = useT();
-  const [screen, setScreen] = useState<string | null>(null);
-  const [gone, setGone] = useState(false);
-  const [text, setText] = useState('');
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const preRef = useRef<HTMLPreElement>(null);
-
-  const load = useCallback(() => {
-    fetchLiveTerminalScreen(terminal.id)
-      .then((s) => { if (s === null) setGone(true); else { setGone(false); setScreen(s); } })
-      .catch(() => { /* next round retries */ });
-  }, [terminal.id]);
-
-  useEffect(() => {
-    load();
-    const timer = setInterval(load, SCREEN_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [load]);
-
-  // The screen reads from the bottom, where the prompt lives.
-  useEffect(() => {
-    const el = preRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [screen]);
-
-  const send = async (value: string) => {
-    setSending(true);
-    setError(null);
-    try {
-      const ok = await sendToLiveTerminal(terminal.id, value, true);
-      if (!ok) setError(tr('liveTerminals.sendFailed'));
-      else { setText(''); setTimeout(load, 300); }
-    } catch {
-      setError(tr('liveTerminals.sendFailed'));
-    } finally {
-      setSending(false);
-    }
-  };
+  const { screen, gone, text, setText, sending, error, preRef, send } = useTerminalScreen(terminal.id);
 
   return (
     <div className="flex flex-col gap-2 p-2" data-testid="live-terminals-peek">

@@ -1,18 +1,13 @@
 import '../../lib/i18n-disk-words';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Button, RowButton } from '@/ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { diskApi } from '../../lib/apiDisk';
-import { formatSize } from '../Browser/downloadsModel';
-import type { DiskEntry, DiskFolder, DiskGrowth, DiskMachines, DiskMap, DiskSpaceState, DiskVolume, DiskWriter } from '../../../../shared/disk-map';
+import { size, when } from './diskFormat';
+import type { DiskEntry, DiskFolder, DiskGrowth, DiskMap, DiskVolume, DiskWriter } from '../../../../shared/disk-map';
+import { useDiskSpace } from './useDiskSpace';
 
-/** While something is being measured or a node has not answered yet. */
-const BUSY_POLL_MS = 3_000;
-const IDLE_POLL_MS = 30_000;
-
-const size = (bytes: number) => formatSize(bytes) ?? '';
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
 /** A finger needs the 44px a compact control does not have. */
 const TOUCH = 'coarse:min-h-11 coarse:px-3';
 
@@ -23,36 +18,7 @@ const TOUCH = 'coarse:min-h-11 coarse:px-3';
  */
 export function DiskSection() {
   const t = useT();
-  const [state, setState] = useState<DiskSpaceState | null>(null);
-  const [disks, setDisks] = useState<DiskMachines | null>(null);
-  const [machine, setMachine] = useState('local');
-  const [failed, setFailed] = useState(false);
-  const alive = useRef(true);
-
-  const load = useCallback(async () => {
-    await Promise.all([
-      diskApi.read().then((next) => { if (alive.current) setState(next); }),
-      diskApi.machines().then((next) => { if (alive.current) setDisks(next); }),
-    ]).catch(() => {});
-  }, []);
-  /** An action, then what is true after it, whether it went through or not. */
-  const act = useCallback(async (run: () => Promise<unknown>) => {
-    const done = await run().then(() => true, () => false);
-    await load();
-    return done;
-  }, [load]);
-
-  useEffect(() => {
-    alive.current = true;
-    void load();
-    return () => { alive.current = false; };
-  }, [load]);
-
-  const busy = !!state && !!disks && (state.measuring || disks.map.measuring || disks.peers.some((p) => p.state === 'waiting'));
-  useEffect(() => {
-    const id = setInterval(() => { void load(); }, busy ? BUSY_POLL_MS : IDLE_POLL_MS);
-    return () => clearInterval(id);
-  }, [busy, load]);
+  const { state, disks, machine, setMachine, failed, busy, act, clear } = useDiskSpace();
 
   if (!state || !disks?.map) return null;
   const { peers } = disks;
@@ -115,7 +81,7 @@ export function DiskSection() {
             entries={state.entries}
             failed={failed}
             busy={state.measuring}
-            onClear={(id) => { setFailed(false); void act(() => diskApi.clear(id)).then((ok) => { if (!ok && alive.current) setFailed(true); }); }}
+            onClear={clear}
           />
         )}
     </div>
@@ -144,7 +110,7 @@ function Volume({ volume }: { volume: DiskVolume }) {
 }
 
 /** One line with its share of the used space as a bar; with children it opens. */
-function Row({ label, bytes, total, note, unmeasured, testId, id, children }: {
+export function Row({ label, bytes, total, note, unmeasured, testId, id, children }: {
   label: string; bytes: number | null; total: number; note?: string; unmeasured?: boolean; testId: string; id?: string; children?: React.ReactNode[];
 }) {
   const t = useT();
@@ -174,7 +140,7 @@ function Row({ label, bytes, total, note, unmeasured, testId, id, children }: {
   );
 }
 
-function Folder({ folder, total }: { folder: DiskFolder; total: number }) {
+export function Folder({ folder, total }: { folder: DiskFolder; total: number }) {
   const t = useT();
   const note = [
     when(folder.measuredAt),
@@ -221,7 +187,7 @@ function Growth({ map }: { map: DiskMap }) {
   );
 }
 
-function Grown({ growth }: { growth: DiskGrowth }) {
+export function Grown({ growth }: { growth: DiskGrowth }) {
   const t = useT();
   const who = writerText(growth.writer, t);
   return (

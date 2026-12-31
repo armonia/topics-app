@@ -24,213 +24,29 @@
  * on screen, and the retry reads again. On the phone the level is the one
  * sheet in sight, with its own way back to its parent and its own close.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import {
-  AlertTriangle, Bot, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, CloudOff, Copy, Hash, MessageSquare, Pause, Route,
-  SquareKanban, SquareTerminal, Terminal, Workflow, Wrench, X, type LucideIcon,
-} from 'lucide-react';
+import { type ReactNode } from 'react';
+import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, CloudOff, Route, SquareKanban, X } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { useMobile } from '../../hooks/useMobile';
-import { addCatalogue } from '../../lib/i18n';
-import AGENTS_JOBS_IT from '../../lib/i18n-agents-jobs-it';
-import AGENTS_JOBS_EN from '../../lib/i18n-agents-jobs-en';
-import { apiFetch } from '../../lib/shell/net';
-import { useSharedNow } from '../../state/useSharedNow';
 import { AgentMeter } from '../Board/WorkMeter';
 import { openAutomation, openAutomationsCalendar } from '../../state/automationTarget';
-import { peekAgentsJobsFilter, takeAgentsJobsFilter } from '../../lib/agentsJobsLink';
-import { useQuotaShare } from '../../state/quotaRate';
 import { JobProjectIcon } from './JobProjectIcon';
 import { jobRowTitle, openJobRow } from './jobRowWords';
-import { useAgentsJobsView } from '../../state/agentsJobsView';
 import { menuRowClass } from './menuRow';
 import { Segmented } from '../Shared/Segmented';
 import { Button } from '../../ui/primitives/Button';
 import { useCloseLevel } from '../Shared/levelClose';
-import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
-import { setGateWaits } from '../../state/gateWaits';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
-import { STATUS_CHIP, STATUS_DOT, STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
-import { shortTokens } from '../../lib/formatTokens';
+import { STATUS_CHIP, STATUS_DOT, STATUS_INK } from '../../lib/statusVisual';
 import { SparkLoader } from '../Layout/StreamingIndicator';
-import { usePendingReasonKey } from '../../state/agentActionHooks';
-import {
-  cancelRequest, openingFilter,
-  type JobFilter, type JobRow, type JobSection, type SectionId, type StepMark,
-} from '../../lib/agentsJobs';
+import type { JobRow, JobSection } from '../../lib/agentsJobs';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
-
-addCatalogue('it', AGENTS_JOBS_IT);
-addCatalogue('en', AGENTS_JOBS_EN);
-
-type Tr = ReturnType<typeof useT>;
-
-/** Rows of today shown before the "N more" row: the level is a menu, not a log. */
-const TODAY_VISIBLE = 6;
-const FILTERS: JobFilter[] = ['running', 'waiting', 'finished'];
-
-function useClock(locale: string) {
-  return useMemo(() => {
-    const time = new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'it-IT', { hour: '2-digit', minute: '2-digit' });
-    return (at: number) => time.format(at);
-  }, [locale]);
-}
-
-function elapsed(tr: Tr, ms: number): string {
-  const min = Math.max(1, Math.round(ms / 60_000));
-  if (min < 60) return tr('agentsJobs.min', { n: min });
-  return tr('agentsJobs.hours', { h: Math.floor(min / 60), m: String(min % 60).padStart(2, '0') });
-}
-
-const STEP_FILL: Record<StepMark, string> = {
-  done: STATUS_DOT.ok,
-  active: STATUS_DOT.working,
-  failed: STATUS_DOT.danger,
-  todo: 'bg-app-border-light',
-};
-
-const SOURCE_ICON: Record<JobRow['source'], LucideIcon> = {
-  topic: MessageSquare,
-  terminal: SquareTerminal,
-  proxy: Route,
-  queue: Wrench,
-  workflow: Workflow,
-  outside: Terminal,
-  subagent: Bot,
-};
-
-/** The kind of each source, said in the glyph's tooltip as the hub's «tipo» column did. */
-const SOURCE_KIND: Record<JobRow['source'], string> = {
-  topic: 'agentsJobs.kind.topic',
-  terminal: 'agentsJobs.kind.terminal',
-  proxy: 'agentsJobs.kind.proxy',
-  queue: 'agentsJobs.kind.queue',
-  workflow: 'agentsJobs.kind.workflow',
-  outside: 'agentsJobs.kind.outside',
-  subagent: 'agentsJobs.kind.subagent',
-};
-
-/** A row that waits on its own work says so, in indigo, with what it waits on when known. */
-function PendingWords({ id }: { id?: string }) {
-  const tr = useT();
-  return <span data-testid="agents-jobs-pending" className={`flex-none text-mini ${STATUS_INK.pending}`}>{tr(usePendingReasonKey(id))}</span>;
-}
-
-/** The glyph says the kind of thing; a waiting, held or ended row says its state instead. */
-function leadOf(row: JobRow): { Icon: LucideIcon; tone: string } {
-  if (row.tone === 'you') return { Icon: row.source === 'workflow' ? Workflow : STATUS_ICON.wait, tone: STATUS_INK.wait };
-  if (row.tone === 'quota') return { Icon: Pause, tone: 'text-app-text-secondary' };
-  if (row.tone === 'line') return { Icon: row.source === 'workflow' ? Clock : SOURCE_ICON[row.source], tone: 'text-app-text-secondary' };
-  if (row.tone === 'ok') return { Icon: Check, tone: STATUS_INK.ok };
-  if (row.tone === 'failed') return { Icon: X, tone: STATUS_INK.danger };
-  // At work but waiting: for its next input (proxy), on a live command (hub).
-  // Paused, not "awaiting you": nobody has to answer it.
-  if (row.idleSince || row.onCommand) return { Icon: Pause, tone: 'text-app-text-secondary' };
-  return { Icon: SOURCE_ICON[row.source], tone: 'text-app-text-secondary' };
-}
-
-function pct(n: number, locale: string): string {
-  if (n > 0 && n < 0.1) return locale === 'en' ? '<0.1' : '<0,1';
-  return n.toLocaleString(locale === 'en' ? 'en-GB' : 'it-IT', { maximumFractionDigits: 1 });
-}
-
-/** Tokens and share of the week, the cost of a row: the same words for every source. */
-function spend(tr: Tr, row: JobRow, locale: string, quotaOf: (usd: number) => string): string[] {
-  const parts: string[] = [];
-  if (row.tokens) parts.push(tr('agentsJobs.meta.tokens', { n: shortTokens(row.tokens, locale) }));
-  if (row.weekPct) parts.push(tr('agentsJobs.meta.week', { n: pct(row.weekPct, locale) }));
-  if (row.costUsd && row.tone !== 'live') parts.push(tr('agentsJobs.meta.cost', { share: quotaOf(row.costUsd) }));
-  return parts;
-}
-
-function metaOf(tr: Tr, row: JobRow, locale: string, now: number, quotaOf: (usd: number) => string): string {
-  const parts: string[] = [];
-  if (row.source === 'topic' || row.source === 'terminal') {
-    parts.push(tr(row.source === 'topic' ? 'agentsJobs.src.topic' : 'agentsJobs.src.terminal'));
-    if (row.project) parts.push(row.project);
-    if (row.tone === 'you') parts.push(row.at !== null ? tr('agentsJobs.meta.waitingFor', { t: elapsed(tr, now - row.at) }) : tr('agentsJobs.meta.waitsYou'));
-    if (row.tone === 'ok') parts.push(tr('agentsJobs.meta.finishedTurn'));
-  } else if (row.source === 'outside' || row.source === 'subagent') {
-    parts.push(row.runner ?? 'Claude');
-    if (row.model) parts.push(row.model);
-    if (row.project && row.title) parts.push(row.project);
-    if (row.onCommand) parts.push(tr('agentsJobs.meta.onCommand'));
-    parts.push(...spend(tr, row, locale, quotaOf));
-  } else if (row.source === 'proxy') {
-    parts.push(tr('agentsJobs.src.proxy'));
-    if (row.account) parts.push(row.account);
-    if (row.model) parts.push(row.model);
-    if (row.project) parts.push(row.project);
-    if (row.idleSince) parts.push(tr('agentsJobs.meta.idle', { t: elapsed(tr, now - row.idleSince) }));
-    else if (row.activity) parts.push(row.activity.file ? tr(`agentsJobs.act.${row.activity.verb}.file`, { file: row.activity.file }) : tr(`agentsJobs.act.${row.activity.verb}`));
-    if (row.requests) parts.push(row.requests === 1 ? tr('agentsJobs.meta.requestsOne') : tr('agentsJobs.meta.requests', { n: row.requests }));
-    parts.push(...spend(tr, row, locale, quotaOf));
-    if (row.tone === 'ok' && row.durationMs) parts.push(elapsed(tr, row.durationMs));
-  } else if (row.source === 'queue') {
-    // A job still in line has no executor yet: it is the hub's, and says so.
-    const place = row.place ? tr(`agentsJobs.place.${row.place}`) : null;
-    if (row.provider) parts.push(row.provider);
-    // Where it runs, from the hub's own word; a job sent away may name no executor, the place says enough.
-    if (place) parts.push(place);
-    else if (!row.provider) parts.push(tr(row.tone === 'line' || row.tone === 'quota' ? 'agentsJobs.src.queue' : 'agentsJobs.meta.noExecutor'));
-    // A job in line says what it waits on; the others where they work.
-    const w = row.tone === 'line' ? row.waitsOn : undefined;
-    if (w?.kind === 'reason') parts.push(tr('agentsJobs.meta.waitsOn', { why: w.why }));
-    else if (w?.kind === 'macFree') parts.push(tr('agentsJobs.meta.macFree'));
-    else if (w?.kind === 'after') parts.push(tr('agentsJobs.meta.after', { title: jobRowTitle(tr, w.row) }));
-    else if (w?.kind === 'next') parts.push(tr('agentsJobs.meta.next'));
-    else if (row.project && (row.title || row.repairOf)) parts.push(row.project);
-    // How long it has waited in line: the hub's «when» column for a queued job.
-    if ((row.tone === 'line' || row.tone === 'quota') && row.queuedAt) parts.push(tr('agentsJobs.meta.queuedFor', { t: elapsed(tr, now - row.queuedAt) }));
-    if (row.tone === 'quota') parts.push(row.pausedWhy ? tr('agentsJobs.meta.paused', { why: row.pausedWhy }) : tr('agentsJobs.meta.restarts'));
-    if (row.tone === 'failed' && row.exit !== null && row.exit !== undefined) parts.push(tr('agentsJobs.meta.exit', { n: row.exit }));
-    if ((row.tone === 'ok' || row.tone === 'failed') && row.durationMs) parts.push(elapsed(tr, row.durationMs));
-  } else {
-    parts.push(tr('agentsJobs.src.workflow'));
-    if (row.tone === 'you') {
-      parts.push(row.at !== null ? tr('agentsJobs.meta.waitingFor', { t: elapsed(tr, now - row.at) }) : tr('agentsJobs.meta.waitsYou'));
-    } else if (row.step) {
-      parts.push(tr('agentsJobs.meta.step', { n: row.step.n, of: row.step.of }));
-      if (row.step.title) parts.push(row.step.title);
-    } else if (row.steps && row.steps.length && row.tone !== 'live') {
-      parts.push(row.steps.length === 1 ? tr('agentsJobs.meta.phasesOne') : tr('agentsJobs.meta.phases', { n: row.steps.length }));
-    }
-    if (row.agents) parts.push(row.agents === 1 ? tr('agentsJobs.meta.agentsOne') : tr('agentsJobs.meta.agents', { n: row.agents }));
-    parts.push(...spend(tr, row, locale, quotaOf));
-    if (row.tone !== 'live' && row.tone !== 'you' && row.durationMs) parts.push(elapsed(tr, row.durationMs));
-  }
-  return parts.join(' · ');
-}
-
-function rightOf(tr: Tr, row: JobRow, clock: (at: number) => string, now: number): string {
-  if (row.tone === 'line' && row.rank) return tr('agentsJobs.rank', { n: row.rank });
-  if (row.at === null) return '';
-  if (row.tone === 'live' || row.tone === 'you') return elapsed(tr, now - row.at);
-  return clock(row.at);
-}
-
-const SECTION_TEXT: Record<SectionId, { label: string; hint?: string; tone?: string; Icon?: LucideIcon }> = {
-  topics: { label: 'agentsJobs.section.topics', hint: 'agentsJobs.section.topics.hint' },
-  outside: { label: 'agentsJobs.section.outside', hint: 'agentsJobs.section.outside.hint' },
-  subagents: { label: 'agentsJobs.section.subagents', hint: 'agentsJobs.section.subagents.hint' },
-  proxy: { label: 'agentsJobs.section.proxy', hint: 'agentsJobs.section.proxy.hint' },
-  queue: { label: 'agentsJobs.section.queue', hint: 'agentsJobs.section.queue.hint' },
-  workflows: { label: 'agentsJobs.section.workflows' },
-  decide: { label: 'agentsJobs.section.decide', hint: 'agentsJobs.section.decide.hint', tone: STATUS_INK.wait, Icon: STATUS_ICON.wait },
-  line: { label: 'agentsJobs.section.line', hint: 'agentsJobs.section.line.hint' },
-  quota: { label: 'agentsJobs.section.quota', hint: 'agentsJobs.section.quota.hint' },
-  failed: { label: 'agentsJobs.section.failed', hint: 'agentsJobs.section.failed.hint', tone: STATUS_INK.danger, Icon: X },
-  today: { label: 'agentsJobs.section.today' },
-  yesterday: { label: 'agentsJobs.section.yesterday' },
-};
-
-/** The testid a Topics row keeps from the list it came from (BGVIS-03 counts them). */
-function rowTestId(row: JobRow): string {
-  if (row.source === 'topic' || row.source === 'terminal') {
-    return row.tone === 'live' ? 'active-agent-row' : row.tone === 'you' ? 'awaiting-agent-row' : 'finished-agent-row';
-  }
-  return 'agents-jobs-row';
-}
+import {
+  FILTERS, SECTION_TEXT, SOURCE_KIND, STEP_FILL, TODAY_VISIBLE,
+  leadOf, metaOf, rightOf, rowTestId, useJobRowMenu, type Tr,
+} from './agentsJobsWords';
+import { PendingWords } from './PendingWords';
+import { useAgentsJobsList } from './useAgentsJobsList';
 
 export interface AgentsJobsLevelProps {
   /** Closes the menu: a row that opens a pane leaves it. */
@@ -239,46 +55,13 @@ export interface AgentsJobsLevelProps {
 
 export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
   const tr = useT();
-  const quotaOf = useQuotaShare();
   const locale = useLocale();
   const { isMobile } = useMobile();
-  const now = useSharedNow();
-  const clock = useClock(locale);
-  const { view, hub, hubPresent, topics } = useAgentsJobsView();
-  // The row of System counts the gates too, from the same read.
-  const gates = view.decide - topics.awaitingInput.length;
-  useEffect(() => { setGateWaits(gates); }, [gates]);
+  const {
+    view, hub, hubPresent, now, clock, quotaOf, filter, setChosen, sections, hubDown, downFor,
+    withdraw, failedWithdraw, showAllToday, setShowAllToday, timelineOpen, setTimelineOpen,
+  } = useAgentsJobsList();
   const closeLevel = useCloseLevel();
-  // A link (`/lavori/<filter>`) or a door of the app may ask for a filter. Read in
-  // render, consumed only once mounted: a render React throws away (a child that
-  // suspends on its chunk, seen on WebKit) would otherwise eat the request.
-  const [chosen, setChosen] = useState<JobFilter | null>(() => peekAgentsJobsFilter());
-  useEffect(() => { takeAgentsJobsFilter(); }, []);
-  const [timelineOpen, setTimelineOpen] = useState<string | null>(null);
-  const filter = chosen ?? openingFilter(view);
-  const [withdrawn, setWithdrawn] = useState<Set<string>>(() => new Set());
-  const [failedWithdraw, setFailedWithdraw] = useState<string | null>(null);
-  const [showAllToday, setShowAllToday] = useState(false);
-
-  const withdraw = useCallback(async (id: string) => {
-    const req = cancelRequest(id);
-    setFailedWithdraw(null);
-    try {
-      const r = await apiFetch(req.path, req.init);
-      const body = r.ok ? await r.json() as { ok?: boolean } : null;
-      if (!body?.ok) throw new Error('not removed');
-      setWithdrawn((s) => new Set(s).add(id));
-      hub.reread();
-    } catch {
-      setFailedWithdraw(id);
-    }
-  }, [hub]);
-
-  const sections = (filter === 'running' ? view.running : filter === 'waiting' ? view.waiting : view.finished)
-    .map((s) => ({ ...s, rows: s.rows.filter((r) => !r.cancelId || !withdrawn.has(r.cancelId)) }))
-    .filter((s) => s.rows.length > 0);
-  const hubDown = hubPresent && hub.state === 'down';
-  const downFor = hub.downSince !== null ? elapsed(tr, now - hub.downSince) : '';
   const freshness = hubPresent && (
     <span data-testid="agents-jobs-freshness" className="flex items-center gap-1.5 text-mini text-app-text-secondary">
       <span className={`h-1.5 w-1.5 rounded-full ${hubDown ? STATUS_DOT.wait : STATUS_DOT.ok}`} />
@@ -467,20 +250,7 @@ function Row({ row, tr, isMobile, meta, right, failedWithdraw, onOpen, onWithdra
   const { Icon, tone } = leadOf(row);
   const title = jobRowTitle(tr, row);
   const live = row.tone === 'live' && !row.idleSince && !row.onCommand;
-  const copy = useCopyWithToast();
-  // The row's own verbs (open, timeline, withdraw) plus copies of what it shows.
-  const rowMenu = useObjectMenu({
-    label: title,
-    testId: 'agents-jobs-row-menu',
-    items: [
-      onOpen && { id: 'open', label: tr(row.source === 'terminal' ? 'agentsJobs.openTerminal' : 'agentsJobs.openChat'), icon: ChevronRight, run: onOpen },
-      onAutomation && { id: 'open-automation', label: tr('agentsJobs.openAutomations'), icon: Workflow, run: onAutomation },
-      onTimeline && { id: 'timeline', label: tr('agentsJobs.timeline'), icon: Clock, run: onTimeline },
-      !!title && { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(title), separated: true },
-      row.target && { id: 'copy-id', label: tr('objectMenu.copyId'), icon: Hash, run: () => copy(row.target!.id) },
-      onWithdraw && { id: 'withdraw', label: tr('agentsJobs.withdraw'), icon: X, run: onWithdraw, separated: true },
-    ],
-  });
+  const rowMenu = useJobRowMenu(row, { onOpen, onAutomation, onTimeline, onWithdraw });
   const body = (
     <>
       <span className="mt-0.5 flex h-4 w-4 flex-none items-center justify-center" title={tr(SOURCE_KIND[row.source])} data-kind-glyph={row.source}>
