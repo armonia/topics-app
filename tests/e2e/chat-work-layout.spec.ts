@@ -12,6 +12,7 @@ import { expect, test, type Locator } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 const NAME = "Schede prodotto sul telefono " + Date.now();
@@ -197,3 +198,29 @@ for (const width of [1440, 390]) {
     } finally { await deleteTopic(request, quiet); }
   });
 }
+
+test("a chat that widens keeps the panel as the person left it", async ({ page }) => {
+  const at = async (width: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    // The panel follows the chat's own width, read a frame after the window's.
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+  };
+  await at(1024);
+  await page.goto(`/?topic=${topicId}`);
+  const panel = page.getByTestId("chat-work-panel");
+  await openChatWork(page);
+  await expect(panel).toHaveAttribute("data-over", "true");
+
+  // Wider: the same panel goes beside the text.
+  await at(1600);
+  await expect(panel).toBeVisible();
+  await expect(panel).not.toHaveAttribute("data-over", "true");
+
+  // Shut there, it does not come back in the narrow chat, nor in the wide one after it.
+  await page.getByTestId("chat-work-close").click();
+  await at(1024);
+  await expect(page.getByTestId("chat-work-toggle").filter({ visible: true }).first()).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await at(1600);
+  await expect(panel).toHaveCount(0);
+});

@@ -10,6 +10,8 @@ domande.
 - Il pannello e il foglio SHALL aprirsi solo a mano. Un lavoro che parte o finisce NON SHALL
   spostare il testo. Il pannello NON SHALL stringere la colonna di lettura: se c'è margine sta
   accanto al testo, altrimenti la colonna si sposta intera.
+- Aperto a mano su una chat stretta, il pannello SHALL restare aperto quando la chat si allarga; chiuso a mano, SHALL
+  restare chiuso.
 - Il pannello SHALL scorrere da solo. È l'unica scatola: le sezioni sono divise da un filo.
 - Dei passi: i fatti in una riga che si apre, quello in corso intero, i prossimi cinque su due
   righe al massimo, gli altri dietro «altri N» che si apre lì.
