@@ -78,6 +78,23 @@ fn playwright_cache() -> Vec<PathBuf> {
     roots
 }
 
+/// How long a browser with nothing on it stays up before it is closed. On macOS
+/// every start of a full Chrome costs WindowServer Mach ports it gives back only
+/// at logout, so the process is reused for longer (BROWSER-REAP-02).
+pub(crate) fn idle_browser_grace(macos: bool) -> Duration {
+    Duration::from_secs(if macos { 60 * 60 } else { 5 * 60 })
+}
+
+#[cfg(test)]
+mod idle_grace_tests {
+    /// @covers BROWSER-REAP-02
+    #[test]
+    fn a_mac_keeps_the_idle_browser_for_an_hour() {
+        assert_eq!(super::idle_browser_grace(true).as_secs(), 3600);
+        assert_eq!(super::idle_browser_grace(false).as_secs(), 300);
+    }
+}
+
 /// Newest `chromium-<rev>` build on disk.
 fn cached_chromium() -> Option<PathBuf> {
     const TAILS: &[&str] = &[

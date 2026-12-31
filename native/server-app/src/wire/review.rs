@@ -171,11 +171,14 @@ struct Inner {
     root: PathBuf,
     runs: Mutex<Vec<Arc<cp::FreezableRun>>>,
     stale_checks: checks_api::StaleChecksNoter,
+    photos: preview_api::PreviewBrowser<webkit::WebKit>,
 }
 
 impl ReviewHost {
     fn new(app: &Arc<App>) -> Self {
-        Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default(), stale_checks: Default::default() }))
+        let engine = webkit::WebKit::new(app.root.clone(), super::capacity::peaks::app_data_dir(app));
+        let photos = preview_api::PreviewBrowser::new(engine, Default::default());
+        Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default(), stale_checks: Default::default(), photos }))
     }
 
     fn find<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
@@ -816,6 +819,7 @@ mod reconciler_doors;
 pub(crate) mod reconciler_reviews;
 pub(crate) mod reviewer_tools;
 mod rounds;
+mod webkit;
 pub(crate) use rounds::bounces_of;
 
 impl ci::Contract for ReviewHost {
@@ -1400,8 +1404,8 @@ impl ev::ProofTools for ReviewHost {
     async fn diff_names(&self, cwd: &Path, base_ref: &str) -> Vec<String> {
         evidence_api::git_diff_names(cwd, base_ref, "HEAD").await
     }
-    async fn screenshot(&self, _url: &str, _out: &Path, _width: u32, _quality: u8) -> ev::PortResult<bool> {
-        refuse(CAPTURE)
+    async fn screenshot(&self, url: &str, out: &Path, width: u32, quality: u8) -> ev::PortResult<bool> {
+        Ok(self.0.photos.screenshot(url, &out.to_string_lossy(), width, preview_api::ShotFormat::Jpeg(quality)).await)
     }
     async fn run_git(&self, cwd: &Path, args: &[String], timeout_ms: u64, identity: bool) -> ev::GitOutcome {
         let (cwd, args) = (cwd.to_path_buf(), args.to_vec());
@@ -1463,7 +1467,6 @@ impl ev::AdmissionReadings for ReviewHost {
 
 // ---- ports::preview ----
 
-const CAPTURE: &str = "server-browser: no headless WebKit capture engine";
 const LSOF: [&str; 2] = ["lsof", "/usr/sbin/lsof"];
 const PAGE_CAP: usize = 200_000;
 
@@ -1747,18 +1750,20 @@ impl pv::PreviewHost for ReviewHost {
     fn ensure_media_dir(&self) -> pv::HostResult<()> {
         std::fs::create_dir_all(media_dir(&self.0.ctx)).map_err(|e| pv::HostError(e.to_string()))
     }
-    async fn screenshot(&self, _url: &str, _out_path: &str, _width: u32) -> pv::HostResult<bool> {
-        host_refuse(CAPTURE)
+    async fn screenshot(&self, url: &str, out_path: &str, width: u32) -> pv::HostResult<bool> {
+        Ok(self.0.photos.screenshot(url, out_path, width, preview_api::ShotFormat::Png).await)
     }
     fn screenshot_failure(&self) -> Option<String> {
-        Some(not_wired(CAPTURE))
+        self.0.photos.last_failure()
     }
-    /// True: a picture nobody can inspect is not shown as evidence.
-    fn blank_shot(&self, _path: &str) -> pv::HostResult<bool> {
-        Ok(true)
+    /// `blankShot`: a raster below 0.01 bytes per pixel shows nothing. A file that cannot be read is not judged.
+    fn blank_shot(&self, path: &str) -> pv::HostResult<bool> {
+        let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        let shape = topics_server_native_agent::tools::shape::shape_of_file(Path::new(path));
+        Ok(shape.is_some_and(|s| !s.vector && bytes > 0 && (bytes as f64) < 0.01 * s.width * s.height))
     }
-    async fn empty_app_shell(&self, _url: &str) -> bool {
-        false
+    async fn empty_app_shell(&self, url: &str) -> bool {
+        self.0.photos.empty_app_shell(url).await
     }
 
     async fn current_output_url(&self, task_id: &str) -> pv::HostResult<Option<String>> {
@@ -1898,53 +1903,6 @@ impl pv::TopicCommands for ReviewHost {
             Some(commands) => drop(commands.stop_topic_command_processes(topic_id)),
             None => eprintln!("[review] commands of {topic_id} not stopped: {}", not_wired("server-fleet::api::commands::Commands")),
         }
-    }
-}
-
-/// No WebKit driver: every way to a browser ends in the same refusal.
-pub(crate) enum NoBrowser {}
-
-impl pv::CaptureEngine for ReviewHost {
-    type Browser = NoBrowser;
-    async fn load(&self) -> pv::HostResult<()> {
-        host_refuse(CAPTURE)
-    }
-    async fn launch(&self) -> pv::HostResult<NoBrowser> {
-        host_refuse(CAPTURE)
-    }
-    async fn install(&self) -> pv::HostResult<i32> {
-        host_refuse(CAPTURE)
-    }
-}
-
-impl pv::CaptureBrowser for NoBrowser {
-    type Page = NoBrowser;
-    fn is_connected(&self) -> bool {
-        match *self {}
-    }
-    async fn new_context(&self, _width: u32, _height: u32) -> pv::HostResult<NoBrowser> {
-        match *self {}
-    }
-    async fn close(&self) -> pv::HostResult<()> {
-        match *self {}
-    }
-}
-
-impl pv::CapturePage for NoBrowser {
-    async fn open_page(&self) -> pv::HostResult<()> {
-        match *self {}
-    }
-    async fn goto(&self, _url: &str, _timeout_ms: u64) -> pv::HostResult<()> {
-        match *self {}
-    }
-    async fn screenshot(&self, _path: &str, _jpeg_quality: Option<u8>) -> pv::HostResult<()> {
-        match *self {}
-    }
-    async fn inner_text(&self) -> pv::HostResult<String> {
-        match *self {}
-    }
-    async fn close(&self) -> pv::HostResult<()> {
-        match *self {}
     }
 }
 

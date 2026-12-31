@@ -1356,6 +1356,8 @@ export interface CloseCiDraftInput {
    * delete the branch until origin/main carries it».
    */
   closePr: boolean;
+  /** Never delete the branch on origin, whatever `closePr` says: the reviewer asked for it to stay. */
+  keepBranch?: boolean;
 }
 
 /**
@@ -1420,6 +1422,7 @@ export async function closeCiDraft(
       }
     }
   }
+  if (input.keepBranch) return out;
   // KEEPING THE PULL REQUEST MEANS KEEPING THE BRANCH, and until this guard the
   // flag only moved WHO closed it. GitHub closes a pull request itself when its
   // head branch is deleted, and it closes it as CLOSED, not merged: measured on

@@ -99,6 +99,26 @@ fn describe_declared(wait: &Value) -> String {
     format!("{kind} \"{named}\"")
 }
 
+/// The tool that withdraws each kind of wait a chat makes itself.
+fn withdraw_hint(state: &Value) -> String {
+    let mut tools: Vec<&str> = Vec::new();
+    for wait in js::array(state, "waits").into_iter().flatten() {
+        let tool = match js::string(wait, "kind") {
+            Some("pr") => "cancel_pr_wait",
+            Some("local") => "cancel_local_wait",
+            Some("mail") => "cancel_mail_wait",
+            _ => continue,
+        };
+        if !tools.contains(&tool) {
+            tools.push(tool);
+        }
+    }
+    if tools.is_empty() {
+        return String::new();
+    }
+    format!(" Withdraw a wait with {}, giving the wait_id returned when you made it.", tools.join(", "))
+}
+
 /// What the agent reads back: the server's verdict, not the echo of its own declaration.
 fn answer(closable: bool, sent: &[Value], state: Option<&Value>) -> String {
     let Some(state) = state.filter(|s| js::truthy(Some(s))) else {
@@ -110,7 +130,7 @@ fn answer(closable: bool, sent: &[Value], state: Option<&Value>) -> String {
     let working = phase == Some("working");
     if closable {
         return if !pending.is_empty() {
-            format!("Declared closable, but still pending: {pending}; close or withdraw them, or declare what you wait for.")
+            format!("Declared closable, but still pending: {pending}; close or withdraw them, or declare what you wait for.{}", withdraw_hint(state))
         } else if working {
             "Declared: it shows once this turn ends.".into()
         } else {
