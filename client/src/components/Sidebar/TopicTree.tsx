@@ -1,6 +1,7 @@
 import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes } from 'react';
 import { NEW_TAB_LABEL } from '../../lib/browserTabLabel';
+import { closeProjectPane } from '../../lib/projectTabRequests';
 import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { chatStopTarget, parentLabel, useConfirmSubagentStop, useConfirmTerminalStop } from '../../lib/subagentStopGuard';
@@ -39,7 +40,9 @@ import { TileGlyph } from './TileCount';
 import { QuestionsChip } from './QuestionsChip';
 import { ProjectRowTail } from './ProjectRowTail';
 import { RowCounts } from './RowCounts';
-import { RowEnd } from './RowEnd';
+import { RowEnd, RowSign, RowTitle } from './RowEnd';
+import { ProjectRowSign } from './ProjectRowSign';
+import { useRowTotals } from './useRowTotals';
 import { WantedLine } from './RowSecondLine';
 import { useChatCounts } from './useChatCounts';
 import { numberBeyondQuestions, rowsWithSomething } from './rowNumbers';
@@ -535,6 +538,7 @@ export interface TopicTreeProps {
 
 const EMPTY_ORDER: readonly string[] = [];
 const NOBODY: readonly string[] = [];
+const NO_PAGES: ReadonlyMap<string, never[]> = new Map();
 
 /** The sign of a row that works in a worktree of its project: the folder's name. */
 function folderChip(item: SidebarItem): WorktreeLabel | null {
@@ -671,6 +675,8 @@ export function TopicTree({
   // The pages of each chat's browser window, nested the same way. Not on a
   // phone, which has no chat window: there a page is a tab.
   const pagesByTopic = useTopicPages(!isMobile);
+  // What a folder, a project and a chat with chats under it say of what they hold.
+  const totalsOf = useRowTotals({ attention, children: liveChildren, cards: cardsByTopic, pages: isMobile ? NO_PAGES : pagesByTopic });
 
   const toggleProject = useCallback((item: SidebarItem) => {
     const isFolder = item.children?.some(child => child.inFolder);
@@ -984,7 +990,7 @@ export function TopicTree({
     return [...rows, ...closedAppRows];
   }, [filteredItems, stripPaneIds]);
   // The person's folders take their rows out of the list; a pinned one is in both.
-  const folderRows = useSidebarFolderRows(filteredItems, { query: searchQuery, topics, terminalSessions, attention });
+  const folderRows = useSidebarFolderRows(filteredItems, { query: searchQuery, topics, terminalSessions, attention, totalsOf });
   const unpinnedItems = useMemo(() => withoutFiled(unpinnedAll, folderRows.filed), [unpinnedAll, folderRows.filed]);
 
   /**
@@ -1170,13 +1176,16 @@ export function TopicTree({
           <span className={ROW_LEAD_SLOT} data-row-glyph-slot="glyph">
             <Icon size={ROW_GLYPH} className="text-app-text-secondary" />
           </span>
-          <span className={`${TAB_LABEL_TYPE} flex-1 text-left truncate`} data-row-name="utility">{item.name}</span>
+          <RowTitle>
+            <span className={`${TAB_LABEL_TYPE} text-left truncate`} data-row-name="utility">{item.name}</span>
+            {/* Suppressed while focused, the same rule the chat row uses. */}
+            <RowSign state={!isFocused && item.notificationCount > 0 ? 'unread' : 'still'} count={item.notificationCount} />
+          </RowTitle>
         </button>
         <ElsewhereGlyph paneId={item.id} />
         {/* Split schematic, like every other row: its pane id IS the row id. */}
         <RowSplitMap paneId={item.id} />
-        {/* Suppressed while focused, the same rule the chat row uses. */}
-        <RowEnd state={!isFocused && item.notificationCount > 0 ? 'unread' : 'still'} count={item.notificationCount} />
+        <RowEnd state={!isFocused && item.notificationCount > 0 ? 'unread' : 'still'} />
         {(isOpen ? onCloseTab : item.closed && onForgetClosedTab) && (
           <TabStateRail
             className={`${ROW_ACTIONS} ${ROW_ACTION_BOX}`}
@@ -1301,6 +1310,10 @@ export function TopicTree({
     // it with them. ONE open state for all of them, the row's chevron.
     const cards = cardsByTopic.get(topic.id);
     const pages = isMobile ? undefined : pagesByTopic.get(topic.id);
+    // With chats nested under it the row counts theirs too: folded or open, the same sum.
+    const totals = subAgents.length > 0 ? totalsOf([item]) : null;
+    const allCards = totals ? totals.cards : cards ?? [];
+    const allPages = totals ? totals.pages : pages?.length ?? 0;
     const toggle = subAgents.length > 0 || cards || pages ? subagentsToggle(item.id, subAgents, cards?.length ?? 0, pages?.length ?? 0) : undefined;
 
     const row = (
@@ -1351,8 +1364,9 @@ export function TopicTree({
         pinned={!!item.pinned}
         detachedWindowLabel={item.detachedWindowLabel}
         worktree={worktree}
-        cards={cards && toggle ? { cards, open: toggle.open, onToggle: toggle.onToggle } : undefined}
-        pages={pages && toggle ? { pages, open: toggle.open, onToggle: toggle.onToggle } : undefined}
+        cards={allCards.length > 0 && toggle ? { cards: allCards, open: toggle.open, onToggle: toggle.onToggle } : undefined}
+        atWork={totals?.working}
+        pages={allPages > 0 && toggle ? { pages: pages ?? [], total: allPages, open: toggle.open, onToggle: toggle.onToggle } : undefined}
         /* Niente `onTogglePin`: la riga chat non ha più un menu suo dove
            metterlo — il «...» apre il menu del tasto destro, che il «Fissa» ce
            l'ha già (glielo passa App). Continuare a passarla la teneva viva
@@ -1460,6 +1474,7 @@ export function TopicTree({
         onArchiveClosed={item.closed && onForgetClosedTab ? () => onForgetClosedTab(paneId, item.name) : undefined}
         tab={depth === 0 || inProject ? (isOpen ? 'open' : 'closed') : undefined}
         subagents={toggle}
+        atWork={subAgents.length > 0 ? totalsOf([item]).working : undefined}
         onOpenAsProject={onOpenAsProject}
         // La stessa rete del drop e delle tessere: un terminale chiuso vive in
         // sidebar solo finché è fissato, e la voce di menu non lo dice.
@@ -1491,6 +1506,10 @@ export function TopicTree({
     // no-op), correct once browsers can nest inside a project window.
     const isFocused = focusedTopicId === paneId || isActiveInnerChild(item.projectPath, paneId);
     const isOpen = !isFocused && allOpenPaneIds.has(paneId);
+    // A tab of a project is closed by the window that holds it, or taken out of the project's record: the app's own
+    // close knows its own rows alone, and the row stayed for good.
+    const folder = !openPanels.includes(paneId) && !item.pinned && !item.closed
+      ? Object.keys(projectOpenPanes).find((path) => projectOpenPanes[path]!.includes(paneId)) ?? item.projectPath : undefined;
     return (
       <BrowserSidebarItem
         key={item.id}
@@ -1503,7 +1522,7 @@ export function TopicTree({
         isOpen={isOpen}
         pinned={!!item.pinned}
         onOpenBrowser={item.closed && onReopenClosedTab ? () => { reopenClosed(item); } : onOpenBrowser}
-        onCloseBrowser={item.closed ? undefined : onCloseBrowser}
+        onCloseBrowser={item.closed ? undefined : folder ? () => closeProjectPane(folder, paneId, item.name) : onCloseBrowser}
         onArchiveClosed={item.closed && onForgetClosedTab ? () => onForgetClosedTab(paneId, item.name) : undefined}
         tab={depth === 0 || inProject ? (allOpenPaneIds.has(paneId) ? 'open' : 'closed') : undefined}
         onTogglePin={onTogglePin
@@ -1617,6 +1636,7 @@ export function TopicTree({
     // Folded, the row says the questions apart. Open, its number is how many rows under it have something for the person, questions included.
     const ringing = isExpanded ? rowsWithSomething(item, questions) : numberBeyondQuestions(item, questions);
     const signals = { projectPath: pp, folded: !isExpanded, tier: projTier, here: questionPlaces.get(item.id) ?? NOBODY, ringing: ringing.count };
+    const totals = totalsOf(children);
     // The project's own board, as a chip on the name's line, open or folded:
     // only when the board holds open cards for it (a project with no tasks shows none).
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
@@ -1739,8 +1759,7 @@ export function TopicTree({
               <FoldArrow open={isExpanded} />
             </button>
           )}
-          {/* The name and the «+» share this stretch, all there is before the counts. The «+» comes at its end and the
-              name shortens for it, so the pill after them has nothing to move for (LAYOUT-46). */}
+          {/* The name, its sign and the project's own marks have this stretch, all there is before the counts. */}
           <span className={`row-room relative flex min-w-0 flex-auto items-center self-stretch ${ROW_GAP}`}>
           <button
             onClick={() => {
@@ -1819,15 +1838,10 @@ export function TopicTree({
             <ProjectGlyphSlot path={pp} />
             <ProjectRowName signals={signals} name={item.name} lastActivity={item.lastActivity} />
           </button>
+          <ProjectRowSign signals={signals} atWork={totals.working} askingNames={signals.here.map((id) => topics[id]?.name).filter(Boolean).join(', ')} ringingWords={describeChildAttention(ringing.children)} />
           {/* The empty stretch between the name and the counts answers like the name. Never under 8px: with none, the
               gaps it takes back drew the first sign over the last letters (LAYOUT-46). */}
           <span aria-hidden className="flex-1 self-stretch min-w-2 -mx-2" onClick={pressName} />
-          {/* Only on an open project: on a shut one «add in here» opens a pane nobody sees. A finger has its own menu, in
-              the rail. */}
-          {!isTouch && isExpanded && (onNewTopicInProject || onAddProjectPane) && (
-            <span className="row-add"><NewTabButton onNewTab={() => { onAddProjectPane?.(pp, 'browser'); }} triggerTitle={tr('sidebar.newInProject')} /></span>
-          )}
-          </span>
           <ProjectRowSplitMap projectPath={pp} />
           {/* What the project says beyond its state gives way to the name, a whole sign at a time (`.row-yield`). */}
           <span className={`${ROW_TRAIL} row-yield`} data-testid="project-signs">
@@ -1840,13 +1854,19 @@ export function TopicTree({
             )}
             <ElsewhereGlyph paneId={projectPaneId} />
           </span>
+          </span>
+          {/* Only on an open project: on a shut one «add in here» opens a pane nobody sees. A finger has its own menu, in
+              the rail. */}
+          {!isTouch && isExpanded && (onNewTopicInProject || onAddProjectPane) && (
+            <span className="row-add"><NewTabButton onNewTab={() => { onAddProjectPane?.(pp, 'browser'); }} triggerTitle={tr('sidebar.newInProject')} /></span>
+          )}
           {/* Folded, the project says the most urgent state of what it hides, in their same signs. Open, they say it
               themselves one row below, and only what has no row there is said here. */}
           <ProjectRowTail
             signals={signals}
             name={item.name}
-            askingNames={signals.here.map((id) => topics[id]?.name).filter(Boolean).join(', ')}
-            ringingWords={describeChildAttention(ringing.children)}
+            totals={totals}
+            onToggle={() => toggleProject(item)}
             openCards={kanbanOpenCards}
             onOpenBoard={onAddProjectPane ? () => onAddProjectPane(pp, 'kanban') : undefined}
             lastActivity={item.lastActivity}
@@ -1932,13 +1952,14 @@ export function TopicTree({
             {items.length > 0 && (
               <span className="text-mini text-app-text-tertiary">{items.length}</span>
             )}
+            <RowSign state={totalUnread > 0 ? 'unread' : 'still'} count={totalUnread} />
           </button>
           {/* Nessun `pr-1`: il padding di destra ora è quello della card
               (ROW_PX), lo stesso che allinea in colonna badge e spinner di
               tutte le righe sotto. */}
           <div className="flex items-center gap-1">
             {chipFor(sectionKeyOf(sectionKey))}
-            <RowEnd state={totalUnread > 0 ? 'unread' : 'still'} count={totalUnread} />
+            <RowEnd state={totalUnread > 0 ? 'unread' : 'still'} />
           </div>
         </div>
         {/* Section content — le righe di PRIMO livello della sezione, quindi
@@ -2638,6 +2659,10 @@ export function TopicTree({
           onClose={() => setProjectContextMenu(null)}
         >
           <ProjectFolderMenu projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
+          {/* With a mouse the row's circle takes the place of its last pill, the board's door: the board is here too. */}
+          {onAddProjectPane && (
+            <RowMenuItem icon={Kanban} label={tr('sidebar.projectBoard', { name: projectContextMenu.projectName })} testId="project-open-board" onClick={() => { onAddProjectPane(projectContextMenu.projectPath, 'kanban'); setProjectContextMenu(null); }} />
+          )}
           {projectContextMenu.unseenSubjects.length > 0 && (
             <button
               onClick={() => {
@@ -2786,9 +2811,11 @@ interface TerminalSidebarItemProps {
   tab?: 'open' | 'closed';
   /** The terminal launched sub-agents: its chevron is their accordion. */
   subagents?: SubagentsToggleState;
+  /** How many work here, itself and what it launched. */
+  atWork?: number;
 }
 
-function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount = 0, isTouch, depth = 0, projectName, pinned, lastActivity, onTerminalClick, onCloseTerminal, onOpenAsProject, onTogglePin, onArchiveClosed, tab, subagents, worktree }: TerminalSidebarItemProps) {
+function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount = 0, isTouch, depth = 0, projectName, pinned, lastActivity, onTerminalClick, onCloseTerminal, onOpenAsProject, onTogglePin, onArchiveClosed, tab, subagents, atWork, worktree }: TerminalSidebarItemProps) {
   const tr = useT();
   // UN menu solo, da tutte e tre le porte: tasto destro, «tieni premuto», «...».
   // null = chiuso; posizionato sul cursore, agganciato al viewport come quello
@@ -2875,7 +2902,10 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             `truncate-tight` usa il margine verticale, e un `mt` sul figlio glielo
             porterebbe via. */}
         <span className="flex-1 min-w-0 flex flex-col justify-center row-words">
-          <span data-row-name="terminal" className={`truncate-tight ${second ? 'font-semibold' : ''}`}>{s.name}</span>
+          <RowTitle>
+            <span data-row-name="terminal" className={`truncate-tight ${second ? 'font-semibold' : ''}`}>{s.name}</span>
+            <RowSign state={state} atWork={atWork} open={subagents?.open} />
+          </RowTitle>
           {wants ? <WantedLine state={state} attention={attention} /> : second && <span className="row-second flex min-w-0"><TerminalStatusLine subjectId={s.id} /></span>}
         </span>
         {projectName && (
@@ -2889,7 +2919,6 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
       </button>
 
       {worktree && <WorktreeChip worktree={worktree} yields />}
-      <RowCounts segments={counts} name={s.name} lead={subagents ? 32 : 16} />
       <RowSplitMap paneId={`terminal:${s.id}`} />
       <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>
         {pinned && (
@@ -2901,6 +2930,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         )}
         <ElsewhereGlyph paneId={`terminal:${s.id}`} />
       </div>
+      <RowCounts segments={counts} name={s.name} lead={subagents ? 32 : 16} quiet={subagents?.open} />
       <RowEnd
         state={state}
         since={state === 'working' ? activity?.turnSince ?? attention.since : attention.since}
@@ -3272,6 +3302,8 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
         onOpenBrowser?.(bc.id);
       }}
       onContextMenu={hasMenu ? (e) => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY }); } : undefined}
+      onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+      onAuxClick={(e) => { if (e.button === 1 && onCloseBrowser) { e.preventDefault(); onCloseBrowser(bc.id); } }}
     >
       {pendingClose && <PendingActionProgressOverlay status={pendingClose} />}
       {/* No accordion box: a browser row never opens (LAYOUT-26). */}
@@ -3283,9 +3315,10 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
       <span className={ROW_LEAD_SLOT} data-row-glyph-slot="glyph">
         {isNewTab ? <Plus size={ROW_GLYPH} className="opacity-60" /> : <Globe size={ROW_GLYPH} className="opacity-60" />}
       </span>
-      <span data-row-name="browser" className="flex-1 min-w-0 truncate" title={bc.url}>
-        {itemName}
-      </span>
+      <RowTitle>
+        <span data-row-name="browser" className="truncate" title={bc.url}>{itemName}</span>
+        <RowSign state={loading ? 'working' : 'still'} />
+      </RowTitle>
       {worktree && <WorktreeChip worktree={worktree} yields />}
       {/* Split schematic. It was MISSING here, and a browser is exactly the
           pane one splits the grid for: the row said nothing about where its

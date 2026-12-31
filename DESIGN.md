@@ -542,6 +542,11 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 23/12 «sparisce la tab dalla sidebar», «ho perso la sessione» → una chat aperta non si perde con un
   ricarico: la tab di un sotto-agente si chiude da sola solo se la riga di chi l'ha lanciato si vede
   comunque, senza di lei (TOPIC-LISTED-02).
+- 31/12 «gli allineamenti comunque non mi piacciono, lo stato loading etc potrebbe essere direttamente a fine del nome.
+  [...] dovrebbero essere visibili anche dalla cartella e parent i totali» → il segno dello stato sta un passo dopo il nome,
+  mai più in fondo; a destra c'è una linea sola, dove finiscono le pillole o, senza pillole, l'orario; cartelle, progetti e
+  chat madri dicono la somma di ciò che contengono, con quante lavorano accanto ai puntini. Supera, nel solo posto dello
+  stato, la riga «sempre alla fine» del 27/12 (LAYOUT-46, LAYOUT-47).
 - 29/12 «le cartelle aperte dovevano wrappare e si è perso» → una cartella aperta è un riquadro solo attorno a
   tutto ciò che contiene, a ogni livello: la sottocartella ha il suo dentro quello della madre. Chiusa, nessun fondo
   (TOPIC-FOLDER-03).

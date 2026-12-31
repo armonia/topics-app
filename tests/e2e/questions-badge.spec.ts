@@ -218,7 +218,7 @@ test.afterAll(async ({ request }) => {
   if (dir) removeTmpDir(join(dir, ".."));
 });
 
-test("the row says its questions at its end, without moving, and the answers take them away in every window", async ({ page, request, context }) => {
+test("the row says its questions by its name, without moving, and the answers take them away in every window", async ({ page, request, context }) => {
   await openSidebar(page, request);
   const asking = row(page, PINNED);
   await expectAsked(asking, 0);
@@ -230,14 +230,14 @@ test("the row says its questions at its end, without moving, and the answers tak
   await expect(asking.getByTestId("row-ask")).toContainText("Ti chiede:");
   // Its question takes a second line inside the row's one height (LAYOUT-47): nothing of it moves.
   expect(await box(asking)).toEqual(before);
-  // What it opened is in one capsule before the sign, and the first of them says them all.
+  // What it opened is in one capsule at the end, and the count that always stays says them all.
   const capsule = asking.getByTestId("row-counts");
-  await expect(capsule.locator(".row-count").first()).toHaveAttribute("title", /1 sotto-agente/);
-  await expect(capsule.locator(".row-count").first()).toHaveAttribute("title", /1 (card|da guardare)/);
+  await expect(capsule.locator(".row-count:not([data-fold])")).toHaveAttribute("title", /1 sotto-agente/);
+  await expect(capsule.locator(".row-count:not([data-fold])")).toHaveAttribute("title", /1 (card|da guardare)/);
   await expect(chip(asking), "the sign says it, the capsule does not repeat it").toHaveCount(0);
-  const [counts, end] = [(await capsule.boundingBox())!, (await sign(asking).boundingBox())!];
-  expect(counts.x + counts.width).toBeLessThanOrEqual(end.x);
-  expect(Math.abs(counts.y + counts.height / 2 - end.y - end.height / 2)).toBeLessThan(0.6);
+  const [counts, said, name] = [(await capsule.boundingBox())!, (await sign(asking).boundingBox())!, (await asking.locator("[data-row-name]").boundingBox())!];
+  expect(said.x + said.width).toBeLessThanOrEqual(counts.x);
+  expect(Math.abs(said.y + said.height / 2 - name.y - name.height / 2), "the sign is on its name's line").toBeLessThan(0.6);
   // The name reads, and no letter of it is cut by the edge of the row.
   expect(await lettersRead(asking)).toBeGreaterThanOrEqual(12);
   const lines = await linesInside(asking);

@@ -1,8 +1,8 @@
 /**
- * THE ROOM AT THE END OF A ROW GIVES WAY TO THE NAME: a project in a folder is
- * cut only when nothing but the room of its circle is left, its pill stays in
- * the column while the name fits, and under the pointer or the keyboard the
- * commands cover nothing and move nothing.
+ * THE NAME HAS ALL THE ROOM BEFORE ITS PILLS: a project in a folder is cut only
+ * when it reaches them, the pills end on one line whatever the names, and under
+ * the pointer or the keyboard the commands move nothing: the circle takes the
+ * place of the last pill, the end of a long name fades under the «+».
  *
  * @covers LAYOUT-46, LAYOUT-47, TOPIC-FOLDER-03
  */
@@ -23,9 +23,8 @@ const LADDER = Array.from({ length: 16 }, (_, i) => `orto-${"botanico-di-pietra"
 const TIMED = "ricette-della-nonna-e-altre-storie";
 const FOLDER = "Studio";
 const SHUT = "Lavori della casa in campagna e altro";
-/** The room the pills' column keeps at its right, and the least a project keeps for its circle. */
-const COLUMN = 48;
-const CIRCLE = 18;
+/** The gap between a name and its first pill, and a letter's worth of rounding. */
+const GAP = 8.5;
 
 let root = "";
 const cards: [string, string][] = [];
@@ -70,33 +69,30 @@ const toggle = (page: Page, name: string) => page.getByTestId(`project-toggle-${
 const rows = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-testid="sidebar-folders"] .row-head')].map((row) => {
   const name = row.querySelector<HTMLElement>("[data-row-name]")!;
   const pill = row.querySelector(".row-counts")?.getBoundingClientRect();
-  const end = row.querySelector(":scope > .row-end")!.getBoundingClientRect();
-  const time = row.querySelector<HTMLElement>(".row-end-time")!;
+  const last = row.querySelector<HTMLElement>(".row-count:last-child");
+  const time = row.querySelector<HTMLElement>(".row-end-time");
   const at = (v: number) => Math.round(v * 10) / 10;
   return {
     name: name.textContent!, cut: name.scrollWidth - name.clientWidth, width: at(name.getBoundingClientRect().width), nameEnd: at(name.getBoundingClientRect().right),
-    top: at(row.getBoundingClientRect().top), pill: pill ? at(pill.left) : null, pillEnd: pill ? at(pill.right) : null, room: at(end.width),
-    // From a time in sight to the end of the row.
-    off: time.textContent ? at(end.right - time.getBoundingClientRect().right) : 0,
-    timed: !!time.textContent && time.getClientRects().length > 0 && time.getBoundingClientRect().top < end.bottom - 2,
+    top: at(row.getBoundingClientRect().top), pill: pill ? at(pill.left) : null, pillEnd: pill ? at(pill.right) : null, out: last ? getComputedStyle(last).opacity === "0" : false,
+    timed: !!time?.textContent && time.getClientRects().length > 0,
     commands: [...row.querySelectorAll(".row-actions, .row-add")].filter((c) => getComputedStyle(c).opacity === "1")
       .flatMap((c) => [...c.querySelectorAll("button")]).map((b) => b.getBoundingClientRect()).map((c) => [at(c.left), at(c.right)] as const),
   };
 }));
 type Row = Awaited<ReturnType<typeof rows>>[number];
 /** What no pointer may move. */
-const placed = ({ name, top, pill, pillEnd, room }: Row) => ({ name, top, pill, pillEnd, room });
+const placed = ({ name, top, width, nameEnd, pill, pillEnd }: Row) => ({ name, top, width, nameEnd, pill, pillEnd });
 
-/** `row` shows `n` commands, none over its name or its pill; a name with room for the «+» after it kept its width. */
+/** `row` shows `n` commands and nothing of it moved: the last one where the pill was, the others before it. */
 function expectClear(rest: Row, row: Row, n: number, how: string): void {
   const at = `«${row.name}», ${how}`;
   expect(row.commands.length, `${at}: its commands`).toBe(n);
   expect(placed(row), `${at}: the row moved`).toEqual(placed(rest));
-  for (const [left, right] of row.commands) {
-    expect(left, `${at}: a command over the name`).toBeGreaterThanOrEqual(row.nameEnd - 0.1);
-    expect(right <= row.pill! + 0.1 || left >= row.pillEnd! - 0.1, `${at}: a command over the pill (${left}-${right})`).toBe(true);
-  }
-  if (n === 1 || rest.pill! - rest.nameEnd >= 32) expect(row.width, `${at}: the name had room`).toBe(rest.width);
+  const ends = row.commands.map(([, right]) => right).sort((a, b) => a - b);
+  expect(row.out, `${at}: the pill is still read under the circle`).toBe(true);
+  expect(ends.at(-1)!, `${at}: the circle is not at the end`).toBeGreaterThanOrEqual(row.pillEnd! - 0.1);
+  for (const right of ends.slice(0, -1)) expect(right, `${at}: the «+» over the pill`).toBeLessThanOrEqual(row.pill! + 4);
 }
 
 for (const width of [256, 288]) {
@@ -112,32 +108,26 @@ for (const width of [256, 288]) {
     // The others have no chat: no arrow, and they count as open, with the «+» beside the circle.
     await expect(page.getByTestId(`project-chevron-${TIMED}`)).toHaveAttribute("aria-expanded", "false");
     await page.mouse.move(900, 700);
-    await expect.poll(async () => (await rows(page)).filter((r) => r.pill !== null).length, { timeout: 20_000 }).toBe(LADDER.length + 2);
+    await expect.poll(async () => (await rows(page)).filter((r) => r.pill !== null).length, { timeout: 20_000 }).toBe(LADDER.length + 3);
     const rest = await rows(page);
-    console.log(`name-room ${width} ${JSON.stringify(rest.map((r) => [r.name, r.cut, r.room, r.pill]))}`);
+    console.log(`name-room ${width} ${JSON.stringify(rest.map((r) => [r.name, r.cut, r.nameEnd, r.pill]))}`);
     const ladder = rest.filter((r) => LADDER.includes(r.name));
 
-    // Cut only with nothing left to take: after the pill there is the room of the circle, whatever a short time does in it.
-    expect(rest.filter((r) => r.cut > 0 && r.room > CIRCLE + 0.5).map((r) => [r.name, r.room]), "cut with room to take after the pill").toEqual([]);
+    // Cut only where it reaches its pill.
+    expect(rest.filter((r) => r.cut > 0 && r.pill! - r.nameEnd > GAP).map((r) => [r.name, r.nameEnd, r.pill]), "cut with room before the pill").toEqual([]);
     expect(rest.filter((r) => r.pill !== null && r.pill - r.nameEnd < 5.9).map((r) => r.name), "a name with no air before its pill").toEqual([]);
-    expect(rest.filter((r) => r.timed && Math.abs(r.off) > 0.5).map((r) => [r.name, r.off]), "a time off the edge").toEqual([]);
-    expect(rest.find((r) => r.name === FOLDER)!.timed, "an open folder says its time").toBe(true);
-    // The case of the fault: whole, and only because the room gave way. A ladder this long crosses it at either width.
-    const lent = ladder.filter((r) => r.cut <= 0 && r.room < COLUMN - 0.5);
-    expect(lent.length, "names whole thanks to the room").toBeGreaterThan(0);
-    // The others keep the column of the pills, on the pixel it was on.
-    const column = ladder.filter((r) => r.room >= COLUMN - 0.05);
-    expect(column.length).toBeGreaterThan(1);
-    expect(new Set(column.map((r) => `${r.room} ${r.pillEnd}`)).size, "one column of pills").toBe(1);
-    expect(column[0]!.room).toBe(COLUMN);
-    // A folder has no command: its name takes all of the room.
-    const folder = rest.find((r) => r.name === SHUT)!;
-    expect(folder.cut).toBeGreaterThan(0);
-    expect(folder.room).toBeLessThan(1);
+    expect(rest.filter((r) => r.timed).map((r) => r.name), "a time beside the pills").toEqual([]);
+    // Short or long, folder or project: one line of pills, to the half pixel.
+    const line = rest.filter((r) => r.pillEnd !== null).map((r) => r.pillEnd!);
+    expect(Math.max(...line) - Math.min(...line), "one line of pills").toBeLessThanOrEqual(0.5);
+    // A ladder this long has whole names and cut ones at either width.
+    const whole = ladder.filter((r) => r.cut <= 0);
+    expect(whole.length).toBeGreaterThan(1);
+    expect(rest.find((r) => r.name === SHUT)!.cut).toBeGreaterThan(0);
 
-    // A name with room, those that took it, one cut, and a shut project.
+    // A short name, the longest whole one, the longest of all, and a shut project.
     const seen = async (name: string) => (await rows(page)).find((r) => r.name === name)!;
-    for (const { name } of [column[0]!, ...lent, ladder.at(-1)!, rest.find((r) => r.name === TIMED)!]) {
+    for (const { name } of [whole[0]!, whole.at(-1)!, ladder.at(-1)!, rest.find((r) => r.name === TIMED)!]) {
       for (const how of ["pointer", "keyboard"] as const) {
         // A row drawn again loses the hover until the pointer moves: asked again until it holds.
         await expect(async () => {

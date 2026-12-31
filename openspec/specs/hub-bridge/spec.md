@@ -287,7 +287,7 @@ A project the hub does not recognise, a hub never read and a hub that stopped an
 #### Scenario: Agents before the brake, the menu's facts
 - **GIVEN** a hub whose `acme-shop` is held by the quotas while one agent outside Topics works there, and whose `acme-web` has three agents, Opus among them, at 30% of the Claude week
 - **WHEN** the sidebar draws them and the menu of each opens
-- **THEN** `acme-shop` SHALL carry the agent's glyph with «1» and no pause, its menu «Fermo: Muse sopra ritmo · Codex esaurito» with the restart time; `acme-web`'s menu SHALL show Claude, Codex and Muse on bars, «3 agenti al lavoro» with the model mix and the pace, the three agents once unfolded, and the Opus advice
+- **THEN** `acme-shop` SHALL carry the count of agents outside Topics, a pill like the row's others with a glyph of its own, with «1» and no pause, its menu «Fermo: Muse sopra ritmo · Codex esaurito» with the restart time; `acme-web`'s menu SHALL show Claude, Codex and Muse on bars, «3 agenti al lavoro» with the model mix and the pace, the three agents once unfolded, and the Opus advice
 
 #### Scenario: A recognised project held by the brake
 - **GIVEN** a hub whose `studio-x` is at 25% of the Claude week with a 25% budget and held by the brake, and whose `acme-web` is at 30% of the Claude week (38% with Codex and Muse) with a 40% budget

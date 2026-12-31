@@ -1,57 +1,84 @@
 import { TriangleAlert } from 'lucide-react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { ROW_TRAIL } from '../../lib/selectionStyles';
 import { fillsRow, type RowState } from '../../lib/rowState';
+import { cn } from '../../lib/utils';
+import { useT } from '../../hooks/useT';
 import { RelativeTime } from '../Shared/RelativeTime';
 import { StateSign } from '../Shared/StateSign';
 import type { WaitingWords } from '../Shared/useWaitingWords';
-import { formatBadgeCount } from '../Shared/NotificationBadge';
-
-/** The sign's width in pixels: a dot, a round pill, or as wide as its figures. */
-const signWidth = (state: RowState, count = 1) => (state === 'still' ? 0 : state === 'working' ? 23 : Math.max(23, 12 + 7.6 * formatBadgeCount(Math.max(1, count)).length));
 
 /**
- * THE END OF A ROW, the same on every one: the sign of its one state, then the
- * time of that state, one step apart, flush right and centred on the row.
+ * A NAME AND ITS STATE: the sign of the row's one state stands one step after
+ * the last letter, on every kind of row, and after the dots of a name that is
+ * cut. The name gives way, the sign never does.
+ */
+export function RowTitle({ children, className }: { children: ReactNode; className?: string }) {
+  return <span className={cn('row-title', className)}>{children}</span>;
+}
+
+/** The sign itself, alone where the name is a button of its own (a project, a folder). */
+export function RowSign({ state, count, label, waits, onPress, testId, fell, atWork = 0, open }: {
+  state: RowState;
+  /** How many rows a folded one speaks for. */
+  count?: number;
+  label?: string;
+  /** What a chat with its turn closed waits for (`useWaitingWords`): said by the moving mark, the row being one line of words. */
+  waits?: WaitingWords | null;
+  onPress?: () => void;
+  testId?: string;
+  /** A failure that counts nothing: its shape alone, the word stands at the end of the row. */
+  fell?: boolean;
+  /** How many rows work here, itself and what it holds: said beside the moving mark, and after a louder state. */
+  atWork?: number;
+  /** Its rows are in sight and say it themselves: the mark is quieter. */
+  open?: boolean;
+}) {
+  const tr = useT();
+  if (fell && state === 'error') {
+    return <span className="state-sign" role="img" aria-label={label} title={label} data-testid="row-state" data-state="error" data-shape=""><TriangleAlert size={12} aria-hidden="true" /></span>;
+  }
+  if (state === 'working') return <StateSign state={state} count={atWork} figure label={label} waits={waits} testId={testId} />;
+  const work = atWork > 0 && <StateSign state="working" count={atWork} figure quiet label={tr('folders.working', { n: atWork })} testId="row-working" />;
+  if (state === 'still') return work && open !== undefined ? work : null;
+  return (
+    <>
+      <StateSign state={state} count={count} label={label} onPress={onPress} testId={testId} />
+      {/* The first thing to leave a tight row. */}
+      {work && <span className="sign-after">{work}</span>}
+    </>
+  );
+}
+
+/**
+ * THE END OF A ROW, the same on every one: the time of its state, flush right.
  *
  * It also DECLARES THE ROW'S COLOUR: `data-fill` on this element paints the row
  * that holds it (index.css), so every kind of row takes it by drawing its end.
  *
  * THE NAME WINS over the time: where both do not fit, the time leaves whole (index.css).
  *
- * The time follows the sign: at work since, waiting for you since, finished
- * since; alone it is the last time something happened.
+ * At work since, waiting for you since, finished since; a quiet row says the
+ * last time something happened.
  */
-export function RowEnd({ state, since, last, count, label, time, word, onPress, plain, waits, signTestId }: {
+export function RowEnd({ state, since, last, time, word, plain }: {
   state: RowState;
   /** When the state began, in ms. */
   since?: number | null;
   /** The last activity: what a quiet row says. */
   last?: number | string | null;
-  /** How many rows a folded one speaks for. */
-  count?: number;
-  label?: string;
-  /** What a chat with its turn closed waits for (`useWaitingWords`): said by the moving mark, the row being one line of words. */
-  waits?: WaitingWords | null;
   /** In place of the time: a clock with its own rule (the minutes worked on a card). */
   time?: ReactNode;
-  /** What a press on the sign does. */
-  onPress?: () => void;
   /** A failure's own word in place of the time, where the row has no second line to say it. */
   word?: string;
   /** The sign speaks for rows drawn below (an open project): it keeps its colour, the row stays plain. */
   plain?: boolean;
-  /** The sign's test id, where a row is asked for by what it counts. */
-  signTestId?: string;
 }) {
-  const failure = state === 'error' && !!word;
   return (
-    <div className={`${ROW_TRAIL} row-end tabular-nums`} data-testid="row-end" data-row-state={state} data-fill={!plain && fillsRow(state) ? state : undefined} style={{ '--sign': `${signWidth(state, count)}px` } as CSSProperties}>
-      {/* A failure with a word of its own counts nothing: its shape, then the word. */}
-      {failure ? <span className="row-end-word" title={label} data-testid="row-state" data-state="error"><TriangleAlert size={12} aria-hidden="true" />{word}</span> : (<>
-        <StateSign state={state} count={count} label={label} onPress={onPress} waits={state === 'working' ? waits : null} testId={signTestId} />
-        <span className="row-end-time">{time ?? <RelativeTime at={(state !== 'still' && since) || last} />}</span>
-      </>)}
+    <div className={`${ROW_TRAIL} row-end tabular-nums`} data-testid="row-end" data-row-state={state} data-fill={!plain && fillsRow(state) ? state : undefined}>
+      {state === 'error' && word
+        ? <span className="row-end-word">{word}</span>
+        : <span className="row-end-time">{time ?? <RelativeTime at={(state !== 'still' && since) || last} />}</span>}
     </div>
   );
 }

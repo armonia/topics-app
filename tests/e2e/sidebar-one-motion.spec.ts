@@ -166,7 +166,7 @@ test.describe("sidebar: one shape, one motion", () => {
   test("the project's board chip keeps one shape while the project folds and opens", async ({ page, request }) => {
     // 24 cards to make and three rounds of the fold.
     test.setTimeout(120_000);
-    // Two states with cards: the row carries the urgent number, and its width is the same folded and open.
+    // Two states with cards: the row carries them all, and its width is the same folded and open.
     const board = boardIdForPath(paths[TOP]!);
     const made: string[] = [];
     try {
@@ -180,7 +180,7 @@ test.describe("sidebar: one shape, one motion", () => {
       }
       await openColumn(page);
       const chip = page.getByTestId(`project-board-${TOP}`);
-      await expect(chip.locator("[data-count]").first()).toHaveAttribute("data-count", "12", { timeout: 20_000 });
+      await expect(chip.locator("[data-count]").first()).toHaveAttribute("data-count", "24", { timeout: 20_000 });
       await waitForLayoutSettled(page, SIDEBAR);
       const between = { fold: 0, open: 0 };
       for (let round = 0; round < 3; round++) {

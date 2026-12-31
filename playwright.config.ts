@@ -758,6 +758,10 @@ export default defineConfig({
         "**/sidebar-row-anatomy.spec.ts",
         // Who gives way to a project's name, to the tenth of a point: same reason.
         "**/sidebar-name-room.spec.ts",
+        // The sign by the name and the one line at the right, to the half point: same reason.
+        "**/sidebar-state-by-name.spec.ts",
+        // The middle button, the held finger and the shell's keys on a new tab: each engine has its own.
+        "**/newtab-closes.spec.ts",
         // The files of a project as rows, at 1440 and with a finger at 390: the desktop shell and the phone are WebKit.
         "**/sidebar-open-files.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.

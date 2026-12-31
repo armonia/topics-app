@@ -1,8 +1,16 @@
-### Requirement: LAYOUT-47 — Una riga della colonna ha una forma sola, e il suo stato si legge alla fine
+### Requirement: LAYOUT-47 — Una riga della colonna ha una forma sola, e il suo stato si legge accanto al nome
 
-Ogni riga della barra laterale (progetto, chat, terminale, pagina, canale, card annidata) SHALL avere la stessa
-forma sul computer, sul tablet e sul telefono: freccia o icona, testo, i conti in pillole tonde, fine riga. Tutto ciò
-che segue il nome SHALL stare sulla mezzeria della riga, entro un decimo di punto, con una riga di testo o con due.
+Ogni riga della barra laterale (cartella, progetto, chat, terminale, pagina, canale, card annidata) SHALL avere la stessa
+forma sul computer, sul tablet e sul telefono: freccia o icona, nome, segno dello stato, i conti in pillole tonde, fine riga.
+Le pillole e l'orario SHALL stare sulla mezzeria della riga, entro un decimo di punto, con una riga di testo o con due.
+
+LO STATO SEGUE IL NOME. Il segno (al lavoro, ti chiede, da leggere, errore) SHALL stare 6 px dopo l'ultima lettera,
+sulla mezzeria del nome, su ogni tipo di riga. Se il nome si taglia SHALL restare in vista subito dopo i puntini: è il nome
+a cedere, mai il segno.
+
+UNA LINEA SOLA A DESTRA. Le pillole e gli orari SHALL finire sulla stessa verticale, a qualunque profondità: una riga
+con pillole finisce con l'ultima, una senza finisce col suo orario, e le due cose NON SHALL stare insieme. Fa eccezione,
+col dito, la sola riga davanti, che tiene il suo cerchio in fondo.
 
 DUE RIGHE DI TESTO SHALL averle solo chi chiede, chi ha una novità, chi è in errore e chi Topics tiene fermo: tutte le
 altre SHALL stare su una, e che un lavoro è in corso lo dicono i puntini. L'ALTEZZA SHALL essere una sola per
@@ -18,27 +26,42 @@ e portare quel colore nel solo numero. Quel numero SHALL essere quante righe sot
 hanno qualcosa per la persona, una ciascuna, comprese quelle con una domanda fissata. Una tessera fissata SHALL usare gli stessi colori. Dove la colonna della freccia
 è vuota, chi chiede SHALL avere la campanella e chi è in errore il triangolo: la forma accanto al colore.
 
-I conti di una riga (domande, sotto-agenti, card, pagine, server accesi; per un progetto la sua board) SHALL stare
-ognuno nella sua pillola con l'icona, tutte alte uguali; il numero dello stato SHALL essere una pillola piena. La seconda
+I conti di una riga (domande, server accesi, agenti fuori da Topics, sotto-agenti, pagine, card) SHALL stare
+ognuno nella sua pillola con l'icona, tutte alte uguali, sempre in quest'ordine: le card in fondo, prima di loro le
+pagine, prima ancora i sotto-agenti, così la stessa icona cade sulla stessa verticale. Il numero dello stato SHALL essere una
+pillola piena. Le card SHALL essere tutte quelle aperte; quante aspettano la persona lo dice il suggerimento. La seconda
 riga SHALL dire cosa chiede («Ti chiede: …»), cosa è andato male («Errore: …») o il messaggio da leggere.
 
-IL NOME VINCE. Quando non ci sta tutto, SHALL uscire prima l'orario, intero, poi le pillole una alla volta, la meno
-urgente prima; il nome SHALL tenere comunque le sue prime sedici lettere. La prima pillola resta sempre e il suo
-suggerimento le dice tutte. Decide il CSS, senza misure in JavaScript.
+I TOTALI SUI PADRI. Una cartella, un progetto e una chat con altre sotto SHALL dire la somma di ciò che contengono, a
+ogni livello, ogni cosa una volta sola, chiusi e aperti allo stesso modo: i sotto-agenti, le pagine (quelle nelle finestre
+delle chat e quelle aperte come tab; una nuova tab vuota non lo è), le card. Un progetto conta anche le card della sua board che
+nessuna chat ha aperto. Quante righe lavorano, il padre compreso se lavora, SHALL stare accanto ai puntini; con una sola i puntini bastano.
+Se c'è anche qualcosa per la persona, prima il suo numero colorato, poi i puntini, più quieti. Aperto, il padre SHALL
+essere più quieto delle sue righe, con un contrasto di almeno 4,5:1. I totali SHALL partire dalle righe disegnate, mai da tutte le chat.
 
-Col mouse i comandi SHALL comparire sopra la fine della riga, senza spostare niente e senza coprire le pillole. Il «+» di
-un progetto compare prima delle pillole (LAYOUT-46). Col
+IL NOME VINCE. Quando non ci sta tutto, SHALL uscire prima l'orario, poi i puntini che seguono un numero colorato, poi le
+pillole una alla volta: gli agenti fuori da Topics, i server, i sotto-agenti, le pagine. Il nome di una chat SHALL tenere comunque le
+sue prime sedici lettere; quello di un progetto o di una cartella SHALL restare intero (LAYOUT-46). Una pillola resta sempre, le
+domande se ci sono, se no le card, e il suo suggerimento le dice tutte. Decide il CSS, senza misure in JavaScript.
+
+Col mouse i comandi SHALL comparire in fondo alla riga, al posto dell'orario o dell'ultima pillola, senza spostare niente (LAYOUT-46). Col
 dito NON SHALL essere in vista su una riga a riposo: stanno nel menu della pressione lunga, che comprende «Chiudi».
 
 #### Scenario: una riga ferma e una che ha bisogno di te
 - **GIVEN** una chat ferma, una che ha fatto una domanda, una al lavoro, una finita male e una finita da leggere
 - **WHEN** la colonna si disegna a 256 px, su un tablet a 834 e su un telefono a 390
-- **THEN** ogni riga ha al più un segno, il tempo sta a un passo dal suo segno qualunque sia la sua lunghezza, e i tempi
+- **THEN** ogni riga ha al più un segno, a un passo dal nome qualunque sia la sua lunghezza, e pillole e tempi
   finiscono sulla stessa linea
 - **AND** la riga che chiede è ambra per intero e la sua seconda riga è «Ti chiede:» con la domanda, quella da leggere è
   blu, quella finita male rossa, e le altre due stanno su una riga di testo sola
 
 #### Scenario: più conti che spazio
 - **GIVEN** una chat dal nome lungo con sotto-agenti, card e pagine, a 256 px
-- **THEN** si leggono almeno sedici lettere del nome, l'orario è uscito, e resta intera la pillola più urgente
+- **THEN** si leggono almeno sedici lettere del nome, l'orario è uscito, e resta intera la pillola che resta sempre
 - **AND** il suo suggerimento dice tutti i conti
+
+#### Scenario: il padre è la somma delle sue righe
+- **GIVEN** una cartella con due progetti, uno con chat al lavoro, sotto-agenti, card e pagine a più livelli
+- **THEN** ogni numero del progetto è la somma di quelli delle sue righe, e ogni numero della cartella la somma dei progetti
+- **WHEN** il progetto e la cartella si chiudono
+- **THEN** i numeri restano gli stessi
