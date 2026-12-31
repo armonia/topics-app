@@ -24,6 +24,28 @@ fn is_plain_branch_name(name: &str) -> bool {
         && !name.ends_with(".lock")
 }
 
+/// Marks a `topics.mainBranch` this node wrote for a hub, so that one set here by
+/// hand is never removed.
+const FROM_HUB: &str = "topics.mainBranchFromHub";
+
+/// What the hub declares for the repository holds on this checkout too: measure,
+/// land and the agent's texts read it from git's config.
+fn declare_work_branch(path: &str, work: Option<&str>) {
+    let ours = repo::git(path, &["config", "--get", FROM_HUB]).0 == 0;
+    match work {
+        Some(branch) => {
+            repo::git(path, &["fetch", "--no-tags", "origin", branch]);
+            repo::git(path, &["config", "topics.mainBranch", branch]);
+            repo::git(path, &["config", FROM_HUB, "true"]);
+        }
+        None if ours => {
+            repo::git(path, &["config", "--unset", "topics.mainBranch"]);
+            repo::git(path, &["config", "--unset", FROM_HUB]);
+        }
+        None => {}
+    }
+}
+
 /// `nodeRunBaseBranch`: `Ok(None)` when absent, `Err` when it is not a branch name.
 fn base_branch(raw: Option<&Value>) -> Result<Option<String>, ()> {
     match raw {
@@ -162,6 +184,9 @@ impl Nodes {
         let Some((_, path)) = self.project_for_origin(&origin)? else {
             return Ok(json_answer(404, json!({ "error": "no_such_repo", "code": "no_such_repo", "originUrl": body["originUrl"] })));
         };
+        let Ok(work) = base_branch(body.get("workBranch")) else {
+            return Ok(error_response(400, "workBranch must be a branch name"));
+        };
         let board = repo::board_id(&path);
         let key = format!("{RUN_KEY_PREFIX}{origin_task}");
         let wanted = key.clone();
@@ -207,6 +232,8 @@ impl Nodes {
             let Ok(base) = base_branch(body.get("baseBranch")) else {
                 return Err(error_response(400, "baseBranch must be a branch name").into());
             };
+            declare_work_branch(&path, work.as_deref());
+            let base = base.or_else(|| work.clone());
             if let Some(base) = &base {
                 match body["branchBundle"].as_str().filter(|b| !b.is_empty()) {
                     Some(bundle) => {
@@ -234,7 +261,7 @@ impl Nodes {
         if let Some(prior) = prior.as_ref().filter(|p| !p.archived) {
             // A finished or parked copy is a resend: archive it, or its old delivery replays.
             let idle = !matches!(prior.dispatch_state.as_deref(), Some("working" | "starting"));
-            let requested = base_branch(body.get("baseBranch")).ok().flatten();
+            let requested = base_branch(body.get("baseBranch")).ok().flatten().or_else(|| work.clone());
             let stale = idle
                 && (matches!(prior.status.as_str(), "review" | "done" | "backlog")
                     || (prior.status == "todo" && (prior.base_branch != requested || prior.text != text)));

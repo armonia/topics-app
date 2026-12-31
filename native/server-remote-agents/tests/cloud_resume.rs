@@ -20,6 +20,8 @@ struct Cloud {
     events: Mutex<Vec<Value>>,
     created: Mutex<u32>,
     said: Mutex<Vec<String>>,
+    /// The bodies the sessions were created with.
+    launched: Mutex<Vec<String>>,
     /// The sessions archived.
     stopped: Mutex<Vec<String>>,
 }
@@ -31,6 +33,7 @@ impl Http for Cloud {
         let body = match (request.method, path.as_str()) {
             ("GET", "environment_providers") => json!({ "environments": [{ "environment_id": "env", "kind": "anthropic_cloud", "state": "active" }] }),
             ("POST", "sessions") => {
+                self.launched.lock().unwrap().extend(request.body.clone());
                 let mut created = self.created.lock().unwrap();
                 *created += 1;
                 json!({ "id": if *created == 1 { "session_n".to_string() } else { format!("session_n{created}") } })
@@ -364,4 +367,21 @@ async fn the_wait_form_quoted_before_the_summary_is_a_delivery() {
     stage.emit(result("w2", "The form is:\nTOPICS-WAIT 40: reason\nDone and verified."));
     let report = node.read_run(&sid).await.unwrap();
     assert_eq!((report.status, report.dispatch_state), ("review", "delivered"));
+}
+
+/// @covers LAND-23
+#[tokio::test]
+async fn a_session_starts_from_the_branch_the_repository_works_on() {
+    let stage = Stage::new("work-branch");
+    let node = stage.node();
+    let body = CreateRunBody {
+        origin_task_id: "7a95c0de0000".into(),
+        origin_url: stage.root.join("origin").to_string_lossy().into_owned(),
+        text: "card".into(),
+        work_branch: Some("trunk".into()),
+        ..Default::default()
+    };
+    node.create_run(&body).await.unwrap();
+    let launched = stage.cloud.launched.lock().unwrap().join("\n");
+    assert!(launched.contains("creato da `trunk`"), "{launched}");
 }
