@@ -47,7 +47,13 @@ const pickFile = (page: Page, content: string | Buffer) => page.getByTestId("set
 const fileOf = (settings: Record<string, unknown>) => JSON.stringify({ format: "topics-settings", version: 1, settings });
 const rows = (page: Page) => page.locator('[data-testid^="import-row-"]');
 
-// The reset between files restores the database, not these: the choices are put back by hand.
+// Inside a file nothing is restored, and the cleanup rule is a file the database reset never touches: each case starts
+// from a known text size (the app saves it a second late, so the case before may not have) and from a cleanup switched off.
+test.beforeEach(async ({ request }) => {
+  expect((await request.put(`${E2E_BASE}/api/ui-state/settings`, { data: { fontSize: 13 } })).ok()).toBe(true);
+  expect((await request.put(`${E2E_BASE}/api/media-cleanup`, { data: { enabled: false, proofDays: 3, videoDays: 1, dedupe: true, junkFolders: true } })).ok()).toBe(true);
+});
+
 test.afterEach(async ({ request }) => {
   await setServer(request, { finishedSeenAfterHours: null });
   await request.put(`${E2E_BASE}/api/notifications/preferences`, {
