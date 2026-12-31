@@ -10,6 +10,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startFakeClaudeCloud, type FakeClaudeCloud } from "../e2e/helpers/fake-claude-cloud";
+import { gitEnv } from "../setup/bun-test-preload";
 import { slackMs } from "../helpers/time-slack";
 import { api, boot, cleanupServers, logOf, makeServer } from "./primary-role-two-servers-support";
 
@@ -23,7 +24,7 @@ afterAll(async () => {
 });
 
 const git = (cwd: string, args: string[]) => {
-  const r = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd });
+  const r = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd, env: gitEnv() });
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
   return r.stdout.toString().trim();
 };
@@ -84,6 +85,6 @@ test("a card on «Cloud Claude» runs in a cloud session and comes back to revie
   const delivery = done.comments.find((c) => c.content.includes(`https://claude.ai/code/${session.id}`));
   expect(delivery?.content).toContain(SUMMARY);
   // The real proof: the session's branch is in THIS checkout, with the file it wrote.
-  const planted = Bun.spawnSync(["git", "show", `${session.branch}:CIAO.md`], { cwd: checkout });
+  const planted = Bun.spawnSync(["git", "show", `${session.branch}:CIAO.md`], { cwd: checkout, env: gitEnv() });
   expect(planted.stdout.toString(), planted.stderr.toString()).toBe("hello from the cloud\n");
 }, slackMs(150_000));
