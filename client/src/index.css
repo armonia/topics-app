@@ -2757,8 +2757,13 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 /* THE STATE FOLLOWS THE NAME: its sign stands `--sign-step` after the last letter, on every kind of row, and after the
  * dots of a name that is cut. The name shrinks, the sign never does. */
 .row-card { --sign-step: 6px; --sign-room: 0px; --glyph-room: 0px; }
-.row-card:has(.state-sign) { --sign-room: 22px; }
-.row-card:has([data-state="working"][data-count]):not(:has(.sign-after)) { --sign-room: 32px; }
+.row-card:has(.state-sign) { --sign-room: calc(22px + var(--sign-wide, 0px)); }
+.row-card:has([data-state="working"][data-count]) { --sign-room: calc(32px + var(--sign-wide, 0px)); }
+/* A full pill and, after it, the dots of who works; then with their number. */
+.row-card:has(.sign-after) { --sign-room: calc(42px + var(--sign-wide, 0px)); }
+.row-card:has(.sign-after [data-count]) { --sign-room: calc(53px + var(--sign-wide, 0px)); }
+.row-card:has(.state-sign[data-wide]) { --sign-wide: 7px; }
+.row-card:has(.state-sign[data-wide] + .sign-after [data-wide]) { --sign-wide: 14px; }
 .row-head:has([data-row-glyph-slot] > *) { --glyph-room: 22px; }
 .row-title { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; max-width: 100%; }
 .row-title > [data-row-name] { flex: 0 1 auto; min-width: 0; }
@@ -2823,9 +2828,8 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 .state-sign[data-shape] { padding: 0; }
 .state-sign[data-state="working"] > * { color: inherit; }
 .state-sign[data-quiet] { font-weight: 500; color: color-mix(in srgb, var(--text) 80%, transparent); }
-/* After a louder sign the mark of work leaves whole when there is no room, before anything else does. */
-.sign-after { display: flex; flex: 0 1000000 auto; flex-wrap: wrap; align-items: center; align-content: flex-start; height: 16px; min-width: 0; overflow: hidden; }
-.sign-after::before { content: ""; width: 0; height: 16px; }
+/* After a louder sign the mark of work, with how many: it never leaves (LAYOUT-47), the pills count its room. */
+.sign-after { display: flex; flex: 0 0 auto; align-items: center; height: 16px; }
 .sign-after > .state-sign { margin-left: var(--sign-step); }
 .row-head > .sign-after, .row-room > .sign-after { margin-left: -8px; }
 @media (width < 768px) {

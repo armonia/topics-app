@@ -31,15 +31,19 @@ function figuresOf({ n, split }: RowSegment): { n: number; kind?: 'wait' | 'work
 }
 /** Before a second figure: the hair and its two sides. */
 const HAIR = 9;
-/** The pixels of a pill: its sides, glyph, gap, figures at the small size. */
-const segmentPx = (s: RowSegment) => figuresOf(s).reduce((px, f, at) => px + 6.5 * String(f.n).length + (at ? HAIR : 0), 28);
+const digitsPx = (n: number) => 6.5 * String(n).length;
+/** The pixels of a pill: its sides, glyph, gap, and its first figure at the small size. */
+const segmentPx = (s: RowSegment) => 28 + digitsPx(figuresOf(s)[0]!.n);
+/** Those of the second figure: it leaves by itself, before the pills beside it. */
+const morePx = (s: RowSegment) => figuresOf(s).slice(1).reduce((px, f) => px + HAIR + digitsPx(f.n), 0);
 /** Between two pills. */
 const BETWEEN = 4;
 /** Where each kind stands, from the left: the cards end the row, then the pages, then the agents, so an icon falls on one
  *  vertical down the column. */
 const PLACE = ['questions', 'sound', 'outside', 'servers', 'subagents', 'pages', 'cards'];
-/** Who stays the longest on a tight row: what waits for the person, then from the right. */
-const STAYS = ['questions', 'sound', 'cards', 'pages', 'subagents', 'servers', 'outside'];
+/** Who stays the longest on a tight row. The second figure of the cards leaves after those in `FIRST_OUT` and before all the others. */
+const STAYS = ['questions', 'sound', 'cards', 'subagents', 'pages', 'servers', 'outside'];
+const FIRST_OUT = ['servers', 'outside'];
 
 /** The gap before the pills, and a hair for letters wider than the average. The sign is the row's to say (`--sign-room`); the
  *  time is not here, it is the first to leave. */
@@ -54,11 +58,11 @@ export const NAME_LETTERS = 16;
  * type on a chat, a project and a tile. The full pill is the state's (`StateSign`).
  *
  * WHO GIVES WAY. The name keeps its first sixteen letters; the segments that do
- * not fit beside them leave whole, in the order of `STAYS`, and one always stays. No measure in JS: each segment knows the width of row it needs
+ * not fit beside them leave whole, in the order of `STAYS`, and one always stays, unless who works needs its room. No measure in JS: each segment knows the width of row it needs
  * (`--need`, from the letters and the figures), and the container's width
  * against it is a yes or a no.
  */
-export function RowCounts({ segments, name, lead = 0, whole = false, quiet = false }: {
+export function RowCounts({ segments, name, lead = 0, whole = false, quiet = false, yields = false }: {
   segments: readonly RowSegment[];
   name: string;
   /** What stands before the name, in pixels. */
@@ -67,6 +71,8 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
   whole?: boolean;
   /** The row is open: its rows say the same below, louder. */
   quiet?: boolean;
+  /** The row says a state and how many work: neither leaves, so where nothing waits for the person the last pill may. */
+  yields?: boolean;
 }) {
   const shown = segments.filter((s) => s.n > 0);
   if (shown.length === 0) return null;
@@ -74,13 +80,16 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
   const staying = [...shown].sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent) || STAYS.indexOf(a.id) - STAYS.indexOf(b.id));
   const letters = whole ? Math.round(name.length * LIT_WIDTH * 10) / 10 : Math.min(NAME_LETTERS, name.length);
   const upTo = (i: number) => staying.slice(0, i + 1).reduce((px, s, at) => px + segmentPx(s) + (at ? BETWEEN : 0), 0);
+  const more = staying.reduce((px, s) => px + morePx(s), 0);
+  const calm = staying.filter((s) => !FIRST_OUT.includes(s.id)).length - 1;
   const all = byPlace.map((s) => s.label).join(' · ');
   /** The width of row a segment needs; the one that always stays needs none. The agents outside Topics leave even when alone. */
-  const room = (s: RowSegment) => {
+  const room = (px: number) => `calc(${letters} * var(--row-letter) + ${Math.ceil(lead + FIXED + px)}px + var(--sign-room) + var(--glyph-room))`;
+  const need = (s: RowSegment) => {
     const i = staying.indexOf(s);
-    return `calc(${letters} * var(--row-letter) + ${Math.ceil(lead + FIXED + upTo(i))}px + var(--sign-room) + var(--glyph-room))`;
+    if (i === 0 && s.id !== 'outside' && (s.urgent || !yields)) return undefined;
+    return room(upTo(i) + (FIRST_OUT.includes(s.id) ? more : 0));
   };
-  const need = (s: RowSegment) => (staying[0] === s && s.id !== 'outside' ? undefined : room(s));
   return (
     <span className="row-counts" data-testid="row-counts" data-quiet={quiet || undefined} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       {byPlace.map((s, at) => {
@@ -114,7 +123,7 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
             <span className="row-figures">
               {figuresOf(s).map((f, second) => {
                 const figure = <span key={f.kind ?? 'all'} data-count={f.n} data-kind={f.kind} className={cn('cap-box', f.kind && STATUS_FIGURE[f.kind])}>{f.n}</span>;
-                return second ? <span key="more" className="row-figure-more" style={{ '--need': room(s) } as CSSProperties}>{figure}</span> : figure;
+                return second ? <span key="more" className="row-figure-more" style={{ '--need': room(upTo(calm) + more) } as CSSProperties}>{figure}</span> : figure;
               })}
             </span>
           </Tag>

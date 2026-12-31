@@ -9,8 +9,11 @@
  * @covers LAYOUT-46, LAYOUT-47, TOPIC-FOLDER-03
  */
 import { expect, test, type Page } from "@playwright/test";
+import { projectIdForPath } from "../../shared/board";
+import { deleteTask } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { attentionUpdated } from "./helpers/attention";
+import { waitForLayoutSettled } from "./helpers/layout";
 import { AA_TESTO, paintedContrast } from "./helpers/contrast";
 import { dropRowScene, KIDS, openRowScene, PHOTOS, RECIPES, ROWS, seedRowScene, SHOP, STUDIO, type RowScene } from "./helpers/row-scene";
 import { E2E_BASE } from "./helpers/test-server";
@@ -220,4 +223,61 @@ test("under the pointer nothing moves: the circle takes the place of the last pi
     await expect(board).toHaveCSS("opacity", "1");
     await expect(pills.filter({ has: page.getByTestId(`project-toggle-${STUDIO}`) }).locator("> .row-actions")).toHaveCSS("opacity", "0");
   } finally { await context.close(); }
+});
+
+for (const width of [256, 288, 380]) test(`who works is always read: the other counts leave first, one at a time (${width})`, async ({ browser, request }) => {
+  // A card at work beside the one in review: the pill of the board has its second number.
+  const board = projectIdForPath(scene.path(SHOP));
+  const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: "Prove del pagamento", status: "in_progress" } });
+  expect(made.status(), await made.text()).toBe(201);
+  const { id } = (await made.json()) as { id: string };
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  try {
+    await openScene(page, request, width);
+    await expect(page.getByTestId(`project-board-${SHOP}`).locator("[data-count]")).toHaveCount(2);
+    const read = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[aria-label="Topics sidebar"] .row-card')].flatMap((row) => {
+      const name = row.querySelector<HTMLElement>('[data-row-name="project"], [data-row-name="folder"]');
+      if (!name) return [];
+      const wide = (el?: Element | null) => (el?.getBoundingClientRect().width ?? 0) > 3;
+      const own = row.getBoundingClientRect();
+      const dots = row.querySelector<HTMLElement>('.state-sign[data-state="working"]');
+      const at = dots?.getBoundingClientRect();
+      const pill = (id: string) => row.querySelector(`.row-count[data-testid="project-${id}"], .row-count[data-testid="folder-${id}"]`);
+      const cards = row.querySelector('.row-count[data-testid^="project-board-"], .row-count[data-testid="folder-board"]');
+      const first = [...row.querySelectorAll(".row-count")].filter(wide)[0]?.getBoundingClientRect();
+      return [{
+        name: name.textContent!, cut: name.scrollWidth > name.clientWidth + 1,
+        dots: dots ? { text: dots.textContent, seen: at!.width > 9 && at!.top >= own.top && at!.bottom <= own.bottom && at!.right <= (first?.left ?? own.right) } : null,
+        waiting: cards?.querySelector('[data-kind="wait"]') ? wide(cards) : null,
+        // In the order they leave: what is not there at all leaves nobody behind.
+        out: [cards?.querySelector(".row-figure-more"), pill("pages"), pill("subagents")].map((el) => (el ? wide(el) : null)).filter((seen) => seen !== null),
+      }];
+    }));
+    // The rows as they are, then with the shop and the folder shut.
+    for (const step of ["open", "shop shut", "folder shut"]) {
+      if (step === "shop shut") await page.getByTestId(`project-chevron-${SHOP}`).click();
+      if (step === "folder shut") await page.getByTestId(`folder-chevron-${FOLDER}`).click();
+      await page.mouse.move(1000, 800);
+      await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
+      const all = await read();
+      const busy = all.filter((r) => r.dots);
+      expect(busy.map((r) => r.name), step).toContain(FOLDER);
+      for (const r of all) {
+        const note = `${step} «${r.name}»: ${JSON.stringify(r)}`;
+        // The name gives way last: only once nothing that may leave is left, in a font wider than the app's.
+        if (r.cut) expect(r.out.some(Boolean), note).toBe(false);
+        if (r.dots) expect(r.dots.seen, note).toBe(true);
+        if (r.waiting !== null) expect(r.waiting, note).toBe(true);
+        expect(r.out, note).toEqual([...r.out].sort((a, b) => Number(a) - Number(b)));
+        if (width === 380) expect(r.out.every(Boolean), note).toBe(true);
+      }
+      expect(all.find((r) => r.name === FOLDER)!.dots!.text, "how many, not only that").toBe("4");
+    }
+    await page.screenshot({ path: test.info().outputPath(`who-works-${width}.png`), clip: { x: 0, y: 0, width, height: 700 } });
+  } finally {
+    await context.close();
+    await request.patch(`${E2E_BASE}/api/sidebar-folders/${folder}`, { data: { open: true } });
+    await deleteTask(request, board, id).catch(() => {});
+  }
 });
