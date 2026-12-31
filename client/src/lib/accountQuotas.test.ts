@@ -12,11 +12,8 @@ import {
   accountCount, backgroundHold, brakeClasses, capInput, commandRequest, elidesArticle, hotDecision, hubProse, keyMove, meteredProviders, oneDecimal,
   paceLines, planName, readProxyAccounts, readProxySettings, weekElapsedPct,
 } from './accountQuotas';
-import { t } from './i18n';
 import ACCOUNTS_IT from './i18n-accounts-it';
 import ACCOUNTS_EN from './i18n-accounts-en';
-
-const it = (key: string, vars?: Record<string, string | number>) => t(key, 'it', vars);
 
 const NOW = 1_800_000_000_000;
 const S = (ms: number) => Math.floor(ms / 1000);
