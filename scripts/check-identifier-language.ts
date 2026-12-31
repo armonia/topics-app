@@ -86,6 +86,8 @@ const ROOTS = ["client/src", "server", "runtime", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // nsis: the name of the Windows installer the update trial runs.
+  "nsis",
   // Invented product names of the sample programs in the UI preview.
   "comunepro", "visurepro", "pagapro",
   // addon: the native Node library Topics loads (`server/lib/native-addon.ts`).
