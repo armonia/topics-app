@@ -328,10 +328,6 @@ impl UsageLedgerHost for FakeLedgerHost {
         self.event(json!(["raise", task_id, tokens, cache_read, cost_cents, unpriced]));
         Ok(())
     }
-    fn record_agent_ms(&self, task_id: &str, add_ms: f64) -> Result<(), String> {
-        self.event(json!(["ms", task_id, add_ms]));
-        Ok(())
-    }
     fn framing_mark(&self, task_id: &str) -> Option<(String, bool, f64)> {
         self.get("marks", task_id).and_then(|m| Some((m["text"].as_str()?.into(), m["priorityAuto"].as_bool()?, m["marks"].as_f64()?)))
     }
@@ -385,10 +381,6 @@ fn ledger(args: &Value) -> Value {
             }
             "book" => {
                 ledger.book_floor(task_id, key, model);
-                Value::Null
-            }
-            "ms" => {
-                ledger.record_turn_ms(task_id, number(step, "t0"));
                 Value::Null
             }
             "start" => {

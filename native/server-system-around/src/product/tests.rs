@@ -14,12 +14,16 @@ use super::ports::PlanRules;
 use super::projects::{locale_compare, project_path_tokens_in};
 use super::text::*;
 
-const PLAN_SCHEMA: &str = concat!(
-    include_str!("../../../../runtime/db/migrations/20261107200000-plan-hierarchy.sql"),
-    include_str!("../../../../runtime/db/migrations/20261224151301-plan-big-cards.sql"),
-    include_str!("../../../../runtime/db/migrations/20261227010000-plan-version-state.sql"),
-    include_str!("../../../../runtime/db/migrations/20261229090000-plan-version-comments.sql")
-);
+const PLAN_MIGRATIONS: [&str; 4] = [
+    "20261107200000-plan-hierarchy.sql",
+    "20261224151301-plan-big-cards.sql",
+    "20261227010000-plan-version-state.sql",
+    "20261229090000-plan-version-comments.sql",
+];
+
+fn plan_schema() -> String {
+    PLAN_MIGRATIONS.map(topics_server_db::migration).concat()
+}
 
 #[test]
 fn a_tombstone_retires_what_the_closed_pane_held_and_a_live_pane_is_reopened() {
@@ -93,8 +97,8 @@ fn the_plan_refuses_across_projects_and_deleting_an_area_keeps_the_cards() {
          INSERT INTO tasks VALUES ('mine', 'p'), ('other', 'q');",
     )
     .expect("cards");
-    db.execute_batch(PLAN_SCHEMA).expect("schema");
-    assert!(PLAN_TABLES.iter().all(|t| PLAN_SCHEMA.contains(&format!("EXISTS {t} "))));
+    db.execute_batch(&plan_schema()).expect("schema");
+    assert!(PLAN_TABLES.iter().all(|t| plan_schema().contains(&format!("EXISTS {t} "))));
     let area = create_area(&db, &json!({ "projectId": "p", "name": "A" })).expect("area");
     let milestone = create_milestone(&db, &json!({ "areaId": area["id"], "title": "M" })).expect("milestone");
     assert!(matches!(link_task(&db, "other", milestone.get("id")), Err(PlanError::Invalid(_))));
@@ -169,7 +173,7 @@ fn big_card_board() -> Connection {
            ('q', 'p', 'five', 'todo', NULL, '2026-06-20T02:00:00Z', 'x', NULL), ('far', 'z', 'six', 'todo', NULL, 'x', 'x', NULL);",
     )
     .expect("cards");
-    db.execute_batch(PLAN_SCHEMA).expect("schema");
+    db.execute_batch(&plan_schema()).expect("schema");
     db
 }
 

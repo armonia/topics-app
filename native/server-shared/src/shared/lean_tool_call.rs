@@ -163,16 +163,24 @@ fn entries(v: &Value) -> Vec<(String, &Value)> {
     }
 }
 
+/// What a closed row keeps of a shell command: it reads it into words (`shared/command-preview.ts`).
+const COMMAND_PREVIEW_CHARS: usize = 2048;
+
 /// Every long string cut to its head; `removed` counts the characters cut.
 fn preview_long_strings(value: &Value, depth: usize, removed: &mut usize) -> Value {
+    preview_strings(value, depth, WIRE_STRING_PREVIEW_CHARS, removed)
+}
+
+/// [`preview_long_strings`] with its own length for a string at this level.
+fn preview_strings(value: &Value, depth: usize, max: usize, removed: &mut usize) -> Value {
     match value {
         Value::String(s) => {
             let len = utf16_len(s);
-            if len <= WIRE_STRING_PREVIEW_CHARS {
+            if len <= max {
                 return value.clone();
             }
-            *removed += len - WIRE_STRING_PREVIEW_CHARS;
-            utf16_head(s, WIRE_STRING_PREVIEW_CHARS).into()
+            *removed += len - max;
+            utf16_head(s, max).into()
         }
         Value::Array(items) if depth < PREVIEW_MAX_DEPTH => items.iter().map(|v| preview_long_strings(v, depth + 1, removed)).collect(),
         Value::Object(map) if depth < PREVIEW_MAX_DEPTH => {
@@ -233,7 +241,9 @@ pub fn strip_detail_text(tc: &Value) -> Cow<'_, Value> {
             continue;
         }
         let mut removed = 0;
-        let previewed = preview_long_strings(v, 0, &mut removed);
+        let shell_command = k == "command" && get(det, "type").and_then(Value::as_str) == Some("shell");
+        let max = if shell_command { COMMAND_PREVIEW_CHARS } else { WIRE_STRING_PREVIEW_CHARS };
+        let previewed = preview_strings(v, 0, max, &mut removed);
         bytes += removed as f64;
         new_det.insert(k, previewed);
     }

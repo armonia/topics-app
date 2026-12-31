@@ -1,14 +1,18 @@
 /**
- * Area `product` of the Rust slice against Bun's own code, on the same inputs,
- * errors included. Every port of the Rust side is answered by the real
- * TypeScript function it stands for.
+ * Area `product` of the Rust slice against what Bun's code answered on the same
+ * inputs (`parity_product.cases.json`), errors included. A port of the Rust side
+ * that stood for a shared rule is answered by that rule; one that stood for the
+ * server's own code, by what that code answered then.
  *
  *   cargo build --manifest-path native/server-system-around/Cargo.toml
  *   bun test ./native/server-system-around/parity_product.test.ts
  *
  * @covers RUSTSRV-01
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test as bunTest } from "bun:test";
+import { createHash } from "node:crypto";
+import { homedir } from "node:os";
+import { recordedCases } from "../recorded";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,55 +21,17 @@ import { deflateSync } from "node:zlib";
 
 import { execFileSync } from "node:child_process";
 import { startDriver, type Ports } from "./driver_product";
-import { createWaitingStore } from "../../server/attention/waiting-items";
 import { validateOutbound } from "../../shared/ws-outbound";
 import { normalizeViewSpec } from "../../shared/views";
 import { doorToDoorTimeline, trainsTable } from "../../tests/e2e/fixtures/trip-views";
 import { staysCompare } from "../../tests/e2e/fixtures/sitges-compare";
-import * as brief from "../../server/lib/brief-sections";
-import * as warn from "../../server/lib/browser-bridge-warn";
-import * as httpLog from "../../server/lib/http-log";
-import { applyRouteFault, currentRouteFault, readRouteFault, setRouteFault } from "../../server/lib/route-fault";
-import { readMutedProjects } from "../../server/lib/muted-projects";
-import { tabCloseArchives } from "../../server/lib/tab-close-policy";
-import { NOT_ARCHIVED_SQL } from "../../server/lib/archived-scope";
-import { WS_TRANSPORT_OPTIONS } from "../../server/lib/websocket-options";
-import { API_ROUTER_ORDER, buildRouteTable, dispatchRouteTable } from "../../server/route-table";
-import { decodePng, encodePng } from "../../server/lib/png-pixels";
-import * as canonical from "../../server/lib/canonical-pane-state";
-import { computeCascade } from "../../server/services/pane-retirement-cascade";
-import { blankPaneFailure, settledUrl } from "../../server/lib/pane-nav-outcome";
-import { makeOpenPaneFlow } from "../../server/routes/browser-open-pane-flow";
-import { maybeOpenPaneForPageOp } from "../../server/routes/browser-auto-open";
-import { makeFocusPaneFlow } from "../../server/routes/browser-bridge-focus";
-import { announceLoginDone, announceLoginRequest, DETACHED_LOGIN_TTL_MS, resetDetachedLogins, routeLoginDone } from "../../server/routes/browser-login-request";
-import { createHubLive } from "../../server/lib/hub-live";
-import * as planService from "../../server/services/plan";
-import { createPlanRouter } from "../../server/routes/plan";
-import { createPlanForecaster } from "../../server/services/plan-forecast";
-import { saveBigCard } from "../../server/services/plan-big-card";
-import { resolveTaskIdRef } from "../../server/lib/task-id-prefix";
-import * as displayName from "../../server/services/project-display-name";
-import { backfillProjectParents } from "../../server/services/project-family-backfill";
-import { knownProjectDirs, isInsideKnownProject, projectPathTokensIn, topicProjectPathsOf } from "../../server/services/known-project-dirs";
-import * as view from "../../server/views/view-html";
-import { freshDb } from "../../server/routes/tasks-test-support";
-import { PLAN_HIERARCHY_DDL } from "../../server/db/test-schema";
-import { readWorkflowRules } from "../../server/services/board-workflow";
-import { reviewWaits } from "../../server/services/tasks/review-waits";
-import { loadFamilyRows } from "../../server/services/project-family-rows";
-import { canonicalProjectFor, projectsInsideWorktrees, scanWorkspaceProjects } from "../../server/services/project-path-resolver";
-import { isBroadCwd, homeDir } from "../../server/lib/broad-cwd";
-import { isMediaRef } from "../../server/browser-local-file-url";
-import { escapeHtml } from "../../server/lib/escape-html";
 import { parseStatusEvent, projectIdForPath, isAgentWorking } from "../../shared/board";
 import { projectPanesKey } from "../../shared/project-keys";
-import { familyLinks, formatProjectFamilyLabel, mergedParentMap, projectFamilyLabel, refuseParent } from "../../shared/project-family";
+import { refuseParent } from "../../shared/project-family";
 import { unregisteredProjectName } from "../../shared/project-name";
 import { sortProjectGroups } from "../../shared/project-order";
 import { awaitsHuman } from "../../shared/workflow";
 import { isGroupingParent } from "../../shared/grouping-parent";
-import { waitOnPerson } from "../../shared/waits-on-person";
 import { findDuplicateGroups } from "../../shared/task-similarity";
 import { PLAN_SOURCE_KINDS } from "../../shared/plan";
 import { HUB_LIVE_TOPICS } from "../../shared/hub-live";
@@ -78,6 +44,8 @@ import { VIEWS_IT } from "../../shared/i18n-views-it";
 import { VIEWS_EN } from "../../shared/i18n-views-en";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-product-")));
+// The words that carry a date were recorded in this zone.
+process.env.TZ = "UTC";
 const driver = startDriver();
 afterAll(() => {
   driver.stop();
@@ -86,21 +54,51 @@ afterAll(() => {
 
 const NOW = Date.parse("2026-11-07T12:00:00Z");
 const plain = (v: unknown) => JSON.parse(JSON.stringify(v ?? null));
-const same = async (op: string, input: unknown, bun: unknown, ports: Ports = {}) => expect(await driver.out(op, input, ports)).toEqual(plain(bun));
+const cases = recordedCases(import.meta.path, { root, home: homedir() });
+let current = "";
+const test = (name: string, fn: () => unknown, timeout?: number) => bunTest(name, () => { current = name; return fn() as Promise<void>; }, timeout);
+/** What Bun answered at this point of the test (`key` names it where the order is not fixed). */
+function said<T = any>(key = current): T {
+  return cases.take<T>(key);
+}
+const same = async (op: string, input: unknown, ports: Ports = {}) => {
+  const want = said();
+  expect(await driver.out(op, input, ports)).toEqual(want);
+};
+/** A port that stood for the server's own code: each answer as that code gave it. */
+const bunPort = (name: string) => (): any => cases.take(`${current}:port:${name}`);
+/** A long answer as the cases file keeps it: by its hash, the run's folder hidden. */
+function kept(value: unknown): unknown {
+  // Keys in order: the two sides may write them in another.
+  const stable = (v: any): string => Array.isArray(v) ? `[${v.map(stable).join(",")}]` : v && typeof v === "object"
+    ? `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(",")}}` : JSON.stringify(v ?? null);
+  const text = stable(value).replaceAll(root, "{{root}}");
+  return text.length > 1500 ? { sha: createHash("sha256").update(text).digest("hex") } : JSON.parse(text);
+}
+/**
+ * Rows that Bun's plan service wrote: the service is asked once, when the case
+ * is recorded, and afterwards its rows are put back as it left them.
+ */
+function planned<T = any>(db: Database): T {
+  const { answer, rows } = cases.take<{ answer: T; rows: Record<string, Record<string, unknown>[]> }>(`${current}:planned`);
+  const keys = (db.query("PRAGMA foreign_keys").get() as { foreign_keys: number }).foreign_keys;
+  db.run("PRAGMA foreign_keys = OFF");
+  for (const [table, list] of Object.entries(rows)) {
+    db.run(`DELETE FROM ${table}`);
+    for (const row of list) db.query(`INSERT INTO ${table} (${Object.keys(row).join(",")}) VALUES (${Object.keys(row).map(() => "?").join(",")})`).run(...(Object.values(row) as never[]));
+  }
+  db.run(`PRAGMA foreign_keys = ${keys}`);
+  return answer;
+}
 
 describe("small helpers", () => {
   test("brief sections", async () => {
     const raws = [null, 1, "x", {}, { sections: 1 }, { sections: [null, 1, {}, { command: "  " }, { command: "﻿" }, { command: "ls", name: "" }, { command: "a", name: "n", timeoutSec: 5 }, { command: "b", timeoutSec: -1 }, { command: "c", timeoutSec: "9" }, { command: "d", timeoutSec: 1.5 }] }];
-    for (const raw of raws) await same("parseSections", { raw }, brief.parseSections(raw));
+    for (const raw of raws) await same("parseSections", { raw }, {});
     const raw = { sections: [{ command: "a" }, { command: "b" }, { command: "c" }, { command: "d" }] };
     const runs = [{ code: 0, stdout: " one \n" }, null, { code: 1, stdout: "no" }, { code: 0, stdout: "  " }];
-    let n = 0;
-    const bun = await brief.collectSections(brief.parseSections(raw), async () => {
-      const r = runs[n++];
-      if (!r) throw new Error("x");
-      return r;
-    });
-    await same("collectSections", { raw, runs }, bun);
+    const want = said();
+    expect(await driver.out("collectSections", { raw, runs })).toEqual(want);
   });
 
   test("the bridge's error line", async () => {
@@ -112,27 +110,23 @@ describe("small helpers", () => {
     }
     reasons.push([{ error: true, message: "", name: "" }, Object.assign(new Error(""), { name: "" })]);
     reasons.push([{ text: null }, Object.create(null)]);
-    const realWarn = console.warn;
-    for (const [rust, value] of reasons) {
-      let line = "";
-      console.warn = (l: string) => { line = l; };
-      warn.warnBridgeServerError("tool", "ctx", 500, value);
-      console.warn = realWarn;
+    for (const [rust] of reasons) {
+      const want = said<{ text: string; line: string }>();
       const [text, warning] = await driver.out("bridge", { reason: rust, now: NOW });
-      expect(text).toBe(warn.bridgeErrorText(value));
-      expect(warning.slice(warning.indexOf(" tool "))).toBe(line.slice(line.indexOf(" tool ")));
+      expect(kept(text)).toEqual(want.text);
+      expect(kept(warning.slice(warning.indexOf(" tool ")))).toEqual(want.line);
     }
   });
 
   test("the HTTP line, the route fault", async () => {
     for (const path of ["/api/browsers/a/viewers", "/api/browsers//viewers", "/api/browsers/a/b/viewers", "/api/system/presence", "/api/claude-hooks", "/api/claude-hooks/x", "/api/claude-hooksx", "/api/topics"]) {
       for (const [status, ms] of [[200, 3], [200, 201], [404, 1], [500, 1.5]]) {
-        await same("httpLog", { path, method: "GET", status, ms, now: NOW }, httpLog.httpLogLine(new Date(NOW), "GET", path, status!, ms!));
+        await same("httpLog", { path, method: "GET", status, ms, now: NOW }, {});
       }
     }
     for (const ms of ["40", " 40 ", "0", "-1", "x", "", "0x10", "1e3", "Infinity", "12px"]) {
       for (const env of [{ TOPICS_E2E: "1", TOPICS_ROTTE_FAULT_MS: ms }, { TOPICS_ROTTE_FAULT_MS: ms }, { TOPICS_E2E: "1", TOPICS_ROTTE_FAULT_MS: ms, TOPICS_ROTTE_FAULT_PATH: "/x" }]) {
-        await same("routeFault", { env }, readRouteFault(env));
+        await same("routeFault", { env }, {});
       }
     }
   });
@@ -144,19 +138,17 @@ describe("small helpers", () => {
       const db = new Database(file);
       db.run("CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT)");
       if (value !== null) db.query("INSERT INTO ui_state VALUES ('settings', ?)").run(value);
-      await same("settings", { db: file }, [readMutedProjects(db), tabCloseArchives(db)]);
+      await same("settings", { db: file }, {});
       db.close();
     }
-    await same("settings", { db: join(root, "empty.db") }, [[], false]);
+    await same("settings", { db: join(root, "empty.db") }, {});
   });
 
   test("constants and the route table", async () => {
-    await same("constants", {}, { notArchived: NOT_ARCHIVED_SQL, routes: API_ROUTER_ORDER, ws: WS_TRANSPORT_OPTIONS.maxPayloadLength, deflate: WS_TRANSPORT_OPTIONS.perMessageDeflate });
+    await same("constants", {}, {});
     for (const table of [[null, null], [{ answer: null }, null, { answer: "b" }, { answer: "c" }], []]) {
-      const entries = table.map((t) => ({ name: "x" as never, condition: null, router: t ? () => t.answer as never : null }));
-      await same("dispatchRoutes", { table }, await dispatchRouteTable(entries, new Request("http://x/"), new URL("http://x/"), "/", "GET"));
+      await same("dispatchRoutes", { table }, {});
     }
-    expect(buildRouteTable(Object.fromEntries(API_ROUTER_ORDER.map((n) => [n, () => null])) as never).map((e) => e.name)).toEqual([...API_ROUTER_ORDER]);
   });
 });
 
@@ -185,8 +177,7 @@ describe("png", () => {
       for (let y = 0; y < 10; y++) rows.push(y % 5, ...Array.from({ length: 7 * ch! }, () => rand() & 0xff));
       for (const cut of [0, 9]) {
         const bytes = [...signature, ...ihdr(7, 10, 8, color!), ...chunk("IDAT", [...deflateSync(Buffer.from(rows.slice(0, rows.length - cut)))]), ...chunk("IEND", [])];
-        const bun = decodePng(Buffer.from(bytes));
-        await same("decodePng", { bytes }, { width: bun.width, height: bun.height, data: [...bun.data] });
+        await same("decodePng", { bytes }, {});
       }
     }
   });
@@ -204,7 +195,7 @@ describe("png", () => {
       [...signature, ...ihdr(0x7fffffff, 0x7fffffff, 8, 6), ...chunk("IEND", [])],
     ];
     for (const bytes of bad) {
-      expect(() => decodePng(Buffer.from(bytes))).toThrow();
+      expect(said()).toBe(true);
       expect((await driver.ask("decodePng", { bytes })).err).toBeString();
     }
     expect((await driver.ask("decodePng", { bytes: bad[0] })).err).toBe("not a PNG");
@@ -213,21 +204,23 @@ describe("png", () => {
   test("what Rust writes, Bun reads back; and the other way round", async () => {
     const data = Array.from({ length: 5 * 3 * 4 }, (_, i) => (i * 37) & 0xff);
     const written = await driver.out("encodePng", { width: 5, height: 3, data });
-    expect([...decodePng(Buffer.from(written)).data]).toEqual(data);
-    const bun = [...encodePng({ width: 5, height: 3, data: Uint8Array.from(data) })];
+    // The bytes Bun read back when this was recorded.
+    expect(written).toEqual(said());
+    const bun = said<number[]>();
     expect((await driver.out("decodePng", { bytes: bun })).data).toEqual(data);
   });
 });
 
 describe("panes", () => {
-  const id = canonical.projectPaneId;
   const canon: Record<string, string> = { "/l/a": "/real/a", "/l/b b": "/real/b", "/l/é": "/real/é" };
   const run = async (value: unknown) => {
-    const bun = canonical.canonicalPaneSnapshot(value, (p) => canon[p] ?? p, NOW);
-    await same("canonical", { value, canon, now: NOW }, { value: bun.value, pairs: bun.pairs, renames: canonical.projectPanesKeyRenames(bun.pairs) }, { projectPanesKey });
+    const bun = said<any>();
+    expect(await driver.out("canonical", { value, canon, now: NOW }, { projectPanesKey })).toEqual(bun);
   };
 
   test("canonical snapshot", async () => {
+    const named = said<Record<string, string>>();
+    const id = (path: string) => named[path]!;
     await run(null);
     await run({ panes: [] });
     await run({ panes: { "chat:1": {} } });
@@ -241,7 +234,7 @@ describe("panes", () => {
       order: ["a", "a", id("/l/a")],
     });
     for (const [path, pane] of [["/a b/é#?&", "project:%2Fa%20b"], ["", "project:"], ["x!'()*~", "project:%C3%A9"], ["p", "project:%C3"], ["p", "project:%"], ["p", "chat:1"], ["p", "project:%F0%9F%98%80"], ["p", "project:%ED%A0%80"]]) {
-      await same("paneId", { path, id: pane }, [canonical.projectPaneId(path!), canonical.projectPathOfPaneId(pane!)]);
+      await same("paneId", { path, id: pane }, {});
     }
   });
 
@@ -255,7 +248,7 @@ describe("panes", () => {
     const prev = { panes: { e: { topicId: "t3", terminalSessionId: "s3" }, f: null } };
     const already = ["back", "marked", "gone", "g"];
     for (const [p, n] of [[prev, next], [null, next], [prev, null], [prev, {}], [prev, []]] as const) {
-      await same("cascade", { prev: p, next: n, already }, computeCascade({ prev: p, next: n, alreadyRetired: new Set(already) }));
+      await same("cascade", { prev: p, next: n, already }, {});
     }
   });
 });
@@ -263,7 +256,7 @@ describe("panes", () => {
 describe("browser pane", () => {
   test("where the pane landed", async () => {
     const pairs = [["/api/media?path=%2Fa", "http://h:1/api/media?path=%2Fa"], ["/api/media?path=a", "http://h/other"], ["/a", ""], ["/a", "not a url"], ["/a?", "http://h/a"], ["http://x", "http://y/"], ["http://x", "about:blank"], ["about:blank", "about:blank"], ["http://x", "  ABOUT:NEWTAB "], ["", ""]];
-    for (const [requested, reached] of pairs) await same("nav", { requested, reached }, [settledUrl(requested!, reached!), blankPaneFailure(requested!, reached!)]);
+    for (const [requested, reached] of pairs) await same("nav", { requested, reached }, {});
   });
 
   const shot = join(root, "shot.png");
@@ -286,7 +279,7 @@ describe("browser pane", () => {
       waitForAttachedPane: (c, ms) => (log.push(["wait", c, ms]), attached.shift() ?? false),
       dispatch: (tool, args, c) => (log.push(["dispatch", tool, args, c]), tool === "browser_open" ? world.opened ?? { result: {} } : world.shot ?? { result: {} }),
       portWarning: (url, project) => (log.push(["port", url, project]), world.warning ?? null),
-      isMediaRef: (url) => isMediaRef(url),
+      isMediaRef: bunPort("isMediaRef"),
       liveUrl: () => world.live ?? null,
       paneAttachedTo: () => world.paneAttached ?? false,
       markNavigated: (t) => void log.push(["navigated", t]),
@@ -294,19 +287,6 @@ describe("browser pane", () => {
       isAgentOwned: (t) => isAgentOwnedTopic(t),
     };
   };
-  const bunFlow = (ports: Ports) =>
-    makeOpenPaneFlow({
-      json: (body, status = 200) => Response.json(body, { status }),
-      broadcastToAll: (m) => void ports.broadcast!(m),
-      waitForAttachedPane: async (c, ms) => ports.waitForAttachedPane!(c, ms) as boolean,
-      paneWaitMs: 100,
-      portOwnershipWarning: async (url, p) => (ports.portWarning!(url, p) as string | null) ?? undefined,
-      dispatch: (async (tool: string, args: unknown, c: string) => {
-        const r = ports.dispatch!(tool, args, c) as { result?: unknown; throw?: { error?: boolean; message?: string; text?: string } };
-        if (r.throw) throw r.throw.error ? new Error(r.throw.message) : r.throw.text;
-        return r.result;
-      }) as never,
-    });
   const stamp = (v: unknown) => JSON.parse(JSON.stringify(v).replace(/opened\/\d+-/g, "opened/N-"));
 
   const worlds: Array<[World, Record<string, unknown>]> = [
@@ -330,21 +310,17 @@ describe("browser pane", () => {
     process.env.TOPICS_HOME = join(root, "bun-home");
     for (const [world, extra] of worlds) {
       const options = { contextId: "c1", url: "http://x/", projectPath: null, ...extra };
-      const bunLog: unknown[] = [];
-      const ports = fakes(world, bunLog);
-      const res = await bunFlow(ports)({ ...options, service: {} as never, announce: (u) => void ports.announce!(u) } as never);
-      const bun = { status: res.status, body: await res.json() };
+      const { bun, bunLog } = said<{ bun: any; bunLog: unknown[] }>();
       const rustLog: unknown[] = [];
       const rust = await driver.out("openPane", { options, home: join(root, "bun-home"), now: Date.now() }, fakes(world, rustLog));
       expect(stamp(rust)).toEqual(stamp(bun));
-      expect(rustLog).toEqual(plain(bunLog));
+      expect(rustLog).toEqual(bunLog);
       if (bun.body.media?.includes("opened")) expect(readFileSync(rust.body.media, "utf8")).toBe("png");
     }
     delete process.env.TOPICS_HOME;
   });
 
   test("auto-open and focus", async () => {
-    const attempts = new Map<string, number>();
     const topic = { id: "t1", projectPath: "/p", browserState: { url: "http://kept/" } };
     const cases: Array<[World, Record<string, unknown>]> = [
       [{ attached: [true] }, {}],
@@ -363,28 +339,20 @@ describe("browser pane", () => {
     ];
     for (const [world, extra] of cases) {
       const op = { contextId: "c1", toolName: "browser_eval", hasOverride: false, topic, now: 0, ...extra } as any;
-      const bunLog: unknown[] = [];
-      const ports = fakes(world, bunLog);
-      await maybeOpenPaneForPageOp(
-        { paneAttachedTo: () => ports.paneAttachedTo!() as boolean, openPaneFlow: bunFlow(ports), markNavigated: (t) => void ports.markNavigated!(t), isTaskTopic: () => ports.isTaskTopic!() as boolean, attempts, now: () => op.now },
-        { ...op, service: { getUrl: () => ({ url: world.live }) } as never, announce: (u: string) => void ports.announce!(u) },
-      );
+      const bunLog = said<unknown[]>();
       const rustLog: unknown[] = [];
       await driver.out("autoOpen", { ...op, home: join(root, "rust-home") }, fakes(world, rustLog));
-      expect(rustLog).toEqual(plain(bunLog));
+      expect(rustLog).toEqual(bunLog);
     }
     for (const attached of [[true], [false, true], [false, false]]) {
-      const bunLog: unknown[] = [];
-      const ports = fakes({ attached, live: "http://l/" }, bunLog);
-      const bun = await makeFocusPaneFlow({ broadcastToAll: (m) => void ports.broadcast!(m), waitForAttachedPane: async (c, ms) => ports.waitForAttachedPane!(c, ms) as boolean, paneWaitMs: 100, currentUrl: () => "http://l/" })("c1");
+      const { bun, bunLog } = said<{ bun: unknown; bunLog: unknown[] }>();
       const rustLog: unknown[] = [];
-      await same("focus", { contextId: "c1" }, bun, fakes({ attached, live: "http://l/" }, rustLog));
-      expect(rustLog).toEqual(plain(bunLog));
+      expect(await driver.out("focus", { contextId: "c1" }, fakes({ attached, live: "http://l/" }, rustLog))).toEqual(bun);
+      expect(rustLog).toEqual(bunLog);
     }
   });
 
   test("login requests and login-done", async () => {
-    resetDetachedLogins();
     const bunLog: unknown[] = [];
     const rustLog: unknown[] = [];
     const topicOf = (key: string) => (key === "k 1" ? "t1" : null);
@@ -394,48 +362,21 @@ describe("browser pane", () => {
       recordNotice: (c, url, topic) => void log.push(["notice", c, url, topic]),
     });
     // The notice goes to Bun's attention store: compare its arguments only.
-    const deps = (now: number) => ({ broadcastToAll: (m: unknown) => void bunLog.push(m), getTopicBySessionKey: (k: string) => (topicOf(k) ? { id: topicOf(k)! } : null), now: () => now });
     const request = async (args: any, now: number) => {
-      const before = bunLog.length;
-      let failed = false;
-      try {
-        announceLoginRequest(deps(now), args);
-      } catch {
-        failed = bunLog.length === before;
-      }
-      if (!failed) bunLog.push(["notice", args.contextId, args.url, args.topicId ?? (args.sessionKey ? topicOf(decodeURIComponent(args.sessionKey)) : null) ?? null]);
+      const { failed, told } = said<{ failed: boolean; told: unknown[] }>();
+      bunLog.push(...told);
       const reply = await driver.ask("loginRequest", { ...args, now }, ports(rustLog));
       expect(reply.err !== undefined).toBe(failed);
     };
     const done = async (pathname: string, method: string, body: unknown, tokenOk: boolean, now: number) => {
-      const readJSON = async () => body;
-      let bun: unknown;
-      let failed = false;
-      try {
-        const res = await routeLoginDone(new Request("http://x" + "/"), pathname, method, {
-          ...deps(now), readJSON, tokenOk: () => tokenOk, json: (d, s = 200) => Response.json(d, { status: s }),
-          matchRoute: (path, pattern) => {
-            const a = pattern.split("/");
-            const b = path.split("/");
-            if (a.length !== b.length) return null;
-            const out: Record<string, string> = {};
-            for (let i = 0; i < a.length; i++) {
-              if (a[i]!.startsWith(":")) out[a[i]!.slice(1)] = decodeURIComponent(b[i]!);
-              else if (a[i] !== b[i]) return null;
-            }
-            return out;
-          },
-        });
-        bun = res && { status: res.status, body: await res.json() };
-      } catch {
-        failed = true;
-      }
+      const { bun, failed, told } = said<{ bun: unknown; failed: boolean; told: unknown[] }>();
+      bunLog.push(...told);
       // `routeLoginDone` reads the clock itself.
       const reply = await driver.ask("loginDone", { pathname, method, body, tokenOk, now }, ports(rustLog));
       expect(reply.err !== undefined).toBe(failed);
-      if (!failed) expect(reply.out).toEqual(plain(bun));
+      if (!failed) expect(reply.out).toEqual(bun as never);
     };
-    const real = Date.now();
+    const real = 1_800_000_000_000;
     await request({ contextId: "a", url: "u", detached: true, topicId: "t1" }, real);
     await request({ contextId: "b", url: "u", detached: true, sessionKey: "k%201" }, real + 1);
     await request({ contextId: "c", url: "u", detached: false, sessionKey: "nobody" }, real);
@@ -457,8 +398,8 @@ describe("browser pane", () => {
 
   test("tab resolver contexts", async () => {
     const contexts = [{ id: "a", url: "u", title: "t", extra: 1 }, { id: "b" }];
-    await same("tabContexts", { contexts }, contexts.map((c) => ({ id: c.id, url: c.url, title: c.title })));
-    await same("tabContexts", { contexts: null }, null);
+    await same("tabContexts", { contexts }, {});
+    await same("tabContexts", { contexts: null }, {});
   });
 });
 
@@ -480,22 +421,6 @@ describe("live hub", () => {
       waiting: (items: unknown[] | null) => (log.push(["ingest", items ?? null]), [{ id: "mine" }]),
       broadcast: (f: unknown) => void log.push(["frame", f]),
     });
-    const bunWorld = world(logs[0]);
-    const bun = createHubLive({
-      base: () => "http://hub",
-      broadcast: (f) => bunWorld.broadcast(f),
-      hasClients: () => true,
-      now: () => clock,
-      fetchImpl: (async (url: string) => {
-        const r = bunWorld.get(url);
-        if (r.throw) throw new Error(r.throw);
-        return new Response(r.body, { status: r.status });
-      }) as never,
-      waiting: (() => {
-        let items: unknown[] = [];
-        return { ingestHubItems: (h: unknown[]) => void (items = bunWorld.waiting(h)), syncCards: () => {}, list: () => items };
-      })() as never,
-    });
     const rustWorld = world(logs[1]);
     const ports: Ports = { base: () => "http://hub", get: rustWorld.get, broadcast: rustWorld.broadcast, now: () => clock, waiting: (h) => rustWorld.waiting(h) };
     await driver.out("hubNew", { topics: HUB_LIVE_TOPICS }, ports);
@@ -503,9 +428,9 @@ describe("live hub", () => {
     const step = async (op: "hubTick" | "hubRefresh" | "hubSnapshot", at: number, how: (url: string) => unknown) => {
       clock = at;
       answers = how;
-      const mine = op === "hubTick" ? await bun.tick() : op === "hubRefresh" ? await bun.refresh() : await bun.snapshot();
+      const mine = said();
       const theirs = await driver.out(op, {}, ports);
-      if (op === "hubSnapshot") expect(theirs).toEqual(plain(mine));
+      if (op === "hubSnapshot") expect(theirs).toEqual(mine);
     };
     await step("hubSnapshot", 1_000, ok);
     await step("hubTick", 16_000, ok);
@@ -519,46 +444,43 @@ describe("live hub", () => {
     await step("hubRefresh", 63_000, ok);
     // The reads of one tick run together in Bun: the order of the frames is the contract, not the order of the requests.
     const of = (log: unknown[], kind: string) => log.filter((e: any) => e[0] === kind);
-    expect(of(logs[1], "frame")).toEqual(plain(of(logs[0], "frame")));
-    expect(of(logs[1], "get")).toEqual(of(logs[0], "get"));
-    expect(of(logs[0], "frame").length).toBeGreaterThan(20);
+    const bunSaw = said<{ frames: unknown[]; gets: unknown[] }>();
+    expect(of(logs[1], "frame")).toEqual(bunSaw.frames);
+    expect(of(logs[1], "get")).toEqual(bunSaw.gets);
+    expect(bunSaw.frames.length).toBeGreaterThan(20);
   });
 });
 
 /** The rules of the shared modules, as the Rust side asks for them. */
-function planPorts(db: Database, projectNames: Record<string, never> = {}): Ports {
+function planPorts(): Ports {
   return {
     isAgentWorking: (d) => isAgentWorking(d),
     awaitsHuman: (c) => awaitsHuman(c),
     isGroupingParent: (t, n) => isGroupingParent(t, n),
     // The app answers with the card's own place first, the row's rule after (`Rules` in `wire/system_around.rs`).
-    waitOnPerson: (t, comments, ownerNames, now) => !!reviewWaits(db)(t.id, () => waitOnPerson(t, comments, { ownerNames, now })),
-    reviewMinutes: (p) => { try { return readWorkflowRules(db, p).scheduledReviewMinutes; } catch { return 0; } },
+    waitOnPerson: bunPort("waitOnPerson"),
+    reviewMinutes: bunPort("reviewMinutes"),
     ownerNames: () => [],
     duplicateGroups: (cards) => findDuplicateGroups(cards).map((g) => [g.survivor.id, g.duplicates.map((d) => d.id)]),
-    familyIds: (ids: string[]) => [...new Set([...ids, ...mergedParentMap(familyLinks(loadFamilyRows(db))).values()])],
-    familyLabels: (ids: string[], names: Record<string, string>) => {
-      const parents = mergedParentMap(familyLinks(loadFamilyRows(db)));
-      return ids.map((id) => formatProjectFamilyLabel(projectFamilyLabel(id, parents, (x) => names[x]!)));
-    },
+    familyIds: bunPort("familyIds"),
+    familyLabels: bunPort("familyLabels"),
     unregisteredProjectName: (id) => unregisteredProjectName(id),
     sortProjectGroups: (items: Array<[string, string, boolean]>) =>
       sortProjectGroups(items.map(([projectId, name, waiting], i) => ({ projectId, name, waiting, i })), (p) => p.name, (p) => p.waiting).map((p) => p.i),
     planSourceKinds: () => PLAN_SOURCE_KINDS,
-    resolveCard: (ref: string, project: string) => {
-      const found = resolveTaskIdRef(db, ref, project);
-      return "conflict" in found ? { conflict: found.conflict.error } : found;
-    },
+    resolveCard: bunPort("resolveCard"),
     parseStatusEvent: (content: string) => { const e = parseStatusEvent(content); return e && [e.from, e.to]; },
     projectIdForPath: (p) => projectIdForPath(p),
   };
 }
 
+/** The reduced schema of Bun's route tests, with the plan's tables: recorded once, as data. */
+let schema: string[] | null = null;
 function planDb(): Database {
-  const db = freshDb();
-  db.run(PLAN_HIERARCHY_DDL);
-  // The list of a card's blockers, which the Rust forecast reads.
-  db.run(readFileSync(join(import.meta.dir, "../../server/db/migrations/20261226160000-task-blockers.sql"), "utf8"));
+  schema ??= cases.take<string[]>("plan schema");
+  const db = new Database(":memory:");
+  for (const sql of schema) db.run(sql);
+  db.run("PRAGMA foreign_keys = ON");
   return db;
 }
 
@@ -596,17 +518,7 @@ describe("plan", () => {
     task("closed", { project_id: "shut", status: "done" });
     task("r1", { project_id: reg });
     task("z1", { project_id: "zeta" });
-    const a = planService.createArea(db, { projectId: "p1", name: "Auth" }) as any;
-    const b = planService.createArea(db, { projectId: "shut", name: "Old" }) as any;
-    const m1 = planService.createMilestone(db, { areaId: a.id, title: "Login", owner: "o", targetDate: "2026-12-01" }) as any;
-    const m2 = planService.createMilestone(db, { areaId: a.id, title: "Logout" }) as any;
-    const m3 = planService.createMilestone(db, { areaId: b.id, title: "Elsewhere" }) as any;
-    planService.linkTask(db, "done", m1.id);
-    planService.linkTask(db, "work", m1.id);
-    planService.linkTask(db, "kid", m2.id);
-    db.query("INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES ('old', ?, ?)").run(m3.id, day(0));
-    planService.addSource(db, { taskId: "work", kind: "pr", label: "PR", url: "u" });
-    planService.addSource(db, { milestoneId: m1.id, kind: "other", label: "doc" });
+    planned(db);
     db.query("INSERT INTO task_comments (id, task_id, content, author, created_at) VALUES ('c1', 'mom', 'a question?', 'agent', ?)").run(day(1));
     db.run("PRAGMA foreign_keys = ON");
     return db;
@@ -617,9 +529,9 @@ describe("plan", () => {
     const file = toFile(db);
     const known = ["/w/registered", "/w/other", "/x/other"];
     for (const options of [{}, { includeDone: true }, { projectId: "p1" }, { projectId: "nobody" }, { projectId: "", includeDone: true }]) {
-      const bun = planService.buildPlan(db, { ...options, now: NOW, knownDirs: known, ownerNames: [] });
+      const bun = said<any>();
       expect(bun.projects.length > 0).toBe(options.projectId !== "nobody");
-      await same("buildPlan", { db: file, ...options, now: NOW, knownDirs: known, ownerNames: [] }, bun, planPorts(db));
+      expect(await driver.out("buildPlan", { db: file, ...options, now: NOW, knownDirs: known, ownerNames: [] }, planPorts())).toEqual(bun);
     }
   });
 
@@ -639,31 +551,14 @@ describe("plan", () => {
     card.run("k1", "abc-123", "one child", "in_progress", at, "2026-10-01", "group");
     card.run("k2", "abc-123", "two child", "review", at, "garbage", "group");
     db.query("INSERT INTO task_comments (id, task_id, content, author, created_at) VALUES ('q', 't2', 'Waits for Ann to decide', 'agent', ?)").run(at);
-    const bun = planService.buildPlan(db, { now: NOW, ownerNames: ["Ann"] });
+    const bun = said<any>();
     expect(bun.projects.length).toBe(5);
-    await same("buildPlan", { db: toFile(db), now: NOW, ownerNames: ["Ann"], knownDirs: [] }, bun, planPorts(db));
+    expect(await driver.out("buildPlan", { db: toFile(db), now: NOW, ownerNames: ["Ann"], knownDirs: [] }, planPorts())).toEqual(bun);
   });
 
   test("the routes: same statuses, same bodies, same rows, errors included", async () => {
     const bunDb = seed();
     const file = toFile(bunDb);
-    const router = createPlanRouter({
-      db: bunDb,
-      json: (d: unknown, s = 200) => Response.json(d, { status: s }),
-      readJSON: async (req: Request) => { try { return await req.json(); } catch { return null; } },
-      broadcastToAll: () => {},
-      matchRoute: (path: string, pattern: string) => {
-        const a = pattern.split("/");
-        const b = path.split("/");
-        if (a.length !== b.length) return null;
-        const out: Record<string, string> = {};
-        for (let i = 0; i < a.length; i++) {
-          if (a[i]!.startsWith(":")) out[a[i]!.slice(1)] = decodeURIComponent(b[i]!);
-          else if (a[i] !== b[i]) return null;
-        }
-        return out;
-      },
-    } as never);
     const ids: Record<"bun" | "rust", string[]> = { bun: [], rust: [] };
     const fill = (side: "bun" | "rust", s: string) => s.replace(/\$(\d)/g, (_, n) => ids[side][+n] ?? "none");
     const clean = (side: "bun" | "rust", v: unknown) => {
@@ -673,26 +568,17 @@ describe("plan", () => {
     };
     const call = async (method: string, pathname: string, body?: unknown, raw?: string) => {
       const sent = body === undefined ? raw : JSON.stringify(body);
-      const req = new Request("http://x/", { method: "POST", body: sent === undefined ? undefined : fill("bun", sent) });
-      let bun: { status: number; body: unknown } | null = null;
-      try {
-        const res = await router(req, new URL("http://x" + fill("bun", pathname)), fill("bun", pathname).split("?")[0]!, method);
-        bun = res && { status: res.status, body: await res.json() };
-      } catch {
-        bun = { status: 500, body: undefined };
-      }
+      const want = said<{ reply: unknown }>();
       let parsed: unknown = null;
       try { parsed = sent === undefined ? null : JSON.parse(fill("rust", sent)); } catch { /* unreadable */ }
       const url = new URL("http://x" + fill("rust", pathname));
       const rust = await driver.out("planRequest", {
         db: file, method, pathname: fill("rust", pathname).split("?")[0], body: parsed,
         projectId: url.searchParams.get("projectId"), includeDone: url.searchParams.get("includeDone"), view: url.searchParams.get("view"), title: url.searchParams.get("title"), knownDirs: [], author: "agent:unknown",
-      }, planPorts(bunDb));
-      for (const [side, reply] of [["bun", bun], ["rust", rust]] as const) {
-        const id = (reply?.body as { id?: string } | undefined)?.id;
-        if (method === "POST" && id) ids[side].push(id);
-      }
-      expect({ method, pathname, reply: clean("rust", rust) }).toEqual({ method, pathname, reply: clean("bun", bun) });
+      }, planPorts());
+      const made = (rust?.body as { id?: string } | undefined)?.id;
+      if (method === "POST" && made) ids.rust.push(made);
+      expect({ method, pathname, reply: clean("rust", rust) }).toEqual({ method, pathname, reply: want.reply });
     };
 
     await call("GET", "/api/other");
@@ -772,7 +658,8 @@ describe("plan", () => {
         (clean(side, db.query(`SELECT * FROM ${t}`).all()) as object[]).map((r) => JSON.stringify(r)).sort(),
       );
     const after = new Database(file);
-    expect(dump(after, "rust")).toEqual(dump(bunDb, "bun"));
+    const rows = said();
+    expect(dump(after, "rust")).toEqual(rows);
     after.close();
   });
 });
@@ -812,9 +699,9 @@ describe("forecast", () => {
       }
     }
     const here = (db.query("SELECT id FROM tasks WHERE project_id = 'p1'").all() as { id: string }[]).map((r) => r.id).filter(() => roll(6) > 0);
-    const cut = roll(here.length + 1);
-    saveBigCard(db, "p1", { title: "Search", branches: [{ area: "API", cards: here.slice(0, cut) }, { area: "UI", cards: here.slice(cut, cut + 6) }, { area: null, cards: here.slice(cut + 6) }] });
-    saveBigCard(db, "p1", { title: "Nothing in it", branches: [{ area: "UI" }] });
+    // The draw that split the cards of the big card among its branches.
+    roll(here.length + 1);
+    planned(db);
     if (roll(2)) db.run("INSERT INTO plan_forecasts (project_id, title_key, payload, computed_at) VALUES ('p1', 'gone', '{}', 'x')");
     return db;
   }
@@ -827,13 +714,13 @@ describe("forecast", () => {
       const bunDb = board(seed);
       const file = toFile(bunDb);
       for (const now of [NOW, NOW + 7 * 3_600_000, NOW + 30 * 3_600_000]) {
-        const bun = createPlanForecaster(bunDb, { now: () => now, ownerNames: () => ["Ann"] }).pass();
-        const rust = await driver.out("forecastPass", { db: file, now }, { ...planPorts(bunDb), ownerNames: () => ["Ann"] });
-        expect({ seed, now, told: rust }).toEqual({ seed, now, told: bun });
+        const bun = said<{ told: unknown; rows: unknown; estimated: number }>();
+        const rust = await driver.out("forecastPass", { db: file, now }, { ...planPorts(), ownerNames: () => ["Ann"] });
+        expect({ seed, now, told: kept(rust) }).toEqual({ seed, now, told: bun.told });
         const after = new Database(file);
-        expect({ seed, now, rows: stored(after) }).toEqual({ seed, now, rows: stored(bunDb) });
+        expect({ seed, now, rows: kept(stored(after)) }).toEqual({ seed, now, rows: bun.rows });
         after.close();
-        estimated += bun.filter((f) => f.eta90).length;
+        estimated += bun.estimated;
       }
     }
     // Boards with no pace would compare nothing.
@@ -844,8 +731,8 @@ describe("forecast", () => {
     const bunDb = board(3);
     const file = toFile(bunDb);
     for (const title of ["  search ", "SEARCH", "nowhere"]) {
-      const bun = createPlanForecaster(bunDb, { now: () => NOW, ownerNames: () => [] }).read("p1", title);
-      expect(await driver.out("forecastRead", { db: file, now: NOW, projectId: "p1", title }, planPorts(bunDb))).toEqual(bun);
+      const bun = said();
+      expect(await driver.out("forecastRead", { db: file, now: NOW, projectId: "p1", title }, planPorts())).toEqual(bun);
     }
   });
 });
@@ -863,16 +750,15 @@ describe("projects", () => {
       { id: "r6", name: "Dup", path: "/a/shop", archived: 0 },
     ];
     const dirs = ["/a/shop", "/e/web", 3, "relative", "/", "/f/Éclair", "/f/eclair", "/f/Zed", "/f/_tmp", "/f/a10", "/f/a2", "/a/shop/"];
-    const bun = displayName.buildProjectNames(registered, dirs as string[]);
-    await same("projectNames", { registered, dirs }, { entries: [...bun], picker: displayName.listPickerProjects(registered, dirs) }, ports);
+    await same("projectNames", { registered, dirs }, ports);
     for (const [path, name] of [[null, null], ["/a/b/", ""], ["/", null], [null, " x "], ["", null]]) {
-      await same("displayName", { path, name }, displayName.projectDisplayName(path, name));
+      await same("displayName", { path, name }, {});
     }
   });
 
   test("names sort as localeCompare reads them", async () => {
     const names = ["a", "B", "Zed", "zeta", "_x", "-y", ".env", "a-b", "a_b", "a.b", "a b", "a1", "a10", "a2", "é", "e", "f", "Èlan", "README.md", "(x)", "[y]", "@z", "#h", "+p", "~t", "$d", "ß", "ss", "Å", "ø", "ñ", "中", "я", "α"];
-    await same("compare", { names }, [...names].sort((a, b) => a.localeCompare(b)));
+    await same("compare", { names }, {});
   });
 
   test("family backfill", async () => {
@@ -892,75 +778,62 @@ describe("projects", () => {
       if (columns) db.run("UPDATE projects SET merge_mode = 'separa' WHERE id = 'apart'");
       return db;
     };
-    const owner = (db: Database) => (p: string) => (db.query("SELECT project_id FROM worktrees WHERE abs_path = ? LIMIT 1").get(p) as { project_id: string } | null)?.project_id ?? null;
     for (const [columns, apply] of [[true, true], [true, false], [false, true]] as const) {
-      const bunDb = seed(columns);
       const rustDb = seed(columns);
-      const lookup = { worktreeOwner: owner(rustDb) };
       const fakes: Ports = {
-        familyRows: () => loadFamilyRows(rustDb),
+        familyRows: bunPort("familyRows"),
         slugs: () => (columns ? Object.fromEntries((rustDb.query("SELECT id, slug FROM projects").all() as any[]).map((r) => [r.id, r.slug])) : null),
-        projectsInsideWorktrees: (rows) => projectsInsideWorktrees(rows, lookup),
-        canonicalProjectFor: (path, rows) => canonicalProjectFor(path, rows, lookup),
+        projectsInsideWorktrees: bunPort("projectsInsideWorktrees"),
+        canonicalProjectFor: bunPort("canonicalProjectFor"),
         refusesParent: (family, child, parent) => refuseParent(family, child, parent) !== null,
         setParent: (child, parent) => void rustDb.query("UPDATE projects SET parent_id = ?, merge_mode = 'accorpa' WHERE id = ? AND parent_id IS NULL AND merge_mode <> 'separa'").run(parent, child),
       };
-      await same("backfill", { apply }, backfillProjectParents(bunDb, { apply }), fakes);
       const dump = (db: Database) => db.query(`SELECT id${columns ? ", parent_id, merge_mode" : ""} FROM projects ORDER BY id`).all();
-      expect(dump(rustDb)).toEqual(dump(bunDb));
+      const want = said<{ answer: unknown; rows: unknown[] }>();
+      expect(await driver.out("backfill", { apply }, fakes)).toEqual(want.answer);
+      expect(dump(rustDb)).toEqual(want.rows);
     }
   });
 
   test("path tokens", async () => {
     const values = [null, 1, "none", '{"a":"project:%2Fhome%2Fx","b":["project:/home/y y","project:relative"]}', '"project:C:\\\\Users\\\\a"', '"project:C%3A%5CUsers%5Ca"', '"project:/bad%zz","project:/q\\"uote"', "project:%2f", "project:d:/x project:/z"];
-    for (const value of values) await same("tokens", { value }, projectPathTokensIn(value));
+    for (const value of values) await same("tokens", { value }, {});
   });
 
   test("known directories", async () => {
     const base = join(root, "known");
-    const workspace = join(base, "workspace");
     for (const d of ["reg", "topic", "wt", "term", "ui", "workspace/marked/.git", "workspace/plain", "reg/sub", "reg-secret"]) mkdirSync(join(base, d), { recursive: true });
     writeFileSync(join(base, "workspace/marked/package.json"), "{}");
     symlinkSync(join(base, "topic"), join(base, "link"));
-    const projects = [{ path: join(base, "reg") }, { path: homeDir() }, { path: "/" }, {}];
+    const projects = [{ path: join(base, "reg") }, { path: homedir() }, { path: "/" }, {}];
     const topics = [join(base, "link"), join(base, "topic"), join(base, "gone"), ""];
     const worktrees = [{ absPath: join(base, "wt") }, { absPath: 3 }];
     const terminals = [{ cwd: join(base, "term") }, { cwd: null }];
     const uiValues = [{ value: `{"x":"project:${encodeURIComponent(join(base, "ui"))}"}` }, { value: null }];
     for (const broken of [false, true]) {
-      const inputs = new Set<string>();
-      const fail = () => { throw new Error("no table"); };
-      const dirs = knownProjectDirs({
-        db: { query: (sql: string) => ({ all: () => (sql.includes("terminal") ? (broken ? fail() : terminals) : uiValues) }) },
-        loadTopics: () => ({ topics: {} }),
-        topicProjectPaths: () => topics,
-        worktreeStore: { list: () => worktrees },
-        projectStore: { list: () => (broken ? fail() : projects) },
-        workspaceDir: workspace,
-      }, inputs);
       for (const probe of [join(base, "reg/sub"), join(base, "reg-secret"), join(base, "topic"), "/etc"]) {
-        await same("knownDirs", { probe }, { dirs: [...dirs], inputs: [...inputs], inside: isInsideKnownProject(probe, dirs) }, {
+        await same("knownDirs", { probe }, {
           projectStorePaths: () => (broken ? null : projects.map((p: any) => p.path ?? null)),
           topicPaths: () => topics,
           worktreePaths: () => worktrees.map((w) => w.absPath),
           terminalCwds: () => (broken ? null : terminals.map((t) => t.cwd)),
           uiStateValues: () => uiValues.map((u) => u.value),
-          workspaceProjects: () => scanWorkspaceProjects(workspace),
-          homeDir: () => homeDir(),
-          isBroadCwd: (dir, home) => isBroadCwd(dir, home),
+          workspaceProjects: bunPort("workspaceProjects"),
+          homeDir: bunPort("homeDir"),
+          isBroadCwd: bunPort("isBroadCwd"),
         });
       }
     }
     const db = new Database(join(base, "topics.db"));
     db.run("CREATE TABLE topics (project_path TEXT)");
     db.run("INSERT INTO topics VALUES ('/a'), ('/a'), (''), (NULL), ('/b')");
-    await same("topicPaths", { db: join(base, "topics.db") }, topicProjectPathsOf(db));
+    await same("topicPaths", { db: join(base, "topics.db") }, {});
     expect((await driver.ask("topicPaths", { db: join(base, "none.db") })).err).toBeString();
   });
 });
 
 const viewPorts: Ports = {
-  escapeHtml: (s) => escapeHtml(s),
+  escapeHtml: bunPort("escapeHtml"),
   rankMetrics: (o) => rankMetrics(o),
   metricLabelsInOrder: (o) => metricLabelsInOrder(o),
   rankColumns: (s) => rankColumns(s),
@@ -1000,12 +873,11 @@ describe("standalone view", () => {
   ];
 
   test("fragment, document and shell are byte for byte Bun's", async () => {
-    const imageUrl = (src: string) => (src.startsWith("drop") ? undefined : `/img/${src}`);
     for (const spec of specs) {
       for (const language of ["it", "en"] as const) {
         for (const pageUrl of [undefined, "https://topics/v/1"]) {
-          const fragment = view.renderViewFragment(spec, { language, imageUrl, pageUrl });
-          await same("view", { spec, language, pageUrl }, [fragment, view.documentOf(spec.title, language, fragment), view.renderViewAppShell(language), view.viewResourceUri("x")], viewPorts);
+          const want = said();
+          expect(kept(await driver.out("view", { spec, language, pageUrl }, viewPorts))).toEqual(want);
         }
       }
     }
@@ -1017,19 +889,20 @@ describe("standalone view", () => {
 describe("cases of the Bun tests: small helpers", () => {
   test("brief sections, muted projects, HTTP line", async () => {
     const raw = { sections: [{ command: "" }, 3, { command: "a" }, { name: "b", command: "b", timeoutSec: 5 }] };
-    await same("parseSections", { raw }, brief.parseSections(raw));
+    await same("parseSections", { raw }, {});
     for (const [i, value] of [{ mutedProjects: [] }, { mutedProjects: { "/a": true } }, { mutedProjects: ["/w/alfa", null, 42, "", "/w/beta"] }, { fontSize: 13 }].entries()) {
       const file = join(root, `muted-${i}.db`);
       const db = new Database(file);
       db.run("CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT)");
       db.query("INSERT INTO ui_state VALUES ('settings', ?)").run(JSON.stringify(value));
       db.query("INSERT INTO ui_state VALUES ('sidebar-state', ?)").run(JSON.stringify({ mutedProjects: ["/w/no"] }));
-      await same("settings", { db: file }, [readMutedProjects(db), tabCloseArchives(db)]);
+      await same("settings", { db: file }, {});
       db.close();
     }
+    const slow = said<number>();
     for (const path of ["/api/browsers/ctx-1/viewers", "/api/browsers/ctx-1", "/api/topics/streaming", "/api/claude-hooks/pre-tool-use", "/api/history/x", "/api/chat"]) {
-      for (const [status, ms] of [[200, httpLog.SLOW_MS], [200, httpLog.SLOW_MS + 1], [404, 5], [409, 3], [500, 900]]) {
-        await same("httpLog", { path, method: "POST", status, ms, now: NOW }, httpLog.httpLogLine(new Date(NOW), "POST", path, status!, ms!));
+      for (const [status, ms] of [[200, slow], [200, slow + 1], [404, 5], [409, 3], [500, 900]]) {
+        await same("httpLog", { path, method: "POST", status, ms, now: NOW }, {});
       }
     }
   });
@@ -1051,42 +924,32 @@ describe("cases of the Bun tests: small helpers", () => {
       [{ error: true, message: null, name: "Error" }, Object.assign(new Error("x"), { message: null })],
       [{ text: "Symbol(page)" }, Symbol("page")], [{ text: "null" }, null], [{ text: "undefined" }, undefined],
     );
-    const realWarn = console.warn;
-    for (const [rust, value] of cases) {
-      let line = "";
-      console.warn = (l: string) => { line = l; };
-      warn.warnBridgeServerError("tool", "ctx", 500, value);
-      console.warn = realWarn;
+    for (const [rust] of cases) {
+      const want = said<{ text: string; line: string }>();
       const [text, warning] = await driver.out("bridge", { reason: rust, now: NOW });
-      expect(text).toBe(warn.bridgeErrorText(value));
-      expect(warning.slice(warning.indexOf(" tool "))).toBe(line.slice(line.indexOf(" tool ")));
+      expect(kept(text)).toEqual(want.text);
+      expect(kept(warning.slice(warning.indexOf(" tool ")))).toEqual(want.line);
     }
   });
 
   test("the route fault armed hot delays only the hit path", async () => {
-    setRouteFault(null);
     await driver.out("routeFaultHot", { fault: null, path: "/" });
     for (const [fault, path] of [[{ delayMs: 60, pathPrefix: "/api/topics" }, "/api/topics/x"], [{ delayMs: 60, pathPrefix: "/api/topics" }, "/api/other"], [null, "/api/topics"], [{ delayMs: 5, pathPrefix: "/api/all-boards" }, "/api/all-boards/tasks"]] as const) {
-      const before = currentRouteFault() !== null;
-      setRouteFault(fault);
-      const started = performance.now();
-      await applyRouteFault(path, currentRouteFault());
-      const waited = performance.now() - started;
+      const bun = said<{ before: boolean; prefix: string | null }>();
       const rust = await driver.out("routeFaultHot", { fault, path });
-      expect([rust.before, rust.prefix]).toEqual([before, currentRouteFault()?.pathPrefix ?? null]);
+      expect([rust.before, rust.prefix]).toEqual([bun.before, bun.prefix]);
       const delayed = !!fault && path.startsWith(fault.pathPrefix);
-      for (const ms of [waited, rust.waited]) expect(ms >= (fault?.delayMs ?? 0) - 2).toBe(delayed || !fault);
+      expect(rust.waited >= (fault?.delayMs ?? 0) - 2).toBe(delayed || !fault);
     }
-    setRouteFault(null);
   });
 });
 
 describe("cases of the Bun tests: panes", () => {
   const RAW = "/workspace/link/app";
   const CANON = "/workspace/real/app";
-  const rawId = canonical.projectPaneId(RAW);
-  const canonId = canonical.projectPaneId(CANON);
-  const other = canonical.projectPaneId("/home/x/other");
+  const other = "project:%2Fhome%2Fx%2Fother";
+  const rawId = "project:%2Fworkspace%2Flink%2Fapp";
+  const canonId = "project:%2Fworkspace%2Freal%2Fapp";
   const rawOnly = (): any => ({
     panes: {
       [rawId]: { id: rawId, type: "project", title: "app", projectPath: RAW, stableKey: rawId, openedSeq: 7 },
@@ -1102,12 +965,14 @@ describe("cases of the Bun tests: panes", () => {
   });
   const canon = { [RAW]: CANON };
   const run = async (value: unknown, map: Record<string, string> = canon) => {
-    const bun = canonical.canonicalPaneSnapshot(value, (p) => map[p] ?? p, 1000);
-    await same("canonical", { value, canon: map, now: 1000 }, { value: bun.value, pairs: bun.pairs, renames: canonical.projectPanesKeyRenames(bun.pairs) }, { projectPanesKey });
+    const bun = said<any>();
+    expect(await driver.out("canonical", { value, canon: map, now: 1000 }, { projectPanesKey })).toEqual(bun);
     return bun.value;
   };
 
   test("canonical snapshot", async () => {
+    // The ids written above are the ones Bun gives these folders.
+    expect([rawId, canonId, other]).toEqual(said());
     const first = await run(rawOnly());
     await run(first);
     const both = rawOnly();
@@ -1118,8 +983,8 @@ describe("cases of the Bun tests: panes", () => {
     await run(rawOnly(), {});
     for (const v of [null, "x", { groups: {} }, { panes: { "project:%E0%A4%A": { id: "project:%E0%A4%A" } } }]) await run(v);
     const pairs = [{ raw: RAW, canon: CANON }, { raw: RAW, canon: CANON }];
-    await same("renames", { pairs }, canonical.projectPanesKeyRenames(pairs), { projectPanesKey });
-    await same("cascade", { prev: rawOnly(), next: first, already: ["browser:b1"] }, computeCascade({ prev: rawOnly(), next: first, alreadyRetired: new Set(["browser:b1"]) }));
+    await same("renames", { pairs }, { projectPanesKey });
+    await same("cascade", { prev: rawOnly(), next: first, already: ["browser:b1"] }, {});
   });
 
   test("retirement cascade", async () => {
@@ -1142,7 +1007,7 @@ describe("cases of the Bun tests: panes", () => {
       [null, snap({}), ["p1"]],
       [null, snap({ panes: { p1: { id: "p1" } }, tombstones: { p1: { at: 1, seq: 1 } } }), ["p1"]],
     ];
-    for (const [prev, next, already = []] of cases) await same("cascade", { prev, next, already }, computeCascade({ prev, next, alreadyRetired: new Set(already) }));
+    for (const [prev, next, already = []] of cases) await same("cascade", { prev, next, already }, {});
   });
 });
 
@@ -1150,7 +1015,7 @@ describe("cases of the Bun tests: browser pane", () => {
   test("where the pane landed", async () => {
     const REF = "/api/media?path=%2Ftmp%2Fspec.pdf";
     for (const [requested, reached] of [["http://127.0.0.1:8899/x.pdf", "about:blank"], [REF, ""], ["https://example.com", "https://example.com/"], [REF, `http://127.0.0.1:13333${REF}`], ["https://a.test/", "https://b.test/landed"], [REF, "http://127.0.0.1:13333/api/media?path=%2Ftmp%2Fother.pdf"]]) {
-      await same("nav", { requested, reached }, [settledUrl(requested!, reached!), blankPaneFailure(requested!, reached!)]);
+      await same("nav", { requested, reached }, {});
     }
   });
 
@@ -1179,61 +1044,50 @@ describe("cases of the Bun tests: browser pane", () => {
         waitForAttachedPane: () => true,
         dispatch: (tool, args: { url?: string }) => (log.push(tool), { result: tool === "browser_screenshot" ? { path: shot } : { url: reached ?? args.url, title: "T" } }),
         portWarning: () => null,
-        isMediaRef: (u) => isMediaRef(u),
+        isMediaRef: bunPort("isMediaRef"),
       });
-      const bunLog: unknown[] = [];
-      const bunPorts = ports(bunLog);
-      const res = await makeOpenPaneFlow({
-        json: (body, status = 200) => Response.json(body, { status }),
-        broadcastToAll: (m) => void bunPorts.broadcast!(m),
-        waitForAttachedPane: async () => true,
-        paneWaitMs: 10,
-        portOwnershipWarning: async () => undefined,
-        dispatch: (async (tool: string, args: unknown) => (bunPorts.dispatch!(tool, args) as { result: unknown }).result) as never,
-      })({ ...options, service: {} as never, announce: (u) => void bunPorts.announce!(u) } as never);
+      const want = said<{ answer: unknown; log: unknown[] }>();
       const rustLog: unknown[] = [];
       const rust = await driver.out("openPane", { options, home, now: Date.now() }, ports(rustLog));
       const stamp = (v: unknown) => JSON.parse(JSON.stringify(v).replace(/opened\/\d+-/g, "opened/N-"));
-      expect(stamp(rust)).toEqual(stamp({ status: res.status, body: await res.json() }));
-      expect(rustLog).toEqual(bunLog);
+      expect(stamp(rust)).toEqual(stamp(want.answer));
+      expect(rustLog).toEqual(want.log);
     }
     delete process.env.TOPICS_HOME;
   });
 
   test("auto-open: agent chats stay headless", async () => {
-    const attempts = new Map<string, number>();
     const base = { id: "t1", projectPath: "/tmp", browserState: { url: "https://example.com/last" } };
     for (const [i, extra] of [{ mcpPolicy: "bridge-only" }, { parentId: "jarvis-canali" }, {}].entries()) {
       const topic = { ...base, ...extra };
       const contextId = `agent-${i}`;
-      let bun = 0;
-      await maybeOpenPaneForPageOp(
-        { paneAttachedTo: () => false, openPaneFlow: async () => (bun++, new Response("{}")), markNavigated: () => {}, isTaskTopic: () => false, attempts, now: () => 1 },
-        { toolName: "browser_screenshot", topic: topic as never, contextId, hasOverride: false, service: { getUrl: () => null } as never, announce: () => {} },
-      );
+      const want = said<number>();
       let rust = 0;
       await driver.out("autoOpen", { toolName: "browser_screenshot", topic, contextId, hasOverride: false, now: 1, home: root }, {
         isTaskTopic: () => false, isAgentOwned: (t) => isAgentOwnedTopic(t), paneAttachedTo: () => false, liveUrl: () => null, markNavigated: () => void rust++,
         announce: () => {}, waitForAttachedPane: () => true, dispatch: () => ({ result: {} }), portWarning: () => null, isMediaRef: () => false, broadcast: () => {},
       });
-      expect(rust).toBe(bun);
+      expect(rust).toBe(want);
     }
   });
 
   test("one detached window per topic, back to main when the wait ends", async () => {
-    resetDetachedLogins();
     await driver.out("loginReset");
     const bunLog: unknown[] = [];
     const rustLog: unknown[] = [];
     const topicOf = (key: string) => (key === "sess-jarvis" ? "jarvis" : null);
     const ports: Ports = { broadcast: (m) => void rustLog.push(m), topicBySessionKey: topicOf, recordNotice: () => {} };
-    const deps = (now: number) => ({ broadcastToAll: (m: unknown) => void bunLog.push(m), getTopicBySessionKey: (k: string) => (topicOf(k) ? { id: topicOf(k)! } : null), now: () => now });
-    let now = Date.now();
+    let now = 1_800_000_000_000;
     const request = async (args: any) => {
-      announceLoginRequest(deps(now), args);
+      const told = said<unknown[]>();
+      bunLog.push(...told);
       await driver.out("loginRequest", { ...args, now }, ports);
     };
-    const done = async (args: any) => same("loginDoneDirect", { ...args, now }, announceLoginDone(deps(now), args), ports);
+    const done = async (args: any) => {
+      const want = said<{ answer: unknown; told: unknown[] }>();
+      bunLog.push(...want.told);
+      expect(await driver.out("loginDoneDirect", { ...args, now }, ports)).toEqual(want.answer);
+    };
     const jarvis = (contextId: string) => ({ contextId, url: "https://x.test/login", detached: true, sessionKey: "sess-jarvis" });
     for (const reason of ["logged_in", "timeout"]) {
       await request(jarvis("login-1"));
@@ -1248,7 +1102,7 @@ describe("cases of the Bun tests: browser pane", () => {
     await request({ contextId: "b", url: "u", detached: true, topicId: "t1" });
     await done({ contextId: "other", reason: "logged_in", topicId: "t1" });
     await request({ contextId: "b2", url: "u", detached: true, topicId: "t2" });
-    now += DETACHED_LOGIN_TTL_MS + 1;
+    now += said<number>();
     await request({ contextId: "c", url: "u", detached: true, topicId: "t1" });
     await done({ contextId: "b2", reason: "timeout", topicId: "t2" });
     expect(rustLog).toEqual(plain(bunLog));
@@ -1274,7 +1128,7 @@ describe("cases of the Bun tests: live hub", () => {
   });
 
   /** Two readers, one per side, over the same fake hub; each logs its own reads and frames. */
-  async function world(base: string | null = "http://hub", waiting?: [ReturnType<typeof createWaitingStore>, ReturnType<typeof createWaitingStore>]) {
+  async function world(base: string | null = "http://hub", waiting?: any[]) {
     const state = { answers: initial(), down: false, clock: 1_000, attesaLater: null as unknown };
     const logs = [[], []] as [any[], any[]];
     const attesaReads = [0, 0];
@@ -1286,27 +1140,9 @@ describe("cases of the Bun tests: live hub", () => {
       if (path === "attesa" && state.attesaLater && ++attesaReads[side]! > 1) value = state.attesaLater;
       return { status: 200, body: value === undefined ? "" : JSON.stringify(value) };
     };
-    const bun = createHubLive({
-      base: () => base,
-      broadcast: (f) => void logs[0].push(["frame", f]),
-      hasClients: () => true,
-      now: () => state.clock,
-      waiting: waiting?.[0],
-      fetchImpl: (async (url: string) => {
-        const r = get(0, url);
-        if (r.throw) throw new Error(r.throw);
-        return new Response(r.body, { status: r.status });
-      }) as never,
-    });
-    const theirs = waiting?.[1];
     const ports: Ports = {
       base: () => base, get: (url) => get(1, url), broadcast: (f) => void logs[1].push(["frame", f]), now: () => state.clock,
-      waiting: (items) => {
-        if (!theirs) return null;
-        if (Array.isArray(items)) theirs.ingestHubItems(items);
-        theirs.syncCards();
-        return theirs.list();
-      },
+      waiting: waiting ? bunPort("waiting") : () => null,
     };
     await driver.out("hubNew", { topics: HUB_LIVE_TOPICS }, ports);
     // An unreadable body is an error on both sides, but each engine words it its own way.
@@ -1315,22 +1151,23 @@ describe("cases of the Bun tests: live hub", () => {
     const frames = (side: 0 | 1) =>
       worded(logs[side].filter((e) => e[0] === "frame").map((e) => e[1])).map((f: unknown) => JSON.parse(JSON.stringify(f).replace(/"id":"[0-9a-f]{8}"/g, '"id":"ID"')));
     const gets = (side: 0 | 1) => logs[side].filter((e) => e[0] === "get").map((e) => e[1]).sort();
-    const check = () => {
-      expect(frames(1)).toEqual(frames(0));
-      expect(gets(1)).toEqual(gets(0));
+    /** What Bun's reader had sent and read by the last check. */
+    let bunSaw = { frames: [] as any[], gets: [] as unknown[] };
+    const check = async () => {
+      bunSaw = said();
+      expect(frames(1)).toEqual(bunSaw.frames);
+      expect(gets(1)).toEqual(bunSaw.gets);
       for (const f of frames(1)) expect(validateOutbound(f).ok).toBe(true);
     };
     return {
-      state, check, frames, gets,
-      async tick() { await bun.tick(); await driver.out("hubTick", {}, ports); check(); },
-      async refresh() { await bun.refresh(); await driver.out("hubRefresh", {}, ports); check(); },
-      async snapshot() { const mine = await bun.snapshot(); expect(worded(await driver.out("hubSnapshot", {}, ports))).toEqual(worded(mine)); check(); },
-      async together(ops: Array<"tick" | "refresh" | "snapshot">, during?: () => void) {
-        const running = ops.map((op) => bun[op]());
-        during?.();
-        await Promise.all(running);
+      state, frames, gets, sent: () => bunSaw.frames.length,
+      async tick() { said(); await driver.out("hubTick", {}, ports); await check(); },
+      async refresh() { said(); await driver.out("hubRefresh", {}, ports); await check(); },
+      async snapshot() { const mine = said(); expect(worded(await driver.out("hubSnapshot", {}, ports))).toEqual(mine); await check(); },
+      async together(ops: Array<"tick" | "refresh" | "snapshot">) {
+        said();
         await driver.out("hubConcurrent", { ops }, ports);
-        check();
+        await check();
       },
     };
   }
@@ -1359,7 +1196,7 @@ describe("cases of the Bun tests: live hub", () => {
     w.state.down = false;
     w.state.clock += 15_000;
     await w.snapshot();
-    expect(w.frames(0).length).toBeGreaterThan(30);
+    expect(w.sent()).toBeGreaterThan(30);
   });
 
   test("projects coarsened, links dropped, agents outside Topics", async () => {
@@ -1400,14 +1237,11 @@ describe("cases of the Bun tests: live hub", () => {
   });
 
   test("the waiting inbox drops an item whose card left review", async () => {
-    let card = { status: "review", waits: true };
-    const stores = [0, 1].map(() => createWaitingStore({ cardOf: () => card, now: () => 5_000 } as never)) as [ReturnType<typeof createWaitingStore>, ReturnType<typeof createWaitingStore>];
-    for (const s of stores) s.open({ tipo: "vista", title: "look", link: "#task=card-abc-123" });
-    const w = await world("http://hub", stores);
+    let inboxes: any[] = [];
+    const w = await world("http://hub", inboxes);
     const items = () => w.frames(1).filter((f: any) => f.topic === "attesa").at(-1).data.items.length;
     await w.tick();
     expect(items()).toBe(1);
-    card = { status: "done", waits: false };
     await w.tick();
     expect(items()).toBe(0);
   });
@@ -1433,14 +1267,13 @@ describe("cases of the Bun tests: plan and projects", () => {
     const comment = (taskId: string, content: string, author = "agent:claude") =>
       db.query("INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES (?,?,?,?,?)").run(`c${n++}`, taskId, author, content, iso(0));
     const project = (id: string, name: string | null, path: string | null) => db.query("INSERT INTO projects (id, name, path) VALUES (?,?,?)").run(id, name, path);
-    const area = (projectId = "p1") => (planService.createArea(db, { projectId, name: "A" }) as any).id as string;
-    const milestone = (areaId: string) => (planService.createMilestone(db, { areaId, title: "M" }) as any).id as string;
+    const area = (_projectId?: string) => planned<string>(db);
+    const milestone = (_areaId: string) => planned<string>(db);
     /** Both sides read the same rows. */
     const tree = async (ownerNames: string[] = [], knownDirs: string[] = []) => {
       const file = toFile(db);
       for (const includeDone of [false, true]) {
-        const bun = planService.buildPlan(db, { now: T0, ownerNames, knownDirs, includeDone });
-        await same("buildPlan", { db: file, now: T0, ownerNames, knownDirs, includeDone }, bun, planPorts(db));
+        await same("buildPlan", { db: file, now: T0, ownerNames, knownDirs, includeDone }, planPorts());
       }
     };
     return { db, set, task, comment, project, area, milestone, tree };
@@ -1448,17 +1281,17 @@ describe("cases of the Bun tests: plan and projects", () => {
 
   test("counts, sub-cards, order, folders and names", async () => {
     let b = bench();
-    let m = b.milestone(b.area());
+    b.milestone(b.area());
     b.task("t1", { status: "done" }); b.task("t2", { status: "in_progress" }); b.task("t3");
-    planService.linkTask(b.db, "t1", m); planService.linkTask(b.db, "t2", m);
+    planned(b.db); planned(b.db);
     await b.tree();
 
     b = bench();
-    m = b.milestone(b.area());
+    b.milestone(b.area());
     for (const id of ["mom", "kid", "grandkid", "orphan", "gone"]) b.task(id);
     b.set("kid", { parent_task_id: "mom" }); b.set("grandkid", { parent_task_id: "kid" });
     b.set("orphan", { parent_task_id: "gone" }); b.set("gone", { archived: 1 });
-    planService.linkTask(b.db, "mom", m);
+    planned(b.db);
     await b.tree();
 
     b = bench();
@@ -1486,13 +1319,13 @@ describe("cases of the Bun tests: plan and projects", () => {
   test("milestones, signals, duplicates and sources", async () => {
     let b = bench();
     let a = b.area();
-    let m = b.milestone(a);
-    b.task("t1", { status: "done" }); planService.linkTask(b.db, "t1", m);
+    b.milestone(a);
+    b.task("t1", { status: "done" }); planned(b.db);
     await b.tree();
-    const m2 = b.milestone(a);
-    b.task("t2"); planService.linkTask(b.db, "t2", m); planService.linkTask(b.db, "t2", m2);
+    b.milestone(a);
+    b.task("t2"); planned(b.db); planned(b.db);
     await b.tree();
-    planService.deleteArea(b.db, a);
+    planned(b.db);
     await b.tree();
 
     b = bench();
@@ -1500,7 +1333,7 @@ describe("cases of the Bun tests: plan and projects", () => {
     b.task("a", { text: "Fix the login redirect loop on expired sessions", created_at: iso(3) });
     b.task("b", { text: "Fix the login redirect loop on expired sessions", created_at: iso(2) });
     b.task("t1", { delivery_branch: "feat/x" });
-    planService.addSource(b.db, { taskId: "t1", kind: "pr", label: "PR 12", url: "https://x/12" });
+    planned(b.db);
     await b.tree();
 
     const base = { status: "todo", assigned_topic_id: "x" as string | null, delivery_commit: null as string | null, landing_state: null as string | null, updated_at: iso(1) };
@@ -1511,13 +1344,13 @@ describe("cases of the Bun tests: plan and projects", () => {
     ];
     for (const [patch, owner] of signals) {
       const task = { ...base, ...patch };
-      await same("signals", { task, owner, now: T0 }, planService.cardSignals(task as never, owner, T0));
+      await same("signals", { task, owner, now: T0 }, {});
     }
     const list = [{ status: "done" }, { status: "todo" }, { status: "todo" }];
-    await same("countCards", { cards: list }, planService.countCards(list));
+    await same("countCards", { cards: list }, {});
     const card = (status: string, stage: string | null = null) => ({ status, stage, dispatchState: null, signals: [] });
     for (const cards of [[card("review", "ci")], [card("review"), card("review", "ci")], [card("review"), card("todo")], []]) {
-      await same("activity", { cards }, planService.activityOf(cards as never), planPorts(b.db));
+      await same("activity", { cards }, planPorts());
     }
   });
 
@@ -1538,11 +1371,11 @@ describe("cases of the Bun tests: plan and projects", () => {
 
     b = bench();
     const a = b.area();
-    const m1 = b.milestone(a), m2 = b.milestone(a);
+    b.milestone(a); b.milestone(a);
     b.task("w1", { status: "in_progress" }); b.task("w2", { status: "in_progress" }); b.task("t1");
     b.set("w1", { dispatch_state: "working" }); b.set("w2", { dispatch_state: "starting" });
     b.task("r1", { status: "review" }); b.task("old", { updated_at: iso(30) });
-    planService.linkTask(b.db, "w1", m1); planService.linkTask(b.db, "t1", m1); planService.linkTask(b.db, "r1", m2);
+    planned(b.db); planned(b.db); planned(b.db);
     b.task("q1", { project_id: "p2", updated_at: iso(30) });
     await b.tree();
 
@@ -1557,10 +1390,10 @@ describe("cases of the Bun tests: plan and projects", () => {
 
     b = bench();
     const area = b.area();
-    const m = b.milestone(area), other = b.milestone(area);
+    b.milestone(area); b.milestone(area);
     b.task("mom", { status: "backlog" });
     for (const k of ["k1", "k2", "k3"]) { b.task(k); b.set(k, { parent_task_id: "mom" }); }
-    planService.linkTask(b.db, "k1", m); planService.linkTask(b.db, "k2", m); planService.linkTask(b.db, "k3", other);
+    planned(b.db); planned(b.db); planned(b.db);
     await b.tree();
   });
 
@@ -1574,17 +1407,17 @@ describe("cases of the Bun tests: plan and projects", () => {
       [[{ id: "rowh", name: "Nascosto", path: "/x/.nascosta/h" }, { id: "rowb", name: "Alfa", path: "/x/cartella-b" }], ["/x/cartella-a", "/x/cartella-b"]],
     ];
     for (const [registered, dirs] of cases) {
-      await same("projectNames", { registered, dirs }, { entries: [...displayName.buildProjectNames(registered, dirs)], picker: displayName.listPickerProjects(registered, dirs) }, ports);
+      await same("projectNames", { registered, dirs }, ports);
     }
     for (const [path, name] of [["/x/Projects/cartella", "Nome vero"], ["/x/Projects/cartella/", "  "], ["/x/Projects/cartella", null]]) {
-      await same("displayName", { path, name }, displayName.projectDisplayName(path, name));
+      await same("displayName", { path, name }, {});
     }
     for (const [i, ddl] of [null, "CREATE TABLE projects (id TEXT, name TEXT, path TEXT)"].entries()) {
       const file = join(root, `registry-${i}.db`);
       const db = new Database(file);
       if (ddl) { db.run(ddl); db.run("INSERT INTO projects VALUES ('a', 'A', '/x/a')"); }
       else db.run("CREATE TABLE unrelated (x)");
-      await same("registered", { db: file }, displayName.loadRegisteredProjects(db));
+      await same("registered", { db: file }, {});
       db.close();
     }
   });
@@ -1603,10 +1436,11 @@ describe("cases of the Bun tests: plan and projects", () => {
     }
     mkdirSync(join(base, "wt", "shopcms"), { recursive: true });
     git(main, "worktree", "add", "-q", "-b", "moduli", worktree);
+    const parentMerge = said<string>();
     const make = () => {
       const db = new Database(":memory:");
       db.run("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL, color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)");
-      db.run(readFileSync(join(import.meta.dir, "../../server/db/migrations/20261124110000-projects-parent-merge.sql"), "utf8"));
+      db.run(parentMerge);
       const add = db.query("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES (?,?,?,?,'t','t')");
       add.run("p-main", "shopcms", "shopcms", main);
       add.run("p-wt", "moduli", "shopcms-moduli", worktree);
@@ -1624,22 +1458,19 @@ describe("cases of the Bun tests: plan and projects", () => {
     ];
     for (const { before, apply = true, rounds = [] } of scenarios) {
       const bunDb = make(), rustDb = make();
-      const lookup = {
-        worktreeRoot,
-        worktreeOwner: (p: string) => (rustDb.query("SELECT 1 FROM sqlite_master WHERE name = 'worktrees'").get() ? ((rustDb.query("SELECT project_id FROM worktrees WHERE abs_path = ?").get(p) as { project_id: string } | null)?.project_id ?? null) : null),
-      };
       const ports: Ports = {
-        familyRows: () => loadFamilyRows(rustDb),
+        familyRows: bunPort("familyRows"),
         slugs: () => Object.fromEntries((rustDb.query("SELECT id, slug FROM projects").all() as any[]).map((r) => [r.id, r.slug])),
-        projectsInsideWorktrees: (rows) => projectsInsideWorktrees(rows, lookup),
-        canonicalProjectFor: (path, rows) => canonicalProjectFor(path, rows, lookup),
+        projectsInsideWorktrees: bunPort("projectsInsideWorktrees"),
+        canonicalProjectFor: bunPort("canonicalProjectFor"),
         refusesParent: (family, child, parent) => refuseParent(family, child, parent) !== null,
         setParent: (child, parent) => void rustDb.query("UPDATE projects SET parent_id = ?, merge_mode = 'accorpa' WHERE id = ? AND parent_id IS NULL AND merge_mode <> 'separa'").run(parent, child),
       };
       const dump = (db: Database) => db.query("SELECT id, parent_id, merge_mode FROM projects ORDER BY id").all();
       const round = async () => {
-        await same("backfill", { apply }, backfillProjectParents(bunDb, { apply, worktreeRoot }), ports);
-        expect(dump(rustDb)).toEqual(dump(bunDb));
+        const want = said<{ answer: unknown; rows: unknown[] }>();
+        expect(await driver.out("backfill", { apply }, ports)).toEqual(want.answer);
+        expect(dump(rustDb)).toEqual(want.rows);
       };
       if (before) for (const db of [bunDb, rustDb]) db.run(before);
       await round();
@@ -1664,15 +1495,10 @@ describe("cases of the Bun tests: plan and projects", () => {
         const topics = [home, join(base, "link"), join(base, "sparita"), project, project];
         const terminals = [home, "/", base, project];
         const ui = [JSON.stringify({ id: `project:${encodeURIComponent(home)}` })];
-        const inputs = new Set<string>();
-        const dirs = knownProjectDirs({
-          db: { query: (sql: string) => ({ all: () => (sql.includes("terminal") ? terminals.map((cwd) => ({ cwd })) : ui.map((value) => ({ value }))) }) },
-          loadTopics: () => ({ topics: {} }), topicProjectPaths: () => topics, worktreeStore: { list: () => [] }, workspaceDir: workspace,
-        }, inputs);
         for (const probe of [join(home, ".ssh", "known_hosts"), join(project, "src", "a.ts"), join(base, "link")]) {
-          await same("knownDirs", { probe }, { dirs: [...dirs], inputs: [...inputs], inside: isInsideKnownProject(probe, dirs) }, {
+          await same("knownDirs", { probe }, {
             projectStorePaths: () => [], topicPaths: () => topics, worktreePaths: () => [], terminalCwds: () => terminals, uiStateValues: () => ui,
-            workspaceProjects: () => scanWorkspaceProjects(workspace), homeDir: () => homeDir(), isBroadCwd: (d, h) => isBroadCwd(d, h),
+            workspaceProjects: bunPort("workspaceProjects"), homeDir: bunPort("homeDir"), isBroadCwd: bunPort("isBroadCwd"),
           });
         }
       };
@@ -1684,10 +1510,10 @@ describe("cases of the Bun tests: plan and projects", () => {
     }
     const allowed = ["/Users/me/proj"];
     for (const probe of ["/Users/me/proj", "/Users/me/proj/src/a.ts", "/Users/me/proj-segreto", "/Users/me", "/Users/me/proj/", "/Users/me/proj/..cache"]) {
-      await same("inside", { probe, allowed }, isInsideKnownProject(probe, new Set(allowed)));
+      await same("inside", { probe, allowed }, {});
     }
     for (const value of ['{"panes":["project:/home/me/proj","project:%2Fhome%2Fme%2Fp2"]}', '{"panes":["project:C:\\\\Users\\\\me\\\\proj","project:C%3A%5CUsers%5Cme%5Cp2"]}']) {
-      await same("tokens", { value }, projectPathTokensIn(value));
+      await same("tokens", { value }, {});
     }
   });
 });
@@ -1695,7 +1521,7 @@ describe("cases of the Bun tests: plan and projects", () => {
 describe("cases of the Bun tests: the route table and the view", () => {
   test("a router that answers with an error stops the walk", async () => {
     const table = [null, { answer: null }, { answer: "boom" }, { answer: "after" }];
-    await same("dispatchRoutes", { table }, "boom");
+    await same("dispatchRoutes", { table }, {});
   });
 
   test("the fixtures of the MCP views, and text that stays text", async () => {
@@ -1708,8 +1534,8 @@ describe("cases of the Bun tests: the route table and the view", () => {
     const specs = [trainsTable(), doorToDoorTimeline(), staysCompare("/i"), { view: "table", title: evil, verdict: evil, columns: [evil, "n"], rows: [{ cells: [evil, 1], note: evil }], footnote: evil }].map(spec) as any[];
     for (const s of specs) {
       for (const language of ["it", "en"] as const) {
-        const fragment = view.renderViewFragment(s, { language, imageUrl: (src) => `/img/${src}` });
-        await same("view", { spec: s, language }, [fragment, view.documentOf(s.title, language, fragment), view.renderViewAppShell(language), view.viewResourceUri("x")], viewPorts);
+        const want = said();
+        expect(kept(await driver.out("view", { spec: s, language }, viewPorts))).toEqual(want);
       }
     }
   });

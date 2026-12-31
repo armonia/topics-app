@@ -160,7 +160,7 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch("CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT, auto_merge_intent TEXT NOT NULL DEFAULT 'board', updated_at TEXT); INSERT INTO tasks (id, project_id) VALUES ('c', 'p');").unwrap();
         // The tables, without the rebuild of the `tasks` column that comes before them.
-        let schema = include_str!("../../../../../runtime/db/migrations/20261224040000-card-step-owners.sql");
+        let schema = topics_server_db::migration("20261224040000-card-step-owners.sql");
         db.execute_batch(&schema[schema.find("CREATE TABLE").unwrap()..]).unwrap();
         db
     }

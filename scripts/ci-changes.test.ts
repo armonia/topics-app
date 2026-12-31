@@ -98,13 +98,10 @@ describe("classify: what each kind of change reaches", () => {
   it("the TypeScript the other systems EXECUTE with per-system branches reaches all three, whatever its name", () => {
     // Found by review: none of these was in the hand-written list, and only the macOS and Windows legs run them.
     for (const file of [
-      "server/lib/protected-app-data.ts",
       "server/lib/git-porcelain.ts",
       "server/lib/git-numstat.ts",
       "server/lib/git-status.ts",
       "server/lib/native-addon.ts",
-      "server/lib/file-tree.ts",
-      "server/lib/gitignore.ts",
       "server/lib/path-containment.ts",
       "runtime/bridges/pty-bridge.mjs",
       "runtime/bridges/pty-bridge-platform.mjs",

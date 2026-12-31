@@ -263,9 +263,6 @@
     "bench/board-list-latency.ts": {
       "any": 5
     },
-    "native/server-browser/parity/compare.ts": {
-      "any": 4
-    },
     "native/server-chat-api/sessions.parity-bun.ts": {
       "any": 67
     },
@@ -379,9 +376,6 @@
     },
     "native/server-system-around/driver_security.ts": {
       "any": 2
-    },
-    "native/server-system-around/record_processes.ts": {
-      "any": 115
     },
     "native/server-tasks-api/driver.ts": {
       "any": 1

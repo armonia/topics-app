@@ -14,9 +14,10 @@ cargo build --bins                          # the four drivers of the parity tes
 bun test native/server-review/parity/       # from the repository root, after bun install
 ```
 
-The parity tests run the Bun code and the Rust code on the same inputs and
-compare answers, errors and port calls. GitHub, the browser, the preview server
-and the model are fakes.
+The parity tests hold the Rust code to what the Bun code answered to the same
+inputs (answers, errors and port calls), recorded in `*.cases.json`.
+`ci-phase.test.ts` replays whole conversations of the driver, taped while every
+answer was equal to Bun's. GitHub, the browser, the preview server and the model are fakes.
 
 ## File by file
 

@@ -1,5 +1,4 @@
-/** Scripts for the Gemini session, played on the Bun class; the driver plays the same ones on Rust. */
-import { GeminiSession, type WsLike } from "../../../server/services/voice-call/gemini";
+/** Scripts for the Gemini session, played by the Rust driver; what the Bun class did on them is in `../parity.cases.json`. */
 
 export interface Script {
   name: string;
@@ -71,64 +70,3 @@ export const sessionScripts: Script[] = [
     ops: [{ op: "refuse", v: false }, slept, { op: "open_timeout", conn: 2 }, closed(2), slept, { op: "open_timeout", conn: 2 }, open(3), { op: "open_timeout", conn: 3 }, { op: "close" }, closed(3, 1000), slept],
   },
 ];
-
-const tick = () => new Promise((r) => setImmediate(r));
-
-export async function runSession(script: Script): Promise<unknown[]> {
-  const out: unknown[] = [];
-  const sockets = new Map<number, WsLike & { broken?: boolean }>();
-  const sleeps: (() => void)[] = [];
-  const timers = new Map<number, () => void>();
-  let attempts = 0;
-  let refuse = !!script.refuseFirst;
-  let broken = false;
-  const realTimeout = globalThis.setTimeout;
-  // the 10 s open timer of each attempt is fired by the script
-  globalThis.setTimeout = ((fn: () => void, ms?: number) => (ms === 10_000 ? (timers.set(attempts, fn), 0) : realTimeout(fn, ms))) as any;
-  try {
-    const o = script.options as any;
-    const session = new GeminiSession(
-      {
-        ...o,
-        note: (line: string) => out.push({ out: "note", line }),
-        sleep: (ms: number) => (out.push({ out: "sleep", ms }), new Promise<void>((r) => sleeps.push(r))),
-        wsFactory: (url: string) => {
-          const conn = ++attempts;
-          if (refuse) throw new Error("no socket");
-          out.push({ out: "connect", url });
-          const ws: any = {
-            readyState: 0,
-            binaryType: "",
-            send: (d: string) => {
-              if (broken) throw new Error("broken");
-              out.push({ out: "send", conn, m: JSON.parse(d) });
-            },
-            close: () => void (ws.readyState = 3),
-          };
-          sockets.set(conn, ws);
-          return ws;
-        },
-      },
-      (e) => out.push({ out: "event", event: e.type === "audio" ? { type: "audio", pcm: Buffer.from(e.pcm.buffer).toString("base64") } : e }),
-    );
-    await tick();
-    for (const op of script.ops) {
-      const ws = sockets.get(op.conn);
-      if (op.op === "send") session.send(op.cmd.type === "audio" ? { type: "audio", pcm: new Int16Array(Buffer.from(op.cmd.pcm, "base64").buffer.slice(0, 6)) } : op.cmd);
-      else if (op.op === "close") session.close();
-      else if (op.op === "break") broken = op.v;
-      else if (op.op === "refuse") refuse = op.v;
-      else if (op.op === "slept") sleeps.shift()?.();
-      else if (op.op === "open" && ws) ((ws as any).readyState = 1), ws.onopen?.({});
-      else if (op.op === "message") ws?.onmessage?.({ data: Buffer.from(op.data, "base64") });
-      else if (op.op === "error") ws?.onerror?.({});
-      else if (op.op === "closed") ws && (((ws as any).readyState = 3), ws.onclose?.({ code: op.code, reason: op.reason }));
-      else if (op.op === "open_timeout") timers.get(op.conn)?.();
-      await tick();
-      await tick();
-    }
-  } finally {
-    globalThis.setTimeout = realTimeout;
-  }
-  return JSON.parse(JSON.stringify(out));
-}

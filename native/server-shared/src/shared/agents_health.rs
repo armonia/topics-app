@@ -25,6 +25,7 @@ wire_enum! {
         Projects = "projects",
         Notifications = "notifications",
         Board = "board",
+        Performance = "performance",
     }
 }
 

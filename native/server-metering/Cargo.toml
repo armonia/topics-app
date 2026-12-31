@@ -24,5 +24,9 @@ ureq = "3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[dev-dependencies]
+# The schema of the tests: the migrations baked into the crate.
+topics-server-db = { path = "../server-db" }
+
 [profile.release]
 panic = "unwind"

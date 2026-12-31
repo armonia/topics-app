@@ -330,28 +330,19 @@ fn the_webkit_rule_is_bun_s() {
     assert!(!inflates_fragments_badly(""));
 }
 
-/// The quoted names between `start` and the next `end`, comments left out.
-fn quoted(source: &str, start: &str, end: &str) -> Vec<String> {
-    let from = source.find(start).expect("the list") + start.len();
-    let body = &source[from..from + source[from..].find(end).expect("its end")];
-    let code = body.lines().filter(|l| !l.trim_start().starts_with("//") && !l.trim_start().starts_with('*'));
-    let mut names: Vec<String> = code.flat_map(|l| l.split('\'').skip(1).step_by(2)).map(str::to_string).collect();
-    names.sort();
-    names
-}
-
 fn sorted(list: &[&str]) -> Vec<String> {
     let mut names: Vec<String> = list.iter().map(|s| s.to_string()).collect();
     names.sort();
     names
 }
 
-/// The lists are copies: this fails the day the TypeScript ones change.
+/// The lists are copies: of what the Bun server held (`local_tests.cases.json`),
+/// and of the classes in `shared/ws-outbound.ts`, which this follows.
 #[test]
 fn the_frame_lists_are_those_of_the_typescript() {
-    let grants = include_str!("../../../server/lib/grants.ts");
-    assert_eq!(quoted(grants, "GUEST_SAFE_FRAMES = new Set<string>([", "]);"), sorted(&GUEST_SAFE_FRAMES));
-    assert_eq!(quoted(grants, "GUEST_HANDSHAKE_FRAMES = new Set<string>([", "]);"), sorted(&GUEST_HANDSHAKE_FRAMES));
+    let grants: Value = serde_json::from_str(include_str!("local_tests.cases.json")).unwrap();
+    assert_eq!(grants["GUEST_SAFE_FRAMES"], json!(sorted(&GUEST_SAFE_FRAMES)));
+    assert_eq!(grants["GUEST_HANDSHAKE_FRAMES"], json!(sorted(&GUEST_HANDSHAKE_FRAMES)));
     let outbound = include_str!("../../../shared/ws-outbound.ts");
     let start = outbound.find("export const OUTBOUND_FRAME_CLASSES").expect("the classes");
     let mut topic: Vec<String> = outbound[start..].lines().filter_map(|l| l.trim().strip_suffix("': 'topic',")?.strip_prefix('\'').map(str::to_string)).collect();

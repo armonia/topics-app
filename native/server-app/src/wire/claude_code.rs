@@ -1278,8 +1278,13 @@ mod tests {
 
     #[test]
     fn the_daemon_of_a_checkout_runs_under_node_and_a_bare_folder_has_none() {
-        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        // A checkout of this run: the script's place is what counts, not its text.
+        let checkout = std::env::temp_dir().join(format!("daemon-checkout-{}", std::process::id()));
+        let (_, script) = daemon_places(&checkout);
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        std::fs::write(&script, "").unwrap();
         let launch = daemon_launch(&checkout).expect("a checkout has the script");
+        let _ = std::fs::remove_dir_all(&checkout);
         assert_eq!(launch.cmd, "node");
         assert!(launch.args[0].ends_with("ai-bridge.mjs"));
         assert!(daemon_launch(Path::new("/nonexistent")).is_none());

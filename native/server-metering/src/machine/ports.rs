@@ -129,7 +129,6 @@ pub trait UsageLedgerHost {
     /// `bookSessionCost(ledger, reading)` of the spend cap.
     fn book_session_cost(&self, ledger: &mut SessionLedger, reading: &SessionUsage);
     fn raise_agent_usage(&self, task_id: &str, tokens: f64, cache_read: f64, cost_cents: f64, unpriced: f64) -> Result<(), String>;
-    fn record_agent_ms(&self, task_id: &str, add_ms: f64) -> Result<(), String>;
     /// `framingMark(taskId)`: text, automatic priority, number of marks.
     fn framing_mark(&self, task_id: &str) -> Option<(String, bool, f64)>;
     fn session_activity(&self, session_key: &str) -> Option<(String, Value, f64)>;

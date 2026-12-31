@@ -130,7 +130,7 @@ mod tests {
         let file = std::env::temp_dir().join(format!("topics-chat-procs-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&file);
         let schema = Connection::open(&file).unwrap();
-        schema.execute_batch(include_str!("../../../../runtime/db/migrations/20261227134216-chat-processes.sql")).unwrap();
+        schema.execute_batch(topics_server_db::migration("20261227134216-chat-processes.sql")).unwrap();
         schema.execute_batch("CREATE TABLE subagents (parent_session_key TEXT, session_key TEXT, adopted_at TEXT);
             INSERT INTO subagents VALUES ('topic:parent', 'topic:child', NULL);").unwrap();
         drop(schema);
@@ -164,7 +164,7 @@ mod tests {
         let file = std::env::temp_dir().join(format!("topics-chat-orphans-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&file);
         let schema = Connection::open(&file).unwrap();
-        schema.execute_batch(include_str!("../../../../runtime/db/migrations/20261227134216-chat-processes.sql")).unwrap();
+        schema.execute_batch(topics_server_db::migration("20261227134216-chat-processes.sql")).unwrap();
         schema.execute_batch("CREATE TABLE subagents (parent_session_key TEXT, session_key TEXT, adopted_at TEXT); CREATE TABLE topics (session_key TEXT, worktree_id TEXT); CREATE TABLE worktrees (id TEXT, abs_path TEXT);").unwrap();
         drop(schema);
         let db = Db::new(Some(file.clone()), ["chat_processes".to_string()]);

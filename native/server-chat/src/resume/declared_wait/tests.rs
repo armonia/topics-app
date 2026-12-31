@@ -8,8 +8,8 @@ use super::*;
 use crate::resume::open_questions::close_questions_answered_by;
 
 const REAL_REPORT: &str = "**Esito:** 7 minuti attivi.\n\nNon chiuderla: aspetta il sì sulla prossima mossa.\n\nProssima mossa (cura, da decidere): correggo i 15 e2e in una PR? (consigliata: sì)";
-const MIGRATION: &str = include_str!("../../../../../runtime/db/migrations/20261217105259-open-questions.sql");
-const ON_CARDS: &str = include_str!("../../../../../runtime/db/migrations/20261229123029-open-questions-on-cards.sql");
+const MIGRATION: &str = "20261217105259-open-questions.sql";
+const ON_CARDS: &str = "20261229123029-open-questions-on-cards.sql";
 const LATER_MS: i64 = 4_000_000_000_000;
 
 struct NoPictures;
@@ -32,8 +32,8 @@ fn markers() -> Vec<String> {
 
 fn database() -> Connection {
     let db = Connection::open_in_memory().expect("database");
-    db.execute_batch(MIGRATION).expect("migration");
-    db.execute_batch(ON_CARDS).expect("migration");
+    db.execute_batch(topics_server_db::migration(MIGRATION)).expect("migration");
+    db.execute_batch(topics_server_db::migration(ON_CARDS)).expect("migration");
     db.execute_batch(
         "CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT, icon TEXT, archived INTEGER);
          CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, partial INTEGER, timestamp TEXT, sort_order INTEGER);

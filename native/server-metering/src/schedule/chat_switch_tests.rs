@@ -15,19 +15,19 @@ use crate::schedule::routes::{RouteRequest, ScheduledJobsRouter};
 use crate::schedule::time::parse_date;
 
 const SCHEMA: [&str; 13] = [
-    include_str!("../../../../runtime/db/migrations/20261014225051-scheduled-cards.sql"),
-    include_str!("../../../../runtime/db/migrations/20261121105631-scheduled-jobs.sql"),
-    include_str!("../../../../runtime/db/migrations/20261121160000-scheduled-job-command-output.sql"),
-    include_str!("../../../../runtime/db/migrations/20261126100000-scheduled-delivery.sql"),
-    include_str!("../../../../runtime/db/migrations/20261126180000-scheduled-delivery-guards.sql"),
-    include_str!("../../../../runtime/db/migrations/20261128061145-mail-sent-once.sql"),
-    include_str!("../../../../runtime/db/migrations/20261128222054-scheduled-jobs-next-run-zone.sql"),
-    include_str!("../../../../runtime/db/migrations/20261129120000-scheduled-jobs-shadow.sql"),
-    include_str!("../../../../runtime/db/migrations/20261202010151-scheduled-job-handovers.sql"),
-    include_str!("../../../../runtime/db/migrations/20261225160721-scheduled-run-history-indexes.sql"),
-    include_str!("../../../../runtime/db/migrations/20261224000304-scheduled-job-unsigned-start.sql"),
-    include_str!("../../../../runtime/db/migrations/20261224163314-scheduled-job-switched-off-by.sql"),
-    include_str!("../../../../runtime/db/migrations/20261228130000-automation-workflows.sql"),
+    "20261014225051-scheduled-cards.sql",
+    "20261121105631-scheduled-jobs.sql",
+    "20261121160000-scheduled-job-command-output.sql",
+    "20261126100000-scheduled-delivery.sql",
+    "20261126180000-scheduled-delivery-guards.sql",
+    "20261128061145-mail-sent-once.sql",
+    "20261128222054-scheduled-jobs-next-run-zone.sql",
+    "20261129120000-scheduled-jobs-shadow.sql",
+    "20261202010151-scheduled-job-handovers.sql",
+    "20261225160721-scheduled-run-history-indexes.sql",
+    "20261224000304-scheduled-job-unsigned-start.sql",
+    "20261224163314-scheduled-job-switched-off-by.sql",
+    "20261228130000-automation-workflows.sql",
 ];
 
 struct Clock(AtomicI64);
@@ -78,7 +78,7 @@ fn world(argv: Value, schedule: Value) -> World {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch("PRAGMA foreign_keys = OFF; CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT, archived INTEGER); CREATE TABLE app_settings (id INTEGER PRIMARY KEY)").unwrap();
     for migration in SCHEMA {
-        db.execute_batch(migration).unwrap();
+        db.execute_batch(topics_server_db::migration(migration)).unwrap();
     }
     let clock = Arc::new(Clock(AtomicI64::new(parse_date(AT, "UTC").unwrap())));
     let engine = Arc::new(Engine::new(clock.clone(), Vec::new()));

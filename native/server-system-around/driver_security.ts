@@ -1,6 +1,6 @@
 /**
- * The two sides of the parity test of area `security`: `rust(op, args)` asks the
- * Rust driver (`src/bin/parity_security.rs`), `bun.<op>(args)` runs Bun's code.
+ * The driver of the parity test of area `security`: `ask(op, args)` asks the
+ * Rust binary (`src/bin/parity_security.rs`), one question per line.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -22,15 +22,6 @@ export function startRust() {
     },
     stop() { child.kill(); },
   };
-}
-
-/** `{ok}` / `{error}`, the shape the Rust driver gives a fallible call. */
-export async function outcome(run: () => unknown): Promise<any> {
-  try {
-    return { ok: plain(await run()) };
-  } catch (err) {
-    return { error: (err as Error).message };
-  }
 }
 
 export function plain<T>(value: T): T {

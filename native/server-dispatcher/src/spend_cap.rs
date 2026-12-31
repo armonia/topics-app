@@ -5,8 +5,6 @@
 use std::cell::Cell;
 
 use serde::{Deserialize, Serialize};
-use topics_server_core::js;
-
 use crate::ports_helpers::{CostParts, Pricing, SpendStore};
 
 /// The two caps as the reserved `*` row carries them. Zero = unlimited.
@@ -25,27 +23,7 @@ pub struct SpendStop {
     pub until_ms: Option<i64>,
 }
 
-/// Cents to dollars, the way it is written to a person (`toFixed(2)`).
-pub fn usd(cents: f64) -> String {
-    let dollars = cents / 100.0;
-    let text = if dollars.is_nan() {
-        "NaN".to_owned()
-    } else if dollars.is_infinite() {
-        format!("{}Infinity", if dollars < 0.0 { "-" } else { "" })
-    } else if dollars.abs() >= 1e21 {
-        js::number(dollars)
-    } else if dollars == 0.0 {
-        "0.00".to_owned()
-    } else {
-        // `toFixed` takes the larger of two equally near values; an exact tie
-        // at two decimals is an odd number of eighths.
-        let eighths = dollars * 8.0;
-        let tie = eighths.fract() == 0.0 && (eighths % 2.0).abs() == 1.0;
-        let value = if tie { dollars + dollars.signum() * 1e-3 } else { dollars };
-        format!("{value:.2}")
-    };
-    format!("{text} USD")
-}
+pub use topics_server_core::usage_words as words;
 
 /// The per-card cap, cumulative.
 pub fn over_task_spend_cap(spent_cents: Option<f64>, per_task_cents: f64) -> bool {
@@ -59,12 +37,12 @@ pub fn over_task_spend_cap(spent_cents: Option<f64>, per_task_cents: f64) -> boo
     spent >= per_task_cents
 }
 
-pub fn task_spend_message(spent_cents: Option<f64>, cap_cents: f64) -> String {
-    format!(
-        "Tetto di spesa per card raggiunto: {} su un tetto di {}. Il turno successivo non parte. Alza il tetto dalle impostazioni della board, oppure chiudi la card.", // allow-italian: card thread text
-        usd(spent_cents.unwrap_or(0.0)),
-        usd(cap_cents)
-    )
+pub fn task_spend_message(spent_cents: Option<f64>, cap_cents: f64, tokens: Option<f64>, points_per_usd: Option<f64>) -> String {
+    let figures = match words::spend_words(spent_cents.unwrap_or(0.0), cap_cents, tokens, points_per_usd) {
+        (Some(spent), Some(cap)) => format!(": {spent} su un tetto di {}", cap.strip_suffix('.').unwrap_or(&cap)), // allow-italian: card thread text
+        _ => String::new(),
+    };
+    format!("Tetto di consumo per card raggiunto{figures}. Il turno successivo non parte. Alza il tetto dalle impostazioni della board, oppure chiudi la card.") // allow-italian: card thread text
 }
 
 /// One brake per dispatcher: it remembers whether the daily block was already logged.
@@ -92,12 +70,15 @@ impl SpendBrake {
         let spent = store.spent_24h_cents().ok()?; // fail open
         if spent < cap {
             if self.last_spend_block.get() {
-                store.log("coda ripartita: la spesa delle ultime 24 ore è rientrata sotto il tetto"); // allow-italian: dispatcher log
+                store.log("coda ripartita: il consumo delle ultime 24 ore è rientrato sotto il tetto"); // allow-italian: dispatcher log
             }
             self.last_spend_block.set(false);
             return None;
         }
-        let reason = format!("spesa: {} negli ultimi 24h su un tetto di {}", usd(spent), usd(cap)); // allow-italian: queue reason
+        let reason = match words::spend_words(spent, cap, store.tokens_24h(), store.points_per_usd()) {
+            (Some(spent), Some(cap)) => format!("consumo: {spent} nelle ultime 24h su un tetto di {cap}"), // allow-italian: queue reason
+            _ => "consumo: oltre il tetto delle ultime 24h".to_owned(), // allow-italian: queue reason
+        };
         if !self.last_spend_block.get() {
             store.log(&format!("coda ferma \u{2014} {reason}")); // allow-italian: dispatcher log
         }
@@ -120,12 +101,12 @@ impl SpendBrake {
     }
 
     /// The per-card brake as a reason, for the resume.
-    pub fn task_block(&self, store: &dyn SpendStore, spent_cents: Option<f64>) -> Option<String> {
+    pub fn task_block(&self, store: &dyn SpendStore, spent_cents: Option<f64>, tokens: Option<f64>) -> Option<String> {
         let cap = self.caps(store).per_task_cents;
         if cap <= 0.0 {
             return None;
         }
-        over_task_spend_cap(spent_cents, cap).then(|| task_spend_message(spent_cents, cap))
+        over_task_spend_cap(spent_cents, cap).then(|| task_spend_message(spent_cents, cap, tokens, store.points_per_usd()))
     }
 }
 

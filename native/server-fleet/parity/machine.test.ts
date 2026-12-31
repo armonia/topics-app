@@ -1,5 +1,6 @@
 /**
- * The Rust `machine` area against Bun's code on the same inputs.
+ * The Rust `machine` area against the answers recorded from the Bun server
+ * (`machine.cases.json`) on the same inputs.
  *
  *   cargo build --release --manifest-path native/server-fleet/Cargo.toml
  *   bun test ./native/server-fleet/parity/machine.test.ts
@@ -9,27 +10,15 @@
  */
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import { random, recorded, startDriver } from "./machine";
+import { recordedCases } from "../../recorded";
+import { random, startDriver } from "./machine";
 
 process.env.TZ = "UTC";
-const security = await import("../../../server/lib/machine-security");
-const firewall = await import("../../../server/lib/machine-firewall");
-const probes = await import("../../../server/lib/machine-health-probes");
-const settings = await import("../../../server/lib/machine-health-settings");
-const ssh = await import("../../../server/lib/machine-security-ssh");
-const exposure = await import("../../../server/lib/machine-exposure");
-const health = await import("../../../server/lib/machine-health");
-const alerts = await import("../../../server/lib/machine-security-alerts");
-const caps = await import("../../../server/services/machine-capabilities");
-const cpu = await import("../../../server/lib/machine-cpu");
-const metrics = await import("../../../server/lib/machine-metrics");
-const stop = await import("../../../server/lib/machine-stop-notice");
-const { machineStopToolError } = await import("../../../server/lib/abort-cause");
-const { createMachineStore } = await import("../../../server/services/machine-store");
 
+const MIGRATOR = join(import.meta.dir, "../../server-db/target/release", process.platform === "win32" ? "driver_db.exe" : "driver_db");
 const root = mkdtempSync(join(tmpdir(), "fleet-machine-"));
 const driver = startDriver();
 afterAll(async () => {
@@ -37,11 +26,13 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** What crosses the wire: `undefined` dropped, `NaN` as null. */
-const wire = <T>(v: T): T => (v === undefined ? (null as T) : JSON.parse(JSON.stringify(v)));
-const same = async (fn: string, args: unknown, bun: unknown) => expect(await driver.ask(fn, args)).toEqual(wire(bun));
+const bunSaid = recordedCases(import.meta.path, { root });
+/** What an answer is filed under: the question, with the folders of this run taken out. */
+const question = (fn: string, args: unknown) => `${fn} ${Bun.hash(JSON.stringify(args ?? null).replaceAll(root, "{{root}}")).toString(36)}`;
+const same = async (fn: string, args: unknown) => expect(await driver.ask(fn, args)).toEqual(bunSaid.take(question(fn, args)));
 
-const F = recorded();
+// Outputs of the system commands, taken on real machines.
+const F = bunSaid.take<Record<string, string>>("command outputs of real machines");
 const NOW = Date.parse("2026-11-17T12:00:00Z");
 type R = { code: number | null; stdout: string; stderr: string; timedOut: boolean; missing: boolean };
 const res = (stdout = "", over: Partial<R> = {}): R => ({ code: 0, stdout, stderr: "", timedOut: false, missing: false, ...over });
@@ -52,22 +43,6 @@ const FAILED = res("", { code: 2, stderr: "boom" });
 const psOut = (...lines: string[]) => res(`#< CLIXML\r\n${lines.join("\r\n")}\r\n<Objs Version="1.1.0.1"><Obj S="progress"/></Objs>`);
 
 type Answers = Array<[string, R]>;
-function bunEnv(platform: string, answers: Answers, files: Record<string, string | number>, extra: Record<string, unknown> = {}) {
-  return {
-    platform: platform as NodeJS.Platform,
-    now: () => NOW,
-    appDataDir: "/data",
-    homeDir: "/home/u",
-    run: async (argv: string[]) => answers.find(([k]) => argv.join(" ").startsWith(k))?.[1] ?? MISSING,
-    readFile: async (p: string) => (typeof files[p] === "string" ? (files[p] as string) : null),
-    listDir: async (p: string) => {
-      const names = Object.keys(files).filter((f) => f.startsWith(`${p}/`)).map((f) => f.slice(p.length + 1));
-      return names.length ? names : null;
-    },
-    mtimeMs: async (p: string) => (typeof files[p] === "number" ? (files[p] as number) : null),
-    ...extra,
-  };
-}
 
 test("pure parsers on recorded output and on broken input", async () => {
   const texts = [
@@ -84,27 +59,14 @@ test("pure parsers on recorded output and on broken input", async () => {
   for (const text of texts) {
     for (const installed of [null, "26.2\n", "x"]) {
       const since = Date.parse("2026-11-16T12:00:00Z");
-      const history = security.parseMacInstallHistory(text);
-      const date = probes.parseBackupTime(text);
-      const jsDate = Date.parse(text.trim());
       const rust = await driver.ask("parse", { text, installed, since });
-      const bun = wire({
-        history, lastSecurity: security.lastMacSecurityUpdate(history), xprotect: security.lastXProtect(history),
-        pending: security.parseMacPendingUpdates(text, installed), fileVault: security.parseFileVault(text), macFirewall: security.parseMacFirewall(text),
-        sshdT: security.parseSshdT(text), sshdConfig: security.parseSshdConfig(text), netstat: security.parseNetstatListening(text), kv: security.parseKeyValueLines(text),
-        autopatch: security.parseAutopatchLog(text), apt: security.parseAptHistory(text), aptPending: security.parseAptSecurityPending(text),
-        failed: security.countFailedLogins(text), failedSince: security.countFailedLogins(text, since), gocryptfs: security.parseGocryptfsMounts(text),
-        launchctl: probes.parseLaunchctlList(text), backupTime: date, date: Number.isFinite(jsDate) ? jsDate : null,
-        iptables: firewall.iptablesBlocksInput(text), nft4: firewall.nftBlocksInput(text, "ip"), nft6: firewall.nftBlocksInput(text, "ip6"),
-        sockets: firewall.parseListenSockets(text), globalV6: firewall.hasGlobalIpv6(text), netDev: metrics.parseProcNetDev(text), memPct: metrics.parseProcMemoryPct(text),
-        clip: security.clip(text),
-      });
+      const expected = bunSaid.take<any>(question("parse", { text, installed, since }));
       // JavaScript reads more legacy date forms than Rust does: compared where the line is one date.
       if (text.includes("\n")) {
-        bun.date = rust.date;
-        bun.backupTime = rust.backupTime;
+        expected.date = rust.date;
+        expected.backupTime = rust.backupTime;
       }
-      expect({ text, ...rust }).toEqual({ text, ...bun });
+      expect({ text, ...rust }).toEqual({ text, ...expected });
     }
   }
 });
@@ -112,7 +74,7 @@ test("pure parsers on recorded output and on broken input", async () => {
 test("declared private folder", async () => {
   for (const json of [null, 1, "x", [], {}, { private: "/p" }, { private: "" }, { private: true }, { private: 0 }, { private: {} }, { private: [] },
     { private: { path: "" } }, { private: { path: null, dir: "/d" } }, { a: { b: [{ private: { mountpoint: "/m" } }] } }, { z: { private: "/z" }, "1": { private: "/one" } }]) {
-    await same("declared", { json }, security.findDeclaredPrivate(json));
+    await same("declared", { json });
   }
 });
 
@@ -132,8 +94,7 @@ test("firewall verdicts over every mix of rule sets", async () => {
     const input = { ufw: one([null, "Status: inactive", UFW, UFW_UNKNOWN]), iptables4: one([null, F.IPTABLES_NODE!, ...IPT]), iptables6: one([null, ...IPT]), nft: one([null, NFT, NFT_BARE]) };
     const s = one(sockets);
     const v6 = one([true, false, null]);
-    const bun = firewall.assessFirewall(input, s === null ? null : firewall.parseListenSockets(s), v6);
-    await same("assess", { input, sockets: s, v6 }, bun);
+    await same("assess", { input, sockets: s, v6 });
   }
 });
 
@@ -173,7 +134,7 @@ const WIN_ANSWERS = (kind: number): R[] => [
 test("whole rounds on every system: the same report from the same machine", async () => {
   const pick = random(42);
   const one = <T>(list: T[]) => list[Math.floor(pick() * list.length)]!;
-  const windowsKeys = ["updates", "disk", "access", "antivirus"].map((_, i) => security.powershellArgv(security.WINDOWS_SCRIPTS[(["updates", "disk", "access", "antivirus"] as const)[i]!]).join(" "));
+  const windowsKeys = bunSaid.take<string[]>("the command line of each Windows script");
   for (let i = 0; i < 600; i++) {
     const platform = one(["darwin", "linux", "win32", "linux", "freebsd"]);
     let answers: Answers = [];
@@ -200,15 +161,14 @@ test("whole rounds on every system: the same report from the same machine", asyn
       answers.push(["cmd.exe /d /s /c check", one([res("2026-11-17T08:00:00Z"), FAILED])]);
     }
     const machineHealth = one([undefined, JSON.stringify({ backupCheckCommand: "check", backupMaxAgeHours: 24 }), JSON.stringify({ backupCheckCommand: "check" })]);
-    const env = bunEnv(platform, answers, files, machineHealth ? { machineHealth: settings.parseMachineHealthSettings(machineHealth) } : {});
     const rust = await driver.ask("probe", { platform, answers, files, now: NOW, machineHealth });
-    expect({ i, ...rust }).toEqual({ i, ...wire(await security.probeMachineSecurity(env)) });
+    expect({ i, ...rust }).toEqual({ i, ...bunSaid.take<any>(`round ${i}`) });
   }
 }, 60_000);
 
 test("probe unavailable, composed access and the PowerShell command lines", async () => {
-  await same("unavailable", { now: NOW }, security.probeUnavailableReport(NOW));
-  await same("powershell", {}, (["updates", "disk", "access", "antivirus"] as const).map((k) => security.powershellArgv(security.WINDOWS_SCRIPTS[k])));
+  await same("unavailable", { now: NOW });
+  await same("powershell", {});
   const pick = random(3);
   const one = <T>(list: T[]) => list[Math.floor(pick() * list.length)]!;
   for (let i = 0; i < 200; i++) {
@@ -218,77 +178,72 @@ test("probe unavailable, composed access and the PowerShell command lines", asyn
       ...(pick() > 0.5 ? { firewallBy: one([[], ["ufw"], ["iptables", "nft"]]) } : {}), ...(pick() > 0.5 ? { ipv6Open: true } : {}),
       ...(pick() > 0.7 ? { providerFirewall: { open: one([[], [80], [6379]]) } } : {}),
     };
-    await same("compose", { facts }, security.composeAccess(facts as any));
+    await same("compose", { facts });
   }
 });
+
+/** The fallback folder of the control sockets carries the uid of whoever runs. */
+const anyUser = (v: unknown) => JSON.parse(JSON.stringify(v).replaceAll(`topics-ssh-${process.getuid?.()}`, "topics-ssh-<uid>"));
 
 test("ssh: servers list, command lines and a round, errors included", async () => {
   const raw = [null, 1, { host: "a.example" }, { host: "-oProxy" }, { host: "b", user: "root", port: 2222 }, { host: "c", user: "x y" }, { host: "d", port: 70000 }, { host: "e", port: 1.5 }, { host: "f", user: 3, port: "22" }];
   for (const [controlDir, path, timeout] of [["/tmp/c", "/var/data", 12000], [null, "/a".repeat(60), 500]] as const) {
-    const servers = ssh.parseSshServers(raw);
     const text = "it's a $x";
-    await same("sshHelpers", { servers: raw, controlDir, text: path, timeout }, {
-      servers, ids: servers.map(ssh.sshServerId), argv: servers.map((s) => ssh.sshArgv(s, [path, "-a"], { timeoutMs: timeout, controlDir })),
-      close: servers.map((s) => ssh.sshCloseControlArgv(s, controlDir ?? "/c")), quoted: ssh.shellQuote(path), fits: ssh.fitsControlSocket(path), control: ssh.sshControlDir(path),
-    });
-    expect((await driver.ask("sshHelpers", { servers: [], text })).quoted).toBe(ssh.shellQuote(text));
+    const helpers = bunSaid.take(question("sshHelpers", { servers: raw, controlDir, text: path, timeout }));
+    expect(anyUser(await driver.ask("sshHelpers", { servers: raw, controlDir, text: path, timeout }))).toEqual(helpers);
+    expect((await driver.ask("sshHelpers", { servers: [], text })).quoted).toBe(bunSaid.take<string>("a quoted sentence"));
   }
   const server = { host: "a.example", user: "root", port: 0 };
   const last = { checked_at: 5, status: "ok", checks: [] };
-  const base = ssh.sshArgv(server, ["true"], { controlDir: "/c" }).slice(0, -1).join(" ");
+  const base = bunSaid.take<string>("the start of every ssh line");
   const cases: Array<{ answers: Answers; last?: unknown; controlDir: string | null }> = [];
   for (const failure of [res("", { code: 255, stderr: "Permission denied (publickey)." }), res("", { code: 255, stderr: "Host key verification failed." }), res("", { code: 255, stderr: "no route" }), TIMEOUT, MISSING]) {
     cases.push({ answers: [["ssh", failure]], controlDir: "/c" }, { answers: [["ssh", failure]], last, controlDir: null });
   }
   cases.push({ answers: [[`${base} 'true'`, res()], [`${base} 'cat' '/etc/ssh/sshd_config'`, res("PasswordAuthentication yes")], [`${base} 'stat' '-c' '%Y' '/var/run/reboot-required'`, res(`${Math.floor(NOW / 1000) - 900000}\n`)], [`${base} 'ss' '-ltnH'`, res(F.SS)], [`${base} 'apt' 'list' '--upgradable'`, res("")], [`${base} 'journalctl'`, res("", { code: 1 })]], controlDir: "/c" });
   for (const c of cases) {
-    const ran: string[] = [];
-    const local = async (argv: string[]) => {
-      const line = argv.join(" ");
-      ran.push(line);
-      return c.answers.find(([k]) => line.startsWith(k))?.[1] ?? MISSING;
-    };
-    const report = await ssh.probeSshServer(server, local, c.controlDir, (c.last ?? null) as any, () => NOW);
-    await same("sshProbe", { ...c, server, now: NOW, platform: "linux" }, { report, ran: ran.sort() });
+    await same("sshProbe", { ...c, server, now: NOW, platform: "linux" });
   }
 });
 
 test("exposure: what answers from outside, with the memory of the last good measure", async () => {
-  const report = async (facts: boolean) => wire(await security.probeMachineSecurity(bunEnv("linux", facts ? [["ss -ltnH", res(F.SS)], ["ufw status", res("Status: inactive")]] : [], {}) as any));
-  const withFacts = await report(true);
+  const report = (facts: boolean) => bunSaid.take<any>(`report ${facts ? "with" : "without"} facts`);
+  const withFacts = report(true);
   const steps = [
     { report: withFacts, host: "203.0.113.9", open: [22, 8080], now: NOW },
     { report: withFacts, host: "203.0.113.9", open: [8080], now: NOW + 1000 },
     { report: withFacts, host: "203.0.113.9", open: [], now: NOW + 3 * 3_600_000 },
     { report: withFacts, host: null, open: [22], now: NOW },
-    { report: await report(false), host: "203.0.113.9", open: [22], now: NOW },
+    { report: report(false), host: "203.0.113.9", open: [22], now: NOW },
   ];
-  const memory = new Map<string, { open: number[]; at: number }>();
-  const reports = [];
-  for (const s of steps) reports.push(await exposure.applyExposure(s.report as any, s.host, async (_h, port) => s.open.includes(port), s.now, memory));
   const ips = ["8.8.8.8", "10.0.0.1", "127.0.0.1", "169.254.1.1", "172.20.0.1", "192.168.0.1", "100.100.0.1", "224.0.0.1", "0.1.2.3", "256.1.1.1", "a", "1.2.3"];
   const pool = JSON.stringify({ slots: { a: { machine_id: "m", ip: "10.0.0.1" }, b: { machine_id: "m", ip: "8.8.4.4" } } });
   for (const [p, machine] of [[pool, "m"], [pool, "z"], ["{", "m"], ["{}", "m"]]) {
-    await same("exposure", { steps, ips, pool: p, machine }, { reports, public: ips.map(exposure.isPublicIpv4), poolIp: exposure.poolIpOf(p!, machine!) });
+    await same("exposure", { steps, ips, pool: p, machine });
   }
 });
 
 test("history, minute log and cards per hour", async () => {
   const pick = random(9);
   const samples = Array.from({ length: 500 }, (_, i) => ({ t: 1_763_000_000 + Math.floor(pick() * 200_000) + i, cpu: pick() > 0.2 ? Math.round(pick() * 1000) / 10 : null, mem: pick() > 0.2 ? 50 : null }));
-  let list: any[] = [];
-  for (const s of samples) list = health.pushSample(list, s);
   const text = [...samples.map((s) => JSON.stringify(s)), "nope", '{"t":"x"}', "{}", '{"t":1763100000.7,"cpu":"a"}'].join("\n");
   const created = Array.from({ length: 80 }, () => new Date(NOW - Math.floor(pick() * 40 * 3_600_000) + 3_600_000).toISOString()).concat("bad");
-  await same("history", { samples, nowS: 1_763_190_000, text, sinceS: 1_763_050_000, created, now: NOW }, {
-    list, history: health.buildHistory(list, 1_763_190_000), log: health.samplesFromMinuteLog(text, 1_763_050_000), perHour: health.cardsPerHour(created, NOW, "UTC"),
-  });
+  await same("history", { samples, nowS: 1_763_190_000, text, sinceS: 1_763_050_000, created, now: NOW });
 });
 
-const SCHEMA = () => {
-  const dir = join(import.meta.dir, "../../../server/db/migrations");
-  return ["020-machines.sql", "20260906115131-machine-base-url.sql", "20261109090000-machine-slots.sql", "20261209140000-machine-offload-cleanup.sql", "20261209122140-machines-offload-config.sql", "20261124130000-machines-worktree-summary.sql"]
-    .map((f) => readFileSync(join(dir, f), "utf8"));
+/** The `machines` table as the Rust migrations build it (`server-db`). */
+let machinesSql: string[] | undefined;
+const SCHEMA = (): string[] => {
+  if (machinesSql) return machinesSql;
+  if (!existsSync(MIGRATOR)) throw new Error(`no migrator at ${MIGRATOR}: cargo build --release --manifest-path native/server-db/Cargo.toml`);
+  const template = join(root, "schema.db");
+  const run = Bun.spawnSync([MIGRATOR], { stdin: Buffer.from(`${JSON.stringify({ op: "migrate", db: template, dir: null, fast: true })}\n`) });
+  if (!run.success) throw new Error(`migrate failed: ${run.stdout}${run.stderr}`);
+  const db = new Database(template);
+  machinesSql = (db.query("SELECT sql FROM sqlite_master WHERE tbl_name = 'machines' AND sql IS NOT NULL ORDER BY type = 'table' DESC, name").all() as Array<{ sql: string }>).map((r) => r.sql);
+  db.close();
+  if (!machinesSql.length) throw new Error("the migrations made no machines table");
+  return machinesSql;
 };
 
 /** `references`: the foreign keys onto `machines` the real schema has on `topics` and `tasks`. */
@@ -310,7 +265,7 @@ test("cards that ran today", async () => {
   const at = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
   db.run("INSERT INTO tasks VALUES ('a','done',NULL,?),('b','in_progress','m1',?),('c','in_progress','m1',NULL),('d','done','m2',?),('e','todo',NULL,?)", [at(1), at(30), at(2), at(40)]);
   db.run("INSERT INTO task_attempts VALUES ('a',?),('a',?),('d',?),('zz',?)", [at(1), at(2), at(50), at(1)]);
-  await same("cardRuns", { db: path, since: NOW - 12 * 3_600_000 }, health.cardRunsToday(db, NOW - 12 * 3_600_000));
+  await same("cardRuns", { db: path, since: NOW - 12 * 3_600_000 });
   db.close();
 });
 
@@ -323,28 +278,10 @@ test("health rounds write the same files, byte for byte", async () => {
     { now: NOW + 300_000, targets, metrics: { local: { cpu: null, mem: 41 }, m2: { cpu: 1, mem: 2 } }, reports: { local: sec("problem", t0 + 300), m2: sec("warn", t0 + 300) }, external: {}, attempts: [] },
     { now: NOW + 31 * 60_000, targets: [targets[0]], metrics: {}, reports: { local: sec("warn", t0 + 1860) }, external: {}, attempts: [] },
   ];
-  const dir = join(root, "bun-health");
-  mkdirSync(dir, { recursive: true });
-  const files: Array<[string, string]> = [];
-  const onRound: string[] = [];
-  for (const r of rounds) {
-    const h = health.createMachineHealth({
-      targets: () => r.targets as any,
-      readMetrics: async (t) => (r.metrics as any)[t.id] ?? null,
-      externalSamples: async (t) => (r.external as any)[t.id] ?? [],
-      probe: async (t) => (r.reports as any)[t.id] ?? null,
-      attemptsToday: () => r.attempts,
-      attribute: (id) => (id === null ? "local" : id === "cloud" ? null : id),
-      onRound: async (m) => void onRound.push(Object.keys(m).join(",")),
-      timeZone: () => "UTC",
-      filePath: join(dir, "h.json"), statePath: join(dir, "s.json"), now: () => r.now,
-    });
-    await h.tick();
-    files.push([readFileSync(join(dir, "h.json"), "utf8"), readFileSync(join(dir, "s.json"), "utf8")]);
-  }
+  const expected = bunSaid.take<any>("three health rounds");
   const rust = await driver.ask("rounds", { rounds, file: join(root, "rust-health", "h.json"), state: join(root, "rust-health", "s.json") });
-  expect(rust.files).toEqual(files);
-  expect(rust.onRound).toEqual(onRound);
+  expect(rust.files).toEqual(expected.files);
+  expect(rust.onRound).toEqual(expected.onRound);
 });
 
 test("security alerts: what opens, what closes, what is remembered", async () => {
@@ -358,18 +295,18 @@ test("security alerts: what opens, what closes, what is remembered", async () =>
       checks: ["disk", "updates", "access"].map((key) => ({ key, status: one(["ok", "warn", "problem", "unknown", "info"]), detail: `${key}!`, ...(pick() > 0.7 ? { msgs: [{ code: "x", params: { days: one([0, 2]) } }] } : {}) })),
     }] as const);
     const openCards = ["security:local:disk", "security:ssh:root@h:updates"].filter(() => pick() > 0.5);
-    const bun = alerts.securityAlerts(prev, Object.fromEntries(next.map(([id, name, sec]) => [id, { name, security: sec as any }])), new Set(openCards), now);
-    await same("alerts", { prev, next, openCards, now }, bun);
-    prev = bun.tracked;
+    const expected = bunSaid.take<any>(`alerts of round ${i}`);
+    expect(await driver.ask("alerts", { prev, next, openCards, now })).toEqual(expected);
+    prev = expected.tracked;
   }
 });
 
 test("health settings and capability lists, refusals included", async () => {
   for (const raw of [null, "", "x", "[]", "null", "1", "{}", '{"historyDays":3.9,"backupCheckCommand":"  run  ","backupMaxAgeHours":-1}', '{"historyDays":9999,"backupMaxAgeHours":1e9}', '{"historyDays":"3","backupCheckCommand":4}']) {
-    await same("settings", { raw }, { parsed: settings.parseMachineHealthSettings(raw), normalized: raw === null ? null : settings.normalizeMachineHealthSetting(raw) });
+    await same("settings", { raw });
   }
   for (const raw of [null, "x", 3, {}, [], [1], [{ a: 1 }], ["os:macos", " tool:git ", "os:macos", "secret:A/b"], ["os:beos"], ["tool:Git"], ["ok", null]]) {
-    await same("requires", { raw }, caps.parseRequires(raw));
+    await same("requires", { raw });
   }
   const wires = [null, 1, "x", [], {}, { os: "darwin", tools: ["git", "Bad Tool", 3], secrets: ["N", "bad name"] }, { os: "beos", tools: "git" }, { os: "windows" }];
   const columns = [null, "", "x", '["os:linux"]', '["nope"]', "null"];
@@ -379,26 +316,18 @@ test("health settings and capability lists, refusals included", async () => {
     const onPath = ["git", "ssh", "node", "extra"];
     const declared = [undefined, "", "ssh, My Tool ,x.y,extra", "a"][i % 4];
     const secrets = ["b", "a"];
-    const parsed = caps.capabilitiesFromWire(raw);
-    const missing = caps.missingCapabilities(parsed, requires);
-    const which = (n: string) => (onPath.includes(n) ? n : null);
-    await same("capabilities", { wire: raw, requires, platform, onPath, declared, secrets, holder: i % 3 ? "Box" : null, column: columns[i % columns.length] }, {
-      caps: parsed, missing, described: caps.describeMissing(missing), wait: caps.capabilityWaitReason(missing, i % 3 ? "Box" : null),
-      column: caps.requiresFromColumn(columns[i % columns.length]), os: caps.osOfPlatform(platform),
-      local: caps.localCapabilities({ platform: platform as NodeJS.Platform, which, secretNames: secrets, declared: declared ?? "" }),
-      declared: caps.declaredTools(declared, which, ["ssh"]),
-    });
+    await same("capabilities", { wire: raw, requires, platform, onPath, declared, secrets, holder: i % 3 ? "Box" : null, column: columns[i % columns.length] });
   }
-  const names = [...caps.KNOWN_TOOLS, "sh", "surely-not-a-command"];
-  await same("which", { names }, names.map((n) => Bun.which(n) !== null));
+  const names = [...bunSaid.take<string[]>("the known tools"), "sh", "surely-not-a-command"];
+  // What is on this machine's PATH: asked here, not recorded.
+  expect(await driver.ask("which", { names })).toEqual(names.map((n) => Bun.which(n) !== null));
 });
 
 test("gauges and the CPU sampler", async () => {
   const readouts = [null, {}, { memTotalMB: 0, procs: [] }, { memTotalMB: 1000, procs: [] }, { memTotalMB: 1000, procs: [{ memMB: 100 }, { memMB: "x" }, null], rest: { memMB: 50.55 } }, { memTotalMB: 10, procs: [{ memMB: 100 }] }];
   for (const readout of readouts) {
     for (const [gate, platform, meminfo] of [[null, "linux", "MemTotal: 10 kB\nMemAvailable: 3 kB"], [12.3, "linux", ""], [null, "win32", null], [null, "darwin", null], [null, "linux", null]] as const) {
-      const read = () => { if (meminfo === null) throw new Error("no procfs"); return meminfo; };
-      await same("metrics", { readout, gate, platform, meminfo, total: 1000, free: 333 }, { readout: metrics.memPctFromReadout(readout as any), mem: metrics.readMemPct(gate, platform as any, read, 1000, 333) });
+      await same("metrics", { readout, gate, platform, meminfo, total: 1000, free: 333 });
     }
   }
   const core = (user: number, idle: number) => ({ user, nice: 0, sys: 0, irq: 0, idle });
@@ -407,10 +336,7 @@ test("gauges and the CPU sampler", async () => {
     { cpus: [core(1, 1), core(1, 1)], at: 4000 }, { cpus: [core(3, 2), core(2, 2)], at: 6000 }, { cpus: [core(0, 0), core(0, 0)], at: 8000 }, { cpus: null, at: 9000, fallback: 500 },
     { cpus: [core(9, 9), core(9, 9)], at: 12000 },
   ];
-  let step = 0;
-  const sampler = cpu.createMachineCpuSampler(() => (steps[step]!.cpus?.map((times) => ({ times })) ?? null) as any, () => steps[step]!.at);
-  const bun = steps.map((s, i) => { step = i; return sampler(s.fallback ?? null); });
-  await same("cpu", { steps }, bun);
+  await same("cpu", { steps });
 });
 
 test("the stop notice: only under the machine's own envelope, at the end of the thread", async () => {
@@ -418,44 +344,40 @@ test("the stop notice: only under the machine's own envelope, at the end of the 
   for (const answered of ["e", "j", "p", "a", "zz"]) {
     for (const thread of [[], [{ id: answered, role: "user" }], [{ id: answered, role: "user" }, { id: "x", role: "assistant" }], [{ id: answered, role: "assistant" }]]) {
       for (const cause of ["superseded", "wall-clock", "stall"] as const) {
-        const out: unknown[] = [];
-        stop.leaveMachineStopNotice({
-          getMessageById: (id: string) => (messages as any)[id] ?? null,
-          loadLocalMessages: () => thread as any,
-          appendLocalMessage: (key: string, _r: any, _c: any, _t: any, blocks: any) => { out.push(["append", key, blocks]); return { id: "new-id" } as any; },
-          broadcastToAll: (frame: any) => out.push(["broadcast", frame]),
-        }, { sessionKey: "s", topicId: "t", cause, answeredMessageId: answered });
         const rust = await driver.ask("stop", { messages, thread, answered, cause });
         // The stop sentence belongs to `abort-cause.ts`: the Rust side asks for it through a port.
-        const fake = JSON.parse(JSON.stringify(out).replaceAll(JSON.stringify(machineStopToolError(cause)).slice(1, -1), `stopped: ${cause}`));
-        expect(rust).toEqual(fake);
+        const expected = bunSaid.take(question("stop", { thread, answered, cause }));
+        expect(rust).toEqual(expected);
       }
     }
   }
 });
 
 describe("the machines table", () => {
+  /** Ids, instants and what names this machine: its hostname, processor and system. */
   const scrub = (v: unknown) => {
     const ids = new Map<string, string>();
     return JSON.parse(JSON.stringify(v ?? null)
+      .replaceAll(hostname(), "<hostname>")
+      .replaceAll(root, "<root>")
+      .replace(/"arch":"[^"]+"/g, '"arch":"<arch>"')
+      .replace(/"platform":"[^"]+"/g, '"platform":"<platform>"')
       .replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}/g, (id) => ids.get(id) ?? (ids.set(id, `id${ids.size}`), `id${ids.size - 1}`))
       .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, "TIME")
       .replace(/"resourcesAtMs":\d+/g, '"resourcesAtMs":0'));
   };
 
   test("the same operations leave the same rows and give the same answers", async () => {
-    const [bunPath, rustPath] = [join(root, "bun.db"), join(root, "rust.db")];
-    const db = database(bunPath);
+    const rustPath = join(root, "rust.db");
+    const db = database(rustPath);
     db.run("INSERT INTO topics VALUES ('t1', NULL)");
     // A machine known before it had an address, reused when the node reports its name.
     db.run("INSERT INTO machines (id,name,hostname,arch,platform,daemon_version,status,last_heartbeat_at,last_seen_at,created_at,updated_at) VALUES ('old','old','oldpc','','','0','offline','2020','2020','2020','2020')");
     db.run("PRAGMA wal_checkpoint(TRUNCATE)");
-    copyFileSync(bunPath, rustPath);
-    db.run("PRAGMA foreign_keys = ON");
+    db.close();
     const base = join(root, "pkg");
     mkdirSync(base, { recursive: true });
     writeFileSync(join(base, "package.json"), '{"version":"9.8.7"}');
-    const store = createMachineStore(db, base);
     const node = { hostname: "127.0.0.1:3401", name: "Node", baseUrl: "http://127.0.0.1:3401" };
     const ops: Array<{ op: string; args: any[] }> = [
       { op: "getLocal", args: [] }, { op: "upsertLocal", args: [] }, { op: "upsertLocal", args: [] }, { op: "getLocal", args: [] },
@@ -476,29 +398,13 @@ describe("the machines table", () => {
       { op: "markStaleOffline", args: [3_600_000] }, { op: "markStaleOffline", args: [-3_600_000] }, { op: "list", args: [] },
       { op: "delete", args: ["#4"] }, { op: "delete", args: ["nope"] },
     ];
-    const results: any[] = [];
-    const id = (v: unknown) => (typeof v === "string" && v.startsWith("#") ? results[Number(v.slice(1))]?.id ?? "" : v);
-    for (const { op, args } of ops) {
-      const real = args.map((a, i) => (i === 0 ? id(a) : a));
-      // Distinct times, so that the order of `list` is the same on both sides.
-      await Bun.sleep(2);
-      try {
-        const out = op === "upsertNode" ? store.upsertNode(real[0]) : (store as any)[op](...real);
-        results.push(wire(op === "recordWorktreeReport" ? null : out));
-      } catch (e) {
-        results.push({ error: (e as Error).message });
-      }
-    }
-    const rust = await driver.ask<any[]>("store", { db: rustPath, baseDir: base, hostname: hostname(), ops });
-    for (const [i, op] of ops.entries()) {
-      if (op.op === "list" || op.op === "markStaleOffline") {
-        const names = (l: any) => (Array.isArray(l) ? l.map((m) => m.name).sort() : l);
-        expect({ i, rows: names(rust[i]) }).toEqual({ i, rows: names(results[i]) });
-      } else {
-        expect({ i, op: op.op, out: scrub(rust[i]) }).toEqual({ i, op: op.op, out: scrub(results[i]) });
-      }
-    }
-    db.close();
+    // The order of a list depends on the clock: its names are compared sorted.
+    const comparable = (op: string, out: any) => (op === "list" || op === "markStaleOffline" ? (Array.isArray(out) ? out.map((m) => m.name).sort() : out) : out);
+    const answers = (list: any[]) => scrub(list.map((out, i) => comparable(ops[i]!.op, out))) as any[];
+    const expected = bunSaid.take<any[]>("the operations on the machines table");
+    const rust = answers(await driver.ask<any[]>("store", { db: rustPath, baseDir: base, hostname: hostname(), ops }));
+    expect(rust.length).toBe(expected.length);
+    for (const [i, op] of ops.entries()) expect({ i, op: op.op, out: rust[i] }).toEqual({ i, op: op.op, out: expected[i] });
   });
 
   // Rust only: Bun rewrites the row at every call, and leaves the repo.
@@ -525,17 +431,16 @@ describe("the machines table", () => {
   });
 
   test("a machine still in use is refused with the same sentence", async () => {
-    const [bunPath, rustPath] = [join(root, "bun2.db"), join(root, "rust2.db")];
-    const db = database(bunPath);
+    const rustPath = join(root, "rust2.db");
+    const db = database(rustPath);
     db.run("INSERT INTO machines (id,name,hostname,arch,platform,daemon_version,status,last_heartbeat_at,last_seen_at,created_at,updated_at) VALUES ('m','m','m','','','0','online','x','x','x','x')");
     db.run("INSERT INTO topics VALUES ('t', 'm')");
     db.run("INSERT INTO tasks VALUES ('a', 'todo', 'm', NULL), ('b', 'todo', 'm', NULL)");
     db.run("PRAGMA wal_checkpoint(TRUNCATE)");
-    copyFileSync(bunPath, rustPath);
-    let message = "";
-    try { createMachineStore(db, root).delete("m"); } catch (e) { message = (e as Error).message; }
-    const [out] = await driver.ask<any[]>("store", { db: rustPath, baseDir: root, hostname: "x", ops: [{ op: "delete", args: ["m"] }] });
-    expect(out).toEqual({ error: message });
     db.close();
+    const refusal = bunSaid.take<string>("the refusal of a machine in use");
+    const [out] = await driver.ask<any[]>("store", { db: rustPath, baseDir: root, hostname: "x", ops: [{ op: "delete", args: ["m"] }] });
+    expect(refusal).not.toBe("");
+    expect(out).toEqual({ error: refusal });
   });
 });

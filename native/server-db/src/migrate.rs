@@ -27,6 +27,14 @@ pub fn embedded_migrations() -> &'static [(&'static str, &'static str)] {
     EMBEDDED
 }
 
+/// The SQL of one baked migration, by file name: what a test builds its tables from.
+///
+/// # Panics
+/// When the binary carries no migration of that name.
+pub fn migration(name: &str) -> &'static str {
+    EMBEDDED.iter().find(|(known, _)| *known == name).unwrap_or_else(|| panic!("no migration {name}")).1
+}
+
 /// The migrations of `dir` that this binary does not carry: a checkout ahead of
 /// it. A folder that is not there holds none.
 pub fn unknown_migrations(dir: &Path) -> std::io::Result<Vec<String>> {

@@ -2,7 +2,7 @@
 
 Licence, what leaves the machine, secret custody, integrations and housekeeping of the Topics server, in Rust: the `system-around` entry of `openspec/changes/server-on-rust/ownership.json` (140 files). A library only: nothing is mounted in `server-rs` and nothing is on.
 
-`cargo test` for the Rust tests; `./parity.sh` for Bun against Rust on the same inputs (needs `bun install` at the root).
+`cargo test` for the Rust tests; `./parity.sh` for Rust against the answers Bun gave on the same inputs, recorded next to each test (needs `bun install` at the root; the runs rows also need the release `driver_db` of `native/server-db`).
 
 ## Still to be connected
 

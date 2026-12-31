@@ -83,6 +83,14 @@ pub trait TaskStore: Send + Sync {
     fn mark_interrupted(&self, args: Value) -> PortResult<u32>;
 
     fn agent_spend(&self) -> PortResult<Value>;
+    /// `agentTokens24h()`: the tokens behind the last 24 hours of spend. 0 = no figure to say.
+    fn agent_tokens_24h(&self) -> PortResult<f64> {
+        Ok(0.0)
+    }
+    /// `quotaPointsPerUsd`: `None` = not measured, and the brake speaks in tokens.
+    fn quota_points_per_usd(&self) -> Option<f64> {
+        None
+    }
     fn agent_spend_clears_at(&self, cap_cents: f64) -> PortResult<Option<i64>>;
     fn get_spend_caps(&self) -> PortResult<Value>;
     fn get_board_settings(&self, project_id: &str) -> PortResult<Value>;

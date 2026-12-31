@@ -12,10 +12,9 @@ use super::*;
 
 const C1: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const C2: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-const SCHEMA: &str = concat!(
-    include_str!("../../../../runtime/db/migrations/20261223100000-reconciler.sql"),
-    include_str!("../../../../runtime/db/migrations/20261224090000-reconciler-pulls.sql")
-);
+fn schema() -> String {
+    ["20261223100000-reconciler.sql", "20261224090000-reconciler-pulls.sql"].map(topics_server_db::migration).concat()
+}
 
 fn checks(state: ChecksState, commit: Option<&str>, attempt: i64) -> Fact<ChecksFact> {
     Fact::Known(ChecksFact { attempt, ..ChecksFact::own(state, commit.map(str::to_string)) })
@@ -217,7 +216,7 @@ impl Rig {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("db.sqlite");
         let first = Connection::open(&path).unwrap();
-        first.execute_batch(SCHEMA).unwrap();
+        first.execute_batch(&schema()).unwrap();
         Ledger(&first).set_mode(&initial.project_id, ReconcilerMode::On, 0).unwrap();
         let world = Arc::new(World {
             card: Mutex::new(initial),

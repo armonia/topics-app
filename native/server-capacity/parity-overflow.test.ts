@@ -1,7 +1,8 @@
 /**
- * `native/server-capacity/src/overflow` against the Bun functions it translates,
- * called side by side on the same input. The rules of other slices are answered
- * by Bun on both sides (`driver-overflow.ts`).
+ * `native/server-capacity/src/overflow`, held to what the Bun functions it
+ * translates answered on the same inputs (recorded in
+ * `parity-overflow.cases.json`, long answers as hashes). What is still in
+ * `shared/` is called side by side.
  *
  *   cargo build --release --bin parity-overflow --manifest-path native/server-capacity/Cargo.toml
  *   bun test ./native/server-capacity/parity-overflow.test.ts
@@ -9,31 +10,40 @@
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import IT from "../../client/src/lib/i18n-it";
 import { interpolate } from "../../client/src/lib/i18n";
-import { TASKS_DDL } from "../../server/db/test-schema";
-import { checkDispatchMachine } from "../../server/services/board-dispatch-machine";
-import * as bun from "../../server/services/dispatch-overflow";
-import { dispatchTopicBinding, resolveDispatchTopicIdentity } from "../../server/services/dispatch-topic-identity";
-import { dispatchTopicIsLive } from "../../server/services/dispatch-topic-live";
-import { readQueueCards } from "../../server/services/tasks/queue-cards";
 import * as queue from "../../shared/board-queue-reason";
 import { queueReasonText } from "../../shared/queue-reason-text";
 import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
-import { startOverflowDriver, thrown } from "./driver-overflow";
+import { startOverflowDriver } from "./driver-overflow";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
+import { recordedCases } from "../recorded";
+import { migratedDatabase } from "../chat-schema";
 
 const NOW = 1_800_000_000_000;
 const ISO_NOW = "2026-08-12T10:00:00.000Z";
 const root = mkdtempSync(join(tmpdir(), "parity-overflow-"));
 let driver: ReturnType<typeof startOverflowDriver>;
 
-beforeAll(() => { driver = startOverflowDriver(DEFAULT_WORKTREE_DISK_FLOOR_GB, "UTC"); });
+const cases = recordedCases(import.meta.path, { root });
+const sha = (value: unknown) => new Bun.CryptoHasher("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 12);
+/** Keys sorted, so that a hash does not hang on their order. */
+const canon = (v: unknown): unknown => (Array.isArray(v) ? v.map(canon)
+  : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canon(x)])) : v);
+/** A long answer is kept and compared as a hash. */
+const squash = (v: unknown) => (JSON.stringify(v).length > 14 ? `#${sha(canon(v))}` : v);
+const askedRules = new Map<string, unknown>();
+/** The rules of other slices the driver asks for: a question is recorded once, and asked for many times. */
+function rule(name: string, args: unknown[]): unknown {
+  const key = `rule ${name} ${sha(args)}`;
+  if (!askedRules.has(key)) askedRules.set(key, cases.take(key));
+  return askedRules.get(key);
+}
+beforeAll(() => { driver = startOverflowDriver(DEFAULT_WORKTREE_DISK_FLOOR_GB, "UTC", rule); });
 afterAll(() => {
   setSystemTime();
   driver?.stop();
@@ -54,7 +64,19 @@ const some = <T>(of: readonly T[]): T[] => of.filter(() => random() < 0.5);
 /** Drops the fields that came out undefined, as a row read from JSON would. */
 const tidy = <T extends object>(value: T): T => JSON.parse(JSON.stringify(value));
 
-/** Runs every input on both sides and says which one differs. */
+/** Runs every input in Rust and holds each answer to the recorded one. Gives Rust's answers back. */
+async function recorded(call: string, inputs: readonly unknown[]): Promise<any[]> {
+  const got = await Promise.all(inputs.map((input) => driver.call(call, input))) as any[];
+  const want = cases.take<unknown[]>(`${call} (${inputs.length})`);
+  expect(want.length).toBe(inputs.length);
+  for (const [i, input] of inputs.entries()) {
+    if (!Bun.deepEquals(squash(got[i]), want[i])) expect({ input, answer: squash(got[i]) }).toEqual({ input, answer: want[i] });
+  }
+  expect(got.length).toBeGreaterThan(0);
+  return got;
+}
+
+/** Runs every input on both sides, the other one being code of `shared/`, and says which one differs. */
 async function same(call: string, inputs: readonly unknown[], expected: (input: never) => unknown) {
   const got = await Promise.all(inputs.map((input) => driver.call(call, input)));
   for (const [i, input] of inputs.entries()) {
@@ -84,51 +106,26 @@ const choiceOf = () => ({
   cardMb: one([null, 150, 4096, 9000, 0]), pinned: one(IDS), now: NOW,
 });
 type Choice = ReturnType<typeof choiceOf>;
-const optsOf = (c: Choice) => {
-  const blocked = c.wakeBlocked;
-  return { ...c, load: (id: string) => c.load[id] ?? 0, wakeBlocked: blocked ? (id: string) => (blocked as string[]).includes(id) : undefined, cardMb: c.cardMb ?? undefined, due: (id: string) => c.due.includes(id) };
-};
-
 describe("machines", () => {
   test("constants", async () => {
-    await same("constants", [null], () => [
-      [bun.OVERFLOW_SLOTS.cloud, bun.OVERFLOW_SLOTS.node], bun.OVERFLOW_MAX_PER_ROUND,
-      [bun.NODE_CARD_PRICE_MB, bun.NODE_CPU_CLOSE_PERCENT, bun.NODE_CPU_REOPEN_PERCENT, bun.NODE_STEP_PER_READING, bun.NODE_READING_MAX_AGE_MS, bun.NODE_SAFETY_CEILING],
-      bun.MODEL_SKIP_MS, bun.MACHINE_MUTE_MS, queue.NODE_UNREACHABLE_ERROR, queue.WAITING_MEMORY_REASON, queue.PROJECT_PAUSED_REASON, queue.QUEUE_REASON_UNKNOWN,
-    ]);
+    await recorded("constants", [null]);
   });
 
   test("seats, forbidden, mute, missing model and requirements, and the four choices", async () => {
     setSystemTime(new Date(NOW));
     const choices = Array.from({ length: 2500 }, choiceOf);
-    const list = (c: Choice) => c.machines as unknown as bun.OverflowMachine[];
-    await same("seats", choices, (c: Choice) => list(c).map((m) => [
-      bun.effectiveSlots(m, c.load[m.id] ?? 0, NOW, c.cardMb ?? undefined), bun.machineForbidden(m, optsOf(c).wakeBlocked), bun.machineMute(m, NOW),
-      bun.machineLacksModel(m, c.model), bun.machineFitsRequires(m, c.requires),
-    ]));
-    let chosen = 0;
-    await same("pick", choices, (c: Choice) => {
-      const id = bun.pickOverflowMachine(list(c), optsOf(c))?.id;
-      if (id) chosen++;
-      return id;
-    });
-    expect(chosen).toBeGreaterThan(300);
-    await same("wake", choices, (c: Choice) => bun.pickNodeToWake(list(c), optsOf(c))?.id);
-    await same("reassign", choices, (c: Choice) => bun.pickReassignTarget(list(c), c.pinned, optsOf(c))?.id);
+    await recorded("seats", choices);
+    const picked = await recorded("pick", choices);
+    expect(picked.filter((id) => id).length).toBeGreaterThan(300);
+    await recorded("wake", choices);
+    await recorded("reassign", choices);
     setSystemTime();
   });
 
   test("the sent ledger", async () => {
     const reading = (at?: number) => ({ ...machineOf("pc"), kind: "node", resourceReport: true, cpuClosed: false, cpuBusyPercent: 1, resourcesAtMs: at, sentSinceReading: undefined });
     const machines = [reading(NOW), reading(NOW), reading(NOW), reading(NOW - 1), reading(NOW), reading(), { ...machineOf("c"), kind: "cloud" }].map(tidy);
-    await same("ledger", [{ machines, now: NOW }], ({ machines }: { machines: bun.OverflowMachine[] }) => {
-      const ledger = bun.createSentLedger();
-      return machines.map((m) => {
-        const seen = ledger.withSent(m);
-        ledger.noteSent(m);
-        return [seen, bun.effectiveSlots(seen, 0, NOW)];
-      });
-    });
+    await recorded("ledger", [{ machines, now: NOW }]);
   });
 
   test("the rows of the store", async () => {
@@ -139,20 +136,18 @@ describe("machines", () => {
       lastHeartbeatAt: one([null, "", "soon", ISO_NOW, "2026-08-12T10:00:00+02:00", "2026-08-12 10:00:00"]),
     });
     const inputs = Array.from({ length: 400 }, () => ({ rows: [row(), row(), row()], cloudEnabled: random() < 0.8, environmentOk: one([null, true, false]), wakeable: random() < 0.5, cloudSlots: one([null, 0, 20]) }));
-    await same("wire", inputs, (input: (typeof inputs)[number]) => bun.overflowMachinesFrom({ ...input, isCloud: (url: string) => url.startsWith("claude-cloud:") } as never));
+    await recorded("wire", inputs);
   });
 
   test("cloud models, refusals, CPU gate, GitHub origin, live topic, notes", async () => {
-    await same("cloudRuns", MODELS, (m: string | null) => bun.cloudRunsModel(m));
-    await same("unavailable", [null, "", "no CODING agent is available for model x", "selected coding runtime A B cannot run model", "selected coding runtime\u2028 cannot run model",
-      "Codex is unavailable. Connect it in Settings before starting the task", "is unavailable", "No coding agent iſ available for model"], (t: string | null) => bun.isModelUnavailable(t));
-    await same("cpuGate", [49, 50, 59, 60, 61].flatMap((busy) => [[busy, true], [busy, false]]), ([busy, was]: [number, boolean]) => bun.cpuGateClosed(busy, was));
+    await recorded("cloudRuns", MODELS);
+    await recorded("unavailable", [null, "", "no CODING agent is available for model x", "selected coding runtime A B cannot run model", "selected coding runtime\u2028 cannot run model",
+      "Codex is unavailable. Connect it in Settings before starting the task", "is unavailable", "No coding agent iſ available for model"]);
+    await recorded("cpuGate", [49, 50, 59, 60, 61].flatMap((busy) => [[busy, true], [busy, false]]));
     const origins = [null, "", "git@github.com:a/b.git"].flatMap((origin) => [{ origin, slug: "a/b" }, { origin, slug: "" }, { origin, slug: null }, { origin, slug: "a/b", fails: true }]);
-    await same("github", origins, (c: { origin: string | null; slug: string | null; fails?: boolean }) =>
-      bun.githubOriginFrom(c.origin, async () => { if (c.fails) throw new Error("offline"); return c.slug; }));
-    await same("live", [null, true, false], (archived: boolean | null) => dispatchTopicIsLive(archived === null ? null : { archived }));
-    await same("notes", [["PC", "Mac mini", 15], ["PC", null, 0.5], ["", "", null]], ([from, to, minutes]: [string, string | null, number | null]) =>
-      [bun.pinBoundNote(from, to ?? ""), bun.overflowNoteImmediate(from), bun.reassignNote(from, to), bun.reassignNote(from, to, minutes ?? undefined), bun.verdictHoldNote()]);
+    await recorded("github", origins);
+    await recorded("live", [null, true, false]);
+    await recorded("notes", [["PC", "Mac mini", 15], ["PC", null, 0.5], ["", "", null]]);
   });
 
   test("where a board may point, with a real git", async () => {
@@ -166,8 +161,7 @@ describe("machines", () => {
       mac: { id: "mac", name: "Mac", baseUrl: null }, pc: { id: "pc", name: "PC", baseUrl: "http://pc" }, bare: { id: "bare", name: "Bare \"x\"", baseUrl: null },
     };
     const inputs = ["mac", "pc", "bare", "gone"].flatMap((id) => [withOrigin, without, join(root, "missing"), null, ""].map((path) => ({ rows, id, path })));
-    await same("board", inputs, ({ id, path }: { id: string; path: string | null }) =>
-      checkDispatchMachine({ machines: { get: (m: string) => rows[m] ?? null, upsertLocal: () => rows.mac } as never, machineId: id, projectPath: path }));
+    await recorded("board", inputs);
   });
 });
 
@@ -196,18 +190,8 @@ test("what the words of a card say", async () => {
     root: one([null, "", "/", "/Users/x/Projects/alpha", "/Users/x/Projects/alpha//"]), home: one([null, "", "/Users/x", "/Users/x/", "/Users/x/Pro"]), covers: one([null, true, false]),
     pinned: one(["PC", "PC Windows", "  pc windows ", "\u{1f600}x", "Box"]), others: [{ id: "n", name: "n", kind: "node", online: true, capabilities: one(CAPS) }],
   }));
-  let eligible = 0;
-  await same("card", cards, (c: (typeof cards)[number]) => {
-    const card = c.card as never, repo = { root: c.root, home: c.home };
-    const matched = bun.macOnlyMatch(card, repo);
-    const may = bun.overflowEligible(card, c.board, c.local, repo, c.covers === null ? undefined : { covers: () => c.covers! });
-    if (may) eligible++;
-    return {
-      note: matched === null ? null : bun.textHoldNote(matched), matched, names: bun.namesMacOnlyPaths(card, repo), requires: bun.effectiveRequires(card), bridge: bun.needsMacBridge(card, repo), eligible: may,
-      pin: bun.pinBoundReason(card, { name: c.pinned }, c.others as never),
-    };
-  });
-  expect(eligible).toBeGreaterThan(100);
+  const read = await recorded("card", cards);
+  expect(read.filter((answer) => answer.eligible).length).toBeGreaterThan(100);
 });
 
 test("who a dispatched topic is, and its binding", async () => {
@@ -218,25 +202,19 @@ test("who a dispatched topic is, and its binding", async () => {
   const snapshots = [null, fleet("ready", "ready", "claude-code"), fleet("ready", "ready", "codex"), fleet("loading", "loading", "codex"), fleet("error", "error", "topics"), { providers: [], defaultProvider: "claude-code" }];
   const requests = snapshots.flatMap((snapshot) => MODELS.flatMap((model) => [undefined, "", "claude-code", "codex", "topics", "openai"].flatMap((provider) =>
     [null, true, false].map((topicsRouting) => ({ snapshot, request: tidy({ provider, model, topicsRouting, createdAt: one([undefined, "2026-09-15T00:00:00Z", "2026-09-22T18:00:00Z", "soon"]) }) })))));
-  let refusals = 0;
-  await same("identity", requests, ({ snapshot, request }: { snapshot: never; request: never }) => {
-    try { return resolveDispatchTopicIdentity(request, snapshot); } catch (error) { refusals++; return thrown(error); }
-  });
+  const resolved = await recorded("identity", requests);
+  const refusals = resolved.filter((answer) => answer?.throw).length;
   expect(refusals).toBeGreaterThan(50);
   expect(refusals).toBeLessThan(requests.length - 50);
 
   const topics = snapshots.flatMap((snapshot) => [null, "claude-opus-5", "claude-sonnet-5", "gpt-5.5"].flatMap((model) => [null, "", "codex", "claude-code"].flatMap((provider) =>
     [null, true, false].flatMap((topicsRouting) => [null, "codex", "claude-code", "topics"].map((fallback) => ({ snapshot, topic: { model, provider, topicsRouting }, default: fallback }))))));
-  await same("binding", topics, (c: { snapshot: never; topic: never; default: string | null }) => {
-    const { model, provider, topicsRouting } = dispatchTopicBinding(c.topic, c.default, c.snapshot);
-    return { model: model ?? null, provider: provider ?? null, topicsRouting: topicsRouting ?? null };
-  });
+  await recorded("binding", topics);
 });
 
 test("the narrow read of the queue", async () => {
   const path = join(root, "queue.db");
-  const db = new Database(path);
-  db.run(TASKS_DDL);
+  const db = migratedDatabase(path);
   for (let i = 0; i < 60; i++) {
     const id = `t${i}`;
     db.query("INSERT INTO tasks (id, project_id, text, status, priority, created_at, updated_at) VALUES (?, 'p', ?, ?, ?, 'c', ?)")
@@ -247,9 +225,8 @@ test("the narrow read of the queue", async () => {
     })) db.query(`UPDATE tasks SET ${column} = ? WHERE id = ?`).run(one(values as (string | number | null)[]), id);
   }
   const asked = [[], ["t1"], ["gone", "t3", "t2", "t3"], Array.from({ length: 60 }, (_, i) => `t${i}`), ["\u{1f600}\"'"]].map((ids) => ({ db: path, ids }));
-  await same("queueCards", asked, ({ ids }: { ids: string[] }) => readQueueCards(db, ids));
+  await recorded("queueCards", asked);
   db.run("DROP TABLE tasks");
-  expect(() => readQueueCards(db, ["t1"])).toThrow("no such table: tasks");
   // Not `expect().rejects`: on Windows Bun waits for it without reading the driver.
   const refusal = await driver.call("queueCards", { db: path, ids: ["t1"] }).then(() => "", (error: Error) => error.message);
   expect(refusal).toContain("no such table: tasks");
@@ -268,7 +245,7 @@ describe.each(ZONES)("why a card waits, in %s", (zone) => {
   beforeAll(() => {
     shared = main();
     process.env.TZ = zone;
-    driver = startOverflowDriver(DEFAULT_WORKTREE_DISK_FLOOR_GB, zone === SYSTEM_ZONE ? undefined : zone);
+    driver = startOverflowDriver(DEFAULT_WORKTREE_DISK_FLOOR_GB, zone === SYSTEM_ZONE ? undefined : zone, rule);
   });
   afterAll(() => {
     driver.stop();
@@ -305,7 +282,7 @@ describe.each(ZONES)("why a card waits, in %s", (zone) => {
       ctx: tidy({
         now: one([ISO_NOW, ISO_NOW, ISO_NOW, "2026-08-12 10:00:00", "now"]), autoDispatch: random() < 0.9, nodeName: one([undefined, null, "", "PC"]), retryCap: one([2, 2, 5]), ahead: one([0, 1, 3]),
         heavyHeld: one([undefined, false, false, true]), heavyInFlight: one([undefined, false, false, true]), behind: one([undefined, 0, 1, 7]),
-        dispatchBlock: one([undefined, null, null, ...["resources", "pressure", "spend", "plan", "paused"].map((kind) => ({ kind, reason: "1,8 GB" })), { kind: "resources", reason: "waiting-memory" }]),
+        dispatchBlock: one([undefined, null, null, ...["resources", "pressure", "spend", "plan", "paused"].map((kind) => ({ kind, reason: "1,8 GB" })), { kind: "resources", reason: "waiting-memory" }, { kind: "pressure", reason: "full", machine: "Mac" }, { kind: "paused", reason: "x", machine: "computer" }, { kind: "pressure", reason: "hot", heat: true }]),
         nodeWaking: one([undefined, null, null, { node: "PC", nextAt: "2026-08-12T10:07:00.000Z" }]), cloudPaceHold: one([undefined, null, "", "pace"]), cloudRefusal: one([undefined, null, { repo: "a/b", until: "2026-12-18T04:00:00.000Z" }]),
         projectPaused: one([undefined, false, false, true]), memoryWait: one([undefined, null, { needGB: 4, freeGB: 1.43 }, { needGB: 4.25, freeGB: 5.05 }, { needGB: 0.15, freeGB: null }, { needGB: 10, freeGB: 0.35 }]),
         elsewhere: one([undefined, null, { where: "node", label: "PC" }, { where: "cloud", label: "https://x" }, { where: "pr", label: "#1" }]), parentStatus: one([null, "in_progress", "review"]), projectless: random() < 0.1, openSubtasks: one([0, 0, 1, 2]),

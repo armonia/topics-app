@@ -1,18 +1,10 @@
 import { resolve } from "path";
 import { loadNativeModule } from "../server/lib/native-addon";
 import { walkFileTreeJs } from "../server/lib/file-tree";
+import { percentile } from "../native/percentile";
 
 const RUNS = 20;
 const DEPTHS = [3, 6];
-
-export function percentile(values: number[], fraction: number): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  if (fraction === 0.5 && sorted.length % 2 === 0) {
-    const middle = sorted.length / 2;
-    return ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
-  }
-  return sorted[Math.ceil(sorted.length * fraction) - 1] ?? 0;
-}
 
 export async function measureFileTree(roots = process.argv.slice(2).map((root) => resolve(root))): Promise<void> {
   if (roots.length === 0) roots = [process.cwd()];

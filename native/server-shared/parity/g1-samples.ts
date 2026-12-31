@@ -10,7 +10,7 @@ export const ROOT = resolve(import.meta.dir, "../../..");
 export type Mode = "full" | "min" | "null";
 
 const FILES = [
-  "shared/types.ts", "server/types.ts", "shared/account.ts", "shared/agent-start-capability.ts", "shared/agent-tools.ts",
+  "shared/types.ts", "shared/project-types.ts", "shared/goal-types.ts", "shared/ask-class.ts", "shared/account.ts", "shared/agent-start-capability.ts", "shared/agent-tools.ts",
   "shared/agents-health.ts", "shared/connections.ts", "shared/friendship.ts", "shared/profile.ts", "shared/direct-endpoints.ts",
 ];
 
@@ -119,7 +119,7 @@ export function sample(node: ts.TypeNode, mode: Mode, depth = 0): unknown {
     const index = node.indexType.getText();
     if (index === "number") {
       const name = node.objectType.getText().replace(/^\(typeof (\w+)\)$/, "$1");
-      const values = EXTERNAL[name] ?? stringArray("shared/types.ts", name);
+      const values = EXTERNAL[name] ?? stringArray(name.startsWith("GOAL_") ? "shared/goal-types.ts" : "shared/types.ts", name);
       return values[counter % values.length];
     }
     // `WakeEvent['source']`, `Topic['browserState']`
@@ -141,8 +141,10 @@ export function sample(node: ts.TypeNode, mode: Mode, depth = 0): unknown {
     if (OPAQUE.has(name)) return { view: "compare", title: "t", options: [] };
     if (name === "MovedOutputMark") return { detail: { content: 3 }, result: 5 };
     if (name === "STOP_CAUSES") return "user";
+    if (name === "PersonAskClass") return stringArray("shared/ask-class.ts", "PERSON_ASK_CLASSES")[0];
     return ofType(name, mode, depth);
   }
+  if (ts.isTypeOperatorNode(node) && node.operator === ts.SyntaxKind.ReadonlyKeyword) return sample(node.type, mode, depth);
   throw new Error(`no sample for ${node.getText()}`);
 }
 
