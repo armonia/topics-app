@@ -309,6 +309,13 @@ fn wake_for(wakes: &[Wake], j: &Job, stale: bool) -> Option<usize> {
     wakes_of(wakes, j).filter(|(_, w)| w.at >= ended && matches!(w.reply, Reply::Done { .. })).last().map(|(i, _)| i)
 }
 
+/// The wake `mid_job_words` read while Topics still listed the agent at work, when it turns out to be the one of its end: the
+/// answer is already in the chat, and without this the job would wait ten minutes and get a second «finished».
+fn read_before_the_end(wakes: &[Wake], j: &Job) -> Option<usize> {
+    let (read, ended) = (j.wake_msg.as_deref()?, j.ended?);
+    wakes.iter().position(|w| w.id == read && w.at >= ended && matches!(w.reply, Reply::Done { .. }) && !w.progress(j))
+}
+
 /// L'esito di questo agente portato dall'ultimo risveglio, a cui il padre non ha risposto (`Wake::broken`). Un lavoro
 /// fallito no: il suo guasto ha già il suo giro o la sua riga ❌ (`tick::due`), un secondo giro lo ridirebbe.
 fn unread_result<'a>(wakes: &'a [Wake], j: &'a Job) -> Option<(&'a Wake, &'a AgentResult)> {
@@ -395,6 +402,8 @@ const LATER_EVERY_MS: i64 = 2 * 60_000;
 #[derive(Default)]
 pub(crate) struct Looked {
     at: i64,
+    /// When `mid_job_words` last read the chat.
+    words_at: i64,
     not_ours: std::collections::HashSet<String>,
 }
 
@@ -618,6 +627,7 @@ impl TurnQueue {
     pub(crate) async fn bg_wakes(self: &Arc<Self>, probe: &Arc<dyn Probe>, now: i64) {
         self.finished_wakes(probe, now).await;
         // after the finished jobs: a wake that also closes one of them is theirs
+        self.mid_job_words(probe, now).await;
         self.later_turns(probe, now).await;
         // last: what the answer to a closing wake launched is registered by that road, which must see it as new
         self.wake_launches(probe, now).await;
@@ -721,7 +731,7 @@ impl TurnQueue {
             let mut by_wake: Vec<(usize, Vec<&Job>)> = Vec::new();
             let mut without = Vec::new();
             for j in jobs.iter().filter(|j| j.topic_id == topic) {
-                match wake_for(&wakes, j, has_note(&self.db, j.id, STALE)) {
+                match wake_for(&wakes, j, has_note(&self.db, j.id, STALE)).or_else(|| read_before_the_end(&wakes, j)) {
                     Some(i) => match by_wake.iter_mut().find(|(k, _)| *k == i) {
                         Some((_, v)) => v.push(j),
                         None => by_wake.push((i, vec![j])),
@@ -899,12 +909,51 @@ impl TurnQueue {
         }
     }
 
+    /// The words answered to an agent that came back and was put back to work before a tick saw it stopped: its job never
+    /// left `running`, so neither road above read that wake. On 31/12 (job 3731) the agent died on the network, the parent
+    /// sent it back in 23 seconds, and what it wrote to the owner stayed in Topics. The job stays open: only the mark moves.
+    /// An agent Topics no longer lists at work is left to the next tick, which closes the job on that same wake.
+    async fn mid_job_words(self: &Arc<Self>, probe: &Arc<dyn Probe>, now: i64) {
+        let mut jobs = crate::tick::jobs_where(&self.db, "kind = 'agent' AND state = 'running' AND topic_id <> ''");
+        // where the final text is private, a step of the work is no reason for a round
+        jobs.retain(|j| !j.meta.explicit_send_only && !j.waits_for_day(&self.db, now));
+        let mut topics: Vec<String> = jobs.iter().map(|j| j.topic_id.clone()).collect();
+        topics.sort_unstable();
+        topics.dedup();
+        for topic in topics {
+            {
+                let mut looked = self.launches_looked.lock().unwrap();
+                let look = looked.entry(topic.clone()).or_default();
+                if now - look.words_at < LATER_EVERY_MS {
+                    continue;
+                }
+                look.words_at = now;
+            }
+            // the list of the agents after the messages: at work now means at work after that answer
+            let (p, t) = (Arc::clone(probe), topic.clone());
+            let Ok((Ok(messages), Ok(live))) = tokio::task::spawn_blocking(move || (p.messages(&t), p.live_work(&t))).await else { continue };
+            let wakes = wakes_in(&messages);
+            let at_work = |j: &Job| live["rows"].as_array().is_some_and(|rows| rows.iter().any(|r| r["id"] == j.reference.as_str() && r["state"] == "working"));
+            for j in jobs.iter().filter(|j| j.topic_id == topic && at_work(j)) {
+                // a silent answer does not move the mark: if it was the last one, the end of the job still has its line to give
+                let Some((Some(w), _)) = later_wake(&wakes, j, 0, now) else { continue };
+                self.consume_wake(probe, &topic, w, &[j]).await;
+                note(&self.db, "risposta_a_lavoro_in_corso", &format!("lavoro:{} {}", j.id, j.label));
+                let _ = self.db.lock().unwrap().execute(
+                    "UPDATE bg_jobs SET wake_msg = ?2, activity_at = MAX(COALESCE(activity_at, 0), ?3) WHERE id = ?1 AND state = 'running'",
+                    rusqlite::params![j.id, w.id, w.at],
+                );
+            }
+        }
+    }
+
     /// Il testo del risveglio nella chat, se è il caso. Un `jc s` dell'agente dopo il risveglio vale più di tutto.
     fn deliver_wake(self: &Arc<Self>, rep: &Job, w: &Wake, text: &str) {
         let Reply::Done { until, .. } = w.reply else { return };
         let window = Some((w.at, until));
-        // a job already closed (`later_turns`) has had its outcome line: the later one is a line of its own
-        let mark = if rep.state == "closed" { format!("esito:{}", w.id) } else { "esito".to_string() };
+        // a job already closed (`later_turns`) has had its outcome line, a job that goes on will have it: this one is a line of
+        // its own, or `enqueue_once` would take the outcome that follows for a copy of it
+        let mark = if matches!(rep.state.as_str(), "closed" | "running") || w.progress(rep) { format!("esito:{}", w.id) } else { "esito".to_string() };
         if wrote_about(&self.db, rep, w.at, window) {
             return;
         }
