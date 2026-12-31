@@ -1,26 +1,26 @@
 {
   "chat": {
-    "first_request": 15673,
-    "input_tokens": 2232527,
-    "uncached_tokens": 51128,
+    "first_request": 15643,
+    "input_tokens": 2230837,
+    "uncached_tokens": 51098,
     "prefix_breaks": 0,
-    "start_ms": 114.0,
-    "between_ms": 193.0
+    "start_ms": 24.0,
+    "between_ms": 32.0
   },
   "channel": {
-    "first_request": 34857,
-    "input_tokens": 2241678,
-    "uncached_tokens": 64138,
+    "first_request": 34827,
+    "input_tokens": 2240342,
+    "uncached_tokens": 64109,
     "prefix_breaks": 0,
-    "start_ms": 96.0,
-    "between_ms": 232.0
+    "start_ms": 24.0,
+    "between_ms": 33.0
   },
   "card": {
-    "first_request": 19927,
-    "input_tokens": 803996,
-    "uncached_tokens": 34990,
+    "first_request": 19879,
+    "input_tokens": 802762,
+    "uncached_tokens": 34943,
     "prefix_breaks": 0,
-    "start_ms": 6484.0,
-    "between_ms": 136.0
+    "start_ms": 6169.0,
+    "between_ms": 32.0
   }
 }
