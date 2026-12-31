@@ -635,8 +635,10 @@ function systemState(): string {
   const tried = (command: string, args: string[]) => spawnSync(command, args, { encoding: "utf8" }).stdout ?? "";
   if (OS === "windows") {
     const ports = tried("netstat.exe", ["-ano", "-p", "TCP"]).split("\n").filter((l) => l.includes("LISTENING") && l.includes("127.0.0.1"));
-    const files = powershell("Get-ChildItem 'C:\\Program Files\\Topics', \"$env:LOCALAPPDATA\\Topics\" -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object { '{0} {1} written {2:o}' -f $_.FullName, $_.VersionInfo.ProductVersion, $_.LastWriteTimeUtc }");
-    return `${ports.join("\n")}\n${files}`;
+    const ask = (script: string) => tried("powershell.exe", ["-NoProfile", "-Command", script]);
+    const files = ask("Get-ChildItem 'C:\\Program Files\\Topics', \"$env:LOCALAPPDATA\\Topics\" -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object { '{0} {1} written {2:o}' -f $_.FullName, $_.VersionInfo.ProductVersion, $_.LastWriteTimeUtc }");
+    const installer = ask("Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'MsiInstaller' } -MaxEvents 25 | ForEach-Object { '{0:o} {1} {2}' -f $_.TimeCreated.ToUniversalTime(), $_.Id, ($_.Message -replace '\\s+', ' ') }");
+    return `${ports.join("\n")}\n${files}\n${installer}`;
   }
   return tried("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"]);
 }
