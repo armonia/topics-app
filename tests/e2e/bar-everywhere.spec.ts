@@ -145,11 +145,17 @@ for (const [name, scene] of Object.entries(SCENES)) {
       expect(rest.first, "and right after it").toBeLessThanOrEqual(scene.headed ? 72 : 64);
     }).toPass({ timeout: 20_000 });
     let passed: string[] = [];
+    let scrolled = 0;
     for (const by of [30, 60, 90, 120, 160, 220]) {
-      passed = (await behindTheBar(page, by)).behind;
+      const at = await behindTheBar(page, by);
+      scrolled = at.scrolled;
+      passed = at.behind;
       if (passed.length) break;
     }
-    expect(passed, "the content passes behind the bar").not.toEqual([]);
+    expect(scrolled, "the content moved").toBeGreaterThan(0);
+    // The Mac's translucent window paints no ground: there the page ends at the bar, and nothing is drawn behind it.
+    if (await page.evaluate(() => document.documentElement.classList.contains("native-frost"))) expect(passed, "nothing drawn behind the bar").toEqual([]);
+    else expect(passed, "the content passes behind the bar").not.toEqual([]);
     await expect.poll(() => page.locator("[data-split-card][data-content-under]").count(), { message: "and the bar has its veil" }).toBeGreaterThan(0);
   });
 }
