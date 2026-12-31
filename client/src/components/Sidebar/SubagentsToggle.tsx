@@ -5,8 +5,6 @@ import { FoldArrow } from '../../ui/primitives/FoldArrow';
 /** What the chevron of a row that launched sub-agents says and does. */
 export interface SubagentsToggleState {
   open: boolean;
-  /** Shut over the row in front: the parent is lit in its place. */
-  holdsFront: boolean;
   /** The count and how many work: the words the header row used to show. */
   label: string;
   /** Sub-agents under the row, nested ones included: the number of its chip.

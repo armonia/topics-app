@@ -285,9 +285,8 @@ test.describe("newtab-arc", () => {
     await expect(tab.getByTestId("browser-tab-reload"), "nothing to reload").toHaveCount(0);
     await expect(tab.locator(".tab-extras"), "no page, no page commands").toHaveCount(0);
     const inColumn = page.locator('[data-row-name="browser"]').filter({ hasText: (await tab.innerText()).trim() });
-    const row = page.locator(".row-card").filter({ has: inColumn });
-    await expect(row.locator("svg.lucide-plus")).toHaveCount(1);
-    await expect(row.locator("svg.lucide-globe")).toHaveCount(0);
+    await expect(inColumn.locator("xpath=..").locator("svg.lucide-plus")).toHaveCount(1);
+    await expect(inColumn.locator("xpath=..").locator("svg.lucide-globe")).toHaveCount(0);
   });
 
   test("NEWTAB-ARC-01c: the agents are one box, only the installed ones, the last used first", async ({ page, browserProcessPageV2 }) => {

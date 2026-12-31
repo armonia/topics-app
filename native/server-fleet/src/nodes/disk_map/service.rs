@@ -28,7 +28,7 @@ use crate::nodes::jsval::{iso_time, parse_time};
 
 /// How long a round rests between two slices of its walk, and between two slices on a hot computer.
 /// Slower and never still: some computers are hot all day, and a round that waited for a cool
-/// one never ended there. The walk already runs behind the rest of the computer.
+/// one never ended there. The walk already runs at the lowest priority.
 const BREATH: Duration = Duration::from_millis(500);
 const HOT_WAIT: Duration = Duration::from_secs(30);
 /// How long `state()` waits for a fresh reading of the disks before it answers with the last one.
@@ -332,8 +332,6 @@ pub struct DiskMapService {
     saved_at: Mutex<i64>,
     busy: AtomicBool,
     paused: AtomicBool,
-    /// Only while measuring: folders of the round read so far, and all it weighs.
-    progress: Mutex<Option<(usize, usize)>>,
     stopping: tokio::sync::watch::Sender<bool>,
     /// Never two readings of the disks at once.
     reading: tokio::sync::Mutex<()>,
@@ -349,7 +347,6 @@ impl Drop for Ending<'_> {
         self.0.save();
         self.0.busy.store(false, Ordering::SeqCst);
         self.0.paused.store(false, Ordering::SeqCst);
-        *self.0.progress() = None;
     }
 }
 
@@ -391,7 +388,6 @@ impl DiskMapService {
             saved_at: Mutex::new(0),
             busy: AtomicBool::new(false),
             paused: AtomicBool::new(false),
-            progress: Mutex::new(None),
             stopping: tokio::sync::watch::Sender::new(false),
             reading: tokio::sync::Mutex::new(()),
             watch: Mutex::new((None, None)),
@@ -400,10 +396,6 @@ impl DiskMapService {
 
     fn lock(&self) -> MutexGuard<'_, Saved> {
         self.saved.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    fn progress(&self) -> MutexGuard<'_, Option<(usize, usize)>> {
-        self.progress.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     fn save(&self) {
@@ -439,9 +431,6 @@ impl DiskMapService {
             None => Folder { path: root.path.clone(), name: root.path.clone(), bytes: None, reclaim_bytes: None, unreadable: 1, measured_at, children: Vec::new(), rest: None },
         };
         self.lock().roots.insert(root.path.clone(), SavedRoot { usage: root.usage.clone(), folder });
-        if let Some((read, _)) = self.progress().as_mut() {
-            *read += 1;
-        }
         let due = self.host.now_ms() - *self.saved_at.lock().unwrap_or_else(|p| p.into_inner()) >= SAVE_EVERY_MS;
         if due {
             self.save();
@@ -516,7 +505,6 @@ impl DiskMapService {
         let is_shut = |path: &str| closed.iter().any(|c| !c.starts_with('*') && is_within(c, path));
         let skipped = self.host.skipped();
         let open: Vec<CatalogRoot> = roots.iter().filter(|r| !is_shut(&r.path)).cloned().collect();
-        *self.progress() = Some((0, roots.len()));
         let marks = self.data_dir.join("disk-round").join("marks");
         // Watched before anything is read, so what changes meanwhile is in the next round.
         let (whole, watching, plan_roots) = {
@@ -608,20 +596,15 @@ impl DiskMapService {
             let me = self.clone();
             let _ = tokio::time::timeout(DISKS_WAIT, tokio::spawn(async move { me.read_disks().await })).await;
         }
-        let progress = *self.progress();
         let saved = self.lock();
-        let mut map = json!({
+        json!({
             "scanner": self.scanner.is_some(),
             "measuring": self.busy.load(Ordering::SeqCst),
             "paused": self.paused.load(Ordering::SeqCst),
             "measuredAt": saved.measured_at,
             "volumes": saved.view(self.host.now_ms()),
             "growth": saved.growth,
-        });
-        if let Some((read, total)) = progress {
-            map["progress"] = json!({ "read": read, "total": total });
-        }
-        map
+        })
     }
 
     /// A round by itself: a day after the last one began, and never on a hot computer.

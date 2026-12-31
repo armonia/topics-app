@@ -83,7 +83,6 @@ pub struct Machines {
     pub revocations: Arc<Running>,
     pairings: Mutex<HashMap<String, Pairing>>,
     pub overview: super::routes::OverviewMemory,
-    pub stopped: super::stopped::Stopped,
 }
 
 impl Machines {
@@ -172,11 +171,8 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
     // The row is found by hostname, which changes with the network: the primary was
     // recorded under the id of an earlier boot, and must still be itself.
     let named = local.id.as_str().unwrap_or_default().to_string();
-    // It is kept beside the database, which is whose it is. The folder of Topics, where
-    // it was before, can hold what another server wrote.
-    let beside = database.parent().map_or_else(|| app_data_dir.clone(), Path::to_path_buf);
-    let local_id = [&beside, &app_data_dir].into_iter().filter_map(|dir| read_local_machine_id(dir)).find(|id| own_row(&db, id)).unwrap_or(named);
-    write_local_machine_id(&beside, &local_id, &|line| eprintln!("{line}"));
+    let local_id = read_local_machine_id(&app_data_dir).filter(|id| own_row(&db, id)).unwrap_or(named);
+    write_local_machine_id(&app_data_dir, &local_id, &|line| eprintln!("{line}"));
 
     let id = local_id.clone();
     let mut deps = RoleDeps::new(Arc::new(Mutex::new(writer(&database)?)), app_data_dir.join("primary-state.json"), move || id.clone());
@@ -289,7 +285,6 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         revocations: Arc::default(),
         pairings: Mutex::default(),
         overview: Default::default(),
-        stopped: Default::default(),
         db,
     };
     start_primary(&machines, &local_id);
@@ -357,9 +352,6 @@ fn start_primary(m: &Machines, local_id: &str) {
     }
     if !chosen {
         eprintln!("[primary] this server is NOT the primary (epoch {})", m.role.epoch());
-        if let Some(primary) = super::stopped::by(m) {
-            eprintln!("[primary] it launched cards until a day ago and nobody ordered a move: nothing starts here while it takes {primary} for the primary");
-        }
     }
 }
 

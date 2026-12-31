@@ -31,7 +31,6 @@ import {
   settleNativeViewOpen,
   takeNativeViewMove,
 } from './nativeBrowserViews';
-import { normalizeUrl } from '../browserNavUrl';
 import { isPageBornMuted, notePageBorn } from '../../state/pageAudio';
 import { markBrowserViewDead, markBrowserViewLive, markBrowserViewUnattended } from './nativeBrowserRoster';
 
@@ -40,32 +39,6 @@ export function pageText(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   if (!raw.startsWith('"')) return raw;
   try { return String(JSON.parse(raw)); } catch { return raw; }
-}
-
-/**
- * A navigation asked for by another device watching the page.
- *
- * It goes through `normalizeUrl` like a pane's own `navigate`: a file of ours
- * arrives without an origin (`/api/media?path=...`), and the shell refuses an
- * address with no host. The new place is told at once, because the server skips
- * a request for the page it believes is already shown, and a sandboxed page
- * (every local HTML file) never answers `location.href`.
- */
-export async function navigateHostedPage(
-  deps: { invoke: BackgroundPaneDeps['invoke']; onNavigated: (url: string | null) => void },
-  id: string,
-  action: 'navigate' | 'back' | 'forward' | 'reload',
-  target?: string,
-): Promise<void> {
-  if (action === 'navigate' && !target) return;
-  const url = target && action === 'navigate' ? normalizeUrl(target) : null;
-  try {
-    await deps.invoke(`browser_${action}`, url === null ? { id } : { id, url });
-  } catch (e) {
-    console.warn(`[background-page] ${action} refused for ${id}`, e);
-    return;
-  }
-  deps.onNavigated(url);
 }
 
 /** Off any display, at a desktop size so the page lays out as on a real screen. */

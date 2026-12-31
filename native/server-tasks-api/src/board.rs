@@ -15,7 +15,6 @@ use crate::guards::{checks_red_gate, filter_media, follow_status, parse_patch, r
 use crate::{owner_archive, shared::open_ticket};
 use crate::patch::{js_trim, Parsed, Scope};
 use crate::ports::PortError;
-use crate::scheduled_change::{change, tell_waiting};
 use crate::routed_answer::{no_resume_button, resumes_nobody, bound_root, root_or};
 
 /// Who signs the writes of one request, and where the gesture came from.
@@ -129,7 +128,13 @@ fn scheduled_create(call: &mut Call, project_id: &str) -> Routed {
         let card = call.ports.scheduled_cards_create(input)?;
         // It stays reserved, but whoever expects it to run has to hear that it will not yet.
         if truthy(&card["awaitingOwner"]) {
-            tell_waiting(call, &card, format!("The scheduled card \"{}\" is waiting for you", field(&card, "text")), "scheduled-card")?;
+            call.ports.record_scheduled_notice(json!({
+                "cardId": card["id"],
+                "title": format!("The scheduled card \"{}\" is waiting for your signature", field(&card, "text")),
+                "body": "It will not run until you switch it on.",
+                "dedupeKey": format!("scheduled-card:{}", field(&card, "id")),
+                "lights": false,
+            }))?;
         }
         status(201, card)
     };
@@ -153,7 +158,7 @@ fn scheduled_item(call: &mut Call, project_id: &str, schedule_id: &str) -> Optio
         if only_enabled {
             return ok(call.ports.scheduled_cards_set_enabled(json!(schedule_id), json!(project_id), json!(enabled))?);
         }
-        change(call, project_id, schedule_id, input)
+        ok(call.ports.scheduled_cards_update(json!(schedule_id), json!(project_id), input)?)
     };
     matches!(call.req.method.as_str(), "PATCH" | "DELETE").then(|| match run(call) {
         Ok(answer) => Ok(answer),

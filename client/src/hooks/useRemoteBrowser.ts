@@ -5,7 +5,7 @@ import type { RemoteField } from '../../../shared/browser-keyboard-field';
 import { serverWsBase, serverHttpBase } from '@/lib/shell/net';
 import { createDomEventJoiner } from '../lib/domEventJoiner';
 import { browserClientId } from '../lib/browserClientId';
-import { toDeviceUrl, toLoaderUrl } from '../lib/browserNavUrl';
+import { toLoaderUrl } from '../lib/browserNavUrl';
 import { BOOT_READ_TTL_MS, coalescedFetch } from '../lib/coalesceFetch';
 import { attachViewerChannel, pushViewerCount } from '../lib/viewerCountBus';
 import { mapCoordinates } from './browserCoords';
@@ -1300,7 +1300,7 @@ function rememberFramable(url: string, framable: boolean): void {
     setState(s => (s.framable ? { ...s, framable: false } : s));
     if (!url || !/^https?:\/\//i.test(url)) return;
     let cancelled = false;
-    apiFetch('/api/browsers/framable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: toDeviceUrl(url) }) })
+    apiFetch('/api/browsers/framable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) })
       .then(r => (r.ok ? r.json() : { framable: false }))
       .then((d: { framable?: boolean }) => {
         if (!cancelled && mountedRef.current) {

@@ -71,57 +71,6 @@ fn set_hold(app: &tauri::AppHandle, id: &str, hold: bool) {
     }
 }
 
-/// While a hold keeps WebKit from seeing that the window is out of sight, the
-/// page has to be told by us, or it paints the whole app for nobody.
-#[cfg(any(target_os = "macos", test))]
-fn page_is_unseen(held: bool, window_on_screen: bool) -> bool {
-    held && !window_on_screen
-}
-
-/// Writes the fact on the page and fires the event only when it changes there,
-/// so it can be repeated: a reloaded page learns it again.
-#[cfg(any(target_os = "macos", test))]
-fn unseen_script(unseen: bool) -> String {
-    format!(
-        "if((window.__topicsWindowUnseen===true)!=={unseen}){{window.__topicsWindowUnseen={unseen};\
-         window.dispatchEvent(new Event('topics:window-unseen'))}}"
-    )
-}
-
-/// `NSWindow.occlusionState` stays truthful with the webview's detection off.
-/// The fast tick runs only while something is held or the page was told.
-#[cfg(target_os = "macos")]
-fn watch_sight(app: tauri::AppHandle) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Duration;
-    use tauri::Manager;
-    static TOLD: AtomicBool = AtomicBool::new(false);
-    std::thread::spawn(move || loop {
-        let watching = anything_held() || TOLD.load(Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(if watching { 250 } else { 1000 }));
-        if !watching {
-            continue;
-        }
-        let Some(main) = app.get_webview("main") else { continue };
-        let page = main.clone();
-        let _ = main.with_webview(move |platform| unsafe {
-            use crate::mac::*;
-            let view = platform.inner() as id;
-            let window: id = msg_send![view, window];
-            if window == nil {
-                return;
-            }
-            // NSWindowOcclusionStateVisible
-            let state: usize = msg_send![window, occlusionState];
-            let unseen = page_is_unseen(anything_held(), state & (1 << 1) != 0);
-            if unseen || TOLD.load(Ordering::SeqCst) {
-                TOLD.store(unseen, Ordering::SeqCst);
-                let _ = page.eval(unseen_script(unseen));
-            }
-        });
-    });
-}
-
 /// The page is gone or somebody else's: its hold ends. Safe on a page never held.
 pub(crate) fn let_go(app: &tauri::AppHandle, id: &str) {
     set_hold(app, id, false);
@@ -271,7 +220,6 @@ fn release_all(app: &tauri::AppHandle) {
 #[cfg(target_os = "macos")]
 pub(crate) fn listen(app: tauri::AppHandle) {
     use std::time::Duration;
-    watch_sight(app.clone());
     std::thread::spawn(move || loop {
         let connected = read_orders(|line| carry_out(&app, line)).is_some();
         release_all(&app);
@@ -350,16 +298,6 @@ mod tests {
         assert!(change_hold(&mut held, "b", false));
         // Closing a page that was never held keeps the app asleep.
         assert!(!change_hold(&mut held, "c", false));
-    }
-
-    #[test]
-    fn the_page_is_told_it_is_unseen_only_while_held_and_off_screen() {
-        assert!(page_is_unseen(true, false));
-        assert!(!page_is_unseen(true, true));
-        // With no hold WebKit suspends the page by itself.
-        assert!(!page_is_unseen(false, false));
-        assert!(unseen_script(true).contains("__topicsWindowUnseen=true"));
-        assert!(unseen_script(false).contains("__topicsWindowUnseen=false"));
     }
 
     #[test]

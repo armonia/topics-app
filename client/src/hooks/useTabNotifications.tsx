@@ -62,7 +62,7 @@ export interface BellLedger {
   layout: BellLayout;
   total: number;
   tone: BellTone;
-  hub: Omit<BellHubPart, 'hub' | 'look'>;
+  hub: Omit<BellHubPart, 'hub'>;
 }
 
 const NO_LEDGER: BellLedger = {

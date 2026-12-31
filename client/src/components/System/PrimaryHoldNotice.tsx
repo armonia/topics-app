@@ -21,14 +21,6 @@ export function PrimaryHoldNotice() {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (hold?.stoppedBy) {
-    const name = namesLine([hold.stoppedBy]);
-    return (
-      <SystemNotice id="hold" tone="danger" icon={<ServerCog size={14} aria-hidden="true" />} title={tr('notices.hold.stopped')} testId="primary-stopped-banner">
-        <p>{tr('app.primaryHold.stopped', { name })}</p>
-      </SystemNotice>
-    );
-  }
   if (hold && !hold.active && hold.unconfirmed?.length) {
     const names = namesLine(hold.unconfirmed);
     return (

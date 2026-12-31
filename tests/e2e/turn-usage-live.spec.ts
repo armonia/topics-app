@@ -101,14 +101,13 @@ test.describe("Consumo del turno, live", () => {
     // arrotondamento.
     usage(1, 12_000, 300);
     const live = page.getByTestId("turn-usage").first();
-    const why = page.getByTestId("turn-figures").first();
     await expect(live).toBeVisible({ timeout: 10000 });
     // Compatto, come ovunque nella chat: `3k`, non `2.580`.
     await expect(live).toContainText("3k token");
     // Il separatore delle migliaia lo mette `toLocaleString`, cioè il locale del
     // browser: punto, virgola o niente (parecchi locale non raggruppano a
     // quattro cifre). Si accettano tutti e tre, le cifre no.
-    await expect(why).toHaveAttribute("title", /10[.,]?800 token riletti dalla cache, 1[.,]?200 nuovi/);
+    await expect(live).toHaveAttribute("title", /10[.,]?800 riletti dalla cache · 1[.,]?200 nuovi/);
 
     // Secondo frame: il server manda il TOTALE già accumulato, quindi la striscia
     // deve mostrare il costo di 25.000/22.500/1.000 — (25.000 − 22.500) + 1.000 +
@@ -118,11 +117,11 @@ test.describe("Consumo del turno, live", () => {
     usage(2, 25_000, 1_000);
     await expect(live).toContainText("6k token", { timeout: 10000 });
     await expect(live).not.toContainText("8k");
-    await expect(why).toHaveAttribute("title", /22[.,]?500 token riletti dalla cache, 2[.,]?500 nuovi/);
+    await expect(live).toHaveAttribute("title", /22[.,]?500 riletti dalla cache · 2[.,]?500 nuovi/);
 
     // Il numero di chiamate sta nel title: è ciò che spiega perché i token letti
     // superano la finestra di contesto.
-    await expect(why).toHaveAttribute("data-calls", "2");
+    await expect(live).toHaveAttribute("title", /2 chiamate/);
 
   });
 });

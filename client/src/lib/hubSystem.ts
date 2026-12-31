@@ -165,16 +165,9 @@ export function automationJarvisText(title: string, key: string, reason: string 
   return `Automazione «${title}» (${key}): ${reason ?? ''}`; // allow-italian: the message sent to Jarvis
 }
 
-/** The body the hub expects to close an item, for good or until a moment. */
-export function closeWaitingBody(id: string, until?: number): { kind: 'chiudi'; ref: string; until?: number } { // allow-italian: the hub's wire verb
-  return { kind: 'chiudi', ref: id, ...(until === undefined ? {} : { until }) }; // allow-italian: the hub's wire verb
-}
-
-/** Tomorrow at nine, on the clock of who asks. */
-export function tomorrowMorning(now: number): number {
-  const d = new Date(now);
-  d.setDate(d.getDate() + 1);
-  return d.setHours(9, 0, 0, 0);
+/** The body the hub expects to close an item. */
+export function closeWaitingBody(id: string): { kind: 'chiudi'; ref: string } { // allow-italian: the hub's wire verb
+  return { kind: 'chiudi', ref: id }; // allow-italian: the hub's wire verb
 }
 
 // ── Alerts (/api/alerts) ─────────────────────────────────────────────────────
@@ -223,19 +216,26 @@ export function automationSummary(data: unknown): AutomationSummary | null {
   };
 }
 
-/** An automation that is broken now, as the one rule reads it (`automationFaults`). */
 export interface FailedJob {
   key: string;
   title: string;
-  /** Since when it is broken. */
   at: number | null;
-  /** The hub's own sentence on it, null when `times` says it. */
+  /** The hub's own sentence on it («failed on Sunday at 14:38»). */
   reason: string | null;
-  /** Rounds failed in a row, 0 when the hub counts in its own words; `atLeast`: the history ends before the streak. */
-  times: number;
-  atLeast: boolean;
-  /** The job of Topics it is, when it is one. */
-  jobId: string | null;
+}
+
+/** The failed jobs out of the full `/api/automations` answer (its `broken`). */
+export function failedJobs(data: unknown): FailedJob[] {
+  const broken = isObject(data) && Array.isArray(data.broken) ? data.broken : [];
+  const out: FailedJob[] = [];
+  for (const raw of broken) {
+    if (!isObject(raw)) continue;
+    const key = str(raw.key);
+    const title = str(raw.title);
+    if (!key || !title) continue;
+    out.push({ key, title, at: isObject(raw.last) ? num(raw.last.at) : null, reason: str(raw.reason) });
+  }
+  return out;
 }
 
 // ── Services (/api/services) ─────────────────────────────────────────────────

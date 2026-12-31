@@ -79,8 +79,7 @@ Su un Mac vero i file sono circa 18 milioni, cento volte quelli della prova qui 
 
 - da solo parte al massimo una volta al giorno (contata dall'inizio dell'ultimo giro) e mai
   col computer carico (`GET /api/machine/heat` sopra 0);
-- legge a fette di due secondi, con mezzo secondo di pausa fra una e l'altra, a priorità minima (su Windows solo il disco: a CPU piena, con la modalità di
-  sottofondo, 2.000 cartelle prendevano 76 s invece di 0,5);
+- legge a fette di due secondi, con mezzo secondo di pausa fra una e l'altra, a priorità minima;
 - fra due fette aspetta se il computer si scalda, e si può fermare («Ferma la misura»,
   `POST /api/disk-space/map/stop`). Un giro fermato tiene le cartelle già lette.
 
@@ -111,27 +110,6 @@ Su Linux (contenitore a 4 core, 27/12/2026), un albero finto di 2.400.241 cartel
 
 La cache del sistema era calda: un primo giro a freddo dura di più. Su Mac ogni file costa una
 chiamata in più (la parte privata): tempi e memoria del Mac vanno misurati lì.
-
-## Giri interi sui computer veri (31/12/2026)
-
-Server Rust, dischi interi, non solo una cartella di prova.
-
-| | PC Windows, scarico | PC Windows, 20 processi a CPU piena | Mac, al lavoro (carico 17-50) |
-|---|---|---|---|
-| macchina | 20 core, 34 GB | la stessa | 12 core, 34 GB |
-| disco: usato / nelle voci | C: 879 / 390 GB | 879 / 364 GB | 978 / 663 GB |
-| durata | 163 s (il successivo 7 s) | non finito in 2 h: 28 voci su 29 | circa 2 h 40, con riavvii del server |
-| CPU del processo del giro | 61 s | non misurata | almeno 80 s (campionata per la prima mezz'ora) |
-| RAM di picco del processo del giro | 54 MB | non misurata | 13 MB |
-| stato su disco / mappa | 62,5 / 0,6 MB | non misurati | 173 / 3 MB |
-| non misurato | 489 GB (56%) | (giro non finito) | 315 GB (32%) |
-| `overcountBytes` | 0 | (giro non finito) | 0 |
-
-Usi più non misurato fanno sempre l'usato: il non misurato è la differenza, quindi lo scarto è
-zero per costruzione. Il numero che dice quanto la mappa spiega è il «non misurato»: è ciò che
-sta fuori dalle cartelle del catalogo o che il sistema non lascia leggere. Il Mac scarico non è
-stato misurato. Su un PC pieno il giro va avanti ma è lento; la schermata dice quante cartelle
-ha letto.
 
 ## Cosa il misuratore non vede
 

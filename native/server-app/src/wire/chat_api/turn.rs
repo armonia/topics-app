@@ -16,8 +16,6 @@ mod line;
 mod ports;
 #[cfg(test)]
 mod sender_tests;
-#[cfg(test)]
-mod sse_tests;
 mod stream;
 
 pub(crate) use intake::proven_session;
@@ -37,7 +35,6 @@ use axum::Router;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
-use topics_server_agents_around::terminals::sse_ping::SseNudge;
 use topics_server_chat::api::{SteerItem as QueuedSteer, SteerSink, TurnEnded, TurnLedger, TurnSteer};
 use topics_server_chat_api::api::{
     self, drive_turn, ChatRequest, ChatStream, DriveEnd, IntakeState, Outcome, ProviderEvent, Route, SendMode, SendPlan, TurnMessage, TurnScope, Windows,
@@ -487,15 +484,10 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
             }
         })
     };
-    let nudge = {
-        let (out, reader) = (chunks.clone(), chunks.clone());
-        SseNudge::new(move |line| drop(out.send(line.to_vec())), move || !reader.is_closed(), None)
-    };
     {
         let mut live = lock(&ports.live);
         live.inbox = Some(inbox.clone());
         live.sse = Some(chunks);
-        live.nudge = Some(nudge);
         live.ping = Some(ping);
         let stopping = ports.app.services.find::<crate::wire::chat::Stopping>().unwrap_or_default();
         live.handler = Some(provider_handler(inbox.clone(), stopping));
@@ -663,16 +655,6 @@ pub(super) async fn abort(app: Arc<App>, headers: HeaderMap, internal: bool, dev
         Ok(Ok(response)) => response,
         Ok(Err(error)) => respond(api::Answer::Thrown(error)),
         Err(error) => Reply::error(500, &error.to_string()),
-    }
-}
-
-/// The Stop button on a chat, pressed by the server for a person's gesture that
-/// takes the place of the chat away. A chat with nothing to stop stays as it is.
-pub(crate) async fn stop_for_person(app: &Arc<App>, session_key: &str) {
-    let body = json!({ "sessionKey": session_key }).to_string();
-    let answer = abort(app.clone(), HeaderMap::new(), false, None, Bytes::from(body)).await;
-    if !answer.status().is_success() {
-        eprintln!("[chat] {session_key}: its turn could not be stopped: HTTP {}", answer.status());
     }
 }
 

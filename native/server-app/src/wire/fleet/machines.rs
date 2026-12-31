@@ -17,7 +17,6 @@ pub(crate) use routes::repository_key_of_folder;
 mod routes_delegated;
 mod routes_primary;
 mod services;
-mod stopped;
 mod switch_run;
 mod timers;
 mod version;

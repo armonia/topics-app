@@ -12,7 +12,7 @@ use topics_server_core::Ctx;
 use topics_server_fleet::api::commands::{process_group_alive, read_process_group_identity, Commands, JobCommandSpec};
 use topics_server_attention::api::TurnEnd;
 use topics_server_metering::schedule::agent::AgentAction;
-use topics_server_metering::schedule::attention_sync::{AutomationBell, SWITCH_ON};
+use topics_server_metering::schedule::attention_sync::AutomationBell;
 use topics_server_metering::schedule::command::CommandAction;
 use topics_server_metering::schedule::deliver::send::Sender;
 use topics_server_metering::schedule::engine::{Executor, StartResult};
@@ -268,8 +268,7 @@ impl AutomationBell for Bell {
     fn waits(&self, job_id: &str, wait_id: &str, words: &str) {
         let subject = topics_server_attention::api::job_subject(job_id);
         self.attention(|store| {
-            let kind = if wait_id == SWITCH_ON { "parked" } else { "permission" };
-            store.open_hold(&subject, "automation", kind, wait_id, Some(words), None);
+            store.open_hold(&subject, "automation", "permission", wait_id, Some(words), None);
         });
     }
     fn clear(&self, job_id: &str) {
@@ -409,9 +408,6 @@ impl ports::ScheduleRouteHost for RouteHost {
     fn verified_person(&self) -> bool {
         self.strictly_verified_person()
             || self.app.upgrade().is_some_and(|app| tokio::task::block_in_place(|| Person::new(&app, &app.ctx).interface_alone(&self.headers)))
-    }
-    fn person_by_interface(&self) -> bool {
-        self.app.upgrade().is_some_and(|app| Person::new(&app, &app.ctx).by_interface(&self.headers))
     }
     fn needs_key(&self) -> bool {
         // Only a registered key can answer the refusal.

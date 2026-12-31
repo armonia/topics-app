@@ -97,7 +97,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
   const waitingRow = (page: Page) => page.locator('[data-testid="chat-work-row"]:is([data-standing="onItsOwn"], [data-standing="needsYou"], [data-standing="stopped"])').filter({ visible: true });
 
   /** Nothing to say: the place of the row, with nothing drawn in it. */
-  const noRow = (page: Page) => page.locator('[data-testid="chat-work-place"]:not(:has([data-testid="chat-work-row"]))').filter({ visible: true });
+  const noRow = (page: Page) => page.locator('[data-testid="chat-work-row"][data-empty]').filter({ visible: true });
 
   const sidebarRow = (page: Page, chat: Chat) =>
     page.locator('[aria-label="Topics sidebar"]').getByRole("treeitem", { name: new RegExp(chat.name) });
@@ -168,7 +168,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
 
   test("«Puoi chiuderla» con una domanda in fondo aspetta una risposta e non mostra il tasto", async ({ page, request }) => {
     await seeded(page, request, "Puoi chiuderla.\n\nApro la card?");
-    await expect(waitingRow(page)).toContainText("Aspetta la tua risposta");
+    await expect(waitingRow(page)).toContainText("una tua risposta");
     await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
   });
 

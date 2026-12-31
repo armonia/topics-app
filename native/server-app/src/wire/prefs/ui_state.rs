@@ -14,7 +14,6 @@ use topics_server_attention::api::AttentionStore;
 use topics_server_attention::attention::wire::pane_tombstoned;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_core::{dirs, js, pane_marks, Ctx};
-use topics_server_files::paths;
 use topics_server_prefs::js::{decode_uri_component, query_param};
 use topics_server_prefs::ui_state_write::{self as writes, Put, PANE_STORE_KEY};
 use topics_server_prefs::ui_state;
@@ -136,17 +135,21 @@ impl ProjectDirSources for Sources<'_> {
         self.home.clone()
     }
     fn is_broad_cwd(&self, dir: &str, home: &str) -> bool {
-        topics_server_agents_around::machine::broad_cwd::is_broad_cwd(dir, home) || is_above_keys(dir, home)
+        topics_server_agents_around::machine::broad_cwd::is_broad_cwd(dir, home) || is_topics_home(Path::new(dir))
     }
 }
 
-/// A folder of keys is no root of the file routes, so naming it opens nothing.
-fn is_above_keys(dir: &str, home: &str) -> bool {
-    std::fs::canonicalize(dir).is_ok_and(|dir| paths::is_above_keys(&dir, Path::new(home), &dirs::topics_home()))
+/// The folder of Topics itself: no root of the file routes, so naming it opens nothing.
+fn is_topics_home(dir: &Path) -> bool {
+    std::fs::canonicalize(dirs::topics_home()).is_ok_and(|own| std::fs::canonicalize(dir).is_ok_and(|dir| dir == own))
 }
 
 fn climbs(path: &str) -> bool {
     Path::new(path).components().any(|part| part == Component::ParentDir)
+}
+
+fn secret_path(path: &str) -> bool {
+    topics_server_chat::checks::topics_secret_path::is_topics_secret_path(path)
 }
 
 /// The first `project:` folder a paired device may not turn into a root of the
@@ -157,7 +160,7 @@ fn refused_token(db: &Connection, serialized: &str, home: &Path) -> Option<Strin
     let tokens = project_path_tokens_in(&Value::from(serialized));
     let mut known: Option<Vec<PathBuf>> = None;
     tokens.into_iter().filter(|t| climbs(t) || Path::new(t).exists()).find(|token| {
-        if climbs(token) || is_above_keys(token, &home) {
+        if climbs(token) || is_topics_home(Path::new(token)) {
             return climbs(token);
         }
         let cache = std::cell::RefCell::new(&mut known);
@@ -167,11 +170,11 @@ fn refused_token(db: &Connection, serialized: &str, home: &Path) -> Option<Strin
                 None => path.to_string(),
             };
             let resolved = topics_server_core::paths::resolve(&expanded);
-            if paths::is_secret(&resolved.to_string_lossy()) {
+            if secret_path(&resolved.to_string_lossy()) {
                 return None;
             }
             let real = real_path_for_new_entry(Path::new("/"), &resolved.to_string_lossy())?;
-            if paths::is_secret(&real.to_string_lossy()) {
+            if secret_path(&real.to_string_lossy()) {
                 return None;
             }
             let dirs = cache.borrow_mut().get_or_insert_with(|| known_project_dirs(&Sources { db, home: home.clone() }, &mut Vec::new())).clone();

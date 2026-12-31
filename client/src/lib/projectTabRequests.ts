@@ -6,8 +6,7 @@
  */
 import type { Pane } from '../types';
 import { enqueuePendingAction, tickPendingAction } from '../contexts/PendingActionContext';
-import { apiFetch } from './shell/net';
-import { addBrowserTombstone, addViewTombstone, enqueueProjectPaneFocus, getBrowserContextFromPaneId, projectPanesLocalKey, saveProjectLayout, viewTombstoneSubject } from '../state/pane/adapters';
+import { addViewTombstone, enqueueProjectPaneFocus, projectPanesLocalKey, saveProjectLayout, viewTombstoneSubject } from '../state/pane/adapters';
 import { CLOSE_PROJECT_INNER_PANE_EVENT, type CloseProjectInnerPaneDetail } from './closedRows';
 
 /** Put `paneId` in front inside its project. `true` when a mounted window did;
@@ -28,11 +27,7 @@ export function closeSavedProjectPane(projectPath: string, paneId: string): void
     if (!saved || !pane) return;
     // The server may still list it when the project opens: the hydrate adds what
     // is missing, and only a tombstone says that this one was closed.
-    const page = getBrowserContextFromPaneId(paneId);
-    if (page) {
-      addBrowserTombstone(page);
-      apiFetch(`/api/browsers/${encodeURIComponent(page)}`, { method: 'DELETE', keepalive: true }).catch(() => {});
-    } else addViewTombstone(projectPath, viewTombstoneSubject(pane));
+    addViewTombstone(projectPath, viewTombstoneSubject(pane));
     saveProjectLayout(key, projectPath, { ...saved, nonChatPanes: saved.nonChatPanes!.filter((p) => p?.id !== paneId) });
   } catch { /* an unreadable record has no tab to close */ }
 }
@@ -47,8 +42,8 @@ const elsewhere = typeof BroadcastChannel === 'undefined' ? null : new Broadcast
 elsewhere?.addEventListener('message', (e: MessageEvent<CloseProjectInnerPaneDetail>) => { askWindowToClose(e.data); });
 
 /**
- * Close a file, a process log or a page of a project, the way the circle of its
- * tab does: the same countdown, under the same key, so the row and the tab show one.
+ * Close a file or a process log of a project, the way the circle of its tab
+ * does: the same countdown, under the same key, so the row and the tab show one.
  * Text typed and not saved is not touched, exactly as with that circle: it is
  * kept, and is there when the file is opened again (WINDOW-08).
  */

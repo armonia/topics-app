@@ -1,21 +1,12 @@
-# Terminal-Bench rounds
+# Terminal-Bench pilot
 
-Topics against Claude Code on the same Terminal-Bench tasks, same model, same
-effort, each agent's default output cap, on the Claude plan quota (no API keys).
-A round is run, something is changed, and the same tasks are run again. Harbor
-runs the tasks; `run-round.sh` is the driver, `topics_agent.py` the Harbor
-adapter of the three Topics arms, `aggregate.py` the count.
+Topics native against Claude Code on the same Terminal-Bench tasks, same model
+(`claude-sonnet-5-5`), same effort, each agent's default output cap, on the
+Claude plan quota (no API keys). Harbor runs the tasks; `topics_agent.py` is
+the Harbor adapter for the Topics arm, `run-pilot.sh` the driver,
+`aggregate.py` writes `bench/results/terminal-bench-pilot-<date>.json`.
 
-| arm | what runs |
-| --- | --- |
-| `topics-chat` | a chat of the Rust server, rooted at the task folder |
-| `topics-channel` | the chat a channel drives: 67,000 invented characters of instructions, a sender, the context sources a channel leaves out |
-| `topics-card` | a card of the board, in a worktree |
-| `claude-code` | Claude Code with nothing around it (Harbor's own adapter) |
-
-## The runs of December 2026
-
-They ran the Bun server, one Topics arm (a chat), with a driver since replaced by `run-round.sh`.
+## Status
 
 20-task pilot run on 2026-12-22
 (`bench/results/terminal-bench-pilot-20261222.json`): the first 20 task names of
@@ -69,57 +60,17 @@ the move is still written unchecked, and Claude Code also scored 0/3 on rerun.
 The working rules have no measured effect on any of the three. Claude Code's
 column was measured in the first rerun and was not repeated.
 
-## A round
+## Unattended run
 
-On a linux-x64 machine with Docker and Harbor (0.30), never the laptop:
-
-```bash
-export TOPICS_BENCH_BUNDLE=<bundle.tgz> TOPICS_BENCH_CREDENTIALS=<credentials file> TOPICS_BENCH_BASE_URL=<model endpoint from a container>
-export ANTHROPIC_BASE_URL=<same endpoint> ANTHROPIC_AUTH_TOKEN=<token for it>
-export QUOTA_COMMAND=<prints {"fiveHour":pct,"weekly":pct}> ROUND_QUOTA_MAX=<points of the week this round may use>
-BENCH_ROUND=20270102-before BENCH_SAMPLES=3 BENCH_TASK_LIST="build-pmars db-wal-recovery" bash bench/terminal-bench/run-round.sh
-```
-
-- **It stops** (exit 3) before the next group of trials when the plan passes
-  `QUOTA_MAX` (80%), when the round has used more than `ROUND_QUOTA_MAX` points of
-  the week since its first reading, when `jobs/<round>/STOP` exists, and when the
-  quota cannot be read. The plan has one meter: what others use meanwhile counts
-  too, so a round stops early rather than late. A group already started ends.
-- **It resumes** with the same command. Trials that came to a check stay, cut ones
-  and those the machine broke run again, the points already used stay counted.
-- **It counts** into `jobs/<round>/result.json` and a table: passed, tokens, share
-  of the input read from the cache, time, each with the trials behind it.
-
-`BENCH_ARMS`, `BENCH_ARMS_AT_ONCE` (2) and the rest are in the head of the script.
-Two arms at a time, the 60 pairs of December took 403 s each on average (median
-184 s): about 4 tasks an hour on four arms. The time of the card and the channel
-is not measured yet.
-
-`keeper.sh` (a launchd job on the machine that holds the plan login) keeps the
-reverse ssh tunnel up and pushes the plan usage to the node every minute; usage
-it cannot read, or older than 30 minutes, is not pushed. Where the node's firewall
-drops inbound TCP from containers, the relay is a container with a port published
-on the docker bridge address, forwarding through a unix socket to the tunnel.
-
-## On the cloud node
-
-`node/` is a round on `topics-permanent-node`, started from the Mac with
-`node/tbench` (its head lists the verbs; `tbench install` copies it to
-`~/.topics/tbench`). `before` and `after` are the two rounds; each measures
-`/root/bench/round/bundle-<name>.tgz`.
-
-- **What it counts.** Every model call of every arm passes through `meter.py`, which
-  writes its tokens to `/root/bench/round/ledger.jsonl`: calls cut half-way and the
-  server's own are in it, what others use on the same accounts is not. Points of the
-  week = list price x the points per dollar Topics measures (never under 0.0266) x 1.5.
-- **When it stops.** 5 points a round, 10 for both (the meter then refuses calls).
-  It waits, and goes on by itself, when no account is under 90% of the week and 80% of
-  the five hours, when a reading is missing or old, when the tunnel is down, and when
-  the disk has less than 13 GB.
-- **What brings it back.** systemd after a crash, the launchd job of the Mac after a
-  reboot of the node. The Mac holds the tunnel: without it calls wait five minutes.
-- Harbor runs from `/root/bench/hv`: the node's cleanup deletes a `uv` tool folder left
-  alone for a week.
+`run-pilot.sh` runs on the node under a transient systemd unit that starts
+Docker and the relay, and stops Docker when the run ends. Where the node's
+firewall drops inbound TCP from containers, the relay is a container with a port
+published on the docker bridge address, forwarding through a unix socket to the
+tunnel: no firewall rule is touched. On the machine that
+holds the plan login, `keeper.sh` (a launchd job) keeps the reverse ssh tunnel
+up, pushes the plan usage of the serving accounts to the node every minute, and
+removes itself when the unit is gone. Usage that cannot be read, or older than
+30 minutes, is not pushed, so the node's guard stops the run.
 
 ## The other arms
 
@@ -131,44 +82,36 @@ like for like one. An arm run alone gets its own report. `quota-probe.sh` (the
 account serving now) and `quota-codex.py` (the ChatGPT plan) are the
 `QUOTA_COMMAND` of the two.
 
-## The bundle
+## How the Topics arm runs
 
-`make-bundle.sh <topics-server-rs> <turn-host> <node> <out.tgz>`, on linux-x64 with
-`patchelf` from pip and Node 22, compiles nothing. Ubuntu's own `patchelf` 0.18 with Node 26
-makes a node that crashes, and then no task is ever handed over: run
-`bin/node --version` from the bundle inside a task image first. The server is the artifact `topics-server-rs-Linux`
+Inside each task container the adapter unpacks a tarball of the server repo
+(with `node_modules`) and a linux-x64 `bun`, writes a plan credentials file in
+the container home, starts the server with `TOPICS_QUIET=1` (and
+`TOPICS_QUIET_KEEP="chat turns"`, or quiet mode holds the turn) on plain HTTP
+127.0.0.1, opens one topic rooted at the task working directory with the
+effort tier set on the topic, and sends the instruction to `POST /api/chat`
+with provider `topics`. It waits for `data: [DONE]` or for Harbor's agent
+timeout. No curl or python is needed in the image: the driver is a bun script.
 
-`patchelf`, compiles nothing. The server is the artifact `topics-server-rs-Linux`
-of a `server-rs.yml` run (kept 7 days) whose `--program` says the key of the release
-to measure (`scripts/server-program-key.sh . <release>`); the turn host is
-`usr/bin/turn-host` in the `.deb` of the same release. Both need a newer libc than
-half of the task images have, so the bundle carries its own.
+## Regenerate
 
-## What each Topics arm does
-
-The server starts without Bun (`TOPICS_RUST_SOLO=1`) on 127.0.0.1 inside the task
-container, in quiet mode for a chat and a channel. `driver.mjs` hands over the
-task and waits for the end or for Harbor's time limit.
-
-**The card** measures the board's whole way: queue, worktree, the card's rules,
-delivery. The task folder is committed (in a repository made for it when it has
-none), the card works in its worktree, and once it is in review the files that
-differ go back into the folder, as landing it would do; the check runs there.
-Ignored files stay behind, and a card that never delivers brings nothing back: it
-fails even if its worktree was right. Two things differ from landing: work the
-agent wrote straight into the folder by its absolute path stays, and a repository
-inside the folder reaches the worktree empty (`nestedRepos` in the trial).
-The server runs a card on its own engine when that knows the model, as in
-production, but starts one only where `claude` is installed.
-
-## Without a model
-
-`.github/workflows/terminal-bench-smoke.yml` runs the whole harness, four arms on
-one task in a real container, against `fake_model.py`. The rules alone:
+On a machine with Docker and Harbor (0.30):
 
 ```bash
-python3 -m unittest discover -s bench/terminal-bench && node --test bench/terminal-bench/driver.test.mjs
+export TOPICS_BENCH_BUNDLE=<server repo tarball> TOPICS_BENCH_BUN=<bun binary>
+export TOPICS_BENCH_CREDENTIALS=<credentials file> TOPICS_BENCH_BASE_URL=<model endpoint from a container>
+export ANTHROPIC_BASE_URL=<same endpoint> ANTHROPIC_AUTH_TOKEN=<token for it>
+export QUOTA_COMMAND=<prints {"fiveHour":pct,"weekly":pct}>
+bash bench/terminal-bench/run-pilot.sh
 ```
+
+Per task and arm this is
+`harbor run -d terminal-bench@2.0 -i <task> -n 1 -m anthropic/claude-sonnet-5-5 --effort medium`
+with `-a topics_agent:TopicsNativeAgent` (adapter folder on `PYTHONPATH`) or
+`-a claude-code`. The task list is the
+first `BENCH_TASKS` (20) names of the dataset in sorted order. A rerun with the
+same `BENCH_JOBS` skips the trials already done. `BENCH_TASK_LIST="a b c"` runs
+only those tasks.
 
 ## Definitions and limits
 
@@ -176,9 +119,10 @@ python3 -m unittest discover -s bench/terminal-bench && node --test bench/termin
   the leaderboard moved to 4.1 (`terminal-bench/terminal-bench@4.1.0`, GPU
   tasks), see "Entering a public leaderboard" in `bench/README.md`. 2.0 is kept
   here so that every arm runs the same tasks.
-- With 20 tasks and up to 3 samples a difference of one or two passes is noise.
+- n = 20 tasks. The pilot took one sample each, the full run 3: in both a
+  difference of one or two is noise.
 - Effort: Harbor's `--effort` for Claude Code (`CLAUDE_CODE_EFFORT_LEVEL`);
-  for Topics the same tier set on the chat or the board, which the native engine maps to
+  for Topics the same tier set on the topic, which the native engine maps to
   its thinking config. Same word, two implementations.
 - Output cap: none injected; each arm keeps its default (the native engine asks
   for 64000 tokens per call, Claude Code picks its own). `BENCH_MAX_OUTPUT=<n>`
@@ -189,13 +133,13 @@ python3 -m unittest discover -s bench/terminal-bench && node --test bench/termin
 - Tokens: Harbor's definition for Claude Code, applied to both. `input_tokens`
   = input + cache read + cache write, `cache_read_tokens` = cache read,
   `output_tokens` = output. Topics reads them from `GET /api/usage/sessions`,
-  summed over every session of the fresh server (sub-agents included); it counts
-  what the server's own engine ran, and a trial with no count is left out of the
-  token numbers. Calls the server makes for itself (choosing the machine of a
-  card) are in no session: they are apart, in `side_tokens`. A stream cut before its usage frame counts zero on every arm.
+  summed over every session of the fresh server (sub-agents included). A
+  stream cut before its usage frame counts zero on both arms.
 - `infra` per task flags failures that are not the model's answer: harness
   exceptions, a Topics turn that ended on a provider error, Claude Code API
   retries. The task still counts as failed in the pass rate.
 - Claude Code retries a dropped call; the native engine gives up on a call
   that already streamed content. On a flaky path that is a real difference,
   visible in the `infra` flags.
+- Quota guard: checked before every task; the run stops when the five-hour
+  or weekly window passes 80%. Both arms of a task run in parallel.

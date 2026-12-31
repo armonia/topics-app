@@ -89,9 +89,7 @@ import { pickNavError, sameTarget } from '../lib/shell/navErrorQueue';
 import { reportNavError } from '../lib/shell/reportNavError';
 import { markPageMirrored } from '../state/offScreenAgentPages';
 import { startVisibilityGatedPoll } from '../lib/shell/visibilityPoll';
-import { isTauriWindows, isWebKitShell } from '../lib/shell';
-import { createNativePaneReturn, RETURN_SHRINK_PT, type NativePaneReturnPort } from '../lib/shell/nativePaneReturn';
-import { subscribeWindowFocus } from '../lib/shell/windowFocus';
+import { isTauriWindows } from '../lib/shell';
 import { createWantedEdge, panePollEnv } from '../lib/shell/windowFocus';
 import { useNativePanePause, type PauseState } from './useNativePanePause';
 import { RELEASE_MEDIA_JS, STOP_MEDIA_JS } from '../lib/shell/paneMedia';
@@ -568,50 +566,6 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
     });
   }, [id, suppressSelfFocus, paneInvoke, applyPageZoom]);
 
-  // What the shell was last told about the view's visibility, and this render's prop.
-  const nativeVisibleRef = useRef(true);
-  const isVisibleRef = useRef(isVisible);
-  isVisibleRef.current = isVisible;
-
-  // A page back on screen is woken and resized (`lib/shell/nativePaneReturn`, WKWebView only).
-  const returnPortRef = useRef<NativePaneReturnPort | null>(null);
-  const [paneReturn] = useState(() => createNativePaneReturn(() => returnPortRef.current!));
-  useEffect(() => {
-    returnPortRef.current = {
-      state: () => {
-        const slot = pendingRectRef.current;
-        if (!isWebKitShell || !openedRef.current || !nativeVisibleRef.current || !isVisibleRef.current) return 'no';
-        if (hiddenRef.current || !slot || slot.width <= 0 || slot.height <= 0) return 'no';
-        return frozenRef.current || pauseStateRef.current !== 'live' ? 'covered' : 'yes';
-      },
-      wake: () => tauriInvoke('browser_eval_js', { id, js: '1' }),
-      slot: () => pendingRectRef.current,
-      shrink: () => {
-        const { rect } = paneView(pendingRectRef.current!, { remote: remoteDimsRef.current, device: deviceDimsRef.current, canZoom: !pageZoomMissing });
-        const { radius, card } = resolveCornerShape(id);
-        suppressSelfFocus();
-        void paneInvoke('browser_set_bounds', {
-          id, x: Math.round(rect.x), y: Math.round(rect.y),
-          width: Math.round(rect.width), height: Math.round(rect.height) - RETURN_SHRINK_PT, radius, card,
-        });
-      },
-      restore: applyBounds,
-      trace: (fields) => tracePaneAttach('browser page return', { contextId: id, ...fields }),
-    };
-  }, [id, applyBounds, paneInvoke, suppressSelfFocus]);
-  // The window comes back from the Dock, from under another one, or from another app.
-  useEffect(() => {
-    const back = (on: boolean) => (on ? paneReturn.regained() : paneReturn.away());
-    const onVisibility = () => back(document.visibilityState !== 'hidden');
-    document.addEventListener('visibilitychange', onVisibility);
-    const off = subscribeWindowFocus((_prev, next) => { if (next !== null) back(next); });
-    return () => {
-      off();
-      document.removeEventListener('visibilitychange', onVisibility);
-      paneReturn.away();
-    };
-  }, [paneReturn]);
-
   const setBounds = useCallback(
     (b: { x: number; y: number; width: number; height: number }) => {
       if (b.width > 0 && b.height > 0) {
@@ -620,7 +574,6 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         hiddenRef.current = false;
         pendingRectRef.current = b; // remember the real SLOT rect
         applyBounds(); // show (letterboxed if emulating; off-screen if occluded)
-        paneReturn.slotSize(b);
       } else {
         // Explicit zero-rect = hide (drag/resize in flight, pane inactive, or an
         // HTML overlay over it — native views composite above the DOM). Park it
@@ -641,7 +594,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         }
       }
     },
-    [applyBounds, id, paneInvoke, paneReturn],
+    [applyBounds, id, paneInvoke],
   );
 
   // Sidebar-slide handoff: commit the pane's FINAL slot in ONE IPC and let Core
@@ -788,12 +741,11 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
     // Second pass: `pendingRectRef` is the last rect the placeholder computed,
     // and the layout may have moved while we were frozen. This corrects it.
     window.dispatchEvent(new CustomEvent('browser:reflow-request'));
-    paneReturn.uncovered();
     if (thawTimerRef.current) clearTimeout(thawTimerRef.current);
     thawTimerRef.current = setTimeout(() => {
       if (freezeSeqRef.current === seq) setFrozenImage(null);
     }, 240);
-  }, [suppressSelfFocus, applyBounds, paneReturn]);
+  }, [suppressSelfFocus, applyBounds]);
 
   // Overlay occlusion: freeze ONLY while an overlay actually intersects THIS pane's
   // slot (a menu elsewhere leaves it untouched), so the still shows through and the
@@ -858,8 +810,11 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
   // screenshot/read_screen ops run (the `browser_op` delegation below), so a pane
   // that's agent-active — or has a delegated op in flight — stays live even while
   // off-screen. It's parked at x=-100000, so "live" here never means "visible".
+  const nativeVisibleRef = useRef(true);
   const agentOpsInFlightRef = useRef(0);
   // Read inside the WS effect (deps [id]) without re-subscribing it per change.
+  const isVisibleRef = useRef(isVisible);
+  isVisibleRef.current = isVisible;
   const agentActiveRef = useRef(agentActive);
   agentActiveRef.current = agentActive;
   // The live executor socket of this pane, reached by `takeControl` below.
@@ -889,14 +844,12 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
   const setNativeVisible = useCallback(async (visible: boolean): Promise<boolean> => {
     if (!openedRef.current || nativeVisibleRef.current === visible) return false;
     nativeVisibleRef.current = visible;
-    if (!visible) paneReturn.away();
-    const done = await paneInvoke('browser_set_visible', { id, visible });
-    if (visible && done) paneReturn.shown();
+    await paneInvoke('browser_set_visible', { id, visible });
     return true;
     // paneInvoke is useCallback([commitFault, id]) and commitFault is
     // useCallback([]) — so this stays stable per contextId, which is what the
     // socket effect below relies on to avoid re-subscribing.
-  }, [id, paneInvoke, paneReturn]);
+  }, [id, paneInvoke]);
 
   // A CLOSED SURFACE IS SILENT. Hiding the view (below) does not stop its
   // audio: WebKit keeps playing from a hidden view, so a page parked by a

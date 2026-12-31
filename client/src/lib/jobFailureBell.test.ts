@@ -1,7 +1,7 @@
 /**
- * The failure of a scheduled job (R24) is something broken, not something to answer:
- * the bell lists it under «Other» and the number the person sees leaves it out.
- * A system row is not listed at all.
+ * The failure of a scheduled job (R24) is counted by the number the person sees:
+ * the bell, the Dock and the tray all say the `total` of the layout, and the
+ * subjects behind it are `chromeAttentionSubjects`. A system row is not counted.
  *
  * @covers SCHED-07, ATTN-08
  */
@@ -19,13 +19,13 @@ const failed = (id: string) => snap(`job:${id}`, { state: "finished", outcome: "
 const rowsOf = (...rows: AttentionSnapshot[]) => new Map(rows.map((r) => [r.subject, r]));
 
 describe("a job failure on the number the person sees", () => {
-  test("the lit job subject is one of the chrome subjects and one row of the bell, under «Other» and off the number", () => {
+  test("the lit job subject is one of the chrome subjects and one row of the bell, on the number and not under «Other»", () => {
     const rows = rowsOf(failed("j1"));
     expect(chromeAttentionSubjects(rows, {}, []).map((s) => s.key)).toEqual(["job:j1"]);
     const layout = bellLayout({ model: inboxModel(rows, {}, [], []), hub: NO_HUB, cards: [], now: Date.now() });
-    expect(layout.total).toBe(0);
-    expect(layout.other.map((g) => g.key)).toEqual(["broken"]);
-    expect(layout.other[0]!.entries[0]).toMatchObject({ source: "topics", item: { title: "Sync has failed 3 times in a row", url: null } });
+    expect(layout.total).toBe(1);
+    expect(layout.other).toEqual([]);
+    expect(layout.top[0]).toMatchObject({ source: "topics", item: { title: "Sync has failed 3 times in a row", url: null } });
   });
 
   test("a system row, or a job seen already, does not count", () => {

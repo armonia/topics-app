@@ -46,18 +46,7 @@ describe('the colour of a row', () => {
     for (const ground of [v['--fill']!, v['--fill-over']!].map(hex)) {
       for (const ink of ['--text', '--fill-soft']) expect(ratio(hex(v[ink]!), ground), `${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
       expect(ratio(hex(v['--text']!), over(v['--fill-chip']!, ground)), 'a count on its plate').toBeGreaterThanOrEqual(4.5);
-      expect(ratio(hex(v['--fill-soft']!), over(v['--fill-chip']!, ground)), 'a chip on its plate').toBeGreaterThanOrEqual(4.5);
     }
     expect(ratio(hex(v['--pill-ink']!), hex(v['--pill']!)), 'the number in the pill').toBeGreaterThanOrEqual(4.5);
-  });
-
-  test('a chip with a ground of its own takes the row\'s plate: the dark theme\'s ground under a dark ink is a black bar', () => {
-    const at = css.indexOf('.row-card:has(> .row-end[data-fill]), [data-tile-fill] {');
-    expect(at).toBeGreaterThan(-1);
-    const shared = css.slice(css.indexOf('{', at) + 1, css.indexOf('}', at));
-    expect(shared).toContain('--bg-hover: var(--fill-chip);');
-    const chip = readFileSync(join(import.meta.dir, '..', 'components', 'Sidebar', 'WorktreeChip.tsx'), 'utf8');
-    // Its ground is the variable the row redefines: another one would leave the row's rule behind.
-    expect(chip.match(/bg-[a-z-]+/g)).toEqual(['bg-app-hover']);
   });
 });

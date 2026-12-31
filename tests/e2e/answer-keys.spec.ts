@@ -342,8 +342,6 @@ test.describe("Keys that answer", () => {
     await page.getByTestId("inbox-button").click();
     const asked = page.getByTestId("inbox-panel").locator("[data-open-question]");
     await expect(asked).toHaveCount(1, { timeout: 10_000 });
-    await asked.getByTestId("bell-answer").click();
-    // The answers have just opened: a key in the first moment is a reflex, and is dropped.
     await settle(page);
     await asked.getByTestId("open-question-option").first().focus();
     await page.keyboard.press("Enter");

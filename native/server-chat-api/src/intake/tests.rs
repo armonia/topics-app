@@ -420,23 +420,6 @@ fn over_the_machine_ceiling_a_turn_nobody_typed_waits_and_a_persons_message_star
 }
 
 #[test]
-fn a_message_the_ceiling_held_is_said_taken_once_its_own_turn_carries_it() {
-    let state = IntakeState::default();
-    let mut round = say("is the job stuck?");
-    round["clientMessageId"] = "channels-turn-1".into();
-    round["dispatched"] = true.into();
-    round["turnKind"] = "auto".into();
-    let (status, held) = answered(intake(&FakePort::new(world(json!({ "machineFull": true }))), &state, request(round.clone())));
-    assert_eq!((status, held["code"].as_str()), (202, Some("machine_busy")));
-
-    let port = FakePort::new(world(json!({})));
-    let again = ChatRequest { server_built: true, from_waiting: true, ..request(round) };
-    let Outcome::Proceed(scope) = intake(&port, &state, again) else { panic!("should proceed") };
-    let taken: Vec<Value> = port.recorded().into_iter().filter(|e| e[0] == "waitingTaken").map(|e| e[1].clone()).collect();
-    assert_eq!(taken, [json!([held["steerId"], scope.lead_row])]);
-}
-
-#[test]
 fn a_dispatched_turn_waits_only_when_no_person_wrote_it() {
     let full = json!({ "machineFull": true, "streaming": { "messageId": "m" } });
     let mut channel = say("cron round");

@@ -9,8 +9,6 @@ pub(crate) mod downloads;
 pub(crate) mod nav_events;
 pub(crate) mod popups;
 mod corner_mask;
-#[cfg(target_os = "macos")]
-mod return_repaint;
 pub(crate) mod data_stores;
 pub(crate) mod site_data;
 pub(crate) mod store_reaper;
@@ -838,8 +836,6 @@ pub(crate) fn browser_set_bounds_inner(
 /// compressed the difference and the machine sat at 23.7/24 GB of swap — the
 /// paging, not the GPU, is what made the UI stutter with many panes open.
 ///
-/// On macOS a pane shown again is then woken and resized (`return_repaint`).
-///
 /// `hide()` maps to `setHidden:` (wry `set_visible`), which flips WebKit's
 /// ActivityState::IsVisible: the page goes to visibilityState "hidden", rAF
 /// stops, timers throttle, and the content process becomes reclaimable. This is
@@ -854,13 +850,10 @@ pub(crate) fn browser_set_visible(app: tauri::AppHandle, id: String, visible: bo
             .get_webview(&browser_label(&id))
             .ok_or("no such browser pane")?;
         if visible {
-            wv.show().map_err(|e| e.to_string())?;
+            wv.show().map_err(|e| e.to_string())
         } else {
-            wv.hide().map_err(|e| e.to_string())?;
+            wv.hide().map_err(|e| e.to_string())
         }
-        #[cfg(target_os = "macos")]
-        return_repaint::after_visibility(&wv, &id, visible);
-        Ok(())
     })
 }
 

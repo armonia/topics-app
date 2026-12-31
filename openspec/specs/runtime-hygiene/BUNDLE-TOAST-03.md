@@ -13,9 +13,7 @@ Un browser ricorda per tutta la vita del documento ogni file che non è arrivato
 il nuovo tentativo SHALL riportare anche loro, e nessun modulo SHALL girare in due copie.
 
 Se la rete non torna, il pannello SHALL dire «Connessione assente» con «Riprova», che chiede quel pezzo senza
-ricaricare la finestra. L'errore tecnico del browser NON SHALL stare in vista: lo porta il pulsante «Copia i dettagli». A rete tornata SHALL riprendersi anche
-senza premere: quando lo dice il browser, quando un altro pezzo arriva e quando si riapre il collegamento col server,
-l'unico segno se a cadere sono stati il server o il modem col Wi-Fi acceso.
+ricaricare la finestra. L'errore tecnico del browser NON SHALL stare in vista: lo porta il pulsante «Copia i dettagli». A rete tornata SHALL riprendersi anche senza premere.
 
 #### Scenario: la rete cambia mentre la chat si carica
 - **GIVEN** i primi tre caricamenti del pezzo della chat interrotti, col server che risponde
@@ -30,11 +28,6 @@ l'unico segno se a cadere sono stati il server o il modem col Wi-Fi acceso.
 - **THEN** SHALL comparire «Connessione assente», non «Nuova versione disponibile»
 - **WHEN** la rete torna e si preme «Riprova»
 - **THEN** la chat SHALL aprirsi nello stesso documento
-
-#### Scenario: cade il server, col Wi-Fi acceso
-- **GIVEN** «Connessione assente» per un server che non risponde, senza che il browser sia mai andato fuori rete
-- **WHEN** il collegamento col server si riapre
-- **THEN** la chat SHALL aprirsi senza premere niente
 
 #### Scenario: il pezzo non esiste più
 - **GIVEN** il pezzo della chat che risponde 404

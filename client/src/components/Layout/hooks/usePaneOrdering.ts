@@ -560,8 +560,9 @@ export function usePaneOrdering(args: UsePaneOrderingArgs): UsePaneOrderingRetur
         // id the agent's browser_* tools resolve to — without this the pane took a
         // random id and every tool fell back to an invisible Playwright phantom.
         const navContextId = msg.contextId;
-        // Local URLs stay as asked for: the pane store is shared with the
-        // devices that load the page. See resolveBrowserNavigateUrl.
+        // Resolve localhost ONLY for remote web clients; never in Electron native
+        // (same-machine WebContentsView reaches localhost directly, and forcing
+        // https there breaks http dev servers → white page). See resolveBrowserNavigateUrl.
         const navigateUrl: string = resolveBrowserNavigateUrl(msg.url);
         setOrderedIds(prev => {
           if (!groupClaimsBrowserNavigate({ topicId: navTopicId, hasProjectPane: hasProjectPaneRef.current, orderedIds: prev })) return prev;

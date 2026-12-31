@@ -2,22 +2,19 @@
  * `chromeAttentionSubjects`: the ONE number the OS chrome paints (Dock badge, tray
  * glyph, PWA badge) and the inbox's button. The contract worth pinning is the
  * PARITY of CHROME-COUNT-01 (tasks.md 3.4): for the same attention state, the
- * chrome total equals the sidebar rows that show a lit tier plus the lit cards
- * the tray lists, and the expectation is computed from the very
- * helpers those surfaces call (`buildSidebarItems`, `boardLitCards`), never
+ * chrome total equals the sidebar rows that show a lit tier plus the number of
+ * the general board's tab, and the expectation is computed from the very
+ * helpers those surfaces call (`buildSidebarItems`, `boardAttention`), never
  * from a number typed by hand.
  *
  * @covers CHROME-COUNT-01, NOTIF-ONE-02, ATTN-08
  */
 import { describe, test, expect } from "bun:test";
 import { TRAY_CHAT_ROWS, chromeAttentionSubjects, notificationsToWithdraw, subjectOfPushTag, trayChatItems } from "./attentionTotal";
-import { boardLitCards } from "./attentionRollups";
+import { boardAttention } from "./attentionRollups";
 import { buildSidebarItems, type SidebarItem } from "../lib/buildSidebarItems";
 import type { AttentionSnapshot } from "../../../shared/attention";
 import type { Topic, TerminalSessionInfo } from "../types";
-
-/** How many things the lit cards ask. */
-const litCards = (...of: Parameters<typeof boardLitCards>) => boardLitCards(...of).reduce((n, c) => n + c.attention.count, 0);
 
 const topic = (id: string, over: Partial<Topic> = {}): Topic =>
   ({ id, name: id, sessionKey: `topic:${id}`, ...over } as Topic);
@@ -87,13 +84,13 @@ describe("chromeAttentionSubjects", () => {
     expect(subjects).not.toContain("terminal:s2");
   });
 
-  test("PARITY: lit sidebar rows + the lit cards = the chrome number", () => {
+  test("PARITY: lit sidebar rows + the general board's tab = the chrome number", () => {
     const f = fixture();
     const items = buildSidebarItems({
       topics: f.topics, terminalSessions: f.terminals, showArchived: false, attention: f.rows,
       openPanels: ["a", "b", "c", "bg", "seen", "terminal:s1", "terminal:s2"],
     });
-    const board = litCards(f.rows, [], null);
+    const board = boardAttention(f.rows, [], null).count;
     expect(litRows(items) + board).toBe(chromeAttentionSubjects(f.rows, f.topics, f.terminals).length);
   });
 
@@ -101,7 +98,7 @@ describe("chromeAttentionSubjects", () => {
     const f = fixture();
     const items = buildSidebarItems({ topics: f.topics, terminalSessions: f.terminals, showArchived: true, attention: f.rows, openPanels: ["terminal:s1"] });
     expect(items.find((i) => i.id === "old")?.notificationCount).toBe(0);
-    expect(litRows(items) + litCards(f.rows, [], null)).toBe(chromeAttentionSubjects(f.rows, f.topics, f.terminals).length);
+    expect(litRows(items) + boardAttention(f.rows, [], null).count).toBe(chromeAttentionSubjects(f.rows, f.topics, f.terminals).length);
   });
 
   test("PARITY when a lit terminal leaves the roster (its PTY crashed mid-turn, the reaper parked it): it counts nowhere", () => {
@@ -113,7 +110,7 @@ describe("chromeAttentionSubjects", () => {
     const items = buildSidebarItems({ topics, terminalSessions: roster, showArchived: false, attention: rows, openPanels: ["a", "terminal:gone", "terminal:s1"] });
     const subjects = chromeAttentionSubjects(rows, topics, roster);
     expect(subjects.map((s) => s.key).sort()).toEqual(["terminal:s1", "topic:a"]);
-    expect(litRows(items) + litCards(rows, [], null)).toBe(chromeAttentionSubjects(rows, topics, roster).length);
+    expect(litRows(items) + boardAttention(rows, [], null).count).toBe(chromeAttentionSubjects(rows, topics, roster).length);
     expect(trayChatItems(subjects, rows, topics, roster).map((i) => i.id)).not.toContain("terminal:gone");
   });
 

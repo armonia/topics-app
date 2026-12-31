@@ -3,18 +3,14 @@ import { useT } from '../../hooks/useT';
 import type { BoardTask } from '@/lib/board';
 import { buildTaskLink, openTaskInApp } from '@/lib/openTaskLink';
 import { openTopicInApp } from '@/lib/deepLinkEntry';
-import { cardStanding } from '@/lib/boardTabCounts';
 import { taskCardPhase } from '@/lib/taskCardState';
-import { WorkedMinutes } from '@/components/Board/WorkMeter';
+import { WorkedMinutes, WorkMeter } from '@/components/Board/WorkMeter';
 import { cardWork } from '@/lib/meterReading';
 import { NestedRow } from './NestedRow';
-import { RowLine } from './RowLine';
-import { RowEnd, RowSign } from './RowEnd';
-import type { RowState } from '@/lib/rowState';
+import { RowEnd } from './RowEnd';
 
 /** What the chip of a chat that opened cards says and does. */
 export interface TopicCardsChipState {
-  /** Its own and those of the chats nested under it. */
   cards: readonly BoardTask[];
   /** The chat is open: its children (sub-agents and cards) show under it. */
   open: boolean;
@@ -59,8 +55,6 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
     <>
       {cards.map((c) => {
         const phase = taskCardPhase(c);
-        const standing = cardStanding(c);
-        const state: RowState = standing === 'needsYou' ? 'needs-you' : standing === 'working' ? 'working' : 'still';
         const own = cardWork(c);
         const work = c.status === 'in_progress' && own.state !== 'done' ? own : null;
         return (
@@ -74,14 +68,15 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
             linkOf={() => buildTaskLink(c.id, c.text)}
             data-testid="topic-card-row"
             data-phase={phase}
-            under={state === 'working' && <RowLine work={work} leads={1} />}
+            // The line lies under the name without moving it: this row has one line of words, at work or not.
+            under={work && !work.held && <WorkMeter size="column" work={work} className="absolute inset-x-0 bottom-0.5 md:bottom-0 coarse:bottom-0.5" />}
             // A card that waits says what for in place of the line, beside the name: this row has no second line of words.
             beside={work?.held && <span data-testid="card-held" data-reason={work.held.reason} title={tr(`meter.why.${work.held.reason}`)} className="shrink-0 whitespace-nowrap text-mini text-app-text-secondary">{tr(`sidebar.cards.held.${work.held.reason}`)}</span>}
-            sign={<RowSign state={state} label={state === 'needs-you' && phase === 'review' ? tr('sidebar.cards.review') : undefined} />}
             end={<RowEnd
-              state={state}
-              since={state === 'needs-you' ? Date.parse(c.updatedAt) : null}
+              state={phase === 'working' ? 'working' : phase === 'review' ? 'needs-you' : 'still'}
+              since={phase === 'review' ? Date.parse(c.updatedAt) : null}
               last={c.updatedAt}
+              label={phase === 'review' ? tr('sidebar.cards.review') : undefined}
               time={work ? <WorkedMinutes work={work} /> : undefined}
             />}
           />

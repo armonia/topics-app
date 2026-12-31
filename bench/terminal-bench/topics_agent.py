@@ -1,32 +1,27 @@
-"""Harbor adapter: runs one Terminal-Bench task through Topics, as production runs it.
+"""Harbor adapter: runs one Terminal-Bench task through the Topics native engine.
 
-Inside the task container it unpacks the Rust server with its turn host and a
-node for the broker (make-bundle.sh), starts it without Bun (TOPICS_RUST_SOLO=1,
-plain HTTP on 127.0.0.1) and lets driver.mjs hand over the task in one of three
-ways, the `arm`:
+Inside the task container it starts the Topics server headless (TOPICS_QUIET=1
+with chat turns kept on, plain HTTP on 127.0.0.1), opens one topic rooted at the task working directory
+with the requested effort, sends the instruction to POST /api/chat with the
+native provider ("topics") and waits for the stream to end with `[DONE]`.
 
-  chat     a chat rooted at the task folder
-  channel  the chat a channel drives: long instructions of its own, a sender, and
-           the context sources services/channels leaves out
-  card     a card of the board: the dispatcher starts it in a worktree, and its
-           delivery is carried back into the task folder before the check
+The server needs no network but the model endpoint: ANTHROPIC_BASE_URL points
+at whatever the host exposes to the container, and the plan login is a
+credentials file copied into the container home.
 
 Tokens: read from GET /api/usage/sessions, summed over EVERY session of the
 fresh server (the task session and any sub-agent it spawned). Same definition
 Harbor applies to Claude Code: n_input_tokens = input + cache read + cache
-write, n_cache_tokens = cache read, n_output_tokens = output. A server that
-measured nothing leaves them empty, never zero.
+write, n_cache_tokens = cache read, n_output_tokens = output.
 
-Run:  harbor run -d terminal-bench@2.0 -i <task> -m anthropic/claude-sonnet-5-5 \
-        -a topics_agent:TopicsAgent --ak arm=card --effort medium
+Run:  harbor run -d terminal-bench@2.0 -i <task> -m anthropic/claude-sonnet-4-6 \
+        -a topics_agent:TopicsNativeAgent --effort medium
 Env (host side or --ae):
-  TOPICS_BENCH_BUNDLE          tarball written by make-bundle.sh
-  TOPICS_BENCH_CREDENTIALS     credentials file accepted by the native engine
-  TOPICS_BENCH_BASE_URL        model endpoint as seen from inside the container
-  TOPICS_BENCH_ARM             the arm, when --ak does not name it (chat)
-  TOPICS_BENCH_EFFORT          effort tier (low|medium|high|...)
-  TOPICS_BENCH_MAX_TOKENS      output cap per call (empty: the engine's own)
-  TOPICS_BENCH_CLAUDE_VERSION  `claude` of the card arm (latest, as Harbor's own arm)
+  TOPICS_BENCH_BUNDLE       tarball of the server repo with node_modules
+  TOPICS_BENCH_BUN          path of a glibc linux-x64 bun binary
+  TOPICS_BENCH_CREDENTIALS  credentials file accepted by the native engine
+  TOPICS_BENCH_BASE_URL     model endpoint as seen from inside the container
+  TOPICS_BENCH_EFFORT       effort tier set on the topic (low|medium|high|...)
 """
 from __future__ import annotations
 
@@ -39,82 +34,91 @@ from pathlib import Path
 from harbor.agents.base import BaseAgent  # type: ignore[import-not-found]
 from harbor.agents.capabilities import AgentCapabilities  # type: ignore[import-not-found]
 
-HERE = Path(__file__).resolve().parent
 PORT = 39480
-# make-bundle.sh writes this path into the programs: the two change together.
 ROOT = "/opt/topics-bench"
 POLL_SEC = 15
-ARMS = ("chat", "channel", "card")
-# How long the instructions of a real channel are.
-CHANNEL_CHARS = 67_000
 
+# Runs inside the container with the bundled bun: no curl, no python needed.
+DRIVER_JS = r"""
+const [instrPath, cwd, model, effort, out, port] = process.argv.slice(2);
+const B = `http://127.0.0.1:${port}`;
+const fs = require("fs");
+const write = (name, obj) => fs.writeFileSync(`${out}/${name}`, JSON.stringify(obj));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const j = (method, body) => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-def channel_instructions(chars: int = CHANNEL_CHARS) -> str:
-    """Invented house rules as long as a channel's: none of them touches the task."""
-    who = ("the florist", "a supplier", "the night porter", "a new tenant", "the choir", "the ferry office")
-    what = ("asks for the opening hours", "sends a photo without words", "moves an appointment",
-            "wants last month's receipt", "writes in two languages", "forwards a long message")
-    how = ("answer in one sentence and name the day", "say who takes care of it and by when",
-           "quote the line you are answering", "ask one question, never two", "keep the tone of the last reply",
-           "write the figure first, then where it comes from")
-    lines = ["# House rules of the Lemon Street desk", "",
-             "They apply to conversations with the people named here. Any other work follows its own request.", ""]
-    size = sum(len(line) + 1 for line in lines)
-    n = 0
-    while size < chars:
-        n += 1
-        line = f"{n}. When {who[n % 6]} {what[n // 6 % 6]}, {how[n // 36 % 6]}; note it under entry {n * 7 % 1000}."
-        lines.append(line)
-        size += len(line) + 1
-    return "\n".join(lines)[:chars]
-
-
-def server_env(arm: str, base_url: str, max_tokens: str | None = None) -> dict[str, str]:
-    """The environment of the server; whatever is here the agent's commands inherit."""
-    if arm not in ARMS:
-        raise ValueError(f"arm {arm!r}: one of {', '.join(ARMS)}")
-    if not base_url:
-        # Without it the engine would call the public endpoint.
-        raise ValueError("TOPICS_BENCH_BASE_URL is empty")
-    env = {
-        "TOPICS_RUST_SOLO": "1", "NO_TLS": "1", "SERVER_HOST": "127.0.0.1", "BUN_PORT": str(PORT),
-        "TOPICS_HOME": f"{ROOT}/topics", "DATA_DIR": f"{ROOT}/data", "APP_DATA_DIR": f"{ROOT}/data",
-        "TOPICS_PUBLIC_DIR": f"{ROOT}/public", "TOPICS_WORKTREES_DIR": f"{ROOT}/trees",
-        "TOPICS_FRONT_ROOT": f"{ROOT}/app", "TOPICS_TURN_HOST_BIN": f"{ROOT}/bin/turn-host",
-        "ANTHROPIC_BASE_URL": base_url,
+async function usage() {
+  try {
+    const r = await fetch(`${B}/api/usage/sessions`);
+    const d = await r.json();
+    const s = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, sessions: d.sessions.length };
+    for (const x of d.sessions) {
+      s.input += x.inputTokens || 0; s.output += x.outputTokens || 0;
+      s.cacheRead += x.cacheReadTokens || 0; s.cacheWrite += x.cacheWriteTokens || 0;
     }
-    if max_tokens:
-        # The native twin of CLAUDE_CODE_MAX_OUTPUT_TOKENS.
-        env["CLAUDE_MAX_TOKENS"] = max_tokens
-    if arm == "card":
-        # A quiet server works no card, whatever it is told to keep. The gate asks
-        # who opened the card and the slots follow the load of the machine: neither is the agent's work.
-        env |= {
-            "TOPICS_AUTOMATION_GATE": "off", "TOPICS_HEAVY_SLOT_PRESSURE": "off",
-            "IS_SANDBOX": "1", "DISABLE_AUTOUPDATER": "1",
-        }
-    else:
-        env |= {"TOPICS_QUIET": "1", "TOPICS_QUIET_KEEP": "chat turn"}
-    return env
+    write("usage.json", s);
+  } catch {}
+}
+
+async function main() {
+  const t0 = Date.now();
+  for (;;) {
+    try { if ((await fetch(`${B}/api/usage/sessions`)).ok) break; } catch {}
+    if (Date.now() - t0 > 180000) throw new Error("server not up after 180 s");
+    await sleep(1000);
+  }
+  const topic = await (await fetch(`${B}/api/topics`, j("POST", { name: "tbench" }))).json();
+  const patch = { projectPath: cwd };
+  if (effort) patch.effort = effort;
+  const pr = await fetch(`${B}/api/topics/${topic.id}`, j("PATCH", patch));
+  if (!pr.ok) throw new Error(`topic patch ${pr.status}: ${await pr.text()}`);
+  const ticker = setInterval(usage, 10000);
+  const body = { sessionKey: topic.sessionKey, provider: "topics", model,
+    messages: [{ role: "user", content: fs.readFileSync(instrPath, "utf8") }],
+    contextMode: "full", dispatched: true };
+  // The provider needs a few seconds after boot; a refusal before any frame
+  // ran no tool, so it is safe to retry.
+  let attempt = 0, sse = "", done = false, error = null;
+  while (attempt++ < 30) {
+    const r = await fetch(`${B}/api/chat`, j("POST", body));
+    sse = await r.text();
+    fs.writeFileSync(`${out}/chat.sse`, sse);
+    done = sse.includes("data: [DONE]");
+    const ran = /"type":"(tool|text|delta|content)/.test(sse);
+    error = !r.ok || !sse.startsWith("data:") ? sse.slice(0, 500) : null;
+    if (done || ran) break;
+    await sleep(5000);
+  }
+  clearInterval(ticker);
+  await usage();
+  // The last turn frame says how the turn ended: "error" with a cause is an
+  // infrastructure or provider failure, not a wrong answer.
+  const ends = [...sse.matchAll(/"turn":\{"end":"([^"]*)"(?:,"cause":"([^"]*)")?/g)];
+  const last = ends[ends.length - 1];
+  write("done.json", { done, error, attempts: attempt, seconds: (Date.now() - t0) / 1000,
+    turnEnd: last ? last[1] : null, turnCause: last && last[2] ? last[2] : null });
+}
+main().catch(async (e) => { await usage(); write("done.json", { done: false, error: String(e) }); });
+"""
 
 
-def _env(agent: "TopicsAgent", key: str, default: str | None = None) -> str | None:
+def _env(agent: "TopicsNativeAgent", key: str, default: str | None = None) -> str | None:
     return agent._extra_env.get(key) or os.environ.get(key) or default
 
 
-class TopicsAgent(BaseAgent):
-    # Effort is applied as the effort tier of the chat, or of the board for a card.
+class TopicsNativeAgent(BaseAgent):
+    # Effort is applied as the topic's effort tier (PATCH /api/topics/<id>).
     capabilities = AgentCapabilities(reasoning_effort=True)
 
     def __init__(self, *args, **kwargs):
-        # Harbor hands --effort and --ak over as constructor kwargs; this agent has no options model.
+        # Harbor hands --effort over as a constructor kwarg; this agent has no
+        # options model, so it is taken here and set on the topic.
         self._effort_kwarg = kwargs.pop("reasoning_effort", None) or kwargs.pop("effort", None)
-        self._arm_kwarg = kwargs.pop("arm", None)
         super().__init__(*args, **kwargs)
 
     @staticmethod
     def name() -> str:
-        return "topics"
+        return "topics-native"
 
     def version(self) -> str | None:
         return os.environ.get("TOPICS_BENCH_VERSION")
@@ -123,56 +127,28 @@ class TopicsAgent(BaseAgent):
     def effort(self) -> str | None:
         return self._effort_kwarg or _env(self, "TOPICS_BENCH_EFFORT")
 
-    @property
-    def arm(self) -> str:
-        return self._arm_kwarg or _env(self, "TOPICS_BENCH_ARM", "chat")
-
-    def _server_env(self) -> dict[str, str]:
-        return server_env(self.arm, _env(self, "TOPICS_BENCH_BASE_URL", ""), _env(self, "TOPICS_BENCH_MAX_TOKENS"))
-
-    async def _must(self, environment, what: str, command: str, **kwargs) -> str:
-        res = await environment.exec(command, **kwargs)
-        if res.return_code != 0:
-            raise RuntimeError(f"{what} failed: {(res.stderr or res.stdout or '')[-800:]}")
-        return res.stdout or ""
-
     async def setup(self, environment) -> None:
-        self._server_env()  # a wrong arm or no endpoint stops here, before the downloads
         # Harbor's claude-code adapter installs these before its own run, and
-        # they pull build tools with them: without the same step the arms
-        # work on different machines. A card also needs git, for its worktree.
-        packages = "curl nodejs npm procps" + (" git" if self.arm == "card" else "")
-        # An image that cannot install them fails here, as it fails on that arm.
-        await self._must(
-            environment, "package install",
-            f"if command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get install -y {packages};"
-            f" elif command -v apk >/dev/null 2>&1; then apk add --no-cache bash {packages}; fi",
+        # they pull build tools with them: without the same step the two arms
+        # work on two different machines.
+        await environment.exec(
+            "if command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get install -y curl nodejs npm procps;"
+            " elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl nodejs npm procps; fi",
             user="root",
         )
-        await environment.exec(f"mkdir -p {ROOT}", user="root")
-        await environment.upload_file(_env(self, "TOPICS_BENCH_BUNDLE"), f"{ROOT}/bundle.tgz")
-        await environment.upload_file(HERE / "driver.mjs", f"{ROOT}/driver.mjs")
-        await self._must(
-            environment, "bundle unpack",
-            f"cd {ROOT} && tar -xzf bundle.tgz && rm bundle.tgz && mkdir -p topics data public trees out"
+        await environment.exec(f"mkdir -p {ROOT}/bin {ROOT}/app {ROOT}/data {ROOT}/out", user="root")
+        await environment.upload_file(_env(self, "TOPICS_BENCH_BUN"), f"{ROOT}/bin/bun")
+        await environment.upload_file(_env(self, "TOPICS_BENCH_BUNDLE"), f"{ROOT}/app.tgz")
+        drv = Path(self.logs_dir) / "topics-driver.js"
+        drv.write_text(DRIVER_JS)
+        await environment.upload_file(drv, f"{ROOT}/driver.js")
+        res = await environment.exec(
+            f"chmod +x {ROOT}/bin/bun && tar -xzf {ROOT}/app.tgz -C {ROOT}/app && rm {ROOT}/app.tgz"
             f" && chmod -R a+rwX {ROOT}",
             user="root",
         )
-        if self.arm == "card":
-            # A card starts only where the `claude` program is, even when the server's own engine then runs it.
-            version = shlex.quote(_env(self, "TOPICS_BENCH_CLAUDE_VERSION", "latest"))
-            await self._must(
-                environment, "install of claude",
-                "curl -fsSL https://downloads.claude.ai/claude-code-releases/bootstrap.sh -o /tmp/claude-install.sh"
-                f" && bash /tmp/claude-install.sh {version}; rm -f /tmp/claude-install.sh;"
-                ' PATH="$HOME/.local/bin:$PATH" claude --version',
-            )
-            # The board refuses a delivery that is not committed, and a commit needs an author.
-            await self._must(
-                environment, "git identity",
-                "git config --global --get user.email || { git config --global user.name bench"
-                " && git config --global user.email bench@example.invalid; }; git config --global --add safe.directory '*'",
-            )
+        if res.return_code != 0:
+            raise RuntimeError(f"bundle unpack failed: {res.stderr or res.stdout}")
         home = (await environment.exec("printf %s \"$HOME\"")).stdout or "/root"
         await environment.exec(f"mkdir -p {shlex.quote(home)}/.claude")
         await environment.upload_file(
@@ -181,35 +157,39 @@ class TopicsAgent(BaseAgent):
 
     async def run(self, instruction, environment, context) -> None:
         cwd = ((await environment.exec("pwd")).stdout or "/app").strip()
-        model = (self.model_name or "claude-sonnet-5-5").split("/")[-1]
-        config = Path(self.logs_dir) / "driver-config.json"
-        config.write_text(json.dumps({
-            "arm": self.arm, "instruction": instruction, "cwd": cwd, "model": model, "effort": self.effort,
-            "out": f"{ROOT}/out", "port": PORT, "system": channel_instructions() if self.arm == "channel" else None,
-        }))
-        await environment.upload_file(config, f"{ROOT}/driver-config.json")
-        env = " ".join(f"{k}={shlex.quote(v)}" for k, v in self._server_env().items())
-        # The server's PATH is the one of the agent's commands: nothing of the bundle is on it.
-        await self._must(
-            environment, "server start",
-            f"cd {ROOT}/app && (env PATH=\"$HOME/.local/bin:$PATH\" {env}"
-            f" nohup {ROOT}/bin/topics-server-rs > {ROOT}/out/server.log 2>&1 &)"
-            f" && (cd {shlex.quote(cwd)} && nohup {ROOT}/bin/node {ROOT}/driver.mjs {ROOT}/driver-config.json"
-            f" > {ROOT}/out/driver.log 2>&1 &)",
+        instr = Path(self.logs_dir) / "instruction.md"
+        instr.write_text(instruction)
+        await environment.upload_file(instr, f"{ROOT}/instruction.md")
+        model = (self.model_name or "claude-sonnet-4-6").split("/")[-1]
+        env = (
+            f"PATH={ROOT}/bin:$PATH TOPICS_QUIET=1 TOPICS_QUIET_KEEP={shlex.quote('chat turns')}"
+            f" BUN_PORT={PORT} PORT={PORT}"
+            f" SERVER_HOST=127.0.0.1 DATA_DIR={ROOT}/data APP_DATA_DIR={ROOT}/data"
+            f" ANTHROPIC_BASE_URL={shlex.quote(_env(self, 'TOPICS_BENCH_BASE_URL') or '')}"
         )
-        meta: dict = {"arm": self.arm, "effort": self.effort, "model": model,
-                      "max_output_tokens": _env(self, "TOPICS_BENCH_MAX_TOKENS")}
+        # Output cap per API call, the native twin of CLAUDE_CODE_MAX_OUTPUT_TOKENS.
+        max_out = _env(self, "TOPICS_BENCH_MAX_TOKENS")
+        if max_out:
+            env += f" CLAUDE_MAX_TOKENS={shlex.quote(max_out)}"
+        await environment.exec(
+            f"cd {ROOT}/app && (env {env} nohup bun run start > {ROOT}/out/server.log 2>&1 &)"
+            f" && (cd {shlex.quote(cwd)} && env {env} nohup bun {ROOT}/driver.js {ROOT}/instruction.md"
+            f" {shlex.quote(cwd)} {model} {shlex.quote(self.effort or '')} {ROOT}/out {PORT}"
+            f" > {ROOT}/out/driver.log 2>&1 &)"
+        )
+        meta: dict = {"effort": self.effort, "model": model, "max_output_tokens": max_out}
         context.metadata = meta
         # Poll so that a Harbor timeout (task cancelled) still leaves the
-        # tokens spent so far on the context. A card cut there has delivered
-        # nothing, so nothing of it is carried back: nobody would land it.
+        # tokens spent so far on the context.
         while True:
             await asyncio.sleep(POLL_SEC)
             r = await environment.exec(f"cat {ROOT}/out/usage.json 2>/dev/null; echo; cat {ROOT}/out/done.json 2>/dev/null")
-            for line in (r.stdout or "").splitlines():
-                if not line.strip():
-                    continue
-                d = json.loads(line)
+            lines = [ln for ln in (r.stdout or "").splitlines() if ln.strip()]
+            for ln in lines:
+                try:
+                    d = json.loads(ln)
+                except ValueError:
+                    continue  # a file caught mid-write: next poll reads it whole
                 if "cacheRead" in d:
                     context.n_input_tokens = d["input"] + d["cacheRead"] + d["cacheWrite"]
                     context.n_cache_tokens = d["cacheRead"]
@@ -222,7 +202,7 @@ class TopicsAgent(BaseAgent):
                     return
 
     async def _save_logs(self, environment) -> None:
-        for name in ("server.log", "driver.log", "chat.sse", "card.json", "card-history.json"):
+        for name in ("server.log", "driver.log", "chat.sse"):
             try:
                 await environment.download_file(f"{ROOT}/out/{name}", Path(self.logs_dir) / f"topics-{name}")
             except Exception:

@@ -10,7 +10,6 @@
  * out of the fake list). Cards and chats are real. The video is the proof of the behaviour (`video: "on"`),
  * axe the proof of the accessibility, the photos at 375, 768 and 1440 px the proof the eye judges.
  */
-import { openOther } from "./helpers/bell-panel";
 import { inboxBell } from "./helpers/phone-home-tools";
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
@@ -144,7 +143,6 @@ async function openCardDrawer(page: Page): Promise<Locator> {
 async function openBellPanel(page: Page): Promise<Locator> {
   await (await inboxBell(page)).click();
   await expect(page.getByTestId("inbox-tab-now")).toHaveAttribute("aria-selected", "true");
-  await openOther(page, "waits");
   const list = page.getByTestId("inbox-panel").getByTestId("mail-waits-list");
   await expect(list).toBeVisible({ timeout: 10000 });
   return list;
@@ -256,7 +254,7 @@ test.describe("Attesa di una mail: si vede (P6)", () => {
         }
         // The hour is never the part that gets cut.
         const until = row.getByTestId("chat-standing-until");
-        await expect(until).toContainText(/^fino al .+\d{2}:\d{2}$|^fino alle \d{2}:\d{2}$/);
+        await expect(until).toContainText(/^scade .+\d{2}:\d{2}$|^scade \d{2}:\d{2}$/);
         expect(await until.evaluate((el) => el.scrollWidth <= el.clientWidth), "until when is whole").toBe(true);
         const untilBox = (await until.boundingBox())!;
         expect(untilBox.x + untilBox.width, "the row leaves the window").toBeLessThanOrEqual(width + 0.5);

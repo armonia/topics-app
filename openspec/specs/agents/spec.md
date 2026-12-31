@@ -886,8 +886,8 @@ parent's row SHALL BE that accordion (owner, 25/11: «non una riga sotto la tab
 ma direttamente la tab stessa»): its chevron opens it, says the count and how
 many work in its label, and takes the working ink while one of them works and
 the wait ink while one waits on the person; no header row sits under the parent. It SHALL open on a click and stay
-as the person left it (remembered per parent on this device), and SHALL NOT open by
-itself: shut over the row in front, the parent's row is lit in its place (LAYOUT-50).
+as the person left it (remembered per parent on this device), and SHALL open by
+itself only while one of its children is the row in front.
 
 A sub-agent the person has not opened SHALL NOT light: its finished turn (done
 or error) makes no badge, no history row, no push, no lit sort. The attention
@@ -1294,8 +1294,6 @@ Reserved to the person is ONLY the direction that concedes or approves, where an
 
 The oks on cards (the sight-ok on a card in review, the approval of a card named in a question panel's answer) are NOT in this inventory: a click from the interface is enough, key registered or not (PERSON-SIG-12). A request carrying an agent credential, or no interface mark, SHALL NOT count as that ok, except the reviewer of (b).
 
-Switching on or running a job of `jarvis-channels`, and changing the text or the hour of a scheduled card on its board, are NOT in this inventory either: a click from the interface is enough, key registered or not (PERSON-SIG-16).
-
 The confirmation of a mail or a Google write (panel or card thread) is NOT in this inventory and SHALL ask for no signature, key registered or not: the click from the interface is enough. A request carrying an agent credential, or no interface mark, SHALL NOT count as that yes (403 on the panel, a plain note in the card thread), and without a yes nothing is sent (OUTBOUND-03).
 
 With no key registered, the interface mark alone passes off macOS (web, headless, fresh install) unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`; on macOS no key means the reserved actions are refused (PERSON-SIG-05), and so it does on a Linux or Windows desktop where the administrator can be asked, until a key is installed (PERSON-SIG-18). A credential of an agent never passes, with or without the mark. The refusal is a 403 saying only the person can do it.
@@ -1368,7 +1366,7 @@ On macOS the person's private key SHALL be a P-256 key in the Secure Enclave who
 
 ### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
 
-Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed. With a key registered, a scheduled job the person's interface asks to create running (`enabled` not `false`) without a signature SHALL answer 403 `person_only` and create nothing, so the app or the PWA signs and retries. With no key registered the click on the interface is the person (PERSON-SIG-16) and the job is saved as asked; where `TOPICS_REQUIRE_PERSON_SIGNATURE=1` asks for a signature nobody can give, it is saved switched off. A job an agent asks on is born off with `agentJobs` at `ask`; asked on and born off for the missing signature, it SHALL wait for the owner (`awaiting_owner`) and tell them on the bell, whatever name `createdBy` declares, while a job asked off waits for nobody. A scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on. A scheduled card born off this way SHALL also be waiting for the person: it reads `awaitingOwner`, the bell gets one row naming it, and only switching it on ends the wait. An approved scheduled card changed by anyone but the person's interface waits the same way (PERSON-SIG-16).
+Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed. With a key registered, a scheduled job the person's interface asks to create running (`enabled` not `false`) without a signature SHALL answer 403 `person_only` and create nothing, so the app or the PWA signs and retries. With no key registered the click on the interface is the person (PERSON-SIG-16) and the job is saved as asked; where `TOPICS_REQUIRE_PERSON_SIGNATURE=1` asks for a signature nobody can give, it is saved switched off. A job an agent asks on is born off with `agentJobs` at `ask`; asked on and born off for the missing signature, it SHALL wait for the owner (`awaiting_owner`) and tell them on the bell, whatever name `createdBy` declares, while a job asked off waits for nobody. A scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on. A scheduled card born off this way SHALL also be waiting for the person: it reads `awaitingOwner`, the bell gets one row naming it, and only switching it on ends the wait.
 
 #### Scenario: Unsigned job
 - **GIVEN** a registered key and `agentJobs` at `ask`

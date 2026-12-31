@@ -82,5 +82,3 @@ const shellPlatform = isTauri && typeof navigator !== 'undefined'
 export const isTauriWindows = /Win/i.test(shellPlatform);
 /** The desktop shell on a Mac: the one that can follow a tab out of its window. */
 export const isTauriMac = /Mac/i.test(shellPlatform);
-/** The browser panes of this shell are WKWebViews. An unnamed platform counts: the other two name themselves. */
-export const isWebKitShell = !/Win|Linux/i.test(shellPlatform);

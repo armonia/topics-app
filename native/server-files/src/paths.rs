@@ -92,25 +92,8 @@ pub fn is_inside(candidate: &Path, dir: &Path) -> bool {
     below(candidate, dir).is_some()
 }
 
-/// What Topics and the agents sign in with, wherever a copy of it stands. The files a
-/// project keeps for itself (its `.env`, a certificate) are the person's to edit.
-const CREDENTIAL_FILES: [&str; 11] = [
-    "daemon-state.json", ".topics-server-env", "session-signing.key", "topics-hook-token", "hook-token", ".credentials.json",
-    ".git-credentials", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
-];
-const CREDENTIAL_FOLDERS: [&str; 2] = [".topics-secrets", "session-tokens"];
-
-/// A path no route of the files opens. Compared without case: the disk of a Mac has none.
 pub fn is_secret(path: &str) -> bool {
-    let named = |part: &str, names: &[&str]| names.iter().any(|name| part.eq_ignore_ascii_case(name));
-    path.split(['\\', '/']).any(|part| named(part, &CREDENTIAL_FOLDERS) || named(part, &CREDENTIAL_FILES))
-}
-
-/// A folder that holds keys and is no project, whatever chat was opened on it: the one
-/// of Topics and the one of Claude, or anything above them. What lives inside is known
-/// when it is recorded on its own.
-pub fn is_above_keys(real: &Path, home: &Path, topics_home: &Path) -> bool {
-    [topics_home.to_path_buf(), home.join(".claude")].iter().any(|keys| is_inside(&real_or_same(keys), real))
+    path.split(['\\', '/']).any(|part| part.eq_ignore_ascii_case(".topics-secrets"))
 }
 
 /// The real path of an entry that may not exist yet. A dangling symlink is an

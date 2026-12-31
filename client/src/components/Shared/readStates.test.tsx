@@ -38,7 +38,7 @@ const hub = (over: object = {}) => ({ hubDown: false, model: null, readAt: null,
 function page(state: State) {
   const src = source(state);
   return {
-    now: NOW, clock, hubPresent: false, hub: hub(), items: [], forPerson: [], faults: [], check: null, reg: null, groups: [], channels: [], channelsDown: null,
+    now: NOW, clock, hubPresent: false, hub: hub(), items: [], toLook: [], check: null, reg: null, groups: [], channels: [], channelsDown: null,
     activity: { days: 7, rows: [], turns: [] }, channelProjects: { projects: [], reload: async () => {} },
     jobs: { jobs: state === 'ok' ? [] : null, failing: state === 'failed', error: null, reload: async () => {}, clearError: () => {} },
     registry: { reg: null, load: async () => {}, note: null, clearNote: () => {} },

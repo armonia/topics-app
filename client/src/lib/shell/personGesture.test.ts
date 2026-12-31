@@ -12,7 +12,7 @@ import { boardApi } from '../board';
 import { moveChatRequest, setMoveGrant } from '../chatMove';
 import { pushOutputLanguage } from '../i18n';
 import { scheduledCardsApi } from '../scheduledCards';
-import { scheduledJobsApi, sendJobCommand } from '../scheduledJobs';
+import { scheduledJobsApi } from '../scheduledJobs';
 import type { GestureInit } from './personGesture';
 
 const realFetch = globalThis.fetch;
@@ -37,6 +37,7 @@ const GESTURES: Record<string, () => Promise<unknown>> = {
   'agent guard in the settings': () => appSettingsApi.update({ codexApprovalMode: 'full-access' } as never),
   'connection request': () => connectionsApi.answer('r', 'approve'),
   'delegated ok of a board': () => boardApi.updateSettings('p', { delegateSightOk: true }),
+  'scheduled card, edited': () => scheduledCardsApi.update('p', 's', {} as never),
   'scheduled job, created': () => scheduledJobsApi.create({} as never),
   'scheduled job, deleted': () => scheduledJobsApi.remove('j'),
   'scheduled job, switched on': () => scheduledJobsApi.update('j', { enabled: true }, 'v'),
@@ -53,20 +54,7 @@ const AUTOMATIC: Record<string, () => Promise<unknown>> = {
   'language realigned': () => pushOutputLanguage('it'),
 };
 
-/** What the person asks for and a click is enough for (PERSON-SIG-16): marked as the interface's, never signed. */
-const ONE_CLICK: Record<string, () => Promise<unknown>> = {
-  'scheduled card, edited': () => scheduledCardsApi.update('p', 's', {} as never),
-  'job of the other scheduler, switched on': () => sendJobCommand('j', { kind: 'enable', on: true }),
-  'job of the other scheduler, run now': () => sendJobCommand('j', { kind: 'run' }),
-};
-
 describe('personGesture on the calls', () => {
-  for (const [name, call] of Object.entries(ONE_CLICK)) {
-    test(`one click, no signature: ${name}`, async () => {
-      await call();
-      expect(sent.map((i) => [i.personGesture, new Headers(i.headers).get('X-Topics-Action-Origin')])).toEqual([[undefined, 'interface']]);
-    });
-  }
   for (const [name, call] of Object.entries(GESTURES)) {
     test(`asked by the person: ${name}`, async () => {
       await call();

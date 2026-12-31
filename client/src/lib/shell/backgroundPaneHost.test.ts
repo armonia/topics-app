@@ -1,6 +1,6 @@
 /** @covers NATDEL-06 */
 import { describe, expect, test } from 'bun:test';
-import { createBackgroundPaneHosts, navigateHostedPage, pageText, type HostedPage, type HostedPageSeat } from './backgroundPaneHost';
+import { createBackgroundPaneHosts, pageText, type HostedPage, type HostedPageSeat } from './backgroundPaneHost';
 import { beginNativeViewMove, nativeViewHolders, releaseNativeViewHolder, retainNativeView, takeNativeViewMove } from './nativeBrowserViews';
 import { getUnattendedBrowserViews, hasAttendedBrowserView, liveBrowserViews } from './nativeBrowserRoster';
 
@@ -172,36 +172,5 @@ describe('background pane host', () => {
 
   test('reads the text of an eval, quoted or not', () => {
     expect([pageText('"https://a.test/"'), pageText('https://a.test/'), pageText(null)]).toEqual(['https://a.test/', 'https://a.test/', '']);
-  });
-});
-
-describe('a navigation asked for by another device', () => {
-  const run = async (action: 'navigate' | 'back', target?: string, fail = false) => {
-    const calls: Array<[string, Record<string, unknown> | undefined]> = [];
-    const told: Array<string | null> = [];
-    await navigateHostedPage({
-      invoke: async (cmd, args) => { calls.push([cmd, args]); if (fail) throw new Error('bad url'); },
-      onNavigated: (url) => { told.push(url); },
-    }, 'c', action, target);
-    return { calls, told };
-  };
-
-  test('a file sent without an origin reaches the shell with one, and the new place is told', async () => {
-    const had = Object.getOwnPropertyDescriptor(globalThis, 'window');
-    Object.defineProperty(globalThis, 'window', { configurable: true, value: { location: { origin: 'http://127.0.0.1:13333', hostname: '127.0.0.1' } } });
-    try {
-      const { calls, told } = await run('navigate', '/api/media?path=%2FUsers%2Fme%2Fa.html');
-      const url = 'http://127.0.0.1:13333/api/media?path=%2FUsers%2Fme%2Fa.html';
-      expect(calls).toEqual([['browser_navigate', { id: 'c', url }]]);
-      expect(told).toEqual([url]);
-    } finally {
-      if (had) Object.defineProperty(globalThis, 'window', had); else delete (globalThis as { window?: unknown }).window;
-    }
-  });
-
-  test('a refused navigation is not told as done, and back carries no address', async () => {
-    expect((await run('navigate', 'https://example.com/', true)).told).toEqual([]);
-    expect(await run('back')).toEqual({ calls: [['browser_back', { id: 'c' }]], told: [null] });
-    expect((await run('navigate')).calls).toEqual([]);
   });
 });

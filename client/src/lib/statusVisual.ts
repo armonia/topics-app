@@ -75,13 +75,6 @@ export const STATUS_INK = {
   ok: 'text-emerald-800 dark:text-emerald-400',
 } as const satisfies Record<StatusTone, string>;
 
-/** Ink for a small figure on a pill whose ground takes the tint of what it lies in (a folder's colour, twice when nested):
- * one step further from it than `STATUS_INK`, which falls to 3.6:1 there. */
-export const STATUS_FIGURE = {
-  wait: 'text-amber-900 dark:text-amber-300',
-  working: 'text-sky-900 dark:text-sky-300',
-} as const satisfies Partial<Record<StatusTone, string>>;
-
 export const STATUS_CHIP = {
   wait: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
   working: 'bg-sky-500/15 text-sky-800 dark:text-sky-300',

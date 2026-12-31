@@ -119,10 +119,6 @@ pub fn build_announcement(words: &dyn TurnWords, fact: &AnnounceFact) -> Option<
     if matches!(kind, "finished" | "error" | "waiting") && topic.is_none() && terminal.is_none() && !(kind == "waiting" && task.is_some()) {
         return None;
     }
-    // An automation waiting to be switched on is parked too, but there is no card to name or open.
-    if kind == "parked" && task.is_none() {
-        return None;
-    }
     let topic_word = topic.unwrap_or("null");
     let chat_target = topic.map(|id| ("topic", id));
     let task_target = task.map(|id| ("task", id));

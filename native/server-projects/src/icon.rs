@@ -83,7 +83,8 @@ impl ProjectDirSources for Sources<'_> {
     fn is_broad_cwd(&self, dir: &str, home: &str) -> bool {
         let dir_path = Path::new(dir);
         dir.is_empty() || dir_path.parent().is_none() || dir == home || (home.len() > 1 && paths::is_inside(Path::new(home), dir_path))
-            || paths::is_above_keys(dir_path, &self.env.home, &self.env.topics_home)
+            // The folder of Topics itself holds the keys.
+            || paths::is_inside(&paths::real_or_same(&self.env.topics_home), dir_path)
     }
 }
 

@@ -9,7 +9,6 @@ const DISK_IT: Dict = {
   'disk.measuring': 'Sto misurando…',
   'disk.stop': 'Ferma la misura',
   'disk.paused': 'La misura va piano: il computer è carico.',
-  'disk.progress': 'Cartelle lette: {read} di {total}',
   'disk.rest': 'Altre {count} voci',
   'disk.measuredAt': 'Ultima misura completa: {when}',
   'disk.neverMeasured': 'Ancora nessuna misura completa',

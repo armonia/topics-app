@@ -102,9 +102,6 @@ mod apfs {
 }
 
 /// Runs the calling thread behind everything else, disk reads included where the system allows.
-/// On Windows it does nothing: the walk lowers its disk reads folder by folder (`low_io`) and
-/// keeps the normal CPU priority, because anything below it never runs on a computer whose
-/// processors are all taken (measured: 76 s instead of 0.5 s for 2,000 folders).
 pub fn lower_priority() {
     #[cfg(target_os = "macos")]
     unsafe {
@@ -118,20 +115,11 @@ pub fn lower_priority() {
         // IOPRIO_WHO_PROCESS = 1, class IDLE = 3: disk reads wait for everybody else's.
         libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13);
     }
-}
-
-/// Asks the disk to serve the reads of this handle after those of everybody else.
-#[cfg(windows)]
-fn low_io(handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
-    use windows_sys::Win32::Storage::FileSystem::{
-        FileIoPriorityHintInfo, IoPriorityHintLow, SetFileInformationByHandle, FILE_IO_PRIORITY_HINT_INFO,
-    };
-    // Windows wants this block on an 8 byte boundary.
-    #[repr(C, align(8))]
-    struct Hint(FILE_IO_PRIORITY_HINT_INFO);
-    let hint = Hint(FILE_IO_PRIORITY_HINT_INFO { PriorityHint: IoPriorityHintLow });
-    let size = std::mem::size_of::<FILE_IO_PRIORITY_HINT_INFO>() as u32;
-    unsafe { SetFileInformationByHandle(handle, FileIoPriorityHintInfo, std::ptr::from_ref(&hint).cast(), size) != 0 }
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    }
 }
 
 #[cfg(windows)]
@@ -160,8 +148,6 @@ pub(crate) fn read_dir(path: &Path, _volume: u64) -> io::Result<Vec<Entry>> {
     if unsafe { GetFileInformationByHandle(handle, &mut about) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    // A volume that takes no hint is read all the same.
-    low_io(handle);
     let serial = u64::from(about.dwVolumeSerialNumber);
     // u64 elements: the records are 8-byte aligned.
     let mut buffer = vec![0u64; 8 * 1024];
@@ -206,35 +192,5 @@ pub(crate) fn read_dir(path: &Path, _volume: u64) -> io::Result<Vec<Entry>> {
             }
             offset += record.NextEntryOffset as usize;
         }
-    }
-}
-
-#[cfg(all(test, windows))]
-mod windows_tests {
-    use std::os::windows::fs::OpenOptionsExt;
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
-    use windows_sys::Win32::System::Threading::{
-        GetCurrentThread, GetThreadInformation, GetThreadPriority, ThreadMemoryPriority, MEMORY_PRIORITY_INFORMATION,
-        MEMORY_PRIORITY_NORMAL,
-    };
-
-    /// @covers SYSTEM-DISK-11
-    #[test]
-    fn the_walk_keeps_the_normal_processor_priority_and_lowers_the_disk() {
-        std::thread::spawn(|| {
-            super::lower_priority();
-            let mut memory: MEMORY_PRIORITY_INFORMATION = unsafe { std::mem::zeroed() };
-            let size = std::mem::size_of::<MEMORY_PRIORITY_INFORMATION>() as u32;
-            let read = unsafe { GetThreadInformation(GetCurrentThread(), ThreadMemoryPriority, std::ptr::from_mut(&mut memory).cast(), size) };
-            assert_ne!(read, 0);
-            // The background mode of Windows would leave 1 here, and starve the walk.
-            assert_eq!(memory.MemoryPriority, MEMORY_PRIORITY_NORMAL);
-            assert_eq!(unsafe { GetThreadPriority(GetCurrentThread()) }, 0);
-        })
-        .join()
-        .unwrap();
-        let folder = std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(std::env::temp_dir()).unwrap();
-        assert!(super::low_io(folder.as_raw_handle() as _));
     }
 }

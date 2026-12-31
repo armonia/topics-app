@@ -9,7 +9,6 @@ use axum::http::HeaderMap;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
-use topics_server_agents_around::terminals::sse_ping::SseNudge;
 use topics_server_chat::api::{is_open_tool, Registration, TurnEnded, TurnLedger, TurnSteer, TurnWriter};
 use topics_server_chat_api::api::TurnMessage;
 use topics_server_chat_around::block_persist_throttle::{BlockPersistThrottle, WriteError};
@@ -252,8 +251,6 @@ pub(super) struct Live {
     pub inbox: Option<UnboundedSender<TurnMessage>>,
     pub sse: Option<UnboundedSender<Vec<u8>>>,
     pub ping: Option<JoinHandle<()>>,
-    /// Behind every write of `sse`, while the stream stays quiet.
-    pub nudge: Option<SseNudge>,
     pub http: Option<HttpStream>,
     /// The row the gateway consumer writes `http` into.
     pub gateway: Option<String>,
@@ -420,28 +417,18 @@ impl Ports {
     }
 
     pub fn queue_sse(&self, chunk: Vec<u8>) {
-        let mut live = lock(&self.live);
-        if let Some(sse) = &live.sse {
+        if let Some(sse) = &lock(&self.live).sse {
             // The reader is gone: the turn goes on, its row is what matters.
             let _ = sse.send(chunk);
-            if let Some(nudge) = &mut live.nudge {
-                nudge.touch();
-            }
         }
     }
 
-    /// No more comment lines: the turn is over. They hold the stream open too.
-    pub fn stop_comments(&self) {
+    pub fn close_sse(&self) {
         let mut live = lock(&self.live);
         if let Some(ping) = live.ping.take() {
             ping.abort();
         }
-        live.nudge = None;
-    }
-
-    pub fn close_sse(&self) {
-        self.stop_comments();
-        lock(&self.live).sse = None;
+        live.sse = None;
     }
 
     pub fn now(&self) -> i64 {

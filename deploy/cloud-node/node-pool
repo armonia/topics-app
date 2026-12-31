@@ -697,7 +697,7 @@ base=$(sed -n 's/^Environment=ANTHROPIC_BASE_URL=//p' "$ETC/systemd/system/topic
 # Upstream answers 400 without anthropic-version even for a valid token; a refused token is 401.
 code=000
 for i in $(seq 1 10); do
-  code=$(printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\nheader = "anthropic-version: 2023-06-01"\n' "$tok" | curl -s -m 15 -o /dev/null -w '%{http_code}' -K - -d '{"model":"claude-sonnet-5-5","messages":[{"role":"user","content":"ping"}]}' "$base/v1/messages/count_tokens?beta=true" || true)
+  code=$(printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\nheader = "anthropic-version: 2023-06-01"\n' "$tok" | curl -s -m 15 -o /dev/null -w '%{http_code}' -K - -d '{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"ping"}]}' "$base/v1/messages/count_tokens?beta=true" || true)
   [ "$code" = 200 ] && break
   sleep 2
 done

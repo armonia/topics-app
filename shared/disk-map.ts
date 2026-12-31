@@ -69,8 +69,6 @@ export interface DiskMap {
   measuredAt: string | null;
   volumes: DiskVolume[];
   growth: DiskGrowth[];
-  /** Only while measuring: the folders of this round read so far, out of all it weighs. */
-  progress?: { read: number; total: number };
 }
 
 /** Another machine's map, as it last sent it. */

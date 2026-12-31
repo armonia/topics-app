@@ -448,11 +448,10 @@ export const ROW_BOX = `mx-1.5 ${ROW_STEP} w-[calc(100%-12px)]`;
  * a row's inset, a row's step from the next one. Its ground comes from
  * {@link sectionIsland}.
  *
- * A row's radius, like the projects of the main column: one corner for every
- * card of a column (31/12). It was a step rounder, and the two columns side by
- * side read as two styles.
+ * `rounded-xl` and not a row's `rounded-lg`: an open island is a panel that
+ * holds rows, and its corner was approved on 25/11 (split-da-zero pins it).
  */
-export const SECTION_ISLAND = 'rounded-lg overflow-hidden mx-1.5 my-[3px]';
+export const SECTION_ISLAND = 'rounded-xl overflow-hidden mx-1.5 my-[3px]';
 
 /**
  * The island with its state. Open, it is the card: the open tabs' resting
@@ -467,7 +466,7 @@ export function sectionIsland(open: boolean): string {
 /**
  * A PROJECT IN THE COLUMN, open or closed: one box that never changes shape
  * (card 61f9d054; 23/12: "open projects change their radius and should not"). A row's radius,
- * inset and step, as {@link SECTION_ISLAND}'s. Only its ground
+ * inset and step, not {@link SECTION_ISLAND}'s panel corner. Only its ground
  * comes and goes, on a layer under the rows, so it can fade with the fold.
  */
 const ISLAND_BOX =

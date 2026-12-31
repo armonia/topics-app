@@ -10,20 +10,13 @@ fn git(folder: &std::path::Path, args: &[&str]) {
     assert!(done.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&done.stderr));
 }
 
-/// The server's runtime, leaked for the process: `set_main_runtime` keeps the first one it sees.
-/// Without it a question that starts git waits for ever on the engine's own thread.
-fn server() -> &'static tokio::runtime::Runtime {
-    static SERVER: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
-    SERVER.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap())
-}
-
 /// Runs `test` on the engine's kind of thread, over a card a guest's tablet
 /// queued on this computer. The project is a real repository in `repo`.
 fn with_a_delegated_card(test: impl FnOnce(&Arc<App>, &DispatcherHost, &std::path::Path)) {
     let folder = folder();
-    super::super::set_main_runtime(server().handle().clone());
+    let server = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let app = {
-        let _entered = server().enter();
+        let _entered = server.enter();
         app(&folder)
     };
     let repo = folder.0.join("repo");

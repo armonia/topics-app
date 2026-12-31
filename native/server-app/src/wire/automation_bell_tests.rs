@@ -42,52 +42,6 @@ async fn a_run_and_an_ok_move_the_bell_at_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_job_switched_off_leaves_the_bell_and_one_never_switched_on_is_parked() {
-    let (_at, app) = built("automation-put-away").await;
-    let store = app.services.find::<Mutex<AttentionStore>>().expect("the attention store");
-    let command = json!({ "kind": "command", "argv": ["true"], "cwd": "/" });
-    let night = json!({ "id": "night", "name": "Night", "schedule": { "kind": "every", "minutes": 1000 }, "action": command });
-    assert_eq!(ask(&app, "POST", "/api/scheduled-jobs", night, false).await.0, 201);
-    app.ctx
-        .db
-        .write(|db| {
-            db.execute("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at, finished_at) VALUES ('a', 'night', 'a', '2026-12-04T07:00:00.000Z', 'error', '2026-12-04T07:00:00.000Z', '2026-12-04T07:00:00.000Z')", [])?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let lit = |want: bool| {
-        let (app, store) = (app.clone(), store.clone());
-        async move {
-            for _ in 0..100 {
-                ask(&app, "GET", "/api/scheduled-jobs", json!({}), false).await;
-                if (store.lock().unwrap().get_attention(&job_subject("night"))["lit"] == true) == want {
-                    return true;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            false
-        }
-    };
-    assert!(lit(true).await, "the failed round is on the bell");
-    let off = ask(&app, "PATCH", "/api/scheduled-jobs/night", json!({ "enabled": false }), false).await;
-    assert_eq!(off.0, 200, "{}", off.1);
-    assert!(lit(false).await, "switched off, its failure is over");
-
-    app.ctx
-        .db
-        .write(|db| {
-            db.execute("UPDATE scheduled_jobs SET awaiting_owner = 1 WHERE id = 'night'", [])?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    ask(&app, "GET", "/api/scheduled-jobs", json!({}), false).await;
-    let parked = waits(&app, "night", true).await;
-    assert_eq!((&parked["state"], &parked["reason"]), (&json!("needs-you"), &json!("parked")), "{parked}");
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_good_round_takes_the_failure_off_the_bell() {
     let (_at, app) = built("automation-recovered").await;
     let job = json!({ "id": "brief", "name": "Brief", "schedule": { "kind": "every", "minutes": 1000 }, "action": { "kind": "command", "argv": ["true"], "cwd": "/" } });

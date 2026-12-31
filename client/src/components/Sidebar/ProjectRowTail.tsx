@@ -1,53 +1,58 @@
-import { Kanban, SquareTerminal } from 'lucide-react';
+import { Kanban } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { boardIdForPath } from '../../lib/board';
+import { openChatWithQuestions } from '../../state/chatQuestions';
 import { useProjectWorkStart } from '../../state/signals';
-import { useBoardWorkCounts } from '../Layout/BoardTabCounts';
+import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { RowCounts, type RowSegment } from './RowCounts';
 import { RowEnd } from './RowEnd';
-import { cardsBeyond, type RowTotals } from './rowTotals';
 import { useProjectRowState, type ProjectRowSignals } from './useProjectRowState';
-import { totalSegments } from './useRowTotals';
-import { useOutsideAgents } from '../../state/outsideAgents';
+import { useAsked, useQuestionSegment } from './useChatCounts';
 import { workCountText } from './workCountText';
 
 /**
  * The counts and the end of a project's row, in the shape of every other row:
- * what its rows hold, summed, open or folded. Its cards are those of its board,
- * whoever opened them, and the ones its chats opened on other boards. Folded,
- * the row wears the most urgent state inside; open, it is quieter.
+ * its board as a pill (the cards that wait for the person, else all the open
+ * ones) and the most urgent state inside. Folded, the row wears that state's
+ * colour; open, its rows do, and only the number up here keeps it.
  */
-export function ProjectRowTail({ signals, name, totals, openCards, onOpenBoard, onToggle, lastActivity }: {
+export function ProjectRowTail({ signals, name, askingNames, ringingWords, openCards, onOpenBoard, lastActivity }: {
   signals: ProjectRowSignals;
   name: string;
-  totals: RowTotals;
-  /** The open cards of its own board. */
+  /** The names of the chats that ask, for the tooltip of the sign. */
+  askingNames: string;
+  ringingWords?: string;
   openCards: number;
   onOpenBoard?: () => void;
-  onToggle: () => void;
   lastActivity?: number | string | null;
 }) {
   const tr = useT();
-  const { projectPath, folded } = signals;
+  const { projectPath, here, ringing } = signals;
   const since = useProjectWorkStart(projectPath);
   const state = useProjectRowState(signals);
-  const counts = useBoardWorkCounts(projectPath);
-  const beyond = cardsBeyond(totals.cards, new Set([boardIdForPath(projectPath)]));
-  const waits = (counts.find((c) => c.kind === 'needsYou')?.n ?? 0) + beyond.waiting;
-  const running = (counts.find((c) => c.kind === 'working')?.n ?? 0) + beyond.working;
-  const cards = openCards + beyond.open;
-  const board: RowSegment | null = onOpenBoard && cards > 0 ? {
-    id: 'cards', icon: Kanban, n: cards, split: { waiting: waits, working: running }, urgent: waits > 0, onPress: onOpenBoard, testId: `project-board-${name}`,
-    working: running > 0,
-    label: [tr('sidebar.projectBoard', { name }), cards === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards }), ...counts.map((c) => workCountText(tr, c))].join(' · '),
-  } : null;
-  const outside = useOutsideAgents(projectPath);
-  const segments = totalSegments(tr, totals, 'project', board, { onPress: onToggle, expanded: !folded });
-  if (outside) segments.push({ id: 'outside', icon: SquareTerminal, n: outside.n, label: outside.label, testId: 'project-hub-working' });
+  const counts = useBoardWorkCounts(projectPath, useBoardAttention(projectPath).count);
+  const waits = counts.find((c) => c.kind === 'needsYou')?.n ?? 0;
+  const { n: asks, first } = useAsked(here);
+  const asked = useQuestionSegment(here, state, openChatWithQuestions);
+  const segments: RowSegment[] = asked ? [asked] : [];
+  if (onOpenBoard && openCards > 0) {
+    segments.push({
+      id: 'board', icon: Kanban, n: waits || openCards, urgent: waits > 0, onPress: onOpenBoard, testId: `project-board-${name}`,
+      working: counts.some((c) => c.kind === 'working'),
+      label: [tr('sidebar.projectBoard', { name }), ...counts.map((c) => workCountText(tr, c))].join(' · '),
+    });
+  }
   return (
     <>
-      <RowCounts segments={segments} name={name} lead={16} whole quiet={!folded} yields={totals.working > 0 && totals.wanting.length > 0} />
-      <RowEnd state={state} since={state === 'working' ? since : null} last={lastActivity} plain={!folded} />
+      <RowCounts segments={segments} name={name} lead={46} />
+      <RowEnd
+        state={state}
+        count={state === 'needs-you' ? Math.max(asks, ringing) : state === 'working' ? 1 : ringing}
+        label={state === 'still' ? undefined : [tr(`rowState.${state}`), state === 'needs-you' && askingNames, ringingWords].filter(Boolean).join(' · ')}
+        since={state === 'working' ? since : null}
+        last={lastActivity}
+        plain={!signals.folded}
+        onPress={state === 'needs-you' && first ? () => openChatWithQuestions(first) : undefined}
+      />
     </>
   );
 }

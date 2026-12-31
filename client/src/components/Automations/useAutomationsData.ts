@@ -14,10 +14,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../../lib/shell/net';
 import { hubFetch, refreshHubLive, useHubLive } from '../../state/hubLive';
 import {
-  feedbackRowId, fixingKeys, readAutomations, readCronJobs, refusalOf, undoBody, withCronJobs,
+  feedbackRowId, fixingKeys, jobRequest, readAutomations, readCronJobs, refusalOf, undoBody, withCronJobs,
   type AutomationRow, type AutomationsModel, type CronJob, type JobCommand,
 } from '../../lib/automations';
-import { sendJobCommand } from '../../lib/scheduledJobs';
 import { readCalendar, type CalendarEntry } from '../../lib/automationsCalendar';
 
 async function getJson(path: string): Promise<{ ok: boolean; status: number; body: unknown }> {
@@ -30,9 +29,13 @@ async function getJson(path: string): Promise<{ ok: boolean; status: number; bod
   }
 }
 
-async function answerOf(request: Promise<Response>): Promise<{ ok: boolean; status: number; error: string | null; body: unknown }> {
+async function send(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: Record<string, unknown>): Promise<{ ok: boolean; status: number; error: string | null; body: unknown }> {
   try {
-    const r = await request;
+    const r = await apiFetch(path, {
+      method,
+      headers: body ? { 'content-type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
     const parsed: unknown = await r.json().catch(() => null);
     const error = parsed && typeof parsed === 'object' && typeof (parsed as { error?: unknown }).error === 'string' ? (parsed as { error: string }).error : null;
     return { ok: r.ok, status: r.status, error, body: parsed };
@@ -40,9 +43,6 @@ async function answerOf(request: Promise<Response>): Promise<{ ok: boolean; stat
     return { ok: false, status: 0, error: null, body: null };
   }
 }
-
-const send = (path: string, method: 'POST', body: Record<string, unknown>) =>
-  answerOf(apiFetch(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
 
 export interface FeedbackResult {
   error: string | null;
@@ -162,7 +162,8 @@ export function useAutomationsData(enabled: boolean, describe?: (job: CronJob) =
   const command = useCallback(async (row: AutomationRow, c: JobCommand) => {
     if (!row.jobId) return false;
     setRefusal(null);
-    const r = await answerOf(sendJobCommand(row.jobId, c));
+    const req = jobRequest(row.jobId, c);
+    const r = await send(req.path, req.method, req.body);
     if (!r.ok) {
       setRefusal({ what: c.kind === 'enable' && !c.on ? 'disable' : c.kind, why: refusalOf(r.status || 502) });
       await readJobs();

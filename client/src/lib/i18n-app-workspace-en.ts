@@ -291,6 +291,7 @@ const APP_WORKSPACE_EN = {
   'folders.created': 'Folder “{name}” created',
   'folders.failed': 'The folder was not updated: {why}',
   'folders.working': '{n} working',
+  'folders.waiting': '{n} waiting for an answer',
   // The user sheet on the phone has two floors (A1): the root and the Topics
   // floor, which this row walks back from.
   // ── Terminal: the three states in which the pane is printing nothing.

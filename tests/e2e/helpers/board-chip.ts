@@ -1,8 +1,7 @@
 /**
  * Where the board chip of a project's row sits, measured in the live DOM, and
  * the four demands on it: on the name's line, row height unchanged, nothing
- * taken from the name, no number clipped (LAYOUT-43). Under the pointer it goes
- * out where the row's circle stands (LAYOUT-46): it must not be read through it.
+ * taken from the name, no number clipped (LAYOUT-43).
  */
 import { expect, type Page } from "@playwright/test";
 
@@ -12,7 +11,7 @@ export interface ChipPlace {
   offLine: number;
   /** How far the chip starts before the name ends. */
   overName: number;
-  /** How far the chip, while it is in sight, goes past the row or under its hover commands. */
+  /** How far the chip goes past the row or under its hover commands. */
   past: number;
   /** Numbers drawn outside the chip's box. */
   clipped: number;
@@ -26,16 +25,13 @@ export async function placeOfChip(page: Page, name: string): Promise<ChipPlace> 
     const box = row.getBoundingClientRect();
     const title = row.querySelector('[data-row-name="project"]')!.getBoundingClientRect();
     const rail = row.querySelector<HTMLElement>(".row-actions");
-    const out = getComputedStyle(el).pointerEvents === "none";
-    const railLeft = !out && rail && getComputedStyle(rail).position === "absolute" && getComputedStyle(rail).pointerEvents !== "none" ? rail.getBoundingClientRect().left : box.right;
+    const railLeft = rail && getComputedStyle(rail).position === "absolute" && rail.offsetWidth > 0 ? rail.getBoundingClientRect().left : box.right;
     return {
       rowHeight: box.height,
       offLine: Math.abs((chip.top + chip.bottom) / 2 - (title.top + title.bottom) / 2),
       overName: title.right - chip.left,
       past: Math.max(chip.right - box.right, chip.right - railLeft),
       clipped: Array.from(el.querySelectorAll("[data-count]")).filter((n) => {
-        // The second number leaves whole where the name needs its room (LAYOUT-47).
-        if (n.parentElement!.getBoundingClientRect().width === 0) return false;
         const r = n.getBoundingClientRect();
         return r.left < chip.left - 0.5 || r.right > chip.right + 0.5 || n.scrollWidth > n.clientWidth + 1;
       }).length,

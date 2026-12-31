@@ -4,11 +4,11 @@
  * listened on every interface and the sign looked the same as for one on the
  * loopback.
  *
- * @covers BGVIS-08, NATDEL-06
+ * @covers BGVIS-08
  */
 import { describe, expect, test } from 'bun:test';
 import type { RunningServiceSummary } from '../../../../shared/background-work';
-import { pagesSegment, serversSegment } from './useChatCounts';
+import { serversSegment } from './useChatCounts';
 
 const tr = (key: string, vars?: Record<string, unknown>) => `${key} ${String(vars?.where)}`;
 const server = (host: string, port: number): RunningServiceSummary => ({
@@ -31,20 +31,5 @@ describe('the servers of a chat on its row', () => {
     expect(serversSegment(tr, [server('127.0.0.1', 8781)])).toMatchObject({ lan: false, label: 'topic.serverOn 127.0.0.1:8781' });
     expect(serversSegment(tr, [{ ...server('127.0.0.1', 8781), ended: true } as unknown as RunningServiceSummary])).toBeNull();
     expect(serversSegment(tr, undefined)).toBeNull();
-  });
-});
-
-describe('the pages of a chat on its row', () => {
-  const pages = { total: 3, open: false, onToggle: () => {} };
-  const used = { contextId: 'c1', topicId: 't1', url: 'https://example.com/', site: 'example.com', card: false };
-
-  test('one an agent uses out of sight changes the sign, not the number its parent adds up', () => {
-    expect(pagesSegment(tr, pages, [])).toMatchObject({ id: 'pages', n: 3, testId: 'topic-pages-chip' });
-    expect(pagesSegment(tr, pages, [used])).toMatchObject({ id: 'page-in-use', n: 3, working: true });
-  });
-
-  test("a card's page counts by itself, and with none there is no pill", () => {
-    expect(pagesSegment(tr, undefined, [{ ...used, card: true }])).toMatchObject({ n: 1 });
-    expect(pagesSegment(tr, undefined, [])).toBeNull();
   });
 });

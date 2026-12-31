@@ -16,10 +16,11 @@ export function ProjectRowFacts({ projectPath, lastActivity }: { projectPath: st
   );
 }
 
-/** The project's name on its row. Its tooltip says the folder and what the row gave up to show the name whole. */
+/** The project's name on its row. Its tooltip says the folder and what the row gave up to show the name whole.
+ *  It is as wide at rest as when it is lit (`.row-name-steady`, index.css): the arrow and the board's chip follow it. */
 export function ProjectRowName({ signals, name, lastActivity }: { signals: ProjectRowSignals; name: string; lastActivity?: number | string | null }) {
   const tr = useT();
   const { quota } = useProjectQuota();
   const state = useProjectRowState(signals);
-  return <span className={`truncate ${state === 'unread' || state === 'needs-you' ? 'font-semibold text-app-text' : ''}`} data-row-name="project" title={projectRowTip(tr, signals.projectPath, quota, lastActivity)}>{name}</span>;
+  return <span className={`truncate row-name-steady ${state === 'unread' || state === 'needs-you' ? 'font-semibold text-app-text' : ''}`} data-lit-name={name} data-row-name="project" title={projectRowTip(tr, signals.projectPath, quota, lastActivity)}>{name}</span>;
 }

@@ -956,7 +956,7 @@ function App() {
               handleCloseTerminalDeferred(sessionId, session?.name);
             }}
             onOpenAsProject={handleOpenAsProject}
-            onOpenBrowser={(contextId, row) => openBrowserPane(contextId, { row })}
+            onOpenBrowser={(contextId) => openBrowserPane(contextId)}
             onCloseBrowser={handleCloseBrowserDeferred}
             viewMode={sidebar.viewMode}
             showArchived={sidebar.showArchived}

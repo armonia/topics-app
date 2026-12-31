@@ -4,8 +4,8 @@
  * and the children should not be "active" until the person interacts.
  *
  * The header says how many children there are and whether one is working;
- * it opens only on a click. Shut over the row in front, the parent is lit in
- * its place (LAYOUT-50).
+ * it opens only on a click, or by itself while one of the children is the
+ * row in front (otherwise the person would lose the row they are on).
  * The open state is remembered per parent in localStorage: a convenience,
  * so every read and write survives storage being unavailable.
  */
@@ -44,6 +44,11 @@ export function summarizeSubagents(
     if (item.subAgents?.length) stack.push(...item.subAgents);
   }
   return { count, working, holdsFocus, needsYou };
+}
+
+/** Open when the person opened it, or while a child is the focused row. */
+export function isAccordionOpen(parentId: string, opened: ReadonlySet<string>, summary: Pick<SubagentSummary, 'holdsFocus'>): boolean {
+  return opened.has(parentId) || summary.holdsFocus;
 }
 
 export function readOpenedAccordions(): Set<string> {

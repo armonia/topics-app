@@ -1,6 +1,4 @@
-import { useContext } from 'react';
 import type { SidebarItem } from '@/lib/buildSidebarItems';
-import { RowTotalsContext } from './useRowTotals';
 import { tileKey, useQuestionsHere } from './questionPlaces';
 import { NO_QUESTIONS, beyondQuestions, useQuestionsByChat, type QuestionsByChat } from '../../state/chatQuestions';
 
@@ -23,6 +21,16 @@ export function numberBeyondQuestions(item: SidebarItem, questions: QuestionsByC
   return { count: Math.max(0, item.notificationCount - askedUnder(item.children ?? [])), children };
 }
 
+/** An open project's number: the rows under it with something for the person, one each, a question pinned in a chat no news lit included. */
+export function rowsWithSomething(item: SidebarItem, questions: QuestionsByChat): { count: number; children: SidebarItem[] } {
+  const asksUnlit = (i: SidebarItem): boolean => i.notificationCount === 0 && !!i.topic && questions.has(i.topic.id);
+  const unlitUnder = (items: readonly SidebarItem[] = []): number => items.reduce((n, i) => n + (asksUnlit(i) ? 1 : 0) + unlitUnder(i.type === 'project' ? i.children : i.subAgents), 0);
+  return {
+    count: item.notificationCount + unlitUnder(item.children),
+    children: (item.children ?? []).map((c) => (asksUnlit(c) ? { ...c, notificationCount: 1 } : c)),
+  };
+}
+
 /** What a pinned tile counts: its share of the questions (`questionPlaces`), and the number beside it. */
 export function useTileNumbers(item: SidebarItem) {
   const questions = useQuestionsByChat();
@@ -30,12 +38,4 @@ export function useTileNumbers(item: SidebarItem) {
     askingChats: useQuestionsHere(tileKey(item.id)),
     shownCount: numberBeyondQuestions(item, questions).count,
   };
-}
-
-/** The rows a tile stands for with something for the person: those of a project, those of a chat once a nested one has. */
-export function useTileWanting(item: SidebarItem) {
-  const totalsOf = useContext(RowTotalsContext);
-  if (!totalsOf || (item.type !== 'project' && !item.subAgents?.length)) return undefined;
-  const { wanting } = totalsOf([item]);
-  return item.type === 'project' || wanting.some((r) => r.id !== item.id) ? wanting : undefined;
 }

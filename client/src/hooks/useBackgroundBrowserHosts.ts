@@ -26,7 +26,7 @@ const FIRST_READ_MS = 2_000;
  * never get any, and this hook sits in the entry chunk.
  */
 const loadHosts = async () => {
-  const [{ createBackgroundPaneHosts, navigateHostedPage, pageText }, { executeOnFrontWindow }, { createPaneDomHost }] = await Promise.all([
+  const [{ createBackgroundPaneHosts, pageText }, { executeOnFrontWindow }, { createPaneDomHost }] = await Promise.all([
     import('../lib/shell/backgroundPaneHost'),
     import('../lib/shell/tauriBrowserOps'),
     import('../lib/shell/paneDomHost'),
@@ -42,13 +42,8 @@ const loadHosts = async () => {
       const mirror = createPaneDomHost(contextId, {
         sendText: (text) => run?.sendText(text),
         navigate: (action, target) => {
-          void navigateHostedPage({
-            invoke: tauriInvoke,
-            onNavigated: (url) => {
-              if (url) mirror?.notePage({ url, title: '' });
-              setTimeout(() => { void readers.get(contextId)?.(); }, FIRST_READ_MS);
-            },
-          }, contextId, action, target);
+          if (action === 'navigate' && !target) return;
+          void tauriInvoke(`browser_${action}`, action === 'navigate' ? { id: contextId, url: target } : { id: contextId }).catch(() => {});
         },
         onRecordingChange: (on) => markPageMirrored(contextId, on),
         setViewport: seat.setViewport,

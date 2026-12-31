@@ -17,7 +17,6 @@
 // nowhere near a browser pane must NOT touch it (the old global "any overlay hides
 // every pane" was over-broad).
 
-import { isWindowUnseen, onWindowAwakeChange } from '../../state/windowAwake';
 import { isTauri } from './index';
 
 /** Selector matching any HTML overlay that can float over a browser pane.
@@ -47,8 +46,6 @@ const listeners = new Set<(overlays: OverlayRect[]) => void>();
  *  to notify. Every node xterm and the streaming chat add or remove still cost a
  *  queued MutationRecord. Now it is refcounted by `listeners`. */
 let observer: MutationObserver | null = null;
-/** Stops listening for the window coming back into sight. */
-let stopSight: (() => void) | null = null;
 let scheduled = false;
 
 /** Coda una rimisura. A livello di modulo perché non la chiede solo
@@ -133,10 +130,6 @@ function watchAnimation(a: Animation): void {
 
 function recompute(): void {
   scheduled = false;
-  // While nobody can see the window everything is `visibility: hidden` (IDLE-08):
-  // read now, an open modal would count as closed and the native pane would sit
-  // on top of it. The rects known so far stand; the way back measures again.
-  if (isWindowUnseen()) return;
   const next: OverlayRect[] = [];
   document.querySelectorAll(OVERLAY_SELECTOR).forEach((el) => {
     const node = el as HTMLElement;
@@ -272,15 +265,12 @@ export function onOcclusionChange(fn: (overlays: OverlayRect[]) => void): () => 
 export function stopObserver(): void {
   observer?.disconnect();
   observer = null;
-  stopSight?.();
-  stopSight = null;
   scheduled = false;
   overlays = [];
   lastKey = '';
 }
 
-/** Exported for tests; production starts it with the first subscription. */
-export function startObserver(): void {
+function startObserver(): void {
   if (observer || typeof document === 'undefined') return;
 
   // Only schedule when an added/removed node could be (or contain) an overlay —
@@ -321,8 +311,6 @@ export function startObserver(): void {
     attributes: true,
     attributeFilter: ['style', 'class', 'hidden', 'aria-hidden'],
   });
-  // The class that hides the page sits on <html>, which the observer does not watch.
-  stopSight = onWindowAwakeChange(schedule);
   // Initial state (in case an overlay is already open at subscribe time).
   recompute();
 }

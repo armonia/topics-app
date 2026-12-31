@@ -82,7 +82,7 @@ function seeds(now: number): CardSeed[] {
       ] },
       tech: { exit: 1, schedule: "0 * * * *", command: "node ~/bin/reindex.mjs --root acme-docs/notes", prompt: null },
     } },
-    { key: "cron:job-week", provider: "jarvis", title: "Riepilogo settimanale su Discord", level: "te", when: "il lunedì alle 9:00", cosa: "Il lunedì riassume la settimana di acme-web su Discord.", reason: "è cambiata dopo il tuo «va bene»", next: now + 4 * 24 * HOUR, day: [] },
+    { key: "cron:job-week", provider: "jarvis", title: "Riepilogo settimanale su Discord", level: "te", when: "il lunedì alle 9:00", cosa: "Il lunedì riassume la settimana di acme-web su Discord.", reason: "è cambiata dopo il tuo «va bene»", since: now - 3 * 24 * HOUR, next: now + 4 * 24 * HOUR, day: [] },
     { key: "cron:job-mail", provider: "jarvis", title: "Avviso mail importanti", level: "va", when: "ogni minuto", cosa: "Legge la posta e avvisa solo per quella importante.", next: now + MIN, day: runs(now, 60), extra: {
       warn: "si sta riprendendo dopo 3 errori di fila", delivered: "delivered", usage: { kind: "unmeasured" }, nextApprox: true, group: "arriva",
       proof: { ok: true, words: "ultimo avviso arrivato alle 22:25" }, sources: [{ provider: "jarvis" }, { provider: "health" }],

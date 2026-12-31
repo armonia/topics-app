@@ -46,12 +46,6 @@ The system SHALL provide a remote browser panel with URL navigation, back/forwar
 - **THEN** the system SHALL send a navigate request to POST /api/browsers/:id/interact with action "navigate"
 - **AND** the panel SHALL display a loading indicator overlay
 
-#### Scenario: A localhost address opened while a remote web client is connected
-- **GIVEN** a web client reached through a host that is not this machine
-- **WHEN** a pane is asked to open `http://localhost:3000`
-- **THEN** the pane SHALL store, and send to whoever loads the page, `http://localhost:3000` unchanged
-- **AND** only that client's own <iframe>, framing probe and external open SHALL use the address rewritten to the host it was reached through
-
 #### Scenario: Page screenshot renders after navigation completes
 - **GIVEN** the user has navigated to a valid URL
 - **WHEN** the server returns a successful navigate response

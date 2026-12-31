@@ -1,7 +1,6 @@
 import { BUNDLE_STALE_EVENT, holdBundleReload } from './devBundleReload';
 import { exportsOf, importFresh } from './freshModule';
 import { trackRetry } from './slowLoad';
-import { subscribeLifecycle } from './wsFrameBus';
 
 /**
  * Chunk-load error guard — the reactive safety net beside devBundleReload's
@@ -196,29 +195,16 @@ export async function probeChunk(chunkName: string): Promise<ChunkFate> {
 }
 
 /**
- * Calls `back` when the network is there again: the browser says so, another part loaded, or the link with the server
- * opened. The last one is the only sign of a server or a modem that was down with the wifi on, where the browser never
- * went offline. Returns the stop.
- */
-export function onNetworkBack(back: () => void): () => void {
-  const offLink = subscribeLifecycle((event) => { if (event === 'open') back(); });
-  window.addEventListener('online', back);
-  window.addEventListener(CHUNK_RECOVERED_EVENT, back);
-  return () => {
-    offLink();
-    window.removeEventListener('online', back);
-    window.removeEventListener(CHUNK_RECOVERED_EVENT, back);
-  };
-}
-
-/**
- * Hears the network come back for as long as a chunk is being retried, tries included: a signal that came during the
- * last try was lost, and the pane stayed on «No connection» with the network there.
+ * Hears the network come back: the browser says so, or another part loaded. It listens for as long as a chunk is being
+ * retried, tries included: a signal that came during the last try was lost, and the pane stayed on «No connection» with
+ * the network there.
  */
 function watchNetwork() {
   let back = false;
   let wake = () => {};
-  const stop = onNetworkBack(() => { back = true; wake(); });
+  const onBack = () => { back = true; wake(); };
+  window.addEventListener('online', onBack);
+  window.addEventListener(CHUNK_RECOVERED_EVENT, onBack);
   return {
     /** Whether it came back since the last time this was asked. */
     cameBack(): boolean {
@@ -231,7 +217,10 @@ function watchNetwork() {
       const timer = setTimeout(resolve, ms);
       wake = () => { clearTimeout(timer); resolve(); };
     }),
-    stop,
+    stop() {
+      window.removeEventListener('online', onBack);
+      window.removeEventListener(CHUNK_RECOVERED_EVENT, onBack);
+    },
   };
 }
 

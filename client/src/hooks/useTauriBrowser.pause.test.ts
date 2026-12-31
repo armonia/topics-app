@@ -290,8 +290,7 @@ describe('useTauriBrowser: a heavy pane pauses and resumes', () => {
     const seq = calls
       .filter((c) => c.cmd === 'browser_set_bounds' || c.cmd === 'browser_set_visible')
       .map((c) => (c.cmd === 'browser_set_visible' ? `visible:${c.args.visible}` : `bounds:${c.args.x}`));
-    // The last one is the same slot a few points shorter: a page back on screen is resized (NATIVERETURN-01).
-    expect(seq).toEqual(['bounds:-100000', 'visible:true', `bounds:${SLOT.x}`, `bounds:${SLOT.x}`]);
+    expect(seq).toEqual(['bounds:-100000', 'visible:true', `bounds:${SLOT.x}`]);
     expect(names().filter((n) => ['browser_reload', 'browser_navigate', 'browser_open', 'browser_close'].includes(n))).toEqual([]);
     expect(bench.handle().paused).toBe(false);
     bench.harness.unmount();
@@ -314,9 +313,7 @@ describe('useTauriBrowser: a heavy pane pauses and resumes', () => {
     overlays = [];
     occlusionListeners.forEach((fn) => fn([]));
     await settle();
-    // Back once, then a few points shorter: a page back on screen is resized (NATIVERETURN-01).
-    const back = calls.filter((c) => c.cmd === 'browser_set_bounds' && c.args.x === SLOT.x);
-    expect(back.map((c) => c.args.height)).toEqual([SLOT.height, SLOT.height - 4]);
+    expect(calls.filter((c) => c.cmd === 'browser_set_bounds' && c.args.x === SLOT.x)).toHaveLength(1);
     await advance(240);
     bench.harness.rerender();
     expect(bench.handle().frozenImage ?? null).toBeNull();

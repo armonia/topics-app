@@ -26,12 +26,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { projectStep } from "./helpers/motion-contract";
-import { createTopic, deleteTask, deleteTopic, putAgentOnCard, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
+import { createTopic, deleteTask, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { expectOnNameLine, placeOfChip } from "./helpers/board-chip";
 import { waitForLayoutSettled } from "./helpers/layout";
-import { AA_TESTO, paintedContrast } from "./helpers/contrast";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
@@ -112,7 +111,6 @@ test.describe("sidebar: an open project is one card", () => {
   const paths: Record<string, string> = {};
   const ids: Record<string, string[]> = {};
   let hub: FakeHub | null = null;
-  let atWork = "";
 
   test.beforeAll(async ({ request }) => {
     // The hub with automations to fix, so the Automazioni tile wears its badge.
@@ -152,13 +150,8 @@ test.describe("sidebar: an open project is one card", () => {
     const opener = ids[OPEN]![0]!;
     for (const [text, status, originTopicId] of [["Sistemare il footer", "in_progress", opener], ["Testi della home", "todo", opener], ["SEO delle pagine", "todo", undefined], ["Logo nuovo", "done", opener]] as const) {
       await ensureBoardProject(request, board);
-      const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status: status === "done" ? "todo" : status, ...(originTopicId ? { originTopicId } : {}) } });
-      expect(res.ok(), await res.text()).toBe(true);
-      const { id } = (await res.json()) as { id: string };
-      tasks.push([board, id]);
-      if (status === "in_progress") atWork = id;
-      // No card is born closed: it is closed after.
-      if (status === "done") expect((await request.patch(`${E2E_BASE}/api/boards/${board}/tasks/${id}`, { data: { status } })).ok()).toBe(true);
+      const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status, ...(originTopicId ? { originTopicId } : {}) } });
+      if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
     }
     // Twelve cards awaiting you, opened by no chat: the Board tile's badge has two
     // figures, as in the owner's shot of 18/12 («26» over the glyph).
@@ -168,9 +161,6 @@ test.describe("sidebar: an open project is one card", () => {
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
     }
   });
-
-  // Before each: the hold on the reconcile is shorter than the file.
-  test.beforeEach(({ request }) => putAgentOnCard(request, atWork));
 
   test.afterAll(async ({ request }) => {
     await hub?.close();
@@ -232,8 +222,7 @@ test.describe("sidebar: an open project is one card", () => {
       expect(await cardRows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.phase)), "open phases only").toEqual(["working", "todo"]);
       const rowBottom = (await opener.boundingBox())!;
       expect((await cardRows.first().boundingBox())!.y, "the cards are drawn below that chat's row").toBeGreaterThanOrEqual(rowBottom.y + rowBottom.height - 0.5);
-      // In the column: the chat that opened it has its outcome among the messages.
-      await expect(page.locator('[aria-label="Topics sidebar"]').getByText("Logo nuovo")).toHaveCount(0);
+      await expect(page.getByText("Logo nuovo")).toHaveCount(0);
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
 
       // Kept in the results too: the pull request's screens job collects them.
@@ -244,7 +233,7 @@ test.describe("sidebar: an open project is one card", () => {
       }
 
       // Both badges drawn before the picture and the measures.
-      await expect(page.getByTestId("sidebar-agents-waiting")).toHaveAttribute("data-notification-count", "5", { timeout: 20_000 });
+      await expect(page.getByTestId("sidebar-agents-waiting")).toHaveAttribute("data-notification-count", "4", { timeout: 20_000 });
       await expect(page.getByTestId("sidebar-board-generale").getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(REVIEW_CARDS), { timeout: 20_000 });
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
       const m = await readIsland(page, OPEN);
@@ -269,12 +258,11 @@ test.describe("sidebar: an open project is one card", () => {
       // A chat row with no preview line: the name and the time on one line (owner, 22/12: the name sat above the time).
       const chatLines = await page.evaluate(() =>
         Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Topics sidebar"] [data-row-name="chat"]'))
-          .filter((n) => !n.closest(".row-words")?.querySelector('[data-testid="topic-preview"], [data-testid="topic-waiting-on"]'))
+          .filter((n) => !n.parentElement?.querySelector('[data-testid="topic-preview"], [data-testid="topic-waiting-on"]'))
           .map((n) => {
             const row = n.closest<HTMLElement>('[role="treeitem"]');
             const time = row?.querySelector<HTMLElement>(".row-end .row-end-time");
-            // A row with pills has no time in sight.
-            if (!time || time.getClientRects().length === 0) return null;
+            if (!time) return null;
             const a = n.getBoundingClientRect();
             const b = time.getBoundingClientRect();
             return Math.abs(a.top + a.height / 2 - (b.top + b.height / 2));
@@ -296,10 +284,8 @@ test.describe("sidebar: an open project is one card", () => {
       // The project's board chip: on the project with tasks, never on the one
       // without, on the name's line, and out from under the hover commands.
       const boardChip = page.getByTestId(`project-board-${OPEN}`);
-      // This project has cards awaiting you, one in work and two queued: the row carries them all, its label each state.
-      await expect(boardChip).toHaveAttribute("data-total", String(REVIEW_CARDS + 3), { timeout: 20_000 });
-      // It says who waits for you, then who works; the sum is in its label.
-      expect(await boardChip.locator("[data-count]").evaluateAll((l) => l.map((n) => [(n as HTMLElement).dataset.kind, n.textContent]))).toEqual([["wait", String(REVIEW_CARDS)], ["working", "1"]]);
+      // This project has cards awaiting you and one in work: the row carries the most urgent number, its label all of them.
+      await expect(boardChip.locator("[data-count]")).toHaveAttribute("data-count", String(REVIEW_CARDS), { timeout: 20_000 });
       await expect(boardChip).toHaveAttribute("data-urgent", "true");
       await expect(boardChip).toHaveAccessibleName(/1/);
       if (!vp.touch) await projectRow(page, OPEN).hover();
@@ -328,8 +314,6 @@ test.describe("sidebar: an open project is one card", () => {
       test.info().annotations.push({ type: "nav", description: JSON.stringify(nav) });
       expect(nav.map((n) => n.id).sort(), "both nav tiles drawn").toEqual(["sidebar-agents", "sidebar-board-generale"]);
       expect(new Set(nav.map((n) => n.top)).size, `nav tiles on one line: ${JSON.stringify(nav)}`).toBe(1);
-      // On a phone one step under the edge, or under the clock (MOBILE-CHROME-07).
-      if (vp.width < 768) expect(await page.getByTestId("sidebar-agents").evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(vp.sat + 6, 0);
       // One line of glyph and name: 44 under a finger, 32 with a mouse.
       for (const n of nav) expect(Math.min(n.w, n.h), `${n.id} is ${n.w.toFixed(0)}x${n.h.toFixed(0)}`).toBeGreaterThanOrEqual(vp.touch ? 43.5 : 31.5);
       for (const n of nav) {
@@ -398,8 +382,7 @@ test.describe("sidebar: an open project is one card", () => {
         const projectName = nameLeft(island.querySelector('[data-row-name="project"]'))!;
         const nav = bar.querySelector('[data-testid="sidebar-nav-row"]')!.getBoundingClientRect();
         const cards = Array.from(bar.querySelectorAll<HTMLElement>("[data-project-island]")).map((c) => c.getBoundingClientRect());
-        // A row ends with its pills or, with none, with its time.
-        const times = Array.from(island.querySelectorAll<HTMLElement>(".row-counts, .row-end .row-end-time")).filter((t) => t.getClientRects().length > 0 && t.textContent).map((t) => card.right - t.getBoundingClientRect().right);
+        const times = Array.from(island.querySelectorAll<HTMLElement>(".row-end .row-end-time")).map((t) => card.right - t.getBoundingClientRect().right);
         const round = (x: number) => Math.round(x * 10) / 10;
         // The drawn box of a row: its rectangle less the transparent edge that keeps two grounds apart.
         const drawnRows = (inside: Element) => Array.from(inside.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid="topic-card-row"]'))
@@ -525,7 +508,7 @@ test.describe("sidebar: an open project is one card", () => {
             circle: (() => {
               const c = el.querySelector<HTMLElement>('[data-testid="row-close-tab"]');
               const r = c && (c.firstElementChild ?? c).getBoundingClientRect();
-              return r?.width ? { from: r.left - t.left, offLine: r.top + r.height / 2 - (g.top + g.height / 2) } : null;
+              return r ? { from: r.left - t.left, offLine: r.top + r.height / 2 - (g.top + g.height / 2) } : null;
             })(),
             labelTop: shown ? label!.getBoundingClientRect().top - t.top : null,
             labelBottom: shown ? t.bottom - label!.getBoundingClientRect().bottom : null,
@@ -534,7 +517,7 @@ test.describe("sidebar: an open project is one card", () => {
             // The closing circle clear of the name (it almost touched «Agenti» at 375).
             circleGap: (() => {
               const c = el.querySelector<HTMLElement>('[data-testid="row-close-tab"]');
-              if (!c?.getClientRects().length || !shown) return null;
+              if (!c || !shown) return null;
               // The visible circle, not its button: the button keeps its full target (44 under a finger).
               const cr = (c.firstElementChild ?? c).getBoundingClientRect();
               const lr = label!.getBoundingClientRect();
@@ -542,7 +525,7 @@ test.describe("sidebar: an open project is one card", () => {
             })(),
             closeTarget: (() => {
               const c = el.querySelector<HTMLElement>('[data-testid="row-close-tab"]')?.getBoundingClientRect();
-              return c?.width ? Math.min(c.width, c.height) : null;
+              return c ? Math.min(c.width, c.height) : null;
             })(),
           };
         }),
@@ -579,12 +562,12 @@ test.describe("sidebar: an open project is one card", () => {
           expect(f.tileRight, `figures inside the tile: ${note}`).toBeGreaterThanOrEqual(0);
         }
         const end = parts[parts.length - 1]![1]!;
-        // Under a finger there is no circle at rest (it is in the long-press menu); a mouse's one takes the figures' place.
-        expect(Math.abs(t.glyph[0]! - (t.w - end)), `the group in the middle of its tile: ${note}`).toBeLessThanOrEqual(4);
+        // Under a finger the circle is always drawn, after everything else; a mouse's one takes the figures' place.
+        if (t.circle && vp.touch) expect(t.circle.from - end, `the closing circle after the figures: ${note}`).toBeGreaterThanOrEqual(1);
+        else expect(Math.abs(t.glyph[0]! - (t.w - end)), `the group in the middle of its tile: ${note}`).toBeLessThanOrEqual(4);
         if (t.circle) expect(Math.abs(t.circle.offLine), `the closing circle on the middle line: ${note}`).toBeLessThanOrEqual(1);
       }
-      if (vp.touch) expect(tiles.map((t) => t.circle), "no empty ring under a finger").toEqual(tiles.map(() => null));
-      else expect(tiles.find((t) => t.id === "sidebar-agents")?.circle, "the open Agenti tile has its closing circle").not.toBeNull();
+      expect(tiles.find((t) => t.id === "sidebar-agents")?.circle, "the open Agenti tile has its closing circle").not.toBeNull();
       if (!vp.touch) {
         // The tooltip says both counts, and a column too narrow for the two keeps only what asks for you.
         const board = page.getByTestId("sidebar-board-generale");
@@ -709,9 +692,9 @@ test.describe("sidebar: an open project is one card", () => {
     });
   }
 
-  // Three numbers of two digits: the pill carries the two that matter, its label says them all, a press or its menu opens the board.
+  // Three numbers of two digits: the row carries the most urgent one, its label says them all, a press opens the board.
   // Last on purpose: it adds cards to the board the tests above count.
-  test("three two-digit counts: who waits and who works on the row, all of them in its label", async ({ page, request }) => {
+  test("three two-digit counts: the most urgent on the row, all of them in its label", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
     const board = boardIdFor(paths[OPEN]!);
     for (const status of ["review", "in_progress", "todo"]) {
@@ -721,7 +704,6 @@ test.describe("sidebar: an open project is one card", () => {
         expect(res.ok(), `card ${status} ${i} created`).toBe(true);
         const id = ((await res.json()) as { id: string }).id;
         tasks.push([board, id]);
-        if (status === "in_progress") await putAgentOnCard(request, id);
         // A queued card counts as pending only while it waits on something.
         if (status === "todo") {
           const bound = await request.post(`${E2E_BASE}/api/test/tasks/${id}/bind-topic`, { data: { topicId: ids[OPEN]![0]!, dispatchState: "waiting" } });
@@ -737,26 +719,17 @@ test.describe("sidebar: an open project is one card", () => {
       await seedProjectInnerChats(request, paths[OPEN]!, ids[OPEN]!);
       await other.goto(`${E2E_BASE}/?windowChrome=mac`);
       const chip = other.getByTestId(`project-board-${OPEN}`);
-      await expect(chip).toHaveAttribute("data-total", /^\d{2}$/, { timeout: 20_000 });
-      const figures = chip.locator("[data-count]");
-      // Waited for: the sum comes with the cards, its two parts once the board of the project is known.
-      await expect.poll(() => figures.evaluateAll((l) => l.map((n) => (n as HTMLElement).dataset.kind)), { message: "one pill, two numbers at most" }).toEqual(["wait", "working"]);
-      for (const n of await figures.all()) await expect(n).toHaveText(/^\d{2}$/);
-      for (const colorScheme of ["light", "dark"] as const) {
-        await other.emulateMedia({ colorScheme });
-        for (const n of await figures.all()) expect(await paintedContrast(n), `${colorScheme}: ${await n.getAttribute("data-kind")}`).toBeGreaterThanOrEqual(AA_TESTO);
-      }
-      await expect.poll(async () => ((await chip.getAttribute("aria-label")) ?? "").match(/\b\d{2}\b/g)?.length, { message: "the sum and every state in the label" }).toBe(4);
+      await expect(chip.locator("[data-count]")).toHaveAttribute("data-count", /^\d{2}$/, { timeout: 20_000 });
+      await expect(chip.locator("[data-count]"), "one number on the row").toHaveCount(1);
+      await expect.poll(async () => ((await chip.getAttribute("aria-label")) ?? "").match(/\b\d{2}\b/g)?.length, { message: "every state in the label" }).toBe(3);
       await waitForLayoutSettled(other, '[aria-label="Topics sidebar"]');
-      // At rest: under the pointer the end of a long name fades under the «+» (LAYOUT-46).
+      // At rest: under the pointer a long name shortens for the «+» (LAYOUT-46).
       const cut = await projectRow(other, OPEN).locator('[data-row-name="project"]').evaluate((n) => n.scrollWidth - n.clientWidth);
       expect(cut, "the name is read in full").toBeLessThanOrEqual(0);
       if (!touch) await projectRow(other, OPEN).hover();
       expectOnNameLine(await placeOfChip(other, OPEN), touch);
       await other.screenshot({ path: test.info().outputPath(`three-counts-${width}.png`) });
-      // By the pill under a finger, by the row's menu with a mouse: the two ways.
-      if (touch) await chip.tap();
-      else { await projectRow(other, OPEN).click({ button: "right" }); await other.getByTestId("project-open-board").click(); }
+      if (touch) await chip.tap(); else await chip.click();
       await expect(other.getByTestId("kanban-board").first()).toBeVisible({ timeout: 15_000 });
       await context.close();
     }

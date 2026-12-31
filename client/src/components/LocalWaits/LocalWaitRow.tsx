@@ -10,13 +10,7 @@ function stamp(iso: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date);
 }
 
-export function LocalWaitRow({ wait, onCancel, cancelling, chat }: {
-  wait: LocalWaitView;
-  onCancel: (id: string) => void;
-  cancelling: boolean;
-  /** In the list of every chat's waits: whose it is, instead of the path it watches, which only its own chat explains. */
-  chat?: string;
-}) {
+export function LocalWaitRow({ wait, onCancel, cancelling }: { wait: LocalWaitView; onCancel: (id: string) => void; cancelling: boolean }) {
   const tr = useT();
   const locale = useLocale();
   return (
@@ -24,12 +18,12 @@ export function LocalWaitRow({ wait, onCancel, cancelling, chat }: {
       <Clock size={14} className="mt-0.5 flex-shrink-0 text-app-text-muted" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p className="break-words text-app-text" data-testid="local-wait-text">
-          {chat ?? tr(localWaitSubject(wait), { target: wait.target, text: wait.contains ?? '' })}
+          {tr(localWaitSubject(wait), { target: wait.target, text: wait.contains ?? '' })}
         </p>
-        <p className="break-words text-app-text-secondary">{chat && `${tr(wait.kind === 'file' ? 'localWait.short.file' : 'localWait.short.process')} · `}{tr('localWait.times', { since: stamp(wait.since, locale), expires: stamp(wait.expiresAt, locale) })}</p>
+        <p className="break-words text-app-text-secondary">{tr('localWait.times', { since: stamp(wait.since, locale), expires: stamp(wait.expiresAt, locale) })}</p>
       </div>
       <span data-testid="local-wait-cancel" className="flex-shrink-0">
-        <Button variant="ghost" size="sm" icon={X} onClick={cancelling ? false : () => onCancel(wait.id)} title={tr('localWait.cancelAria', { target: chat ? `«${chat}»` : wait.target })}>
+        <Button variant="ghost" size="sm" icon={X} onClick={cancelling ? false : () => onCancel(wait.id)} title={tr('localWait.cancelAria', { target: wait.target })}>
           {tr('localWait.cancel')}
         </Button>
       </span>

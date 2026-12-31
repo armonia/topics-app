@@ -5,7 +5,6 @@
 use jiff::tz::TimeZone;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
-use topics_server_shared::services::self_check_words as words;
 
 use crate::js::{self, num, object};
 use crate::time;
@@ -56,10 +55,13 @@ fn cause_text(cause: &str) -> Option<&'static str> {
         "no-project" => "la card non ha un progetto in cui girare",
         "missed-run" => "la corsa programmata è passata senza partire",
         "working-idle" => "lavorazione ferma: nessun run aperto e nessuna attività da ore",
-        "green-unqueued" => "card coi controlli verdi ferme in review senza ordine di unione",
         "unknown" => "nessun turno vivo e nessuna domanda aperta",
         _ => return None,
     })
+}
+
+fn fmt_hours(h: f64) -> String {
+    format!("{} h", js::text(js::round(h * 10.0) / 10.0))
 }
 
 fn list<'a>(value: Option<&'a Value>, key: &str) -> &'a [Value] {
@@ -120,8 +122,7 @@ fn voices(samples: &[Value], s: &Settings) -> Value {
     let mut parts = Vec::new();
     let mut cause = Some(Value::Null);
     if !stuck.is_empty() {
-        let green = stuck.iter().filter(|c| string(c, "cause") == "green-unqueued").count();
-        parts.push(words::still_cards(stuck.len(), green));
+        parts.push(format!("{} card ferme", stuck.len()));
         // The most common cause; the first seen wins a tie.
         let mut seen: Vec<(&str, usize)> = Vec::new();
         for c in stuck {
@@ -135,7 +136,7 @@ fn voices(samples: &[Value], s: &Settings) -> Value {
         cause = seen.first().and_then(|(name, _)| cause_text(name)).map(Value::from);
     }
     if !bounces.is_empty() {
-        parts.push(words::bounced(bounces.len()));
+        parts.push(format!("{} rimbalzi", bounces.len()));
         // `??=`: an absent cause is replaced too.
         if cause.as_ref().is_none_or(Value::is_null) {
             let silent = bounces.iter().filter(|m| truthy(m, "silent")).count();
@@ -151,7 +152,7 @@ fn voices(samples: &[Value], s: &Settings) -> Value {
         "cards",
         !parts.is_empty(),
         cards_hours,
-        if parts.is_empty() { "le card avanzano".into() } else { format!("{}: {}", parts.join(", "), words::lost_words(cards_hours)) },
+        if parts.is_empty() { "le card avanzano".into() } else { format!("{}: {} perse", parts.join(", "), fmt_hours(cards_hours)) },
         cause,
     );
 
@@ -200,7 +201,7 @@ fn voices(samples: &[Value], s: &Settings) -> Value {
         "seats",
         seats_red,
         seat_hours,
-        if seats_red { format!("{} su {}", words::hour_words(seat_hours), js::text(s.seats_window_hours)) } else { "i nodi danno i posti promessi".into() },
+        if seats_red { format!("{} su {} h", fmt_hours(seat_hours), js::text(s.seats_window_hours)) } else { "i nodi danno i posti promessi".into() },
         Some(seats_cause.unwrap_or(Value::Null)),
     );
 
@@ -213,8 +214,10 @@ fn voices(samples: &[Value], s: &Settings) -> Value {
         0.0,
         if s.checks == 0 {
             "nessuna prova dichiarata".into()
+        } else if !red.is_empty() {
+            format!("{} prove su {} rosse", red.len(), results.len())
         } else {
-            words::proof_words(red.len(), results.len())
+            format!("{} prove verdi", results.len())
         },
         Some(red.first().map_or(Value::Null, |r| {
             let reason = r.get("reason").and_then(Value::as_str).unwrap_or("esce con errore");

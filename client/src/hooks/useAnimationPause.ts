@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { pauseOffScreenAnimations } from '../lib/pauseOffScreen';
-import { isWindowAwake, isWindowUnseen, onWindowAwakeChange } from '../state/windowAwake';
+import { isWindowAwake, onWindowAwakeChange } from '../state/windowAwake';
 
 /**
  * Pauses every CSS keyframe animation while the window is backgrounded — i.e.
@@ -33,7 +33,7 @@ export function useAnimationPause() {
     return () => {
       stopOffScreen?.();
       stopListening();
-      root.classList.remove('anims-paused', 'window-unseen');
+      root.classList.remove('anims-paused');
     };
   }, []);
 }
@@ -49,5 +49,4 @@ export function useAnimationPause() {
  */
 export function syncAnimationPause(root: { classList: Pick<DOMTokenList, 'toggle'> }): void {
   root.classList.toggle('anims-paused', !isWindowAwake());
-  root.classList.toggle('window-unseen', isWindowUnseen());
 }

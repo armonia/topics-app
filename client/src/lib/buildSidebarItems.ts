@@ -27,13 +27,6 @@ export interface BrowserContextInfo {
   lastActivity: number;
 }
 
-/** What a page's row knows of it: `folder` is the project folder whose saved tabs
- *  hold it, `url` its address when any source has one. The click opens from here,
- *  so what the column shows is what it opens. */
-export interface BrowserRowInfo extends BrowserContextInfo {
-  folder?: string;
-}
-
 export interface SidebarItem {
   id: string;                // unique key: topic id, terminal:<id>, browser:<id>, project:<path>
   type: SidebarItemType;
@@ -94,7 +87,7 @@ export interface SidebarItem {
   // Original data references
   topic?: Topic;
   terminal?: TerminalSessionInfo;
-  browser?: BrowserRowInfo;
+  browser?: BrowserContextInfo;
   channel?: SidebarChannel;
   /** A file, or the log of a process, open in a tab of the project. */
   file?: ProjectFileTab;
@@ -372,7 +365,6 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // the loop visits it (populated before buildBrowserItem runs for that project).
   const projectBrowserTitles = new Map<string, string>();
   const projectBrowserUrls = new Map<string, string>();
-  const projectBrowserFolders = new Map<string, string>();
   // `tabAperta`: la pane di questo browser è aperta ADESSO? I chiamanti lo
   // sanno per costruzione (chi arriva da `internalPaneIds` sì, chi arriva dai
   // fissati a tab chiusa no); il top-level lo chiede a `openPanelSet`. Serve
@@ -415,11 +407,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       ...(pinnedIds.has(paneId) ? { pinned: true } : {}),
       ...(pinnedIds.has(paneId) && !(tabAperta ?? openPanelSet.has(paneId)) ? { pinOnly: true } : {}),
       ...(closedRecord && !openPanelSet.has(paneId) ? { closed: true } : {}),
-      browser: {
-        ...(bc ?? { id: contextId, title: persistedTitle, lastActivity: closedRecord?.closedAt ?? 0 }),
-        url,
-        folder: projectBrowserFolders.get(paneId),
-      },
+      browser: bc ?? { id: contextId, url, title: persistedTitle, lastActivity: closedRecord?.closedAt ?? 0 },
     };
   };
 
@@ -689,7 +677,6 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       for (const [pid, address] of persistedBrowserUrls) projectBrowserUrls.set(pid, address);
       for (const id of projectOpenPanes[folder] ?? []) { callbackPanes.add(id); internalPaneIds.add(id); }
       for (const id of persistedPanes) internalPaneIds.add(id);
-      for (const id of [...(projectOpenPanes[folder] ?? []), ...persistedPanes]) if (id.startsWith('browser:')) projectBrowserFolders.set(id, folder);
     }
 
     // Project pane open as a top-level tab?

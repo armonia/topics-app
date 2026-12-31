@@ -9,7 +9,7 @@ import { foldMergedProjects } from '../../lib/sidebarProjectFamilies';
 import { projectIdForPath } from '../../../../shared/board';
 import type { AttentionSnapshot } from '../../../../shared/attention';
 import type { Topic } from '../../types';
-import { numberBeyondQuestions } from './rowNumbers';
+import { numberBeyondQuestions, rowsWithSomething } from './rowNumbers';
 import { boxOf, climbFrom, placeQuestions, rowOf, sectionKeyOf, spaceKey, tileKey, tileOf, type ColumnRow, type ColumnState, folderOf as filedIn } from './questionPlaces';
 
 const DAD = '/dad', KID = '/kid';
@@ -24,10 +24,10 @@ const stopped = (id: string): [string, AttentionSnapshot] => [`topic:${id}`, {
   subject: `topic:${id}`, state: 'needs-you', reason: 'question', outcome: null, detail: null, since: '', epoch: 1, seenEpoch: 0,
   lit: true, unread: 0, turnUnseen: false, lastTurnAt: null, background: [],
 }];
-const state = (open: Iterable<string>): ColumnState => {
+const state = (open: Iterable<string>, front?: string): ColumnState => {
   const set = new Set(open);
   const has = (i: SidebarItem) => set.has(i.id);
-  return { isOpen: has, isProjectOpen: has, isTileOpen: (i) => set.has(tileKey(i.id)) };
+  return { isOpen: has, isProjectOpen: has, isTileOpen: (i) => set.has(tileKey(i.id)), frontChatOf: () => front };
 };
 const drawnKeys = (rows: readonly ColumnRow[]): string[] => rows.flatMap((r) => [...(r.key ? [r.key] : []), ...drawnKeys(r.shown)]);
 
@@ -84,6 +84,20 @@ describe('a project inside a folder keeps its row', () => {
   });
 });
 
+test('an open project counts every row that has something, a question no news lit included', () => {
+  const item = project(DAD, [chat('stopped', DAD, undefined, 1), chat('asks', DAD), chat('mother', DAD, [chat('child', DAD)]), chat('calm', DAD)], 1);
+  const questions = new Map([['stopped', { open: 1, blocking: 1 }], ['asks', { open: 1, blocking: 0 }], ['child', { open: 1, blocking: 0 }]]);
+  expect(rowsWithSomething(item, questions).count).toBe(3);
+  expect(rowsWithSomething(item, new Map()).count).toBe(1);
+});
+
+test('a folded project does not repeat the chat it keeps in sight', () => {
+  const items = [project(DAD, [chat('front', DAD), chat('back', DAD)])];
+  const topics = { front: topic('front', DAD), back: topic('back', DAD) };
+  expect([...placeQuestions(items.map((i) => rowOf(i, state([], 'front'))), ['front', 'back'], climbFrom(topics, () => undefined, () => undefined))])
+    .toEqual([['front', ['front']], [`project:${DAD}`, ['back']]]);
+});
+
 test('every question once, in every combination', () => {
   // mother > nested > deep in the parent; inKid in the merged project; two chats with no row, their tabs closed.
   const asking = ['mother', 'nested', 'deep', 'inKid', 'closed', 'closedKid'];
@@ -93,9 +107,9 @@ test('every question once, in every combination', () => {
   };
   const levels = [`project:${DAD}`, `project:${KID}`, 'mother', 'nested', tileKey(`project:${DAD}`), 'box'];
   let seen = 0;
-  for (const isMerged of [false, true]) for (const isNested of [false, true]) for (const pinned of ['none', 'project', 'chat']) for (const view of ['project', 'state', 'group'] as const) for (let mask = 0; mask < 1 << levels.length; mask++) {
+  for (const isMerged of [false, true]) for (const isNested of [false, true]) for (const pinned of ['none', 'project', 'chat']) for (const view of ['project', 'state', 'group'] as const) for (const front of [undefined, 'mother']) for (let mask = 0; mask < 1 << levels.length; mask++) {
     const open = levels.filter((_, i) => mask & (1 << i));
-    const st = state(open);
+    const st = state(open, front);
     const inDad = isNested ? [chat('mother', DAD, [chat('nested', DAD, [chat('deep', DAD)])])] : [chat('mother', DAD), chat('nested', DAD), chat('deep', DAD)];
     const base = [project(DAD, inDad), project(KID, [chat('inKid', KID)])];
     const items = isMerged ? foldMergedProjects(base, merged) : base;
@@ -115,7 +129,7 @@ test('every question once, in every combination', () => {
     // Once each; a pinned chat whose row is drawn too is the one with two places, both its own.
     const said = [...places.values()].flat().sort();
     const twice = pinned === 'chat' && drawn.includes(inDad[0]!.id) ? [inDad[0]!.id] : [];
-    if (JSON.stringify(said) !== JSON.stringify([...asking, ...twice].sort())) throw new Error(JSON.stringify({ isMerged, isNested, pinned, view, open, places: [...places] }));
+    if (JSON.stringify(said) !== JSON.stringify([...asking, ...twice].sort())) throw new Error(JSON.stringify({ isMerged, isNested, pinned, view, front, open, places: [...places] }));
     for (const [key, chats] of places) {
       expect(drawn).toContain(key);
       // Nobody speaks for a chat whose own row is drawn.
@@ -123,7 +137,7 @@ test('every question once, in every combination', () => {
     }
     seen += 1;
   }
-  expect(seen).toBe(2 * 2 * 3 * 3 * 64);
+  expect(seen).toBe(2 * 2 * 3 * 3 * 2 * 64);
 });
 
 test('a chat filed in a folder of the person asks from its own row while the folder is open, and from the folder alone while it is shut', () => {

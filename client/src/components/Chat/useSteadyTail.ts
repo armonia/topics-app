@@ -17,10 +17,9 @@
  * anywhere else a list that gets shorter is the reader's own doing.
  */
 import { useCallback, useMemo, useRef, type RefObject } from 'react';
-import { animateEl, EASE, MOTION } from '../../lib/motion';
 import { BOTTOM_RELEASE_PX } from './scrollAuthority';
 import type { LiveFloor } from './transcriptDisclosure';
-import { ANCHOR_SLACK_PROPERTY, type useDisclosureAnchor } from './useDisclosureAnchor';
+import type { useDisclosureAnchor } from './useDisclosureAnchor';
 
 /** The end of a turn is still the turn: the live bubble lets go of its floor there. */
 const TURN_END_GRACE_MS = 1_000;
@@ -56,14 +55,6 @@ export function staysInSight(lastRowBottom: number, drop: number, viewHeight: nu
   return lastRowBottom - drop >= viewHeight / 2;
 }
 
-/** One empty line under the answer is allowed; more is closed at the end of the turn. */
-const EMPTY_LINE_PX = 24;
-
-/** A turn that left no room of its own, over at most a line of older room: closing that line would move the answer for nothing. */
-export function staysAsItIs(room: number, older: number): boolean {
-  return room < 1 && older <= EMPTY_LINE_PX;
-}
-
 export interface SteadyTail {
   /** Remembers where the last rows rest. After every pin too: a growth is seen before its pin, with the view still short of the bottom. */
   record(el: HTMLElement): void;
@@ -74,14 +65,7 @@ export interface SteadyTail {
 export function useSteadyTail(): SteadyTail {
   const restRef = useRef<Rest | null>(null);
   return useMemo(() => {
-    // Where the rows are laid out, not where the closing of a turn's room is drawing them (`roomLeft`): that slide,
-    // read as rows coming down, was put back as room below, and the answer went down and up again.
-    const topIn = (el: HTMLElement) => {
-      const list = el.querySelector('[data-testid="virtuoso-item-list"]');
-      const slide = list?.getAnimations().length ? new DOMMatrixReadOnly(getComputedStyle(list).transform).m42 : 0;
-      const box = el.getBoundingClientRect().top + slide;
-      return (row: Element) => row.getBoundingClientRect().top - box;
-    };
+    const topIn = (el: HTMLElement) => { const box = el.getBoundingClientRect().top; return (row: Element) => row.getBoundingClientRect().top - box; };
     const record = (el: HTMLElement) => {
       const topOf = topIn(el);
       const rows: Rest['rows'] = [];
@@ -134,35 +118,11 @@ export function useTurnTail({ steadyTail, disclosure, scrollerElRef, liveFloorRe
       liveFloorRef.current = floor;
       return () => { if (liveFloorRef.current === floor) liveFloorRef.current = null; };
     },
-    /**
-     * THE ROOM OF A FINISHED TURN CLOSES ONCE, under the message's own row. A reader at the end sees the answer come
-     * down to its place in one short movement (at once with reduced motion or in a hidden window); a reader further up
-     * sees nothing move: what the view would lack is kept below and goes as they scroll.
-     */
-    roomLeft: (giveBack: () => void) => {
+    turnSettling: () => {
       turnEnded();
-      // After the commit that ended the turn, before its paint: inside it the rows are half changed.
-      queueMicrotask(() => {
-        const el = scrollerElRef.current;
-        const list = el?.querySelector('[data-testid="virtuoso-item-list"]');
-        const last = list?.lastElementChild;
-        if (!el || !list || !last || el.clientHeight === 0) { giveBack(); return; }
-        settleTail(el);
-        const from = el.scrollTop;
-        const atEnd = followsTurn(true) && el.scrollHeight - from - el.clientHeight <= BOTTOM_RELEASE_PX;
-        const top = last.getBoundingClientRect().top;
-        const tall = el.scrollHeight;
-        giveBack();
-        if (!atEnd) { if (el.scrollTop < from) disclosure.moveTo(el, from); return; }
-        if (staysAsItIs(tall - el.scrollHeight, parseFloat(getComputedStyle(el).getPropertyValue(ANCHOR_SLACK_PROPERTY)) || 0)) return;
-        disclosure.clearSlack(el);
-        el.scrollTop = el.scrollHeight;
-        const drop = last.getBoundingClientRect().top - top;
-        steadyTail.record(el);
-        // `backwards`: WebKit may paint a frame before the slide begins, and the answer showed there at its end already.
-        if (drop >= 1) animateEl(list, [{ transform: `translateY(${-drop}px)` }, { transform: 'none' }], { duration: MOTION.base, easing: EASE.standard, fill: 'backwards' });
-      });
+      // In the task of the commit that let the floor go: a frame that reads the layout before the observers never sees the drop.
+      queueMicrotask(() => { if (scrollerElRef.current) settleTail(scrollerElRef.current); });
     },
-  }), [disclosure, followsTurn, liveFloorRef, scrollerElRef, settleTail, steadyTail, turnEnded]);
+  }), [disclosure, liveFloorRef, scrollerElRef, settleTail, turnEnded]);
   return { settleTail, turnEnded, transcript };
 }
