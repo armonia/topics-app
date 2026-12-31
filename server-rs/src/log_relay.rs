@@ -1,4 +1,4 @@
-//! The server outlives whoever reads its log (RUSTSRV-31).
+//! The server outlives whoever reads its log (RUSTSRV-32).
 //!
 //! `println!` panics when the pipe it writes to has lost its reader, and a panic in a
 //! request closes the connection with no answer: once the installed app crashed, or a

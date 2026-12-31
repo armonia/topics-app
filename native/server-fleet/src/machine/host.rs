@@ -21,9 +21,14 @@ pub fn arch() -> &'static str {
     }
 }
 
-/// `os.hostname()`.
+/// `os.hostname()`. A debug build takes the name a test gives, so that two
+/// servers on one computer are two computers.
 #[cfg(unix)]
 pub fn hostname() -> String {
+    #[cfg(debug_assertions)]
+    if let Ok(name) = std::env::var("TOPICS_BENCH_HOSTNAME") {
+        return name;
+    }
     let mut buffer = [0u8; 257];
     // Safety: the length passed leaves the last byte as the terminator.
     let failed = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len() - 1) } != 0;

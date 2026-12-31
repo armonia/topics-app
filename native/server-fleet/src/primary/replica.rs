@@ -87,20 +87,33 @@ pub fn run_replica_command(what: &str, command: &str, log: &dyn Fn(&str)) -> Opt
 }
 
 pub fn run_replica_command_within(what: &str, command: &str, log: &dyn Fn(&str), timeout: Duration) -> Option<String> {
-    let (shell, flag) = if cfg!(windows) { ("cmd", "/c") } else { ("sh", "-c") };
-    // No pipe: a replica started in the background must not keep one of ours open.
-    let spawned = Command::new(shell).arg(flag).arg(command).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-    let failure = match spawned.and_then(|child| wait_bounded(child, timeout)) {
-        Ok(Some(status)) if status.success() => None,
-        Ok(Some(status)) => Some(describe(status)),
-        Ok(None) => Some(format!("spawnSync {shell} ETIMEDOUT")),
-        Err(error) => Some(error.to_string()),
-    };
+    let failure = run_command_with_env(command, &[], timeout);
     match &failure {
         Some(why) => log(&format!("[primary] replica {what} command failed ({why})")),
         None => log(&format!("[primary] replica {what} command ok")),
     }
     failure
+}
+
+/// One configured command line through the shell, with extra environment; the
+/// reason it failed, or `None`. Its output is ignored: what it prints is not
+/// ours to copy into a log.
+pub fn run_command_with_env(command: &str, env: &[(&str, &str)], timeout: Duration) -> Option<String> {
+    let shell = if cfg!(windows) { "cmd" } else { "sh" };
+    let mut line = Command::new(shell);
+    #[cfg(not(windows))]
+    line.arg("-c").arg(command);
+    // `cmd /c` reads the rest of its line raw: quoting it again would break the command.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::raw_arg(line.arg("/c"), command);
+    // No pipe: a replica started in the background must not keep one of ours open.
+    line.envs(env.iter().copied()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    match line.spawn().and_then(|child| wait_bounded(child, timeout)) {
+        Ok(Some(status)) if status.success() => None,
+        Ok(Some(status)) => Some(describe(status)),
+        Ok(None) => Some(format!("spawnSync {shell} ETIMEDOUT")),
+        Err(error) => Some(error.to_string()),
+    }
 }
 
 fn describe(status: ExitStatus) -> String {

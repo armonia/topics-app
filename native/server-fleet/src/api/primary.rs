@@ -17,6 +17,9 @@ pub struct PrimaryHoldStatus {
     pub epoch: i64,
     pub confirmed: Vec<PrimaryHoldNode>,
     pub missing: Vec<PrimaryHoldNode>,
+    /// This server writes, but these nodes never confirmed it since the boot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unconfirmed: Vec<PrimaryHoldNode>,
 }
 
 pub use crate::primary::boot_hold::BootHold;
