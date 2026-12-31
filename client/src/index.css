@@ -2756,7 +2756,9 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 
 /* THE STATE FOLLOWS THE NAME: its sign stands `--sign-step` after the last letter, on every kind of row, and after the
  * dots of a name that is cut. The name shrinks, the sign never does. */
-.row-card { --sign-step: 6px; --sign-room: 0px; --glyph-room: 0px; --lane: 0px; }
+.row-card { --sign-step: 6px; --sign-room: 0px; --glyph-room: 0px; --lane: 0px;
+  /* A hair more than the lane: it took the slack that letters wider than the average lived on. */
+  --lane-room: min(var(--lane) * 1.4, var(--lane) + 5px); }
 .row-card:has(.state-sign) { --sign-room: calc(22px + var(--sign-wide, 0px)); }
 .row-card:has([data-state="working"][data-count]) { --sign-room: calc(32px + var(--sign-wide, 0px)); }
 /* A full pill and, after it, the dots of who works; then with their number. */
