@@ -68,6 +68,7 @@ export function NoticeTypes({ on, heard }: { /** All the notices, on or off. */ 
     const next = await noticesApi.choose(of, patch);
     setPreferences((all) => ({ ...all, [of]: next }));
   });
+  const chooseMany = (types: readonly NoticeType[], patch: Parameters<typeof noticesApi.chooseMany>[1]) => saved(async () => show(await noticesApi.chooseMany(types, patch)));
   const keepOwn = ({ name, samples }: { name: string; samples: Float32Array }) => saved(async () => {
     show(await noticesApi.keepOwnSound(type, name, encodeWav(samples)));
     setOwn({ name, samples });
@@ -129,7 +130,7 @@ export function NoticeTypes({ on, heard }: { /** All the notices, on or off. */ 
         <SendTest type={type} on={arrives} />
       </SettingGroup>
       <NoticeSounds
-        type={type} onType={setType} preference={preferences[type]} own={own}
+        type={type} onType={setType} preferences={preferences} own={own} onChange={chooseMany}
         onChoose={(choice) => void choose(type, { sound: soundPatch(choice) })} onOwnFile={(file) => void keepOwn(file)}
       />
       {failed && <p role="alert" className={`text-compact ${DANGER_TEXT}`}>{tr('settingsPage.saveFailed')}</p>}

@@ -2,7 +2,7 @@
  * WHERE EACH NOTICE ARRIVES, AND ITS SOUND: the choices are made with the real
  * controls and read back after a reload, and nothing sounds unless pressed.
  *
- * @covers NOTIF-ROUTE-03, NOTIF-ROUTE-04, NOTIF-ROUTE-05, SETPAGE-01
+ * @covers NOTIF-ROUTE-03, NOTIF-ROUTE-04, NOTIF-ROUTE-05, NOTIF-ROUTE-06, SETPAGE-01
  */
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
@@ -49,12 +49,10 @@ function toneFile(name: string, seconds: number) {
 }
 
 test.afterEach(async ({ request }) => {
-  for (const type of ["decide", "finished"]) {
-    await request.put(`${E2E_BASE}/api/notifications/preferences/${type}`, {
-      headers: { "X-Topics-Action-Origin": "interface" },
-      data: { mac: true, phone: true, sound: { on: true, id: "classic" } },
-    });
-  }
+  await request.put(`${E2E_BASE}/api/notifications/preferences`, {
+    headers: { "X-Topics-Action-Origin": "interface" },
+    data: { types: ["decide", "broken", "quota", "look", "finished"], patch: { mac: true, phone: true, sound: { on: true, id: "classic", volume: 50, repeat: 1, quietHours: null } } },
+  });
 });
 
 test("NOTIF-ROUTE-04: the sound chosen stays after a reload, and plays once, only when its card is pressed", async ({ page }) => {
@@ -181,4 +179,54 @@ test("SETPAGE-01j: on a phone there is one title, with the section's name and on
   await expect(title.getByTestId("nav-back")).toHaveCount(1);
   await page.getByTestId("settings-nav-devices").click();
   await expect(title.getByTestId("mobile-pane-title-text")).toHaveText(/^(Dispositivi|Devices)$/);
+});
+
+test("NOTIF-ROUTE-06: volume and repeats start as they always were, make no noise while they move, and stay", async ({ page }) => {
+  const heard = await countSounds(page);
+  await goToApp(page);
+  await openNotifications(page);
+  const slider = page.getByTestId("notice-volume").getByRole("slider");
+  await expect(slider).toHaveAttribute("aria-valuenow", "50");
+  await expect(page.getByTestId("notice-repeat-1")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("notice-quiet")).toHaveAttribute("aria-checked", "false");
+  const writes: unknown[] = [];
+  page.on("request", (r) => { if (r.method() === "PUT" && r.url().endsWith("/api/notifications/preferences")) writes.push(r.postDataJSON()); });
+  await slider.hover();
+  await slider.focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
+  await expect(slider).toHaveAttribute("aria-valuenow", "30");
+  await page.getByTestId("notice-listen").hover();
+  await expect.poll(() => writes).toEqual([{ types: ["decide", "broken", "quota", "look", "finished"], patch: { sound: { volume: 30 } } }]);
+  await page.getByTestId("notice-repeat-3").click();
+  await expect(page.getByTestId("notice-repeat-3")).toHaveAttribute("aria-checked", "true");
+  expect(await heard(), "moving the volume made a sound").toEqual({ contexts: 0, starts: 0 });
+  await page.getByTestId("notice-listen").click();
+  await expect.poll(async () => (await heard()).starts, "pressed: it sounds as many times as chosen").toBe(3);
+  await page.reload();
+  await expect(slider).toHaveAttribute("aria-valuenow", "30");
+  await expect(page.getByTestId("notice-repeat-3")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("notice-pick-finished").click();
+  await expect(slider, "one volume for all").toHaveAttribute("aria-valuenow", "30");
+  await expect(page.getByTestId("notice-repeat-1"), "the repeats are the type's own").toHaveAttribute("aria-checked", "true");
+});
+
+test("NOTIF-ROUTE-06e: the quiet hours say who sounds all the same, and follow this device's clock", async ({ page }) => {
+  await goToApp(page);
+  await openNotifications(page);
+  await page.getByTestId("notice-quiet").click();
+  const says = page.getByTestId("notice-quiet-says");
+  await expect(says).toContainText(/22:00.*8:00.*(suona lo stesso: «Decidi tu»|sound all the same: «Decide»)/);
+  await page.getByTestId("notice-quiet-from").click();
+  await page.getByRole("option", { name: "23:00" }).click();
+  await expect(says).toContainText("23:00");
+  await page.getByTestId("notice-quiet-decide").click();
+  await expect(says).toContainText(/non suona niente|nothing sounds/);
+  const stored = await (await page.request.get(`${E2E_BASE}/api/notifications/preferences`)).json() as { types: Array<{ sound: { quietHours: unknown } }> };
+  // No zone written: this computer keeps the data, and its clock is read each time.
+  for (const { sound } of stored.types) expect(sound.quietHours).toEqual({ from: "23:00", to: "08:00", tz: null });
+  await page.reload();
+  await expect(says).toContainText("23:00");
+  await page.getByTestId("notice-quiet").click();
+  await expect(page.getByTestId("notice-quiet-window")).toHaveCount(0);
+  await expect(page.getByTestId("notice-quiet")).toHaveAttribute("aria-checked", "false");
 });

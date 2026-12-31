@@ -227,6 +227,29 @@ describe("each person has their own", () => {
   });
 });
 
+describe("one change to several types", () => {
+  const many = (body: unknown, who?: Parameters<typeof personRequest>[2]) => call("PUT", "/api/notifications/preferences", body, notifications, who);
+  const NIGHT = { from: "22:00", to: "08:00", tz: null };
+
+  test("writes them together, leaves the others and what it does not name", async () => {
+    await choose("look", { phone: false });
+    const { status, body } = await many({ types: ["look", "finished"], patch: { sound: { quietHours: NIGHT, volume: 30 } } });
+    expect(status).toBe(200);
+    const of = (type: string) => body.types.find((t: { type: string }) => t.type === type);
+    expect(of("look")).toMatchObject({ phone: false, sound: { volume: 30, quietHours: NIGHT, id: "classic", on: true } });
+    expect(of("finished").sound.quietHours).toEqual(NIGHT);
+    expect(of("decide").sound).toMatchObject({ volume: 50, quietHours: null });
+  });
+
+  test("a value that is wrong for one changes none, and an agent is refused", async () => {
+    for (const body of [{ types: [], patch: { mac: false } }, { types: ["look", "nope"], patch: { mac: false } }, { types: ["look"], patch: { sound: { volume: 101 } } }, { types: ["look"] }]) {
+      expect((await many(body)).status).toBe(400);
+    }
+    expect((await many({ types: ["look"], patch: { mac: false } }, { headers: { "x-agent-token": "a".repeat(64) } })).status).toBe(403);
+    expect(getDatabase().query("SELECT COUNT(*) AS n FROM notice_preferences").get()).toEqual({ n: 0 });
+  });
+});
+
 describe("who may choose", () => {
   const as = (who: Parameters<typeof personRequest>[2]) => call("PUT", "/api/notifications/preferences/finished", { mac: false }, notifications, who);
   const chosen = () => getDatabase().query("SELECT COUNT(*) AS n FROM notice_preferences").get() as { n: number };

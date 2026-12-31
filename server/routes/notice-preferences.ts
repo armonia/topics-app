@@ -13,6 +13,7 @@ import type { AppContext, RouteHandler } from "../types";
  *   PUT  /api/notifications/preferences/:type        → changes the fields given, leaves the others
  *   GET  /api/notifications/own-sound                → the person's own sound, a WAV
  *   PUT  /api/notifications/own-sound {type,name,wav} → keeps it and gives it to that type
+ *   PUT  /api/notifications/preferences {types, patch} → the same change to several types, in one write
  *   POST /api/notifications/test {type, channel?}    → a real notice, with the outcome per channel
  *   POST /api/notifications/test/:id/answer          → the window that drew it says how it went
  *
@@ -32,9 +33,10 @@ export function createNoticePreferencesRouter(ctx: AppContext): RouteHandler {
     const change = pathname.match(/^\/api\/notifications\/preferences\/([^/]+)$/);
     const answer = pathname.match(/^\/api\/notifications\/test\/([^/]+)\/answer$/);
     const isList = method === "GET" && pathname === "/api/notifications/preferences";
+    const isMany = method === "PUT" && pathname === "/api/notifications/preferences";
     const isTest = method === "POST" && pathname === "/api/notifications/test";
     const isOwn = pathname === "/api/notifications/own-sound" && (method === "GET" || method === "PUT");
-    if (!isList && !isTest && !isOwn && !(change && method === "PUT") && !(answer && method === "POST")) return null;
+    if (!isList && !isMany && !isTest && !isOwn && !(change && method === "PUT") && !(answer && method === "POST")) return null;
 
     const identity = ctx.requestIdentity?.(req) ?? null;
     const personId = noticePersonOf(ctx.db, identity?.deviceId, identity?.role);
@@ -49,7 +51,7 @@ export function createNoticePreferencesRouter(ctx: AppContext): RouteHandler {
       return new Response(wav, { headers: { "Content-Type": "audio/wav", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
     }
 
-    const isChoice = isOwn || !!change;
+    const isChoice = isOwn || isMany || !!change;
     if (isChoice ? !(await isPersonForOwnSetting(req, ctx.db)) : !isPersonByInterface(req, ctx.db)) {
       return json(personOnlyBody(isChoice ? "choosing where the person's notices go" : "testing the person's notices"), 403);
     }
@@ -63,6 +65,19 @@ export function createNoticePreferencesRouter(ctx: AppContext): RouteHandler {
       ctx.db.transaction(() => {
         writeOwnSound(ctx.db, personId, sound);
         writeNoticePreference(ctx.db, personId, type, { ...current, sound: { ...current.sound, on: true, id: OWN_SOUND_ID } });
+      })();
+      return list();
+    }
+    if (isMany) {
+      const types = body?.types;
+      if (!Array.isArray(types) || types.length === 0 || !types.every(isNoticeType)) return json({ error: "types must be a list of notice types" }, 400);
+      const next = types.map((type) => ({ type, choice: patchNoticePreference(readNoticePreference(ctx.db, personId, type), body.patch) }));
+      for (const { choice } of next) {
+        if ("error" in choice) return json(choice, 400);
+        if (choice.sound.id === OWN_SOUND_ID && readOwnSoundName(ctx.db, personId) === null) return json({ error: "no sound of your own" }, 400);
+      }
+      ctx.db.transaction(() => {
+        for (const { type, choice } of next) if (!("error" in choice)) writeNoticePreference(ctx.db, personId, type, choice);
       })();
       return list();
     }

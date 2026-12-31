@@ -35,9 +35,18 @@ describe('noticesApi', () => {
     expect(new Headers(seen[0].init.headers).get('X-Topics-Action-Origin')).toBe('interface');
   });
 
+  test('one change to several types is one write, with the mark and as a gesture', async () => {
+    const seen = record();
+    await noticesApi.chooseMany(['look', 'finished'], { sound: { volume: 30 } });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toEndWith('/api/notifications/preferences');
+    expect([seen[0].init.method, seen[0].init.body, seen[0].init.personGesture]).toEqual(['PUT', '{"types":["look","finished"],"patch":{"sound":{"volume":30}}}', true]);
+  });
+
   test('a test notice carries the mark and never asks for a signature', async () => {
     const seen = record();
-    await noticesApi.sendTest('decide');
+    await noticesApi.sendTest('decide', 'phone');
+    expect(seen[0].init.body).toBe('{"type":"decide","channel":"phone"}');
     expect(new Headers(seen[0].init.headers).get('X-Topics-Action-Origin')).toBe('interface');
     expect(seen[0].init.personGesture).toBeUndefined();
   });

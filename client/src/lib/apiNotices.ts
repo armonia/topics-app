@@ -6,7 +6,7 @@ import { apiFetch } from './shell/net';
 const INTERFACE = { 'X-Topics-Action-Origin': 'interface' };
 
 /** The fields to change; the others stay as they are. */
-interface NoticePreferencePatch {
+export interface NoticePreferencePatch {
   mac?: boolean;
   phone?: boolean;
   sound?: Partial<NoticeSound> & { on?: boolean; quietHours?: { from: string; to: string; tz?: string | null } | null };
@@ -17,7 +17,7 @@ export type NoticePreferenceView = {
   type: NoticeType;
   mac: boolean;
   phone: boolean;
-  sound: NoticeSound & { on: boolean };
+  sound: NoticeSound & { on: boolean; quietHours?: { from: string; to: string; tz: string | null } | null };
 };
 
 /** Every type, and the name of the person's own sound when there is one. */
@@ -45,6 +45,11 @@ export const noticesApi = {
     // `personGesture` lets a refusal ask for that signature. Kept in a variable: a `RequestInit` literal may not name it.
     const init = { method: 'PUT', headers: INTERFACE, body: JSON.stringify(patch), personGesture: true as const };
     return request(`/notifications/preferences/${type}`, init);
+  },
+  /** The same change to several types, in one write: one signature at most. */
+  async chooseMany(types: readonly NoticeType[], patch: NoticePreferencePatch): Promise<NoticePreferencesView> {
+    const init = { method: 'PUT', headers: INTERFACE, body: JSON.stringify({ types, patch }), personGesture: true as const };
+    return request('/notifications/preferences', init);
   },
   /** A real notice of that type, on one kind of device of the person's own. Never asks for a signature. */
   async sendTest(type: NoticeType, channel: NoticeDeviceChannel): Promise<{ type: NoticeType; channels: Record<'mac' | 'phone' | 'sound', NoticeTestOutcome> }> {

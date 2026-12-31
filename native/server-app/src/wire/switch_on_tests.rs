@@ -135,6 +135,15 @@ async fn the_persons_notice_preferences_are_written_read_and_tried() {
     let finished = body["types"].as_array().and_then(|types| types.iter().find(|t| t["type"] == "finished")).unwrap();
     assert_eq!(finished["phone"], false);
 
+    // One change to several types: refused to an agent, all or none, the rest untouched.
+    let night = json!({ "types": ["look", "finished"], "patch": { "sound": { "volume": 30, "quietHours": { "from": "22:00", "to": "08:00" } } } });
+    assert_eq!(ask(&app, "PUT", "/api/notifications/preferences", night.clone(), true).await.0, 403);
+    let wrong = json!({ "types": ["broken", "nope"], "patch": { "mac": false } });
+    assert_eq!(ask(&app, "PUT", "/api/notifications/preferences", wrong, false).await.0, 400);
+    let (status, body) = ask(&app, "PUT", "/api/notifications/preferences", night, false).await;
+    assert_eq!((status, &body["types"][4]["sound"]["quietHours"]["from"], &body["types"][4]["phone"]), (200, &json!("22:00"), &json!(false)), "{body}");
+    assert_eq!((&body["types"][0]["sound"]["volume"], &body["types"][1]["mac"], &body["types"][3]["sound"]["volume"]), (&json!(50), &json!(true), &json!(30)), "{body}");
+
     // The person's own sound: refused to an agent, kept, given to the type it was chosen for, and read back.
     let own = json!({ "sound": { "id": "own" } });
     let (status, _) = ask(&app, "PUT", "/api/notifications/preferences/finished", own.clone(), false).await;

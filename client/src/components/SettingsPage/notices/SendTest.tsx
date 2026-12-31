@@ -21,8 +21,11 @@ export function SendTest({ type, on }: { type: NoticeType; on: Record<NoticeDevi
     setBusy(true);
     setSaid(null);
     try {
-      const outcome = (await noticesApi.sendTest(type, channel)).channels[channel];
-      setSaid({ of: type, text: tr(`settingsPage.test.${channel}.${outcome}`), failed: outcome !== 'delivered' });
+      const { channels } = await noticesApi.sendTest(type, channel);
+      const arrived = channels[channel] === 'delivered';
+      // It arrived, but nothing was heard: these are quiet hours.
+      const outcome = channel === 'mac' && arrived && channels.sound === 'quiet' ? 'quiet' : channels[channel];
+      setSaid({ of: type, text: tr(`settingsPage.test.${channel}.${outcome}`), failed: !arrived });
     } catch (e) {
       setSaid({ of: type, text: tr(e instanceof ApiError && e.status === 429 ? 'settingsPage.test.tooMany' : 'settingsPage.test.failed'), failed: true });
     }

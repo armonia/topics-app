@@ -192,7 +192,6 @@ GET exact /api/memory-stores/search
 GET exact /api/memory-stores/turn
 GET exact /api/needs-you
 GET exact /api/nodes/capabilities
-GET exact /api/notifications/preferences
 GET exact /api/open
 GET exact /api/open-questions
 GET exact /api/people
@@ -350,6 +349,8 @@ GET|POST|PUT regex ^/api/ui-state/([^/]+)$
 GET|PUT exact /api/app-settings
 GET|PUT exact /api/mcp/gateway/settings
 GET|PUT exact /api/memory
+GET|PUT exact /api/notifications/own-sound
+GET|PUT exact /api/notifications/preferences
 GET|PUT exact /api/readable-view/settings
 GET|PUT exact /api/ui-state
 GET|PUT pattern /api/boards/:projectId/reconciler

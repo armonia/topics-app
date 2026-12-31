@@ -8,7 +8,6 @@ import clsx from 'clsx';
 import { Upload, VolumeX } from 'lucide-react';
 import { NOTICE_TYPES, OWN_SOUND_ID, type NoticeType } from '../../../../shared/notice-routing';
 import { useT } from '../../hooks/useT';
-import type { NoticePreferenceView } from '../../lib/apiNotices';
 import { playNoticeSound, previewSamples, stopPreviewedSound } from '../../lib/notify/noticeSound';
 import { noticeSoundSamples } from '../../lib/notify/noticeSoundSynth';
 import { readOwnSound, type OwnSoundProblem } from '../../lib/notify/ownSound';
@@ -20,6 +19,8 @@ import { walkRadios } from '../../ui/settings/walkRadios';
 import { Segmented } from '../Shared/Segmented';
 import { NOTICE_TYPE_WORDS, NO_SOUND, soundCards, soundChoice, soundName, type SoundChoice } from './noticeTypesModel';
 import { useSoundWaves, waveOf, type Wave } from './useSoundWaves';
+import type { Preferences } from './notices/quietHours';
+import { SoundRules, VolumeRow, type ChangeNotices } from './notices/SoundRules';
 import { WaveBars } from './notices/WaveBars';
 
 /** The person's own sound; the samples arrive after the name. */
@@ -27,31 +28,36 @@ export interface OwnSound { name: string; samples: Float32Array | null }
 
 const PICTURE = 'flex h-10 items-center text-app-text-muted';
 
-export function NoticeSounds({ type, onType, preference, own, onChoose, onOwnFile }: {
+export function NoticeSounds({ type, onType, preferences, own, onChoose, onChange, onOwnFile }: {
   type: NoticeType;
   onType: (type: NoticeType) => void;
-  preference: NoticePreferenceView | undefined;
+  preferences: Preferences;
   own: OwnSound | null;
   onChoose: (choice: SoundChoice) => void;
+  onChange: ChangeNotices;
   onOwnFile: (file: { name: string; samples: Float32Array }) => void;
 }) {
   const tr = useT();
+  const preference = preferences[type];
+  const [volume, setVolume] = useState<number | null>(null);
   const waves = useSoundWaves();
   const ownWave = useMemo(() => (own?.samples ? waveOf(own.samples) : undefined), [own?.samples]);
   const [played, setPlayed] = useState<{ choice: SoundChoice; times: number } | null>(null);
   useEffect(() => stopPreviewedSound, []);
 
   const chosen = preference && soundChoice(preference);
-  const pick = (choice: SoundChoice) => {
+  const listen = (choice: SoundChoice) => {
     if (!preference) return;
-    if (choice === NO_SOUND) stopPreviewedSound();
-    else {
-      const samples = choice === OWN_SOUND_ID ? own?.samples : noticeSoundSamples(choice);
-      if (samples) previewSamples(samples, preference.sound);
-      else void playNoticeSound({ ...preference.sound, id: choice });
-      setPlayed((last) => ({ choice, times: (last?.times ?? 0) + 1 }));
-    }
-    if (choice !== chosen) onChoose(choice);
+    if (choice === NO_SOUND) { stopPreviewedSound(); return; }
+    const how = { ...preference.sound, volume: volume ?? preference.sound.volume };
+    const samples = choice === OWN_SOUND_ID ? own?.samples : noticeSoundSamples(choice);
+    if (samples) previewSamples(samples, how);
+    else void playNoticeSound({ ...how, id: choice });
+    setPlayed((last) => ({ choice, times: (last?.times ?? 0) + 1 }));
+  };
+  const pick = (choice: SoundChoice) => {
+    listen(choice);
+    if (preference && choice !== chosen) onChoose(choice);
   };
 
   const title = tr('settingsPage.noticeSounds.title', { type: tr(NOTICE_TYPE_WORDS[type]) });
@@ -78,6 +84,11 @@ export function NoticeSounds({ type, onType, preference, own, onChoose, onOwnFil
         </div>
         <OwnFile key={type} replaces={own !== null} disabled={!preference} onFile={onOwnFile} />
       </div>
+      <VolumeRow
+        saved={preference?.sound.volume} draft={volume} onDraft={setVolume} onSave={(v) => onChange(NOTICE_TYPES, { sound: { volume: v } })}
+        onListen={chosen && chosen !== NO_SOUND ? () => listen(chosen) : undefined}
+      />
+      <SoundRules type={type} preferences={preferences} onChange={onChange} />
     </SettingGroup>
   );
 }

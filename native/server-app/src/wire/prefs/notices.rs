@@ -34,7 +34,7 @@ fn tester() -> &'static NoticeTester {
 
 pub fn router() -> Router<Ctx> {
     Router::new()
-        .route("/api/notifications/preferences", get(list).fallback(http::unmatched))
+        .route("/api/notifications/preferences", get(list).put(change_many).fallback(http::unmatched))
         .route("/api/notifications/preferences/{type}", put(change).fallback(http::unmatched))
         .route("/api/notifications/own-sound", get(own_sound).put(keep_own_sound).fallback(http::unmatched))
         .route("/api/notifications/test", post(test).fallback(http::unmatched))
@@ -131,6 +131,46 @@ fn person_for_own_setting(person: &Person, parts: &axum::http::request::Parts, b
 
 fn refused(what: &str) -> Response {
     http::json(403, Person::only_body(what))
+}
+
+/// The same change to several types, in one transaction: one signature for all of them.
+async fn change_many(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -> Response {
+    let (parts, bytes) = match http::read(request, http::BODY_CAP).await {
+        Ok(read) => read,
+        Err(response) => return response,
+    };
+    if !person_for_own_setting(&Person::new(&app, &ctx), &parts, &bytes) {
+        return refused("choosing where the person's notices go");
+    }
+    let body = http::parse(&bytes).unwrap_or(Value::Null);
+    let types: Option<Vec<NoticeType>> = body["types"].as_array().filter(|t| !t.is_empty()).and_then(|t| t.iter().map(|v| v.as_str().and_then(NoticeType::parse)).collect());
+    let Some(types) = types else { return http::error(400, "types must be a list of notice types") };
+    let me = match person(&ctx).await {
+        Ok(me) => me,
+        Err(response) => return response,
+    };
+    let written = ctx.db.write(move |db| {
+        let now = js::iso_time(js::now_ms());
+        let tx = db.unchecked_transaction()?;
+        for notice in types {
+            let next = match patch_notice_preference(&read_notice_preference(&tx, &me, notice), &body["patch"]) {
+                Ok(next) => next,
+                // Dropped without a commit: nothing of the change stays.
+                Err(why) => return Ok(Err(why)),
+            };
+            if next.sound.sound.id == OWN_SOUND_ID && read_own_sound_name(&tx, &me).is_none() {
+                return Ok(Err("no sound of your own".into()));
+            }
+            write_notice_preference(&tx, &me, notice, &next, &now)?;
+        }
+        tx.commit()?;
+        Ok(Ok(list_view(db, &me)))
+    });
+    match written.await {
+        Ok(Ok(list)) => http::ok(list),
+        Ok(Err(why)) => http::error(400, &why),
+        Err(why) => http::db_failed(why),
+    }
 }
 
 async fn change(ctx: Ctx, Extension(app): Extension<Arc<App>>, Path(kind): Path<String>, request: Request) -> Response {
