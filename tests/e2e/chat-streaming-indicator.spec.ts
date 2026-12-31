@@ -596,10 +596,13 @@ test.describe("Chat waiting on background work", () => {
     await expect(stop).toHaveText("Ferma tutti");
     await stop.click();
     // Well under the 15 s poll interval: the glyph, the line and the agent row
-    // (the badge is drawn only above zero) all go with the Stop.
-    await expect(line).toBeHidden({ timeout: 3_000 });
+    // (the badge is drawn only above zero) all go with the Stop. The list was opened by
+    // hand and stays (CHAT-WORK-01): the line says nothing any more, and goes with the list.
+    await expect(line.getByTestId("chat-standing")).toHaveCount(0, { timeout: 3_000 });
     await expect(row.locator("[data-loader-state]")).toHaveCount(0);
     await expect(badge).toHaveCount(0, { timeout: 3_000 });
+    await page.getByTestId("chat-work-close").click();
+    await expect(line).toHaveCount(0);
     await expect(page.locator('[data-composer-action="stop"]')).toHaveCount(0);
   });
 
