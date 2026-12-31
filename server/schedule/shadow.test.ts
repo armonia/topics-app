@@ -189,9 +189,9 @@ describe("a trial job does not own its id (R33)", () => {
 
   test("health and the daily reading skip a shadow job", () => {
     addJob("trial", 1);
-    db.prepare("UPDATE scheduled_jobs SET action_json = ? WHERE id = 'trial'").run(JSON.stringify({ kind: "agent" }));
+    db.prepare("UPDATE scheduled_jobs SET action_json = ? WHERE id = 'trial'").run(JSON.stringify({ kind: "agent", agentId: "gone" }));
     addJob("real", 0);
-    db.prepare("UPDATE scheduled_jobs SET action_json = ? WHERE id = 'real'").run(JSON.stringify({ kind: "agent" }));
+    db.prepare("UPDATE scheduled_jobs SET action_json = ? WHERE id = 'real'").run(JSON.stringify({ kind: "agent", agentId: "gone" }));
     expect(jobsInput(db as never).map((j) => j.id)).toEqual(["real"]);
     expect(jobsWithoutProof(db, []).items.map((j) => j.name)).toEqual(["real"]);
   });
