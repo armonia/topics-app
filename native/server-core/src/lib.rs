@@ -19,6 +19,7 @@ pub mod github_token;
 mod events;
 pub mod js;
 pub mod land_stops;
+pub mod listing;
 mod off_loop;
 pub mod page;
 mod recent;
@@ -33,6 +34,7 @@ pub mod secret_cache;
 pub mod server_jobs;
 pub mod settings;
 pub mod step_owners;
+pub mod wake_rows;
 pub mod worktree_birth;
 mod writer_watch;
 

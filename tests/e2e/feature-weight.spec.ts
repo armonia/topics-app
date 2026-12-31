@@ -204,6 +204,9 @@ test.describe('inventario del peso per funzionalita', () => {
 
     // RES-ATTR-04: l'inventario si raccoglie solo per chi lo guarda. In cima alla
     // pagina Sistema le Prestazioni sono fuori vista: nessuna riga.
+    // Finestra bassa: senza problemi e senza lavori la cima e' corta, e su uno
+    // schermo intero le Prestazioni sarebbero gia' davanti agli occhi.
+    await page.setViewportSize({ width: 1280, height: 420 });
     const section = await openSystemPage(page);
     await expect(section.getByTestId('settings-health-recheck')).toBeVisible();
     await expect(page.getByTestId('perf-inventory')).toHaveCount(0);

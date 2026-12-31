@@ -11,7 +11,7 @@ export interface SegmentedOption<T extends string> {
   icon?: Glyph;
   /** How many things the choice holds, after its label. */
   count?: number;
-  /** Ink of the count when it asks for attention; muted otherwise. */
+  /** Ink of the count when it asks for attention; the label's quiet ink otherwise. */
   countClassName?: string;
 }
 
@@ -126,7 +126,7 @@ export function SegmentedControl<T extends string>({
           >
             {Icon ? <Icon size={13} className="flex-shrink-0" /> : <span className="truncate">{o.label}</span>}
             {o.count !== undefined && (
-              <span data-testid={testId ? `${testId}-${o.value}-count` : undefined} className={`flex-shrink-0 tabular-nums ${o.countClassName ?? 'text-app-text-muted'}`}>{o.count}</span>
+              <span data-testid={testId ? `${testId}-${o.value}-count` : undefined} className={`flex-shrink-0 tabular-nums ${o.countClassName ?? 'text-app-text-secondary'}`}>{o.count}</span>
             )}
           </button>
         );

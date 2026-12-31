@@ -538,7 +538,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/orchestrator-sessions/:sessionKey/tasks/:taskId/comments": "agent",
   "POST /api/sessions/:sessionKey/mail-waits": "agent",
   "POST /api/sessions/:sessionKey/mail/:op": "agent",
-  "POST /api/sessions/:sessionKey/pr-waits": "agent",
   "POST /api/sessions/:sessionKey/tasks": "agent",
   "POST /api/sessions/:sessionKey/tasks/:taskId/comments": "agent",
   "POST /api/sessions/:sessionKey/tasks/:taskId/defer": "agent",

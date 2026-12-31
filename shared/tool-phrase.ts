@@ -89,7 +89,7 @@ const TOOLS: Record<string, Entry> = {
   openproject: ['project.open', 'read', 'ref name', fileName], createproject: ['project.create', 'write', 'name'],
   diskusage: ['disk', 'read'],
   sendmail: ['mail.send', 'network'], searchmail: ['mail.search', 'search', 'query'], readmail: ['mail.read', 'read'], waitformail: ['wait.mail', 'other'], cancelmailwait: ['wait.stop', 'other'],
-  waitforlocal: ['wait.condition', 'other', 'reason'], cancellocalwait: ['wait.stop', 'other'], approvalprompt: ['ask.permission', 'other'], showview: ['view', 'other', 'title name'], googlecall: ['google', 'network'],
+  waitforlocal: ['wait.condition', 'other', 'reason'], cancellocalwait: ['wait.stop', 'other'], cancelprwait: ['wait.stop', 'other'], approvalprompt: ['ask.permission', 'other'], showview: ['view', 'other', 'title name'], googlecall: ['google', 'network'],
   createscheduledjob: ['job.create', 'write', 'name'], listscheduledjobs: ['job.list', 'read'], deletescheduledjob: ['job.delete', 'write'], runscheduledjob: ['job.run', 'write'], pausescheduledjob: ['job.pause', 'write'],
   gatewaylist: ['tools.list', 'read'], gatewaymount: ['tools.mount', 'other'], gatewayunmount: ['tools.unmount', 'other'],
   openbrowserpane: PAGE_OPEN, closebrowserpane: ['page.close', 'browser'],

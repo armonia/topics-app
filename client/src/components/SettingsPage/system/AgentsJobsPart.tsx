@@ -116,13 +116,13 @@ export function AgentsJobsPart() {
       })}
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-3.5 py-2.5 text-compact text-app-text-secondary">
         <span>{tr('agentsJobs.footer')}</span>
-        <TextButton tone="link" className="coarse:min-h-11" data-testid="agents-jobs-board" onClick={() => { window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'board' } })); }}>
+        <TextButton tone="link" className="min-h-6 coarse:min-h-11" data-testid="agents-jobs-board" onClick={() => { window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'board' } })); }}>
           {tr('agentsJobs.footer.board')}
         </TextButton>
         {hubPresent && (
           <>
             <span aria-hidden="true">·</span><span>{tr('agentsJobs.footer.calendar')}</span>
-            <TextButton tone="link" className="coarse:min-h-11" data-testid="agents-jobs-automations" onClick={() => { openAutomationsCalendar(); }}>
+            <TextButton tone="link" className="min-h-6 coarse:min-h-11" data-testid="agents-jobs-automations" onClick={() => { openAutomationsCalendar(); }}>
               {tr('agentsJobs.footer.automations')}
             </TextButton>
           </>
