@@ -227,8 +227,8 @@ test.describe("without the usage hub", () => {
   test("SETPAGE-13e: a site kept live is turned off, the disk frees an entry, the doors open their pages", async ({ page, request }) => {
     const s = await stage(page, false);
     // Through the server's copy of the settings, which the app follows.
-    const envelope = (await (await request.get("/api/ui-state/settings")).json()) as { value?: Record<string, unknown> };
-    await request.put("/api/ui-state/settings", { data: { ...(envelope.value ?? envelope), keepLiveSites: ["https://prova.example"] } });
+    const envelope = (await (await request.get("/api/ui-state/settings")).json()) as { value?: Record<string, unknown> } | null;
+    await request.put("/api/ui-state/settings", { data: { ...(envelope?.value ?? envelope), keepLiveSites: ["https://prova.example"] } });
     await goToApp(page);
     await openSystem(page, "performance");
     await expect(page.getByTestId("settings-figure-memory")).toBeVisible();

@@ -112,7 +112,7 @@ const SETTINGS_PAGE_IT: Dict = {
   'settingsPage.words.pinnedClosable': 'pin puntina fissare',
   'settingsPage.item.notices': 'Avvisi',
   'settingsPage.words.notices': 'notifiche disattiva silenzio banner suono telefono push muto disturbare',
-  'settingsPage.item.noticeTypes': 'Avvisi per tipo',
+  'settingsPage.item.noticeTypes': 'Cosa arriva, e dove',
   'settingsPage.words.noticeTypes': 'suono suoneria ascolta file audio mp3 telefono computer silenzio finite decidere rotto',
   'settingsPage.noticeTypes.mac': 'Computer',
   'settingsPage.noticeTypes.phone': 'Telefono',

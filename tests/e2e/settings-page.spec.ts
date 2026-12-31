@@ -448,6 +448,13 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
           await expect(page.getByTestId("threshold-line")).toBeVisible({ visible: width >= 1440 });
         }
         if (place.includes("/")) await expect(setting(page, "rustBuild")).toBeVisible();
+        // The waveforms are drawn one at a time after the page.
+        if (place === "notifications") await expect(page.getByTestId("notice-scene").locator("svg rect").first()).toBeVisible();
+        // Uploaded by the CI as `visual-proof-shots-<shard>`: the pages, light and dark, at the four widths.
+        if (!place.includes("/")) {
+          await page.getByTestId("settings-body").evaluate((body) => body.scrollTo(0, 0));
+          await page.screenshot({ path: `test-results/visual-proof/settings-${place}-${scheme}-${width}.png` });
+        }
         // The archived row is the palest thing the picture draws: it has to be read too.
         const archived = page.getByTestId("settings-archived");
         if (place === "sidebar" && (await archived.getAttribute("aria-checked")) === "false") await archived.click();
@@ -457,11 +464,6 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
         expect.soft(cut, `${place} ${scheme}`).toEqual([]);
         if (width === 3440 && !place.startsWith("agents")) await expect(page.locator('[data-testid^="settings-section-"]')).toHaveCount(3);
         expect.soft(await axeViolations(page), `${place} ${scheme}`).toEqual([]);
-        // Uploaded by the CI as `visual-proof-shots-<shard>`: the pages, light and dark, at the four widths.
-        if (!place.includes("/")) {
-          await page.getByTestId("settings-body").evaluate((body) => body.scrollTo(0, 0));
-          await page.screenshot({ path: `test-results/visual-proof/settings-${place}-${scheme}-${width}.png` });
-        }
       }
     }
   });

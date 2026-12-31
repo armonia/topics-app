@@ -112,7 +112,7 @@ const SETTINGS_PAGE_EN: Dict = {
   'settingsPage.words.pinnedClosable': 'pin fixed',
   'settingsPage.item.notices': 'Notices',
   'settingsPage.words.notices': 'notifications silence banner sound phone push mute disturb',
-  'settingsPage.item.noticeTypes': 'Notices by kind',
+  'settingsPage.item.noticeTypes': 'What arrives, and where',
   'settingsPage.words.noticeTypes': 'sound ringtone listen audio file mp3 phone computer silence finished decide broken',
   'settingsPage.noticeTypes.mac': 'Computer',
   'settingsPage.noticeTypes.phone': 'Phone',

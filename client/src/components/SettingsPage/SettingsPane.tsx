@@ -252,13 +252,13 @@ export function SettingsPane() {
               const Body = BODY[s];
               return (
               <section key={s} aria-label={tr(`settingsPage.section.${s}`)} data-testid={`settings-section-${s}`} className="@container mx-auto w-full min-w-0 px-4 pb-16 pt-4 md:px-5 @4xl:px-8 @4xl:pt-5.5">
-                <div className={shellTitle ? 'sr-only' : 'mb-4 flex items-center gap-1'}>
+                <div className={shellTitle ? 'contents' : 'mb-4 flex items-center gap-1'}>
                   {isMobile && !shellTitle && (
                     <PressArea data-testid="settings-back" aria-label={tr('settingsPage.back')} onClick={() => go(null)} className={`-ml-3 flex h-11 w-11 items-center justify-center rounded-lg text-app-text`}>
                       <ChevronLeft size={20} aria-hidden="true" />
                     </PressArea>
                   )}
-                  <h1 className="text-title font-semibold text-app-text">{tr(`settingsPage.section.${s}`)}</h1>
+                  <h1 className={shellTitle ? 'sr-only' : 'text-title font-semibold text-app-text'}>{tr(`settingsPage.section.${s}`)}</h1>
                 </div>
                 <PageRowsContext.Provider value={{ lit: setting ? lit : null }}>
                   <div className="flex flex-col gap-7">

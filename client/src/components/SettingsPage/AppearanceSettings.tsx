@@ -123,7 +123,7 @@ function Reading({ settings, onSettingChange, theme, isMobile }: {
           >
             <Segmented<AppSettings['messageDensity']>
               value={settings.messageDensity} onChange={(v) => onSettingChange('messageDensity', v)}
-              ariaLabel={tr('appearance.density')} testId="settings-density"
+              ariaLabel={tr('appearance.density')} testId="settings-density" className="max-md:w-full"
               options={[{ value: 'compact', label: densitySay('compact') }, { value: 'comfortable', label: densitySay('comfortable') }]}
             />
           </Knob>
