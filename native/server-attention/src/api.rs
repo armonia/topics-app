@@ -42,7 +42,7 @@ pub use crate::attention::background::{
     Folded, TaskChange,
 };
 pub use crate::attention::boot::DbBootReader;
-pub use crate::attention::card_sync::{after_card_method, sync_card, CARD_MOVING_METHODS};
+pub use crate::attention::card_sync::sync_card;
 pub use crate::attention::compose::{badge_count, ProcessEnd, TaskMap, EXTERNAL_WAIT_KINDS, SEEN_DWELL_MS};
 pub use crate::attention::external::{read_external_waits, with_external_waits, ExternalWaits, Waits};
 pub use crate::attention::needs_you::{collect_needs_you, merge_needs_you, NEEDS_YOU_REASONS};

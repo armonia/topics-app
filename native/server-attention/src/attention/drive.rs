@@ -14,7 +14,7 @@ use super::needs_you;
 use super::store::{AttentionStore, Focus, TurnEnd};
 use super::tracker::{self, TranscriptEnds};
 use super::waiting::{self, CardLookup, WaitingStore};
-use super::{card_sync, wire};
+use super::wire;
 
 /// The clock a script starts from.
 const START: i64 = 1_767_225_600_000;
@@ -305,12 +305,6 @@ impl Script {
             "drained" => json!(self.ends.drained(subject, now)),
             "tick" => {
                 store.run_timers(i64::MAX);
-                Value::Null
-            }
-            "cardMethod" => {
-                if let Some(db) = side_db(&self.fake)? {
-                    card_sync::after_card_method(store, &db, &self.sources, s(step, "method"), &step["arg"], &step["result"]);
-                }
                 Value::Null
             }
             "externalRead" => match side_db(&self.fake)? {
