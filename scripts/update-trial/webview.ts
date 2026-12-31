@@ -26,7 +26,7 @@ export function openWindowsInspectorPort() {
   const args = `--remote-debugging-port=${CDP_PORT}`;
   process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = args;
   for (const hive of ["HKLM", "HKCU"]) {
-    const done = spawnSync("reg.exe", ["add", `${hive}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`, "/v", "app.exe", "/t", "REG_SZ", "/d", args, "/f"]);
+    const done = spawnSync(`${process.env.SystemRoot}\\System32\\reg.exe`, ["add", `${hive}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`, "/v", "app.exe", "/t", "REG_SZ", "/d", args, "/f"]);
     if (done.status !== 0) throw new Error(`reg add ${hive}: exit ${done.status}`);
   }
 }
