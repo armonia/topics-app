@@ -26,6 +26,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { cardWaitsOnPerson } from "../../shared/review-place-field";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 // Hermetic boundary: this file restarts from the globalSetup baseline, not from
@@ -461,7 +462,7 @@ test.describe("Kanban board", () => {
     // Since LAYOUT-43 (card 0b363072) the per-project chips are gone from the
     // Board row: the chip on each project's row says whose tasks they are.
     // What stays on the tile is the work in progress, and it must sit inside it.
-    await apiCreateTask(page.request, { text: `Count probe ${Date.now()}`, status: "in_progress" });
+    await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Count probe ${Date.now()}`, status: "in_progress" })).id);
     await resetPaneStore(page.request, []);
     await page.goto("/");
 
@@ -509,9 +510,10 @@ test.describe("Kanban board", () => {
     // stesso feed che alimenta la tab).
     const atteso = async (status: string) => {
       const r = await page.request.get(`${BASE}/api/all-boards/tasks`);
-      const { tasks } = (await r.json()) as { tasks: { status: string; dispatchState: string | null }[] };
-      // In progress with nobody on it is not at work: the ring counts agents, not the column.
-      return tasks.filter((t) => t.status === status && (status !== "in_progress" || t.dispatchState === "working")).length;
+      const { tasks } = (await r.json()) as { tasks: (Parameters<typeof cardWaitsOnPerson>[0] & { status: string; dispatchState: string | null })[] };
+      // Not the columns: the number is every open card that waits for the person, in whatever column, and the ring the agents at work.
+      const open = tasks.filter((t) => t.status !== "done");
+      return (status === "review" ? open.filter(cardWaitsOnPerson) : open.filter((t) => t.dispatchState === "working" && !cardWaitsOnPerson(t))).length;
     };
 
     const tab = page.locator('[data-pane-id="__board__"]');

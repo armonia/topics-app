@@ -152,11 +152,13 @@ test.describe("sidebar: an open project is one card", () => {
     const opener = ids[OPEN]![0]!;
     for (const [text, status, originTopicId] of [["Sistemare il footer", "in_progress", opener], ["Testi della home", "todo", opener], ["SEO delle pagine", "todo", undefined], ["Logo nuovo", "done", opener]] as const) {
       await ensureBoardProject(request, board);
-      const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status, ...(originTopicId ? { originTopicId } : {}) } });
+      const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status: status === "done" ? "todo" : status, ...(originTopicId ? { originTopicId } : {}) } });
       expect(res.ok(), await res.text()).toBe(true);
       const { id } = (await res.json()) as { id: string };
       tasks.push([board, id]);
       if (status === "in_progress") atWork = id;
+      // No card is born closed: it is closed after.
+      if (status === "done") expect((await request.patch(`${E2E_BASE}/api/boards/${board}/tasks/${id}`, { data: { status } })).ok()).toBe(true);
     }
     // Twelve cards awaiting you, opened by no chat: the Board tile's badge has two
     // figures, as in the owner's shot of 18/12 («26» over the glyph).
@@ -231,7 +233,8 @@ test.describe("sidebar: an open project is one card", () => {
       expect(await cardRows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.phase)), "open phases only").toEqual(["working", "todo"]);
       const rowBottom = (await opener.boundingBox())!;
       expect((await cardRows.first().boundingBox())!.y, "the cards are drawn below that chat's row").toBeGreaterThanOrEqual(rowBottom.y + rowBottom.height - 0.5);
-      await expect(page.getByText("Logo nuovo")).toHaveCount(0);
+      // In the column: the chat that opened it has its outcome among the messages.
+      await expect(page.locator('[aria-label="Topics sidebar"]').getByText("Logo nuovo")).toHaveCount(0);
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
 
       // Kept in the results too: the pull request's screens job collects them.
@@ -739,7 +742,8 @@ test.describe("sidebar: an open project is one card", () => {
       const chip = other.getByTestId(`project-board-${OPEN}`);
       await expect(chip).toHaveAttribute("data-total", /^\d{2}$/, { timeout: 20_000 });
       const figures = chip.locator("[data-count]");
-      expect(await figures.evaluateAll((l) => l.map((n) => (n as HTMLElement).dataset.kind)), "one pill, two numbers at most").toEqual(["wait", "working"]);
+      // Waited for: the sum comes with the cards, its two parts once the board of the project is known.
+      await expect.poll(() => figures.evaluateAll((l) => l.map((n) => (n as HTMLElement).dataset.kind)), { message: "one pill, two numbers at most" }).toEqual(["wait", "working"]);
       for (const n of await figures.all()) await expect(n).toHaveText(/^\d{2}$/);
       for (const colorScheme of ["light", "dark"] as const) {
         await other.emulateMedia({ colorScheme });
