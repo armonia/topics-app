@@ -146,7 +146,6 @@ fn the_resolver_of_the_system_is_judged_the_same_way() {
     proxy.close();
 }
 
-#[ignore = "defect: 6to4, Teredo, the local NAT64 prefix, site-local and IPv6 multicast read as public (is_private_host in services/mac_bridge.rs)"]
 #[test]
 fn an_inner_address_behind_a_transition_prefix_is_private() {
     let through: Vec<&str> = ["2002:7f00:1::1", "2001:0:7f00:1::1", "64:ff9b:1::7f00:1", "fec0::1", "ff02::1"].into_iter().filter(|ip| !is_private_host(ip)).collect();
