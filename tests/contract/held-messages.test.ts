@@ -148,6 +148,10 @@ describe("a message the project pause held", () => {
     await Bun.sleep(7_000);
     await arrivedOnce(await rows(sessionKey), words);
     expect(await marks()).toEqual([[]]);
+    // Delivered, no later turn carries it again.
+    expect((await send(sessionKey, "and after that?", "shown-next")).status).toBe(200);
+    await until("the next turn", () => requests().some((r) => r.includes("and after that?")));
+    await arrivedOnce(await rows(sessionKey), words);
   }, 60_000);
 
   test("the chat stays busy longer than any retry: it arrives at the turn's end, once", async () => {
@@ -188,6 +192,8 @@ describe("a message the project pause held", () => {
     writeFileSync(finish("restart"), "");
     target.relaunch();
     await until("the server is back", () => fetch(`${target.base}/api/topics`).then((r) => r.ok, () => false), 90_000);
+    const shown = (await rows(sessionKey)).filter((r) => r.content === words);
+    expect(shown.map((r) => (r.blocks ?? []).filter((b: any) => b.kind === "held"))).toEqual([[{ kind: "held", reason: "project-paused" }]]);
     await api(`/api/projects/${projectId}/quota/continue`, {});
     await until("the held message", () => requests().some((r) => r.includes(words)), 60_000);
     await Bun.sleep(7_000);
