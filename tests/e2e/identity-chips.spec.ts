@@ -57,6 +57,7 @@ import { CHIP_TARGET_PX } from "../../client/src/components/Sidebar/identityChip
 import {
   alone, crowd, friendsAway, openMenu, populated, setSidebarWidth, stubIdentity, throng, withMachineNumbers,
 } from "./helpers/identity-stub";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -574,7 +575,7 @@ test.describe("the foot of the column", () => {
           await setSidebarWidth(p, width);
           await beat(p, 1300);
         }
-        await p.getByTestId("identity-me-profile").click();
+        await pressUserCard(p.getByTestId("identity-me-profile"));
         await expect(p.getByTestId("profile-menu")).toBeVisible();
         await beat(p, 2200);
       },

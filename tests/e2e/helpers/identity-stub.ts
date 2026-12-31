@@ -11,6 +11,7 @@
  */
 import { expect, type Page } from "@playwright/test";
 import { fakeTauriShell } from "./fake-tauri-shell";
+import { pressUserCard } from "./user-card";
 
 /** A member as the route sends it: raw milliseconds, not a boolean. */
 export function member(id: string, name: string, lastSeenAt: number | null) {
@@ -257,7 +258,7 @@ export async function setSidebarWidth(page: Page, width: number): Promise<number
 
 /** Open the one door of the chrome and hand back the menu. */
 export async function openMenu(page: Page) {
-  await page.getByTestId("identity-me-profile").click();
+  await pressUserCard(page.getByTestId("identity-me-profile"));
   const menu = page.getByTestId("profile-menu");
   await expect(menu).toBeVisible({ timeout: 10_000 });
   return menu;

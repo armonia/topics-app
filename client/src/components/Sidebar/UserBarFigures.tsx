@@ -33,7 +33,7 @@ addCatalogue('en', SYSTEM_ROW_EN);
 
 const GLYPH = 11;
 
-function FigureChip({ figure, testId, icon: Icon, labelled }: {
+function FigureChip({ figure, testId, icon: Icon, labelled, onOpen }: {
   figure: Figure;
   testId: string;
   icon: typeof Cpu;
@@ -41,6 +41,10 @@ function FigureChip({ figure, testId, icon: Icon, labelled }: {
    *  hover lists what holds the memory): the sentence stays as the accessible
    *  name, the native tooltip is the host's. */
   labelled: boolean;
+  /** Where the figure itself leads. The host is a button already, so this is a
+   *  place for the pointer inside it and not a second button: the keyboard
+   *  gets there from the menu the host opens. */
+  onOpen?: () => void;
 }) {
   return (
     <span
@@ -48,7 +52,9 @@ function FigureChip({ figure, testId, icon: Icon, labelled }: {
       role="img"
       aria-label={figure.label}
       title={labelled ? figure.label : undefined}
-      className="flex flex-shrink-0 items-center gap-0.5"
+      onClick={onOpen && ((e) => { e.stopPropagation(); onOpen(); })}
+      // The place is as tall as the card, not as the eleven pixels of the digits.
+      className={`flex flex-shrink-0 items-center gap-0.5 ${onOpen ? 'relative rounded-xs before:absolute before:-inset-x-0.5 before:-inset-y-2.5 hover:text-app-text hover:underline underline-offset-2' : ''}`}
     >
       <Icon size={GLYPH} aria-hidden="true" className="flex-shrink-0 opacity-80" />
       <span aria-hidden="true">{figure.text}</span>
@@ -56,14 +62,15 @@ function FigureChip({ figure, testId, icon: Icon, labelled }: {
   );
 }
 
-/** Memory and CPU of Topics, app and server. */
-export function LoadFigureChips({ load, labelled = true }: { load: SystemLoad | null; labelled?: boolean }) {
+/** Memory and CPU of Topics, app and server. `onMemory`: the memory leads to what holds it, and its sentence says so. */
+export function LoadFigureChips({ load, labelled = true, onMemory }: { load: SystemLoad | null; labelled?: boolean; onMemory?: () => void }) {
   const tr = useT();
-  const memory = memoryFigure(load, tr);
+  const held = memoryFigure(load, tr);
+  const memory = held && onMemory ? { ...held, label: `${held.label}. ${tr('userBar.memoryOpens')}` } : held;
   const cpu = cpuFigure(load, tr);
   return (
     <>
-      {memory && <FigureChip figure={memory} testId="figure-memory" icon={MemoryStick} labelled={labelled} />}
+      {memory && <FigureChip figure={memory} testId="figure-memory" icon={MemoryStick} labelled={labelled} onOpen={onMemory} />}
       {cpu && <FigureChip figure={cpu} testId="figure-cpu" icon={Cpu} labelled={labelled} />}
     </>
   );

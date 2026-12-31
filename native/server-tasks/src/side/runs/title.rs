@@ -91,6 +91,11 @@ fn strip_italics(s: &str) -> String {
 
 /// The model's answer reduced to a title, or `None` when it is not one.
 pub fn clean_title(ports: &dyn RunPorts, raw: &str) -> Option<String> {
+    clean_title_unless(&|s| ports.is_provider_error(s), raw)
+}
+
+/// `clean_title` for a caller with no run: it says what a provider's error looks like.
+pub fn clean_title_unless(is_provider_error: &dyn Fn(&str) -> bool, raw: &str) -> Option<String> {
     let s = text::trim(raw);
     let first = s.split('\n').map(text::trim).find(|line| !line.is_empty())?;
     let mut s = replace(&PREFIX, first, "", false);
@@ -112,7 +117,7 @@ pub fn clean_title(ports: &dyn RunPorts, raw: &str) -> Option<String> {
     s = strip_italics(&s);
     s = replace(&CODE, &s, "$1", true);
     s = text::trim(&s.replace('`', "")).to_string();
-    if s.is_empty() || ports.is_provider_error(&s) {
+    if s.is_empty() || is_provider_error(&s) {
         return None;
     }
     let length = text::len(&s);

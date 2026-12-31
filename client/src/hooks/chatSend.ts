@@ -12,12 +12,12 @@ decideDrain,
 decideSend,
 dropStoredTurns,
 enqueueTurn,
-getQueue as getTurnQueue,
 isHeld as isQueueHeld,
 liftedStop,
 releaseClaim,
 releaseHold,
-unshiftTurn
+unshiftTurn,
+waitingTurns
 } from '../state/chatQueue';
 import {
 markHistoryComplete
@@ -636,7 +636,7 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
     // The decision is `decideDrain`, pure and tested: the server's word on the
     // turn, never this window's `streaming` flag (see its header for the paths
     // that reset that flag in the middle of a turn).
-    const queue = getTurnQueue(sessionKey);
+    const queue = waitingTurns(sessionKey);
     const stop = lastStopOf(sessionKey);
     const verdict = decideDrain({
       held: isQueueHeld(sessionKey),
@@ -720,7 +720,7 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
     // waits for THAT turn: `waitsFor`, shared with every window.
     const waitsFor = openTurnRef(sessionKey);
     const busy = isSendLocked(sessionKey) || !!waitsFor;
-    const decision = decideSend({ busy, queued: getTurnQueue(sessionKey).length });
+    const decision = decideSend({ busy, queued: waitingTurns(sessionKey).length });
 
     if (decision === 'queue') {
       // The person writing again is the person's own send: it lifts a Stop's

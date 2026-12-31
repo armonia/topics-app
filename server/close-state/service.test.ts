@@ -194,6 +194,13 @@ describe("with no declaration", () => {
     w.db.run("INSERT INTO open_questions (id, topic_id, question, created_at) VALUES ('q', 'pinned', 'Keep the cache?', '2026-12-22T09:00:00Z')");
     expect(["asks", "cut", "goal", "pinned"].map((id) => w.of(id)?.waits.map((x) => x.kind))).toEqual([["question"], ["answer"], ["goal"], ["question"]]);
   });
+  // @covers CHAT-QUEUE-11
+  test("a message steered into the turn that answered it is not an unanswered one", () => {
+    const w = world();
+    w.chat("steered", ["user", "x"], ["assistant", "Done."]);
+    w.say("steered", "user", "use port 2222", JSON.stringify([{ kind: "steered", into: "steered-1" }]));
+    expect(w.of("steered")?.waits.map((x) => x.kind)).not.toContain("answer");
+  });
   test("a chat at work says so, and a chat nobody used has no verdict", () => {
     const w = world();
     w.chat("a", ["user", "x"], DONE);
