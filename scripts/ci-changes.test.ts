@@ -700,15 +700,9 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
   });
 
-  it("a push the merge queue judged publishes the living doc with the reports of that run", () => {
-    const scope = answerOf(["server/index.ts"]);
-    const outputs = Object.entries(jobs.changes!.outputs!).map(([k, v]) => [k, String(evaluate(v, { answer: scope, event: "push", steps: { queue: { proven: "true", run: "42" } } }))]);
-    const judged = Object.fromEntries(outputs) as Answer;
-    expect(Object.keys(plan(judged, "push"))).toContain("living-doc");
-    expect(Object.keys(plan(judged, "push"))).not.toContain("unit");
-    const downloads = jobs["living-doc"]!.steps!.filter((st) => st.uses?.startsWith("actions/download-artifact")) as (Step & { with?: Record<string, string> })[];
-    expect(downloads.length).toBe(2);
-    for (const st of downloads) expect(st.with?.["run-id"], st.name).toBe("${{ needs.changes.outputs.queue_run || github.run_id }}");
+  it("a push the merge queue judged runs no suite and publishes the living doc", () => {
+    const run = Object.keys(plan({ ...changesOutputs(answerOf(["server/index.ts"]), "true"), queue_run: "42" } as Answer, "push"));
+    expect([run.includes("living-doc"), run.includes("unit")]).toEqual([true, false]);
   });
 
   it("the same push without that proof runs the suite", () => {

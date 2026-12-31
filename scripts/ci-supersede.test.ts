@@ -439,6 +439,9 @@ describe("main does not rerun what the merge queue judged (queue-proof)", () => 
     const t = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
     expect(t).toContain('ci-supersede.ts queue-proof --sha "$GITHUB_SHA"');
     for (const out of ["e2e", "tauri", "process_groups", "proven"]) expect(t).toContain(`\n      ${out}: \${{ (steps.queue.outputs.proven == 'true' || `);
+    expect(t).toContain("queue_run: ${{ steps.queue.outputs.run }}");
+    // The living doc of such a push reads both reports from the run that proved the commit.
+    expect(t.split("run-id: ${{ needs.changes.outputs.queue_run || github.run_id }}").length - 1).toBe(2);
     const step = (name: string) => t.slice(t.indexOf(`id: ${name}\n`), t.indexOf("run:", t.indexOf(`id: ${name}\n`)));
     for (const id of ["proof", "supersede", "scope"]) expect(step(id)).toContain("steps.queue.outputs.proven != 'true'");
   });
