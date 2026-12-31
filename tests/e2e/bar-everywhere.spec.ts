@@ -468,7 +468,7 @@ for (const dark of [true, false]) for (const name of BEHIND) {
         if (ratio < AA_TESTO) pale.push(said);
       }
       console.log(`[BAR ${name} ${dark ? "dark" : "light"}] title ${sweep.worst!.ratio.toFixed(2)}:1, spread ${Math.max(sweep.spread, sweep.spreadBarra).toFixed(4)}; ${words.join(" | ")}`);
-      expect(Math.max(sweep.spread, sweep.spreadBarra), `${name}: something moves behind the bar`).toBeGreaterThan(BACKDROP_SPREAD_FLOOR);
+      expect(Math.max(sweep.spread, sweep.spreadBarra), `${name}: something is read through the bar`).toBeLessThanOrEqual(BACKDROP_SPREAD_FLOOR);
       expect(pale, `${name}: the words of the commands keep AA`).toEqual([]);
       expect(sweep.worst!.ratio, `${name}: the title keeps AA`).toBeGreaterThanOrEqual(AA_TESTO);
     } finally { if (session) await deleteTerminalSession(request, session.id); }
