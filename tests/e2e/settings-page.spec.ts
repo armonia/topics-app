@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
-import { openProfileMenu } from "./helpers/open-perf-panel";
+import { openProfileMenu, pickSettingsSection } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { VIDEO_ON } from "./video-evidence";
 import { SETTINGS } from "../../client/src/components/SettingsPage/settingsNav";
@@ -64,7 +64,7 @@ test.describe("the page", () => {
     await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", "sidebar");
   });
 
-  test("SETPAGE-08: every setting of the page is two presses away", async ({ page }) => {
+  test("SETPAGE-08: every setting of the page is the menu's row and a section away", async ({ page }) => {
     // The whole list, written out: a setting that leaves the page has to leave this list by hand.
     const PAGES = {
       appearance: ["theme", "fontSize", "density", "chatWidth", "language", "timeZone", "shortcuts", "help"],
@@ -79,13 +79,14 @@ test.describe("the page", () => {
       ],
     };
     // Drawn only where they mean something: the desktop app, or an installation with a usage hub.
-    // They sit on the same pages, so the two presses hold for them too.
+    // They sit on the same pages, so the same road holds for them too.
     const CONDITIONAL = ["openAtLogin", "floatingSplits", "relaunch", "background", "reserveKeys", "brake", "archivedAccounts"];
     expect([...Object.values(PAGES).flat(), ...CONDITIONAL].sort()).toEqual(SETTINGS.map((s) => s.id).sort());
     await goToApp(page);
     for (const [section, ids] of Object.entries(PAGES)) {
-      await openProfileMenu(page); // first press: the user card
-      await page.getByTestId(`topics-menu-settings-${section}`).click(); // second press: the row, or one of its marks
+      await openProfileMenu(page); // the user card
+      await page.getByTestId("topics-menu-settings-row").click(); // the Settings row
+      await pickSettingsSection(page, section as keyof typeof PAGES); // the index
       await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", section);
       for (const id of ids) await expect(setting(page, id).first(), `${section}/${id}`).toBeVisible();
     }

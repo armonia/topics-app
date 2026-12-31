@@ -226,5 +226,5 @@ test("sul telefono la porta Profilo porta davanti il pannello che il cassetto co
   await expect(drawer).toHaveAttribute("data-drawer", "open");
   await (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu").tap();
   await expect(drawer).toHaveAttribute("data-drawer", "closed");
-  await expect(page.getByTestId("topics-menu-settings-appearance")).toBeVisible();
+  await expect(page.getByTestId("topics-menu-settings-row")).toBeVisible();
 });

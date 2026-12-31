@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { LAYOUT_MOBILE_WIDTH } from "../../../client/src/hooks/useMobile";
 import { openPhoneHomeTools } from "./phone-home-tools";
 import { pressUserCard } from "./user-card";
@@ -11,8 +11,8 @@ import { pressUserCard } from "./user-card";
  * being a menu when the five doors of the chrome (three chips at the foot, a
  * dropdown at the top) were folded into one. On the phone the column is a
  * drawer and the identity band does not exist, so the same rows still hang off
- * the title button there. Same rows, one component (`TopicsMenuItems` plus
- * `SidebarSystemMenu`), reached from two different triggers: this helper is
+ * the title button there. Same rows, one component (`UserMenuBody`), reached
+ * from two different triggers: this helper is
  * the only place that knows which trigger belongs to which screen, so a spec
  * asks for "the menu" and never for a testid that exists on one screen only.
  *
@@ -56,17 +56,31 @@ export async function openProfileMenu(page: Page): Promise<void> {
 }
 
 /**
+ * Opens the menu and its «Sistema» level: the memory figure on the Performance
+ * row, the agents and the live terminals are inside it. Hands back the level.
+ */
+export async function openSystemLevel(page: Page): Promise<Locator> {
+  await openProfileMenu(page);
+  const row = page.getByTestId("menu-system-status");
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await row.click();
+  const level = page.getByTestId("menu-system-status-menu");
+  await expect(level).toBeVisible({ timeout: 15_000 });
+  return level;
+}
+
+/**
  * Opens the performance panel, through the gesture a person actually makes.
  *
  * It used to be one click on the status bar at the foot of the column. That bar
  * is gone from the desktop column since 2026-08-31 (SIDEBAR-STATUS-01): its
  * contents are rows inside the menu, and the row that opens the panel is
- * `menu-system-status`. So the gesture is two steps, open the menu and press
+ * `menu-system-status` («Sistema»). So the gesture is two steps, open the menu and press
  * the row, and eight call sites across two specs were repeating both.
  *
  * The panel is a LEVEL now, not an accordion under the row (STATUSLINE-05):
- * the row it hangs off is the same one, and it also carries the agents at
- * work: «who is running» and «what it costs» were two rows for one question.
+ * the agents at work are a level inside it too, and the memory figure
+ * (`metrics-total`) sits on the row of Performance.
  *
  * AND SINCE 4763a62b IT IS ONE BRANCH DEEPER. That level holds three doors -
  * what is RUNNING, what it has COST, what the MACHINE is doing - and the
@@ -81,12 +95,7 @@ export async function openProfileMenu(page: Page): Promise<void> {
  * answer that question.
  */
 export async function openPerfPanel(page: Page): Promise<void> {
-  await openProfileMenu(page);
-  const button = page.locator('[data-testid="menu-system-status"]');
-  await expect(button).toBeVisible({ timeout: 15_000 });
-  await button.click();
-  const status = page.getByTestId("menu-system-status-menu");
-  await expect(status).toBeVisible({ timeout: 15_000 });
+  const status = await openSystemLevel(page);
   const performance = status.getByTestId("menu-system-performance");
   await expect(performance).toBeVisible({ timeout: 15_000 });
   await performance.click();
@@ -117,15 +126,32 @@ export async function closeProfileMenu(page: Page): Promise<void> {
 }
 
 /**
+ * Picks a section in the index of an open (or opening) Settings page; hands back
+ * the section. The phone shows the index or one section, never both: a page left
+ * on a section goes back to the index first.
+ */
+export async function pickSettingsSection(page: Page, section: "appearance" | "sidebar" | "notifications" | "agents"): Promise<Locator> {
+  const pane = page.getByTestId("settings-pane");
+  await expect(pane).toBeVisible({ timeout: 15_000 });
+  const back = pane.getByTestId("settings-back");
+  if (await back.isVisible()) await back.click();
+  await pane.getByTestId(`settings-nav-${section}`).click();
+  const panel = page.getByTestId(`settings-section-${section}`);
+  await expect(panel).toBeVisible({ timeout: 15_000 });
+  return panel;
+}
+
+/**
  * WHAT THE COLUMN SHOWS: archived and order.
  *
- * They are on the «Sidebar» page of the Settings, two presses from anywhere.
- * The specs address them by testid: `settings-archived` and `settings-order`.
+ * They are on the «Sidebar» page of the Settings: the menu's row, then the
+ * index. The specs address them by testid: `settings-archived` and
+ * `settings-order`.
  */
 export async function openColumnViewMenu(page: Page): Promise<void> {
   await openProfileMenu(page);
-  await page.getByTestId("topics-menu-settings-sidebar").click();
-  await expect(page.getByTestId("settings-section-sidebar")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("topics-menu-settings-row").click();
+  await pickSettingsSection(page, "sidebar");
   await page.mouse.move(0, 0);
 }
 

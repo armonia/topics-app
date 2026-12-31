@@ -60,7 +60,7 @@ const SETTINGS_PAGE_IT: Dict = {
   'settingsPage.words.boardRow': 'kanban card lavagna task',
   'settingsPage.item.archived': 'Mostra archiviati',
   'settingsPage.words.archived': 'nascosti vecchie chat archivio',
-  'settingsPage.item.liveTerminals': 'Terminali vivi nel menu «+»',
+  'settingsPage.item.liveTerminals': 'Terminali vivi nel menu utente, in Sistema',
   'settingsPage.words.liveTerminals': 'shell console riga comando',
   'settingsPage.item.closeArchives': 'Chiudere una tab la archivia',
   'settingsPage.words.closeArchives': 'x chiusura archiviare sparisce',

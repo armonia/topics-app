@@ -39,7 +39,7 @@ export function PresencePopover({
   onClose: () => void;
   children: React.ReactNode;
   testId?: string;
-  /** Opened from the keyboard (⌘,): the focus goes to the first row instead
+  /** Asked for by a command: the focus goes to the first row instead
    *  of the panel, so Enter acts and the arrows continue from there. */
   focusFirstRow?: boolean;
   /** Changes when the panel is asked for again while already open: the

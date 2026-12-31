@@ -1,14 +1,13 @@
 /**
  * ACCOUNTS AND QUOTAS (hub-smistamento, HUBBR-10 and HUBBR-11).
  *
- * The row under the plan in the menu with your name opens «Account e quote»:
+ * The palette opens «Account e quote»:
  * at the top the decision on the hot account, then the Claude accounts of the
  * proxy with their commands, Codex and Muse read-only with the hub's unlock,
  * the reserve keys, the proxy's rotation and caps, the brake. Every command reaches the fake service it belongs to
  * (the proxy for the accounts, the hub for the unlock and the background stop)
- * and the view shows what it reads back. The row that opens it carries the
- * hottest quota (92% of the week in the fixture); the row and the view's
- * header count the same accounts (the proxy has one the hub's pace has not).
+ * and the view shows what it reads back. The view's header counts every
+ * account (the proxy has one the hub's pace has not).
  * Past the bars, as the hub's page had them: the proxy's probes and queue in
  * the header, under each window its slices through the proxy or outside it,
  * its trend and its figures, the hub's pace dial and forecast, the 24 hours,
@@ -25,7 +24,8 @@
  * it, and restored; the reserve keys switch off and on.
  * The Notifications level
  * carries the proxy's own alerts. With the hub gone the bars stay under the
- * band, and after a reload nothing of the hub is left.
+ * band, and after a reload nothing of the hub is left, the palette entry
+ * included.
  *
  * The hub is a fake (helpers/fake-hub.ts) on the port the test server reads;
  * it also answers for the Claude proxy. The real :3360 and :3335 are never
@@ -40,8 +40,8 @@
  * acme-web and studio-x with their chats in the sidebar, a chat with messages.
  *
  * Video on: the recording is the proof. The screenshots of the built surface go
- * to the test's output (`vero-account-e-quote-*.png`): the menu with the row
- * and the view, dark and light, and the phone.
+ * to the test's output (`vero-account-e-quote-*.png`): the view and the
+ * phone.
  *
  * @covers HUBBR-10
  * @covers HUBBR-11
@@ -52,7 +52,7 @@ import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { goToApp } from "./helpers";
-import { openProfileMenu } from "./helpers/open-perf-panel";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { ARCHIVED_NOTE, CODEX_SUBSCRIPTION_SAY, MUSE_SUBSCRIPTION_SAY, apiCreditEnds, apiCreditRenews, fableReset } from "./helpers/fake-hub-accounts";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
@@ -82,11 +82,9 @@ async function waitForHubDown(request: APIRequestContext): Promise<void> {
   }, { timeout: 30_000 }).toBe("string");
 }
 
-async function openFromMenu(page: Page): Promise<void> {
-  await openProfileMenu(page);
-  await page.getByTestId("menu-account-quotas").click();
-  await expect(page.getByTestId(PANE)).toBeVisible({ timeout: 20_000 });
-}
+/** The palette's field and one of its entries. */
+const paletteSearch = (page: Page) => page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
+const paletteEntry = (page: Page, id: string) => page.locator(`[data-testid="new-tab-row"][data-kind="action"][data-value="${id}"]`);
 
 /** «DD/MM» as the browser writes it, in its own timezone: the credit's end is drawn there. */
 async function dayMonth(page: Page, ms: number): Promise<string> {
@@ -102,7 +100,7 @@ async function fullPaneShot(page: Page, path: string): Promise<void> {
   await page.setViewportSize(size);
 }
 
-/** Opens the view the way the phone does (no menu row needed): the event the app listens to, until the pane is there. */
+/** Opens the view with the event the app listens to, until the pane is there. */
 async function openByEvent(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => {
     window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "accounts" } }));
@@ -139,7 +137,7 @@ test.describe("accounts and quotas", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await goToApp(page);
-    await openFromMenu(page);
+    await openByEvent(page);
     const pane = page.getByTestId(PANE);
 
     // The proxy's probes of the week and its queue now, beside the header.
@@ -247,22 +245,22 @@ test.describe("accounts and quotas", () => {
     await page.screenshot({ path: testInfo.outputPath("vero-account-oltre-le-barre-chiaro.png") });
   });
 
-  test("the row with your name opens the view: Claude with the proxy's commands, Codex and Muse read-only, Muse's subscription over", async ({ page }, testInfo) => {
+  test("the palette opens the view: Claude with the proxy's commands, Codex and Muse read-only, Muse's subscription over", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await goToApp(page);
     await openMainChat(page, scene!);
 
-    await openProfileMenu(page);
-    const tail = page.getByTestId("menu-account-quotas-tail");
-    // Four proxy accounts (one off, absent from the hub's pace) plus Codex and Muse.
-    await expect(tail).toHaveText("Claude 92% · 6 account", { timeout: 20_000 });
-    await expect(tail).toHaveAttribute("data-warn", "true");
-    await page.screenshot({ path: testInfo.outputPath("vero-account-e-quote-menu-scuro.png") });
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.screenshot({ path: testInfo.outputPath("vero-account-e-quote-menu-chiaro.png") });
-    await page.emulateMedia({ colorScheme: "dark" });
-    await page.getByTestId("menu-account-quotas").click();
+    // The entry exists only once this window has read the hub: reopened until it does.
+    const search = paletteSearch(page);
+    await expect(async () => {
+      if (await search.isVisible()) await page.keyboard.press("Escape");
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(search).toBeVisible({ timeout: 5_000 });
+      await search.fill("Account e quote");
+      await expect(paletteEntry(page, "accounts")).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
+    await paletteEntry(page, "accounts").click();
     const pane = page.getByTestId(PANE);
     await expect(pane).toBeVisible({ timeout: 20_000 });
 
@@ -366,7 +364,7 @@ test.describe("accounts and quotas", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await goToApp(page);
-    await openFromMenu(page);
+    await openByEvent(page);
     const pane = page.getByTestId(PANE);
     await expect(pane.getByTestId("account-card")).toHaveCount(4, { timeout: 20_000 });
     await expect(pane.getByTestId("accounts-archived")).toHaveCount(0);
@@ -458,7 +456,7 @@ test.describe("accounts and quotas", () => {
   test("a cap written and read back; the proxy's alerts in Notifications", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await goToApp(page);
-    await openFromMenu(page);
+    await openByEvent(page);
     const pane = page.getByTestId(PANE);
     // The global cap takes any whole percent, as the proxy does: not only the steps of a menu.
     const cap = pane.getByTestId("accounts-rule-usageCap7d");
@@ -495,8 +493,7 @@ test.describe("accounts and quotas", () => {
     hub!.proxy.allExhausted = false;
     expect(hub!.posts).toContainEqual({ path: "settings", autoSwitch: false });
 
-    await openProfileMenu(page);
-    await page.getByTestId("topics-menu-settings-notifications").click();
+    await openSettingsFromMenu(page, "notifications");
     const alerts = page.getByTestId("notif-proxy-alerts");
     await expect(alerts).toHaveAttribute("aria-checked", "true", { timeout: 10_000 });
     await alerts.click();
@@ -504,9 +501,9 @@ test.describe("accounts and quotas", () => {
     expect(hub!.posts).toContainEqual({ path: "settings", notifications: false });
   });
 
-  // The phone after the desktop tests: in WebKit on the Windows runner the
-  // menu row of the desktop test right after a closed phone context does not
-  // open the view (05/11, deterministic there, green alone).
+  // The phone after the desktop tests: in WebKit on the Windows runner a
+  // desktop test right after a closed phone context did not open the view
+  // (05/11, deterministic there, green alone).
   test("phone, 390 px: one column, nothing wider than the screen", async ({ browser, request }, testInfo) => {
     // The desktop tests switched, removed and capped: the phone starts from the fixture's accounts.
     await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
@@ -518,11 +515,6 @@ test.describe("accounts and quotas", () => {
     try {
       await page.goto("/");
       await showPhoneBar(page);
-      // The menu with your name, the row and its tail, on the phone.
-      await openProfileMenu(page);
-      await expect(page.getByTestId("menu-account-quotas-tail")).toHaveText("Claude 92% · 6 account", { timeout: 20_000 });
-      await page.screenshot({ path: testInfo.outputPath("vero-account-e-quote-telefono-menu.png") });
-      await page.keyboard.press("Escape");
       await openByEvent(page);
       const pane = page.getByTestId(PANE);
       await expect(pane.getByTestId("account-card")).toHaveCount(4, { timeout: 20_000 });
@@ -578,11 +570,11 @@ test.describe("accounts and quotas", () => {
     }
   });
 
-  test("hub gone: the bars stay under the band; after a reload no row", async ({ page, request }, testInfo) => {
+  test("hub gone: the bars stay under the band; after a reload no entry", async ({ page, request }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await goToApp(page);
     await openMainChat(page, scene!);
-    await openFromMenu(page);
+    await openByEvent(page);
     const pane = page.getByTestId(PANE);
     await expect(metered(page, "codex").getByTestId("account-bar-week")).toHaveAttribute("data-pct", "28", { timeout: 20_000 });
     await hub!.close();
@@ -595,7 +587,13 @@ test.describe("accounts and quotas", () => {
 
     await page.reload();
     await expect(page.getByTestId("identity-me-profile")).toBeVisible({ timeout: 30_000 });
-    await openProfileMenu(page);
-    await expect(page.getByTestId("menu-account-quotas")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+k");
+    const search = paletteSearch(page);
+    await expect(search).toBeVisible({ timeout: 5_000 });
+    // The palette is filled (usage is always there) before the absence is read.
+    await search.fill("Consumi");
+    await expect(paletteEntry(page, "usage")).toBeVisible();
+    await search.fill("Account e quote");
+    await expect(paletteEntry(page, "accounts")).toHaveCount(0);
   });
 });

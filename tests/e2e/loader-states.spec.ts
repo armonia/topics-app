@@ -16,8 +16,9 @@
  *   - chat C is parked on a question: `waiting`;
  *   - the Board tab says three numbers with no zeros: needs you, working, pending.
  *
- * The same frame shows B's background-work line (indigo: its turn is closed)
- * and the System row's counts, where B is its own indigo digit beside A.
+ * The same frame shows B's background-work line (indigo: its turn is closed).
+ * In the menu's System level the agents row says that C waits for you, and its
+ * level lists A and B at work.
  *
  * Two more surfaces, each with one subject at work and one that waits:
  *   - the Agents pane: an agent session reading (`working`) and one sitting on
@@ -42,7 +43,7 @@ import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedPr
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
-import { openProfileMenu } from "./helpers/open-perf-panel";
+import { openSystemLevel } from "./helpers/open-perf-panel";
 import { removeTmpDir } from "./helpers/file-project";
 import { videoIfAllowed } from "./helpers/recording";
 import { openChatWork } from "./helpers/chat-work";
@@ -234,19 +235,22 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
       await shoot(page, width, height, `loader-states-board-${width}.jpg`);
     }
 
-    // The System row's counts: A works (blue), B waits on its work (its own indigo digit), C is yours.
+    // The System level: the agents row says one thing, that somebody waits for
+    // you; who works and who waits on its own work are rows of its level.
     for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height });
       await page.keyboard.press("Escape");
-      await openProfileMenu(page);
-      await page.getByTestId("sidebar-system-menu").getByTestId("menu-system-status").click();
-      // The phone's menu has no counts tail (it opens as the Profile pane): its frame shows the menu as it is.
-      if (width >= 768) {
-        const counts = page.getByTestId("sidebar-system-menu").getByTestId("presence-summary").first();
-        await expect(counts.locator('[data-signal="pending"][data-loader-state="pending"]')).toBeVisible({ timeout: 15_000 });
-        await expect(counts.locator('[data-signal="working"][data-loader-state="working"]')).toBeVisible();
-      }
+      const system = await openSystemLevel(page);
+      await expect(system.getByTestId("menu-system-agents-tail")).toHaveText(/aspetta(no)? te/, { timeout: 15_000 });
       await shoot(page, width, height, `loader-states-signals-${width}.jpg`);
+      if (width === WIDTHS[0]![0]) {
+        await system.getByTestId("menu-system-agents").click();
+        const agents = page.getByTestId("menu-system-agents-menu");
+        await expect(agents.getByTestId("active-agent-row").filter({ hasText: NAME.working })).toBeVisible({ timeout: 15_000 });
+        await expect(agents.getByTestId("active-agent-row").filter({ hasText: NAME.pending })).toBeVisible();
+        await expect(agents.getByTestId("awaiting-agent-row").filter({ hasText: NAME.waiting })).toBeVisible();
+        await page.keyboard.press("Escape");
+      }
     }
   } finally {
     for (const c of cards) await page.request.delete(`${E2E_BASE}/api/boards/_none/tasks/${c.id}`).catch(() => {});

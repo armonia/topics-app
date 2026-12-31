@@ -150,7 +150,7 @@ test("MOBILE-CHROME-07b: il menu del titolo ha un piano solo", async ({ page }) 
   await expect(tools).toBeVisible();
   await tools.locator('[data-testid="sidebar-topics-menu"]').tap();
   // ONE floor: the Settings row, the activity and the version are all here.
-  await expect(page.locator('[data-testid="topics-menu-settings-sidebar"]')).toBeVisible();
+  await expect(page.locator('[data-testid="topics-menu-settings-row"]')).toBeVisible();
   await expect(page.locator('[data-testid="menu-system-status"]')).toBeVisible();
   await expect(page.locator('[data-testid="user-menu-topics-entry"]')).toHaveCount(0);
 });

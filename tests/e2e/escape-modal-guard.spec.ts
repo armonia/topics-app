@@ -5,6 +5,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { unmockChatStream } from "./helpers/sse-helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { VIDEO_ON } from "./video-evidence";
+import { requestUserMenu } from "./helpers/user-menu";
 
 hermetic(test);
 
@@ -82,9 +83,8 @@ test.describe("Escape non ammazza il turno se c'è un modale aperto", () => {
 
     await expect(chatPage.streamingIndicator).toBeVisible({ timeout: 15_000 });
 
-    // ⌘, — le Preferenze, cioè il menu utente: ogni impostazione è un suo
-    // livello, e non c'è più una finestra Impostazioni.
-    await page.keyboard.press("Meta+Comma");
+    // The user menu, asked for by a command, over a turn still streaming.
+    await requestUserMenu(page);
     const settings = page.getByTestId("profile-menu");
     await expect(settings).toBeVisible({ timeout: 5_000 });
 

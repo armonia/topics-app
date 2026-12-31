@@ -27,7 +27,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
-import { openSettingsFromMenu } from "./helpers/user-menu";
+import { requestUserMenu, openSettingsFromMenu } from "./helpers/user-menu";
 import { closeAllBrowserContexts, createTopic, deleteTopic, resetPaneStore, waitForTopicVisible } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import {
@@ -588,10 +588,12 @@ test.describe("Reduced motion, everywhere", () => {
     await expect(page.getByTestId("inbox-panel")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("inbox-panel")).toHaveCount(0);
-    await page.keyboard.press("Meta+,");
+    await requestUserMenu(page);
     await expect(page.getByTestId("profile-menu")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("profile-menu")).toHaveCount(0);
+    await page.keyboard.press("Meta+,");
+    await expect(page.getByTestId("settings-pane")).toBeVisible();
     await page.keyboard.press("Meta+k");
     await expect(page.getByTestId("command-palette")).toBeVisible();
     await page.keyboard.press("Escape");

@@ -11,9 +11,8 @@
  *   · the frame rate carries its recent history as a sparkline;
  *   · the card carries nothing else (23/12): no problem count on the face, no
  *     quota, no laptop glyph;
- *   · the «Sistema» row is gone from the column, the menu has a «Sistema»
- *     entry that opens the System page, and the level that used to share its
- *     name is now «Activity» (Italian catalogue), on one line;
+ *   · the «Sistema» row is gone from the column; the menu's «Sistema» row is a
+ *     level, on one line, and the Settings have the door to the System page;
  *   · the version stays in sight at the foot of the menu, every label starts
  *     on one column;
  *   · the system's problems are rows of the bell, group «Sistema», each opening
@@ -34,6 +33,7 @@ import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { populated, setSidebarWidth, stubIdentity, withMachineNumbers } from "./helpers/identity-stub";
 import { openOther } from "./helpers/bell-panel";
 import { pressUserCard } from "./helpers/user-card";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 
 hermetic(test);
 
@@ -91,7 +91,7 @@ test.describe("the user bar", () => {
     await expect(card.locator("svg:visible")).toHaveCount(3);
   });
 
-  test("USERBAR-03: no «Sistema» row in the column nor in the menu; the Settings have it, it opens the page, and its tail counts the problems", async ({ page }) => {
+  test("USERBAR-03: no «Sistema» row in the column; the menu's «Sistema» and the Settings entry count the problems, and the entry opens the page", async ({ page }) => {
     const card = await stage(page, PROBLEMS);
     await expect(page.getByTestId("sidebar-system")).toHaveCount(0);
 
@@ -99,10 +99,11 @@ test.describe("the user bar", () => {
     const menu = page.getByTestId("profile-menu");
     await expect(menu).toBeVisible({ timeout: 10_000 });
     await expect(menu.getByTestId("menu-system-page")).toHaveCount(0);
-    await expect(menu.getByTestId("menu-system-status")).toContainText("Attività");
-    await menu.getByTestId("topics-menu-settings-agents").click();
+    await expect(menu.getByTestId("menu-system-status")).toContainText("Sistema");
+    await expect(menu.getByTestId("menu-system-problems")).toHaveText("2 da sistemare");
+    const settings = await openSettingsFromMenu(page, "agents");
 
-    const entry = page.getByTestId("settings-section-agents").getByTestId("menu-system-page");
+    const entry = settings.getByTestId("menu-system-page");
     await expect(entry).toContainText("Sistema");
     await expect(entry.getByTestId("menu-system-page-count")).toHaveText("2 da sistemare");
     await entry.click();
@@ -151,17 +152,17 @@ test.describe("the user bar", () => {
           const label = row && Array.from(row.querySelectorAll("span")).find((n) => n.children.length === 0 && (n.textContent ?? "").trim().length > 2);
           return label ? Math.round(label.getBoundingClientRect().left) : null;
         };
-        const ids = ["menu-usage", "profile-menu-friends", "topics-menu-settings-appearance", "menu-system-status", "menu-version"];
+        const ids = ["topics-menu-settings-row", "menu-system-status", "profile-menu-devices", "menu-version"];
         return {
           panel: panel.getBoundingClientRect().bottom,
           status: box("menu-system-status")!.height,
-          page: box("menu-usage")!.height,
+          page: box("topics-menu-settings-row")!.height,
           version: box("menu-version"),
           lefts: Object.fromEntries(ids.map((id) => [id, labelLeft(id)])),
         };
       });
-      // ONE LINE: the Activity row is as tall as the plain row above it.
-      expect(Math.abs(m.status - m.page), `at ${width}: Attività ${m.status}px, Consumi ${m.page}px`).toBeLessThanOrEqual(1);
+      // ONE LINE: the System row is as tall as the plain row above it.
+      expect(Math.abs(m.status - m.page), `at ${width}: Sistema ${m.status}px, Impostazioni ${m.page}px`).toBeLessThanOrEqual(1);
       // THE VERSION IS IN SIGHT, inside the panel, without scrolling.
       expect(m.version, `at ${width}: no version row`).not.toBeNull();
       expect(m.version!.bottom, `at ${width}: version ends at ${m.version!.bottom}, panel at ${m.panel}`).toBeLessThanOrEqual(m.panel + 0.5);
@@ -225,8 +226,7 @@ for (const scheme of ["light", "dark"] as const) {
       const m = (await menu.boundingBox())!;
       const top = Math.min(m.y, footTop) - 8;
       await page.screenshot({ path: join(SHOTS_DIR!, `menu-1440-${scheme}.png`), clip: { x: 0, y: Math.max(0, top), width: Math.max(m.x + m.width, box.width) + 16, height: 900 - Math.max(0, top) } });
-      // And scrolled to its end: the rows under the fold of the body, with the
-      // pinned version still under them.
+      // And scrolled to its end: the rows under the fold of the body.
       await menu.locator(".overflow-y-auto").first().evaluate((el) => { el.scrollTop = el.scrollHeight; });
       await settled(page);
       await page.screenshot({ path: join(SHOTS_DIR!, `menu-1440-${scheme}-end.png`), clip: { x: 0, y: Math.max(0, top), width: Math.max(m.x + m.width, box.width) + 16, height: 900 - Math.max(0, top) } });
