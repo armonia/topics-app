@@ -21,11 +21,11 @@
   "scripts": {
     "postinstall": "bun run scripts/fix-node-pty-exec-bit.ts && bun run scripts/release-turn-host.ts && bun run scripts/release/native-addon.ts",
     "start": "bun run serve",
-    "serve": "TOPICS_RUST_SOLO=1 cargo run --release --manifest-path server-rs/Cargo.toml",
+    "serve": "TOPICS_RUST_SOLO=1 cargo run --release --manifest-path server-rs/Cargo.toml --bin topics-server-rs",
     "server:rust": "bun scripts/server-engine.ts rust",
     "server:bun": "bun scripts/server-engine.ts bun",
     "server:engine": "bun scripts/server-engine.ts status",
-    "dev:server": "TOPICS_RUST_SOLO=1 cargo run --manifest-path server-rs/Cargo.toml",
+    "dev:server": "TOPICS_RUST_SOLO=1 cargo run --manifest-path server-rs/Cargo.toml --bin topics-server-rs",
     "dev:client": "cd client && bun run dev",
     "check": "bun scripts/check/door.ts",
     "build:client": "bun run scripts/build-client.ts",
