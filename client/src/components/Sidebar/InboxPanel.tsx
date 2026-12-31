@@ -167,6 +167,8 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   }, [onClose]);
   const markSeen = useCallback((item: InboxItem) => sendAttentionSeenItems([item.seen]), []);
   const markAll = useCallback(() => sendAttentionSeenItems(markAllSeenItems(model)), [model]);
+  // A focus moved by code after a click is no `:focus-visible` in WebKit, the engine of the Mac app: the row a key lands on says it is.
+  const focusByKey = (el: HTMLElement | null | undefined) => el?.focus({ focusVisible: true });
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-inbox-row]') ?? [])];
     const at = rows.indexOf(document.activeElement as HTMLElement);
@@ -174,7 +176,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
       e.preventDefault();
       if (!rows.length) return;
       const next = e.key === 'ArrowDown' ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
-      rows[at === -1 ? 0 : next].focus();
+      focusByKey(rows[at === -1 ? 0 : next]);
       return;
     }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -187,7 +189,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
       // The focus stays in the panel: on the row that takes the place of the marked one, or on the list.
       const refocus = (from: number) => requestAnimationFrame(() => {
         const after = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-inbox-row]') ?? [])];
-        (after[Math.min(from, after.length - 1)] ?? listRef.current)?.focus();
+        focusByKey(after[Math.min(from, after.length - 1)] ?? listRef.current);
       });
       if (e.shiftKey) {
         markAll();

@@ -708,6 +708,8 @@ export default defineConfig({
       testMatch: [
         // A report written again: the new one must not move under the reader (no scroll anchoring here).
         "**/chat-rewritten-report.spec.ts",
+        // The row the arrows land on is lit: WebKit does not call a focus moved by code after a click a keyboard one.
+        "**/needs-you-bell.spec.ts",
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.
         "**/project-display-name.spec.ts",
         // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.
