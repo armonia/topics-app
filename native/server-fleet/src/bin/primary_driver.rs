@@ -268,6 +268,8 @@ fn role_scenario(q: &Value) -> Result<Value, String> {
     let trace = Arc::new(Trace::default());
     let local = text(&q["localId"]).to_string();
     let mut deps = RoleDeps::new(db.clone(), path(&q["stateFile"]), move || local.clone());
+    // The parity with Bun is about the role; the person's signature is this server's own rule.
+    deps.vouches = Box::new(|_, _, _| true);
     deps.now = Box::new(|| NOW.to_string());
     let t = trace.clone();
     deps.log = Box::new(move |line| t.push(json!(["log", line])));

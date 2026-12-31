@@ -84,8 +84,9 @@ export function ChainEditor({ task, iconOnly = false }: {
   };
 
   return (
-    // The card under it opens on a click: nothing here may reach it.
-    <span onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+    // The card under it opens on a click: nothing here may reach it. Escape goes on:
+    // with the menu closed and the focus back on its key, it closes the open card.
+    <span onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}>
       <Button
         buttonRef={anchor} testId="card-chain-edit" variant="ghost" size="compact"
         {...(iconOnly ? { className: 'h-5 w-6 px-0! tap-expand-y coarse:h-11 coarse:w-11', label: tr('board.chain.edit'), title: tr('board.chain.edit') } : { icon: Pencil, className: 'coarse:min-h-11' })}

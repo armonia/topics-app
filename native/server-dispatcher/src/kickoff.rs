@@ -348,6 +348,7 @@ mod tests {
 
     use crate::fake::{with_engine, Fake};
 
+    /// @covers KANBAN-134
     #[test]
     fn the_kickoff_frames_the_card_and_names_the_declared_gates() {
         with_engine(Fake::new(), |engine, fake| async move {

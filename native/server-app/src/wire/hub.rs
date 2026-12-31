@@ -323,6 +323,7 @@ impl World for AppWorld {
     fn note_external_wait_frame(&self, message: &Value) {
         if let Some(app) = self.app.upgrade() {
             crate::wire::attention::external_wait_frame(&app, message);
+            crate::wire::attention::moved_frame(&app, message);
         }
     }
 
@@ -505,6 +506,7 @@ mod tests {
         assert!(closed);
     }
 
+    /// @covers WIRE-06
     #[test]
     fn the_init_leaves_out_the_per_task_keys() {
         let all = json!({ "data": { "theme": 1, "topic-browser:x": 2 }, "meta": { "theme": 3, "topic-browser:x": 4 } });

@@ -149,8 +149,9 @@ fn apply(app: &App, ctx: &Ctx, effects: Vec<Effect>) {
             Effect::CloseDevice(device) => app.services.get::<DeviceSocketsPort>().0.close(&device),
             Effect::RecordChannel { device_id, machine_id, epoch } => match app.services.find::<PrimaryRole>() {
                 Some(role) => {
-                    if let Err(error) = role.record_channel(&PairingClaim { device_id, machine_id, epoch }) {
-                        eprintln!("[primary] channel not recorded: {error}");
+                    match role.record_channel(&PairingClaim { device_id, machine_id: machine_id.clone(), epoch }) {
+                        Ok(()) => crate::wire::fleet::machines::paired_as_node(app, &role, &machine_id),
+                        Err(error) => eprintln!("[primary] channel not recorded: {error}"),
                     }
                 }
                 // Only when the machines area failed to start, which it has said.
@@ -359,20 +360,27 @@ async fn task_models(app: &App) -> Option<Vec<String>> {
 /// many, then revokes it on the node that holds it. Runs with nobody to stop
 /// them are an error, never a zero.
 async fn stop_runs(app: &App, ctx: &Ctx, capability: String) -> std::result::Result<usize, String> {
-    let canceled = match app.services.find::<Dispatcher>() {
-        Some(dispatcher) => dispatcher.revoke_delegated_capability(&capability).await,
-        None => {
-            let asked = capability.clone();
-            match run(ctx, false, move |db| agent_start::runs_of(db, &asked)).await {
-                Some(0) => 0,
-                _ => return Err("not wired: server-dispatcher::engine::Handle::revoke_delegated_capability".into()),
-            }
-        }
-    };
+    let canceled = stop_local_runs(app, ctx, &capability).await;
+    // The node is told even when the runs here could not be stopped.
     if let Some(remote) = app.services.find::<CapabilityRevoker>() {
         (remote.0)(capability).await?;
     }
-    Ok(canceled)
+    canceled
+}
+
+/// The half of a revocation that is this computer's: the queue and the runs.
+/// Every road that revokes a capability goes through it.
+pub(crate) async fn stop_local_runs(app: &App, ctx: &Ctx, capability: &str) -> std::result::Result<usize, String> {
+    match app.services.find::<Dispatcher>() {
+        Some(dispatcher) => dispatcher.revoke_delegated_capability(capability).await,
+        None => {
+            let asked = capability.to_string();
+            match run(ctx, false, move |db| agent_start::runs_of(db, &asked)).await {
+                Some(0) => Ok(0),
+                _ => Err("not wired: server-dispatcher::engine::Handle::revoke_delegated_capability".into()),
+            }
+        }
+    }
 }
 
 async fn capabilities_route(around: &Around, ctx: &Ctx, ask: Ask) -> Response {

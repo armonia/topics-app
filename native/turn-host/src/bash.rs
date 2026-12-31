@@ -679,6 +679,7 @@ mod tests {
         assert_eq!(d.push(&bytes[1..]), "è");
     }
 
+    /// @covers CHAT-NTOOL-07
     #[test]
     fn the_timeout_is_capped_and_defaults() {
         assert_eq!(timeout_ms(&json!(900_000)), 600_000);

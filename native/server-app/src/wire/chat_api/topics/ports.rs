@@ -677,8 +677,7 @@ impl TopicsPorts for Ports<'_> {
         if self.0.ctx.caller.device.is_none() || self.0.agent_auth_ok(|h| req.header(h).map(str::to_string)) {
             return false;
         }
-        let canonical = self.canonical_project_path(path);
-        !self.projects().iter().any(|p| !p.path.is_empty() && is_within(&canonical, &p.path))
+        !crate::wire::files::device_may_name(&self.0.app, path)
     }
     fn client_project_path_error(&self) -> &str {
         "path must be inside a known project"

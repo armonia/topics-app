@@ -137,6 +137,7 @@ impl Chat {
     }
 }
 
+/// @covers NATIVE-SKILL-01
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_rules_and_the_skills_of_the_person_reach_the_native_engine() {
     let chat = Chat::on("topics", "context-stable").await;
@@ -145,6 +146,7 @@ async fn the_rules_and_the_skills_of_the_person_reach_the_native_engine() {
     assert!(stable.contains(RULES) && stable.contains("recap"), "{stable}");
 }
 
+/// @covers CMDUI-09
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_skill_travels_bare_with_its_context_beside_it() {
     for provider in ["topics", "claude-code"] {
@@ -181,6 +183,7 @@ fn carried((message, options): &(String, Value)) -> bool {
     message.contains("PROMPT-OF-THE-CHAT") || options["slashContext"].as_str().is_some_and(|c| c.contains("PROMPT-OF-THE-CHAT"))
 }
 
+/// @covers CTX-DEDUP-01, CTX-DEDUP-02, CTX-STABLE-02
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_context_goes_once_and_again_when_the_engine_lost_the_conversation() {
     let chat = Chat::on("topics", "context-dedup").await;

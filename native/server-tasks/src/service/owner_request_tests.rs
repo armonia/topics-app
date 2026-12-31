@@ -43,6 +43,7 @@ fn with_project() -> Connection {
     db
 }
 
+/// @covers KANBAN-OWNER-ARCHIVE-01
 #[test]
 fn an_archive_that_does_not_quote_the_owner_is_refused() {
     let db = with_project();

@@ -147,6 +147,7 @@ fn npm_row(space: &DiskSpaceService<World, World, World>) -> Value {
     space.state()["entries"].as_array().unwrap().iter().find(|e| e["id"] == "npm").cloned().unwrap()
 }
 
+/// @covers SYSTEM-DISK-08
 #[tokio::test]
 async fn nothing_goes_until_someone_chooses() {
     let world = World::new("unchosen");

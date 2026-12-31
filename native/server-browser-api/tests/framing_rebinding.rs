@@ -27,6 +27,7 @@ int getaddrinfo(const char *node, const char *service, const struct addrinfo *hi
 }
 "#;
 
+/// @covers BROWSER-SSRF-01
 #[test]
 fn a_name_that_changes_its_answer_does_not_reach_the_loopback() {
     let dir = std::env::temp_dir().join(format!("topics-rebind-{}", std::process::id()));

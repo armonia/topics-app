@@ -166,6 +166,7 @@ async fn the_cause_of_a_stop_is_written_as_it_was_said() {
     assert!(reaches("user") && !reaches("stall") && !reaches("send-now"));
 }
 
+/// @covers ASK-15
 /// ASK-15: releasing the wait alone handed the model an error, and it went on
 /// without the person in a chat nobody sees any more.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

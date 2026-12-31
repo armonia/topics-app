@@ -269,7 +269,7 @@ impl BootPasses for Sweeps {
         self.read(|db| column(db, "SELECT path FROM projects WHERE archived = 0")).unwrap_or_default()
     }
     fn selectable_projects(&self) -> Vec<String> {
-        let workspace = self.app.ctx.data_dir.join("workspace").to_string_lossy().into_owned();
+        let workspace = crate::wire::capacity::peaks::app_data_dir(&self.app).join("workspace").to_string_lossy().into_owned();
         let home = self.app.ctx.home.to_string_lossy().into_owned();
         let all = self.desk.host.candidates().map_err(|e| eprintln!("[landing] projects: {}", e.0)).unwrap_or_default();
         all.into_iter().map(|c| c.path).filter(|p| is_selectable_project_dir(p, &workspace, &home, None)).collect()

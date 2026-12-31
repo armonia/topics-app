@@ -266,6 +266,7 @@ fn broker(mem: f64, cpu: f64, max_slots: f64) -> HeavySlotBroker<HandMachine> {
     HeavySlotBroker::new(HandMachine::new(1_000, Some(mem), Some(cpu)), HeavySlotConfig { max_slots, ..HEAVY_SLOT_DEFAULTS })
 }
 
+/// @covers KANBAN-114
 #[test]
 fn a_command_waits_while_the_line_is_full_and_a_stopped_one_gives_its_place_back() {
     let shared = Arc::new(Mutex::new(broker(20.0, 10.0, 1.0)));
