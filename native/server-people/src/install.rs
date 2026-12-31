@@ -62,4 +62,22 @@ mod tests {
         assert_eq!(from_hostname("  a \u{1}\t b "), "a b");
         assert_eq!(from_hostname("é.local"), "é");
     }
+
+    /// The name is the subject of the approval screen: one line, whatever the system answers.
+    ///
+    /// @covers PAIRING-01
+    #[test]
+    fn the_name_of_the_installation_fits_one_line() {
+        assert_eq!(clean("broken\nline\r\n"), "broken line");
+        assert_eq!(clean("a\u{0}b\u{1f}c\u{7f}d"), "a b c d");
+        assert_eq!(clean(&"x".repeat(200)), "x".repeat(64));
+        assert_eq!(from_hostname(&format!("{}.local", "x".repeat(200))), "x".repeat(64));
+        assert_eq!(clean("Study computer"), "Study computer");
+        assert_eq!(from_hostname("desk-in-the-study"), "desk-in-the-study");
+
+        let shown = name().expect("a machine has a name");
+        assert!(!shown.is_empty() && shown.chars().count() <= 64 && !shown.chars().any(char::is_control), "{shown:?}");
+        assert!(!shown.to_lowercase().ends_with(".local"), "{shown:?}");
+        assert_eq!(name().as_deref(), Some(shown.as_str()));
+    }
 }

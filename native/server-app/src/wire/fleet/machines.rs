@@ -13,6 +13,7 @@ mod memory;
 mod ports;
 pub(crate) mod road;
 mod routes;
+pub(crate) use routes::repository_key_of_folder;
 mod routes_delegated;
 mod routes_primary;
 mod services;

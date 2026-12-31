@@ -104,14 +104,21 @@ fn removed(host: &dyn Host, request: &Request) -> Answer {
     Ok(ok(json!({ "removedAt": at })))
 }
 
-// SECURITY (inherited from `isPathAllowed`): the real path is checked only for
-// secrets, not for staying inside a media folder, so a symlink planted in one
-// (an agent's workspace) is served wherever it points.
+/// A file of the media folders, by where it really is. A link that leaves them is
+/// followed only to the mirror of the same place (`…/media/<same path>`), which is
+/// how old media moved to another disk and linked back keep opening. A link into a
+/// known project is served by the project boundary, the caller's other question.
 pub(crate) fn is_media_path(host: &dyn Host, path: &Path) -> bool {
-    let shown = paths::text(path);
-    !paths::is_secret(&shown)
-        && host.media_dirs().iter().any(|dir| paths::is_inside(path, dir))
-        && paths::real_for_new_entry(path).is_some_and(|real| !paths::is_secret(&paths::text(&real)))
+    if paths::is_secret(&paths::text(path)) {
+        return false;
+    }
+    let Some(real) = paths::real_for_new_entry(path).filter(|real| !paths::is_secret(&paths::text(real))) else { return false };
+    let dirs = host.media_dirs();
+    let stays = dirs.iter().any(|dir| paths::is_inside(&real, &paths::real_or_same(dir)));
+    dirs.iter().filter(|dir| paths::is_inside(path, dir)).any(|dir| {
+        let under: PathBuf = path.components().skip(dir.components().count()).collect();
+        stays || dir.file_name().is_some_and(|name| real.ends_with(Path::new(name).join(under)))
+    })
 }
 
 fn escape_html(text: &str) -> String {
