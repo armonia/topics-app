@@ -329,6 +329,29 @@ describe("the verdict of the land that needs no person", () => {
 });
 
 describe("the merge itself, on inputs no existing test has", () => {
+  test("the message of the merge: one line, 200 UTF-16 units", async () => {
+    const titles = [
+      "plain", "", "  a \t b\r\n\nc  ", "a\u00a0b\u2003c\ufeffd\u2028e", "a\u0085b\u200bc\u180ed", "x".repeat(300), "è".repeat(300), "x ".repeat(150),
+      ...[177, 178, 179, 180, 181].map((n) => `${"x".repeat(n)}😀 tail`), "e\u0301".repeat(120), "a\u0000b", "`$(x)` \"q\" 'q' \\",
+    ];
+    // What git and the card answered Bun on this road, the same for every title.
+    const answered = cases.take<Array<[string, Json]>>("merge message ports");
+    const messages: Json[] = [];
+    for (const title of titles) {
+      const left = [...answered];
+      const ports: Ports = Object.fromEntries(["log", ...answered.map(([name]) => name)].map((name) => [name, (given: unknown[]) => {
+        const args = given[1];
+        if (name === "git.git_with" && Array.isArray(args) && args[1] === "--no-ff") messages.push(args.map((a: string) => a.toWellFormed()));
+        if (name === "log") return null;
+        return left.splice(left.findIndex(([asked]) => asked === name), 1)[0]![1];
+      }]));
+      const number = ++instance;
+      callSync(number, "merge.new", []);
+      messages.push(json(await callAsync(number, "merge.try_merge", ["task-id", title, null], ports)));
+    }
+    expect(messages).toEqual(cases.take("merge messages"));
+  });
+
   test("two builds of one checkout never overlap", async () => {
     const events: string[] = [];
     const started = Promise.withResolvers<void>();
