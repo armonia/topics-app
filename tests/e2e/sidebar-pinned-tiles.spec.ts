@@ -4,9 +4,8 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import fs from "node:fs";
 import { E2E_BASE } from "./helpers/test-server";
-import { createTopic, deleteTopic } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, holdDispatchReconcile } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
-import { agentsOnCardsInProgress } from "./helpers/cards-at-work";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { moveTabToGroupViaSheet } from "./helpers/tab-sheet";
 
@@ -1058,10 +1057,11 @@ test.describe("Sidebar — il ritmo verticale del blocco fissati", () => {
     });
     const stamp = Date.now();
     const creati: string[] = [];
+    // A card nobody is on does not count as at work: the two in progress have an agent, and the dispatcher leaves it there.
+    await holdDispatchReconcile(request, 120_000);
 
     try {
       await setPins(page, []);
-      await agentsOnCardsInProgress(page);
       const feed = page.waitForResponse((r) => r.url().includes("/api/all-boards/tasks") && r.ok(), { timeout: 15000 });
       await gotoSidebar(page);
       const riga = page.getByTestId("sidebar-board-generale");
@@ -1077,7 +1077,9 @@ test.describe("Sidebar — il ritmo verticale del blocco fissati", () => {
       ]) {
         const res = await request.post(`${E2E_BASE}/api/boards/_none/tasks`, { data: { text, status } });
         expect(res.ok()).toBe(true);
-        creati.push((await res.json()).id as string);
+        const { id } = (await res.json()) as { id: string };
+        creati.push(id);
+        if (status === "in_progress") expect((await request.post(`${E2E_BASE}/api/test/tasks/${id}/dispatch-state`, { data: { state: "working" } })).ok()).toBe(true);
       }
 
       // Niente da aprire: nessun chevron, nessuna fascia.
