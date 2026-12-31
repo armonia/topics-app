@@ -17,12 +17,18 @@ export interface Webview {
 const CDP_PORT = 9333;
 const DRIVER_PORT = 4444;
 
-/** The variables and the policy that open the debugging port, for any start of the app, the installer's too. */
+/**
+ * The policy that opens the debugging port for any start of the app, the
+ * installer's too. In the machine's hive: an elevated app, as it is on a
+ * hosted runner, ignores the variable and the person's own hive.
+ */
 export function openWindowsDebugPort() {
   const args = `--remote-debugging-port=${CDP_PORT}`;
   process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = args;
-  const done = spawnSync("reg.exe", ["add", "HKCU\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", "app.exe", "/t", "REG_SZ", "/d", args, "/f"]);
-  if (done.status !== 0) throw new Error(`reg add: exit ${done.status}`);
+  for (const hive of ["HKLM", "HKCU"]) {
+    const done = spawnSync("reg.exe", ["add", `${hive}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`, "/v", "app.exe", "/t", "REG_SZ", "/d", args, "/f"]);
+    if (done.status !== 0) throw new Error(`reg add ${hive}: exit ${done.status}`);
+  }
 }
 
 function cdpEvaluate(url: string, expression: string): Promise<unknown> {
