@@ -50,7 +50,7 @@ export function ChangedSettings() {
               sub={tr(`settingsPage.section.${section}`)}
             >
               <span data-testid={`changed-value-${entry.id}`} className="min-w-0 max-w-full break-words text-prose font-medium text-app-text">{entry.say(value, values, tr)}</span>
-              <ChangedMark value={first} label={tr('settingsPage.reset', { value: first })} onReset={() => { void reset(entry); }} />
+              <ChangedMark said value={first} label={tr('settingsPage.reset', { value: first })} onReset={() => { void reset(entry); }} />
             </EntryRow>
           );
         })}

@@ -80,6 +80,7 @@ test("SETPAGE-14: a change is counted, listed with the value of before, and goes
   await expect(page.getByTestId("settings-pane").locator('[data-setting="fontSize"]')).toHaveAttribute("data-lit", "true");
 
   await page.getByTestId("settings-nav-changed").click();
+  await expect(page.getByTestId("changed-fontSize").getByRole("button", { name: "Torna a 13 px" })).toHaveText("Torna a 13 px");
   await page.getByTestId("changed-fontSize").getByRole("button", { name: "Torna a 13 px" }).click();
   await expect(page.getByTestId("settings-changed-none")).toBeVisible();
   await expect(page.getByTestId("settings-nav-changed")).toHaveCount(0);
@@ -137,7 +138,9 @@ test("SETPAGE-15b: a file from outside: what costs more is unticked, the rest is
   await expect(rows(page)).toHaveCount(1);
   await expect(page.getByTestId("import-tick-mediaCleanup")).toHaveAttribute("aria-checked", "false");
   await expect(page.getByTestId("import-why-mediaCleanup")).toHaveText("Non spuntata: fa cancellare di più.");
-  await expect(page.getByTestId("settings-import-unknown")).toContainText("copiesFolder");
+  // How many in words, their names only under the pointer: a name of the code is not for reading.
+  await expect(page.getByTestId("settings-import-unknown")).toHaveText("1 voce che qui non esiste, saltata.");
+  await expect(page.getByTestId("settings-import-unknown")).toHaveAttribute("data-tip", "copiesFolder");
   await expect(page.getByTestId("settings-import-refused")).toContainText("Testo");
   await expect(page.getByTestId("settings-import-sound")).toContainText("Classico");
   await expect(page.getByTestId("settings-import-apply")).toBeDisabled();

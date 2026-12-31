@@ -23,7 +23,7 @@ export function HelpRows() {
       <PreferenceRow setting="support" icon={<MessageCircle size={16} />} label={tr('settingsPage.item.support')} hint={tr('settingsHelp.supportHint')}>
         <Button variant="outline" className="coarse:h-11" testId="settings-support" label={`${tr('settingsHelp.supportOpen')}: ${tr('settingsPage.item.support')}`} onClick={() => openExternalOnce(DISCORD_SUPPORT_INVITE_URL)}>{tr('settingsHelp.supportOpen')}</Button>
       </PreferenceRow>
-      <SettingSpot id="restart" className="divide-y divide-app-border rounded-none">
+      <SettingSpot id="restart" flush className="divide-y divide-app-border">
         <PreferenceRow icon={<RotateCw size={16} />} label={tr('settingsHelp.reload')} hint={tr('settingsHelp.reloadHint')}>
           <Button variant="outline" className="coarse:h-11" testId="settings-reload" onClick={restarting ? false : () => { void reload(); }}>{tr('settingsHelp.reloadButton')}</Button>
         </PreferenceRow>

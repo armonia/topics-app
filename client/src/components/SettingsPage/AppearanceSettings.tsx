@@ -147,7 +147,7 @@ function Reading({ settings, onSettingChange, theme, isMobile }: {
 
 function Knob({ id, name, value, changed, children }: { id: string; name: string; value?: string; changed?: ReactNode; children: ReactNode }) {
   return (
-    <SettingSpot id={id} className="rounded-none px-4 py-3 @3xl:px-5">
+    <SettingSpot id={id} flush className="px-4 py-3 @3xl:px-5">
       <div className="flex min-h-6 items-center gap-2 text-prose text-app-text">
         <span className="whitespace-nowrap">{name}</span>
         {changed}

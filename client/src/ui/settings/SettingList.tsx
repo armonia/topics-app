@@ -82,19 +82,19 @@ export function SettingLine({ id, icon, label, hint, changed, control, lit, wide
   );
 }
 
-/** The value a setting was born with: pressing it puts that value back. */
-export function ChangedMark({ value, label, onReset }: { value: string; label: string; onReset: () => void }) {
+/** The value a setting was born with: pressing it puts that value back. `said` writes the whole gesture, where the value alone reads as one more value. */
+export function ChangedMark({ value, label, said, onReset }: { value: string; label: string; said?: boolean; onReset: () => void }) {
   return (
     <PressArea
       aria-label={label}
-      data-tip={label}
+      data-tip={said ? undefined : label}
       onClick={onReset}
       className={clsx(
-        'inline-flex h-6 items-center gap-1 rounded-md bg-app-hover px-1.5 text-mini text-app-text-secondary transition-colors hover:text-app-text coarse:h-11 coarse:px-3',
+        'inline-flex min-h-6 max-w-full items-center gap-1 text-left rounded-md bg-app-hover px-1.5 text-mini text-app-text-secondary transition-colors hover:text-app-text coarse:min-h-11 coarse:px-3',
       )}
     >
-      <Undo2 size={11} aria-hidden="true" className="text-primary" />
-      {value}
+      <Undo2 size={11} aria-hidden="true" className="flex-none text-primary" />
+      {said ? label : value}
     </PressArea>
   );
 }

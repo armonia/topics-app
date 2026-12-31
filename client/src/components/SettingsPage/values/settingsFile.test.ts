@@ -79,6 +79,8 @@ describe('a file written by someone else', () => {
     });
     expect(read.rows.map((r) => r.entry.id)).toEqual(['fontSize']);
     expect(read.unknown).toEqual(['calendarFeedUrl', 'claudeCodePermissionMode', 'copiesFolder', 'deletableFolders', 'timeZone', '__proto__x', 'constructor', 'mailboxes', 'defaultPermissionPolicy']);
+    expect(read.unknownCount).toBe(9);
+    expect(plan(Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`later${i}`, 1]))).unknownCount).toBe(30);
   });
 
   test('a value of the wrong type, out of range or off the list is refused', () => {

@@ -38,8 +38,9 @@ export interface ImportRow {
 
 export interface ImportPlan {
   rows: ImportRow[];
-  /** Names this version does not know. */
+  /** Names this version does not know, the first ones; `unknownCount` is all of them. */
   unknown: string[];
+  unknownCount: number;
   /** Entries whose value is not one of those accepted here. */
   refused: RegistryEntry<unknown>[];
   /** Entries that use a sound of one's own, which does not travel. */
@@ -59,10 +60,11 @@ export function planImport(text: string, values: SettingsValues): ImportPlan | {
   if (!isRecord(parsed) || parsed.format !== FILE_FORMAT || !isRecord(parsed.settings)) return { problem: 'foreign' };
   if (parsed.version !== FILE_VERSION) return { problem: typeof parsed.version === 'number' && parsed.version > FILE_VERSION ? 'newer' : 'foreign' };
 
-  const plan: ImportPlan = { rows: [], unknown: [], refused: [], missingSound: [] };
+  const plan: ImportPlan = { rows: [], unknown: [], unknownCount: 0, refused: [], missingSound: [] };
   for (const [id, raw] of Object.entries(parsed.settings)) {
     const entry = IN_FILE.get(id);
     if (!entry) {
+      plan.unknownCount += 1;
       if (plan.unknown.length < NAMED_MAX) plan.unknown.push(shortName(id));
       continue;
     }

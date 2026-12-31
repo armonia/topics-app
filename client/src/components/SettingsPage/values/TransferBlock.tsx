@@ -102,7 +102,7 @@ function Review({ plan }: { plan: ImportPlan }) {
   return (
     <SettingGroup title={tr('settingsValues.transfer.review')}>
       {soundTypes && <p data-testid="settings-import-sound" className={`px-3.5 py-2.5 text-compact ${WARNING_TEXT}`}>{tr('settingsValues.transfer.missingSound', { names: soundTypes })}</p>}
-      {plan.unknown.length > 0 && <p data-testid="settings-import-unknown" className="break-words px-3.5 py-2.5 text-compact text-app-text-secondary">{tr('settingsValues.transfer.unknown', { names: plan.unknown.join(', ') })}</p>}
+      {plan.unknown.length > 0 && <p data-testid="settings-import-unknown" data-tip={plan.unknown.join(', ')} className="px-3.5 py-2.5 text-compact text-app-text-secondary">{tr(plan.unknownCount === 1 ? 'settingsValues.transfer.unknown.one' : 'settingsValues.transfer.unknown', { n: plan.unknownCount })}</p>}
       {plan.refused.length > 0 && <p data-testid="settings-import-refused" className="px-3.5 py-2.5 text-compact text-app-text-secondary">{tr('settingsValues.transfer.refused', { names: names(plan.refused) })}</p>}
       {plan.rows.length === 0 && <p data-testid="settings-import-same" className="px-3.5 py-3 text-prose text-app-text-secondary">{tr('settingsValues.transfer.same')}</p>}
       {plan.rows.map((row) => {
