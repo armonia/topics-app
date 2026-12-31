@@ -664,6 +664,20 @@ fn a_good_round_takes_the_failure_off() {
     assert_eq!(rung(&db, &clock), ["clear j", "recovered j"]);
 }
 
+/// AUTO-05: a job switched off after a failure asks nobody; a one-time job is off because it ran, and its failure stays.
+#[test]
+fn a_job_switched_off_takes_its_failure_off() {
+    let (_path, db) = database("put-away");
+    add_job(&db, "j", json!({ "kind": "every", "minutes": 60 }), "2027-01-01T00:00:00.000Z");
+    db.execute("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at) VALUES ('a', 'j', 'a', '2026-12-04T07:00:00.000Z', 'error', '2026-12-04T07:00:00.000Z')", []).unwrap();
+    let clock = Clock::at("2026-12-04T09:00:00.000Z", "UTC");
+    assert_eq!(rung(&db, &clock), ["clear j", "failed j"]);
+    db.execute("UPDATE scheduled_jobs SET enabled = 0", []).unwrap();
+    assert_eq!(rung(&db, &clock), ["clear j", "recovered j"]);
+    db.execute("UPDATE scheduled_jobs SET schedule_json = ?1", [json!({ "kind": "at", "at": "2026-12-04T07:00:00.000Z" }).to_string()]).unwrap();
+    assert_eq!(rung(&db, &clock), ["clear j"]);
+}
+
 /// AUTO-02: «run now» beside a stopped round would run again the steps already done.
 #[test]
 fn a_stopped_workflow_is_not_run_a_second_time() {

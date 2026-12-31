@@ -2,7 +2,7 @@ import { Kanban } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { openChatWithQuestions } from '../../state/chatQuestions';
 import { useProjectWorkStart } from '../../state/signals';
-import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
+import { useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { RowCounts, type RowSegment } from './RowCounts';
 import { RowEnd } from './RowEnd';
 import { useProjectRowState, type ProjectRowSignals } from './useProjectRowState';
@@ -29,7 +29,7 @@ export function ProjectRowTail({ signals, name, askingNames, ringingWords, openC
   const { projectPath, here, ringing } = signals;
   const since = useProjectWorkStart(projectPath);
   const state = useProjectRowState(signals);
-  const counts = useBoardWorkCounts(projectPath, useBoardAttention(projectPath).count);
+  const counts = useBoardWorkCounts(projectPath);
   const waits = counts.find((c) => c.kind === 'needsYou')?.n ?? 0;
   const { n: asks, first } = useAsked(here);
   const asked = useQuestionSegment(here, state, openChatWithQuestions);

@@ -11,14 +11,16 @@ const row = (key: string, over: Partial<NeedsYouRow> = {}): NeedsYouRow => ({
 
 describe("badgeCount", () => {
   const rows = [
-    row("task:a"), row("question:q1", { reason: "question" }), row("question:q2", { reason: "question" }),
+    row("task:a", { class: "money" }), row("question:q1", { reason: "question", class: "visual", taskId: "b" }), row("question:q2", { reason: "question", class: "decision", taskId: "b" }),
+    row("task:disk", { class: "irreversible", since: NOW - 16 * 86_400_000 }),
+    row("task:approve"), row("task:technical", { class: "technical" }), row("task:late", { class: "decision", since: NOW - 8 * 86_400_000 }),
     row("task:parked", { reason: "parked" }), row("entry:old", { source: "entry", reason: "decision", since: NOW - 8 * 86_400_000 }),
   ];
-  test("lit, the default, is what the bell counts: a park and a stale entry are not in it", () => {
+  test("lit, the default, is what the bell counts: the cards only the person can decide, one each; no old decision, park or stale entry", () => {
     expect(badgeCount("lit", rows, NOW)).toBe(3);
   });
   test("needs-you is every row of the list", () => {
-    expect(badgeCount("needs-you", rows, NOW)).toBe(5);
+    expect(badgeCount("needs-you", rows, NOW)).toBe(9);
   });
 });
 

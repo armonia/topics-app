@@ -19,8 +19,9 @@ import { readJson } from '../lib/readJson';
 import { startVisibleInterval } from './documentVisibility';
 import { setGateWaits } from './gateWaits';
 import { hubLook, type HubLook } from '../lib/automationFaults';
-import { automationWaitsOf, type AutomationWait } from '../lib/hubGates';
-import { contradictions, failedJobs, jarvisLinks, type Contradiction, type FailedJob, type JarvisLinks } from '../lib/hubSystem';
+import { bellAutomations } from '../lib/bellAutomations';
+import type { AutomationWait } from '../lib/hubGates';
+import { contradictions, jarvisLinks, type Contradiction, type FailedJob, type JarvisLinks } from '../lib/hubSystem';
 
 export interface BellExtras {
   failed: FailedJob[];
@@ -87,8 +88,7 @@ export function refreshBellExtras(automationsKey: string | null, force = false):
       automationsReadFor = automationsKey;
       setGateWaits(0);
     } else if (automations !== undefined && automations !== null) {
-      next.failed = failedJobs(automations);
-      next.automations = automationWaitsOf(automations);
+      Object.assign(next, bellAutomations(automations));
       next.look = hubLook(automations);
       automationsReadFor = automationsKey;
       setGateWaits(next.automations.filter((a) => a.gate).length);
