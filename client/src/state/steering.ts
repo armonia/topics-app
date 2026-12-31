@@ -5,9 +5,10 @@
  */
 import { chatApi } from '../lib/apiChat';
 import { ApiError } from '../lib/apiBase';
+import { settleHandedOverItems, steerHandedOver, type HandoverApi } from './handedOver';
 import { claimBatch, getQueue, holdQueue, isCommand, markSteered, mergeBatch, releaseClaim, releaseHold, removeTurn, requeueFront, releaseSteered } from './chatQueue';
 
-export type SteerApi = Pick<typeof chatApi, 'steer' | 'steerStatus'>;
+export type SteerApi = Pick<typeof chatApi, 'steer' | 'steerStatus'> & Partial<HandoverApi>;
 
 const RETURN_POLL_MS = 250;
 /** A safety net only: a stopped turn always says what became of its messages. */
@@ -27,6 +28,10 @@ export async function settleUntilBack(sessionKey: string, api: SteerApi = chatAp
 /** Hands everything still waiting to the running turn. What the server refuses goes back where it was. */
 export async function steerQueued(sessionKey: string, clientId: string, api: SteerApi = chatApi): Promise<void> {
   releaseHold(sessionKey);
+  // What the server's line holds was written first: it joins this turn first.
+  for (const item of getQueue(sessionKey)) {
+    if (item.steer?.handedOver && !(await steerHandedOver(sessionKey, item, api))) return;
+  }
   for (;;) {
     const batch = claimBatch(sessionKey, clientId);
     const head = batch[0];
@@ -64,9 +69,9 @@ export async function steerQueued(sessionKey: string, clientId: string, api: Ste
 
 /** Asks what became of the handed messages and updates the queue. Returns how many are still unread. */
 export async function settleSteered(sessionKey: string, api: SteerApi = chatApi): Promise<number> {
-  let pending = 0;
+  let pending = await settleHandedOverItems(sessionKey, { handOver: api.handOver ?? chatApi.handOver, steerStatus: api.steerStatus });
   for (const item of getQueue(sessionKey)) {
-    if (!item.steer) continue;
+    if (!item.steer || item.steer.handedOver) continue;
     let status: { state: string; messageId?: string };
     try {
       status = await api.steerStatus(sessionKey, item.steer.id);

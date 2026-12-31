@@ -371,8 +371,27 @@ export function exceedsReviewCap(selection: Selection, noFull: boolean): boolean
   return noFull && selection.kind === "tests" && selection.tests.length > MAX_REVIEW_TEST_FILES;
 }
 
+const USAGE = `test:touched [--base <ref>] [--budget=<seconds>] [--list] [--no-full]
+  --base <ref>    diff against another base (default origin/main, or main)
+  --budget=<s>    stop the run after that many seconds
+  --list          print the selection, run nothing
+  --no-full       run nothing when the selection falls back to the whole suite`;
+
+/** What to print instead of running: the usage, or the option nobody reads. Unread, `--help` ran the
+ *  whole suite on the owner's Mac (31/12), since any argument used to mean "run". */
+export function refusedArgs(argv: string[]): { text: string; code: number } | null {
+  if (argv.some((a) => a === "--help" || a === "-h")) return { text: USAGE, code: 0 };
+  const unknown = argv.find((a, i) => argv[i - 1] !== "--base" && !["--base", "--list", "--no-full"].includes(a) && !/^--(base|budget)=/.test(a));
+  return unknown ? { text: `test-touched: unknown argument ${unknown}\n\n${USAGE}`, code: 2 } : null;
+}
+
 async function main(): Promise<number> {
   const argv = process.argv.slice(2);
+  const refused = refusedArgs(argv);
+  if (refused) {
+    (refused.code ? console.error : console.log)(refused.text);
+    return refused.code;
+  }
   const refExists = (ref: string) => Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", ref], { cwd: REPO_ROOT }).exitCode === 0;
   const baseIdx = argv.findIndex((a) => a === "--base" || a.startsWith("--base="));
   const explicit = baseIdx < 0 ? null : argv[baseIdx].includes("=") ? argv[baseIdx].split("=")[1] : argv[baseIdx + 1];

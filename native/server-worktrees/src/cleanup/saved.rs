@@ -107,7 +107,7 @@ fn local_main_where_nothing_is_published(db: &Db, repo: &Path) -> Option<String>
         .ok()?;
     let here = canonical_text(&repo.to_string_lossy());
     silent.iter().flatten().any(|path| canonical_text(path) == here).then_some(())?;
-    let head = git(repo, &["rev-parse", "--verify", "--quiet", "refs/heads/main^{commit}"]);
+    let head = git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}^{{commit}}", topics_server_core::work_branch::of(repo))]);
     head.ok().then(|| head.stdout.trim().to_owned())
 }
 

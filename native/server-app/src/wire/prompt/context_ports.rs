@@ -24,6 +24,7 @@ use topics_server_shared::services::project_path_resolver::scan_workspace_projec
 use topics_server_system_around::product::ports::ProjectDirSources;
 use topics_server_system_around::product::projects::{known_project_dirs, topic_project_paths_of};
 
+use crate::wire::capacity::peaks::app_data_dir;
 use crate::wire::chat_around::AskPictures;
 use crate::App;
 
@@ -194,7 +195,7 @@ impl ContextPorts for Context {
     }
     fn evidence_folder(&self, topic_id: &str, session_key: &str) -> String {
         let Some(app) = self.app() else { return String::new() };
-        self.read(|db| Ok(chat_evidence::evidence_folder_of_chat(db, &app.ctx.data_dir, topic_id, session_key))).to_string_lossy().into_owned()
+        self.read(|db| Ok(chat_evidence::evidence_folder_of_chat(db, &app_data_dir(&app), topic_id, session_key))).to_string_lossy().into_owned()
     }
     fn is_global_orchestrator(&self, session_key: &str) -> bool {
         self.read(|db| Ok(orchestrator::is_global_orchestrator_session(db, session_key)))

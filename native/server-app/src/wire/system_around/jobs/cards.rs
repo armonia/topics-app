@@ -102,9 +102,11 @@ impl Triage for Cards {
             return Ok(false);
         }
         let git = |args: &[&str]| capture_with_deadline(&[&["git", "-C", path.as_str()], args].concat(), 30_000, &[]).and_then(|c| c.exit_code);
-        git(&["fetch", "--no-tags", "origin", "main"]);
-        let remote = git(&["rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"]) == Some(0) && git(&["merge-base", "origin/main", "main"]) != Some(1);
-        let base = if remote { "origin/main" } else { "main" };
+        let work = topics_server_core::work_branch::of(std::path::Path::new(&path));
+        let published = format!("origin/{work}");
+        git(&["fetch", "--no-tags", "origin", &work]);
+        let remote = git(&["rev-parse", "--verify", "--quiet", &format!("refs/remotes/{published}")]) == Some(0) && git(&["merge-base", &published, &work]) != Some(1);
+        let base = if remote { published.as_str() } else { work.as_str() };
         Ok(git(&["merge-base", "--is-ancestor", sha, base]) == Some(0))
     }
     fn has_second_model(&self) -> bool {

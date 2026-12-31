@@ -88,10 +88,10 @@ import {
 import type { LifecycleHookRunner } from "../services/lifecycle-hooks";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
-import { steerState } from "../lib/turn-steer";
+import { steerState, takesSteer } from "../lib/turn-steer";
 import { createChatSteering } from "./chat-steer";
 import { holdSend, lineOf, listHeld, readOf, releaseAtTurnEnd, storeWaiting, takeForTurn } from "./chat-waiting";
-import { attachWaitingStore, findWaiting, getWaiting, type Batch } from "../lib/waiting-messages";
+import { attachWaitingStore, findWaiting, getWaiting, leaveHandedOver, type Batch } from "../lib/waiting-messages";
 import { authorForSender, parseSender, senderAllowed } from "../lib/person-identities";
 import { ARCHIVED_WORKTREE_ERROR_CODE } from "../services/archived-worktree";
 
@@ -770,6 +770,8 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         ? lastIn.content as string : null;
       // 202 means taken: the same message sent again while it waits is not another one.
       const fromWaiting = waitingReplays.has(req);
+      // «Send now» on a message a phone handed over (CHAT-QUEUE-12) is no resend: it leaves the line, to join the turn.
+      if (words !== null && body.steer === true && idempotencyKey && takesSteer(sessionKey)) leaveHandedOver(sessionKey, idempotencyKey);
       if (words !== null && !fromWaiting) {
         const waiting = findWaiting(sessionKey, idempotencyKey, words, authorFor(req), messageSender);
         if (waiting) return json({ queued: true, steerId: waiting.id, duplicate: true, code: "queued_until_idle" }, 202);

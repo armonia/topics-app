@@ -25,6 +25,7 @@
  * any — is open. We `ensureLoaded` before an OPEN upsert so it merges onto the
  * task's persisted tabs instead of clobbering them.
  */
+import { retryingChunk } from '../lib/chunkReloadGuard';
 import { useEffect } from 'react';
 import type { WSMessage } from '../types';
 import {
@@ -55,14 +56,12 @@ import { getTabId } from '../state/pane/middleware/syncCrossTab';
 // Destructured on purpose, not `import(...)` handed around whole: knip reads a
 // bare `import()` as opaque and would count every export of the store as used
 // (`check:deadcode-blindspots`).
-const importTopicWindowStore = async () => {
+const loadTopicWindowStore = retryingChunk('topicBrowserWindow', async () => {
   const { applyTopicWindowFrame, reloadTopicWindowsFromServer, forgetTopicWindow } = await import(
     '../state/topicBrowserWindow'
   );
   return { applyTopicWindowFrame, reloadTopicWindowsFromServer, forgetTopicWindow };
-};
-let topicWindowStore: ReturnType<typeof importTopicWindowStore> | null = null;
-const loadTopicWindowStore = () => (topicWindowStore ??= importTopicWindowStore());
+});
 
 /**
  * Route one WS frame. Exported so the routing can be tested without React; the

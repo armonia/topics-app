@@ -2,6 +2,9 @@
 //! pull request of the branch into the default branch. Every merged one counts: a
 //! later pull request of the same branch once hid the one that landed.
 
+use std::path::Path;
+
+use topics_server_core::work_branch;
 use serde_json::Value;
 
 use super::text::{head, trim};
@@ -41,7 +44,9 @@ fn truthy(value: &Value) -> bool {
 }
 
 /// Fails on an incomplete or truncated answer: a partial list could miss the merge.
-pub fn parse_merged_pull_requests(out: &str) -> Result<Vec<BranchPullRequest>, String> {
+/// `work` is the repository's own integration branch, when it sets one: it wins
+/// over GitHub's default branch.
+pub fn parse_merged_pull_requests(out: &str, work: Option<&str>) -> Result<Vec<BranchPullRequest>, String> {
     let parsed: Value = serde_json::from_str(out).map_err(|error| error.to_string())?;
     let repository = &parsed["data"]["repository"];
     let pulls = &repository["pullRequests"];
@@ -49,7 +54,7 @@ pub fn parse_merged_pull_requests(out: &str) -> Result<Vec<BranchPullRequest>, S
     if truthy(&pulls["pageInfo"]["hasNextPage"]) || nodes.len() > MERGED_PR_LIMIT {
         return Err(format!("more than {MERGED_PR_LIMIT} merged pull requests"));
     }
-    let main = repository["defaultBranchRef"]["name"].as_str();
+    let main = work.or_else(|| repository["defaultBranchRef"]["name"].as_str());
     let read = |node: &Value| {
         let text = |value: &Value| value.as_str().map(str::to_owned);
         let base = node["baseRefName"].as_str().filter(|b| !b.is_empty());
@@ -77,7 +82,7 @@ pub fn fetch_merged_pull_requests(runner: &dyn Runner, cwd: &str, repo: &str, br
         let why = if out.stderr.is_empty() { &out.stdout } else { &out.stderr };
         return Err(format!("gh api graphql exited {}: {}", out.code, head(trim(why), 400)));
     }
-    parse_merged_pull_requests(&out.stdout).map_err(|error| format!("gh api graphql: unreadable answer ({error})"))
+    parse_merged_pull_requests(&out.stdout, work_branch::configured(Path::new(cwd)).as_deref()).map_err(|error| format!("gh api graphql: unreadable answer ({error})"))
 }
 
 /// Does one of them carry `sha`: merged into the default branch, with a head that
@@ -103,11 +108,11 @@ mod tests {
     #[test]
     fn a_partial_or_unreadable_answer_is_an_error() {
         let node = r#"{"number":1,"baseRefName":"main","headRefOid":"h","mergeCommit":{"oid":"m"}}"#;
-        assert_eq!(parse_merged_pull_requests(&answer(node, false)).unwrap()[0].into_default, Some(true));
-        assert!(parse_merged_pull_requests(&answer(node, true)).is_err());
-        assert!(parse_merged_pull_requests(&answer(&vec![node; 21].join(","), false)).is_err());
+        assert_eq!(parse_merged_pull_requests(&answer(node, false), None).unwrap()[0].into_default, Some(true));
+        assert!(parse_merged_pull_requests(&answer(node, true), None).is_err());
+        assert!(parse_merged_pull_requests(&answer(&vec![node; 21].join(","), false), None).is_err());
         for bad in ["", "null", "{}", r#"{"data":{"repository":null}}"#, &answer("null", false)] {
-            assert!(parse_merged_pull_requests(bad).is_err(), "{bad}");
+            assert!(parse_merged_pull_requests(bad, None).is_err(), "{bad}");
         }
         let refused = Scripted::new(|_| (1, "rate limited".into()));
         let got = fetch_merged_pull_requests(&refused, "/r", "o/n", "b", std::time::Duration::ZERO);

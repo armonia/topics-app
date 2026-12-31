@@ -1,6 +1,7 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
+import { isNodeMirror } from "../services/node-child-run";
 import { isNodeCard } from "../lib/node-card";
 import { cardOwners, deliveryWaitsOnPerson, isHeld, landOwners, markConflictForPerson, markPersonLook, reviewChosenOnCard } from "../services/step-owners";
 import { branchHead, syncBranchHead } from "../services/branch-head";
@@ -418,9 +419,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   };
   const reviewSweep = createReviewSweep({
     svc, broadcastToAll, runChecksGate, capturaConsegna, nodeMeter, bounceRed, afterDelivery,
-    bounceWithReason: ciPhase.bounceWithReason, returnConflict, reviewPrMergeable: opts?.reviewPrMergeable,
+    returnConflict, reviewPrMergeable: opts?.reviewPrMergeable,
     landInFlight,
-    reviewerCovers: (projectId) => { try { return (readWorkflowRules(db, projectId).reviewerCovers ?? []).length > 0; } catch { return false; } },
     // Same cap the checks gate holds: a second serialization held review cards still.
     maxConcurrent: checksLanes(),
     remeasureStore: sqliteRemeasureStore(db),
@@ -758,6 +758,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       await yieldToLoop();
       // "I'll take it": nothing automatic touches the card (KANBAN-RECON-04).
       if (isHeld(db, t.id)) continue;
+      // A node's mirror in review is the origin board's: nothing here measures, returns or lands it.
+      if (isNodeMirror(t)) continue;
       if (!cardTurnIsLive(t) && await rereadPersonsBranch(t).catch(() => false)) continue;
       // A new delivery: the earlier yes and the pull request are settled before anything lands it.
       // With the merge switch off («no») nothing lands, and a conflict is still the AI's: its redelivery is settled too.

@@ -81,7 +81,6 @@ const PERF_IT: Dict = {
   'perf.inventory.includesSessions': '(comprende le sessioni)',
   'perf.inventory.insideBridge': '(dentro il ponte)',
   'perf.inventory.insideApp': "(dentro «L'app»)",
-  'perf.inventory.outsideTotal': '(fuori dal totale)',
   'perf.sampling': 'campionamento…',
   'perf.partialReading': 'lettura parziale',
   'perf.inventory.unmeasured': 'non misurato',

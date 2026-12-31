@@ -324,6 +324,8 @@ const APP_CONVERSATION_EN = {
   'chat.queue.sendNowTitle': 'Stop the current turn and send the queue now',
   'chat.queue.sendNowIdleTitle': 'Nothing is running: send the queue now',
   'chat.queue.steered': 'will be read after this command',
+  'chat.queue.handedOver': 'on the server: leaves when the turn ends',
+  'chat.queue.unconfirmed': 'waiting for the server to confirm',
   'chat.queue.steeredNotStarted': 'the command is in line and has not started: read after it',
   'chat.queue.commandWaits': 'a / command: it leaves when the turn ends',
   'chat.queue.interruptSend': 'Stop and send',
