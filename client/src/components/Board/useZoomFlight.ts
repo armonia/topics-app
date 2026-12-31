@@ -227,6 +227,27 @@ class Squads {
   }
 }
 
+/** A page that draws no frame at all (just covered, no display) does not leave the board under its copies. */
+const SHOWN_AT_MOST = 400;
+
+/**
+ * The flight begins once its first picture is on the screen. An animation
+ * started in the task that builds the page takes that task's time: WebKit counts
+ * from the last frame it drew, and drawing hundreds of new layers is one more
+ * long frame. Half of the flight was over before anything moved, or all of it.
+ */
+function startWhenShown(animations: readonly Animation[], current: () => boolean): void {
+  for (const a of animations) a.pause();
+  let begun = false;
+  const begin = () => {
+    if (begun || !current()) return;
+    begun = true;
+    for (const a of animations) a.play();
+  };
+  requestAnimationFrame(() => requestAnimationFrame(begin));
+  setTimeout(begin, SHOWN_AT_MOST);
+}
+
 export interface ZoomFlight {
   /** Call it right before the state change. `anchor`: the project that must stay where it is; null = the one being read. */
   capture: (anchor: string | null) => void;
@@ -505,9 +526,11 @@ export function useZoomFlight(rowRef: RefObject<HTMLElement | null>, stop: strin
     pending.current = null;
     if (!clock) { for (const l of layers) l.remove(); land(); return; }
     const animations = [clock, ...jobs.flatMap(([el, frames, duration]) => fly(el, frames, duration) ?? [])];
-    flight.current = { items, animations, clock, layers };
+    const flying: Flight = { items, animations, clock, layers };
+    flight.current = flying;
     clock.onfinish = land;
     clock.oncancel = land;
+    startWhenShown(animations, () => flight.current === flying);
   }, [drop, land]);
 
   const launch = useCallback(() => {

@@ -138,6 +138,33 @@ test.describe("From the whole board to the card", () => {
     }
   });
 
+  test("with motion on, the flight is seen from its start, and a change of mind midway still lands every card", async ({ page }) => {
+    // The suite asks for less motion, and then nothing flies: here it does.
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await openBoard(page);
+    await goTo(page, "projects");
+    for (const level of ["title", "projects", "versions", "projects"] as const) {
+      // Where the flight's own clock is at the first frame that shows its copies.
+      const first = page.evaluate(() => new Promise<number>((done) => {
+        const look = () => {
+          const clock = document.querySelector("[data-zoom-copy]") && document.querySelector('[data-testid="kanban-columns-row"]')!.getAnimations()[0];
+          if (clock) done(Number(clock.currentTime)); else requestAnimationFrame(look);
+        };
+        look();
+      }));
+      await page.getByTestId(`board-density-${level}`).click();
+      expect(await first, `${level}: part of the flight was over before it was seen`).toBeLessThan(40);
+      await settled(page);
+      await expect.poll(() => forms(page), { message: level }).toEqual(expect.arrayContaining(ids));
+    }
+    await page.getByTestId("board-density-title").click();
+    await page.getByTestId("board-density-full").click();
+    await page.getByTestId("board-density-projects").click();
+    await settled(page);
+    await expect(slider(page)).toHaveAttribute("data-zoom", "projects");
+    await expect(tile(page, GARDEN_ID).locator(`[data-square="${sowing}"]`)).toBeVisible();
+  });
+
   test("the slider never changes the layout, and layout and stop are there after a reload", async ({ page }) => {
     await openBoard(page);
     for (const view of ["grid", "list"]) {
