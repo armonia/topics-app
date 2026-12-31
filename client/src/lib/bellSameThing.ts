@@ -1,8 +1,11 @@
 /**
- * ONE THING, SAID TWICE (HUBBR-06). A card and a note about the same matter are written by two hands, so their words
- * differ: «Renew the invoices licence» and «Invoices: problem with the licence renewal». Two texts are one thing when
+ * TWO TEXTS THAT SOUND ALIKE (HUBBR-06). A card and a note about the same matter are written by two hands, so their
+ * words differ: «Renew the invoices licence» and «Invoices: problem with the licence renewal». Two texts are alike when
  * the shorter has at least three words that count and three quarters of them are in the other. Two texts that each
- * name a number and share none are two things («merge 437», «merge 423»).
+ * name a number and share none are not («merge 437», «merge 423»).
+ *
+ * ALIKE IS A GUESS, never a reason to drop a row: two bills of two suppliers share every word but the name. The bell
+ * lists the second one apart and counts it.
  */
 const SHARE = 0.75;
 const MIN_WORDS = 3;
@@ -20,7 +23,7 @@ export function saidThing(text: string): SaidThing {
   return { stems: new Set(words.map(stem)), numbers: new Set(words.filter((w) => /^\d+$/.test(w))) };
 }
 
-export function isSameThing(a: SaidThing, b: SaidThing): boolean {
+export function soundsAlike(a: SaidThing, b: SaidThing): boolean {
   const [small, big] = a.stems.size <= b.stems.size ? [a, b] : [b, a];
   if (small.stems.size < MIN_WORDS) return false;
   if (a.numbers.size > 0 && b.numbers.size > 0 && ![...a.numbers].some((n) => b.numbers.has(n))) return false;

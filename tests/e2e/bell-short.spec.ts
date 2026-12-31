@@ -80,8 +80,8 @@ for (const [width, height] of [[390, 844], [834, 1112], [1440, 900]] as const) {
         await page.goto("/");
         await (await inboxBell(page)).click();
         const now = panel(page).getByTestId("inbox-panel-now");
-        // Eight cards and one note: the note about the licence is the card's, the twin says it once.
-        await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("9", { timeout: 30_000 });
+        // Eight cards and two notes: the twin says it once, the one that sounds like the licence card counts apart.
+        await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("10", { timeout: 30_000 });
         const top = panel(page).getByTestId("inbox-waiting").locator("li");
         await expect(top).toHaveCount(5);
         for (const [i, [, ask]] of ASKS.slice(0, 3).entries()) await expect(top.nth(i)).toContainText(ask);
@@ -89,7 +89,7 @@ for (const [width, height] of [[390, 844], [834, 1112], [1440, 900]] as const) {
         expect(await groups.evaluateAll((els) => els.map((e) => [(e as HTMLElement).dataset.bellGroup, (e as HTMLElement).dataset.count]))).toEqual([["visual", "2"], ["decisions", "2"]]);
         // The board counts eleven: the three the bell leaves out are listed, not lost.
         if (width >= 1000) await expect(page.getByTestId("board-count-review")).toHaveAttribute("data-notification-count", "11");
-        await expect(panel(page).getByTestId("inbox-now-count")).toHaveAttribute("title", "9 cose a cui puoi rispondere solo tu");
+        await expect(panel(page).getByTestId("inbox-now-count")).toHaveAttribute("title", "10 cose a cui puoi rispondere solo tu");
         await expect(panel(page).getByTestId("bell-other-toggle")).toHaveAttribute("aria-expanded", "false");
         await expect(panel(page).getByTestId("bell-stale")).toHaveCount(0);
         // The question is read, not guessed: no title of the top is cut.
@@ -110,6 +110,7 @@ for (const [width, height] of [[390, 844], [834, 1112], [1440, 900]] as const) {
         await expect(page.getByTestId("bell-row-menu")).toHaveCount(0);
         await expect(panel(page)).toBeVisible();
         await openOther(page, "sorted");
+        await expect(panel(page).getByTestId("bell-group-similar")).toHaveAttribute("data-count", "1");
         await expect(panel(page).getByTestId("bell-group-sorted")).toHaveAttribute("data-count", "3");
         await expect(panel(page).getByTestId("bell-group-stale")).toHaveAttribute("data-count", "12");
         expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
@@ -133,11 +134,11 @@ test("«not needed any more» closes a note for good, «later» puts it away unt
   try {
     await page.goto("/");
     await (await inboxBell(page)).click();
-    await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("11", { timeout: 40_000 });
+    await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("12", { timeout: 40_000 });
     await panel(page).getByTestId("bell-group-decisions").getByTestId("bell-fold").click();
     await expect(await pick("Tengo il vecchio dominio?", "Non serve più")).toHaveCount(0);
     await expect(await pick("Chiamo il fornitore?", "Più tardi")).toHaveCount(0);
-    await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("9", { timeout: 20_000 });
+    await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("10", { timeout: 20_000 });
     const closes = hub!.posts.map((p) => p as { ref?: string; until?: number }).filter((b) => b.ref?.startsWith("short-"));
     expect(closes.find((b) => b.ref === `short-${drop}`)?.until).toBeUndefined();
     const until = new Date(closes.find((b) => b.ref === `short-${later}`)!.until!);
@@ -147,6 +148,6 @@ test("«not needed any more» closes a note for good, «later» puts it away unt
     await pick("Pubblico la pagina nuova?", "Non serve più");
     await page.getByRole("button", { name: "Archivia la card" }).click();
     await expect.poll(async () => (await request.get(`${E2E_BASE}/api/boards/${BOARD}/tasks/${cards[2]}`)).json().then((b) => Boolean((b.task ?? b).archived))).toBe(true);
-    await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "8", { timeout: 20_000 });
+    await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "9", { timeout: 20_000 });
   } finally { await context.close(); }
 });

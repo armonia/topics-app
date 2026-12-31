@@ -9,7 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { NO_HUB, bellLayout, bellSum, cardAsk, type BellCard, type BellEntry, type BellOpenQuestion } from './bellGroups';
 import { bellAutomations } from './bellAutomations';
 import { boardWorkCounts } from './boardTabCounts';
-import { isSameThing, saidThing } from './bellSameThing';
+import { saidThing, soundsAlike } from './bellSameThing';
 import { bellText, repeatedFailure, serverNotice } from './bellText';
 import { inboxModel } from './inboxModel';
 import type { BoardTask } from './board';
@@ -95,8 +95,10 @@ describe('HUBBR-06: a full bell is five rows and four closed groups', () => {
     expect(aside.sort()).toEqual(['card:dec-old', 'card:done-1', 'card:done-2', 'card:halfway', 'card:later', 'card:tech']);
     expect(board).toBe(mine.length + aside.length);
     expect(keys(counted(l)).filter((k) => !k.startsWith('card:')).sort()).toEqual(['hub:login', 'hub:twice-a', 'open-question:q1', 'topic:alone']);
-    expect(l.total).toBe(12);
-    expect(l.total).toBe(l.top.length + bellSum(l.groups));
+    // The note that only sounds like the licence card is under «Other», and in the number.
+    expect(l.other.filter((g) => g.key === 'similar').flatMap((g) => keys(g.entries))).toEqual(['hub:same-matter']);
+    expect(l.total).toBe(13);
+    expect(l.total).toBe(l.top.length + bellSum(l.groups) + 1);
   });
 
   test('five on top, all things to answer, the most pressing first; a job that broke weeks ago is not one', () => {
@@ -106,13 +108,38 @@ describe('HUBBR-06: a full bell is five rows and four closed groups', () => {
   test('four groups at most, in one order; everything else under «Other», off the number', () => {
     const l = layout();
     expect(l.groups.map((g) => [g.key, g.entries.length])).toEqual([['irreversible', 2], ['chat', 1], ['visual', 2], ['decisions', 2]]);
-    expect(l.other.map((g) => [g.key, g.entries.length])).toEqual([['sorted', 5], ['stale', 71], ['cards', 1], ['broken', 3], ['automations', 16]]);
+    expect(l.other.map((g) => [g.key, g.entries.length])).toEqual([['similar', 1], ['sorted', 5], ['stale', 71], ['cards', 1], ['broken', 3], ['automations', 16]]);
   });
 
   test('every card says what it asks; one with no question only waits for an approval', () => {
     expect(cardAsk(CARDS[0]!)).toBe('Renew the invoices licence for the studio?');
     expect(cardAsk(CARDS.find((c) => c.id === 'later')!)).toBe('Which of the two rooms?');
     expect(cardAsk(CARDS.find((c) => c.id === 'done-1')!)).toBeNull();
+  });
+});
+
+describe('HUBBR-06: a likeness of words never makes a row disappear', () => {
+  const read = (waiting: WaitingItem[], openQuestions: BellOpenQuestion[] = [], cards: BellCard[] = []) =>
+    bellLayout({ model: { waiting: [], finished: [] }, hub: { ...NO_HUB, waiting }, cards, now: NOW, openQuestions });
+  const all = (l: ReturnType<typeof read>) => keys([...l.top, ...l.groups.flatMap((g) => g.entries), ...l.other.flatMap((g) => g.entries)]);
+
+  test('two bills that differ only by the supplier are two, and both can be reached', () => {
+    const l = read([note('a', 'Pagare fattura Hetzner dicembre'), note('b', 'Pagare fattura Vercel dicembre')]);
+    expect(l.total).toBe(2);
+    expect(all(l)).toEqual(['hub:a', 'hub:b']);
+    expect(l.other.map((g) => [g.key, keys(g.entries)])).toEqual([['similar', ['hub:b']]]);
+  });
+
+  test('the same thing twice stays one: the same words, or the card the note names', () => {
+    const twice = read([note('a', 'Pagare fattura Hetzner dicembre'), note('b', 'Pagare fattura Hetzner, dicembre.')]);
+    expect([twice.total, all(twice)]).toEqual([1, ['hub:a']]);
+    const named = read([note('a', 'Pagare fattura Hetzner dicembre', { taskId: 'bill' })], [], [review('bill', 'money', 'Do I pay it?')]);
+    expect([named.total, all(named)]).toEqual([1, ['card:bill']]);
+  });
+
+  test('two chats that ask with the same words are two; one chat that asks twice is one', () => {
+    const l = read([], [asked('q1', 'one', 'Do I go on?'), asked('q2', 'two', 'Do I go on?'), asked('q3', 'two', 'Do I go on?')]);
+    expect([l.total, all(l)]).toEqual([2, ['open-question:q1', 'open-question:q2']]);
   });
 });
 
@@ -137,8 +164,8 @@ describe('HUBBR-06: the bell says things, not places on a disk', () => {
     expect(serverNotice('A title of somebody else', tr)).toBe('A title of somebody else');
   });
 
-  test('two texts are one thing by the words they share, never when they name two numbers', () => {
-    const same = (a: string, b: string) => isSameThing(saidThing(a), saidThing(b));
+  test('two texts sound alike by the words they share, never when they name two numbers', () => {
+    const same = (a: string, b: string) => soundsAlike(saidThing(a), saidThing(b));
     expect(same('Renew the invoices licence for the studio?', 'Invoices: problem with the licence renewal of the studio')).toBe(true);
     expect(same('Merge request 437 of the studio', 'Merge request 423 of the studio')).toBe(false);
     expect(same('Add Refine to the studio?', 'Add Observer to the studio?')).toBe(false);
