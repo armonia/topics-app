@@ -28,8 +28,8 @@ async function countTones(page: Page): Promise<() => Promise<number>> {
   await page.addInitScript(() => {
     const w = window as unknown as { __tones: number };
     w.__tones = 0;
-    const start = OscillatorNode.prototype.start;
-    OscillatorNode.prototype.start = function (when?: number) { w.__tones++; start.call(this, when); };
+    const { start } = AudioBufferSourceNode.prototype;
+    AudioBufferSourceNode.prototype.start = function (...args) { w.__tones++; start.apply(this, args); };
   });
   return () => page.evaluate(() => (window as unknown as { __tones: number }).__tones);
 }
@@ -67,7 +67,7 @@ test.describe("where a notice goes", () => {
       await expectAttention(frames, `topic:${quiet.id}`, { state: "finished", lit: true }, "the chat did not light");
       expect(frames.announces()).toContain(`topic:${quiet.id}`);
 
-      await choose(request, "finished", { mac: true, sound: { id: "low", repeat: 2 } });
+      await choose(request, "finished", { mac: true, sound: { id: "beacon", repeat: 2 } });
       await runChatTurn(request, heard.id, "finish please");
       await expect.poll(() => bannerLog(page), { timeout: 15_000 }).toHaveLength(1);
       // The second chat's banner is there, so the first one's had its time.
