@@ -17,7 +17,7 @@ import { shardFileBody } from "./e2e-plan-shards.ts";
 
 const REPO = resolve(import.meta.dir, "..");
 // Only the spec with a real red in the queue and a cure card; the other five of the first draft are out.
-const LISTED: string[] = [];
+const LISTED: string[] = ["chat-turn-end-still.spec.ts"];
 const allSpecs = readdirSync(resolve(REPO, "tests/e2e")).filter((f) => f.endsWith(".spec.ts")).sort();
 const entries = loadQuarantine();
 const exists = (s: string) => existsSync(resolve(REPO, "tests/e2e", s));
@@ -26,7 +26,7 @@ describe("the list", () => {
   test("holds exactly the listed spec, with reason, its cure card and a 7 day expiry", () => {
     expect(entries.map((e) => e.spec).sort()).toEqual([...LISTED].sort());
     expect(malformedEntries(entries, exists)).toEqual([]);
-    for (const e of entries) expect(e.expires).toBe("2026-12-27");
+    for (const e of entries) expect(e.expires).toBe("2027-01-07");
   });
 });
 
