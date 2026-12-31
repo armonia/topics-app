@@ -159,7 +159,8 @@ export function useTurnTail({ steadyTail, disclosure, scrollerElRef, liveFloorRe
         el.scrollTop = el.scrollHeight;
         const drop = last.getBoundingClientRect().top - top;
         steadyTail.record(el);
-        if (drop >= 1) animateEl(list, [{ transform: `translateY(${-drop}px)` }, { transform: 'none' }], { duration: MOTION.base, easing: EASE.standard });
+        // `backwards`: WebKit may paint a frame before the slide begins, and the answer showed there at its end already.
+        if (drop >= 1) animateEl(list, [{ transform: `translateY(${-drop}px)` }, { transform: 'none' }], { duration: MOTION.base, easing: EASE.standard, fill: 'backwards' });
       });
     },
   }), [disclosure, followsTurn, liveFloorRef, scrollerElRef, settleTail, steadyTail, turnEnded]);
