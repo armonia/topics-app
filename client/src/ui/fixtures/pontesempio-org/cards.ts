@@ -88,7 +88,7 @@ const PEC: OrbitCard[] = [
     reviewer: 'cn-protocollo', due: '2026-12-07', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC di una società di Scalandra', 'mail', 'PEC della società', at('11-06', '09:20'), [ // allow-italian: fixture data, shown as written
-        'Da: impresa.scalandra@pec.esempio.it', // allow-italian: fixture data, shown as written
+        'Da: impresa.scalandra@pec.example.it', // allow-italian: fixture data, shown as written
         PEC_TO,
         "Oggetto: contestazione dell'avviso di pagamento n. 2026/0071120/01 e richiesta di annullamento in autotutela", // allow-italian: fixture data, shown as written
         'Il contributo 2026 di euro 486,50 è riferito a un capannone demolito nel 2024; si allega il certificato di demolizione.', // allow-italian: fixture data, shown as written
@@ -148,7 +148,7 @@ const PEC: OrbitCard[] = [
     reviewer: 'cn-legale', due: '2027-01-04', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con il ricorso', 'mail', 'PEC dello studio legale', at('11-05', '09:12'), [ // allow-italian: fixture data, shown as written
-        'Da: studio.legale@pec.esempio.it', // allow-italian: fixture data, shown as written
+        'Da: studio.legale@pec.example.it', // allow-italian: fixture data, shown as written
         PEC_TO,
         'Oggetto: Ricorso avverso avviso di pagamento 2025', // allow-italian: fixture data, shown as written
         'Il giorno 05/11/2026 alle ore 09:12:04 il messaggio «Ricorso avverso avviso di pagamento 2025» è stato consegnato nella casella di destinazione', // allow-italian: fixture data, shown as written
@@ -185,7 +185,7 @@ const PEC: OrbitCard[] = [
     reviewer: 'cn-protocollo', due: '2026-12-05', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC dell\'Associazione Esempio APS', 'mail', 'PEC dell\'associazione', at('11-05', '16:20'), [ // allow-italian: fixture data, shown as written
-        'Per conto di: associazione.esempio@pec.esempio.it', // allow-italian: fixture data, shown as written
+        'Per conto di: associazione.esempio@pec.example.it', // allow-italian: fixture data, shown as written
         PEC_TO,
         'Oggetto: POSTA CERTIFICATA: Richiesta di accesso agli atti, concessioni Canale delle Noci e Canale Ginepro', // allow-italian: fixture data, shown as written
         "si trasmette in allegato l'istanza di accesso civico generalizzato dell'Associazione Esempio APS, firmata digitalmente dal legale rappresentante", // allow-italian: fixture data, shown as written
@@ -248,7 +248,7 @@ const PEC: OrbitCard[] = [
     reviewer: 'cn-dg', due: '2026-12-14', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con la notifica del decreto', 'mail', "PEC dello studio dell'avvocato", at('11-04', '15:48'), [ // allow-italian: fixture data, shown as written
-        'Da: avvocato.esempio@pec.esempio.it', // allow-italian: fixture data, shown as written
+        'Da: avvocato.esempio@pec.example.it', // allow-italian: fixture data, shown as written
         PEC_TO,
         'Oggetto: notifica del decreto ingiuntivo n. 1487/2026 del Tribunale di Borgoprova', // allow-italian: fixture data, shown as written
         'Il giorno 04/11/2026 alle ore 15:48 il decreto è stato notificato a mezzo PEC ai sensi della L. 53/1994.', // allow-italian: fixture data, shown as written
@@ -278,7 +278,7 @@ const PEC: OrbitCard[] = [
     blocked: { reason: "l'allegato firmato non si apre: chiesto il reinvio al mittente il 02/11", since: at('11-02', '09:10') }, // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con la diffida', 'mail', 'PEC dello studio legale', at('10-30', '17:42'), [ // allow-italian: fixture data, shown as written
-        'Da: studio.legale.esempio@pec.esempio.it', // allow-italian: fixture data, shown as written
+        'Da: studio.legale.esempio@pec.example.it', // allow-italian: fixture data, shown as written
         PEC_TO,
         'Oggetto: diffida ad adempiere nei confronti del Consorzio', // allow-italian: fixture data, shown as written
         'Si trasmette in allegato la diffida. Si prega di dare riscontro entro il 05/11/2026.', // allow-italian: fixture data, shown as written
@@ -306,7 +306,7 @@ const PEC: OrbitCard[] = [
     reviewer: 'cn-protocollo', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con il certificato di collaudo', 'mail', 'PEC dello studio tecnico', at('10-30', '09:14'), [ // allow-italian: fixture data, shown as written
-        'Da: studio.tecnico.esempio@pec.esempio.it', // allow-italian: fixture data, shown as written
+        'Da: studio.tecnico.esempio@pec.example.it', // allow-italian: fixture data, shown as written
         PEC_TO,
         'Oggetto: trasmissione del certificato di collaudo, Vasca Santa Prova', // allow-italian: fixture data, shown as written
         'Si trasmette il certificato di collaudo statico della Vasca Santa Prova, in Comune di Pontesempio Alta.', // allow-italian: fixture data, shown as written
@@ -314,7 +314,7 @@ const PEC: OrbitCard[] = [
     ],
     values: [
       read('Tipo di PEC', 'certificato di collaudo', 'pec', 'certificato di collaudo statico', 96), // allow-italian: fixture data, shown as written
-      read('Mittente', 'studio tecnico (esempio)', 'pec', 'Da: studio.tecnico.esempio@pec.esempio.it', 92), // allow-italian: fixture data, shown as written
+      read('Mittente', 'studio tecnico (esempio)', 'pec', 'Da: studio.tecnico.esempio@pec.example.it', 92), // allow-italian: fixture data, shown as written
       read('Opera', 'Vasca Santa Prova, Pontesempio Alta', 'pec', 'Vasca Santa Prova, in Comune di Pontesempio Alta', 97), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Protocollata in ContaPro e assegnata al Tecnico: il certificato va nel fascicolo della vasca.', // allow-italian: fixture data, shown as written
