@@ -42,7 +42,7 @@ import { AGENT_AUTHOR, AGENT_AUTHOR_PREFIX, isAgentAuthor } from "../../shared/c
 import { archivedSentence } from "../../shared/card-merge-note";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
 import { ASK_CLASSES, askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
-import { unansweredAskRefusal, unansweredCommentRefusal } from "../../server/services/tasks/ask-options";
+import { askErrorText, askFieldErrors, commentAskRefusal, deliveryAskErrors, sentAnyAskField, sentFromBody, storeCommentAsk, writeAskFields } from "../../server/services/tasks/ask-fields";
 import { isFallbackEngine } from "../../shared/fallback-engines";
 import { MAX_CHECKS } from "../../shared/board-contract";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
@@ -378,8 +378,19 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     is_reminder_sync_source: (source) => isReminderSyncSource(source),
     ask_class_refusal: (ask, cls, reserved) => askClassRefusal(ask ?? undefined, cls ?? undefined, reserved),
     restart_ask_refusal: (text) => restartAskRefusal(text ?? undefined),
-    unanswered_ask_refusal: (ask, cls, options, open) => unansweredAskRefusal(ask, cls, options, open),
-    unanswered_comment_refusal: (content, forPerson, options, open) => unansweredCommentRefusal(content, forPerson, options, open),
+    // The same composition as `parseTaskPatch`: an agent's question must come whole, a person's only well formed.
+    ask_patch_errors: (agent, patch) => {
+      const sent = { options: patch.humanAskOptions, short: patch.humanAskShort, yes: patch.humanAskYes, kind: patch.humanAskKind, topic: patch.humanAskTopic };
+      if (agent) return deliveryAskErrors(patch.humanAsk, patch.humanAskClass, sent);
+      return sentAnyAskField(sent) && !patch.humanAsk ? [{ field: "human_ask", reason: "these fields say a question: send `human_ask` in the same call" }] : askFieldErrors(sent, false);
+    },
+    delivery_ask_refusal: (body) => {
+      const errors = deliveryAskErrors(body.human_ask ?? body.humanAsk, body.human_ask_class ?? body.humanAskClass, sentFromBody(body));
+      return errors.length ? askErrorText(errors) : null;
+    },
+    comment_ask_refusal: (body) => commentAskRefusal(body),
+    store_comment_ask: (taskId, body, by) => (storeCommentAsk(world.db, taskId, body, by), null),
+    write_ask_fields: (taskId, body, by) => writeAskFields(world.db, taskId, body, by),
     parse_ask_class: (raw) => parseAskClass(raw),
     parse_requires: (raw) => parseRequires(raw ?? undefined),
     parse_date: (text) => Date.parse(text),

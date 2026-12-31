@@ -357,7 +357,7 @@ pub(crate) fn parse(
             if truthy(&restart) {
                 errors.push(("human_ask".into(), crate::call::string(&restart)));
             }
-            let errors_of_ask = ports.ask_patch_errors(scope == Scope::Agent, Value::Object(patch.clone()))?;
+            let errors_of_ask = ports.ask_patch_errors(json!(scope == Scope::Agent), Value::Object(patch.clone()))?;
             for error in errors_of_ask.as_array().into_iter().flatten() {
                 errors.push((crate::call::string(&error["field"]), crate::call::string(&error["reason"])));
             }

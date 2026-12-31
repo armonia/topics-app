@@ -970,7 +970,7 @@ fn ask_fields(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -
         }
         let task = call.task(task_id, Some(project_id))?;
         call.task_updated(project_id, task.clone().unwrap_or(Value::Null))?;
-        ok(task)
+        ok(task.unwrap_or(Value::Null))
     })
 }
 
