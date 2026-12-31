@@ -33,8 +33,9 @@ export function ChangedSettings() {
       : <NotRead source={source} testId="settings-changed-again" />;
   }
   return (
-    <>
-      <SettingGroup description={tr('settingsValues.changed.intro')} title={<span className="sr-only">{tr('settingsPage.section.changed')}</span>}>
+    <div className="flex flex-col gap-3">
+      <p className="text-compact text-app-text-secondary">{tr('settingsValues.changed.intro')}</p>
+      <SettingGroup>
         {changed.map(({ entry, value }) => {
           const section = SETTINGS.find((s) => s.id === entry.setting)!.section;
           const first = entry.sayInitial?.(tr) ?? entry.say(entry.initial, values, tr);
@@ -56,6 +57,6 @@ export function ChangedSettings() {
         <PartialRead source={source} testId="settings-changed-partial" />
       </SettingGroup>
       {failed && <p role="alert" className={`text-compact ${DANGER_TEXT}`}>{tr('settingsPage.saveFailed')}</p>}
-    </>
+    </div>
   );
 }

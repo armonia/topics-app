@@ -55,7 +55,7 @@ const oneOf = <V,>(choices: readonly V[]) => (raw: unknown) => (choices.includes
 
 /** On where it was off: the cleanup starts, or the spending does. */
 const turnsOn = (reason: Caution) => (now: boolean, next: boolean) => (!now && next ? reason : null);
-const fewer = (reason: Caution) => (now: number, next: number) => (next < now ? reason : null);
+const lowered = (reason: Caution) => (now: number, next: number) => (next < now ? reason : null);
 /** A ceiling where `0` means none. */
 const raised = (reason: Caution) => (now: number, next: number) => (now !== 0 && (next === 0 || next > now) ? reason : null);
 
@@ -125,7 +125,10 @@ const column = <K extends 'viewMode' | 'showArchived'>(id: string, key: K, say: 
 });
 
 const COLUMN = [
-  local('tabs', 'tabs', 'tabsPosition', (p, _v, tr) => tr(`settingsPage.tabs.${p}`), { parse: oneOf<AppSettings['tabsPosition']>(['side', 'top']) }),
+  // `both` is an older layout the page no longer offers: said in words, never carried to another computer.
+  local('tabs', 'tabs', 'tabsPosition', (p, _v, tr) => tr(p === 'both' ? 'settingsValues.tabs.both' : `settingsPage.tabs.${p}`), {
+    parse: oneOf<AppSettings['tabsPosition']>(['side', 'top']), omit: (v) => v.local.tabsPosition === 'both',
+  }),
   column('order', 'viewMode', (m, _v, tr) => tr(m === 'state' ? 'settingsPage.order.state' : 'settingsPage.order.manual'), oneOf(['timeline', 'state'] as const)),
   flag('boardRow', 'showBoardRow'),
   column('archived', 'showArchived', onOff, bool),
@@ -322,13 +325,13 @@ function cleanupDays(key: 'proofDays' | 'videoDays', words: string): Entry<numbe
     id: `cleanup.${key}`, setting: 'mediaCleanup', name: (tr) => tr(words), initial: DEFAULT_MEDIA_CLEANUP[key], say: daysSay,
     read: (v) => v.cleanup?.[key],
     write: (value) => ({ cleanup: { [key]: value } }),
-    file: { parse: whole(MEDIA_CLEANUP_DAYS_RANGE.min, MEDIA_CLEANUP_DAYS_RANGE.max), caution: fewer('deletes') },
+    file: { parse: whole(MEDIA_CLEANUP_DAYS_RANGE.min, MEDIA_CLEANUP_DAYS_RANGE.max), caution: lowered('deletes') },
   };
 }
 
 const range = (r: { min: number; max: number }) => whole(r.min, r.max);
 const ranged = (id: string, key: 'worktreeDiskFloorGb' | 'worktreeMaxPerProject' | 'worktreeAbandonDays' | 'worktreeQuarantineDays', initial: number, r: { min: number; max: number }, say: Entry<number>['say'], caution: Caution) =>
-  server({ id, key, initial, say, file: { parse: range(r), caution: fewer(caution) } });
+  server({ id, key, initial, say, file: { parse: range(r), caution: lowered(caution) } });
 
 const FINISHED_OFF = 'off';
 /** The stored text as the list the page shows; `null` there is the first phrases. */
@@ -463,7 +466,7 @@ const SYSTEM = [
     id: 'browserCleanupDays', setting: 'performance', name: (tr: SayKey) => tr('settingsSystem.reapDays'), initial: REAP.afterDays, say: daysSay,
     read: (v: SettingsValues) => reapOf(v)?.afterDays,
     write: (value: number) => ({ app: { browserStoreReapAfterDays: value === REAP.afterDays ? null : value } }),
-    file: { parse: whole(BROWSER_STORE_REAP_MIN_DAYS, BROWSER_STORE_REAP_MAX_DAYS), caution: fewer('deletes') },
+    file: { parse: whole(BROWSER_STORE_REAP_MIN_DAYS, BROWSER_STORE_REAP_MAX_DAYS), caution: lowered('deletes') },
   } satisfies Entry<number>,
   engine('nativeGit', 'nativeGitStatusEnabled', 'perf.nativeGit.setting'),
   engine('nativeFileTree', 'nativeFileTreeEnabled', 'perf.nativeFileTree.setting'),

@@ -15,7 +15,8 @@ import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
 
 hermetic(test);
-test.use({ video: VIDEO_ON });
+// The suite seeds the old tabs layout in every browser; here «nobody chose» has to be true.
+test.use({ video: VIDEO_ON, storageState: { cookies: [], origins: [] } });
 
 const INTERFACE = { "X-Topics-Action-Origin": "interface" };
 const TYPES = ["decide", "broken", "quota", "look", "finished"];

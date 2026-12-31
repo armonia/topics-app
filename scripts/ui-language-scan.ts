@@ -68,7 +68,7 @@ export const I18N_CATALOGUES = new Set([
   "client/src/lib/i18n-find-en.ts", "client/src/lib/i18n-new-tab-it.ts", "client/src/lib/i18n-new-tab-en.ts",
   "client/src/lib/i18n-settings-devices-it.ts", "client/src/lib/i18n-settings-devices-en.ts", "client/src/lib/i18n-settings-connections-it.ts", "client/src/lib/i18n-settings-connections-en.ts",
   "client/src/lib/i18n-settings-people-it.ts", "client/src/lib/i18n-settings-people-en.ts", "client/src/lib/i18n-settings-help-it.ts", "client/src/lib/i18n-settings-help-en.ts", "client/src/lib/i18n-settings-system-it.ts", "client/src/lib/i18n-settings-system-en.ts",
-  "client/src/lib/i18n-settings-page-it.ts", "client/src/lib/i18n-settings-page-en.ts", "client/src/lib/i18n-attention-it.ts",
+  "client/src/lib/i18n-settings-page-it.ts", "client/src/lib/i18n-settings-page-en.ts", "client/src/lib/i18n-settings-values-it.ts", "client/src/lib/i18n-settings-values-en.ts", "client/src/lib/i18n-attention-it.ts",
   "client/src/lib/i18n-bell-it.ts", "client/src/lib/i18n-card-it.ts",
   "client/src/lib/i18n-attention-en.ts",
   "client/src/lib/i18n-automations-it.ts", "client/src/lib/i18n-automations-en.ts",

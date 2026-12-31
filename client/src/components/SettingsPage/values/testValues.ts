@@ -32,6 +32,6 @@ export function startValues(): SettingsValues {
     },
     cleanup: { ...DEFAULT_MEDIA_CLEANUP, dedupe: true, junkFolders: true },
     readable: { fallbackEnabled: DEFAULT_READABLE_VIEW_ON, model: '' },
-    catalog: { 'claude-code': { label: 'Claude Code', models: [{ value: 'claude-opus-5-5', label: 'Opus 5.5' }] } },
+    catalog: { 'claude-code': { label: 'claude-code', models: [{ value: 'claude-opus-5-5', label: 'claude-opus-5-5' }] } },
   };
 }

@@ -291,7 +291,7 @@ export function SettingsPane() {
             {shown.map((s) => {
               const Body = BODY[s];
               return (
-              <section key={s === current ? s : `${s}-${imported}`} aria-label={tr(`settingsPage.section.${s}`)} data-testid={`settings-section-${s}`} className="@container mx-auto w-full min-w-0 px-4 pb-16 pt-4 md:px-5 @4xl:px-8 @4xl:pt-5.5">
+              <section key={s === 'help' ? s : `${s}-${imported}`} aria-label={tr(`settingsPage.section.${s}`)} data-testid={`settings-section-${s}`} className="@container mx-auto w-full min-w-0 px-4 pb-16 pt-4 md:px-5 @4xl:px-8 @4xl:pt-5.5">
                 <div className={shellTitle ? 'contents' : 'mb-4 flex items-center gap-1'}>
                   {isMobile && !shellTitle && (
                     <PressArea data-testid="settings-back" aria-label={tr('settingsPage.back')} onClick={() => go(null)} className={`-ml-3 flex h-11 w-11 items-center justify-center rounded-lg text-app-text`}>

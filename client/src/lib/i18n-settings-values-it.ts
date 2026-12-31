@@ -5,6 +5,7 @@ const SETTINGS_VALUES_IT: Dict = {
   'settingsValues.language.auto': 'Automatica',
   'settingsValues.language.it': 'Italiano',
   'settingsValues.language.en': 'English',
+  'settingsValues.tabs.both': 'Di lato e in alto',
   'settingsValues.notice.channels': '{type}: dove arriva',
   'settingsValues.notice.sound': '{type}: suono',
   'settingsValues.notice.repeat': '{type}: quante volte suona',
