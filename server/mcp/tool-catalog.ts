@@ -1,5 +1,5 @@
 /** The tool list every profile is filtered from: names, descriptions and input schemas the models read. */
-import { FOR_PERSON_SCHEMAS, HUMAN_ASK_SCHEMAS, USER_ASK_CLASS_SCHEMA } from "./ask-schemas";
+import { FOR_PERSON_SCHEMAS, HUMAN_ASK_SCHEMAS, USER_ASK_CLASS_SCHEMA, OPEN_QUESTION_SAID } from "./ask-schemas";
 import { mcpBrowserTools, type McpToolAnnotations } from "../browser-tool-spec";
 import { PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE, TASK_STATUSES } from "../../shared/board";
 import { GOAL_STEP_STATUSES } from "../../shared/types";
@@ -337,7 +337,8 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        question: { type: "string", description: "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions." },
+        question: { type: "string", description: "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands." },
+        ...OPEN_QUESTION_SAID,
         class: USER_ASK_CLASS_SCHEMA,
         images: QUESTION_IMAGES_PROPERTY,
         options: {

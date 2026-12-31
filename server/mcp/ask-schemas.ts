@@ -29,3 +29,9 @@ export const FOR_PERSON_SCHEMAS = {
   for_person: { type: "boolean", description: "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes." },
   ...SAID,
 } as const;
+
+/** The same two sentences on a question pinned above a chat: the asker's to add, never required. */
+export const OPEN_QUESTION_SAID = {
+  short: { type: "string", description: "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused." },
+  yes: { type: "string", description: "What a yes does, one sentence, max 140. Optional." },
+} as const;

@@ -226,6 +226,7 @@ add("declare_close_state", [
 add("ask_open_question", [
   { args: {} }, { args: { question: "which?" }, replies: [ok({ question: { id: "q1" } })] },
   { args: { question: "which?", class: "money" }, replies: [ok({ question: { id: "q1" } })] },
+  { args: { question: "which?", class: "money", short: "s?", yes: "y" }, replies: [ok({ question: { id: "q1" } })] },
   { args: { question: "which screenshot?" } },
   { args: { question: "which screenshot?", images: [] }, replies: [ok({ question: { id: "q1" } })] },
   { args: { question: "see", images: [join(root, "shot.png")], options: [{ label: "a", image: join(root, "shot.png") }] }, replies: [ok({ question: { id: "q2" } })] },

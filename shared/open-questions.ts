@@ -7,6 +7,9 @@ export interface OpenQuestion {
   /** The board card whose agent asks: the question is answered on it, and stays with it when its chat changes. */
   taskId?: string;
   question: string;
+  /** The question in one sentence and what a yes does, when its asker said them: otherwise the question is shown whole. */
+  short?: string;
+  yes?: string;
   /** Why it is the person's call. Absent on rows asked before the class was required. */
   class?: PersonAskClass;
   /** Pictures the question is about, as `ask_user_question` carries them (`shared/ask-images.ts`). */

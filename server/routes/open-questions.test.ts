@@ -174,3 +174,33 @@ describe("open questions", () => {
     expect(all.map((q) => q.topicId).sort()).toEqual(["t1", "t2"]);
   });
 });
+
+describe("a question in a chat: the forms are refused, never the length", () => {
+  const ask = (question: string, more: Record<string, unknown> = {}) => call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { class: "decision", question, ...more });
+
+  test("300 characters on two lines are taken whole, with no short sentence", async () => {
+    const long = `Attivo il piano da venti euro al mese?\n${"Il rischio è che si rinnovi da solo. ".repeat(8)}`.trim();
+    expect(long.length).toBeGreaterThan(300);
+    const asked = await ask(long);
+    expect(asked.status).toBe(201);
+    expect(asked.body.question.question).toBe(long);
+    expect(asked.body.question.short).toBeUndefined();
+  });
+
+  test("a path is refused, and says so", async () => {
+    const asked = await ask("Cancello le copie in /srv/copie?");
+    expect(asked.status).toBe(400);
+    expect(asked.body.error).toContain("holds a file path");
+  });
+
+  test("short and yes are kept when said; a short of 91 characters is refused", async () => {
+    const asked = await ask("Attivo il piano?", { short: " Attivo il piano? ", yes: "Il piano parte da oggi." });
+    expect(asked.status).toBe(201);
+    expect(asked.body.question).toMatchObject({ short: "Attivo il piano?", yes: "Il piano parte da oggi." });
+    const list = await call("GET", "/api/topics/t1/open-questions");
+    expect(list.body.questions[0]).toMatchObject({ short: "Attivo il piano?", yes: "Il piano parte da oggi." });
+    const long = await ask("Altra domanda?", { short: "x".repeat(91) });
+    expect(long.status).toBe(400);
+    expect(long.body.error).toContain("at most 90 characters, got 91");
+  });
+});

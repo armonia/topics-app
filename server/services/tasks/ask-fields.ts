@@ -10,6 +10,7 @@ import { ASK_KINDS, type AskKind } from "../../../shared/open-questions";
 import type { Database } from "bun:sqlite";
 import { isApprovalOnly, askNeedsPerson } from "../../../shared/workflow";
 import { parseQuestionBlock, pendingQuestionComment, questionAsksHuman, type PendingQuestionComment } from "../../../shared/board";
+import { formRefusal } from "../../../shared/ask-forms";
 import type { AskAnswers, AskAnswersPatch } from "../../../shared/open-questions";
 
 export const MIN_ASK_OPTIONS = 2;
@@ -24,30 +25,12 @@ export const MAX_ASK_TOPIC_CHARS = 60;
 export interface SentAskFields { options?: unknown; short?: unknown; yes?: unknown; kind?: unknown; topic?: unknown }
 export interface AskError { field: string; reason: string }
 
-/** Names of products that look like a file. */
-const NOT_A_FILE = ["node.js", "next.js", "vue.js", "three.js", "nuxt.js", "express.js", "chart.js"];
-const CODE_FILE = /\b[\w-]+(?:\.[\w-]+)*\.(?:ts|tsx|js|jsx|mjs|cjs|rs|py|rb|go|java|kt|swift|sh|zsh|sql|json|jsonl|toml|yaml|yml|md|css|scss|html|cpp|plist|lock|env)\b/gi;
-const HEX_RUN = /\b(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{7,40})\b/gi;
-
-/** What a sentence for a person may not hold, each with the same question said so that they can read it. */
-const FORMS: readonly { what: string; find: (text: string) => string | undefined; instead: string }[] = [
-  { what: "a command in backticks", find: (t) => /`[^`]*`?/.exec(t)?.[0], instead: "«Rilancio le prove?» rather than «Lancio `bun test`?»" },
-  { what: "a card or pull request number", find: (t) => /#\d+|\b(?:PR|pull request|card|issue)\s*#?\d+\b/i.exec(t)?.[0], instead: "«Unisco la modifica dei colori?» rather than «Unisco la #437?»" },
-  { what: "a hash or an id", find: (t) => t.match(HEX_RUN)?.find((w) => /\d/.test(w) && /[a-f]/i.test(w)), instead: "«Torno alla versione di ieri?» rather than «Torno a 9f86d08?»" },
-  { what: "a file path", find: (t) => /(?:^|[\s("'«“[])((?:~\/|\/)[\w.~-]+)/.exec(t)?.[1], instead: "«Cancello le copie vecchie sul server?» rather than «Cancello /srv/copie?»" },
-  { what: "a code file name", find: (t) => t.match(CODE_FILE)?.find((w) => !NOT_A_FILE.includes(w.toLowerCase())), instead: "«Cambio le regole dei permessi?» rather than «Cambio permissions.ts?»" },
-];
-
 /** Why a sentence for a person cannot be taken, or null: one line, short enough, nothing only an agent reads. */
 export function sentenceRefusal(value: unknown, max: number): string | null {
   if (typeof value !== "string" || !value.trim() || value.includes("\n")) return "one sentence on one line, not empty";
   const text = value.trim();
   if (text.length > max) return `at most ${max} characters, got ${text.length}: the detail stays in the long text`;
-  for (const form of FORMS) {
-    const found = form.find(text);
-    if (found !== undefined) return `holds ${form.what} («${found}»). The person reads this sentence alone: say what the thing is, ${form.instead}.`;
-  }
-  return null;
+  return formRefusal(text);
 }
 
 const ANSWERS_HINT = `human_ask_options=["<your pick> (recommended)", "<the other answer>"] (${MIN_ASK_OPTIONS} to ${MAX_ASK_OPTIONS}, one line each; " (consigliata)" in Italian)`;

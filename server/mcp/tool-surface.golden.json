@@ -1020,7 +1020,15 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+            },
+            "short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused."
+            },
+            "yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140. Optional."
             },
             "class": {
               "type": "string",
@@ -4105,7 +4113,15 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+            },
+            "short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused."
+            },
+            "yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140. Optional."
             },
             "class": {
               "type": "string",
@@ -7114,7 +7130,15 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+            },
+            "short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused."
+            },
+            "yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140. Optional."
             },
             "class": {
               "type": "string",
@@ -9746,7 +9770,15 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+            },
+            "short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused."
+            },
+            "yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140. Optional."
             },
             "class": {
               "type": "string",
@@ -12416,7 +12448,15 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+            },
+            "short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused."
+            },
+            "yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140. Optional."
             },
             "class": {
               "type": "string",
@@ -14964,7 +15004,15 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language; no card or PR numbers, ids, paths, file names or commands. The detail goes in the options' descriptions."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+            },
+            "short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused."
+            },
+            "yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140. Optional."
             },
             "class": {
               "type": "string",

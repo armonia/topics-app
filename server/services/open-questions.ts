@@ -19,18 +19,20 @@ const MAX_OPTIONS = 6;
 const MAX_QUESTION_CHARS = 600;
 
 /** `declared`: the server pinned it from a report (OPENQ-14) and may withdraw it. */
-type QuestionBody = Pick<OpenQuestion, "class" | "options" | "images"> & { declared?: boolean };
+type QuestionBody = Pick<OpenQuestion, "class" | "options" | "images" | "short" | "yes"> & { declared?: boolean };
 
 /**
  * `options_json` holds `{ class, images, declared, options }`. Rows written before
  * the class are a plain option list, or `{ images, options }`, and still read.
  */
-function encodeBody({ class: askClass, images, options, declared }: QuestionBody): string {
-  if (!askClass && !images?.length && !declared) return JSON.stringify(options);
+function encodeBody({ class: askClass, images, options, declared, short, yes }: QuestionBody): string {
+  if (!askClass && !images?.length && !declared && !short && !yes) return JSON.stringify(options);
   return JSON.stringify({
     ...(askClass ? { class: askClass } : {}),
     ...(images?.length ? { images } : {}),
     ...(declared ? { declared: true } : {}),
+    ...(short ? { short } : {}),
+    ...(yes ? { yes } : {}),
     options,
   });
 }
@@ -43,6 +45,8 @@ function decodeBody(json: string): QuestionBody {
       class: parsePersonAskClass(body.class) ?? undefined,
       images: cleanImageRefs(body.images),
       declared: body.declared === true,
+      short: typeof body.short === "string" ? body.short : undefined,
+      yes: typeof body.yes === "string" ? body.yes : undefined,
       options: body.options ?? [],
     };
   } catch {
@@ -52,7 +56,7 @@ function decodeBody(json: string): QuestionBody {
 
 /** A row of `open_questions` as the clients read it. */
 export function mapQuestionRow(r: Record<string, unknown>): OpenQuestion {
-  const { class: askClass, images, options } = decodeBody(String(r.options_json));
+  const { class: askClass, images, options, short, yes } = decodeBody(String(r.options_json));
   return {
     id: String(r.id),
     topicId: String(r.topic_id),
@@ -60,6 +64,8 @@ export function mapQuestionRow(r: Record<string, unknown>): OpenQuestion {
     question: String(r.question),
     ...(askClass ? { class: askClass } : {}),
     ...(images?.length ? { images } : {}),
+    ...(short ? { short } : {}),
+    ...(yes ? { yes } : {}),
     options,
     createdAt: String(r.created_at),
   };
@@ -157,7 +163,7 @@ export function askOpenQuestion(
     // Without pictures only the class moves: options and pictures already there stay.
     // A question the server had pinned from a report becomes the agent's, options and all.
     const wasDeclared = listDeclaredQuestions(db, input.topicId).some((q) => q.id === same.id);
-    const body = wasDeclared || questionImageRefs([input]).length > 0 ? input : { ...same, class: input.class };
+    const body = wasDeclared || questionImageRefs([input]).length > 0 ? input : { ...same, class: input.class, short: input.short ?? same.short, yes: input.yes ?? same.yes };
     db.prepare("UPDATE open_questions SET options_json = ?, task_id = COALESCE(?, task_id) WHERE id = ?").run(encodeBody(body), input.taskId ?? null, same.id);
     return read(same.id);
   }

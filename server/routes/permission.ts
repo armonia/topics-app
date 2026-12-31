@@ -1,4 +1,5 @@
 import type { AppContext, RouteHandler } from "../types";
+import { formRefusal } from "../../shared/ask-forms";
 import { parsePersonAskClass, USER_ASK_REFUSAL } from "../../shared/ask-class";
 import { waitForAnswer, beginAsk, endAsk, deliverAnswer, forgetBufferedAnswer, AskWaitError, ASK_LEG_MS } from "../lib/ask-user-bridge";
 import { answerRecordedOnRow, questionTexts } from "../lib/question-outlives-asker";
@@ -207,6 +208,10 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         // `cancelled`, not a 4xx: the bridge retries a failed leg as a dropped socket.
         if (!body.questions.every((q) => parsePersonAskClass((q as { class?: unknown } | null)?.class))) {
           return json({ cancelled: true, reason: USER_ASK_REFUSAL });
+        }
+        for (const q of body.questions as { question?: unknown }[]) {
+          const unreadable = typeof q?.question === "string" ? formRefusal(q.question) : null;
+          if (unreadable) return json({ cancelled: true, reason: `ask_user_question: question ${unreadable}` });
         }
         // The CALLER picks the leg length: it's the one whose socket dies, so it
         // knows its own idle budget. Clamped so a bad value can't turn this back

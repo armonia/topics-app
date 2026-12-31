@@ -3,11 +3,9 @@
 //! missing or unreadable is refused, saying how to rewrite it, and none of it is read out of the long text. Kept on the
 //! row (`tasks.human_ask_fields`) with the question they belong to: a rewritten question drops them.
 
-use std::sync::LazyLock;
-
-use regex::Regex;
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{params, Connection, OptionalExtension};
+use topics_server_shared::shared::ask_forms::form_refusal;
 use topics_server_shared::shared::workflow::{ask_needs_person, is_approval_only};
 
 use crate::pure::board_questions::{parse_question_block, pending_question_comment, question_asks_human, ThreadRow};
@@ -20,40 +18,8 @@ const MAX_ASK_OPTIONS: usize = 6;
 /// Lengths are UTF-16 units, as `String.length` counts them.
 const MAX_ASK_OPTION_CHARS: usize = 200;
 pub const MAX_ASK_SHORT_CHARS: usize = 90;
-const MAX_ASK_YES_CHARS: usize = 140;
+pub const MAX_ASK_YES_CHARS: usize = 140;
 const MAX_ASK_TOPIC_CHARS: usize = 60;
-
-fn pattern(source: &str) -> Option<Regex> {
-    Regex::new(source).ok()
-}
-static BACKTICKS: LazyLock<Option<Regex>> = LazyLock::new(|| pattern("`[^`]*`?"));
-static CARD_NUMBER: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"(?i)#[0-9]+|(?-u:\b)(?:PR|pull request|card|issue)\s*#?[0-9]+(?-u:\b)"));
-static HEX_RUN: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"(?i)(?-u:\b)(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{7,40})(?-u:\b)"));
-static PATH: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r#"(?:^|[\s("'«“\[])((?:~/|/)[0-9A-Za-z_.~-]+)"#));
-static CODE_FILE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    pattern(r"(?i)(?-u:\b)[0-9A-Za-z_-]+(?:\.[0-9A-Za-z_-]+)*\.(?:ts|tsx|js|jsx|mjs|cjs|rs|py|rb|go|java|kt|swift|sh|zsh|sql|json|jsonl|toml|yaml|yml|md|css|scss|html|cpp|plist|lock|env)(?-u:\b)")
-});
-/// Names of products that look like a file.
-const NOT_A_FILE: [&str; 7] = ["node.js", "next.js", "vue.js", "three.js", "nuxt.js", "express.js", "chart.js"];
-
-/// The first form `text` holds that a person cannot read: what it is, the words found, the same said for them.
-fn forbidden(text: &str) -> Option<(&'static str, String, &'static str)> {
-    let first = |re: &Option<Regex>| re.as_ref().and_then(|r| r.find(text)).map(|m| m.as_str().to_string());
-    let each = |re: &Option<Regex>, keep: &dyn Fn(&str) -> bool| re.as_ref().and_then(|r| r.find_iter(text).map(|m| m.as_str()).find(|w| keep(w))).map(str::to_string);
-    if let Some(found) = first(&BACKTICKS) {
-        return Some(("a command in backticks", found, "«Rilancio le prove?» rather than «Lancio `bun test`?»"));
-    }
-    if let Some(found) = first(&CARD_NUMBER) {
-        return Some(("a card or pull request number", found, "«Unisco la modifica dei colori?» rather than «Unisco la #437?»"));
-    }
-    if let Some(found) = each(&HEX_RUN, &|w| w.chars().any(|c| c.is_ascii_digit()) && w.chars().any(|c| c.is_ascii_alphabetic())) {
-        return Some(("a hash or an id", found, "«Torno alla versione di ieri?» rather than «Torno a 9f86d08?»"));
-    }
-    if let Some(found) = PATH.as_ref().and_then(|r| r.captures(text)).and_then(|c| c.get(1)).map(|m| m.as_str().to_string()) {
-        return Some(("a file path", found, "«Cancello le copie vecchie sul server?» rather than «Cancello /srv/copie?»"));
-    }
-    each(&CODE_FILE, &|w| !NOT_A_FILE.contains(&w.to_lowercase().as_str())).map(|found| ("a code file name", found, "«Cambio le regole dei permessi?» rather than «Cambio permissions.ts?»"))
-}
 
 fn units(text: &str) -> usize {
     text.encode_utf16().count()
@@ -66,7 +32,7 @@ pub fn sentence_refusal(value: &Value, max: usize) -> Option<String> {
     if units(text) > max {
         return Some(format!("at most {max} characters, got {}: the detail stays in the long text", units(text)));
     }
-    forbidden(text).map(|(what, found, instead)| format!("holds {what} («{found}»). The person reads this sentence alone: say what the thing is, {instead}."))
+    form_refusal(text)
 }
 
 /// The fields as a call carries them; `Null` where it sends none.

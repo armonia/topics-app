@@ -6,6 +6,8 @@ The server SHALL refuse an agent's question for a person that lacks what its kin
 
 The fields SHALL be kept with the question they belong to: a `human_ask` rewritten by anybody SHALL drop them. A card already asking SHALL be fillable through `PUT /api/boards/:projectId/tasks/:taskId/ask-fields`, which names the `human_ask` as read, SHALL refuse when the card asks something else, and SHALL NOT move the card, comment on it, wake its agent, answer or approve; who filled it in SHALL be kept (`humanAskBy`). The card and the task's page SHALL draw the answers as the answers of that question, the recommended one first, and an answer that names one of the card's own actions SHALL run it. The instructions an agent delivers with SHALL ask for all of it.
 
+A question asked in a chat (`ask_open_question`, `ask_user_question`) SHALL NOT be refused for its length. It SHALL be refused when it holds one of the forms above. `ask_open_question` SHALL take `short` and `yes` with the same limits as a card's, and SHALL NOT require them: without `short` the question is shown whole.
+
 A filled answer is the asker's own pick and nothing else: it SHALL be read from the answers it sent (the one marked), never from the wording of its question. A question without its own answers SHALL offer «Approve» and «Reply» with neither filled.
 
 #### Scenario: a choice on the card
@@ -18,4 +20,4 @@ A filled answer is the asker's own pick and nothing else: it SHALL be read from 
 - **WHEN** the card is drawn
 - **THEN** neither «Approve» nor «Reply» SHALL be filled
 
-> Tests: `server/services/tasks.ask-fields.test.ts`, `client/src/components/Board/cardAsk.test.ts`, `tests/e2e/board-asks-with-answers.spec.ts`.
+> Tests: `server/services/tasks.ask-fields.test.ts`, `server/routes/open-questions.test.ts`, `server/routes/permission.ask-class.test.ts`, `client/src/components/Board/cardAsk.test.ts`, `tests/e2e/board-asks-with-answers.spec.ts`.

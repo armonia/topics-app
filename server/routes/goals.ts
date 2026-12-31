@@ -34,7 +34,8 @@ import {
   normalizeOptions,
 } from "../services/open-questions";
 import { parsePersonAskClass, USER_ASK_REFUSAL } from "../../shared/ask-class";
-import { MAX_ASK_SHORT_CHARS, sentenceRefusal } from "../services/tasks/ask-fields";
+import { formRefusal } from "../../shared/ask-forms";
+import { MAX_ASK_SHORT_CHARS, MAX_ASK_YES_CHARS, sentenceRefusal } from "../services/tasks/ask-fields";
 import {
   isGlobalOrchestratorSession,
   isGlobalOrchestratorTopic,
@@ -121,16 +122,21 @@ export function createGoalsRouter(ctx: AppContext): RouteHandler {
         const body = await readJSON(req);
         const question = typeof body?.question === "string" ? body.question.trim() : "";
         if (!question) return errorResponse(400, "question required");
-        // The rule of every question for a person (`ask-fields.ts`): here the question itself is the one sentence.
-        const unreadable = sentenceRefusal(question, MAX_ASK_SHORT_CHARS);
-        if (unreadable) return errorResponse(400, `question: ${unreadable} The rest goes in the options' descriptions.`);
+        // A question in a chat is read on its own hours later, with its risks and conditions: no length, only the forms.
+        const unreadable = formRefusal(question);
+        if (unreadable) return errorResponse(400, `question: ${unreadable}`);
+        // The one sentence and what a yes does are the asker's to add, never required.
+        for (const [field, max] of [["short", MAX_ASK_SHORT_CHARS], ["yes", MAX_ASK_YES_CHARS]] as const) {
+          const refused = body?.[field] == null ? null : sentenceRefusal(body[field], max);
+          if (refused) return errorResponse(400, `${field}: ${refused}`);
+        }
         const askClass = parsePersonAskClass(body?.class);
         if (!askClass) return errorResponse(400, USER_ASK_REFUSAL);
         const options = normalizeOptions(body?.options);
         const taskId = openCardOfTopic(db, topic.id);
         const refusal = taskId ? cardQuestionRefusal(options) : null;
         if (refusal) return errorResponse(400, refusal);
-        const created = askOpenQuestion(db, { topicId: topic.id, taskId, question, class: askClass, images: cleanImageRefs(body?.images), options });
+        const created = askOpenQuestion(db, { topicId: topic.id, taskId, question, class: askClass, images: cleanImageRefs(body?.images), options, short: body?.short?.trim(), yes: body?.yes?.trim() });
         announceQuestions(topic.id, taskId);
         return json({ question: created }, 201);
       }
