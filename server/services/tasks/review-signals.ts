@@ -18,7 +18,7 @@ export interface ReviewedCard {
   checksCommit: string | null;
   humanAsk: string | null;
   /** Tells a node's mirror apart: the node never queues a bar on it. */
-  claudeTaskId: string | null;
+  claudeTaskId?: string;
 }
 
 export interface ReviewSignals {
