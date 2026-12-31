@@ -203,6 +203,3 @@ export function boardLitCards(
   }
   return out;
 }
-
-/** How many things these cards ask, together. */
-export const askedOf = (views: readonly Pick<SubjectAttention, 'count'>[]): number => views.reduce((n, v) => n + v.count, 0);

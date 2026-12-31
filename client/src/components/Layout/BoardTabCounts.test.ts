@@ -8,12 +8,12 @@
  * @covers CHROME-COUNT-01
  */
 import { describe, test, expect } from 'bun:test';
-import { askedOf, boardLitCards } from '../../state/attentionRollups';
+import { boardLitCards } from '../../state/attentionRollups';
 import { chromeAttentionSubjects } from '../../state/attentionTotal';
 import type { AttentionSnapshot } from '../../../../shared/attention';
 
 /** How many things the lit cards of a board ask. */
-const lit = (...of: Parameters<typeof boardLitCards>) => askedOf(boardLitCards(...of).map((c) => c.attention));
+const lit = (...of: Parameters<typeof boardLitCards>) => boardLitCards(...of).reduce((n, c) => n + c.attention.count, 0);
 
 function card(id: string, over: Partial<AttentionSnapshot>): AttentionSnapshot {
   return {

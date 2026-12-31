@@ -11,13 +11,13 @@
  */
 import { describe, test, expect } from "bun:test";
 import { TRAY_CHAT_ROWS, chromeAttentionSubjects, notificationsToWithdraw, subjectOfPushTag, trayChatItems } from "./attentionTotal";
-import { askedOf, boardLitCards } from "./attentionRollups";
+import { boardLitCards } from "./attentionRollups";
 import { buildSidebarItems, type SidebarItem } from "../lib/buildSidebarItems";
 import type { AttentionSnapshot } from "../../../shared/attention";
 import type { Topic, TerminalSessionInfo } from "../types";
 
 /** How many things the lit cards ask. */
-const litCards = (...of: Parameters<typeof boardLitCards>) => askedOf(boardLitCards(...of).map((c) => c.attention));
+const litCards = (...of: Parameters<typeof boardLitCards>) => boardLitCards(...of).reduce((n, c) => n + c.attention.count, 0);
 
 const topic = (id: string, over: Partial<Topic> = {}): Topic =>
   ({ id, name: id, sessionKey: `topic:${id}`, ...over } as Topic);

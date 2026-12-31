@@ -12,7 +12,7 @@ import { attentionOf, rollupAttention, type AttentionRows, type SubjectAttention
 import { useQuestionsByChat } from '../../state/chatQuestions';
 import { useBoardTasks } from '../../lib/boardTasksStore';
 import { boardIdForPath } from '../../lib/board';
-import { cardStanding } from '../../lib/boardTabCounts';
+import { cardsStanding } from '../../lib/boardTabCounts';
 import { topicSubject } from '../../../../shared/attention';
 import type { Topic, TerminalSessionInfo } from '../../types';
 import type { FolderCounts } from './SidebarFolders';
@@ -70,10 +70,10 @@ export function useSidebarFolderRows(
     }
     const open = tasks.filter((t) => t.status !== 'done' && boards.has(t.projectId));
     // The rule of the project's own pill and of the Board tile: a folder never says another number.
-    const stand = (kind: 'needsYou' | 'working') => open.filter((t) => cardStanding(t) === kind).length;
+    const own = cardsStanding(open);
     const totals = totalsOf(inside);
     const beyond = cardsBeyond(totals.cards, boards);
-    return { tier: rollupAttention(views).tier, waiting, working, ringing, chats, cards: open.length + beyond.open, cardsWaiting: stand('needsYou') + beyond.waiting, cardsWorking: stand('working') + beyond.working, lastActivity, totals };
+    return { tier: rollupAttention(views).tier, waiting, working, ringing, chats, cards: open.length + beyond.open, cardsWaiting: own.waiting + beyond.waiting, cardsWorking: own.working + beyond.working, lastActivity, totals };
   }, [topics, terminalSessions, attention, questions, tasks, totalsOf]);
 
   return { ...rows, countsOf };

@@ -30,7 +30,9 @@ hanno qualcosa per la persona, una ciascuna, comprese quelle con una domanda fis
 I conti di una riga (domande, server accesi, agenti fuori da Topics, sotto-agenti, pagine, card) SHALL stare
 ognuno nella sua pillola con l'icona, tutte alte uguali, sempre in quest'ordine: le card in fondo, prima di loro le
 pagine, prima ancora i sotto-agenti, così la stessa icona cade sulla stessa verticale. Il numero dello stato SHALL essere una
-pillola piena. Le card SHALL essere tutte quelle aperte; quante aspettano la persona lo dice il suggerimento. Su un progetto e
+pillola piena. Le card SHALL essere tutte quelle aperte; quante aspettano la persona lo dice il suggerimento. Aspetta la
+persona solo la card che la Board conta come sua: una in revisione che va avanti da sola NON SHALL accendere la pillola della
+sua chat, così le card in attesa di un progetto sono la somma di quelle delle sue chat più quelle che nessuna chat ha aperto. Su un progetto e
 su una cartella la pillola delle card SHALL dire gli stati al posto del totale, con al più due numeri divisi da un filo: prima quante
 aspettano la persona (ambra), poi quante lavorano (azzurro), come il tasto Board; il totale e ogni stato stanno nel suggerimento. Se
 nessuna aspetta e nessuna lavora SHALL dire il totale. Su una riga colorata i due numeri hanno l'inchiostro della riga. La seconda
