@@ -31,12 +31,21 @@ export function JumpBar({ label, parts, partId, onJump, testId }: {
   onJump: (id: string) => void;
   testId: string;
 }) {
-  const on = usePartOnScreen(partId, parts.map((p) => p.id));
+  const seen = usePartOnScreen(partId, parts.map((p) => p.id));
+  // The last parts are too short to reach the top: the one pressed stays marked until the person scrolls.
+  const [pressed, setPressed] = useState<string | null>(null);
+  useEffect(() => {
+    if (pressed === null) return;
+    const forget = () => setPressed(null);
+    for (const type of ['wheel', 'touchmove', 'keydown'] as const) window.addEventListener(type, forget, { capture: true, passive: true });
+    return () => { for (const type of ['wheel', 'touchmove', 'keydown'] as const) window.removeEventListener(type, forget, true); };
+  }, [pressed]);
+  const on = pressed ?? seen;
   return (
     <nav aria-label={label} className="sticky top-(--chat-gutter) z-20 -mx-2 -mb-2 flex gap-1 overflow-x-auto border-b border-app-border bg-surface px-2 py-1.5">
       {parts.map((p) => (
         <PressArea
-          key={p.id} data-testid={`${testId}-${p.id}`} aria-current={p.id === on ? 'location' : undefined} onClick={() => onJump(p.id)}
+          key={p.id} data-testid={`${testId}-${p.id}`} aria-current={p.id === on ? 'location' : undefined} onClick={() => { setPressed(p.id); onJump(p.id); }}
           className={`h-7 flex-none rounded-md px-2.5 text-compact transition-colors hover:bg-app-hover hover:text-app-text coarse:h-11 ${p.id === on ? 'bg-app-hover font-medium text-app-text' : 'text-app-text-secondary'}`}
         >
           {p.label}
