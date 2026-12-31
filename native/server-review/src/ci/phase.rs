@@ -411,6 +411,11 @@ impl Phase {
         if self.agent_barred(task_id).await {
             return false;
         }
+        // A node's mirror is restarted only by its origin board (a new run): the origin may have closed it already.
+        let mirror = self.card(project_id, task_id).await.is_some_and(|c| c.task.text("claudeTaskId").is_some_and(|k| k.starts_with("node-run:")));
+        if mirror {
+            return false;
+        }
         let task = match self.d.board.review_decision(task_id, "reject", Some(message), project_id).await {
             Ok(task) => task,
             Err(e) => {
