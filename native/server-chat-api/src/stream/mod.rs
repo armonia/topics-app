@@ -11,6 +11,7 @@ mod failure;
 mod finalize;
 mod handler;
 mod js;
+mod late;
 mod timers;
 
 use std::sync::Arc;
@@ -148,6 +149,7 @@ pub struct ChatStream {
     pub(crate) sequence: u64,
     pub(crate) client_closed: bool,
     pub(crate) pending_hook: Option<PendingHook>,
+    pub(crate) late: late::LateAnswer,
 }
 
 pub(crate) struct PendingHook {
@@ -214,6 +216,7 @@ impl ChatStream {
             sequence: 0,
             client_closed: false,
             pending_hook: None,
+            late: late::LateAnswer::default(),
             input,
         };
         turn.setup();
@@ -432,7 +435,7 @@ impl ChatStream {
 
     /// A finalized turn has no write budget left: what still arrives is written now.
     pub(crate) fn persist_blocks(&mut self, force: bool) {
-        let force = force || (self.finalized() && !self.ports.late_answer_open());
+        let force = force || (self.finalized() && !self.late.open);
         self.persist(false, force);
     }
 
