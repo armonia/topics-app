@@ -237,6 +237,10 @@ fn without_waiting(db: &rusqlite::Connection, session_key: &str, mut rows: Vec<M
 pub struct Threads(pub Db);
 
 impl ThreadStore for Threads {
+    fn leaves_out_waiting(&self) -> bool {
+        true
+    }
+
     fn load_active_thread(&self, session_key: &str) -> Result<Vec<Value>, String> {
         let key = session_key.to_string();
         let loaded: Mutex<Option<Result<Vec<Map<String, Value>>, String>>> = Mutex::new(None);
