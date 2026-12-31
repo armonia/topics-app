@@ -242,7 +242,7 @@ export function redExhaustedMessage(round: number, log: string): string {
 
 /** What the agent reads when the bar gave no outcome after every measure, on a board whose reviewer covers classes. */
 export function noOutcomeMessage(commit: string, tries: number): string {
-  return `La barra non ha dato un esito su \`${commit.slice(0, 8)}\` dopo ${tries} misure. Leggi l'ultima riga dei check nel thread, correggi ciò che la blocca (o consegna un commit nuovo) e rimetti in review con update_task(status="review").`;
+  return `La barra non ha dato un esito su \`${commit.slice(0, 8)}\` dopo ${tries} misure. La card resta in review: per misurarla ancora serve un commit nuovo.`; // allow-italian: board notes are written in Italian like every other service comment
 }
 
 /** What the agent reads when its card comes back: the round and the failing output. */
