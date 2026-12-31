@@ -342,8 +342,9 @@ jobs:
   # al 30/12 con la segnalazione in una issue che accumulava un commento a notte.
   #
   # NIENTE PIU' ISSUE: l'esito va in `nightly-red.json` sul ramo `ci-state`, e la board (che guarda
-  # gia' la CI di main, server/services/main-ci-watch.ts) apre UNA CARD per ogni file rosso
-  # (server/services/e2e-nightly-cards.ts). Una card aperta ha qualcuno che la lavora, un commento no.
+  # gia' la CI di main) tiene UNA CARD sola: la apre al primo rosso, la aggiorna le notti dopo, la
+  # chiude alla prima notte verde (native/server-review/src/ci/nightly.rs). Una card aperta ha
+  # qualcuno che la lavora, un commento no.
   #
   # L'esito si valuta UNA volta sola, dopo tutti e quattro gli shard.
   esito:
@@ -403,7 +404,7 @@ jobs:
         env:
           NIGHTLY_RESULT: ${{ needs.e2e-full.result }}
         run: |
-          echo "::error title=E2E nightly non verde::Gli shard hanno chiuso '${NIGHTLY_RESULT}'. I rossi sono in nightly-red.json sul ramo ci-state: la board apre una card per file."
+          echo "::error title=E2E nightly non verde::Gli shard hanno chiuso '${NIGHTLY_RESULT}'. I rossi sono in nightly-red.json sul ramo ci-state: la board li segue in una card sola."
           exit 1
 
       - name: Chiudi la segnalazione se la nightly è tornata verde
