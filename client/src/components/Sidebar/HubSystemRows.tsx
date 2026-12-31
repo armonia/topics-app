@@ -59,17 +59,17 @@ export function HubSystemRows({ isMobile, onNavigate }: HubSystemRowsProps) {
     <>
       {/* The agents' context is the Harness section of the System page now. */}
       <button type="button" className={menuRowClass(isMobile)} data-testid="menu-system-context" onClick={() => { onNavigate?.(); openSystemPlace('harness'); }}>
-        <Layers size={14} className="flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
+        <Layers size={14} className="flex-shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-left">{tr('hubContext.open')}</span>
         {base !== null && <span data-testid="menu-system-context-tail" className={tail}>{tr('hubContext.tail', { n: shortTokens(base, locale) })}</span>}
       </button>
       <button type="button" className={menuRowClass(isMobile)} data-testid="menu-system-processes" onClick={() => openUtility('processes', onNavigate)}>
-        <MonitorCog size={14} className="flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
+        <MonitorCog size={14} className="flex-shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-left">{tr('processes.open')}</span>
         {strain && <span data-testid="menu-system-processes-tail" className={`flex-shrink-0 tabular-nums ${WARNING_TEXT}`}>{tr('processes.tail.strain', { state: strain })}</span>}
       </button>
       <button type="button" className={menuRowClass(isMobile)} data-testid="menu-system-features" onClick={() => openUtility('features', onNavigate)}>
-        <Blocks size={14} className="flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
+        <Blocks size={14} className="flex-shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-left">{tr('features.open')}</span>
         {behind !== null && <span data-testid="menu-system-features-tail" className={tail}>{tr('hubContext.featuresTail', { n: behind })}</span>}
       </button>

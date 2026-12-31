@@ -143,7 +143,7 @@ test("USERMENU-01: a row says one fact at its end, or none", async ({ page }) =>
 
 /** Every row that left the menu: the two presses to its new place, its name for the search and for ⌘K, and what proves the arrival. */
 const MOVED: ReadonlyArray<{ was: string; press: [string, string]; search: [string, string]; palette: [string, string]; there: string }> = [
-  { was: "accounts and quotas", press: ["topics-menu-settings-row", "settings-nav-agents"], search: ["account", "providers"], palette: ["Provider", "home-providers"], there: "settings-section-agents" },
+  { was: "accounts and quotas", press: ["topics-menu-settings-row", "settings-nav-agents"], search: ["account", "providers"], palette: ["Provider", "providers"], there: "settings-section-agents" },
   { was: "usage", press: ["topics-menu-settings-row", "settings-nav-agents"], search: ["consumi", "consumption"], palette: ["Consumi", "usage"], there: "settings-open-dashboard" },
   { was: "friends", press: ["account-identity", "profile-friends-open"], search: ["amici", "friends"], palette: ["Amici", "friends"], there: "profile-friends-panel" },
   { was: "organizations", press: ["account-identity", "profile-organizations-open"], search: ["organizzazioni", "organizations"], palette: ["Organizzazioni", "organizations"], there: "settings-page-organization" },
