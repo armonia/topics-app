@@ -45,11 +45,11 @@ export function HealthPart({ seen }: { seen: boolean }) {
   const locale = useLocale();
   const { problems, failed, reload } = useSystemHealth();
   const services = useServices(seen, 30_000);
-  const { status } = useSystemStatus(seen, 60_000);
+  const { status, refresh: rereadStatus } = useSystemStatus(seen, 60_000);
   const [checking, setChecking] = useState(false);
   const recheck = () => {
     setChecking(true);
-    void Promise.all([reload(), services.refresh()]).finally(() => setChecking(false));
+    void Promise.all([reload(), services.refresh(), rereadStatus()]).finally(() => setChecking(false));
   };
   const subsystems = services.health?.subsystems ?? [];
   const broken = subsystems.filter((s) => s.state === 'error' || s.state === 'warn');

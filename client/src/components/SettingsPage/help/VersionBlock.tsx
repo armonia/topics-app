@@ -54,7 +54,7 @@ export function VersionBlock() {
   const seen = useOnScreen(area, false);
   useEffect(() => {
     if (!seen) return;
-    const say = (open: boolean) => window.dispatchEvent(new CustomEvent('topics:version-popover', { detail: { open } }));
+    const say = (open: boolean) => { window.dispatchEvent(new CustomEvent('topics:version-popover', { detail: { open } })); };
     say(true);
     return () => say(false);
   }, [seen]);
