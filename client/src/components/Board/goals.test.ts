@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { goalsView, type PlanCard, type PlanTree } from '../../../../shared/plan';
 import type { BoardTask } from '../../lib/board';
 import { NO_FILTERS } from './constants';
-import { areaByTask, gatheredIds, goalCounts, goalState, groupCounts, goalsFromPlan, isLive, looksForCards, personQuestion, squaresByGoal, unversionedIds, versionByTask, waitsOnMachine, type Goal, type GoalForecast } from './goals';
+import { areaByTask, gatheredIds, goalCounts, goalState, groupCounts, goalsFromPlan, isLive, looksForCards, personQuestion, squaresByGoal, unversionedIds, versionByTask, waitsOnMachine, type Goal, type GoalForecast, overdueDays } from './goals';
 
 const card = (id: string, status: PlanCard['status'], signals: PlanCard['signals'] = []): PlanCard =>
   ({ id, text: id, status, signals }) as PlanCard;
@@ -217,5 +217,19 @@ describe('squaresByGoal', () => {
     const squares = squaresByGoal([goal('one', ['a', 'b']), goal('two', ['b', 'c'])], list, gathered);
     const forms = [...squares.values()].flatMap(({ tasks, echo }) => tasks.filter((t) => !echo.has(t.id)).map((t) => t.id));
     expect(forms.sort()).toEqual([...gathered].sort());
+  });
+});
+
+/** @covers KANBAN-108 */
+describe('overdueDays', () => {
+  const now = new Date(2026, 11, 31, 6, 30);
+  test('a planned day that has gone by says by how many calendar days', () => {
+    expect(overdueDays('2026-11-14', now)).toBe(47);
+    expect(overdueDays('2026-12-30', now)).toBe(1);
+  });
+  test('today and the days to come are not late', () => {
+    expect(overdueDays('2026-12-31', now)).toBe(0);
+    expect(overdueDays('2027-01-09', now)).toBe(0);
+    expect(overdueDays('', now)).toBe(0);
   });
 });

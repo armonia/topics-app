@@ -58,7 +58,7 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen, squares, o
       ) : <>
       <GoalProgress counts={counts} />
       <span className="mt-2 block text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></span>
-      {goal.targetDate && <GoalTargetLine date={goal.targetDate} locale={locale} />}
+      {goal.targetDate && <span className="block text-compact"><GoalTargetLine date={goal.targetDate} locale={locale} /></span>}
       {forecast?.brake && state.kind !== 'finished' && (
         <GoalBrake label={forecast.brake.label} className="mt-0.5 block break-words text-compact text-app-text" />
       )}

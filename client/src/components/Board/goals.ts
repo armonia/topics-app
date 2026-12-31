@@ -311,6 +311,14 @@ export type GoalState =
   | { kind: 'failed'; since: string | null }
   | { kind: 'on_time' | 'late'; eta: string; lateHours: number };
 
+/** Whole calendar days since a planned day, on this device's calendar; 0 until it has gone by. A bare date is a local day. */
+export function overdueDays(date: string, now: Date = new Date()): number {
+  const planned = new Date(date.length === 10 ? `${date}T00:00` : date);
+  if (Number.isNaN(planned.getTime())) return 0;
+  const midnight = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.max(0, Math.round((midnight(now) - midnight(planned)) / 86_400_000));
+}
+
 /** `forecast`: undefined while it is being asked, null when the server has none yet. */
 export function goalState(goal: Pick<Goal, 'done' | 'total'>, forecast: GoalForecast | null | undefined): GoalState {
   if (goal.total === 0) return { kind: 'empty' };

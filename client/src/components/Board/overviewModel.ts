@@ -121,6 +121,6 @@ export function squaresHeight(count: number, width: number, side: number = VERSI
 /** Roughly how tall a project's tile of versions is: enough to pack the columns, never to draw them. */
 export function versionsTileHeight(versionCards: readonly number[], loose: number, width: number): number {
   const inner = width - 24;
-  const versions = versionCards.reduce((sum, n) => sum + 76 + squaresHeight(n, inner), 0);
+  const versions = versionCards.reduce((sum, n) => sum + 98 + squaresHeight(n, inner), 0);
   return 48 + versions + (loose > 0 ? (versionCards.length > 0 ? 28 : 4) + squaresHeight(loose, inner) : 0);
 }

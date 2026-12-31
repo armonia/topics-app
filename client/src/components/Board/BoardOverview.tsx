@@ -247,10 +247,8 @@ function VersionRow({ group: { goal, tasks }, forecast, open, onOpen, onOpenCard
         <span className="min-w-0 flex-1 break-words text-compact font-medium leading-5 text-app-text">{goal.title}</span>
         {waiting > 0 && <span title={said} className={`shrink-0 rounded-xs px-1.5 text-compact font-semibold leading-5 tabular-nums ${STATUS_CHIP.wait}`}>{waiting}</span>}
       </span>
-      <span className="flex min-w-0 items-baseline gap-3 px-1 text-mini leading-4">
-        {counts && <span className="shrink-0 tabular-nums text-app-text-secondary">{tr('board.goal.doneOf', { done: counts.done, total: counts.total })}</span>}
-        {(dated || goal.targetDate) && <span className="ml-auto min-w-0 text-right">{dated ? <GoalDateLine state={state} locale={locale} calm /> : <GoalTargetLine date={goal.targetDate!} locale={locale} />}</span>}
-      </span>
+      {counts && <span className="px-1 text-mini leading-4 tabular-nums text-app-text-secondary">{tr('board.goal.doneOf', { done: counts.done, total: counts.total })}</span>}
+      {(dated || goal.targetDate) && <span data-testid="board-version-date" className="px-1 text-mini leading-4">{dated ? <GoalDateLine state={state} locale={locale} /> : <GoalTargetLine date={goal.targetDate!} locale={locale} />}</span>}
       {counts && (
         <span aria-hidden="true" className="mx-1 h-1 overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
           <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${Math.round((counts.done / counts.total) * 100)}%` }} />
