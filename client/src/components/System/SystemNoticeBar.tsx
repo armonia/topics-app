@@ -12,9 +12,10 @@ const { setLine, setPanel } = noticeActions;
  * person's own button, outside the scroll. At rest there is nothing and no gap.
  * One line, the gravest notice, and «+2» when others wait behind it; a press
  * opens them all above the line. On the phone the same bar stands over the
- * buttons, and with the column folded under the panes.
+ * buttons, and with the column folded under the panes; in a chat it is a sign of the
+ * panel over the field (`ChatStatusPanel`), which it would cover.
  */
-export function SystemNoticeBar({ floating = false }: { /** Over a list with no ground behind: the raised glass of the bar's buttons. */ floating?: boolean }) {
+export function SystemNoticeBar({ floating = false, sign = false }: { /** Over a list with no ground behind: the raised glass of the bar's buttons. */ floating?: boolean; /** Its glyph alone, among the figures of a chat's panel on the phone. */ sign?: boolean }) {
   const tr = useT();
   const entries = useNotices((s) => s.entries);
   const open = useNotices((s) => s.open);
@@ -35,10 +36,11 @@ export function SystemNoticeBar({ floating = false }: { /** Over a list with no 
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => noticeActions.setOpen(!open)}
-        className="system-notice edge-lit"
+        data-sign={sign || undefined}
+        className={sign ? 'notice-sign tap-expand-y' : 'system-notice edge-lit'}
       >
         <span ref={setLine} className="contents" />
-        {more > 0 && <span data-testid="system-notice-more" title={tr('notices.more', { n: more })} className="flex-none rounded-full bg-app-text/10 px-1.5 text-mini font-semibold tabular-nums">+{more}</span>}
+        {more > 0 && !sign && <span data-testid="system-notice-more" title={tr('notices.more', { n: more })} className="flex-none rounded-full bg-app-text/10 px-1.5 text-mini font-semibold tabular-nums">+{more}</span>}
       </RowButton>
       <Menu open={open} anchorRef={anchorRef} onClose={() => noticeActions.setOpen(false)} role="dialog" width="list" testId="system-notice-panel" ariaLabel={tr('notices.title')}>
         <div ref={setPanel} className="flex flex-col" />

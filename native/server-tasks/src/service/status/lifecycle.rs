@@ -244,10 +244,13 @@ pub(crate) fn defer_for_wait(svc: &TaskService, args: &Value, asked: &WaitBranch
     let task_id = said(args, "taskId").unwrap_or("");
     let row = required(svc, task_id)?;
     let (now, before) = (WaitSeat::of(svc, task_id, &row)?, &asked.seat);
-    // Somebody moved or archived the card, or took it from its agent, while git answered: that
-    // came last and stays. A card already in a person's hands before is put to wait as asked.
-    let taken = now.held && !before.held;
-    if taken || now.archived != before.archived || now.status != before.status || (now.topic_id.is_none() && before.topic_id.is_some()) {
+    // A card a person holds is not parked under them, whenever they took it (same rule as
+    // the Bun routes).
+    if now.held {
+        return Err(TaskError::new("card_changed", "the card is in a person's hands: nothing was parked. Read it again before going on."));
+    }
+    // Somebody moved or archived the card while git answered: that came last and stays.
+    if now.archived != before.archived || now.status != before.status || (now.topic_id.is_none() && before.topic_id.is_some()) {
         return mapping::row_to_task(svc, &row).map(Ok);
     }
     if (&now.project_id, &now.topic_id) != (&before.project_id, &before.topic_id) {

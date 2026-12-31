@@ -10,10 +10,12 @@ riporta giù. In dettaglio:
   del turno non si muove. La misura la chiede anche ogni pin, prima di muovere la
   vista: un'altezza nata e sparita dentro un fotogramma, che il pin ha inseguito,
   è un'altezza raggiunta;
-- a turno finito lo spazio sta fra il testo e la riga dell'ora: toglierlo sotto gli
-  occhi ne sposterebbe una, quindi se ne va appena nessuno lo vede (chi legge
-  scorre in su e lo lascia sotto la vista, la finestra è nascosta), col messaggio
-  dopo, se la colonna cambia larghezza o quando la persona clicca dentro la bolla;
+- a turno finito la riga dell'ora nasce subito sotto il testo e lo spazio avanzato, sotto di lei, si
+  chiude una volta sola: con un movimento breve (`MOTION.base`, immediato con movimento ridotto) per chi
+  legge in fondo, senza spostare niente per chi ha scorso in su. Finito quello, fra la risposta e il
+  pannello sopra il campo NON SHALL restare più di una riga vuota. Se il turno non ha lasciato spazio suo e
+  sotto c'è al massimo una riga vuota di prima, non si muove niente. Se ne va anche se la colonna cambia
+  larghezza o quando la persona clicca dentro la bolla;
 - ciò che si accorcia sotto l'ultima riga diventa spazio sotto di essa
   (`useSteadyTail`, lo stesso `--chat-anchor-slack` di CHAT-FOLD-01), che il
   contenuto nuovo riempie prima di muovere la vista; se quello spazio porterebbe
@@ -54,7 +56,12 @@ fotogramma dipinto letto. Prima della cura, su Chromium: 244 passi indietro per
 - **THEN** l'ultima riga resta nella metà bassa della vista in ogni fotogramma
 
 #### Scenario: una risposta corta dopo dei comandi
-- **GIVEN** un turno finito con una riga di testo dopo tre comandi, e la vista in fondo
-- **WHEN** chi legge scorre in su di una schermata
-- **THEN** lo spazio fra il testo e l'ora non c'è più
-- **AND** le righe sullo schermo restano dove la rotella le ha lasciate
+- **GIVEN** un turno con tre comandi alti e poi una riga di testo, e la vista in fondo
+- **WHEN** il turno finisce
+- **THEN** la riga dell'ora sta sotto il testo alla distanza di sempre
+- **AND** il testo scende una volta sola e mai all'indietro, e sotto resta al massimo una riga vuota
+
+#### Scenario: la stessa fine con chi legge più su
+- **GIVEN** lo stesso turno, con chi legge che ha scorso in su
+- **WHEN** il turno finisce
+- **THEN** ciò che sta leggendo non si sposta

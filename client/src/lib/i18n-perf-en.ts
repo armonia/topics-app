@@ -75,7 +75,6 @@ const PERF_EN = {
   'perf.inventory.includesSessions': '(includes the sessions)',
   'perf.inventory.insideBridge': '(inside the bridge)',
   'perf.inventory.insideApp': "(inside «The app»)",
-  'perf.inventory.outsideTotal': '(outside the total)',
   'perf.sampling': 'sampling…',
   'perf.refreshRate': 'Smoothness',
   'perf.refreshRate.hint': 'Automatic: maximum on the power adapter, 60 on battery. Going down to 60 takes effect the next time Topics opens. With Reduce Motion it stays 60.',

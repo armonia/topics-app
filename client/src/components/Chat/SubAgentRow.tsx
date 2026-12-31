@@ -28,7 +28,7 @@ const STACKED_ROW = 'flex min-w-0 flex-1 items-start gap-1.5 px-2.5 py-1 text-le
  */
 export function SubAgentRow({ row, stacked = false, phone = false, paired = false }: {
   row: LiveAgentRow;
-  /** The name whole beside its time and what it does under them: where the row is narrow. */
+  /** The name on one line beside its time, and what it does under them: where the row is narrow. */
   stacked?: boolean;
   /** On a narrow screen: the time left and nothing else beside the name. */
   phone?: boolean;
@@ -78,10 +78,10 @@ export function SubAgentRow({ row, stacked = false, phone = false, paired = fals
         {stacked ? (
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-baseline gap-2">
-              <span data-testid="live-work-name" className={`min-w-0 flex-1 break-words ${state === 'ended' ? 'text-app-text-muted' : 'font-medium text-app-text'}`}>{name}</span>
+              <span data-testid="live-work-name" className={`min-w-0 flex-1 truncate ${state === 'ended' ? 'text-app-text-muted' : 'font-medium text-app-text'}`}>{name}</span>
               {state !== 'ended' && (phone
                 ? <TimeLeft work={childWork(row)} />
-                : <WorkMeter size="row" work={childWork(row)} context={weightContext(row.weight)} className="[&_.min-w-20]:min-w-0" />)}
+                : <WorkMeter size="row" work={childWork(row)} context={weightContext(row.weight)} className="[&_.min-w-20]:min-w-0 @max-md:[&_.meter-rail]:hidden" />)}
             </span>
             {preview && <span data-testid="live-work-preview" className={`truncate text-app-text-secondary ${paired ? 'pointer-coarse:@lg:hidden' : ''}`}>{preview}</span>}
           </span>

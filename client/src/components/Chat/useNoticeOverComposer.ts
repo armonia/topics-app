@@ -18,7 +18,7 @@ import type { ComposerResizeHandler } from './useComposerDock';
 /** Two notices, one on the other: the most the band shows. */
 const NOTICES_MAX_PX = 150;
 
-/** Returns whether the notices cover the end of the transcript. */
+/** `inFront`: the chat on screen of a phone. `above`: the notices cover the end of its transcript. */
 export function useNoticeOverComposer({ composerResizeRef, isMobile, isFocused, inputAreaHeight, composerOffset }: {
   /** The list's re-pin, the one a growing composer calls. */
   composerResizeRef: RefObject<ComposerResizeHandler | null>;
@@ -27,7 +27,7 @@ export function useNoticeOverComposer({ composerResizeRef, isMobile, isFocused, 
   inputAreaHeight: number;
   /** How far the centred composer stands off the bottom; 0 when docked. */
   composerOffset: number;
-}): boolean {
+}): { inFront: boolean; above: boolean } {
   // The pane in front. On a phone that is the one on screen, even before anything has the focus (a new device).
   const alive = usePaneAlive();
   const onePane = useLayoutMobile();
@@ -66,5 +66,5 @@ export function useNoticeOverComposer({ composerResizeRef, isMobile, isFocused, 
     observer.observe(root, { attributes: true, attributeFilter: ['style'] });
     return () => observer.disconnect();
   }, [above, composerResizeRef]);
-  return above;
+  return { inFront, above };
 }
