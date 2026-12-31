@@ -2545,15 +2545,6 @@
       "exp",
       "pfx"
     ],
-    "cli/lib/moondream-client.ts": [
-      "MoondreamCaptionResponse",
-      "MoondreamPointError",
-      "MoondreamPointResponse",
-      "MoondreamPointResult",
-      "MoondreamQueryResponse",
-      "MoondreamVisionResult",
-      "resetMoondreamCounter"
-    ],
     "server/lib/account.test.ts": [
       "IDENTITA",
       "MIGRAZIONI",
