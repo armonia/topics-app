@@ -2931,7 +2931,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         )}
         <ElsewhereGlyph paneId={`terminal:${s.id}`} />
       </div>
-      <RowCounts segments={counts} name={s.name} lead={subagents ? 32 : 16} quiet={subagents?.open} />
+      <RowCounts segments={counts} name={s.name} lead={subagents ? 32 : 16} quiet={subagents?.open} yields={insideCount > 0 && !!atWork} />
       <RowEnd
         state={state}
         since={state === 'working' ? activity?.turnSince ?? attention.since : attention.since}

@@ -619,7 +619,7 @@ export const TopicItem = memo(function TopicItem({
           </span>
         )}
       </div>
-      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} quiet={subagents?.open} />
+      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} quiet={subagents?.open} yields={insideCount > 0 && !!atWork} />
       <RowEnd
         state={state}
         since={state === 'working' ? turnSince ?? attention.since : attention.since}

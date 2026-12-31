@@ -56,7 +56,7 @@ IL NOME VINCE, E CHI LAVORA SI LEGGE SEMPRE. Su una riga stretta SHALL restare i
 quante righe lavorano, e le card che aspettano la persona. Il resto SHALL uscire uno alla volta, intero, in quest'ordine: gli agenti
 fuori da Topics e i server, il secondo numero delle card (chi lavora), le pagine, i sotto-agenti; l'orario, che c'è solo senza
 pillole, esce prima del nome. Se nessuna card aspetta la persona, il loro totale esce prima che i puntini tolgano una lettera al
-nome di un progetto o di una cartella. Il nome di una chat SHALL tenere comunque le
+nome di un progetto o di una cartella, o le prime sedici a quello di una chat madre. Il nome di una chat SHALL tenere comunque le
 sue prime sedici lettere; quello di un progetto o di una cartella SHALL restare intero (LAYOUT-46). Una pillola resta sempre, le
 domande se ci sono, se no le card, e il suo suggerimento le dice tutte. Decide il CSS, senza misure in JavaScript.
 

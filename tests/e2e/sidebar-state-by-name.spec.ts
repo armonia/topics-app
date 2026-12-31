@@ -293,7 +293,7 @@ for (const width of [256, 288]) test(`how many have something for the person: th
       if (!name) return [];
       const sign = row.querySelector<HTMLElement>('.state-sign:not([data-state="working"])');
       return [[`${name.dataset.rowName} ${name.textContent}`, {
-        n: sign ? Number(sign.textContent || 1) : 0, state: sign?.dataset.state ?? null, words: sign?.getAttribute("title") ?? "",
+        room: name.getBoundingClientRect().width, n: sign ? Number(sign.textContent || 1) : 0, state: sign?.dataset.state ?? null, words: sign?.getAttribute("title") ?? "",
         asks: row.querySelector('[data-testid="questions-chip"]') ? 1 : 0, dots: row.querySelector('.state-sign[data-state="working"]')?.textContent ?? null,
         fill: row.querySelector<HTMLElement>(":scope > .row-end")?.dataset.fill ?? null,
       }]];
@@ -304,6 +304,8 @@ for (const width of [256, 288]) test(`how many have something for the person: th
     // The mother: at work, plain, and the one of hers to read.
     expect(open[mother]).toMatchObject({ n: 1, state: "unread", dots: "2", fill: null });
     expect(open[mother]!.words).toBe(`1 da leggere: ${KIDS[1]}`);
+    // Her name keeps the room of sixteen letters beside the number and the dots: her cards' total leaves first.
+    expect(open[mother]!.room).toBeGreaterThanOrEqual(105);
     // What the eye adds up under the project: its chats, a question in its pill, its terminal.
     const direct = Object.entries(open).filter(([key]) => (Object.values(ROWS) as string[]).some((name) => key === `chat ${name}`) || key.startsWith("terminal "));
     const total = direct.reduce((n, [, r]) => n + r.n + r.asks, 0);
