@@ -414,7 +414,9 @@ const playback: PortHandler = (name, args) => {
   asked.push([name, args]);
   const got = hidden(JSON.stringify(compared(name, args)));
   const same = (c: Call) => c.name === name && hidden(JSON.stringify(c.args)) === got;
-  const call = playing.splice(anyOrder ? Math.max(playing.findIndex(same), 0) : 0, 1)[0];
+  // A pure lookup, asked for each project: in which order is how the database happens to list them.
+  const free = anyOrder || (name === "project_id_for_path" && playing[0]?.name === name);
+  const call = playing.splice(free ? Math.max(playing.findIndex(same), 0) : 0, 1)[0];
   if (!call || call.name !== name) {
     off.push(`asked ${name} where the tape has ${call?.name ?? "nothing"}`);
     throw new Error("off the tape");

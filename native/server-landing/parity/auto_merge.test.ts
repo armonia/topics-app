@@ -136,6 +136,7 @@ const RULES: Ports = {
   "rules.ask_needs_person": ([text, askClass]) => askNeedsPerson(text as string, askClass as string | null),
   "rules.agent_asks": ([thread]) => Boolean(agentAskInThread(thread as AutoLandComment[])),
   "rules.held_by_bounce_cap": known("held_by_bounce_cap"),
+  "rules.waits_on_owner": () => false, // these cards name no owner
   "rules.closes_alone": ([labels, checksState]) => whoCloses(labels as string[], checksState as never) === "conductor",
   "rules.is_ci_evidence": ([cmd]) => isCiEvidenceCheck({ cmd: cmd as string }),
   "rules.is_thread_speech": ([comment]) => isThreadSpeech(comment as never),

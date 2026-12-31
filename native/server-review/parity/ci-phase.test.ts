@@ -62,26 +62,34 @@ const DAY = 24 * 60 * 60_000;
 const INSTANT = /\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?Z?/g;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const millis = (text: string) => Date.parse(`${text.replace(" ", "T").replace(/Z$/, "")}Z`);
+/** A day written alone: the deadline of a repair card, the key of the day's alarm. */
+const DATE = /(?<![\d-])\d{4}-\d\d-\d\d(?![\dT]| \d)/g;
 
-/** Every instant within two days of `at` moved by `by`, in text, in seconds or in milliseconds. */
-function moved(value: Json, at: number, by: number): Json {
+/**
+ * Every instant within `reach` of `at` moved by `by`, in text, in seconds or in
+ * milliseconds. A reach past two days is for the calls that count ages in days
+ * (the quarantine): there the days written alone move too, by whole days.
+ */
+function moved(value: Json, at: number, by: number, reach = 2 * DAY): Json {
   if (typeof value === "string") {
-    return value.replace(INSTANT, (text) => {
+    const instants = value.replace(INSTANT, (text) => {
       const then = millis(text);
-      if (Math.abs(then - at) > 2 * DAY) return text;
+      if (Math.abs(then - at) > reach) return text;
       let out = new Date(then + by).toISOString();
       if (!text.includes(".")) out = out.replace(/\.\d+Z$/, "Z");
       if (!text.endsWith("Z")) out = out.slice(0, -1);
       return text.includes(" ") ? out.replace("T", " ") : out;
     });
+    if (reach <= 2 * DAY) return instants;
+    return instants.replace(DATE, (text) => new Date(Date.parse(text) + Math.round(by / DAY) * DAY).toISOString().slice(0, 10));
   }
   if (typeof value === "number") {
-    if (Math.abs(value - at) <= 2 * DAY) return value + by;
-    if (Math.abs(value * 1000 - at) <= 2 * DAY) return value + Math.round(by / 1000);
+    if (Math.abs(value - at) <= reach) return value + by;
+    if (Math.abs(value * 1000 - at) <= reach) return value + Math.round(by / 1000);
     return value;
   }
-  if (Array.isArray(value)) return value.map((v) => moved(v, at, by));
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, moved(v, at, by)]));
+  if (Array.isArray(value)) return value.map((v) => moved(v, at, by, reach));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, moved(v, at, by, reach)]));
   return value;
 }
 
@@ -89,10 +97,13 @@ function moved(value: Json, at: number, by: number): Json {
 function asTaped(got: Json, want: Json): Json {
   if (typeof got === "string" && typeof want === "string") {
     if (got === want) return got;
-    const blank = (s: string) => s.replace(UUID, "<id>").replace(INSTANT, "<at>");
+    const blank = (s: string) => s.replace(UUID, "<id>").replace(INSTANT, "<at>").replace(DATE, "<day>");
     if (blank(got) !== blank(want)) return got;
     const [a, b] = [got.match(INSTANT) ?? [], want.match(INSTANT) ?? []];
-    return a.every((text, i) => Math.abs(millis(text) - millis(b[i]!)) < 600_000) ? want : got;
+    const [c, d] = [got.match(DATE) ?? [], want.match(DATE) ?? []];
+    // A day written alone may fall on the other side of midnight from the tape's.
+    const near = a.every((text, i) => Math.abs(millis(text) - millis(b[i]!)) < 600_000) && c.every((text, i) => Math.abs(Date.parse(text) - Date.parse(d[i]!)) <= DAY);
+    return near ? want : got;
   }
   if (typeof got === "number" && typeof want === "number" && got > 1e9) {
     return Math.abs(got - want) < (got > 1e11 ? 600_000 : 600) ? want : got;
@@ -115,7 +126,8 @@ const anyFolder = (args: Json[]) => {
 
 async function replay(kept: Json, where: string): Promise<void> {
   const { at } = kept;
-  const call = moved(local(kept), at, Date.now() - at);
+  const reach = kept.asks.some((a: Json) => a.method === "main.quarantine") ? 400 * DAY : 2 * DAY;
+  const call = moved(local(kept), at, Date.now() - at, reach);
   if (call.schema !== undefined) call.schema = local(schemas[kept.schema]);
   for (const [path, tree] of Object.entries(call.files as Json)) plant(path, tree as never);
   if (call.tools) rmSync(join(call.tools, "ctl/log"), { recursive: true, force: true }), mkdirSync(join(call.tools, "ctl/log"), { recursive: true });
