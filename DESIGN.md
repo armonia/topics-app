@@ -574,3 +574,6 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 17/12 «aprire un file prima veniva gestito come tab, dovrebbe essere lo stesso nella sidebar (come i processi)» → un file
   aperto in un progetto, o il registro di un processo, ha la sua riga sotto il progetto come le pagine e i terminali: nome
   della tab, icona del file senza il suo colore, clic che lo porta davanti, cerchio che lo chiude (SIDEBAR-FILE-01).
+- 31/12 una pagina web cliccata nella colonna da un dispositivo che non l'aveva mai aperta dava una «Nuova tab» vuota → la
+  riga apre dalla stessa fonte da cui è disegnata, su ogni dispositivo; se la pagina non c'è più lo dice in parole, senza
+  aprire una tab vuota (SIDEBAR-PAGE-01).

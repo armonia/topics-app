@@ -101,7 +101,7 @@ import { useHandOrder } from './useHandOrder';
 import { TabStateRail, TabStateRing } from './TabStateRing';
 import { ROW_EXIT_ATTR } from '../../lib/rowExit';
 import type { ClosedTabRecord } from '@/state/pane/adapters/closedTabRecord';
-import { buildSidebarItems, closedAppRowsLast, filterSidebarItems, groupSidebarItemsByState, groupSidebarItemsBySpace, sidebarItemPaneId, sidebarItemSpace, type SidebarItem, type SidebarStateBucket, type BrowserContextInfo } from '@/lib/buildSidebarItems';
+import { buildSidebarItems, closedAppRowsLast, filterSidebarItems, groupSidebarItemsByState, groupSidebarItemsBySpace, sidebarItemPaneId, sidebarItemSpace, type SidebarItem, type SidebarStateBucket, type BrowserContextInfo, type BrowserRowInfo } from '@/lib/buildSidebarItems';
 import { nextWaiting, waitingQueue } from '@/lib/waitingQueue';
 import { NEXT_WAITING_EVENT, useWaitingQueueStore, waitingQueueActions } from '@/state/waitingQueue';
 import { SpaceGroupCard } from './SpaceGroups';
@@ -419,7 +419,7 @@ export interface TopicTreeProps {
   onNewTerminal?: (type: TerminalAgentType, skipPermissions?: boolean) => void;
   onCloseTerminal?: (sessionId: string) => void;
   onOpenAsProject?: (path: string) => void;
-  onOpenBrowser?: (contextId: string) => void;
+  onOpenBrowser?: (contextId: string, row: BrowserRowInfo) => void;
   onCloseBrowser?: (contextId: string) => void;
   // New sidebar state
   viewMode: SidebarViewMode;
@@ -2001,7 +2001,7 @@ export function TopicTree({
         break;
       }
       case 'browser':
-        if (item.browser) onOpenBrowser?.(item.browser.id);
+        if (item.browser) onOpenBrowser?.(item.browser.id, item.browser);
         break;
       case 'utility':
         // La board porta prima la finestra dov'è la sua tab (è `onOpenBoard` a
@@ -3206,7 +3206,7 @@ function ProjectRowPendingOverlay({ projectPath, paneId }: { projectPath: string
 interface BrowserSidebarItemProps {
   /** The worktree of the project the row lives in, when it does. */
   worktree?: WorktreeLabel | null;
-  bc: BrowserContextInfo;
+  bc: BrowserRowInfo;
   itemName: string;
   /** Never been anywhere: a «+», not a page's globe. */
   isNewTab: boolean;
@@ -3214,7 +3214,7 @@ interface BrowserSidebarItemProps {
   isFocused: boolean;
   isOpen: boolean;
   pinned?: boolean;
-  onOpenBrowser?: (id: string) => void;
+  onOpenBrowser?: (id: string, row: BrowserRowInfo) => void;
   onCloseBrowser?: (id: string) => void;
   onTogglePin?: () => void;
   /** A closed row: the circle archives it (see TabStateRing). */
@@ -3270,7 +3270,7 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
       onClick={(e) => {
         if (!e.currentTarget.contains(e.target as Node)) return;
         if (press.consumeClick()) return;
-        onOpenBrowser?.(bc.id);
+        onOpenBrowser?.(bc.id, bc);
       }}
       onContextMenu={hasMenu ? (e) => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY }); } : undefined}
     >

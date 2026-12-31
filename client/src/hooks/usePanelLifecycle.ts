@@ -74,6 +74,7 @@ import {
   browserProjectPanesStore,
   getPaneConfig,
   getBrowserOrigin,
+  resolvePinnedBrowserOrigin,
   enqueueProjectBrowserReopen,
   enqueueProjectBrowserNavigate,
   PROJECT_BROWSER_HAND_OVER_EVENT,
@@ -87,7 +88,7 @@ import { filterVisiblePaneIds, resolvePaneSpace } from '../state/pane/selectors'
 import { isLiveSpaceId } from '../state/pane/reducers/spaces';
 import { CLOSED_STACK_MAX, DEFAULT_SPACE_ID } from '../state/pane/types';
 import { agedOutChats } from '../lib/closedRows';
-import { seedBrowserPaneInitialUrl } from '../state/pane/browserPaneUrl';
+import { isRealUrl, seedBrowserPaneInitialUrl } from '../state/pane/browserPaneUrl';
 import { receivedSessionMessage } from '../../../shared/session-message';
 import { applyMessagePreview, clearTopicPreview, hydrateTopicPreviews } from '../state/topicPreviews';
 import { isMachineRow } from '../components/Chat/machineRow';
@@ -122,7 +123,7 @@ import { addBrowserTombstone } from '../state/pane/adapters/closedTabRecord';
 import { tauriInvoke, currentWindowLabel } from '../lib/shell/tauri';
 import { closeNativeView } from '../lib/shell/nativeBrowserViews';
 import { spaceWindowId } from '../lib/windowRole';
-import { isWindowSpace } from '../lib/windowTabs';
+import { GO_TO_PANE_EVENT, isWindowSpace, type GoToPaneDetail } from '../lib/windowTabs';
 import { spaceWindowsNow } from '../state/windowPresence';
 import { isSpaceClaimedLocally } from '../lib/popOutSpace';
 import { useWindowTabs } from './useWindowTabs';
@@ -154,6 +155,7 @@ import { holdArrivals } from '../state/tabArrivals';
 import { appToast } from '../state/appToast';
 import { listProjectRows } from '../lib/projectFamilyApi';
 import { isAgentOwnedTopic } from '../lib/agentTabs';
+import type { BrowserRowInfo } from '../lib/buildSidebarItems';
 
 /**
  * A shell opened from a chat («Open in terminal» under a code block,
@@ -251,6 +253,13 @@ interface ContextMenuState { x: number; y: number; topic: Topic; closeTab?: () =
 function opensAsProjectPane(t: Topic | undefined | null): boolean {
   if (!t?.projectPath) return false;
   return !t.standalone || isTaskWorkspacePath(t.projectPath);
+}
+
+interface OpenBrowserOptions {
+  /** A tab of the main row (the new tab), not a cell of its own beside what is open. */
+  inRow?: boolean;
+  /** The clicked row of the column: a page that is meant to be there already. */
+  row?: BrowserRowInfo;
 }
 
 export interface UsePanelLifecycleArgs {
@@ -379,7 +388,7 @@ export interface UsePanelLifecycleReturn {
     handleProjectOpenPanesChange: (projectPath: string, paneIds: string[]) => void;
     handlePendingBrowserPaneConsumed: () => void;
     handlePendingSoloConsumed: () => void;
-    openBrowserPane: (contextId: string, opts?: { inRow?: boolean }) => void;
+    openBrowserPane: (contextId: string, opts?: OpenBrowserOptions) => void;
     setNextPanelMode: Dispatch<SetStateAction<'side' | 'below'>>;
     setExpandedProjects: Dispatch<SetStateAction<string[]>>;
     setContextMenu: Dispatch<SetStateAction<ContextMenuState | null>>;
@@ -922,8 +931,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     if (!owner) return null;
     return openPanelsRef.current.includes(createPaneId('project', owner)) ? owner : null;
   }, [projectOpenPanesRef, openPanelsRef]);
-  /** `inRow`: a tab of the main row (the new tab), not a cell of its own beside what is open. */
-  const openBrowserPane = useCallback((contextId: string, opts?: { inRow?: boolean }) => {
+  const openBrowserPane = useCallback((contextId: string, opts?: OpenBrowserOptions) => {
     const paneId = `browser:${contextId}`;
     // If this browser pane is already open somewhere (standalone group or
     // a solo split cell), don't queue another `pendingBrowserPane` — that
@@ -964,6 +972,17 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // Parked, the request is applied once the window is back.
       const claimed = focusProjectPane(owningProject, paneId);
       tracePaneAttach('sidebar focus request', { paneId, owner: owningProject, claimed });
+      if (isMobile) setSidebarCollapsed(true);
+      return;
+    }
+    // Open in a project that has no window here: the row was drawn from the tabs
+    // that project saved, which the server gives to every device, and the click
+    // opens from the same place. The origin map below is only what THIS device
+    // has visited: asked alone, a device that had never opened the page got a
+    // blank new tab for it. Same road as a file's row (SIDEBAR-PAGE-01).
+    const row = opts?.row;
+    if (row?.folder) {
+      window.dispatchEvent(new CustomEvent<GoToPaneDetail>(GO_TO_PANE_EVENT, { detail: { paneId, inProject: row.folder } }));
       if (isMobile) setSidebarCollapsed(true);
       return;
     }
@@ -1019,9 +1038,18 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // there. The origin store (written on every project-browser navigation and
     // NOT cleared on close) still knows this contextId's project + last url, so
     // we can route the reopen back into its window even when the stack forgot it.
-    const origin = getBrowserOrigin(contextId);
+    // The other way round on a device that never visited the page: no origin here,
+    // and the record of the close, which is synced, has its project and address.
+    const origin = resolvePinnedBrowserOrigin(paneId, closedTabs);
     if (origin) {
       routeIntoProject(origin.projectPath, origin.url, origin.title);
+      return;
+    }
+    // A row clicked for a page that nothing knows the address of any more: said in
+    // words, not answered with a blank tab that looks like the page failed to load.
+    const address = [row?.url, closedTabs.find((r) => r.pane.id === paneId)?.pane.url].find(isRealUrl);
+    if (row && !address) {
+      appToast.info(tr('app.pageGone'));
       return;
     }
     // Last-resort recovery for a pin created BEFORE the origin store existed (its
@@ -1032,15 +1060,16 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // terminal-keyed ones have no reliable project association and fall through.
     const recoveredProject = topicsRef.current[contextId]?.projectPath;
     if (recoveredProject) {
-      routeIntoProject(recoveredProject, '');
+      routeIntoProject(recoveredProject, address ?? '');
       return;
     }
+    if (address) seedBrowserPaneInitialUrl(paneId, address);
     setPendingBrowserPane(contextId);
     if (!opts?.inRow) setPendingSoloPanelId(paneId);
     if (isMobile) {
       setSidebarCollapsed(true);
     }
-  }, [isMobile, setSidebarCollapsed, openPanelsRef, topicsRef, owningRenderedProject, closedTabs, removeClosedTab]);
+  }, [isMobile, setSidebarCollapsed, openPanelsRef, topicsRef, owningRenderedProject, closedTabs, removeClosedTab, tr]);
 
   // A chat that is not on screen still owns the pages of its agent.
   const agentPageDeps = useAgentPageFiling({
@@ -2998,7 +3027,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   const clickPage = useCallback((type: UtilityPageType) => {
     if (!goElsewhere(utilityPanelId(type), () => handleOpenAsPage(type))) handleOpenAsPage(type);
   }, [goElsewhere, handleOpenAsPage]);
-  const clickBrowser = useCallback((contextId: string, opts?: { inRow?: boolean }) => {
+  const clickBrowser = useCallback((contextId: string, opts?: OpenBrowserOptions) => {
     if (!goElsewhere(`browser:${contextId}`, () => openBrowserPane(contextId, opts))) openBrowserPane(contextId, opts);
   }, [goElsewhere, openBrowserPane]);
 
