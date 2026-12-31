@@ -172,20 +172,25 @@ test.describe("From the whole board to the card", () => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await openBoard(page);
     await goTo(page, "projects");
-    // Midway: the cards of the open project that have neither a copy in flight nor a movement of their own.
-    const still = page.evaluate(() => new Promise<{ cards: number; still: string[] }>((done) => {
+    // The cards of the open project whose copy does not land whole: it fades on the way, and the card shows only at the end.
+    const lost = page.evaluate(() => new Promise<{ cards: number; lost: string[] }>((done) => {
       const look = () => {
-        const clock = document.querySelector("[data-zoom-copy]") && document.querySelector('[data-testid="kanban-columns-row"]')!.getAnimations()[0];
-        if (!clock || Number(clock.currentTime) < 60) { requestAnimationFrame(look); return; }
+        if (!document.querySelector("[data-zoom-copy]")) { requestAnimationFrame(look); return; }
         const cards = [...document.querySelectorAll<HTMLElement>("[data-open] [data-task-card]")].filter((el) => el.getBoundingClientRect().bottom < innerHeight);
-        done({ cards: cards.length, still: cards.filter((el) => el.getAnimations().length === 0 && !document.querySelector(`[data-zoom-copy="${el.dataset.taskCard}"]`)).map((el) => el.innerText.slice(0, 40)) });
+        const lands = (el: HTMLElement) => {
+          const copy = document.querySelector<HTMLElement>(`[data-zoom-copy="${el.dataset.taskCard}"]`);
+          // Copies that move alike are moved by the layer that holds them.
+          const run = copy?.getAnimations()[0] ?? copy?.parentElement?.getAnimations()[0] ?? el.getAnimations()[0];
+          return Number((run?.effect as KeyframeEffect | undefined)?.getKeyframes().at(-1)?.opacity ?? 0) === 1;
+        };
+        done({ cards: cards.length, lost: cards.filter((el) => !lands(el)).map((el) => el.innerText.slice(0, 40)) });
       };
       look();
     }));
     await tile(page, GARDEN_ID).getByTestId("board-project-tile-head").getByRole("button").click();
-    const seen = await still;
+    const seen = await lost;
     expect(seen.cards, "the project opened on its cards").toBeGreaterThanOrEqual(3);
-    expect(seen.still).toEqual([]);
+    expect(seen.lost).toEqual([]);
     await settled(page);
   });
 
