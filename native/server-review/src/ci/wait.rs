@@ -1,6 +1,8 @@
 //! The wait for the CI of a delivery: one push of the exact measured commit, one
 //! draft pull request, one poll loop for every declared row.
 
+use topics_server_core::work_branch;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 

@@ -2,6 +2,7 @@
 //! whose push CI has an answer. Green: nothing. Red and not owned: one card for
 //! the commit. Pending: asked again at the next sweep.
 
+use topics_server_core::work_branch;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -352,7 +353,7 @@ impl RealMainCi {
 impl MainCiPort for RealMainCi {
     async fn recent(&self) -> Got<Vec<MainCiCommit>> {
         // A failed fetch reads the copy this machine has: stale, never wrong.
-        let work = work_branch::of(Path::new(&self.cwd));
+        let work = work_branch::of(Path::new(&self.repo_path));
         self.git(&["fetch", "--quiet", "origin", &work]).await;
         let r = self.git(&["log", "--first-parent", "-n", "10", "--since=24 hours ago", "--format=%H%x09%ct%x09%s", &format!("origin/{work}")]).await;
         if r.code != 0 {
