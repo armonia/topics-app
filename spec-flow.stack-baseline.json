@@ -2,7 +2,6 @@
   "languages": {
     "bench/terminal-bench/aggregate.py": "python",
     "bench/terminal-bench/keeper.sh": "shell",
-    "bench/terminal-bench/run-pilot.sh": "shell",
     "bench/terminal-bench/topics_agent.py": "python",
     "deploy/cloud-node/claude-update": "shell",
     "deploy/cloud-node/harness-sync": "python",
