@@ -3,12 +3,14 @@
   "_quando": "2026-12-31",
   "motivi": {
     "GITISO-03": "provato dal test Rust di native/server-app/src/wire/worktrees/shallow.rs (cargo test --manifest-path native/server-app/Cargo.toml --lib shallow); il conteggio legge solo test ts/tsx",
+    "IDLE-06": "provato dai test Rust di native/server-system-around/tests/housekeeping.rs, native/server-files/src/ignored.rs e, in native/server-app, dispatcher/host_ports, jobs/placement e chat_around/close_state (cargo test --lib); il conteggio legge solo test ts/tsx",
+    "PERF-DB-01": "provato dal test Rust di native/server-core/src/db.rs (cargo test --manifest-path native/server-core/Cargo.toml maps_a_database); il conteggio legge solo test ts/tsx",
+    "PERF-ICON-01": "provato dal test Rust di native/server-projects/src/writes_tests.rs (cargo test --manifest-path native/server-projects/Cargo.toml writes::tests); il conteggio legge solo test ts/tsx",
     "RECOMPOSE-01": "provato dagli 11 test Rust di desktop-tauri/src-tauri/src/window_recompose.rs (cargo test --lib window_recompose); il conteggio legge solo test ts/tsx",
     "RUSTSRV-09": "provato dal test Rust server-rs/tests/newer_checkout.rs, che avvia il binario vero (cargo test --manifest-path server-rs/Cargo.toml --test newer_checkout); il conteggio legge solo test ts/tsx",
     "RUSTSRV-14": "provato dai test Rust di native/server-core/src/db.rs (cargo test --manifest-path native/server-core/Cargo.toml db::) e server-rs/tests/memory.rs (solo Linux); il conteggio legge solo test ts/tsx",
     "RUSTSRV-18": "provato dai test Rust server-rs/tests/primary_switch.rs, native/server-fleet/tests/primary_run.rs e native/server-core/src/write_fence.rs; il conteggio legge solo test ts/tsx",
-    "RUSTSRV-30": "provato dai test Rust server-rs/tests/external_proxy.rs e external_proxy_boot.rs (cargo test --manifest-path server-rs/Cargo.toml --test external_proxy); il conteggio legge solo test ts/tsx",
-    "IDLE-06": "provato dai test Rust di native/server-system-around/tests/housekeeping.rs, native/server-files/src/ignored.rs e, in native/server-app, dispatcher/host_ports, jobs/placement e chat_around/close_state (cargo test --lib); il conteggio legge solo test ts/tsx"
+    "RUSTSRV-30": "provato dai test Rust server-rs/tests/external_proxy.rs e external_proxy_boot.rs (cargo test --manifest-path server-rs/Cargo.toml --test external_proxy); il conteggio legge solo test ts/tsx"
   },
   "motiviPenzolanti": {},
   "scoperti": [
@@ -499,6 +501,8 @@
     "PAIR-PERSON-01",
     "PAIRING-01",
     "PAIRING-02",
+    "PERF-DB-01",
+    "PERF-ICON-01",
     "PERM-01",
     "PERM-02",
     "PERM-03",
