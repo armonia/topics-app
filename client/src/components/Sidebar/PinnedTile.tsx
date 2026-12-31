@@ -21,7 +21,8 @@ import { useTerminalAttentionFill, useTopicAttentionFill } from '../../state/sig
 import { rememberDraggedPane } from '../../lib/dragPayload';
 import { startDragPreview } from '../../lib/dragPreview';
 import { DND_TYPES } from '../../lib/dndTypes';
-import { cachedIconPalette, cachedIconTint, fromHex, sampleIconPalette, sampleIconTint } from '../../lib/iconTint';
+import { cachedIconPalette, fromHex, sampleIconPalette } from '../../lib/iconTint';
+import { useIconTint } from '../../hooks/useIconTint';
 import { PINNED_ALIGN, PINNED_GRID_CHEVRON_CLASS, PINNED_GRID_CLEAR_CLASS, PINNED_TILE_ACTION_SLOT, PINNED_TILE_H, type PinnedForm } from './pinnedTileMetrics';
 import { PinnedLabelMeasure } from './pinnedLabelFit';
 import { usePinnedLabelFit } from './usePinnedLabelFit';
@@ -193,24 +194,7 @@ export function PinnedTile({
   const typeTint = item.type === 'chat' || item.type === 'terminal' || item.type === 'browser'
     ? getPaneConfig(item.type).color
     : undefined;
-  // L'esito è tenuto INSIEME alla sorgente da cui viene, e la tinta si DERIVA
-  // confrontando le due: così cambiare icona non ha bisogno di un setState di
-  // azzeramento nell'effetto (che sarebbe un render a cascata), e una tinta
-  // vecchia non può mai comparire su un'icona nuova.
-  const [sampled, setSampled] = useState<{ src: string; tint: string | null } | null>(
-    () => {
-      const known = icon.src ? cachedIconTint(icon.src) : undefined;
-      return icon.src && known !== undefined ? { src: icon.src, tint: known } : null;
-    },
-  );
-  useEffect(() => {
-    const src = icon.src;
-    if (!src) return;
-    let alive = true;
-    void sampleIconTint(src).then(tint => { if (alive) setSampled({ src, tint }); });
-    return () => { alive = false; };
-  }, [icon.src]);
-  const iconTint = icon.src !== null && sampled !== null && sampled.src === icon.src ? sampled.tint : null;
+  const iconTint = useIconTint(icon.src);
   const tint = iconTint ?? typeTint ?? null;
 
   // La PALETTE per settori: serve alla cornice, che non porta una tinta sola ma

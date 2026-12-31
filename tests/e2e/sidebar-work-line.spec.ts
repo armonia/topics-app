@@ -254,21 +254,29 @@ test.describe("the column with twenty pieces of work", () => {
     }
   });
 
-  /** What the page does in `ms`: changes under the rows, layouts and style passes, main thread time. */
+  /**
+   * What the page does in `ms` of its own time: changes under the rows, layouts and style passes, main thread time.
+   * The test drives the page's clock, so a window of ticks costs what the ticks cost and not their waiting.
+   */
   async function cost(page: Page, sidebar: Locator, ms: number) {
-    // Layouts and thread time have a channel in Chromium only: WebKit gives the frames, the changes and the animations.
+    // Layouts and thread time have a channel in Chromium only: WebKit gives the changes and the animations.
     const cdp = page.context().browser()?.browserType().name() === "chromium" ? await page.context().newCDPSession(page) : null;
     await cdp?.send("Performance.enable");
     const read = async (): Promise<Record<string, number>> => cdp ? Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value])) : {};
     const a = await read();
-    const seen = await sidebar.evaluate((root, wait) => new Promise<{ changes: number; frames: number; slowest: number; animations: number }>((done) => {
-      let changes = 0; let frames = 0; let slowest = 0; let last = performance.now();
-      const watch = new MutationObserver((records) => { changes += records.filter((r) => (r.target as Element).closest?.('[data-testid="work-line"], [data-testid="row-work-time"]') ?? r.target.parentElement?.closest('[data-testid="row-work-time"]')).length; });
-      watch.observe(root, { subtree: true, attributes: true, childList: true, characterData: true });
-      const end = last + wait;
-      const tick = (t: number) => { frames += 1; slowest = Math.max(slowest, t - last); last = t; if (t < end) requestAnimationFrame(tick); else { watch.disconnect(); done({ changes, frames, slowest: Math.round(slowest), animations: root.getAnimations({ subtree: true }).filter((x) => ((x.effect as KeyframeEffect).target as Element | null)?.closest('[data-testid="work-line"]')).length }); } };
-      requestAnimationFrame(tick);
-    }), ms);
+    const watch = await sidebar.evaluateHandle((root) => {
+      const seen = { changes: 0, stop: () => {} };
+      const count = (records: MutationRecord[]) => { seen.changes += records.filter((r) => (r.target as Element).closest?.('[data-testid="work-line"], [data-testid="row-work-time"]') ?? r.target.parentElement?.closest('[data-testid="row-work-time"]')).length; };
+      const observer = new MutationObserver(count);
+      observer.observe(root, { subtree: true, attributes: true, childList: true, characterData: true });
+      seen.stop = () => { count(observer.takeRecords()); observer.disconnect(); };
+      return seen;
+    });
+    await page.clock.runFor(ms);
+    const seen = await sidebar.evaluate((root, w) => {
+      w.stop();
+      return { changes: w.changes, animations: root.getAnimations({ subtree: true }).filter((x) => ((x.effect as KeyframeEffect).target as Element | null)?.closest('[data-testid="work-line"]')).length };
+    }, watch);
     const b = await read();
     if (!cdp) return seen;
     const spent = (k: string) => Math.round((b[k] - a[k]) * 1000);
@@ -278,7 +286,7 @@ test.describe("the column with twenty pieces of work", () => {
   test("twenty stopped lines ask for nothing, twenty running ones for one step per tick", async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const WINDOW = 21_000;
-    // The first page of a browser is the fastest: compare the frames of these three only with that in mind.
+    await page.clock.install();
     await open(page, request, { working: false });
     // The first window is the boot's own work: measured and thrown away.
     await cost(page, page.locator('[aria-label="Topics sidebar"]'), 3_000);

@@ -357,6 +357,7 @@ describe("gli shim — dove il numero entra davvero nella toolchain", () => {
     const esegui = () =>
       execFileSync(join(quotaChannelDir("topic:1"), "bin", "cargo"), ["build"], {
         env: frozenEnvironment,
+        cwd: radice,
         encoding: "utf8",
       }).trim();
 
@@ -375,11 +376,11 @@ describe("gli shim — dove il numero entra davvero nella toolchain", () => {
     const withEnvironment = { ...process.env, ...jobQuotaEnv(5) };
 
     // Nessun file: il recinto è quello di prima, non «nessun recinto».
-    expect(execFileSync(bin, [], { env: withEnvironment, encoding: "utf8" }).trim()).toBe("5");
+    expect(execFileSync(bin, [], { env: withEnvironment, cwd: radice, encoding: "utf8" }).trim()).toBe("5");
     writeFileSync(join(quotaChannelDir("topic:1"), "jobs"), "");
-    expect(execFileSync(bin, [], { env: withEnvironment, encoding: "utf8" }).trim()).toBe("5");
+    expect(execFileSync(bin, [], { env: withEnvironment, cwd: radice, encoding: "utf8" }).trim()).toBe("5");
     writeFileSync(join(quotaChannelDir("topic:1"), "jobs"), "tantissimi\n");
-    expect(execFileSync(bin, [], { env: withEnvironment, encoding: "utf8" }).trim()).toBe("5");
+    expect(execFileSync(bin, [], { env: withEnvironment, cwd: radice, encoding: "utf8" }).trim()).toBe("5");
   });
 
   test("gli argomenti non si toccano: un `-j` scritto a mano continua a vincere", () => {
@@ -388,7 +389,7 @@ describe("gli shim — dove il numero entra davvero nella toolchain", () => {
     const script = quotaShimScript("/tmp/jobs", "/usr/bin/cargo");
     expect(script).toContain('exec \'/usr/bin/cargo\' "$@"');
     expect(script).not.toContain("-j$j ");
-    expect(script).toContain('CARGO_BUILD_JOBS="$j" MAKEFLAGS="-j$j"');
+    expect(script).toContain('CARGO_BUILD_JOBS="$c" MAKEFLAGS="-j$j"');
   });
 
   test("LA TRAPPOLA DEL PATH: la cartella del binario vero finisce in CODA", () => {
