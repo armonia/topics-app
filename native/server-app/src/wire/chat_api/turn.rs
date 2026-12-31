@@ -16,6 +16,8 @@ mod line;
 mod ports;
 #[cfg(test)]
 mod sender_tests;
+#[cfg(test)]
+mod sse_tests;
 mod stream;
 
 pub(crate) use intake::proven_session;
@@ -35,6 +37,7 @@ use axum::Router;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
+use topics_server_agents_around::terminals::sse_ping::SseNudge;
 use topics_server_chat::api::{SteerItem as QueuedSteer, SteerSink, TurnEnded, TurnLedger, TurnSteer};
 use topics_server_chat_api::api::{
     self, drive_turn, ChatRequest, ChatStream, DriveEnd, IntakeState, Outcome, ProviderEvent, Route, SendMode, SendPlan, TurnMessage, TurnScope, Windows,
@@ -484,10 +487,15 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
             }
         })
     };
+    let nudge = {
+        let (out, reader) = (chunks.clone(), chunks.clone());
+        SseNudge::new(move |line| drop(out.send(line.to_vec())), move || !reader.is_closed(), None)
+    };
     {
         let mut live = lock(&ports.live);
         live.inbox = Some(inbox.clone());
         live.sse = Some(chunks);
+        live.nudge = Some(nudge);
         live.ping = Some(ping);
         let stopping = ports.app.services.find::<crate::wire::chat::Stopping>().unwrap_or_default();
         live.handler = Some(provider_handler(inbox.clone(), stopping));
