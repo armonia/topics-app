@@ -63,10 +63,9 @@ fn the_engine_reads_the_authority_again_at_every_question() {
     });
 }
 
-/// DEFECT, in Bun too: the repository of a local run is copied from the grant
-/// and never compared again with the one the project's folder now holds.
+/// The repository is the one the project's folder has now, not the one copied
+/// into the grant.
 #[test]
-#[ignore = "GUEST-15 defect: a local delegated run is not revalidated against the project's current repository"]
 fn a_project_moved_to_another_repository_ends_a_local_authority() {
     with_a_delegated_card(|_, host, repo| {
         git(repo, &["remote", "set-url", "origin", "https://example.com/team/other.git"]);
