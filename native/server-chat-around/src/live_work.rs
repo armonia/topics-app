@@ -9,7 +9,9 @@ use crate::ports::{truthy, LiveWorkHost};
 
 /// A tool as one line: `Bash: npm test`.
 fn tool_line(host: &impl LiveWorkHost, name: &str, input: &Value) -> String {
-    let what = host.summarize_tool_input(name, input);
+    // `commandPreview`: a command keeps its lines, the client reads them.
+    let command = input.get("command").and_then(Value::as_str).map(|c| utf16_head(js_trim(c), 2048)).filter(|c| !c.is_empty());
+    let what = command.map(|c| c.to_string()).unwrap_or_else(|| host.summarize_tool_input(name, input));
     if what.is_empty() { name.to_string() } else { format!("{name}: {what}") }
 }
 

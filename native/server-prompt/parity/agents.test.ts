@@ -41,9 +41,19 @@ function bun(fn: () => unknown) {
     return { error: (e as Error).message };
   }
 }
+/**
+ * The project stores are found by listing a folder, and the order of a listing
+ * belongs to the disk: a recorded answer is compared with it taken out.
+ */
+function unlisted(op: string, answer: any): unknown {
+  if (op !== "stores" || !answer?.ok) return answer;
+  const ordered = (list: unknown[]) => [...list].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  const { stores, problems, labels, search } = answer.ok;
+  return { ok: { ...answer.ok, stores: ordered(stores), problems: ordered(problems), labels: ordered(labels), search: ordered(search) } };
+}
 async function same(op: string, args: unknown) {
   const expected = cases.take(keyOf(op, args));
-  expect(await rust(op, args), `${op} ${JSON.stringify(args)}`).toEqual(expected as never);
+  expect(unlisted(op, await rust(op, args)), `${op} ${JSON.stringify(args)}`).toEqual(unlisted(op, expected) as never);
 }
 /** The same against a function of `shared/`. */
 async function live(op: string, args: unknown, fn: () => unknown) {

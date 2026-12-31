@@ -693,7 +693,15 @@ describe("the gateway", () => {
       const rust = await driver.ask({ op: "gateway", method, session: (headers(rustSession) as Record<string, string>)["mcp-session-id"], body });
       rustSession ||= rust.headers["mcp-session-id"] ?? "";
       const bun = recorded.take<unknown[]>(`gateway ${method} ${session} ${body}`);
-      expect([body, rust.status, rust.headers["content-type"] ?? null, rust.body ?? ""]).toEqual([body, ...bun]);
+      // The distilled tools are found by listing a folder, and that order belongs to the disk.
+      const unlisted = (text: unknown) => {
+        const reply = typeof text === "string" && text.startsWith("{") ? JSON.parse(text) : null;
+        if (!Array.isArray(reply?.result?.tools)) return text;
+        reply.result.tools.sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name));
+        return JSON.stringify(reply);
+      };
+      const [status, type, said] = bun;
+      expect([body, rust.status, rust.headers["content-type"] ?? null, unlisted(rust.body ?? "")]).toEqual([body, status, type, unlisted(said)]);
     };
     const rpc = (method: string, params?: unknown, id: unknown = 1) => JSON.stringify({ jsonrpc: "2.0", id, method, params });
     const call = (name: string, args?: unknown) => rpc("tools/call", { name, arguments: args });
