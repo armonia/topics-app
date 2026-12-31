@@ -34,6 +34,18 @@ describe("the class of a blocking question", () => {
     }
   });
 
+  test("a path is refused and a long question is waited on", async () => {
+    const say = async (sk: string, question: string) => {
+      const path = `/api/sessions/${sk}/ask-user`;
+      const req = new Request(`http://x${path}`, { method: "POST", body: JSON.stringify({ questions: [{ question, class: "money" }], legMs: 100 }) });
+      return (await router(req, new URL(req.url), path, "POST"))!.json();
+    };
+    expect((await say("ask:path", "Cancello /srv/copie?")).reason).toContain("holds a file path");
+    expect(hasPendingAsk("ask:path")).toBe(false);
+    expect(await say("ask:long", "Attivo il piano? Il rischio è che si rinnovi da solo. ".repeat(6))).toEqual({ pending: true });
+    cancelAsk("ask:long", "test over");
+  });
+
   test("a person class is waited on", async () => {
     expect(await ask("ask:money", ["money"])).toEqual({ pending: true });
     expect(hasPendingAsk("ask:money")).toBe(true);
