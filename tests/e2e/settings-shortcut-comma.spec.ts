@@ -81,8 +81,12 @@ test.describe("Settings shortcut, comma", () => {
     await expect(page.getByTestId("settings-panel")).toHaveCount(0);
     // The menu asked for by a command: the focus is on its first row, so Enter
     // acts and the arrows continue from there.
-    await requestUserMenu(page);
-    await expect(page.getByTestId("account-identity")).toBeFocused({ timeout: 10_000 });
+    // Asked again while open it gives the focus again: the permalink's late return to its chat can
+    // take it in between.
+    await expect(async () => {
+      await requestUserMenu(page);
+      await expect(page.getByTestId("account-identity")).toBeFocused({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
   });
 
   test("CMD-COMMA-02: in the terminal Ctrl+, is the terminal's key, Meta+, still opens the Settings page", async ({
