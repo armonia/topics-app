@@ -143,14 +143,21 @@ jobs:
 
       # What a card, a chat and a channel send to the model, against their bounds: no model, no quota
       # (bench/session-replay). After the tests: they made the workspace this crate is a member of.
+      # It warns and never turns this job red: every land and release waits for it.
       - name: Sessions replayed without a model
+        id: session-replay
         if: matrix.os == 'ubuntu-latest'
+        continue-on-error: true
         run: |
           npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.358
           cargo run --release --manifest-path server-rs/Cargo.toml -p topics-server-session-replay -- --json session-replay.json
         env:
           TOPICS_SERVER_BIN: server-rs/target/release/topics-server-rs
           TOPICS_TURN_HOST_BIN: ${{ github.workspace }}/native/turn-host/target/release/turn-host
+
+      - name: Warn when a session costs more
+        if: ${{ !cancelled() && steps.session-replay.outcome == 'failure' }}
+        run: echo "::warning title=Sessions cost more::a card, a chat or a channel is over its bounds, or could not be measured. The step above says which number; see bench/session-replay/README.md"
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}

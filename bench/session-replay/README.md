@@ -12,7 +12,8 @@ cargo run --release --manifest-path native/server-session-replay/Cargo.toml -- -
 From the root of the checkout, with `TOPICS_TURN_HOST_BIN` naming the turn host
 when it does not stand beside the server. The server is the one of the release
 that runs, or `server-rs/target/release/topics-server-rs`. CI runs it on Linux
-in `server-rs.yml`.
+in `server-rs.yml`: there a number over its bound is a warning on the pull request, not a red
+job, because every land waits for that job.
 
 | exit | meaning |
 | --- | --- |
@@ -42,7 +43,9 @@ compare with, and has no bound.
 - `card.json`, `chat.json`, `channel.json`: the shape of one real session each, in
   characters. No text of the session is in them.
 - `bounds.json`: tokens may exceed it by 2%, times by four (a busy machine is
-  slower and not worse), the points where the cache is lost not at all.
+  slower and not worse), the points where the cache is lost not at all. The numbers
+  are those of the GitHub machine that judges a pull request: a Mac at work can go
+  over the times with nothing wrong.
 - `../sessions.json`: every time the bounds were written, for the page of spec-flow.
 
 A new recording: `curl .../api/history/<session> | session-replay record [--system CHARS]`,

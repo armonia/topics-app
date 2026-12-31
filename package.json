@@ -202,7 +202,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@armonia-io/spec-flow": "0.16.0",
+    "@armonia-io/spec-flow": "0.19.0",
     "@hughescr/stryker-bun-runner": "1.6.0",
     "@playwright/test": "1.60.0",
     "@stryker-mutator/core": "10.1.1",
