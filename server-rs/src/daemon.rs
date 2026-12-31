@@ -123,8 +123,7 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
         (&Method::POST, "/__daemon/restart-when-idle") => restart_when_idle(&control).await,
         (&Method::POST, "/__daemon/primary-reclaim") => primary_reclaim(&control).await,
         (&Method::POST, "/__daemon/primary-release") => primary_release(&control.app),
-        // NOT WIRED: `server-fleet` has the lease pieces, but not `claimPrimary`.
-        (&Method::POST, "/__daemon/primary-claim") => not_wired("server-fleet::primary::claim_primary"),
+        (&Method::POST, "/__daemon/primary-claim") => primary_claim(&control, req).await,
         (&Method::POST, "/__daemon/primary-switch") => primary_switch(&control, req).await,
         (&Method::POST, "/__daemon/worktree-gc") => worktree_gc(&control.app, req.uri().query()).await,
         _ => next.run(req).await,
@@ -178,6 +177,14 @@ async fn primary_switch(control: &Control, req: Request<Body>) -> Response<Body>
     let body = axum::body::to_bytes(req.into_body(), 64 * 1024).await.ok();
     let body = body.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let (status, answer) = topics_server_app::wire::primary_switch(control.app.clone(), body).await;
+    reply(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), answer)
+}
+
+/// `handlePrimaryClaimRequest`: takes the primary from a computer that is gone.
+async fn primary_claim(control: &Control, req: Request<Body>) -> Response<Body> {
+    let body = axum::body::to_bytes(req.into_body(), 64 * 1024).await.ok();
+    let body = body.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let (status, answer) = topics_server_app::wire::primary_claim(control.app.clone(), body).await;
     reply(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), answer)
 }
 
