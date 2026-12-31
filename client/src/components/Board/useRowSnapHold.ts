@@ -1,8 +1,8 @@
 /**
  * The columns row's snap: on only while a HAND scrolls the row, held otherwise.
  *
- * The row is a `snap-x snap-mandatory` carousel of `snap-center` columns. Two
- * things move it that are not a hand scrolling it, and with the snap on both
+ * The row is a `snap-x snap-mandatory` carousel of `snap-center` columns. Three
+ * things move it that are not a hand scrolling it, and with the snap on they
  * move it by whole columns:
  *
  *  - the task drawer changing the row's width (see `useDrawerPresence`): the
@@ -12,10 +12,10 @@
  *    nudges into a jump to the next snap point: measured on WebKit with the
  *    pointer resting 44 px inside the edge and the row's scroll instant (reduced
  *    motion), scrollLeft went 0, 56, 768, 936 in three frames, so a card aimed
- *    at In Progress was dropped on Done (BOARD-18, red on Chromium). The
- *    `sm:scroll-smooth` on the row used to hide this by slowing each jump into
- *    an animation, which is not a fix: a reduced-motion scroll is instant, and
- *    the snap still steals the pointer's column, only later.
+ *    at In Progress was dropped on Done (BOARD-18, red on Chromium). A
+ *    smooth scroll on the row used to hide this by slowing each jump into an
+ *    animation, which is not a fix: the snap still steals the pointer's column,
+ *    only later.
  *  - the browser bringing a control into view (Tab onto a button of a column cut
  *    by the edge, a menu opened there): the row went to it and then snapped
  *    back to the column before, so the button left while it was being pressed.
@@ -79,12 +79,13 @@ export function useRowSnapHold(rowRef: RefObject<HTMLElement | null>, inHand: bo
     bound.current = row;
     row.toggleAttribute(HELD, held.current);
     let still: ReturnType<typeof setTimeout> | undefined;
-    const release = () => { if (!carrying.current) set(false); };
-    row.addEventListener('wheel', (e) => { if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) release(); }, { passive: true });
-    row.addEventListener('touchmove', release, { passive: true });
+    let wheel = false;
+    const release = (byWheel: boolean) => { if (!carrying.current) { wheel = byWheel; set(false); } };
+    row.addEventListener('wheel', (e) => { if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) release(true); }, { passive: true });
+    row.addEventListener('touchmove', () => release(false), { passive: true });
     row.addEventListener('scroll', () => {
       clearTimeout(still);
-      if (!held.current && withMouse()) still = setTimeout(hold, SETTLED_MS);
+      if (!held.current && wheel) still = setTimeout(hold, SETTLED_MS);
     }, { passive: true });
   });
 

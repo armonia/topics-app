@@ -1115,36 +1115,18 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             </DndContext>
           ) : <>
           <DndContext sensors={sensors} autoScroll={DRAG_AUTO_SCROLL} collisionDetection={boardCollision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); endDrag(); flushDeferredRead(); setDropNotice(null); }}>
-            {/* NO `scroll-smooth` ON A PHONE, and that is the fix for "the
-                columns jump instead of gliding" (card 1e015ad6).
-                `scroll-behavior: smooth` on a scroll-snap container hands the
-                post-swipe snap to the CSS scroll animation instead of leaving
-                it to the browser's own fling: on a touch screen the peek of the
-                neighbouring column arrived in one step. Nothing is lost by
-                dropping it, because every programmatic scroll in this file
-                already asks for `behavior: 'smooth'` on its own call, which is
-                the only place a smooth scroll was ever wanted.
-
-                IT STAYS ON THE WIDE VIEWPORT (`sm:`), and that is not symmetry:
-                there the snap is not a carousel, it is a trap. dnd-kit scrolls
-                this container while a card is being dragged towards its edge,
-                and an INSTANT mandatory snap moves a whole column under a
-                pointer that has not moved. Measured on 2026-09-08: a card
-                dropped on In Progress landed in Review, three times out of
-                three (BOARD-18), from the moment `scroll-smooth` left. The
-                smoothing only slowed the jump down, and under reduced motion
-                the scroll is instant again (Done, this time): the trap is now
-                closed at its source, the snap is HELD while a card is in hand
-                (`useRowSnapHold`, from `onDragStart`). `data-keeps-smooth-scroll`
-                also keeps the smoothing under reduced motion, where the global
-                rule in index.css turns every other smooth scroll into a jump. */}
+            {/* NO `scroll-smooth` ON THE ROW, at any width. On a phone it hands the snap after a swipe to the CSS scroll
+                animation, and the columns jump instead of gliding (card 1e015ad6). With a mouse it only slowed down a
+                snap that must not happen at all, and that one is held (`useRowSnapHold`); it also made the browser
+                TRAVEL to a control it brings into view, which left from under the pointer that was pressing it. Every
+                programmatic scroll here asks for `behavior: 'smooth'` on its own call. */}
             {/* List: one column scrolling vertically (sections capped at a
                 48rem reading width, centred), no
                 snap-carousel (there's nothing to peek at off to the side).
                 The test id is the row's handle for the e2e. */}
-            <div ref={setColumnsRow} data-testid="kanban-columns-row" data-keeps-smooth-scroll="" className={overview ? COLUMNS_ROW_OVERVIEW : boardLayout === 'list' || grouped || single
+            <div ref={setColumnsRow} data-testid="kanban-columns-row" className={overview ? COLUMNS_ROW_OVERVIEW : boardLayout === 'list' || grouped || single
               ? COLUMNS_ROW_LIST
-              : `${COLUMNS_ROW_GRID} ${ROW_SNAP} sm:scroll-smooth`}>
+              : `${COLUMNS_ROW_GRID} ${ROW_SNAP}`}>
               {grouped && !projectLanes && !overview && goalCards && (
                 <div data-testid="board-goals-strip" className="grid shrink-0 grid-cols-1 gap-2 pb-2 sm:grid-cols-[repeat(auto-fill,minmax(18rem,1fr))]">{goalCards}</div>
               )}

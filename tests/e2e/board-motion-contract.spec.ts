@@ -385,14 +385,6 @@ test.describe("board motion contract", () => {
     // nudge into a jump to the next column (measured 0, 56, 768, 936 in three
     // frames once the scroll was instant).
     //
-    // The row's scroll is made instant here, under the reduced motion the
-    // suite runs in. Its `sm:scroll-smooth` only slows a snap jump into an
-    // animation, and a reduced-motion rule that reaches the row makes it
-    // instant again: the snap hold has to keep the drop under the pointer on
-    // its own. With the smoothing left on, the snap drags a nudged row back
-    // and the drop lands on In progress with or without the hold, so the test
-    // could not tell them apart.
-    //
     // At 1280 the right part of In progress sits inside the auto-scroll band
     // (the row's last 20%, dnd-kit's default threshold, measured from the
     // pointer). The hand rests there for two frames and lets go. Measured on
@@ -404,7 +396,7 @@ test.describe("board motion contract", () => {
     await page.setViewportSize({ width: 1260, height: 900 });
     await openBoard(page, "reduce");
     const row = page.getByTestId("kanban-columns-row");
-    await row.evaluate((el) => { el.style.scrollBehavior = "auto"; el.scrollLeft = 0; });
+    await row.evaluate((el) => { el.scrollLeft = 0; });
     await nextFrames(page, 3);
     const card = page.locator(`[data-testid="kanban-column-body-todo"] [data-task-card]`).first();
     const cardId = (await card.getAttribute("data-task-card"))!;

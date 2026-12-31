@@ -891,20 +891,11 @@ test.describe("Kanban board", () => {
     await expect(backlog.getByText(testo)).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId("board-drop-notice")).toHaveCount(0);
 
-    // The wide carousel scrolls SMOOTHLY even under reduced motion, which this
-    // suite always asks for. dnd-kit scrolls the row while a card nears its
-    // edge, and with `snap-mandatory` an instant scroll moves a whole column
-    // under a pointer that has not moved: the drop below landed in Done on
-    // Chromium when a global reduced-motion rule forced `scroll-behavior:
-    // auto` on every element. WebKit's drop survives the instant scroll, so
-    // the property is read here too, where every engine sees it.
-    expect(
-      await page.evaluate(() => {
-        const row = document.querySelector<HTMLElement>(".snap-x.overflow-x-auto");
-        return row ? getComputedStyle(row).scrollBehavior : "no carousel";
-      }),
-      "the board carousel keeps its smooth scroll under reduced motion",
-    ).toBe("smooth");
+    // With a mouse the row does not snap until a hand scrolls it. dnd-kit scrolls
+    // the row while a card nears its edge, and with a mandatory snap that scroll
+    // moves a whole column under a pointer that has not moved: the drop below
+    // landed in Done. Read here too, because not every engine shows it in the drop.
+    expect(await page.getByTestId("kanban-columns-row").evaluate((el) => getComputedStyle(el).scrollSnapType), "the row's snap is held").toMatch(/^none/);
 
     await dragCard(page, task.id, '[data-testid="kanban-column-body-in_progress"]');
 
@@ -955,7 +946,7 @@ async function dragCard(page: Page, from: string, to: string) {
   // DOM who is under that point.
   //
   // Between a scroll and reading the boxes, wait for the row to COME TO REST,
-  // not for a duration: `scroll-smooth` plus scroll-snap animate, and a box read
+  // not for a duration: a scroll can animate, and a box read
   // mid-travel is already stale by the time the mouse gets there. The real
   // condition is "`scrollLeft` stops changing"; a `waitForTimeout` would be the
   // sleep `check:sleeps` forbids, and rightly (on a loaded machine it would not

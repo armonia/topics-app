@@ -51,7 +51,7 @@ export function useForYouLanding({ rowRef, forYou, slides, column }: {
     if (!slide) return;
     due.current = false;
     const left = slide.getBoundingClientRect().left - row.getBoundingClientRect().left - (parseFloat(getComputedStyle(row).scrollPaddingLeft) || 0);
-    // `instant`: from 640px up the row is `scroll-smooth`, and the board would open travelling.
+    // `instant`: the board opens there, it does not travel.
     row.scrollBy({ left, behavior: 'instant' });
   }, [rowRef, forYou, slides, column]);
 }
