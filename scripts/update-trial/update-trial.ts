@@ -630,15 +630,29 @@ async function trial(kind: Kind) {
   uninstall(program);
 }
 
+/** Who listens where, and what the installer left on disk. */
+function systemState(): string {
+  const tried = (command: string, args: string[]) => spawnSync(command, args, { encoding: "utf8" }).stdout ?? "";
+  if (OS === "windows") {
+    const ports = tried("netstat.exe", ["-ano", "-p", "TCP"]).split("\n").filter((l) => l.includes("LISTENING") && l.includes("127.0.0.1"));
+    const files = powershell("Get-ChildItem 'C:\\Program Files\\Topics', \"$env:LOCALAPPDATA\\Topics\" -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object { '{0} {1} written {2:o}' -f $_.FullName, $_.VersionInfo.ProductVersion, $_.LastWriteTimeUtc }");
+    return `${ports.join("\n")}\n${files}`;
+  }
+  return tried("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"]);
+}
+
 /** What says why, printed where the run is read. */
-async function evidence() {
+async function evidence(kind: string) {
+  console.log(`\n--- ${kind}: the app says version "${await reportedVersion()}"`);
+  console.log(`--- servers alive: ${listed()}`);
+  console.log(owned().map((p) => `${p.pid} ${p.args}`).join("\n"));
+  console.log(`\n--- listening and installed\n${systemState()}`);
   if (OS === "windows") console.log(`\n--- the page\n${await windowsWebviewState()}`);
-  console.log(`\nservers alive: ${listed()}`);
-  console.log(`\n--- requests to the mirror\n${requests().slice(-2000)}`);
+  console.log(`\n--- packages asked to the mirror\n${requests().split("\n").filter((l) => !l.includes("latest.json")).join("\n")}`);
   console.log(`\n--- the shell's log\n${shellLog().split("\n").slice(-30).join("\n")}`);
-  for (const file of readdirSync(logs).filter((f) => f.endsWith(".log")).sort().slice(-3)) {
-    console.log(`\n--- ${file} (last 60 lines)`);
-    console.log(readFileSync(join(logs, file), "utf8").split("\n").slice(-60).join("\n"));
+  for (const file of readdirSync(logs).filter((f) => f.includes(`-${kind}-`)).sort().slice(-2)) {
+    console.log(`\n--- ${file} (the last lines that are not requests)`);
+    console.log(readFileSync(join(logs, file), "utf8").split("\n").filter((l) => !l.includes("[HTTP]")).slice(-40).join("\n"));
   }
 }
 
@@ -647,20 +661,33 @@ function keepShellLog() {
   writeFileSync(join(logs, "requests.log"), requests());
 }
 
-let failed = false;
+const failures: string[] = [];
+const why = (error: unknown) => (error instanceof Failed ? error.message : `${error}\n${(error as Error).stack}`);
 try {
   check(servers().length === 0, "no Topics server runs on this machine before the trial");
   if (OS === "windows") openWindowsDebugPort();
   await redirectGithub();
-  for (const kind of KINDS) await trial(kind);
-  console.log(`\nPASS update-trial on ${OS} ${process.arch}: ${TARGET} (${EXPECTED})`);
+  // Each installer is its own trial: one that fails does not hide the other.
+  for (const kind of KINDS) {
+    try {
+      await trial(kind);
+    } catch (error) {
+      console.error(`\nFAIL update-trial on ${OS} ${process.arch}, ${kind.name}: ${why(error)}`);
+      failures.push(`${kind.name}: ${why(error).split("\n")[0]}`);
+      await evidence(kind.name);
+      tamper(false);
+      killAll();
+      if (OS === "windows") uninstall(join(process.env.ProgramFiles!, "Topics", "app.exe"));
+      await sleep(10_000);
+    }
+  }
 } catch (error) {
-  failed = true;
-  console.error(`\nFAIL update-trial on ${OS} ${process.arch}: ${error instanceof Failed ? error.message : `${error}\n${(error as Error).stack}`}`);
-  await evidence();
+  console.error(`\nFAIL update-trial on ${OS} ${process.arch}: ${why(error)}`);
+  failures.push(why(error).split("\n")[0]);
 } finally {
   keepShellLog();
   killAll();
   restoreGithub();
 }
-process.exit(failed ? 1 : 0);
+console.log(failures.length ? `\nFAIL update-trial on ${OS} ${process.arch}:\n  ${failures.join("\n  ")}` : `\nPASS update-trial on ${OS} ${process.arch}: ${TARGET} (${EXPECTED})`);
+process.exit(failures.length ? 1 : 0);
