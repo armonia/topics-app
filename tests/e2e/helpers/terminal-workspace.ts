@@ -146,7 +146,8 @@ export async function gotoTerminalProject(page: Page, topicName: string): Promis
   // La topic serve solo a garantire che un gruppo di pane esista: se non c'è, i
   // test aprono comunque la shell nella finestra del progetto.
   const topicItem = page.getByRole("treeitem", { name: topicName });
-  await topicItem.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+  // No wait for the row: in the TERMUI cases it never shows up, and waiting for
+  // it cost its whole timeout on every one of them (card 1f83ce0f).
   if (await topicItem.isVisible()) {
     await topicItem.click();
     await page
