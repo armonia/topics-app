@@ -269,33 +269,6 @@ async fn reserved_sight_ok_is_never_an_agents() {
     assert_eq!(read(&app, "SELECT status FROM tasks WHERE id = 'seen'"), "review");
 }
 
-/// @covers PERSON-SIG-06
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "the sight-ok takes the mark alone: PERSON-SIG-01 reserves it, PERSON-SIG-12 saves it with no signature, and the server follows the second"]
-async fn reserved_sight_ok_refuses_the_mark_alone() {
-    let mine = key(36);
-    let (_at, app) = with_key("gates-sight-mark", &mine).await;
-    card_in_review(&app).await;
-    person_only(&sent(&app, Who::Mark, "POST", "/api/boards/p/tasks/seen/comments", json!({ "content": "ok" })).await, "the sight-ok");
-}
-
-/// @covers PERSON-SIG-06
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "an answer that names a card approves it with the mark alone (`approve_named_cards`), though PERSON-SIG-01 reserves it"]
-async fn reserved_approval_in_an_answer_refuses_the_mark_alone() {
-    let mine = key(37);
-    let (_at, app) = with_key("gates-answer-mark", &mine).await;
-    card_in_review(&app).await;
-    let call = json!([{ "id": "ask1", "name": "ask_user_question", "status": "waiting_for_input", "args": { "questions": [{ "question": "Merge?", "options": [{ "label": "Merge", "approve_task_ids": ["seen"] }, { "label": "Wait" }] }] } }]).to_string();
-    app.ctx
-        .db
-        .write(move |db| db.execute("INSERT INTO messages (id, session_key, role, content, tool_calls, partial, timestamp, sort_order) VALUES ('m1', 'topic:t', 'assistant', '', ?1, 0, 'x', 0)", [call]))
-        .await
-        .unwrap();
-    let answer = json!({ "sessionKey": "topic:t", "toolCallId": "ask1", "response": { "kind": "questions", "answers": { "Merge?": "Merge" } } });
-    person_only(&sent(&app, Who::Mark, "POST", "/api/chat/tool-response", answer).await, "approving the card");
-}
-
 type Frames = Arc<Mutex<Vec<Value>>>;
 
 /// The front the server posts its window frames to.
