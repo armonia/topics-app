@@ -4405,10 +4405,7 @@
       "versioni"
     ],
     "tests/unit/nightly-closes-what-it-opens.test.ts": [
-      "esito",
-      "etichette",
-      "mantiene",
-      "promette"
+      "esito"
     ],
     "tests/unit/no-home-paths-tracked.test.ts": [
       "ESENTI",
