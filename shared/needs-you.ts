@@ -5,7 +5,7 @@
  * agents asked while they go on (one row each, `shared/person-turns.ts`), the
  * entries of the waiting registry and the chats that ask for an answer. A thing
  * that lives in two places is ONE row: an entry that names an open card yields to
- * the card. The push badge counts these rows (`countsOnBell`); the Dock, the tray
+ * the card. The push badge counts these rows (`counts_on_bell`, in Rust); the Dock, the tray
  * and the PWA badge do when the `dockCount` setting is `needs-you`.
  */
 
@@ -52,12 +52,6 @@ export function cardCallOf(askClass: string | null | undefined, since: number | 
   const cls = parseAskClass(askClass);
   if (!cls || !(PERSON_ASK_CLASSES as readonly string[]).includes(cls)) return "sorted";
   return cls === "decision" && isStaleWait({ since, due: null }, now) ? "old" : "person";
-}
-
-/** Is the row one of those the bell counts? The cards only a person can decide, the chats that ask, the entries not gone stale. */
-export function countsOnBell(row: Pick<NeedsYouRow, "source" | "reason" | "class" | "since" | "due">, now: number): boolean {
-  if (row.source === "card") return row.reason !== "parked" && cardCallOf(row.class, row.since, now) === "person";
-  return row.source !== "entry" || !isStaleWait(row, now);
 }
 
 /** What the badges count: the lit subjects (default) or the rows of the needs-you list. */
