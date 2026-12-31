@@ -1906,3 +1906,29 @@ alimentava le notifiche che chiedevano il rimbalzo successivo.
 - **GIVEN** una ricomposizione eseguita da meno di 60 s
 - **WHEN** la macchina si risveglia
 - **THEN** la ricomposizione del risveglio è programmata alla fine dei 60 s, non scartata
+
+### Requirement: PERF-DB-01 — The server reads its database from the file map, whole
+
+A reader of the server SHALL map the whole database file, also past 2 GB, so
+that no page of it costs a system call to read.
+
+#### Scenario: a database of several gigabytes
+- **GIVEN** the server built with its database library
+- **WHEN** a reader opens the database
+- **THEN** the size it may map is at least 8 GB
+
+### Requirement: PERF-ICON-01 — A burst of icon requests resolves the project folders once
+
+A request for the icon of a known project SHALL NOT resolve every folder the
+server references again when they were resolved moments before. A folder the
+server did not know then SHALL be looked for again before it is refused.
+
+#### Scenario: two requests one after the other
+- **GIVEN** a registered project
+- **WHEN** its icon is asked twice in a row
+- **THEN** the list of projects is read once
+
+#### Scenario: a project registered right after a request
+- **GIVEN** an icon was just asked
+- **WHEN** a new project is registered and its icon asked
+- **THEN** it is not refused
