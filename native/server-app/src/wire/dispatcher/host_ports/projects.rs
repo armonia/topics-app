@@ -213,6 +213,7 @@ impl Census {
                     let id_for = |p: &str| project_id_for_path(p);
                     let mut scan = claude::ScanOptions::new(&home, &opts.known_session_ids, &opts.candidate_paths, &id_for);
                     scan.worktree_root = opts.worktree_root.clone().unwrap_or_default();
+                    scan.listing_max_age = opts.listing_max_age;
                     Ok(claude::scan_external_claude_sessions(&scan)
                         .into_iter()
                         .map(|s| ExternalSession {

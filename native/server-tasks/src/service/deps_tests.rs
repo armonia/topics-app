@@ -405,3 +405,58 @@ fn a_pair_written_in_both_places_is_told_once() {
     let told: i64 = db.query_row("SELECT COUNT(*) FROM task_dependencies", [], |r| r.get(0)).unwrap();
     assert_eq!(told, 1);
 }
+
+/// Read a card at a time, the chain of a board of 350 open cards was a thousand
+/// queries at every read of it, and 2 to 6% of a processor (31/12).
+#[test]
+fn a_longer_board_asks_no_more_queries() {
+    let db = board();
+    let grow = |from: usize, to: usize| {
+        for n in from..to {
+            let (root, middle, top) = (format!("root{n}"), format!("middle{n}"), format!("top{n}"));
+            add(&db, &root, "in_progress");
+            add(&db, &middle, "backlog");
+            add(&db, &top, "todo");
+            db.execute("UPDATE tasks SET assigned_topic_id = 't' || id, dispatch_state = NULL WHERE id = ?1", [&root]).unwrap();
+            db.execute("UPDATE tasks SET blocked_by_task_id = ?1 WHERE id = ?2", [&root, &middle]).unwrap();
+            db.execute("INSERT INTO task_blockers (task_id, blocker_id) VALUES (?1, ?2)", [&top, &middle]).unwrap();
+        }
+    };
+    let asked = || {
+        let before = crate::service::core::ASKED.get();
+        let ports = FakePorts::at(T0);
+        let cards = TaskService::new(&db, &ports).list(&serde_json::from_value(json!({ "scope": "all" })).unwrap()).unwrap();
+        let top = cards.iter().find(|c| c.id == "top1").map(|c| serde_json::to_value(c).unwrap()).unwrap();
+        // The chain is still told whole: what the card waits for, and who holds it.
+        assert_eq!(top["waitsOn"]["cards"][0]["id"], "middle1", "{top}");
+        assert_eq!(top["waitsOn"]["holding"]["id"], "root1", "{top}");
+        crate::service::core::ASKED.get() - before
+    };
+    grow(0, 3);
+    let few = asked();
+    grow(3, 40);
+    assert_eq!(asked(), few);
+}
+
+#[test]
+fn a_query_asked_again_is_not_prepared_again_and_sees_a_new_column() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use topics_server_core::rusqlite::hooks::{AuthContext, Authorization};
+    let mut db = board();
+    add(&db, "a", "todo");
+    let prepared = std::sync::Arc::new(AtomicUsize::new(0));
+    let count = prepared.clone();
+    // SQLite asks the authorizer while it prepares a statement, never while it runs one.
+    db.authorizer(Some(move |_: AuthContext<'_>| {
+        count.fetch_add(1, Ordering::Relaxed);
+        Authorization::Allow
+    }))
+    .unwrap();
+    let read = || crate::service::core::rows(&db, "SELECT * FROM tasks", &[]).unwrap().remove(0);
+    assert!(read().get("fresh").is_none());
+    let first = prepared.load(Ordering::Relaxed);
+    read();
+    assert_eq!(prepared.load(Ordering::Relaxed), first);
+    sql(&db, "ALTER TABLE tasks ADD COLUMN fresh TEXT DEFAULT 'here'");
+    assert_eq!(read().get("fresh"), Some(&json!("here")));
+}
