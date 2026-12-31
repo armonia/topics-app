@@ -1,3 +1,6 @@
+import { reopenTopicFully } from "../services/archive-topic";
+import { retirementReason } from "../services/retirement";
+import { reopenDepsFor } from "./topics-ui-state";
 import { isRepeat, repeatedRowMarks, userRowMarks } from "../lib/user-row-marks";
 import { keyTakenBy } from "../lib/client-message-key";
 import { noteResendCopy } from "../lib/resend-count";
@@ -17,6 +20,12 @@ import { readableAnswers } from "../../shared/open-questions";
  */
 export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
   const { WORKSPACE_DIR, appendLocalMessage, authorFor, bindTopicToProject, body, broadcastToAll, bumpTopicActivity, chatIdempotency, ctx, dispatched, dispatchedFor, getWorkspaceProjects, idempotencyKey, idempotencySlot, json, knownProjectPaths, lastUserMsg, matchedTopic, nativeChildChat, req, resolveProjectRef, resumeAttempt, sender, sentByPerson, sessionKey, supersedeOpenQuestions } = turn;
+  // A chat the automatic archive closed comes back where it was when a person writes into it.
+  // One a person closed keeps the rules it had.
+  if (sentByPerson && matchedTopic?.archived && retirementReason(ctx.db, "topic", matchedTopic.id) === "finished-session") {
+    reopenTopicFully(reopenDepsFor(ctx, broadcastToAll), matchedTopic.id);
+    matchedTopic.archived = false;
+  }
   if (lastUserMsg?.role === "user" && lastUserMsg?.content) {
     // L'AUTORE si stampa QUI, ed è l'unico posto in cui un prompt umano
     // entra nel database: `appendLocalMessage` da qualunque altro

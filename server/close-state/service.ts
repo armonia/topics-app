@@ -262,7 +262,7 @@ export function createCloseStates(deps: CloseStateDeps) {
     if (!type.startsWith("task:") || type === "task:usage-live") return false;
     const task = raw as Record<string, unknown> | undefined;
     if (typeof task?.id !== "string") return true;
-    const signature = JSON.stringify(["status", "archived", "openerTopicId", "text", "topicId", "assignedTopicId", "parentTaskId"].map((f) => task[f] ?? null));
+    const signature = JSON.stringify(["status", "archived", "openerTopicId", "text", "topicId", "assignedTopicId", "parentTaskId", "description", "descriptionPreview", "bar", "dispatchState"].map((f) => task[f] ?? null));
     if (cardSignatures.get(task.id) === signature) return false;
     if (cardSignatures.size >= CARD_SIGNATURES_KEEP) cardSignatures.clear();
     cardSignatures.set(task.id, signature);

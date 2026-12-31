@@ -88,6 +88,8 @@ export interface CloseDeclaration {
 export interface PendingFact extends CloseWait {
   /** A card parked in the backlog: nobody works on it, so an explicit verdict lets the chat go without it. */
   parked?: boolean;
+  /** A card that carries its own work (column, description, bar): its outcome comes from the card, so an explicit verdict lets the chat go. */
+  carriesItself?: boolean;
 }
 
 export interface CloseFacts {
@@ -135,8 +137,9 @@ export function isSettled(wait: CloseWait, facts: Pick<CloseFacts, "settled" | "
 /**
  * The verdict of one chat.
  *
- * - A fact in the tables always counts, whatever anybody said; the one exception
- *   is a card parked in the backlog, which a closing statement outranks.
+ * - A fact in the tables always counts, whatever anybody said; the exceptions are
+ *   two kinds of card, which a closing statement outranks: one parked in the
+ *   backlog, and one that carries its own work.
  * - A declared wait leaves only by settling, never because a recap was written
  *   after it. Once the person has written, a closing statement also ends the
  *   declared waits nobody can check (a person, a moment).
@@ -170,7 +173,7 @@ export function closeVerdict(facts: CloseFacts): CloseVerdict {
 
   const explicit = (wrote || declared) && !keepsOpen;
   const waits = new Map<string, CloseWait>();
-  for (const { parked, ...fact } of facts.pending) if (!(parked && explicit)) waits.set(fact.key, fact);
+  for (const { parked, carriesItself, ...fact } of facts.pending) if (!((parked || carriesItself) && explicit)) waits.set(fact.key, fact);
   for (const w of said) if (!waits.has(w.key) && !isSettled(w, facts)) waits.set(w.key, w);
   // What the chat said it waited for is over, and it named nothing else. A moment that passed proves nothing was done.
   const waitedThrough = stated.length > 0 && stated.every((w) => w.kind === "pr" || w.kind === "card") && !text.questions;

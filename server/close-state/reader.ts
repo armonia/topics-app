@@ -60,6 +60,8 @@ export interface CardRow {
   parent: string | null;
   topicId: string | null;
   assignedTopicId: string | null;
+  /** Whoever works on it needs nothing from the chat that opened it (SQL `CARRIES_ITSELF`). */
+  carriesItself: number;
 }
 
 /** Most chats end with their answer: three rows find it, and a longer walk doubles its page. */
@@ -215,7 +217,15 @@ export function readDeclarations(db: Database): Map<string, CloseDeclaration> {
   return out;
 }
 
-const CARD_COLUMNS = "id, text, status, archived, COALESCE(origin_topic_id, created_by_topic_id) AS opener, parent_task_id AS parent, topic_id AS topicId, assigned_topic_id AS assignedTopicId";
+/**
+ * Queued, planned, at work or in review, saying what to do and how it is known to
+ * be done: the card lives on its own. Without one of the two texts whoever works
+ * on it has only the chat to ask; a failed dispatch is waiting for somebody.
+ */
+const CARRIES_ITSELF = `status IN ('todo', 'in_progress', 'review') AND COALESCE(dispatch_state, '') <> 'failed'
+  AND trim(COALESCE(description, ''), ' ' || char(9, 10, 13)) <> '' AND trim(COALESCE(bar, ''), ' ' || char(9, 10, 13)) <> ''`;
+
+const CARD_COLUMNS = `id, text, status, archived, COALESCE(origin_topic_id, created_by_topic_id) AS opener, parent_task_id AS parent, topic_id AS topicId, assigned_topic_id AS assignedTopicId, (${CARRIES_ITSELF}) AS carriesItself`;
 
 /** Every card not finished, by id. The `+` keeps the planner on the status index: the few open ones, not every card kept. */
 export function readOpenCards(db: Database): Map<string, CardRow> {
@@ -254,7 +264,7 @@ export function readPending(db: Database, topics: readonly OpenTopic[], cards: R
   for (const c of cards.values()) {
     // A step whose parent the same chat opened is that card's checklist, not a second wait.
     if (c.parent && cards.get(c.parent)?.opener === c.opener) continue;
-    add(c.opener, { ...cardWait(c), ...(c.status === "backlog" ? { parked: true } : {}) });
+    add(c.opener, { ...cardWait(c), ...(c.status === "backlog" ? { parked: true } : {}), ...(c.carriesItself ? { carriesItself: true } : {}) });
   }
   for (const [topicId, c] of chatsOfCards(cards)) add(topicId, cardWait(c));
   for (const q of db.query("SELECT id, topic_id, question FROM open_questions WHERE status = 'open'").all() as Array<{ id: string; topic_id: string; question: string }>) {

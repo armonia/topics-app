@@ -55,7 +55,8 @@ import { isThisServerPrimary } from "../lib/primary-role";
 import { createWaitingStore } from "../attention/waiting-items";
 import { collectNeedsYou, type NeedsYouCard } from "../attention/needs-you";
 import { badgeCount } from "../attention/dock-badge";
-import { ageFinishedSubjects, listAttentionSnapshots, setBadgeSource, setClosed } from "../attention/store";
+import { ageFinishedSubjects, listAttentionSnapshots, setBadgeSource, setClosed, socketFocus } from "../attention/store";
+import { chatIsOnScreen } from "../lib/watched-chat";
 import { listChatQuestions } from "../services/open-questions";
 import { createNeedsYouRouter } from "../routes/needs-you";
 import type { NeedsYouRow } from "../../shared/needs-you";
@@ -648,6 +649,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
         phrases: () => resolveFinishedSessionPhrases(),
         verdicts: () => closeStates.verdicts(),
         archive: (id) => retirementConsequences.archiveTopic(id, "finished-session"),
+        isWatched: (id) => chatIsOnScreen(wsClients, id, socketFocus),
         isLive: (sk) => unsaved.has(sk) || sessionIsLive({
           turnRunning: (k) => activeStreams.has(k) || turnInLine(k),
           cliBackground: (k) => sessionBackgroundState(k) !== "none",

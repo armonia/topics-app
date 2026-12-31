@@ -13,6 +13,7 @@
  */
 import type { ServerWebSocket } from "bun";
 import type { WSData } from "../types";
+import { topicSubject } from "../../shared/attention";
 
 export function chatIsOpenInAWindow(clients: Iterable<ServerWebSocket<WSData>> | undefined, topicId: string | undefined): boolean {
   if (!clients || !topicId) return false;
@@ -20,6 +21,24 @@ export function chatIsOpenInAWindow(clients: Iterable<ServerWebSocket<WSData>> |
     if (ws.readyState !== 1) continue;
     const d = ws.data;
     if (d.openTopicIds?.has(topicId) || d.presenceTopicIds?.includes(topicId) || d.focusedTopicId === topicId) return true;
+  }
+  return false;
+}
+
+/**
+ * Stricter than the door above, for what must not happen under somebody's eyes:
+ * an awake window has this chat in front, or shows it in one of its panes. A tab
+ * behind another, or a window nobody is at, is not looking.
+ */
+export function chatIsOnScreen(
+  clients: Iterable<ServerWebSocket<WSData>>,
+  topicId: string,
+  focusOf: (socketId: string) => { subject: string | null; awake: boolean } | undefined,
+): boolean {
+  for (const ws of clients) {
+    if (ws.readyState !== 1) continue;
+    const focus = focusOf(ws.data.id);
+    if (focus?.awake && (focus.subject === topicSubject(topicId) || ws.data.presenceTopicIds?.includes(topicId))) return true;
   }
   return false;
 }
