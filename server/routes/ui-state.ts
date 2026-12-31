@@ -28,6 +28,7 @@ import { projectPathTokensIn } from "../services/known-project-dirs";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { canonicalPaneSnapshot, projectPanesKeyRenames, type UiStateKeyRename } from "../lib/canonical-pane-state";
+import { datePaneCloses, isPaneOpen, markPaneClosed } from "../lib/pane-close-marks";
 import { PROJECT_PANES_PREFIX } from "../../shared/project-keys";
 import { dropArchivedBrowserPanesInDb } from "../services/ui-state-orphan-cleanup";
 
@@ -249,13 +250,16 @@ export function dropVanishedProjectPanes(payload: unknown, key?: string): unknow
   // a client still holding the old pane sees the server snapshot without it,
   // keeps it as local-only and pushes it back, the server remaps it again, and
   // the two never converge (the desktop sidebar showed `Projects/trading-lab`
-  // next to `Projects/Personale/trading-lab`, which the phone never had). A
-  // legacy tombstone (bare timestamp, no seq) always wins the client merge.
+  // next to `Projects/Personale/trading-lab`, which the phone never had).
+  // An id already closed and not open again keeps its marker: a new date at
+  // every write would be a close nobody made.
   const tombstones = out.tombstones;
   if (tombstones && typeof tombstones === "object" && !Array.isArray(tombstones)) {
     const now = Date.now();
     for (const oldId of idMap.keys()) {
-      if (oldId.startsWith(PREFIX)) (tombstones as Record<string, unknown>)[oldId] = now;
+      if (!oldId.startsWith(PREFIX)) continue;
+      if (oldId in tombstones && !isPaneOpen(src, oldId)) continue;
+      markPaneClosed(out, oldId, now);
     }
   }
   return out;
@@ -553,6 +557,8 @@ export function createUiStateRouter(ctx: AppContext, opts?: UiStateRouterOptions
           "SELECT COALESCE(MAX(server_seq), 0) AS maxSeq FROM ui_state",
         ).get() as { maxSeq: number };
         const nextSeq = maxSeq + 1;
+        // Every close is stored with its place in the history (`pane-close-marks.ts`).
+        const dated = key === PANE_STORE_KEY && datePaneCloses(sanitized, nextSeq);
         db.run(
           `INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at)
            VALUES (?, ?, 2, ?, datetime('now'))
@@ -561,7 +567,7 @@ export function createUiStateRouter(ctx: AppContext, opts?: UiStateRouterOptions
              payload_version = 2,
              server_seq = excluded.server_seq,
              updated_at = datetime('now')`,
-          [key, value, nextSeq],
+          [key, dated ? JSON.stringify(sanitized) : value, nextSeq],
         );
         return { written: true, server_seq: nextSeq, prev };
       }).immediate();
@@ -640,8 +646,9 @@ export function createUiStateRouter(ctx: AppContext, opts?: UiStateRouterOptions
           "SELECT COALESCE(MAX(server_seq), 0) AS maxSeq FROM ui_state",
         ).get() as { maxSeq: number }).maxSeq;
         let i = 0;
-        for (const [key, { serialized }] of Object.entries(cleaned)) {
+        for (const [key, { sanitized, serialized }] of Object.entries(cleaned)) {
           const nextSeq = current + (++i);
+          const dated = key === PANE_STORE_KEY && datePaneCloses(sanitized, nextSeq);
           db.run(
             `INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at)
              VALUES (?, ?, 2, ?, datetime('now'))
@@ -650,7 +657,7 @@ export function createUiStateRouter(ctx: AppContext, opts?: UiStateRouterOptions
                payload_version = 2,
                server_seq = excluded.server_seq,
                updated_at = datetime('now')`,
-            [key, serialized, nextSeq],
+            [key, dated ? JSON.stringify(sanitized) : serialized, nextSeq],
           );
           server_seqs[key] = nextSeq;
         }

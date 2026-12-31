@@ -20,15 +20,17 @@
  * while a device still holds the raw one in localStorage would show TWO tabs
  * of the same project. Absence is not a close (that is the rule of
  * `services/pane-retirement-cascade.ts`); a tombstone on the raw id is. It
- * carries `seq: 0`, the "I do not know when" marker that beats every local
- * `openedSeq`, so the raw copy dies on every device. A `project:` pane holds no
- * topic and no terminal session, so the retirement cascade that tombstone
- * triggers archives nothing (proven in the test file next to this one).
+ * takes the seq of the row that serves it (`pane-close-marks.ts`), which beats
+ * every raw pane opened until then, so the raw copy dies on every device. A
+ * `project:` pane holds no topic and no terminal session, so the retirement
+ * cascade that tombstone triggers archives nothing (proven in the test file
+ * next to this one).
  *
  * PURE: the canonicalisation arrives as a parameter, so the tests never touch
  * the filesystem and the boot repair and the read path share one decision.
  */
 import { projectPanesKey } from "../../shared/project-keys";
+import { markPaneClosed } from "./pane-close-marks";
 
 const PROJECT_PANE_PREFIX = "project:";
 
@@ -150,12 +152,13 @@ export function canonicalPaneSnapshot(
     }
   }
 
-  const tombstones = isPlainObject(out.tombstones) ? { ...out.tombstones } : {};
-  for (const p of pairs) {
-    const rawId = projectPaneId(p.raw);
-    if (!(rawId in tombstones)) tombstones[rawId] = { at: now, seq: 0 };
+  // Copies: the marker maps are still the caller's.
+  for (const key of ["tombstones", "tombstoneSeqs"]) {
+    if (isPlainObject(out[key])) out[key] = { ...out[key] };
   }
-  out.tombstones = tombstones;
+  // A raw pane that is open again outlived its old marker: it is marked again,
+  // or the seq of that marker would let every device keep the raw copy.
+  for (const p of pairs) markPaneClosed(out, projectPaneId(p.raw), now);
 
   return { value: out, pairs };
 }

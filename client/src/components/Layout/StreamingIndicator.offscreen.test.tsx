@@ -14,18 +14,21 @@ import { mount, type Harness } from '../../test/reactHarness';
 import { SparkLoader } from './StreamingIndicator';
 import { sharedLoaderClock, type LoaderActivity } from './squareLoader';
 
-const FAKED = ['window', 'getComputedStyle', 'IntersectionObserver', 'requestAnimationFrame', 'cancelAnimationFrame'] as const;
+const FAKED = ['window', 'getComputedStyle', 'IntersectionObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] as const;
 const scope = globalThis as unknown as Record<string, unknown>;
 const saved = new Map<string, PropertyDescriptor | undefined>();
 
 let report: (visible: boolean) => void;
 let observed: unknown[];
 let pending: ((ms: number) => void) | null;
+/** The clock's sleep between two steps: here it ends at the next frame. */
+let sleeping: (() => void) | null;
 let harness: Harness | null;
 
 beforeEach(() => {
   observed = [];
   pending = null;
+  sleeping = null;
   harness = null;
   const fakes: Record<(typeof FAKED)[number], unknown> = {
     window: { devicePixelRatio: 2, matchMedia: () => ({ matches: false }), addEventListener: () => {}, removeEventListener: () => {} },
@@ -37,6 +40,8 @@ beforeEach(() => {
     },
     requestAnimationFrame: (cb: (ms: number) => void) => { pending = cb; return 1; },
     cancelAnimationFrame: () => { pending = null; },
+    setTimeout: (cb: () => void) => { sleeping = cb; return 1; },
+    clearTimeout: () => { sleeping = null; },
   };
   for (const name of FAKED) {
     saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
@@ -71,7 +76,7 @@ function mountLoader() {
   return {
     canvas, draws,
     ask: (next: LoaderActivity) => { activity = next; h.rerender(); },
-    play: (frames: number) => { for (let i = 0; i < frames; i++) { ms += 17; const cb = pending; pending = null; cb?.(ms); } },
+    play: (frames: number) => { for (let i = 0; i < frames; i++) { ms += 17; const up = sleeping; sleeping = null; up?.(); const cb = pending; pending = null; cb?.(ms); } },
   };
 }
 

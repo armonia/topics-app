@@ -29,10 +29,8 @@ for (const width of [1440, 390]) {
   test(`one row at ${width}, the model in the «+»`, async ({ page }) => {
     await page.setViewportSize({ width, height: 860 });
     await page.goto(`/?topic=${topicId}`);
+    // `?topic=` opens the chat by itself: the expectations below wait for it.
     const field = page.getByTestId("chat-message-input");
-    if (!(await field.isVisible().catch(() => false))) {
-      await page.getByRole("treeitem", { name: new RegExp(NAME) }).first().click({ timeout: 20_000 }).catch(() => {});
-    }
     const ring = page.getByTestId("chat-input-context-ring");
     await expect(ring).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("composer-controls")).toHaveCount(0);
@@ -64,10 +62,8 @@ for (const width of [1440, 390]) {
     test.info().annotations.push({ type: "spec", description: "CHAT-FIELD-02" });
     await page.setViewportSize({ width, height: 860 });
     await page.goto(`/?topic=${topicId}`);
+    // `?topic=` opens the chat by itself: the expectations below wait for it.
     const field = page.getByTestId("chat-message-input");
-    if (!(await field.isVisible().catch(() => false))) {
-      await page.getByRole("treeitem", { name: new RegExp(NAME) }).first().click({ timeout: 20_000 }).catch(() => {});
-    }
     const row = page.getByTestId("composer-row");
     const voice = row.getByTestId("composer-voice");
     const send = row.locator('[data-composer-action="send"]');
