@@ -178,6 +178,12 @@ async fn preview(host: Arc<ServerHost>, rest: &str, range: Option<&str>) -> Resp
     file(&resolved, range, headers).await.unwrap_or_else(|| text(StatusCode::NOT_FOUND, "Not Found"))
 }
 
+/// Whether the file is where its road says: reads the disk, off the threads that move bytes.
+async fn stays(host: Arc<ServerHost>, base: &Path, rest: &str) -> bool {
+    let wanted = paths::resolve(format!("{}/{rest}", paths::text(base)));
+    tokio::task::spawn_blocking(move || served::may_serve(host.as_ref(), &wanted)).await.unwrap_or(false)
+}
+
 /// The answer for a path served from disk, `None` for any other request.
 pub async fn answer(app: &App, method: Method, pathname: String, range: Option<String>) -> Option<Response<Body>> {
     if method != Method::GET && method != Method::HEAD {
@@ -188,10 +194,16 @@ pub async fn answer(app: &App, method: Method, pathname: String, range: Option<S
     let host = || app.solo.as_ref()?.services.find::<ServerHost>();
     if let Some(rest) = pathname.strip_prefix("/uploads/") {
         let uploads: PathBuf = host()?.state.join("uploads");
+        if !stays(host()?, &uploads, rest).await {
+            return Some(text(StatusCode::FORBIDDEN, "Forbidden"));
+        }
         return Some(upload(&uploads, pathname, rest, range).await);
     }
     if let Some(rest) = pathname.strip_prefix("/media/").filter(|_| !pathname.contains("..")) {
         let base = host()?.app_data.join("media");
+        if !stays(host()?, &base, rest).await {
+            return Some(text(StatusCode::NOT_FOUND, "Not Found"));
+        }
         return Some(media(&base, pathname, rest, range).await);
     }
     let rest = pathname.strip_prefix("/preview")?.strip_prefix('/')?;
