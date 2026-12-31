@@ -15,6 +15,7 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync, existsSync, readFileSync
 import { join, resolve } from "node:path";
 
 import * as keys from "../../../shared/project-keys";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 import * as spec from "../../../shared/spec-duplicate-ids";
 import * as family from "../../../shared/project-family";
 import * as board from "../../../shared/board";
@@ -719,7 +720,7 @@ describe("project path resolver", () => {
   probes.forEach((path, i) => { if (path.includes(root)) places[`probe${i}`] = board.projectIdForPath(path); });
 
   places.cwd = process.cwd();
-  places.gitCommon = resolve(execFileSync("git", ["rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim());
+  places.gitCommon = resolve(execFileSync("git", ["rev-parse", "--git-common-dir"], { encoding: "utf8", env: gitEnv() }).trim());
 
   test("aliases, git facts, canonical project", async () => {
     for (const path of probes) {
