@@ -725,11 +725,7 @@ const messageMediaSchema = z.looseObject({
   media: z.unknown(),
 });
 
-const messageUnheldSchema = z.looseObject({
-  type: z.literal('message:unheld'),
-  sessionKey: z.string(),
-  messageId: z.string(),
-});
+const messageUnheldSchema = z.looseObject({ type: z.literal('message:unheld'), sessionKey: z.string(), messageId: z.string() });
 
 // ---- Misc / domain-specific outbound --------------------------------------
 

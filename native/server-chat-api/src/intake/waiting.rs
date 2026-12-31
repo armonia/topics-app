@@ -21,27 +21,6 @@ use serde_json::Value;
 /// The body field of a message the project pause holds: the id of its project.
 pub const PAUSED_PROJECT: &str = "pausedProject";
 
-/// The rows of a chat whose message the project pause still holds.
-pub const HELD_ROWS_SQL: &str =
-    "SELECT row_id FROM waiting_messages WHERE session_key = ? AND row_id IS NOT NULL AND json_extract(body, '$.pausedProject') IS NOT NULL";
-
-/// The block such a row is read with while it waits. Never stored on the row:
-/// the line says what is held, so nothing has to be cleared once it goes.
-pub fn held_mark() -> Value {
-    serde_json::json!({ "kind": "held", "reason": "project-paused" })
-}
-
-/// Adds [`held_mark`] to the row of a page that is in `held`.
-pub fn mark_held_row(row: &mut Value, held: &[String]) {
-    if !row["id"].as_str().is_some_and(|id| held.iter().any(|h| h == id)) {
-        return;
-    }
-    match row["blocks"].as_array_mut() {
-        Some(blocks) => blocks.push(held_mark()),
-        None => row["blocks"] = Value::Array(vec![held_mark()]),
-    }
-}
-
 /// One message in line.
 #[derive(Debug, Clone, Default)]
 pub struct Waiting {
