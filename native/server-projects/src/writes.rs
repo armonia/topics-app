@@ -102,12 +102,16 @@ fn world_refusal(db: &Connection, gate: PersonGate, world: &PolicyWorld, what: &
 
 /// `channelsPatch` (`lib/project-channels-patch.ts`): a list to store, nothing,
 /// or why it is refused.
-fn channels_patch(body: &Value) -> Result<Option<Vec<String>>, (u16, &'static str)> {
+fn channels_patch(body: &Value, gate: PersonGate) -> Result<Option<Vec<String>>, (u16, &'static str)> {
     // The single channel is gone: a window from before the list would save into nothing and look done.
     if body.get("channelChat").is_some() {
         return Err((409, "A project holds a list of channels now. Reload Topics to change them."));
     }
     let Some(chats) = body.get("channelChats") else { return Ok(None) };
+    // As for /api/project-links: an agent's credential never chooses which channels sit under a project.
+    if gate("choosing the channels of a project").is_some() {
+        return Err((403, "Only the person chooses the channels of a project, from the app."));
+    }
     let valid = |chat: &Value| {
         let id = chat.as_str()?;
         ((1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.:@-".contains(&b))).then(|| id.to_owned())
@@ -439,7 +443,7 @@ fn patch(db: &Connection, request: &Request, id: &str, gate: PersonGate) -> rusq
         return refuse(400, "body required");
     }
     let mut changes: Changes = Vec::new();
-    let channels = match channels_patch(&body) {
+    let channels = match channels_patch(&body, gate) {
         Ok(channels) => channels,
         Err((status, message)) => return refuse(status, message),
     };
