@@ -29,6 +29,17 @@ parole (CHAT-WORK-02), e le card quella che dice il server. Un comando della cha
 aspetta soltanto NON SHALL contare fra chi lavora nei totali di chi la contiene; chiusi, un progetto e una cartella SHALL
 mostrare la clessidra se dentro qualcuno aspetta e niente di più urgente c'è.
 
+CHI CEDE IL POSTO. Su una riga con due righe di testo la seconda SHALL usare tutta la larghezza, fino al bordo: pillole e orario
+stanno solo accanto al nome. Se la riga chiede, ha una novità o un errore SHALL andarsene, in quest'ordine: dove lavora (il worktree),
+che resta nel suggerimento e nel menu; i numeri di pagine, card, sotto-agenti e server, che restano come sola icona; poi le icone,
+una alla volta. Una pagina in uso da un agente è la sua icona senza numero, e il numero di ciò che serve alla persona NON SHALL
+andare via. Il nome SHALL tenere le sue prime sedici lettere a 256 e a 288.
+
+Chi chiede e intanto va avanti SHALL dirlo accanto al nome: i puntini, con quanti agenti lavorano, o la clessidra se aspetta altro.
+
+Chi aspetta per nome la persona dell'app SHALL contare una cosa chiesta su ogni numero dell'app: riga, tab, campanella, Dock,
+«Chat ferme».
+
 Una superficie che sceglie da sé l'ambra o quei segni SHALL far cadere la prova, e così una campanella «ti chiede» disegnata in un
 altro colore: la porta «Chat ferme» del telefono, che ha un numero blu, tiene il cerchio col punto esclamativo.
 

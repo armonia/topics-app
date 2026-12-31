@@ -17,7 +17,7 @@ export function RowTitle({ children, className }: { children: ReactNode; classNa
 }
 
 /** The sign itself, alone where the name is a button of its own (a project, a folder). */
-export function RowSign({ state, count, label, waits, onPress, testId, fell, atWork = 0, open, inside, going, led }: {
+export function RowSign({ state, count, label, waits, onPress, testId, fell, atWork = 0, open, inside, going, led, standsBy }: {
   state: RowState;
   /** How many rows a folded one speaks for. */
   count?: number;
@@ -36,6 +36,8 @@ export function RowSign({ state, count, label, waits, onPress, testId, fell, atW
   inside?: { n: number; state: RowState; words: string };
   /** It asks and goes on (`signOf`). */
   going?: boolean;
+  /** It also waits for something that is not the person: the hourglass, after a louder sign. */
+  standsBy?: boolean;
   /** Its sign already stands at the head of the row (`StateGlyph`): the number alone here. */
   led?: boolean;
 }) {
@@ -60,7 +62,7 @@ export function RowSign({ state, count, label, waits, onPress, testId, fell, atW
     <>
       <StateSign state={state} count={count} label={label} going={going} sign={!led} alone={!!inside && inside.n === 0} onPress={onPress} testId={testId} />
       {/* It never leaves: the pills give way to it, and only then the name. */}
-      {work && <span className="sign-after">{work}</span>}
+      {work ? <span className="sign-after">{work}</span> : standsBy && <span className="sign-after"><StateSign state="waiting" shape label={waits?.text} waits={waits} testId="row-stands-by" /></span>}
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { useProjectNames } from '../../lib/projectLabel';
 import { chatLabel } from '../../lib/chatLabel';
-import { useCallback, useState, memo, createElement } from 'react';
+import { useCallback, useState, memo, createElement, type CSSProperties } from 'react';
 import { Pin, AppWindow } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
@@ -19,7 +19,7 @@ import { fillsRow, mostUrgent, rowState, saysMore, signOf, type RowState } from 
 import { useAskOfOwner, useStandsWaiting } from '@/state/chatStandsWaiting';
 import { useTopicRunningServices } from '@/state/runningServices';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
-import { useChildRow } from '@/state/childWork';
+import { useAgentsAtWork, useChildRow } from '@/state/childWork';
 import { useSubjectWork } from '@/state/subjectWork';
 import { SwapIce } from '@/components/Shared/SwapIce';
 import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
@@ -227,6 +227,7 @@ export const TopicItem = memo(function TopicItem({
   const channelMark = CHANNEL_MARKS[topic.icon];
   const waitsOn = useStandsWaiting(topic.id);
   const askOfOwner = useAskOfOwner(topic.id);
+  const agents = useAgentsAtWork(topic.id);
   // Neither a command Topics holds stopped nor a turn parked on the person is working.
   const working = (loaderState !== null && loaderState !== 'waiting' && (isStreaming || !waitsOn) || childWorks) && !swapFreeze;
   const state = mostUrgent([
@@ -571,7 +572,7 @@ export const TopicItem = memo(function TopicItem({
           {createElement(channelMark, { size: 14, 'aria-label': topic.icon, style: { color: topic.color } })}
         </span>
       )}
-      <div className="flex-1 min-w-0 flex flex-col justify-center row-words">
+      <div className="flex-1 min-w-0 flex flex-col justify-center row-words" style={{ '--second': `calc(100cqi - ${16 * (Number(!!subagents || hasChildren || (depth > 0 && !channelMark) || lead) + Number(!!channelMark))}px)` } as CSSProperties}>
         {saveName ? (
           // Taller than the line it replaces, by as much as its margins take back.
           <RenameField
@@ -584,7 +585,7 @@ export const TopicItem = memo(function TopicItem({
         ) : (
           <RowTitle>
             {/* Its weight goes with the row's colour. */}
-            <span data-row-name="chat" title={shownName} className={cn('truncate-tight', fillsRow(state) && 'font-semibold')}>{shownName}</span>
+            <span data-row-name="chat" title={worktree && fillsRow(state) ? `${shownName} · ${tr('sidebar.inWorktree', { nome: worktree.name || tr('sidebar.worktree') })}` : shownName} className={cn('truncate-tight', fillsRow(state) && 'font-semibold')}>{shownName}</span>
             <RowSign
               state={state}
               waits={waits}
@@ -594,7 +595,9 @@ export const TopicItem = memo(function TopicItem({
               count={insideCount || (state === 'needs-you' ? asked.n : shownCount)}
               inside={{ n: insideCount, state: insideState, words: insideWords }}
               label={fillsRow(state) && insideCount > 0 ? insideWords : undefined}
-              atWork={atWork ?? Number(working && state !== 'working')}
+              // Who asks and goes on says so beside: its turn, its agents, or what it waits for.
+              atWork={atWork || (state === 'working' ? 0 : Math.max(Number(working), agents))}
+              standsBy={waitsOn && agents === 0}
               open={subagents?.open}
               onPress={(state === 'needs-you' || insideState === 'needs-you') && asked.first && asked.first !== topic.id ? () => openChatWithQuestions(asked.first!) : undefined}
             />
@@ -611,7 +614,8 @@ export const TopicItem = memo(function TopicItem({
       </div>
 
       {/* Where it works: in words only where the row has room, always in its tooltip. */}
-      {worktree && <WorktreeChip worktree={worktree} yields />}
+      {/* Beside a question, a failure or news the name needs the room: its tooltip and the menu say it. */}
+      {worktree && !fillsRow(state) && <WorktreeChip worktree={worktree} yields />}
       <RowSplitMap paneId={topic.id} />
       {/* The quiet marks of the row, then its counts and its end: nothing stands between the last pill and the line at the right. */}
       <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>
@@ -635,7 +639,7 @@ export const TopicItem = memo(function TopicItem({
           </span>
         )}
       </div>
-      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 || lead ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} quiet={subagents?.open} yields={insideCount > 0 && !!atWork} />
+      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 || lead ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} quiet={subagents?.open} yields={insideCount > 0 && !!atWork} terse={fillsRow(state)} />
       <RowEnd
         state={state}
         since={state === 'working' ? turnSince ?? attention.since : attention.since}

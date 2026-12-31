@@ -2735,6 +2735,7 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
  * name loses a letter (`--need`, as a pill does). On a coloured row both take its ink: the hair between keeps them apart. */
 .row-figures { display: inline-flex; align-items: center; }
 .row-figure-more { display: inline-flex; align-items: center; overflow-x: clip; max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 4rem); }
+.row-figure-first { display: inline-flex; overflow-x: clip; margin-left: -3px; padding-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 3px); max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 3rem); }
 .row-figure-more::before { content: ""; flex: none; width: 1px; height: 9px; margin-inline: 4px; background: var(--text); opacity: 0.25; }
 .row-card:has(> .row-end[data-fill]) .row-figures [data-count] { color: inherit; }
 /* What is between and beside the pills is the row's own. */
@@ -2777,6 +2778,18 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 :is(.row-head, .row-room) > .state-sign { margin-left: calc(var(--sign-step) - 8px); }
 .row-card:not(.row-head, .nav-tile) > :is([data-row-name], :has([data-row-name])) { flex: 1 1 auto; }
 .row-second { width: 0; min-width: 100%; }
+/* As wide as the row (`--second`), and nothing for the width of the words: it is the name that decides whether the time stays. */
+.row-words[style*="--second"] > .row-second { width: var(--second); min-width: 0; margin-right: calc(-1 * var(--second)); }
+/* TWO LINES (LAYOUT-51): what stands beside the name stands on the name's line, and the second one has the whole width of
+ * the row under it. The pills take the height of the state's sign there. */
+.row-card:has(.row-words > .row-second) {
+  --line-up: -7px;
+  > :is(.row-counts, .row-end, .row-trail, [data-worktree-chip]) { position: relative; top: var(--line-up); }
+  > .row-actions { translate: 0 var(--line-up); }
+  .row-count { height: 16px; font-size: 10.5px; }
+  .row-count:not([data-fold]) { padding-inline: 5px; }
+}
+@media (width < 768px) { .row-card:has(.row-words > .row-second) { --line-up: -8.5px; .row-count { height: 18px; font-size: 12px; } } }
 
 /* THE END OF A ROW: one time, flush right, on one line at any depth. THE NAME WINS: the end shrinks long before it, and a
  * time that no longer fits wraps WHOLE onto a line the fixed height hides. */

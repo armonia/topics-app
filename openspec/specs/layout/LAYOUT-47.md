@@ -2,7 +2,8 @@
 
 Ogni riga della barra laterale (cartella, progetto, chat, terminale, pagina, canale, card annidata) SHALL avere la stessa
 forma sul computer, sul tablet e sul telefono: freccia o icona, nome, segno dello stato, i conti in pillole tonde, fine riga.
-Le pillole e l'orario SHALL stare sulla mezzeria della riga, entro un decimo di punto, con una riga di testo o con due.
+Le pillole e l'orario SHALL stare sulla mezzeria della riga, entro un decimo di punto; con due righe di testo su quella del nome
+(LAYOUT-51).
 
 LO STATO SEGUE IL NOME. Il segno (al lavoro, ti chiede, da leggere, errore) SHALL stare 6 px dopo l'ultima lettera,
 sulla mezzeria del nome, su ogni tipo di riga. Se il nome si taglia SHALL restare in vista subito dopo i puntini: è il nome

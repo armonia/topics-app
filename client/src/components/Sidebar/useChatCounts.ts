@@ -67,7 +67,7 @@ export function pagesSegment(tr: ReturnType<typeof useT>, pages: Pick<TopicPages
   if (page) {
     return {
       // A card's page is not among the chat's own.
-      id: 'page-in-use', icon: Globe, n: Math.max(inUse.length, pages?.total ?? 0), working: true, testId: 'pages-in-use-chip', onPress: () => { void openUnattendedPage(page); },
+      id: 'page-in-use', icon: Globe, n: Math.max(inUse.length, pages?.total ?? 0), working: true, bare: true, testId: 'pages-in-use-chip', onPress: () => { void openUnattendedPage(page); },
       label: tr('sidebar.backgroundPages.tip', { sites: [...new Set(inUse.map((p) => p.site))].join(', ') }),
     };
   }

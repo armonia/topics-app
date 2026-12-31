@@ -57,6 +57,13 @@ for (const view of [{ name: "288", width: 1440, height: 900, column: 288, touch:
         await expect(stopped.locator(".lucide-bell-ring")).toHaveCount(1);
         await expect(going.locator(".lucide-message-circle-question-mark, .lucide-message-circle-question")).toHaveCount(1);
 
+        // The second line has the row's whole width, and the name its sixteen letters beside the pills.
+        for (const asks of [going, stopped]) {
+          const [second, box] = [(await asks.locator(".row-second").boundingBox())!, (await asks.boundingBox())!];
+          expect(box.x + box.width - second.x - second.width, "from the second line to the row's edge").toBeLessThanOrEqual(12);
+          const pills = await asks.locator(".row-count").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 5).map((r) => r.bottom));
+          for (const bottom of pills) expect(bottom, "no pill over the second line").toBeLessThanOrEqual(second.y + 2.5);
+        }
         const waits = row(page, ROWS.still);
         await expect(waits).toHaveAttribute("data-row-state", "waiting");
         await expect(waits.getByTestId("row-waits")).toHaveText(WAITS);

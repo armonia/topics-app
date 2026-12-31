@@ -1,5 +1,5 @@
 import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
-import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes, type CSSProperties } from 'react';
 import { NEW_TAB_LABEL, shownTabName } from '../../lib/browserTabLabel';
 import { closeProjectPane } from '../../lib/projectTabRequests';
 import { createPortal } from 'react-dom';
@@ -2891,7 +2891,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         {/* `gap-0.75` invece di `mt-0.75` sulla subline: vedi TopicItem —
             `truncate-tight` usa il margine verticale, e un `mt` sul figlio glielo
             porterebbe via. */}
-        <span className="flex-1 min-w-0 flex flex-col justify-center row-words">
+        <span className="flex-1 min-w-0 flex flex-col justify-center row-words" style={{ '--second': `calc(100cqi - ${subagents ? 32 : 16}px)` } as CSSProperties}>
           <RowTitle>
             <span data-row-name="terminal" className={`truncate-tight ${second ? 'font-semibold' : ''}`}>{s.name}</span>
             <RowSign state={state} count={insideCount || undefined} atWork={atWork} open={subagents?.open} inside={{ n: insideCount, state: insideState, words: insideWords }} label={fillsRow(state) && insideCount > 0 ? insideWords : undefined} />

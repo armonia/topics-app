@@ -49,7 +49,9 @@ const anatomy = (page: Page) => page.evaluate(() => {
       tile: el.closest("[data-pinned-tile]") !== null,
       off: [...el.querySelectorAll(":scope > .row-counts, :scope > .row-end, .row-end > *")]
         // A time that left the row for want of room has no box, or lies on the line the row hides.
-        .filter((x) => x.getClientRects().length > 0 && x.getBoundingClientRect().top < box.bottom && !hidden(x, end)).map((x) => Math.abs(mid(x) - mid(el))),
+        .filter((x) => x.getClientRects().length > 0 && x.getBoundingClientRect().top < box.bottom && !hidden(x, end))
+        // With two lines the pills and the time stand on the name's (LAYOUT-51): half a pixel is the letters' own.
+        .map((x) => (el.querySelector(".row-second") ? Math.max(0, Math.abs(mid(x) - mid(name)) - 0.75) : Math.abs(mid(x) - mid(el)))),
       signOff: sign ? Math.abs((sign.top + sign.bottom) / 2 - mid(name)) : 0,
       // A row may repeat, quietly, how many work under it.
       signs: el.querySelectorAll(".state-sign:not([data-quiet])").length,
