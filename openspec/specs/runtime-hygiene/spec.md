@@ -1039,15 +1039,6 @@ esattamente quella che deve ricaricarsi.
 - **WHEN** l'ai-bridge resta fermo 60 s, come quando bridge e server dormono insieme, e poi riparte
 - **THEN** la pagina non si ricarica, le pane restano le stesse e il turno arriva fino all'ultimo pezzo, ogni pezzo una volta sola
 
-### Requirement: RUNTIME-27: An ack given up on says how long the server itself was stuck
-
-When the server gives up waiting for the ai-bridge and its own timers woke up late during that wait, the failure SHALL carry the total time the server was stuck, next to the reason. A wait with no late wake-up SHALL keep the message it had. The failure is what the chat stores, and it outlives the rotated server log: without the figure a stuck server cannot be told from a slow daemon.
-
-#### Scenario: the server stalls while it waits for an ack
-- **GIVEN** a request sent to the ai-bridge and not yet answered
-- **WHEN** the server stalls past the cap of the wait
-- **THEN** the failure SHALL name the cap and the seconds the server was stuck
-
 ### Requirement: RUNTIME-21: Il watcher del server resta sorvegliato
 
 Quando `TOPICS_SERVER_WATCH=1`, il supervisore di produzione SHALL mantenere
