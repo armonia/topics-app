@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { DEFAULT_CLOSE_PHRASES } from "../../shared/close-phrase";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { chatIsOnScreen } from "../lib/watched-chat";
 import { prepareTurnMessages } from "../routes/chat-prepare";
 import { recordRetirement, retirementReason } from "../services/retirement";
