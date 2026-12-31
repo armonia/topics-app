@@ -28,7 +28,7 @@ use crate::nodes::jsval::{iso_time, parse_time};
 
 /// How long a round rests between two slices of its walk, and between two slices on a hot computer.
 /// Slower and never still: some computers are hot all day, and a round that waited for a cool
-/// one never ended there. The walk already runs at the lowest priority.
+/// one never ended there. The walk already runs behind the rest of the computer.
 const BREATH: Duration = Duration::from_millis(500);
 const HOT_WAIT: Duration = Duration::from_secs(30);
 /// How long `state()` waits for a fresh reading of the disks before it answers with the last one.
