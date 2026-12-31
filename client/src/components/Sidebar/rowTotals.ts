@@ -54,8 +54,9 @@ export function rowTotals(items: readonly SidebarItem[], facts: RowFacts): RowTo
   return { working, agents, cards: [...cards.values()], pages: pages.size };
 }
 
-/** Cards on boards already counted whole, plus those the chats opened elsewhere: how many, and how many wait for the person. */
-export function cardsBeyond(cards: readonly BoardTask[], boards: ReadonlySet<string>): { open: number; waiting: number } {
+/** Cards on boards already counted whole, plus those the chats opened elsewhere: how many, how many wait for the person and how many work. */
+export function cardsBeyond(cards: readonly BoardTask[], boards: ReadonlySet<string>): { open: number; waiting: number; working: number } {
   const elsewhere = cards.filter((c) => !boards.has(c.projectId));
-  return { open: elsewhere.length, waiting: elsewhere.filter((c) => taskCardPhase(c) === 'review').length };
+  const inPhase = (phase: ReturnType<typeof taskCardPhase>) => elsewhere.filter((c) => taskCardPhase(c) === phase).length;
+  return { open: elsewhere.length, waiting: inPhase('review'), working: inPhase('working') };
 }

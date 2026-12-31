@@ -34,6 +34,8 @@ export async function placeOfChip(page: Page, name: string): Promise<ChipPlace> 
       overName: title.right - chip.left,
       past: Math.max(chip.right - box.right, chip.right - railLeft),
       clipped: Array.from(el.querySelectorAll("[data-count]")).filter((n) => {
+        // The second number leaves whole where the name needs its room (LAYOUT-47).
+        if (n.parentElement!.getBoundingClientRect().width === 0) return false;
         const r = n.getBoundingClientRect();
         return r.left < chip.left - 0.5 || r.right > chip.right + 0.5 || n.scrollWidth > n.clientWidth + 1;
       }).length,

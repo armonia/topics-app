@@ -36,11 +36,12 @@ export function ProjectRowTail({ signals, name, totals, openCards, onOpenBoard, 
   const counts = useBoardWorkCounts(projectPath, useBoardAttention(projectPath).count);
   const beyond = cardsBeyond(totals.cards, new Set([boardIdForPath(projectPath)]));
   const waits = (counts.find((c) => c.kind === 'needsYou')?.n ?? 0) + beyond.waiting;
+  const running = (counts.find((c) => c.kind === 'working')?.n ?? 0) + beyond.working;
   const cards = openCards + beyond.open;
   const asked = useQuestionSegment(here, state, openChatWithQuestions);
   const board: RowSegment | null = onOpenBoard && cards > 0 ? {
-    id: 'cards', icon: Kanban, n: cards, urgent: waits > 0, onPress: onOpenBoard, testId: `project-board-${name}`,
-    working: counts.some((c) => c.kind === 'working'),
+    id: 'cards', icon: Kanban, n: cards, split: { waiting: waits, working: running }, urgent: waits > 0, onPress: onOpenBoard, testId: `project-board-${name}`,
+    working: running > 0,
     label: [tr('sidebar.projectBoard', { name }), cards === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards }), ...counts.map((c) => workCountText(tr, c))].join(' · '),
   } : null;
   const outside = useOutsideAgents(projectPath);
