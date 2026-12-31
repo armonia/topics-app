@@ -115,8 +115,7 @@ export function lastConversationMessage<M extends { blocks?: ContentBlock[] | nu
   for (let i = messages.length - 1; i >= 0; i--) {
     const blocks = messages[i].blocks;
     // A steered row was read by the turn above it (CHAT-QUEUE-08): it waits for no answer of its own.
-    // One the project pause holds has not been sent to any turn yet: the same.
-    if (blocks?.some((b) => b.kind === 'steered' || b.kind === 'held')) continue;
+    if (blocks?.some((b) => b.kind === 'steered')) continue;
     if (!backgroundNoticeOf(blocks) || machineStopOf(blocks)) return messages[i];
   }
   return undefined;

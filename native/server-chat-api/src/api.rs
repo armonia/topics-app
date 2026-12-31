@@ -11,7 +11,6 @@ pub use crate::session_status::session_status;
 pub const OWNED_TABLES: &[&str] = &[];
 
 pub use crate::intake::{
-    mark_held_row, HELD_ROWS_SQL,
     background_for_attention, close_crashed_turn, drive_outcome, finalize_turn_activity, end_turn_attention, finish_scope, gateway_done, gateway_stream_end,
     followed_by_key, intake, paint_panel, prepare_send, replay_returned_steer, resend_held_chat, chat_lane, resolve_turn_provider, run_http_fallback,
     HeldSend,

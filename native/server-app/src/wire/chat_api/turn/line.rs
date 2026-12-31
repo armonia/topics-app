@@ -2,9 +2,9 @@
 
 use std::sync::Weak;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use topics_server_chat_api::intake::{Waiting, WaitingStore};
-use topics_server_core::rusqlite::{self, params, OptionalExtension};
+use topics_server_core::rusqlite::{self, params};
 
 use crate::App;
 
@@ -40,24 +40,8 @@ impl WaitingStore for DbLine {
     }
 
     fn delete(&self, session_key: &str, key: &str) {
-        let mut was_held = None;
         // A copy left behind is sent again and found already stored.
-        let _ = self.write("delete", |db| {
-            was_held = db
-                .query_row(
-                    "DELETE FROM waiting_messages WHERE session_key = ?1 AND message_key = ?2
-                     RETURNING CASE WHEN json_extract(body, '$.pausedProject') IS NOT NULL THEN row_id END",
-                    [session_key, key],
-                    |r| r.get::<_, Option<String>>(0),
-                )
-                .optional()?
-                .flatten();
-            Ok(1)
-        });
-        // The pause holds it no longer: the windows drop the mark from its row.
-        if let (Some(row), Some(app)) = (was_held, self.0.upgrade()) {
-            app.ctx.events.publish(json!({ "type": "message:unheld", "sessionKey": session_key, "messageId": row }));
-        }
+        let _ = self.write("delete", |db| db.execute("DELETE FROM waiting_messages WHERE session_key = ?1 AND message_key = ?2", [session_key, key]));
     }
 
     fn hand_back(&self, session_key: &str, key: &str, id: &str) {
@@ -116,7 +100,7 @@ mod tests {
     use std::sync::Arc;
 
     use serde_json::json;
-    use topics_server_chat_api::intake::{Waiting, WaitingRoom, HELD_ROWS_SQL};
+    use topics_server_chat_api::intake::{Waiting, WaitingRoom};
 
     use super::DbLine;
 
@@ -139,21 +123,5 @@ mod tests {
         // Asked by the id it was answered with, or by the message's own key.
         assert!(room.was_handed_back("s", "w1") && room.was_handed_back("s", "k1"));
         assert!(!room.was_handed_back("s", "other"));
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_held_row_is_read_from_the_table_until_its_message_leaves() {
-        let app = crate::wire::nodes::test_app("held-row");
-        let room = WaitingRoom::stored(Arc::new(DbLine(Arc::downgrade(&app))));
-        let held = |key: &str| Waiting { id: key.into(), key: key.into(), body: json!({ "pausedProject": "p" }), row: Some(format!("row-{key}")), ..Waiting::default() };
-        room.join("s", held("k1")).expect("in line");
-        room.join("s", Waiting { body: json!({}), ..held("k2") }).expect("in line");
-        let rows = || {
-            app.ctx.db.read_blocking(|db| db.prepare(HELD_ROWS_SQL)?.query_map(["s"], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()).expect("read")
-        };
-        assert_eq!(rows(), ["row-k1"]);
-        room.leave("s", "k1");
-        room.leave("s", "k2");
-        assert!(rows().is_empty() && super::stored(&app).is_empty());
     }
 }
