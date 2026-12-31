@@ -740,7 +740,7 @@ export interface RemoteReason {
 }
 
 export const REMOTE_REASONS: RemoteReason[] = [
-  { id: 'halley-password', pc: 'PC-PROTOCOLLO-01', label: 'Cambiare la password del robot di ProtocolloPro', consent: 'il robot di ProtocolloPro', window: 'comunepro' }, // allow-italian: fixture data, shown as written
+  { id: 'registry-password', pc: 'PC-PROTOCOLLO-01', label: 'Cambiare la password del robot di ProtocolloPro', consent: 'il robot di ProtocolloPro', window: 'comunepro' }, // allow-italian: fixture data, shown as written
   { id: 'comunepro-check', pc: 'PC-PROTOCOLLO-01', label: 'Controllare la schermata di ProtocolloPro', consent: 'la schermata di ProtocolloPro', window: 'comunepro' }, // allow-italian: fixture data, shown as written
   { id: 'ts-agent', pc: 'PC-RAGIONERIA-02', label: 'Controllare l\'agente di ContabilePro', consent: 'l\'agente di ContabilePro', window: 'pagapro' }, // allow-italian: fixture data, shown as written
   { id: 'qgis-agent', pc: 'PC-TECNICO-04', label: 'Controllare il collegamento con MappePro', consent: 'il collegamento con MappePro', window: 'qgis' }, // allow-italian: fixture data, shown as written
@@ -748,4 +748,4 @@ export const REMOTE_REASONS: RemoteReason[] = [
 
 /** The ProtocolloPro window of the remote session, and how long a session may last. */
 export const REMOTE_MAX_MINUTES = 30;
-export const HALLEY_ROBOT_USER = 'robot.protocollo';
+export const REGISTRY_ROBOT_USER = 'robot.protocollo';

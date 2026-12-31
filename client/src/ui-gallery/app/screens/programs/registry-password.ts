@@ -7,7 +7,7 @@
 import { STUCK_RUN } from '../../../../ui/fixtures/flowrun';
 import type { ScreenCtx } from '../../kit';
 import { P } from '../../paths';
-import { HALLEY_VAULT, vaultSlice } from '../../store/vault';
+import { REGISTRY_VAULT, vaultSlice } from '../../store/vault';
 import { resumeStopped } from '../flow-run/resume';
 import { CONNECTIONS_INITIAL, type ConnectionsSlice } from '../team/connectionState';
 import { INITIAL_PROGRAMS } from './state';
@@ -18,10 +18,10 @@ import { withDefaults } from './derive';
  * banner promises. Off only for the run page, which runs its own retry right after.
  */
 /** Returns how many stopped runs went on (0 without `resume`, or when none was stopped any more). */
-export function saveHalleyPassword(ctx: ScreenCtx, { resume }: { resume: boolean }): number {
+export function saveRegistryPassword(ctx: ScreenCtx, { resume }: { resume: boolean }): number {
   const [, setVault] = vaultSlice(ctx);
   const [, update] = ctx.slice('programs', INITIAL_PROGRAMS);
-  setVault((v) => ({ ...v, [HALLEY_VAULT]: ctx.now }));
+  setVault((v) => ({ ...v, [REGISTRY_VAULT]: ctx.now }));
   update((prev) => {
     const s = withDefaults(prev);
     // A failed test of ProtocolloPro was about the old password: it no longer describes the program.

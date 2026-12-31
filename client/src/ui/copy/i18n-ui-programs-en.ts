@@ -486,7 +486,7 @@ export const PROGRAMS_COPY_EN: ProgramsCopy = {
       summary: { how: 'How it ended', start: 'Started at', log: 'In the Log' },
     },
     who: { person: 'The person at the PC', armonia: 'Armonia' },
-    maskHalley: { title: 'User management', user: 'User', password: 'New password', expiry: 'Expiry', expiryValue: 'never (service account)' },
+    maskRegistry: { title: 'User management', user: 'User', password: 'New password', expiry: 'Expiry', expiryValue: 'never (service account)' },
     toast: {
       asked: (pc) => `Request sent to ${pc}`,
       askedBody: 'Waiting for the yes of the person at the PC.',

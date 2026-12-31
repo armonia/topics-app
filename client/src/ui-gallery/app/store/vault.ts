@@ -16,7 +16,7 @@ export type Vault = Record<string, string>;
 /** The slice name: older saves of the preview already hold it under this name. */
 export const VAULT_SLICE = 'flowRunVault';
 
-export const HALLEY_VAULT = 'comunepro/robot.protocollo';
+export const REGISTRY_VAULT = 'comunepro/robot.protocollo';
 
 /** The vault and its setter. Not a hook (ctx.slice reads the store), so event handlers may call it too. */
 export function vaultSlice(ctx: ScreenCtx) {
@@ -24,4 +24,4 @@ export function vaultSlice(ctx: ScreenCtx) {
 }
 
 /** When the ProtocolloPro robot's password was last saved (ISO); empty while it is still the one ProtocolloPro changed on 05/11. */
-export const halleyPasswordSavedAt = (vault: Vault | undefined): string => vault?.[HALLEY_VAULT] ?? '';
+export const registryPasswordSavedAt = (vault: Vault | undefined): string => vault?.[REGISTRY_VAULT] ?? '';

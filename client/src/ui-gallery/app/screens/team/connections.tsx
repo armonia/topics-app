@@ -26,7 +26,7 @@ import { agoLabel, personName } from './format';
 import { inviteActions, orgOptions, roleOptions } from './squad';
 import { TEAM_INITIAL, effectivePeople, roleLabel, type TeamSlice } from './teamState';
 import { vaultSlice } from '../../store/vault';
-import { saveHalleyPassword } from '../programs/halley-password';
+import { saveRegistryPassword } from '../programs/registry-password';
 
 const STATE: Record<ConnectionStateId, { tone: Tone; icon: 'ok' | 'bad' | 'todo' }> = {
   connected: { tone: 'green', icon: 'ok' },
@@ -82,7 +82,7 @@ export function connectionsScreen(_p: Record<string, string>, ctx: ScreenCtx): R
         }
         setConns((prev) => ({ ...prev, states: { ...prev.states, [x.id]: { state: 'connected', at: ctx.now, by: ctx.persona.id } } }));
         // Reconnecting ProtocolloPro puts the robot's new login in the vault: the stopped run and Programmi read it from there.
-        const went = x.id === 'comunepro' ? saveHalleyPassword(ctx, { resume: true }) : 0;
+        const went = x.id === 'comunepro' ? saveRegistryPassword(ctx, { resume: true }) : 0;
         ctx.log(was === 'todo' ? c.log.connected(x.name) : c.log.reconnected(x.name), 'setting', P.settings('persone'));
         ctx.toast({ tone: 'ok', title: c.reconnectedToast(x.name), body: `${c.receipt(x.name)} ${went > 0 ? c.reconnectedResumed : c.reconnectedBody}`, action: { label: ctx.copy.team.common.open, path: P.testAll() } });
       },

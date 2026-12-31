@@ -104,8 +104,8 @@ export function TableScreen({ ctx, table, viewId }: { ctx: ScreenCtx; table: str
   const peekRowId = (id: string) => { setPeekId(id); if (activeView !== 'table') setView('table'); };
   const openCell = (rowId: string, col: string) => {
     if (col === 'protocollo') ctx.go(programPath('comunepro'));
-    else if (col === 'contribuente' || col === 'codice') ctx.go(programPath(PROGRAM_OF_HOME.prunes));
-    else if (col === 'programma') ctx.go(programPath(PROGRAM_OF_HOME.teamsystem));
+    else if (col === 'contribuente' || col === 'codice') ctx.go(programPath(PROGRAM_OF_HOME.visurepro));
+    else if (col === 'programma') ctx.go(programPath(PROGRAM_OF_HOME.pagapro));
     else openRow(rowId);
   };
 

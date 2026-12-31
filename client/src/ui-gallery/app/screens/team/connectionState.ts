@@ -4,7 +4,7 @@
  * so a robot passes only while its connection is on.
  */
 import { CONNECTIONS, type ConnectionSeed } from '../../../../ui/fixtures/team';
-import { halleyPasswordSavedAt, type Vault } from '../../store/vault';
+import { registryPasswordSavedAt, type Vault } from '../../store/vault';
 
 export type ConnectionStateId = ConnectionSeed['state'];
 
@@ -26,5 +26,5 @@ export const connectionOf = (id: string): ConnectionSeed | undefined => CONNECTI
 export function connectionState(seed: ConnectionSeed, slice: ConnectionsSlice, vault: Vault): ConnectionStateId {
   const own = slice.states[seed.id]?.state;
   if (own) return own;
-  return seed.id === 'comunepro' && halleyPasswordSavedAt(vault) ? 'connected' : seed.state;
+  return seed.id === 'comunepro' && registryPasswordSavedAt(vault) ? 'connected' : seed.state;
 }

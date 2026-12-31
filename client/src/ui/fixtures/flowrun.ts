@@ -232,12 +232,12 @@ const ROBOT_PROGRAMS: Record<string, { user: string; hours: string; steps: Robot
     hours: 'lun-ven 7-20', // allow-italian: fixture data, shown as written
     checks: 'La pagina deve contenere «Protocollo in arrivo» · il numero deve comparire entro 10 secondi · se un campo non si trova il robot si ferma, non improvvisa.', // allow-italian: fixture data, shown as written
     steps: [
-      robotStep('r1', '1 · Nuovo in arrivo', 'HALLEY · Protocollo', [['Arrivo', '›'], ['Partenza', ''], ['Interno', '']], { detail: 'menu Protocollo › Arrivo' }), // allow-italian: fixture data, shown as written
-      robotStep('r2', '2 · Mittente e oggetto', 'HALLEY · Arrivo', [['Mittente', 'avv. …'], ['Oggetto', 'Ricorso…']], { sources: [{ kind: 'file', name: 'mittente' }, { kind: 'file', name: 'oggetto' }] }), // allow-italian: fixture data, shown as written
-      robotStep('r3', '3 · Titolario e ufficio', 'HALLEY · Arrivo', [['Titolario', '2.4'], ['Ufficio', 'Legale']], { sources: [{ kind: 'file', name: 'titolario' }, { kind: 'file', name: 'ufficio' }] }), // allow-italian: fixture data, shown as written
-      robotStep('r4', '4 · Allega i file', 'HALLEY · Allegati', [['PEC', '.eml'], ['File', '3']], { detail: 'PEC originale e allegati' }), // allow-italian: fixture data, shown as written
-      robotStep('r5', '5 · Salva', 'HALLEY · Arrivo', [['', 'Registra']], { detail: 'pulsante «Registra»' }), // allow-italian: fixture data, shown as written
-      robotStep('r6', '6 · Legge il numero', 'HALLEY · Arrivo', [['N.', '2026/…']], { detail: 'diventa il campo', sources: [{ kind: 'file', name: 'protocollo' }], result: 'N. 2026/…' }), // allow-italian: fixture data, shown as written
+      robotStep('r1', '1 · Nuovo in arrivo', 'PROTOCOLLOPRO · Protocollo', [['Arrivo', '›'], ['Partenza', ''], ['Interno', '']], { detail: 'menu Protocollo › Arrivo' }), // allow-italian: fixture data, shown as written
+      robotStep('r2', '2 · Mittente e oggetto', 'PROTOCOLLOPRO · Arrivo', [['Mittente', 'avv. …'], ['Oggetto', 'Ricorso…']], { sources: [{ kind: 'file', name: 'mittente' }, { kind: 'file', name: 'oggetto' }] }), // allow-italian: fixture data, shown as written
+      robotStep('r3', '3 · Titolario e ufficio', 'PROTOCOLLOPRO · Arrivo', [['Titolario', '2.4'], ['Ufficio', 'Legale']], { sources: [{ kind: 'file', name: 'titolario' }, { kind: 'file', name: 'ufficio' }] }), // allow-italian: fixture data, shown as written
+      robotStep('r4', '4 · Allega i file', 'PROTOCOLLOPRO · Allegati', [['PEC', '.eml'], ['File', '3']], { detail: 'PEC originale e allegati' }), // allow-italian: fixture data, shown as written
+      robotStep('r5', '5 · Salva', 'PROTOCOLLOPRO · Arrivo', [['', 'Registra']], { detail: 'pulsante «Registra»' }), // allow-italian: fixture data, shown as written
+      robotStep('r6', '6 · Legge il numero', 'PROTOCOLLOPRO · Arrivo', [['N.', '2026/…']], { detail: 'diventa il campo', sources: [{ kind: 'file', name: 'protocollo' }], result: 'N. 2026/…' }), // allow-italian: fixture data, shown as written
     ],
   },
   CatastoPro: {
@@ -618,7 +618,7 @@ export const STUCK_RUN = { flow: 'pec', id: 'e-0412' };
 
 /** What the robot saw on the page it stopped on, as the run page draws it. */
 export const STUCK_PAGE = {
-  program: 'HALLEY', // allow-italian: fixture data, shown as written
+  program: 'PROTOCOLLOPRO', // allow-italian: fixture data, shown as written
   title: 'Accesso al sistema', // allow-italian: fixture data, shown as written
   user: 'robot.protocollo',
   warning: 'Password scaduta: cambiala per continuare', // allow-italian: fixture data, shown as written

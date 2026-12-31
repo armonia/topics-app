@@ -27,8 +27,8 @@ export function ProgramsListScreen({ ctx, selectedId }: { ctx: ScreenCtx; select
   const stateText = (seed: ProgramSeed) => {
     const s = programState(seed, st, computers);
     if (s.agentGone) return l.agentRemoved;
-    if (seed.id === 'comunepro' && !st.halleyPasswordAt) return l.passwordExpired;
-    if (s.kind === 'ok' && seed.id === 'comunepro') return l.passwordNew(st.halleyPasswordAt);
+    if (seed.id === 'comunepro' && !st.registryPasswordAt) return l.passwordExpired;
+    if (s.kind === 'ok' && seed.id === 'comunepro') return l.passwordNew(st.registryPasswordAt);
     return c.common.state[s.kind];
   };
 
@@ -104,7 +104,7 @@ export function ProgramsListScreen({ ctx, selectedId }: { ctx: ScreenCtx; select
       lastCheck: check
         ? check.ok
           ? { tone: 'green', text: l.checkOk(seed.name, check.at), lines: l.checkLines[seed.connection] }
-          : { tone: 'red', text: check.why ?? '', lines: [seed.id === 'comunepro' && !st.halleyPasswordAt ? l.passwordAdvice : l.failedAdvice] }
+          : { tone: 'red', text: check.why ?? '', lines: [seed.id === 'comunepro' && !st.registryPasswordAt ? l.passwordAdvice : l.failedAdvice] }
         : undefined,
     };
     const agentHost = seed.connection === 'browser' || seed.connection === 'pc-agent';

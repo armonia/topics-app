@@ -3,7 +3,7 @@ import type { ScreenCtx } from '../../kit';
 import { P } from '../../paths';
 import { INITIAL_PROGRAMS } from './state';
 import { clock, withDefaults } from './derive';
-import { halleyPasswordSavedAt, vaultSlice } from '../../store/vault';
+import { registryPasswordSavedAt, vaultSlice } from '../../store/vault';
 
 /** The id of the job that tests or connects a program. */
 export const testJobId = (id: string) => `programs.test.${id}`;
@@ -18,7 +18,7 @@ export function runTest(ctx: ScreenCtx, seed: ProgramSeed, connecting: boolean) 
   const c = ctx.copy.programs;
   const [, update] = ctx.slice('programs', INITIAL_PROGRAMS);
   // ProtocolloPro refuses the robot until the new password is saved: the login step (the second) fails, as in the stopped run (n11).
-  const passwordOld = seed.id === 'comunepro' && !halleyPasswordSavedAt(vaultSlice(ctx)[0]);
+  const passwordOld = seed.id === 'comunepro' && !registryPasswordSavedAt(vaultSlice(ctx)[0]);
   const labels = connecting ? c.list.connectSteps[seed.connection] : c.list.steps[seed.connection];
   const blocked = connecting ? blockingPc(seed) : undefined;
   const steps = labels.map((label, i) => ({ label, ms: 650 + i * 120, fails: (blocked !== undefined && i === labels.length - 1) || (passwordOld && i === 1) }));
