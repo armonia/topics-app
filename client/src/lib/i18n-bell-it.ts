@@ -7,6 +7,7 @@ const BELL_IT: Record<string, string> = {
   'bell.group.chat': 'Domande nelle chat',
   'bell.group.visual': 'Da guardare a occhio',
   'bell.group.decisions': 'Decisioni degli ultimi 7 giorni',
+  'bell.group.similar': 'Simili a una già in elenco',
   'bell.group.sorted': 'Decisioni delle card, le smista la regia',
   'bell.group.waits': 'Attese degli agenti',
   'bell.group.stale': 'Più vecchie di 7 giorni: valgono ancora?',

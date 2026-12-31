@@ -12,7 +12,7 @@ import type { OpenQuestion } from '../../../shared/open-questions';
 import { noticeTypeOfSubject } from '../../../shared/notice-routing';
 import type { WaitOnPerson } from '../../../shared/waits-on-person';
 import type { CardReviewPlace } from '../../../shared/review-place-field';
-import { isSameThing, saidThing, type SaidThing } from './bellSameThing';
+import { saidThing, soundsAlike, type SaidThing } from './bellSameThing';
 import { cardStanding, type StandingCard } from './boardTabCounts';
 import type { Topic } from '../types';
 import { isFailedRound, type InboxItem } from './inboxModel';
@@ -26,8 +26,8 @@ import type { AutomationWait } from './hubGates';
 
 /** The groups that make the number, in the order they are drawn: four, by what the answer costs, never by who asks. */
 export const COUNTED_GROUPS = ['irreversible', 'chat', 'visual', 'decisions'] as const;
-/** The groups under «Other», which ask nothing now. */
-export const OTHER_GROUPS = ['sorted', 'stale', 'cards', 'broken', 'automations', 'look', 'quota', 'system'] as const;
+/** The groups under «Other», which ask nothing now; `similar` alone still counts: a likeness of words is only a guess. */
+export const OTHER_GROUPS = ['similar', 'sorted', 'stale', 'cards', 'broken', 'automations', 'look', 'quota', 'system'] as const;
 export type OtherGroupKey = (typeof OTHER_GROUPS)[number];
 export type BellGroupKey = (typeof COUNTED_GROUPS)[number] | OtherGroupKey;
 
@@ -166,13 +166,13 @@ export function cardAsk(card: Pick<BellCard, 'status' | 'reviewPlace' | 'openQue
   return [place, card.openQuestions?.[0]?.question, card.humanAsk, card.waitOnPerson?.detail].find((s) => s?.trim())?.trim() ?? null;
 }
 
-/** The panel as drawn: what counts (`top` then `groups`), what does not (`other`), and the finished, which live in History. */
+/** The panel as drawn: what counts (`top` then `groups`), what does not (`other`, but for its `similar`), and the finished, which live in History. */
 export interface BellLayout {
   top: BellEntry[];
   groups: BellGroup[];
   other: BellGroup[];
   finished: InboxItem[];
-  /** THE ONE NUMBER: `top` plus the entries of `groups`. Button, «Now» tab, Dock and tray all say it. */
+  /** THE ONE NUMBER: `top` plus the entries of `groups` and of `similar`. Button, «Now» tab, Dock and tray all say it. */
   total: number;
 }
 
@@ -230,6 +230,9 @@ const isUnsignedJob = (item: InboxItem) => item.kind === 'job' && item.reason ==
  * (`cardStanding`); of those, the bell counts the ones nobody else can decide (`cardCallOf`, the phone's badge reads the
  * same) and hands the others to «Other». A card's question, the turn its chat is stopped on and the hub's note about it
  * are that same card. Beside the cards: the chats that ask with no card, and what the hub holds for the person.
+ *
+ * A row is left out only for what is surely on another: the same card, the same question of the same chat, a note with
+ * the same words. One that only sounds alike goes to `similar`, listed and counted.
  */
 function countedOf(
   waiting: readonly InboxItem[],
@@ -237,9 +240,9 @@ function countedOf(
   cards: readonly BellCard[],
   openQuestions: readonly BellOpenQuestion[],
   now: number,
-): { counted: Counted[]; sorted: BellEntry[]; old: BellEntry[] } {
+): { counted: Counted[]; similar: BellEntry[]; sorted: BellEntry[]; old: BellEntry[] } {
   const out: Counted[] = [];
-  const aside: Record<'sorted' | 'old', BellEntry[]> = { sorted: [], old: [] };
+  const aside: Record<'similar' | 'sorted' | 'old', BellEntry[]> = { similar: [], sorted: [], old: [] };
   const add = (entry: BellEntry, group: BellGroupKey, rank: number, since: number, due: number | null = null) => out.push({ entry, group, rank, due, since });
   const known = new Map<string, 'waits' | 'closed' | 'open'>();
   const cardChats = new Set<string>();
@@ -288,10 +291,13 @@ function countedOf(
   }
   for (const a of hub.automations.filter((w) => w.gate)) add(automationEntry(a), 'decisions', RANK.blocked, a.since ?? LATEST);
   for (const event of hub.accounts.filter(asksForLogin)) add(accountEntry(event), 'decisions', RANK.account, event.at);
+  // Two chats that ask with the same words wait for two answers: only the same chat's own question is the same one.
+  const ofChat = new Set(waiting.map((i) => `${i.id} ${sameWords(i.detail)}`));
   for (const o of openQuestions) {
-    const words = sameWords(o.question.question);
-    if (o.card || cardChats.has(o.question.topicId) || said.has(words)) continue;
-    say(words);
+    const own = `${o.question.topicId} ${sameWords(o.question.question)}`;
+    if (o.card || cardChats.has(o.question.topicId) || ofChat.has(own)) continue;
+    ofChat.add(own);
+    say(o.question.question);
     add({ source: 'open-question', key: `open-question:${o.question.id}`, ...o }, 'chat', CARD_RANK[o.question.class ?? ''] ?? RANK.chat, msOf(o.question.createdAt));
   }
   for (const item of hub.waiting) {
@@ -299,8 +305,9 @@ function countedOf(
     const card = item.taskId ? known.get(item.taskId) : undefined;
     if (isStaleWait(item, now) || card === 'waits' || card === 'closed' || said.has(words)) continue;
     const thing = saidThing(words);
-    if (things.some((t) => isSameThing(t, thing))) continue;
+    const alike = things.some((t) => soundsAlike(t, thing));
     say(words);
+    if (alike) { aside.similar.push(waitingEntry(item)); continue; }
     add(waitingEntry(item), item.kind === 'vista' ? 'visual' : HUB_NO_UNDO.has(item.kind) ? 'irreversible' : 'decisions', RANK.hub, item.since ?? LATEST, item.due); // allow-italian: the hub's wire value
   }
   return { counted: out.map((c) => (c.due !== null && c.due - now <= DUE_SOON_MS ? { ...c, rank: RANK.due } : c)), ...aside };
@@ -366,6 +373,7 @@ export function bellLayout(input: {
   const faulty = new Set(hub.failed.map((job) => job.jobId));
   const waiting = new Set(hub.automations.map((w) => w.jobId));
   const rows: Record<OtherGroupKey, BellEntry[]> = {
+    similar: read.similar,
     sorted: read.sorted,
     stale: needsYou ? [] : [...read.old, ...hub.waiting.filter((i) => isStaleWait(i, now)).sort((a, b) => a.since! - b.since!).map(waitingEntry)],
     // A step in review sits in its card, which is what the board counts: here it can still be opened.
@@ -400,7 +408,7 @@ export function bellLayout(input: {
     groups,
     other: OTHER_GROUPS.map((key) => ({ key, entries: rows[key] })).filter((g) => g.entries.length > 0),
     finished: model.finished.filter((item) => !broken(item)),
-    total: counted.length,
+    total: counted.length + read.similar.length,
   };
 }
 

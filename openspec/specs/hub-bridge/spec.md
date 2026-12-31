@@ -102,11 +102,11 @@ The client SHALL show nothing of the hub where the hub is absent or down: no sta
 
 ### Requirement: HUBBR-06 — The bell: five on top, folded groups, «Other»
 
-The bell («Da guardare» > Ora) SHALL show at most five rows on top with their actions («Prima queste»), the rest of what waits in at most four groups closed to one line with their count («Poi»: steps with no undo, which are money, people, the public and what cannot be taken back; questions in chats; to see for yourself; decisions of the last 7 days), and under it one closed line «Altro» with everything that asks nothing now. A group is what the answer costs, never who asks: a new source SHALL go in one of the four or under «Altro», not in a fifth. A group with no row SHALL not render.
+The bell («Da guardare» > Ora) SHALL show at most five rows on top with their actions («Prima queste»), the rest of what waits in at most four groups closed to one line with their count («Poi»: steps with no undo, which are money, people, the public and what cannot be taken back; questions in chats; to see for yourself; decisions of the last 7 days), and under it one closed line «Altro» with everything that asks nothing now, plus the items that sound like another one, which count. A group is what the answer costs, never who asks: a new source SHALL go in one of the four or under «Altro», not in a fifth. A group with no row SHALL not render.
 
 What COUNTS SHALL be a thing only the person can answer, each thing once: a card the board counts as the person's (`cardStanding`, ATTN-16), in whatever column, whose question has a class only a person answers (`cardCallOf`: money, people, public, irreversible, visual, decision), a `decision` only for seven days; a chat or a terminal stopped on a question, a permission or a plan, and a question pinned in a chat that is not archived; a card in work whose agent is stopped on a permission or a plan; a workflow stopped on a step; a login of an account only the person can give back (not a token refresh the proxy retries by itself); a hub «waiting for you» item seven days old or less, or with a deadline ahead. The Board's tile keeps counting every card that stands on the person: the two numbers answer two questions, and under the pointer the bell's number SHALL say its own («N things only you can answer»). No card the board counts SHALL be missing from the panel: the ones that do not count are under «Altro». A failed job, an automation nobody has switched on yet and what the agents wait for by themselves (a mail, a file, a job) SHALL not count.
 
-One thing SHALL be one row: a card, its questions, the turn its chat is stopped on and the hub item that names it are the card's row, which shows the first question; the same words on two rows are one; a hub item that says the matter of a card or of another item in other words (three quarters of its words that count, and no two different numbers) is not a second one. A hub item about a closed card SHALL leave by itself.
+One thing SHALL be one row: a card, its questions, the turn its chat is stopped on and the hub item that names it are the card's row, which shows the first question; a question pinned in the chat stopped on it, and a hub item with the very words of another row, are one. Likeness is not sameness: a hub item that only sounds like a card or another item (three quarters of its words that count, and no two different numbers) SHALL never be dropped, it SHALL be listed under «Altro» in «Simili a una già in elenco» and SHALL be in the number. Two chats that ask with the same words are two. A hub item about a closed card SHALL leave by itself.
 
 The order SHALL be: a deadline within 48 hours (nearest first), chats and workflows stopped, expired logins, money, people, public, irreversible, chat questions, visual, decisions of cards, hub items; inside one rank the longest wait. With `dockCount` at `needs-you` what counts SHALL be the rows of `/api/needs-you` and the pinned questions, laid out the same way.
 
@@ -144,6 +144,11 @@ A row whose subject has a place SHALL open it with its button; a row with none S
 - **THEN** each row SHALL show one button, and all SHALL end at the same x
 - **WHEN** the pointer goes on a row with more actions
 - **THEN** the others SHALL appear on the left of the main one, which SHALL not move
+
+#### Scenario: Two bills that differ only by the supplier
+- **GIVEN** two hub items, «Pay the invoice of the first host for December» and the same words with another host
+- **WHEN** the bell is read
+- **THEN** its number SHALL be 2, one row SHALL wait on top and the other SHALL be under «Altro», in «Simili a una già in elenco»
 
 #### Scenario: A finished chat
 - **GIVEN** a finished chat not seen yet

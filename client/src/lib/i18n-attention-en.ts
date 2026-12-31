@@ -194,6 +194,7 @@ const ATTENTION_EN: Dict = {
   'bell.group.chat': 'Questions in chats',
   'bell.group.visual': 'To see for yourself',
   'bell.group.decisions': 'Decisions of the last 7 days',
+  'bell.group.similar': 'Similar to one already listed',
   'bell.group.sorted': 'Card decisions the board sorts by itself',
   'bell.group.waits': 'What agents wait for',
   'bell.group.stale': 'Older than 7 days: still valid?',
