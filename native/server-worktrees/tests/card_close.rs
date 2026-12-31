@@ -439,7 +439,8 @@ fn the_evidence_left_by_a_server_that_was_down_goes_at_the_next_round() {
     let host = Arc::new(b.host(json!({})));
     b.closer(&host).close_leftovers();
     let end = Instant::now() + Duration::from_secs(60);
-    while b.evidence.exists() && Instant::now() < end {
+    // The two go one after the other: on Windows the folder is still there when the evidence is not.
+    while (b.evidence.exists() || b.wt.exists()) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!b.evidence.exists() && !b.wt.exists());
