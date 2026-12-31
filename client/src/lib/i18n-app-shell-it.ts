@@ -477,6 +477,7 @@ const APP_SHELL_IT = {
   'app.closeArchives': 'Chiudere una tab la archivia',
   'app.closeArchives.hint': 'Spento: chiusa, resta in lista senza sfondo',
   'app.pinnedClosable': 'Le fissate si possono chiudere',
+  'app.pageGone': "Questa pagina non c'è più",
   'app.pinnedClosed': 'È fissata: rimuovila dai Fissati per chiuderla',
   'app.tabsPosition.topHint': 'Nella barra in alto; di lato restano fissate e chiuse',
   'stepper.decrease': 'Riduci {name}',
