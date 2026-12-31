@@ -1,0 +1,4 @@
+# The bars' ground has no blur (CHROME-UNDER-02), so the head of the column is no layer of its own: thirty points on the
+# edge of its three icons move by one level of 255.
+visual-desktop/chat.png
+visual-desktop/home.png

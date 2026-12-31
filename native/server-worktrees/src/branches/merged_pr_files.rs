@@ -223,7 +223,7 @@ impl MergedBranchReader {
     }
 
     pub fn status(&self, github: &dyn MergedPullPorts, repo: &Path, branch: Option<&str>) -> BranchStatus {
-        let status = branch_status_from_repo(repo, branch, "main");
+        let status = branch_status_from_repo(repo, branch, &topics_server_core::work_branch::of(repo));
         let Some(branch) = branch.filter(|b| !b.is_empty()) else { return status };
         let key = (repo.to_path_buf(), branch.to_owned());
         self.differences().remove(&key);

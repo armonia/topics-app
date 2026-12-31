@@ -133,7 +133,7 @@ pub(crate) fn is_loopback(host: &str) -> bool {
 /// would leave with it.
 pub(crate) fn http_client(url: &str) -> reqwest::Client {
     let loopback = reqwest::Url::parse(url).is_ok_and(|u| is_loopback(u.host_str().unwrap_or("")));
-    let mut builder = reqwest::Client::builder();
+    let mut builder = crate::outbound_client::client_builder();
     if loopback {
         builder = builder.no_proxy();
     }

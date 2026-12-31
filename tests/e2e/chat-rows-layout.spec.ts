@@ -240,5 +240,13 @@ test.describe("Chat rows: a long command", () => {
       await expect(card).toContainText(LONG_COMMAND_SAYS, { timeout: 1_000 });
     }).toPass({ timeout: 15_000 });
     expect((await card.boundingBox())!.height, "six lines of the command and its words").toBeLessThan(180);
+    // The transcript passed through the card and neither could be read (31/12).
+    const alpha = await card.evaluate((el) => {
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      ctx.fillStyle = getComputedStyle(el).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return ctx.getImageData(0, 0, 1, 1).data[3]! / 255;
+    });
+    expect(alpha, "the card hides what is under it").toBeGreaterThan(0.9);
   });
 });

@@ -100,6 +100,9 @@ pub(crate) fn replay_fields(body: &Value, sent_by_agent: bool, recall_trusted: b
     if body["fastMode"] == Value::Bool(true) {
         out.insert("fastMode".into(), true.into());
     }
+    if body["handedOver"] == Value::Bool(true) {
+        out.insert("handedOver".into(), true.into());
+    }
     Value::Object(out)
 }
 
@@ -302,6 +305,13 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
         if state.room.get(session_key, &key).is_some_and(|w| w.stopped) {
             return ReplayOutcome::Held;
         }
+        // Handed over by a phone and out of the line, or listed again under
+        // another id: a Stop gave it back (CHAT-QUEUE-12), a turn had it, or
+        // «send now» gave it to the running turn.
+        let gone = || item.meta.replay["handedOver"] == Value::Bool(true) && state.room.get(session_key, &key).is_none_or(|w| w.id != item.id);
+        if gone() {
+            return ReplayOutcome::Held;
+        }
         // Claimed by that turn, or already decided by it (read, stopped): not this try's.
         if wired && !state.room.get(session_key, &key).is_some_and(|w| w.restored) {
             return ReplayOutcome::Adopted;
@@ -318,6 +328,9 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
         };
         if wired && !state.room.get(session_key, &key).is_some_and(|w| w.restored) {
             return ReplayOutcome::Adopted;
+        }
+        if gone() {
+            return ReplayOutcome::Held;
         }
         let wait = if busy {
             5_000

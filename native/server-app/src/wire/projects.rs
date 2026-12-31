@@ -454,6 +454,7 @@ mod tests {
         let mut waited = Vec::new();
         for (method, path, told) in routes {
             let slow = SlowGit::on(&repo);
+            let asked = std::time::Instant::now();
             let windows = [(); 4].map(|()| ask(method.clone(), path));
             let stopped = tokio::task::spawn_blocking(move || slow.stopped()).await.unwrap();
             // One git is stopped: the other three windows get there too.
@@ -471,7 +472,8 @@ mod tests {
             drop(stopped);
             for window in windows {
                 let (status, body) = window.await.unwrap();
-                assert!(status == StatusCode::OK && body.pointer(told).is_some_and(Value::is_string), "{path}: {status} {body}");
+                // Past the server's own git deadline, one git stayed stopped.
+                assert!(status == StatusCode::OK && body.pointer(told).is_some_and(Value::is_string), "{path}: {status} {body} after {:?}", asked.elapsed());
             }
         }
         assert!(waited.is_empty(), "the others waited for the git of {waited:?}");

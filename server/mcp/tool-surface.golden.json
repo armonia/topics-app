@@ -2210,7 +2210,7 @@
             },
             "title": {
               "type": "string",
-              "description": "What it shows, with the key constraint: 'Sitges, 19-21 Oct, 2 nights for 2'."
+              "description": "What it shows, with the key constraint: 'Lidofinto, 13-15 May, 2 nights for 2'."
             },
             "subtitle": {
               "type": "string",
@@ -2233,7 +2233,7 @@
                   },
                   "subtitle": {
                     "type": "string",
-                    "description": "One line of context: kind, source, rating ('Suite in boutique hotel · Airbnb · 4.62 of 101')."
+                    "description": "One line of context: kind, source, rating ('Suite in boutique hotel · CasaDemo · 4.50 of 80')."
                   },
                   "price": {
                     "type": "object",
@@ -2333,7 +2333,7 @@
                       },
                       "label": {
                         "type": "string",
-                        "description": "e.g. 'Open on Booking'."
+                        "description": "e.g. 'Open on HotelDemo'."
                       }
                     },
                     "required": [
@@ -2476,7 +2476,7 @@
                   },
                   "title": {
                     "type": "string",
-                    "description": "The leg: 'Bus 1149 from T1 to Sitges'."
+                    "description": "The leg: 'Bus 999 from T1 to Lidofinto'."
                   },
                   "detail": {
                     "type": "string"
@@ -5262,7 +5262,7 @@
             },
             "title": {
               "type": "string",
-              "description": "What it shows, with the key constraint: 'Sitges, 19-21 Oct, 2 nights for 2'."
+              "description": "What it shows, with the key constraint: 'Lidofinto, 13-15 May, 2 nights for 2'."
             },
             "subtitle": {
               "type": "string",
@@ -5285,7 +5285,7 @@
                   },
                   "subtitle": {
                     "type": "string",
-                    "description": "One line of context: kind, source, rating ('Suite in boutique hotel · Airbnb · 4.62 of 101')."
+                    "description": "One line of context: kind, source, rating ('Suite in boutique hotel · CasaDemo · 4.50 of 80')."
                   },
                   "price": {
                     "type": "object",
@@ -5385,7 +5385,7 @@
                       },
                       "label": {
                         "type": "string",
-                        "description": "e.g. 'Open on Booking'."
+                        "description": "e.g. 'Open on HotelDemo'."
                       }
                     },
                     "required": [
@@ -5528,7 +5528,7 @@
                   },
                   "title": {
                     "type": "string",
-                    "description": "The leg: 'Bus 1149 from T1 to Sitges'."
+                    "description": "The leg: 'Bus 999 from T1 to Lidofinto'."
                   },
                   "detail": {
                     "type": "string"
@@ -8084,7 +8084,7 @@
             },
             "title": {
               "type": "string",
-              "description": "What it shows, with the key constraint: 'Sitges, 19-21 Oct, 2 nights for 2'."
+              "description": "What it shows, with the key constraint: 'Lidofinto, 13-15 May, 2 nights for 2'."
             },
             "subtitle": {
               "type": "string",
@@ -8107,7 +8107,7 @@
                   },
                   "subtitle": {
                     "type": "string",
-                    "description": "One line of context: kind, source, rating ('Suite in boutique hotel · Airbnb · 4.62 of 101')."
+                    "description": "One line of context: kind, source, rating ('Suite in boutique hotel · CasaDemo · 4.50 of 80')."
                   },
                   "price": {
                     "type": "object",
@@ -8207,7 +8207,7 @@
                       },
                       "label": {
                         "type": "string",
-                        "description": "e.g. 'Open on Booking'."
+                        "description": "e.g. 'Open on HotelDemo'."
                       }
                     },
                     "required": [
@@ -8350,7 +8350,7 @@
                   },
                   "title": {
                     "type": "string",
-                    "description": "The leg: 'Bus 1149 from T1 to Sitges'."
+                    "description": "The leg: 'Bus 999 from T1 to Lidofinto'."
                   },
                   "detail": {
                     "type": "string"
@@ -10683,7 +10683,7 @@
             },
             "title": {
               "type": "string",
-              "description": "What it shows, with the key constraint: 'Sitges, 19-21 Oct, 2 nights for 2'."
+              "description": "What it shows, with the key constraint: 'Lidofinto, 13-15 May, 2 nights for 2'."
             },
             "subtitle": {
               "type": "string",
@@ -10706,7 +10706,7 @@
                   },
                   "subtitle": {
                     "type": "string",
-                    "description": "One line of context: kind, source, rating ('Suite in boutique hotel · Airbnb · 4.62 of 101')."
+                    "description": "One line of context: kind, source, rating ('Suite in boutique hotel · CasaDemo · 4.50 of 80')."
                   },
                   "price": {
                     "type": "object",
@@ -10806,7 +10806,7 @@
                       },
                       "label": {
                         "type": "string",
-                        "description": "e.g. 'Open on Booking'."
+                        "description": "e.g. 'Open on HotelDemo'."
                       }
                     },
                     "required": [
@@ -10949,7 +10949,7 @@
                   },
                   "title": {
                     "type": "string",
-                    "description": "The leg: 'Bus 1149 from T1 to Sitges'."
+                    "description": "The leg: 'Bus 999 from T1 to Lidofinto'."
                   },
                   "detail": {
                     "type": "string"
@@ -13320,7 +13320,7 @@
             },
             "title": {
               "type": "string",
-              "description": "What it shows, with the key constraint: 'Sitges, 19-21 Oct, 2 nights for 2'."
+              "description": "What it shows, with the key constraint: 'Lidofinto, 13-15 May, 2 nights for 2'."
             },
             "subtitle": {
               "type": "string",
@@ -13343,7 +13343,7 @@
                   },
                   "subtitle": {
                     "type": "string",
-                    "description": "One line of context: kind, source, rating ('Suite in boutique hotel · Airbnb · 4.62 of 101')."
+                    "description": "One line of context: kind, source, rating ('Suite in boutique hotel · CasaDemo · 4.50 of 80')."
                   },
                   "price": {
                     "type": "object",
@@ -13443,7 +13443,7 @@
                       },
                       "label": {
                         "type": "string",
-                        "description": "e.g. 'Open on Booking'."
+                        "description": "e.g. 'Open on HotelDemo'."
                       }
                     },
                     "required": [
@@ -13586,7 +13586,7 @@
                   },
                   "title": {
                     "type": "string",
-                    "description": "The leg: 'Bus 1149 from T1 to Sitges'."
+                    "description": "The leg: 'Bus 999 from T1 to Lidofinto'."
                   },
                   "detail": {
                     "type": "string"
@@ -15835,7 +15835,7 @@
             },
             "title": {
               "type": "string",
-              "description": "What it shows, with the key constraint: 'Sitges, 19-21 Oct, 2 nights for 2'."
+              "description": "What it shows, with the key constraint: 'Lidofinto, 13-15 May, 2 nights for 2'."
             },
             "subtitle": {
               "type": "string",
@@ -15858,7 +15858,7 @@
                   },
                   "subtitle": {
                     "type": "string",
-                    "description": "One line of context: kind, source, rating ('Suite in boutique hotel · Airbnb · 4.62 of 101')."
+                    "description": "One line of context: kind, source, rating ('Suite in boutique hotel · CasaDemo · 4.50 of 80')."
                   },
                   "price": {
                     "type": "object",
@@ -15958,7 +15958,7 @@
                       },
                       "label": {
                         "type": "string",
-                        "description": "e.g. 'Open on Booking'."
+                        "description": "e.g. 'Open on HotelDemo'."
                       }
                     },
                     "required": [
@@ -16101,7 +16101,7 @@
                   },
                   "title": {
                     "type": "string",
-                    "description": "The leg: 'Bus 1149 from T1 to Sitges'."
+                    "description": "The leg: 'Bus 999 from T1 to Lidofinto'."
                   },
                   "detail": {
                     "type": "string"

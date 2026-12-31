@@ -700,6 +700,11 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
   });
 
+  it("a push the merge queue judged runs no suite and publishes the living doc", () => {
+    const run = Object.keys(plan({ ...changesOutputs(answerOf(["server/index.ts"]), "true"), queue_run: "42" } as Answer, "push"));
+    expect([run.includes("living-doc"), run.includes("unit")]).toEqual([true, false]);
+  });
+
   it("the same push without that proof runs the suite", () => {
     const run = plan(changesOutputs(answerOf(["server/index.ts"]), ""), "push");
     for (const name of ["unit", "gates", "gates-2", "check"]) expect(Object.keys(run), name).toContain(name);

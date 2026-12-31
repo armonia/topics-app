@@ -1,6 +1,6 @@
 /**
- * The `table` and `timeline` contracts (GENUI-06, GENUI-07), on the real trip
- * of topic:64095902.
+ * The `table` and `timeline` contracts (GENUI-06, GENUI-07), on the invented trip
+ * of topic:11111111.
  *
  * @covers GENUI-06, GENUI-07
  */
@@ -23,7 +23,7 @@ describe("table", () => {
     expect(parseViewSpec(spec)).toEqual(spec);
     expect(viewSummary(spec)).toEqual({ kind: "table", count: 3, unit: "rows" });
     const ranks = rankColumns(spec);
-    // Durata: 180 best (via Zaragoza), 230 worst (bus). Prezzo: 12,70 best, 22,30 worst; the AVE has none.
+    // Durata: 180 best (via Montefinto), 230 worst (bus). Prezzo: 12,70 best, 22,30 worst; the Rapido has none.
     expect(ranks.map((r) => r[3])).toEqual([undefined, "best", "worst"]);
     expect(ranks.map((r) => r[4])).toEqual([undefined, "worst", "best"]);
     // An all-number column aligns to the end by itself; text columns do not.
@@ -55,7 +55,7 @@ describe("timeline", () => {
     const spec = (r as { spec: TimelineViewSpec }).spec;
     expect(parseViewSpec(spec)).toEqual(spec);
     const groups = groupStepsByDay(spec.steps);
-    expect(groups.map((g) => [g.day, g.steps.length])).toEqual([["Lunedì 19", 2], ["Mercoledì 21", 4]]);
+    expect(groups.map((g) => [g.day, g.steps.length])).toEqual([["Lunedì 13", 2], ["Mercoledì 15", 4]]);
     expect(spec.steps[1].alternatives).toEqual([{ title: "Taxi dal T1 alla porta", mode: "taxi", detail: "47-53 €" }]);
     expect(spec.steps[4].deadline).toBe(true);
   });
