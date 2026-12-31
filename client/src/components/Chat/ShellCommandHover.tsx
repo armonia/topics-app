@@ -7,7 +7,8 @@ import { useRef, type ReactNode } from 'react';
 import { useHoverCard } from '../../hooks/useHoverCard';
 import { useT } from '../../hooks/useT';
 import { sayCall } from '../../lib/doing';
-import { POPOVER_PANEL } from '../../lib/popoverStyles';
+import { useExitGhost } from '../../lib/exitGhost';
+import { menuWidthCss, POPOVER_PANEL } from '../../lib/popoverStyles';
 
 export function ShellCommandHover({ command, cwd, exitCode, children }: {
   command: string;
@@ -19,6 +20,7 @@ export function ShellCommandHover({ command, cwd, exitCode, children }: {
   const anchor = useRef<HTMLSpanElement>(null);
   const card = useRef<HTMLSpanElement>(null);
   const { open, handlers } = useHoverCard(anchor, card);
+  useExitGhost(card, open);
   return (
     <span
       data-testid="shell-command-hover"
@@ -32,7 +34,8 @@ export function ShellCommandHover({ command, cwd, exitCode, children }: {
         <span
           data-testid="shell-command-card"
           ref={card}
-          className={`pointer-events-none absolute left-0 top-full z-30 mt-1 w-80 max-w-[80vw] p-2 text-mini whitespace-normal font-sans ${POPOVER_PANEL}`}
+          style={{ width: menuWidthCss('list') }}
+          className={`pointer-events-none absolute left-0 top-full z-30 mt-1 p-2 text-mini whitespace-normal font-sans ${POPOVER_PANEL}`}
         >
           <span className="line-clamp-6 font-mono text-app-text break-all">{command}</span>
           <span className="mt-1 block text-app-text-secondary">{sayCall(tr, 'bash', { command })}</span>
