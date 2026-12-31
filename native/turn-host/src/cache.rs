@@ -1,7 +1,8 @@
 //! Prompt-cache breakpoints: port of `applyPromptCache` (`prompt-cache.ts`)
 //! and `stripMessageCacheMarks` (`agent-loop.ts`). A turn of a conversation
 //! carries three marks, all `{"type":"ephemeral","ttl":"1h"}`: the last loaded
-//! tool, the last system block, the last message. A spec with
+//! tool, the last system block, the last message. A history with images carries a
+//! fourth, before the oldest one (`mark_before`): the API refuses a fifth. A spec with
 //! `cacheMode: "oneShot"` is sent once and never continued: tools and system
 //! only, for five minutes, since an hour costs twice and nobody reads it back.
 //!
@@ -94,9 +95,46 @@ pub fn mark_history(history: &mut [Value]) {
     }
 }
 
+/// The mark a prune of old images reads back from. The API looks for a cached
+/// prefix only 20 blocks behind a mark, and a prune edits the history much
+/// further back than that: with the last message alone marked, the whole
+/// conversation is written again. `image_at` is the message of the oldest live
+/// image, taken BEFORE the prune. The mark goes on the last user message ahead
+/// of it, where an earlier round already ended and wrote its entry; never on an
+/// assistant one, whose thinking blocks the API refuses to mark.
+/// Call it after `mark_history`, which takes every older mark off.
+pub fn mark_before(history: &mut [Value], image_at: Option<usize>) {
+    let ahead = image_at.and_then(|at| history.get_mut(..at)).unwrap_or_default();
+    let blocks = ahead.iter_mut().rev().filter(|m| m["role"] == "user").find_map(|m| m["content"].as_array_mut());
+    if let Some(b) = blocks.and_then(|c| c.last_mut()).filter(|b| b.is_object() && b["text"] != "") {
+        b["cache_control"] = mark();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mark_before_an_image_skips_the_assistant_and_never_adds_a_fifth() {
+        let mut h = vec![
+            json!({"role":"user","content":[{"type":"text","text":"go"}]}),
+            json!({"role":"assistant","content":[{"type":"thinking","thinking":"x","signature":"s"}]}),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[]}]}),
+        ];
+        for _ in 0..3 {
+            mark_history(&mut h);
+            mark_before(&mut h, Some(2));
+            assert_eq!(json!(h).to_string().matches("cache_control").count(), 2, "with tools and system, four");
+        }
+        assert_eq!(h[0]["content"][0]["cache_control"], mark());
+        assert!(h[1]["content"][0].get("cache_control").is_none());
+        for none in [None, Some(0), Some(99)] {
+            mark_history(&mut h);
+            mark_before(&mut h, none);
+            assert_eq!(json!(h).to_string().matches("cache_control").count(), 1, "{none:?}");
+        }
+    }
 
     #[test]
     fn the_last_loaded_offered_tool_carries_the_only_tool_mark() {

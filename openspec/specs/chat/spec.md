@@ -935,6 +935,12 @@ riprefillarle.
 - **WHEN** vengono costruiti i parametri per il provider
 - **THEN** l'ultimo messaggio porta un marker di cache effimera
 
+#### Scenario: Le immagini vecchie tolte non fanno riscrivere ciò che le precede
+
+- **GIVEN** una conversazione del motore nativo con più immagini di quante ne può tenere
+- **WHEN** una richiesta toglie le più vecchie
+- **THEN** un marker prima dell'immagine viva più vecchia fa rileggere dalla cache tutto ciò che la precede
+
 #### Scenario: Non si superano i breakpoint consentiti
 
 - **GIVEN** una richiesta con tool, sistema e conversazione tutti presenti

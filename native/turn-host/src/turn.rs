@@ -337,6 +337,7 @@ async fn agent_loop(
             // from the round after; a deferred schema never does.
             let overhead = compaction::overhead_chars(IDENTITY, spec["system"].as_str(), &crate::deferral::offer(spec, &history));
             // Compacted BEFORE asking; the agent's ceiling only when the turn starts.
+            let oldest_image = crate::images::oldest_message(&history);
             crate::images::enforce_budget(&mut history);
             compacted |= window.before_round(&mut history, overhead, if i == 0 { cap } else { None }, &session, &mut *emit);
             let sent = compaction::estimate_chars(&history, overhead);
@@ -344,6 +345,7 @@ async fn agent_loop(
             crate::cache::mark_tools(spec, &history);
             if !crate::cache::one_shot(spec) {
                 crate::cache::mark_history(&mut history);
+                crate::cache::mark_before(&mut history, oldest_image);
             }
             let round = match round_with_retry(client, spec, &history, max_tokens, &mut token, ctl, emit).await {
                 Ok(r) => r,
