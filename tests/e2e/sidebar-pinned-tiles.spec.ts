@@ -6,6 +6,7 @@ import fs from "node:fs";
 import { E2E_BASE } from "./helpers/test-server";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { agentsOnCardsInProgress } from "./helpers/cards-at-work";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { moveTabToGroupViaSheet } from "./helpers/tab-sheet";
 
@@ -1060,6 +1061,7 @@ test.describe("Sidebar — il ritmo verticale del blocco fissati", () => {
 
     try {
       await setPins(page, []);
+      await agentsOnCardsInProgress(page);
       const feed = page.waitForResponse((r) => r.url().includes("/api/all-boards/tasks") && r.ok(), { timeout: 15000 });
       await gotoSidebar(page);
       const riga = page.getByTestId("sidebar-board-generale");
