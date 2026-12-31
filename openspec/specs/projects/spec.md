@@ -380,6 +380,13 @@ sia stato aperto sopra, archiviato o no. Una cartella che vi sta DENTRO e che è
 registrata per suo conto — una copia di lavoro, la cartella di un agente — SHALL
 restare apribile.
 
+Chi è davanti al computer SHALL però poter aprire e salvare, uno alla volta, i file
+di `~/.claude` che non hanno il nome di una chiave: gli agenti li citano nei
+messaggi. Vale solo per una richiesta nata su questo computer. Un dispositivo
+appaiato, un ospite, una richiesta dalla rete o passata da un inoltro (che arriva
+anch'essa da `127.0.0.1`) SHALL restare fuori. Nessuna firma è chiesta: un programma
+su questo computer legge già quei file dal disco.
+
 I file con cui Topics e gli agenti si presentano (il gettone del server, quello
 degli agganci, le credenziali di Claude e di git, le chiavi private di SSH) NON
 SHALL aprirsi dalle porte dei file, dovunque stiano e comunque siano scritti in
@@ -398,6 +405,12 @@ momento in cui si legge. Chi può farlo scrive già in quel progetto.
 #### Scenario: un discorso archiviato aperto sulla cartella delle chiavi
 - **GIVEN** un discorso archiviato su `~/.claude` o su `~/.topics`, e un altro su una cartella al suo interno
 - **THEN** i file della prima SHALL essere rifiutati e quelli della seconda SHALL aprirsi, tranne le credenziali
+
+#### Scenario: un file di Claude citato in un messaggio
+- **GIVEN** `~/.claude/CLAUDE.md` e una chiave nella stessa cartella
+- **WHEN** li chiede chi è davanti al computer
+- **THEN** il primo SHALL aprirsi e salvarsi, la chiave NON SHALL aprirsi
+- **AND** a un dispositivo appaiato, a un ospite e a una richiesta inoltrata NON SHALL aprirsi nessuno dei due
 
 #### Scenario: un'immagine di un documento passa da un collegamento
 - **GIVEN** un collegamento nelle cartelle dei media che porta a una cartella qualunque del disco
