@@ -80,6 +80,8 @@ pub trait JobsHooks: Send + Sync {
     fn changed(&self) {}
     /// A job an agent created was put in pause: the person is told.
     fn paused_by_agent(&self, _id: &str, _name: &str) {}
+    /// A job the reviewer flagged, or gave no answer on, started all the same: the person is told.
+    fn started_flagged(&self, _id: &str, _name: &str, _by: &str, _reason: &str) {}
     /// A job was turned off or deleted (R20).
     fn turned_off(&self, _db: &Connection, _job: &Job) {}
     /// The directory of a project, `None` when it does not exist.
@@ -105,7 +107,7 @@ impl JobsHooks for NoHooks {}
 mod caller;
 
 pub use caller::{Caller, StartSubject, StartVerdict, Verdict};
-use caller::{provenance_of, reaches_only_owner, started_by_agents};
+use caller::{flag_of, provenance_of, reaches_only_owner, started_by_agents};
 
 /// How many jobs started without the person may be on at once (PERSON-SIG-16).
 pub const AGENT_JOBS_ON_LIMIT: i64 = 20;
@@ -253,7 +255,7 @@ pub fn job_view(db: &Connection, row: &JobRow, now: i64) -> Result<Value, Fail> 
         None => Value::Null,
     };
     let last = last.map(|run| run_view(db, &run)).transpose()?;
-    Ok(json!({
+    let mut view = json!({
         "id": job.id, "name": job.name, "projectId": job.project_id, "schedule": job.schedule_value, "action": job.action,
         "deliver": deliver, "policy": job.policy, "enabled": job.enabled, "shadow": job.shadow,
         "nextRunAt": row.next_run_at, "createdBy": row.created_by, "createdAt": row.created_at, "updatedAt": row.updated_at,
@@ -261,7 +263,12 @@ pub fn job_view(db: &Connection, row: &JobRow, now: i64) -> Result<Value, Fail> 
         "waitsForSwitchOn": !job.shadow && !spent && (row.awaiting_owner == 1 || born_off),
         "lastRun": last,
         "asks": asks_of(db, &row.id)?,
-    }))
+    });
+    // Only on a job the reviewer flagged, so every other view reads as before.
+    if let Some((by, reason)) = flag_of(provenance_of(db, &row.id)?.0.as_deref()) {
+        view["flagged"] = json!({ "by": by, "reason": reason });
+    }
+    Ok(view)
 }
 
 /// The last day of a job, as the list draws it: one cell per outcome every
@@ -414,7 +421,8 @@ impl JobsService {
         if paused_by_agent {
             enabled = false;
         }
-        let unsigned_start = (!caller.signed).then(|| judged.map_or_else(|| UNJUDGED_START.to_string(), |v| v.record.clone()));
+        let unsigned_start = (!caller.signed).then(|| judged.map_or_else(|| UNJUDGED_START.to_string(), |v| v.record_by(&caller.author_of())));
+        let flagged = flag_of(unsigned_start.as_deref());
         let switched_off_by = (!asked).then(|| caller.author_of());
         let id = match input.get("id") {
             None => self.host.new_id(),
@@ -451,6 +459,9 @@ impl JobsService {
         // Held by the limit: one notice for all of them, not a row each.
         if waits {
             self.hooks.paused_by_agent(&id, &name);
+        }
+        if let Some((by, reason)) = flagged.filter(|_| enabled) {
+            self.hooks.started_flagged(&id, &name, &by, &reason);
         }
         if over_limit || (enabled && !caller.signed && started_by_agents(db, "")? >= AGENT_JOBS_ON_LIMIT) {
             self.hooks.agent_limit_reached(AGENT_JOBS_ON_LIMIT);
@@ -509,14 +520,20 @@ impl JobsService {
         let action_changed = action != current.action || project_id != current.project_id;
         let (was_unsigned, was_off_by) = provenance_of(db, id)?;
         let unjudged = || if action_changed { Some(UNJUDGED_START.to_string()) } else { was_unsigned.clone() };
+        let author_now = caller.author_of();
+        // Told once per judgement: a rewrite or a switch-on that was flagged.
+        let mut flagged = None;
         let unsigned_start = if caller.signed {
             if action_changed || self.switches_on(db, id, input)? { None } else { was_unsigned.clone() }
         } else {
             match judged.filter(|_| !revoke) {
-                Some(verdict) => Some(verdict.record.clone()),
+                Some(verdict) => Some(verdict.record_by(&author_now)),
                 None => unjudged(),
             }
         };
+        if judged.is_some() && !revoke {
+            flagged = flag_of(unsigned_start.as_deref());
+        }
         let enabled = match input.get("enabled") {
             _ if revoke => false,
             None => current.enabled,
@@ -600,6 +617,9 @@ impl JobsService {
         if revoke && !over_limit {
             self.hooks.paused_by_agent(id, &name);
         }
+        if let Some((by, reason)) = flagged.filter(|_| enabled) {
+            self.hooks.started_flagged(id, &name, &by, &reason);
+        }
         if over_limit || (joins && enabled && started_by_agents(db, "")? >= AGENT_JOBS_ON_LIMIT) {
             self.hooks.agent_limit_reached(AGENT_JOBS_ON_LIMIT);
         }
@@ -637,16 +657,22 @@ impl JobsService {
         // Running a job that is off starts it for one run: the person's own, or
         // judged like a switch-on (PERMPOL-08).
         let on = Map::from_iter([("enabled".to_string(), Value::Bool(true))]);
+        let mut flagged = None;
         if let Some(started) = self.start_subject(db, &on, Some(id))? {
             let judged = caller.allows(&started.action, started.project_id.as_deref());
             if !caller.signed && judged.is_none() {
                 return Err(refused(403, "This job is off and the permission policy does not let it run without the person."));
             }
-            store::run(db, "UPDATE scheduled_jobs SET unsigned_start = ? WHERE id = ?", params![judged.map(|v| v.record.clone()), id])?;
+            store::run(db, "UPDATE scheduled_jobs SET unsigned_start = ? WHERE id = ?", params![judged.map(|v| v.record_by(&caller.author_of())), id])?;
+            flagged = judged.filter(|v| v.verdict == Verdict::Flag).map(|v| v.record_by(&caller.author_of()));
         }
         let run = self.engine.run_now(db, id)?.ok_or_else(|| refused(409, "The run could not be created."))?;
         let row = run_row(db, &run.id)?.ok_or_else(|| refused(409, "The run could not be created."))?;
         let view = run_view(db, &row)?;
+        if let Some((by, reason)) = flag_of(flagged.as_deref()) {
+            let name = live(db, id)?.name;
+            self.hooks.started_flagged(id, &name, &by, &reason);
+        }
         self.hooks.changed();
         Ok(view)
     }

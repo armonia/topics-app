@@ -60,6 +60,8 @@ export interface ScheduledJob {
   day?: Array<{ at: number; outcome: 'ok' | 'error' | 'skipped'; n?: number }>;
   /** Made without the person and never switched on: it waits for them. */
   waitsForSwitchOn: boolean;
+  /** Switched on by an agent although the reviewer flagged it or did not answer (PERMPOL-08). */
+  flagged?: { by: string; reason: string };
   /** Names the version read: sent back with what the person signs, so a job rewritten meanwhile is refused. */
   contentDigest: string;
 }

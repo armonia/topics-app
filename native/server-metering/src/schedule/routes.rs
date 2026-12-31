@@ -197,7 +197,7 @@ impl ScheduledJobsRouter<'_> {
             }
             caller.revoke = reserved && self.jobs.changes_approved(db, id, input)?;
         }
-        // A flag is the person's to answer: from an agent the job waits for them.
+        // A deny writes nothing; what else was judged is read by the service.
         if let Some(refusal) = started.and(caller.start.as_ref()).filter(|v| v.verdict == Verdict::Deny) {
             return Ok(Some(permission_refused(refusal)));
         }
@@ -281,7 +281,7 @@ impl ScheduledJobsRouter<'_> {
                         return Ok(person_only("running a job that is switched off"));
                     }
                 }
-                if let Some(refusal) = started.and(caller.start.as_ref()).filter(|v| v.verdict != Verdict::Allow) {
+                if let Some(refusal) = started.and(caller.start.as_ref()).filter(|v| !matches!(v.verdict, Verdict::Allow | Verdict::Flag)) {
                     return Ok(Some(permission_refused(refusal)));
                 }
                 Some((202, self.jobs.run_now_as(db, id, &caller)?))

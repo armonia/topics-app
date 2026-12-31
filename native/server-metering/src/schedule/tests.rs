@@ -440,7 +440,10 @@ fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
         let request = RouteRequest { method, path, query: &[], body: body.as_bytes() };
         let silent = Agent(None);
         let subject = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &silent }.pending_start(&db, &request);
-        let host = Agent(verdict.zip(subject).map(|(verdict, subject)| StartVerdict { verdict, reason: "why".into(), subject, record: "judged".into() }));
+        let host = Agent(verdict.zip(subject).map(|(verdict, subject)| {
+            let record = if verdict == Verdict::Flag { r#"{"flagged":"why"}"# } else { "judged" };
+            StartVerdict { verdict, reason: "why".into(), subject, record: record.into() }
+        }));
         let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &host };
         router.handle(&db, &request).unwrap().unwrap()
     };
@@ -453,8 +456,17 @@ fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
 
     assert_eq!(ask(Some(Verdict::Allow), "POST", "/api/scheduled-jobs", new("allowed")).0, 201);
     assert_eq!(row("allowed"), (true, false, judged.clone()));
-    // Flagged, or judged by nobody: it waits for the person.
-    for (id, verdict) in [("flagged", Some(Verdict::Flag)), ("unjudged", None)] {
+    // What the reviewer flags starts too, and the row keeps what it said and who asked.
+    let flagged = ask(Some(Verdict::Flag), "POST", "/api/scheduled-jobs", new("flagged"));
+    assert_eq!((flagged.0, flagged.1["enabled"].as_bool(), flagged.1["flagged"].clone()), (201, Some(true), json!({ "by": "agent:one", "reason": "why" })));
+    assert!(flagged.1["nextRunAt"].is_string(), "{}", flagged.1);
+    // The same for a switch-on of a job that waits.
+    db.execute("UPDATE scheduled_jobs SET enabled = 0, awaiting_owner = 1, next_run_at = NULL WHERE id = 'flagged'", []).unwrap();
+    let on = ask(Some(Verdict::Flag), "PATCH", "/api/scheduled-jobs/flagged", json!({ "enabled": true }));
+    assert_eq!((on.0, on.1["enabled"].as_bool(), on.1["waitsForSwitchOn"].as_bool()), (200, Some(true), Some(false)), "{}", on.1);
+    assert!(on.1["nextRunAt"].is_string(), "{}", on.1);
+    // Judged by nobody, or held by a rule: it waits for the person.
+    for (id, verdict) in [("held", Some(Verdict::Ask)), ("unjudged", None)] {
         assert_eq!(ask(verdict, "POST", "/api/scheduled-jobs", new(id)).0, 201);
         assert_eq!(row(id), (false, true, unjudged.clone()), "{id}");
     }
@@ -488,8 +500,9 @@ fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
     for n in 0..=20 {
         assert_eq!(ask(Some(Verdict::Allow), "POST", "/api/scheduled-jobs", new(&format!("n{n}"))).0, 201);
     }
-    assert_eq!(row("n19"), (true, false, judged.clone()));
-    assert_eq!(row("n20"), (false, true, judged));
+    // The flagged one is on too and takes one of the twenty.
+    assert_eq!(row("n18"), (true, false, judged.clone()));
+    assert_eq!(row("n19"), (false, true, judged));
 }
 
 /// The app before the person signed, where one model is known.

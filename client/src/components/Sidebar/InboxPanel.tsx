@@ -40,6 +40,7 @@ import { retryHub, useBellDiary, useProxyEvents } from '../../hooks/useBellPanel
 import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { rereadBellExtras } from '../../state/bellExtras';
 import { chatApi } from '../../lib/api';
+import { scheduledJobsApi } from '../../lib/scheduledJobs';
 import { sendAttentionSeenItems } from '../../state/attention';
 import { isFailedRound, markAllSeenItems, quietItemsOf, type InboxItem, type InboxKind, type InboxModel, type InboxQuietItem } from '../../lib/inboxModel';
 import { useActiveAgentRows } from '../../state/signals';
@@ -506,11 +507,25 @@ function FinishedRow({ item, first, onOpen, onMarkSeen }: { item: InboxItem; fir
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const Icon = item.tier === 'error' ? CircleAlert : item.kind === 'card' ? SquareCheck : item.kind === 'terminal' ? TerminalSquare : CircleCheck;
   const tint = item.tier === 'error' ? DANGER_TEXT : 'text-app-text-tertiary';
-  const second = [
+  // The one job that lands here: an agent switched it on although the reviewer did not clear it (PERMPOL-08).
+  const startedAlone = item.kind === 'job' && item.tier === 'done';
+  const [failure, setFailure] = useState<string | null>(null);
+  const second = failure ?? (startedAlone ? tr('bell.topics.jobStarted') : [
     item.project,
     item.detail,
     item.unread > 1 ? tr('inbox.messages', { n: item.unread }) : null,
-  ].filter(Boolean).join(' · ') || tr(`inbox.reason.${item.reason ?? item.tier}`);
+  ].filter(Boolean).join(' · ') || tr(`inbox.reason.${item.reason ?? item.tier}`));
+  const switchOff = async () => {
+    setFailure(null);
+    try {
+      await scheduledJobsApi.update(item.id, { enabled: false }, undefined);
+      onMarkSeen(item);
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : String(err));
+    }
+  };
+  // What the reviewer said is read whole, not cut at the first line.
+  const fit = startedAlone ? 'whitespace-normal break-words' : 'truncate';
 
   const swipe = {
     onPointerDown: (e: ReactPointerEvent) => { if (e.pointerType !== 'mouse') start.current = { x: e.clientX, y: e.clientY, id: e.pointerId }; },
@@ -559,12 +574,17 @@ function FinishedRow({ item, first, onOpen, onMarkSeen }: { item: InboxItem; fir
           className={`flex-1 min-w-0 flex items-center gap-2.5 text-left ${isMobile ? 'min-h-11 pl-3.5 pr-1' : 'min-h-7.5 pl-3 pr-1'}`}
         >
           <Icon size={isMobile ? 16 : 15} className={`flex-shrink-0 ${tint}`} aria-hidden="true" />
-          <span className={`min-w-0 flex-1 ${isMobile ? 'block' : 'flex items-baseline gap-1.5'}`}>
-            <span className={`font-medium text-app-text truncate ${isMobile ? 'block text-body-lg leading-[19px]' : 'flex-shrink-0 max-w-[60%] text-compact'}`}>{item.title}</span>
-            <span className={`text-app-text-secondary truncate ${isMobile ? 'block text-prose' : 'flex-[1_1_auto] text-compact'}`}>{second}</span>
+          <span className={`min-w-0 flex-1 ${isMobile || startedAlone ? 'block' : 'flex items-baseline gap-1.5'}`}>
+            <span className={`font-medium text-app-text ${fit} ${isMobile ? 'block text-body-lg leading-[19px]' : startedAlone ? 'block text-compact' : 'flex-shrink-0 max-w-[60%] text-compact'}`}>{item.title}</span>
+            <span className={`${failure ? DANGER_TEXT : 'text-app-text-secondary'} ${fit} ${isMobile ? 'block text-prose' : startedAlone ? 'block text-compact' : 'flex-[1_1_auto] text-compact'}`}>{second}</span>
           </span>
           <BellTime at={item.since} className={`ml-auto text-app-text-muted ${isMobile ? 'text-prose' : 'text-compact'}`} />
         </button>
+        {startedAlone && (
+          <Button variant="secondary" size="sm" onClick={() => void switchOff()} className="flex-shrink-0" testId="bell-switch-off">
+            {tr('bell.action.switchOff')}
+          </Button>
+        )}
         <button
           type="button"
           tabIndex={-1}
