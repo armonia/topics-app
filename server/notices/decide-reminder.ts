@@ -8,7 +8,7 @@ import type { Database } from "bun:sqlite";
 import { taskIdOfSubject, topicIdOfSubject } from "../../shared/attention";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { isBoardMuted, readMutedProjects } from "../lib/muted-projects";
-import { quietSkip } from "../lib/quiet-mode";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 import { isTopicSilenced } from "../push-triggers";
 import { readNoticePreference } from "./preferences";
 import { routeNotice } from "./routing";

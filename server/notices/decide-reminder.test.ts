@@ -14,7 +14,7 @@ import {
   closeHold, configureAttentionStore, markAttentionSeen, openHold, openQuestions, recomposeAttentionOnBoot,
   resetAttentionStore, setCard, setClosed, turnStarted,
 } from "../attention/store";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { ringOpenDecisions, type DecideReminderDeps } from "./decide-reminder";
 import { noticePersonOf, readNoticePreference, writeNoticePreference } from "./preferences";
 import { DEFAULT_NOTICE_PREFERENCE, type NoticePreference } from "./routing";

@@ -12,10 +12,10 @@ use crate::attention::fake::Fake;
 use crate::attention::store::{AttentionStore, BootReader};
 
 const MIGRATIONS: [&str; 4] = [
-    include_str!("../../../../../server/db/migrations/20261003214001-subject-attention.sql"),
-    include_str!("../../../../../server/db/migrations/20261223135516-notice-preferences.sql"),
-    include_str!("../../../../../server/db/migrations/20261231043000-notice-own-sounds.sql"),
-    include_str!("../../../../../server/db/migrations/20261231113000-notice-decide-repeat.sql"),
+    include_str!("../../../../../runtime/db/migrations/20261003214001-subject-attention.sql"),
+    include_str!("../../../../../runtime/db/migrations/20261223135516-notice-preferences.sql"),
+    include_str!("../../../../../runtime/db/migrations/20261231043000-notice-own-sounds.sql"),
+    include_str!("../../../../../runtime/db/migrations/20261231113000-notice-decide-repeat.sql"),
 ];
 /// What the reminder reads beside, with the columns it reads.
 const BESIDE: &str = "CREATE TABLE topics (id TEXT PRIMARY KEY, archived INTEGER, muted INTEGER, project_path TEXT);
