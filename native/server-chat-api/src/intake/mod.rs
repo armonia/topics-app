@@ -20,7 +20,7 @@ mod steering;
 mod waiting;
 
 pub use fallback::{gateway_done, gateway_stream_end, run_http_fallback, FallbackFail, GatewayTools};
-pub use gate::{intake, steer_status, ChatRequest, IntakeState, Outcome};
+pub use gate::{followed_by_key, intake, steer_status, ChatRequest, IntakeState, Outcome};
 pub use waiting::{Opening, Waiting, WaitingRoom, Batch, Taken, WaitingStore};
 pub use notices::{background_for_attention, bump_topic_activity, end_turn_attention, finalize_turn_activity, start_turn_attention, supersede_open_questions, close_crashed_turn};
 pub use prepare::{prepare_turn_messages, take_turn_checkpoint};

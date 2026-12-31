@@ -53,6 +53,14 @@ pub struct Waiting {
 pub trait WaitingStore: Send + Sync + std::fmt::Debug {
     fn save(&self, session_key: &str, waiting: &Waiting) -> Result<(), String>;
     fn delete(&self, session_key: &str, key: &str);
+    /// Writes down that a person's Stop gave this message back to its phone.
+    fn hand_back(&self, _session_key: &str, _key: &str, _id: &str) {}
+    /// The key is accepted in line again: what an earlier Stop said of it is over.
+    fn forget_handed_back(&self, _session_key: &str, _key: &str) {}
+    /// Asked by the message's id or by its key.
+    fn was_handed_back(&self, _session_key: &str, _id_or_key: &str) -> bool {
+        false
+    }
 }
 
 impl Waiting {
@@ -156,6 +164,9 @@ impl WaitingRoom {
         }
         if !waiting.volatile {
             self.save(session_key, &waiting)?;
+            if let Some(store) = &self.store {
+                store.forget_handed_back(session_key, &waiting.key);
+            }
         }
         self.lock().lines.entry(session_key.to_string()).or_default().push(waiting);
         Ok(())
@@ -310,14 +321,29 @@ impl WaitingRoom {
     }
 
     /// A person's Stop: what a phone handed over leaves the line unsent, for
-    /// the phone kept its copy. Their ids.
+    /// the phone kept its copy. Written down first. Their ids.
     pub fn drop_handed_over(&self, session_key: &str) -> Vec<String> {
         let back: Vec<Waiting> = self.lock().lines.get(session_key).into_iter().flatten()
             .filter(|w| !w.taken && w.body["handedOver"] == Value::Bool(true)).cloned().collect();
         for waiting in &back {
+            if let Some(store) = &self.store {
+                store.hand_back(session_key, &waiting.key, &waiting.id);
+            }
             self.leave(session_key, &waiting.key);
         }
         back.into_iter().map(|w| w.id).collect()
+    }
+
+    pub fn was_handed_back(&self, session_key: &str, id_or_key: &str) -> bool {
+        self.store.as_ref().is_some_and(|store| store.was_handed_back(session_key, id_or_key))
+    }
+
+    /// A handed-over message asked to join the running turn: out of the line,
+    /// for that turn to take.
+    pub fn leave_handed_over(&self, session_key: &str, key: &str) {
+        if self.get(session_key, key).is_some_and(|w| !w.taken && w.body["handedOver"] == Value::Bool(true)) {
+            self.leave(session_key, key);
+        }
     }
 
     /// The turn never reached the model: its messages wait again, rows and all.
@@ -410,6 +436,17 @@ mod tests {
         room.join("s", Waiting { id: "w1".into(), key: "k1".into(), body: serde_json::json!({ "handedOver": true }), ..Waiting::default() }).unwrap();
         room.join("s", waiting("k2", "from the desk", "a")).unwrap();
         assert_eq!(room.drop_handed_over("s"), ["w1"]);
+        assert!(room.get("s", "k1").is_none() && room.get("s", "k2").is_some());
+    }
+
+    /// @covers CHAT-QUEUE-12
+    #[test]
+    fn a_handed_over_message_leaves_the_line_to_join_the_turn() {
+        let room = WaitingRoom::default();
+        room.join("s", Waiting { id: "w1".into(), key: "k1".into(), body: serde_json::json!({ "handedOver": true }), ..Waiting::default() }).unwrap();
+        room.join("s", waiting("k2", "from the desk", "a")).unwrap();
+        room.leave_handed_over("s", "k1");
+        room.leave_handed_over("s", "k2");
         assert!(room.get("s", "k1").is_none() && room.get("s", "k2").is_some());
     }
 

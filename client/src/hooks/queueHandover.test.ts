@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ApiError } from '../lib/apiBase';
 import { __setQueueStorage, dropStoredTurns, enqueueTurn, getQueue, holdQueue, isHeld, parseQueue, queueKey, waitingTurns } from '../state/chatQueue';
 import type { HandoverApi } from '../state/handedOver';
-import { __resetServerTurns } from '../state/serverTurn';
-import { settleSteered } from '../state/steering';
+import { __resetServerTurns, noteServerTurn, noteTurnSnapshot } from '../state/serverTurn';
+import { settleSteered, steerQueued } from '../state/steering';
 import type { ChatRequest } from '../types';
 import { handOverQueues, settleHandedOverQueues } from './queueHandover';
 
@@ -79,12 +79,27 @@ describe('hand over', () => {
     expect(waitingTurns(sk)).toHaveLength(2);
   });
 
-  test('a request that never arrived leaves an ordinary waiting message, under the same key', async () => {
+  test('a request the server refused leaves an ordinary waiting message, under the same key', async () => {
     const sk = session();
-    const item = enqueueTurn(sk, 'offline')!;
-    await handOverQueues(server({ handOver: async () => { throw new TypeError('Load failed'); } }).api, 'w1');
+    const item = enqueueTurn(sk, 'refused')!;
+    await handOverQueues(server({ handOver: async () => { throw new ApiError(409, 'no', { code: 'chat_deleted' }); } }).api, 'w1');
     expect(waitingTurns(sk)).toMatchObject([{ id: item.id, sent: true }]);
   });
+
+  for (const [name, error] of [['the network dropped', new TypeError('Load failed')], ['a gateway answered 502', new ApiError(502, 'Bad Gateway')]] as const) {
+    test(`no answer (${name}): it may be on the server, so it cannot be edited or sent twice`, async () => {
+      const sk = session();
+      const item = enqueueTurn(sk, 'maybe there')!;
+      await handOverQueues(server({ handOver: async () => { throw error; } }).api, 'w1');
+      expect(waitingTurns(sk)).toEqual([]);
+      // Asked by its key, the only name this window has for it.
+      const asked: string[] = [];
+      const { api, posted } = server({ steerStatus: async (_sk, id) => { asked.push(id); return { state: 'pending' }; } });
+      expect(await settleHandedOverQueues(api)).toBe(1);
+      expect(asked).toEqual([item.id]);
+      expect(posted).toEqual([]);
+    });
+  }
 
   test('already stored by the server: nothing is left', async () => {
     const sk = session();
@@ -128,10 +143,54 @@ describe('what became of it', () => {
     expect(drained).toContain(sk);
   });
 
+  test('«send now» on a second line: the handed one joins the turn first', async () => {
+    const { sk, item, api } = await handed();
+    const second = enqueueTurn(sk, 'written after')!;
+    const steered: string[] = [];
+    await steerQueued(sk, 'w1', { ...api, steer: async (d) => { steered.push(d.clientMessageId!); return { steerId: `steer-${steered.length}` }; } });
+    expect(steered).toEqual([item.id, second.id]);
+    expect(getQueue(sk).map((i) => i.steer)).toEqual([{ id: 'steer-1' }, { id: 'steer-2' }]);
+  });
+
+  test('«send now» that cannot move the handed one sends nothing past it', async () => {
+    const { sk, api } = await handed();
+    enqueueTurn(sk, 'written after');
+    const steered: string[] = [];
+    await steerQueued(sk, 'w1', { ...api, steer: async (d) => { steered.push(d.clientMessageId!); throw new TypeError('Load failed'); } });
+    expect(steered).toHaveLength(1);
+    expect(waitingTurns(sk)).toMatchObject([{ content: 'written after' }]);
+  });
+
+  const forgot = { steerStatus: async () => { throw new ApiError(404, 'unknown steer id'); } };
+
   test('a server that restarted is told again, under the same key', async () => {
-    const { sk, item, api, posted } = await handed({ steerStatus: async () => { throw new ApiError(404, 'unknown steer id'); } });
+    const { sk, item, api, posted } = await handed(forgot);
+    noteTurnSnapshot({ boot: 'b2', asOf: 1, open: [] });
     expect(await settleSteered(sk, { ...api, steer: async () => ({ steerId: null }) })).toBe(1);
     expect(posted.map((p) => p.clientMessageId)).toEqual([item.id, item.id]);
     expect(getQueue(sk)[0]!.steer).toEqual({ id: 'idle-2', handedOver: true });
+  });
+
+  test('reopened and the server forgot: nothing is sent before the turns are heard, and a Stop holds it', async () => {
+    const { sk, api, posted } = await handed(forgot);
+    expect(await settleHandedOverQueues(api)).toBe(1);
+    expect(posted).toHaveLength(1);
+    noteTurnSnapshot({ boot: 'b', asOf: 9, open: [], stopped: [{ sessionKey: sk, boot: 'b', asOf: 9, turnId: 4, open: false, lastStop: 4 }] });
+    await settleHandedOverQueues(api);
+    expect(posted).toHaveLength(1);
+    expect(waitingTurns(sk)).toHaveLength(1);
+    expect(isHeld(sk)).toBe(true);
+  });
+
+  test('a Stop heard while it is on the server is written down, and a relaunch does not send it', async () => {
+    const { sk, api, posted } = await handed(forgot);
+    noteServerTurn(sk, { boot: 'b', asOf: 5, turnId: 3, open: false, stopped: true });
+    expect(isHeld(sk)).toBe(true);
+    // Relaunched, and the server restarted: only the disk remembers the Stop.
+    __resetServerTurns();
+    noteTurnSnapshot({ boot: 'b2', asOf: 1, open: [] });
+    await settleHandedOverQueues(api);
+    expect(posted).toHaveLength(1);
+    expect(waitingTurns(sk)).toHaveLength(1);
   });
 });
