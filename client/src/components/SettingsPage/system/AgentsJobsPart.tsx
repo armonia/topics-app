@@ -122,7 +122,7 @@ export function AgentsJobsPart() {
         {hubPresent && (
           <>
             <span aria-hidden="true">·</span><span>{tr('agentsJobs.footer.calendar')}</span>
-            <TextButton tone="link" className="coarse:min-h-11" data-testid="agents-jobs-automations" onClick={openAutomationsCalendar}>
+            <TextButton tone="link" className="coarse:min-h-11" data-testid="agents-jobs-automations" onClick={() => { openAutomationsCalendar(); }}>
               {tr('agentsJobs.footer.automations')}
             </TextButton>
           </>
