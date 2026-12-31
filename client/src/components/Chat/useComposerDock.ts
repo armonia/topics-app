@@ -34,6 +34,8 @@ import { beginDescent, cancelDescent, claimDescent } from '../../state/composerH
 
 /** The composer block's height, read by the list's bottom gutter (`MessageList` Footer). */
 export const COMPOSER_HEIGHT_PROPERTY = '--chat-composer-h';
+/** From the pane's foot to `px` over the composer's block, following it as the field grows. */
+export const overComposer = (px: number): string => `calc(var(${COMPOSER_HEIGHT_PROPERTY}, 0px) + ${px}px)`;
 
 /**
  * The air between the last answer and the composer, in pixels: what the panel over

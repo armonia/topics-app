@@ -61,7 +61,7 @@ for (const width of [1440, 390]) {
     await expect(model.getByTestId("composer-model-said")).toHaveText(/\S/);
     // Four rows with their icon in the column of the rows below, and an effort said in words.
     const starts = await page.getByRole("menu").evaluate((menu) => [...menu.querySelectorAll("button")].map((b) => {
-      const text = document.createRange(); text.selectNodeContents([...b.children].find((c) => c.tagName !== "svg")!);
+      const text = document.createRange(); text.selectNodeContents(document.createTreeWalker(b, NodeFilter.SHOW_TEXT).nextNode()!); // the label, not the value at the end
       return { icon: Math.round(b.querySelector("svg")!.getBoundingClientRect().x), words: Math.round(text.getBoundingClientRect().x) };
     }));
     expect(new Set(starts.map((x) => x.icon)).size, `one column of icons: ${JSON.stringify(starts)}`).toBe(1);
