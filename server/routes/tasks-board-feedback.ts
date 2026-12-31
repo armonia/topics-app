@@ -378,6 +378,9 @@ export function createBoardFeedbackRoutes(deps: BoardFeedbackRouteDeps) {
               taskId: bReview.taskId, state: "superseded", checkedAt: new Date().toISOString(),
             });
           } catch { /* the decision counts more than its stamp */ }
+          // `keepBranch`: close the pull requests, leave the branches. Stored on the card, because
+          // the archive sweeps it again later and would delete what this approval was asked to keep.
+          ctx.db.run("UPDATE tasks SET keep_remote_branch = ? WHERE id = ?", [body?.keepBranch === true ? 1 : 0, bReview.taskId]);
           // The one review door that says out loud "these branches will never
           // land": the drafts they opened and the branches they pushed go with
           // them, all of them, with no `landed` to spare.
