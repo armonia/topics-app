@@ -246,6 +246,10 @@ pub fn known_project_dirs(sources: &dyn ProjectDirSources, inputs: &mut Vec<Stri
             return;
         }
         inputs.push(path.to_string());
+        // Judged when it was written, `..` leads elsewhere once a folder or a link appears before it.
+        if Path::new(path).components().any(|part| part == std::path::Component::ParentDir) {
+            return;
+        }
         let Ok(real) = paths::real(Path::new(path)) else { return };
         // A root at HOME or above it is not a project boundary.
         if sources.is_broad_cwd(&paths::text(&real), &home) {
