@@ -99,7 +99,7 @@ export function useCompletionNotifier({ onWSMessage, settings }: CompletionNotif
     void claimMessageBanner(banner.claimKey, bannerClaimant()).then((won) => {
       if (!won || isFocusSilencing()) return;
       notifyNative(banner.title, banner.body, { silent: true, target: banner.target, tag: banner.tag, actions: banner.actions });
-      if (banner.sound && settingsRef.current.notificationsSound) playNoticeSound(banner.sound);
+      if (banner.sound && settingsRef.current.notificationsSound) void playNoticeSound(banner.sound);
     });
   }), [onWSMessage, settingsRef]);
 }

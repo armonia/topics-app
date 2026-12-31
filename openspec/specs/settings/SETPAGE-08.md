@@ -6,7 +6,9 @@ era rimasta, la prima volta su «Aspetto». ⌘, SHALL aprire la stessa pagina. 
 menu aperto ogni voce della pagina SHALL essere raggiungibile in al massimo due
 clic: la riga, poi la sua pagina nell'indice. La pagina NON SHALL chiudere
 nessuna scelta dietro una riga da aprire; Piano, Strumenti degli agenti, Sistema
-e Spazio su disco sono righe che aprono la loro vista.
+e Spazio su disco sono righe che aprono la loro vista. Il suono di
+un tipo di avviso si sceglie sulla pagina stessa, in schede sempre in vista sotto i tipi
+(NOTIF-ROUTE-04).
 
 La ricerca della pagina SHALL trovare anche ciò che vive altrove (Amici,
 Organizzazioni), dire dove sta e portarci.

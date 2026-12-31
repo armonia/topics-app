@@ -6,13 +6,14 @@
  * @covers NOTIF-ROUTE-01
  * @covers NOTIF-ROUTE-02
  * @covers NOTIF-ROUTE-03
+ * @covers NOTIF-ROUTE-05
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createECDH, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NOTICE_TYPES, noticeChannelOfDevice, noticeTypeOfSubject } from "../../shared/notice-routing";
+import { NOTICE_SOUND_IDS, NOTICE_TYPES, noticeChannelOfDevice, noticeTypeOfSubject } from "../../shared/notice-routing";
 import { configureAttentionStore, resetAttentionStore, turnEnded, turnStarted } from "../attention/store";
 import { hashToken } from "../lib/device-auth";
 import { setRootAnchorForTests } from "../lib/person-key-store";
@@ -28,6 +29,7 @@ import { noticePersonOf, readNoticePreference } from "./preferences";
 import { DEFAULT_NOTICE_PREFERENCE, routeNotice } from "./routing";
 
 const MIGRATION = "20261223135516-notice-preferences.sql";
+const OWN_SOUNDS = "20261231043000-notice-own-sounds.sql";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)";
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
 
@@ -82,6 +84,7 @@ beforeAll(() => {
   before = subscriptions();
   closeDatabase();
   copy(MIGRATION);
+  copy(OWN_SOUNDS);
   initDatabase(root);
   owner = noticePersonOf(getDatabase(), null);
 });
@@ -118,6 +121,7 @@ beforeEach(() => {
   windows = () => 0;
   notifications = router();
   getDatabase().run("DELETE FROM notice_preferences");
+  getDatabase().run("DELETE FROM notice_own_sounds");
 });
 
 describe("the update", () => {
@@ -158,11 +162,11 @@ describe("a choice", () => {
   });
 
   test("reaches the windows of its person inside the announce, the others keep theirs", async () => {
-    await choose("decide", { mac: false, sound: { id: "low", volume: 80, repeat: 3 } });
+    await choose("decide", { mac: false, sound: { id: "beacon", volume: 80, repeat: 3 } });
     const frame = { type: "attention:updated", live: true, row: {}, announce: { title: "T", body: "B", tag: "t", url: "/", noticeType: "decide" } } as unknown as OutboundMessage;
     const own = announceForEachPerson(getDatabase(), frame)!;
     const route = (deviceId: string | null) => (own(deviceId) as unknown as { announce: { route: unknown } }).announce.route;
-    expect(route(null)).toEqual({ mac: false, phone: true, sound: { id: "low", volume: 80, repeat: 3 } });
+    expect(route(null)).toEqual({ mac: false, phone: true, sound: { id: "beacon", volume: 80, repeat: 3 } });
     expect(route("phone-giulia")).toEqual({ mac: true, phone: true, sound: { id: "classic", volume: 50, repeat: 1 } });
     expect(announceForEachPerson(getDatabase(), { type: "attention:init", rows: [] } as unknown as OutboundMessage)).toBeNull();
   });
@@ -177,7 +181,14 @@ describe("a choice", () => {
     const { body } = await call("GET", "/api/notifications/preferences");
     expect(body.types.map((t: { type: string }) => t.type)).toEqual([...NOTICE_TYPES]);
     expect(body.types[2]).toEqual({ type: "quota", mac: false, phone: true, sound: { on: true, id: "classic", volume: 10, repeat: 1, quietHours: null } });
-    expect(body.sounds).toEqual(["classic", "rise", "low"]);
+    expect(body.sounds).toEqual([...NOTICE_SOUND_IDS]);
+  });
+
+  test("a sound that left stands for its nearest, stored or received", async () => {
+    getDatabase().run("INSERT INTO notice_preferences (person_id, type, sound_id, updated_at) VALUES (?, 'look', 'low', 'x'), (?, 'quota', 'gong', 'x')", [owner, owner]);
+    expect(readNoticePreference(getDatabase(), owner, "look").sound.id).toBe("beacon");
+    expect(readNoticePreference(getDatabase(), owner, "quota").sound.id).toBe("classic");
+    expect((await choose("look", { sound: { id: "rise" } })).body.sound.id).toBe("chime");
   });
 
   test("the quiet hours stop the sound, not the notice, across midnight too", () => {
@@ -283,6 +294,56 @@ describe("who may choose", () => {
     }
     expect(reached).toEqual([]);
     expect((await call("POST", "/api/notifications/test", { type: "decide" })).status).toBe(200);
+  });
+});
+
+describe("a sound of one's own", () => {
+  /** A WAV as the client writes it, silent. */
+  function wav(samples: number, rate = 44_100): string {
+    const b = Buffer.alloc(44 + samples * 2);
+    b.write("RIFF", 0); b.writeUInt32LE(36 + samples * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16);
+    b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28);
+    b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(samples * 2, 40);
+    return b.toString("base64");
+  }
+  const PATH = "/api/notifications/own-sound";
+  const read = async () => {
+    const res = await notifications(new Request(`http://localhost${PATH}`), new URL(`http://localhost${PATH}`), PATH, "GET");
+    return { status: res!.status, type: res!.headers.get("content-type"), bytes: Buffer.from(await res!.arrayBuffer()).toString("base64") };
+  };
+
+  test("is kept, given to the type it was chosen for, and read back only by its person", async () => {
+    await choose("look", { phone: false, sound: { on: false } });
+    const five = wav(5 * 44_100);
+    const kept = await call("PUT", PATH, { type: "look", name: " Bell ", wav: five });
+    expect([kept.status, kept.body.ownSound]).toEqual([200, "Bell"]);
+    expect(kept.body.types[3]).toMatchObject({ type: "look", phone: false, sound: { on: true, id: "own" } });
+    expect(kept.body.types[0].sound.id).toBe("classic");
+    expect(await read()).toEqual({ status: 200, type: "audio/wav", bytes: five });
+    expect((await choose("decide", { sound: { id: "own" } })).status).toBe(200);
+
+    identity = { role: "guest", deviceId: "phone-giulia" };
+    expect((await read()).status).toBe(404);
+    expect((await call("GET", "/api/notifications/preferences")).body.ownSound).toBeNull();
+    expect((await choose("decide", { sound: { id: "own" } })).status).toBe(400);
+  });
+
+  test("a wrong file, name or type writes nothing", async () => {
+    const good = { type: "look", name: "Bell", wav: wav(10) };
+    for (const wrong of [{ wav: wav(5 * 44_100 + 1) }, { wav: wav(10, 48_000) }, { wav: wav(0) }, { wav: "not a wav" }, { wav: 3 }, { name: "  " }, { name: "x".repeat(81) }, { type: "bell" }]) {
+      expect((await call("PUT", PATH, { ...good, ...wrong })).status).toBe(400);
+    }
+    expect((await call("PUT", PATH, null)).status).toBe(400);
+    expect((await read()).status).toBe(404);
+    expect(readNoticePreference(getDatabase(), owner, "look").sound.id).toBe("classic");
+  });
+
+  test("an agent cannot put one, and with a key registered the interface alone is not enough", async () => {
+    const good = { type: "look", name: "Bell", wav: wav(10) };
+    expect((await call("PUT", PATH, good, notifications, { headers: { "X-Topics-Session-Token": "an-agent", ...INTERFACE_MARK } })).status).toBe(403);
+    await enrollTestKey();
+    try { expect((await call("PUT", PATH, good)).status).toBe(403); } finally { clearTestKey(); }
+    expect((await read()).status).toBe(404);
   });
 });
 

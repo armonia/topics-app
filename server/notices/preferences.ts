@@ -4,7 +4,7 @@
  * too many, never the one lost.
  */
 import type { Database } from "bun:sqlite";
-import { NOTICE_REPEAT_MAX, NOTICE_SOUNDS, type NoticeSoundId, type NoticeType } from "../../shared/notice-routing";
+import { NOTICE_REPEAT_MAX, NOTICE_SOUND_IDS, noticeSoundIdOf, OWN_SOUND_ID, type NoticeType } from "../../shared/notice-routing";
 import { actingPersonId } from "../lib/orgs";
 import { parseQuietHours } from "../schedule/deliver/settings";
 import { DEFAULT_NOTICE_PREFERENCE, type NoticePreference } from "./routing";
@@ -33,8 +33,6 @@ interface PreferenceRow {
   quiet_from: string | null; quiet_to: string | null; quiet_tz: string | null;
 }
 
-const isSoundId = (v: unknown): v is NoticeSoundId => typeof v === "string" && Object.hasOwn(NOTICE_SOUNDS, v);
-
 export function readNoticePreference(db: Database, personId: string, type: NoticeType): NoticePreference {
   let row: PreferenceRow | null = null;
   try {
@@ -50,7 +48,7 @@ export function readNoticePreference(db: Database, personId: string, type: Notic
     sound: {
       on: row.sound !== 0,
       // A sound a later release added and this one does not know.
-      id: isSoundId(row.sound_id) ? row.sound_id : DEFAULT_NOTICE_PREFERENCE.sound.id,
+      id: noticeSoundIdOf(row.sound_id) ?? DEFAULT_NOTICE_PREFERENCE.sound.id,
       volume: row.sound_volume,
       repeat: row.sound_repeat,
       quietHours: parseQuietHours({ from: row.quiet_from, to: row.quiet_to, tz: row.quiet_tz }),
@@ -84,8 +82,9 @@ function patchSound(sound: NoticePreference["sound"], patch: Record<string, unkn
       if (typeof value !== "boolean") return "sound.on must be a boolean";
       sound.on = value;
     } else if (key === "id") {
-      if (!isSoundId(value)) return `sound.id must be one of: ${Object.keys(NOTICE_SOUNDS).join(", ")}`;
-      sound.id = value;
+      const id = noticeSoundIdOf(value);
+      if (!id) return `sound.id must be one of: ${[...NOTICE_SOUND_IDS, OWN_SOUND_ID].join(", ")}`;
+      sound.id = id;
     } else if (key === "volume") {
       if (!wholeIn(value, 0, 100)) return "sound.volume must be a whole number from 0 to 100";
       sound.volume = value;

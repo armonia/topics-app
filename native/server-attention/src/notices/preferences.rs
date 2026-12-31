@@ -6,7 +6,7 @@ use topics_server_core::rusqlite::{params, Connection, OptionalExtension};
 use topics_server_metering::schedule::deliver::settings::{parse_delivery_settings, QuietHours};
 
 use super::routing::{NoticePreference, SoundPreference};
-use super::types::{NoticeSound, NoticeType, NOTICE_REPEAT_MAX, NOTICE_SOUND_IDS};
+use super::types::{notice_sound_id_of, NoticeSound, NoticeType, NOTICE_REPEAT_MAX, NOTICE_SOUND_IDS, OWN_SOUND_ID};
 
 /// The key of an installation that has no owner row yet.
 const NO_PERSON: &str = "owner";
@@ -52,7 +52,7 @@ pub fn read_notice_preference(db: &Connection, person_id: &str, notice: NoticeTy
                         on: r.get::<_, i64>(2)? != 0,
                         sound: NoticeSound {
                             // A sound a later release added and this one does not know.
-                            id: if NOTICE_SOUND_IDS.contains(&id.as_str()) { id } else { NoticeSound::default().id },
+                            id: notice_sound_id_of(&id).map_or_else(|| NoticeSound::default().id, String::from),
                             volume: r.get(4)?,
                             repeat: r.get(5)?,
                         },
@@ -116,8 +116,8 @@ fn patch_sound(sound: &mut SoundPreference, patch: &Map<String, Value>) -> Resul
         match key.as_str() {
             "on" => sound.on = value.as_bool().ok_or("sound.on must be a boolean")?,
             "id" => {
-                let id = value.as_str().filter(|id| NOTICE_SOUND_IDS.contains(id));
-                sound.sound.id = id.ok_or_else(|| format!("sound.id must be one of: {}", NOTICE_SOUND_IDS.join(", ")))?.into();
+                let id = value.as_str().and_then(notice_sound_id_of);
+                sound.sound.id = id.ok_or_else(|| format!("sound.id must be one of: {}, {OWN_SOUND_ID}", NOTICE_SOUND_IDS.join(", ")))?.into();
             }
             "volume" => sound.sound.volume = whole_in(value, 0, 100).ok_or("sound.volume must be a whole number from 0 to 100")?,
             "repeat" => {

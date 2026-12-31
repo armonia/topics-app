@@ -1,6 +1,7 @@
 import type { NoticeSound, NoticeTestOutcome, NoticeType } from '../../../shared/notice-routing';
-import { request } from './apiBase';
+import { ApiError, API_BASE, request } from './apiBase';
 import type { runNoticeTest } from './notify/noticeTest';
+import { apiFetch } from './shell/net';
 
 const INTERFACE = { 'X-Topics-Action-Origin': 'interface' };
 
@@ -19,9 +20,25 @@ export type NoticePreferenceView = {
   sound: NoticeSound & { on: boolean };
 };
 
+/** Every type, and the name of the person's own sound when there is one. */
+export interface NoticePreferencesView { types: NoticePreferenceView[]; ownSound?: string | null }
+
 export const noticesApi = {
-  async list(): Promise<{ types: NoticePreferenceView[] }> {
+  async list(): Promise<NoticePreferencesView> {
     return request('/notifications/preferences');
+  },
+  /** The person's own sound: the WAV they gave. */
+  async ownSound(): Promise<ArrayBuffer> {
+    const response = await apiFetch(`${API_BASE}/notifications/own-sound`, { credentials: 'same-origin' });
+    if (!response.ok) throw new ApiError(response.status, response.statusText);
+    return response.arrayBuffer();
+  },
+  /** Keeps the person's own sound and gives it to `type`, in one write: one signature at most. */
+  async keepOwnSound(type: NoticeType, name: string, wav: Uint8Array): Promise<NoticePreferencesView> {
+    let binary = '';
+    for (const byte of wav) binary += String.fromCharCode(byte);
+    const init = { method: 'PUT', headers: INTERFACE, body: JSON.stringify({ type, name, wav: btoa(binary) }), personGesture: true as const };
+    return request('/notifications/own-sound', init);
   },
   /** The person's choice. Reserved route: once a key is registered the server asks for its signature. */
   async choose(type: NoticeType, patch: NoticePreferencePatch): Promise<NoticePreferenceView> {

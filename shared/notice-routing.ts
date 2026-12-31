@@ -44,16 +44,28 @@ export function noticeChannelOfDevice(userAgent: string | null | undefined): Not
   return /\bMac|Windows|CrOS|Linux/i.test(ua) ? "mac" : "phone";
 }
 
-/** One generated tone: a glide between two frequencies, in Hz and seconds. */
-interface NoticeTone { from: number; to: number; glide: number; length: number }
+/** The sounds one can pick, in the order they are offered. The client generates them; `classic` is the tone Topics always had. */
+export const NOTICE_SOUND_IDS = ["glow", "drop", "wood", "chime", "string", "breath", "beacon", "steps", "classic"] as const;
+type GeneratedSoundId = (typeof NOTICE_SOUND_IDS)[number];
+/** The person's own file. */
+export const OWN_SOUND_ID = "own";
+export type NoticeSoundId = GeneratedSoundId | typeof OWN_SOUND_ID;
 
-/** The sounds one can pick. `classic` is the tone Topics always had. */
-export const NOTICE_SOUNDS = {
-  classic: { from: 880, to: 523, glide: 0.18, length: 0.22 },
-  rise: { from: 523, to: 880, glide: 0.18, length: 0.22 },
-  low: { from: 330, to: 262, glide: 0.24, length: 0.3 },
-} as const satisfies Record<string, NoticeTone>;
-export type NoticeSoundId = keyof typeof NOTICE_SOUNDS;
+/** The two sounds that left, and the ones nearest to them: a choice made before keeps working. */
+const RETIRED_SOUNDS: Record<string, GeneratedSoundId> = { rise: "chime", low: "beacon" };
+
+/** The sound a stored or received name stands for; null when nobody knows it. */
+export function noticeSoundIdOf(v: unknown): NoticeSoundId | null {
+  if (typeof v !== "string") return null;
+  if (v === OWN_SOUND_ID || (NOTICE_SOUND_IDS as readonly string[]).includes(v)) return v as NoticeSoundId;
+  return Object.hasOwn(RETIRED_SOUNDS, v) ? RETIRED_SOUNDS[v] : null;
+}
+
+/** An own sound travels in ONE shape, whatever file it came from: 16-bit mono WAV at this rate, no longer than this. */
+export const NOTICE_SAMPLE_RATE = 44_100;
+export const OWN_SOUND_MAX_S = 5;
+export const OWN_SOUND_NAME_MAX = 80;
+export const WAV_HEADER_BYTES = 44;
 
 export interface NoticeSound {
   id: NoticeSoundId;
