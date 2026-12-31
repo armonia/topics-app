@@ -21,9 +21,17 @@ const ROWS: ReadonlyArray<readonly [string, string | null]> = [
   ["topics-menu-settings-row", null], ["menu-system-status", "system"], ["menu-version", "help"],
 ];
 
-/** Commands a finger cannot hit. A switch and `tap-expand` carry their own larger area. */
-const small = (root: Locator) => root.evaluate((el) => [...el.querySelectorAll<HTMLElement>('button, a[href], input, [role="radio"]')]
-  .filter((c) => c.checkVisibility() && !c.matches('.tap-expand, [role="switch"]') && c.getBoundingClientRect().height > 0 && c.getBoundingClientRect().height < 44)
+/** Commands a finger cannot hit: 21 px above and below its middle the press must still land on it, whatever is drawn. */
+const small = (root: Locator) => root.evaluate((el) => [...el.querySelectorAll<HTMLElement>('button, a[href], input:not([type="file"]), [role="radio"]')]
+  .filter((c) => {
+    if (!c.checkVisibility() || c.getBoundingClientRect().height >= 44 || c.getBoundingClientRect().height === 0) return false;
+    c.scrollIntoView({ block: "center" });
+    const r = c.getBoundingClientRect();
+    return [-21, 21].some((off) => {
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + off);
+      return !(hit && (c.contains(hit) || hit.closest("label")?.contains(c)));
+    });
+  })
   .map((c) => `${c.dataset.testid ?? c.textContent?.slice(0, 30)} ${Math.round(c.getBoundingClientRect().height)}`));
 
 for (const device of [
@@ -37,8 +45,9 @@ for (const device of [
     async function tapMenu(page: Page): Promise<Locator> {
       const door = phone ? (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu") : page.getByTestId("identity-me-profile");
       await expect(door).toBeInViewport({ timeout: 20_000 });
-      await door.tap();
-      const menu = page.getByTestId("user-menu-rows");
+      // The face, not the middle: there the memory figure has a page of its own.
+      await door.tap(phone ? {} : { position: { x: 16, y: 16 } });
+      const menu = page.getByTestId(phone ? "sidebar-topics-menu-panel" : "profile-menu");
       await expect(menu).toBeVisible();
       return menu;
     }
@@ -67,7 +76,8 @@ for (const device of [
         await page.getByTestId("settings-back").tap();
         await expect(pane).toHaveAttribute("data-place", "index");
       };
-      if (phone) await back();
+      // Index, then page: on the phone and on a tablet beside the column alike.
+      await back();
       const seen: Record<string, string[]> = {};
       for (const section of SETTINGS_SECTIONS) {
         await pane.getByTestId(`settings-nav-${section}`).tap();
@@ -76,7 +86,7 @@ for (const device of [
         const less = await small(page.getByTestId(`settings-section-${section}`));
         if (less.length) seen[section] = less;
         expect(await pane.evaluate((el) => el.scrollWidth - el.clientWidth), `${section}: sideways`).toBeLessThanOrEqual(0);
-        if (phone) await back();
+        await back();
       }
       expect(seen, "commands under a finger").toEqual({});
 
