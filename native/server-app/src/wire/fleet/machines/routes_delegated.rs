@@ -627,6 +627,7 @@ mod tests {
         let node = node.id.as_str().expect("id").to_string();
         let sql = format!(
             "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('project', 'repo', 'repo', '/nowhere', 'x', 'x');
+             INSERT OR IGNORE INTO people (id, display_name, created_at, updated_at) VALUES ('owner', 'Owner', 1, 1);
              INSERT INTO agent_start_capabilities (id, recipient_kind, recipient_id, project_id, machine_id, repository_key, model, effort,
                max_duration_minutes, granted_by_person_id, granted_at)
                VALUES ('cap', 'device', 'tablet', 'project', '{node}', 'example.com/team/repo', 'a', 'low', 30, 'owner', 1);
