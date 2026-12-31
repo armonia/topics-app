@@ -293,6 +293,8 @@ impl AiBridgeClient {
         let hard = armed_at.saturating_add(ms(config.max_ack).max(timeout));
         let mut silent_since = armed_at;
         let mut due_at = armed_at.saturating_add(ms(config.stall_tick));
+        // How long this side was stuck during the wait, told in the failure.
+        let mut stuck = 0;
         let gone = || Err(BridgeError::ConnectionLost("ai-bridge: connessione al daemon caduta".into()));
         loop {
             tokio::select! {
@@ -303,6 +305,7 @@ impl AiBridgeClient {
             let now = self.now();
             // A late wake-up means we were stuck: not the daemon's silence.
             if now - due_at > ms(config.stall_forgiveness) {
+                stuck += now - due_at;
                 silent_since = now;
             }
             due_at = now.saturating_add(ms(config.stall_tick));
@@ -316,11 +319,16 @@ impl AiBridgeClient {
                 state.waiters.iter().position(|w| w.rid == rid).map(|at| {
                     state.waiters.remove(at);
                     let muted = mute >= timeout;
-                    let why = if muted {
+                    let mut why = if muted {
                         format!("muto da {}s", (mute + 500) / 1000)
                     } else {
                         format!("tetto {}s", (hard - armed_at + 500) / 1000)
                     };
+                    // The chat row outlives the server log: without this a
+                    // stuck server reads exactly like a slow daemon.
+                    if stuck > 0 {
+                        why.push_str(&format!(", server stuck {}s", (stuck + 500) / 1000));
+                    }
                     let late = (!muted && state.rid_echo).then(|| {
                         let (tx, rx) = oneshot::channel();
                         state.late_replies.insert(rid, tx);

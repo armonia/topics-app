@@ -288,6 +288,21 @@ async fn a_mute_daemon_is_asked_again_on_a_new_socket_then_fails_retryable() {
     assert!(error.message().starts_with("ai-bridge: ack timeout (list, muto da"), "{error}");
 }
 
+// @covers RUNTIME-27
+#[tokio::test]
+async fn a_wait_the_server_slept_through_says_so_in_the_failure() {
+    let mut d = daemon();
+    let mut config = client(&d).config().clone();
+    config.stall_forgiveness = Duration::from_millis(100);
+    let c = AiBridgeClient::new(config);
+    let whole = attach_task(&c);
+    d.next().await;
+    // The test runtime has one thread: this stalls the client's own timers.
+    std::thread::sleep(Duration::from_millis(1600));
+    let error = whole.await.expect("task").expect_err("cap");
+    assert!(error.message().contains("tetto 1s, server stuck "), "{error}");
+}
+
 #[tokio::test]
 async fn a_dropped_socket_is_reopened_and_the_callbacks_run_once() {
     let mut d = daemon();
