@@ -62,17 +62,26 @@ pub(crate) struct PublishCache {
     pub body: serde_json::Value,
 }
 
+/// The rows of the general board as its first page found them, for the pages after it.
+#[derive(Debug)]
+pub(crate) struct FeedWalk {
+    pub status: Option<String>,
+    pub read_at: std::time::Instant,
+    pub rows: Vec<serde_json::Value>,
+}
+
 /// The task and board routes, over the neighbours in [`Ports`].
 #[derive(Clone)]
 pub struct TasksApi {
     pub(crate) deliveries: Arc<crate::delivery::Deliveries>,
     pub(crate) ports: Arc<dyn Ports>,
     pub(crate) publish_cache: Arc<Mutex<Option<PublishCache>>>,
+    pub(crate) feed_walk: Arc<Mutex<Option<FeedWalk>>>,
 }
 
 impl TasksApi {
     pub fn new(ports: Arc<dyn Ports>) -> Self {
-        Self { ports, publish_cache: Arc::default(), deliveries: Arc::default() }
+        Self { ports, publish_cache: Arc::default(), feed_walk: Arc::default(), deliveries: Arc::default() }
     }
 
     /// `None`: not a route of this crate, so whoever asked goes on (to Bun).
@@ -193,6 +202,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/sessions/{sessionKey}/tasks/{taskId}/labels"),
     ("POST", "/api/sessions/{sessionKey}/mail-waits"),
     ("POST", "/api/sessions/{sessionKey}/pr-waits"),
+    ("DELETE", "/api/sessions/{sessionKey}/pr-waits/{waitId}"),
     ("POST", "/api/sessions/{sessionKey}/local-waits"),
     ("DELETE", "/api/sessions/{sessionKey}/local-waits/{waitId}"),
     ("POST", "/api/sessions/{sessionKey}/mail/{op}"),

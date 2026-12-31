@@ -24,6 +24,8 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
             None => missing("server-attention::MailWaits::cancel"),
         },
         "pr_waits_create" => create_pr_wait(env, arg(args, 0)),
+        "pr_waits_get" => with_pr(env, |waits| Ok(block(waits.get(first(args))).map_err(failed)?.map_or(Value::Null, |w| json!(w)))),
+        "pr_waits_cancel" => with_pr(env, |waits| block(waits.cancel(first(args))).map(|done| json!(done)).map_err(failed)),
         "local_waits_create" => with_local(env, |waits| block(create_local_wait(waits, arg(args, 0)))),
         "local_waits_get" => with_local(env, |waits| Ok(block(waits.get(first(args))).map_err(failed)?.map_or(Value::Null, |w| w.view()))),
         "local_waits_cancel" => with_local(env, |waits| block(waits.cancel(first(args))).map(|done| json!(done)).map_err(failed)),
@@ -37,6 +39,10 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
 
 fn block<T>(work: impl std::future::Future<Output = T>) -> T {
     tokio::runtime::Handle::current().block_on(work)
+}
+
+fn with_pr(env: &Env, ask: impl FnOnce(&PrWaits) -> Answer) -> Answer {
+    env.app.services.find::<PrWaits>().map_or_else(|| missing("server-review::PrWaits"), |waits| ask(&waits))
 }
 
 fn with_local(env: &Env, ask: impl FnOnce(&LocalWaits) -> Answer) -> Answer {

@@ -4,8 +4,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde_json::Value;
+use topics_server_core::listing::{self, Listed};
 use topics_server_core::paths;
 
 use super::util::{js_trim, mtime_ms};
@@ -23,6 +25,8 @@ pub struct JcodeScan {
     pub window_ms: Option<f64>,
     pub limit: Option<usize>,
     pub candidate_paths: Vec<String>,
+    /// How old the dates of the files may be when another census read them.
+    pub listing_max_age: Duration,
 }
 
 #[derive(Debug, Clone)]
@@ -75,15 +79,21 @@ impl JcodeScanner {
     pub fn scan(&self, opts: &JcodeScan, projects: &dyn SessionProjects) -> Vec<ExternalSession> {
         let active_ms = opts.active_ms.unwrap_or(DEFAULT_ACTIVE_MS);
         let window_ms = opts.window_ms.unwrap_or(DEFAULT_WINDOW_MS);
-        let Ok(entries) = std::fs::read_dir(&opts.sessions_dir) else { return Vec::new() };
-        let mut files: Vec<(PathBuf, f64, u64)> = entries
-            .filter_map(|e| Some(e.ok()?.path()))
-            .filter(|p| p.to_string_lossy().ends_with(".json"))
-            .filter_map(|p| {
-                let meta = std::fs::metadata(&p).ok()?;
-                Some((p, mtime_ms(&meta), meta.len()))
-            })
-            .filter(|(_, mtime, _)| *mtime > 0.0 && opts.now_ms - mtime <= window_ms)
+        let dated = listing::shared(&opts.sessions_dir, opts.listing_max_age, || {
+            let Ok(entries) = std::fs::read_dir(&opts.sessions_dir) else { return Vec::new() };
+            entries
+                .filter_map(|e| Some(e.ok()?.path()))
+                .filter(|p| p.to_string_lossy().ends_with(".json"))
+                .filter_map(|path| {
+                    let meta = std::fs::metadata(&path).ok()?;
+                    Some(Listed { path, mtime_ms: mtime_ms(&meta), size: meta.len() })
+                })
+                .collect()
+        });
+        let mut files: Vec<(PathBuf, f64, u64)> = dated
+            .iter()
+            .filter(|f| f.mtime_ms > 0.0 && opts.now_ms - f.mtime_ms <= window_ms)
+            .map(|f| (f.path.clone(), f.mtime_ms, f.size))
             .collect();
         files.sort_by(|a, b| a.0.cmp(&b.0));
         files.sort_by(|a, b| b.1.total_cmp(&a.1));

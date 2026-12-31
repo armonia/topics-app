@@ -25,7 +25,9 @@ pub struct DraftCleanup {
 /// `close_pr: false` is for a branch on its way into main: GitHub marks it
 /// merged by itself, so the branch stays until origin's main carries it.
 /// `true` is for one that will never land.
-pub async fn close_ci_draft(port: &dyn GithubPort, cwd: &str, branch: &str, reason: &str, close_pr: bool) -> DraftCleanup {
+///
+/// `keep_branch: true` never deletes it, whatever `close_pr` says: the reviewer asked for it to stay.
+pub async fn close_ci_draft(port: &dyn GithubPort, cwd: &str, branch: &str, reason: &str, close_pr: bool, keep_branch: bool) -> DraftCleanup {
     let mut out = DraftCleanup::default();
     let branch = js::trim(branch);
     if branch.is_empty() {
@@ -45,7 +47,11 @@ pub async fn close_ci_draft(port: &dyn GithubPort, cwd: &str, branch: &str, reas
             Ok(pr) => out.pr = pr,
             Err(e) => out.problems.push(e),
         }
-    } else {
+    }
+    if keep_branch {
+        return out;
+    }
+    if !close_pr {
         match origin_carries(port, cwd, branch).await {
             Ok(true) => {}
             Ok(false) => {

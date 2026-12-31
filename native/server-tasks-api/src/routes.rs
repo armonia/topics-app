@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use serde_json::{json, Value};
 use topics_server_core::js;
 
-use crate::api::{PublishCache, Reply};
+use crate::api::{FeedWalk, PublishCache, Reply};
 use crate::call::{
     either, field, match_route, not_found, object, ok, param, refuse, reply, revalidate, spread, status, str_of, string, strings, task_not_found,
     truthy, utf16_len, Call, Routed,
@@ -175,29 +175,59 @@ fn brakes_body(call: &Call) -> Result<Value, PortError> {
     Ok(body)
 }
 
+/// How long the later pages of one walk of the feed are cut from what its first page read.
+const FEED_WALK_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The whole feed, in the order of the service.
+fn feed_rows(call: &Call, wanted: Value) -> Result<Value, PortError> {
+    let input = object([
+        ("scope", Some(json!("all"))),
+        ("status", Some(wanted).filter(|s| !s.is_null())),
+        ("rootsOnly", Some(json!(true))),
+        ("includeOrphanSubtasks", Some(json!(true))),
+        ("doneLimit", Some(json!(DONE_FEED_LIMIT))),
+    ]);
+    call.ports.to_feed_task(call.ports.svc_list(input)?)
+}
+
+/// One page (FEEDCOST-06), cut in id order so that a card that moves changes its own page only.
+///
+/// The first page reads the board, the others are cut from that same read: each page
+/// used to read the whole board again, six times for one refresh of a window. A page
+/// is never older than the first one of its walk, and a new walk always reads.
+fn feed_page(call: &Call, status: Option<String>, wanted: Value, from: usize) -> Result<Value, PortError> {
+    let kept = || call.api.feed_walk.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let same_walk = kept().take().filter(|walk| from > 0 && walk.status == status && walk.read_at.elapsed() < FEED_WALK_FOR);
+    let walk = match same_walk {
+        Some(walk) => walk,
+        None => {
+            let read_at = std::time::Instant::now();
+            let mut rows = match feed_rows(call, wanted)? {
+                Value::Array(rows) => rows,
+                _ => Vec::new(),
+            };
+            rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+            FeedWalk { status, read_at, rows }
+        }
+    };
+    let (rows, next) = page::take_page(&walk.rows, from);
+    let body = json!({ "tasks": rows, "next": next });
+    // Nothing is held once the last page has left.
+    if next.is_some() {
+        *kept() = Some(walk);
+    }
+    Ok(body)
+}
+
 fn feed_query(call: &mut Call) -> Routed {
     let raw = call.req.param("status").map(String::from);
     let from = page::parse_from(call.req.param("from"));
     guarded(call, |call| {
         let wanted = as_task_status(call, raw.as_deref())?;
-        let input = object([
-            ("scope", Some(json!("all"))),
-            ("status", Some(wanted).filter(|s| !s.is_null())),
-            ("rootsOnly", Some(json!(true))),
-            ("includeOrphanSubtasks", Some(json!(true))),
-            ("doneLimit", Some(json!(DONE_FEED_LIMIT))),
-        ]);
-        let tasks = call.ports.to_feed_task(call.ports.svc_list(input)?)?;
         // `conditionalJson`: an unchanged feed answers 304 with no body.
         let body = match from {
-            None => json!({ "tasks": tasks }),
-            // One page (FEEDCOST-06), cut in id order so that a card that moves changes its own page only.
-            Some(from) => {
-                let mut rows = tasks.as_array().cloned().unwrap_or_default();
-                rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-                let (rows, next) = page::take_page(&rows, from);
-                json!({ "tasks": rows, "next": next })
-            }
+            None => json!({ "tasks": feed_rows(call, wanted)? }),
+            Some(from) => feed_page(call, raw, wanted, from)?,
         };
         Ok(Some(revalidate(call, reply(&body, 200))))
     })
@@ -1085,6 +1115,19 @@ fn pr_wait_create(call: &mut Call, session_key: &str) -> Routed {
     }
 }
 
+fn pr_wait_delete(call: &mut Call, session_key: &str, wait_id: &str) -> Routed {
+    if !call.has("prWaits")? {
+        return refuse(503, "the pull request waits are not running", "unavailable");
+    }
+    // A wait is withdrawn by its own chat.
+    let wait = call.ports.pr_waits_get(json!(wait_id))?;
+    if wait.is_null() || field(&wait, "sessionKey") != session_key {
+        return not_found("wait not found");
+    }
+    let cancelled = call.ports.pr_waits_cancel(json!(wait_id))?;
+    ok(object([("waitId", Some(json!(wait_id))), ("cancelled", Some(cancelled))]))
+}
+
 fn mail_wait_delete(call: &mut Call, session_key: &str, project_id: &str, wait_id: &str) -> Routed {
     if !call.has("mailWaits")? {
         return refuse(503, "the mail waits are not running", "unavailable");
@@ -1450,6 +1493,13 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
         let key = crate::call::decode_component(param(&p, "sessionKey"))?;
         return match proven_session(call, &key)? {
             Ok(_) => pr_wait_create(call, &key),
+            Err(refusal) => Ok(Some(refusal)),
+        };
+    }
+    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/pr-waits/:waitId")?.filter(|_| m == "DELETE") {
+        let key = crate::call::decode_component(param(&p, "sessionKey"))?;
+        return match proven_session(call, &key)? {
+            Ok(_) => pr_wait_delete(call, &key, param(&p, "waitId")),
             Err(refusal) => Ok(Some(refusal)),
         };
     }
