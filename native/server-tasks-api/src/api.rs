@@ -62,21 +62,13 @@ pub(crate) struct PublishCache {
     pub body: serde_json::Value,
 }
 
-/// The rows of the general board as its first page found them, for the pages after it.
-#[derive(Debug)]
-pub(crate) struct FeedWalk {
-    pub status: Option<String>,
-    pub read_at: std::time::Instant,
-    pub rows: Vec<serde_json::Value>,
-}
-
 /// The task and board routes, over the neighbours in [`Ports`].
 #[derive(Clone)]
 pub struct TasksApi {
     pub(crate) deliveries: Arc<crate::delivery::Deliveries>,
     pub(crate) ports: Arc<dyn Ports>,
     pub(crate) publish_cache: Arc<Mutex<Option<PublishCache>>>,
-    pub(crate) feed_walk: Arc<Mutex<Option<FeedWalk>>>,
+    pub(crate) feed_walk: Arc<Mutex<Option<crate::feed::FeedWalk>>>,
 }
 
 impl TasksApi {
