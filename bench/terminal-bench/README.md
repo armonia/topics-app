@@ -137,6 +137,8 @@ account serving now) and `quota-codex.py` (the ChatGPT plan) are the
 `patchelf` from pip and Node 22, compiles nothing. Ubuntu's own `patchelf` 0.18 with Node 26
 makes a node that crashes, and then no task is ever handed over: run
 `bin/node --version` from the bundle inside a task image first. The server is the artifact `topics-server-rs-Linux`
+
+`patchelf`, compiles nothing. The server is the artifact `topics-server-rs-Linux`
 of a `server-rs.yml` run (kept 7 days) whose `--program` says the key of the release
 to measure (`scripts/server-program-key.sh . <release>`); the turn host is
 `usr/bin/turn-host` in the `.deb` of the same release. Both need a newer libc than
