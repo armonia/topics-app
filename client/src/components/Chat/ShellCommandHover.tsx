@@ -7,6 +7,7 @@ import { useRef, type ReactNode } from 'react';
 import { useHoverCard } from '../../hooks/useHoverCard';
 import { useT } from '../../hooks/useT';
 import { sayCall } from '../../lib/doing';
+import { POPOVER_PANEL } from '../../lib/popoverStyles';
 
 export function ShellCommandHover({ command, cwd, exitCode, children }: {
   command: string;
@@ -31,7 +32,7 @@ export function ShellCommandHover({ command, cwd, exitCode, children }: {
         <span
           data-testid="shell-command-card"
           ref={card}
-          className="pointer-events-none absolute left-0 top-full z-30 mt-1 w-80 max-w-[80vw] rounded-md border border-app-border bg-app-bg-secondary p-2 text-mini text-app-text shadow-lg whitespace-normal font-sans"
+          className={`pointer-events-none absolute left-0 top-full z-30 mt-1 w-80 max-w-[80vw] p-2 text-mini whitespace-normal font-sans ${POPOVER_PANEL}`}
         >
           <span className="line-clamp-6 font-mono text-app-text break-all">{command}</span>
           <span className="mt-1 block text-app-text-secondary">{sayCall(tr, 'bash', { command })}</span>
