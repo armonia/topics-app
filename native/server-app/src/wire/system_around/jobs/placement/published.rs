@@ -2,15 +2,27 @@
 //! in this order, from facts of the project: its deploy command ran, a release
 //! tag holds the commit, the remote's main branch holds it. A commit landed
 //! under another sha (a squash) is found by the card tag in its message.
+//!
+//! The cards of a repository are answered together: one reading of the history and
+//! one of what is published, however many they are. Asked card by card, a board with a
+//! hundred finished cards started two hundred `git` at every change of any card.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_system_around::processes::probes::capture_with_deadline;
 
 const GIT_TIMEOUT_MS: u64 = 30_000;
 
+#[cfg(test)]
+thread_local! {
+    /// The `git` this thread started.
+    pub(super) static STARTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn git(repo: &str, args: &[&str]) -> Option<(i32, String)> {
+    #[cfg(test)]
+    STARTED.set(STARTED.get() + 1);
     let done = capture_with_deadline(&[&["git", "-C", repo], args].concat(), GIT_TIMEOUT_MS, &[])?;
     Some((done.exit_code?, done.text.trim().to_string()))
 }
@@ -23,17 +35,40 @@ fn said(repo: &str, args: &[&str]) -> Option<String> {
     git(repo, args).filter(|(code, out)| *code == 0 && !out.is_empty()).map(|(_, out)| out)
 }
 
-/// What one repository publishes with.
+/// The card tags one `git log` looks for: a command line has a length.
+const TAGS_PER_LOG: usize = 500;
+
+/// What one repository has published.
 struct Repo {
-    path: String,
-    remote: bool,
-    tagged: bool,
-    /// The main branch as the world sees it: the remote's where there is one.
-    main: String,
+    /// Every commit a release holds, or the main branch as the world sees it. Empty
+    /// when merging is not yet publishing.
+    out: BTreeSet<String>,
+    /// The last commit of the main branch that names a card, by its tag.
+    squashed: HashMap<String, String>,
+}
+
+fn tag_of(task_id: &str) -> String {
+    format!("(card {})", task_id.chars().take(8).collect::<String>())
+}
+
+/// The newest commit of `main` that names each of `tags`.
+fn commits_naming(path: &str, main: &str, tags: &[String]) -> HashMap<String, String> {
+    let mut found = HashMap::new();
+    for some in tags.chunks(TAGS_PER_LOG) {
+        let mut args = vec!["log", main, "-F", "--format=%H%x00%B%x01"];
+        args.extend(some.iter().flat_map(|tag| ["--grep", tag.as_str()]));
+        for commit in said(path, &args).unwrap_or_default().split('\u{1}') {
+            let Some((sha, message)) = commit.trim_start().split_once('\0') else { continue };
+            for tag in some.iter().filter(|tag| message.contains(tag.as_str())) {
+                found.entry(tag.clone()).or_insert_with(|| sha.to_string());
+            }
+        }
+    }
+    found
 }
 
 impl Repo {
-    fn open(path: &str) -> Option<Self> {
+    fn open(path: &str, cards: &[String], nothing_to_publish: bool) -> Option<Self> {
         ok(path, &["rev-parse", "--git-dir"]).then_some(())?;
         let remote = said(path, &["remote", "get-url", "origin"]).is_some();
         if remote {
@@ -43,22 +78,29 @@ impl Repo {
         let names: &[&str] = if remote { &["refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master"] } else { &["refs/heads/main", "refs/heads/master"] };
         let main = names.iter().find(|r| ok(path, &["rev-parse", "--verify", "--quiet", r]))?.to_string();
         let tagged = said(path, &["tag", "--list"]).is_some();
-        Some(Self { path: path.into(), remote, tagged, main })
+        let listed = if tagged {
+            said(path, &["rev-list", "--tags"])
+        } else {
+            (remote || nothing_to_publish).then(|| said(path, &["rev-list", &main])).flatten()
+        };
+        let out = listed.unwrap_or_default().lines().map(str::to_string).collect();
+        let mut tags: Vec<String> = cards.iter().map(|id| tag_of(id)).collect();
+        tags.sort_unstable();
+        tags.dedup();
+        Some(Self { out, squashed: commits_naming(path, &main, &tags) })
     }
 
-    fn holds(&self, task_id: &str, commit: &str, nothing_to_publish: bool) -> bool {
+    /// `commit` may be shortened: it counts only when it can be no other.
+    fn is_out(&self, commit: &str) -> bool {
+        let mut near = self.out.range(commit.to_string()..).take_while(|sha| sha.starts_with(commit));
+        near.next().is_some() && near.next().is_none()
+    }
+
+    fn holds(&self, task_id: &str, commit: &str) -> bool {
         if !(7..=40).contains(&commit.len()) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
             return false;
         }
-        let tag = format!("(card {})", task_id.chars().take(8).collect::<String>());
-        let squashed = said(&self.path, &["log", &self.main, "-n", "1", "-F", "--grep", &tag, "--format=%H"]);
-        std::iter::once(commit.to_string()).chain(squashed).any(|sha| {
-            if self.tagged {
-                said(&self.path, &["tag", "--contains", &sha]).is_some()
-            } else {
-                (self.remote || nothing_to_publish) && ok(&self.path, &["merge-base", "--is-ancestor", &sha, &self.main])
-            }
-        })
+        self.is_out(&commit.to_ascii_lowercase()) || self.squashed.get(&tag_of(task_id)).is_some_and(|sha| self.is_out(sha))
     }
 }
 
@@ -97,8 +139,8 @@ pub(super) fn published(db: &Connection, project: &str, repo: Option<&str>, card
                         .is_some()
             }
             Some(commit) => {
-                let repo = opened.get_or_insert_with(|| repo.and_then(Repo::open));
-                repo.as_ref().is_some_and(|r| r.holds(id, commit.trim(), nothing_to_publish))
+                let repo = opened.get_or_insert_with(|| repo.and_then(|path| Repo::open(path, cards, nothing_to_publish)));
+                repo.as_ref().is_some_and(|r| r.holds(id, commit.trim()))
             }
         };
         if yes {

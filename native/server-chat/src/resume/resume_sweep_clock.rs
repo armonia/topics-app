@@ -35,7 +35,7 @@ impl ResumeSweepClock {
     pub fn new(period: Duration, nudge: Duration, mut sweep: impl FnMut() + Send + 'static) -> Self {
         let shared = Arc::new(Shared { clock: Mutex::default(), changed: Condvar::new(), nudge, period });
         let thread = shared.clone();
-        std::thread::spawn(move || loop {
+        std::thread::Builder::new().name("resume-clock".into()).spawn(move || loop {
             let mut clock = thread.lock();
             if clock.stopped {
                 return;
@@ -65,7 +65,7 @@ impl ResumeSweepClock {
                 Some(at) => drop(thread.changed.wait_timeout(clock, at.saturating_duration_since(now))),
                 None => drop(thread.changed.wait(clock)),
             }
-        });
+        }).expect("a thread starts");
         Self(shared)
     }
 

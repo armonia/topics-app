@@ -124,9 +124,22 @@ impl Moved {
     }
 }
 
+/// What a pass learned from the rows of one chat besides its tail. It stands exactly as
+/// long as the tail does: a chat that moved is read again, a still one is not.
+#[derive(Default)]
+struct Answers {
+    /// Did the person write after a declaration made at this moment?
+    person_wrote: Option<(String, bool)>,
+    /// Is the end-of-work turn on record, for a declaration made at this moment?
+    follow_up: Option<(Option<String>, bool)>,
+}
+
 #[derive(Default)]
 pub struct CloseStates {
     tails: HashMap<String, ChatTail>,
+    answers: HashMap<String, Answers>,
+    /// How many times the rows of a chat were read.
+    reads: u64,
     phrases: Vec<String>,
     verdicts: IndexMap<String, TopicVerdict>,
     published: IndexMap<String, CloseState>,
@@ -170,6 +183,7 @@ impl CloseStates {
         for topic in topics.iter().filter(|t| moved.sessions.contains(&t.session_key)) {
             self.tails.remove(&topic.id);
         }
+        self.answers.retain(|id, _| open.contains(id.as_str()));
         let external = std::mem::take(&mut pass.external);
         let next = self.compute(db, &pass, external, &topics)?;
         let mut frames = Vec::new();
@@ -202,6 +216,8 @@ impl CloseStates {
             let working = (pass.working)(topic);
             let current = self.tails.get(&topic.id).is_some_and(|t| !(t.unsettled && working) && t.last_order == topic.last_order);
             if !current {
+                self.reads += 1;
+                self.answers.remove(&topic.id);
                 self.tails.insert(topic.id.clone(), read_tail(db, &topic.session_key, pass.phrases)?);
             }
             let tail = &self.tails[&topic.id];
@@ -220,6 +236,7 @@ impl CloseStates {
             let tail = &self.tails[&topic.id];
             let declaration = declarations.get(&topic.id);
             let stands = declaration.is_some_and(|d| tail.broken_at.as_ref().is_none_or(|at| *at <= d.declared_at));
+            let answers = self.answers.entry(topic.id.clone()).or_default();
             let mut facts = pending.remove(&topic.id).unwrap_or_default();
             if let Some(asked) = (pass.asking)(&topic.id) {
                 facts.push(Pending { wait: CloseWait::new("question:on-screen", WaitKind::Question, asked), parked: false });
@@ -229,7 +246,15 @@ impl CloseStates {
                 declaration,
                 declaration_stands: stands,
                 person_wrote_since: match declaration {
-                    Some(d) => person_wrote_after(db, &topic.session_key, &d.declared_at)?,
+                    Some(d) => match &answers.person_wrote {
+                        Some((at, wrote)) if *at == d.declared_at => *wrote,
+                        _ => {
+                            self.reads += 1;
+                            let wrote = person_wrote_after(db, &topic.session_key, &d.declared_at)?;
+                            answers.person_wrote = Some((d.declared_at.clone(), wrote));
+                            wrote
+                        }
+                    },
                     None => false,
                 },
                 text: TextFacts { verdict: tail.phrase.verdict, stands: tail.stands, asks: tail.asks, questions: tail.questions, waits },
@@ -245,9 +270,22 @@ impl CloseStates {
                 ClosingHook::None => true,
                 ClosingHook::Undeclared => false,
                 ClosingHook::Declared => {
-                    let done = follow_up_done(db, &topic.session_key, declared.map(|d| d.declared_at.as_str()), pass.phrases)?;
+                    let since = declared.map(|d| d.declared_at.as_str());
+                    let grace = parse_iso_ms(&tail.last_at).map(|at| at + FOLLOW_UP_GRACE_MS).filter(|end| *end > pass.now);
+                    let done = match &answers.follow_up {
+                        Some((at, done)) if at.as_deref() == since => *done,
+                        _ => {
+                            self.reads += 1;
+                            let done = follow_up_done(db, &topic.session_key, since, pass.phrases)?;
+                            // Inside the grace, "not on record" only means "not yet".
+                            if done || grace.is_none() {
+                                answers.follow_up = Some((since.map(str::to_string), done));
+                            }
+                            done
+                        }
+                    };
                     if !done {
-                        match parse_iso_ms(&tail.last_at).map(|at| at + FOLLOW_UP_GRACE_MS).filter(|end| *end > pass.now) {
+                        match grace {
                             Some(end) => self.wake_at = Some(self.wake_at.map_or(end, |at| at.min(end))),
                             None => drop(unfollowed.insert(topic.id.clone())),
                         }
@@ -273,6 +311,11 @@ impl CloseStates {
         }
         self.verdicts = verdicts;
         Ok(states)
+    }
+
+    /// How many times the rows of a chat were read, since the start.
+    pub fn reads(&self) -> u64 {
+        self.reads
     }
 
     /// The first moment that moves a verdict with no frame to say so.
