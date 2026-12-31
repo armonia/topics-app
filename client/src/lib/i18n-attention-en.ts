@@ -225,7 +225,7 @@ const ATTENTION_EN: Dict = {
   'bell.text.folder': '«{name}»',
   'bell.notice.failed': '{name}: failed {n} times in a row',
   'bell.notice.jobWaits': '{name}: waits for you to switch it on',
-  'bell.notice.cardWaits': '{name}: the scheduled card waits for your signature',
+  'bell.notice.cardWaits': '{name}: the scheduled card waits for you',
   'bell.stale.tick': 'Tick {title}',
   'bell.stale.close': 'Close the {n} ticked',
   'bell.stale.closeOne': 'Close ticked',
