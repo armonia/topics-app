@@ -19,6 +19,13 @@ export type HandoverApi = Pick<typeof chatApi, 'handOver' | 'steerStatus'>;
 /** Posts not answered yet: asked about, they are pending, not to be sent again. */
 const inFlight = new Set<string>();
 
+/** Posted or moved, and the server has not said it has it: nothing written after it may leave. */
+export const isUnconfirmed = (item: QueuedTurn): boolean => !!item.steer?.handedOver && !item.steer.id;
+
+const CONFIRM_RETRY_MS = 3_000;
+/** Chats whose unconfirmed messages are being asked about. */
+const confirming = new Set<string>();
+
 const isDuplicate = (err: unknown): boolean => err instanceof ApiError && (err as { code?: unknown }).code === 'duplicate_message';
 
 /** The server said no, and stored nothing. A timeout or a gateway's 5xx says nothing of the message. */
@@ -110,7 +117,11 @@ export async function settleHandedOver(sessionKey: string, item: QueuedTurn, api
     if (!(err instanceof ApiError && err.status === 404)) return 1;
   }
   if (status.state === 'taken' || (status.state === 'returned' && status.messageId)) removeTurn(sessionKey, item.id);
-  else if (status.state === 'pending' || status.state === 'returned') return 1;
+  else if (status.state === 'pending' || status.state === 'returned') {
+    // The server has it: what was written after it may follow.
+    if (!item.steer?.id) nameHandedOver(sessionKey, item.id, item.id);
+    return 1;
+  }
   else if (status.state === 'held') giveBack(sessionKey, item.id);
   // The server gave up on it: the person decides.
   else if (status.state === 'failed') { releaseSteered(sessionKey, item.id); holdQueue(sessionKey); }
@@ -123,4 +134,44 @@ export async function settleHandedOver(sessionKey: string, item: QueuedTurn, api
     return getQueue(sessionKey).some((i) => i.id === item.id && i.steer) ? 1 : 0;
   }
   return 0;
+}
+
+/**
+ * One look at every handed-over message of a chat, oldest first. Past one still
+ * unconfirmed, no other unconfirmed one is asked about: said again, it would
+ * reach the server first. Returns how many the server may still have.
+ */
+export async function settleHandedOverItems(sessionKey: string, api: HandoverApi): Promise<number> {
+  let pending = 0;
+  let blocked = false;
+  for (const item of getQueue(sessionKey)) {
+    if (!item.steer?.handedOver) continue;
+    if (blocked && isUnconfirmed(item)) { pending++; continue; }
+    pending += await settleHandedOver(sessionKey, item, api);
+    blocked ||= getQueue(sessionKey).some((i) => i.id === item.id && isUnconfirmed(i));
+  }
+  return pending;
+}
+
+/**
+ * True while the chat has an unconfirmed message: the caller sends nothing now.
+ * It is asked about until none is left, then `then` runs.
+ */
+export function awaitsConfirmation(sessionKey: string, api: HandoverApi, then: () => void, retryMs: number = CONFIRM_RETRY_MS): boolean {
+  if (!getQueue(sessionKey).some(isUnconfirmed)) return false;
+  if (confirming.has(sessionKey)) return true;
+  confirming.add(sessionKey);
+  void (async () => {
+    try {
+      for (;;) {
+        await settleHandedOverItems(sessionKey, api);
+        if (!getQueue(sessionKey).some(isUnconfirmed)) break;
+        await new Promise((r) => setTimeout(r, retryMs));
+      }
+    } finally {
+      confirming.delete(sessionKey);
+    }
+    then();
+  })();
+  return true;
 }

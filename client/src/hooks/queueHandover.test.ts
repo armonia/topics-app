@@ -4,6 +4,9 @@
  * @covers CHAT-QUEUE-12
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { QueuedTurns } from '../components/Chat/QueuedTurns';
 import { ApiError } from '../lib/apiBase';
 import { __setQueueStorage, dropStoredTurns, enqueueTurn, getQueue, holdQueue, isHeld, parseQueue, queueKey, waitingTurns } from '../state/chatQueue';
 import type { HandoverApi } from '../state/handedOver';
@@ -106,6 +109,46 @@ describe('hand over', () => {
     enqueueTurn(sk, 'twice');
     await handOverQueues(server({ handOver: async () => { throw new ApiError(409, 'taken', { code: 'duplicate_message' }); } }).api, 'w1');
     expect(getQueue(sk)).toEqual([]);
+  });
+});
+
+describe('not confirmed yet', () => {
+  const lost = () => server({ handOver: async () => { throw new TypeError('Load failed'); } }).api;
+  const bubble = (sk: string) => renderToStaticMarkup(createElement(QueuedTurns, { turns: getQueue(sk), isMobile: true }));
+
+  test('the phone says «on the server» only once the server has said so', async () => {
+    const sk = session();
+    enqueueTurn(sk, 'from the pocket');
+    await handOverQueues(lost(), 'w1');
+    expect(bubble(sk)).toContain('queued-unconfirmed');
+    expect(bubble(sk)).not.toContain('queued-handed-over');
+    await settleHandedOverQueues(server().api);
+    expect(bubble(sk)).toContain('queued-handed-over');
+  });
+
+  test('what is written after it is not handed over past it', async () => {
+    const sk = session();
+    enqueueTurn(sk, 'first');
+    await handOverQueues(lost(), 'w1');
+    enqueueTurn(sk, 'second');
+    const { api, posted } = server();
+    await handOverQueues(api, 'w1');
+    expect(posted).toEqual([]);
+    expect(waitingTurns(sk)).toMatchObject([{ content: 'second' }]);
+  });
+
+  test('two unanswered lines are said again oldest first, never the second past the first', async () => {
+    const sk = session();
+    const first = enqueueTurn(sk, 'first', { model: 'a' })!;
+    enqueueTurn(sk, 'second', { model: 'b' });
+    await handOverQueues(lost(), 'w1');
+    noteTurnSnapshot({ boot: 'b', asOf: 1, open: [] });
+    const said: string[] = [];
+    await settleHandedOverQueues({
+      steerStatus: async () => ({ state: 'unknown' }),
+      handOver: async (d) => { said.push(d.clientMessageId!); throw new TypeError('Load failed'); },
+    });
+    expect(said).toEqual([first.id]);
   });
 });
 

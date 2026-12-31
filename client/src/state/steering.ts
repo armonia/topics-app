@@ -5,7 +5,7 @@
  */
 import { chatApi } from '../lib/apiChat';
 import { ApiError } from '../lib/apiBase';
-import { settleHandedOver, steerHandedOver, type HandoverApi } from './handedOver';
+import { settleHandedOverItems, steerHandedOver, type HandoverApi } from './handedOver';
 import { claimBatch, getQueue, holdQueue, isCommand, markSteered, mergeBatch, releaseClaim, releaseHold, removeTurn, requeueFront, releaseSteered } from './chatQueue';
 
 export type SteerApi = Pick<typeof chatApi, 'steer' | 'steerStatus'> & Partial<HandoverApi>;
@@ -69,13 +69,9 @@ export async function steerQueued(sessionKey: string, clientId: string, api: Ste
 
 /** Asks what became of the handed messages and updates the queue. Returns how many are still unread. */
 export async function settleSteered(sessionKey: string, api: SteerApi = chatApi): Promise<number> {
-  let pending = 0;
+  let pending = await settleHandedOverItems(sessionKey, { handOver: api.handOver ?? chatApi.handOver, steerStatus: api.steerStatus });
   for (const item of getQueue(sessionKey)) {
-    if (!item.steer) continue;
-    if (item.steer.handedOver) {
-      pending += await settleHandedOver(sessionKey, item, { handOver: api.handOver ?? chatApi.handOver, steerStatus: api.steerStatus });
-      continue;
-    }
+    if (!item.steer || item.steer.handedOver) continue;
     let status: { state: string; messageId?: string };
     try {
       status = await api.steerStatus(sessionKey, item.steer.id);

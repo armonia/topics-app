@@ -7,7 +7,10 @@ The device SHALL keep its copy, written before the request, until it reads the
 row or the server says the message was taken. Only an explicit refusal SHALL
 make it an ordinary waiting message again: a request with no answer may have
 arrived, so the copy stays marked and its outcome is asked under the same key,
-and sent again only once the device has heard the state of the chat's turns. A queue a Stop holds, one behind
+and sent again only once the device has heard the state of the chat's turns.
+While such a message is unconfirmed, nothing written after it SHALL leave, by
+the queue, by a direct send or by another hand over, and the device SHALL NOT
+say it is on the server. A queue a Stop holds, one behind
 a question for the person, and a slash command with what follows it SHALL stay
 on the device. A person's Stop, from any device, SHALL take what was handed over
 out of the line unsent and answer `held` for it: the device holds it like the
@@ -38,6 +41,11 @@ it, or send nothing.
 #### Scenario: the answer is lost
 - **GIVEN** the server accepted a handed-over message and its answer did not arrive
 - **THEN** the phone cannot edit or remove the copy, and the chat gets it once
+
+#### Scenario: the hand over never arrived
+- **GIVEN** a message handed over without network and a second one written after it
+- **WHEN** the network comes back with the turn over
+- **THEN** the chat gets the first before the second
 
 #### Scenario: send now on a second message
 - **GIVEN** a handed-over message and another queued after it
