@@ -16,7 +16,7 @@ import { peekReplyDraft, setReplyDraft } from '../../lib/replyDrafts';
 import { reviewPlaceOf } from '../../lib/reviewPlace';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { decide, dropDecision, type CardDecision } from '../../state/cardDecisions';
-import { answersText } from '../../../../shared/board';
+import { answersNoResume, answersText } from '../../../../shared/board';
 import { isDeliverySheetPath, isPreviewablePath } from '../../../../shared/media-kind';
 import { isAgentWorking } from '../../../../shared/board-base';
 import type { OpenQuestion } from '../../../../shared/open-questions';
@@ -112,7 +112,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
     // The correction to an answer already given leaves at once: that one could be changed, so this one can too.
     if (changing) dropDecision(task.id);
     decide({
-      task, question, hold: consent, changeable: !consent, height: height(), words: whole, next: tr(open.length > 0 && isAgentWorking(task.dispatchState) ? 'board.review.agentReads' : 'board.review.agentResumes'),
+      task, question, hold: consent, changeable: !consent, height: height(), words: whole, next: tr(fromThread && answersNoResume(comment!.content, whole) ? 'board.review.answerRecorded' : open.length > 0 && isAgentWorking(task.dispatchState) ? 'board.review.agentReads' : 'board.review.agentResumes'),
       said: steps.length > 1 ? tr('board.review.allAnswered', { n: steps.length }) : said,
       send: async () => {
         const ok = await send(whole, each);

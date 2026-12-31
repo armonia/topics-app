@@ -220,6 +220,7 @@ const BOARD_TOOLS_IT: Dict = {
   'board.review.closed': "la card si chiude",
   'board.review.agentResumes': "l'agente riprende",
   'board.review.agentReads': "l'agente legge a fine turno",
+  'board.review.answerRecorded': "risposta registrata",
   'board.review.agentGoesOn': "Intanto l'agente continua",
   'board.review.agentWaits': "L'agente aspetta la tua risposta",
   'board.review.answered': "Hai risposto: {answer}.",
