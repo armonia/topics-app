@@ -189,6 +189,7 @@ impl Drop for Server {
 }
 
 /// The person of this installation, as the app signs for them.
+#[cfg(unix)]
 #[allow(dead_code)]
 pub mod person {
     use std::os::unix::fs::PermissionsExt as _;

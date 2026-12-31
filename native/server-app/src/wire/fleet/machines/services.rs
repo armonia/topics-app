@@ -158,7 +158,9 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
     let samples = runtime_state_path(&state_dir.to_string_lossy(), "mem-samples.json");
     let measurable = cfg!(any(target_os = "linux", target_os = "macos"));
     app.services.put(Arc::new(MemSignal::new(measurable, Some(Arc::new(FileMemSampleStore(samples.into()))), None)));
-    let app_data_dir = dirs::app_data_dir();
+    // The tests of this crate share one environment: who commands is recorded beside
+    // the database of each, never in the folder of whoever runs them.
+    let app_data_dir = if cfg!(test) { app.root.clone() } else { dirs::app_data_dir() };
     let tooling_dir = shared_tooling_dir();
     let store = MachineStore::new(db.clone(), app.root.clone(), Arc::new(ports::Cpu));
     // A server that handed the primary over refuses the write: its row is read.

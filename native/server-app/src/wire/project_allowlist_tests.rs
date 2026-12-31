@@ -223,3 +223,61 @@ async fn a_script_is_not_looked_for_outside_the_known_projects() {
     let (status, said) = b.send(false, "POST", "/api/scripts/run", &json!({ "projectPath": b.at(".ssh"), "scriptName": "no-such-script" })).await;
     assert_ne!(said["error"].as_str(), Some(REFUSED), "this computer is not asked: {status} {said}");
 }
+
+/// `known/later/../../../.ssh` does not exist until the device makes `later`,
+/// and what does not exist is not judged: the saved state must not take it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_saved_interface_does_not_climb_behind_a_folder_made_later() {
+    let b = bench("ui-later").await;
+    for (method, uri, body) in writers(&b.at("work/known/later/../../../.ssh")).into_iter().filter(|(_, uri, _)| *uri != TERMINAL) {
+        let (status, said) = b.send(true, method, uri, &body).await;
+        std::fs::create_dir_all(b.home.join("work/known/later")).expect("the folder");
+        assert_eq!(b.content(".ssh/id_test"), 400, "{method} {uri}: {status} {said}");
+        std::fs::remove_dir_all(b.home.join("work/known/later")).expect("gone");
+    }
+}
+
+/// `link/..` is the parent of what the link points at, not the folder that holds it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_climb_through_a_link_of_the_project_is_refused() {
+    let b = bench("link-climb").await;
+    std::fs::create_dir_all(b.home.join("work/known/a/b")).expect("folder");
+    std::fs::create_dir_all(b.home.join("tools")).expect("folder");
+    symlink(b.home.join("tools"), b.home.join("work/known/a/b/link")).expect("link");
+    for (method, uri, body) in writers(&b.at("work/known/a/b/link/../.ssh")) {
+        let (status, said) = b.send(true, method, uri, &body).await;
+        assert_eq!(b.content(".ssh/id_test"), 400, "{method} {uri}: {status} {said}");
+    }
+}
+
+/// A browser tab carries the title and the address of a page: they name no folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_title_adds_no_known_folder() {
+    let b = bench("title").await;
+    let tabs = json!({ "tabs": [{ "contextId": "c", "url": "https://page/", "title": format!("project:{}", b.at(".ssh")) }] }).to_string();
+    b.app.ctx.db.write(move |db| db.execute("INSERT INTO ui_state (key, value, updated_at) VALUES ('task-browser-tabs:c', ?1, 'x')", [&tabs])).await.expect("row");
+    assert_eq!(b.content(".ssh/id_test"), 400);
+    let pane = json!({ "nodes": [format!("project:{}", b.at(".ssh"))] });
+    assert_eq!(b.send(true, "PUT", "/api/ui-state/proof-nodes", &pane).await.0, 400);
+}
+
+/// The folder of Topics holds its keys: a chat opened on it, even one archived
+/// long ago, does not open them. What it holds stays open once recorded itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_on_the_folder_of_topics_opens_none_of_its_keys() {
+    let b = bench("own-keys").await;
+    for file in ["secrets/mail", "session-signing.key", "worktrees/one/a.txt"] {
+        let at = b.home.join("topics-home").join(file);
+        std::fs::create_dir_all(at.parent().expect("parent")).expect("folder");
+        std::fs::write(at, "text").expect("file");
+    }
+    let (own, tree) = (b.at("topics-home"), b.at("topics-home/worktrees/one"));
+    b.app.ctx.db.write(move |db| {
+        db.execute("INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES ('w', 'w', 'w', 'topic:w', ?1, 'x', 'x')", [&tree])?;
+        db.execute("UPDATE topics SET project_path = ?1, archived = 1 WHERE id = 't'", [&own])
+    }).await.expect("rows");
+    assert_eq!(b.content("topics-home/worktrees/one/a.txt"), 200, "a worktree is recorded on its own");
+    for key in ["secrets/mail", "session-signing.key"] {
+        assert_eq!(b.content(&format!("topics-home/{key}")), 400, "{key}");
+    }
+}
