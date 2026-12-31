@@ -429,6 +429,7 @@ fn a_card_running_on_another_computer_stops_neither_the_dispatcher_nor_that_card
 
 mod auto_model;
 
+/// @covers THREAD-04
 /// The open-question slot is a list of openings: it must cross the host to the
 /// task service, and empty the old wording too.
 /// @covers THREAD-08

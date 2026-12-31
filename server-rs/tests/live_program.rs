@@ -52,6 +52,7 @@ fn a_tls_connection_going_out_starts_its_handshake() {
     assert_eq!(first, Ok(0x16), "{}", server.log());
 }
 
+/// @covers HOOKS-03
 /// The ceiling of a hook is kept by a thread of its own, which has no runtime.
 #[test]
 fn a_hook_past_its_ceiling_is_ended_with_its_children() {

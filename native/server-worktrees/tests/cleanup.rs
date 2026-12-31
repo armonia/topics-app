@@ -107,6 +107,7 @@ fn slim(bench: &Bench, siblings: bool) -> SlimResult {
     slim_worktree(&StandIn::default(), &bench.wt, &Skip::new(), &SlimOptions { sibling_proofs: siblings, cargo: None })
 }
 
+/// @covers WORKTREE-07
 #[test]
 fn slimming_takes_only_what_can_be_built_again() {
     let b = Bench::new();
@@ -297,6 +298,7 @@ fn root_pass(host: &ScriptedHost, live: &dyn LiveInside, now_ms: i64) -> RootPas
     RootPass { host, live, quarantine_days: 7, abandon_days: 7.0, now_ms, saved_only: false, trash: host.trash() }.run().expect("pass").expect("a root")
 }
 
+/// @covers WORKTREE-STD-15
 #[test]
 fn the_root_pass_moves_an_old_ghost_and_nothing_else() {
     let b = Bench::new();
@@ -445,6 +447,7 @@ fn a_foreign_lock_keeps_the_worktree() {
     assert!(deletes(&acts).is_empty(), "{acts:?}");
 }
 
+/// @covers WORKTREE-10
 #[test]
 fn a_closed_task_with_commits_of_its_own_is_archived_and_keeps_its_branch() {
     let b = Bench::new();
@@ -491,6 +494,7 @@ fn a_detached_checkout_is_judged_by_its_head() {
     assert_eq!(status(&StandIn::default()), BranchState::Unmerged, "git that does not answer is not 'merged'");
 }
 
+/// @covers WORKTREE-11
 #[test]
 fn uncommitted_work_is_put_on_the_branch_or_keeps_the_folder() {
     let b = Bench::new();
@@ -801,6 +805,7 @@ fn kept(b: &Bench, host: &Night, change: impl FnOnce(&mut SweepOptions)) -> Stri
     reasons.collect::<Vec<_>>().join(",")
 }
 
+/// @covers WORKTREE-19
 #[test]
 fn an_idle_worktree_goes_and_its_branch_stays() {
     let b = Bench::new();
@@ -1051,6 +1056,7 @@ fn the_main_checkout_is_never_a_session_worktree() {
 
 // ---- throwaway checkouts, the summary, one run at a time ----
 
+/// @covers WORKTREE-STD-02
 #[test]
 fn the_scratch_sweep_takes_its_kinds_and_leaves_the_leased_ones() {
     let b = Bench::new();

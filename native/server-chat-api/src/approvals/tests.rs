@@ -179,6 +179,7 @@ async fn a_codex_pane_captures_the_id_of_its_rollout() {
     assert!(fake.names().iter().any(|n| n == "updateResumePointer"));
 }
 
+/// @covers OPENQ-12
 // OPENQ-12
 #[tokio::test]
 async fn a_question_with_no_person_class_is_refused_and_opens_no_wait() {

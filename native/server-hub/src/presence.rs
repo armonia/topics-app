@@ -81,6 +81,7 @@ mod tests {
         frame["windows"].as_array().unwrap().iter().map(|w| w["clientId"].as_str().unwrap().to_string()).collect()
     }
 
+    /// @covers PRESENCE-12
     #[test]
     fn first_socket_wins_a_window_and_last_window_wins_a_label() {
         let sockets = [

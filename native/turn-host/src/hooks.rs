@@ -314,6 +314,7 @@ mod tests {
         assert!(updated_input(r#"{"hookSpecificOutput":{"updatedInput":[1]}}"#).is_none());
     }
 
+    /// @covers HOOKS-01
     #[test]
     fn a_broken_entry_is_named_and_the_good_ones_stay() {
         let (hooks, warnings) = parse(r#"{"hooks":[1,{"cmd":"x"},{"event":"pre-tool","cmd":""},{"event":"node-run","cmd":"x"},{"event":"post-tool","cmd":"ok","tool":7,"timeoutMs":"5"}]}"#);

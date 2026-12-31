@@ -158,6 +158,7 @@ mod tests {
         assert_eq!((t.stats.writes, t.has_pending()), (2, false));
     }
 
+    /// @covers CHAT-PERSIST-02
     #[test]
     fn a_busy_row_is_retried_and_another_failure_stays_owed() {
         let failures = RefCell::default();

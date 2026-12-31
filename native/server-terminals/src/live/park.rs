@@ -102,6 +102,7 @@ pub fn decide_on_restart(kind: &str, claude_session_id: Option<&str>, has_transc
 mod tests {
     use super::*;
 
+    /// @covers TERM-04
     #[test]
     fn only_an_unwatched_idle_claude_is_parked() {
         let ok = ParkCandidate { kind: "claude-code", claude_session_id: Some("c"), idle_ms: Some(100), has_transcript: true, ..Default::default() };
@@ -122,6 +123,7 @@ mod tests {
         assert_eq!(threshold_under_pressure(400_000, true), 100_000);
     }
 
+    /// @covers TERM-05
     #[test]
     fn a_restart_drops_only_a_claude_without_its_transcript() {
         assert_eq!(decide_on_restart("codex", None, false), RestartAction::Recreate);

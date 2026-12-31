@@ -63,6 +63,7 @@ impl NamedPulls for World {
     }
 }
 
+/// @covers PRWAIT-01
 #[tokio::test(flavor = "multi_thread")]
 async fn a_named_pull_request_is_looked_at_and_its_end_is_told_with_nobody_woken() {
     let file = std::env::temp_dir().join(format!("named-pulls-{}.db", std::process::id()));

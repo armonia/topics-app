@@ -146,6 +146,7 @@ mod tests {
         fn log(&mut self, _: &str) {}
     }
 
+    /// @covers TURN-CEILING-03
     #[test]
     fn a_listener_left_by_a_still_chat_is_closed_after_twelve_unused_hours() {
         let detached = BTreeMap::from([("topic:a".to_string(), vec![20, 21])]);
