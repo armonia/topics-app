@@ -1,7 +1,7 @@
 /** @covers TURN-CEILING-05, TURN-CEILING-06 */
 import { ofPersonalShell } from "./orphan-thaw";
 import { describe, expect, test } from "bun:test";
-import { agentProcesses, createPersonalShells, heaviest, type HeatRow } from "../lib/heat-jobs";
+import { agentProcesses, createPersonalShells, heaviest, type HeatRow } from "../../scripts/lib/usage/heat-jobs";
 import { heatTargets } from "../lib/heat-targets";
 import { heatSignal, heatStuck, heatWait, trHeatIt } from "../../shared/machine-heat-words";
 import { CALM_HEAT, type HeatSnapshot } from "../../shared/machine-heat";

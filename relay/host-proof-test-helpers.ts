@@ -1,6 +1,6 @@
 /**
  * Plays the host in the relay tests: signs a proof with WebCrypto only, so it runs wherever the
- * Worker does. The machine signs with the sync twin `createHostProofSync` in `server/services/relay-client.ts`.
+ * Worker does. The machine signs with the sync twin `createHostProofSync` in `scripts/lib/relay-client.ts`.
  */
 import { encodeHostProof, hostProofPayload } from "../shared/relay-identita";
 

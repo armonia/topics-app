@@ -1,6 +1,6 @@
 /** Big cards of the Plan: the `big_card` tool reads, creates and edits them on the session's board. */
-import { httpJson } from "./topics-http";
-import type { ParsedArgs } from "./topics-http";
+import { httpJson } from "../../scripts/lib/topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 
 export const BIG_CARD_TOOLS = [
   {

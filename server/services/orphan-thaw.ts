@@ -10,7 +10,7 @@
  * belongs to the person's own shell is woken and never closed.
  */
 import { captureWithDeadline } from "../lib/bounded-capture";
-import { readEnvOrigin, readEnvSessionKey, type TopicsOrigin } from "../lib/detached-lineage";
+import { readEnvOrigin, readEnvSessionKey, type TopicsOrigin } from "../../scripts/lib/bridge/detached-lineage";
 import { FREEZE_MAX_MS } from "../../shared/swap-freeze";
 import type { LedgerFile } from "./swap-freeze-ledger";
 

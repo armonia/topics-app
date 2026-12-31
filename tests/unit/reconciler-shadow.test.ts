@@ -6,7 +6,7 @@
 import { describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { runMigrations } from "../../server/db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import { createReconcilerPass } from "../../server/services/reconciler/pass";
 import { createLedger } from "../../server/services/reconciler/ledger";
 import { IDLE_GRACE_MS } from "../../server/services/reconciler/compare";

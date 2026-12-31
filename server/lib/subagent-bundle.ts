@@ -27,14 +27,14 @@
  * `bundleBranch` already falls back to a whole-history bundle when there is
  * no `origin/HEAD` to diff against.
  */
-import { isOwnGitRoot } from "./git-own-root";
+import { isOwnGitRoot } from "../../scripts/lib/git/git-own-root";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SPAWN_TIMEOUT } from "./bounded-spawn";
-import { runGit } from "./run-git";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { bundleBranch, carriedRef, isPlainBranchName } from "../services/branch-on-origin";
-import type { GitRunner } from "../services/own-commits";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 
 /**
  * `branchGit` with the extra environment passed through: the snapshot needs

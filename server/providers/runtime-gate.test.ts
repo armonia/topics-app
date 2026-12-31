@@ -19,7 +19,7 @@ import { mkdtempSync, mkdirSync, rmSync, readdirSync, readFileSync, writeFileSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import { resolveAcpAgents } from "./index";
-import { initDatabase, closeDatabase } from "../db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 import { updateAppSettings } from "../services/app-settings";
 
 const ENV = ["ACP_AGENTS", "TOPICS_AGENT_RUNTIME"] as const;
@@ -100,7 +100,7 @@ describe("il cancello del runtime sugli agenti ACP", () => {
   // sostituire un modulo.
   test("la scelta salvata in Impostazioni comanda quanto l'env", () => {
     const tmpRoot = mkdtempSync(join(tmpdir(), "runtime-gate-"));
-    const migDir = join(tmpRoot, "server", "db", "migrations");
+    const migDir = join(tmpRoot, "runtime", "db", "migrations");
     mkdirSync(migDir, { recursive: true });
     const realMigDir = join(import.meta.dir, "..", "db", "migrations");
     for (const f of readdirSync(realMigDir)) {

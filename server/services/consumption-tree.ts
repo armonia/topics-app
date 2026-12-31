@@ -8,9 +8,9 @@
  * `lib/consumption-tree.ts`, the billing is the flat view's own.
  */
 import { buildConsumptionTree, findBranch, type QueuedCardRow, type QueuedCommand } from "../lib/consumption-tree";
-import { createReapedByPid } from "../lib/reaped-children-cpu";
-import { unitKeyOf, type EndedJob } from "../lib/server-jobs";
-import { busyPctBetween, type CpuTicks } from "../lib/machine-cpu";
+import { createReapedByPid } from "../../scripts/lib/bridge/reaped-children-cpu";
+import { unitKeyOf, type EndedJob } from "../../scripts/lib/bridge/server-jobs";
+import { busyPctBetween, type CpuTicks } from "../../scripts/lib/bridge/machine-cpu";
 import { redactCommandLine } from "../lib/secret-redaction";
 import type { ConsumptionNode, ConsumptionTreeAnswer } from "../../shared/consumption-tree";
 import type { SessionConsumptionService } from "./session-consumption";

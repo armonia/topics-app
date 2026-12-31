@@ -22,7 +22,7 @@ import { describe, test, expect } from "bun:test";
 import { readFileSync, realpathSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { resolveDataDir, resolveStateDir } from "../../server/lib/data-dir";
+import { resolveDataDir, resolveStateDir } from "../../scripts/lib/state/data-dir";
 import { dataDirForPort } from "../e2e/helpers/test-server";
 import { E2E_DEFAULT_PORT } from "../e2e/helpers/worktree-port";
 import { readServerSource } from "../helpers/server-source";
@@ -73,7 +73,7 @@ describe("E2E-ISO-01 · il banco non scrive nella cartella viva", () => {
     const bridge = lines.find((l) => l.trim().startsWith("export TOPICS_DATA_DIR="));
     expect(
       bridge,
-      "la riga-ponte e' tornata: se serve, l'unificazione in server/lib/data-dir.ts si e' rotta",
+      "la riga-ponte e' tornata: se serve, l'unificazione in scripts/lib/state/data-dir.ts si e' rotta",
     ).toBeUndefined();
   });
 

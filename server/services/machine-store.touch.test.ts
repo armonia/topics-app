@@ -7,7 +7,7 @@
  */
 import { describe, it, expect } from "bun:test";
 import { Database } from "bun:sqlite";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { createMachineStore } from "./machine-store";
 
 function store() {

@@ -78,7 +78,7 @@ pub use topics_server_core::land_stops::same_commit;
 
 /// Does a landing touch server code. `None` (unknown files) reads as yes.
 pub fn touches_server(files: Option<&[String]>) -> bool {
-    files.is_none_or(|files| files.iter().any(|f| f.starts_with("server/") || f == "server.ts" || f.starts_with("shared/")))
+    files.is_none_or(|files| files.iter().any(|f| f.starts_with("server/") || f.starts_with("runtime/") || f == "server.ts" || f.starts_with("shared/")))
 }
 
 /// The request flows: the land of a card and the checks round of a delivery.

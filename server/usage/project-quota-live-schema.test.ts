@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { readProjectLimits, setProjectLimit } from "./project-limit";
 import { readProjectQuotaRow } from "../services/project-pause";
 
-const DIR = join(import.meta.dir, "../db/migrations");
+const DIR = join(import.meta.dir, "../../runtime/db/migrations");
 const FIRST = "20261119000000-project-quota.sql";
 
 /** The live table: six columns, no `limit_none`. */

@@ -1,4 +1,4 @@
-//! `server/mail/inbox/gmail-adapter.ts` and `gmail-watch.ts`.
+//! `scripts/mail-adapters/lib/gmail-adapter.ts` and `gmail-watch.ts`.
 
 use std::sync::Arc;
 

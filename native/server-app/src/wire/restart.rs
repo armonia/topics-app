@@ -19,6 +19,10 @@ use topics_server_system_around::housekeeping::state::{clear_reload_deferred, to
 use super::landing::{live, Live};
 use crate::App;
 
+/// How this process is restarted, registered by the program that runs it: what
+/// supervises it starts it again.
+pub struct Restarter(pub Box<dyn Fn() + Send + Sync>);
+
 /// The name the dispatcher door is closed under.
 const REASON: &str = "restart-when-idle";
 const BEAT: Duration = Duration::from_millis(500);

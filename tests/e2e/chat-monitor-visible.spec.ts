@@ -24,7 +24,7 @@ import { installFakeCli } from "./helpers/fake-claude-cli";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_HOME } from "./helpers/test-server";
-import { claudeProjectDirName } from "../../server/lib/claude-transcript-path";
+import { claudeProjectDirName } from "../../scripts/lib/usage/claude-transcript-path";
 import { openChatWork, WORK_LINE } from "./helpers/chat-work";
 
 /** The removal of the fake CLI the running test installed. */

@@ -3,7 +3,7 @@
  *
  * Una rotta e non tre: chi vuole sapere se questa installazione può essere
  * raggiunta da fuori, quanti posti ha e perché, chiede QUI. Le decisioni non si
- * prendono qui dentro — si prendono in `server/lib/licenza.ts`, e questa rotta
+ * prendono qui dentro — si prendono in `scripts/lib/licenza.ts`, e questa rotta
  * si limita a mostrarle. È la differenza fra una porta e una seconda copia
  * delle regole: una copia risponde diversamente il giorno in cui una delle due
  * viene aggiornata e l'altra no.
@@ -20,7 +20,7 @@
  * può. Chi arriva da un link condiviso non ha niente da sapere su chi paga.
  */
 import type { AppContext, RouteHandler } from "../types";
-import { sulFilo } from "../lib/licenza";
+import { sulFilo } from "../../scripts/lib/licenza";
 
 export function createLicenseRouter(ctx: AppContext): RouteHandler {
   const { json, readJSON } = ctx;

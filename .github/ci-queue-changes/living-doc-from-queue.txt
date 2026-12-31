@@ -1,0 +1,5 @@
+# The living doc is published from the reports of the merge group that proved the commit: the downloads name the run they read.
+merge_group: living-doc step Download the e2e reports changed
+merge_group: living-doc step Download the unit JUnit changed
+push: living-doc step Download the e2e reports changed
+push: living-doc step Download the unit JUnit changed

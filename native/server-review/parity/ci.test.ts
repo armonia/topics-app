@@ -35,7 +35,7 @@ const supersede = { ...(await import("../../../server/services/ci-supersede")) }
 const zeroJob = { ...(await import("../../../server/services/ci-zero-job-rerun")) };
 const etag = { ...(await import("../../../server/services/github-etag")) };
 const reread = { ...(await import("../../../server/services/pr-checks-reread")) };
-const gate = { ...(await import("../../../server/services/github-gate")) };
+const gate = { ...(await import("../../../scripts/lib/git/github-gate")) };
 const testkit = await import("../../../server/services/ci-evidence.testkit");
 
 type Pure = { call: string; args: Record<string, unknown>; ts: unknown };

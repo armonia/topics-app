@@ -294,8 +294,13 @@ fn a_command_waits_while_the_line_is_full_and_a_stopped_one_gives_its_place_back
         stop.send_replace(true);
         assert!(!waiting.await.expect("no panic"));
         second.release();
-        pause().await;
-        assert!(held().is_empty());
+        // The release is a task of its own: a loaded machine runs it late.
+        let given_back = tokio::time::timeout(Duration::from_secs(5), async {
+            while !held().is_empty() {
+                pause().await;
+            }
+        });
+        assert!(given_back.await.is_ok(), "still held: {:?}", held());
     });
 }
 
@@ -454,7 +459,7 @@ EOF
 /// The table both engines and `heavy-command.matrix.test.ts` read.
 #[test]
 fn the_line_looks_at_what_a_command_launches() {
-    let table: serde_json::Value = serde_json::from_str(include_str!("../../../../server/lib/heavy-command.cases.json")).unwrap();
+    let table: serde_json::Value = serde_json::from_str(include_str!("../../../../shared/heavy-command.cases.json")).unwrap();
     let mut wrong = Vec::new();
     for (list, expected) in [("light", false), ("replies", false), ("heavy", true)] {
         for c in table[list].as_array().unwrap().iter().map(|c| c.as_str().unwrap()) {

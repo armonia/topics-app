@@ -289,7 +289,7 @@ export interface DataMoreCopy {
     nightBody: string;
     lastNight: string;
     lastRunNow: (day: string) => string;
-    job: { title: string; topics: string; halley: string; prunes: string; teamsystem: string; done: string; doneBody: (rows: number) => string };
+    job: { title: string; topics: string; comunepro: string; visurepro: string; pagapro: string; done: string; doneBody: (rows: number) => string };
   };
   quarantine: {
     crumb: string;

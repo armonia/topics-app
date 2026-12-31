@@ -47,6 +47,50 @@ fn a_chat_stops_what_an_earlier_command_left_and_another_chat_cannot() {
     panic!("{pid} still runs");
 }
 
+/// The shell of the call is gone when the script signals: what the script started is still its own.
+#[test]
+fn a_detached_script_stops_its_own_child_and_no_foreign_process() {
+    let dir = std::env::temp_dir().join(format!("topics-chat-procs-detached-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (script, report) = (dir.join("detached.sh"), dir.join("report"));
+    let mut foreign = std::process::Command::new("sleep").arg("300").current_dir("/").spawn().unwrap();
+    // `cd /` keeps the workspace rule out; the sleep lets the shell of the call exit.
+    let body = format!(
+        "cd /\nsleep 300 & own=$!\nsleep 1\nkill $own; a=$?\nkill {}; b=$?\n\
+         sleep 300 & other=$!\nsleep 300 & server=$!\nsleep 1\n\
+         before=$TOPICS_SIGNAL_GUARD_PROTECT\nexport TOPICS_SIGNAL_GUARD_PROTECT=$server\nkill $other; c=$?\n\
+         export TOPICS_SIGNAL_GUARD_PROTECT=$before\nkill $other $server\necho \"$a $b $own $c\" > '{report}.tmp'; mv '{report}.tmp' '{report}'\n",
+        foreign.id(),
+        report = report.display(),
+    );
+    std::fs::write(&script, body).unwrap();
+    call("topic:rs-detached", json!([]), &format!("(nohup bash '{}' >/dev/null 2>&1 &)", script.display()));
+    for _ in 0..300 {
+        if report.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let said = std::fs::read_to_string(&report).unwrap();
+    let spared = foreign.try_wait().unwrap().is_none();
+    let _ = foreign.kill();
+    let _ = foreign.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut said = said.split_whitespace();
+    assert_eq!((said.next(), said.next()), (Some("0"), Some("1")), "own kill, foreign kill");
+    assert!(spared, "the foreign process took the signal");
+    let own: u32 = said.next().unwrap().parse().unwrap();
+    // A parent that runs the server is above every chat (`systemd --user` takes the orphans).
+    assert_eq!(said.next(), Some("1"), "a caller that runs the server vouches for nothing");
+    for _ in 0..80 {
+        if !alive(own) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    panic!("{own} still runs");
+}
+
 #[test]
 fn a_later_command_of_the_same_turn_already_knows_it() {
     let (said, _) = call("topic:rs-turn", json!([]), "cd / && { nohup sleep 300 >/dev/null 2>&1 & echo $!; }");

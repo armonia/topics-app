@@ -1,8 +1,8 @@
 /**
  * The page of an organization with no surfaces of its own in the preview:
- * Armonia (who configures and assists the others) and Euro Impianti (starting,
+ * Armonia (who configures and assists the others) and Impianti Modello (starting,
  * no flows yet). Who it is, its cards on the Board, its people, and for
- * Armonia the flows it configures or for Euro Impianti the way to the first one.
+ * Armonia the flows it configures or for Impianti Modello the way to the first one.
  */
 import { Workflow } from 'lucide-react';
 import { Button } from '../../../../ui/primitives/Button';

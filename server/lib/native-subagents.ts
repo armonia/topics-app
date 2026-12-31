@@ -21,7 +21,7 @@
  * and then retires; a native one is already `retired` when its turn ends: it
  * holds no slot, and `send_to_agent` sends it the next turn.
  */
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { openChatTabTopicIds } from "./open-chat-tabs";
 import { childPolicyPin, effectivePolicyForTopic, legacyAutonomyForPolicy } from "./permission-policy";
 import type { StoredMessage, Topic } from "../types";

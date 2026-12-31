@@ -52,7 +52,7 @@ and the page itself SHALL NOT pan sideways. Links SHALL be at least 36 px
 tall. The page SHALL pass axe. An unknown id SHALL show a not-found state.
 
 #### Scenario: the stays page on a phone
-- **GIVEN** the view of the three Sitges stays
+- **GIVEN** the view of the three Lidofinto stays
 - **WHEN** it opens at 390 px wide in dark mode
 - **THEN** the second card is cut by the right edge, the body does not scroll sideways, axe reports nothing
 
@@ -65,7 +65,7 @@ chat at the top of its spawn chain; the client SHALL place it as a sheet of
 that chat's browser window, and the layout SHALL gain no browser tab.
 
 #### Scenario: a child opens a page while the parent chat is on screen
-- **GIVEN** the parent chat on screen, which opened two pages named «Nautilus» and «El Cid»
+- **GIVEN** the parent chat on screen, which opened two pages named «Faro Finto» and «Segnaposto»
 - **WHEN** its child opens a page named «Terza opzione»
 - **THEN** the parent's window shows 2 sheets (its own and the child's) and no `browser:` pane exists in the layout
 
@@ -81,10 +81,10 @@ null SHALL read as unknown ("n/d"), never as a guess. At most one row is
 edge; at a narrow container (chat column, phone) a card per row, with nothing
 to pan sideways.
 
-#### Scenario: her trains, Huesca to Sants
-- **GIVEN** the AVE 08:05 → 11:24 (price unknown), the train via Zaragoza (3 h, 22,30 €) and the Avanza bus 16:30 (3 h 50, 12,70 €)
+#### Scenario: the trains, Borgofinto to Centrale
+- **GIVEN** the Rapido 08:05 → 11:24 (price unknown), the train via Montefinto (3 h, 22,30 €) and the Lineaprova bus 16:30 (3 h 50, 12,70 €)
 - **WHEN** the table is shown
-- **THEN** the AVE row is recommended, 3 h and 12,70 € are marked best, the AVE price reads "n/d"
+- **THEN** the Rapido row is recommended, 3 h and 12,70 € are marked best, the Rapido price reads "n/d"
 - **AND** at 390 px each train is a card and the page does not pan sideways
 
 ### Requirement: GENUI-07 — A timeline view for a plan in order
@@ -95,8 +95,8 @@ optionally, `day`, `time` (HH:MM, else a written error), `mode`, `duration`,
 leg. Consecutive steps of the same day SHALL be drawn under one heading, times
 on one column edge, a deadline as a limit.
 
-#### Scenario: his door to door plan
-- **GIVEN** landing at T1 16:00, bus 1149 at 16:50 (32 min, 9,25 €) or a taxi at 47-53 €, and Wednesday back to T2 for easyJet U24212 at 14:10
+#### Scenario: the door to door plan
+- **GIVEN** landing at T1 16:00, bus 999 at 16:50 (32 min, 9,25 €) or a taxi at 47-53 €, and Wednesday back to T2 for VoloFinto XX 5678 at 14:10
 - **WHEN** the timeline is shown
 - **THEN** it has two days and six steps, the taxi is the alternative of the bus leg, 12:40 is drawn as the deadline
 

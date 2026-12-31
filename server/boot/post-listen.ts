@@ -3,9 +3,9 @@
  */
 import { join } from "node:path";
 import { whenResumeAllowed } from "../lib/resume-gate";
-import { refreshPlannerStats } from "../db";
-import { writeState } from "../services/daemon-state";
-import { probePort, verdictMessage, realProbeDeps } from "../lib/port-squatter";
+import { refreshPlannerStats } from "../../scripts/lib/db/db";
+import { writeState } from "../../scripts/lib/state/daemon-state";
+import { probePort, verdictMessage, realProbeDeps } from "../../scripts/lib/state/port-squatter";
 import { startMachineHealth } from "./machine-health";
 import { startTopicsCheck } from "../services/topics-check";
 import { runStayLocalSweep } from "../services/stay-local-sweep";
@@ -29,7 +29,7 @@ import { getAppSettings } from "../services/app-settings";
 import { listRunningScriptPids } from "../routes/processes-snapshot";
 import { getFleetSessionRefs } from "../routes/terminal-queries";
 import { getListeningPorts } from "../lib/listening-ports";
-import { quietSkip } from "../lib/quiet-mode";
+import { quietSkip } from "../../scripts/lib/db/quiet-mode";
 import { startChatLeftoverSweep } from "./chat-leftovers-wiring";
 import { spareFromChatStop } from "../lib/chat-processes";
 import { pinMissedWaits } from "../services/declared-wait";
@@ -95,7 +95,7 @@ export function bootPostListen(scope: AfterRelay) {
   //
   // La sonda chiede alla propria porta se chi risponde siamo noi, e se non lo
   // siamo lo DICE col pid e col comando. Non uccide niente: quel processo e' di
-  // qualcun altro. Vedi `server/lib/port-squatter.ts`.
+  // qualcun altro. Vedi `scripts/lib/state/port-squatter.ts`.
   setTimeout(() => {
     const porta = publicPort;
     void probePort(porta, realProbeDeps(process.pid))

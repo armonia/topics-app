@@ -11,8 +11,8 @@ import os from "node:os";
 import { createHeavySlotBroker, heavySlotsFor, type HeavySlotBroker } from "./heavy-slot";
 import { acquireHeavySlot, resolveHeavyBase } from "../../scripts/heavy-slot-client";
 import { availableMemGB } from "./dispatch-capacity";
-import { machineCpuPct } from "../lib/machine-cpu";
-import { machineCores } from "../lib/machine-cores";
+import { machineCpuPct } from "../../scripts/lib/bridge/machine-cpu";
+import { machineCores } from "../../scripts/lib/usage/machine-cores";
 import { heldLine } from "../../shared/held-command";
 import { machineSimulatorWatch } from "./simulator-boot";
 

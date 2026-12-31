@@ -2,7 +2,7 @@ import { isTopicsSpawned, type OwnedScript } from "../lib/ghost-script";
 import type { AppContext } from "../types";
 import { getDescendantPids } from "../lib/process-tree";
 import { getListeningPorts } from "../lib/listening-ports";
-import { stripAnsi } from "../utils/path-env";
+import { stripAnsi } from "../../scripts/lib/path-env";
 import { loadProcessRegistry } from "./processes-persist";
 import { type ScriptProcess, recentScripts, runningScripts } from "./processes-state";
 

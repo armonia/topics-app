@@ -10,7 +10,7 @@ import { isAbsoluteServerPath } from "./absolute-path";
 
 describe("isAbsoluteServerPath", () => {
   test("on Windows a drive-letter or UNC folder is absolute (the PC node registers its repos this way)", () => {
-    expect(isAbsoluteServerPath("C:\\Users\\zorah\\repo", "win32")).toBe(true);
+    expect(isAbsoluteServerPath("C:\\Users\\dev\\repo", "win32")).toBe(true);
     expect(isAbsoluteServerPath("E:/topics-nodo/repos/x", "win32")).toBe(true);
     expect(isAbsoluteServerPath("\\\\server\\share\\repo", "win32")).toBe(true);
   });

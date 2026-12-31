@@ -56,7 +56,7 @@ function projectsDb(): Database {
     id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL,
     color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
   )`);
-  out.run(readFileSync(join(import.meta.dir, "../db/migrations/20261124110000-projects-parent-merge.sql"), "utf8"));
+  out.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261124110000-projects-parent-merge.sql"), "utf8"));
   return out;
 }
 

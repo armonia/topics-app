@@ -30,10 +30,10 @@ import { callCreateScheduledJob, callDeleteScheduledJob, callListScheduledJobs, 
 import { RUN_COMMAND_BOARD_DESCRIPTION, callRunCommand, isBoardProfile } from "./command-tools";
 import { answerResourceMethod, callShowView, showViewCallResult } from "./view-tools";
 import { hasCommandShell } from "../lib/command-process";
-import { topicsHome } from "../services/daemon-state";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { homedir } from "os";
 import { agentTypeDescription, readAgentProfiles } from "../lib/agent-profiles";
-import type { ParsedArgs } from "./topics-http";
+import type { ParsedArgs } from "../../scripts/lib/topics-http";
 import { TOOLS, runScriptDescription } from "./tool-catalog";
 import {
   callBrowserBridge, callCloseBrowserPane, callFocusBrowserTab, callImportChrome, callListBrowserTabs, callOpenBrowserPane, callRequestLogin,
@@ -50,7 +50,7 @@ import { callListAgents, callReadAgent, callSendToAgent, callSpawnAgent, callSto
 import { callReadChatMessages, callSendChatMessage } from "./chat-tools";
 import {
   callCommentGlobalTask, callCommentTask, callCreateGlobalTask, callCreateTask, callGetGlobalTask, callGetTask,
-  callLabelTask, callListGlobalTasks, callListTasks, callUpdateGlobalTask, callUpdateTask, callWaitForCondition, callHandCardToPerson, callWaitForMail, callWaitForPr, callCancelMailWait, callReadMail, callSearchMail,
+  callLabelTask, callListGlobalTasks, callListTasks, callUpdateGlobalTask, callUpdateTask, callWaitForCondition, callHandCardToPerson, callWaitForMail, callWaitForPr, callCancelPrWait, callCancelMailWait, callReadMail, callSearchMail,
 } from "./board-tools";
 import { callReviewTask } from "./review-tools";
 import { callApprovalPrompt, callAskUserQuestion } from "./human-prompt-tools";
@@ -95,7 +95,7 @@ interface JsonRpcNotification {
 const MCP_PROTOCOL_VERSION = "2024-11-05";
 
 
-export type { ParsedArgs } from "./topics-http";
+export type { ParsedArgs } from "../../scripts/lib/topics-http";
 
 /**
  * Tools a dispatched board agent never needs — every schema here would ride
@@ -426,6 +426,7 @@ export const TOOL_HANDLERS: Record<
   wait_for_local: (a, t) => callWaitForLocal(a, t),
   cancel_local_wait: (a, t) => callCancelLocalWait(a, t),
   cancel_mail_wait: (a, t) => callCancelMailWait(a, t),
+  cancel_pr_wait: (a, t) => callCancelPrWait(a, t),
   read_mail: (a, t) => callReadMail(a, t),
   search_mail: (a, t) => callSearchMail(a, t),
   move_session_to_project: (a, t) => callMoveToProject(a, t as { project_path?: unknown }),

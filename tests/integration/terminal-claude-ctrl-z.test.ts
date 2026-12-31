@@ -25,7 +25,7 @@ import * as net from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir, installDaemonToken } from "./helpers";
-import { getDatabase } from "../../server/db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import { getSubagent, setSubagentState } from "../../server/lib/subagent-store";
 import { transcriptHasPrompt } from "../../server/lib/claude-subagent-transcript";
 import { _setClaudeSessionsDirForTests } from "../../server/lib/claude-live-session";

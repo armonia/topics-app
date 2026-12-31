@@ -126,6 +126,10 @@ class Count(unittest.TestCase):
                            "verifier_result": {"rewards": {"reward": 0}}})
         self.assertEqual((r["passed"], r["infra"]), (False, ["topics-turn-error:401"]))
 
+    def test_an_error_names_the_harness_it_comes_from(self):
+        for meta, flag in (({"arm": "card", "error": "x"}, "topics-driver-error"), ({"model": "m", "error": "x"}, "agent-error")):
+            self.assertEqual(aggregate.row({"agent_result": {"metadata": meta}})["infra"], [flag])
+
 
 class Adapter(unittest.TestCase):
     def test_channel_instructions(self):
@@ -199,6 +203,12 @@ json.dump({"task_name": arg("-i"), "started_at": d, "verifier_result": {"rewards
         self.assertTrue(all("-i b " in c for c in calls))
         self.assertIn("2 of 2 task samples", done.stdout)
         self.assertEqual(self.run_round(high, ROUND_QUOTA_MAX="9")[1], [])
+
+    def test_the_other_arms_run_with_their_own_agent(self):
+        done, calls = self.run_round('{"fiveHour":1,"weekly":1}', BENCH_ARMS="jcode codex", BENCH_TASK_LIST="a", TOPICS_BENCH_MODEL="m")
+        self.assertEqual((done.returncode, len(calls)), (0, 2), done.stderr)
+        self.assertEqual(sum("-m anthropic/m" in c and "-a jcode_agent:JcodeAgent" in c for c in calls), 1)
+        self.assertEqual(sum("-m openai/m" in c and "-a codex" in c for c in calls), 1)
 
     def test_nothing_starts_without_a_quota_or_with_a_stop_file(self):
         done, calls = self.run_round("nothing")

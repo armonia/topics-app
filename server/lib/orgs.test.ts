@@ -1,5 +1,5 @@
 /**
- * `server/lib/orgs.ts` contro uno SQLite vero, con la migration vera.
+ * `scripts/lib/orgs.ts` contro uno SQLite vero, con la migration vera.
  *
  * Perché la migration e non uno schema riscritto a mano: il CHECK su
  * `org_members.role` e il bootstrap del proprietario stanno LÌ, e un test che
@@ -24,7 +24,7 @@ import { TASKS_DDL } from "../db/test-schema";
 import {
   installationOrgId, liveMemberCount, liveOwnerCount, orgRole,
   canAdministerOrg, actingPersonId, isOrgRole, orgAlive, ORG_ROLES,
-} from "./orgs";
+} from "../../scripts/lib/orgs";
 
 const RADICE = join(import.meta.dir, "..", "..");
 const MIGRAZIONI = ["080-devices.sql", "082-task-shares.sql", "083-grants.sql", "084-people-orgs.sql"];
@@ -33,7 +33,7 @@ function db084(): Database {
   const db = new Database(":memory:");
   db.run(TASKS_DDL);
   db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, updated_at INTEGER)");
-  for (const m of MIGRAZIONI) db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+  for (const m of MIGRAZIONI) db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
   return db;
 }
 

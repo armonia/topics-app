@@ -14,7 +14,7 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase, getDatabase } from "../db";
+import { initDatabase, closeDatabase, getDatabase } from "../../scripts/lib/db/db";
 import { getTopicWorkspaceForSession } from "../lib/agent-workspace";
 
 let tmpRoot: string;
@@ -55,7 +55,7 @@ function seedWorktree(id: string, absPath: string, status: string): void {
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "cc-workspace-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "..", "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

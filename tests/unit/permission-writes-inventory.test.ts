@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { Glob } from "bun";
 
 const SERVER = join(import.meta.dir, "..", "..", "server");
+const SHARED_LIB = join(import.meta.dir, "..", "..", "scripts", "lib");
 
 /** label -> shape of a write. Each label is counted on its own: swapping one store method for another fails. */
 const WRITES: Record<string, RegExp> = {
@@ -63,8 +64,7 @@ const ALLOWED: Record<string, [writes: Counts, why: string]> = {
   "routes/topics.ts": [{ assign: 3 }, "brand new chats (create, imported session): no earlier policy, they follow their project"],
   "utils.ts": [{ assign: 3 }, "reads the row into memory, writes nothing"],
   "app-context/app-statements.ts": [{ topicInsert: 1 }, "saveSingleTopic's upsert: persists what the sites above decided"],
-  "services/sidebar-folder-restore.ts": [{ projectUpdate: 1 }, "run by hand with the server stopped: puts back parent, merge mode and archived flag as the conversion found them, never a permission column"],
-  "services/sidebar-folder-migration.ts": [{ projectUpdate: 1 }, "one-time migration: archives a container project whose directory holds only a README, so no chat or card falls back on it; its children only lose the parent"],
+  "scripts/lib/db/sidebar-folder-migration.ts": [{ projectUpdate: 1 }, "one-time migration: archives a container project whose directory holds only a README, so no chat or card falls back on it; its children only lose the parent"],
   "services/tasks.ts": [{ topicUpdate: 1 }, "card moved to another board, inside writeKeepingPolicies"],
   "services/project-store.ts": [{ policyKey: 1, projectUpdate: 2 }, "the store's own SQL (its callers are listed here) and the row reader"],
   "services/project-path-resolver.ts": [{ createKeepingPolicies: 1 }, "automatic registration"],
@@ -81,10 +81,13 @@ const ALLOWED: Record<string, [writes: Counts, why: string]> = {
 
 function found(): Record<string, Counts> {
   const all: Record<string, Counts> = {};
-  for (const file of new Glob("**/*.ts").scanSync(SERVER)) {
-    if (/\.test\.ts$|test-support|\.harness\.ts$|^db\/|-helpers\.ts$/.test(file)) continue;
-    const counts = writesIn(readFileSync(join(SERVER, file), "utf8"));
-    if (Object.keys(counts).length > 0) all[file] = counts;
+  // `scripts/lib` holds modules the server imports, moved there for the tools that share them.
+  for (const [root, prefix] of [[SERVER, ""], [SHARED_LIB, "scripts/lib/"]] as const) {
+    for (const file of new Glob("**/*.ts").scanSync(root)) {
+      if (/\.test\.ts$|test-support|\.harness\.ts$|-helpers\.ts$|^sidebar-folder-restore\.ts$/.test(file) || (!prefix && file.startsWith("db/"))) continue;
+      const counts = writesIn(readFileSync(join(root, file), "utf8"));
+      if (Object.keys(counts).length > 0) all[prefix + file] = counts;
+    }
   }
   return all;
 }

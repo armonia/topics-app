@@ -121,6 +121,16 @@ on the docker bridge address, forwarding through a unix socket to the tunnel.
 - Harbor runs from `/root/bench/hv`: the node's cleanup deletes a `uv` tool folder left
   alone for a week.
 
+## The other arms
+
+`BENCH_ARMS=jcode` runs jcode (`jcode_agent.py`, `JCODE_BENCH_DIR` is the
+unpacked Linux release) with the same model and effort. `BENCH_ARMS=codex` runs
+Harbor's Codex agent with `CODEX_AUTH_JSON_PATH` and an OpenAI model in
+`TOPICS_BENCH_MODEL`: it cannot run the Claude model, so its number is not a
+like for like one. An arm run alone gets its own report. `quota-probe.sh` (the
+account serving now) and `quota-codex.py` (the ChatGPT plan) are the
+`QUOTA_COMMAND` of the two.
+
 ## The bundle
 
 `make-bundle.sh <topics-server-rs> <turn-host> <node> <out.tgz>`, on linux-x64 with
@@ -160,8 +170,10 @@ python3 -m unittest discover -s bench/terminal-bench && node --test bench/termin
 
 ## Definitions and limits
 
-- Dataset: `terminal-bench@2.0` (89 tasks). There is no `terminal-bench@4.1.0`
-  in the Harbor registry; 2.0 is the current official version.
+- Dataset: `terminal-bench@2.0` (89 tasks). It is no longer the current one:
+  the leaderboard moved to 4.1 (`terminal-bench/terminal-bench@4.1.0`, GPU
+  tasks), see "Entering a public leaderboard" in `bench/README.md`. 2.0 is kept
+  here so that every arm runs the same tasks.
 - With 20 tasks and up to 3 samples a difference of one or two passes is noise.
 - Effort: Harbor's `--effort` for Claude Code (`CLAUDE_CODE_EFFORT_LEVEL`);
   for Topics the same tier set on the chat or the board, which the native engine maps to

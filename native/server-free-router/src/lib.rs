@@ -9,6 +9,8 @@
 //! clock, the log and the upstream HTTP ([`Transport`], [`HttpTransport`] by
 //! default). Nothing here is global.
 
+#[path = "../../turn-host/src/outbound_client.rs"]
+mod outbound_client;
 mod channels;
 mod js;
 mod key_store;

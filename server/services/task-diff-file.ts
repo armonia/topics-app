@@ -16,11 +16,11 @@
  */
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { previewTypeOf } from "../../shared/preview-kind";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 import { revsOfRange } from "./task-diff-range";
-import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
 
 /**
  * Per-file cap for `?file=`. Far above the bundle's: this is ONE file someone

@@ -1195,7 +1195,8 @@ sono partiti sullo stesso giro. Il comando SHALL quindi aspettare anche:
 Non c'è un prezzo per comando: con la suite unit letta dalla CI della PR
 (`github-ci:unit`, KANBAN-84) nessun comando di consegna di topics-app supera 1 GB
 (tsc 460 MB, build vite 316 MB, misurati il 15/09), e la riga è il pavimento. SHALL
-fallire aperto solo sulla memoria: un giro aspetta al massimo 30 minuti IN TOTALE,
+fallire aperto solo sulla memoria, e mai sopra 3 di carico per core
+(KANBAN-CHECKS-LOAD-01): un giro aspetta al massimo 30 minuti IN TOTALE,
 poi i comandi rimasti partono comunque, mai con lo swap sostenuto; una memoria che
 non si misura (fuori da macOS) non fa aspettare. Il rilascio dopo un'attesa SHALL
 comparire nel log con i secondi aspettati, e ogni cambio di motivo di attesa una volta.
@@ -5256,7 +5257,7 @@ nota. Una vista scelta a mano vince.
 - tenere `path` alle regole di `gitDiffFilePatch`: relativo, senza `..`, senza
   NUL, letto con `--literal-pathspecs`;
 - su `worktree`, leggere dal disco solo se il `realpath` del file sta dentro il
-  `realpath` del worktree (`isInsideDir`, `server/lib/path-containment.ts:28`):
+  `realpath` del worktree (`isInsideDir`, `scripts/lib/bundle/path-containment.ts:28`):
   un symlink che esce SHALL essere `404`;
 - servire solo le estensioni della mappa condivisa, con il loro MIME; il resto
   `415`;
@@ -6658,6 +6659,11 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **GIVEN** a delivery planted from a node whose branch cannot be published
 - **WHEN** the board would move it to review
 - **THEN** the card SHALL be parked with the reason and SHALL NOT enter review
+
+#### Scenario: origin is read-only
+- **GIVEN** a push refused because the repository is archived or the account has no write access
+- **WHEN** another publication or remote cleanup of that repository follows within an hour
+- **THEN** the system SHALL NOT push to origin again and SHALL have said it once in the log, while a protected branch, a hook or an unreachable network are not remembered
 
 #### Scenario: a node delivery whose push is slow but alive
 - **GIVEN** a node delivery whose push runs the pre-push hooks for longer than 30 s, within the push's own deadline (`SPAWN_TIMEOUT.commit`)

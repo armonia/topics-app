@@ -32,6 +32,11 @@ impl AgentSessions for Sessions {
     }
 }
 
+/// The processes of a session's CLI, stopped. The land of a card asks it too.
+pub(in crate::wire) async fn kill_tree(app: std::sync::Arc<crate::App>, session_key: &str) {
+    kill_agent_process_tree(&Sessions(app), session_key).await;
+}
+
 fn session_key(topic_id: &str) -> String {
     format!("topic:{}", topic_id.chars().take(8).collect::<String>())
 }

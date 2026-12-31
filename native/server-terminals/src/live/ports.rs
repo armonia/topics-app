@@ -145,7 +145,7 @@ impl BridgeHost for BridgeSide {
 
     fn resolve_bridge_command(&self) -> BridgeCommand {
         let fallback = || {
-            let script = self.terminals.upgrade().map(|t| t.root.join("server/pty-bridge.mjs").to_string_lossy().into_owned()).unwrap_or_default();
+            let script = self.terminals.upgrade().map(|t| t.root.join("runtime/bridges/pty-bridge.mjs").to_string_lossy().into_owned()).unwrap_or_default();
             BridgeCommand { cmd: "node".into(), args: vec![script.clone()], reason: "disabled".into(), path: Some(script) }
         };
         let Some(terminals) = self.terminals.upgrade() else { return fallback() };

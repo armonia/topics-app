@@ -8,8 +8,8 @@
  */
 import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
+import { runBounded, SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { turnHostBinary } from "../providers/native/turn-host-binary";
 import type { InspectionReport, TestFailure } from "./scheduled-review";
 import { ensureScratchDir } from "./worktree-scratch";
@@ -23,7 +23,7 @@ const MAX_TEST_FILES = 12;
 /** Folders of the repository with installed packages of their own: the root and the web client. */
 const PACKAGE_DIRS = ["", "client"];
 /** The roots of the unit suite the CI runs: `SUITE_ROOTS` of `scripts/test-unit-shards.ts`, held equal by a test. */
-export const CI_UNIT_ROOTS = ["client/src", "server", "shared", "relay", "tests/unit", "tests/integration", "scripts", "cli"];
+export const CI_UNIT_ROOTS = ["client/src", "server", "runtime", "shared", "relay", "tests/unit", "tests/integration", "scripts", "cli"];
 const TURN_HOST_CRATE = "native/turn-host";
 const TURN_HOST_PATH = `${TURN_HOST_CRATE}/target/release/turn-host${process.platform === "win32" ? ".exe" : ""}`;
 

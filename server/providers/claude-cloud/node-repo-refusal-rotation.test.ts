@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { CloudApi, setCloudApiBase, type FetchLike } from "./api";
-import type { CloudAccountBlock, CloudAccountRotation } from "./accounts";
+import type { CloudAccountBlock, CloudAccountRotation } from "../../../scripts/lib/auth/accounts";
 import { createCloudNodeClient } from "./node";
 
 beforeAll(() => setCloudApiBase("http://fake.test"));

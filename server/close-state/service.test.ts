@@ -9,7 +9,7 @@ import { Database } from "bun:sqlite";
 import { DEFAULT_CLOSE_PHRASES } from "../../shared/close-phrase";
 import type { CloseState, WSCloseStateUpdatedMessage } from "../../shared/close-state";
 import { createPrWaits, type PrSnapshot } from "../pr-waits/service";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 import { FINISHED_IDLE_MS, sweepFinishedSessions } from "../services/finished-session-archive";
 import { HandoffRefused, recordHandoff } from "./handoff";
 import { CloseStateRefused, createCloseStates, type CloseStates } from "./service";

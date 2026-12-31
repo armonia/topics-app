@@ -10,7 +10,7 @@ import type { NeedsYouRow } from "../../shared/needs-you";
 import { internalRequest } from "../lib/abort-cause";
 import type { DeliveryState } from "../schedule/deliver/registry";
 import type { SendRequest } from "../schedule/deliver/send";
-import type { DeliverySettings } from "../schedule/deliver/settings";
+import type { DeliverySettings } from "../../server/schedule/deliver/settings";
 import type { RouteHandler } from "../types";
 import { applyReply, type ApplyResult, type CardCommentResult } from "./apply";
 import { collectDigestItems, type CardDetail, type DigestItem, type JobSummary } from "./items";

@@ -11,8 +11,8 @@ import { access, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { homeDir } from "./broad-cwd";
-import { SPAWN_TIMEOUT, spawnBounded } from "./bounded-spawn";
-import { moveToTrash, type TrashResult } from "./trash";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
+import { moveToTrash, type TrashResult } from "../../scripts/lib/git/trash";
 
 export interface HomeFilesSystem {
   platform: NodeJS.Platform;

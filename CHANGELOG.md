@@ -2,6 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.193 — 2026-12-31
+
+### Sotto il cofano
+- The seventh design group, a window that rests, and tabs that stay where you left them (#6705)
+- Attach the files a chat puts in its evidence folder (#6733)
+
 ## 2.5.192 — 2026-12-31
 
 ### Sotto il cofano
@@ -3598,7 +3604,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - **usage** · read transcripts as a stream, one line at a time, instead of holding them in memory
 
 ### Sotto il cofano
-- Replace real names in the client with fictitious ones, content (ORBIT, Alfa Impianti)
+- Replace real names in the client with fictitious ones, content
 - Nodo senza GitHub: il ramo della card che c'è solo su origin parte come bundle
 - bloat: the baseline only goes down; new or bigger entries need a written exception with expiry, total of offenders capped
 - bloat ratchet test: declare coverage and isolate git env
@@ -3628,7 +3634,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Re-measure the delivery under lower load
 - **restart-gate** · the wiring test reads the split stream count
 - **restart-gate** · English name for the vacuum test db
-- Replace real names in the client with fictitious ones (ORBIT, Alfa Impianti)
+- Replace real names in the client with fictitious ones
 
 ## 2.4.100 — 2026-11-25
 
@@ -5338,7 +5344,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/regal-jay (#706)
 - **cloud-nodes** · stato 0.7/0.8 in attesa dell'ok al token
 - topics/shimmering-bugle (card 6b29e466) (#717)
-- Asia Enviro mockup with fake data (card 6fe51453)
+- Sample environmental company mockup with fake data (card 6fe51453)
 - topics/ancient-sprig (card e7371dbc) (#701)
 - topics/briny-badge (card 04c2b10f) (#748)
 - Hub, switchboard e tray dentro Topics: change con 13 tracce (#643)

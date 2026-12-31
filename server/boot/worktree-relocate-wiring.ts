@@ -6,7 +6,7 @@
  */
 import type { AppContext } from "../types";
 import type { WorktreeGcRunner } from "../services/worktree-gc-runner";
-import { defaultRunGit } from "../services/own-commits";
+import { defaultRunGit } from "../../scripts/lib/git/own-commits";
 import { worktreeDirtProbe } from "../services/task-automerge";
 import { ownedWorktreeRoots } from "../services/worktree-root";
 import { checkRelocation, runRelocation, type RelocateDeps } from "../services/worktree-relocate";

@@ -26,10 +26,10 @@
  * nothing here needs the dispatcher's loop, its timers or its task rows: it
  * takes numbers and gives back a reason or a null.
  */
-import { calculateCostWithCache, modelPrice } from "../usage/pricing";
+import { calculateCostWithCache, modelPrice } from "../../scripts/lib/usage/pricing";
 import { costTokens } from "../../shared/token-cost";
 import { spendWords } from "../../shared/usage-amount";
-import type { SessionUsage } from "./transcript-usage";
+import type { SessionUsage } from "../../scripts/lib/usage/transcript-usage";
 import type { DispatchSpendStop } from "../../shared/provider-hold";
 
 /** The two caps as the reserved '*' row carries them. Zero = unlimited. */

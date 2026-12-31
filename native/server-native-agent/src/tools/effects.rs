@@ -61,6 +61,11 @@ impl TurnEffects {
         self.host_pid.store(pid, Ordering::Relaxed);
     }
 
+    /// The turn host's pid, once it has one.
+    pub fn host_pid(&self) -> Option<u32> {
+        Some(self.host_pid.load(Ordering::Relaxed)).filter(|pid| *pid > 0)
+    }
+
     /// The host reaped a command: its CPU is now in the host's children counter.
     fn ended(&self, pid: u32) {
         let started_at = self.started_at.lock().unwrap_or_else(PoisonError::into_inner).remove(&pid);

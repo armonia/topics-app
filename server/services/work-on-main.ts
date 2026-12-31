@@ -14,10 +14,10 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commitStatusFromRepo, filterUniqueSourceFiles, publishedMainRef, publishMainDisabled } from "./branch-status";
-import { integrationBranch } from "./integration-branch";
-import { workBaseOnMain } from "./change-undone";
-import { commitIsIn, defaultRunGit, type GitRunner } from "./own-commits";
+import { commitStatusFromRepo, filterUniqueSourceFiles, publishedMainRef, publishMainDisabled } from "../../scripts/lib/git/branch-status";
+import { integrationBranch } from "../../scripts/lib/git/integration-branch";
+import { workBaseOnMain } from "../../scripts/lib/git/change-undone";
+import { commitIsIn, defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 
 /** Why a land that could not read main closed nothing. */
 export const WORK_UNCLEAR = "git non riesce a leggere se il lavoro consegnato è ancora su main"; // allow-italian: reason on the card

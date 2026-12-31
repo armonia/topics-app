@@ -23,7 +23,7 @@ pub struct Server {
 }
 
 impl Server {
-    /// `checkout`: the server finds `server/ai-bridge.mjs`, the daemon that
+    /// `checkout`: the server finds `runtime/bridges/ai-bridge.mjs`, the daemon that
     /// keeps the CLI sessions, which needs `node`.
     pub fn new(name: &str, checkout: bool) -> Self {
         let tag = format!("rr-{name}-{}", std::process::id());
@@ -94,6 +94,25 @@ impl Server {
         assert!(Command::new("kill").args([signal, &child.id().to_string()]).status().unwrap().success());
         child.wait().unwrap();
         self.start();
+    }
+
+    #[allow(dead_code)]
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Waits for the server to end by itself and returns its exit code.
+    #[allow(dead_code)]
+    pub fn wait_exit(&mut self) -> Option<i32> {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            if let Some(status) = self.child.as_mut().unwrap().try_wait().unwrap() {
+                self.child = None;
+                return status.code();
+            }
+            assert!(Instant::now() < deadline, "the server did not end:\n{}", self.log());
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     pub fn log(&self) -> String {

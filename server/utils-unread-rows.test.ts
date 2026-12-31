@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { closeDatabase } from "./db";
+import { closeDatabase } from "../scripts/lib/db/db";
 import { createAppContext } from "./utils";
 import { bumpUnreadCount } from "./lib/unread-count";
 import type { AppContext, Topic } from "./types";
@@ -33,7 +33,7 @@ const OLD = "2026-01-01T00:00:00.000Z";
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "unread-rows-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

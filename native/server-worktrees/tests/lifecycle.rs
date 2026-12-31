@@ -687,3 +687,26 @@ fn a_folder_taken_back_before_its_archive_script_does_not_run_it() {
     assert!(path.exists(), "the folder stays");
     assert!(!ran.exists(), "the script would run again at the next attempt");
 }
+
+/// @covers WORKTREE-22
+#[test]
+fn an_origin_with_another_history_is_neither_merged_in_nor_asked_what_is_on_main() {
+    let bench = bench();
+    let mirror = bench.base.join("mirror");
+    sh(&bench.base, &["init", "-q", "-b", "main", "mirror"]);
+    commit(&mirror, "public.txt");
+    sh(&bench.repo, &["remote", "add", "origin", &mirror.to_string_lossy()]);
+    sh(&bench.repo, &["fetch", "-q", "origin"]);
+    sh(&bench.repo, &["branch", "topics/old"]);
+    commit(&bench.repo, "base.txt");
+
+    let revived = revive_agent_worktree(&bench.manager, "p", "topics/old", WAIT, "main").expect("revive");
+    let row = bench.manager.store.get(&revived.worktree_id).expect("db").expect("row");
+    assert_eq!(revived.merge_conflict, Vec::<String>::new());
+    assert!(Path::new(&row.abs_path).join("base.txt").exists());
+
+    assert_eq!(resolve_main_ref(&bench.repo), "main");
+    sh(&bench.repo, &["branch", "topics/landed"]);
+    let custody = guard_branch_delete(&bench.repo, "topics/landed", Some("main"));
+    assert_eq!(custody, BranchCustody::Merged);
+}

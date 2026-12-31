@@ -22,7 +22,7 @@ const { bridgeWriteForSession } = await import("../../server/lib/terminal-suspen
 const sse = await import("../../server/lib/sse-ping");
 const alarm = await import("../../server/services/fseventsd-alarm");
 const ledger = await import("../../server/services/swap-freeze-ledger");
-const fleet = await import("../../server/lib/fleet-summary");
+const fleet = await import("../../scripts/lib/usage/fleet-summary");
 // @ts-expect-error plain module
 const platformModule = await import("../../server/pty-bridge-platform.mjs");
 const state = await import("../../server/routes/terminal-state");
@@ -349,7 +349,7 @@ describe("routes", () => {
     };
     // No database yet: Bun's project lookup throws and no row gets a project.
     expect(await rust({ op: "queries", ...roster, attached, busy, cli, noDatabase: true })).toEqual(json(theirs));
-    const db = await import("../../server/db");
+    const db = await import("../../scripts/lib/db/db");
     db.initDatabase(join(import.meta.dir, "../.."), scratch);
     const fleet = queries.getFleetSessionRefs();
     expect(await rust({ op: "queries", ...roster, attached, busy, cli })).toEqual(json({ ...theirs, fleet }));

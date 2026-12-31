@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
 import { parseTaskPatch } from "./task-patch";
 import { updateAppSettings } from "../services/app-settings";
-import { closeDatabase, initDatabase } from "../db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 import { createTaskService, type TaskService } from "../services/tasks";
 import { freshDb, makeCtx, call, stubIndependentVerdict } from "./tasks-test-support";
 import type { TaskFile } from "../../shared/task-labels";

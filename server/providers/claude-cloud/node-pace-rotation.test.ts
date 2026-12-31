@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { cloudHoldReason, cloudLaunchAccounts, cloudPace, cloudSeats } from "../../usage/cloud-pace";
 import type { QuotaHistorySample } from "../../usage/person-usage";
 import { CloudRepoAccessError, setCloudApiBase } from "./api";
-import { createCloudAccountRotation, listSwitcherCloudAccounts, type AccountQuota, type SwitcherAccount } from "./accounts";
+import { createCloudAccountRotation, listSwitcherCloudAccounts, type AccountQuota, type SwitcherAccount } from "../../../scripts/lib/auth/accounts";
 import { createCloudNodeClient } from "./node";
 
 beforeAll(() => setCloudApiBase("http://fake.test"));

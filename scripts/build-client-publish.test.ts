@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { missingBundleAssets, unreachableAssets } from "../server/lib/client-bundle";
+import { missingBundleAssets, unreachableAssets } from "./lib/bundle/client-bundle";
 import {
   GENERATION_KEEP_COUNT,
   GENERATION_KEEP_MS,

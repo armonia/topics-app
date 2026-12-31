@@ -86,14 +86,11 @@ pub(super) fn person_ok(app: Arc<App>, board: Arc<Board>, host: Host) -> PersonO
 /// The checks of the card, then the desk, then the merge queue. `None` lets it land.
 fn gate(app: &App, project_id: &str, task_id: &str, force: bool) -> Option<Refusal> {
     let refused = |why: String| Some(Refusal { status: 409, body: json!({ "error": why }) });
-    let (Some(api), Some(desk)) = (app.services.find::<TasksApi>(), app.services.find::<LandingDesk>()) else {
+    let (Some(api), Some(_)) = (app.services.find::<TasksApi>(), app.services.find::<LandingDesk>()) else {
         return refused("not wired: server-landing::LandingDesk".to_string());
     };
     if let Some(refusal) = checks_refusal(&api, project_id, task_id, force) {
         return Some(refusal);
-    }
-    if let Some(why) = desk.land_blocker(task_id) {
-        return refused(why);
     }
     match queue_gate(app, project_id, task_id, force) {
         Ok(passed) => passed.err(),

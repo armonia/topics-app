@@ -3,7 +3,7 @@
  * `bun run scripts/primary-working-set.ts [--db <path>] [--media <dir>]`
  *
  * Prints the working set of `media/` a primary switch would ship
- * (`workingSetMediaRelativePaths`, `server/lib/primary-switch-files.ts`), one
+ * (`workingSetMediaRelativePaths`, `scripts/lib/primary-switch-files.ts`), one
  * relative path per line — the same rule the switch itself applies, so a
  * pre-copy built from this list (`rsync --files-from=<this output>`) never
  * drifts from what the switch will actually send.
@@ -14,8 +14,8 @@
  */
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { LIVE_DB_NAME, resolveAppDataDir, resolveDataDir, resolveStateDir } from "../server/lib/data-dir";
-import { workingSetMediaRelativePaths } from "../server/lib/primary-switch-files";
+import { LIVE_DB_NAME, resolveAppDataDir, resolveDataDir, resolveStateDir } from "./lib/state/data-dir";
+import { workingSetMediaRelativePaths } from "./lib/primary-switch-files";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);

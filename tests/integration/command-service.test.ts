@@ -38,7 +38,7 @@ afterAll(async () => {
   const left = started.filter((s) => isRunning(s.topicId, s.processId));
   for (const s of left) await call("POST", `/api/scripts/${s.processId}/stop`).catch(() => {});
   await until(() => !left.some((s) => isRunning(s.topicId, s.processId)));
-  const { closeDatabase } = await import("../../server/db");
+  const { closeDatabase } = await import("../../scripts/lib/db/db");
   closeDatabase();
 });
 

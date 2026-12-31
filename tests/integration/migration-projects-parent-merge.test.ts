@@ -10,7 +10,7 @@ import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const SQL = readFileSync(join(import.meta.dir, "../../server/db/migrations/20261124110000-projects-parent-merge.sql"), "utf8");
+const SQL = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261124110000-projects-parent-merge.sql"), "utf8");
 
 function projectsDb(): Database {
   const db = new Database(":memory:");

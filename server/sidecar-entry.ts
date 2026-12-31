@@ -6,7 +6,7 @@
  * without a second runtime on the machine. In a checkout the daemon is a script
  * next to the server and Bun runs it; in the bundle there is no script and no
  * Bun, only this binary, so the binary has to be able to be the daemon too.
- * Given `--ai-bridge-daemon` it is. See `server/lib/ai-bridge-daemon-argv.ts`
+ * Given `--ai-bridge-daemon` it is. See `scripts/lib/bridge/ai-bridge-daemon-argv.ts`
  * for the measurement that made this necessary.
  *
  * Both branches are DYNAMIC imports on purpose: a static import of `server.ts`
@@ -16,7 +16,7 @@
  * Nothing imports this file: it is declared as an entry in `knip.jsonc`.
  */
 import { DISK_ROUND_FLAG } from "./lib/disk-scanner";
-import { AI_BRIDGE_DAEMON_FLAG } from "./lib/ai-bridge-daemon-argv";
+import { AI_BRIDGE_DAEMON_FLAG } from "../scripts/lib/bridge/ai-bridge-daemon-argv";
 import { TOPICS_MCP_BRIDGE_FLAG } from "./lib/topics-mcp-bridge-argv";
 
 if (process.argv.includes("--native-selftest")) {
@@ -56,7 +56,7 @@ if (process.argv.includes("--native-selftest")) {
   // this same binary. Nothing is read from disk and no runtime is looked up.
   // The daemon reads its own flags (`--socket`, `--store-dir`, `--parent-pid`)
   // straight off process.argv and starts listening on import.
-  await import("./ai-bridge.mjs");
+  await import("../runtime/bridges/ai-bridge.mjs");
 } else if (process.argv.includes(TOPICS_MCP_BRIDGE_FLAG)) {
   // runtime-dep-ok: a STATIC specifier, embedded like the daemon above. The
   // agent CLI spawns this as its stdio MCP server; without the branch the

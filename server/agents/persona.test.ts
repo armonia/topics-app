@@ -18,7 +18,7 @@ function paths(home: string) {
   return { home, expand: (p: string) => p };
 }
 
-const BASE_SOUL = readFileSync(join(import.meta.dir, "base", "SOUL.md"), "utf8").trim();
+const BASE_SOUL = readFileSync(join(import.meta.dir, "..", "..", "runtime", "agents", "base", "SOUL.md"), "utf8").trim();
 
 describe("assemblePersona", () => {
   test("layers come in order: base, rules, profile, identity, agent — each once", () => {

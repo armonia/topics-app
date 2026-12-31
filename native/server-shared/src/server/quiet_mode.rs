@@ -1,4 +1,4 @@
-//! `server/lib/quiet-mode.ts`: a server that acts on nothing outside itself.
+//! `scripts/lib/db/quiet-mode.ts`: a server that acts on nothing outside itself.
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;

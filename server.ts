@@ -11,7 +11,7 @@
  *
  * Order matters: each stage may depend on the side effects of the ones above it.
  */
-import { acquireLock, LiveLockError, worktreeIsolationHome, worktreeIsolationEnv } from "./server/services/daemon-state";
+import { acquireLock, LiveLockError, worktreeIsolationHome, worktreeIsolationEnv } from "./scripts/lib/state/daemon-state";
 import { readOwnerMarker } from "./server/services/worktree-owner";
 import { homedir } from "os";
 import { loadProcessRegistry } from "./server/routes/processes";
@@ -39,8 +39,8 @@ import { bootDeliveryAudit } from "./server/boot/delivery-audit";
 import { bootRelay } from "./server/boot/relay";
 import { bootPostListen } from "./server/boot/post-listen";
 import { bootTimersShutdown } from "./server/boot/timers-shutdown";
-import { applyFencedReadOnly, isFencedWriteError } from "./server/db";
-import { serviceWatchdog } from "./server/lib/primary-watchdog";
+import { applyFencedReadOnly, isFencedWriteError } from "./scripts/lib/db/db";
+import { serviceWatchdog } from "./scripts/lib/primary-watchdog";
 import { raiseNodeService } from "./server/lib/low-priority";
 
 
@@ -111,7 +111,7 @@ process.on("SIGINT", () => onTermSignal("SIGINT"));
 // this file already learned once that a too-wide guard is worse than none.
 const SURVIVABLE_IO = new Set(["EPIPE", "ECONNRESET", "ECONNABORTED", "ERR_STREAM_DESTROYED", "ERR_STREAM_WRITE_AFTER_END"]);
 
-// A write refused by a primary switch's read-only fence (server/db.ts) is the
+// A write refused by a primary switch's read-only fence (scripts/lib/db/db.ts) is the
 // fence doing its job, not a bug: a timer that writes without catching must
 // not take the fenced server down in the middle of the upload. Every other
 // unhandled rejection still ends the process, as it does without a listener.
@@ -244,7 +244,7 @@ const afterDeliveryAudit = { ...afterReattach, ...(timed("bootDeliveryAudit", ()
 const afterRelay = { ...afterDeliveryAudit, ...(await timed("bootRelay", () => bootRelay(afterDeliveryAudit))) };
 bootPostListen(afterRelay);
 const afterTimersShutdown = { ...afterRelay, ...(timed("bootTimersShutdown", () => bootTimersShutdown(afterRelay))) };
-// A server that handed the primary over: its DB turns read-only now that the boot has run (server/db.ts).
+// A server that handed the primary over: its DB turns read-only now that the boot has run (scripts/lib/db/db.ts).
 applyFencedReadOnly();
 
 

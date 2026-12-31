@@ -12,7 +12,7 @@ import { test, expect, type APIRequestContext, type Locator, type Page } from "@
 import { createTerminalSession, createTopic, deleteTerminalSession, deleteTopic, resetPaneStore, seedPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { behindTheBar } from "./helpers/behind-bar";
 import { AA_TESTO } from "./helpers/contrast";
-import { sweepChromeLabels, setTheme, BACKDROP_SPREAD_FLOOR } from "./helpers/chrome-contrast";
+import { sweepChromeLabels, setTheme, ONE_LEVEL } from "./helpers/chrome-contrast";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { longChat } from "./helpers/long-chat";
@@ -50,7 +50,7 @@ const spacing = (tab: Locator) => tab.evaluate((el) => {
   const extras = box(".tab-extras");
   const slot = box('[data-testid="pane-tab-slot"]')!;
   const own = el.getBoundingClientRect();
-  return { gap: (extras ?? slot).left - words.right, after: extras ? slot.left - extras.right : null, tail: own.right - slot.right, width: own.width, cut: slot.right > own.right + 0.5 };
+  return { gap: (extras ?? slot).left - words.right, after: extras ? slot.left - extras.right : null, tail: own.right - slot.right, width: own.width, cut: slot.right > own.right + 0.5, over: el.matches(":hover") };
 });
 
 let hub: FakeHub;
@@ -104,10 +104,17 @@ test("LAYOUT-TITLE-01d: the commands come right after the words, the same step a
       if (rest.after !== null) expect(rest.after, `${name} at ${width}: one step between the commands`).toBeCloseTo(8, 0);
       expect(rest.tail, `${name} at ${width}: the tab ends with its commands`).toBeCloseTo(6, 0);
       expect(rest.cut, `${name} at ${width}: a long name is cut, never the commands`).toBe(false);
-      await title(page).hover();
-      await expect(title(page).getByTestId("pane-tab-close")).toBeVisible();
-      const hovered = await spacing(title(page));
-      expect(hovered.width, `${name} at ${width}: the pointer changes no width`).toBeCloseTo(rest.width, 1);
+      // Away and over again until the two agree: a page that ends its load between them widens the
+      // tab by its icon, and that is not the pointer. A width the pointer changes never agrees.
+      await expect(async () => {
+        await page.mouse.move(width - 4, 890);
+        const away = await spacing(title(page));
+        await title(page).hover();
+        await expect(title(page).getByTestId("pane-tab-close")).toBeVisible({ timeout: 1_000 });
+        const hovered = await spacing(title(page));
+        expect([away.over, hovered.over], `${name} at ${width}: measured away from the pointer, then under it`).toEqual([false, true]);
+        expect(hovered.width, `${name} at ${width}: the pointer changes no width`).toBeCloseTo(away.width, 1);
+      }).toPass({ timeout: 12_000 });
     }
   }
 });
@@ -329,6 +336,64 @@ test("CHROME-UNDER-01c: a web page, and a terminal's grid, stay whole below the 
   }
 });
 
+/**
+ * The bar on its own pixels, with dark blocks and long lines going by: the same picture wherever the page is, and the
+ * same as at rest, so there is no edge between the bar and the page either. Over a coloured desktop for the Mac's window.
+ */
+for (const width of [1440, 834]) for (const dark of [false, true]) {
+  test(`CHROME-UNDER-02d-${width}-${dark ? "dark" : "light"}: nothing of what scrolls is read through the bar, and no line parts it from the page`, async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-02" });
+    await page.setViewportSize({ width, height: 700 });
+    await leave(page);
+    await seed(request, [{ id: ids.chat!, type: "chat", topicId: ids.chat! }]);
+    await page.goto("/");
+    await expect(title(page)).toHaveAttribute("data-pane-id", ids.chat!, { timeout: 20_000 });
+    await expect.poll(async () => (await behindTheBar(page, 300)).scrolled, { timeout: 20_000 }).toBeGreaterThan(100);
+    await setTheme(page, dark);
+    await page.mouse.move(4, 690);
+    // From the end of the title, half way to the commands: the letters there are the bar's own business.
+    const box = (await bar(page).boundingBox())!;
+    const name = (await title(page).boundingBox())!;
+    const x = Math.ceil(name.x + name.width) + 4;
+    const clip = { x, y: box.y, width: Math.floor((box.x + box.width - x) / 2), height: box.height };
+    expect(clip.width, "bare bar to look at").toBeGreaterThan(80);
+    const shot = async (top: number) => {
+      const at = await behindTheBar(page, top);
+      return { behind: at.behind.length, png: (await page.screenshot({ clip, animations: "disabled" })).toString("base64") };
+    };
+    /** The widest step of any channel between two pictures. */
+    const apart = (a: string, b: string) => page.evaluate(async (shots) => {
+      const [p, q] = await Promise.all(shots.map(async (png) => {
+        const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+        const ctx = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height }).getContext("2d")!;
+        ctx.drawImage(img, 0, 0);
+        return ctx.getImageData(0, 0, img.width, img.height).data;
+      }));
+      let most = 0;
+      for (let i = 0; i < p!.length; i++) most = Math.max(most, Math.abs(p![i]! - q![i]!));
+      return most;
+    }, [a, b]);
+    for (const frost of [false, true]) {
+      await page.evaluate((on) => {
+        document.documentElement.classList.toggle("native-frost", on);
+        document.documentElement.style.background = on ? "linear-gradient(120deg, #1d2b53, #b0567a 50%, #2f7d6b)" : "";
+        document.body.style.background = on ? "transparent" : "";
+      }, frost);
+      const first = await shot(120);
+      let passed = first.behind;
+      for (const top of [150, 185, 230, 290, 340]) {
+        const next = await shot(top);
+        passed += next.behind;
+        expect(await apart(first.png, next.png), `${frost ? "the Mac's window" : "a browser"}: levels of 255 that change on the bar at ${top}`).toBeLessThanOrEqual(1);
+      }
+      // The same places in the text: a browser has lines behind the bar there, the Mac's window draws none.
+      if (frost) expect(passed, "lines drawn behind the bar").toBe(0);
+      else expect(passed, "lines behind the bar on the way").toBeGreaterThan(0);
+      expect(await apart(first.png, (await shot(0)).png), `${frost ? "the Mac's window" : "a browser"}: the bar has the colour of the page at rest`).toBeLessThanOrEqual(1);
+    }
+  });
+}
+
 for (const dark of [true, false]) {
   test(`CHROME-UNDER-02-${dark ? "dark" : "light"}: the title stays readable over the worst that passes behind it`, async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-02" });
@@ -341,7 +406,7 @@ for (const dark of [true, false]) {
       await seed(request, [pane]);
       await page.goto("/");
       await expect(title(page)).toHaveAttribute("data-pane-id", pane.id, { timeout: 20_000 });
-      await expect.poll(async () => (await behindTheBar(page, 300)).scrolled, { timeout: 20_000 }).toBeGreaterThan(100);
+      await expect.poll(async () => { const at = await behindTheBar(page, 300); return at.scrolled > 100 && at.behind.length > 0; }, { timeout: 20_000, message: "a line of text is behind the bar" }).toBe(true);
       await setTheme(page, dark);
       const sweep = await sweepChromeLabels(page, {
         bar: bar(page), body: page.locator('[data-pane-shell][data-pane-visible="1"]').last(), dark,
@@ -350,9 +415,8 @@ for (const dark of [true, false]) {
         labels: '[data-testid="cell-title-tab"] [data-testid="pane-tab-label"]',
       });
       console.log(`[TITLE ${pane.type} ${dark ? "dark" : "light"}] worst ${sweep.worst!.ratio.toFixed(2)}:1, spread ${sweep.spread.toFixed(4)}, bar ${sweep.spreadBarra.toFixed(4)}, ${sweep.card}`);
-      // The card hides almost all of it from the letters: the bare strip beside
-      // it is what says that something really passed.
-      expect(Math.max(sweep.spread, sweep.spreadBarra), `${pane.type}: something moves behind the title`).toBeGreaterThan(BACKDROP_SPREAD_FLOOR);
+      // The ground is whole: what passes is behind it, and not a pixel of it comes through, under the letters or beside them.
+      expect(sweep.moving, `${pane.type}: something is read through the bar`).toBeLessThan(ONE_LEVEL);
       expect(sweep.worst!.ratio, `${pane.type}: the title keeps AA`).toBeGreaterThanOrEqual(AA_TESTO);
     }
   });

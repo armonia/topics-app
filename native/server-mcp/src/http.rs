@@ -1,4 +1,4 @@
-//! The one HTTP call the bridge tools make (`server/mcp/topics-http.ts`).
+//! The one HTTP call the bridge tools make (`scripts/lib/topics-http.ts`).
 
 use std::path::Path;
 use std::time::Duration;
@@ -44,7 +44,7 @@ pub fn read_daemon_token(topics_home: &Path) -> Option<String> {
 
 pub fn client() -> reqwest::Client {
     // The server's certificate on the loopback is self-signed, and only that origin is called.
-    reqwest::Client::builder().danger_accept_invalid_certs(true).no_proxy().build().unwrap_or_default()
+    crate::outbound_client::client_builder().danger_accept_invalid_certs(true).no_proxy().build().unwrap_or_default()
 }
 
 pub fn said(error: &reqwest::Error) -> String {

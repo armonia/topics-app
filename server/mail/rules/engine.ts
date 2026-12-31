@@ -18,7 +18,7 @@ import { createBeat } from "../../lib/beat";
 import { createMailLedger } from "../../lib/outbound-mail-ledger";
 import type { TaskService } from "../../services/tasks";
 import type { InboxAlert } from "../inbox/inbox";
-import type { Mailbox } from "../inbox/mailboxes";
+import type { Mailbox } from "../../../scripts/mail-adapters/lib/mailboxes";
 import type { StoredMessage } from "../inbox/store";
 import type { ChatWakeTarget } from "../waits/chat-wake";
 import { senderFits, senderVerified } from "../waits/store";

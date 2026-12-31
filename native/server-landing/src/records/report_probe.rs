@@ -556,7 +556,13 @@ pub struct Answers {
 
 impl Answers {
     fn migrations_dir(&self) -> String {
-        join(&join(&join(&self.root, "server"), "db"), "migrations")
+        let current = join(&join(&join(&self.root, "runtime"), "db"), "migrations");
+        // A card worktree from before the move keeps them under `server/`.
+        if std::path::Path::new(&current).is_dir() {
+            current
+        } else {
+            join(&join(&join(&self.root, "server"), "db"), "migrations")
+        }
     }
 }
 

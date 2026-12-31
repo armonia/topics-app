@@ -26,7 +26,7 @@ import { join } from "path";
 import type { SessionEnvCommand, SessionEnvHook, SessionEnvMcpServer, SessionEnvPermissionRule, SessionEnvSettingsFile, SessionEnvSource, SessionEnvironment } from "../../shared/session-environment";
 import { resolveInheritedMcp, type McpServerDef } from "../providers/mcp-inheritance";
 import { listSlashCommandFiles } from "./slash-command-source";
-import { TOPICS_HOOK_EVENTS } from "./topics-hooks";
+import { TOPICS_HOOK_EVENTS } from "../../scripts/lib/topics-hooks";
 
 export interface SessionEnvironmentOptions {
   home?: string;
@@ -276,7 +276,7 @@ const TOPICS_HOOK_ROWS: SessionEnvHook[] = TOPICS_HOOK_EVENTS.map((event) => ({
   matcher: null,
   command: "topics: report the session's phase and current tool to the app",
   source: "topics",
-  file: "server/lib/topics-hooks.ts",
+  file: "scripts/lib/topics-hooks.ts",
 }));
 
 export function resolveSessionEnvironment(opts: SessionEnvironmentOptions = {}): SessionEnvironment {

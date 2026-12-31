@@ -10,7 +10,7 @@ import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
 import { worktreeRootDir } from "../../services/worktree-root";
 import { getAppSettings } from "../../services/app-settings";
 import { splitErasableFolders } from "../../lib/deletable-folders";
-import { resolveAppDataDir } from "../../lib/data-dir";
+import { resolveAppDataDir } from "../../../scripts/lib/state/data-dir";
 import { WRITE_ROOTS_FILE } from "./write-roots";
 import type { HostGuards } from "./turn-spec";
 

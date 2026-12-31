@@ -340,7 +340,7 @@ export type { Topic, Project, Worktree, WorktreeSource, TopicsData, TopicsFilter
 // `export type { … } from` re-exports but does NOT bring the names into local
 // scope, and `AppContext` below uses them. A separate import, not redundancy.
 import type { Topic, Project, TopicsData, TopicsFilter, UnreadData } from "../shared/types";
-import type { ServizioLicenza } from "./lib/licenza";
+import type { ServizioLicenza } from "../scripts/lib/licenza";
 
 export interface ActiveStream {
   sessionKey: string;
@@ -554,7 +554,7 @@ export interface AppContext {
    *  when the network comes back. */
   relayConnected?: () => boolean;
   /** WHAT IS GRANTED on this installation - the single door,
-   *  `server/lib/licenza.ts`. Optional because a reduced context (the tests)
+   *  `scripts/lib/licenza.ts`. Optional because a reduced context (the tests)
    *  does not graft it in: whoever reads falls back to the free plan, which is
    *  the right direction to be missing in. */
   licenza?: () => ServizioLicenza;

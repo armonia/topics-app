@@ -1,6 +1,6 @@
 /** The agent's end-of-work declaration: can this chat be closed, or what does it wait for (CHAT-CLOSE-02). */
 import { CLOSE_WAIT_KINDS, type CloseState, type CloseWait } from "../../shared/close-state";
-import { httpJson, type ParsedArgs } from "./topics-http";
+import { httpJson, type ParsedArgs } from "../../scripts/lib/topics-http";
 
 /** The kinds an agent can declare; every other `CloseWaitKind` is read by the server from its own records. */
 const DECLARABLE_KINDS = ["pr", "card", "person", "time"] as const satisfies readonly (typeof CLOSE_WAIT_KINDS)[number][];
@@ -95,6 +95,14 @@ function describeDeclared(wait: DeclaredWait): string {
   return `${wait.kind} "${wait.task_id ?? wait.who ?? wait.at}"`;
 }
 
+/** The tool that withdraws each kind of wait a chat makes itself. */
+const WITHDRAW_TOOLS: Record<string, string> = { pr: "cancel_pr_wait", local: "cancel_local_wait", mail: "cancel_mail_wait" };
+
+function withdrawHint(waits: ReadonlyArray<{ kind: string }>): string {
+  const tools = [...new Set(waits.map((w) => WITHDRAW_TOOLS[w.kind]).filter(Boolean))];
+  return tools.length ? ` Withdraw a wait with ${tools.join(", ")}, giving the wait_id returned when you made it.` : "";
+}
+
 /** What the agent reads back: the server's verdict, not the echo of its own declaration. */
 function answer(declared: "closable" | "waiting", sent: DeclaredWait[], state: CloseState | null | undefined): string {
   if (!state) return "Declared, but this chat shows no close state (archived, or run by a board card).";
@@ -102,7 +110,7 @@ function answer(declared: "closable" | "waiting", sent: DeclaredWait[], state: C
   // A turn is always open while this runs, so `working` alone does not mean the declaration failed.
   const later = state.phase === "working" ? " It shows once this turn ends." : "";
   if (declared === "closable") {
-    if (pending) return `Declared closable, but still pending: ${pending}; close or withdraw them, or declare what you wait for.`;
+    if (pending) return `Declared closable, but still pending: ${pending}; close or withdraw them, or declare what you wait for.${withdrawHint(state.waits ?? [])}`;
     return state.phase === "working" ? "Declared: it shows once this turn ends." : "Declared: the chat can be closed.";
   }
   if (state.phase === "closable") return "Declared, but nothing you listed is still pending: the chat can be closed.";

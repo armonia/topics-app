@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { join, resolve } from "node:path";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 import type { PtyBridgeReason } from "../../shared/pty-bridge";
 
 export type PtyBridgeSelection = { cmd: string; args: string[]; implementation: "rust" | "node"; reason: PtyBridgeReason; path: string | null };
@@ -88,7 +88,7 @@ export function resolvePtyBridgeCommand(override: string | null = null): PtyBrid
   // runtime-dep-ok: only a checkout gets here. An installed app either runs the Rust
   // bridge it ships (the override, routes/terminal.ts bundledBridge) or has no
   // terminals at all, so it never asks for the Node bridge or its runtime.
-  const nodePath = resolve(import.meta.dir, "../pty-bridge.mjs");
+  const nodePath = resolve(import.meta.dir, "../../runtime/bridges/pty-bridge.mjs");
   const built = checkoutBinary && checkoutRustBridgeIsBuilt(checkoutBinary) ? checkoutBinary : null;
   return choosePtyBridgeCommand({
     enabled: rustPtyBridgeEnabled(),

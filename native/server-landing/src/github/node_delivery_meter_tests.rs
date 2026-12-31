@@ -1,3 +1,4 @@
+//! @covers KANBAN-CHECKS-LOAD-01
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -156,6 +157,18 @@ fn a_checkout_gone_under_the_measure_is_redone_before_any_leg() {
     meter.measure("a");
     let trace: Vec<_> = board.trace().into_iter().filter(|l| !l.starts_with("note")).collect();
     assert_eq!(trace, ["checkout a", "checkout a", "leg a", "release a", "land a"]);
+}
+
+#[test]
+fn a_run_still_waiting_when_the_legs_end_is_cancelled_before_its_checkout_goes() {
+    let (board, meter) = meter(Board::default(), 1);
+    board.pending.lock().unwrap().insert("a".into(), true);
+    board.set("a", "review");
+    meter.measure("a");
+    let trace = board.trace();
+    let at = |what: &str| trace.iter().position(|l| l == what);
+    assert!(at("cancel a").is_some() && at("cancel a") < at("release a"), "{trace:?}");
+    assert_eq!(at("land a"), None);
 }
 
 #[test]

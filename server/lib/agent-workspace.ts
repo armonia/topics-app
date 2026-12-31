@@ -8,7 +8,7 @@
  * from it). A route importing a provider would pull the whole CLI driver in.
  */
 import { existsSync } from "fs";
-import { getDatabase } from "../db";
+import { getDatabase } from "../../scripts/lib/db/db";
 
 /**
  * Resolve the OS working directory for a session's spawn, mirroring the

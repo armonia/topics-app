@@ -8,7 +8,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runMigrations } from "../../server/db";
+import { runMigrations } from "../../scripts/lib/db/db";
 import { decide } from "../../server/services/reconciler/decide";
 import { createLedger } from "../../server/services/reconciler/ledger";
 import { createReconcilerPass, EFFECT_GRACE_MS, MAX_ATTEMPTS, MERGE_RETRY_MS } from "../../server/services/reconciler/pass";

@@ -15,7 +15,7 @@ import { githubPort, spawnCapped } from "./ci-evidence";
 import {
   GITHUB_QUEUE_FULL_CODE, bulkScript, createRateGate, githubGateConfig, isGithubCall, parseBulkOutput, parsePrefix, resetGithubGate, runGithubBulk,
   type RateGateClock,
-} from "./github-gate";
+} from "../../scripts/lib/git/github-gate";
 
 /** A clock whose timers fire only when the test advances it. */
 function manualClock() {
@@ -278,7 +278,7 @@ appendFileSync(process.env.GH_LOG, JSON.stringify({ t: Date.now(), remote: proce
 
 describe("every server door to GitHub goes through the queue", () => {
   test("runGit waits its turn for network git and not for local git", async () => {
-    const { runGit } = await import("../lib/run-git");
+    const { runGit } = await import("../../scripts/lib/git/run-git");
     resetGithubGate();
     process.env.TOPICS_GITHUB_RATE = "5";
     process.env.TOPICS_GITHUB_BURST = "1";

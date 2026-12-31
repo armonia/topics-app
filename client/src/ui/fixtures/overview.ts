@@ -37,7 +37,7 @@ export const MONTH_OVERVIEW: OverviewModel = {
   insight: [
     'Le fatture in split payment vengono corrette nel ', // allow-italian: fixture data, shown as written
     { strong: '41% dei casi' }, // allow-italian: fixture data, shown as written
-    ": una regola fissa prima dell'AI le toglie. Il robot su Halley ha sbagliato ", // allow-italian: fixture data, shown as written
+    ": una regola fissa prima dell'AI le toglie. Il robot su ProtocolloPro ha sbagliato ", // allow-italian: fixture data, shown as written
     { strong: '1 volta su 412' }, // allow-italian: fixture data, shown as written
     " in 30 giorni: la soglia all'85% è già in collaudo nella versione 5, giorno 4 di 7.", // allow-italian: fixture data, shown as written
   ],

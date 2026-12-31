@@ -1,4 +1,4 @@
-//! `server/lib/node-scope.ts`, the part the run routes use.
+//! `scripts/lib/db/node-scope.ts`, the part the run routes use.
 
 use rusqlite::{Connection, OptionalExtension};
 

@@ -10,7 +10,7 @@ import path from "node:path";
 import { toolPhraseFallback } from "./tool-phrase-fallback";
 import { readReadableViewSettings, writeReadableViewSettings } from "./readable-view-settings";
 
-const MIGRATION_SQL = fs.readFileSync(path.join(import.meta.dir, "../db/migrations/20261128120000-readable-view-settings-phrases.sql"), "utf-8");
+const MIGRATION_SQL = fs.readFileSync(path.join(import.meta.dir, "../../runtime/db/migrations/20261128120000-readable-view-settings-phrases.sql"), "utf-8");
 
 function freshDb(): Database {
   const db = new Database(":memory:");

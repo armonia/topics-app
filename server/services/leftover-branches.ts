@@ -15,7 +15,7 @@ import type { WorktreeGcMode } from "../../shared/worktree-settings";
 import { guardBranchDelete } from "./branch-custody";
 import { checkMergedPr, differenceNote, type MergedPrDifference, type MergedPrVerdict } from "./merged-pr-files";
 import { createMergedPrIndex, type MergedPrIndex } from "./merged-pr-index";
-import { defaultRunGit, type GitRunner } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "../../scripts/lib/git/own-commits";
 
 /** A branch the pass removed, or would remove. */
 export interface LeftoverBranch {

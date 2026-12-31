@@ -82,7 +82,7 @@ const BASELINE = join(ROOT, "openspec", "coverage-baseline.json");
 const ID_SHAPE = /^[A-Z][A-Z0-9-]*-\d+[a-z]?$/;
 
 /** Roots where a test can live. Outside these, a `@covers` is never seen. */
-const TEST_ROOTS = ["tests", "client/src", "server", "shared", "relay", "cli", "scripts", "native"];
+const TEST_ROOTS = ["tests", "client/src", "server", "runtime", "shared", "relay", "cli", "scripts", "native"];
 
 type Requirement = {
   id: string;

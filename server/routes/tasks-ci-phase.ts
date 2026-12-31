@@ -5,13 +5,14 @@
  * lands. The router hands in its own doors (the land, the review decision, the
  * broadcast) and calls `afterDelivery`, `enterCiPhase` and `bounceRed`.
  */
+import { isNodeMirror } from "../services/node-child-run";
 import type { Database } from "bun:sqlite";
 import { isCiEvidenceCheck } from "../../shared/board";
 import { STAGE_CI, type CiPhaseMode } from "../../shared/workflow";
 import { resumeCiQueueOf } from "./tasks-ci-resume";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
 import { awaitCiEvidence, closeCiDraft, spawnCapped } from "../services/ci-evidence";
 import { attachCardEvidence } from "../services/ci-evidence-fault";
 import { findQueuedStallAsks, findStalledCards, recordPathEvent, STALL_ASK_PREFIX, STALL_MINUTES, type GithubQueue } from "../services/landing-path";
@@ -19,7 +20,7 @@ import { queuedOnGithub, type CardPullRequestReader } from "../services/card-pul
 import { createIntegrationQueue, type IntegrationMeasure } from "../services/integration-queue";
 import { measureIntegration } from "../services/integration-measure";
 import { describeMainRed, mainRedKey, mainRedModel, mainRedTitle, quarantineCards, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
-import { repairClosedAt, repairOpen } from "../services/ci-queue-red-hold";
+import { repairClosedAt, repairOpen } from "../../scripts/lib/ci/ci-queue-red-hold";
 import { parseState, queueRedReturned } from "../../shared/ci-quarantine";
 import { personPlace, scheduledReviewCmd } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
@@ -204,7 +205,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
   function bounceWithReason(projectId: string, taskId: string, why: string, how: { as?: "red" | "scheduled" | "answer" | "no-outcome" } = {}): boolean {
     const got = deps.svc.get(taskId, { projectId });
     const answering = how.as === "answer";
-    // `no-outcome`: the bar gave no verdict after every measure; the words are the caller's and no round count applies.
+    // `no-outcome`: the words are the caller's (a rejection, a CI red) and no round count applies.
     const verbatim = answering || how.as === "no-outcome";
     if (!got || got.task.status !== "review" || deps.cardTurnIsLive(got.task)) return false;
     if (!answering && (got.task.humanAsk ?? "").trim()) return false;
@@ -222,6 +223,9 @@ export function createCiPhase(deps: CiPhaseDeps) {
   function sendBackToAgent(projectId: string, taskId: string, message: string): boolean {
     // A person holds the card or does its work: no agent to send it to, it stays in review.
     if (deps.svc.agentBarred(taskId)) return false;
+    // A node's mirror is restarted only by its origin board (a new run): the origin may have closed it already.
+    const current = deps.svc.get(taskId, { projectId })?.task;
+    if (current && isNodeMirror(current)) return false;
     let task: Task;
     try {
       task = deps.svc.reviewDecision({ taskId, by: "system", decision: "reject", comment: message, projectId });

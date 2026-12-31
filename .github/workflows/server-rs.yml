@@ -10,11 +10,11 @@ on:
     branches: [main, topics/rust-port]
     # Every path of the program key (scripts/server-program-key.sh): with the Rust server on, a
     # release whose key no run has built is never switched on.
-    paths: ["server-rs/**", "native/**", "server/db/migrations/**", "services/admin-mac/**", "scripts/ops/ci-source-mtimes.py", "scripts/ops/ci-server-symbols.sh", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "native/**", "runtime/db/migrations/**", "services/admin-mac/**", "scripts/ops/ci-source-mtimes.py", "scripts/ops/ci-server-symbols.sh", ".github/workflows/server-rs.yml"]
   pull_request:
     # A card that touches native/, server-rs/, the migrations or the contract must get a run here:
     # the board takes its CI for green only with it (server/services/commit-ci-green.ts).
-    paths: ["server-rs/**", "services/admin-mac/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/**", "server/db/migrations/**", "tests/gate-table/**", "tests/contract/**", "scripts/ops/ci-server-symbols.sh", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "services/admin-mac/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/**", "runtime/db/migrations/**", "tests/gate-table/**", "tests/contract/**", "scripts/ops/ci-server-symbols.sh", ".github/workflows/server-rs.yml"]
 
   # THE MERGE QUEUE runs the two contracts and nothing else (RUSTSRV-12), and only when the group
   # changes server/ or shared/: the Bun side moves what the contract compares, and the pull request
@@ -44,14 +44,14 @@ jobs:
       contract: ${{ steps.diff.outputs.contract }}
     steps:
       - uses: actions/checkout@v5
-      - name: Does the group change server/ or shared/?
+      - name: Does the group change server/, runtime/ or shared/?
         id: diff
         env:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           git fetch --no-tags --depth=1 origin "$GROUP_BASE"
           files=$(git diff --name-only "$GROUP_BASE" HEAD)
-          if grep -qE '^(server|shared)/' <<<"$files"; then answer=true; else answer=false; fi
+          if grep -qE '^(server|runtime|shared)/' <<<"$files"; then answer=true; else answer=false; fi
           echo "contract=$answer" | tee -a "$GITHUB_OUTPUT"
 
   build:
@@ -60,7 +60,9 @@ jobs:
     # The Intel Mac spends 40 minutes building, so its tests never ended within 75 (four runs on
     # 25/12, all cancelled): it gets its own ceiling. So does Windows: 27 minutes for the two
     # programs, 46 to compile the tests, then two tests a second (30/12: cancelled at 208 of 2592).
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 150 || matrix.os == 'windows-latest' && 130 || 75 }}
+    # A run started by hand on a branch finds no cache: the Mac took 61 minutes for the program and was
+    # still compiling the tests at 150 (run 52846715068).
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 240 || matrix.os == 'windows-latest' && 130 || 75 }}
     # One test binary per crate and per test file: with LTO the three systems spent their whole
     # budget linking them and never ran a test (runs 51578709220, 51586057091).
     env:

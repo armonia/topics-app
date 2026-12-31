@@ -61,7 +61,7 @@ export const STATUS_TONE: Record<ContractStatus, Tone> = {
   scaduto: 'red', // allow-italian: data codes mapped to tones
 };
 
-/** A public client (a comune, AMA): variations follow art. 120 of D.Lgs. 36/2023. */
+/** A public client (a comune, Città Pulita): variations follow art. 120 of D.Lgs. 36/2023. (allow-italian: invented names) */
 export const isPublic = (c: Contract) => c.counterpartyKind === 'Comune' || c.counterpartyKind === 'Committente'; // allow-italian: data values compared by value
 
 export const runningVariant = (c: Contract) => c.variants.find((v) => v.status === 'in-corso'); // allow-italian: data value compared by value
@@ -123,7 +123,7 @@ export type FamilyRelation = 'subcontract' | 'staff' | 'agreement';
 
 /**
  * Which contract hangs from which, and how: the subcontract of the container
- * washing exists because of art. 11 of Castellabate, the fixed-term contracts
+ * washing exists because of art. 11 of Castelmodello, the fixed-term contracts
  * and the agreement on the 11 workers because of its service and art. 12.
  */
 export const FAMILY: Array<{ child: string; parent: string; relation: FamilyRelation; clause?: string }> = world().contractFamily;
@@ -196,7 +196,7 @@ export function fingerprint(text: string): string {
   return out.slice(0, 64);
 }
 
-/** The number a signed document takes in ORBIT's register of contracts. */
+/** The number a signed document takes in VERDEA's register of contracts. */
 export function registerNumber(seed: string, year: string): string {
   const n = 100 + (parseInt(fingerprint(seed).slice(0, 6), 16) % 900);
   return `${world().words.refPrefix}/${year}/${String(n).padStart(4, '0')}`;

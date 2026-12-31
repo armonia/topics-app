@@ -342,6 +342,7 @@ const APP_WORKSPACE_EN = {
   'freshness.stale': 'stopped · {text}',
   'freshness.never': 'never read',
   'common.loading': 'Loading…',
+  'common.slowLoad': 'Taking longer than usual: trying again on its own.',
   // ── Editor: the tabs and the file that did not load.
   'editor.tab.close': 'Close {name}',
   'editor.tab.menu.close': 'Close',
@@ -466,6 +467,8 @@ const APP_WORKSPACE_EN = {
   'crash.staleBundle.title': 'A new version is available',
   'crash.staleBundle.body': 'The app was updated while it was open. Reload to carry on.',
   'crash.staleBundle.action': 'Reload',
+  'crash.offline.title': 'No connection',
+  'crash.offline.body': 'This part of Topics did not load. Check the network and try again.',
   'crash.sidebar': 'The sidebar broke',
   'crash.identityBand': 'The identity band broke',
   'crash.transportBand': 'The connection status broke',

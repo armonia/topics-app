@@ -1,6 +1,6 @@
 /**
- * ORBIT edition, area «Programmi»: the programs of the questionnaire (SAP, (allow-italian: quotes the Italian interface)
- * Enviro, WinWaste, Zucchetti, Excel, Word, mail and PEC, the tender portals)
+ * VERDEA edition, area «Programmi»: the sample programs (OrdiniPro, (allow-italian: quotes the Italian interface)
+ * AmbientePro, RifiutiPro, PresenzePro, Excel, Word, mail and PEC, the tender portals)
  * and RENTRI, with what Topics reads and writes in each, the flows that use
  * them and the controls to test, connect and disconnect them. The words are in
  * `ctx.copy.orbitAdmin.programs`, the programs in `fixtures/orbit-org/programs.ts`.

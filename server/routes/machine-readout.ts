@@ -17,8 +17,8 @@ import { join } from "path";
 import type { AppContext } from "../types";
 import { createMachineReadout, WINDOWS_PS_END, WINDOWS_PS_LOOP, type MachineReadout } from "../lib/machine-readout";
 import { createWarmLister } from "../lib/warm-lister";
-import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
-import { machineCores } from "../lib/machine-cores";
+import { SPAWN_TIMEOUT, spawnBounded } from "../../scripts/lib/git/bounded-spawn";
+import { machineCores } from "../../scripts/lib/usage/machine-cores";
 import { NODE_SESSION_COOKIE, readNodeToken } from "../services/node-client";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
 

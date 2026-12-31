@@ -1,5 +1,5 @@
 /**
- * Every area of the ORBIT edition, in sidebar order. Areas never import each
+ * Every area of the VERDEA edition, in sidebar order. Areas never import each
  * other: they link by address (`paths.ts`) and read the same world through
  * `model/` and `client/src/ui/fixtures/orbit-org/`.
  */

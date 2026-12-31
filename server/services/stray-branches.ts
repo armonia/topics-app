@@ -12,9 +12,9 @@
  * names the ones that hold commits the delivered branch (and origin's default
  * branch) does not, so the move to review can be refused with the list.
  */
-import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
-import { runGit } from "../lib/run-git";
-import type { GitRunner } from "./own-commits";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
+import type { GitRunner } from "../../scripts/lib/git/own-commits";
 import { isPlainBranchName } from "./branch-on-origin";
 
 export interface StrayBranch {

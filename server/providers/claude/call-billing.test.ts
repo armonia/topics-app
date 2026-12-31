@@ -22,7 +22,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readAssistantCallUsage, readAssistantMessageId } from "./events";
-import { accumulateTurnUsage, emptyTurnUsage } from "../../usage/turn-usage";
+import { accumulateTurnUsage, emptyTurnUsage } from "../../../scripts/lib/usage/turn-usage";
 import { ClaudeCodeProvider } from "../claude-code";
 import { SidechainTracker } from "./sidechain-tracker";
 

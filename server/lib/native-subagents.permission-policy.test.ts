@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { insertProject, setGlobalPolicy } from "../../tests/helpers/permission-policy-db";
-import { closeDatabase, getDatabase, initDatabase } from "../db";
+import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
 import type { Topic } from "../types";
 import { configureNativeSubagents, _resetNativeSubagents, spawnNativeChild } from "./native-subagents";
 import { effectivePolicyForTopic, type PermissionPolicy } from "./permission-policy";

@@ -270,7 +270,7 @@ describe("live work and load", () => {
 
 describe("offload guard", () => {
   test("verdicts, scripts and configuration", async () => {
-    const { shellExecText } = await import("../../server/lib/shell-exec-text");
+    const { shellExecText } = await import("../../scripts/lib/shell-exec-text");
     const config = { offloadCommand: "offload", strainPerCore: 3, localOnlyRepos: ["mac-only"], localReasonCategories: ["service", "platform", "output"], agentLaunchers: ["codex", "claude", "jcode", "delegate"] };
     const scripts: Record<string, string> = { "gate.sh": "set -e\nvitest run\n", "a.sh": "bash b.sh", "b.sh": "bash c.sh\nbash a.sh", "c.sh": "cargo test", "./run.sh": "echo hi", "long.sh": "import torch\n" };
     const r = random(9);

@@ -11,7 +11,7 @@
  * the three things that say it, and exits 1 when any of them is wrong:
  *
  *  1. the generation in progress: one single format, nothing empty or foreign
- *     (`server/lib/replica-health.ts` explains what each failure means);
+ *     (`scripts/lib/replica-health.ts` explains what each failure means);
  *  2. the lag: the newest segment against the last change of the live
  *     database, which must be inside `--window-seconds` (60 by default);
  *  3. with `--restore`: a real restore into a temporary folder, then
@@ -26,7 +26,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { DEFAULT_REPLICA_LIMITS, judgeReplica, type ReplicaFile, type ReplicaGeneration } from "../server/lib/replica-health";
+import { DEFAULT_REPLICA_LIMITS, judgeReplica, type ReplicaFile, type ReplicaGeneration } from "./lib/replica-health";
 
 interface Args {
   replica: string;

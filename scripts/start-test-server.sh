@@ -39,7 +39,7 @@ export TOPICS_TOOLING_DIR="${TOPICS_TOOLING_DIR:-$DATA_DIR/tooling}"
 #
 # Qui c'era `export TOPICS_DATA_DIR="${TOPICS_DATA_DIR:-$DATA_DIR}"`: una
 # riga-ponte che copiava un nome nell'altro perche' `DATA_DIR` la leggeva solo
-# `server/db.ts` e tutto il resto dello stato passava da `resolveStateDir`, che
+# `scripts/lib/db/db.ts` e tutto il resto dello stato passava da `resolveStateDir`, che
 # guardava solo `TOPICS_DATA_DIR`. Senza il ponte, i server di test scrivevano
 # `topics.json`, `unread.json`, `uploads/`, `context-files/`, `messages/` e
 # `data/usage/` DENTRO LA CARTELLA VIVA (misurato il 25/08: quattro shard sulla
@@ -47,7 +47,7 @@ export TOPICS_TOOLING_DIR="${TOPICS_TOOLING_DIR:-$DATA_DIR/tooling}"
 # boot, 253 test non eseguiti).
 #
 # Adesso `resolveStateDir` legge ENTRAMBE le variabili con una precedenza
-# dichiarata (`server/lib/data-dir.ts`), ed e' l'unico posto del server che le
+# dichiarata (`scripts/lib/state/data-dir.ts`), ed e' l'unico posto del server che le
 # legge: `DATA_DIR` qui sopra isola TUTTO lo stato da sola. Il ponte non serve
 # piu' e il cancello che tiene in piedi l'unione e'
 # `tests/unit/state-dir-single-door.test.ts`.
@@ -55,13 +55,13 @@ export TOPICS_TOOLING_DIR="${TOPICS_TOOLING_DIR:-$DATA_DIR/tooling}"
 # compete with the dev server (which holds ~/.topics/daemon-process.lock).
 export TOPICS_HOME="${TOPICS_HOME:-$DATA_DIR/.topics-home}"
 # Isolate the app data root (workspace, media, sessions) from the real user:
-# server/lib/data-dir.ts falls back to a folder in the real home when
+# scripts/lib/state/data-dir.ts falls back to a folder in the real home when
 # APP_DATA_DIR is unset. HOME itself is also overridden below for any other `~`-relative
 # reads (e.g. utils.ts's ALLOWED_FILE_BASES, media dirs) — this is safe for
 # PTY-spawned `claude`/`codex` terminal sessions specifically, since
 # server/routes/terminal.ts pins THEIR env to `realHome()` (the real OS
 # account home via getpwuid), not `process.env.HOME`, precisely so a sandboxed
-# HOME here never leaks into those spawns (see server/utils/path-env.ts).
+# HOME here never leaks into those spawns (see scripts/lib/path-env.ts).
 export APP_DATA_DIR="${APP_DATA_DIR:-$DATA_DIR/.app-data}"
 export HOME="$DATA_DIR/.home"
 # XDG INSIDE THE ISOLATED HOME (same values testServerEnv() sets, for whoever

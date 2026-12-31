@@ -64,15 +64,15 @@ import { landedOnMain } from "../../server/routes/tasks-ci-phase";
 import { resolveCreatedBy, resolveCreatedSource, knownTopicId } from "../../server/lib/created-by";
 import { resolveRequestSigner, PERSON_SIGNER } from "../../server/lib/request-signer";
 import { isPersonByInterface, isVerifiedPerson, personOnlyBody } from "../../server/lib/person-signature";
-import { sessionProof } from "../../server/lib/session-token";
-import { topicsHome } from "../../server/services/daemon-state";
+import { sessionProof } from "../../scripts/lib/bridge/session-token";
+import { topicsHome } from "../../scripts/lib/state/daemon-state";
 import { stopCauseOf, STOP_CAUSE_HEADER } from "../../server/lib/abort-cause";
 import { isGlobalOrchestratorSession, getEligibleGlobalOrchestratorSessionBySessionKey } from "../../server/services/global-orchestrator-session";
 import { resolvePrincipals } from "../../server/lib/principals";
 import { isPreviewablePath } from "../../shared/media-kind";
 import { MIRROR_KEY_PREFIX } from "../../server/services/task-dispatcher-support";
 import { STATIC_RAILS_CHECK, parseReviewChecks } from "../../server/services/review-checks";
-import { SPAWN_TIMEOUT } from "../../server/lib/bounded-spawn";
+import { SPAWN_TIMEOUT } from "../../scripts/lib/git/bounded-spawn";
 import { PERSON } from "../../server/services/turn-gate";
 import { readWorkflowRules, readOwnWorkflowRules, writeWorkflowRules } from "../../server/services/board-workflow";
 import { dispatchDefaultFields, hasDispatchDefaultPatch, applyDispatchDefaultPatch } from "../../server/routes/dispatch-defaults";
@@ -81,9 +81,9 @@ import { listPickerProjects, loadRegisteredProjects } from "../../server/service
 import { loadBoardFamilyLinks, loadOrphanedMembers } from "../../server/services/project-family-rows";
 import { newProjectParentDir } from "../../server/services/project-path-resolver";
 import { canonicalBoardIdForPath } from "../../server/lib/board-alias";
-import { runBounded } from "../../server/lib/bounded-spawn";
-import { runGit } from "../../server/lib/run-git";
-import { listOwnCommits, mergeNameStatus } from "../../server/services/own-commits";
+import { runBounded } from "../../scripts/lib/git/bounded-spawn";
+import { runGit } from "../../scripts/lib/git/run-git";
+import { listOwnCommits, mergeNameStatus } from "../../scripts/lib/git/own-commits";
 import { gitDiffBundle } from "../../server/lib/git-diff-stat";
 import { gitDiffFilePatch, serveDiffBlob } from "../../server/services/task-diff-file";
 import { resolveTaskDiffRange, revsOfRange } from "../../server/services/task-diff-range";
@@ -160,9 +160,9 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     scheduledCards: fakeScheduledCards(),
     stopCardProcesses: (id: string) => note("stopCardProcesses", id),
     stopSessionProcesses: (key: string) => note("stopSessionProcesses", key),
-    closeDelivery: async (i: { branch: string; closePr: boolean }) => {
-      note("closeDelivery", i.branch, i.closePr);
-      return { pr: i.closePr ? { number: 7 } : null, branchDeleted: true, problems: [] };
+    closeDelivery: async (i: { branch: string; closePr: boolean; keepBranch?: boolean }) => {
+      note("closeDelivery", i.branch, i.closePr, i.keepBranch);
+      return { pr: i.closePr ? { number: 7 } : null, branchDeleted: !i.keepBranch, problems: [] };
     },
     teardownPreview: async (id: string) => note("teardownPreview", id),
     preparePreview: async (id: string) => note("preparePreview", id),
@@ -194,6 +194,8 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     svc_update: (input) => svc.update(input),
     svc_add_comment: (input) => svc.addComment(input),
     svc_set_labels: (input) => svc.setLabels(input),
+    svc_record_landing_state: (input) => svc.recordLandingState(input),
+    svc_keep_remote_branch: (input) => void db.run("UPDATE tasks SET keep_remote_branch = ? WHERE id = ?", [input.keep ? 1 : 0, input.taskId]),
     svc_task_id_of_topic: (id) => svc.taskIdOfTopic(id),
     svc_get_global_auto_dispatch: () => svc.getGlobalAutoDispatch(),
     svc_set_global_auto_dispatch: (on) => svc.setGlobalAutoDispatch(on),
@@ -268,6 +270,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     task_unpublished_delivery: (id, project, summary) => svc.unpublishedDelivery(id, project, summary),
     task_worktree_dirt_probe: (id) => opts.taskWorktreeDirtProbe(id),
     task_has_branch_attempt: (id) => opts.taskHasBranchAttempt?.(id) === true,
+    task_left_nothing: () => false, // Rust only: the Bun router has no such gate.
     preview_forget: () => null,
     remember_delivery: () => null,
     settle_delivery: () => null,
@@ -294,6 +297,8 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     mail_waits_get: (id) => opts.mailWaits().get(id),
     mail_waits_cancel: (id) => opts.mailWaits().cancel(id),
     pr_waits_create: (input) => opts.prWaits().create({ ...input, prNumber: input.prNumber ?? Number.NaN }),
+    pr_waits_get: (id) => opts.prWaits().get(id),
+    pr_waits_cancel: (id) => opts.prWaits().cancel(id),
     mail_wait_screen_routes: async (method, pathname, query) => {
       const res = mailWaitScreenRoutes({
         req: new Request(`http://x${pathname}?${new URLSearchParams(query)}`), method, pathname, waits: opts.mailWaits?.() ?? null,

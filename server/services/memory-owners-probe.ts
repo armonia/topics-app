@@ -11,7 +11,7 @@
  * neither `/usr/sbin` nor, reliably, `/bin`.
  */
 import { captureWithDeadline } from "../lib/bounded-capture";
-import { procFootprintKB, responsiblePid } from "../lib/fleet-usage";
+import { procFootprintKB, responsiblePid } from "../../scripts/lib/usage/fleet-usage";
 import { memoryOwners, parsePsMemRows, type MemoryFamily } from "./memory-owners";
 
 export const PS_BIN = "/bin/ps";

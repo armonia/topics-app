@@ -229,7 +229,7 @@ impl SubagentStore for SqlStore {
 /// How the fake chat route answers the next turns.
 #[derive(Debug, Clone, Default)]
 pub struct Route {
-    /// `turn`, `noturn`, `refuse`, `throw`, `null`.
+    /// `turn`, `noturn`, `refuse`, `throw`, `null`, `line`.
     pub mode: String,
     pub status: u16,
     pub error: Option<String>,
@@ -242,6 +242,8 @@ pub type Stream = (String, Option<oneshot::Sender<Result<(), String>>>);
 #[derive(Default)]
 pub struct World {
     pub route: Route,
+    /// The next send waits its place on the machine: the route's answer comes from here.
+    pub line: Option<oneshot::Receiver<Result<Option<RouteResponse>, String>>>,
     pub engine_down: bool,
     pub topics: HashMap<String, Topic>,
     pub messages: HashMap<String, Vec<StoredMessage>>,
@@ -342,12 +344,28 @@ impl NativeHost for Fake {
             world.senders.push(sender.cloned());
             world.route.clone()
         };
+        let line = lock(&self.world).line.take();
+        if let Some(line) = line {
+            // As the server's host does it: said before the wait, answered after.
+            lock(&self.world).streams.insert(session_key.into(), (key.into(), None));
+            if let Some(subagents) = self.subagents() {
+                subagents.note_task_in_line(session_key);
+            }
+            return Box::pin(async move { line.await.unwrap_or(Ok(None)) });
+        }
         let answer = |status, error: Option<String>, stream| Ok(Some(RouteResponse { status, error, stream }));
         let result = match route.mode.as_str() {
             "null" => Ok(None),
             "throw" => Err(route.error.unwrap_or_else(|| "boom".into())),
             "refuse" => answer(route.status, route.error, None),
             "noturn" => answer(200, None, None),
+            // No free seat: the task is noted in line and the route does not answer yet.
+            "line" => {
+                if let Some(subagents) = self.subagents() {
+                    subagents.note_task_in_line(session_key);
+                }
+                return Box::pin(std::future::pending());
+            }
             _ => {
                 let (send, recv) = oneshot::channel();
                 lock(&self.world).streams.insert(session_key.into(), (key.into(), Some(send)));

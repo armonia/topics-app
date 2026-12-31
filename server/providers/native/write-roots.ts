@@ -16,7 +16,7 @@
 import { readFileSync } from "fs";
 import { join, resolve, relative, isAbsolute } from "path";
 import { expandHome } from "../../lib/expand-home";
-import { resolveAppDataDir } from "../../lib/data-dir";
+import { resolveAppDataDir } from "../../../scripts/lib/state/data-dir";
 
 export const WRITE_ROOTS_FILE = "native-write-roots.json";
 

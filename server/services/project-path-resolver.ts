@@ -23,10 +23,12 @@
  * The pure `resolveProjectPath(id, candidates)` is unit-tested; the impure
  * `buildProjectCandidates` (fs + store reads) is assembled in server.ts.
  */
+import { scanWorkspaceProjects, PROJECT_MARKERS } from "../../scripts/lib/workspace-scan";
+export { scanWorkspaceProjects };
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "fs";
 import { homedir, tmpdir } from "os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "path";
-import { isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 import { projectIdForPath } from "./tasks";
 import type { ProjectStore } from "./project-store";
 
@@ -270,12 +272,6 @@ export function projectsInsideWorktrees<T extends CanonicalProjectRow & { parent
 // Same discovery rules as topics.ts:getWorkspaceProjects — kept in sync by hand
 // (both are cheap, marker-based dir scans). SKIP_DIRS/markers must match so the
 // two surfaces agree on what counts as a project.
-const SKIP_DIRS = new Set(["node_modules", "memory", "backups", "test-results"]);
-const PROJECT_MARKERS = [
-  ".git", "package.json", "CLAUDE.md", "Cargo.toml", "go.mod", "pyproject.toml",
-  "Makefile", "README.md", "tsconfig.json", "requirements.txt", "Dockerfile",
-  "index.html", "server.ts", "server.py", "server.js",
-];
 
 // Config/tooling dot-dirs that are never user projects even though a chat or a
 // terminal may have been rooted there. NOT the app data root — its `workspace/<name>`
@@ -322,29 +318,6 @@ export function isSelectableProjectDir(
   return true;
 }
 
-/**
- * I progetti che il server ENUMERA dentro il workspace della cartella dati: figli
- * diretti con un marcatore di progetto. Esportata perché è una SORGENTE, non un
- * dettaglio del resolver: da qui escono i dir che l'indice della board
- * (`/api/all-boards/projects`) mostra, e quindi anche quelli che l'allowlist di
- * `known-project-dirs.ts` deve conoscere. Finché era privata, l'indice mostrava
- * `workspace/dashboard` e `workspace/dancerooms` e l'icona di quegli stessi due
- * progetti prendeva 403 — visti nella lista, negati sulla favicon.
- */
-export function scanWorkspaceProjects(workspaceDir: string): string[] {
-  try {
-    if (!existsSync(workspaceDir)) return [];
-    return readdirSync(workspaceDir, { withFileTypes: true })
-      .filter((e) => {
-        if (!e.isDirectory() || e.name.startsWith(".") || SKIP_DIRS.has(e.name)) return false;
-        const dir = join(workspaceDir, e.name);
-        return PROJECT_MARKERS.some((m) => existsSync(join(dir, m)));
-      })
-      .map((e) => join(workspaceDir, e.name));
-  } catch {
-    return [];
-  }
-}
 
 /**
  * Impure: collect all candidate projects. Registered store rows first (they

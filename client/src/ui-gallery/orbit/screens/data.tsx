@@ -1,5 +1,5 @@
 /**
- * ORBIT edition, area «Dati»: the tables composed from the live world (one (allow-italian: quotes the Italian interface)
+ * VERDEA edition, area «Dati»: the tables composed from the live world (one (allow-italian: quotes the Italian interface)
  * row per kanban card of each flow, one per contract, one per town served),
  * one row of any of them, and the schedule of every deadline. The words are in
  * `ctx.copy.orbitData`, the towns in `fixtures/orbit-org/data.ts`.

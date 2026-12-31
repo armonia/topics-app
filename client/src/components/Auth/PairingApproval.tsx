@@ -27,7 +27,7 @@ interface Richiesta {
   /**
    * Where it knocks from, said in words.
    *
-   * The card used to show the address alone: `192.168.1.7` and `95.253.69.40`
+   * The card used to show the address alone: `192.168.1.7` and `203.0.113.40`
    * look the same, and telling them apart required knowing what `192.168.`
    * means. Whoever approves should read a fact, not deduce one.
    *

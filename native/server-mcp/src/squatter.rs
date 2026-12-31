@@ -94,7 +94,7 @@ pub struct RealProbeDeps {
 #[async_trait]
 impl ProbePortDeps for RealProbeDeps {
     async fn ask(&self, url: &str) -> Result<Option<Answer>, String> {
-        let client = reqwest::Client::builder().danger_accept_invalid_certs(true).no_proxy().timeout(Duration::from_secs(3)).build().map_err(|e| e.to_string())?;
+        let client = crate::outbound_client::client_builder().danger_accept_invalid_certs(true).no_proxy().timeout(Duration::from_secs(3)).build().map_err(|e| e.to_string())?;
         let Ok(res) = client.get(url).send().await else { return Ok(None) };
         let ok = res.status().is_success();
         Ok(res.text().await.ok().map(|body| Answer { ok, body }))

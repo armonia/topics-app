@@ -1,4 +1,4 @@
-//! What the data folder may weigh next to the database (`server/lib/disk-budget.ts`).
+//! What the data folder may weigh next to the database (`scripts/lib/retention/disk-budget.ts`).
 
 use std::collections::HashMap;
 

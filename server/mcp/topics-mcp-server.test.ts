@@ -63,7 +63,7 @@ import {
 import { callRunCommand } from "./command-tools";
 import { ASK_TRANSPORT_CEILING_MS, ASK_BUFFER_TTL_MS } from "../lib/ask-user-bridge";
 import { mcpBrowserTools } from "../browser-tool-spec";
-import { bridgeAuthHeaders, readDaemonToken } from "./topics-http";
+import { bridgeAuthHeaders, readDaemonToken } from "../../scripts/lib/topics-http";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -628,6 +628,7 @@ describe("handleMessage", () => {
       "browser_verify",
       "cancel_local_wait",
       "cancel_mail_wait",
+      "cancel_pr_wait",
       "close_browser_pane",
       "close_goal",
       "comment_task",
@@ -765,6 +766,7 @@ describe("handleMessage", () => {
       "browser_verify", // writes: it reloads or navigates the page before reading it
       "cancel_local_wait",
       "cancel_mail_wait",
+      "cancel_pr_wait",
       "close_browser_pane",
       "close_goal",
       "comment_global_task",

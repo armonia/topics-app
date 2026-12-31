@@ -20,8 +20,8 @@ import { createInterface } from "readline";
 import { createHash } from "crypto";
 import { existsSync, openSync, closeSync, statSync } from "fs";
 import { resolve, dirname, basename, join } from "path";
-import { registerFleetSocket } from "./lib/fleet-usage";
-import { envDataDir } from "./lib/data-dir";
+import { registerFleetSocket } from "../scripts/lib/usage/fleet-usage";
+import { envDataDir } from "../scripts/lib/state/data-dir";
 
 /** Callbacks for one peer (one RTCPeerConnection), routed back to its WS. */
 export interface PeerHandlers {

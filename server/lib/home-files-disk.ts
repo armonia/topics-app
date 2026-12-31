@@ -16,7 +16,7 @@ import { asideOf, dropAside, finishSave, readAside, refuseUnfinished, writeHomeT
 import { sweepCopies } from "./home-files-copies";
 import { SECRET_SCAN_MAX } from "./secret-content";
 import { describeEntry, FOUND_MAX, leadsToTopics, listFolder, roughFolder, walkForName, type FoundEntry } from "./home-files-list";
-import { isInsideDir } from "./path-containment";
+import { isInsideDir } from "../../scripts/lib/bundle/path-containment";
 
 const TEXT_MAX = 2 * 1024 * 1024;
 /** What the page can hold at once: past this the file manager shows it better. */

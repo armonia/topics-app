@@ -7,7 +7,7 @@
  * second line: a branch that carries one is not landed, and the card says which
  * commit and why. Nothing is rewritten here; the agent fixes its own branch.
  */
-import { excludeStdin, type GitRunEnv } from "./own-commits";
+import { excludeStdin, type GitRunEnv } from "../../scripts/lib/git/own-commits";
 import type { GitRunResult } from "./task-automerge";
 
 type RunGit = (cwd: string, args: string[], opts?: GitRunEnv) => Promise<GitRunResult>;

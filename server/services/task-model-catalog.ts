@@ -1,6 +1,6 @@
 import { taskModelSelection, taskExecutionOptions, availableTaskModels } from "../../shared/task-coding-models";
 import type { ProvidersSnapshot } from "../../shared/types";
-import { claudeModelGenerations } from "../providers/claude-models";
+import { claudeModelGenerations } from "../../scripts/lib/auth/claude-models";
 
 /** The 400 a card gets when its model is stale or unknown (MP-TASK-03). */
 export const STALE_TASK_MODEL_ERROR = {

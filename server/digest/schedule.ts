@@ -7,7 +7,7 @@
  * last digest did not carry (new key, or same key with a changed signature).
  * Never inside quiet hours.
  */
-import { isQuietNow, localClock, type QuietHours } from "../schedule/deliver/settings";
+import { isQuietNow, localClock, type QuietHours } from "../../server/schedule/deliver/settings";
 import type { DigestState } from "./state";
 
 export interface DueSlot { slot: string }

@@ -84,8 +84,8 @@ test.describe("GENUI-05 one browser window per chat", () => {
     await beat(page, 800);
 
     // The parent opens twice under two names: still ONE sheet on its context.
-    expect((await openPane(request, parentId, "Nautilus", "Nautilus")).contextId).toBe(parentId);
-    expect((await openPane(request, parentId, "El Cid", "El Cid")).contextId).toBe(parentId);
+    expect((await openPane(request, parentId, "Faro Finto", "Faro Finto")).contextId).toBe(parentId);
+    expect((await openPane(request, parentId, "Segnaposto", "Segnaposto")).contextId).toBe(parentId);
     const windowEl = page.locator('[data-testid="topic-browser-window"]');
     await expect(windowEl).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('[data-testid="topic-browser-tab"]')).toHaveCount(1, { timeout: 15_000 });

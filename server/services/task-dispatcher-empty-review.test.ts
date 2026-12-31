@@ -25,7 +25,7 @@ const EMPTY_REVIEW_BAR_SQL = `SELECT t.id FROM tasks t
   JOIN subject_attention a ON a.subject = 'topic:' || t.assigned_topic_id
   WHERE t.status = 'review' AND COALESCE(t.delivery_files_changed, 0) = 0
     AND json_extract(a.last_turn, '$.outcome') = 'error'`;
-const SUBJECT_ATTENTION_DDL = readFileSync(join(import.meta.dir, "../db/migrations/20261003214001-subject-attention.sql"), "utf8");
+const SUBJECT_ATTENTION_DDL = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261003214001-subject-attention.sql"), "utf8");
 
 function freshDb(): Database {
   const db = new Database(":memory:");

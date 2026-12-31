@@ -37,7 +37,7 @@ function dbWithWideCheck(): Database {
     resource_type TEXT NOT NULL, resource_id TEXT NOT NULL, level TEXT NOT NULL,
     granted_at INTEGER NOT NULL, granted_by_person_id TEXT, via_type TEXT, via_id TEXT,
     UNIQUE (subject_type, subject_id, resource_type, resource_id))`);
-  const sql = readFileSync(join(ROOT, "server/db/migrations", MIGRATION), "utf8");
+  const sql = readFileSync(join(ROOT, "runtime/db/migrations", MIGRATION), "utf8");
   const wide = sql.replace(
     "CHECK (level IN ('read', 'comment', 'edit', 'deny'))",
     "CHECK (level IN ('read', 'comment', 'edit', 'run', 'manage', 'deny'))",

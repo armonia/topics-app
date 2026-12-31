@@ -17,7 +17,7 @@ import { homedir, tmpdir } from "os";
 import { join } from "path";
 import { spawnSync } from "child_process";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
-import { claudeProjectDirName } from "../lib/claude-transcript-path";
+import { claudeProjectDirName } from "../../scripts/lib/usage/claude-transcript-path";
 import { createTopicsRouter } from "./topics";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { writeOwnerMarker } from "../services/worktree-owner";

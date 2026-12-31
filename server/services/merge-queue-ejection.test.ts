@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { classifyEjection, decideEjection, failedTestFiles, ghEjectionEvidence } from "./merge-queue-ejection";
+import { classifyEjection, decideEjection, failedTestFiles, ghEjectionEvidence } from "../../scripts/lib/ci/merge-queue-ejection";
 import type { GithubJob } from "./ci-evidence";
 
 const SHA = "a".repeat(40);

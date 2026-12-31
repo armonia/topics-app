@@ -144,7 +144,7 @@ describe("the reset and the attention store", () => {
     // database: the restore put the table back, the mirror kept the card.
     process.env.TOPICS_E2E = "1";
     const db = testDb();
-    db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261003214001-subject-attention.sql"), "utf8"));
+    db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261003214001-subject-attention.sql"), "utf8"));
     configureAttentionStore({ db: () => db, broadcast: () => {}, recordRow: () => null, markRowsSeen: () => 0, sendPush: () => {}, unreadOf: () => 0 });
     const router = createE2eRouter(ctxWith(db));
     await call(router, "/api/test/checkpoint");

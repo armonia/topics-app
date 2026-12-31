@@ -65,7 +65,7 @@ STATE = os.path.join(ST, "state.json")
 LOG = os.environ.get("NODE_POOL_LOG", os.path.join(HOME, ".claude/jarvis/logs/node-pool.log"))
 KEY = os.environ.get("NODE_POOL_SSH_KEY", os.path.join(HOME, ".ssh/offload_hetzner"))
 TETTO_BIN = os.environ.get("NODE_POOL_TETTO", os.path.join(HOME, "bin/hetzner-tetto"))
-# Where this computer's Topics keeps primary-state.json and primary-retired.json (server/lib/data-dir.ts resolveAppDataDir)
+# Where this computer's Topics keeps primary-state.json and primary-retired.json (scripts/lib/state/data-dir.ts resolveAppDataDir)
 APP_DATA = os.environ.get("NODE_POOL_APP_DATA_DIR") or os.environ.get("APP_DATA_DIR") or os.path.join(HOME, ".topics")
 # Secret-store name of the Hetzner token where there is no Keychain (scripts/secret-read.ts)
 HCLOUD_SECRET = os.environ.get("NODE_POOL_HCLOUD_SECRET", "hcloud-token")
@@ -129,7 +129,7 @@ NODE_CODE_PATHS = ("server/", "server.ts", "shared/", "services/", "native/", "s
 NODE_CODE_IGNORED = re.compile(r"(\.(test|e2e\.test|spec|fixture|harness)\.[cm]?[jt]sx?$)|(/fixtures?/)")
 # A change under these prefixes realigns at once, whatever the interval: the node is a destination of the
 # primary hand-over and its DB must not run on a schema older than the code that is about to write to it.
-NODE_URGENT_PATHS = ("server/db/migrations/",)
+NODE_URGENT_PATHS = ("runtime/db/migrations/",)
 
 
 def log(msg):
@@ -1433,7 +1433,7 @@ UPLINK_DEFAULTS = {"node_port": 3300, "api_port": 3502, "api_remote_port": 3333,
 
 def local_machine_id():
     """The id the server itself compares with primaryMachineId, written by the server next to primary-state.json
-    (server/lib/primary-role.ts writeLocalMachineId). Never guessed from the hostname: a switch leaves rows
+    (scripts/lib/db/primary-role.ts writeLocalMachineId). Never guessed from the hostname: a switch leaves rows
     with a base_url and several hostnames, and only the server knows which row is its own."""
     try:
         with open(os.path.join(APP_DATA, "primary-local-id.json")) as f:
@@ -1462,7 +1462,7 @@ def has_primary_channel():
 
 def local_role():
     """'primary', 'secondary' or 'unknown', from the files the server writes first
-    (server/lib/primary-role.ts, server/lib/primary-switch-markers.ts). No choice made = primary only while
+    (scripts/lib/db/primary-role.ts, server/lib/primary-switch-markers.ts). No choice made = primary only while
     this server has no channel to another primary (the server's own rule is the same file, but a node that was
     never switched to is still a secondary of the primary it is paired with); anything unreadable = unknown,
     and unknown manages nothing."""

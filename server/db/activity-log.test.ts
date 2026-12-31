@@ -12,7 +12,7 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase, getDatabase } from "../db";
+import { initDatabase, closeDatabase, getDatabase } from "../../scripts/lib/db/db";
 import {
   logActivity,
   logStreamSoftTimeout,
@@ -27,11 +27,11 @@ import {
 let tmpRoot: string;
 
 beforeAll(() => {
-  // initDatabase reads migrations from baseDir/server/db/migrations and writes
+  // initDatabase reads migrations from baseDir/runtime/db/migrations and writes
   // the DB into baseDir/data — replicate that layout in a tmpdir so the
   // existing migration files run as-is.
   tmpRoot = mkdtempSync(join(tmpdir(), "activity-log-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   // Copy real migrations so the activity_log schema (migration 001) exists.
   const realMigDir = join(import.meta.dir, "migrations");

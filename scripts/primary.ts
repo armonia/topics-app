@@ -26,7 +26,7 @@
  * ends the wait by hand (`POST /__daemon/primary-release`). Exit 0 released,
  * 1 not waiting.
  */
-import { readState } from "../server/services/daemon-state";
+import { readState } from "./lib/state/daemon-state";
 
 const [command, machine, ...rest] = process.argv.slice(2);
 if (!(command === "switch" && machine) && command !== "reclaim" && command !== "claim" && command !== "release") {

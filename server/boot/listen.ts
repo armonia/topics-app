@@ -1,15 +1,15 @@
 /**
  * Bind the listeners (main, tunnel, model proxy, external proxy).
  */
-import { getAccessToken, recoverAfter401 } from "../providers/native/auth";
-import { getPrimaryRole } from "../lib/primary-role";
+import { getAccessToken, recoverAfter401 } from "../../scripts/lib/auth/auth";
+import { getPrimaryRole } from "../../scripts/lib/db/primary-role";
 import { createModelProxyListener, modelProxyPort } from "../services/model-proxy";
 import { bootExternalProxy, externalProxyPort } from "../services/external-proxy";
 import { existsSync } from "fs";
 import { dirname } from "path";
 import type { Server } from "bun";
 import type { WSData } from "../types";
-import { topicsHome, listenWithSquatterFallback, PortTakenError, daemonStateFile } from "../services/daemon-state";
+import { topicsHome, listenWithSquatterFallback, PortTakenError, daemonStateFile } from "../../scripts/lib/state/daemon-state";
 import { setLocalFileServing } from "../browser-local-file-url";
 import { markViaTunnel, tunnelPort, httpTunnelPort } from "../lib/tunnel";
 import { answerFrontHub } from "../lib/front-hub";
@@ -162,7 +162,7 @@ export async function bootListen(scope: AfterFront) {
   // then does the probe run, and only a CONFIRMED foreign process moves us to an
   // ephemeral port; Topics on the other end, or an answer nobody could read,
   // stops the boot instead of opening a second universe on another port.
-  // See `listenWithSquatterFallback` in server/services/daemon-state.ts.
+  // See `listenWithSquatterFallback` in scripts/lib/state/daemon-state.ts.
   let server: Server<WSData>;
   /** The port clients call: `server.port` except behind a Rust front. */
   let publicPort: number;

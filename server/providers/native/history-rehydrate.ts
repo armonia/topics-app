@@ -381,7 +381,7 @@ function rewriteStaleImageCaption(text: string): string {
  * prices…`, `Searching the web for: …`). Sent back as `tool_use.name` it is a
  * 400 on the whole request, and since the history is rebuilt the same way on
  * every turn, the chat was dead for good, `/compact` included (11/10,
- * topic:64095902: «messages.331.content.0.tool_use.name: String should have at
+ * topic:11111111: «messages.331.content.0.tool_use.name: String should have at
  * most 200 characters»). The name only labels a past call here, so a slug of
  * it loses nothing the model needs; the id is mapped the same way on both the
  * call and its result, so the pair still matches.

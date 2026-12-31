@@ -1,7 +1,7 @@
 /**
  * `092-project-org-incognito.sql` — a chi appartiene un progetto.
  *
- * Il file va provato PRIMA di esistere sotto `server/db/migrations/`: il server
+ * Il file va provato PRIMA di esistere sotto `runtime/db/migrations/`: il server
  * di produzione gira con `bun --watch`, e salvare lì dentro applica il file al
  * DB VIVO nel giro di secondi, prima di qualunque verifica. Per questo il test
  * legge il FILE e lo esegue su un DB sintetico in memoria.
@@ -23,7 +23,7 @@ import path from "node:path";
 import { PROJECT_ROOT } from "./helpers";
 
 const read = (name: string) =>
-  fs.readFileSync(path.join(PROJECT_ROOT, "server/db/migrations", name), "utf-8");
+  fs.readFileSync(path.join(PROJECT_ROOT, "runtime/db/migrations", name), "utf-8");
 
 const MIGRATION_SQL = read("092-project-org-incognito.sql");
 

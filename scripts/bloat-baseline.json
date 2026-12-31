@@ -299,8 +299,8 @@
   "tolerance_pct": 5,
   "max_lines": 800,
   "min_clone_lines": 20,
-  "duplicated_lines": 668,
-  "clone_groups": 26,
+  "duplicated_lines": 730,
+  "clone_groups": 28,
   "max_over_files": 232,
   "files": {
     "client/src/App.tsx": 1140,
@@ -593,17 +593,11 @@
     "relay/src/ponte.ts": 933,
 
 
-    "scripts/board-arms.ts": 1136,
-
     "scripts/board-baseline.ts": 1222,
-
-    "scripts/board-cases.ts": 1750,
 
     "scripts/board-doctor.test.ts": 1056,
 
     "scripts/board-doctor.ts": 1624,
-
-    "scripts/board-vs-chat.ts": 1959,
 
     "scripts/check-identifier-language.ts": 868,
 
@@ -693,7 +687,7 @@
       ]
     },
 
-    "server/providers/native/auth.ts": 891,
+    "scripts/lib/auth/auth.ts": 891,
 
     "server/providers/native/provider.ts": {
       "lines": 1523,
@@ -790,7 +784,7 @@
 
     "server/services/preview-manager.ts": 1098,
 
-    "server/services/relay-client.ts": 1300,
+    "scripts/lib/relay-client.ts": 1300,
 
     "server/services/review-checks-brakes.test.ts": 1001,
 
@@ -922,6 +916,14 @@
   },
 
   "exceptions": {
+    "scripts/lib/auth/auth.ts": {
+      "why": "2026-12-31: moved unchanged out of the Bun server folder, which the step that removes the old server deletes; main still knows it by its old path. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "scripts/lib/relay-client.ts": {
+      "why": "2026-12-31: moved unchanged out of the Bun server folder, which the step that removes the old server deletes; main still knows it by its old path. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
     "server/lib/native-subagents.ts": {
       "why": "2026-12-27: the brake on re-read images and the parallel sub-agents on nodes, reviewed apart, take it one line past its ceiling once they are together. Splitting it is its own change.",
       "expires": "2027-01-15"

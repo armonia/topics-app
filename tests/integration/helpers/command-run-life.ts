@@ -19,7 +19,7 @@ import { join } from "path";
 const [mode, messageId, arg] = process.argv.slice(2);
 const SESSION = "topic:life";
 
-const { initDatabase } = await import("../../../server/db");
+const { initDatabase } = await import("../../../scripts/lib/db/db");
 const db = initDatabase(join(import.meta.dir, "..", "..", ".."));
 const { createProcessesRouter } = await import("../../../server/routes/processes");
 
