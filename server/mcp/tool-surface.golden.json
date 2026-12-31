@@ -1160,7 +1160,7 @@
                 "closable",
                 "waiting"
               ],
-              "description": "closable: nothing is left. waiting: something is still expected."
+              "description": "closable: nothing is left here (a card with a description and an acceptance bar carries its own work, do not wait for it). waiting: something is still expected."
             },
             "reason": {
               "type": "string",
@@ -4212,7 +4212,7 @@
                 "closable",
                 "waiting"
               ],
-              "description": "closable: nothing is left. waiting: something is still expected."
+              "description": "closable: nothing is left here (a card with a description and an acceptance bar carries its own work, do not wait for it). waiting: something is still expected."
             },
             "reason": {
               "type": "string",

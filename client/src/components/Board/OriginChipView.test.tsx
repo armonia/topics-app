@@ -74,6 +74,13 @@ describe('owner chip', () => {
     expect(cron.title).toContain('nightly');
   });
 
+  test('a card of a schedule or of the person keeps the way back to the chat that opened it', () => {
+    const planned = ownerChip(task({ scheduled: { by: 'assistant', at: null }, createdBy: 'agent:session', openerName: 'Misure', openerTopicId: 's2' }), tr, ME);
+    expect(planned).toMatchObject({ kind: 'scheduled', openTopicId: 's2' });
+    expect(planned.title).toContain('Misure');
+    expect(ownerChip(task({ createdBy: 'user', assignedTo: ME, openerTopicId: 's3' }), tr, ME)).toMatchObject({ kind: 'me', openTopicId: 's3' });
+  });
+
   test('clicking a chat-backed owner opens the chat through openTabInApp, with no bare link', () => {
     const chip = ownerChip(task({ createdBy: 'agent:session', openerName: 'Riunione', openerTopicId: 'top-1' }), tr, ME);
     let stopped = false;

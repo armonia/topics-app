@@ -10,7 +10,7 @@
  * counts here, and only when the chat is quiet: nothing after it (any row, a user message, a
  * command or child-agent notice, even undated, restarts the wait), no turn
  * running, no background work or open todo (`isLive`). A chat still working is skipped and tried
- * again on the next pass.
+ * again on the next pass. So is a chat a person has on screen (`isWatched`).
  *
  * The decision is pure; the sweep reads the topics whose LAST message is an
  * assistant reply (a user message after it means the chat went on) and archives
@@ -156,6 +156,8 @@ export interface FinishedArchiveDeps {
    * skipped, never stopped, and tried again on the next pass.
    */
   isLive: (sessionKey: string) => boolean;
+  /** True while a person has the chat on screen: nothing closes under their eyes, the next pass tries again. */
+  isWatched?: (topicId: string) => boolean;
   now?: () => number;
   log?: (msg: string) => void;
 }
@@ -167,7 +169,7 @@ export function sweepFinishedSessions(deps: FinishedArchiveDeps): string[] {
   const candidates = lastAssistantMessages(deps.db);
   const picked = new Set(pickFinished(candidates, deps.verdicts(), now));
   const ids = candidates
-    .filter((c) => picked.has(c.topicId) && !deps.isLive(c.sessionKey))
+    .filter((c) => picked.has(c.topicId) && !deps.isLive(c.sessionKey) && !deps.isWatched?.(c.topicId))
     .map((c) => c.topicId);
   const done: string[] = [];
   for (const id of ids) {

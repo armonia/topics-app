@@ -60,6 +60,11 @@ export function recordRetirement(
   return (res?.changes ?? 0) > 0;
 }
 
+/** Why it was retired, or null when it is not (or nobody said). */
+export function retirementReason(db: Database, kind: RetirementKind, refId: string): string | null {
+  return (db.query("SELECT reason FROM retirements WHERE kind = ? AND ref_id = ?").get(kind, refId) as { reason: string | null } | null)?.reason ?? null;
+}
+
 /** Il rientro. Ritorna `true` se c'era davvero qualcosa da ritrattare. */
 export function clearRetirement(db: Database, kind: RetirementKind, refId: string): boolean {
   if (!refId) return false;

@@ -14,7 +14,7 @@ export const CLOSE_STATE_TOOLS = [
   inputSchema: {
     type: "object",
     properties: {
-      state: { type: "string", enum: ["closable", "waiting"], description: "closable: nothing is left. waiting: something is still expected." },
+      state: { type: "string", enum: ["closable", "waiting"], description: "closable: nothing is left here (a card with a description and an acceptance bar carries its own work, do not wait for it). waiting: something is still expected." },
       reason: { type: "string", description: "One short line the person reads." },
       waits: {
         type: "array",

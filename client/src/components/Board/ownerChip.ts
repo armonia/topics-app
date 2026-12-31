@@ -43,7 +43,8 @@ export function ownerChip(
   const owner = cardOwner(task, personName);
   const opener = task.openerTopicId ?? null;
   switch (owner.kind) {
-    case 'me': return { key: owner.key, kind: owner.kind, label: '', title: tr('board.owner.meTitle'), openTopicId: null };
+    // A card a chat opened keeps the way back to it whoever follows it: the chat may have been archived since.
+    case 'me': return { key: owner.key, kind: owner.kind, label: '', title: tr('board.owner.meTitle'), openTopicId: opener };
     case 'board': return { key: owner.key, kind: owner.kind, label: '', title: tr('board.owner.boardTitle'), openTopicId: null };
     case 'agent': {
       const name = agentName(owner.agentId!);
@@ -56,7 +57,8 @@ export function ownerChip(
     case 'scheduled': {
       const who = task.scheduled?.by?.trim() || task.createdBy?.replace(/^cron:/, '') || '';
       const title = who ? tr('board.owner.scheduledTitle', { who }) : tr('board.owner.scheduledTitleAnon');
-      return { key: owner.key, kind: owner.kind, label: tr('board.owner.scheduledChip'), title, openTopicId: null };
+      const from = opener ? ` · ${tr('board.owner.sessionTitle', { name: task.openerName?.trim() || tr('board.owner.sessionUnnamed') })}` : '';
+      return { key: owner.key, kind: owner.kind, label: tr('board.owner.scheduledChip'), title: title + from, openTopicId: opener };
     }
   }
 }

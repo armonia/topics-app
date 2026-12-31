@@ -1100,6 +1100,11 @@ export function noteUnreadChanged(topicId: string): void {
   recompose(subject, { live: true });
 }
 
+/** What a window said it has in front, and whether it is awake. A guest's is never kept. */
+export function socketFocus(socketId: string): { subject: string | null; awake: boolean } | undefined {
+  return focus.get(socketId);
+}
+
 /**
  * The `focus` frame: what this socket has in front, and whether its window is
  * awake. A guest's focus does not count (section 6). The close of the socket

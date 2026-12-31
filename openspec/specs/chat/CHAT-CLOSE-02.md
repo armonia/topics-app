@@ -20,8 +20,12 @@ abbia detto prima.
 Sono fatti: turno aperto, lavoro in background, sotto-agenti e comandi; attese su pull request
 (`pr_waits`); card aperte dalla chat e non `done`; domande appuntate; obiettivo attivo; attese
 di mail; lavori programmati che tornano nella chat; l'ultimo messaggio della persona rimasto
-senza risposta. Un fatto pendente SHALL valere più di qualunque frase o dichiarazione, con una
-sola eccezione: una card ferma in `backlog` non trattiene una chat dichiarata chiudibile.
+senza risposta. Un fatto pendente SHALL valere più di qualunque frase o dichiarazione, con due
+sole eccezioni, che non trattengono una chat dichiarata chiudibile (con lo strumento o a parole):
+una card ferma in `backlog`; una card che vive per conto suo, cioè in `todo` (in coda o in
+calendario), `in_progress` o `review`, con descrizione e barra, e il cui lancio non è fallito.
+L'esito di quella card arriva dalla card. Una card senza descrizione o senza barra, fallita, o
+lavorata nella chat stessa SHALL continuare a trattenerla, e la riga la nomina.
 
 Un'attesa su una pull request SHALL sciogliersi quando GitHub la dà unita o chiusa, quella su
 una card quando è `done`, archiviata o eliminata, quella su un orario quando passa. Un'attesa
@@ -69,3 +73,9 @@ finita non ha stato: la chiude la board.
 - **GIVEN** una chat che ha dichiarato di aspettare una persona
 - **WHEN** passano quaranta giorni senza altri messaggi
 - **THEN** lo stato è ancora `waiting`
+
+#### Scenario: La card pianificata che vive per conto suo
+- **GIVEN** una chat dichiarata chiudibile la cui sola attesa è una card da lei creata, in calendario, con descrizione e barra
+- **THEN** lo stato è `closable` e la chat si archivia da sola (TOPIC-DONE-01), la card resta com'era e porta il collegamento alla chat
+- **WHEN** alla card manca la barra
+- **THEN** lo stato è `waiting` e nomina la card
