@@ -451,8 +451,16 @@ pub fn is_private_host(host: &str) -> bool {
             let [.., a, b, c, d] = v6.octets();
             return is_private_host(&std::net::Ipv4Addr::new(a, b, c, d).to_string());
         }
-        // fc00::/7 unique-local and fe80::/10 link-local, judged on the value.
-        return v6.is_unspecified() || v6.is_loopback() || s[0] & 0xfe00 == 0xfc00 || s[0] & 0xffc0 == 0xfe80;
+        // 6to4 carries its IPv4 right after the prefix.
+        if s[0] == 0x2002 {
+            let [_, _, a, b, c, d, ..] = v6.octets();
+            return is_private_host(&std::net::Ipv4Addr::new(a, b, c, d).to_string());
+        }
+        // Teredo and the local NAT64 prefix (64:ff9b:1::/48) are refused whole.
+        let tunnels = matches!(s[..3], [0x2001, 0, _] | [0x64, 0xff9b, 1]);
+        // fc00::/7 unique-local, fe80::/10 link-local, fec0::/10 site-local (the two are
+        // fe80::/9) and ff00::/8 multicast, judged on the value.
+        return tunnels || v6.is_unspecified() || v6.is_loopback() || s[0] & 0xfe00 == 0xfc00 || s[0] & 0xff80 == 0xfe80 || v6.is_multicast();
     }
     if h == "localhost" || h.ends_with(".localhost") || h.ends_with(".local") || h.ends_with(".internal") {
         return true;

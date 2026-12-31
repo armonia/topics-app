@@ -38,7 +38,7 @@ fn every_spelling_of_an_inner_address_is_private() {
 
 #[test]
 fn a_public_address_stays_public() {
-    for url in ["https://[::ffff:8.8.8.8]/", "https://[2606:4700::1111]/", "https://example.com./", "https://8.8.8.8/", "https://fcbarcelona.com/", "https://fd-shop.example/", "https://192.0.2.1/"] {
+    for url in ["https://[::ffff:8.8.8.8]/", "https://[2606:4700::1111]/", "https://[2002:808:808::1]/", "https://[2001:4860:4860::8888]/", "https://example.com./", "https://8.8.8.8/", "https://fcbarcelona.com/", "https://fd-shop.example/", "https://192.0.2.1/"] {
         assert!(!private(url), "{url} refused");
     }
 }
