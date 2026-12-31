@@ -498,7 +498,7 @@ test.describe("Chat waiting on background work", () => {
         return { index: row?.dataset.index ?? "", top: row?.getBoundingClientRect().top ?? NaN };
       };
       const tick = () => {
-        if (!document.querySelector('[data-testid="chat-work-row"]:not([data-empty])')) {
+        if (!document.querySelector('[data-testid="chat-work-row"]')) {
           ref = firstOnScreen();
           (window as unknown as { __bgWatchReady?: boolean }).__bgWatchReady = true;
           requestAnimationFrame(tick);

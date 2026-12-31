@@ -195,7 +195,7 @@ test.describe("a running shell action", () => {
     const topic = await openScene(page, request, chatPage, name);
     try {
       await page.screenshot({ path: test.info().outputPath("working-row-375.png") });
-      const panel = page.locator('[data-testid="chat-work-row"]:not([data-empty])');
+      const panel = page.locator('[data-testid="chat-work-row"]');
       const tool = panel.getByTestId("turn-running-tool");
       await expect(tool).toBeVisible();
       const [box, words, time] = [(await panel.boundingBox())!, (await tool.boundingBox())!, (await panel.getByTestId("turn-timer").boundingBox())!];

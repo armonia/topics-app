@@ -140,10 +140,17 @@ function useRowRise(shape: string) {
     const chat = place.current?.closest<HTMLElement>('[data-chat-topic-id]');
     const row = place.current?.firstElementChild;
     if (!shape || !chat || !row) return;
-    const rise = Math.max(0, Math.round(row.getBoundingClientRect().height - place.current!.getBoundingClientRect().height));
-    chat.style.setProperty(CHAT_ROW_RISE_PROPERTY, `${rise}px`);
-    chat.style.setProperty(CHAT_STATUS_CUT_PROPERTY, `calc(var(${COMPOSER_HEIGHT_PROPERTY}, 0px) + ${rise}px)`);
+    const measure = () => {
+      const rise = Math.max(0, Math.round(row.getBoundingClientRect().height - place.current!.getBoundingClientRect().height));
+      chat.style.setProperty(CHAT_ROW_RISE_PROPERTY, `${rise}px`);
+      chat.style.setProperty(CHAT_STATUS_CUT_PROPERTY, `calc(var(${COMPOSER_HEIGHT_PROPERTY}, 0px) + ${rise}px)`);
+    };
+    measure();
+    // A phone on its side hides the line while its keyboard is up (`.yields-to-keyboard`): nothing to end above then.
+    const resized = new ResizeObserver(measure);
+    resized.observe(row);
     return () => {
+      resized.disconnect();
       chat.style.removeProperty(CHAT_ROW_RISE_PROPERTY);
       chat.style.removeProperty(CHAT_STATUS_CUT_PROPERTY);
     };
@@ -201,10 +208,10 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
     return () => noticeActions.setInChat(false);
   }, [noticeSeat, drawn]);
   const sign = noticeSeat && drawn && seated && notices;
-  const place = useRowRise(drawn ? (two ? 'two' : 'one') : '');
+  const place = useRowRise(drawn ? `${two ? 'two' : 'one'}${inFlow ? ' in flow' : ''}` : '');
   // Nothing to say and nothing to open: nothing is drawn.
   if (!drawn && inFlow) return null;
-  if (!drawn) return <div ref={place} data-testid="chat-work-row" data-empty="" aria-hidden="true" className={PLACE} />;
+  if (!drawn) return <div ref={place} data-testid="chat-work-place" aria-hidden="true" className={PLACE} />;
 
   const Toggle = mode === 'sheet' ? (open ? ChevronDown : ChevronUp) : PanelRight;
   const way = tr(open ? 'chat.work.hide' : 'chat.work.show');
@@ -220,7 +227,7 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
   return (
     <div ref={place} data-testid="chat-work-place" data-quiet={speaks ? undefined : ''} className={inFlow ? inFlowPlace(two) : PLACE}>
       {/* No ground and no edge: it is a line of the chat, and the text ends above it (`CHAT_STATUS_CUT_PROPERTY`). */}
-      {drawn && <div data-testid="chat-work-row" data-rows={two ? 2 : 1} data-standing={running ? 'working' : said?.kind} data-stale={counts.silentMs > 0 || undefined} className={`absolute bottom-0 right-0 ${speaks ? 'left-0' : ''}`}>
+      <div data-testid="chat-work-row" data-rows={two ? 2 : 1} data-standing={running ? 'working' : said?.kind} data-stale={counts.silentMs > 0 || undefined} className={`absolute bottom-0 right-0 ${speaks ? 'left-0' : ''}`}>
         <div className={`group/work @container relative flex items-center gap-1 pr-1 text-compact text-app-text ${two ? 'h-12' : 'h-8 coarse:h-11'}`}>
           {/* The whole panel is the way in, under the words: those can hold links and buttons of their own. */}
           {hasContent && <RowButton data-testid="chat-work-toggle" aria-expanded={open} title={way} aria-label={[way, ...chips.map((c) => `${c.text} ${c.name}`)].join(', ')} onClick={onToggle} className="absolute inset-0 rounded-lg" />}
@@ -253,7 +260,7 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
           )}
           {hasContent && <span aria-hidden="true" className={`pointer-events-none relative flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-md text-app-text-secondary group-hover/work:text-app-text ${open && mode !== 'sheet' ? 'bg-app-hover text-app-text' : ''}`}><Toggle size={14} /></span>}
         </div>
-      </div>}
+      </div>
     </div>
   );
 }

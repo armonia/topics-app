@@ -97,7 +97,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
   const waitingRow = (page: Page) => page.locator('[data-testid="chat-work-row"]:is([data-standing="onItsOwn"], [data-standing="needsYou"], [data-standing="stopped"])').filter({ visible: true });
 
   /** Nothing to say: the place of the row, with nothing drawn in it. */
-  const noRow = (page: Page) => page.locator('[data-testid="chat-work-row"][data-empty]').filter({ visible: true });
+  const noRow = (page: Page) => page.locator('[data-testid="chat-work-place"]:not(:has([data-testid="chat-work-row"]))').filter({ visible: true });
 
   const sidebarRow = (page: Page, chat: Chat) =>
     page.locator('[aria-label="Topics sidebar"]').getByRole("treeitem", { name: new RegExp(chat.name) });

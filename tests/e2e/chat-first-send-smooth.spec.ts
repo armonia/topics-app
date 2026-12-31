@@ -206,7 +206,7 @@ async function installProbe(page: Page) {
           bubble,
           bubbleContentY: bubble && scrollerEl && sr ? Math.round((bubble.y - sr.y + scrollerEl.scrollTop) * 10) / 10 : null,
           indicator: box(root?.querySelector('[data-testid="chat-streaming-indicator"]')),
-          bg: box(root?.querySelector('[data-testid="chat-work-row"]:not([data-empty])')),
+          bg: box(root?.querySelector('[data-testid="chat-work-row"]')),
           skeleton: box(root?.querySelector('[data-testid="chat-skeleton"]')),
           empty: box(root?.querySelector('[data-testid="chat-empty-state"]')),
           assistant: box(assistantEl),
