@@ -207,7 +207,7 @@ where
 
 /// Whether an address answers `/` with a web page: a 2xx in HTML, headers only.
 pub async fn serves_html(host: &str, port: u32, timeout: Duration, ports: &dyn Ports) -> bool {
-    let Ok(client) = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy().timeout(timeout).build() else { return false };
+    let Ok(client) = crate::outbound_client::client_builder().redirect(reqwest::redirect::Policy::none()).no_proxy().timeout(timeout).build() else { return false };
     let Ok(res) = client.get(ports.listen_url(host, port)).header("accept", "text/html").send().await else { return false };
     let kind = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("");
     res.status().is_success() && Regex::new(r"(?i-u:\btext/html\b)").is_ok_and(|r| r.is_match(kind))

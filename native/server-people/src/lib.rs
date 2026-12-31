@@ -6,6 +6,8 @@
 //!
 //! Parity with Bun comes first: its defects are reproduced, not fixed.
 
+#[path = "../../turn-host/src/outbound_client.rs"]
+mod outbound_client;
 mod access;
 mod db;
 mod install;

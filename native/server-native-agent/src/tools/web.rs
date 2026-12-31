@@ -70,7 +70,7 @@ fn cause_of(error: &reqwest::Error) -> String {
 async fn exchange(url: reqwest::Url, cap: f64, on_output: Option<&OnOutput>) -> ToolResult {
     let shown = url.to_string();
     let failed = |e: reqwest::Error| ToolResult::error(format!("could not fetch {shown}: {}", cause_of(&e)));
-    let client = match reqwest::Client::builder().redirect(reqwest::redirect::Policy::limited(20)).build() {
+    let client = match crate::outbound_client::client_builder().redirect(reqwest::redirect::Policy::limited(20)).build() {
         Ok(client) => client,
         Err(e) => return failed(e),
     };

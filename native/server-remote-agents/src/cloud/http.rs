@@ -35,7 +35,7 @@ pub struct ReqwestHttp(reqwest::Client);
 
 impl ReqwestHttp {
     pub fn new() -> Result<Self, String> {
-        reqwest::Client::builder().build().map(Self).map_err(|e| e.to_string())
+        crate::outbound_client::client_builder().build().map(Self).map_err(|e| e.to_string())
     }
 }
 
