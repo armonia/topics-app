@@ -9,7 +9,6 @@ pub const NO_DIR: &str = "senza-cartella";
 
 /// Areas of the assistant's root that are projects of their own: the first segment after the prefix names them.
 const AREAS: [&str; 2] = ["tools", "private/projects"];
-const FIXED_AREAS: [&str; 1] = ["private/manutenzioni"];
 const HARNESS: [&str; 6] = [".codex", ".jcode", ".config", ".cache", ".local/share/muse", ".agents"];
 
 pub struct Place {
@@ -21,6 +20,8 @@ pub struct Place {
     groups: Vec<(String, Vec<String>)>,
     labels: Vec<String>,
     scratch: Vec<String>,
+    /// Folders under the root that count as one project each (`jarvis.fixedAreas` of the hub's config).
+    fixed: Vec<String>,
     known: OnceLock<Vec<String>>,
 }
 
@@ -111,6 +112,7 @@ impl Place {
             .and_then(|v| v.as_object().map(|o| o.keys().filter(|k| !k.contains('/')).cloned().collect()))
             .unwrap_or_default();
         let agents_root = config["jarvis"]["root"].as_str().map_or_else(|| join(&home, ".topics/agents/jarvis"), str::to_string);
+        let fixed: Vec<String> = strings(&config["jarvis"]["fixedAreas"]);
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
         let scratch = match std::env::var("USAGE_HUB_SCRATCH") {
@@ -127,7 +129,7 @@ impl Place {
                 "/var/folders".into(),
             ],
         };
-        Place { root: root.to_string_lossy().into_owned(), home, agents_root, groups, labels, scratch, known: OnceLock::new() }
+        Place { root: root.to_string_lossy().into_owned(), home, agents_root, groups, labels, scratch, fixed, known: OnceLock::new() }
     }
 
     pub fn agents_root(&self) -> &str {
@@ -280,7 +282,7 @@ impl Place {
             return None;
         }
         let rel = p.strip_prefix(&self.root).unwrap_or("").trim_start_matches('/');
-        for f in FIXED_AREAS {
+        for f in &self.fixed {
             if under(rel, f) {
                 return Some(join(&self.root, f));
             }
