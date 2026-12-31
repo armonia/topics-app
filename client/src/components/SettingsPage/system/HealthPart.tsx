@@ -55,7 +55,8 @@ export function HealthPart({ seen }: { seen: boolean }) {
   const broken = subsystems.filter((s) => s.state === 'error' || s.state === 'warn');
   const fine = subsystems.filter((s) => s.state === 'ok' || s.state === 'off');
   const unpriced = status?.server.unpricedModels ?? [];
-  const clear = problems !== null && problems.length === 0 && broken.length === 0 && unpriced.length === 0;
+  // Said only once both readings have answered: a service not read yet is not a fine one.
+  const clear = problems !== null && !!services.health && problems.length === 0 && broken.length === 0 && unpriced.length === 0;
   const checkedAt = services.health ? new Date(services.health.checkedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : null;
 
   return (
@@ -111,7 +112,7 @@ export function HealthPart({ seen }: { seen: boolean }) {
       {services.error && !services.health && (
         <NotRead source={{ state: 'failed', reread: services.refresh }} title={tr('settingsSystem.retry.servicesFailed')} testId="settings-health-services-retry" />
       )}
-      {!services.health && !services.error && <Said>{tr('freshness.reading')}</Said>}
+      {problems !== null && !services.health && !services.error && <Said>{tr('freshness.reading')}</Said>}
       {fine.length > 0 && (
         <>
           <SubHead>{tr('settingsSystem.health.fine')}</SubHead>

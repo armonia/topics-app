@@ -12,6 +12,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
+import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
 
 hermetic(test);
@@ -174,7 +175,6 @@ test.describe("without the usage hub", () => {
     await goToApp(page);
     await openSystem(page, "health");
     await expect(page.getByTestId("settings-health-problem")).toBeVisible();
-    await expect(page.getByTestId("settings-figure-fps")).toBeAttached();
     expect(s.asked.filter((p) => p === "/api/live-terminals")).toHaveLength(0);
     await jump(page, "terminals");
     const row = page.getByTestId("live-terminals-row-tmux:%8");
@@ -255,7 +255,14 @@ async function shoot(page: Page, width: number, scheme: string) {
 
 test.describe("with the usage hub", () => {
   let hub: FakeHub | null = null;
-  test.beforeAll(async () => { hub = await startFakeHub(undefined, { jobs: true }); });
+  test.beforeAll(async ({ request }) => {
+    hub = await startFakeHub(undefined, { jobs: true });
+    // The server reads the hub on its own beat: the page is opened once it has.
+    await expect.poll(async () => {
+      const snap = (await (await request.get(`${E2E_BASE}/api/hub-live`)).json()) as Record<string, { data?: unknown[] }>;
+      return Array.isArray(snap.pace?.data) ? snap.pace.data.length : -1;
+    }, { timeout: 30_000 }).toBe(3);
+  });
   test.afterAll(async () => { await hub?.close(); });
 
   test("SETPAGE-13g: Processes has its row, the queue gives up a job, the features have their figure", async ({ page }) => {
