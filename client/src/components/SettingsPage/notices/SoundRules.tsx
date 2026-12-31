@@ -12,9 +12,11 @@ import { Button } from '../../../ui/primitives/Button';
 import { Slider } from '../../../ui/primitives/Slider';
 import { Segmented } from '../../Shared/Segmented';
 import { Select } from '../../Shared/Select';
+import { Switch } from '../../Shared/Switch';
 import { PreferenceRow, SwitchRow } from '../../Sidebar/PreferenceRow';
 import { Changed } from '../Changed';
 import { NOTICE_TYPE_WORDS } from '../noticeTypesModel';
+import { useNow } from '../useNow';
 import { isQuietHour, QUIET_START, quietView, quietZone, type Preferences } from './quietHours';
 
 export type ChangeNotices = (types: readonly NoticeType[], patch: NoticePreferencePatch) => Promise<void>;
@@ -64,6 +66,8 @@ export function SoundRules({ type, preferences, onChange }: { type: NoticeType; 
   const quiet = quietView(preferences);
   const ready = Object.keys(preferences).length > 0;
   const hours = (from: string, to: string) => ({ sound: { quietHours: { from, to, tz: quietZone(window.location.origin, Intl.DateTimeFormat().resolvedOptions().timeZone) } } });
+  const now = new Date(useNow());
+  const passes = tr('settingsPage.quiet.decide', { type: tr(NOTICE_TYPE_WORDS.decide) });
   const rest = NOTICE_TYPES.filter((of) => of !== 'decide');
   const clock = (value: string) => String(Number(value.slice(0, 2))) + value.slice(2);
   const time = (edge: 'from' | 'to') => quiet && (
@@ -95,10 +99,18 @@ export function SoundRules({ type, preferences, onChange }: { type: NoticeType; 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-prose text-app-text">
             <span className="flex items-center gap-2"><span aria-hidden="true">{tr('settingsPage.quiet.from')}</span>{time('from')}</span>
             <span className="flex items-center gap-2"><span aria-hidden="true">{tr('settingsPage.quiet.to')}</span>{time('to')}</span>
+            <span className="ml-auto flex items-center gap-2 text-compact text-app-text-secondary">
+              <span aria-hidden="true">{passes}</span>
+              <Switch
+                checked={!quiet.quiet.includes('decide')} label={passes} testId="notice-quiet-decide"
+                onChange={(on) => void onChange(['decide'], on ? { sound: { quietHours: null } } : hours(quiet.from, quiet.to))}
+              />
+            </span>
           </div>
           <div aria-hidden="true">
-            <div className="grid grid-cols-24 gap-0.5">
-              {HOURS.map((h, i) => <span key={h} data-quiet={isQuietHour(i, quiet.from, quiet.to)} className="h-2 rounded-xs bg-app-border data-[quiet=true]:bg-primary" />)}
+            <div className="relative grid grid-cols-24 gap-0.5">
+              {HOURS.map((h, i) => <span key={h} data-quiet={isQuietHour(i, quiet.from, quiet.to)} className="h-4.5 rounded-xs bg-app-border data-[quiet=true]:bg-primary" />)}
+              <span className="absolute -inset-y-1 w-0.5 rounded-full bg-app-text" style={{ left: `${(now.getHours() * 60 + now.getMinutes()) / 14.4}%` }} />
             </div>
             <div className="mt-1 flex justify-between text-mini tabular-nums text-app-text-secondary">{[0, 6, 12, 18, 24].map((h) => <span key={h}>{h}</span>)}</div>
           </div>
@@ -110,12 +122,6 @@ export function SoundRules({ type, preferences, onChange }: { type: NoticeType; 
             {' '}{tr('settingsPage.quiet.phone')}
           </p>
         </div>
-      )}
-      {quiet && (
-        <SwitchRow
-          label={tr('settingsPage.quiet.decide', { type: tr(NOTICE_TYPE_WORDS.decide) })} testId="notice-quiet-decide" checked={!quiet.quiet.includes('decide')}
-          onChange={(passes) => void onChange(['decide'], passes ? { sound: { quietHours: null } } : hours(quiet.from, quiet.to))}
-        />
       )}
     </>
   );
