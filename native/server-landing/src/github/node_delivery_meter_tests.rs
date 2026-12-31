@@ -158,6 +158,19 @@ fn a_checkout_gone_under_the_measure_is_redone_before_any_leg() {
     assert_eq!(trace, ["checkout a", "checkout a", "leg a", "release a", "land a"]);
 }
 
+/// @covers KANBAN-CHECKS-LOAD-01
+#[test]
+fn a_run_still_waiting_when_the_legs_end_is_cancelled_before_its_checkout_goes() {
+    let (board, meter) = meter(Board::default(), 1);
+    board.pending.lock().unwrap().insert("a".into(), true);
+    board.set("a", "review");
+    meter.measure("a");
+    let trace = board.trace();
+    let at = |what: &str| trace.iter().position(|l| l == what);
+    assert!(at("cancel a").is_some() && at("cancel a") < at("release a"), "{trace:?}");
+    assert_eq!(at("land a"), None);
+}
+
 #[test]
 fn a_card_that_leaves_its_delivery_ends_its_run_before_its_checkout_and_is_not_landed() {
     let (board, meter) = meter(Board::default(), 1);
