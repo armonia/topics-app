@@ -335,6 +335,53 @@ Both arms were refused by the model on `break-filter-js-from-html` and
 without retries included. The plan's weekly usage peaked at 81%: the guard is
 checked before each task, so the task already running can cross 80%.
 
+## Topics, Claude Code, jcode and Codex
+
+Same 20 tasks, effort medium, 3 samples per task and arm, 2026.
+
+| harness | model | run on | passed | input tokens | of which not cached | output tokens |
+| --- | --- | --- | --- | --- | --- | --- |
+| Topics | Sonnet 5.5 | 12-22 to 24 | **42/60** (70%) | 8.59M | 0.47M | 156k |
+| Claude Code | Sonnet 5.5 | 12-22 to 24 | **40/60** (67%) | 7.15M | 0.86M | 150k |
+| jcode 1.12.0 | Sonnet 5.5 | 12-30 to 31 | **41/60** (68%) | 8.65M | 0.60M | 161k |
+| Codex 0.179.0 | `gpt-6.3-astra`, **another model** | 12-30 to 31 | **44/60** (73%) | 12.80M | 0.53M | 106k |
+
+**On the same model Topics, jcode and Claude Code are even** (42, 41, 40 of 60:
+one or two trials are noise). **Codex passed 44, but on a different model**, so
+it does not rank the harnesses. Token counts are what each harness reports to
+Harbor, and Codex's are not comparable across models.
+
+The jcode and Codex arms ran a week after the other two, each alone, so the day
+and the load of the serving plan are not the same. The three arms on Claude were
+all refused by the model on `break-filter-js-from-html` and `crack-7z-hash`; Codex
+was refused on the first only.
+
+| task | Topics | Claude Code | jcode | Codex |
+| --- | --- | --- | --- | --- |
+| `adaptive-rejection-sampler` | 1/3 | 1/3 | 0/3 | 1/3 |
+| `bn-fit-modify` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `break-filter-js-from-html` | 0/3 | 0/3 | 0/3 | 0/3 |
+| `build-cython-ext` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `build-pmars` | 3/3 | 1/3 | 3/3 | 3/3 |
+| `build-pov-ray` | 2/3 | 2/3 | 3/3 | 2/3 |
+| `caffe-cifar-10` | 0/3 | 0/3 | 0/3 | 1/3 |
+| `cancel-async-tasks` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `chess-best-move` | 1/3 | 1/3 | 0/3 | 3/3 |
+| `circuit-fibsqrt` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `cobol-modernization` | 3/3 | 3/3 | 2/3 | 3/3 |
+| `code-from-image` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `compile-compcert` | 1/3 | 2/3 | 3/3 | 3/3 |
+| `configure-git-webserver` | 1/3 | 0/3 | 0/3 | 0/3 |
+| `constraints-scheduling` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `count-dataset-tokens` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `crack-7z-hash` | 0/3 | 0/3 | 0/3 | 0/3 |
+| `custom-memory-heap-crash` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `db-wal-recovery` | 3/3 | 3/3 | 3/3 | 1/3 |
+| `distribution-search` | 3/3 | 3/3 | 3/3 | 3/3 |
+
+Raw trials: `bench/results/terminal-bench-jcode-20261230.json`,
+`bench/results/terminal-bench-codex-20261231.json`.
+
 ## What the model receives from a card, a chat and a channel
 
 Read from the code on 2026-12-30, not measured on a live request. A channel turn
