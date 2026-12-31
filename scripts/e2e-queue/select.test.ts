@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { EXPECTED_REPORTS, main, mergeObservations, observe, summarize } from "./observe.ts";
 import { drawnTestIds, gitTree, mainBase, selectForRange, selectQueueSpecs, type Change, type QueueSelection, type Tree } from "./select.ts";
 
@@ -105,7 +106,7 @@ describe("a group stacked on another still queued", () => {
     const root = mkdtempSync(join(tmpdir(), "queue-stack-"));
     const dir = join(root, "work");
     const sh = (cwd: string, ...args: string[]) => {
-      const p = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", "-c", "commit.gpgsign=false", ...args], { cwd });
+      const p = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", "-c", "commit.gpgsign=false", ...args], { cwd, env: gitEnv() });
       expect(p.exitCode, p.stderr.toString()).toBe(0);
       return p.stdout.toString().trim();
     };
