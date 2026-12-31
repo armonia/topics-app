@@ -64,7 +64,8 @@ pub struct Work {
 pub trait SwitchServer: Send + Sync {
     fn drain(&self, reason: &str);
     fn undrain(&self, reason: &str);
-    fn still_working(&self) -> Vec<Work>;
+    /// An error means the work in flight cannot be told: the switch stops there.
+    fn still_working(&self) -> Result<Vec<Work>, String>;
     /// Stops one piece of work for good; a card goes back to the queue with the note.
     fn park<'a>(&'a self, work: &'a Work, note: &'a str) -> impl Future<Output = Result<(), String>> + Send + 'a;
 }
@@ -299,11 +300,11 @@ impl<S: SwitchServer, T: Transport> SwitchRun<S, T> {
         self.server.drain(SWITCH_REASON);
         self.log(&format!(" ({}) at epoch {}: drain started", self.target.id, p.epoch));
         let deadline = Instant::now() + self.timings.drain;
-        while !self.server.still_working().is_empty() && Instant::now() < deadline {
+        while !self.server.still_working()?.is_empty() && Instant::now() < deadline {
             tokio::time::sleep(self.timings.poll).await;
         }
         p.step = "park";
-        for work in self.server.still_working() {
+        for work in self.server.still_working()? {
             self.server.park(&work, PARK_NOTE).await?;
             p.parked.push(work.task_id.clone().unwrap_or_else(|| work.session_key.clone()));
         }
