@@ -1,7 +1,5 @@
-import { Suspense, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
-import { retryingNamed } from '../../lib/chunkReloadGuard';
+import { Suspense, lazy, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { isComposingKey } from '../../lib/isComposingKey';
-import { lazyWarm } from '../../lib/lazyWarm';
 import { Check, ChevronDown, CircleAlert, Search, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { NATIVE_TEXT, type ControlLanguage } from './nativeText';
@@ -22,10 +20,7 @@ const CONTROL_SIZE = {
 } as const;
 
 /** Four forms ask for a date: the calendar stays out of the file every start downloads. */
-const DatePicker = lazyWarm(retryingNamed('DatePicker', async () => {
-  const { DatePicker } = await import('./DatePicker');
-  return { DatePicker };
-}, 'DatePicker'), (m) => m.default);
+const DatePicker = lazy(() => import('./DatePicker').then((m) => ({ default: m.DatePicker })));
 
 /** The box of a text control: a hairline on the surface, a ring on focus. */
 const CONTROL = clsx(
