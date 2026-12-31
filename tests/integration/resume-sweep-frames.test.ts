@@ -72,15 +72,21 @@ const writeRow = (topicId: string, role: "user" | "assistant", content: string, 
 
 const rowsOf = async (topicId: string) => (await api<{ messages: Row[] }>(`/api/topics/${topicId}/messages?limit=10`)).messages;
 
-/** Polls until `read` answers something, or fails saying what never happened. */
-async function until<T>(what: string, read: () => Promise<T | undefined> | T | undefined, ms: number): Promise<T> {
+/** Polls until `read` answers something; `undefined` once `ms` have passed. */
+async function seen<T>(read: () => Promise<T | undefined> | T | undefined, ms: number): Promise<T | undefined> {
   const deadline = Date.now() + slackMs(ms);
   for (;;) {
     const got = await read();
-    if (got !== undefined) return got;
-    if (Date.now() > deadline) throw new Error(`never happened: ${what}`);
+    if (got !== undefined || Date.now() > deadline) return got;
     await Bun.sleep(POLL_MS);
   }
+}
+
+/** The same, for a step the test cannot go on without: fails saying what never happened. */
+async function until<T>(what: string, read: () => Promise<T | undefined> | T | undefined, ms: number): Promise<T> {
+  const got = await seen(read, ms);
+  if (got === undefined) throw new Error(`never happened: ${what}`);
+  return got;
 }
 
 beforeAll(async () => {
@@ -124,13 +130,15 @@ describe("a resume sweep that starts no turn", () => {
     const cap = await until("the sweep writes the capped notice", async () => (await rowsOf(capped.id)).find((r) => r.content.includes(CAPPED)), 10_000);
 
     for (const [name, frames] of windows) {
-      const told = await until(`window ${name} is told the refused chat changed`, () => frames.find((f) => f.type === "topic:updated" && f.threadChanged === true && f.topic?.id === refused.id), 5_000);
+      const told = await seen(() => frames.find((f) => f.type === "topic:updated" && f.threadChanged === true && f.topic?.id === refused.id), 5_000);
+      expect(told, `window ${name} is told the refused chat changed`).toBeDefined();
       // With the session key: the open pane reconciles by it, and drops a frame without one.
-      expect(told.topic?.sessionKey).toBe(refused.sessionKey);
+      expect(told!.topic?.sessionKey).toBe(refused.sessionKey);
       // The window then waits 400 ms of debounce and reads: under 1 s from the write in all.
-      expect(told.at - tracedAt, `window ${name} is told at once`).toBeLessThanOrEqual(slackMs(500));
+      expect(told!.at - tracedAt, `window ${name} is told at once`).toBeLessThanOrEqual(slackMs(500));
 
-      await until(`window ${name} gets the capped notice`, () => frames.find((f) => f.type === "message:new" && f.sessionKey === capped.sessionKey), 5_000);
+      const heard = await seen(() => frames.find((f) => f.type === "message:new" && f.sessionKey === capped.sessionKey), 5_000);
+      expect(heard, `window ${name} gets the capped notice`).toBeDefined();
       const notices = frames.filter((f) => f.type === "message:new" && f.sessionKey === capped.sessionKey);
       expect(notices, `window ${name} gets it once`).toHaveLength(1);
       expect(notices[0]).toMatchObject({ messageId: cap.id, content: cap.content, blocks: cap.blocks });
