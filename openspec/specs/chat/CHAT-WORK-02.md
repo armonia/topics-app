@@ -24,8 +24,9 @@ Un turno fermo su una domanda ha già quella riga, come un messaggio finito (CHA
 - Una chat con agenti o attese in corso NON SHALL dirsi ferma né finita. Il pannello NON SHALL ripetere il
   titolo dell'obiettivo. Con l'elenco aperto NON SHALL ripetere i conti che stanno lì accanto.
 - Il pannello SHALL essere alto al massimo 48 punti. Quando entra, esce o cambia righe SHALL salire
-  sull'aria in fondo alla chat, opaco: il campo e il testo NON SHALL muoversi né restare coperti in fondo.
-  «Torna in fondo» gli sta sopra. Fra il pannello e il campo c'è il fondo della chat: il testo che scorre NON SHALL spuntare lì. Il tempo che passa NON SHALL ridisegnare altro che il tempo.
+  sull'aria in fondo alla chat: il campo e il testo NON SHALL muoversi né restare coperti in fondo.
+  «Torna in fondo» gli sta sopra. Il pannello NON SHALL avere fondo né bordo: è una riga della chat, e il testo che
+  scorre finisce sopra di lui. NON SHALL spuntare dietro il pannello né fra il pannello e il campo. Il tempo che passa NON SHALL ridisegnare altro che il tempo.
 - Senza niente da dire NON SHALL esserci: ne resta un respiro, al massimo 12 punti. Con qualcosa da aprire
   e niente da dire si vede solo l'icona che apre l'elenco.
 - Tutto il pannello SHALL aprire l'elenco (CHAT-WORK-01), tranne i link e i bottoni che contiene.

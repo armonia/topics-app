@@ -102,6 +102,21 @@ for (const [width, height] of WINDOWS) for (const colorScheme of ["dark", "light
       await oneState("at work");
       await list.evaluate((el) => { el.scrollTop -= 400; });
       await oneState("at work, scrolled up");
+      // No ground of its own, and still no text behind it: the transcript ends above.
+      const bare = await panel.evaluate((el) => {
+        const flat = [el, el.firstElementChild!].every((n) => { const s = getComputedStyle(n); return s.backgroundColor === "rgba(0, 0, 0, 0)" && s.borderTopWidth === "0px"; });
+        const box = el.getBoundingClientRect();
+        const over = el.closest<HTMLElement>("[data-testid=chat-work-place]")!.parentElement!;
+        const kept = over.style.visibility;
+        over.style.visibility = "hidden";
+        const behind = [0.1, 0.4, 0.7].flatMap((x) => [2, box.height / 2, box.height - 2].map((y) => document.elementFromPoint(box.left + box.width * x, box.top + y)?.closest("[data-testid=chat-message-list]")));
+        over.style.visibility = kept;
+        return { flat, text: behind.filter(Boolean).length };
+      });
+      expect(bare, "a line of the chat, not a box over it").toEqual({ flat: true, text: 0 });
+      const said = await page.getByTestId("chat-message-list").filter({ visible: true }).getByText(/^La scheda \d+ è a posto\.$/).first().boundingBox();
+      const sign = await panel.getByTestId("chat-streaming-indicator").boundingBox();
+      expect(Math.abs(sign!.x - said!.x), "it starts where the words of the chat start").toBeLessThanOrEqual(1);
       await expect(panel.getByTestId("turn-running-tool")).toBeVisible();
       await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
 
