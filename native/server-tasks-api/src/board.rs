@@ -1020,7 +1020,6 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
                 sight_ok_wanted = json!("plain yes");
             }
         }
-        // An agent that comes through the board's door is held to the same rule as one in its own session.
         if !is_person {
             let said = |key: &str| body.get(key).cloned().unwrap_or(Value::Null);
             let unanswered = call.ports.unanswered_comment_refusal(said("content"), said("forPerson"), said("options"), said("openQuestion"))?;

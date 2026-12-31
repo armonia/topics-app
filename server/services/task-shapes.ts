@@ -18,7 +18,7 @@ import type { CardWorkFields } from "../../shared/work-measure";
 import type { AutoMergeIntent, CardOwnership } from "../../shared/step-owners";
 import type { WaitOnPerson } from "../../shared/waits-on-person";
 import type { CardReviewPlace } from "../../shared/review-place-field";
-import type { CardAsks } from "../../shared/open-questions";
+import type { AskAnswers, AskAnswersPatch, CardAsks } from "../../shared/open-questions";
 import type { ChannelKind, ChannelPlace } from "../../shared/channel-origin";
 import type { CheckRun } from "./review-checks";
 import type { CheckStep } from "../../shared/check-steps";
@@ -33,7 +33,7 @@ import type {
   DispatchMemoryQueueCard,
 } from "../../shared/board";
 
-export interface Task extends CardWorkFields, CardAsks {
+export interface Task extends CardWorkFields, CardAsks, AskAnswers {
   id: string;
   projectId: string;
   text: string;
@@ -303,8 +303,6 @@ export interface Task extends CardWorkFields, CardAsks {
   stage?: string;
   /** The question for the person a delivery carried. Absent = none. */
   humanAsk?: string;
-  /** The answers offered beside `humanAsk`, the asker's pick marked. Absent = none. */
-  humanAskOptions?: string[];
   /** Who decided the work goes to main ('human' | 'auto'); kept across a bounce. Absent = nobody yet. */
   landIntent?: "human" | "auto";
   /** The commit the decision to land was taken on. */
@@ -604,7 +602,7 @@ export interface CreateTaskInput {
   autoMergeIntent?: AutoMergeIntent;
 }
 
-export interface UpdateTaskPatch {
+export interface UpdateTaskPatch extends AskAnswersPatch {
   text?: string;
   description?: string | null;
   status?: TaskStatus;
@@ -697,10 +695,6 @@ export interface UpdateTaskPatch {
    * at or decide. Empty/null clears.
    */
   humanAsk?: string | null;
-  /** The answers of a `humanAsk` that is a choice; sent in the same call, replaced with it. */
-  humanAskOptions?: string[] | null;
-  /** «Only free words can answer it»: read by the patch reader, never written. */
-  humanAskOpen?: boolean;
   /**
    * The class the question is asked under (`shared/ask-class.ts`). Without one
    * the class is `system` when the server wrote the question, none otherwise.

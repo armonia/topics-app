@@ -29,6 +29,20 @@ export interface CardAsks {
   owedAnswers?: OwedAnswer[];
 }
 
+/** The answers a delivery offers beside its `human_ask`. */
+export interface AskAnswers {
+  /** The asker's pick marked. Absent = none offered. */
+  humanAskOptions?: string[];
+}
+
+/** The same, as a write carries them. */
+export interface AskAnswersPatch {
+  /** Sent in the same call as the `humanAsk` they answer, replaced with it; null clears. */
+  humanAskOptions?: string[] | null;
+  /** «Only free words can answer it»: read by the patch reader, never written. */
+  humanAskOpen?: boolean;
+}
+
 /** Fewest answers a question on a card offers: with one there is nothing to choose. */
 export const CARD_QUESTION_MIN_OPTIONS = 2;
 

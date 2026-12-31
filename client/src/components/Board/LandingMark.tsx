@@ -3,7 +3,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { Check, GitMerge } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { boardApi, type BoardTask } from '../../lib/board';
-import { TextButton } from '../../ui/primitives/Button';
+import { RowButton, TextButton } from '../../ui/primitives/Button';
 import { POPOVER_ITEM } from '../../lib/popoverStyles';
 import { Menu } from '../Shared/Menu';
 import { useToast } from '../Shared/Toast';
@@ -38,10 +38,10 @@ export function LandingMark({ task, children, className = '' }: { task: Landing 
       <Menu open={open} anchorRef={anchor} onClose={() => setOpen(false)} align="right" width="list" role="menu" ariaLabel={tr('board.landing.menu')} testId="card-landing-menu">
         <p className="px-2.5 pb-1 pt-1.5 text-compact leading-4 text-app-text-secondary">{why}</p>
         {landingChoices(task, tr).map((c) => (
-          <button key={c.value} type="button" role="menuitemradio" aria-checked={c.checked} data-testid={`card-landing-${c.value}`} onClick={() => choose(c.value)} className={POPOVER_ITEM}>
+          <RowButton key={c.value} role="menuitemradio" aria-checked={c.checked} data-testid={`card-landing-${c.value}`} onClick={() => choose(c.value)} className={POPOVER_ITEM}>
             <span className="min-w-0 flex-1">{c.label}</span>
             {c.checked && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
-          </button>
+          </RowButton>
         ))}
       </Menu>
     </span>

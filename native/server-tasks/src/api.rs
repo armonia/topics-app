@@ -212,7 +212,6 @@ pub struct Task {
     pub human_ask: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub human_ask_class: Option<String>,
-    /// The answers offered beside `human_ask`, the asker's pick marked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub human_ask_options: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -424,7 +423,6 @@ pub struct UpdateTaskPatch {
     pub human_ask: Patch<String>,
     #[serde(deserialize_with = "present")]
     pub human_ask_class: Patch<String>,
-    /// The answers of a `human_ask` that is a choice; sent in the same call, replaced with it.
     #[serde(deserialize_with = "present")]
     pub human_ask_options: Patch<Vec<String>>,
 }

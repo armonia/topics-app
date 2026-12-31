@@ -34,7 +34,14 @@ pub fn unanswered_comment_refusal(content: &Value, for_person: &Value, options: 
     last.ends_with('?').then(|| format!("a question for a person comes with its answers. Send options=[\"<your pick> (recommended)\", \"<the other answer>\"] ({HOW_TO_ANSWER}). If only free words can answer it, declare it with open_question=true."))
 }
 
-pub(crate) fn encode_ask_options(ask: Option<&str>, options: Option<&[String]>) -> Option<String> {
+/// What to write in the column, if anything: only when there is something to write or to drop, so a reduced schema
+/// keeps working.
+pub(crate) fn write_ask_options(sent: &Option<Option<Vec<String>>>, kept: bool, ask: Option<&str>) -> Option<Option<String>> {
+    let options = sent.as_ref().and_then(Option::as_deref).filter(|o| !o.is_empty());
+    (options.is_some() || kept).then(|| encode_ask_options(ask, options))
+}
+
+fn encode_ask_options(ask: Option<&str>, options: Option<&[String]>) -> Option<String> {
     let ask = ask.filter(|a| !a.is_empty())?;
     let options = options.filter(|o| !o.is_empty())?;
     let trimmed: Vec<&str> = options.iter().map(|o| o.trim_matches(js_text::is_space)).collect();

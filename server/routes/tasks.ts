@@ -1402,10 +1402,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       const gated = fanOutGate(commentsRoute.taskId, "do NOT write in the shared thread");
       if (gated) return gated;
       const body = (await readJSON(req)) as any;
-      // Agent comments must stay SHORT and useful — the thread is a status
-      // trail for the human, not a log sink. The cap only applies to the agent
-      // surface (humans on /api/boards are uncapped); the error text coaches
-      // the model to summarize and retry.
+      // Agent comments stay SHORT: the thread is a status trail for the human, not a log sink. The cap applies to the
+      // agent surface only (humans on /api/boards are uncapped); the error text coaches the model to summarize and retry.
       if (typeof body?.content === "string" && body.content.length > AGENT_COMMENT_MAX_CHARS) {
         return json({
           error: `comment too long (${body.content.length} chars, max ${AGENT_COMMENT_MAX_CHARS}). Summarize: 1-2 short sentences, no logs or code dumps`,
