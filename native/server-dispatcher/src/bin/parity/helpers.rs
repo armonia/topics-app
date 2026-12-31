@@ -333,6 +333,11 @@ fn support(name: &str, a: &Value) -> Answer {
             "HELD_RESUME_REFRESH_MS": su::HELD_RESUME_REFRESH_MS,
             "RESUME_WAIT_OPENINGS": su::RESUME_WAIT_OPENINGS,
             "BOOT_QUEUED_NOTE": su::BOOT_QUEUED_NOTE,
+            "DISPATCH_OFF_NOTE": su::DISPATCH_OFF_NOTE,
+            "NO_LIVE_TURN_NOTE": su::NO_LIVE_TURN_NOTE,
+            "OPEN_QUESTION_NOTE": su::OPEN_QUESTION_NOTE,
+            "OPEN_QUESTION_OPENINGS": su::OPEN_QUESTION_OPENINGS,
+            "REJECTION_RESUME_NOTE": su::REJECTION_RESUME_NOTE,
             "CHIP_QUEUED": su::CHIP_QUEUED,
             "CHIP_WORKING": su::CHIP_WORKING,
             "CHIP_NEEDS_INPUT": su::CHIP_NEEDS_INPUT,
@@ -353,7 +358,6 @@ fn support(name: &str, a: &Value) -> Answer {
 fn spend(name: &str, a: &Value) -> Answer {
     let host = World::new(a);
     let out = match name {
-        "usd" => json!(sc::usd(n(a, "cents").unwrap_or(f64::NAN))),
         "overTaskSpendCap" => json!(sc::over_task_spend_cap(n(a, "spent"), n(a, "cap").unwrap_or(0.0))),
         "taskSpendMessage" => json!(sc::task_spend_message(n(a, "spent"), n(a, "cap").unwrap_or(0.0))),
         // One brake across the steps: the log is said once.
