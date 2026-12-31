@@ -172,6 +172,11 @@ pub struct CronCliError {
 pub trait ScheduleRouteHost: Send + Sync {
     /// `isPersonForOwnSetting(req, db)`: the person, for what gives the agents nothing.
     fn verified_person(&self) -> bool;
+    /// `isPersonByInterface(req, db)`: a click of the person and nothing more, key
+    /// registered or not; never a request with an agent credential.
+    fn person_by_interface(&self) -> bool {
+        false
+    }
     /// From the app and not the person yet (`isPersonByInterface`): refused, so
     /// the app signs and sends it again.
     fn needs_key(&self) -> bool {
