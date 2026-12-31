@@ -12,7 +12,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createTerminalSession, createTopic, deleteTerminalSession, deleteTopic, resetPaneStore, seedPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
-import { sweepChromeLabels, setTheme, readLabel, BACKDROP_SPREAD_FLOOR } from "./helpers/chrome-contrast";
+import { sweepChromeLabels, setTheme, readLabel, ONE_LEVEL } from "./helpers/chrome-contrast";
 import { AA_TESTO } from "./helpers/contrast";
 import { behindTheBar } from "./helpers/behind-bar";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
@@ -467,8 +467,8 @@ for (const dark of [true, false]) for (const name of BEHIND) {
         words.push(said);
         if (ratio < AA_TESTO) pale.push(said);
       }
-      console.log(`[BAR ${name} ${dark ? "dark" : "light"}] title ${sweep.worst!.ratio.toFixed(2)}:1, spread ${Math.max(sweep.spread, sweep.spreadBarra).toFixed(4)}; ${words.join(" | ")}`);
-      expect(Math.max(sweep.spread, sweep.spreadBarra), `${name}: something is read through the bar`).toBeLessThanOrEqual(BACKDROP_SPREAD_FLOOR);
+      console.log(`[BAR ${name} ${dark ? "dark" : "light"}] title ${sweep.worst!.ratio.toFixed(2)}:1, moving ${sweep.moving.toFixed(4)}; ${words.join(" | ")}`);
+      expect(sweep.moving, `${name}: something is read through the bar`).toBeLessThan(ONE_LEVEL);
       expect(pale, `${name}: the words of the commands keep AA`).toEqual([]);
       expect(sweep.worst!.ratio, `${name}: the title keeps AA`).toBeGreaterThanOrEqual(AA_TESTO);
     } finally { if (session) await deleteTerminalSession(request, session.id); }
