@@ -1369,7 +1369,7 @@ impl ev::TaskCards for ReviewHost {
         if task_id.is_empty() || task_id.contains(['/', '\\']) || task_id.contains("..") {
             return Ok(None);
         }
-        Ok(sheet::write_sheet(&self.0.ctx.data_dir, task_id, svg).map(|path| path.to_string_lossy().into_owned()))
+        Ok(sheet::write_sheet(&super::capacity::peaks::app_data_dir(&self.0), task_id, svg).map(|path| path.to_string_lossy().into_owned()))
     }
     fn set_sheet_preview(&self, task_id: &str, path: &str) -> ev::PortResult<()> {
         let (id, path, at) = (task_id.to_string(), path.to_string(), self.board()?.now());
@@ -1761,7 +1761,7 @@ impl pv::PreviewHost for ReviewHost {
         Ok(std::fs::read_to_string(file).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()))
     }
     fn ensure_media_dir(&self) -> pv::HostResult<()> {
-        std::fs::create_dir_all(media_dir(&self.0.ctx)).map_err(|e| pv::HostError(e.to_string()))
+        std::fs::create_dir_all(media_dir(&self.0)).map_err(|e| pv::HostError(e.to_string()))
     }
     async fn screenshot(&self, url: &str, out_path: &str, width: u32) -> pv::HostResult<bool> {
         Ok(self.0.photos.screenshot(url, out_path, width, preview_api::ShotFormat::Png).await)
@@ -1923,8 +1923,9 @@ impl pv::TopicCommands for ReviewHost {
 
 // ---- wiring ----
 
-fn media_dir(ctx: &Ctx) -> PathBuf {
-    ctx.data_dir.join("media").join("task-previews")
+/// Under the app data, where `/api/media` serves from.
+fn media_dir(app: &App) -> PathBuf {
+    super::capacity::peaks::app_data_dir(app).join("media").join("task-previews")
 }
 
 /// `TOPICS_CHECKS_LANES`, else two on a machine with 12 cores or more.
@@ -1965,7 +1966,7 @@ pub fn install(app: &Arc<App>) {
     let previews = preview_api::PreviewManager::new(
         host.clone(),
         preview_api::PreviewConfig {
-            media_dir: media_dir(&app.ctx).to_string_lossy().into_owned(),
+            media_dir: media_dir(app).to_string_lossy().into_owned(),
             max_chat_previews: Some(chat_preview_cap(std::env::var("TOPICS_MAX_CHAT_PREVIEWS").ok().as_deref())),
             ..Default::default()
         },
@@ -2118,6 +2119,17 @@ mod tests {
 
     fn host(app: &Arc<App>) -> Arc<ReviewHost> {
         app.services.get::<ReviewHost>()
+    }
+
+    /// A preview saved outside the folders `/api/media` serves is a broken picture.
+    #[tokio::test]
+    async fn a_preview_is_written_where_the_media_route_serves() {
+        use topics_server_files::{host::ServerHost, Host};
+        let folder = Folder::new("preview-folder");
+        let app = app(&folder);
+        let app_data = crate::wire::capacity::peaks::app_data_dir(&app);
+        let served = ServerHost::new(folder.0.clone(), app_data, folder.0.join("topics"), folder.0.join("home"), Vec::new).media_dirs();
+        assert!(served.iter().any(|dir| media_dir(&app).starts_with(dir)), "{}", media_dir(&app).display());
     }
 
     /// Fixtures, on a connection of their own: the rows point at others the test does not need.

@@ -51,3 +51,28 @@ async fn a_server_a_chat_started_is_listed_with_its_address_and_how_it_ended() {
     }
     assert_eq!((&ended["stopped"], &ended["exitCode"]), (&json!(true), &Value::Null), "{ended}");
 }
+
+/// BGVIS-08: a dev server left on does not keep its chat «in progress».
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shell_that_opened_a_port_is_not_work_of_its_chat() {
+    use topics_server_attention::api::{topic_subject, AttentionStore, TaskMap};
+    use topics_server_fleet::api::commands::NewShell;
+    let (_at, app) = built("server-task").await;
+    let fleet = app.services.get::<Installed>().0.clone();
+    let id = fleet.commands.register_background_shell(NewShell {
+        session_key: "topic:t".into(), topic_id: Some("t".into()), shell_id: "bg1".into(),
+        command: "serve".into(), cwd: "/tmp".into(), owner_pid: None, output_path: None,
+    });
+    let store = app.services.get::<std::sync::Mutex<AttentionStore>>();
+    let held = || {
+        let mut tasks = TaskMap::new();
+        tasks.insert("bg1".into(), json!({ "kind": "shell" }));
+        let mut store = store.lock().unwrap();
+        store.set_background_tasks(&topic_subject("t"), &tasks);
+        store.get_attention(&topic_subject("t"))["background"].as_array().map_or(0, Vec::len)
+    };
+    assert_eq!(tokio::task::block_in_place(held), 1, "a shell with no port is work");
+    let port = serde_json::from_value(json!({ "host": "127.0.0.1", "port": 4000 })).unwrap();
+    super::host::guard(&fleet.host.listen).insert(id, vec![port]);
+    assert_eq!(tokio::task::block_in_place(held), 0, "a server is not");
+}

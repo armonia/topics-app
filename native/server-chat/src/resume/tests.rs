@@ -186,3 +186,15 @@ fn times_and_cuts_read_as_javascript_reads_them() {
     let frame: Value = super::boot_partial_sweep::thread_changed_frame(&json!({ "id": "t" }), "s");
     assert_eq!(frame["topic"], json!({ "id": "t", "sessionKey": "s" }));
 }
+
+#[test]
+fn a_new_tick_does_not_wait_out_the_old_one() {
+    use super::stale_stream_sweep::{set_bench_stale_tick, wait_stale_tick};
+    let began = std::time::Instant::now();
+    let waiting = std::thread::spawn(|| wait_stale_tick(60_000));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    set_bench_stale_tick(Some(20));
+    waiting.join().unwrap();
+    set_bench_stale_tick(None);
+    assert!(began.elapsed() < std::time::Duration::from_secs(10));
+}

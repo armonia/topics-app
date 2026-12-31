@@ -257,7 +257,11 @@ fn content(host: &dyn Host, request: &Request) -> Answer {
         return Err(plain(413, "File too large (max 100KB)"));
     }
     let bytes = fs::read(&path).map_err(|e| fail(500, format!("Failed to read file: {e}")))?;
-    Ok(Response::text(String::from_utf8_lossy(&bytes).into_owned()))
+    // Which file this really is, for whoever keeps text not saved yet by file.
+    let real = paths::real(&path).unwrap_or_else(|_| path.clone());
+    let mut answer = Response::text(String::from_utf8_lossy(&bytes).into_owned());
+    answer.headers.push(("x-real-path", paths::encode_uri_component(&paths::text(&real))));
+    Ok(answer)
 }
 
 fn flat(host: &dyn Host, request: &Request) -> Answer {
@@ -304,12 +308,27 @@ fn package_scripts(host: &dyn Host, request: &Request) -> Answer {
 
 // --- save, edit, undo ------------------------------------------------------
 
+/// A byte order mark is not a change of the text.
+fn without_mark(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
 fn save(host: &dyn Host, request: &Request) -> Answer {
     let body = request.json();
     let (Some(path), Some(content)) = (field(&body, "path"), body.get("content")) else {
         return Err(fail(400, "path and content required"));
     };
     let path = allowed_path(host, path)?;
+    // `expected`: the text the writer started from. Someone else wrote since:
+    // nothing is overwritten, both versions go back to the person (WINDOW-08).
+    if let Some(expected) = body["expected"].as_str() {
+        // Gone: `null` says so.
+        let current = fs::read(&path).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        let now = current.as_deref().map(without_mark);
+        if now != Some(without_mark(expected)) && now != content.as_str().map(without_mark) {
+            return Err(crate::json_status(409, json!({ "error": "File changed on disk", "code": "file_changed", "current": current })));
+        }
+    }
     match content.as_str().ok_or(()).and_then(|text| fs::write(&path, text).map_err(|_| ())) {
         Ok(()) => Ok(ok(json!({ "ok": true, "path": paths::text(&path) }))),
         Err(()) => Err(fail(500, "Failed to save file")),
@@ -675,4 +694,82 @@ fn upload(host: &dyn Host, request: &Request) -> Answer {
         uploaded.push(paths::text(&path));
     }
     Ok(ok(json!({ "ok": true, "uploaded": uploaded })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Body;
+
+    struct Folder(PathBuf);
+
+    impl Host for Folder {
+        fn project_dirs(&self, _: bool) -> Vec<PathBuf> {
+            vec![self.0.clone()]
+        }
+        fn backups_dir(&self) -> PathBuf {
+            self.0.clone()
+        }
+        fn uploads_dir(&self) -> PathBuf {
+            self.0.clone()
+        }
+        fn app_data_dir(&self) -> PathBuf {
+            self.0.clone()
+        }
+        fn media_dirs(&self) -> Vec<PathBuf> {
+            Vec::new()
+        }
+    }
+
+    fn folder(name: &str) -> Folder {
+        let dir = std::env::temp_dir().join(format!("files-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Folder(paths::real(&dir).unwrap())
+    }
+
+    fn ask(host: &Folder, method: &str, path: &str, query: Vec<(String, String)>, body: Value) -> Response {
+        let request = Request { method: method.into(), path: path.into(), query, headers: vec![], body: Body::Bytes(body.to_string().into_bytes()) };
+        crate::handle(host, &request).unwrap()
+    }
+
+    /// WINDOW-08: a save that says which text it started from never goes over someone else's.
+    #[test]
+    fn a_file_changed_meanwhile_is_left_as_it_is_and_its_text_comes_back() {
+        let host = folder("expected");
+        let file = host.0.join("notes.txt");
+        let save = |content: &str| ask(&host, "POST", "/api/files/save", vec![], json!({ "path": paths::text(&file), "content": content, "expected": "start\n" }));
+        let said = |r: &Response| serde_json::from_slice::<Value>(&r.body).unwrap();
+
+        fs::write(&file, "agent\n").unwrap();
+        let refused = save("mine\n");
+        assert_eq!((refused.status, &said(&refused)["code"], &said(&refused)["current"]), (409, &json!("file_changed"), &json!("agent\n")));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "agent\n");
+
+        // As it was, a byte order mark apart, or already with the same text.
+        fs::write(&file, "\u{feff}start\n").unwrap();
+        assert_eq!(save("mine\n").status, 200);
+        assert_eq!(save("mine\n").status, 200);
+
+        // Gone: not made again without a word.
+        fs::remove_file(&file).unwrap();
+        let gone = save("mine\n");
+        assert_eq!((gone.status, &said(&gone)["current"]), (409, &Value::Null));
+        assert!(!file.exists());
+        fs::remove_dir_all(&host.0).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reading_says_which_file_it_really_is() {
+        let host = folder("real");
+        let (file, link) = (host.0.join("a note.txt"), host.0.join("link.txt"));
+        fs::write(&file, "x").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let read = ask(&host, "GET", "/api/files/content", vec![("path".into(), paths::text(&link))], Value::Null);
+        let real = read.headers.iter().find(|(name, _)| *name == "x-real-path").map(|(_, value)| value.clone());
+        assert_eq!(real, Some(paths::encode_uri_component(&paths::text(&file))));
+        assert!(real.unwrap().ends_with("a%20note.txt"));
+        fs::remove_dir_all(&host.0).unwrap();
+    }
 }

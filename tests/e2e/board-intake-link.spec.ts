@@ -138,7 +138,13 @@ test.describe("Intake che collega", () => {
 
     // Il collegamento si vede su ENTRAMBE le card.
     await openWaitingGroup(page);
-    const nuova = page.locator("[data-task-card]").filter({ hasText: /Altri feedback grafici/ });
+    // By its id: the card it waits for names it too, in its chain.
+    const linkedId = async () => {
+      const { tasks } = (await (await request.get(`${BASE}/api/boards/${PROJECT_ID}/tasks`)).json()) as { tasks: { id: string; text: string }[] };
+      return tasks.find((t) => t.text.startsWith("Altri feedback"))?.id;
+    };
+    await expect.poll(linkedId, { timeout: 10_000 }).toBeTruthy();
+    const nuova = page.locator(`[data-task-card="${await linkedId()}"]`);
     await expect(nuova).toBeVisible({ timeout: 10000 });
     await expect(blockedBy(nuova)).toHaveCount(1);
     const vecchia = page.locator(`[data-task-card="${aperta.id}"]`);
@@ -160,7 +166,7 @@ test.describe("Intake che collega", () => {
 
     // Aprire la card nuova mostra il thread con la spiegazione: niente
     // attribuzione muta, il motivo è leggibile dove si decide.
-    await nuova.click();
+    await nuova.getByText(/Altri feedback grafici/).first().click();
     await expect(page.getByTestId("task-detail-drawer")).toBeVisible({ timeout: 10000 });
     // Maiuscola O minuscola: la frase è a inizio periodo da quando il gate sul
     // trattino lungo (c3cfd89e, 12/08) ha spezzato «accettata da te — non parte
