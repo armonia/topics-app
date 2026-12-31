@@ -1,21 +1,28 @@
 /**
- * The Rust library of slice S9 against Bun on one database: the same request is
- * asked to the running server and to the driver, and status and JSON text (key
- * order included) must be equal. Covers what the recorded contract does not
- * reach: the project list, `resolve-open`, quota limits, ports and filters.
+ * The Rust library of slice S9 on one database, held to what a Bun server
+ * answered on the same state (`parity.cases.json`): status and JSON text, key
+ * order included. The state is made by the Rust server running without Bun
+ * (`TOPICS_RUST_SOLO=1`). Covers what the recorded contract does not reach: the
+ * project list, `resolve-open`, quota limits, ports and filters.
  *
+ *   cargo build --release --manifest-path server-rs/Cargo.toml
  *   cargo build --release --manifest-path native/server-projects/Cargo.toml
  *   bun test ./native/server-projects/parity.test.ts
  *
  * @covers RUSTSRV-01
  */
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { startTarget, type Target } from "../../tests/contract/target";
 import { writeFixtureRepo } from "../../tests/contract/cases";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
+import { recordedCases } from "../recorded";
+
+const SERVER = join(import.meta.dir, "../../server-rs/target/release", process.platform === "win32" ? "topics-server-rs.exe" : "topics-server-rs");
+const cases = recordedCases(import.meta.path);
 
 let target: Target;
 let driver: ReturnType<typeof spawnDriver>;
@@ -49,7 +56,8 @@ function spawnDriver(t: Target) {
   };
 }
 
-async function bun(method: string, url: string, body?: unknown) {
+/** Asks the Rust server without Bun, which keeps the state. */
+async function server(method: string, url: string, body?: unknown) {
   const res = await fetch(target.base + url, {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },
@@ -58,20 +66,50 @@ async function bun(method: string, url: string, body?: unknown) {
   return { status: res.status, body: (await res.json()) as any };
 }
 
-/** Same status and same JSON text. */
+/** What names one run: its folders, ids, ports, commits and the moment of asking. */
+function still(text: string): string {
+  const now = Date.now();
+  const root = dirname(target.home);
+  let out = text.replaceAll(root, "<root>").replaceAll(encodeURIComponent(root), "<root>").replaceAll(encodeURI(root), "<root>");
+  const ids = [...projects.map((p, i) => [p.id, `<project ${i}>`]), ...worktrees.map((id, i) => [id, `<worktree ${i}>`]), ...chats.map((id, i) => [id, `<chat ${i}>`])];
+  for (const [id, name] of ids) out = out.replaceAll(id!, name!);
+  const seen = new Map<string, string>();
+  return out.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, (id) => seen.get(id) ?? seen.set(id, `<id ${seen.size + 1}>`).get(id)!)
+    .replace(/\b[0-9a-f]{40}\b/g, "<commit>")
+    // The organisation and the person of this installation alone.
+    .replace(/"(orgId|ownerPersonId)":"[0-9a-f]{32}"/g, '"$1":"<$1>"')
+    .replace(/topic-[0-9a-f]{8}\b/g, "topic-<chat>")
+    .replace(/"port":\d+/g, '"port":"<port>"')
+    .replace(/\b1\d{12}\b/g, (ms) => (Math.abs(now - Number(ms)) < 600_000 ? "<now>" : ms))
+    .replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d{3})?Z?/g, (iso) => (Math.abs(now - Date.parse(iso.replace(" ", "T").replace(/Z?$/, "Z"))) < 600_000 ? "<now>" : iso));
+}
+
+/** Holds `got` to Bun's recorded answer for `key`. */
+function held<T>(key: string, got: T): void {
+  expect({ key, got }).toEqual({ key, got: cases.take<T>(key) });
+}
+
+/** The driver's status and JSON text are Bun's; returns the body. */
 async function same(url: string) {
-  const expected = await bun("GET", url);
   const got = await driver.ask("GET", url);
   expect(got, url).not.toBeNull();
-  expect([got!.status, JSON.stringify(got!.body)], url).toEqual([expected.status, JSON.stringify(expected.body)]);
-  return expected.body;
+  held(still(url), [got!.status, still(JSON.stringify(got!.body))]);
+  return got!.body as any;
 }
 
 const projects: Array<{ id: string; path: string }> = [];
 const worktrees: string[] = [];
+const chats: string[] = [];
 
 beforeAll(async () => {
-  target = await startTarget();
+  const before = process.env.TOPICS_CONTRACT_SERVER_CMD;
+  process.env.TOPICS_CONTRACT_SERVER_CMD = JSON.stringify(["env", "TOPICS_RUST_SOLO=1", "TOPICS_RUST_GATE=1", SERVER]);
+  try {
+    target = await startTarget();
+  } finally {
+    if (before === undefined) delete process.env.TOPICS_CONTRACT_SERVER_CMD;
+    else process.env.TOPICS_CONTRACT_SERVER_CMD = before;
+  }
   repo = writeFixtureRepo(target);
   plain = join(target.home, "projects/plain folder");
   mkdirSync(join(plain, "deep/er"), { recursive: true });
@@ -82,17 +120,17 @@ beforeAll(async () => {
   driver = spawnDriver(target);
 
   for (const [name, path] of [["One", repo], ["Two é", plain]] as const) {
-    const made = await bun("POST", "/api/projects", { name, path, color: name === "One" ? "#abcdef" : null });
+    const made = await server("POST", "/api/projects", { name, path, color: name === "One" ? "#abcdef" : null });
     expect(made.status).toBe(201);
     projects.push({ id: made.body.id, path });
   }
   for (const name of ["first", "second", "third"]) {
-    const made = await bun("POST", "/api/worktrees", { project_id: projects[0]!.id, mode: "branch", baseRef: "main", name });
+    const made = await server("POST", "/api/worktrees", { project_id: projects[0]!.id, mode: "branch", baseRef: "main", name });
     expect(made.status).toBe(202);
     worktrees.push(made.body.id);
   }
   for (let i = 0; i < 200; i++) {
-    const all = (await bun("GET", "/api/worktrees")).body.worktrees as Array<{ status: string }>;
+    const all = (await server("GET", "/api/worktrees")).body.worktrees as Array<{ status: string }>;
     if (all.every((w) => w.status !== "pending")) break;
     await Bun.sleep(100);
   }
@@ -115,12 +153,12 @@ describe("projects", () => {
     await same(`/api/projects/${projects[0]!.id}`);
     await same("/api/projects/nobody");
     await same(`/api/projects/${projects[0]!.id}/session-defaults`);
-    await bun("PUT", `/api/projects/${projects[0]!.id}/session-defaults`, { model: "some-model", effort: "high", fast: true, subagentModel: "haiku" });
+    await server("PUT", `/api/projects/${projects[0]!.id}/session-defaults`, { model: "some-model", effort: "high", fast: true, subagentModel: "haiku" });
     await same(`/api/projects/${projects[0]!.id}/session-defaults`);
-    await bun("POST", `/api/projects/${projects[1]!.id}/archive`);
+    await server("POST", `/api/projects/${projects[1]!.id}/archive`);
     await same("/api/projects?archived=true");
     await same("/api/projects");
-    await bun("POST", `/api/projects/${projects[1]!.id}/restore`);
+    await server("POST", `/api/projects/${projects[1]!.id}/restore`);
   }, 60_000);
 
   test("resolve-open", async () => {
@@ -140,7 +178,7 @@ describe("projects", () => {
     ];
     for (const path of folders()) await same(`/api/projects/quota-limit${q(path)}`);
     for (const [path, limit, unit] of [[repo, 30, "pct"], [plain, null, undefined]] as const) {
-      expect((await bun("POST", "/api/projects/quota-limit", { path, limit, unit })).status).toBe(200);
+      expect((await server("POST", "/api/projects/quota-limit", { path, limit, unit })).status).toBe(200);
     }
     for (const path of folders()) await same(`/api/projects/quota-limit${q(path)}`);
     await same("/api/projects/quota-limit");
@@ -165,25 +203,24 @@ describe("worktrees", () => {
 
 describe("checkpoints", () => {
   async function chat(projectPath: string | null): Promise<string> {
-    const made = await bun("POST", "/api/topics", { name: "Parity", ...(projectPath ? { projectPath } : {}) });
+    const made = await server("POST", "/api/topics", { name: "Parity", ...(projectPath ? { projectPath } : {}) });
     expect(made.status).toBeLessThan(300);
+    chats.push(made.body.id);
     return made.body.id as string;
   }
 
   /** What differs between two checkpoints of the same tree: the clock. */
-  const still = (checkpoint: Record<string, unknown>) => JSON.stringify({ ...checkpoint, timestamp: "", treeCommit: "" });
+  const untimed = (checkpoint: Record<string, unknown>) => still(JSON.stringify({ ...checkpoint, timestamp: "", treeCommit: "" }));
   const tree = (commit: string) => execFileSync("git", ["rev-parse", `${commit}^{tree}`], { cwd: repo, env: gitEnv() }).toString().trim();
 
   test("a checkpoint taken by Rust is the one Bun would take", async () => {
     const [mine, theirs] = [await chat(repo), await chat(repo)];
     for (const [step, body] of [{}, { description: "named" }, { description: "" }].entries()) {
       writeFileSync(join(repo, "step.txt"), `${step}\n`);
-      const expected = await bun("POST", `/api/topics/${theirs}/checkpoints`, body);
+      await server("POST", `/api/topics/${theirs}/checkpoints`, body);
       const got = (await driver.ask("POST", `/api/topics/${mine}/checkpoints`, JSON.stringify(body)))!;
-      expect(got.status).toBe(expected.status);
-      const made = (got.body as any).checkpoint;
-      expect(still(made)).toBe(still(expected.body.checkpoint));
-      expect(tree(made.treeCommit)).toBe(tree(expected.body.checkpoint.treeCommit));
+      const taken = (status: number, made: any) => ({ status, checkpoint: untimed(made), tree: tree(made.treeCommit) });
+      held(`checkpoint ${step}`, taken(got.status, (got.body as any).checkpoint));
     }
     // Each side reads what the other wrote, byte for byte.
     for (const id of [mine, theirs]) {
@@ -194,11 +231,11 @@ describe("checkpoints", () => {
     const again = (await driver.ask("POST", `/api/topics/${mine}/checkpoints`, "{}"))!;
     expect((again.body as any).checkpoint.treeCommit).toBeString();
     expect((await same(`/api/topics/${mine}/turn-checkpoints`)).checkpoints).toHaveLength(3);
-    // Bun plans and rolls back on the file Rust wrote.
-    expect((await bun("POST", `/api/topics/${mine}/checkpoints/0/plan`)).body.filesRestorable).toBe(true);
+    // The server plans a rollback on the file the library wrote.
+    expect((await server("POST", `/api/topics/${mine}/checkpoints/0/plan`)).body.filesRestorable).toBe(true);
   }, 60_000);
 
-  test("chats without a folder, unknown chats, bodies Bun answers itself", async () => {
+  test("chats without a folder, unknown chats, bodies left to the server", async () => {
     const bare = await chat(null);
     const got = (await driver.ask("POST", `/api/topics/${bare}/checkpoints`, "not json"))!;
     expect(Object.keys((got.body as any).checkpoint)).toEqual(["idx", "messageCount", "timestamp", "description"]);
@@ -206,24 +243,35 @@ describe("checkpoints", () => {
     await same(`/api/topics/${bare}/turn-checkpoints`);
     await same("/api/topics/nobody/turn-checkpoints");
     await same("/api/topics/nobody/checkpoints");
-    expect(await driver.ask("POST", `/api/topics/${bare}/checkpoints`, "null")).toBeNull();
-    expect(await driver.ask("POST", `/api/topics/${bare}/checkpoints`, '{"description":5}')).toBeNull();
+    // A `null` body throws in Bun: the same 500.
+    const thrown = await driver.ask("POST", `/api/topics/${bare}/checkpoints`, "null");
+    held("a null body", thrown!.status);
+    // A description that is not a string is stored as it is.
+    const odd = await driver.ask("POST", `/api/topics/${bare}/checkpoints`, '{"description":5}');
+    const stored = (status: number, body: any) => [status, body.checkpoint.description];
+    held("a description that is a number", [odd!.status, (odd!.body as any).checkpoint.description]);
     expect(await driver.ask("GET", "/api/topics/..%2F..%2Fx/checkpoints")).toBeNull();
   }, 60_000);
 
   test("the message count follows the active branch", async () => {
     const [mine, theirs] = [await chat(null), await chat(null)];
+    const db = new Database(join(target.dataDir, "topics.db"));
+    db.run("PRAGMA busy_timeout = 5000");
     for (const id of [mine, theirs]) {
-      const topic = (await bun("GET", "/api/topics")).body.topics[id];
-      for (const content of ["a", "b", "c"]) {
-        const seeded = await bun("POST", "/api/test/seed-message", { sessionKey: topic.sessionKey, role: "user", content });
-        expect(seeded.status).toBeLessThan(300);
+      const { session_key } = db.query("SELECT session_key FROM topics WHERE id = ?").get(id) as { session_key: string };
+      let parent: string | null = null;
+      for (const [i, content] of ["a", "b", "c"].entries()) {
+        const message: string = crypto.randomUUID();
+        db.query("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order, parent_id, branch_index) VALUES (?, ?, 'user', ?, ?, ?, ?, 0)")
+          .run(message, session_key, content, new Date().toISOString(), i, parent);
+        parent = message;
       }
     }
-    const expected = await bun("POST", `/api/topics/${theirs}/checkpoints`, {});
+    db.close();
     const got = (await driver.ask("POST", `/api/topics/${mine}/checkpoints`, "{}"))!;
-    expect((got.body as any).checkpoint.messageCount).toBe(expected.body.checkpoint.messageCount);
-    expect(expected.body.checkpoint.messageCount).toBeGreaterThan(0);
+    const count = (got.body as any).checkpoint.messageCount;
+    held("messages of a checkpoint", count);
+    expect(count).toBeGreaterThan(0);
   }, 60_000);
 });
 

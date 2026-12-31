@@ -161,7 +161,7 @@ pub fn create(env: &Env, body: &Value) -> Option<Result<Value, String>> {
     }
     // A name of the object prototype: Bun finds it already there.
     if id == "constructor" {
-        return None;
+        return Some(Err(format!("agent {id} already exists")));
     }
     let file = env.channels_home.join("engine.json");
     let mut engine = engine_file(&env.channels_home)?;

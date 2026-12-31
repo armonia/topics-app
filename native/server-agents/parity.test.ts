@@ -1,7 +1,8 @@
 /**
- * The agent routes ported to Rust against Bun, byte for byte: two servers, the
- * same files, the same requests. It covers what the contract golden does not
- * (a full registry, agent creation, odd inputs).
+ * The agent routes of the Rust server, running without Bun
+ * (`TOPICS_RUST_SOLO=1`), held byte for byte to what Bun answered on the same
+ * files and the same requests (`parity.cases.json`). It covers what the contract
+ * golden does not (a full registry, agent creation, odd inputs).
  *
  *   cargo build --release --manifest-path server-rs/Cargo.toml
  *   bun test ./native/server-agents/parity.test.ts
@@ -15,9 +16,20 @@ import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { REPO, startTarget, type Target } from "../../tests/contract/target";
+import { recordedCases } from "../recorded";
 
 const FRONT = process.env.TOPICS_RUST_FRONT_BIN ?? join(REPO, "server-rs/target/release/topics-server-rs");
 const NOW = Date.now();
+const cases = recordedCases(import.meta.path);
+const SOLO = JSON.stringify(["env", "TOPICS_RUST_SOLO=1", "TOPICS_RUST_GATE=1", "TOPICS_RUST_SLICES=agents", FRONT]);
+
+/** What names one run: its folders, the ids that hash them and its clock. The seed counts back from `NOW`. */
+function still(t: Target, text: string): string {
+  const moment = (ms: number) => (ms > NOW ? "<now>" : `<now${ms - NOW}>`);
+  return text.replaceAll(dirname(t.home), "<root>")
+    .replace(/\b1[6-9]\d{11}\b/g, (ms) => (Math.abs(Number(ms) - NOW) < 40 * 86_400_000 ? moment(Number(ms)) : ms))
+    .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, (iso) => (Math.abs(Date.parse(iso) - NOW) < 40 * 86_400_000 ? moment(Date.parse(iso)) : iso));
+}
 
 const write = (file: string, content: unknown): void => {
   mkdirSync(dirname(file), { recursive: true });
@@ -188,49 +200,44 @@ const ASKS: Ask[] = [
   { name: "agents after", path: "/api/agents" },
   { name: "config after", path: "/api/agent-config" },
   { name: "desktop shell", path: "/api/agents", headers: { origin: "tauri://localhost" } },
-  { name: "another method stays with Bun", path: "/api/agent-permissions", method: "DELETE" },
+  { name: "a method nobody serves", path: "/api/agent-permissions", method: "DELETE" },
 ];
 
-async function ask(t: Target, a: Ask) {
+async function ask(t: Target, a: Ask, raw = false) {
+  // A backup of the engine's file is named by the millisecond: two creations never share one.
+  if (a.path === "/api/agents" && a.method === "POST") await Bun.sleep(5);
   const res = await fetch(t.base + a.path, {
     method: a.method ?? "GET",
     headers: { "content-type": "application/json", ...(a.token ? { authorization: `Bearer ${t.daemonToken()}` } : {}), ...a.headers },
     body: a.body === undefined ? undefined : a.body === "nope" ? "{" : JSON.stringify(a.body),
   });
-  const root = dirname(t.home);
   const shown = ["content-type", "cache-control", "access-control-allow-origin", "vary", "content-encoding"];
   return {
     status: res.status,
     headers: Object.fromEntries(shown.flatMap((h) => (res.headers.has(h) ? [[h, res.headers.get(h)]] : []))),
-    body: (await res.text()).replaceAll(root, "<root>"),
+    body: raw ? await res.text() : still(t, await res.text()),
   };
 }
 
-describe("agent routes, Rust against Bun", () => {
-  let bun: Target;
+describe("agent routes, against what Bun answered", () => {
   let rust: Target;
 
   beforeAll(async () => {
-    bun = await startTarget();
     const before = process.env.TOPICS_CONTRACT_SERVER_CMD;
-    process.env.TOPICS_CONTRACT_SERVER_CMD = JSON.stringify(["env", "TOPICS_RUST_GATE=1", "TOPICS_RUST_SLICES=agents", FRONT]);
+    process.env.TOPICS_CONTRACT_SERVER_CMD = SOLO;
     try {
       rust = await startTarget();
     } finally {
       if (before === undefined) delete process.env.TOPICS_CONTRACT_SERVER_CMD;
       else process.env.TOPICS_CONTRACT_SERVER_CMD = before;
     }
-    for (const t of [bun, rust]) {
-      fixtures(t);
-      await linkChannels(t);
-    }
+    fixtures(rust);
+    await linkChannels(rust);
   }, 180_000);
 
   afterAll(async () => {
-    await Promise.all([bun?.stop(), rust?.stop()]);
+    await rust?.stop();
   }, 60_000);
-
-  test("the Rust server claims these routes", () => expect(rust.log()).toContain("slices on: agents"));
 
   // Bun throws on these and shows its error page; Rust has no page to show.
   const THROWS = new Set(["empty note"]);
@@ -238,17 +245,18 @@ describe("agent routes, Rust against Bun", () => {
   for (const a of ASKS) {
     if (THROWS.has(a.name)) {
       test(`${a.name}: both fail`, async () => {
-        expect([(await ask(rust, a)).status, (await ask(bun, a)).status]).toEqual([500, 500]);
+        expect([(await ask(rust, a)).status, cases.take(a.name)]).toEqual([500, 500]);
       }, 30_000);
       continue;
     }
-    test(a.name, async () => expect(await ask(rust, a)).toEqual(await ask(bun, a)), 30_000);
+    test(a.name, async () => expect(await ask(rust, a)).toEqual(cases.take(a.name)), 30_000);
   }
 
   test("the column has its rows, and the reading both sides", async () => {
-    const { rows } = JSON.parse((await ask(rust, { name: "", path: "/api/agent-channels/column" })).body);
-    expect(rows.map((r: { chat: string; down: boolean; why: string }) => [r.chat, r.down, r.why])).toEqual(["1001", "77", "a@g.us", "nobody"].map((chat) => [chat, true, "one thing to look at"]));
-    const talk = JSON.parse((await ask(rust, { name: "", path: "/api/agent-channels/conversation?chat=77" })).body);
+    const { rows } = JSON.parse((await ask(rust, { name: "", path: "/api/agent-channels/column" }, true)).body);
+    // The service reports a problem with no dropped link: every channel stays up.
+    expect(rows.map((r: { chat: string; down: boolean; why: string | null }) => [r.chat, r.down, r.why])).toEqual(["1001", "77", "a@g.us", "nobody"].map((chat) => [chat, false, null]));
+    const talk = JSON.parse((await ask(rust, { name: "", path: "/api/agent-channels/conversation?chat=77" }, true)).body);
     expect(talk.lines.map((l: { by: string }) => l.by)).toEqual(["person", "person", "agent", "agent", "service", "person"]);
     expect([talk.answering, talk.link]).toEqual(["main", "https://chat.example/g/77"]);
   });
@@ -264,25 +272,25 @@ describe("agent routes, Rust against Bun", () => {
         backups: readdirSync(join(channelsHome(t), "backups")).map((f) => f.replace(/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z/, "<stamp>")),
       };
     };
-    expect(left(rust)).toEqual(left(bun));
+    expect(left(rust)).toEqual(cases.take("files after creating"));
   });
 
   test("the service's file gone: the rows stay, the reading says it cannot", async () => {
-    for (const t of [bun, rust]) for (const end of ["", "-wal", "-shm"]) rmSync(join(channelsHome(t), `channels.sqlite${end}`), { force: true });
+    for (const end of ["", "-wal", "-shm"]) rmSync(join(channelsHome(rust), `channels.sqlite${end}`), { force: true });
     for (const [path, status] of [["column", 200], ["conversation?chat=77", 503]] as const) {
-      const [ours, theirs] = [await ask(rust, { name: path, path: `/api/agent-channels/${path}` }), await ask(bun, { name: path, path: `/api/agent-channels/${path}` })];
-      expect(ours).toEqual(theirs);
+      const asked = { name: path, path: `/api/agent-channels/${path}` };
+      const ours = await ask(rust, asked);
+      expect(ours).toEqual(cases.take(`file gone: ${path}`));
       expect(ours.status).toBe(status);
     }
   });
 
   test("another machine gets the same bytes compressed", async () => {
-    if (!bun.lanBase || !rust.lanBase) return;
+    if (!rust.lanBase) return;
     const get = async (t: Target) => {
       const res = await fetch(`${t.lanBase}/api/agent-config`, { headers: { "accept-encoding": "br" } });
-      return { status: res.status, encoding: res.headers.get("content-encoding"), body: (await res.text()).replaceAll(dirname(t.home), "<root>") };
+      return { status: res.status, encoding: res.headers.get("content-encoding"), body: still(t, await res.text()) };
     };
-    const [theirs, ours] = [await get(bun), await get(rust)];
-    expect(ours).toEqual(theirs);
+    expect(await get(rust)).toEqual(cases.take("compressed for another machine"));
   });
 });

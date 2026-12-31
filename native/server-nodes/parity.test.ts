@@ -1,9 +1,11 @@
 /**
- * The Rust library against Bun on the same database and the same disk: each
- * request is asked to a real Bun server and to `src/bin/driver.rs`, and the two
- * answers must be equal. The good answers of a delegated credential, which the
- * HTTP contract cannot reach over loopback, are asked from the LAN address.
+ * The Rust library (`src/bin/driver.rs`) on a database and a disk, held to what
+ * a Bun server answered on the same ones (`parity.cases.json`). The state is
+ * made by the Rust server running without Bun (`TOPICS_RUST_SOLO=1`). The good
+ * answers of a delegated credential, which the HTTP contract cannot reach over
+ * loopback, are asked from the LAN address.
  *
+ *   cargo build --release --manifest-path server-rs/Cargo.toml
  *   cargo build --release --manifest-path native/server-nodes/Cargo.toml
  *   bun test native/server-nodes/parity.test.ts
  *
@@ -13,13 +15,19 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { startTarget, type Target } from "../../tests/contract/target";
+import { recordedCases } from "../recorded";
 
 const DRIVER = process.env.TOPICS_NODES_DRIVER
   ?? join(import.meta.dir, "target/release", process.platform === "win32" ? "driver.exe" : "driver");
+const SERVER = join(import.meta.dir, "../../server-rs/target/release", process.platform === "win32" ? "topics-server-rs.exe" : "topics-server-rs");
+const cases = recordedCases(import.meta.path);
+/** The only programs the capabilities see, on every computer. */
+const TOOLS = mkdtempSync(join(tmpdir(), "nodes-tools-"));
 const ORIGIN = "https://example.invalid/parity/nodes.git";
 const COMPARED = [
   "content-type", "cache-control", "content-disposition", "content-encoding", "vary", "etag", "x-content-type-options",
@@ -41,6 +49,8 @@ function git(cwd: string, ...args: string[]): string {
     encoding: "utf8",
     env: {
       PATH: process.env.PATH, HOME: target.home,
+      // A commit born at a fixed moment has the same hash on every run.
+      GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
       GIT_AUTHOR_NAME: "Parity", GIT_AUTHOR_EMAIL: "parity@example.com", GIT_COMMITTER_NAME: "Parity", GIT_COMMITTER_EMAIL: "parity@example.com",
     },
   }).trim();
@@ -52,18 +62,42 @@ async function post(path: string, body: unknown, headers: Record<string, string>
 
 interface Asked { method?: string; identity?: Identity; headers?: Record<string, string>; base?: string }
 
-/** The two answers, which must be equal; returns Bun's. `null` from Rust fails unless `forwarded`. */
+/** What names one run: its folders, its ids in the order they appear, and the moment of asking. */
+function still(text: string): string {
+  const now = Date.now();
+  const ids = new Map<string, string>();
+  const root = dirname(target.home);
+  return text.replaceAll(root, "<root>")
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, (id) => ids.get(id) ?? ids.set(id, `<id ${ids.size + 1}>`).get(id)!)
+    .replace(/\b1\d{12}\b/g, (ms) => (Math.abs(now - Number(ms)) < 600_000 ? "<now>" : ms))
+    .replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d{3})?Z?/g, (iso) => (Math.abs(now - Date.parse(iso.replace(" ", "T").replace(/Z?$/, "Z"))) < 600_000 ? "<now>" : iso));
+}
+
+/** One answer in the form a case keeps: a bundle by its header, the packed objects follow from it. */
+function shown(status: number, body: Buffer, header: (name: string) => string | null) {
+  const text = body.toString("utf8");
+  const bundle = text.startsWith("# v");
+  return {
+    status,
+    body: still(bundle ? text.slice(0, text.indexOf("\n\n")) : text),
+    headers: Object.fromEntries(COMPARED.flatMap((name) => {
+      const value = header(name);
+      return value === null ? [] : [[name, name === "etag" ? "<etag>" : still(value)]];
+    })),
+  };
+}
+
+/** Rust's answer, held to Bun's; returns Rust's. `null` from Rust fails: that route was left to Bun. */
 async function same(path: string, options: Asked = {}): Promise<{ status: number; body: Buffer }> {
-  const { method = "GET", identity = LOOPBACK, headers = {}, base = target.base } = options;
+  const { method = "GET", identity = LOOPBACK, headers = {} } = options;
   const url = new URL(path, "http://x");
   const rust = await ask({ method, pathname: url.pathname, query: url.search.slice(1), headers, identity });
-  const res = await fetch(base + path, { method, headers });
-  const body = Buffer.from(await res.arrayBuffer());
   expect(rust, `${method} ${path} was left to Bun`).not.toBeNull();
-  const text = (b: Buffer) => b.toString("utf8");
-  expect({ status: rust.status, body: text(Buffer.from(rust.body, "base64")) }).toEqual({ status: res.status, body: text(body) });
-  for (const name of COMPARED) expect(rust.headers[name] ?? null, `${name} of ${method} ${path}`).toBe(res.headers.get(name));
-  return { status: res.status, body };
+  const body = Buffer.from(rust.body, "base64");
+  const who = identity.delegated ? "delegated" : identity.deviceId ? "device" : "owner";
+  const key = `${method} ${still(path).replace(/%2F/g, "/").replaceAll(encodeURIComponent(dirname(target.home)).replace(/%2F/g, "/"), "<root>")} as ${who}`;
+  expect({ key, ...shown(rust.status, body, (name) => rust.headers[name] ?? null) }).toEqual({ key, ...cases.take(key) });
+  return { status: rust.status, body };
 }
 
 async function forwarded(path: string, options: Asked = {}): Promise<void> {
@@ -74,7 +108,19 @@ async function forwarded(path: string, options: Asked = {}): Promise<void> {
 
 beforeAll(async () => {
   if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-nodes/Cargo.toml`);
-  target = await startTarget();
+  for (const name of ["gh", "bun", "cargo", "litestream"]) {
+    writeFileSync(join(TOOLS, name), "#!/bin/sh\n");
+    chmodSync(join(TOOLS, name), 0o755);
+  }
+  symlinkSync(Bun.which("git")!, join(TOOLS, "git"));
+  const before = process.env.TOPICS_CONTRACT_SERVER_CMD;
+  process.env.TOPICS_CONTRACT_SERVER_CMD = JSON.stringify(["env", "TOPICS_RUST_SOLO=1", "TOPICS_RUST_GATE=1", SERVER]);
+  try {
+    target = await startTarget();
+  } finally {
+    if (before === undefined) delete process.env.TOPICS_CONTRACT_SERVER_CMD;
+    else process.env.TOPICS_CONTRACT_SERVER_CMD = before;
+  }
   repo = join(dirname(target.home), "parity-nodes");
   mkdirSync(repo, { recursive: true });
   git(repo, "init", "--initial-branch=main");
@@ -86,8 +132,7 @@ beforeAll(async () => {
   db = new Database(join(target.dataDir, "topics.db"));
   if (!db.query("SELECT 1 FROM projects").get()) throw new Error("not the server's database");
 
-  // The server ran with a PATH that starts with the stubs: the capabilities must see the same.
-  const env = { ...process.env, PATH: `${join(target.home, ".local/bin")}:${process.env.PATH}`, DATA_DIR: target.dataDir };
+  const env = { PATH: TOOLS, HOME: target.home, DATA_DIR: target.dataDir, TZ: "UTC" };
   child = spawn(DRIVER, [join(target.dataDir, "topics.db"), target.dataDir], { env, stdio: ["pipe", "pipe", "inherit"] });
   const waiting: Array<(line: string) => void> = [];
   createInterface({ input: child.stdout! }).on("line", (line) => waiting.shift()?.(line));
@@ -101,6 +146,7 @@ afterAll(async () => {
   child?.stdin?.end();
   db?.close();
   await target?.stop();
+  rmSync(TOOLS, { recursive: true, force: true });
 }, 60_000);
 
 /** A card as a primary mirrors it, then delivered on a branch with one commit. */
@@ -251,7 +297,10 @@ describe("a delegated credential from the network", () => {
 
 describe("the model token of a machine", () => {
   test("refusals are Bun's, and the token written is one Bun would accept", async () => {
-    const node = (await (await post("/api/test/machines", { name: "parity-node", baseUrl: "http://127.0.0.1:9" })).json()) as { machine: { id: string } };
+    const node = { machine: { id: "parity-machine-node" } };
+    db.query(`INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, base_url, status, last_heartbeat_at, last_seen_at, created_at, updated_at)
+      VALUES (?, 'parity-node', 'parity-node.invalid', 'x64', 'linux', '0.0.0', 'http://127.0.0.1:9', 'online', ?, ?, ?, ?)`)
+      .run(node.machine.id, ...Array(4).fill(new Date().toISOString()));
     const local = ((await (await fetch(`${target.base}/api/machines`)).json()) as { localMachineId: string }).localMachineId;
     const path = `/api/machines/${node.machine.id}/model-token`;
     await same(`/api/machines/${local}/model-token`, { method: "POST" });
