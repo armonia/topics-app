@@ -14,7 +14,7 @@
  * @covers LOOP-SPAWN-01
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -45,8 +45,8 @@ const ALLOWED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/services/worktree-idle-sweep.ts", snippet: "spawnSync(\"lsof\", [\"-w\", \"-Fn\"]", why: "who has files open under a worktree, read once per round of the nightly idle sweep (scripts/worktree-orphans.ts under launchd), never by the server; 120 s timeout" },
   { file: "server/services/dispatch-capacity.ts", snippet: "spawnSync(VM_STAT_BIN", why: "macOS only, and only when the async 10 s sample of mem-signal.ts is missing (first beat, a failed probe)" },
   { file: "server/lib/native-parity.ts", snippet: "spawnSync(\"git\", [\"-C\", cwd, \"rev-parse\"", why: "the git common dir of a turn's folder (claudeMemoryDir), 1 s timeout, only for a folder never seen: the first assembly in it. Past GIT_ROOT_TTL_MS the turn reads the memo and git is asked asynchronously behind it (T16); context/assemble.ts is synchronous" },
-  { file: "server/pty-bridge.mjs", snippet: "execFileSync('ps', ['-axww'", why: "the orphan spawn-helper reaper, once at bridge boot, in the bridge process and not the server's loop, 3 s timeout" },
-  { file: "server/pty-bridge-platform.mjs", snippet: "execFileSync('/bin/launchctl', ['managername']", why: "the launchd session of a bridge (guiSessionName), in the PTY and AI bridge processes, not the server's loop: once per pong, 2 s timeout" },
+  { file: "runtime/bridges/pty-bridge.mjs", snippet: "execFileSync('ps', ['-axww'", why: "the orphan spawn-helper reaper, once at bridge boot, in the bridge process and not the server's loop, 3 s timeout" },
+  { file: "runtime/bridges/pty-bridge-platform.mjs", snippet: "execFileSync('/bin/launchctl', ['managername']", why: "the launchd session of a bridge (guiSessionName), in the PTY and AI bridge processes, not the server's loop: once per pong, 2 s timeout" },
   { file: "server/providers/claude-cloud/keychain-boot-probe.ts", snippet: "Bun.spawnSync([\"security\", \"find-generic-password\"", why: "cloudCredentialsPresent / cloudCredentialsProbe: whether the «Cloud Claude» machine exists, BOOT ONLY (providers/index.ts and the gate's first read in dispatch-prep.ts), 5 s timeout. The heartbeat re-read is asynchronous with a deadline (keychain-status.ts, cloudCredentialsProbeAsync). The token itself is read asynchronously (creds.ts)" },
   { file: "server/providers/claude-cloud/creds.ts", snippet: "execFileSync(\"security\", [\"find-generic-password\", \"-s\", dirKeychainService(dir)", why: "readDirLogin (#2540): the Keychain login of a dedicated folder, only on macOS and only when the folder has no .credentials.json, 10 s timeout" },
   { file: "server/lib/live-checkout-branch-guard.ts", snippet: "spawnSync(\"git\"", why: "source text of the PreToolUse hook: it runs in the agent's own short-lived `bun -e`, never in the server" },
@@ -66,6 +66,7 @@ function walk(dir: string, out: string[]): void {
   for (const name of readdirSync(dir)) {
     if (name === "node_modules" || name === "migrations") continue;
     const p = join(dir, name);
+    if (lstatSync(p).isSymbolicLink()) continue;
     if (statSync(p).isDirectory()) walk(p, out);
     else if (/\.(ts|mjs)$/.test(name) && !/\.(test|fixture|harness)\.ts$/.test(name)) out.push(p);
   }
@@ -85,6 +86,7 @@ function syncSpawnCalls(rel: string, source: string): Array<{ where: string; tex
 describe("synchronous spawns in the server", () => {
   const files: string[] = [];
   walk(SERVER, files);
+  walk(join(ROOT, "runtime"), files);
   const calls = files.flatMap((f) => syncSpawnCalls(relative(ROOT, f), readFileSync(f, "utf8")));
 
   test("each one is listed with its reason", () => {

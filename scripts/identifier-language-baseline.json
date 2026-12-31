@@ -1723,6 +1723,15 @@
       "WSUIStateInitMessage",
       "WSUIStateUpdatedMessage"
     ],
+    "runtime/lib/moondream-client.ts": [
+      "MoondreamCaptionResponse",
+      "MoondreamPointError",
+      "MoondreamPointResponse",
+      "MoondreamPointResult",
+      "MoondreamQueryResponse",
+      "MoondreamVisionResult",
+      "resetMoondreamCounter"
+    ],
     "scripts/ai-bridge-replay-bench.ts": [
       "acc",
       "buf",
@@ -2544,15 +2553,6 @@
       "dst",
       "exp",
       "pfx"
-    ],
-    "server/integrations/moondream-client.ts": [
-      "MoondreamCaptionResponse",
-      "MoondreamPointError",
-      "MoondreamPointResponse",
-      "MoondreamPointResult",
-      "MoondreamQueryResponse",
-      "MoondreamVisionResult",
-      "resetMoondreamCounter"
     ],
     "server/lib/account.test.ts": [
       "IDENTITA",

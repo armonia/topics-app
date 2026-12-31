@@ -33,7 +33,7 @@ const OLD = "2026-01-01T00:00:00.000Z";
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "unread-rows-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

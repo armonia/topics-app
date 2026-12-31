@@ -26,7 +26,7 @@ import {
 const PS_REAL = `
   399     1 126320 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon
   981   808    752 /bin/bash /Users/tester/Projects/topics-app/scripts/start-prod.sh
- 2382     1  17120 node /Users/tester/Projects/topics-app/server/pty-bridge.mjs --socket /tmp/topics-pty-bridge-9ec57b11.sock
+ 2382     1  17120 node /Users/tester/Projects/topics-app/runtime/bridges/pty-bridge.mjs --socket /tmp/topics-pty-bridge-9ec57b11.sock
  2779     1 245728 /Applications/Dia.app/Contents/MacOS/Dia
  3256  2779   4080 /Applications/Claude.app/Contents/Helpers/chrome-native-host chrome-extension://fcoeoabgfenejglbffodgkkbkcdhcgfn/
  3554  2779 176544 /Applications/Dia.app/Contents/Frameworks/ArcCore.framework/Helpers/Browser Helper (Renderer).app/Contents/MacOS/Browser Helper (Renderer) --type=renderer
@@ -84,7 +84,7 @@ describe("appFamilyName: the app, never the raw process name", () => {
     expect(appFamilyName("/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon")).toBe("WindowServer");
     // `node` holds nothing: the script it runs is the thing a person would stop.
     expect(appFamilyName("node /Users/tester/Projects/quadra/node_modules/.pnpm/next@15.5.23/node_modules/next/dist/bin/next dev")).toBe("next");
-    expect(appFamilyName("node /Users/tester/Projects/topics-app/server/pty-bridge.mjs --socket /tmp/x.sock")).toBe("pty-bridge");
+    expect(appFamilyName("node /Users/tester/Projects/topics-app/runtime/bridges/pty-bridge.mjs --socket /tmp/x.sock")).toBe("pty-bridge");
     expect(appFamilyName("node --max-old-space-size=8192")).toBe("node");
     // `index` is a file name, not a program: the package above it is the answer.
     expect(appFamilyName("/opt/homebrew/opt/node/bin/node --max-old-space-size=8192 /opt/homebrew/lib/node_modules/jarvis-gateway/dist/index.js gateway --port 18789")).toBe("jarvis-gateway");

@@ -36,7 +36,7 @@ afterAll(() => {
 });
 
 function migrationFilesOnDisk(): string[] {
-  return readdirSync(join(REPO_ROOT, "server", "db", "migrations")).filter((f) => /^\d+-.+\.sql$/.test(f));
+  return readdirSync(join(REPO_ROOT, "runtime", "db", "migrations")).filter((f) => /^\d+-.+\.sql$/.test(f));
 }
 
 describe("the migration registry of a freshly created database", () => {
@@ -71,11 +71,11 @@ describe("the migration registry of a freshly created database", () => {
 });
 
 describe("the sweep is surgical, not a broom", () => {
-  const CURE = readdirSync(join(REPO_ROOT, "server", "db", "migrations")).find((f) =>
+  const CURE = readdirSync(join(REPO_ROOT, "runtime", "db", "migrations")).find((f) =>
     f.endsWith("-registro-senza-righe-fantasma.sql"),
   )!;
   const sql = () =>
-    Bun.file(join(REPO_ROOT, "server", "db", "migrations", CURE)).text();
+    Bun.file(join(REPO_ROOT, "runtime", "db", "migrations", CURE)).text();
 
   test("the stem stays when the real migration is NOT recorded", async () => {
     // The guarantee that matters: if `101-push-device-prefs.sql` were not

@@ -16,9 +16,9 @@ let root: string;
 
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "reasoning-target-"));
-  const migrations = join(root, "server", "db", "migrations");
+  const migrations = join(root, "runtime", "db", "migrations");
   mkdirSync(migrations, { recursive: true });
-  const real = join(import.meta.dir, "../db/migrations");
+  const real = join(import.meta.dir, "../../runtime/db/migrations");
   for (const f of readdirSync(real)) writeFileSync(join(migrations, f), readFileSync(join(real, f)));
   initDatabase(root);
 });

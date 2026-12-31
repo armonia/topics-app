@@ -74,6 +74,7 @@ function repoConLegacy(): string {
   daPulire.push(dir);
   mkdirSync(join(dir, MIGRATIONS_DIR), { recursive: true });
   mkdirSync(join(dir, "scripts"), { recursive: true });
+  mkdirSync(join(dir, "server", "db"), { recursive: true });
   for (const f of LEGACY) writeFileSync(join(dir, MIGRATIONS_DIR, f), sqlDi(f));
   copyFileSync(join(REPO_ROOT, "scripts", "new-migration.ts"), join(dir, "scripts", "new-migration.ts"));
   // The real manifest and its macro: two cards merge because neither has to touch them.
@@ -120,7 +121,7 @@ function cancello(repo: string, base: string): { code: number; out: string } {
 function applica(files: string[], contenuto: (f: string) => string): { name: string; version: number }[] {
   const baseDir = mkdtempSync(join(tmpdir(), "migration-run-"));
   daPulire.push(baseDir);
-  const dir = join(baseDir, "server", "db", "migrations");
+  const dir = join(baseDir, "runtime", "db", "migrations");
   mkdirSync(dir, { recursive: true });
   // `messages` deve esistere: dopo aver applicato qualcosa il runner chiama
   // backfillParentIds, che la interroga (stessa impalcatura di

@@ -49,7 +49,7 @@
  *   bun run scripts/check-identifier-language.ts --update-baseline
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -77,7 +77,7 @@ const DICTS = process.env.IDENTIFIER_LANGUAGE_DICT
       "/usr/share/dict/american-english",
     ];
 
-const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
+const ROOTS = ["client/src", "server", "runtime", "shared", "scripts", "tests"];
 
 /**
  * Words this project uses that no dictionary carries: coinages, abbreviations,
@@ -912,6 +912,8 @@ if (import.meta.main) {
     // stack trace it printed said nothing about the deletion that caused it.
     let source: string;
     try {
+      // A link is a pointer to a tracked file that is read at its own path.
+      if (lstatSync(join(ROOT, file)).isSymbolicLink()) continue;
       source = readFileSync(join(ROOT, file), "utf8");
     } catch {
       continue;

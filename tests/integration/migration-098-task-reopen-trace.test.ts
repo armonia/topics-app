@@ -2,7 +2,7 @@
  * `098-task-reopen-trace.sql` — chi ha chiuso la card, e la traccia di quando è
  * uscita da `done`.
  *
- * Il file si prova PRIMA che esista sotto `server/db/migrations/`: il server di
+ * Il file si prova PRIMA che esista sotto `runtime/db/migrations/`: il server di
  * produzione gira con `bun --watch`, e salvare lì dentro applica il file al DB
  * VIVO — le card vere di Attilio — nel giro di secondi. Per questo il test legge
  * il FILE e lo esegue su un DB sintetico in memoria.
@@ -29,7 +29,7 @@ import path from "node:path";
 import { PROJECT_ROOT } from "./helpers";
 
 const read = (name: string) =>
-  fs.readFileSync(path.join(PROJECT_ROOT, "server/db/migrations", name), "utf-8");
+  fs.readFileSync(path.join(PROJECT_ROOT, "runtime/db/migrations", name), "utf-8");
 
 const MIGRATION_SQL = read("098-task-reopen-trace.sql");
 

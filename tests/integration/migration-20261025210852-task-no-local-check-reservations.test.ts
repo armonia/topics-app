@@ -9,7 +9,7 @@ import { closeDatabase, initDatabase } from "../../server/db";
 import { cleanupTestDataDir, setupTestDataDir, testTmpDir } from "./helpers";
 
 const ROOT = testTmpDir("migration-no-local-check-reservations");
-const LIVE_MIGRATION = readFileSync(join(import.meta.dir, "../../server/db/migrations/20261025210852-task-no-local-check-reservations.sql"), "utf8");
+const LIVE_MIGRATION = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261025210852-task-no-local-check-reservations.sql"), "utf8");
 const FIXTURE = `
 CREATE TABLE tasks (id TEXT PRIMARY KEY);
 CREATE TABLE task_attempts (
@@ -31,7 +31,7 @@ beforeAll(() => setupTestDataDir(join(ROOT, "data")));
 afterAll(async () => cleanupTestDataDir(ROOT));
 
 function writeMigration(baseDir: string, name: string, sql: string): void {
-  const dir = join(baseDir, "server", "db", "migrations");
+  const dir = join(baseDir, "runtime", "db", "migrations");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, name), sql);
 }

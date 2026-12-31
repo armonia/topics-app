@@ -20,7 +20,7 @@ import { encodeCol, decodeCol } from "../../shared/message-blob";
 import { backfillToolOutputsTick, restoreFromStore } from "../../server/lib/tool-output-store";
 
 const NAME = "20260930200938-message-tool-outputs.sql";
-const MIGRATION_SQL = readFileSync(join(PROJECT_ROOT, "server/db/migrations", NAME), "utf-8");
+const MIGRATION_SQL = readFileSync(join(PROJECT_ROOT, "runtime/db/migrations", NAME), "utf-8");
 
 let tmpRoot: string | null = null;
 let savedDataDir: string | undefined;
@@ -49,9 +49,9 @@ function dbBefore(): Database {
   savedDataDir = process.env.DATA_DIR;
   delete process.env.DATA_DIR;
   tmpRoot = mkdtempSync(join(tmpdir(), "tool-outputs-migration-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
-  const realMigDir = join(PROJECT_ROOT, "server", "db", "migrations");
+  const realMigDir = join(PROJECT_ROOT, "runtime", "db", "migrations");
   for (const f of readdirSync(realMigDir)) {
     if (f.endsWith(".sql") && f < NAME) writeFileSync(join(migDir, f), readFileSync(join(realMigDir, f), "utf-8"));
   }

@@ -14,7 +14,7 @@ const saved: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "system-health-route-"));
-  const migrations = join(root, "server", "db", "migrations");
+  const migrations = join(root, "runtime", "db", "migrations");
   mkdirSync(migrations, { recursive: true });
   const real = join(import.meta.dir, "..", "db", "migrations");
   for (const f of readdirSync(real)) if (f.endsWith(".sql")) writeFileSync(join(migrations, f), readFileSync(join(real, f), "utf-8"));

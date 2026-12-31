@@ -7,7 +7,7 @@
  *
  * The SOUL is cut into sections at `## ` headings (text before the first
  * heading is a preamble). Each section goes to exactly one place:
- *   - heading also present in `server/agents/base/SOUL.md`: generic, dropped
+ *   - heading also present in `runtime/agents/base/SOUL.md`: generic, dropped
  *     (the shipped base already says it);
  *   - heading named with `--keep "<heading>"`: stays in the agent's SOUL
  *     (permissions that name people);
@@ -62,7 +62,7 @@ if (import.meta.main) {
   const soulFile = join(workspace, "SOUL.md");
   if (!existsSync(soulFile)) { console.error(`no SOUL.md at ${soulFile}`); process.exit(1); }
 
-  const baseSoul = readFileSync(join(import.meta.dir, "..", "server", "agents", "base", "SOUL.md"), "utf8");
+  const baseSoul = readFileSync(join(import.meta.dir, "..", "runtime", "agents", "base", "SOUL.md"), "utf8");
   const plan = planSoulSplit(readFileSync(soulFile, "utf8"), baseSoul, keep);
   const show = (label: string, xs: SoulSection[]): void => {
     console.log(`${label}: ${xs.length}`);

@@ -24,7 +24,7 @@ import { createNodeClient } from "../services/node-client";
 
 const NODE_URL = "https://node.example.test:3333";
 const STAMP = "2026-01-01T00:00:00.000Z";
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 
 let root: string;
 let previousDataDir: string | undefined;

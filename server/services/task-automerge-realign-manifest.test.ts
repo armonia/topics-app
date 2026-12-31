@@ -46,11 +46,11 @@ function repoWithHandMerge(withLiveWorktree: boolean): { repo: string; wt: strin
   git(repo, "config", "user.email", "test@example.com");
   git(repo, "config", "user.name", "Test");
   git(repo, "config", "commit.gpgsign", "false");
-  commit(repo, [[".gitattributes", `${MANIFEST} merge=union\n`], [MANIFEST, "import a from './migrations/001-a.sql';\n"], ["server/db/migrations/001-a.sql", "-- a\n"]], "root");
+  commit(repo, [[".gitattributes", `${MANIFEST} merge=union\n`], [MANIFEST, "import a from './migrations/001-a.sql';\n"], ["runtime/db/migrations/001-a.sql", "-- a\n"]], "root");
   git(repo, "switch", "-q", "-c", BRANCH);
-  commit(repo, [["server/db/migrations/003-c.sql", "-- c\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport c from './migrations/003-c.sql';\n"]], "branch");
+  commit(repo, [["runtime/db/migrations/003-c.sql", "-- c\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport c from './migrations/003-c.sql';\n"]], "branch");
   git(repo, "switch", "-q", "main");
-  commit(repo, [["server/db/migrations/002-b.sql", "-- b\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport b from './migrations/002-b.sql';\n"]], "main");
+  commit(repo, [["runtime/db/migrations/002-b.sql", "-- b\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport b from './migrations/002-b.sql';\n"]], "main");
   const wt = join(repo, "..", `${BRANCH.replace(/\W/g, "-")}-wt`);
   created.push(wt);
   git(repo, "worktree", "add", "-q", wt, BRANCH);

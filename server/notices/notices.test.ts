@@ -63,7 +63,7 @@ beforeAll(() => {
       return new Response("", { status: path === "broken" ? 500 : 201 });
     },
   });
-  const target = join(root, "server", "db", "migrations");
+  const target = join(root, "runtime", "db", "migrations");
   mkdirSync(target, { recursive: true });
   const real = join(import.meta.dir, "..", "db", "migrations");
   const copy = (f: string) => writeFileSync(join(target, f), readFileSync(join(real, f), "utf-8"));

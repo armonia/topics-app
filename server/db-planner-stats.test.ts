@@ -41,7 +41,7 @@ function captureSql(re: RegExp, fn: () => void): string[] {
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "planner-stats-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

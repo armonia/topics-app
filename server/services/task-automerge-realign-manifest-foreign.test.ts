@@ -59,15 +59,15 @@ function repoWithForeignCommitAndHandMerge(): { repo: string; fixSha: string } {
   git(repo, "config", "user.email", "test@example.com");
   git(repo, "config", "user.name", "Test");
   git(repo, "config", "commit.gpgsign", "false");
-  commit(repo, [[".gitattributes", `${MANIFEST} merge=union\n`], [MANIFEST, "import a from './migrations/001-a.sql';\n"], ["server/db/migrations/001-a.sql", "-- a\n"]], "root");
+  commit(repo, [[".gitattributes", `${MANIFEST} merge=union\n`], [MANIFEST, "import a from './migrations/001-a.sql';\n"], ["runtime/db/migrations/001-a.sql", "-- a\n"]], "root");
 
   git(repo, "switch", "-q", "-c", BRANCH);
   const fixSha = commit(repo, [["src/fix.ts", "export const fixed = true;\n"]], "A: the fix");
   git(repo, "branch", ROUND, fixSha);
-  commit(repo, [["server/db/migrations/003-b.sql", "-- b\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport b from './migrations/003-b.sql';\n"]], "card migration 003");
+  commit(repo, [["runtime/db/migrations/003-b.sql", "-- b\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport b from './migrations/003-b.sql';\n"]], "card migration 003");
 
   git(repo, "switch", "-q", "main");
-  commit(repo, [["server/db/migrations/002-c.sql", "-- c\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport c from './migrations/002-c.sql';\n"]], "main migration 002");
+  commit(repo, [["runtime/db/migrations/002-c.sql", "-- c\n"], [MANIFEST, "import a from './migrations/001-a.sql';\nimport c from './migrations/002-c.sql';\n"]], "main migration 002");
 
   git(repo, "switch", "-q", BRANCH);
   git(repo, "merge", "--no-edit", "-q", "main");

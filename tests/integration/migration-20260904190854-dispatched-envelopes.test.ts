@@ -22,7 +22,7 @@ import type { AppContext } from "../../server/types";
 const TEST_DATA = testTmpDir("migration-envelopes-data");
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/20260904190854-mark-dispatched-envelopes.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/20260904190854-mark-dispatched-envelopes.sql"),
   "utf-8",
 );
 

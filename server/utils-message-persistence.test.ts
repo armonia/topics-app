@@ -66,7 +66,7 @@ function tool(id: string, over: Partial<ToolCall> = {}): ToolCall {
 
 beforeAll(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "msg-persist-test-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
   const realMigDir = join(import.meta.dir, "db", "migrations");
   for (const f of readdirSync(realMigDir)) {

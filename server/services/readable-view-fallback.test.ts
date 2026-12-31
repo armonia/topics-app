@@ -11,7 +11,7 @@ import type { AIProvider } from "../providers";
 import { completeWith, readableViewFallback } from "./readable-view-fallback";
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(import.meta.dir, "../db/migrations/20261121111141-readable-view-cache.sql"),
+  path.join(import.meta.dir, "../../runtime/db/migrations/20261121111141-readable-view-cache.sql"),
   "utf-8",
 );
 

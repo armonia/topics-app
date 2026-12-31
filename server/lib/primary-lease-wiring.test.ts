@@ -23,7 +23,7 @@ import { LEASE_HOLDER_FILE } from "./primary-lease-instance";
 import { type LeaseHooks, wirePrimaryLease } from "./primary-lease-wiring";
 import { FakeBucket, FakeMachine, type FakeView, runFor, serverAtEpoch3 } from "./primary-lease-test-support";
 
-const migration = readFileSync(join(import.meta.dir, "../db/migrations/20261118110000-primary-state.sql"), "utf-8");
+const migration = readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261118110000-primary-state.sql"), "utf-8");
 const dirs: string[] = [];
 const openDatabases: Database[] = [];
 const leases: PrimaryLease[] = [];

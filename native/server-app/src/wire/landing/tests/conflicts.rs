@@ -149,27 +149,28 @@ async fn a_conflict_on_the_migrations_list_alone_is_cured_with_no_agent() {
     let folder = Folder::new("list");
     let app = app(&folder);
     let repo = folder.0.join("repo");
-    std::fs::create_dir_all(repo.join("server/db/migrations")).unwrap();
+    std::fs::create_dir_all(repo.join("runtime/db/migrations")).unwrap();
+    std::fs::create_dir_all(repo.join("server/db")).unwrap();
     std::fs::create_dir_all(repo.join("scripts")).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["config", "user.name", "t"]);
     git(&repo, &["config", "user.email", "t@example.invalid"]);
     let list = "server/db/migrations-embedded.ts";
-    for (file, text) in [("bun.lock", ""), ("scripts/gen-migrations-manifest.ts", "// generator\n"), ("server/db/migrations/1-base.sql", "a"), (list, "1-base.sql\n")] {
+    for (file, text) in [("bun.lock", ""), ("scripts/gen-migrations-manifest.ts", "// generator\n"), ("runtime/db/migrations/1-base.sql", "a"), (list, "1-base.sql\n")] {
         commit(&repo, file, text);
     }
     git(&repo, &["switch", "-qc", "topics/card"]);
-    commit(&repo, "server/db/migrations/3-mine.sql", "c");
+    commit(&repo, "runtime/db/migrations/3-mine.sql", "c");
     commit(&repo, list, "1-base.sql\n3-mine.sql\n");
     git(&repo, &["switch", "-q", "main"]);
     publish(&folder, &repo);
-    commit(&repo, "server/db/migrations/2-theirs.sql", "b");
+    commit(&repo, "runtime/db/migrations/2-theirs.sql", "b");
     commit(&repo, list, "1-base.sql\n2-theirs.sql\n");
     git(&repo, &["push", "-q", "origin", "main"]);
     green_card(&app, &repo);
     dispatcher(&app);
     let bin = folder.0.join("bin");
-    program(&bin, "bun", "ls server/db/migrations > server/db/migrations-embedded.ts");
+    program(&bin, "bun", "ls runtime/db/migrations > server/db/migrations-embedded.ts");
     fake_path(&desk(&app), &bin);
     let project = value(&app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
     let before = git(&repo, &["rev-parse", "topics/card"]);

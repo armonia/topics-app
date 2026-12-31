@@ -30,13 +30,13 @@
 #
 # Il bun build prova l'albero JS, ma le migration SQL non passano di lì:
 # server/db.ts le applica all'avvio, e una .sql con un errore di sintassi fa
-# morire il boot. Salvare un file sotto server/db/migrations/ lo applica al DB
+# morire il boot. Salvare un file sotto runtime/db/migrations/ lo applica al DB
 # vivo in pochi secondi, e la finestra fra «salvo» e «me ne accorgo» è il danno.
 #
 # Misurato il 17/08: 506 boot falliti in 10 minuti e 38 secondi (01:00:48 →
 # 01:11:26), un tentativo al secondo, senza nessun freno.
 #
-# Soluzione: se sotto server/db/migrations/ ci sono file non ancora in
+# Soluzione: se sotto runtime/db/migrations/ ci sono file non ancora in
 # schema_migrations del DB VIVO, si tenta di applicarli su una COPIA temporanea
 # del DB. Se sqlite3 restituisce un errore, si salta il giro: la migration rotta
 # non arriva al DB vivo, e il server vecchio resta su.
@@ -85,7 +85,9 @@ if [ -z "$SQLITE3" ]; then
   exit 0
 fi
 
-MIGRATIONS_DIR="$APP_DIR/server/db/migrations"
+MIGRATIONS_DIR="$APP_DIR/runtime/db/migrations"
+# A checkout rolled back to before the move keeps them under server/.
+[ -d "$MIGRATIONS_DIR" ] || MIGRATIONS_DIR="$APP_DIR/server/db/migrations"
 if [ ! -d "$MIGRATIONS_DIR" ]; then
   # Nessuna cartella migration su disco (binary sidecar): niente da fare.
   exit 0

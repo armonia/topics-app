@@ -17,7 +17,7 @@ import path from "node:path";
 import { PROJECT_ROOT } from "./helpers";
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/074-messages-timestamp-index.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/074-messages-timestamp-index.sql"),
   "utf-8",
 );
 

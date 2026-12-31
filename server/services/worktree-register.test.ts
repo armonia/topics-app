@@ -26,7 +26,7 @@ function git(cwd: string, ...args: string[]): string {
 
 function freshStore() {
   const db = new Database(":memory:");
-  const dir = join(import.meta.dir, "../db/migrations");
+  const dir = join(import.meta.dir, "../../runtime/db/migrations");
   db.run("CREATE TABLE projects (id TEXT PRIMARY KEY)");
   db.run("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT)");
   db.run(readFileSync(join(dir, "017-worktrees.sql"), "utf8"));

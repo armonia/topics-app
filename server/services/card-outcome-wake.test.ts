@@ -206,7 +206,7 @@ describe("the question of a card opened from a channel goes back to that channel
 /** One server life: what was told lives in `db`, everything else dies with `restart()`. */
 function server(first: { quietMs?: number } = {}) {
   const db = new Database(":memory:");
-  db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261223090000-card-outcome-told.sql"), "utf8"));
+  db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261223090000-card-outcome-told.sql"), "utf8"));
   const posted: string[] = [];
   let status: number | "throw" = 200;
   // Only the life that is current may post: a restart kills the timers of the one before.
