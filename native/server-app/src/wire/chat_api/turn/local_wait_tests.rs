@@ -288,3 +288,36 @@ async fn a_chat_whose_provider_is_not_connected_is_left_alone_for_a_while() {
     let state = app.ctx.db.read_blocking(|db| db.query_row(state, [], |r| r.get::<_, String>(0))).expect("the wait");
     assert_eq!(state, "pending", "still owed");
 }
+
+/// PRWAIT-01: a chat withdraws its wait for a pull request, open or fired and not delivered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_withdrawn_pull_request_wait_wakes_nobody_and_holds_nothing() {
+    let app = server("pr-wait-cancel").await;
+    let declare = json!({ "repo": "o/r", "number": 7, "until": "merged", "expires_in_minutes": 60 });
+    let close = json!({ "state": "closable", "reason": "done" });
+    // A chat with no message has no close verdict at all.
+    sql(&app, "INSERT INTO messages (id, session_key, role, content, timestamp, sort_order, end_reason)
+        VALUES ('m-pr', 'topic:b', 'assistant', 'Working on it.', '2026-12-27T17:00:00.000Z', 0, 'done')".into()).await;
+    let (status, open) = ask(&app, "POST", "/api/sessions/topic:b/pr-waits", &[], declare).await;
+    assert_eq!(status, 200, "{open}");
+    sql(&app, "INSERT INTO pr_waits (id, session_key, repo, pr_number, until_event, expires_at, state, wake_text, wake_state, created_at)
+        VALUES ('w-fired', 'topic:b', 'o/r', 8, 'merged', '2999-01-01T00:00:00.000Z', 'matched', 'merged', 'pending', '2026-12-27T17:00:00.000Z')".into()).await;
+    let (_, before) = ask(&app, "PUT", "/api/sessions/topic:b/close-state", &[], close.clone()).await;
+    assert_eq!(before["state"]["waits"].as_array().map(|w| w.len()), Some(2), "{before}");
+
+    let open_id = open["waitId"].as_str().expect("id").to_string();
+    for id in [open_id.as_str(), "w-fired"] {
+        let (status, other) = ask(&app, "DELETE", &format!("/api/sessions/topic:a/pr-waits/{id}"), &[], Value::Null).await;
+        assert_eq!(status, 404, "another chat: {other}");
+        let (status, gone) = ask(&app, "DELETE", &format!("/api/sessions/topic:b/pr-waits/{id}"), &[], Value::Null).await;
+        assert_eq!((status, &gone["cancelled"]), (200, &json!(true)), "{gone}");
+    }
+    let rows: Vec<(String, String)> = app.ctx.db.read(|db| {
+        let mut query = db.prepare("SELECT state, wake_state FROM pr_waits ORDER BY pr_number")?;
+        let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect();
+        rows
+    }).await.expect("the waits");
+    assert_eq!(rows, [("cancelled".into(), "none".into()), ("matched".into(), "dropped".into())]);
+    let (_, after) = ask(&app, "PUT", "/api/sessions/topic:b/close-state", &[], close).await;
+    assert_eq!(after["state"]["waits"].as_array().map(|w| w.len()), Some(0), "{after}");
+}

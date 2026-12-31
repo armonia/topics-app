@@ -17,4 +17,10 @@ export const PR_WAIT_TOOLS = [
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
 },
+{
+  name: "cancel_pr_wait",
+  description: "Withdraw a wait made with wait_for_pr: no wake follows. Also works after it fired, while its message has not reached this chat yet.",
+  inputSchema: { type: "object", properties: { wait_id: { type: "string", description: "The id wait_for_pr returned." } }, required: ["wait_id"] },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+},
 ] as const;
