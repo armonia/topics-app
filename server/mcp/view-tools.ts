@@ -38,7 +38,7 @@ const OPTION_ITEM = {
   type: "object",
   properties: {
     title: { type: "string", description: "The option's name." },
-    subtitle: { type: "string", description: "One line of context: kind, source, rating ('Suite in boutique hotel · Airbnb · 4.62 of 101')." },
+    subtitle: { type: "string", description: "One line of context: kind, source, rating ('Suite in boutique hotel · CasaDemo · 4.50 of 80')." },
     price: {
       type: "object",
       description: "Final price, as a number.",
@@ -63,7 +63,7 @@ const OPTION_ITEM = {
     metrics: { type: "array", items: METRIC_ITEM, description: "Up to 8 comparable numbers (minutes on foot, size, rating)." },
     link: {
       type: "object",
-      properties: { url: { type: "string", description: "https only." }, label: { type: "string", description: "e.g. 'Open on Booking'." } },
+      properties: { url: { type: "string", description: "https only." }, label: { type: "string", description: "e.g. 'Open on HotelDemo'." } },
       required: ["url"],
     },
     recommended: { type: "boolean", description: "Mark THE option you would pick, at most one. Say why in `verdict`." },
