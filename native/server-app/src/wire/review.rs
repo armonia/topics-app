@@ -63,7 +63,7 @@ use topics_server_tasks::ports::Clock;
 use topics_server_tasks::pure::{board_contract, board_questions, comment_author};
 use topics_server_tasks::side::cards::pull_request as card_pr;
 use topics_server_tasks::side::misc::dedupe;
-use topics_server_tasks::{AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, Task, TaskError, TaskService, UpdateArgs};
+use topics_server_tasks::{Actor, AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, SystemAction, Task, TaskError, TaskService, UpdateArgs, UpdateTaskPatch};
 
 #[cfg(test)]
 pub(crate) use brakes::{stage_room, stage_sustained_swap, HeldReading};
@@ -921,6 +921,18 @@ impl ci::Board for ReviewHost {
     asynk!(fn create<>(&'z self, task: ci::NewTask) -> ci::Got<ci::Task> {
         let input: CreateTaskInput = reshape!(task)?;
         reshape!(self.write_card(move |svc| svc.create(&input)).await?)
+    });
+    asynk!(fn close_by_system<'a, 'b, 'c>(&'z self, project_id: &'a str, task_id: &'b str, proof: &'c str) -> ci::Got<ci::Task> {
+        let args = UpdateArgs {
+            task_id: task_id.into(),
+            actor: Actor::Agent,
+            by: "system".into(),
+            project_id: Some(project_id.into()),
+            patch: UpdateTaskPatch { status: Some("done".into()), ..Default::default() },
+            system_action: Some(SystemAction { reason: "cause_gone".into(), close_proof: Some(proof.into()) }),
+            ..Default::default()
+        };
+        reshape!(self.write_card(move |svc| svc.update(&args)).await?)
     });
     asynk!(fn merged_into_twin<'a, 'b, 'c, 'd, 'e>(&'z self, project_id: &'a str, text: &'b str, description: &'c str, created_by: &'d str, fingerprint: &'e str) -> ci::Got<bool> {
         let request = dedupe::AutomationCardRequest {
@@ -2748,4 +2760,6 @@ mod tests {
         armed.abort();
         assert_ne!(column(&app, "SELECT checks_state FROM tasks WHERE id = 't1'").as_deref(), Some("running"));
     }
+
+    mod nightly;
 }

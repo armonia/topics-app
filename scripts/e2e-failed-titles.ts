@@ -20,7 +20,7 @@
  *   bun run scripts/e2e-failed-titles.ts <dir-or-file...>
  *
  * `--json <file>` also writes the night's outcome for the board (`nightly-red.json` on `ci-state`,
- * read by server/services/e2e-nightly-cards.ts): every red with its file, never capped. The run is
+ * read by native/server-review/src/ci/nightly.rs): every red with its file, never capped. The run is
  * taken from the GitHub environment and NIGHTLY_RESULT / NIGHTLY_STARTED_AT.
  *
  * ALWAYS exits 0: it informs, it does not judge. Red or green is decided by the

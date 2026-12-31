@@ -18,7 +18,6 @@ import { findQueuedStallAsks, findStalledCards, recordPathEvent, STALL_ASK_PREFI
 import { queuedOnGithub, type CardPullRequestReader } from "../services/card-pull-request";
 import { createIntegrationQueue, type IntegrationMeasure } from "../services/integration-queue";
 import { measureIntegration } from "../services/integration-measure";
-import { nightlyCards, parseNightly } from "../services/e2e-nightly-cards";
 import { describeMainRed, mainRedKey, mainRedModel, mainRedTitle, quarantineCards, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
 import { repairClosedAt, repairOpen } from "../services/ci-queue-red-hold";
 import { parseState, queueRedReturned } from "../../shared/ci-quarantine";
@@ -786,7 +785,6 @@ export function createCiPhase(deps: CiPhaseDeps) {
     const port = await deps.mainCiPort(projectId).catch(() => null);
     if (!port) return "off";
     await openQuarantineCards(projectId, port).catch((err) => console.warn(`[ci-quarantine] ${projectId}:`, err));
-    await openNightlyCards(projectId, port).catch((err) => console.warn(`[e2e-nightly] ${projectId}:`, err));
     return watchMainCi({
       port,
       owned: (sha, p) => ownedByAfterCard(projectId, sha, p),
@@ -843,46 +841,6 @@ export function createCiPhase(deps: CiPhaseDeps) {
       });
       deps.broadcast({ type: "task:updated", projectId, task });
       console.warn(`[ci-quarantine] ${c.key}: aperta ${task.id.slice(0, 8)}`);
-    }
-  }
-  /**
-   * One card per spec file the e2e nightly found red (`services/e2e-nightly-cards.ts`). While it is
-   * open the next nights add only the tests it does not name; closed, it comes back only for a night
-   * started after it closed.
-   */
-  async function openNightlyCards(projectId: string, port: MainCiPort): Promise<void> {
-    if (!port.nightly) return;
-    const state = parseNightly(await port.nightly());
-    if (!state) return;
-    for (const c of nightlyCards(projectId, state)) {
-      if (deps.db.query("SELECT 1 FROM tasks WHERE claude_task_id = ?").get(c.key)) continue;
-      const open = deps.svc.findOpenTwin({ projectId, text: "", fingerprint: c.fingerprint });
-      if (open) {
-        const known = [open.description ?? "", ...(deps.svc.get(open.id, { projectId })?.comments ?? []).map((m) => m.content)].join("\n");
-        // By title: a line number moves with any edit of the spec.
-        const fresh = c.tests.filter((t) => !known.includes(`${t.slice(t.indexOf(" > "))}\``));
-        if (fresh.length) {
-          deps.svc.addComment({
-            taskId: open.id, author: "system", kind: "service", projectId, once: true,
-            content: `Nella notturna sono rossi anche:\n${fresh.map((t) => `- \`${t}\``).join("\n")}`,
-          });
-        }
-        continue;
-      }
-      // Closed after this night started: the night did not measure the repair.
-      if (deps.svc.findClosedTwin?.({ projectId, fingerprint: c.fingerprint, sinceMs: Date.parse(state.at) })) continue;
-      const gate = gateAutomationCard(deps.svc, {
-        projectId, text: c.title, description: c.description, createdBy: "cron:e2e-nightly", fingerprint: c.fingerprint,
-      });
-      if (gate.kind === "merged") continue;
-      const task = deps.svc.create({
-        fingerprint: c.fingerprint,
-        projectId, text: c.title, status: "todo", createdBy: "cron:e2e-nightly", idempotencyKey: c.key, model: mainRedModel(),
-        description: c.description, bar: c.bar,
-      });
-      deps.broadcast({ type: "task:updated", projectId, task });
-      console.warn(`[e2e-nightly] ${c.key}: aperta ${task.id.slice(0, 8)}`);
-      try { deps.dispatcher?.onEnterTodo(projectId, task.id); } catch { /* the dispatcher's own tick finds it */ }
     }
   }
   const resumeCiQueue = () => resumeCiQueueOf({ deps, boardCiMode, queued: (p, id) => integration.pending(p).includes(id), bounceRed, returnToCiPhase });
