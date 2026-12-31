@@ -61,6 +61,8 @@ afterAll(() => {
 const DAY = 24 * 60 * 60_000;
 const INSTANT = /\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?Z?/g;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+/** The day in the key of the quarantine alarm is the day of the run. */
+const ALARM_DAY = /(ci-quarantine-alarm:[\w-]+:)\d{4}-\d\d-\d\d/g;
 const millis = (text: string) => Date.parse(`${text.replace(" ", "T").replace(/Z$/, "")}Z`);
 
 /** Every instant within two days of `at` moved by `by`, in text, in seconds or in milliseconds. */
@@ -89,7 +91,7 @@ function moved(value: Json, at: number, by: number): Json {
 function asTaped(got: Json, want: Json): Json {
   if (typeof got === "string" && typeof want === "string") {
     if (got === want) return got;
-    const blank = (s: string) => s.replace(UUID, "<id>").replace(INSTANT, "<at>");
+    const blank = (s: string) => s.replace(UUID, "<id>").replace(INSTANT, "<at>").replace(ALARM_DAY, "$1<day>");
     if (blank(got) !== blank(want)) return got;
     const [a, b] = [got.match(INSTANT) ?? [], want.match(INSTANT) ?? []];
     return a.every((text, i) => Math.abs(millis(text) - millis(b[i]!)) < 600_000) ? want : got;
