@@ -1,5 +1,5 @@
 /** The column's side of `rowTotals`: one reading of who works, for every row that sums others. */
-import { useCallback, useMemo } from 'react';
+import { createContext, useCallback, useMemo } from 'react';
 import { Bot, Globe } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { attentionOf, type AttentionRows } from '../../state/attention';
@@ -8,13 +8,18 @@ import { terminalSubject, topicSubject } from '../../../../shared/attention';
 import type { ChildAgentRow } from '../../../../shared/live-work';
 import type { useT } from '../../hooks/useT';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
+import type { QuestionsByChat } from '../../state/chatQuestions';
 import type { RowSegment } from './RowCounts';
-import { rowTotals, type RowFacts, type RowTotals } from './rowTotals';
+import { rowTotals, wantsOf, type RowFacts, type RowTotals } from './rowTotals';
 
 export type TotalsOf = (items: readonly SidebarItem[]) => RowTotals;
+/** For a pinned tile, which says the number of the row it stands for. */
+export const RowTotalsContext = createContext<TotalsOf | null>(null);
 
-export function useRowTotals({ attention, children, cards, pages }: {
+export function useRowTotals({ attention, questions, unlisted, children, cards, pages }: {
   attention: AttentionRows;
+  questions: QuestionsByChat;
+  unlisted: ReadonlyMap<string, readonly { id: string; name: string }[]>;
   children: ReadonlyMap<string, ChildAgentRow>;
   cards: { get: (topicId: string) => ReturnType<RowFacts['cardsOf']> };
   pages: { get: (topicId: string) => ReturnType<RowFacts['pagesOf']> };
@@ -31,9 +36,11 @@ export function useRowTotals({ attention, children, cards, pages }: {
       if (attention.get(subject)?.state === 'working') return true;
       return !!item.topic && (live.has(item.topic.id) || hydrated.has(item.topic.id) || children.get(item.topic.id)?.state === 'working');
     },
+    wantsOf: (item) => wantsOf(item, attention, questions),
+    unlistedUnder: (id) => unlisted.get(id),
     cardsOf: (id) => cards.get(id),
     pagesOf: (id) => pages.get(id),
-  }), [attention, children, cards, pages, live, hydrated]);
+  }), [attention, questions, unlisted, children, cards, pages, live, hydrated]);
   return useCallback((items) => rowTotals(items, facts), [facts]);
 }
 

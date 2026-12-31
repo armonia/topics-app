@@ -21,7 +21,7 @@ import { DisclosureBody } from '../Chat/DisclosureBody';
 import { FolderGlyph } from './FolderGlyph';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { sidebarRowCard, rowIndent, ROW_CARD, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_GAP, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_HEAD, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL } from '../../lib/selectionStyles';
-import { fillsRow, rowState } from '../../lib/rowState';
+import { rowState } from '../../lib/rowState';
 import { openChatWithQuestions } from '../../state/chatQuestions';
 import type { AttentionTier } from '../../types';
 import { POPOVER_DIVIDER } from '../../lib/popoverStyles';
@@ -34,16 +34,14 @@ import { FolderRowShell, NestedFolderShell, ProjectShell } from './ProjectShell'
 import { RowCounts, type RowSegment } from './RowCounts';
 import { RowEnd, RowSign } from './RowEnd';
 import { totalSegments } from './useRowTotals';
-import type { RowTotals } from './rowTotals';
-import { useAsked, useQuestionSegment } from './useChatCounts';
+import { wantingState, wantingWords, type RowTotals } from './rowTotals';
+import { useAsked } from './useChatCounts';
 
 export interface FolderCounts {
   /** The most urgent lit state inside. */
   tier: AttentionTier | null;
-  /** Chats that wait for an answer, chats that work, rows with something for the person. */
-  waiting: number;
+  /** Some chat works, drawn or not. */
   working: number;
-  ringing: number;
   /** The chats inside, at any depth: their questions are the folder's. */
   chats: string[];
   /** Open cards on the boards of the projects inside, and those that wait for the person. */
@@ -87,16 +85,15 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
   const Shell = node.depth > 1 ? NestedFolderShell : ProjectShell;
   const pinKey = folderPinKey(folder.id);
   const counts = countsOf(node.items);
-  const { n: asks } = useAsked(counts.chats);
-  const atWork = counts.totals.working;
-  const state = rowState({ tier: counts.tier, working: !open && (atWork > 0 || counts.working > 0), asks: asks > 0, news: counts.ringing });
-  const asked = useQuestionSegment(counts.chats, state, openChatWithQuestions);
+  const { first } = useAsked(counts.chats);
+  const { working: atWork, wanting } = counts.totals;
+  const most = wantingState(wanting);
+  const words = wantingWords(tr, wanting);
+  const state = rowState({ tier: counts.tier, working: !open && (atWork > 0 || counts.working > 0), asks: wanting.some((r) => r.wants === 'asks'), news: wanting.length });
   const lit = state === 'needs-you' || state === 'unread';
   const toggle = () => { if (!press.consumeClick()) setOpen(folder.id, !folder.open); };
   const all = counts.cards === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: counts.cards });
   const segments: RowSegment[] = [
-    // Open, the chats that ask are rows of their own.
-    ...(asked && !open ? [asked] : []),
     ...totalSegments(tr, counts.totals, 'folder', {
       id: 'cards', icon: Kanban, n: counts.cards, split: { waiting: counts.cardsWaiting, working: counts.cardsWorking }, urgent: counts.cardsWaiting > 0, working: counts.cardsWorking > 0, testId: 'folder-board',
       label: [all, counts.cardsWaiting > 0 && tr('attention.board.waiting', { n: counts.cardsWaiting }), counts.cardsWorking > 0 && tr('board.counts.working', { n: counts.cardsWorking })].filter(Boolean).join(' · '),
@@ -145,16 +142,18 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
           </DisclosureRowButton>
           <RowSign
             state={state}
-            // The chats that wait (TOPIC-FOLDER-03), not their questions.
-            count={state === 'needs-you' ? counts.waiting : counts.ringing}
-            label={state === 'needs-you' ? tr('folders.waiting', { n: counts.waiting }) : state === 'working' ? tr('folders.working', { n: Math.max(1, atWork) }) : undefined}
+            // Its rows with something for the person, as its projects count them (LAYOUT-47).
+            count={wanting.length}
+            inside={{ n: wanting.length, state: most, words }}
+            label={state === 'working' ? tr('folders.working', { n: Math.max(1, atWork) }) : words || undefined}
+            onPress={most === 'needs-you' && first ? () => openChatWithQuestions(first) : undefined}
             atWork={atWork}
             open={open}
             testId={state === 'needs-you' ? 'folder-waiting' : undefined}
           />
           {/* The empty stretch between the name and the counts answers like the name, and keeps the same air as on a project. */}
           <span aria-hidden="true" className="flex-1 self-stretch min-w-2 -mx-2" onClick={toggle} />
-          <RowCounts segments={segments} name={folder.name} lead={16} whole quiet={open} yields={atWork > 0 && fillsRow(state)} />
+          <RowCounts segments={segments} name={folder.name} lead={16} whole quiet={open} yields={atWork > 0 && wanting.length > 0} />
           <RowEnd state={state} last={counts.lastActivity || null} plain={open} />
         </div>
 

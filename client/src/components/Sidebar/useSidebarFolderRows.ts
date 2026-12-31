@@ -9,7 +9,6 @@ import { useSidebarFolders } from '../../lib/sidebarFoldersStore';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
 import { projectChildSubjects } from '../../state/attentionRollups';
 import { attentionOf, rollupAttention, type AttentionRows, type SubjectAttention } from '../../state/attention';
-import { useQuestionsByChat } from '../../state/chatQuestions';
 import { useBoardTasks } from '../../lib/boardTasksStore';
 import { boardIdForPath } from '../../lib/board';
 import { cardsStanding } from '../../lib/boardTabCounts';
@@ -34,7 +33,6 @@ export function useSidebarFolderRows(
     },
   }), [items, tree, query, topics]);
 
-  const questions = useQuestionsByChat();
   const tasks = useBoardTasks();
   const countsOf = useCallback((inside: SidebarItem[]): FolderCounts => {
     const subjects = new Map<string, string | null>(); // subject, and the chat it is when it is one
@@ -56,25 +54,20 @@ export function useSidebarFolderRows(
     walk(inside);
     const views: SubjectAttention[] = [];
     const chats: string[] = [];
-    let waiting = 0;
     let working = 0;
-    let ringing = 0;
     for (const [subject, chat] of subjects) {
       const view = attentionOf(attention, subject);
       views.push(view);
       if (chat) chats.push(chat);
-      const asks = !!chat && questions.has(chat);
-      if (asks || (view.lit && view.tier === 'needs-you')) waiting++;
-      else if (view.tier === 'working') working++;
-      if (asks || view.lit) ringing++;
+      if (view.tier === 'working') working++;
     }
     const open = tasks.filter((t) => t.status !== 'done' && boards.has(t.projectId));
     // The rule of the project's own pill and of the Board tile: a folder never says another number.
     const own = cardsStanding(open);
     const totals = totalsOf(inside);
     const beyond = cardsBeyond(totals.cards, boards);
-    return { tier: rollupAttention(views).tier, waiting, working, ringing, chats, cards: open.length + beyond.open, cardsWaiting: own.waiting + beyond.waiting, cardsWorking: own.working + beyond.working, lastActivity, totals };
-  }, [topics, terminalSessions, attention, questions, tasks, totalsOf]);
+    return { tier: rollupAttention(views).tier, working, chats, cards: open.length + beyond.open, cardsWaiting: own.waiting + beyond.waiting, cardsWorking: own.working + beyond.working, lastActivity, totals };
+  }, [topics, terminalSessions, attention, tasks, totalsOf]);
 
   return { ...rows, countsOf };
 }
