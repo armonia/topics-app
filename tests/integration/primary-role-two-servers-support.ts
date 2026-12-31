@@ -34,6 +34,8 @@ export interface ServerUnderTest {
   modelProxyPort: number;
   child: ReturnType<typeof Bun.spawn> | null;
   boots: number;
+  /** Extra variables a file needs on its server (the e2e routes, for one). */
+  env?: Record<string, string>;
 }
 
 export interface TaskView {
@@ -126,6 +128,7 @@ export async function bootOnce(s: ServerUnderTest, opts: { deadlineMs?: number }
       TOPICS_TUNNEL_HTTP_PORT: String(s.tunnelHttpPort),
       TOPICS_MODEL_PROXY_PORT: String(s.modelProxyPort),
       ...spawnedServerHostEnv(),
+      ...s.env,
     },
     stdout: logFd,
     stderr: logFd,
