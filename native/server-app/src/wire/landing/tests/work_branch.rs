@@ -1,8 +1,8 @@
 //! LAND-23: a repository that integrates on a branch of its own gets its pull
 //! request on that branch and lands there; `main` is not touched.
 
-use super::passes::{review, status_of_card, LANDS};
-use super::pulls::{delivering, on_github};
+use super::passes::{delivering, review, status_of_card, LANDS};
+use super::pulls::on_github;
 use super::*;
 
 /// @covers LAND-23
