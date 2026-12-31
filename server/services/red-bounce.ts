@@ -240,7 +240,7 @@ export function redExhaustedMessage(round: number, log: string): string {
   ].join("\n\n");
 }
 
-/** What the agent reads when the bar gave no outcome after every measure, on a board whose reviewer covers classes. */
+/** The note on a card the bar gave no outcome on after every measure. It stays in review. */
 export function noOutcomeMessage(commit: string, tries: number): string {
   return `La barra non ha dato un esito su \`${commit.slice(0, 8)}\` dopo ${tries} misure. La card resta in review: per misurarla ancora serve un commit nuovo.`; // allow-italian: board notes are written in Italian like every other service comment
 }
