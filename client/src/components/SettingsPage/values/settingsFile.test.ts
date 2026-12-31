@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { buildSettingsFile, FILE_FORMAT, FILE_MAX_BYTES, FILE_VERSION, planImport, type ImportPlan } from './settingsFile';
-import { startValues } from './testValues';
+import { startValues } from './testSupport';
 import type { SettingsValues } from './model';
 
 const file = (settings: Record<string, unknown>, over: Record<string, unknown> = {}) =>

@@ -19,7 +19,7 @@ import CONNECTIONS_EN from '../../../lib/i18n-settings-connections-en';
 import { SETTINGS } from '../settingsNav';
 import { changedValues, REGISTRY } from './registry';
 import { inversePatch, mergePatches, writePatch, type Writers } from './write';
-import { startValues } from './testValues';
+import { startValues } from './testSupport';
 import type { SettingsPatch } from './model';
 
 for (const page of [PAGE_IT, VALUES_IT, SYSTEM_IT, CONNECTIONS_IT]) addCatalogue('it', page);
