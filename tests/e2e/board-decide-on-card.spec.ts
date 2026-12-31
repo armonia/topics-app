@@ -168,12 +168,10 @@ for (const size of SIZES) {
       await expect.poll(() => scene.words("disk"), { timeout: 15_000 }).toEqual(["I giochi vecchi (111 GB, si riscaricano) (consigliata)"]);
       await expect(card(page, "disk").getByTestId("review-change"), "too late to change it").toHaveCount(0);
 
-      // Long after the pause, the choice made before the reload has still not left.
+      // Long after the pause, the choice made before the reload has still not left. An approval left alone is not
+      // waited for here: what it sends is `useCardDecision.approve.test.tsx`, what that does `tasks-board.signer.test.ts`.
       await expect.poll(() => Date.now() - reloadedAt, { timeout: 15_000 }).toBeGreaterThan(6_000);
       expect(await scene.status("export")).toBe("review");
-      // Left alone, the approval goes too.
-      await answer(page, "export", "Approva").click();
-      await expect.poll(() => scene.status("export"), { timeout: 20_000 }).toBe("done");
       await pageNeverOpened(page);
     } finally { await context.close(); }
   });
