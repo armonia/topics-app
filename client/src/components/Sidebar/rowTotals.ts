@@ -121,6 +121,9 @@ export function wantingState(rows: readonly WantingRow[]): RowState {
   return has('stopped') || has('asks') ? 'needs-you' : has('failed') ? 'error' : has('unread') ? 'unread' : 'still';
 }
 
+/** A row inside asks, stopped or going on. */
+export const anyAsks = (rows: readonly WantingRow[]): boolean => rows.some((r) => r.wants === 'asks' || r.wants === 'stopped');
+
 /** Every row that asks goes on meanwhile: the sign of a parent is then the question's, not the bell. */
 export const allGoing = (rows: readonly WantingRow[]): boolean => rows.some((r) => r.wants === 'asks') && !rows.some((r) => r.wants === 'stopped');
 

@@ -36,17 +36,19 @@ export interface StandingFacts {
   state: CloseState | undefined;
   /** A card it opened is still going. */
   sent: boolean;
+  /** What it waits for is the person of this app (`askOfOwner`). */
+  asksOwner?: boolean;
 }
 
 /** Its turn is closed, no command of its own runs, and it goes on once something ends that is not the person's. */
-export function standsWaiting({ turnOpen, inProgress, tasks, agents, state, sent }: StandingFacts): boolean {
+export function standsWaiting({ turnOpen, inProgress, tasks, agents, state, sent, asksOwner = false }: StandingFacts): boolean {
   if (turnOpen || runsCommand(tasks)) return false;
   const busy = tasks.length + agents > 0;
   // At work with nothing known of it: a turn that starts here, not a wait.
   if (inProgress && !busy) return false;
   if (busy || sent) return true;
   const standing = standingOf(state, false);
-  return standing?.kind === 'onItsOwn' || (standing?.kind === 'needsYou' && standing.waits.every((w) => w.kind === 'person'));
+  return standing?.kind === 'onItsOwn' || (!asksOwner && standing?.kind === 'needsYou' && standing.waits.every((w) => w.kind === 'person'));
 }
 
 export function useStandsWaiting(topicId: string | undefined): boolean {
@@ -57,7 +59,8 @@ export function useStandsWaiting(topicId: string | undefined): boolean {
   const agents = useAgentsAtWork(topicId);
   const state = useCloseState(id);
   const sent = openersOf(useBoardTasks()).has(id);
-  return !!topicId && standsWaiting({ turnOpen, inProgress, tasks, agents, state, sent });
+  const asksOwner = askOfOwner(state, useOwnerName()) !== null;
+  return !!topicId && standsWaiting({ turnOpen, inProgress, tasks, agents, state, sent, asksOwner });
 }
 
 /** What the chat waits for from the person of this app, or null (`askOfOwner`). */

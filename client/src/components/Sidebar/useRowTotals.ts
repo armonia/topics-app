@@ -40,7 +40,7 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
       const own = attention.get(item.topic ? topicSubject(id) : terminalSubject(id));
       return standsWaiting({
         turnOpen: live.has(id) || hydrated.has(id) || children.get(id)?.state === 'working', inProgress: own?.state === 'working', tasks: own?.background ?? [],
-        agents: item.topic ? agentsAtWorkUnder(agents, id) : 0, state: item.topic && verdicts[id], sent: sent.has(id),
+        agents: item.topic ? agentsAtWorkUnder(agents, id) : 0, state: item.topic && verdicts[id], sent: sent.has(id), asksOwner: askOwner.has(id),
       });
     };
     const facts: RowFacts = {

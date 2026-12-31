@@ -16,7 +16,7 @@ import { climbFrom } from './questionPlaces';
 import { boardWorkCounts, cardsStanding } from '@/lib/boardTabCounts';
 import { openCardsByTopic } from './topicCards';
 import { cardsSegment } from './useChatCounts';
-import { cardsBeyond, rowTotals, tierWith, unlistedAsking, wantingState, wantingWords, wantsOf, type RowFacts } from './rowTotals';
+import { allGoing, anyAsks, cardsBeyond, rowTotals, tierWith, unlistedAsking, wantingState, wantingWords, wantsOf, type RowFacts } from './rowTotals';
 
 const row = (id: string, type: SidebarItem['type'], over: Partial<SidebarItem> = {}): SidebarItem =>
   ({ id, type, name: id, icon: '', lastActivity: 0, notificationCount: 0, archived: false, ...over }) as SidebarItem;
@@ -189,6 +189,7 @@ describe('how many rows have something for the person', () => {
   test('its colour is the most urgent one, and its words say what it is made of', () => {
     const of = (...wants: ('stopped' | 'asks' | 'failed' | 'unread')[]) => wants.map((w, i) => ({ id: `${i}`, name: `row ${i}`, wants: w }));
     expect([of('unread', 'stopped', 'failed'), of('asks', 'failed'), of('asks', 'unread'), of('unread'), of()].map(wantingState)).toEqual(['needs-you', 'needs-you', 'needs-you', 'unread', 'still']);
+    expect([of('unread', 'stopped'), of('asks'), of('asks', 'stopped'), of('failed')].map((r) => [anyAsks(r), allGoing(r)])).toEqual([[true, false], [true, true], [true, false], [false, false]]);
     const tr = (key: string, vars?: Record<string, string | number>) => (vars ? `${key}=${vars.n}` : key);
     expect(wantingWords(tr, of('stopped', 'asks', 'unread', 'unread', 'failed'))).toBe(
       'rowState.inside.ask.many=2, rowState.inside.unread.many=2, rowState.inside.failed.one: row 0 · row 1 · row 2 · row 3 · attention.project.more=1');

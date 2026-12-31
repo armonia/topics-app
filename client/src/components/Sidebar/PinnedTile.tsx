@@ -14,7 +14,7 @@ import { useTouchDrag } from '../../hooks/useTouchDrag';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useProjectIcon } from '../Shared/projectIconStore';
 import { useTileNumbers, useTileWanting } from './rowNumbers';
-import { tierWith, wantingWords } from './rowTotals';
+import { anyAsks, tierWith, wantingWords } from './rowTotals';
 import { StateSign } from '../Shared/StateSign';
 import { useAsked } from './useChatCounts';
 import { fillsRow, rowState } from '../../lib/rowState';
@@ -289,7 +289,7 @@ export function PinnedTile({
   const waitsOn = chatWaits || (item.type === 'project' && loader === 'pending');
   const askOfOwner = useAskOfOwner(item.type === 'chat' ? item.id : undefined);
   const going = (item.type !== 'chat' || loader !== null || waitsOn) && tier !== 'needs-you' && !asked.stopped && !wanting?.some((r) => r.wants === 'stopped');
-  const state = rowState({ tier: tierWith(tier, wanting ?? []), working: loader === 'working' || (loader === 'pending' && !waitsOn), waiting: waitsOn, asks: askingChats.length > 0 || askOfOwner !== null || !!wanting?.some((r) => r.wants === 'asks'), news: focused ? 0 : wanting?.length ?? shownCount });
+  const state = rowState({ tier: tierWith(tier, wanting ?? []), working: loader === 'working' || (loader === 'pending' && !waitsOn), waiting: waitsOn, asks: askingChats.length > 0 || askOfOwner !== null || anyAsks(wanting ?? []), news: focused ? 0 : wanting?.length ?? shownCount });
 
   const folderId = folderIdOfPin(item.id);
   const Glyph = (item.type === 'utility' ? UTILITY_ICONS[item.icon] : undefined) ?? TYPE_ICONS[item.type];

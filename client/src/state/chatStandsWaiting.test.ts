@@ -14,7 +14,7 @@ describe('a chat that waits', () => {
     }
   });
   test('a turn open, a command of its own, a question and a turn that starts are not waits', () => {
-    for (const facts of [{ turnOpen: true, agents: 2 }, { inProgress: true, tasks: [{ kind: 'subagent' }, { kind: 'command' }] }, { state: verdict({ kind: 'question' }) }, { inProgress: true }, {}]) {
+    for (const facts of [{ turnOpen: true, agents: 2 }, { inProgress: true, tasks: [{ kind: 'subagent' }, { kind: 'command' }] }, { state: verdict({ kind: 'question' }) }, { inProgress: true }, { state: verdict({ kind: 'person' }), asksOwner: true }, {}]) {
       expect(standsWaiting({ ...rest, ...facts }), JSON.stringify(facts)).toBe(false);
     }
   });
