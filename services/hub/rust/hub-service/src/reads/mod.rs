@@ -1,10 +1,10 @@
 //! Letture native (traccia R3): Mac, macchine, servizi, PC e attendibilità dei processi (passo B); avvisi, previsione e
 //! riepilogo delle automazioni (`board`).
 //! Prima le calcolava `bin/hub-read.mjs`, un processo Node per lettura; qui stanno in Rust, con la stessa risposta.
-//! Il censimento dei processi (`/api/mac/procs`) e `/api/mac` restano dietro al ponte: vedi `system::System::serve`.
 pub mod alerts;
 pub mod automations;
 pub mod board;
+pub mod chats;
 pub mod footprint;
 pub mod forecast;
 pub mod census;
@@ -12,6 +12,8 @@ pub mod census_read;
 pub mod hetzner;
 pub mod machines;
 pub mod macstate;
+pub mod macview;
+pub mod place;
 pub mod pc;
 pub mod clock;
 pub mod services;
