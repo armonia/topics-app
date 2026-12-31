@@ -7,6 +7,7 @@
  * @covers TOPIC-FOLDER-01
  * @covers TOPIC-FOLDER-02
  * @covers TOPIC-FOLDER-03
+ * @covers PROJECT-FILING-01
  */
 import { test as base, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
