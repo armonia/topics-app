@@ -505,6 +505,7 @@ mod tests {
         assert!(closed);
     }
 
+    /// @covers WIRE-06
     #[test]
     fn the_init_leaves_out_the_per_task_keys() {
         let all = json!({ "data": { "theme": 1, "topic-browser:x": 2 }, "meta": { "theme": 3, "topic-browser:x": 4 } });

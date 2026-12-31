@@ -289,6 +289,7 @@ mod tests {
         out.split("\n[").find(|block| block.contains(content)).unwrap_or_default().to_string()
     }
 
+    /// @covers KANBAN-SENDBACK-OPEN-01
     #[test]
     fn a_request_written_before_the_ci_red_is_still_open_and_the_delivery_answers_it() {
         let out = brief(&[delivery("FIRST DELIVERY"), said("agent:coordinator", "PORT THE SAME RULE TO THE RUST SERVER"), red("unit-ci")]);

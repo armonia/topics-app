@@ -7,6 +7,7 @@ fn private(url: &str) -> bool {
     is_private_host(url::Url::parse(url).unwrap().host_str().unwrap())
 }
 
+/// @covers NET-ADDR-01
 #[test]
 fn every_spelling_of_an_inner_address_is_private() {
     let through: Vec<&str> = [

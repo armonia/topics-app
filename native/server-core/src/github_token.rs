@@ -282,6 +282,7 @@ mod tests {
         auth.env().first().map(|(_, v)| *v)
     }
 
+    /// @covers MP-AUTH-02
     // The cache itself, past the ambient-token door `auth_for` keeps.
     #[test]
     fn twenty_calls_in_a_minute_read_it_once() {

@@ -229,6 +229,7 @@ async fn typing_drag_and_presence_reach_the_others_and_a_guest_reaches_nobody() 
     assert_eq!(b.next().await.expect("the roster")["windows"], json!([]));
 }
 
+/// @covers WIRE-04
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delta_goes_to_who_holds_the_topic_and_a_topic_opened_late_is_caught_up() {
     let (hub, _) = hub();
@@ -258,6 +259,7 @@ async fn a_frame_to_a_person_skips_guests_and_a_person_gets_their_own_announce()
     assert!(guest.drain().await.is_empty());
 }
 
+/// @covers GUEST-04, GUEST-05
 #[tokio::test(flavor = "multi_thread")]
 async fn a_guest_hears_only_the_granted_and_a_revoked_device_is_closed() {
     let (hub, world) = hub();
@@ -303,6 +305,7 @@ async fn a_right_lost_between_the_gate_and_the_hub_closes_the_socket_unread() {
     }
 }
 
+/// @covers WIRE-03
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_remote_peer_that_inflates_well_gets_large_frames_compressed() {
     let (hub, _) = hub();
