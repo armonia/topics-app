@@ -271,9 +271,23 @@ async fn a_run_brings_the_hubs_work_branch_to_the_nodes_checkout() {
 
     fake.db.write(|db| db.execute("UPDATE tasks SET status = 'review'", [])).await.unwrap();
     run.as_object_mut().unwrap().remove("workBranch");
-    let (status, body, _) = send(&nodes, "POST", "/api/nodes/runs", run, owner(), &[]).await;
+    let (status, body, _) = send(&nodes, "POST", "/api/nodes/runs", run.clone(), owner(), &[]).await;
     assert_eq!(status, 201, "{body}");
     assert_eq!(declared(), "");
+
+    // One set here by hand stays, whether the hub declares another or none.
+    git(&at, &["config", "topics.mainBranch", "by-hand"]);
+    for hub in [Some("trunk"), None] {
+        fake.db.write(|db| db.execute("UPDATE tasks SET status = 'review'", [])).await.unwrap();
+        let fields = run.as_object_mut().unwrap();
+        fields.remove("workBranch");
+        if let Some(branch) = hub {
+            fields.insert("workBranch".into(), json!(branch));
+        }
+        let (status, body, _) = send(&nodes, "POST", "/api/nodes/runs", run.clone(), owner(), &[]).await;
+        assert_eq!(status, 201, "{body}");
+        assert_eq!(declared(), "by-hand");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
