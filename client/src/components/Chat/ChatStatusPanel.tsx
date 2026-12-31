@@ -67,6 +67,8 @@ interface Said {
   until?: string;
   since?: number;
   trouble?: string;
+  /** Nobody is at work on it: a card moved by hand, a page left open. The moving squares would say somebody is. */
+  still?: boolean;
   /** What this sentence already names is not named again beside it. */
   names?: 'agents' | 'own' | 'waits';
 }
@@ -107,7 +109,7 @@ function saidOf(tr: Tr, locale: string, state: CloseState | null | undefined, c:
     const asked = people.length < standing.waits.length || c.questions > 0;
     return { kind: 'needsYou', text: asked ? many(tr, 'chat.standing.questions', Math.max(1, c.questions)) : tr('chat.standing.waitsFor', { what: people.map((w) => waitText(w, tr, locale)).join(', ') }) };
   }
-  if (standing?.kind === 'onItsOwn' || busy) return waitsFor(tr, locale, c, others, standing?.waits ?? []);
+  if (standing?.kind === 'onItsOwn' || busy) return { ...waitsFor(tr, locale, c, others, standing?.waits ?? []), still: !busy };
   if (standing?.kind === 'stopped') {
     const w = standing.waits.find((x) => x.kind !== 'goal');
     // The field already says it, with «Try again» (`ChatInput`).
@@ -118,7 +120,7 @@ function saidOf(tr: Tr, locale: string, state: CloseState | null | undefined, c:
   if (standing) return { kind: 'finished', text: tr('chat.standing.finished') };
   // A wait that ran out with nothing else to say: the mail did not come.
   const lapsed = c.own.find((w) => w.expired);
-  return lapsed ? { kind: 'onItsOwn', text: lapsed.text, until: lapsed.until, names: 'own' } : null;
+  return lapsed ? { kind: 'onItsOwn', text: lapsed.text, until: lapsed.until, names: 'own', still: true } : null;
 }
 
 const SIGN: Partial<Record<StandingKind, StatusTone>> = { needsYou: 'wait', finished: 'ok', stopped: 'danger' };
@@ -131,7 +133,7 @@ const TOUCH = 'coarse:min-h-11 coarse:min-w-11';
  */
 const PLACE = 'yields-to-keyboard relative mx-2 h-2 coarse:h-3';
 /** Under a plan to approve, or a greeting, there is no air to rise over: the panel takes its height. */
-const inFlowPlace = (two: boolean) => `yields-to-keyboard relative mx-2 mb-1 ${two ? 'h-12' : 'h-8 coarse:h-11'}`;
+const inFlowPlace = (two: boolean) => `yields-to-keyboard relative mx-2 ${two ? 'h-12' : 'h-8 coarse:h-11'}`;
 
 /** Tells what floats at the transcript's foot how far the panel rises over its place. `shape` names what changes its height. */
 function useRowRise(shape: string) {
@@ -185,7 +187,7 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
   const own = counts.own.filter((w) => !w.expired);
   // At rest with a page of its agent still open: it keeps the computer awake, so it is said (NATDEL-06).
   const said: Said | null = running ? null : saidOf(tr, locale, state, counts, others)
-    ?? (counts.pages.length > 0 ? { kind: 'onItsOwn', text: tr('chat.now.pageOpen') } : null);
+    ?? (counts.pages.length > 0 ? { kind: 'onItsOwn', text: tr('chat.now.pageOpen'), still: true } : null);
   const asks = turn?.asks || said?.kind === 'needsYou';
   /** Asked without stopping the turn: said beside it, and only where the question is out of sight. */
   const asksBeside = running && !turn?.asks && counts.questions > 0 && !counts.questionInView;
@@ -307,7 +309,7 @@ function SaidRow({ said, counts }: { said: Said; counts: WorkCounts }) {
   const tr = useT();
   const locale = useLocale();
   const now = useSharedNow();
-  const tone = SIGN[said.kind];
+  const tone = SIGN[said.kind] ?? (said.still ? 'pending' : undefined);
   const Icon = tone && STATUS_ICON[tone];
   return (
     <>

@@ -3,7 +3,7 @@
  * the phone. It opens by hand only, from the panel over
  * the field (`ChatStatusPanel`): work that starts or ends never moves the text.
  */
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Activity, Clock, Square, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { aboveChatRow } from '../../lib/selectionStyles';
@@ -55,11 +55,20 @@ export function ChatWorkSurface({ topicId, layout, foot, onClose, children }: { 
   const tr = useT();
   // What is opened from the sheet still belongs to this chat (`lib/openLink`).
   const body = <div data-chat-topic-id={topicId} className="work-flat min-h-0 flex-1 overflow-y-auto overscroll-contain py-2">{children}</div>;
-  if (layout.mode === 'sheet') return <Dialog sheet title={tr('chat.work.title')} onClose={onClose} testId="chat-work-sheet">{body}</Dialog>;
   const over = layout.mode === 'over';
+  // Opened with the mouse the focus never entered it: Escape is heard on the whole window. A field being written in keeps its own.
+  useEffect(() => {
+    if (!over) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || (e.target as Element | null)?.closest?.('input, textarea, [contenteditable="true"], [role="dialog"], [role="menu"]')) return;
+      onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [over, onClose]);
+  if (layout.mode === 'sheet') return <Dialog sheet title={tr('chat.work.title')} onClose={onClose} testId="chat-work-sheet">{body}</Dialog>;
   return (
     <aside data-testid="chat-work-panel" data-over={over || undefined} aria-label={tr('chat.work.title')}
-      onKeyDown={(e) => { if (over && e.key === 'Escape' && !e.defaultPrevented) { e.stopPropagation(); onClose(); } }}
       style={{ width: WORK_PANEL_WIDTH, right: layout.right, ...(over ? { bottom: aboveChatRow(foot + 4) } : null) }}
       className={`absolute z-20 flex max-w-[calc(100%-1rem)] flex-col rounded-xl border bg-surface ${over ? 'top-11 border-app-border shadow-lg' : 'bottom-3 top-3 border-app-border/60'}`}>
       <header className="flex items-center justify-between pl-2.5 pr-1 pt-1 text-mini text-app-text-secondary">

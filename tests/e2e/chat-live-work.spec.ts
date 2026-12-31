@@ -253,7 +253,7 @@ test("a local server shows its port, Open goes to its address, and Stop ends it 
   await expect.poll(() => request.get(`http://127.0.0.1:${port}/`).then(() => "up", () => "down"), { timeout: 10_000 }).toBe("down");
 });
 
-test("on the phone a row is its name, on one line, and the time left; what it does is under it or in what it opens", async ({ page, request }) => {
+test("on the phone a row is its name, one line for an agent and two for a command, and the time left; what it does is under it or in what it opens", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "SUBSTRIP-01" });
   await page.setViewportSize({ width: 375, height: 812 });
   await chatWithProject(request, "phone");
@@ -272,7 +272,7 @@ test("on the phone a row is its name, on one line, and the time left; what it do
   for (const row of [agentRow, commandRow]) {
     const name = row.getByTestId("live-work-name");
     const lines = await name.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
-    expect(lines).toBe(1);
+    expect(lines).toBe(row === agentRow ? 1 : 2);
     expect((await name.boundingBox())!.width).toBeGreaterThan(box.width * 0.6);
   }
   // In the sheet an agent says what it does under its name, on one line of its own (CHAT-WORK-01); a command keeps it for its log.
