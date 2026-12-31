@@ -760,6 +760,10 @@ export default defineConfig({
         "**/sidebar-name-room.spec.ts",
         // What a browser remembers of a module that failed is its own business: the desktop shell and the phone are WebKit.
         "**/chunk-network-drop.spec.ts",
+        // The sign by the name and the one line at the right, to the half point: same reason.
+        "**/sidebar-state-by-name.spec.ts",
+        // The middle button, the held finger and the shell's keys on a new tab: each engine has its own.
+        "**/newtab-closes.spec.ts",
         // The files of a project as rows, at 1440 and with a finger at 390: the desktop shell and the phone are WebKit.
         "**/sidebar-open-files.spec.ts",
         // A page of a project clicked by a device that never opened it: the desktop shell and the phone are WebKit.

@@ -23,6 +23,7 @@ const PROJECT_HUB_IT: Dict = {
   'projectHub.priorityIs.bassa': 'Priorità bassa',
   'projectHub.agents': '{n} agenti al lavoro',
   'projectHub.agentsOne': '1 agente al lavoro',
+  'projectHub.outside': 'Agenti al lavoro fuori da Topics: {n}',
   'projectHub.agentsMore': 'e altri {n}',
   'projectHub.pace': '{n}/h',
   'projectHub.paceTitle': 'Token dell\'ultima ora degli agenti al lavoro',

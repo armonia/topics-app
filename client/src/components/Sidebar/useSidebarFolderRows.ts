@@ -15,10 +15,12 @@ import { boardIdForPath } from '../../lib/board';
 import { topicSubject } from '../../../../shared/attention';
 import type { Topic, TerminalSessionInfo } from '../../types';
 import type { FolderCounts } from './SidebarFolders';
+import { cardsBeyond } from './rowTotals';
+import type { TotalsOf } from './useRowTotals';
 
 export function useSidebarFolderRows(
   items: SidebarItem[],
-  { query, topics, terminalSessions, attention }: { query: string; topics: Record<string, Topic>; terminalSessions: readonly TerminalSessionInfo[]; attention: AttentionRows },
+  { query, topics, terminalSessions, attention, totalsOf }: { query: string; topics: Record<string, Topic>; terminalSessions: readonly TerminalSessionInfo[]; attention: AttentionRows; totalsOf: TotalsOf },
 ): FolderRows & { countsOf: (inside: SidebarItem[]) => FolderCounts } {
   const tree = useSidebarFolders();
   const rows = useMemo(() => buildFolderRows(items, tree, {
@@ -67,8 +69,10 @@ export function useSidebarFolderRows(
     }
     const open = tasks.filter((t) => t.status !== 'done' && boards.has(t.projectId));
     const cardsWaiting = boards.size ? askedOf(boardLitCards(attention, tasks, [...boards]).map((c) => c.attention)) : 0;
-    return { tier: rollupAttention(views).tier, waiting, working, ringing, chats, cards: open.length, cardsWaiting, lastActivity };
-  }, [topics, terminalSessions, attention, questions, tasks]);
+    const totals = totalsOf(inside);
+    const beyond = cardsBeyond(totals.cards, boards);
+    return { tier: rollupAttention(views).tier, waiting, working, ringing, chats, cards: open.length + beyond.open, cardsWaiting: cardsWaiting + beyond.waiting, lastActivity, totals };
+  }, [topics, terminalSessions, attention, questions, tasks, totalsOf]);
 
   return { ...rows, countsOf };
 }

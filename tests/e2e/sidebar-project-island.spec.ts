@@ -216,7 +216,8 @@ test.describe("sidebar: an open project is one card", () => {
       await expect(opener.getByTestId("topic-cards-chip"), "the chip sits in the row of the chat that opened the cards").toHaveCount(1);
       await expect(chip.locator("[data-count]")).toHaveAttribute("data-count", "2");
       await expect(page.getByTestId("topic-card-row")).toHaveCount(0);
-      await chip.click();
+      // With a mouse the row's circle is over its last chip: the arrow opens the same rows.
+      if (vp.touch) await chip.click(); else await opener.getByTestId("subagents-accordion").click();
       const cardRows = page.getByTestId("topic-card-row");
       await expect(cardRows).toHaveText([/Sistemare il footer/, /Testi della home/]);
       expect(await cardRows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.phase)), "open phases only").toEqual(["working", "todo"]);
@@ -258,11 +259,12 @@ test.describe("sidebar: an open project is one card", () => {
       // A chat row with no preview line: the name and the time on one line (owner, 22/12: the name sat above the time).
       const chatLines = await page.evaluate(() =>
         Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Topics sidebar"] [data-row-name="chat"]'))
-          .filter((n) => !n.parentElement?.querySelector('[data-testid="topic-preview"], [data-testid="topic-waiting-on"]'))
+          .filter((n) => !n.closest(".row-words")?.querySelector('[data-testid="topic-preview"], [data-testid="topic-waiting-on"]'))
           .map((n) => {
             const row = n.closest<HTMLElement>('[role="treeitem"]');
             const time = row?.querySelector<HTMLElement>(".row-end .row-end-time");
-            if (!time) return null;
+            // A row with pills has no time in sight.
+            if (!time || time.getClientRects().length === 0) return null;
             const a = n.getBoundingClientRect();
             const b = time.getBoundingClientRect();
             return Math.abs(a.top + a.height / 2 - (b.top + b.height / 2));
@@ -284,8 +286,8 @@ test.describe("sidebar: an open project is one card", () => {
       // The project's board chip: on the project with tasks, never on the one
       // without, on the name's line, and out from under the hover commands.
       const boardChip = page.getByTestId(`project-board-${OPEN}`);
-      // This project has cards awaiting you and one in work: the row carries the most urgent number, its label all of them.
-      await expect(boardChip.locator("[data-count]")).toHaveAttribute("data-count", String(REVIEW_CARDS), { timeout: 20_000 });
+      // This project has cards awaiting you, one in work and two queued: the row carries them all, its label each state.
+      await expect(boardChip.locator("[data-count]")).toHaveAttribute("data-count", String(REVIEW_CARDS + 3), { timeout: 20_000 });
       await expect(boardChip).toHaveAttribute("data-urgent", "true");
       await expect(boardChip).toHaveAccessibleName(/1/);
       if (!vp.touch) await projectRow(page, OPEN).hover();
@@ -382,7 +384,8 @@ test.describe("sidebar: an open project is one card", () => {
         const projectName = nameLeft(island.querySelector('[data-row-name="project"]'))!;
         const nav = bar.querySelector('[data-testid="sidebar-nav-row"]')!.getBoundingClientRect();
         const cards = Array.from(bar.querySelectorAll<HTMLElement>("[data-project-island]")).map((c) => c.getBoundingClientRect());
-        const times = Array.from(island.querySelectorAll<HTMLElement>(".row-end .row-end-time")).map((t) => card.right - t.getBoundingClientRect().right);
+        // A row ends with its pills or, with none, with its time.
+        const times = Array.from(island.querySelectorAll<HTMLElement>(".row-counts, .row-end .row-end-time")).filter((t) => t.getClientRects().length > 0 && t.textContent).map((t) => card.right - t.getBoundingClientRect().right);
         const round = (x: number) => Math.round(x * 10) / 10;
         // The drawn box of a row: its rectangle less the transparent edge that keeps two grounds apart.
         const drawnRows = (inside: Element) => Array.from(inside.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid="topic-card-row"]'))
@@ -656,7 +659,9 @@ test.describe("sidebar: an open project is one card", () => {
       // the kanban inside THIS project's window, not the general one.
       const projectBoard = page.locator(`[data-testid="project-window"][data-project-path="${paths[OPEN]}"]`).getByTestId("kanban-board");
       await expect(projectBoard).toHaveCount(0);
-      await boardChip.click();
+      // With a mouse the row's circle is over its last chip: the board is in the menu.
+      if (vp.touch) await boardChip.click();
+      else { await projectRow(page, OPEN).click({ button: "right" }); await page.getByTestId("project-open-board").click(); }
       await expect(projectBoard).toBeVisible({ timeout: 15_000 });
       if (!vp.touch) await expect(boardChip, "the project stays open").toBeVisible();
       await context.close();
@@ -692,9 +697,9 @@ test.describe("sidebar: an open project is one card", () => {
     });
   }
 
-  // Three numbers of two digits: the row carries the most urgent one, its label says them all, a press opens the board.
+  // Three numbers of two digits: the row carries their sum, its label says them all, a press or its menu opens the board.
   // Last on purpose: it adds cards to the board the tests above count.
-  test("three two-digit counts: the most urgent on the row, all of them in its label", async ({ page, request }) => {
+  test("three two-digit counts: their sum on the row, all of them in its label", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
     const board = boardIdFor(paths[OPEN]!);
     for (const status of ["review", "in_progress", "todo"]) {
@@ -721,15 +726,17 @@ test.describe("sidebar: an open project is one card", () => {
       const chip = other.getByTestId(`project-board-${OPEN}`);
       await expect(chip.locator("[data-count]")).toHaveAttribute("data-count", /^\d{2}$/, { timeout: 20_000 });
       await expect(chip.locator("[data-count]"), "one number on the row").toHaveCount(1);
-      await expect.poll(async () => ((await chip.getAttribute("aria-label")) ?? "").match(/\b\d{2}\b/g)?.length, { message: "every state in the label" }).toBe(3);
+      await expect.poll(async () => ((await chip.getAttribute("aria-label")) ?? "").match(/\b\d{2}\b/g)?.length, { message: "the sum and every state in the label" }).toBe(4);
       await waitForLayoutSettled(other, '[aria-label="Topics sidebar"]');
-      // At rest: under the pointer a long name shortens for the «+» (LAYOUT-46).
+      // At rest: under the pointer the end of a long name fades under the «+» (LAYOUT-46).
       const cut = await projectRow(other, OPEN).locator('[data-row-name="project"]').evaluate((n) => n.scrollWidth - n.clientWidth);
       expect(cut, "the name is read in full").toBeLessThanOrEqual(0);
       if (!touch) await projectRow(other, OPEN).hover();
       expectOnNameLine(await placeOfChip(other, OPEN), touch);
       await other.screenshot({ path: test.info().outputPath(`three-counts-${width}.png`) });
-      if (touch) await chip.tap(); else await chip.click();
+      // With a mouse the row's circle is over its last pill: the board is in the menu.
+      if (touch) await chip.tap();
+      else { await projectRow(other, OPEN).click({ button: "right" }); await other.getByTestId("project-open-board").click(); }
       await expect(other.getByTestId("kanban-board").first()).toBeVisible({ timeout: 15_000 });
       await context.close();
     }
