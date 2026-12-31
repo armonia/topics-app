@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use topics_server_core::chat_evidence::{chat_attachments_dir, chat_evidence_dir, sessions_writing_into};
@@ -72,6 +72,8 @@ pub struct CardCloser {
     host: Arc<dyn RunnerPorts>,
     db: Db,
     data_dir: PathBuf,
+    /// A second root that may still hold evidence folders.
+    former_dir: OnceLock<PathBuf>,
     gate: CleanupGate,
     trash: Option<TrashDoor>,
     waits: CloseWaits,
@@ -119,7 +121,19 @@ impl CardCloser {
             clock: js::now_ms,
             report_dir: host.report_dir(),
         });
-        Arc::new(CardCloser { host, db, data_dir, gate, trash, waits, line: Mutex::default(), more: Condvar::new() })
+        Arc::new(CardCloser { host, db, data_dir, former_dir: OnceLock::new(), gate, trash, waits, line: Mutex::default(), more: Condvar::new() })
+    }
+
+    /// Cleans the evidence folders found under `root` too, each keeping its attachments beside it.
+    pub fn also_clean(&self, root: PathBuf) {
+        if root != self.data_dir {
+            let _ = self.former_dir.set(root);
+        }
+    }
+
+    /// The current root first: stored paths are rewritten by their tail, and its files are the ones that open.
+    fn roots(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(self.data_dir.as_path()).chain(self.former_dir.get().map(PathBuf::as_path))
     }
 
     fn line(&self) -> MutexGuard<'_, Line> {
@@ -135,7 +149,7 @@ impl CardCloser {
     /// The chat was archived: its evidence folder goes. Returns at once and never
     /// fails the archive.
     pub fn close_chat(self: &Arc<Self>, topic_id: &str) {
-        if !topic_id.is_empty() && chat_evidence_dir(&self.data_dir, topic_id).exists() {
+        if !topic_id.is_empty() && self.roots().any(|root| chat_evidence_dir(root, topic_id).exists()) {
             self.queue(&format!("{CHAT}{topic_id}"));
         }
     }
@@ -162,11 +176,13 @@ impl CardCloser {
             let Some(names) = of_any.parent().and_then(|root| std::fs::read_dir(root).ok()) else { return Vec::new() };
             names.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
         };
-        for id in ids(card_evidence_dir(&self.data_dir, "any")) {
-            self.close(&id);
-        }
-        for id in ids(chat_evidence_dir(&self.data_dir, "any")) {
-            self.close_chat(&id);
+        for root in self.roots() {
+            for id in ids(card_evidence_dir(root, "any")) {
+                self.close(&id);
+            }
+            for id in ids(chat_evidence_dir(root, "any")) {
+                self.close_chat(&id);
+            }
         }
     }
 
@@ -340,7 +356,8 @@ impl CardCloser {
 
     /// The evidence folder passes the same questions as a checkout, then leaves
     /// through the gate.
-    fn remove_evidence(&self, task_id: &str, dir: &Path) -> Option<String> {
+    fn remove_evidence(&self, task_id: &str, root: &Path) -> Option<String> {
+        let dir = &card_evidence_dir(root, task_id);
         let path = dir.to_string_lossy();
         let why = self.taken_back(task_id).or_else(|| self.held(&path)).or_else(|| self.process_inside(&path)).or_else(|| refuses_to_move(dir));
         if why.is_some() {
@@ -351,7 +368,7 @@ impl CardCloser {
             let trash = self.trash.as_ref()?;
             // Asked again: measuring the folder took its time.
             let used = self.taken_back(task_id).or_else(|| self.held(&path)).or_else(|| self.process_inside(&path));
-            used.or_else(|| remove_card_evidence(&self.db, task_id, dir, &card_attachments_dir(&self.data_dir, task_id), trash))
+            used.or_else(|| remove_card_evidence(&self.db, task_id, dir, &card_attachments_dir(root, task_id), trash))
         })
     }
 
@@ -391,7 +408,13 @@ impl CardCloser {
 
     /// The same questions a card's evidence folder passes; `None` when it is gone.
     fn clean_chat(&self, topic_id: &str) -> Option<String> {
-        let dir = chat_evidence_dir(&self.data_dir, topic_id);
+        // Every root is tried: one folder that stays must not hold the other.
+        let kept: Vec<String> = self.roots().filter_map(|root| self.clean_chat_under(root, topic_id)).collect();
+        kept.into_iter().next()
+    }
+
+    fn clean_chat_under(&self, root: &Path, topic_id: &str) -> Option<String> {
+        let dir = chat_evidence_dir(root, topic_id);
         if !dir.exists() {
             return None;
         }
@@ -406,7 +429,7 @@ impl CardCloser {
             if let Some(why) = in_use() {
                 return Some(why);
             }
-            let attachments = chat_attachments_dir(&self.data_dir, topic_id);
+            let attachments = chat_attachments_dir(root, topic_id);
             if let Some(why) = keep_shown_evidence(&self.db, topic_id, &dir, &attachments, &|| self.chat_taken_back(topic_id)) {
                 return Some(why);
             }
@@ -440,10 +463,15 @@ impl CardCloser {
             }
         }
         // The evidence outlives a checkout that stayed: whoever picks the work up may need it.
-        let dir = card_evidence_dir(&self.data_dir, task_id);
-        if kept.is_empty() && dir.exists() {
-            if let Some(why) = self.remove_evidence(task_id, &dir) {
-                kept.push(format!("la cartella di prova `{}` resta: {why}", dir.display()));
+        if kept.is_empty() {
+            for root in self.roots() {
+                let dir = card_evidence_dir(root, task_id);
+                if !dir.exists() {
+                    continue;
+                }
+                if let Some(why) = self.remove_evidence(task_id, root) {
+                    kept.push(format!("la cartella di prova `{}` resta: {why}", dir.display()));
+                }
             }
         }
         self.gate.report(&[], &[]);

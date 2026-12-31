@@ -8,6 +8,7 @@
  * @covers KANBAN-07
  * @covers MAIL-04
  * @covers KANBAN-RECON-04
+ * @covers RUSTSRV-16
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -157,3 +158,12 @@ for (const [name, ask] of [["a declared wait", "defer"],["a wait for a mail", "w
     expect(s.db.query("SELECT COUNT(*) AS n FROM mail_waits").get()).toEqual({ n: 0 });
   });
 }
+
+test("a card a person already holds is not put to wait", async () => {
+  const s = await setup();
+  expect(await s.take()).toBe(200);
+  const answer = await s.defer();
+  expect(answer.status).toBe(409);
+  expect((await answer.json()).code).toBe("card_changed");
+  expect(s.row()).toMatchObject({ status: "in_progress", wait_reason: null });
+});

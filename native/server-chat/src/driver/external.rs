@@ -440,6 +440,7 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
             &jcode::JcodeScan {
                 sessions_dir: s(a, "dir").into(), now_ms: a["now"].as_f64().unwrap_or(0.0), active_ms: a["activeMs"].as_f64(),
                 window_ms: a["windowMs"].as_f64(), limit: a["limit"].as_u64().map(|n| n as usize), candidate_paths: strings(&a["candidatePaths"]),
+                ..Default::default()
             },
             &Fake(a),
         )),

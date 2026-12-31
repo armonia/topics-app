@@ -119,6 +119,8 @@ ports! {
     fn svc_review_decision(input);
     fn svc_set_delivery_branch(task_id, branch);
     fn svc_record_landing_state(input);
+    /// `tasks.keep_remote_branch` (LAND-36): `{taskId, keep}`.
+    fn svc_keep_remote_branch(input);
     fn svc_begin_deploy(input);
     /// `readGivenAnswers(raw) !== null` (`services/card-answers.ts`).
     fn answers_are_given(raw);
@@ -219,6 +221,8 @@ ports! {
     fn task_unpublished_delivery(task_id, project_id, summary, timeout_ms);
     fn task_worktree_dirt_probe(task_id, timeout_ms);
     fn task_has_branch_attempt(task_id);
+    /// `true` only when read: a branch worktree, clean, with no commit of its own. Or `"timeout"`.
+    fn task_left_nothing(task_id, timeout_ms);
     fn task_released_delivery_safe(task_id, project_id, timeout_ms);
     fn task_branch_status(task_id);
     /// `taskMergedPrNote`: why the branch is `unmerged` although its pull request was merged, or `null`.
@@ -406,6 +410,8 @@ ports! {
     fn mail_waits_get(wait_id);
     fn mail_waits_cancel(wait_id);
     fn pr_waits_create(input);
+    fn pr_waits_get(wait_id);
+    fn pr_waits_cancel(wait_id);
     /// `{wait, happened}` of `LocalWaits.create`.
     fn local_waits_create(input);
     fn local_waits_get(wait_id);
