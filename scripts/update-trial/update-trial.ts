@@ -22,7 +22,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { linuxWebview, openWindowsDebugPort, windowsWebview, windowsWebviewState, type Webview } from "./webview";
+import { linuxWebview, openWindowsInspectorPort, windowsWebview, windowsWebviewState, type Webview } from "./webview";
 
 const [fromArgument, toArgument, logArgument] = process.argv.slice(2);
 if (!fromArgument || !toArgument || !logArgument) {
@@ -172,7 +172,13 @@ async function redirectGithub() {
   const [command, ...rest] = OS === "windows" || isRoot() ? args : ["sudo", ...args];
   mirror = spawn(command, rest, { stdio: ["ignore", out, out] });
   hostsBefore = readFileSync(HOSTS, "utf8");
-  writeHosts(`${hostsBefore}\n127.0.0.1 github.com\n`);
+  writeHosts(`${hostsBefore}\n127.0.0.1 github.com\n::1 github.com\n`);
+  // The Mac keeps answers it already had: without this the app can still reach the real github.com.
+  if (OS === "macos") {
+    asRoot(["dscacheutil", "-flushcache"]);
+    asRoot(["killall", "-HUP", "mDNSResponder"]);
+    note(`github.com resolves to: ${resolvedGithub()}`);
+  }
   await until("the mirror answers as github.com, with a certificate the system trusts", 30, () =>
     // curl asks the system's trust store, as the updater does.
     // Windows' own curl: the one of Git Bash reads a store of its own.
@@ -180,6 +186,9 @@ async function redirectGithub() {
   );
   ok("the mirror serves latest.json as github.com");
 }
+
+/** What the system resolver of the Mac answers, the one the app asks. */
+const resolvedGithub = () => spawnSync("dscacheutil", ["-q", "host", "-a", "name", "github.com"], { encoding: "utf8" }).stdout.replace(/\s+/g, " ").trim();
 
 function restoreGithub() {
   if (hostsBefore !== null) writeHosts(hostsBefore);
@@ -525,7 +534,13 @@ async function refusesTampered(kind: Kind, program: string, from: string) {
   const app = await launch(program, `${kind.name}-tampered`);
   await serving("bun");
   await press(app);
-  await until("the app downloads the changed package", OS === "macos" ? 180 : 120, () => packagesAskedSince(mark).length > 0);
+  await until("the app downloads the changed package", OS === "macos" ? 180 : 120, () => {
+    if (packagesAskedSince(mark).length > 0) return true;
+    // Staged with no package asked here: it came from somewhere else, and no later check means anything.
+    const around = /auto-update: \S+ on disk/.exec(shellLog().slice(logMark))?.[0];
+    if (around) throw new Failed(`the updater went around the mirror: "${around}" with no package asked to it`);
+    return false;
+  });
   if (OS === "macos") {
     const line = await until("the updater says the package failed", 180, () => /auto-update: staging \S+ failed \(.*\)/.exec(shellLog().slice(logMark))?.[0]);
     check(/signature|verif/i.test(line), `it is the signature that fails: ${line}`);
@@ -652,7 +667,8 @@ async function evidence(kind: string) {
   console.log(owned().map((p) => `${p.pid} ${p.args}`).join("\n"));
   console.log(`\n--- listening and installed\n${systemState()}`);
   if (OS === "windows") console.log(`\n--- the page\n${await windowsWebviewState()}`);
-  console.log(`\n--- packages asked to the mirror\n${requests().split("\n").filter((l) => !l.includes("latest.json")).join("\n")}`);
+  console.log(`\n--- asked to the mirror\n${requests()}`);
+  if (OS === "macos") console.log(`--- github.com resolves to: ${resolvedGithub()}`);
   console.log(`\n--- the shell's log\n${shellLog().split("\n").slice(-30).join("\n")}`);
   for (const file of readdirSync(logs).filter((f) => f.includes(`-${kind}-`)).sort().slice(-2)) {
     console.log(`\n--- ${file} (the last lines that are not requests)`);
@@ -669,7 +685,7 @@ const failures: string[] = [];
 const why = (error: unknown) => (error instanceof Failed ? error.message : `${error}\n${(error as Error).stack}`);
 try {
   check(servers().length === 0, "no Topics server runs on this machine before the trial");
-  if (OS === "windows") openWindowsDebugPort();
+  if (OS === "windows") openWindowsInspectorPort();
   await redirectGithub();
   // Each installer is its own trial: one that fails does not hide the other.
   for (const kind of KINDS) {
