@@ -1,5 +1,6 @@
 import { BUNDLE_STALE_EVENT, holdBundleReload } from './devBundleReload';
 import { exportsOf, importFresh } from './freshModule';
+import { trackRetry } from './slowLoad';
 
 /**
  * Chunk-load error guard — the reactive safety net beside devBundleReload's
@@ -272,9 +273,11 @@ export function retryingChunk<M>(
       }
     }
     const network = watchNetwork();
+    const ended = trackRetry();
     try {
       return await retry(firstFailure, network);
     } finally {
+      ended();
       network.stop();
     }
   };

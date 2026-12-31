@@ -342,6 +342,7 @@ const APP_WORKSPACE_EN = {
   'freshness.stale': 'stopped · {text}',
   'freshness.never': 'never read',
   'common.loading': 'Loading…',
+  'common.slowLoad': 'Taking longer than usual: trying again on its own.',
   // ── Editor: the tabs and the file that did not load.
   'editor.tab.close': 'Close {name}',
   'editor.tab.menu.close': 'Close',
