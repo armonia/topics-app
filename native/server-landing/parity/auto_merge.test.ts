@@ -82,6 +82,8 @@ describe("the calls of Bun's own tests", () => {
         // The ports answer as they did then; what Rust asked is compared afterwards.
         const ports = new Proxy({} as Ports, {
           get: (_, port: string) => (args: unknown[], callback: Callback) => {
+            // Not on the tape, as in Bun: its verdict reads it off the card, and these cards name no owner.
+            if (port === "rules.waits_on_owner") return false;
             got.push({ port, args: json(steady(port, args)) });
             const ask = expected[next++];
             const reply = () => { if (ask?.threw !== undefined) throw new Error(ask.threw); return ask?.value; };
@@ -136,6 +138,7 @@ const RULES: Ports = {
   "rules.ask_needs_person": ([text, askClass]) => askNeedsPerson(text as string, askClass as string | null),
   "rules.agent_asks": ([thread]) => Boolean(agentAskInThread(thread as AutoLandComment[])),
   "rules.held_by_bounce_cap": known("held_by_bounce_cap"),
+  "rules.waits_on_owner": () => false,
   "rules.closes_alone": ([labels, checksState]) => whoCloses(labels as string[], checksState as never) === "conductor",
   "rules.is_ci_evidence": ([cmd]) => isCiEvidenceCheck({ cmd: cmd as string }),
   "rules.is_thread_speech": ([comment]) => isThreadSpeech(comment as never),

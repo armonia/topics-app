@@ -5,5 +5,5 @@
 "stored row":["00000000-0000-4000-8000-00000000abcd"],
 "running turn":[{"streaming":{"messageId":"00000000-0000-4000-8000-00000000abcd"},"ledger":{"open":true,"state":{"sessionKey":"topic:p13","boot":"myajv78w-ghwfw6","asOf":1,"turnId":1,"open":true},"sources":["route"]}}],
 "steered turn":[{"messageId":"00000000-0000-4000-8000-00000000abcd"}],
-"steer":[{"status":404,"body":{"error":"unknown steer id","code":"steer_unknown"}},{"status":404,"body":{"error":"unknown steer id","code":"steer_unknown"}}]
+"steer":[{"status":200,"body":{"accepting":false}},{"status":404,"body":{"error":"unknown steer id","code":"steer_unknown"}}]
 }
