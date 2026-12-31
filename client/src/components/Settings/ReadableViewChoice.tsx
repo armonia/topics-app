@@ -7,6 +7,7 @@ import { SettingSelect } from './SettingSelect';
 import { ToggleRow } from './ToggleRow';
 import { usePageRows } from '../Shared/rowLook';
 import { apiFetch } from '../../lib/shell/net';
+import { announceSaved } from '../../lib/settingSaved';
 import { useT } from '@/hooks/useT';
 
 /** What the server uses when no model was chosen (`READABLE_VIEW_MODEL`). */
@@ -39,7 +40,7 @@ export function ReadableViewChoice() {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
-    }).catch(() => undefined);
+    }).then(() => announceSaved('readable')).catch(() => undefined);
   };
   if (!settings) return null;
   return (

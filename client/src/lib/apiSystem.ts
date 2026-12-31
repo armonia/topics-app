@@ -1,3 +1,4 @@
+import { announceSaved } from './settingSaved';
 import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { ProvidersSnapshot, ProviderSnapshotEntry, Project, Worktree } from '../types';
 import type { ToolGrant, DiscordDetailLevel, AgentRuntime, PermissionPolicy } from '../../../shared/types';
@@ -356,6 +357,7 @@ export const appSettingsApi = {
       headers: { 'X-Topics-Action-Origin': 'interface' },
       body: JSON.stringify(patch),
     });
+    announceSaved('app');
     return r.settings;
   },
   /** Genera il token di pubblicazione (idempotente: se esiste lo restituisce). */

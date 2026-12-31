@@ -234,6 +234,8 @@ export function createMediaRouter(ctx: AppContext): RouteHandler {
       const cleanupPaths = cleanupPathsOf();
       if (method === "GET") {
         const rule = readCleanupRule(cleanupPaths);
+        // The rule alone, without walking and hashing the folder: the Settings index asks it on every visit.
+        if (url.searchParams.get("only") === "rule") return json({ rule });
         let verdicts;
         try { verdicts = await previewCleanup(ctx.db, cleanupPaths, { ...rule, enabled: true }); }
         catch (e) { return json({ error: `preview failed: ${e instanceof Error ? e.message : String(e)}` }, 500); }

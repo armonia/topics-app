@@ -69,6 +69,7 @@ import {
   MEM_GATE_SWAP_GROWTH_MIN_RANGE,
 } from "../../shared/memory-gate-settings";
 import type { MacMemoryPressureThresholds } from "./mac-memory-pressure-gate";
+import { DEFAULT_COMMAND_MAX_MINUTES } from "../../shared/setting-defaults";
 
 import type { AppSettings } from "./app-settings-shape";
 
@@ -784,7 +785,7 @@ export function resolveReservedAskClasses(s = getAppSettings()): AskClass[] {
 }
 
 /** Minutes a background command may run: the setting, else 10. 0 = no cap. */
-export const DEFAULT_COMMAND_MAX_MINUTES = 10;
+export { DEFAULT_COMMAND_MAX_MINUTES };
 export function resolveCommandMaxMinutes(s = getAppSettings()): number {
   const n = s.commandMaxMinutes;
   if (n == null || !Number.isFinite(n) || n < 0) return DEFAULT_COMMAND_MAX_MINUTES;

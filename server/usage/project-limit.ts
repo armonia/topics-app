@@ -20,13 +20,14 @@
  */
 import type { Database } from "bun:sqlite";
 import { projectIdForPath } from "../../shared/board";
+import { DEFAULT_PROJECT_LIMIT_PCT } from "../../shared/setting-defaults";
 
 export type LimitUnit = "pct" | "points" | "currency";
 export const LIMIT_UNITS: readonly LimitUnit[] = ["pct", "points", "currency"];
 
 export interface LimitDefaults { value: number; unit: LimitUnit }
 /** What is proposed when a person sets a limit, and what Settings overrides. */
-export const FALLBACK_LIMIT_DEFAULTS: LimitDefaults = { value: 10, unit: "pct" };
+export const FALLBACK_LIMIT_DEFAULTS: LimitDefaults = { value: DEFAULT_PROJECT_LIMIT_PCT, unit: "pct" };
 
 /** What the limit conversion needs from the outside, read once per round. */
 export interface LimitContext {

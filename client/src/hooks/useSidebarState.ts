@@ -135,10 +135,12 @@ const DEBOUNCE_MS = 1000;
  *  perdere. Due bastano: al terzo la contesa non è una corsa, è un loop. */
 const PUBLISH_MAX_RETRY = 2;
 
+/** The two choices of the column the Settings page draws, as nobody chose them. */
+export const DEFAULT_COLUMN: { viewMode: SidebarViewMode; showArchived: boolean } = { viewMode: 'timeline', showArchived: false };
+
 const DEFAULT_STATE: SidebarState = {
   expandedNodes: [],
-  viewMode: 'timeline',
-  showArchived: false,
+  ...DEFAULT_COLUMN,
   pinnedItems: [],
   pinnedLayout: [],
   listOrder: [],

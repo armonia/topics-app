@@ -1,6 +1,6 @@
 /** The column and the tabs: the choices beside a picture of the column that follows them. */
 import { DEFAULT_SETTINGS } from '../../lib/settings';
-import type { SidebarViewMode } from '../../hooks/useSidebarState';
+import { DEFAULT_COLUMN, type SidebarViewMode } from '../../hooks/useSidebarState';
 import { useMobile } from '../../hooks/useMobile';
 import { useT } from '../../hooks/useT';
 import { ChoiceCard, ChoiceGroup } from '../../ui/settings/Appearance';
@@ -57,7 +57,7 @@ export function SidebarSettings() {
         <SettingGroup title={tr('settingsPage.shows')}>
           <PreferenceRow
             setting="order" wide label={tr('settingsPage.item.order')} hint={tr(column.viewMode === 'state' ? 'settingsPage.order.stateHint' : 'settingsPage.order.manualHint')}
-            changed={<Changed<SidebarViewMode> value={column.viewMode} initial="timeline" say={tr('settingsPage.order.manual')} onReset={column.onViewModeChange} />}
+            changed={<Changed<SidebarViewMode> value={column.viewMode} initial={DEFAULT_COLUMN.viewMode} say={tr('settingsPage.order.manual')} onReset={column.onViewModeChange} />}
           >
             <Segmented<SidebarViewMode>
               value={column.viewMode} onChange={column.onViewModeChange} ariaLabel={tr('settingsPage.item.order')} testId="settings-order"
@@ -68,7 +68,7 @@ export function SidebarSettings() {
           <SwitchRow
             setting="archived" label={tr('settingsPage.item.archived')} hint={tr('settingsPage.archived.hint')} testId="settings-archived"
             checked={column.showArchived} onChange={column.onToggleArchived}
-            changed={<Changed value={column.showArchived} initial={false} say={onOff(false)} onReset={column.onToggleArchived} />}
+            changed={<Changed value={column.showArchived} initial={DEFAULT_COLUMN.showArchived} say={onOff(DEFAULT_COLUMN.showArchived)} onReset={column.onToggleArchived} />}
           />
         </SettingGroup>
         {/* The phone has no card at the foot of its list. */}

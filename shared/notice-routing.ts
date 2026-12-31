@@ -77,6 +77,8 @@ export interface NoticeSound {
 
 export const NOTICE_REPEAT_MAX = 5;
 export const DEFAULT_NOTICE_SOUND: NoticeSound = { id: "classic", volume: 50, repeat: 1 };
+/** How a type of notice goes when nobody chose: everywhere, with the one tone, at any hour. */
+export const DEFAULT_NOTICE_CHOICE = { mac: true, phone: true, sound: { ...DEFAULT_NOTICE_SOUND, on: true, quietHours: null } };
 
 /** What the person's preferences say of one announce, as it travels to that person's windows. */
 export interface NoticeRoute {

@@ -1,9 +1,17 @@
 import type { NoticeDeviceChannel, NoticeSound, NoticeTestOutcome, NoticeType } from '../../../shared/notice-routing';
 import { ApiError, API_BASE, request } from './apiBase';
+import { announceSaved } from './settingSaved';
 import type { runNoticeTest } from './notify/noticeTest';
 import { apiFetch } from './shell/net';
 
 const INTERFACE = { 'X-Topics-Action-Origin': 'interface' };
+
+/** A write of the person's choices that landed: said, so a list of them reads again. */
+async function written<T>(answer: Promise<T>): Promise<T> {
+  const kept = await answer;
+  announceSaved('notices');
+  return kept;
+}
 
 /** The fields to change; the others stay as they are. */
 export interface NoticePreferencePatch {
@@ -38,18 +46,23 @@ export const noticesApi = {
     let binary = '';
     for (const byte of wav) binary += String.fromCharCode(byte);
     const init = { method: 'PUT', headers: INTERFACE, body: JSON.stringify({ type, name, wav: btoa(binary) }), personGesture: true as const };
-    return request('/notifications/own-sound', init);
+    return written(request('/notifications/own-sound', init));
   },
   /** The person's choice. Reserved route: once a key is registered the server asks for its signature. */
   async choose(type: NoticeType, patch: NoticePreferencePatch): Promise<NoticePreferenceView> {
     // `personGesture` lets a refusal ask for that signature. Kept in a variable: a `RequestInit` literal may not name it.
     const init = { method: 'PUT', headers: INTERFACE, body: JSON.stringify(patch), personGesture: true as const };
-    return request(`/notifications/preferences/${type}`, init);
+    return written(request(`/notifications/preferences/${type}`, init));
   },
   /** The same change to several types, in one write: one signature at most. */
   async chooseMany(types: readonly NoticeType[], patch: NoticePreferencePatch): Promise<NoticePreferencesView> {
     const init = { method: 'PUT', headers: INTERFACE, body: JSON.stringify({ types, patch }), personGesture: true as const };
-    return request('/notifications/preferences', init);
+    return written(request('/notifications/preferences', init));
+  },
+  /** A change of its own for each type, still in one write. */
+  async chooseEach(changes: Partial<Record<NoticeType, NoticePreferencePatch>>): Promise<NoticePreferencesView> {
+    const init = { method: 'PUT', headers: INTERFACE, body: JSON.stringify({ changes }), personGesture: true as const };
+    return written(request('/notifications/preferences', init));
   },
   /** A real notice of that type, on one kind of device of the person's own. Never asks for a signature. */
   async sendTest(type: NoticeType, channel: NoticeDeviceChannel): Promise<{ type: NoticeType; channels: Record<'mac' | 'phone' | 'sound', NoticeTestOutcome> }> {

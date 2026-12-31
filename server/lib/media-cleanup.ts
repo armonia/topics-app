@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { lstat, open, readdir } from "node:fs/promises";
 import { dirname, extname, join, resolve, sep } from "node:path";
+import { DEFAULT_MEDIA_CLEANUP } from "../../shared/setting-defaults";
 
 export interface CleanupRule {
   enabled: boolean;
@@ -36,7 +37,7 @@ export interface CleanupRule {
   junkFolders: boolean;
 }
 
-export const DEFAULT_CLEANUP_RULE: CleanupRule = { enabled: false, proofDays: 3, videoDays: 1, dedupe: true, junkFolders: true };
+export const DEFAULT_CLEANUP_RULE: CleanupRule = { ...DEFAULT_MEDIA_CLEANUP, dedupe: true, junkFolders: true };
 
 export type CleanupReason = "junk-folder" | "duplicate" | "test-video" | "old-proof";
 

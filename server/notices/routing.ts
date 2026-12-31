@@ -6,7 +6,7 @@
  * What only a device knows stays on it and can only take away: the general
  * switch, the sound switch, "also on the open chat", Do Not Disturb.
  */
-import { DEFAULT_NOTICE_SOUND, type NoticeRoute, type NoticeSound, type NoticeType } from "../../shared/notice-routing";
+import { DEFAULT_NOTICE_CHOICE, type NoticeRoute, type NoticeSound, type NoticeType } from "../../shared/notice-routing";
 import { isQuietNow, type QuietHours } from "../schedule/deliver/settings";
 
 export interface NoticePreference {
@@ -16,11 +16,7 @@ export interface NoticePreference {
 }
 
 /** How notices went before the preferences existed: everywhere, with the one tone. */
-export const DEFAULT_NOTICE_PREFERENCE: NoticePreference = {
-  mac: true,
-  phone: true,
-  sound: { ...DEFAULT_NOTICE_SOUND, on: true, quietHours: null },
-};
+export const DEFAULT_NOTICE_PREFERENCE: NoticePreference = DEFAULT_NOTICE_CHOICE;
 
 interface NoticeFacts {
   type: NoticeType;

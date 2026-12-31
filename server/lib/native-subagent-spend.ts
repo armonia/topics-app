@@ -25,6 +25,7 @@ import { modelPrice } from "../../shared/model-pricing";
 import { isLimitUnit, normalizeLimitUnit, type LimitUnit } from "../usage/project-limit";
 import { lastPointsPerUsd, sharedProjectQuota } from "../usage/project-quota";
 import { spendWords } from "../../shared/usage-amount";
+import { DEFAULT_SUBAGENT_CAPS_PCT } from "../../shared/setting-defaults";
 
 /**
  * THE UNIT. The ceilings are written in the unit the person chose (card af683036),
@@ -40,7 +41,7 @@ import { spendWords } from "../../shared/usage-amount";
 export type CapUnit = LimitUnit;
 export const DEFAULT_CAPS = {
   currency: { child: 15, chain: 40, parent: 50 },
-  pct: { child: 4, chain: 10, parent: 12 },
+  pct: DEFAULT_SUBAGENT_CAPS_PCT,
 } as const;
 export const PARENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 

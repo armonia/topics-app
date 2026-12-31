@@ -7,6 +7,7 @@
  * @covers NOTIF-ROUTE-02
  * @covers NOTIF-ROUTE-03
  * @covers NOTIF-ROUTE-05
+ * @covers SETPAGE-15
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createECDH, randomBytes } from "node:crypto";
@@ -247,6 +248,23 @@ describe("one change to several types", () => {
     }
     expect((await many({ types: ["look"], patch: { mac: false } }, { headers: { "x-agent-token": "a".repeat(64) } })).status).toBe(403);
     expect(getDatabase().query("SELECT COUNT(*) AS n FROM notice_preferences").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("a change of its own for each type", () => {
+  const each = (changes: unknown) => call("PUT", "/api/notifications/preferences", { changes });
+
+  test("writes them together, and a wrong value in one changes none", async () => {
+    const { status, body } = await each({ look: { mac: false }, finished: { sound: { volume: 30 } } });
+    expect(status).toBe(200);
+    const of = (answer: typeof body, type: string) => answer.types.find((t: { type: string }) => t.type === type);
+    expect(of(body, "look")).toMatchObject({ mac: false, sound: { volume: 50 } });
+    expect(of(body, "finished")).toMatchObject({ mac: true, sound: { volume: 30 } });
+    expect(of(body, "decide")).toMatchObject({ mac: true, sound: { volume: 50 } });
+    for (const wrong of [{}, { nope: { mac: false } }, { look: { mac: true }, finished: { sound: { volume: 101 } } }]) {
+      expect((await each(wrong)).status).toBe(400);
+    }
+    expect(of((await call("GET", "/api/notifications/preferences")).body, "look")).toMatchObject({ mac: false });
   });
 });
 

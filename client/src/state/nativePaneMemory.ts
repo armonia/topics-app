@@ -3,6 +3,8 @@ import { subscribeFrames } from '../lib/wsFrameBus';
 
 const SETTING_KEY = 'topics.native-pane-memory-eviction';
 const NOTICE_KEY = 'topics.native-pane-memory-notices';
+/** Panes are unloaded under memory pressure unless the person says otherwise. */
+export const DEFAULT_PANE_MEMORY_EVICTION = true;
 const listeners = new Set<() => void>();
 let wired = false;
 let pressure = false;
@@ -10,7 +12,10 @@ let enabled = readEnabled();
 let notices = readNotices();
 
 function readEnabled(): boolean {
-  try { return localStorage.getItem(SETTING_KEY) !== 'false'; } catch { return true; }
+  try {
+    const saved = localStorage.getItem(SETTING_KEY);
+    return saved === null ? DEFAULT_PANE_MEMORY_EVICTION : saved !== 'false';
+  } catch { return DEFAULT_PANE_MEMORY_EVICTION; }
 }
 
 function readNotices(): Set<string> {

@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { DEFAULT_READABLE_VIEW_ON } from "../../shared/setting-defaults";
 
 /**
  * The readable-view fallback's switch and model. They live on the server so a
@@ -9,7 +10,7 @@ export interface ReadableViewSettings { fallbackEnabled: boolean; model: string 
 
 export function readReadableViewSettings(db: Database): ReadableViewSettings {
   const row = db.prepare("SELECT fallback_enabled, model FROM readable_view_settings WHERE id = 1").get() as { fallback_enabled: number; model: string } | undefined;
-  return { fallbackEnabled: row ? row.fallback_enabled !== 0 : true, model: row?.model ?? "" };
+  return { fallbackEnabled: row ? row.fallback_enabled !== 0 : DEFAULT_READABLE_VIEW_ON, model: row?.model ?? "" };
 }
 
 const MODEL_ID = /^[\w.:-]{0,80}$/;

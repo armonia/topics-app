@@ -4,6 +4,7 @@ import { ToggleRow } from './ToggleRow';
 import { usePageRows } from '../Shared/rowLook';
 import { SettingLine } from '../../ui/settings/SettingList';
 import { apiFetch } from '../../lib/shell/net';
+import { announceSaved } from '../../lib/settingSaved';
 import { Button } from '@/ui/primitives/Button';
 import { TextField } from '@/ui/primitives/Field';
 import { useT } from '@/hooks/useT';
@@ -40,7 +41,7 @@ export function MediaCleanupChoice() {
     const rule = { ...state.rule, ...patch };
     setState({ ...state, rule });
     void apiFetch('/api/media-cleanup', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rule) })
-      .then(load).catch(() => undefined);
+      .then(() => { announceSaved('cleanup'); return load(); }).catch(() => undefined);
   };
   const run = () => { void apiFetch('/api/media-cleanup', { method: 'POST' }).then(load).catch(() => undefined); };
   if (!state) return null;

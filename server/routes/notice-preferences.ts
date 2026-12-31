@@ -14,6 +14,7 @@ import type { AppContext, RouteHandler } from "../types";
  *   GET  /api/notifications/own-sound                → the person's own sound, a WAV
  *   PUT  /api/notifications/own-sound {type,name,wav} → keeps it and gives it to that type
  *   PUT  /api/notifications/preferences {types, patch} → the same change to several types, in one write
+ *   PUT  /api/notifications/preferences {changes: {type: patch}} → a change per type, in one write
  *   POST /api/notifications/test {type, channel?}    → a real notice, with the outcome per channel
  *   POST /api/notifications/test/:id/answer          → the window that drew it says how it went
  *
@@ -69,9 +70,12 @@ export function createNoticePreferencesRouter(ctx: AppContext): RouteHandler {
       return list();
     }
     if (isMany) {
-      const types = body?.types;
-      if (!Array.isArray(types) || types.length === 0 || !types.every(isNoticeType)) return json({ error: "types must be a list of notice types" }, 400);
-      const next = types.map((type) => ({ type, choice: patchNoticePreference(readNoticePreference(ctx.db, personId, type), body.patch) }));
+      const changes = body?.changes;
+      const wanted: Array<[unknown, unknown]> = changes && typeof changes === "object" && !Array.isArray(changes)
+        ? Object.entries(changes)
+        : Array.isArray(body?.types) ? body.types.map((type: unknown) => [type, body.patch]) : [];
+      if (wanted.length === 0 || !wanted.every((w): w is [(typeof NOTICE_TYPES)[number], unknown] => isNoticeType(w[0]))) return json({ error: "types must be a list of notice types" }, 400);
+      const next = wanted.map(([type, patch]) => ({ type, choice: patchNoticePreference(readNoticePreference(ctx.db, personId, type), patch) }));
       for (const { choice } of next) {
         if ("error" in choice) return json(choice, 400);
         if (choice.sound.id === OWN_SOUND_ID && readOwnSoundName(ctx.db, personId) === null) return json({ error: "no sound of your own" }, 400);
