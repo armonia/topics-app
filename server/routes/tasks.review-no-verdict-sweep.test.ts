@@ -87,4 +87,14 @@ describe("the review sweep on a card with no verdict", () => {
     expect(svc.get(id)!.task.status).toBe("review");
     expect(notes(id)).toEqual([]);
   });
+
+  test("a node's mirror never shows as waiting for checks: nothing here will run them", async () => {
+    const { router } = boot();
+    svc.updateBoardSettings("pX", { reviewChecks: [{ name: "gates", cmd: "true" }] });
+    const own = await reviewCard(router);
+    const mirror = await reviewCard(router, "node-run:origin-card-2");
+    const queued = { at: { key: "board.review.at.checks_queued" } };
+    expect(svc.get(own)!.task.reviewPlace).toMatchObject(queued);
+    expect(svc.get(mirror)!.task.reviewPlace).not.toMatchObject(queued);
+  });
 });

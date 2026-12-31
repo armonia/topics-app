@@ -27,6 +27,7 @@ fn as_sweep_task(card: &ReviewedCard) -> SweepTask {
         checks_commit: card.checks_commit.clone(),
         created_at: String::new(),
         land_intent: None,
+        claude_task_id: card.claude_task_id.clone(),
     }
 }
 

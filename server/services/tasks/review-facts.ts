@@ -213,7 +213,7 @@ export function readReviewPlaces(db: Database, rows: readonly ReviewRow[], batch
       )
       : null;
 
-    const asked = { id: r.id, projectId: r.project_id, deliveryBranch: r.delivery_branch ?? null, deliveryCommit: commit, checksState: checksState ?? null, checksCommit: r.checks_commit ?? null, humanAsk: r.human_ask ?? null };
+    const asked = { id: r.id, projectId: r.project_id, deliveryBranch: r.delivery_branch ?? null, deliveryCommit: commit, checksState: checksState ?? null, checksCommit: r.checks_commit ?? null, humanAsk: r.human_ask ?? null, claudeTaskId: r.claude_task_id ?? null };
 
     const facts: ReviewFacts = {
       status: r.status, archived: false, labels, autoMergeIntent, owners,
