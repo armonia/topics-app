@@ -156,6 +156,16 @@ describe('how many rows have something for the person', () => {
     expect(wanting([mum]).map((r) => r.id)).toEqual(['kid', 'grandkid']);
   });
 
+  test('a muted chat counts as its row does, a channel once while it has news and never once read', () => {
+    const channel = (chat: string, unread: number) => ({ projectPath: SHOP, chat, service: 'discord', name: chat, last: 1, state: null, arrivals: [], down: false, why: null, unread, since: unread });
+    const rows = buildSidebarItems({
+      topics: { read: { ...topics.read!, muted: true } }, workspaceProjects: [SHOP], terminalSessions: [], browserContexts: [], showArchived: false, attention,
+      openPanels: [`project:${encodeURIComponent(SHOP)}`], projectOpenPanes: panes(SHOP, ['read']), channels: new Map([[SHOP, [channel('news', 3), channel('caught-up', 0)]]]),
+    });
+    const facts: RowFacts = { isWorking: () => false, wantsOf: (i) => wantsOf(i, attention, new Map()), unlistedUnder: () => undefined, cardsOf: () => undefined, pagesOf: () => undefined };
+    expect(rowTotals(rows, facts).wanting.map((r) => `${r.id} ${r.wants}`).sort()).toEqual(['channel:news unread', 'read unread']);
+  });
+
   test('its colour is the most urgent one, and its words say what it is made of', () => {
     const of = (...wants: ('stopped' | 'asks' | 'failed' | 'unread')[]) => wants.map((w, i) => ({ id: `${i}`, name: `row ${i}`, wants: w }));
     expect([of('unread', 'stopped', 'failed'), of('asks', 'failed'), of('asks', 'unread'), of('unread'), of()].map(wantingState)).toEqual(['needs-you', 'error', 'needs-you', 'unread', 'still']);

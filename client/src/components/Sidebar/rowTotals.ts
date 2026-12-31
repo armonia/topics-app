@@ -34,7 +34,7 @@ export interface RowTotals {
 
 export interface RowFacts {
   isWorking: (item: SidebarItem) => boolean;
-  /** Null on a row with nothing, on an archived one and on a silent one. */
+  /** Null on a row with nothing and on an archived one. A muted chat keeps its mark, so it counts (MUTE-01). */
   wantsOf: (item: SidebarItem) => Wants | null;
   /** The chats that ask and have no row of their own: this row speaks for them. */
   unlistedUnder: (id: string) => readonly { id: string; name: string }[] | undefined;
