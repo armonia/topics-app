@@ -24,21 +24,28 @@ fn is_plain_branch_name(name: &str) -> bool {
         && !name.ends_with(".lock")
 }
 
-/// Marks a `topics.mainBranch` this node wrote for a hub, so that one set here by
-/// hand is never removed.
+/// The `topics.mainBranch` this node wrote for a hub: another value there was set
+/// by hand, and is neither replaced nor removed.
 const FROM_HUB: &str = "topics.mainBranchFromHub";
 
 /// What the hub declares for the repository holds on this checkout too: measure,
 /// land and the agent's texts read it from git's config.
 fn declare_work_branch(path: &str, work: Option<&str>) {
-    let ours = repo::git(path, &["config", "--get", FROM_HUB]).0 == 0;
+    let read = |key: &str| {
+        let answer = repo::git(path, &["config", "--get", key]);
+        (answer.0 == 0).then(|| answer.1.trim().to_owned())
+    };
+    let current = read("topics.mainBranch");
+    if current.is_some() && current != read(FROM_HUB) {
+        return;
+    }
     match work {
         Some(branch) => {
             repo::git(path, &["fetch", "--no-tags", "origin", branch]);
             repo::git(path, &["config", "topics.mainBranch", branch]);
-            repo::git(path, &["config", FROM_HUB, "true"]);
+            repo::git(path, &["config", FROM_HUB, branch]);
         }
-        None if ours => {
+        None if current.is_some() => {
             repo::git(path, &["config", "--unset", "topics.mainBranch"]);
             repo::git(path, &["config", "--unset", FROM_HUB]);
         }
