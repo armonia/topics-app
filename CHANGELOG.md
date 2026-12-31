@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.192 — 2026-12-31
+
+### Sotto il cofano
+- Seven reviewed pieces of work after the phone, one round of checks (#6692)
+
 ## 2.5.191 — 2026-12-30
 
 ### Correzioni
@@ -13,6 +18,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - One train: the redesign, the sixth group and nine more reviewed pieces (#6638)
+- The phone redesign and nine reviewed pieces of work, one round of checks (#6669)
 
 ## 2.5.190 — 2026-12-30
 
