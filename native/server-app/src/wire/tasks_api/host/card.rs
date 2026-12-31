@@ -17,7 +17,7 @@ use topics_server_review::api::ci::{self, Capped, Gh};
 use topics_server_review::ports::ci::Priority;
 use topics_server_tasks::side::cards::worktree_of::{worktree_of_task, TaskWorktreeDeps};
 use topics_server_tasks_api::{Answer, PortError};
-use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, TrashDoor, WorktreeManager};
+use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, delivery_pointer, list_repo_worktrees, resolve_main_ref, BranchStatus, OwnCommitsOptions, TrashDoor, WorktreeManager};
 use crate::wire::landing::LandingDesk;
 use crate::wire::worktrees::trash_door;
 
@@ -228,6 +228,21 @@ fn probe(path: &str) -> Value {
 pub(super) fn dirt_probe(env: &Env, task_id: &str, timeout: &Value) -> Value {
     let Some(wt) = branch_worktree(env, task_id) else { return Value::Null };
     bounded(timeout, move || probe(&wt.path))
+}
+
+/// A branch worktree, clean, with no commit of its own. Every doubt is `false`.
+pub(super) fn left_nothing(env: &Env, task_id: &str, timeout: &Value) -> Value {
+    let Some(wt) = branch_worktree(env, task_id) else { return json!(false) };
+    let (Some(branch), Some(repo)) = (wt.branch.clone(), project_path(env, &wt.project_id)) else { return json!(false) };
+    bounded(timeout, move || {
+        let state = probe(&wt.path);
+        if state["ok"] != json!(true) || state["paths"].as_array().is_none_or(|p| !p.is_empty()) {
+            return json!(false);
+        }
+        let repo = Path::new(&repo);
+        let options = OwnCommitsOptions { main_ref: resolve_main_ref(repo), own_refs: std::slice::from_ref(&branch), ..Default::default() };
+        json!(delivery_pointer(repo, &branch, &options).is_some_and(|p| p.commit.is_none()))
+    })
 }
 
 fn project_path(env: &Env, project_id: &str) -> Option<String> {
