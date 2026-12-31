@@ -117,7 +117,8 @@ pub fn lower_priority() {
         libc::setpriority(libc::PRIO_PROCESS, 0, 19);
         // IOPRIO_WHO_PROCESS = 1, class IDLE = 3: disk reads wait for everybody else's.
         libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13);
-    }}
+    }
+}
 
 /// Asks the disk to serve the reads of this handle after those of everybody else.
 #[cfg(windows)]
