@@ -18,13 +18,14 @@
  *   server-engine-running      key of the program last started
  *   server-engine-not-ported.log, server-engine-exits   what the sentinel counts
  *   server-engine-verdict.json what the last health check decided
+ *   server-engine-unsaid       news for the bell and the phones, until a server takes it
  *   logs/server-engine/        what a server that stopped answering was doing (process-sample.ts)
  *   server-engine-supervisor   pid of the running start-prod.sh
  *   server-rs/<key>/           the program of each release (server-program.ts)
  */
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { Database } from "bun:sqlite";
 import { fetchLocal } from "../cli/topics";
@@ -182,18 +183,54 @@ function writeVerdict(verdict: Verdict): void {
   renameSync(`${verdictPath()}.tmp`, verdictPath());
 }
 
-/** In the supervisor log and, on a Mac, a notification. */
+const unsaidPath = () => join(topicsHome(), "server-engine-unsaid");
+
+/**
+ * In the supervisor log, on a Mac in a notification, and queued for the bell of
+ * the app and the phones: `deliver` sends it through the next server that answers,
+ * since the one it speaks of may be the one that does not.
+ */
 function say(message: string): void {
   console.error(`[server-engine] ${message}`);
+  mkdirSync(topicsHome(), { recursive: true });
+  appendFileSync(unsaidPath(), `${JSON.stringify({ at: Date.now(), message })}\n`);
   if (process.env.TOPICS_ALARM_BANNER === "0" || process.platform !== "darwin") return;
   spawnSync("osascript", ["-e", `display notification ${JSON.stringify(message.slice(0, 200))} with title "Topics server"`], { stdio: "ignore" });
+}
+
+/** Posts what is queued to the server at `state`; what it does not take stays queued. */
+async function deliver(state: DaemonState | null): Promise<void> {
+  if (!state) return;
+  // Taken by rename: a line queued meanwhile goes to a new file and is not lost.
+  const taken = `${unsaidPath()}.${process.pid}`;
+  try {
+    renameSync(unsaidPath(), taken);
+  } catch {
+    return;
+  }
+  // Each piece of news once: a long loop of failures is not a row of phone alerts.
+  const queued = new Map<string, number>();
+  for (const line of readFileSync(taken, "utf8").split("\n").filter(Boolean)) {
+    const { at, message } = JSON.parse(line) as { at: number; message: string };
+    queued.set(message, at);
+  }
+  for (const [message, at] of queued) {
+    const notice = { kind: "system", title: "Topics server", body: message, dedupeKey: `server-engine-${at}`, push: true };
+    const res = await fetchLocal(state.port, "/api/notifications", {
+      method: "POST",
+      headers: { authorization: `Bearer ${state.token}`, "content-type": "application/json" },
+      body: JSON.stringify(notice),
+      signal: AbortSignal.timeout(seconds("TOPICS_ENGINE_CALL_S", 10)),
+    }).catch(() => null);
+    if (!res?.ok) appendFileSync(unsaidPath(), `${JSON.stringify({ at, message })}\n`);
+  }
+  rmSync(taken, { force: true });
 }
 
 /** The release before the one in service: a way back before any boot check. */
 function previousRelease(): { key: string; root: string } | null {
   try {
-    const releases = process.env.TOPICS_RELEASES_DIR || join(homedir(), ".topics", "releases");
-    const root = realpathSync(join(releases, "previous"));
+    const root = realpathSync(join(releasesDir(), "previous"));
     return { key: treeKey(root), root };
   } catch {
     return null;
@@ -227,11 +264,43 @@ const SAID: Record<Outcome, string> = {
   hold: "there is no previous program and it failed too often: the supervisor waits before trying again",
 };
 
+const releasesDir = () => process.env.TOPICS_RELEASES_DIR || join(homedir(), ".topics", "releases");
+
+function realPath(path: string): string | null {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * In release mode the previous program starts on the folder of its own release:
+ * `current` goes back there with it, or every round that compares the two asks
+ * for a restart again. The version left behind is not switched on again, because
+ * release.sh refuses a program that was given up on.
+ */
+function releaseGoesBack(key: string): void {
+  const tree = process.env.TOPICS_RUN_DIR || ROOT;
+  const current = join(releasesDir(), "current");
+  const on = realPath(current);
+  if (!on || on !== realPath(tree) || key !== keyOfTree(tree)) return;
+  const next = choose(topicsHome(), running());
+  const back = next ? realPath(rootOf(next, tree)) : null;
+  if (!back || back === on || !existsSync(join(back, ".release-ok")) || dirname(back) !== realPath(releasesDir())) return;
+  const link = join(releasesDir(), ".current.tmp");
+  rmSync(link, { force: true });
+  symlinkSync(back, link);
+  renameSync(link, current);
+  say(`the release goes back with it, to ${basename(back).slice(0, 10)}`);
+}
+
 /** Gives up on `key`, or counts the failure when there is nothing to go to. */
 function failure(pid: number, key: string, reason: string): Outcome {
   const outcome = fail(topicsHome(), key, reason, running(), Date.now());
   writeVerdict({ pid, ok: false, reason, at: new Date().toISOString() });
   say(`the server program ${key.slice(0, 10)} failed (${reason}): ${SAID[outcome]}`);
+  if (outcome === "previous") releaseGoesBack(key);
   return outcome;
 }
 
@@ -291,6 +360,7 @@ async function integrityInChild(): Promise<string[]> {
 async function watchHealthy(pid: number, key: string): Promise<void> {
   const l = limits();
   const since = () => statSync(runningPath(), { throwIfNoEntry: false })?.mtimeMs ?? Date.now();
+  const told = new Set<string>();
   for (;;) {
     const signal = await sentinel(
       pid,
@@ -301,12 +371,14 @@ async function watchHealthy(pid: number, key: string): Promise<void> {
           try {
             const res = await probe(state, "/__daemon/healthz?query=1");
             await res.arrayBuffer();
+            if (res.status === 200) await deliver(state);
             return res.status === 200 ? null : `it answered ${res.status}`;
           } catch (error) {
             return `no answer: ${error instanceof Error ? error.message : String(error)}`;
           }
         },
         usage: () => readPs(spawnSync("ps", ["-o", "rss=,time=", "-p", String(pid)], { encoding: "utf8" }).stdout),
+        warn: (reason) => say(`the server program ${key.slice(0, 10)} is heavy (${reason}): it answers and is left running`),
         notPorted: () => notPortedRoutes(topicsHome(), since(), l.routesMs),
         integrity: integrityInChild,
         sleep,
@@ -316,26 +388,41 @@ async function watchHealthy(pid: number, key: string): Promise<void> {
       true,
     );
     if (!signal) return;
-    if (await leave(pid, key, signal)) return;
+    if (await leave(pid, key, signal, told)) return;
     await sleep(l.windowMs);
   }
 }
 
 /**
  * The sentinel's way back. False when the server is left running: it still
- * answers, there is no other program, and restarting it again has not helped.
+ * answers and there is no other program, so a restart would only bring the same
+ * one back.
  */
-async function leave(pid: number, key: string, signal: Signal): Promise<boolean> {
-  if (failure(pid, key, signal.reason) === "hold" && signal.drain) {
+async function leave(pid: number, key: string, signal: Signal, told: Set<string>): Promise<boolean> {
+  if (signal.drain && !hasWayBack(topicsHome(), key, running())) {
     // Nothing stops it, so its end later is a new failure.
     writeVerdict({ pid, ok: true, reason: `left running: ${signal.reason}`, at: new Date().toISOString() });
+    if (!told.has(signal.reason)) say(`the server program ${key.slice(0, 10)} has a problem (${signal.reason}) and there is no previous one: it is left running`);
+    told.add(signal.reason);
     return false;
   }
+  failure(pid, key, signal.reason);
   const state = readState();
   if (signal.drain && state?.pid === pid) await drain(pid, state, seconds("TOPICS_SENTINEL_DRAIN_S", 1800));
   if (signal.reason.startsWith("healthz failed")) keepEvidence(pid);
   await stop(pid);
   return true;
+}
+
+export function checkTiming(): CheckTiming {
+  return {
+    // Real starts take over 45 s now and then (9 of 247 measured).
+    bootMs: seconds("TOPICS_ENGINE_BOOT_S", 120),
+    prepareMs: seconds("TOPICS_ENGINE_PREPARE_S", 600),
+    stableMs: seconds("TOPICS_ENGINE_STABLE_S", 60),
+    everyMs: seconds("TOPICS_ENGINE_EVERY_S", 2),
+    strikes: 3,
+  };
 }
 
 async function check(pid: number, key: string, root: string): Promise<void> {
@@ -349,18 +436,13 @@ async function check(pid: number, key: string, root: string): Promise<void> {
       sleep,
       now: Date.now,
     },
-    {
-      bootMs: seconds("TOPICS_ENGINE_BOOT_S", 45),
-      prepareMs: seconds("TOPICS_ENGINE_PREPARE_S", 600),
-      stableMs: seconds("TOPICS_ENGINE_STABLE_S", 60),
-      everyMs: seconds("TOPICS_ENGINE_EVERY_S", 2),
-      strikes: 3,
-    },
+    checkTiming(),
   );
   if (!verdict) return;
   if (verdict.ok) {
     markHealthy(topicsHome(), key, root);
     writeVerdict({ pid, ...verdict, at: new Date().toISOString() });
+    await deliver(readState());
     return watchHealthy(pid, key);
   }
   failure(pid, key, verdict.reason);

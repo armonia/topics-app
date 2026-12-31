@@ -74,7 +74,7 @@ const SHORT: Limits = Limits {
     busy_pause: Duration::from_millis(20),
     explain: Duration::from_secs(60),
     restarts: 5,
-    window: Duration::from_secs(600),
+    healthy: Duration::from_secs(600),
 };
 
 /// What one launch gives. The last one of a list repeats.
@@ -271,8 +271,30 @@ fn retry_does_nothing_unless_it_is_waited_for() {
 
 /// @covers RUSTSRV-13
 #[test]
-fn failures_older_than_the_window_are_forgotten() {
-    let limits = Limits { restarts: 1, window: Duration::from_millis(100), ..SHORT };
+fn failures_far_apart_still_end_in_retry_when_the_server_was_never_healthy_long_enough() {
+    // Each server answers for half a second, and they fail further apart than a
+    // fifth of the healthy time: a count over a sliding window never reaches five.
+    let limits = Limits { healthy: Duration::from_secs(1), ..SHORT };
+    let answered = Mutex::new(0);
+    let run = run_with(&[Start::Answers(3)], limits, 0, |event, world, _| {
+        if event != Event::Answered {
+            return;
+        }
+        let mut answered = answered.lock().unwrap();
+        *answered += 1;
+        // A bound, so that a count that never gets there ends the test too.
+        if *answered == 12 {
+            world.close();
+        }
+    });
+    assert_eq!(run.launched, 6);
+    assert_eq!(run.waits, [down()]);
+}
+
+/// @covers RUSTSRV-13
+#[test]
+fn a_long_healthy_stretch_starts_the_count_over() {
+    let limits = Limits { restarts: 1, healthy: Duration::from_millis(100), ..SHORT };
     let answered = Mutex::new(0);
     let run = run_with(&[Start::Good], limits, 0, |event, world, _| {
         if event != Event::Answered {

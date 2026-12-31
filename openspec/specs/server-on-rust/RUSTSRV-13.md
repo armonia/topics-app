@@ -7,7 +7,7 @@ installer SHALL close the `topics-server` of an earlier version before an update
 and SHALL delete its file.
 
 A server that dies, hangs or cannot be spawned SHALL be started again, at most
-five times in ten minutes. A server that stays alive and gives no answer, at its
+five times in a row: only ten minutes of answering start the count over. A server that stays alive and gives no answer, at its
 start or after it has answered, or that never says the database is ready within
 its limit, SHALL be closed first. No server SHALL be started while the previous
 process is still running. A server asked to restart SHALL end with a code of its
@@ -50,7 +50,7 @@ the one the shell passes.
 - **THEN** the shell SHALL close it and start it again
 
 #### Scenario: restarts without end
-- **WHEN** the server fails a sixth time within ten minutes
+- **WHEN** the server fails a sixth time without having answered for ten minutes in between
 - **THEN** the shell SHALL start nothing and the person SHALL be told, with «Retry»
 
 #### Scenario: the person presses Retry

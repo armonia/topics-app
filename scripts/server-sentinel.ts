@@ -4,6 +4,10 @@
  *
  * This file only measures and decides; `server-engine.ts` acts. It runs in a
  * process of its own, so a server that hangs cannot stop it.
+ *
+ * A server that answers is never given up on for what it costs: memory and CPU
+ * above their numbers are said to the person and nothing more. Restarting it did
+ * not bring them down, and each restart cut the work in flight.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -124,6 +128,8 @@ export interface SentinelDeps {
   /** `null` when `healthz?query=1` answers 200. */
   unhealthy(state: DaemonState): Promise<string | null>;
   usage(): Usage | null;
+  /** Memory or CPU passed its number: said to the person, the server stays. */
+  warn(reason: string): void;
   notPorted(): string[];
   /** The findings of `PRAGMA integrity_check`; empty when whole or not readable right now. */
   integrity(): Promise<string[]>;
@@ -149,7 +155,8 @@ export function overload(samples: Sample[], l: Limits): string | null {
 
 /**
  * Watches one server until a threshold is passed. `null` when there is
- * nothing left to watch: the process ended.
+ * nothing left to watch: the process ended. Memory and CPU are only warnings,
+ * one for each stretch above the number.
  *
  * `foundHealthy`: the boot check already saw the server answer. Without it a
  * server that hangs before the first probe here gets the boot window again.
@@ -159,6 +166,7 @@ export async function sentinel(pid: number, deps: SentinelDeps, l: Limits, found
   let strikes = 0;
   let answered = foundHealthy;
   let samples: Sample[] = [];
+  let warned = false;
   let checkedAt: number | null = null;
   let findings: string[] = [];
   let checking = false;
@@ -182,8 +190,12 @@ export async function sentinel(pid: number, deps: SentinelDeps, l: Limits, found
       samples.push({ ...usage, at });
       // One sample older than the window stays, so that the window is whole.
       while (samples.length > 1 && at - samples[1]!.at >= l.windowMs) samples = samples.slice(1);
-      const why = overload(samples, l);
-      if (why) return { reason: why, drain: true };
+      // Judged only on a whole window: a shorter one says nothing either way.
+      if (at - samples[0]!.at >= l.windowMs) {
+        const why = overload(samples, l);
+        if (why && !warned) deps.warn(why);
+        warned = why !== null;
+      }
     }
 
     if (answered && !checking && (checkedAt === null || deps.now() - checkedAt >= l.integrityEveryMs)) {

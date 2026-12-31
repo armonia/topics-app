@@ -26,6 +26,7 @@ function world(over: Partial<SentinelDeps> & { until?: number } = {}): SentinelD
     state: () => state,
     unhealthy: async () => null,
     usage: () => ({ rss: 100 * MB, cpuMs: 0 }),
+    warn: () => {},
     notPorted: () => [],
     integrity: async () => [],
     sleep: async (ms) => void (clock += ms),
@@ -104,40 +105,37 @@ describe("routes not ported", () => {
   });
 });
 
+/** @covers RUSTSRV-10 */
 describe("memory and CPU", () => {
-  const usage = (at: (ms: number) => Usage, until?: number) => {
+  const DAY = 24 * 60 * MINUTE;
+  /** The sentinel over `until`, with the real numbers: what it said and when. */
+  const watched = async (at: (ms: number) => Usage, until = DAY) => {
+    const said: [number, string][] = [];
     let deps: ReturnType<typeof world>;
-    deps = world({ usage: () => at(deps.clock()), until });
-    return deps;
+    deps = world({ usage: () => at(deps.clock()), warn: (reason) => said.push([deps.clock() / MINUTE, reason]), until });
+    return { gaveUp: await sentinel(7, deps, L), said };
   };
 
-  test("memory above 1400 MB for 30 minutes brings Bun back, and not before", async () => {
-    const deps = usage(() => ({ rss: 1401 * MB, cpuMs: 0 }));
-    expect(await sentinel(7, deps, L)).toEqual({ reason: "memory above 1400 MB for 30 minutes (now 1401 MB)", drain: true });
-    expect(deps.clock()).toBe(30 * MINUTE);
-    expect(await sentinel(7, usage(() => ({ rss: 1401 * MB, cpuMs: 0 }), 29 * MINUTE), L)).toBeNull();
+  test("CPU above a whole core for a day is said once, after 30 minutes, and the server stays", async () => {
+    expect(await watched((ms) => ({ rss: 100 * MB, cpuMs: ms * 1.1 }))).toEqual({ gaveUp: null, said: [[30, "CPU at 110% of a core for 30 minutes"]] });
   });
 
-  test("a dip within the half hour starts it over", async () => {
-    const deps = usage((ms) => ({ rss: (ms === 20 * MINUTE ? 500 : 1500) * MB, cpuMs: 0 }));
-    expect((await sentinel(7, deps, L))?.reason).toStartWith("memory above");
-    expect(deps.clock()).toBe(50 * MINUTE + L.everyMs);
+  test("memory above 1400 MB for a day is said once, and not before 30 minutes", async () => {
+    const heavy = () => ({ rss: 1401 * MB, cpuMs: 0 });
+    expect(await watched(heavy)).toEqual({ gaveUp: null, said: [[30, "memory above 1400 MB for 30 minutes (now 1401 MB)"]] });
+    expect((await watched(heavy, 29 * MINUTE)).said).toEqual([]);
   });
 
-  test("CPU above a whole core over 30 minutes brings Bun back", async () => {
-    const found = await sentinel(7, usage((ms) => ({ rss: 100 * MB, cpuMs: ms * 1.1 })), L);
-    expect(found).toEqual({ reason: "CPU at 110% of a core for 30 minutes", drain: true });
+  test("a second stretch is said again, and a dip within the half hour starts it over", async () => {
+    const { said } = await watched((ms) => ({ rss: (ms === 20 * MINUTE || ms === 2 * 60 * MINUTE ? 500 : 1500) * MB, cpuMs: 0 }), 4 * 60 * MINUTE);
+    expect(said.map(([minute]) => Math.round(minute))).toEqual([50, 150]);
   });
 
-  test("below it, or a short burst, does not", async () => {
-    expect(await sentinel(7, usage((ms) => ({ rss: 100 * MB, cpuMs: ms * 0.9 })), L)).toBeNull();
-    // Five minutes of three whole cores in an hour of quiet.
-    expect(await sentinel(7, usage((ms) => ({ rss: 100 * MB, cpuMs: Math.min(ms, 5 * MINUTE) * 3 })), L)).toBeNull();
+  test("below the numbers, or a short burst, nothing is said", async () => {
+    expect((await watched((ms) => ({ rss: 850 * MB, cpuMs: ms * 0.9 }))).said).toEqual([]);
+    // Five minutes of three whole cores in a day of quiet.
+    expect((await watched((ms) => ({ rss: 100 * MB, cpuMs: Math.min(ms, 5 * MINUTE) * 3 }))).said).toEqual([]);
     expect(overload([{ at: 0, rss: 2000 * MB, cpuMs: 0 }], L)).toBeNull();
-  });
-
-  test("the ordinary use of the real server, 850 MB and 90% of a core, does not bring Bun back", async () => {
-    expect(await sentinel(7, usage((ms) => ({ rss: 850 * MB, cpuMs: ms * 0.9 })), L)).toBeNull();
   });
 
   test("the environment still sets both numbers", () => {
@@ -298,11 +296,15 @@ describe.skipIf(process.platform === "win32")("a running server", () => {
     expect(readFileSync(join(w.dir, "asked"), "utf8")).toBe("/__daemon/restart-when-idle?zeroTurns=1\n");
   }, 60_000);
 
-  test("that takes too much memory is read from ps and sent back", async () => {
+  /** @covers RUSTSRV-06 */
+  test("that takes too much memory is read from ps, said, and left running", async () => {
     const w = await watched({ TOPICS_SENTINEL_MEMORY_MB: "1", TOPICS_SENTINEL_WINDOW_S: "1" });
-    await w.check.exited;
-    expect(w.given()).toEqual([RUNNING]);
-    expect(w.verdict()?.reason).toStartWith("memory above 1 MB");
+    const queued = () => { try { return readFileSync(join(w.home, "server-engine-unsaid"), "utf8"); } catch { return ""; } };
+    // This stand-in takes no notification: the news stays queued.
+    await until(() => queued().includes("memory above 1 MB"));
+    expect(w.given()).toEqual([]);
+    expect(w.verdict()?.ok).toBe(true);
+    expect(w.server.exitCode).toBeNull();
   }, 60_000);
 
   test("a proven program that ends twice without being asked is given up", async () => {

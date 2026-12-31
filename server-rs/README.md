@@ -114,22 +114,24 @@ that has to cover it. **Missing** means no crate has the Rust code yet.
 | `bun run server:previous [--now]` | leaves the running program for the previous one once the turns in flight have finished; `--now` cuts them |
 | `bun run server:retry` | forgets what was given up on: the next start tries it again |
 
-The health check runs beside every start: healthy within 45 s (up to 10 minutes while
+The health check runs beside every start: healthy within 120 s (up to 10 minutes while
 the database is being written) and for 60 s more. The same process then stays as the
 sentinel (`scripts/server-sentinel.ts`, RUSTSRV-10). A program that fails gives way to
 the one of the previous version, kept in `~/.topics/server-rs/<key>/` and started on the
 folder it was healthy on (`scripts/server-way-back.ts`). With no previous program the
 same one starts again, at most five times in ten minutes, then the supervisor waits and
-says so.
+says so. A server that answers is never restarted for its memory or CPU: that is only
+said. What the supervisor says also reaches the bell and the phones through the next
+server that answers. In release mode `current` goes back with the program, and
+`release.sh` refuses a release whose program was given up on until `server:retry`.
 
 Each release runs the program of its own sources (`scripts/server-program.ts`,
 RUSTSRV-11). The key is one hash over the git trees `native/`, `server-rs/` and
 `runtime/db/migrations` (`scripts/server-program-key.sh`); CI stamps it in the build
-and `topics-server-rs --program` says it. While Rust is on, `release.sh` takes the
+and `topics-server-rs --program` says it. `release.sh` takes the
 program from the green «Rust server» run of the same key and keeps it in
 `~/.topics/server-rs/<key>/`; until there is one the release waits (exit 5, the
-reason in `release.log`). The supervisor starts no program of another key: it goes
-back to Bun. `healthz` says the release (`commit`) and what was compiled
+reason in `release.log`). `healthz` says the release (`commit`) and what was compiled
 (`programCommit`): same key, not always the same commit.
 
 Once, before the first switch: restart the supervisor, so that the running bash
