@@ -140,14 +140,18 @@ pub fn tmux_base(socket: Option<&str>) -> Vec<String> {
 }
 
 // `is running` before every `tell`: telling a closed Terminal opens it.
+// Terminal.app may hold a window that answers -1728 to everything (31/12): it is skipped,
+// or that one window leaves the whole list empty.
 const TERMINAL_LIST_SCRIPT: &str = r#"
 if application "Terminal" is not running then return ""
 set out to ""
 tell application "Terminal"
   repeat with w in windows
-    repeat with t in tabs of w
-      set out to out & (tty of t) & (character id 9) & (custom title of t) & linefeed
-    end repeat
+    try
+      repeat with t in tabs of w
+        set out to out & (tty of t) & (character id 9) & (custom title of t) & linefeed
+      end repeat
+    end try
   end repeat
 end tell
 return out"#;
@@ -157,7 +161,11 @@ on run argv
   if application "Terminal" is not running then return "__missing__"
   tell application "Terminal"
     repeat with w in windows
-      repeat with i from 1 to (count tabs of w)
+      set n to 0
+      try
+        set n to count tabs of w
+      end try
+      repeat with i from 1 to n
         if tty of tab i of w is (item 1 of argv) then return contents of tab i of w
       end repeat
     end repeat
@@ -170,7 +178,11 @@ on run argv
   if application "Terminal" is not running then return "missing"
   tell application "Terminal"
     repeat with w in windows
-      repeat with i from 1 to (count tabs of w)
+      set n to 0
+      try
+        set n to count tabs of w
+      end try
+      repeat with i from 1 to n
         if tty of tab i of w is (item 1 of argv) then
           do script (item 2 of argv) in tab i of w
           return "ok"
