@@ -6,11 +6,11 @@
  */
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useEffect, useState } from 'react';
-import { CircleX, Clock3, Hand, HeartPulse, MessageCircleQuestion, Pause, Plug, Repeat, TriangleAlert } from 'lucide-react';
+import { CircleX, Clock3, Hand, HeartPulse, MessageCircleQuestion, Pause, Plug, Repeat, SquareKanban, TriangleAlert } from 'lucide-react';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { useT } from '../../hooks/useT';
 import { asksOf } from '../../lib/agentsNeed';
-import { setupFaults, type Fault } from '../../lib/automationFaults';
+import { automationRows, setupFaults, type Fault } from '../../lib/automationFaults';
 import { upNext, type AutomationItem } from '../../lib/automationList';
 import { silentSources } from '../../lib/automationsHead';
 import { openAgentsJobs } from '../../lib/agentsJobsLink';
@@ -19,6 +19,7 @@ import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { joinSources, type ReadSource } from '../../lib/readState';
 import { useAgentsJobsView } from '../../state/agentsJobsView';
 import { publishAgentsNeed } from '../../state/agentsNeed';
+import { useCardsWaiting } from '../../state/cardsWaiting';
 import { openAutomation, takeCalendarTarget, AUTOMATION_TARGET_EVENT } from '../../state/automationTarget';
 import { Button, RowButton, TextButton } from '../../ui/primitives/Button';
 import { AutomationsCalendar } from '../Automations/AutomationsCalendar';
@@ -36,6 +37,7 @@ import { ActivityList } from './ActivityList';
 import { ChannelMark } from './ChannelMark';
 import { Box, Line, LineGroup } from './NowBox';
 import { dateOf, inSight, switchOnOrder } from './nowOrder';
+import { IN_SIGHT } from './nowSight';
 import { openAsk } from './openAsk';
 import { useAgentsHealth } from './useAgentsHealth';
 import type { AgentsPageData } from './useAgentsPage';
@@ -136,7 +138,12 @@ export function NowView({ page }: { page: AgentsPageData }) {
   const rest = [...later.map((item) => switchOn(item, when(item))), ...passed.map((item) => switchOn(item, tr('ag.now.passed', { when: dateWords(new Date(dateOf(item)!)) })))];
   // The same question many times over is one row: it must not cover the ones that differ.
   const group = rest.length > 1 ? [<LineGroup key="switch-on" testId="now-switch-on-all" title={tr('ag.now.toSwitchOn', { n: rest.length })} detail={tr('ag.now.toSwitchOnWhy')}>{rest}</LineGroup>] : rest;
-  const needs = inSight([...questions, ...decide], due, group);
+  const cardsWaiting = useCardsWaiting();
+  const needs = inSight([...questions, ...decide], due, group, cardsWaiting > 0 ? IN_SIGHT - 1 : IN_SIGHT);
+  // The Board's own: named here, counted there.
+  const cards = cardsWaiting > 0 && (
+    <Line testId="now-cards" icon={<SquareKanban size={15} className="text-app-text-secondary" />} title={cardsWaiting === 1 ? tr('ag.now.cardsOne') : tr('ag.now.cards', { n: cardsWaiting })} onOpen={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'board' } }))} />
+  );
 
   const plug = <Plug size={15} className={WARNING_TEXT} />;
   const broken = [
@@ -148,7 +155,7 @@ export function NowView({ page }: { page: AgentsPageData }) {
     ),
     ...silent.map((source) => <Line key={`source:${source.name}`} icon={plug} title={source.label} detail={tr('auto.source.silent')} />),
     ...setup.broken.map(({ problem, more }) => (
-      <Line key={problem.id} icon={<TriangleAlert size={15} className={WARNING_TEXT} />} title={healthSentence(tr, problem)} detail={more > 0 ? tr('ag.now.alike', { n: more }) : null}>
+      <Line key={problem.id} icon={<TriangleAlert size={15} className={WARNING_TEXT} />} title={healthSentence(tr, problem)} detail={more > 1 ? tr('ag.now.alike', { n: more }) : more === 1 ? tr('ag.now.alikeOne') : null}>
         <Button variant="ghost" size="compact" className="coarse:min-h-11" testId="agent-overview-to-fix-open" onClick={() => openHealthTarget(healthTarget(problem.destination))}>{tr('agents.toFixOpen')}</Button>
       </Line>
     )),
@@ -178,7 +185,7 @@ export function NowView({ page }: { page: AgentsPageData }) {
   ];
 
   const read = [sources.hub, sources.jobs, ...stoppedSources].every((source) => source.state !== 'reading');
-  const toFix = forPerson.length + broken.length;
+  const toFix = automationRows(items, now) + broken.length - faults.length;
   const mute = channelsDown !== null;
   useEffect(() => { publishAgentsNeed(read ? { rows: toFix, channelsDown: mute } : null); }, [read, toFix, mute]);
   useEffect(() => () => publishAgentsNeed(null), []);
@@ -192,7 +199,7 @@ export function NowView({ page }: { page: AgentsPageData }) {
           title={tr('ag.now.work')} count={answering.length + running.length + rounds.length} testId="now-work" source={joinSources([sources.hub, sources.jobs, sources.activity, workSource])} empty={tr('ag.now.workNone')} rows={atWork}
           action={<Button variant="ghost" size="compact" testId="now-all-jobs" className="coarse:min-h-11" onClick={() => openAgentsJobs()}>{tr('ag.now.allJobs')}</Button>}
         />
-        <Box title={tr('ag.now.waits')} count={asks.length + forPerson.length} testId="now-waits" source={joinSources([sources.hub, sources.jobs, workSource])} empty={tr('ag.now.waitsNone')} rows={needs} />
+        <Box title={tr('ag.now.waits')} count={needs.length} testId="now-waits" source={joinSources([sources.hub, sources.jobs, workSource])} empty={tr('ag.now.waitsNone')} rows={needs} last={cards} />
         <Box
           title={tr('ag.now.stopped')} count={broken.length} testId="now-stopped" source={joinSources(stoppedSources)} empty={tr('ag.now.stoppedNone')} rows={broken}
           action={faults.length > 0 && <span data-testid="now-in-hand" className="text-mini text-app-text-secondary">{inHand === 0 ? tr('ag.now.inHandNone') : tr(inHand === 1 ? 'ag.now.inHandOne' : 'ag.now.inHand', { n: inHand })}</span>}

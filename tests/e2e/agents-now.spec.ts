@@ -149,7 +149,12 @@ test("what needs you: the questions first, what expires today out of the fold, t
   const waits = pane.getByTestId("now-waits");
   const chat = waits.getByTestId("now-row").filter({ hasText: ASKED });
   await expect(chat).toContainText("Prezzi del sito");
-  await expect(waits.getByTestId("now-row").filter({ hasText: CARD_ASKS })).toContainText("Logo della testata");
+  // The card is the Board's: one row at the foot, in no number of this page.
+  await expect(waits.getByText(CARD_ASKS)).toHaveCount(0);
+  await expect(rowsOf(waits).last()).toHaveText("1 card aspetta te");
+  await expect(page.getByTestId("board-count-review")).toHaveText("1");
+  // One question, one due today, one row for the other five.
+  await expect(waits).toHaveAttribute("data-count", "3");
   const order = await rowsOf(waits).allInnerTexts();
   const expiring = order.findIndex((text) => text.includes("Verifica delle modifiche"));
   expect(order.findIndex((text) => text.includes(ASKED))).toBeLessThan(expiring);
@@ -164,6 +169,9 @@ test("what needs you: the questions first, what expires today out of the fold, t
   await expect(fair.getByTestId("now-switch-on")).toBeVisible();
   await expect(waits.getByTestId("now-row").filter({ hasText: "Ribilanciamento annuale" })).toContainText("2031");
   await expect(waits).not.toContainText("*/20");
+  await waits.getByTestId("now-cards").getByRole("button").click();
+  await expect(page.getByText("Logo della testata").first()).toBeVisible({ timeout: 20_000 });
+  await openAgentsPlace(page, "now");
   await chat.getByTestId("now-answer").click();
   await expect(page.getByTestId("open-question-options").first()).toBeVisible({ timeout: 20_000 });
 });
@@ -179,7 +187,10 @@ test("the tile of the column and «Now» say one number, the sum of what waits a
   await pane.getByTestId("agents-place-channels").click();
   await expect(tile).toHaveText(String(said));
   await resetPaneStore(page.request, []);
+  const jobsRead = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/scheduled-jobs", { timeout: 30_000 });
   await page.reload();
+  await expect(page.getByTestId("agents-now")).toHaveCount(0);
+  await jobsRead;
   await expect(tile).toHaveText(String(said), { timeout: 30_000 });
 });
 

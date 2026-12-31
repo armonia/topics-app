@@ -6,10 +6,11 @@
  * when, and one per kind of setup problem. Pure: no fetch, no React, no words.
  */
 import type { HealthProblem } from '../../../shared/agents-health';
-import type { HubLook } from './agentsNeed';
+import { isDueSoon } from './agentsNeed';
 import { automationList, needsLook, type AutomationItem } from './automationList';
-import { failStreak, readAutomations } from './automations';
+import { blankRow, failStreak, readAutomations, type AutomationRow } from './automations';
 import { silentSources } from './automationsHead';
+import type { ScheduledJob } from './scheduledJobs';
 
 export interface Fault {
   item: AutomationItem;
@@ -77,11 +78,34 @@ export function setupFaults(problems: readonly HealthProblem[]): SetupFaults {
   return { broken: [...kinds.values()], notices };
 }
 
-/** The hub's own list by the same rule, its silent sources included, for who counts without opening the page. */
+/**
+ * How many rows of «Now» the automations take: a decision, one due within a day
+ * and a fault each, all the others to switch on together. The page draws them
+ * and the closed page's number counts them from here, so they cannot differ.
+ */
+export function automationRows(items: readonly AutomationItem[], now: number): number {
+  const person = items.filter(needsPerson);
+  const toSwitchOn = person.flatMap(({ job }) => (job?.waitsForSwitchOn ? [job] : []));
+  const dueSoon = toSwitchOn.filter((job) => isDueSoon(job.schedule, now)).length;
+  return person.length - toSwitchOn.length + dueSoon + Math.min(toSwitchOn.length - dueSoon, 1) + automationFaults(items).length;
+}
+
+/** What the closed page's number needs of the hub: the fields the rule above reads, of the rows that may count, and its silent sources. */
+export interface HubLook { rows: AutomationRow[]; silent: number }
+
 export function hubLook(raw: unknown): HubLook {
-  const none = new Map<string, string>();
   const model = readAutomations(raw);
-  const items = automationList({ rows: model?.rows ?? [], own: [], jobs: [], projects: none, agents: none, jobAgents: none });
-  const look = [...items.filter(needsPerson), ...automationFaults(items).map((fault) => fault.item)];
-  return { count: look.length + silentSources(model?.sources ?? []).length, jobIds: look.flatMap((item) => item.hub?.jobId ?? []) };
+  // One in order still counts when the copy in Topics asks something: it stays for its job.
+  const rows = (model?.rows ?? []).filter((row) => row.level !== 'va' || row.jobId !== null).map((row): AutomationRow => ({
+    ...blankRow(row.key, row.system, row.title), level: row.level, since: row.since, last: row.last, feedback: row.feedback, jobId: row.jobId,
+    enabled: row.enabled, engineOn: row.engineOn, delivered: row.delivered, proof: row.proof, gate: row.gate,
+  }));
+  return { rows, silent: silentSources(model?.sources ?? []).length };
+}
+
+const NONE: ReadonlyMap<string, string> = new Map();
+
+/** The same rows with the page closed, from the hub's list and the jobs of Topics that may ask something. */
+export function closedAutomationRows(rows: AutomationRow[], jobs: ScheduledJob[], now: number): number {
+  return automationRows(automationList({ rows, own: [], jobs, projects: NONE, agents: NONE, jobAgents: NONE }), now);
 }

@@ -27,7 +27,7 @@ import { useProxyActivity } from '../state/proxyActivity';
 import { NO_HUB, liveBellHub, urgentAccountEvents, type BellHub } from '../lib/bellGroups';
 import { accountEvents, automationSummary, type AccountEvent, type JarvisLinks } from '../lib/hubSystem';
 import { useBellExtras } from '../state/bellExtras';
-import type { HubLook } from '../lib/agentsNeed';
+import type { HubLook } from '../lib/automationFaults';
 
 /**
  * The proxy's account events of the last day, one row per kind and account;

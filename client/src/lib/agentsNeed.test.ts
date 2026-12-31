@@ -2,8 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { inSight, switchOnOrder } from '../components/Agents/nowOrder';
 import { isCheckRed } from '../state/agentsBeside';
-import { asksOf, automationsNeed, jobsOnBell } from './agentsNeed';
-import { hubLook } from './automationFaults';
+import { asksOf, isDueSoon, jobsOnBell } from './agentsNeed';
 import type { AutomationItem } from './automationList';
 import { NO_HUB, bellLayout, type BellCard, type BellOpenQuestion } from './bellGroups';
 import type { InboxItem } from './inboxModel';
@@ -30,31 +29,27 @@ describe('what the agents ask you, from the bell', () => {
     openQuestions: [question('q1', 'site', 'Keep the old address?')],
   });
 
-  test('one row per question, with who asks and where it opens; an automation is not a question', () => {
+  test('one row per question of a chat; an automation and a card are not among them', () => {
     const asks = asksOf(layout);
-    expect(asks.map((a) => [a.question, a.from]).sort()).toEqual([
-      ['Do I publish the prices tonight?', 'prices'], ['Keep the old address?', 'Chat site'], ['Which of the two logos?', 'Card asks'],
-    ]);
-    expect(asks.find((a) => a.from === 'Card asks')!.opens).toEqual({ kind: 'card', id: 'asks' });
+    expect(asks.map((a) => [a.question, a.from]).sort()).toEqual([['Do I publish the prices tonight?', 'prices'], ['Keep the old address?', 'Chat site']]);
     expect(asks.find((a) => a.from === 'Chat site')!.opens).toEqual({ kind: 'subject', subject: 'topic:site', title: 'Chat site' });
   });
 
-  test('the automations on the bell are counted once, whoever else lists them', () => {
-    expect(jobsOnBell(layout).sort()).toEqual(['broken-round', 'to-switch-on']);
-    expect(automationsNeed(['a', 'b'], { count: 3, jobIds: ['b'] }, 99)).toBe(4);
-    // Before the list of the hub is read, its own count stands.
-    expect(automationsNeed(['a'], null, 4)).toBe(5);
+  test('a card is the Board’s in every way the bell lists it: in review, stopped, or asking while it works', () => {
+    const asking = { ...question('q2', 'site', 'Blue or green?'), card: { id: 'c1', projectId: 'p1' } };
+    const cards = bellLayout({ now: NOW, hub: NO_HUB, model: { waiting: [waiting('card', 'stopped', { detail: 'May I delete it?' })], finished: [] }, cards: [], openQuestions: [asking] });
+    expect(cards.total).toBe(2);
+    expect(asksOf(cards)).toEqual([]);
   });
 
-  test('the hub’s list is counted by the rule of the page: what recovered is out, what works never counts', () => {
-    const at = (h: number) => NOW - h * HOUR;
-    const one = (key: string, level: string, runs: [number, string][], since: number | null) => ({ key, provider: 'jarvis', title: key, level, since, last: { at: runs[0]?.[0] ?? null, outcome: runs[0]?.[1] ?? null }, history: runs.map(([when, outcome]) => ({ at: when, outcome })) });
-    const cards = [one('cron:bad', 'rotto', [[at(1), 'error']], at(1)), one('cron:back', 'te', [[at(1), 'ok'], [at(2), 'error']], at(200)), one('cron:vote', 'te', [], null)];
-    const raw = { cards: Object.fromEntries(cards.map((c) => [c.key, c])), needsYou: cards.slice(1), broken: cards.slice(0, 1), groups: [{ cards: [one('cron:fine', 'va', [[at(1), 'ok']], null)] }] };
-    expect(hubLook(raw)).toEqual({ count: 2, jobIds: ['vote', 'bad'] });
-    // A source that does not answer is a row of the page too.
-    const sources = [{ name: 'github', label: 'GitHub', ok: false, at: null, pending: false, note: '?' }, { name: 'mac', label: 'Mac', ok: true, at: NOW, pending: false, note: null }];
-    expect(hubLook({ ...raw, footer: { sources } }).count).toBe(3);
+  test('the automations of the bell, by id', () => {
+    expect(jobsOnBell(layout).sort()).toEqual(['broken-round', 'to-switch-on']);
+  });
+
+  test('due soon is within a day, not after it and not before now', () => {
+    const at = (hours: number) => isDueSoon({ kind: 'at', at: new Date(NOW + hours * HOUR).toISOString() }, NOW);
+    expect([-1, 0, 23, 24].map(at)).toEqual([false, true, true, false]);
+    expect(isDueSoon({ kind: 'every', minutes: 5 }, NOW)).toBe(false);
   });
 });
 
@@ -68,10 +63,12 @@ describe('the order of «Needs you»', () => {
 
   test('twenty questions leave in sight one that expires and the rest to switch on', () => {
     const asks = Array.from({ length: 20 }, (_, i) => `q${i}`);
-    expect(inSight(asks, ['due1', 'due2'], ['group']).slice(0, 5)).toEqual(['q0', 'q1', 'q2', 'due1', 'group']);
-    expect(inSight(asks, ['due1', 'due2'], ['group'])).toHaveLength(23);
-    expect(inSight(['q0'], ['due1', 'due2', 'due3'], ['group'])).toEqual(['q0', 'due1', 'due2', 'due3', 'group']);
-    expect(inSight(asks, [], []).slice(0, 5)).toEqual(asks.slice(0, 5));
+    expect(inSight(asks, ['due1', 'due2'], ['group'], 5).slice(0, 5)).toEqual(['q0', 'q1', 'q2', 'due1', 'group']);
+    expect(inSight(asks, ['due1', 'due2'], ['group'], 5)).toHaveLength(23);
+    expect(inSight(['q0'], ['due1', 'due2', 'due3'], ['group'], 5)).toEqual(['q0', 'due1', 'due2', 'due3', 'group']);
+    expect(inSight(asks, [], [], 5).slice(0, 5)).toEqual(asks.slice(0, 5));
+    // The row of the cards takes the place of one.
+    expect(inSight(asks, ['due1', 'due2'], ['group'], 4).slice(0, 4)).toEqual(['q0', 'q1', 'due1', 'group']);
   });
 });
 

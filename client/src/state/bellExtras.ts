@@ -18,8 +18,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { readJson } from '../lib/readJson';
 import { startVisibleInterval } from './documentVisibility';
 import { setGateWaits } from './gateWaits';
-import type { HubLook } from '../lib/agentsNeed';
-import { hubLook } from '../lib/automationFaults';
+import { hubLook, type HubLook } from '../lib/automationFaults';
 import { automationWaitsOf, type AutomationWait } from '../lib/hubGates';
 import { contradictions, failedJobs, jarvisLinks, type Contradiction, type FailedJob, type JarvisLinks } from '../lib/hubSystem';
 
@@ -28,7 +27,7 @@ export interface BellExtras {
   automations: AutomationWait[];
   contradictions: Contradiction[];
   jarvis: JarvisLinks | null;
-  /** The automations that wait or are broken, by the rule of «Now»; null until the list is read. */
+  /** The hub's rows, for the number of Agents; null until the list is read. */
   look: HubLook | null;
 }
 
@@ -84,7 +83,7 @@ export function refreshBellExtras(automationsKey: string | null, force = false):
     if (readAutomations && nothingToList) {
       next.failed = [];
       next.automations = [];
-      next.look = { count: 0, jobIds: [] };
+      next.look = { rows: [], silent: 0 };
       automationsReadFor = automationsKey;
       setGateWaits(0);
     } else if (automations !== undefined && automations !== null) {

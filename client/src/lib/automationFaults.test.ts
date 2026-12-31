@@ -1,7 +1,7 @@
-/** @covers AGENTS-NOW-01, AGENTS-NOW-02 */
+/** @covers AGENTS-NOW-01, AGENTS-NOW-02, AGENTS-NOW-03 */
 import { describe, expect, test } from 'bun:test';
 import type { HealthProblem } from '../../../shared/agents-health';
-import { automationFaults, isOver, needsPerson, setupFaults } from './automationFaults';
+import { automationFaults, automationRows, closedAutomationRows, hubLook, isOver, needsPerson, setupFaults } from './automationFaults';
 import { automationList, type AutomationItem } from './automationList';
 import { withHumanNames } from './automationNames';
 import { blankRow, type AutomationRow } from './automations';
@@ -54,6 +54,37 @@ describe('what is broken, once per automation', () => {
   test('a job of Topics that failed says its own reason', () => {
     const run = { id: 'r', scheduledFor: '', status: 'error', cause: null, reason: 'Exit code 2.', missedCount: 0, startedAt: '2026-12-31T02:00:00.000Z', finishedAt: null, exitCode: 2, stdout: null, stderr: null, delivery: null };
     expect(automationFaults(items([], [job('sync', { lastRun: run })]))).toMatchObject([{ times: 1, said: 'Exit code 2.', since: NOW - HOUR }]);
+  });
+});
+
+describe('how many rows the automations take, with the page open and closed', () => {
+  const bad = { id: 'r', scheduledFor: '', status: 'error', cause: null, reason: null, missedCount: 0, startedAt: '2026-12-31T02:00:00.000Z', finishedAt: null, exitCode: 2, stdout: null, stderr: null, delivery: null };
+  const at = (hours: number) => ({ kind: 'at' as const, at: new Date(NOW + hours * HOUR).toISOString() });
+  const toSwitchOn = (n: number) => Array.from({ length: n }, (_, i) => job(`new-${i}`, { enabled: false, waitsForSwitchOn: true }));
+
+  test('a decision, a fault and one due today are a row each; twenty-two others to switch on are one', () => {
+    const rows = [row('recap', { level: 'te', since: null }), row('check', { level: 'rotto', history: runs('e'), since: NOW - HOUR }), row('fine', { history: runs('o') })];
+    const today = [job('t1', { enabled: false, waitsForSwitchOn: true, schedule: at(2) }), job('t2', { enabled: false, waitsForSwitchOn: true, schedule: at(23) })];
+    expect(closedAutomationRows(rows, [...toSwitchOn(22), ...today], NOW)).toBe(5);
+    expect(closedAutomationRows([], toSwitchOn(1), NOW)).toBe(1);
+    expect(automationRows([], NOW)).toBe(0);
+  });
+
+  test('a job that failed and was then switched off is not broken, though the bell still lists it', () => {
+    expect(closedAutomationRows([], [job('off', { enabled: false, lastRun: bad }), job('on', { lastRun: bad })], NOW)).toBe(1);
+  });
+
+  test('one automation both engines list is one row, by the word of who runs it', () => {
+    const shared = row('cron:both', { jobId: 'both', level: 'rotto', history: runs('e'), since: NOW - HOUR });
+    expect(closedAutomationRows([shared], [job('both', { lastRun: bad })], NOW)).toBe(1);
+    expect(closedAutomationRows([{ ...shared, level: 'va' }], [job('both', { lastRun: bad })], NOW)).toBe(0);
+  });
+
+  test('of the hub only what the count needs is kept, with its silent sources', () => {
+    const card = { key: 'cron:a', provider: 'jarvis', title: 'a', level: 'rotto', since: NOW, last: { at: NOW, outcome: 'error' }, tech: { prompt: 'a long text' } };
+    const sources = [{ name: 'github', label: 'GitHub', ok: false, at: null, pending: false, note: '?' }, { name: 'mac', label: 'Mac', ok: true, at: NOW, pending: false, note: null }];
+    const look = hubLook({ cards: { 'cron:a': card }, broken: [card], footer: { sources } });
+    expect([look.silent, look.rows.length, look.rows[0]!.tech.prompt, closedAutomationRows(look.rows, [], NOW)]).toEqual([1, 1, null, 1]);
   });
 });
 
