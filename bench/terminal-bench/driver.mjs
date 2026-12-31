@@ -59,7 +59,8 @@ export function worktreeOf(cwd, branch) {
   return found.split("\n")[0].slice("worktree ".length);
 }
 
-const remove = (file) => fs.rmSync(file, { recursive: true, force: true });
+// A git that was just told to commit may still be tidying its folder.
+const remove = (file) => fs.rmSync(file, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 
 /**
  * What landing the card would do: the files that differ between the task as given
