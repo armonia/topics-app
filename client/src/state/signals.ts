@@ -35,7 +35,6 @@ import { attentionOf, useAttentionRows, useAttentionStore, useTerminalAttention,
 import { projectAttention, projectChildSubjects } from './attentionRollups';
 import { classifyToolAction, isToolWaitName, type AgentAction } from '../../../shared/agent-action';
 import { useAgentActionStore } from './agentActions';
-import { topicList } from '../lib/topicList';
 import { isInProject } from './projectRoots';
 
 /** Phases that mean "Claude STOPPED and is waiting for YOU" — the subset of
