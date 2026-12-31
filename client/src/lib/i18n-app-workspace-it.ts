@@ -362,6 +362,7 @@ const APP_WORKSPACE_IT = {
   'freshness.stale': 'fermo · {text}',
   'freshness.never': 'mai letto',
   'common.loading': 'Carico…',
+  'common.slowLoad': 'Ci mette più del solito: riprovo da solo.',
   // ── Editor: le schede e il file che non si è caricato.
   'editor.tab.close': 'Chiudi {name}',
   'editor.tab.menu.close': 'Chiudi',
