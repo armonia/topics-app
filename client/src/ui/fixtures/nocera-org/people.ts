@@ -1,6 +1,6 @@
 /**
  * Who uses the Consorzio edition of the preview, and what each of them may see
- * and do. The teams are the ones of the Consorzio di Bonifica Integrale
+ * and do. The teams are the ones of the sample Consorzio di Pontesempio
  * Comprensorio Rioprova as the old preview drew them (`../org/people.ts`):
  * Direzione, Protocollo e segreteria, Ragioneria, Catasto e ruoli, Tecnico e
  * manutenzione, Polizia idraulica, Irrigazione, Legale e gare, Personale.
