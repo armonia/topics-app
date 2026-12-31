@@ -7,9 +7,12 @@ restarts and serves it at a higher epoch.
 
 Claim, switch, reclaim and release, the wait of
 `/api/machines/primary-hold/release` included, SHALL take the person's
-signature over that very request (the key of their app, or their passkey). The
-token of the state file alone SHALL get 403 `person_only`: an agent reads it
-too. The key and its code SHALL stay writable during the boot wait.
+signature over that very request: their passkey, or the key of their app as an
+administrator installed it (the root anchor of macOS, the administrator copy of
+Linux and Windows). A key in the home folder SHALL NOT count, even where nobody
+can be asked: an agent writes it. The token of the state file alone SHALL get
+403 `person_only`: an agent reads it too. The key and its code SHALL stay
+writable during the boot wait.
 
 `POST /__daemon/primary-claim-preview` SHALL restore the replica aside, say
 `newestWrite`, the age of the copy and what is not in it (attachments,
@@ -34,8 +37,19 @@ itself, a node records the server that paired it. A computer paired both ways
 records nothing and says so in the log: there a primary that comes back is not
 held off.
 
+A node that knows no primary (paired before pairings carried the computer's
+name) SHALL record the one that calls it under `/api/nodes/`, declaring an epoch
+and its machine id with a server credential this node gave it. Nothing recorded
+is ever replaced this way.
+
 A primary that comes back is held off by the lease, or without it by the boot
-wait for its paired nodes. A node SHALL answer `stale_primary_epoch` to a call
+wait for its paired nodes. The wait SHALL apply only at epoch 2 or above, after
+a switch or a claim: epoch 1 only records who was always the primary. Every
+answer under `/api/nodes/` to a paired device SHALL say the epoch and the
+primary this server knows. A node that has not answered within a minute SHALL be
+taken as off and no longer awaited (`TOPICS_PRIMARY_HOLD_GRACE_MS`); a node that
+names another primary or a newer epoch keeps the wait until a person ends it. A
+node SHALL answer `stale_primary_epoch` to a call
 under `/api/nodes/` that declares an older epoch even when the copy it serves
 does not know the caller's credential; the caller steps down only when the
 answer comes from a node it paired.
@@ -64,7 +78,22 @@ answer comes from a node it paired.
 #### Scenario: A primary that never moved
 - **GIVEN** a server with a paired node and no primary recorded
 - **WHEN** it boots
-- **THEN** it records itself at epoch 1 and writes nothing until its nodes confirm
+- **THEN** it records itself at epoch 1 and writes at once
+
+#### Scenario: The new primary with its node off
+- **GIVEN** a switch that just moved the primary, and a paired node that is off
+- **WHEN** the new primary restarts
+- **THEN** it writes once the minute of grace is over
+
+#### Scenario: A key an agent wrote
+- **GIVEN** a Linux server with no screen and a key in its home folder
+- **WHEN** a claim, a switch, a reclaim or a release is signed with that key
+- **THEN** it gets 403 `person_only`
+
+#### Scenario: The node that knows no primary
+- **GIVEN** a node paired twice without the computer's name
+- **WHEN** its primary calls it under `/api/nodes/` declaring its epoch
+- **THEN** the node records it and can claim
 
 #### Scenario: The old primary writes while the replica is restored
 - **GIVEN** a claim through the lease

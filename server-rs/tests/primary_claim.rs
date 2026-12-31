@@ -80,7 +80,7 @@ fn secondary(name: &str, restore: Option<&str>) -> (Server, Primary) {
         let replica = server.root.join("replica.db");
         server.env.push(("TOPICS_REPLICA_RESTORE_COMMAND".into(), command.replace("REPLICA", &replica.to_string_lossy())));
     }
-    support::person::register(&server.root);
+    support::person::register(&mut server);
     server.start();
     let cookie = "c".repeat(48);
     let hash: String = Sha256::digest(cookie.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
@@ -107,7 +107,7 @@ fn code(answer: &(u16, Value)) -> (u16, &str) {
 #[test]
 fn a_claim_is_refused_while_the_primary_may_be_alive() {
     let mut fresh = Server::new("claim-fresh", false);
-    support::person::register(&fresh.root);
+    support::person::register(&mut fresh);
     fresh.start();
     assert_eq!(code(&claim(&fresh, true)), (409, "already_primary"), "{}", fresh.log());
     drop(fresh);
@@ -208,4 +208,95 @@ fn a_preview_says_how_old_the_copy_is_and_changes_nothing() {
     assert_eq!(preview["notInTheCopy"], json!(["attachments", "transcripts", "node tokens"]), "{preview}");
     assert!(!server.root.join("topics/primary-preview").exists() && !server.root.join("data/primary-preview").exists());
     assert_eq!(code(&claim(&server, false)), (409, "no_primary_signal"), "still the secondary");
+}
+
+/// Litestream 0.3 is the last line with age encryption: this needs it and `age-keygen`.
+fn replica_tools() -> bool {
+    let said = |tool: &str, flag: &str| std::process::Command::new(tool).arg(flag).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    said("litestream", "version").is_some_and(|v| v.trim().starts_with("v0.3.")) && said("age-keygen", "--version").is_some()
+}
+
+fn files_under(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path());
+    entries.flat_map(|p| if p.is_dir() { files_under(&p) } else { vec![p] }).collect()
+}
+
+/// A real primary, replicated by a real Litestream to an encrypted replica, loses
+/// power while it writes; the node restores that replica and takes over.
+/// @covers RUSTSRV-31
+#[test]
+fn a_claim_from_a_litestream_replica_of_a_primary_killed_mid_write_loses_seconds_at_most() {
+    const MARKER: &str = "claim-plaintext-marker";
+    if !replica_tools() {
+        eprintln!("skipped: needs litestream 0.3.x and age-keygen in PATH");
+        return;
+    }
+    let keys = std::process::Command::new("age-keygen").output().unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&keys.stdout), String::from_utf8_lossy(&keys.stderr));
+    let identity = text.lines().find(|l| l.starts_with("AGE-SECRET-KEY-")).unwrap().to_string();
+    let recipient = text.split_whitespace().find(|w| w.starts_with("age1")).unwrap().to_string();
+
+    let mut primary = Server::new("claim-dies", false);
+    primary.start();
+    let (live, replica) = (primary.root.join("data/topics.db"), primary.root.join("replica"));
+    let config = primary.root.join("litestream.yml");
+    let yml = format!(
+        "dbs:\n  - path: {}\n    replicas:\n      - url: file://{}\n        sync-interval: 1s\n        age:\n          identities: [\"$TOPICS_REPLICA_AGE_IDENTITY\"]\n          recipients: [\"{recipient}\"]\n",
+        live.display(),
+        replica.display()
+    );
+    std::fs::write(&config, yml).unwrap();
+    let mut litestream = std::process::Command::new("litestream")
+        .args(["replicate", "-config"])
+        .arg(&config)
+        .env("TOPICS_REPLICA_AGE_IDENTITY", &identity)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let db = database(&primary);
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer = std::thread::spawn({
+        let stop = stop.clone();
+        move || {
+            let mut written = Vec::new();
+            while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                let at = topics_server_fleet::primary::fsx::now_iso();
+                db.execute("INSERT INTO messages (id, session_key, role, timestamp) VALUES (?1, ?2, 'user', ?3)", [format!("m{}", written.len()), MARKER.into(), at.clone()]).unwrap();
+                written.push((at, Instant::now()));
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            written
+        }
+    });
+    std::thread::sleep(Duration::from_secs(5));
+    // The power goes: the replica gets no last sync and the server no goodbye.
+    litestream.kill().unwrap();
+    primary.power_off();
+    let death = Instant::now();
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    litestream.wait().unwrap();
+    let written = writer.join().unwrap();
+    let replicated = files_under(&replica);
+    assert!(!replicated.is_empty(), "nothing was replicated");
+    let clear = replicated.iter().any(|f| std::fs::read(f).unwrap().windows(MARKER.len()).any(|w| w == MARKER.as_bytes()));
+    assert!(!clear, "the replica is not encrypted");
+
+    let restore = format!("litestream restore -config '{}' -o \"$TOPICS_RESTORE_OUTPUT\" '{}'", config.display(), live.display());
+    let (mut node, _) = secondary("claim-litestream", Some(&restore));
+    node.env.push(("TOPICS_REPLICA_AGE_IDENTITY".into(), identity));
+    node.restart("-TERM");
+    let (status, report) = claim(&node, true);
+    assert_eq!((status, report["outcome"].as_str(), report["epoch"].as_i64()), (200, Some("claimed"), Some(2)), "{report}\n{}", node.log());
+    assert_eq!(node.wait_exit(), Some(RESTART), "{}", node.log());
+    node.start();
+
+    let restored: usize = database(&node).query_row("SELECT COUNT(*) FROM messages WHERE session_key = ?1", [MARKER], |r| r.get::<_, i64>(0)).unwrap() as usize;
+    let newest = written.iter().find(|(at, _)| report["newestWrite"] == json!(at)).unwrap_or_else(|| panic!("{report}"));
+    let lost = death.saturating_duration_since(newest.1);
+    eprintln!("written {}, restored {restored}, lost {} rows, lost_seconds {:.3}", written.len(), written.len() - restored, lost.as_secs_f64());
+    assert!(restored > 0 && restored <= written.len(), "{restored} of {}", written.len());
+    // Litestream syncs every second: what is lost is the last interval, never minutes.
+    assert!(lost < Duration::from_secs(5), "{lost:?}");
 }

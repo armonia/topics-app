@@ -193,7 +193,7 @@ fn node(mode: Node, dir: PathBuf, sender: Arc<AtomicU16>) -> (String, Arc<Mutex<
 /// A started server that knows the fake node as a paired machine called `peer`.
 fn sender(name: &str, mode: Node) -> (Server, Arc<Mutex<Seen>>) {
     let mut server = Server::new(name, false);
-    support::person::register(&server.root);
+    support::person::register(&mut server);
     server.start();
     let port = Arc::new(AtomicU16::new(server.port()));
     let (url, seen) = node(mode, server.root.join("node"), port);
