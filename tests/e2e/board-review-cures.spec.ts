@@ -248,8 +248,10 @@ test.describe("at 1440", () => {
   for (const theme of ["light", "dark"] as const) {
     test(`the card's reply field reads in the ${theme} theme`, async ({ page }) => {
       test.info().annotations.push({ type: "spec", description: "KANBAN-REPLY-CONTRAST-01" });
-      await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
+      // The app follows the system: a bare word in its storage is not a theme, and measured the light one twice.
+      await page.emulateMedia({ colorScheme: theme });
       await openSceneBoard(page, "forYou");
+      await expect(page.locator("html")).toHaveClass(theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b)/);
       await card(page, "form").getByTestId("review-correct").click();
       const field = card(page, "form").getByTestId("review-reply-field");
       await expect(field).toBeVisible();

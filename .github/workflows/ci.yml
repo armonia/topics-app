@@ -408,18 +408,6 @@ jobs:
         with:
           node-version: 20
 
-      # Same three install steps as `gates`, for the same reasons written there.
-      # SETUP CACHE (critical path): node_modules by the hash of the lockfiles, shared by every
-      # job and run. The installs below still run and only verify.
-      - name: Restore node_modules
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: |
-            node_modules
-            client/node_modules
-          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'client/bun.lock', '.bun-version') }}
-
       - name: Install server deps (root)
         run: bun install --frozen-lockfile --ignore-scripts
 
@@ -885,22 +873,6 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 20
-
-      # The hash is computed by a step, not by the hash function of the expressions: in this job a step that reads files in
-      # its expressions must carry the measuring guard (ci-check-job-measures-everything.test.ts),
-      # and the preparation before `setup` must not. Same key as the other jobs.
-      - name: Hash the lockfiles
-        id: lockhash
-        run: echo "h=$(cat bun.lock client/bun.lock .bun-version | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore node_modules
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: |
-            node_modules
-            client/node_modules
-          key: node-modules-gates-${{ runner.os }}-${{ runner.arch }}-${{ steps.lockhash.outputs.h }}
 
       - name: Install server deps (root)
         # node-pty's postinstall runs under Bun, whose bundled undici lacks
@@ -1613,22 +1585,6 @@ jobs:
         with:
           node-version: 20
 
-      # The hash is computed by a step, not by the hash function of the expressions: in this job a step that reads files in
-      # its expressions must carry the measuring guard (ci-check-job-measures-everything.test.ts),
-      # and the preparation before `setup` must not. Same key as the other jobs.
-      - name: Hash the lockfiles
-        id: lockhash
-        run: echo "h=$(cat bun.lock client/bun.lock .bun-version | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore node_modules
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: |
-            node_modules
-            client/node_modules
-          key: node-modules-gates-${{ runner.os }}-${{ runner.arch }}-${{ steps.lockhash.outputs.h }}
-
       - name: Install server deps (root)
         # node-pty's postinstall runs under Bun, whose bundled undici lacks
         # webidl.util.markAsUncloneable → the gyp build crashes ("is not a
@@ -1720,20 +1676,6 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-
-      # Same hash and key as `pr-unit`: a cache `gates` or `pr-unit` saved is restored here.
-      - name: Hash the lockfiles
-        id: lockhash
-        run: echo "h=$(cat bun.lock client/bun.lock .bun-version | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore node_modules
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: |
-            node_modules
-            client/node_modules
-          key: node-modules-gates-${{ runner.os }}-${{ runner.arch }}-${{ steps.lockhash.outputs.h }}
 
       # Root deps only (`yaml` and the test runner of light-placement.jobs.test.ts); no node-pty, no client.
       - name: Install server deps (root)
@@ -2772,18 +2714,6 @@ jobs:
         with:
           node-version: 20
 
-      # SETUP CACHE (critical path): node_modules by the hash of the lockfiles, shared by every
-      # job and run. The installs below still run and only verify.
-      - name: Restore node_modules
-        continue-on-error: true
-        if: ${{ needs.changes.outputs.e2e != 'false' }}
-        uses: actions/cache@v4
-        with:
-          path: |
-            node_modules
-            client/node_modules
-          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'client/bun.lock', '.bun-version') }}
-
       - name: Install server deps (root)
         if: ${{ needs.changes.outputs.e2e != 'false' }}
         # node-pty's postinstall runs under Bun, whose bundled undici lacks
@@ -3266,15 +3196,6 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 20
-
-      - name: Restore node_modules
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            node_modules
-            client/node_modules
-          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'client/bun.lock', '.bun-version') }}
 
       # The same installs as an e2e shard (see there why --ignore-scripts, the rebuild and the +x bit).
       - name: Install deps

@@ -53,7 +53,7 @@ export function noteVisit(place: Place): void {
   const now = Date.now();
   if (jump) {
     const landed = samePlace(jump.to, place);
-    // On its way: the project is in front, its tab not yet.
+    // On its way: the project is in front, its tab not yet; the board, its card not yet.
     const onTheWay = !landed && jump.to.paneId === place.paneId && now - jump.at < LANDING_MS;
     if (landed) jump = null;
     if (landed || onTheWay) { since = now; return; }

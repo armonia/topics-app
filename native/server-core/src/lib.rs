@@ -23,6 +23,7 @@ mod off_loop;
 pub mod page;
 mod recent;
 pub mod outbound_confirm;
+pub mod pane_marks;
 mod reply;
 pub mod other_base;
 pub mod playwright;

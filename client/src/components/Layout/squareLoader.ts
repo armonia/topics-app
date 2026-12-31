@@ -25,6 +25,10 @@ const STRIDE = 4;
 /** Under this size a body steps at most 30 times a second. */
 const SMALL_PX = 24;
 const SMALL_FRAME_MS = 1000 / 30;
+/** The clock is up this long before a capped body is due: room for a late timer, so the step lands on the same frame. */
+const WAKE_EARLY_MS = 12;
+/** A frame this close to the moment a step was taken for is that moment. */
+const FRAME_LOCK_MS = 4;
 /** A change of shape takes this long to settle (seconds); the next change waits for it. */
 export const SETTLE_S = 1;
 /** How late after its slot a frame may still count as being on it (a capped body skips frames). */
@@ -418,6 +422,49 @@ export class LoaderBody {
     this.settled = 1;
   }
 
+  /** What the tiniest bodies last painted: x y side light of each square, whole numbers. */
+  private readonly painted = new Int16Array(PARTICLES * STRIDE);
+  private ink = '';
+  private stale = false;
+
+  /**
+   * Is the image of this step another one than the last painted? The tiniest bodies sit on whole
+   * device pixels, so most of their steps move nothing, and painting them again still repaints a layer
+   * of the window. Compared with the last CHANGED image, so small changes cannot add up unseen.
+   */
+  changed(ink: string): boolean {
+    if (!this.tiny || ink !== this.ink) this.stale = true;
+    this.ink = ink;
+    if (!this.tiny) return true;
+    const { pos, painted } = this;
+    const W = this.size * this.scale;
+    const base = Math.round(W * 0.27);
+    const R = W / 2 - base / 2;
+    for (let j = 0; j < PARTICLES; j++) {
+      const b = j * STRIDE;
+      let q = Math.round(base * pos[b + 3]);
+      if (pos[b + 2] < 0.02 || q < 1) q = 0;
+      const x = q && Math.round(W / 2 + pos[b] * R - q / 2 + TIE);
+      const y = q && Math.round(W / 2 + pos[b + 1] * R - q / 2 + TIE);
+      const light = q && Math.round(255 * Math.sqrt(Math.min(1, pos[b + 2])));
+      if (painted[b] === x && painted[b + 1] === y && painted[b + 2] === light && painted[b + 3] === q) continue;
+      this.stale = true;
+      painted[b] = x;
+      painted[b + 1] = y;
+      painted[b + 2] = light;
+      painted[b + 3] = q;
+    }
+    return this.stale;
+  }
+
+  /** Draws the image `changed` found new; false when the canvas already shows it. */
+  paint(): boolean {
+    if (!this.stale) return false;
+    this.stale = false;
+    this.draw(this.ink);
+    return true;
+  }
+
   draw(color: string): void {
     const c = this.ctx;
     const W = this.size * this.scale;
@@ -455,10 +502,16 @@ export interface ClockEnv {
   raf: (cb: (ms: number) => void) => number;
   cancel: (id: number) => void;
   hidden: () => boolean;
+  /** A timer (called with the time, on the clock of the frames) and its undo, to sleep between two steps of capped bodies. Without it every frame is asked for. */
+  later?: (cb: (now: number) => void, ms: number) => () => void;
 }
 
 /** Counters a test (and the dev tools) read. */
-interface ClockStats { frames: number; draws: number; }
+interface ClockStats { frames: number; draws: number; paints: number; }
+
+/** Half a second of movement: long enough for its dots to be there. */
+const STILL_STEPS = 10;
+const STILL_DT = 0.05;
 
 /**
  * ONE clock for every loader. It runs only while at least one client is
@@ -467,50 +520,110 @@ interface ClockStats { frames: number; draws: number; }
  */
 export function createLoaderClock(env: ClockEnv) {
   const clients = new Set<ClockClient>();
-  const stats: ClockStats = { frames: 0, draws: 0 };
+  const stats: ClockStats = { frames: 0, draws: 0, paints: 0 };
   let id = 0;
-  /** The frame being played. Fields and not arguments, so `play` is one function for the life of the clock. */
+  /** Set while the clock sleeps between two steps. */
+  let stopSleep: (() => void) | null = null;
+  /** When the capped bodies last stepped: they share one slot, or bodies out of phase would keep every frame busy. */
+  let slot = -Infinity;
+  let onSlot = false;
+  /** Some body wants the next frame whatever it shows. */
+  let everyFrame = false;
+  /** Bodies stepped while asleep whose new image waits for the frame. */
+  let unseen = 0;
+  /** The step being played. Fields and not arguments, so `play` is one function for the life of the clock. */
   const now = { ms: 0, t: 0, dt: 0 };
 
-  const play = (cl: ClockClient): void => {
+  /** Steps one body if it is due, without drawing it. */
+  const step = (cl: ClockClient): void => {
     const b = cl.body;
-    const since = now.ms - b.lastStep;
-    if (b.minFrameMs && b.lastStep >= 0 && since < b.minFrameMs - 2) return;
-    const own = b.lastStep >= 0 ? Math.min(0.05, since / 1000) : now.dt;
+    if (b.minFrameMs && b.lastStep >= 0 && !onSlot) return;
+    const own = b.lastStep >= 0 ? Math.min(0.05, (now.ms - b.lastStep) / 1000) : now.dt;
     b.lastStep = now.ms;
     b.step(cl.activity(), now.t, own);
-    b.draw(cl.color());
+    stats.draws++;
+    if (b.changed(cl.color())) unseen++;
+    if (!b.minFrameMs) everyFrame = true;
+  };
+
+  const paint = (cl: ClockClient): void => { if (cl.body.paint()) stats.paints++; };
+
+  const advance = (ms: number, due: boolean): void => {
+    const t = ms / 1000;
+    now.dt = Math.min(0.05, t - now.t || 0.016);
+    now.t = t;
+    now.ms = ms;
+    onSlot = due;
+    if (due) slot = ms;
+    everyFrame = false;
+    clients.forEach(step);
+  };
+
+  /**
+   * A frame asked for is a frame the engine lays out and composites, drawn or not. With only capped
+   * bodies the clock sleeps through the ones it would skip, and takes the next step before asking:
+   * a step that changes no image asks for nothing.
+   */
+  const next = (ms: number): void => {
+    const wait = slot + SMALL_FRAME_MS - WAKE_EARLY_MS - ms;
+    if (everyFrame || !env.later) id = env.raf(loop);
+    else stopSleep = env.later(doze, Math.max(0, wait));
+  };
+
+  const doze = (time: number): void => {
+    stopSleep = null;
+    if (id || clients.size === 0 || env.hidden()) return;
+    // Long past it (the computer slept) there is one step to take, not a night of them.
+    const at = Math.max(slot + SMALL_FRAME_MS, time);
+    advance(at, true);
+    if (unseen > 0 || everyFrame) id = env.raf(loop);
+    else next(time);
+  };
+
+  /** One frame for a mark born while nothing moves: with none drawn, a row at work beside another app looked idle. */
+  const drawStill = (cl: ClockClient): void => {
+    for (let i = 0; i < STILL_STEPS; i++) cl.body.step(cl.activity(), i * STILL_DT, STILL_DT);
+    cl.body.draw(cl.color());
     stats.draws++;
   };
 
   const loop = (ms: number): void => {
     id = 0;
     if (clients.size === 0 || env.hidden()) return;
-    const t = ms / 1000;
-    now.dt = Math.min(0.05, t - now.t || 0.016);
-    now.t = t;
-    now.ms = ms;
     stats.frames++;
-    clients.forEach(play);
-    id = env.raf(loop);
+    // The step taken asleep was for this frame: the slot follows the display, or the two would drift apart.
+    if (unseen > 0 && Math.abs(ms - slot) < FRAME_LOCK_MS) slot = ms;
+    if (unseen === 0 || everyFrame) advance(ms, ms - slot >= SMALL_FRAME_MS - 2);
+    clients.forEach(paint);
+    unseen = 0;
+    next(ms);
+  };
+
+  /** Drops the pending frame or timer. */
+  const rest = (): void => {
+    if (id) { env.cancel(id); id = 0; }
+    stopSleep?.();
+    stopSleep = null;
   };
 
   const wake = (): void => {
     if (id || clients.size === 0 || env.hidden()) return;
-    now.t = 0;
+    // A body added while the clock sleeps starts on the next frame, and the time goes on.
+    if (stopSleep) rest();
+    else now.t = 0;
     id = env.raf(loop);
   };
 
   return {
     stats,
-    add(cl: ClockClient): void { cl.body.lastStep = -1; clients.add(cl); wake(); },
+    add(cl: ClockClient): void { cl.body.lastStep = -1; clients.add(cl); if (env.hidden()) drawStill(cl); else wake(); },
     remove(cl: ClockClient): void {
       clients.delete(cl);
-      if (clients.size === 0 && id) { env.cancel(id); id = 0; }
+      if (clients.size === 0) rest();
     },
     /** Call on `visibilitychange`: stops on hidden, restarts on visible. */
     visibilityChanged(): void {
-      if (env.hidden()) { if (id) { env.cancel(id); id = 0; } } else wake();
+      if (env.hidden()) rest(); else wake();
     },
     size: () => clients.size,
   };
@@ -524,6 +637,7 @@ export function sharedLoaderClock(): ReturnType<typeof createLoaderClock> {
     shared = createLoaderClock({
       raf: (cb) => requestAnimationFrame(cb),
       cancel: (n) => cancelAnimationFrame(n),
+      later: (cb, ms) => { const timer = setTimeout(() => cb(performance.now()), ms); return () => clearTimeout(timer); },
       // Not `document.hidden`: with the app behind another one it is false, and we would draw for nobody.
       hidden: () => !isWindowAwake(),
     });
