@@ -29,6 +29,7 @@ use topics_server_attention::ports::{AttentionPorts, NotificationPorts};
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 use topics_server_core::{dirs, js, settings, Caller, Ctx, Reply, Role};
 use topics_server_db::{notification_log as log_table, SystemEnv};
+use topics_server_fleet::api::commands::Commands;
 use topics_server_metering::schedule::agent::Store;
 use topics_server_metering::schedule::deliver::owner_alert::{OwnerAlert, OwnerAlertRequest, Raised};
 use topics_server_metering::schedule::deliver::send::Sender;
@@ -187,6 +188,11 @@ impl AttentionPorts for StorePorts {
 
     fn now_ms(&self) -> i64 {
         js::now_ms()
+    }
+
+    fn is_server_task(&self, subject: &str, task_id: &str) -> bool {
+        let commands = self.app.upgrade().and_then(|app| app.services.find::<Commands>());
+        commands.is_some_and(|c| c.is_chat_server_task(subject, task_id))
     }
 
     fn unread_of(&self, topic_id: &str) -> i64 {

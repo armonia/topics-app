@@ -171,6 +171,10 @@ async fn preview(host: Arc<ServerHost>, rest: &str, range: Option<&str>) -> Resp
         headers.push((CONTENT_SECURITY_POLICY, "sandbox allow-scripts allow-forms allow-popups".to_string()));
     }
     headers.push((CONTENT_TYPE, mime));
+    // The source of an HTML page is read from here: it says which file it is, as `/api/files/content` does.
+    if let Ok(real) = paths::real(&resolved) {
+        headers.push((hyper::header::HeaderName::from_static("x-real-path"), paths::encode_uri_component(&paths::text(&real))));
+    }
     file(&resolved, range, headers).await.unwrap_or_else(|| text(StatusCode::NOT_FOUND, "Not Found"))
 }
 

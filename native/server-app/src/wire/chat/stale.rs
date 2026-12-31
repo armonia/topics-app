@@ -7,7 +7,7 @@ use tokio::runtime::Handle;
 use topics_server_chat::api::{run_stale_pass, PermissionBridge, SweepState, TurnEnded, TurnLedger, TurnSource};
 use topics_server_chat::ports::{InterruptedTool, StaleHost, StaleInputs, StreamInfo};
 use topics_server_attention::api::{topic_subject, AttentionStore, TurnEnd as AttentionEnd};
-use topics_server_chat::resume::stale_stream_sweep::{activity_ms, rescue_by_owner, stale_tick_ms, RescueOwner};
+use topics_server_chat::resume::stale_stream_sweep::{activity_ms, rescue_by_owner, wait_stale_tick, RescueOwner};
 use topics_server_chat::resume::stale_streams::{STALE_CHECK_MS, STALE_TIMEOUT_MS};
 use topics_server_chat::turn::interrupted_turn_block::timeline_with_interrupted_verdict;
 use topics_server_chat::turn::shared_message_blob::{decode_col, encode_col, encodes_as_blob};
@@ -293,7 +293,7 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
     std::thread::Builder::new().name("stale-streams".into()).spawn(move || {
         let mut state = SweepState::default();
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(stale_tick_ms(STALE_CHECK_MS).max(1) as u64));
+            wait_stale_tick(STALE_CHECK_MS);
             if let Err(error) = pass(&app, &handle, &mut state) {
                 eprintln!("[StaleStream] silent streams are not swept: {error}");
             }

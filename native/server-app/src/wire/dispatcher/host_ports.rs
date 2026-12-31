@@ -759,7 +759,7 @@ impl HostPorts for DispatcherHost {
     }
 
     fn save_node_media(&self, task_id: &str, comment_id: &str, node_path: &str, bytes: &[u8]) -> Option<String> {
-        let dir = self.app.ctx.data_dir.join("media").join("node-delivery");
+        let dir = crate::wire::capacity::peaks::app_data_dir(&self.app).join("media").join("node-delivery");
         let short = |id: &str| id.chars().take(8).collect::<String>();
         // The base name only: the node's path never chooses where this writes.
         let name = Path::new(node_path).file_name()?.to_string_lossy().into_owned();

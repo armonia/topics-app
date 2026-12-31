@@ -20,6 +20,7 @@ pub(crate) struct Socket {
     pub(crate) remote: bool,
     pub(crate) webkit: bool,
     pub(crate) deflate: bool,
+    pub(crate) desktop_shell: bool,
     pub(crate) closing: bool,
     pub(crate) focused: Option<String>,
     /// `None` until the first `subscribe`: such a window gets every delta.

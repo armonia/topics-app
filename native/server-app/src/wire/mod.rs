@@ -24,6 +24,7 @@ pub(crate) mod chat_wakes;
 mod claude_code;
 mod context;
 mod db;
+mod desktop_handoff;
 mod dispatcher;
 mod files;
 mod fleet;
@@ -148,6 +149,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(remote_agents::router(app))
         .merge(review::router(app))
         .merge(shared::router(app))
+        .merge(desktop_handoff::router(app))
         .merge(system_around::router(app))
         .merge(tasks::router(app))
         .merge(tasks_api::router(app))
