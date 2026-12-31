@@ -8,13 +8,14 @@
  * measure this sheet's geometry on open. `App` warms it once the phone layout
  * is up and on the first touch of the title.
  */
+import { retryingChunk } from '@/lib/chunkReloadGuard';
 import { lazyWarm, warm } from '@/lib/lazyWarm';
 
 // Destructured on purpose: a bare `import()` is opaque to knip.
-const load = async () => {
+const load = retryingChunk('MobileUserMenu', async () => {
   const { MobileUserMenu: Body } = await import('./MobileUserMenu');
   return { MobileUserMenu: Body };
-};
+});
 
 export const MobileUserMenu = lazyWarm(load, (m) => m.MobileUserMenu);
 

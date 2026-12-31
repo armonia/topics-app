@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { Copy, Ellipsis, Monitor, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useActiveLocale, useT } from '../../../hooks/useT';
+import { useLayoutMobile } from '../../../hooks/useMobile';
 import { useDeviceEdit, type RunDeviceGesture } from '../../../hooks/useDeviceEdit';
 import { moveDevice } from '../../../lib/devicesApi';
 import type { DevicePerson, DevicesSnapshot, PairedDevice } from '../../../lib/devicesRead';
@@ -107,6 +108,8 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
   const locale = useActiveLocale();
   const copy = useCopyWithToast();
   const edit = useDeviceEdit(d, run);
+  // One column has room for the state and one button: there Revoke is in the menu.
+  const narrow = useLayoutMobile();
   const menu = useObjectMenu({
     label: d.name,
     testId: 'device-row-menu',
@@ -143,7 +146,7 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
       {d.connected
         ? <StateMark dot={PALLINO_OK} testId="device-when">{tr('sdev.now')}</StateMark>
         : <span data-testid="device-when" className="text-compact text-app-text-secondary">{deviceWhen(d.lastSeenAt, tr, locale)}</span>}
-      <Button variant="ghost" className={TOUCH} label={tr('devices.revokeName', { nome: d.name })} testId="device-revoke" onClick={() => edit.setMode('confirm')}>{tr('devices.revokeShort')}</Button>
+      {!narrow && <Button variant="ghost" className={TOUCH} label={tr('devices.revokeName', { nome: d.name })} testId="device-revoke" onClick={() => edit.setMode('confirm')}>{tr('devices.revokeShort')}</Button>}
       <span data-testid="device-more" className="flex">
         <MenuButton
           iconOnly icon={Ellipsis} variant="ghost" align="right" label={tr('sdev.more', { name: d.name })}
@@ -154,9 +157,14 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
               { id: 'whose', label: tr('devices.whose'), heading: true },
               ...people.map((p) => ({ id: `person:${p.id}`, label: p.owner ? `${p.name} ${tr('devices.you')}` : p.name, checked: p.id === d.person?.id })),
             ] : []),
+            ...(narrow ? [
+              { id: 'line', label: '', separator: true },
+              { id: 'revoke', label: tr('devices.revokeShort'), icon: Trash2, danger: true },
+            ] : []),
           ]}
           onSelect={(id) => {
             if (id === 'rename') edit.startRename();
+            else if (id === 'revoke') edit.setMode('confirm');
             else void run(moveDevice(d.id, id.slice('person:'.length)));
           }}
         />

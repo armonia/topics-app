@@ -4,7 +4,7 @@ La sezione Dispositivi SHALL mostrare in evidenza quello che si sta usando (nome
 dove stanno i dati, «Rinomina» se è un dispositivo appaiato), poi gli altri, ognuno con quando
 è stato visto e da quale IP (USERMENU-04), «Revoca» con conferma in linea col fuoco su
 «Annulla», un «⋯» con «Rinomina» e, quando le persone sono più di una, «Di chi è», e i revocati
-sotto un titolo loro.
+sotto un titolo loro. A colonna unica (telefono) anche «Revoca» SHALL stare nel «⋯».
 «Collega» SHALL dire sul posto come si collega un altro dispositivo. Le macchine SHALL mostrare
 prima chi chiede di entrare, poi ogni computer col suo stato e i posti, con «Aggiungi»; una spesa
 SHALL essere detta in percentuale del tetto, mai in valuta. Gli accessi SHALL dire stato e ultimo

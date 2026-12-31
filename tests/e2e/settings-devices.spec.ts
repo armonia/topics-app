@@ -116,6 +116,23 @@ test("SETPAGE-11a: rename, move, revoke with the question, and the revoked keep 
   await expect(page.getByTestId("device-connect-steps")).toBeVisible();
 });
 
+test("SETPAGE-11a: on a phone Revoke is in the row's menu, and asks the same way", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await stage(page);
+  await goToApp(page);
+  await openPlace(page, "devices/devices");
+  const phone = row(page, "iPhone");
+  await expect(phone.getByTestId("device-revoke")).toHaveCount(0);
+  // State and menu stand on the line of the name, not under it.
+  const [name, more] = await Promise.all([phone.getByTestId("device-name").boundingBox(), phone.getByTestId("device-more").boundingBox()]);
+  expect(more!.y).toBeLessThan(name!.y + name!.height);
+  await phone.getByTestId("device-more").getByRole("button").click();
+  await page.getByRole("menuitem", { name: "Revoca" }).click();
+  await expect(page.getByTestId("device-revoke-cancel")).toBeFocused();
+  await page.getByTestId("device-revoke-confirm").click();
+  await expect.poll(() => state.devices[0]!.revokedAt).not.toBeNull();
+});
+
 test("SETPAGE-11b: this one, the machines and the logins each open by address and do their gesture", async ({ page }) => {
   const state = await stage(page);
   await goToApp(page);

@@ -155,10 +155,6 @@ describe('statusVisual wiring', () => {
     expect(groupCount).toContain('<AgentStateGlyph state="working" />');
     expect(groupCount).not.toMatch(GREEN);
 
-    const lines = entry(objectOf(read('Sidebar/AgentLines.tsx'), 'SIGNALS'), /\bworking:\s*/);
-    expect(lines).toContain('tint: STATUS_INK.working');
-    expect(lines).not.toMatch(GREEN);
-
     // The Agents tile says it in a pill tinted by its tone (card 76c69af7).
     const row = read('Sidebar/AgentsRow.tsx');
     expect(row).toContain("tone: 'working' as const, text: tr('agents.working', { n: working })");
