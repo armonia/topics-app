@@ -78,10 +78,11 @@ export function automationKeyOfLink(link: unknown): string | null {
   }
 }
 
-/** Where a page of the hub lives in Topics: a view of its own, or a level of the user menu. */
+/** Where a page of the hub lives in Topics: a view of its own, or a part of the System page. */
 export type HubPlace =
   | { kind: 'utility'; type: 'processes' | 'accounts' | 'dashboard' | 'features' | 'automations' }
-  | { kind: 'menu'; level: 'agents' | 'context' }
+  | { kind: 'jobs' }
+  | { kind: 'context' }
   | { kind: 'log' }
   /** The bell: «now» is the old overview's «waiting for you», «history» the diary. */
   | { kind: 'bell'; tab: 'now' | 'history' };
@@ -93,9 +94,9 @@ export type HubPlace =
  * overview's list («waiting for you») and the diary both live in the bell.
  */
 const HUB_PAGE_PLACES: Record<string, HubPlace> = {
-  work: { kind: 'menu', level: 'agents' },
-  sessions: { kind: 'menu', level: 'agents' },
-  context: { kind: 'menu', level: 'context' },
+  work: { kind: 'jobs' },
+  sessions: { kind: 'jobs' },
+  context: { kind: 'context' },
   services: { kind: 'utility', type: 'processes' },
   logs: { kind: 'log' },
   accounts: { kind: 'utility', type: 'accounts' },

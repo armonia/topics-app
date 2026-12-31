@@ -1419,7 +1419,7 @@ in the stylesheet: a later declaration wins the cascade by source order.
 - **THEN** the veil SHALL fade in over at most `--motion-fast`, and on close veil and panel SHALL fade out together
 
 #### Scenario: every other floating surface uses the same entrance and exit
-- **GIVEN** the sidebar user menu and its levels, the app tooltip, the composer's mention menu, the context inspector, the file tree's context menu, the git branch and history popovers, the floating browser window's add menu, an empty browser pane's address sheet, the keyboard shortcuts, new topic, chat settings, changelog, confirmation, file search and project share dialogs, and the image lightbox
+- **GIVEN** the sidebar user menu, the levels of the row menus, the app tooltip, the composer's mention menu, the context inspector, the file tree's context menu, the git branch and history popovers, the floating browser window's add menu, an empty browser pane's address sheet, the keyboard shortcuts, new topic, chat settings, changelog, confirmation, file search and project share dialogs, and the image lightbox
 - **WHEN** one opens and then closes
 - **THEN** it SHALL enter through the shared surface styles and leave through the shared exit copy, within the same budgets
 

@@ -17,7 +17,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { readJson } from '../lib/readJson';
 import { startVisibleInterval } from './documentVisibility';
-import { setGateWaits } from './gateWaits';
 import { automationWaitsOf, type AutomationWait } from '../lib/hubGates';
 import { contradictions, failedJobs, jarvisLinks, type Contradiction, type FailedJob, type JarvisLinks } from '../lib/hubSystem';
 
@@ -81,12 +80,10 @@ export function refreshBellExtras(automationsKey: string | null, force = false):
       next.failed = [];
       next.automations = [];
       automationsReadFor = automationsKey;
-      setGateWaits(0);
     } else if (automations !== undefined && automations !== null) {
       next.failed = failedJobs(automations);
       next.automations = automationWaitsOf(automations);
       automationsReadFor = automationsKey;
-      setGateWaits(next.automations.filter((a) => a.gate).length);
     }
     publish(next);
   })().finally(() => {

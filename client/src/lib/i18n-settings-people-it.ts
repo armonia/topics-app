@@ -4,7 +4,12 @@ import type { Dict } from './i18n-types';
 const SETTINGS_PEOPLE_IT: Dict = {
   'settingsPeople.edit': 'Modifica',
   'settingsPeople.signedInAs': 'Collegato come {email}',
-  'settingsPeople.notSignedIn': 'Non collegato a un account: si entra dal menu con il tuo nome',
+  'settingsPeople.notSignedIn': 'Non collegato a un account',
+  'settingsPeople.signIn': 'Accedi con la tua email',
+  'settingsPeople.signInHint': 'Per essere raggiunti da fuori dalla tua rete e ritrovare le stesse persone su un altro computer',
+  'settingsPeople.signInButton': 'Accedi',
+  'settingsPeople.signOut': 'Scollega questo account',
+  'settingsPeople.signOutHint': 'Chat e progetti restano su questo computer',
   'settingsPeople.localProfile': 'Profilo di questa installazione',
   'settingsPeople.plan.upgrade': 'Passa a Team',
   'settingsPeople.plan.upgradeHint': 'Persone e ruoli nell’organizzazione, accesso da fuori senza configurare la rete',

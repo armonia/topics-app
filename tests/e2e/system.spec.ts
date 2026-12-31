@@ -8,7 +8,7 @@
 import { test, expect } from "@playwright/test";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
-import { openMachinePanel, openSystemLevel } from "./helpers/open-perf-panel";
+import { openPerfPanel } from "./helpers/open-perf-panel";
 import { hermetic } from "./fixtures/hermetic";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
@@ -30,39 +30,24 @@ test.describe("System & Infrastructure", () => {
     // was wrong. The strip is gone (SIDEBAR-STATUS-01): the dot on the user
     // card is always in the DOM and declares an alarm only when there is one.
     // The gateway and the server are services of the machine's Processes view
-    // (with the hub); the panel under Performance keeps only the facts of this
+    // (with the hub); the System page keeps only the facts of this
     // installation, and restarts nothing.
     await goToApp(page);
 
     await expect(page.getByTestId("identity-me-profile")).toBeVisible({ timeout: 15000 });
 
-    await openMachinePanel(page);
-    const panel = page.getByTestId("system-status-panel");
-    await expect(panel).toBeVisible({ timeout: 15000 });
-    await expect(panel.getByText("Archiviati")).toBeVisible({ timeout: 15000 });
+    const panel = await openPerfPanel(page);
+    await expect(panel.getByTestId("settings-fact-archived")).toBeVisible({ timeout: 15000 });
     await expect(panel.getByText(/Gateway|Riavvia|Cron Jobs/)).toHaveCount(0);
   });
 
-  test("status bar shows system info", async ({ page }) => {
+  test("the card and the System page show system info", async ({ page }) => {
     await goToApp(page);
-    await openSystemLevel(page);
-
-    // The headline reads WITHOUT opening the panel: the memory on the row
-    // itself, with the whole breakdown in its tooltip (PERFPANEL-01). Scoped
-    // to the row: the user card carries a `metrics-total` of its own
-    // (STATUSLINE-04), and the row is the one with the tooltip.
-    const total = page.getByTestId("menu-system-performance").getByTestId("metrics-total");
-    await expect(total).toBeVisible({ timeout: 15000 });
-
-    // The status rows of this installation sit under Performance, beside the
-    // agents: «This computer» became the machine's Processes (with the hub).
-    await page.getByTestId("menu-system-performance").click();
-    // Niente networkidle (SSE/WS non lo raggiungono mai) e nemmeno una pausa
-    // fissa: si polla la condizione finale, che ritorna appena e' vera.
-    await expect
-      .poll(async () => ((await page.locator("body").textContent()) ?? "").length, { timeout: 10000 })
-      .toBeGreaterThan(50);
-    await expect(page.getByTestId("system-status-panel")).toBeVisible({ timeout: 15000 });
+    // The headline reads WITHOUT opening anything: the memory on the card
+    // (PERFPANEL-01).
+    await expect(page.getByTestId("identity-me-profile").getByTestId("figure-memory")).toBeVisible({ timeout: 15000 });
+    const panel = await openPerfPanel(page);
+    await expect(panel.getByTestId("settings-fact-tabs")).toHaveText(/\d/, { timeout: 15000 });
   });
 
   test("Cmd+K opens palette, Escape closes", async ({ page }) => {

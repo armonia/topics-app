@@ -8,7 +8,7 @@
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
-import { openSettingsFromMenu, openUserMenuLevel } from "./helpers/user-menu";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
@@ -128,7 +128,7 @@ test("screenshots: Strumenti accanto a Dispositivi a 375, 768, 1440 e 3440", asy
   for (const width of [375, 768, 1440, 3440]) {
     await page.setViewportSize({ width, height: 900 });
     await goToApp(page);
-    await expect(await openUserMenuLevel(page, "devices")).toBeVisible();
+    await expect(await openSettingsFromMenu(page, "devices")).toBeVisible();
     await page.screenshot({ path: join(SHOT_DIR, `dispositivi-${width}.png`) });
     await goToApp(page);
     await openSettingsFromMenu(page, "system");

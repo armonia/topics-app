@@ -181,10 +181,6 @@ function App() {
   // here would return the no-op, App RENDERS the provider, so there is no
   // context above it. `isDetached` travels as a prop.
 
-  // The changelog opened from the phone menu: on the desktop it is reached from
-  // the version number in the status bar, which under 768px no longer exists.
-  const [showChangelogFromMenu, setShowChangelogFromMenu] = useState<string | null>(null);
-
   // Sidebar + layout chrome (Phase 3 hook 1)
   const layout = useSidebarAndLayout({ isDetached });
   const {
@@ -270,9 +266,8 @@ function App() {
   // `worktreeId` rides along from a sidebar worktree section ("New topic in
   // this worktree"): the dialog opens with that worktree already picked.
   const [showNewTopic, setShowNewTopic] = useState<false | { projectPath?: string; worktreeId?: string }>(false);
-  // There is no Settings window: each form lives where it is used (SETHOME-01),
-  // drawn by `HomePanelHost` below; the user menu keeps who you are and how the
-  // app looks, and ⌘, opens it (`openUserMenu`).
+  // The forms that live where they are used (SETHOME-01) are drawn by
+  // `HomePanelHost` below; the rest is on the Settings page, and ⌘, opens it.
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showFileSearch, setShowFileSearch] = useState<false | { projectPaths: string[]; query?: string }>(false);
   // The setter is on the Claude Code row of the field; here only the value, for the spawn.
@@ -901,10 +896,8 @@ function App() {
         wsStatus={wsStatus}
         topicsError={topicsError}
         onWSMessage={onWSMessage}
-        menuPreferences={menuPreferences}
         setSearchScope={setSearchScope}
         setShowSearch={setShowSearch}
-        setShowChangelogFromMenu={setShowChangelogFromMenu}
         handleQuickCreateTopic={handleQuickCreateTopic}
         boardInFront={boardInFront}
         chatInFront={chatInFront}
@@ -1205,12 +1198,7 @@ function App() {
         </div>
       </div>
 
-      <TopicsMenuPortal
-        isMobile={isMobile}
-        topicsMenu={topicsMenu}
-        menuPreferences={menuPreferences}
-        setShowChangelogFromMenu={setShowChangelogFromMenu}
-      />
+      <TopicsMenuPortal isMobile={isMobile} topicsMenu={topicsMenu} />
 
       <AppDialogs
         contextMenu={contextMenu}
@@ -1240,11 +1228,7 @@ function App() {
         setShowShortcuts={setShowShortcuts}
       />
 
-      <FirstRunAndUpdates
-        DevOverlay={DevOverlay}
-        showChangelogFromMenu={showChangelogFromMenu}
-        setShowChangelogFromMenu={setShowChangelogFromMenu}
-      />
+      <FirstRunAndUpdates DevOverlay={DevOverlay} />
     </div>
     </PendingActionProvider>
     </ConfirmProvider>

@@ -2,50 +2,61 @@
  * THE USER MENU, written once and hung in two places: over the user card on the
  * desktop (`ProfileMenu`), in the sheet of the title on the phone.
  *
- * Who you are, then four rows (USERMENU-01): the settings, the system, the
- * devices, help with the version. What is read or chosen now and then is one
- * press further, in the page the row opens; a row says one fact at its end or
- * none. Usage and quotas are in Settings, friends and organizations in the
- * profile the first row opens.
+ * Four rows, and each one is a door (USERMENU-01): you, the settings, the
+ * system, help with the version. A press opens that page of the Settings and
+ * closes the menu; there is no level inside it. A row says one fact at its end
+ * or none.
  */
+import { LifeBuoy, ShieldCheck } from 'lucide-react';
+import { useAppVersion } from '@/hooks/useAppVersion';
 import type { IdentityMenuData } from '@/hooks/useIdentityMenuData';
-import type { UserMenuLevel } from '@/lib/openUserMenu';
-import { AccountHeader, MachineRows } from './IdentityMenuItems';
-import type { MenuPreferences } from './menuPreferences';
+import { useT } from '@/hooks/useT';
+import { WARNING_TEXT } from '@/lib/popoverStyles';
+import { openSettingsPlace } from '../SettingsPage/settingsNav';
+import { MenuRowButton } from '../Shared/MenuRowButton';
+import { PersonRow } from './PersonRow';
 import { SettingsRow } from './SettingsRow';
-import { SidebarSystemMenu } from './SidebarSystemMenu';
+import { SystemProblemCount } from './SystemProblemCount';
 
 export interface UserMenuBodyProps {
   data: IdentityMenuData;
-  preferences: MenuPreferences;
   isMobile?: boolean;
-  /** The level `openUserMenu` asked for, open from the first render. */
-  openLevel?: UserMenuLevel | null;
   onClose: () => void;
-  onOpenChangelog: (version: string) => void;
 }
 
-export function UserMenuBody({ data, preferences, isMobile = false, openLevel = null, onClose, onOpenChangelog }: UserMenuBodyProps) {
-  const paired = data.session.status === 'paired';
+export function UserMenuBody({ data, isMobile = false, onClose }: UserMenuBodyProps) {
+  const tr = useT();
   return (
     <>
-      {paired && (
-        <>
-          <AccountHeader data={data} onClose={onClose} />
-          <div className="border-t border-app-border" />
-        </>
-      )}
-      <div className="py-1">
+      <PersonRow data={data} onClose={onClose} />
+      <div data-testid="user-menu-rows" className="border-t border-app-border py-1">
         <SettingsRow isMobile={isMobile} onClose={onClose} />
-        <SidebarSystemMenu
-          isMobile={isMobile}
-          terminals={preferences.settings.showLiveTerminals !== false}
-          openLevel={openLevel}
-          onNavigate={onClose}
-          onOpenChangelog={(version) => { onClose(); onOpenChangelog(version); }}
-          beforeVersion={paired && <MachineRows data={data} openLevel={openLevel} />}
-        />
+        <MenuRowButton testId="menu-system-status" isMobile={isMobile} onClick={() => { onClose(); openSettingsPlace('system'); }}>
+          <ShieldCheck size={14} className="flex-shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate text-left">{tr('system.row')}</span>
+          <SystemProblemCount testId="menu-system-problems" />
+        </MenuRowButton>
+        <MenuRowButton testId="menu-version" isMobile={isMobile} onClick={() => { onClose(); openSettingsPlace('help'); }}>
+          <LifeBuoy size={14} className="flex-shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate text-left">{tr('userBar.help')}</span>
+          <VersionTail />
+        </MenuRowButton>
       </div>
     </>
+  );
+}
+
+/** The update that waits, or the number that runs. A bundle behind its server says so with the colour; the page says it in words. */
+function VersionTail() {
+  const tr = useT();
+  const { version, drift, updateAvailable } = useAppVersion(undefined);
+  return (
+    <span
+      data-testid="menu-version-tail"
+      data-update={updateAvailable || undefined}
+      className={`flex-shrink-0 tabular-nums ${updateAvailable ? 'text-primary' : drift ? WARNING_TEXT : 'text-app-text-secondary'}`}
+    >
+      {updateAvailable ? tr('userBar.updateReady') : `v${version}`}
+    </span>
   );
 }

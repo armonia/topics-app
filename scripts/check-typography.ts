@@ -65,7 +65,6 @@ export const RESERVED_UNDER_FLOOR: Record<string, readonly string[]> = {
     "client/src/components/Shared/NotificationBadge.tsx",
     "client/src/components/Layout/TabSlot.tsx",
     "client/src/components/Sidebar/IdentityBlock.tsx",
-    "client/src/components/Sidebar/IdentityMenuItems.tsx",
   ],
 };
 

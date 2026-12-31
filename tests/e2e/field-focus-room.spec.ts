@@ -8,7 +8,7 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { haloFaults } from "./helpers/halo-room";
-import { openHomePanel, openOrganizationPage, openSettingsFromMenu, openUserMenuLevel, requestUserMenuLevel } from "./helpers/user-menu";
+import { openHomePanel, openOrganizationPage, openSettingsFromMenu, requestSettings } from "./helpers/user-menu";
 
 hermetic(test);
 
@@ -26,17 +26,27 @@ async function board(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible();
 }
 
+/** The field of a new machine is behind the «Add» button. */
+async function openAddMachine(page: Page) {
+  await (await requestSettings(page, "devices/machines")).getByTestId("settings-machine-add").click();
+}
+
+/** The licence's field is behind its «Paste» button. */
+async function openPlan(page: Page) {
+  await (await openSettingsFromMenu(page, "people")).getByTestId("settings-plan-paste").click();
+}
+
 const SURFACES: Record<string, (page: Page) => Promise<unknown>> = {
   "the filter of the board": board,
   "the settings of a chat": async (page) => {
     await page.getByTestId(`pane-tab-${chat}`).click({ button: "right" });
     await page.getByTestId("tab-sheet").getByRole("menuitem", { name: "Impostazioni della chat" }).click();
   },
-  plan: (page) => openUserMenuLevel(page, "plan"),
+  plan: openPlan,
   appearance: (page) => openSettingsFromMenu(page, "appearance"),
   notifications: (page) => openSettingsFromMenu(page, "notifications"),
-  devices: (page) => requestUserMenuLevel(page, "devices"),
-  machines: (page) => requestUserMenuLevel(page, "nodes"),
+  devices: (page) => requestSettings(page, "devices"),
+  machines: openAddMachine,
   providers: (page) => openHomePanel(page, "providers"),
   tools: (page) => openHomePanel(page, "tools"),
   calendar: (page) => openHomePanel(page, "calendar"),

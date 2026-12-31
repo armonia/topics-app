@@ -87,8 +87,8 @@ test.describe('first-run @covers FIRST-RUN-01', () => {
     await clearFirstRun(page);
     await page.getByTestId('first-run-skip').click();
     await expect(page.getByTestId('first-run')).toHaveCount(0);
-    await openSettingsFromMenu(page, 'appearance');
-    await page.getByTestId('open-first-run-settings').click();
+    await openSettingsFromMenu(page, 'help');
+    await page.getByTestId('settings-first-run').click();
     await expect(page.getByTestId('first-run')).toBeVisible();
   });
 });

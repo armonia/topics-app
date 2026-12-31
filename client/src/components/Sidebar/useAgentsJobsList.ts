@@ -9,7 +9,6 @@ import { useSharedNow } from '../../state/useSharedNow';
 import { AGENTS_JOBS_FILTER_EVENT, peekAgentsJobsFilter, takeAgentsJobsFilter } from '../../lib/agentsJobsLink';
 import { useQuotaShare } from '../../state/quotaRate';
 import { useAgentsJobsView } from '../../state/agentsJobsView';
-import { setGateWaits } from '../../state/gateWaits';
 import { cancelRequest, openingFilter, type JobFilter } from '../../lib/agentsJobs';
 import { elapsed, useClock } from './agentsJobsWords';
 
@@ -19,10 +18,7 @@ export function useAgentsJobsList() {
   const locale = useLocale();
   const now = useSharedNow();
   const clock = useClock(locale);
-  const { view, hub, hubPresent, topics } = useAgentsJobsView();
-  // The row of System counts the gates too, from the same read.
-  const gates = view.decide - topics.awaitingInput.length;
-  useEffect(() => { setGateWaits(gates); }, [gates]);
+  const { view, hub, hubPresent } = useAgentsJobsView();
   // A link (`/lavori/<filter>`) or a door of the app may ask for a filter. Read in
   // render, consumed only once mounted: a render React throws away (a child that
   // suspends on its chunk, seen on WebKit) would otherwise eat the request.

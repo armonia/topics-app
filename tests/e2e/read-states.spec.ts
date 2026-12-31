@@ -161,7 +161,8 @@ test("your profile: why it was not read, and «Riprova» reads it", async ({ pag
   await pressUserCard(me);
   const people = await gate(page, "/api/people", { people: [] });
   people("fail");
-  await page.getByTestId("account-identity").click();
+  // The Profile itself, one press from your card on the page.
+  await page.evaluate(() => { window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "profile" } })); });
   const error = page.getByTestId("self-profile-error");
   await expect(error).toContainText("Motivo: database is locked", { timeout: 20_000 });
   await shoot(page, "read-profile-failed", error);

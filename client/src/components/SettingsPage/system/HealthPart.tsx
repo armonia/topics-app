@@ -17,7 +17,7 @@ import { healthSentence } from '../../System/healthSentence';
 import { openHealthTarget } from '../../System/openHealthTarget';
 import { healthTarget } from '../../System/systemNav';
 import { jumpToPart } from './jumpToPart';
-import { Said, SubHead } from './rows';
+import { Said } from './rows';
 
 const DOT = { error: 'bg-red-500', warning: 'bg-amber-500' } as const;
 
@@ -45,11 +45,11 @@ export function HealthPart({ seen }: { seen: boolean }) {
   const locale = useLocale();
   const { problems, failed, reload } = useSystemHealth();
   const services = useServices(seen, 30_000);
-  const { status } = useSystemStatus(seen, 60_000);
+  const { status, refresh: rereadStatus } = useSystemStatus(seen, 60_000);
   const [checking, setChecking] = useState(false);
   const recheck = () => {
     setChecking(true);
-    void Promise.all([reload(), services.refresh()]).finally(() => setChecking(false));
+    void Promise.all([reload(), services.refresh(), rereadStatus()]).finally(() => setChecking(false));
   };
   const subsystems = services.health?.subsystems ?? [];
   const broken = subsystems.filter((s) => s.state === 'error' || s.state === 'warn');
@@ -60,63 +60,64 @@ export function HealthPart({ seen }: { seen: boolean }) {
   const checkedAt = services.health ? new Date(services.health.checkedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : null;
 
   return (
-    <SettingGroup
-      title={tr('settingsPage.item.health')}
-      description={checkedAt ? tr('settingsSystem.health.checked', { time: checkedAt }) : undefined}
-      actions={(
-        <Button variant="outline" size="compact" icon={RefreshCw} className="coarse:h-11" testId="settings-health-recheck" onClick={checking ? false : recheck}>
-          {tr('settingsSystem.health.recheck')}
-        </Button>
-      )}
-    >
-      {problems === null && (failed
-        ? <NotRead source={{ state: 'failed', reread: recheck }} testId="settings-health-retry" />
-        : <LoadingState compact lines={1} title={tr('freshness.reading')} />)}
-      {clear && (
-        <p data-testid="settings-health-clear" className="flex items-center gap-3 px-3.5 py-3 text-prose text-app-text">
-          <Check size={14} className="flex-none text-app-text-secondary" aria-hidden="true" />{tr('settingsSystem.health.clear')}
-        </p>
-      )}
-      {problems?.map((p) => (
-        <Problem
-          key={p.id} testId="settings-health-problem" severity={p.severity} title={healthSentence(tr, p)}
-          action={(
-            <Button
-              variant="outline" size="compact" className="coarse:h-11" testId="settings-health-open"
-              onClick={() => {
-                const target = healthTarget(p.destination);
-                // The figures are on this very page.
-                if (target.kind === 'performance') jumpToPart('performance'); else openHealthTarget(target);
-              }}
-            >
-              {tr('settingsSystem.health.open')}
-            </Button>
-          )}
-        />
-      ))}
-      {broken.map((s) => (
-        <Problem
-          key={s.id} testId={`settings-health-service-${s.id}`} severity={s.state === 'error' ? 'error' : 'warning'}
-          title={`${tr(`systemHealth.name.${s.id}`)}: ${tr(`systemHealth.reason.${s.reason}`, s.params)}`}
-          detail={(
-            <>
-              <p>{tr(`systemHealth.action.${s.reason}`, s.params)}</p>
-              {s.lastError && <p>{tr('systemHealth.lastError', { message: s.lastError.message, at: new Date(s.lastError.at).toLocaleString(locale) })}</p>}
-            </>
-          )}
-        />
-      ))}
-      {unpriced.length > 0 && (
-        <Problem testId="settings-health-unpriced" severity="warning" title={tr('settingsSystem.health.unpriced', { names: unpriced.join(', ') })} detail={tr('settingsSystem.health.unpricedHint')} />
-      )}
-      {services.error && !services.health && (
-        <NotRead source={{ state: 'failed', reread: services.refresh }} title={tr('settingsSystem.retry.servicesFailed')} testId="settings-health-services-retry" />
-      )}
-      {problems !== null && !services.health && !services.error && <Said>{tr('freshness.reading')}</Said>}
+    <div className="flex flex-col gap-7">
+      <SettingGroup
+        title={tr('settingsPage.item.health')}
+        description={checkedAt ? tr('settingsSystem.health.checked', { time: checkedAt }) : undefined}
+        actions={(
+          <Button variant="outline" size="compact" icon={RefreshCw} className="coarse:h-11" testId="settings-health-recheck" onClick={checking ? false : recheck}>
+            {tr('settingsSystem.health.recheck')}
+          </Button>
+        )}
+      >
+        {problems === null && (failed
+          ? <NotRead source={{ state: 'failed', reread: recheck }} testId="settings-health-retry" />
+          : <LoadingState compact lines={1} title={tr('freshness.reading')} />)}
+        {clear && (
+          <p data-testid="settings-health-clear" className="flex items-center gap-3 px-3.5 py-3 text-prose text-app-text">
+            <Check size={14} className="flex-none text-app-text-secondary" aria-hidden="true" />{tr('settingsSystem.health.clear')}
+          </p>
+        )}
+        {problems?.map((p) => (
+          <Problem
+            key={p.id} testId="settings-health-problem" severity={p.severity} title={healthSentence(tr, p)}
+            action={(
+              <Button
+                variant="outline" size="compact" className="coarse:h-11" testId="settings-health-open"
+                onClick={() => {
+                  const target = healthTarget(p.destination);
+                  // The figures are on this very page.
+                  if (target.kind === 'performance') jumpToPart('performance'); else openHealthTarget(target);
+                }}
+              >
+                {tr('settingsSystem.health.open')}
+              </Button>
+            )}
+          />
+        ))}
+        {broken.map((s) => (
+          <Problem
+            key={s.id} testId={`settings-health-service-${s.id}`} severity={s.state === 'error' ? 'error' : 'warning'}
+            title={`${tr(`systemHealth.name.${s.id}`)}: ${tr(`systemHealth.reason.${s.reason}`, s.params)}`}
+            detail={(
+              <>
+                <p>{tr(`systemHealth.action.${s.reason}`, s.params)}</p>
+                {s.lastError && <p>{tr('systemHealth.lastError', { message: s.lastError.message, at: new Date(s.lastError.at).toLocaleString(locale) })}</p>}
+              </>
+            )}
+          />
+        ))}
+        {unpriced.length > 0 && (
+          <Problem testId="settings-health-unpriced" severity="warning" title={tr('settingsSystem.health.unpriced', { names: unpriced.join(', ') })} detail={tr('settingsSystem.health.unpricedHint')} />
+        )}
+        {services.error && !services.health && (
+          <NotRead source={{ state: 'failed', reread: services.refresh }} title={tr('settingsSystem.retry.servicesFailed')} testId="settings-health-services-retry" />
+        )}
+        {problems !== null && !services.health && !services.error && <Said>{tr('freshness.reading')}</Said>}
+      </SettingGroup>
       {fine.length > 0 && (
-        <>
-          <SubHead>{tr('settingsSystem.health.fine')}</SubHead>
-          <ul data-testid="settings-health-fine" className="grid gap-px overflow-hidden rounded-b-lg bg-app-border @xl:grid-cols-2">
+        <SettingGroup title={tr('settingsSystem.health.fine')}>
+          <ul data-testid="settings-health-fine" className="grid gap-px overflow-hidden rounded-lg bg-app-border @xl:grid-cols-2">
             {fine.map((s) => (
               <li key={s.id} data-testid={`settings-health-ok-${s.id}`} data-state={s.state} className="flex min-w-0 items-center gap-3 bg-surface px-3.5 py-2.5">
                 <Check size={14} className={`flex-none ${s.state === 'off' ? 'text-app-text-muted' : 'text-emerald-600 dark:text-emerald-400'}`} aria-hidden="true" />
@@ -129,8 +130,8 @@ export function HealthPart({ seen }: { seen: boolean }) {
             {/* The last cell of an odd list, so the hairline grid does not show a grey hole. */}
             {fine.length % 2 === 1 && <li aria-hidden="true" className="hidden bg-surface @xl:block" />}
           </ul>
-        </>
+        </SettingGroup>
       )}
-    </SettingGroup>
+    </div>
   );
 }

@@ -4,7 +4,12 @@ import type { Dict } from './i18n-types';
 const SETTINGS_PEOPLE_EN: Dict = {
   'settingsPeople.edit': 'Edit',
   'settingsPeople.signedInAs': 'Signed in as {email}',
-  'settingsPeople.notSignedIn': 'Not signed in to an account: sign in from the menu with your name',
+  'settingsPeople.notSignedIn': 'Not signed in to an account',
+  'settingsPeople.signIn': 'Sign in with your email',
+  'settingsPeople.signInHint': 'To be reached from outside your network and find the same people on another computer',
+  'settingsPeople.signInButton': 'Sign in',
+  'settingsPeople.signOut': 'Unlink this account',
+  'settingsPeople.signOutHint': 'Chats and projects stay on this computer',
   'settingsPeople.localProfile': 'Profile of this installation',
   'settingsPeople.plan.upgrade': 'Move to Team',
   'settingsPeople.plan.upgradeHint': 'People and roles in the organization, access from outside with no network setup',

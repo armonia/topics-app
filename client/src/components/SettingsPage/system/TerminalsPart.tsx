@@ -16,9 +16,13 @@ import { NotRead, PartialRead } from '../../Shared/NotRead';
 import { openTopicsTerminal, useLiveTerminalList, useTerminalScreen } from '../../Shared/useLiveTerminals';
 import { Said, SubHead } from './rows';
 
+/** Rows a group shows before it is asked for the rest: thirty shells would push the disk off the page. */
+const FIRST = 6;
+
 export function TerminalsPart({ seen }: { seen: boolean }) {
   const tr = useT();
   const { rows, failed, reread } = useLiveTerminalList(seen);
+  const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(null);
   const groups = rows ? groupLiveTerminals(rows) : [];
 
@@ -31,9 +35,17 @@ export function TerminalsPart({ seen }: { seen: boolean }) {
         {groups.map((g) => (
           <div key={g.source} role="group" aria-label={tr(`liveTerminals.source.${g.source}`)} data-testid={`live-terminals-group-${g.source}`} className="divide-y divide-app-border">
             <SubHead>{tr(`liveTerminals.source.${g.source}`)}</SubHead>
-            {g.rows.map((t) => (
+            {(shown.has(g.source) ? g.rows : g.rows.slice(0, FIRST)).map((t) => (
               <Terminal key={t.id} terminal={t} open={openId === t.id} seen={seen} onToggle={() => setOpenId(openId === t.id ? null : t.id)} />
             ))}
+            {!shown.has(g.source) && g.rows.length > FIRST && (
+              <PressArea
+                data-testid={`settings-terminals-more-${g.source}`} onClick={() => setShown(new Set([...shown, g.source]))}
+                className="flex min-h-11 w-full items-center px-3.5 text-left text-compact text-app-text-secondary hover:bg-app-hover"
+              >
+                {tr('settingsSystem.terminals.more', { n: g.rows.length - FIRST })}
+              </PressArea>
+            )}
           </div>
         ))}
       </div>

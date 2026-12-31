@@ -13,7 +13,7 @@
  * @covers STATUSLINE-03c
  */
 import { describe, expect, test } from 'bun:test';
-import { shellGap, versionBadgeText } from './shellGap';
+import { shellGap } from './shellGap';
 
 describe('shell gap', () => {
   test('the shell behind the client is a divergence, and it names both numbers', () => {
@@ -44,34 +44,5 @@ describe('shell gap', () => {
   test('the shrug version is not a divergence', () => {
     expect(shellGap('2.2.214', '0.0.0')).toBeNull();
     expect(shellGap('0.0.0', '2.2.179')).toBeNull();
-  });
-});
-
-describe('badge text', () => {
-  test('a dev install says only "dev", whatever else is true', () => {
-    // Asked on 29/08. allow-italian: «la chip dev basta solo dev»
-    // The shell gap is real and
-    // still measured - it just does not belong in a badge that shares about
-    // 200px with six other things.
-    expect(versionBadgeText({ client: '2.2.214', shell: '2.2.179' }, true)).toBe('dev');
-  });
-
-  test('an installed app whose shell is behind names the shell number', () => {
-    expect(versionBadgeText({ client: '2.2.214', shell: '2.2.179' }, false)).toBe('v2.2.179');
-  });
-
-  test('a dev install in agreement still says it is a dev install', () => {
-    // This is the second half of the report: the state was true, known to the
-    // client, and visible nowhere without opening a panel.
-    expect(versionBadgeText(null, true)).toBe('dev');
-  });
-
-  test('the build age does not ride along either', () => {
-    expect(versionBadgeText(null, true, '12m')).toBe('dev');
-  });
-
-  test('an ordinary installed app carries no badge at all', () => {
-    expect(versionBadgeText(null, false)).toBeNull();
-    expect(versionBadgeText(null, false, '12m')).toBeNull();
   });
 });

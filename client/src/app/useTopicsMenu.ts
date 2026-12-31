@@ -41,7 +41,7 @@ export function useTopicsMenu(isMobile: boolean) {
 
   // On the phone the title menu IS the user menu: it answers `openUserMenu`.
   const openTopicsMenu = useCallback(() => setShowTopicsMenu(true), []);
-  const [topicsMenuRequest, resetTopicsMenuRequest] = useUserMenuRequest(isMobile, openTopicsMenu);
+  useUserMenuRequest(isMobile, openTopicsMenu);
   // The phone's title menu rows are a lazy chunk, warmed once the phone layout is up.
   useEffect(() => {
     if (!isMobile) return;
@@ -52,7 +52,6 @@ export function useTopicsMenu(isMobile: boolean) {
     showTopicsMenu, setShowTopicsMenu,
     topicsMenuRef, topicsDropdownRef, topicsScrimRef,
     topicsMenuPos, setTopicsMenuPos,
-    topicsMenuRequest, resetTopicsMenuRequest,
   };
 }
 

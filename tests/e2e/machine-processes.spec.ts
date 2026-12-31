@@ -37,7 +37,7 @@ import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { goToApp } from "./helpers";
-import { openPerfPanel } from "./helpers/open-perf-panel";
+import { openSystemPart } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { strainedMacAnswers } from "./helpers/strained-mac";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
@@ -77,8 +77,7 @@ async function startScript(request: APIRequestContext): Promise<{ processId: str
 }
 
 async function openFromMenu(page: Page): Promise<void> {
-  await openPerfPanel(page);
-  await page.getByTestId("menu-system-processes").click();
+  await (await openSystemPart(page, "processes")).getByTestId("settings-open-processes").click();
   await expect(page.getByTestId(PANE)).toBeVisible({ timeout: 20_000 });
 }
 

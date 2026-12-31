@@ -43,7 +43,7 @@ import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedPr
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
-import { openSystemLevel } from "./helpers/open-perf-panel";
+import { openSystemPart } from "./helpers/open-perf-panel";
 import { removeTmpDir } from "./helpers/file-project";
 import { videoIfAllowed } from "./helpers/recording";
 import { openChatWork } from "./helpers/chat-work";
@@ -235,23 +235,19 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
       await shoot(page, width, height, `loader-states-board-${width}.jpg`);
     }
 
-    // The System level: the agents row says one thing, that somebody waits for
-    // you; who works and who waits on its own work are rows of its level.
+    // The System page: somebody waits for you, so the list opens on them; who
+    // works and who waits on its own work are one filter away.
     for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height });
       await page.keyboard.press("Escape");
-      const system = await openSystemLevel(page);
-      await expect(system.getByTestId("menu-system-agents-tail")).toHaveText(/aspetta(no)? te/, { timeout: 15_000 });
+      const agents = await openSystemPart(page, "agentsJobs");
+      await expect(agents.getByTestId("awaiting-agent-row").filter({ hasText: NAME.waiting })).toBeVisible({ timeout: 15_000 });
       await shoot(page, width, height, `loader-states-signals-${width}.jpg`);
       if (width === WIDTHS[0]![0]) {
-        await system.getByTestId("menu-system-agents").click();
-        const agents = page.getByTestId("menu-system-agents-menu");
-        // Somebody waits for you, so the level opens on them; who works is one filter away.
-        await expect(agents.getByTestId("awaiting-agent-row").filter({ hasText: NAME.waiting })).toBeVisible({ timeout: 15_000 });
         await agents.getByTestId("agents-jobs-filter-running").click();
         await expect(agents.getByTestId("active-agent-row").filter({ hasText: NAME.working })).toBeVisible();
         await expect(agents.getByTestId("active-agent-row").filter({ hasText: NAME.pending })).toBeVisible();
-        await page.keyboard.press("Escape");
+        await agents.getByTestId("agents-jobs-filter-waiting").click();
       }
     }
   } finally {

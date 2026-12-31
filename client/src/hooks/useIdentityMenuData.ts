@@ -1,5 +1,5 @@
 /**
- * THE USER MENU'S DATA: the session, the friends and the devices, read once
+ * THE USER MENU'S DATA: the session and the friends, read once
  * per host.
  *
  * Two hosts draw the same block (`Sidebar/UserMenuBody`): the user card at
@@ -13,20 +13,12 @@ import { etichettaIdentita, type LabelIdentity } from '@/components/Sidebar/iden
 import { useIdentityPresence } from './useIdentityPresence';
 import { useFriendPresence, type FriendPresence } from './useFriendPresence';
 import { getSession, subscribeSession, type SessionState } from '@/lib/auth/session';
-import type { DevicesSnapshot } from '@/lib/devicesRead';
-import { useDeviceList } from './useDeviceList';
 
 /** Everything the identity block draws, read in one place. */
 export interface IdentityMenuData {
   session: SessionState;
   who: LabelIdentity;
   friends: FriendPresence;
-  /** `null` until the route has answered once. */
-  devices: DevicesSnapshot | null;
-  /** The last read did not answer. The list (if any) is the one before. */
-  devicesFailed: boolean;
-  /** Asks the device route again. Stable. */
-  readDevices: () => void;
 }
 
 export function useIdentityMenuData(): IdentityMenuData {
@@ -37,14 +29,10 @@ export function useIdentityMenuData(): IdentityMenuData {
   // exists to remove.
   const [session, setSession] = useState<SessionState>(getSession);
   useEffect(() => subscribeSession(setSession), []);
-  const { devices, devicesFailed, readDevices } = useDeviceList();
   return {
     session,
     who: etichettaIdentita(presence.io, session),
     friends,
-    devices,
-    devicesFailed,
-    readDevices,
   };
 }
 

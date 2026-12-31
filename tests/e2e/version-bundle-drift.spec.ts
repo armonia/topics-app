@@ -1,28 +1,28 @@
 import { test, expect } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { isEvidenceRun } from "./helpers/evidence";
-import { reachVersionChip } from "./helpers/open-version-chip";
+import { reachVersion } from "./helpers/open-version-page";
 
 hermetic(test);
 
 /**
- * STATUSLINE-03 - the version chip admits when the CODE on screen is not the
- * version it is showing.
+ * STATUSLINE-03 - the version admits when the CODE on screen is not the one it
+ * is showing.
  *
- * The menu's row says the number alone; the chip with its mark is at the head
- * of the level the row opens.
+ * The menu's row says the number alone, in the colour of a warning; the page it
+ * opens says it in words.
  *
- * The chip reads `/api/version`, which the server re-reads off `package.json`
+ * The row reads `/api/version`, which the server re-reads off `package.json`
  * fresh, so a bump is never stale. `public/` is a different story: it is a
  * deploy artefact rebuilt by hand (docs/build-watch-decision.md), so it can sit
- * days behind. On 2026-08-29 it sat four versions behind and the chip happily
+ * days behind. On 2026-08-29 it sat four versions behind and the number happily
  * showed the repo number over old code.
  *
  * Hermetic: `/api/version` is stubbed, so the drift is produced without
  * touching the tree. The bundle's own baked `__APP_VERSION__` is whatever this
  * build carries, and `9.9.9` is guaranteed not to be it.
  */
-test.describe("Version chip vs the bundle on screen", () => {
+test.describe("The version vs the bundle on screen", () => {
   test("STATUSLINE-03: a repo version different from the bundle is declared", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "STATUSLINE-03" });
 
@@ -33,14 +33,13 @@ test.describe("Version chip vs the bundle on screen", () => {
     );
     await page.goto("/");
 
-    const chip = await reachVersionChip(page);
-    await expect(chip).toBeVisible({ timeout: 15000 });
-    await expect(chip).toContainText("9.9.9");
-    await chip.click();
-    // The mark on the chip: the number alone cannot say that it disagrees with
-    // the code underneath it.
-    await expect(page.getByTestId("version-drift-dot")).toBeVisible();
-    const block = page.getByTestId("version-bundle-drift");
+    const tail = await reachVersion(page);
+    await expect(tail).toContainText("9.9.9");
+    // The colour of the number: alone it cannot say that it disagrees with the
+    // code underneath it.
+    await expect(tail).toHaveClass(/amber/);
+    await tail.click();
+    const block = page.getByTestId("settings-version-drift");
     await expect(block).toBeVisible();
     // Both numbers, or the sentence is an alarm without a fact.
     await expect(block).toContainText("9.9.9");
@@ -76,12 +75,11 @@ test.describe("Version chip vs the bundle on screen", () => {
     await page.route("**/api/version", (r) => r.abort());
     await page.goto("/");
 
-    const chip = await reachVersionChip(page);
-    await expect(chip).toBeVisible({ timeout: 15000 });
-    await chip.click();
-    // The level is on screen first: an absent mark in a closed level proves nothing.
-    await expect(page.getByTestId("version-panel")).toBeVisible();
-    await expect(page.getByTestId("version-drift-dot")).toHaveCount(0);
-    await expect(page.getByTestId("version-bundle-drift")).toHaveCount(0);
+    const tail = await reachVersion(page);
+    await expect(tail).not.toHaveClass(/amber/);
+    await tail.click();
+    // The page is on screen first: an absent sentence on a page not drawn proves nothing.
+    await expect(page.getByTestId("settings-version")).toBeVisible();
+    await expect(page.getByTestId("settings-version-drift")).toHaveCount(0);
   });
 });

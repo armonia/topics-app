@@ -10,7 +10,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
-import { openUserMenuLevel } from "./helpers/user-menu";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 import { VIDEO_ON } from "./video-evidence";
 
 hermetic(test);
@@ -41,7 +41,7 @@ async function openDevices(page: Page) {
   const sidebar = page.locator('[aria-label="Topics sidebar"]');
   await sidebar.waitFor({ state: "attached", timeout: 15_000 });
   if (!(await sidebar.isVisible())) await page.keyboard.press("ControlOrMeta+b");
-  return openUserMenuLevel(page, "devices");
+  return openSettingsFromMenu(page, "devices");
 }
 
 test("each machine row carries its shield and the four checks", async ({ page }, testInfo) => {
@@ -85,7 +85,7 @@ test("each machine row carries its shield and the four checks", async ({ page },
       await page.screenshot({ path: `${dir}/security-devices-${width}.png` });
       await page.keyboard.press("Escape");
 
-      const panel = await openUserMenuLevel(page, "nodes");
+      const panel = await openSettingsFromMenu(page, "devices");
       await expect(panel.getByTestId("node-row-node-a").getByTestId("machine-security-mark")).toBeVisible();
       await panel.getByTestId("node-row-node-a").getByTestId("machine-security-mark").click();
       await expect(panel.getByTestId("machine-security-check")).toHaveCount(4);
@@ -100,7 +100,7 @@ test("the cloud node gets no shield, and the slots field names its node", async 
   await page.route("**/api/machines", (r) => r.fulfill({ json: { machines: [node("node-a", "Node A"), cloud] } }));
   await page.route("**/api/machines/health", (r) => r.fulfill({ json: { at: NOW, machines: [] } }));
   await goToApp(page);
-  const panel = await openUserMenuLevel(page, "nodes");
+  const panel = await openSettingsFromMenu(page, "devices");
   await expect(panel.getByTestId("node-row-node-a").getByTestId("machine-security-mark")).toHaveAttribute("data-status", "unknown");
   await expect(panel.getByTestId("node-row-cloud-1")).toBeVisible();
   await expect(panel.getByTestId("node-row-cloud-1").getByTestId("machine-security-mark")).toHaveCount(0);

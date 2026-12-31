@@ -51,15 +51,23 @@ interface Stage {
   sent: Array<{ path: string; body: unknown }>;
   cleared: string[];
   down: Set<string>;
+  /** Models the server ran without knowing their price: Health counts them as a problem. */
+  unpriced: string[];
 }
 
 async function stage(page: Page, hub: boolean): Promise<Stage> {
-  const s: Stage = { problems: [{ id: "tool-down:linear", type: "nuovo-tipo", severity: "error", sentence: "Uno strumento non risponde: serve un nuovo accesso.", destination: { section: "tools" } }], terminals: terminals(), asked: [], sent: [], cleared: [], down: new Set() };
+  const s: Stage = { problems: [{ id: "tool-down:linear", type: "nuovo-tipo", severity: "error", sentence: "Uno strumento non risponde: serve un nuovo accesso.", destination: { section: "tools" } }], terminals: terminals(), asked: [], sent: [], cleared: [], down: new Set(), unpriced: [] };
   page.on("request", (r) => s.asked.push(new URL(r.url()).pathname));
   const answer = (pattern: string | RegExp, key: string, body: () => unknown) =>
     page.route(pattern, (r) => r.fulfill(s.down.has(key) ? json({ error: "down" }, 500) : json(body())));
   await answer("**/api/system/agents-health*", "health", () => ({ problems: s.problems }));
-  await answer("**/api/system/health", "services", () => ({ checkedAt: AT, subsystems: [{ id: "server", state: "ok", reason: "ready" }, { id: "database", state: "ok", reason: "database-readable" }, { id: "watcher", state: "ok", reason: "watching" }] }));
+  await answer("**/api/system/health", "services", () => ({ checkedAt: AT, subsystems: [{ id: "server", state: "ok", reason: "ready", params: { seconds: 5400 } }, { id: "database", state: "ok", reason: "database-readable", params: { sizeKb: 2048 } }, { id: "watcher", state: "ok", reason: "watching", params: { projects: 4 } }] }));
+  // The real answer, but for the models without a price: this server remembers those of every spec before this one.
+  await page.route("**/api/system/status", async (r) => {
+    const res = await r.fetch();
+    const body = await res.json() as { server: Record<string, unknown> };
+    await r.fulfill({ response: res, json: { ...body, server: { ...body.server, unpricedModels: s.unpriced } } });
+  });
   await answer("**/api/live-terminals", "terminals", () => ({ terminals: s.terminals }));
   await page.route("**/api/live-terminals/*/screen", (r) => r.fulfill(json({ text: "VITE pronto\n$ " })));
   await page.route("**/api/live-terminals/*/send", (r) => { s.sent.push({ path: new URL(r.request().url()).pathname, body: r.request().postDataJSON() }); return r.fulfill(json({ ok: true })); });
@@ -133,14 +141,24 @@ test.describe("without the usage hub", () => {
 
   test("SETPAGE-13b: health says each problem, leads there, and in one line when there is none", async ({ page }) => {
     const s = await stage(page, false);
+    s.unpriced = ["modello-e2e"];
     await goToApp(page);
     await openSystem(page, "health");
     const problem = page.getByTestId("settings-health-problem");
     await expect(problem).toContainText("Uno strumento non risponde");
     await expect(page.getByTestId("settings-health-ok-database")).toBeVisible();
+    // A model without a price is a problem too: alone, it is enough not to say that all is well.
     s.problems = [];
     await page.getByTestId("settings-health-recheck").click();
-    await expect(page.getByTestId("settings-health-clear")).toBeVisible();
+    await expect(problem).toHaveCount(0);
+    await expect(page.getByTestId("settings-health-unpriced")).toContainText("modello-e2e");
+    await expect(page.getByTestId("settings-health-clear")).toHaveCount(0);
+    s.unpriced = [];
+    await expect(async () => {
+      await page.getByTestId("settings-health-recheck").click();
+      await expect(page.getByTestId("settings-health-clear")).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
+    await expect(page.getByTestId("settings-health-unpriced")).toHaveCount(0);
     await expect(problem).toHaveCount(0);
     s.problems = [{ id: "x", type: "nuovo-tipo", severity: "warning", sentence: "Il motore Rust va guardato.", destination: { section: "performance" } }];
     await page.getByTestId("settings-health-recheck").click();
@@ -187,6 +205,11 @@ test.describe("without the usage hub", () => {
     await expect(page.getByTestId("settings-health-problem")).toBeVisible();
     expect(s.asked.filter((p) => p === "/api/live-terminals")).toHaveLength(0);
     await jump(page, "terminals");
+    // A long group shows its first rows and gives the others when asked.
+    const shells = page.getByTestId("live-terminals-group-terminal").locator('[data-testid^="live-terminals-row-"]');
+    await expect(shells).toHaveCount(6);
+    await page.getByTestId("settings-terminals-more-terminal").click();
+    await expect(shells).toHaveCount(28);
     const row = page.getByTestId("live-terminals-row-tmux:%8");
     await expect(row).toContainText("Gruppo 1");
     await row.click();

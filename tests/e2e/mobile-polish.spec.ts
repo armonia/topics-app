@@ -176,23 +176,21 @@ test("MOBILE-POLISH-05: the empty chat names no keyboard shortcut on a phone", a
   await expect(empty.locator("kbd")).toHaveCount(0);
 });
 
-test("MOBILE-POLISH-06: a level opened from a sheet leaves none of its rows live", async ({ page, request }) => {
+test("MOBILE-POLISH-06: just above the menu's sheet a finger lands on the veil, and a row leaves neither behind", async ({ page, request }) => {
   await resetPaneStore(request, []);
   await open(page);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-user-menu", { detail: { level: "devices" } })));
-  const level = page.getByTestId("profile-menu-devices-menu");
-  await expect(level).toBeVisible({ timeout: 15_000 });
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-user-menu")));
+  const rows = page.getByTestId("user-menu-rows");
+  await expect(rows).toBeVisible({ timeout: 15_000 });
   await waitForLayoutSettled(page);
-  // The level takes the place of the sheet's rows (MENU-02), in the one sheet:
-  // the row that opened it is gone, not lit under a finger.
-  await expect(level).toHaveAttribute("data-level", "inside");
-  await expect(page.getByTestId("profile-menu-devices")).toBeHidden();
   await expect(page.locator(".bottom-sheet:visible")).toHaveCount(1);
-  // And just above the sheet a finger lands on the veil, not on the page.
-  const hitAbove = await level.evaluate((el) => {
+  const hitAbove = await rows.evaluate((el) => {
     const sheet = el.closest(".bottom-sheet")!.getBoundingClientRect();
     const hit = document.elementFromPoint(sheet.left + sheet.width / 2, Math.max(1, sheet.top - 12));
     return hit?.classList.contains("bg-scrim") ?? null;
   });
   expect(hitAbove).toBe(true);
+  await page.getByTestId("menu-system-status").tap();
+  await expect(page.getByTestId("settings-section-system")).toBeVisible({ timeout: 15_000 });
+  await expect(rows).toHaveCount(0);
 });

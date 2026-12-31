@@ -1027,27 +1027,17 @@ at rest is allowed (the budget of IDLE-01, D2 track).
 
 ### Requirement: PERFPANEL-01 — Il pannello dice NUMERI, e dice anche quando il numero non c'è
 
-Il pannello SHALL aprirsi dal menu «Topics» e mostrare NUMERI, non chiavi.
-
-*(Diceva «dalla barra di stato», e quella barra sul desktop non esiste piu': il
-suo contenuto e' entrato nel menu — vedi SIDEBAR-STATUS-01. Il gesto cambia, la
-regola no: si arriva ai numeri da UN posto solo, e quel posto e' dove sta scritto
-il nome dell'app.)*
+Le Prestazioni SHALL stare nella pagina «Sistema» delle Impostazioni, a un clic dal
+menu utente, e mostrare NUMERI, non chiavi. Si arriva ai numeri da UN posto solo.
 
 Quando il grosso dell'impronta è già stato compresso o mandato su disco SHALL
 DIRLO, invece di lasciar credere che l'app tenga tutto in memoria. Sotto
 PRESSIONE vera SHALL dire la cosa OPPOSTA — che conviene chiudere qualcosa —
 perché sono due situazioni che si somigliano nei numeri e chiedono gesti opposti.
 
-La PRIMA RIGA del menu SHALL dire quanta memoria, senza espandere il pannello.
-
-*(Diceva «la BARRA, senza aprire niente». La meta' che contava non era «senza
-aprire»: era che il numero non stesse sepolto sotto un secondo gesto, perche' un
-costo che si paga per essere letto non viene letto. Quella meta' resta: la riga
-chiusa del menu porta gia' il pallino del carico, la memoria e la CPU
-(`metrics-total`). Cio' che si perde e' un'occhiata senza gesti, e in cambio
-la colonna torna tutta ai topic; cio' che NON si perde e' l'allarme, che non e'
-una statistica e SHALL restare visibile a menu chiuso — SIDEBAR-STATUS-01.)*
+La CARD dell'utente SHALL dire quanta memoria e quanta CPU senza aprire niente
+(STATUSLINE-04): un costo che si paga per essere letto non viene letto. L'allarme, che
+non è una statistica, SHALL restare visibile a menu chiuso (SIDEBAR-STATUS-01).
 
 **Una misura PARZIALE NON SHALL produrre nessuna riga**, invece di inventarne
 una: una riga con dentro mezzo dato si legge come un dato.

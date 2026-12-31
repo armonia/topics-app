@@ -38,7 +38,7 @@ const shell = (page: Page, saved: string | null) => fakeTauriShell(page, (value)
 async function openPerformance(page: Page) {
   await page.goto("/");
   await openPerfPanel(page);
-  await expect(page.getByTestId("perf-cost")).toBeVisible();
+  await expect(page.getByTestId("settings-figure-memory")).toBeVisible();
 }
 
 for (const width of [375, 768, 1440, 3440]) {

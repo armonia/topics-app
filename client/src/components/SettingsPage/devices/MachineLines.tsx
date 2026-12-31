@@ -18,14 +18,13 @@ import { EntryRow, StateMark, TOUCH } from '../EntryRow';
 
 type Health = ReturnType<typeof useMachineHealth>;
 
-export function HubLine({ machine: m, node, hub, health, tr, locale }: {
+export function HubLine({ machine: m, node, hub, health, tr }: {
   machine: HubMachine;
   /** The paired node that is this same computer. */
   node?: Machine;
   hub: ReturnType<typeof useHubMachines>;
   health: Health;
   tr: Tr;
-  locale: string;
 }) {
   const asked = (m.actions ?? []).find((a) => hub.confirming === `${m.id}:${a.id}`);
   if (asked) {
@@ -39,7 +38,7 @@ export function HubLine({ machine: m, node, hub, health, tr, locale }: {
   }
   // Money is said as a share of the cap on this page, and the hub's own line that names a sum is left out.
   const spend = m.spend && m.spend.cap > 0 ? tr('sdev.machines.spend', { pct: Math.round((m.spend.eur / m.spend.cap) * 100) }) : '';
-  const said = hubMachineDetail({ ...m, spend: null, lines: (m.lines ?? []).filter((l) => !/[€$]/.test(l)) }, tr, locale);
+  const said = hubMachineDetail({ caption: m.caption, lines: (m.lines ?? []).filter((l) => !/[€$]/.test(l)) });
   const detail = [spend, /[€$]/.test(said) ? '' : said, node?.slots ? tr('devices.nodeSlots', { n: node.slots }) : ''].filter(Boolean).join(' · ');
   return (
     <EntryRow
@@ -122,7 +121,7 @@ function SeatsField({ node: m }: { node: Machine }) {
   const [value, setValue] = useState(String(m.slots ?? ''));
   return (
     <TextField
-      type="number" value={value} onChange={setValue}
+      type="number" min={0} max={slotsMax(m)} value={value} onChange={setValue}
       ariaLabel={tr('sdev.machines.seats.of', { name: m.name })}
       placeholder={isCloudNode(m) ? tr('settings.machines.slots.noLimit') : '2'}
       testId={`node-slots-${m.id}`}

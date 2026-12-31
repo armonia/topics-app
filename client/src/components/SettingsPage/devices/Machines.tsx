@@ -5,7 +5,7 @@
  */
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
-import { useActiveLocale, useT } from '../../../hooks/useT';
+import { useT } from '../../../hooks/useT';
 import { useHubMachines } from '../../../hooks/useHubMachines';
 import { useMachinesOverview } from '../../../hooks/useMachinesOverview';
 import { keysOfNodes, nodesWithoutHubMachine, pairHubMachines } from '../../../lib/hubMachines';
@@ -22,7 +22,6 @@ import { PairMachine, ProviderTokenRows } from './PairMachine';
 
 export function Machines() {
   const tr = useT();
-  const locale = useActiveLocale();
   const [adding, setAdding] = useState(false);
   const all = useMachines();
   const failed = useMachinesFailed();
@@ -49,7 +48,7 @@ export function Machines() {
         {remote.pending.map((request) => <PendingRequest key={request.id} request={request} remote={remote} />)}
         {adding && <PairMachine onClose={() => setAdding(false)} />}
         {all === null && <NotRead source={{ state: failed ? 'failed' : 'reading', reread: reloadMachines }} testId="settings-machines-retry" />}
-        {hubMachines.map((m) => <HubLine key={m.id} machine={m} node={pairs.get(m.id)} hub={hub} health={health} tr={tr} locale={locale} />)}
+        {hubMachines.map((m) => <HubLine key={m.id} machine={m} node={pairs.get(m.id)} hub={hub} health={health} tr={tr} />)}
         {alone.map((n) => <NodeLine key={n.id} node={n} health={health} />)}
         {nothing && <EmptyLine testId="settings-machines-empty">{tr('sdev.machines.empty')}</EmptyLine>}
         <ProviderTokenRows overview={overview} />

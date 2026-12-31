@@ -57,6 +57,7 @@ const SETTINGS_SYSTEM_IT: Dict = {
   'settingsSystem.jobs.freshness': 'Dati dell’hub',
   'settingsSystem.jobs.timeline': 'Cronologia',
   'settingsSystem.terminals.hint': 'Quelli accesi adesso. Aprine uno per leggerlo e rispondere da qui.',
+  'settingsSystem.terminals.more': 'Mostra gli altri {n}',
   'settingsSystem.terminals.empty': 'Nessun terminale acceso. Aprine uno dal «+» e compare qui.',
   'settingsSystem.terminals.working': 'al lavoro',
   'settingsSystem.terminals.openTab': 'Apri la scheda',

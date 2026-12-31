@@ -1,7 +1,6 @@
 import { Suspense, lazy, useLayoutEffect, useRef } from 'react';
 import { BackgroundPagesChip } from './BackgroundPagesChip';
 import { IdentityBlock } from './IdentityBlock';
-import type { SidebarCommands } from './ProfileMenu';
 import { BAND_OWN_PROPERTY, MOBILE_BAR_STEP, NOTICE_LIFT_PROPERTY, ROW_INSET } from '@/lib/selectionStyles';
 import { SystemNoticeBar } from '../System/SystemNoticeBar';
 import { useUnsent } from '@/state/unsentMessages';
@@ -19,9 +18,8 @@ const UnsentBanner = lazy(async () => {
  * Qui c'era una striscia densa di cifre — memoria, CPU, fotogrammi, versione,
  * un bottone di riavvio — larga quanto la colonna e alta ventotto pixel. Non
  * c'e' piu': quelle sono statistiche, cioe' cose che si vanno a GUARDARE due
- * volte a settimana, e adesso sono tre righe col chevron dentro il menu
- * «Topics» (`SidebarSystemMenu`), le stesse su desktop e su telefono. Prima
- * erano due implementazioni della stessa risposta, una per schermo.
+ * volte a settimana, e adesso stanno nella sezione Sistema delle Impostazioni,
+ * a un clic dal menu utente, le stesse su desktop e su telefono.
  *
  * QUELLO CHE NON PUO' STARE DIETRO UN GESTO E' RIMASTO QUI. Un allarme si deve
  * vedere senza aprire niente: il websocket che non e' connesso, l'avviso «dati
@@ -36,12 +34,7 @@ const UnsentBanner = lazy(async () => {
  * spostarla di nuovo per portare via le cifre sarebbe stato uno scambio, non
  * una cura.
  */
-export function SidebarStatusBar({ commands }: {
-  /** The commands of the column, on their way to the user card's menu: on the
-   *  desktop that card is the only door of the chrome, so they travel through
-   *  here rather than hanging off a dropdown at the top. */
-  commands: SidebarCommands;
-}) {
+export function SidebarStatusBar() {
   return (
     <>
       <BackgroundPagesChip row="py-1" padLeft={ROW_INSET} padRight={ROW_INSET} floating={false} />
@@ -55,7 +48,7 @@ export function SidebarStatusBar({ commands }: {
       <div style={{ paddingBottom: 'var(--sab, 0px)' }}>
         {/* «Sistema» is not a row here any more (18/12): it is an entry of
             the user menu; its problems are listed in the bell. */}
-        <IdentityBlock commands={commands} />
+        <IdentityBlock />
       </div>
     </>
   );

@@ -145,19 +145,10 @@ export interface SubmenuItemProps {
   className?: string;
   /** Extra class names on the trigger row. */
   rowClassName?: string;
-  /** Told whenever the level opens or closes: for a host that has to suppress
-   *  something else while it is up (the updater toast, over the version). */
-  onOpenChange?: (open: boolean) => void;
-  /** Open, and pinned, right after mounting: as if it had been clicked. For a
-   *  host asked to land on this level (`lib/openUserMenu`). */
-  defaultOpen?: boolean;
   /** The level's role. 'dialog' for a level that holds a FORM: a text field
    *  inside role=menu is announced as a menu item and has no business there.
    *  The panel keeps `Menu`'s keyboard and dismissal either way. */
   levelRole?: 'menu' | 'dialog';
-  /** The content draws its own way back when the level steps inside its host
-   *  (`LevelInsideContext`), so the «‹ Title» row is not drawn over it. */
-  ownBack?: boolean;
 }
 
 /**
@@ -192,10 +183,7 @@ export function SubmenuItem({
   width,
   className = '',
   rowClassName = '',
-  onOpenChange,
-  defaultOpen = false,
   levelRole = 'menu',
-  ownBack = false,
 }: SubmenuItemProps) {
   const onPage = usePageRows() !== null;
   const { isMobile } = useMobile();
@@ -286,21 +274,6 @@ export function SubmenuItem({
     siblings.release(token);
     leave(token);
   }, [cancelAim, cancelClose, cancelHoverOpen, leave, siblings, token]);
-
-  useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
-
-  // A level asked for on mount opens one task later, as a click would: the
-  // host panel registers as an open popover in the same commit, and a level
-  // registered BEFORE it would be evicted by the host's "one at a time" rule.
-  // Once per request: `openLevel` changes with the window's shape, and a level
-  // the person closed must not come back for that.
-  const openedByHost = useRef(false);
-  useEffect(() => {
-    if (!defaultOpen) openedByHost.current = false;
-    if (!defaultOpen || openedByHost.current) return;
-    const timer = setTimeout(() => { openedByHost.current = true; openLevel(true); }, 0);
-    return () => clearTimeout(timer);
-  }, [defaultOpen, openLevel]);
 
   // Hover opens with a MOUSE only: a finger that lands on the row is a tap,
   // and a level that opened on touch-down would be a level nobody asked for
@@ -447,7 +420,6 @@ export function SubmenuItem({
             hostRefs={frame.hosts}
             focusFirst={keyboardOpen}
             quietFocus={!isMobile}
-            showBack={!ownBack}
             className={className}
             ariaLabel={ariaLabel ?? label}
             testId={testId ? `${testId}-menu` : undefined}

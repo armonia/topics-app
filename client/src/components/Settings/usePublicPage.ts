@@ -57,8 +57,8 @@ export function usePublicPage() {
     setBusy('publishing');
     setError(null);
     try {
-      const tok = await appSettingsApi.publishProfile();
-      setAppSettings((s) => s ? { ...s, profileShareToken: tok } : s);
+      const published = await appSettingsApi.publishProfile();
+      setAppSettings((s) => s ? { ...s, profileShareToken: published } : s);
     } catch (e) {
       setError(failureText(e) ?? t('profile.public.failed'));
     } finally {

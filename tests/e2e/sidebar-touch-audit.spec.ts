@@ -879,7 +879,7 @@ test.describe("Sidebar col dito — audit misurato", () => {
     // must not be. `identity-me-profile` is the card that carries the numbers
     // down there, STATUSLINE-04, and the identity is desktop-only.)
     await expect(page.locator(`${SIDEBAR} [data-testid="metrics-total"]`)).toHaveCount(0);
-    await expect(page.locator(`${SIDEBAR} [data-version-anchor]`)).toHaveCount(0);
+    await expect(page.locator(`${SIDEBAR} [data-testid="menu-version-tail"]`)).toHaveCount(0);
     await expect(page.locator(`${SIDEBAR} [data-testid="identity-me-profile"]`)).toHaveCount(0);
 
     // I comandi stanno in fondo allo SCHERMO, sotto l'albero. Erano tre il

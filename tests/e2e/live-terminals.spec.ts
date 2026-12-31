@@ -6,14 +6,14 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_DATA_DIR } from "./helpers/test-server";
 import { openSettingsFromMenu } from "./helpers/user-menu";
-import { closeProfileMenu, openSystemLevel } from "./helpers/open-perf-panel";
+import { openSystemPart } from "./helpers/open-perf-panel";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
 
 /**
  * LIVE TERMINALS — every terminal running on the Mac, Topics or not, in one
- * menu at the end of the tabs: listed, screen-readable, writable.
+ * part of the System page: listed, screen-readable, writable.
  *
  * The "outside" terminal here is a REAL tmux session, on the socket the
  * test server uses instead of the user's (`TOPICS_TMUX_SOCKET`,
@@ -50,12 +50,9 @@ test.describe.serial("Terminali vivi", () => {
     await resetPaneStore(request, [chatId!]);
     await goToApp(page);
 
-    // The user menu, its System level, then the «live terminals» branch.
-    await openSystemLevel(page);
-    await page.getByTestId("live-terminals").click();
-    const menu = page.getByTestId("live-terminals-list");
-    await expect(menu).toBeVisible();
-    const group = menu.getByTestId("live-terminals-group-tmux");
+    // The user menu, its System page, then the «live terminals» part.
+    const part = await openSystemPart(page, "terminals");
+    const group = part.getByTestId("live-terminals-group-tmux");
     const row = group.getByTestId(`live-terminals-row-tmux:${paneId}`);
     await expect(row).toBeVisible({ timeout: 10_000 });
     await expect(row).toContainText(`${SESSION}:0.0`);
@@ -76,38 +73,25 @@ test.describe.serial("Terminali vivi", () => {
     await expect(peek.getByTestId("live-terminals-input")).toHaveValue("");
   });
 
-  test("LIVETERM-02: the View option removes and restores the branch", async ({ page, request }) => {
+  test("LIVETERM-02: a stored «off» of the old switch changes nothing, and the switch is gone", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LIVETERM-02" });
     await resetPaneStore(request, [chatId!]);
-    await goToApp(page);
-    const branch = page.getByTestId("live-terminals");
-
-    const level = await openSettingsFromMenu(page, "view");
-    const toggle = level.getByTestId("settings-liveTerminals");
-    await expect(toggle).toHaveAttribute("aria-checked", "true");
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-checked", "false");
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
-    await openSystemLevel(page);
-    // The level is drawn before the absence is read.
-    await expect(page.getByTestId("menu-system-health")).toBeVisible();
-    await expect(branch).toHaveCount(0);
-    await closeProfileMenu(page);
-
-    const again = await openSettingsFromMenu(page, "view");
-    // The choice reaches the server a second later, and the next test reads it on another device.
-    const kept = page.waitForResponse((r) => r.url().includes("/api/ui-state/settings") && r.request().method() === "PUT" && (r.request().postData() ?? "").includes('"showLiveTerminals":true'));
-    await again.getByTestId("settings-liveTerminals").click();
-    await expect(again.getByTestId("settings-liveTerminals")).toHaveAttribute("aria-checked", "true");
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
-    await openSystemLevel(page);
-    await expect(branch).toBeVisible();
-    await kept;
+    const before = await (await request.get("/api/ui-state/settings")).json() as { value?: Record<string, unknown> } | Record<string, unknown> | null;
+    const stored = (before && "value" in before ? before.value : before) as Record<string, unknown> | null;
+    await request.put("/api/ui-state/settings", { data: { ...(stored ?? {}), showLiveTerminals: false } });
+    try {
+      await goToApp(page);
+      const column = await openSettingsFromMenu(page, "view");
+      await expect(column.getByTestId("settings-boardRow")).toBeVisible();
+      await expect(column.getByTestId("settings-liveTerminals")).toHaveCount(0);
+      const part = await openSystemPart(page, "terminals");
+      await expect(part.getByTestId(`live-terminals-row-tmux:${paneId}`)).toBeVisible({ timeout: 10_000 });
+    } finally {
+      await request.put("/api/ui-state/settings", { data: stored ?? {} });
+    }
   });
 
-  test("LIVETERM-04: on the phone the branch is in the Topics menu, under System", async ({ browser, request }) => {
+  test("LIVETERM-04: on the phone they are in the System page, two taps from the Topics menu", async ({ browser, request }) => {
     test.info().annotations.push({ type: "spec", description: "LIVETERM-01" });
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const page = await ctx.newPage();
@@ -120,8 +104,8 @@ test.describe.serial("Terminali vivi", () => {
       await expect(tools).toBeVisible();
       await tools.getByTestId("sidebar-topics-menu").tap();
       await page.getByTestId("menu-system-status").tap();
-      await page.getByTestId("live-terminals").tap();
-      await expect(page.getByTestId("live-terminals-list").getByTestId(`live-terminals-row-tmux:${paneId}`)).toBeVisible({ timeout: 10_000 });
+      await page.getByTestId("settings-system-jump-terminals").tap();
+      await expect(page.locator('[data-setting="terminals"]').getByTestId(`live-terminals-row-tmux:${paneId}`)).toBeVisible({ timeout: 10_000 });
     } finally {
       await ctx.close();
     }

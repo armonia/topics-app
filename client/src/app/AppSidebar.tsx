@@ -7,7 +7,6 @@ import { openNewTab } from '../lib/openNewTab';
 import { SidebarStatusBar, MobileTransportBand } from '../components/Sidebar/SidebarStatusBar';
 import { MOBILE_BAR_HEIGHT, MobileChromeBar } from '../components/Sidebar/MobileChromeBar';
 import { mobileDrawerStyle } from '../hooks/useSidebarSwipe';
-import type { useMenuPreferences } from '../hooks/useUserMenuHost';
 import type { useWebSocket } from '../hooks/useWebSocket';
 import { useOnScreenKeyboard } from '../lib/onScreenKeyboard';
 import { OPEN_INBOX_EVENT } from '../lib/inboxEvents';
@@ -31,10 +30,8 @@ interface AppSidebarProps {
   wsStatus: ReturnType<typeof useWebSocket>['status'];
   topicsError: string | null;
   onWSMessage: ReturnType<typeof useWebSocket>['onMessage'];
-  menuPreferences: ReturnType<typeof useMenuPreferences>;
   setSearchScope: Dispatch<SetStateAction<'all' | 'files' | 'projects' | 'history'>>;
   setShowSearch: Dispatch<SetStateAction<boolean>>;
-  setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
   handleQuickCreateTopic: () => unknown;
   boardInFront: boolean;
   /** Phone: the screen behind the drawer is a chat, which has no row of buttons (MOBILE-CHROME-17). */
@@ -51,8 +48,8 @@ interface AppSidebarProps {
  */
 export function AppSidebar({
   sidebarRef, sidebarContentRef, isMobile, tabStrip, sidebarCollapsed, onToggleSidebar, sidebarWidth, floatingSplits,
-  topicsMenu, wsStatus, topicsError, onWSMessage, menuPreferences,
-  setSearchScope, setShowSearch, setShowChangelogFromMenu,
+  topicsMenu, wsStatus, topicsError, onWSMessage,
+  setSearchScope, setShowSearch,
   handleQuickCreateTopic,
   boardInFront, chatInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
@@ -246,16 +243,7 @@ export function AppSidebar({
             on 07/08. See SIDEBAR-STATUS-01. */}
         {!isMobile && (
         <ErrorBoundary fallbackMessageKey="crash.identityBand">
-          <SidebarStatusBar
-            // THE COMMANDS OF THE COLUMN COME DOWN HERE. On the desktop the
-            // user card is the only door of the chrome: archived, view,
-            // history, settings and the state of the machine live in
-            // its menu, not in a dropdown hanging off the title.
-            commands={{
-              preferences: menuPreferences,
-              onOpenChangelog: (version) => setShowChangelogFromMenu(version),
-            }}
-          />
+          <SidebarStatusBar />
         </ErrorBoundary>
         )}
         </div>

@@ -1,11 +1,9 @@
 /**
  * THE TAILS OF THE FORM ROWS SAY HOW THINGS STAND, AND NOTHING THEY DO NOT KNOW.
  *
- * Each row that opens a form where it is used (the plan under the account, the
- * providers at the foot of the model selector, the tools in the composer's «+»,
- * the calendar in its tile's menu, the machines in Dispositivi) answers the
- * common question in its tail. These are the
- * translations from the facts the menu reads to the words it shows, in both
+ * Each row that opens a form where it is used (the providers at the foot of the
+ * model selector, the tools in the composer's «+», the calendar in its tile's
+ * menu) answers the common question in its tail. These are the translations from the facts the menu reads to the words it shows, in both
  * languages, without a DOM.
  *
  * @covers USERMENU-10
@@ -14,13 +12,11 @@
 import { describe, expect, test } from 'bun:test';
 import { t, missingKeys, ensureLocaleLoaded, type Locale } from '../../lib/i18n';
 import {
-  calendarTail, claudeSubscription, nodeRequestsLabel, nodesTail, planRowLabel, planRowTail, providersCountTail, claudePlanWarning, subscriptionLabel, toolsTail, usageLine,
+  calendarTail, claudeSubscription, nodeRequestsLabel, providersCountTail, claudePlanWarning, subscriptionLabel, toolsTail, usageLine,
 } from './formLevelTails';
 import type { ProvidersSnapshot } from '../../types';
 
 const it = (key: string, vars?: Record<string, string | number>) => t(key, 'it', vars);
-const DAY = 86_400_000;
-const NOW = Date.UTC(2026, 9, 2, 12);
 
 describe('subscriptionLabel', () => {
   test('the names a person uses', () => {
@@ -110,7 +106,7 @@ describe('claudePlanWarning (model selector revision §4.5, AC-33)', () => {
   });
 });
 
-describe('toolsTail, calendarTail, nodesTail', () => {
+describe('toolsTail, calendarTail', () => {
   const server = (state: 'ready' | 'failed' | 'excluded' | 'needs-auth') => ({ name: state, transport: null, state, tools: [], skills: [] });
 
   test('tools count the servers that answered', () => {
@@ -131,13 +127,6 @@ describe('toolsTail, calendarTail, nodesTail', () => {
     expect(calendarTail({ calendarFeedUrl: null, calendarEnabled: true }, it)).toBe('Non collegato');
     expect(calendarTail(null, it)).toBeNull();
   });
-
-  test('nodes', () => {
-    expect(nodesTail(0, it)).toBe('Nessuno');
-    expect(nodesTail(1, it)).toBe('1 nodo');
-    expect(nodesTail(3, it)).toBe('3 nodi');
-    expect(nodesTail(null, it)).toBeNull();
-  });
 });
 
 describe('usageLine', () => {
@@ -150,9 +139,9 @@ describe('usageLine', () => {
 
 describe('every word of the tails exists in both languages', () => {
   const KEYS = [
-    'userMenu.none', 'userMenu.plan.free', 'userMenu.plan.team', 'userMenu.plan.teamOne', 'userMenu.plan.expiresIn',
-    'userMenu.plan.expiresToday', 'userMenu.plan.expired', 'userMenu.tools.off', 'userMenu.tools.one', 'userMenu.tools.many',
-    'userMenu.calendar.on', 'userMenu.calendar.paused', 'userMenu.calendar.none', 'userMenu.nodes.one', 'userMenu.nodes.many',
+    'userMenu.none',
+    'userMenu.tools.off', 'userMenu.tools.one', 'userMenu.tools.many',
+    'userMenu.calendar.on', 'userMenu.calendar.paused', 'userMenu.calendar.none',
     'userMenu.nodes.requests', 'userMenu.subscription', 'userMenu.usage.fiveHours', 'userMenu.usage.fiveHoursReset',
     'userMenu.level.close', 'userMenu.subscriptionUnknown', 'userMenu.usage.none',
     'home.providers.ready', 'home.providers.readyOne', 'home.providers.noneReady',
@@ -175,20 +164,5 @@ describe('nodeRequestsLabel', () => {
     expect(nodeRequestsLabel(1, it)).toBe('1 richiesta da un altro computer aspetta una risposta');
     expect(nodeRequestsLabel(1, (key, vars) => t(key, 'en', vars))).toBe('1 request from another computer is waiting for an answer');
     expect(nodeRequestsLabel(3, it)).toBe('3 richieste da altri computer aspettano una risposta');
-  });
-});
-
-describe('plan row', () => {
-  test('the label names the plan and the tail keeps the seats', () => {
-    const team = { plan: 'team', seats: 5, expiresAt: null } as const;
-    expect(planRowLabel(team, it)).toBe('Piano Team');
-    expect(planRowTail(team, NOW, it)).toEqual({ text: '5 posti', warn: false });
-  });
-
-  test('the free plan has a label and no tail; a near expiry warns alone', () => {
-    const free = { plan: 'free', seats: 1, expiresAt: null } as const;
-    expect(planRowLabel(free, it)).toBe('Piano Gratuito');
-    expect(planRowTail(free, NOW, it)).toBeNull();
-    expect(planRowTail({ plan: 'team', seats: 5, expiresAt: NOW + 3 * DAY }, NOW, it)?.warn).toBe(true);
   });
 });

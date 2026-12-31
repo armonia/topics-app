@@ -57,6 +57,7 @@ const SETTINGS_SYSTEM_EN: Dict = {
   'settingsSystem.jobs.freshness': 'Hub data',
   'settingsSystem.jobs.timeline': 'Timeline',
   'settingsSystem.terminals.hint': 'The ones running now. Open one to read it and answer from here.',
+  'settingsSystem.terminals.more': 'Show {n} more',
   'settingsSystem.terminals.empty': 'No terminal running. Open one from «+» and it shows up here.',
   'settingsSystem.terminals.working': 'working',
   'settingsSystem.terminals.openTab': 'Open its tab',

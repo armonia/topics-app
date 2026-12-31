@@ -144,8 +144,3 @@ export async function runHubMachineAction(action: HubMachineAction): Promise<str
     return err instanceof Error ? err.message : String(err);
   }
 }
-
-/** Euros the way the hub writes them, two decimals with a comma in Italian. */
-export function formatMoney(v: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
-}

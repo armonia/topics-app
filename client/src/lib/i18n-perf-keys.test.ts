@@ -34,7 +34,6 @@ const ROWS_OF_PANEL: Array<[string, Record<string, string | number>]> = [
   ['perf.verdict.mostlySwapped', { pct: 78, mb: 234 }],
   ['perf.verdict.loaded', {}],
   ['perf.ptyBridge.since', { date: '7/10' }],
-  ['perf.interaction.heading', {}],
   ['perf.interaction.worst', { ms: 184, target: 'button' }],
   ['perf.interaction.none', { ms: 16 }],
   ['perf.interaction.unsupported', {}],

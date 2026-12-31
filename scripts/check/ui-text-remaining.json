@@ -125,17 +125,10 @@
   "components/Sidebar/PinnedTiles.tsx": [
     "Fissa qui"
   ],
-  "components/Sidebar/SystemStatusPanel.tsx": [
-    "Aggiorna",
-    "aggiornato"
-  ],
   "components/Sidebar/TopicTree.tsx": [
     "Muta notifiche",
     "Riattiva notifiche",
     "Rimuovi dai Fissati"
-  ],
-  "components/Sidebar/VersionPanel.tsx": [
-    "Build"
   ],
   "components/Terminal/SingleTerminalPane.tsx": [
     "Image paste failed:"

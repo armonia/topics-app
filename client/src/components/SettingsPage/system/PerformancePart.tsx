@@ -33,7 +33,7 @@ import type { useDiskSpace } from '../../Settings/useDiskSpace';
 import { size } from '../../Settings/diskFormat';
 import '../../../lib/i18n-surface-words';
 import { useTrail } from './loadTrail';
-import { Said, ShareBar } from './rows';
+import { Said, ShareBar, SubHead } from './rows';
 
 export function PerformancePart({ seen, disk }: { seen: boolean; disk: ReturnType<typeof useDiskSpace> }) {
   const tr = useT();
@@ -76,7 +76,7 @@ export function PerformancePart({ seen, disk }: { seen: boolean; disk: ReturnTyp
               points={cpuTrail} floor={25} note={tr('settingsSystem.perf.cpuNote')}
             />
             <Figure
-              id="memory" name={tr('settingsSystem.perf.memory')} value={footprint.totalMB === null ? tr('perf.na') : formatMemoryMB(footprint.totalMB)}
+              id="memory" name={tr('settingsSystem.perf.memory')} title={!mem ? undefined : tr(isPartial ? 'perf.memShellTitle' : mem.metric === 'footprint' ? 'perf.memFootprintTitle' : 'perf.memRssTitle', { n: mem.processCount })} value={footprint.totalMB === null ? tr('perf.na') : formatMemoryMB(footprint.totalMB)}
               points={memoryTrail} floor={0}
               note={isPartial ? tr('settingsSystem.perf.partial')
                 : mem && footprint.serverMB !== null ? tr('settingsSystem.perf.memoryNote', { app: formatMemoryMB(mem.totalMB), agents: formatMemoryMB(footprint.serverMB) })
@@ -101,7 +101,10 @@ export function PerformancePart({ seen, disk }: { seen: boolean; disk: ReturnTyp
       </SettingGroup>
 
       {status && (
-        <SettingGroup title={tr('settingsSystem.perf.split')}>
+        <SettingGroup
+          title={tr('settingsSystem.perf.split')}
+          description={[tr('perf.procCount', { n: footprint.totalProcessCount }), footprint.memPartial || footprint.cpuPartial ? tr('perf.partialReading') : null].filter(Boolean).join(' · ')}
+        >
           <Fact
             testId="settings-split-app" name={tr('perf.tileApp')} title={tr('perf.tileAppTitle')}
             value={[mem ? formatMemoryMB(mem.totalMB) : tr('perf.na'), cpuOf(footprint.deviceCpu)].filter(Boolean).join(' · ')}
@@ -128,7 +131,7 @@ export function PerformancePart({ seen, disk }: { seen: boolean; disk: ReturnTyp
         <Fact name={tr('settingsSystem.perf.storage')} value={interaction.storage.text} valueClass={inkOf(interaction.storage.color)} testId="perf-storage" />
       </SettingGroup>
 
-      {p.vociPeso.length > 0 && (
+      {p.weightEntries.length > 0 && (
         <SettingGroup title={tr('settingsSystem.perf.held')} description={tr('settingsSystem.perf.heldHint')}>
           <div data-testid="perf-inventory" className="divide-y divide-app-border">
             {p.measuredVisibleEntries.map((v) => (
@@ -138,7 +141,9 @@ export function PerformancePart({ seen, disk }: { seen: boolean; disk: ReturnTyp
                 value={v.errore ? tr('perf.inventory.unmeasured') : formatMemoryMB(v.peso.memoryMB ?? 0)}
               />
             ))}
-            {p.vociTrattenuteVisibili.map((v) => (
+            {/* Counts, not megabytes: said over them, or two columns of numbers read as one. */}
+            {p.heldVisibleEntries.length > 0 && <SubHead>{tr('perf.inventory.heldHeading')}</SubHead>}
+            {p.heldVisibleEntries.map((v) => (
               <Fact key={v.id} testId="perf-inventory-row" title={rigaVoce(v)} name={v.label} value={v.errore ? tr('perf.inventory.unmeasured') : quantitaBreve(v)} />
             ))}
           </div>
@@ -251,18 +256,18 @@ function inkOf(color: string): string | undefined {
 }
 
 /** One figure with its recent history; `floor` is the smallest top of its scale. */
-function Figure({ id, name, value, points, floor, note }: { id: string; name: string; value: string; points: number[]; floor: number; note: string }) {
+function Figure({ id, name, title, value, points, floor, note }: { id: string; name: string; title?: string; value: string; points: number[]; floor: number; note: string }) {
   const tr = useT();
   const top = Math.max(floor, ...points, 1);
   return (
-    <div data-testid={`settings-figure-${id}`} className="flex min-w-0 flex-col gap-2 rounded-lg border border-app-border bg-surface px-3.5 py-3">
+    <div data-testid={`settings-figure-${id}`} title={title} className="flex min-w-0 flex-col gap-2 rounded-lg border border-app-border bg-surface px-3.5 py-3">
       <div>
         <p className="text-compact text-app-text-secondary">{name}</p>
         <p className="truncate text-title font-semibold tabular-nums text-app-text">{value}</p>
       </div>
-      <div className="flex h-10 items-end gap-px" role="img" aria-label={tr('settingsSystem.perf.history', { name })} data-points={points.length}>
+      <div className="flex h-10 items-end justify-end gap-px" role="img" aria-label={tr('settingsSystem.perf.history', { name })} data-points={points.length}>
         {points.slice(-30).map((point, i) => (
-          <span key={i} className="flex-1 rounded-xs bg-app-border" style={{ height: `${Math.max(4, (point / top) * 100)}%` }} />
+          <span key={i} className="max-w-2 flex-1 rounded-xs bg-app-border" style={{ height: `${Math.max(4, (point / top) * 100)}%` }} />
         ))}
       </div>
       <p className="text-mini text-app-text-secondary">{note}</p>

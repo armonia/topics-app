@@ -9,7 +9,7 @@
  * screen, ON on disk) is the worst defect they can have, and so is a press on
  * the first level that writes the second one.
  *
- * No DOM here (jsdom/happy-dom are not dependencies, as `VersionChip.test.tsx`
+ * No DOM here (jsdom/happy-dom are not dependencies, as `ShellFact.test.tsx`
  * says). The rows are split in two for this: `BrowserStoreReapRows` holds the
  * request and the state, `BrowserStoreReapControls` is a function of its props
  * with no hooks, so it is called and its tree inspected, the technique of

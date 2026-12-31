@@ -20,7 +20,7 @@ import { createServer, type Server } from "node:http";
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
-import { openPerfPanel } from "./helpers/open-perf-panel";
+import { openSystemPart } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, providerApiPortFor } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
@@ -106,8 +106,7 @@ test.describe("remote machines in Processes", () => {
       return snap.services?.data?.services?.length ?? -1;
     }, { timeout: 30_000, message: "the live reader never read the fake hub" }).toBeGreaterThan(0);
     await goToApp(page);
-    await openPerfPanel(page);
-    await page.getByTestId("menu-system-processes").click();
+    await (await openSystemPart(page, "processes")).getByTestId("settings-open-processes").click();
     const cloud = page.locator('[data-testid="machine-remote"]', { has: page.getByText("cloud-one", { exact: true }) });
     const quiet = page.locator('[data-testid="machine-remote"]', { has: page.getByText("quiet-two", { exact: true }) });
     await expect(cloud).toBeVisible({ timeout: 30_000 });

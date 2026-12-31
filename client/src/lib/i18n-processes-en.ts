@@ -70,7 +70,6 @@ const PROCESSES_EN: Dict = {
   'processes.state.attesa': 'waiting',
   'processes.state.fermo': 'stopped',
   'processes.state.spento': 'off',
-  'processes.tail.strain': 'Mac: {state}',
   'processes.disk': "Disk",
   'processes.pc.closed': "On, ssh closed",
   'processes.services.liveOf': "{n} running of {total}",

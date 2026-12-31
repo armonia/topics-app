@@ -17,9 +17,12 @@ import SETTINGS_EN from '../../lib/i18n-settings-page-en';
 import { shortcut } from '../../lib/shortcutLabel';
 import { registerFindFallback, useFindPaneId } from '../../state/findRegistry';
 import { useHubEverRead } from '../../state/hubLive';
+import { usePendingMachineRequests } from '../../hooks/usePendingMachineRequests';
+import { NotificationBadge } from '../Shared/NotificationBadge';
 import { PageRowsContext } from '../Shared/rowLook';
 import { AppearanceSettings } from './AppearanceSettings';
 import { NotificationSettings } from './NotificationSettings';
+import { nodeRequestsLabel } from '../Sidebar/formLevelTails';
 import { SidebarSettings } from './SidebarSettings';
 import { SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, writeSettingsPlace, type SettingHit, type SettingsPlace, type SettingsSection } from './settingsNav';
 import { PressArea, SearchInput } from '../../ui/primitives/Bare';
@@ -122,6 +125,12 @@ export function SettingsPane() {
     return () => { watch.disconnect(); clearTimeout(timer); };
   }, [setting, arrival]);
 
+  const asking = usePendingMachineRequests(arrival);
+  /** What waits behind a page, said in the index. */
+  const waiting = (s: SettingsSection) => s === 'devices' && asking > 0 && (
+    <NotificationBadge count={asking} testId="settings-nav-devices-requests" ariaLabel={nodeRequestsLabel(asking, tr)} title={nodeRequestsLabel(asking, tr)} className="flex-none" />
+  );
+
   const indexOnly = isMobile && !section;
   // Room for three pages at a reading width: the neighbors sit side by side instead of leaving the screen empty.
   const [roomy, setRoomy] = useState(false);
@@ -189,6 +198,7 @@ export function SettingsPane() {
                     <span className="block text-body-lg text-app-text">{tr(`settingsPage.section.${s}`)}</span>
                     <span className="block text-compact text-app-text-secondary">{tr(`settingsPage.sectionHint.${s}`)}</span>
                   </span>
+                  {waiting(s)}
                   <ChevronRight size={16} aria-hidden="true" className="flex-none text-app-text-muted" />
                 </PressArea>
               );
@@ -219,6 +229,7 @@ export function SettingsPane() {
                     >
                       <Icon size={15} aria-hidden="true" className="flex-none text-app-text-secondary" />
                       <span className="truncate">{tr(`settingsPage.section.${s}`)}</span>
+                      {waiting(s)}
                     </PressArea>
                   );
                 })}

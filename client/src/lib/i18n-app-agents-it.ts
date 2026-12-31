@@ -58,10 +58,6 @@ const APP_AGENTS_IT = {
   // The row of «Agenti e lavori» in System (HUBBR-13); the level's own strings
   // come with its chunk (`i18n-agents-jobs-it.ts`).
   'agentsJobs.open': 'Agenti e lavori',
-  'agentsJobs.tail.waiting': '{n} aspettano te',
-  'agentsJobs.tail.waitingOne': '1 aspetta te',
-  'agentsJobs.tail.working': '{n} al lavoro',
-  'agentsJobs.tail.pending': '{n} in attesa',
   'agentsJobs.openHint': 'Chi lavora, chi aspetta te, coda e workflow',
   'toolgroup.cost': 'Consumo sommato delle azioni del gruppo',
   'free.usage.today': 'Gratuiti oggi: {tokens} token',

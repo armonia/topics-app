@@ -31,7 +31,7 @@ export function useInteractionFacts() {
   return {
     worst: {
       text: !timing.supported ? tr('perf.interaction.unsupported')
-        : worst ? tr('perf.interaction.worst', { ms: worst.durationMs, target: worst.target })
+        : worst ? tr('perf.interaction.worst', { ms: worst.durationMs })
         : tr('perf.interaction.none', { ms: SLOW_INTERACTION_MS }),
       color: worst ? worstColor(worst.durationMs) : 'text-app-text-muted',
       target: worst?.target,

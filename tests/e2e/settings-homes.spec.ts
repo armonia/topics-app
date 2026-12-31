@@ -35,7 +35,7 @@ import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjec
 import { removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { openProfileMenu } from "./helpers/open-perf-panel";
-import { openSettingsFromMenu, openUserMenuLevel } from "./helpers/user-menu";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 import { CAL_CTX_ID, CAL_PANE_ID, CAL_URL, calendarTile, navigateToSidebar, setPins } from "./helpers/pinned-calendar-tile";
 import { E2E_BASE } from "./helpers/test-server";
 import { splitViaContextMenu } from "./helpers/layout";
@@ -271,7 +271,7 @@ test.describe("ogni modulo vive dove si usa", () => {
     }
   });
 
-  test("SETHOME-01d: il Piano sta in Modelli e account, dice com'è e prende un gettone", async ({ page }) => {
+  test("SETHOME-01d: il piano sta in «Profilo e piano», dice com'è e prende un gettone", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "SETHOME-01" });
     let installed: string | null = null;
     await page.route("**/api/license", async (route) => {
@@ -282,23 +282,23 @@ test.describe("ogni modulo vive dove si usa", () => {
     await goToApp(page);
     await openProfileMenu(page);
     // The plan left the menu: it is not looked at every day.
-    await expect(page.getByTestId("profile-menu").getByTestId("topics-menu-plan")).toHaveCount(0);
+    await expect(page.getByTestId("profile-menu")).not.toContainText("Piano");
     await page.keyboard.press("Escape");
-    // The label names the plan; a free plan has no tail.
-    const section = await openSettingsFromMenu(page, "agents");
-    await expect(section.getByTestId("topics-menu-plan")).toHaveText("Piano Gratuito", { timeout: 15_000 });
+    const section = await openSettingsFromMenu(page, "people");
+    await expect(section.getByTestId("settings-plan-current")).toContainText("Piano gratuito", { timeout: 15_000 });
 
-    const level = await openUserMenuLevel(page, "plan");
-    const field = level.getByRole("textbox", { name: "Gettone di licenza" });
+    await section.getByTestId("settings-plan-paste").click();
+    const field = section.getByTestId("settings-plan-token");
     await field.click();
     await page.keyboard.type("tok-e2e-home");
     await expect(field).toHaveValue("tok-e2e-home");
-    await level.getByRole("button", { name: "Installa" }).click();
+    await section.getByTestId("settings-plan-activate").click();
     await expect.poll(() => installed).toBe("tok-e2e-home");
-    await expect(level).toBeVisible();
+    await expect(section.getByTestId("settings-plan-error")).toBeVisible();
+    await expect(field).toHaveValue("tok-e2e-home");
   });
 
-  test("SETHOME-01e: le Macchine stanno in Dispositivi, col badge quando un altro computer aspetta", async ({ page }) => {
+  test("SETHOME-01e: le Macchine stanno in Dispositivi, col numero nell'indice quando un altro computer aspetta", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "SETHOME-01" });
     await page.route("**/api/nodes/delegated-requests", async (route) => {
       if (route.request().method() !== "GET") { await route.fallback(); return; }
@@ -313,32 +313,23 @@ test.describe("ogni modulo vive dove si usa", () => {
       await route.fulfill({ status: 400, json: { error: "bad address", code: "bad_address" } });
     });
     await goToApp(page);
-    await openProfileMenu(page);
-    const menu = page.getByTestId("profile-menu");
-    // The request waits for an answer: the badge is on the row, read with the menu.
-    await expect(menu.getByTestId("devices-requests-badge")).toBeVisible({ timeout: 15_000 });
-    await expect(menu.getByTestId("devices-requests-badge")).toHaveText("1");
-    await menu.getByTestId("profile-menu-devices").click();
-    const devices = page.getByTestId("profile-menu-devices-menu");
-    await expect(devices).toBeVisible();
-    // The line at the top of Devices opens the Machines section beside it.
-    await devices.getByTestId("devices-remote-requests").click();
-    const machines = page.getByTestId("devices-machines-menu");
-    await expect(machines).toBeVisible({ timeout: 10_000 });
-    await expect(machines.getByTestId("remote-node-requests")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("devices-machines-requests")).toHaveText("1");
+    // The request waits for an answer: the number is in the index, whatever page is open.
+    await openSettingsFromMenu(page, "appearance");
+    const waiting = page.getByTestId("settings-nav-devices").getByTestId("settings-nav-devices-requests");
+    await expect(waiting).toHaveText("1", { timeout: 15_000 });
+    await expect(waiting).toHaveAttribute("aria-label", /1 richiesta/);
+    await page.getByTestId("settings-nav-devices").click();
+    const machines = page.locator('[data-setting="machines"]');
+    await expect(machines.getByTestId("remote-node-request")).toContainText("Studio", { timeout: 15_000 });
 
-    const address = machines.locator("#node-pair-url");
+    await machines.getByTestId("settings-machine-add").click();
+    const address = machines.getByTestId("node-pair-url");
     await address.click();
     await page.keyboard.type("https://studio.local:3333");
     await page.keyboard.press("Enter");
     await expect.poll(() => paired).toBe("https://studio.local:3333");
     await expect(machines.getByTestId("node-pair-error")).toBeVisible();
-    // Escape closes the Machines level only.
-    await address.click();
-    await page.keyboard.press("Escape");
-    await expect(machines).toHaveCount(0);
-    await expect(devices).toBeVisible();
+    await expect(address).toHaveValue("https://studio.local:3333");
   });
 
   test("SETHOME-01l: con due chat affiancate la palette apre Strumenti accanto al «+» della chat in cui sei", async ({ page, request }) => {
@@ -432,13 +423,12 @@ test.describe("ogni modulo vive dove si usa", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("home-panel-calendar")).toHaveCount(0);
 
-    // The plan: its row on the «Models and accounts» page.
+    // The plan and the machines: their place on the Settings page, in sight.
     await run("Piano", "home-plan");
-    await expect(page.getByTestId("settings-section-agents").getByTestId("topics-menu-plan")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('[data-testid="settings-section-people"] [data-setting="plan"]')).toBeInViewport({ timeout: 10_000 });
 
     await run("Macchine", "home-machines");
-    await expect(page.getByTestId("devices-machines-menu")).toBeVisible({ timeout: 10_000 });
-    for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+    await expect(page.locator('[data-testid="settings-section-devices"] [data-setting="machines"]')).toBeInViewport({ timeout: 10_000 });
     await expect(page.getByTestId("profile-menu")).toHaveCount(0);
 
     await run("Aspetto", "home-appearance");
