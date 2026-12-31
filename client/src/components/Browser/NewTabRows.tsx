@@ -38,6 +38,8 @@ export interface NewTabRow {
   warm?: () => void;
   /** A page seen: takes its site out of the history. */
   forget?: () => void;
+  /** The first row of a group says whose rows follow. */
+  heading?: string;
 }
 
 /** One height for every row of the field, whatever it names: a tab's, or a finger's. */

@@ -18,12 +18,17 @@ export function KeyHint({ children }: { children: ReactNode }) {
  * What the keys do now, in one line: it follows the chosen row. Only where a
  * pointer hovers, that is where there are keys: a finger would read of a key it has not.
  */
-export function NewTabKeys({ enter, more = [] }: { enter?: string; more?: readonly { key: string; does: string }[] }) {
+export function NewTabKeys({ enter, more = [], inField = false }: {
+  enter?: string;
+  more?: readonly { key: string; does: string }[];
+  /** Under the address of a tab: the ground of that surface, and the keys one after the other. */
+  inField?: boolean;
+}) {
   const tr = useT();
   return (
-    <div className="hidden h-8 flex-shrink-0 items-center gap-4 border-t border-app-border bg-surface px-3.5 text-mini text-app-text-muted any-hover:flex" aria-hidden="true" data-testid="new-tab-keys">
+    <div className={`${inField ? '' : 'bg-surface '}hidden h-8 flex-shrink-0 items-center gap-4 border-t border-app-border px-3.5 text-mini text-app-text-muted any-hover:flex`} aria-hidden="true" data-testid="new-tab-keys">
       {enter && <span className="flex min-w-0 items-center gap-1.5"><KeyHint>{tr('newTab.enter')}</KeyHint><span className="truncate">{enter}</span></span>}
-      <span className="ml-auto flex flex-shrink-0 items-center gap-4 @max-md/newtab:hidden">
+      <span className={`${inField ? '' : 'ml-auto '}flex flex-shrink-0 items-center gap-4 @max-md/newtab:hidden`}>
         {more.map(({ key, does }) => <span key={key} className="flex items-center gap-1.5"><KeyHint>{key}</KeyHint>{does}</span>)}
       </span>
     </div>

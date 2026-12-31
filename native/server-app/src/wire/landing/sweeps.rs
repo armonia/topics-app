@@ -14,6 +14,7 @@ use topics_server_attention::api::{is_on_published_main, UnpushedCard};
 use topics_server_attention::ports::LandedState;
 use topics_server_core::js;
 use topics_server_core::rusqlite::Connection;
+use topics_server_landing::history::carried::OutsideMain;
 use topics_server_landing::api::LandingState;
 use topics_server_landing::history::delivery_ref_keep::{keep_delivery_commit, prune_delivery_refs, DeliveryRefLife};
 use topics_server_landing::history::land_carry::prune_land_carry_refs;
@@ -24,7 +25,7 @@ use topics_server_landing::history::merged_pr_settle::{close_card_merged_on_gith
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::history::{AuditBoard, AuditCard, CardPullRequest, CardPullRequests, LandedCards, ProjectPaths};
 use topics_server_landing::ports::{
-    timeouts, BootPasses, CardLife, Command, DeliveredBranch, DeliverySources, DiffStat, MergedCard, OnPushed, OwnCommit, QueueMode, Runner, UnpushedVerdict,
+    timeouts, BootPasses, CardLife, Command, DeliveredBranch, DeliverySources, DiffStat, MergedCard, OnPushed, OwnCommit, QueueMode, Runner, UnpushedCardAsked, UnpushedVerdict,
 };
 use topics_server_landing::records::boot::{check_production_checkout, ref_retention_days, timers, Pass, Refusals, Timer};
 use topics_server_shared::api::Env;
@@ -316,13 +317,17 @@ impl BootPasses for Sweeps {
             })
             .collect()
     }
-    fn judge_unpushed(&self, repo: &str, cards: &[(String, Option<String>)]) -> Result<Vec<UnpushedVerdict>, String> {
+    fn judge_unpushed(&self, repo: &str, cards: &[UnpushedCardAsked]) -> Result<Vec<UnpushedVerdict>, String> {
         let repo = Path::new(repo);
         let main_ref = trees::published_main_ref(repo);
-        let judge = |(id, commit): &(String, Option<String>)| {
+        let judge = |(id, commit, open_branch): &UnpushedCardAsked| {
             let card = UnpushedCard { id: id.clone(), delivery_commit: commit.clone() };
             match is_on_published_main(self, repo, &card, &main_ref) {
-                Some(true) => UnpushedVerdict::OnMain,
+                Some(true) => match open_branch.as_deref().map(|branch| self.desk.outside_published_main(&repo.to_string_lossy(), branch, commit.as_deref())) {
+                    None | Some(OutsideMain::Nothing) => UnpushedVerdict::OnMain,
+                    Some(OutsideMain::Commit(sha)) => UnpushedVerdict::MoreOnBranch(sha),
+                    Some(OutsideMain::Unknown) => UnpushedVerdict::Unknown,
+                },
                 Some(false) => UnpushedVerdict::NotOnMain,
                 None => UnpushedVerdict::Unknown,
             }

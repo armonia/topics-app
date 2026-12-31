@@ -467,6 +467,8 @@ pub struct UpdateArgs {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AddCommentArgs {
+    /// The id it takes, when its caller already wrote it elsewhere.
+    pub id: Option<String>,
     pub task_id: String,
     pub author: String,
     pub content: String,

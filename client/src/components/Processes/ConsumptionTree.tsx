@@ -35,6 +35,7 @@ import { useSubjectWork } from '../../state/subjectWork';
 import { useSharedNowSelect } from '../../state/useSharedNow';
 import { Button } from '../../ui/primitives/Button';
 import { WorkCell } from '../Board/WorkMeter';
+import { ReadRetry } from '../Shared/NotRead';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { SECTION, SECTION_HEAD } from './processesStyles';
 
@@ -232,7 +233,7 @@ export type TreeFigures = { memMB: number | null } | null | undefined;
 export function ConsumptionTree({ session = null, className = '', onFigures }: { session?: string | null; className?: string; onFigures?: (figures: TreeFigures) => void }) {
   const tr = useT();
   const [shown, surface] = useDrawn();
-  const { state, dispatch, failing, read } = useConsumptionTree(session, shown);
+  const { state, dispatch, failing, read, reread } = useConsumptionTree(session, shown);
   const rows = useMemo(() => treeRows(state), [state]);
   const memoryOver = memoryPastTotal(state.root);
   const answered = read || failing;
@@ -287,7 +288,7 @@ export function ConsumptionTree({ session = null, className = '', onFigures }: {
         <span className="min-w-0 flex-1 truncate text-compact font-semibold text-app-text-heading">{title}</span>
         {state.held && <span className={`flex flex-none items-center gap-1.5 text-mini ${QUIET}`} data-testid="consumption-held"><Pause size={12} aria-hidden="true" />{tr('consumption.held')}</span>}
       </div>
-      {failing && <div role="status" className={`flex items-center gap-2 border-b border-app-border-subtle px-2.5 py-1.5 text-compact ${WARNING_TEXT}`} data-testid="consumption-unread"><CloudOff size={14} className="flex-none" aria-hidden="true" />{tr('consumption.unread')}</div>}
+      {failing && <div role="status" className={`flex items-center gap-2 border-b border-app-border-subtle px-2.5 py-1.5 text-compact ${WARNING_TEXT}`} data-testid="consumption-unread"><CloudOff size={14} className="flex-none" aria-hidden="true" /><span className="min-w-0 flex-1">{tr('consumption.unread')}</span><ReadRetry source={{ reread }} testId="consumption-again" /></div>}
       {!state.root && !failing && <div className={`px-3 py-3 text-compact ${QUIET}`}>{tr(read ? 'consumption.unreadable' : 'consumption.reading')}</div>}
       {state.root && (
         <div

@@ -370,6 +370,23 @@ impl Server for Neighbours {
         true
     }
 
+    fn tell_parent(&self, session_key: &str, text: String) {
+        let key = session_key.to_string();
+        let is_chat = self.read(|db| db.query_row("SELECT 1 FROM topics WHERE session_key = ?1", [&key], |_| Ok(())).is_ok()).unwrap_or(false);
+        let Some(app) = self.app.upgrade().filter(|_| is_chat) else { return };
+        let payload = serde_json::json!({
+            "sessionKey": session_key, "messages": [{ "role": "user", "content": text }],
+            "clientMessageId": format!("child-send-{}", super::chat_api::new_row_id()), "fromAgent": true, "origin": "automation",
+        });
+        // Like any held message: a busy parent takes it into its line.
+        let send = crate::wire::turn_ceiling::held_sender(&app)(session_key.to_string(), payload.to_string(), None);
+        self.runtime.spawn(async move {
+            if let Err(error) = send.await {
+                eprintln!("[held-child-send] the parent was not told: {error}");
+            }
+        });
+    }
+
     fn folder_allowed(&self, folder: &str) -> bool {
         let brake = self.brake();
         self.read(|db| {

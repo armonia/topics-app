@@ -210,10 +210,10 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
             read(env, |s| Ok(card_questions::questions_answered(s.db, &id, &given).map_or(Value::Null, Value::Array)))
         }
         "record_answers" => {
-            let (given, comment) = (card_questions::read_given_answers(arg(args, 1)).unwrap_or_default(), text(args, 2));
+            let given = card_questions::read_given_answers(arg(args, 1)).unwrap_or_default();
             write(env, move |s| {
-                card_questions::record_answers(s.db, &given, &comment)?;
-                Ok(Value::Null)
+                let comment = topics_server_metering::schedule::time::uuid();
+                Ok(if card_questions::record_answers(s.db, &given, &comment)? { json!(comment) } else { Value::Null })
             })
         }
         "begin_deploy" => {

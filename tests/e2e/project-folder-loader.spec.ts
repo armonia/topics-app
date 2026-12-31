@@ -62,6 +62,7 @@ import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { topicSubject } from "../../shared/attention";
 import { VIDEO_ON } from "./video-evidence";
+import { bringTabForward } from "./helpers/tab-front";
 
 hermetic(test);
 
@@ -345,7 +346,7 @@ test.describe("Project folder loader", () => {
 
     // SELECTED: the glyph is not gated on the tab being open, it is the same
     // one the sidebar row draws.
-    await projectTab.click();
+    await bringTabForward(projectTab);
     await expect(projectTab).toHaveAttribute("data-active", "true");
     await expect(projectTab.locator("[data-loader-state]")).toBeVisible({ timeout: 15_000 });
 

@@ -43,7 +43,7 @@ pub struct ChatTail {
 enum Opener {
     Person,
     EndOfWork,
-    /// A resume that goes on with the turn before it.
+    /// A row the turn before it took in: a resume, a steered message.
     Continued,
     /// A wake, a goal's or another hook's turn, an agent's message.
     News,
@@ -54,6 +54,10 @@ fn opener_of(content: Option<&str>, marks: Option<&str>) -> Opener {
     let marks: Value = marks.and_then(|m| serde_json::from_str(m).ok()).filter(Value::is_array).unwrap_or(Value::Null);
     let list = marks.as_array().map(Vec::as_slice).unwrap_or_default();
     let has = |kind: &str| list.iter().any(|b| b["kind"] == kind);
+    // Read by the turn it joined (CHAT-QUEUE-08), though written after that turn's row.
+    if has("steered") {
+        return Opener::Continued;
+    }
     if let Some(nudge) = list.iter().find(|b| b["kind"] == "hook-nudge") {
         return match (crate::external::util::truthy(nudge.get("byPerson")), nudge["endOfWork"] == true) {
             (true, _) => Opener::Person,

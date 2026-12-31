@@ -8,6 +8,7 @@ import type { Database } from "bun:sqlite";
 import { collectNeedsYou } from "../attention/needs-you";
 import { badgeCount } from "../attention/dock-badge";
 import { OPEN_QUESTIONS_DDL } from "../db/test-schema";
+import { recordAnswers } from "../services/card-questions";
 import { listChatQuestions } from "../services/open-questions";
 import { createTaskService } from "../services/tasks";
 import type { RouteHandler } from "../types";
@@ -72,6 +73,21 @@ describe("a question on a card", () => {
     expect(told).toMatchObject({ id: card, status: "in_progress", owedAnswers: [{ answer: "Cool grey" }] });
     expect(delivered).toEqual([card]);
     expect((await answer([{ id: question.id, answer: "Warm grey" }]))!.status).toBe(409);
+  });
+
+  test("two devices answer together: the second is refused and leaves no line in the thread", async () => {
+    const { question } = await (await ask("Warm or cool?"))!.json();
+    const other = (await (await ask("Big or small?", [{ label: "Big", recommended: true }, { label: "Small" }]))!.json()).question;
+    // The first lands between the second's look at the question and its writing.
+    expect(recordAnswers(db, [{ id: question.id, answer: "Cool grey" }], "first")).toBe(true);
+    expect(recordAnswers(db, [{ id: other.id, answer: "Big" }, { id: question.id, answer: "Warm grey" }], "second")).toBe(false);
+    expect(createTaskService(db).get(card)!.task).toMatchObject({ openQuestions: [{ id: other.id }], owedAnswers: [{ answer: "Cool grey" }] });
+
+    const lines = () => createTaskService(db).get(card)!.comments.filter((c) => c.content.includes("Big or small?")).length;
+    expect((await answer([{ id: other.id, answer: "Big" }, { id: question.id, answer: "Warm grey" }]))!.status).toBe(409);
+    expect(lines()).toBe(0);
+    expect((await answer([{ id: other.id, answer: "Small" }]))!.status).toBe(200);
+    expect(lines()).toBe(1);
   });
 
   test("a card is a row for each question; its approval does not add one, and the phone says the same number", async () => {
