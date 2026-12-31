@@ -506,8 +506,9 @@ impl FlowHost for Host {
         let found = topics_server_tasks_api::own_commit_files(&git_ports(db), cwd, "main").map_err(|e| e.to_string())?;
         Ok(found.and_then(|files| files.as_array().map(Vec::len)))
     }
-    fn release_after_land(&self, _repo: &str, _commit: &str) {
-        said("server-system-around release to production after a land");
+    /// Nothing here: the hourly release job of the machine takes what was landed.
+    fn release_after_land(&self, _repo: &str, commit: &str) {
+        println!("[landing] {commit} is left to the hourly release to production");
     }
     fn release_main(&self, repo: &str, commit: Option<&str>) -> Result<Release, String> {
         let env = topics_server_shared::api::process_env();

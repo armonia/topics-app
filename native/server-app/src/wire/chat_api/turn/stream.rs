@@ -2,6 +2,7 @@
 
 
 use serde_json::{json, Value};
+use topics_server_hub::local::LocalHub;
 use topics_server_chat::api::{KeptPartials, TurnBodyFlushers};
 use topics_server_chat::resume::{plan_approval, resume_sweep_clock};
 use topics_server_chat::turn::interrupted_turn_block;
@@ -324,10 +325,12 @@ impl StreamPorts for Ports {
         topics_server_chat_api::ports::IntakePort::open_questions(self, session_key).is_ok_and(|q| !q.is_empty())
     }
 
-    fn chat_is_open(&self, _topic_id: Option<&str>) -> bool {
-        // The hub does not say which chats its windows have open.
-        skipped("server-hub::LocalHub::chat_is_open (a wake's question is not shown to who watches)");
-        false
+    fn chat_is_open(&self, topic_id: Option<&str>) -> bool {
+        let Some(hub) = self.app.services.find::<LocalHub>() else {
+            skipped("server-hub::LocalHub (a wake's question is not shown to who watches)");
+            return false;
+        };
+        topic_id.is_some_and(|id| hub.chat_is_open(id))
     }
 
     fn start_turn_attention(&self, topic: Option<&Value>, board_agent: bool) {
