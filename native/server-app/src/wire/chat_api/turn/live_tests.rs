@@ -349,7 +349,9 @@ async fn deleting_a_project_stops_the_turns_of_its_chats() {
     let (status, said) = ask(&app, "DELETE", "/api/projects/p", &[], json!({})).await;
     assert_eq!((status, &said["ok"]), (200, &json!(true)), "{said}");
     assert_eq!(lock(&fake.aborts).len(), 1, "the engine was not told to stop");
-    assert!(!working() && !answer(&app).1, "the turn goes on after its project is gone");
+    assert!(!working(), "the turn goes on after its project is gone");
+    let open = app.ctx.db.read(|db| db.query_row("SELECT COUNT(*) FROM messages WHERE session_key = 'topic:b' AND partial != 0", [], |r| r.get::<_, i64>(0))).await.expect("messages");
+    assert_eq!(open, 0, "an answer is still being written");
     let chats = app.ctx.db.read(|db| db.query_row("SELECT COUNT(*) FROM topics WHERE id = 'b' AND archived = 0", [], |r| r.get::<_, i64>(0))).await.expect("chats");
     assert_eq!(chats, 1, "the chat itself stays");
 }
