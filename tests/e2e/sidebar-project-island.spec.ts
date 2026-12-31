@@ -33,6 +33,7 @@ import { expectOnNameLine, placeOfChip } from "./helpers/board-chip";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { AA_TESTO, paintedContrast } from "./helpers/contrast";
 import { hermetic } from "./fixtures/hermetic";
+import { agentsOnCardsInProgress } from "./helpers/cards-at-work";
 import { E2E_BASE } from "./helpers/test-server";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { COLUMN_GAP } from "../../client/src/lib/selectionStyles";
@@ -181,6 +182,7 @@ test.describe("sidebar: an open project is one card", () => {
         isMobile: vp.touch,
       });
       const page = await context.newPage();
+      await agentsOnCardsInProgress(page);
       // The Agents page open, so its tile is drawn as an open tab: seeded on a phone,
       // where a tap would cover the list; clicked on a desktop once the project
       // sidebar (the reference for the header) has been measured.
@@ -724,6 +726,7 @@ test.describe("sidebar: an open project is one card", () => {
     for (const [width, touch] of [[1440, false], [375, true]] as const) {
       const context = await page.context().browser()!.newContext({ storageState: SIDE_TABS, viewport: { width, height: 850 }, hasTouch: touch, isMobile: touch });
       const other = await context.newPage();
+      await agentsOnCardsInProgress(other);
       await resetPaneStore(request, []);
       await seedProjectPane(request, paths[OPEN]!);
       await seedProjectInnerChats(request, paths[OPEN]!, ids[OPEN]!);
