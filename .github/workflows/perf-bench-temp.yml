@@ -1,0 +1,59 @@
+# TEMPORARY: A/B measurement for the lighter browser tests. Removed before the pull request.
+name: perf bench (temporary)
+on:
+  push:
+    branches: [perf/lighter-boot]
+permissions:
+  contents: read
+jobs:
+  bench:
+    name: pair ${{ matrix.pair }} (${{ matrix.order }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pair: 1, order: "A B" }
+          - { pair: 2, order: "B A" }
+          - { pair: 3, order: "A B" }
+          - { pair: 4, order: "B A" }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: npm rebuild node-pty
+      - run: bun run scripts/fix-node-pty-exec-bit.ts
+      - run: bun install --frozen-lockfile
+        working-directory: client
+      - run: bun run build:client
+      - run: bash scripts/playwright-install.sh chromium webkit
+      - uses: ./.github/actions/prepare-turn-host
+      - name: Run the pair and the boot breakdown
+        env:
+          E2E_TIER: pr
+          ORDER: ${{ matrix.order }}
+          PAIR: ${{ matrix.pair }}
+          BOOT_FILE: ${{ github.workspace }}/bench/boot.jsonl
+        run: |
+          bin="$(find "$HOME/.cache/ms-playwright" -maxdepth 3 -type f -name chrome -path '*chrome-linux*' | sort -V | tail -1)"
+          export CHROMIUM_PATH="$bin"
+          rc=0
+          for v in $ORDER; do bash .github/perf-bench/run.sh "$v" || rc=1; done
+          cp .github/perf-bench/boot.spec.ts tests/e2e/zz-boot-bench.spec.ts
+          npx playwright test tests/e2e/zz-boot-bench.spec.ts --reporter=list || rc=1
+          cat "$BOOT_FILE"
+          node .github/perf-bench/summary.js || rc=1
+          rm tests/e2e/zz-boot-bench.spec.ts
+          # The other users of the helper must stay green without the wait (once is enough).
+          if [ "$PAIR" = 1 ]; then
+            npx playwright test $(grep -l gotoTerminalProject tests/e2e/*.spec.ts) --reporter=list || rc=1
+          fi
+          exit $rc
