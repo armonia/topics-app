@@ -577,7 +577,8 @@ for (const theme of ["light", "dark"] as const) for (const [width, height] of [[
         await read("count", figure, AA_TESTO);
         await read("glyph", figure.locator("xpath=ancestor::*[contains(@class,'row-count')][1]").locator("svg").first(), AA_GRAFICA);
       }
-      await read("sign", sign(asking).locator("span"), AA_TESTO);
+      // One question of one chat is its sign with no figure: read as the figure would be (LAYOUT-51).
+      await read("sign", sign(asking).locator("span, svg").last(), AA_TESTO);
       if (name === "error") await read("word", asking.locator(".row-ask-lead"), AA_TESTO);
       if (name === "needs-you") await read("ask", asking.locator(".row-ask-lead"), AA_TESTO);
       await light();

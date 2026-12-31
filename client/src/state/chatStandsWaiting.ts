@@ -5,6 +5,7 @@
  * only by the row that says them.
  */
 import { useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import type { CloseState } from '../../../shared/close-state';
 import { useOwnerName } from '../hooks/useOwnerName';
 import { useLocale, useT } from '../hooks/useT';
@@ -13,11 +14,14 @@ import { useBoardTasks } from '../lib/boardTasksStore';
 import { isAwaitedCard } from '../lib/taskCardState';
 import { runsCommand } from './backgroundWork';
 import { saidOf, saidWords, type Said } from './chatSaid';
+import { TOPIC_SUBJECT_PREFIX } from '../../../shared/attention';
+import { useAgentActionStore } from './agentActions';
+import { useAttentionStore } from './attention';
 import { askOfOwner, standingOf } from './chatStanding';
 import { useChatWaits, useWorkPulse } from './chatWaits';
 import { useAgentsAtWork, useChildrenOf } from './childWork';
 import { useCloseState, useCloseStates } from './closeStates';
-import { useTopicBackgroundTasks, useTopicInProgress, useTopicLoading } from './signals';
+import { useSignalsStore, useTopicBackgroundTasks, useTopicInProgress, useTopicLoading } from './signals';
 
 const openers = new WeakMap<readonly BoardTask[], ReadonlySet<string>>();
 /** The chats with a card still going, read once for each list of the board and not once for each row. */
@@ -66,11 +70,20 @@ export function useStandsWaiting(topicId: string | undefined): boolean {
 /** What the chat waits for from the person of this app, or null (`askOfOwner`). */
 export const useAskOfOwner = (topicId: string | undefined): string | null => askOfOwner(useCloseState(topicId ?? ''), useOwnerName());
 
+/** The chats whose open turn is parked on the person, as one string: nobody redraws until one comes or goes. */
+function useParkedOnPerson(): string {
+  const asked = useAttentionStore((s) => [...s.rows.values()].flatMap((r) => (r.state === 'needs-you' && r.subject.startsWith(TOPIC_SUBJECT_PREFIX) ? [r.subject.slice(TOPIC_SUBJECT_PREFIX.length)] : [])).join(' '));
+  const waits = useAgentActionStore((s) => [...s.actions].flatMap(([id, entry]) => (entry.action === 'wait' ? [id] : [])).join(' '));
+  const { live, hydrated } = useSignalsStore(useShallow((s) => ({ live: s.liveStreamTopics, hydrated: s.hydratedStreamTopics })));
+  return [asked, waits.split(' ').filter((id) => live.has(id) || hydrated.has(id)).join(' ')].filter(Boolean).join(' ');
+}
+
 /** The chats that wait for the person of this app: the same set until one comes or goes. */
 export function useChatsAskingOwner(): ReadonlySet<string> {
   const states = useCloseStates();
   const owner = useOwnerName();
-  const ids = useMemo(() => Object.keys(states).filter((id) => askOfOwner(states[id], owner) !== null).sort().join(' '), [states, owner]);
+  const parked = useParkedOnPerson();
+  const ids = useMemo(() => [...Object.keys(states).filter((id) => askOfOwner(states[id], owner) !== null), parked].filter(Boolean).sort().join(' '), [states, owner, parked]);
   return useMemo(() => new Set(ids ? ids.split(' ') : []), [ids]);
 }
 

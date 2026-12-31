@@ -231,7 +231,8 @@ export const TopicItem = memo(function TopicItem({
       tier: attention.lit ? attention.tier as AttentionTier : null,
       working,
       waiting: waitsOn,
-      asks: here.length > 0 || askOfOwner !== null,
+      // A turn parked on the person asks them, wherever its question is written (a card's is on the card).
+      asks: here.length > 0 || askOfOwner !== null || loaderState === 'waiting',
       news: shownCount,
     }),
     // A child that asks, folded away under this row, asks from here.
