@@ -373,7 +373,9 @@ export function scan(crates: Crate[], mains: Set<string>, read: (file: string) =
 }
 
 /** Folders and files that hold tests, contract drivers and fakes. */
-const NOT_PRODUCT = /(?:^|\/)(?:tests|testing|fake|benches|examples|vendor|target|parity)\/|(?:^|\/)(?:\w*_)?tests?\.rs$|(?:^|\/)(?:fake|fakes|driver|testing|stand_in|replay|test_\w+)\.rs$/;
+const NOT_PRODUCT = /(?:^|\/)(?:tests|testing|fake|driver|benches|examples|vendor|target|parity)\/|(?:^|\/)(?:\w*_)?tests?\.rs$|(?:^|\/)(?:fake|fakes|drive|drive_round|driver|testing|stand_in|replay|test_\w+)\.rs$/;
+/** Named like the contract drivers, and the loop every turn runs in. */
+const PRODUCT = new Set(["native/server-chat-api/src/stream/drive.rs"]);
 const PROGRAMS_IN_BIN = new Set(["server-rs/src/bin/topics-askpass.rs"]);
 
 /** Every program a person's machine starts that is built from these crates. */
@@ -400,7 +402,7 @@ export function cratesOf(root: string, tracked: string[]): Crate[] {
       const name = nameOf.get(relative(root, join(root, dir, found[1]!)));
       if (name) uses.add(name);
     }
-    const files = tracked.filter((f) => f.startsWith(`${dir}/src/`) && f.endsWith(".rs") && (PROGRAMS_IN_BIN.has(f) || !/\/src\/bin\//.test(f)) && !NOT_PRODUCT.test(f));
+    const files = tracked.filter((f) => f.startsWith(`${dir}/src/`) && f.endsWith(".rs") && (PROGRAMS_IN_BIN.has(f) || !/\/src\/bin\//.test(f)) && (PRODUCT.has(f) || !NOT_PRODUCT.test(f)));
     return { name: nameOf.get(dir)!, dir, uses, files };
   });
 }
