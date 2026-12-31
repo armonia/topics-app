@@ -1088,6 +1088,8 @@ test.describe("Sidebar — il ritmo verticale del blocco fissati", () => {
 
       // I conteggi stanno sulla riga, e sono quelli veri.
       await expect(riga.getByTestId("board-count-review")).toHaveText(String(before.review + 1), { timeout: 15000 });
+      // The staged agent is written with no word to the open page: read again.
+      await page.reload();
       await expect(riga.getByTestId("board-count-in_progress")).toHaveText(String(before.in_progress + 2), { timeout: 15000 });
       // Una colonna vuota non disegna un numero: uno zero non e' informazione.
       await expect(riga.getByTestId("board-count-todo")).toHaveCount(0);
