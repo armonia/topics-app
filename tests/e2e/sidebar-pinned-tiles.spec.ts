@@ -5,6 +5,7 @@ import { test, expect, type Page, type Locator } from "@playwright/test";
 import fs from "node:fs";
 import { E2E_BASE } from "./helpers/test-server";
 import { createTopic, deleteTopic, holdDispatchReconcile } from "./helpers/api-fixtures";
+import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { moveTabToGroupViaSheet } from "./helpers/tab-sheet";
@@ -295,6 +296,8 @@ test.describe("Sidebar — tessere fissate", () => {
         const nodi = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         for (let n = nodi.nextNode(); n; n = nodi.nextNode()) {
           if (!n.textContent?.trim()) continue;
+          // The sign of a state is in the corner, out of the flow: not what is centred.
+          if (n.parentElement?.closest(".state-sign")) continue;
           const rg = document.createRange();
           rg.selectNodeContents(n);
           const b = rg.getBoundingClientRect();
@@ -337,6 +340,33 @@ test.describe("Sidebar — tessere fissate", () => {
         `"${s.nome}" (larga ${s.larghezza}) ha ${s.sinistra}px a sinistra e ${s.destra}px a destra: il contenuto e' fuori centro di ${s.scarto}px`,
       ).toBeLessThanOrEqual(0.5);
     }
+  });
+
+  for (const count of [2, 3, 4]) test(`TILE-CENTRO-c: a project's name is in the middle while its icon is asked for, and stays there (${count} on the row)`, async ({ page, request }) => {
+    // The answer about the icon is held: a slower engine or server keeps that moment on screen.
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    await page.route(/\/api\/projects\/icon(\?|$)/, async (route) => { await held; await route.fallback(); });
+    const bare = `${canonicalTmpRoot()}/nudo-${Date.now()}`;
+    fs.mkdirSync(bare, { recursive: true });
+    const chats: string[] = [];
+    for (let i = 1; i < count; i++) chats.push((await createTopic(request, `E2E-Attesa-${i}-${Date.now()}`)).id);
+    created.push(...chats);
+    const pins = [...chats, `project:${bare}`];
+    await setPins(page, pins, [pins]);
+    await gotoSidebar(page);
+    const name = tiles(page).last().getByTestId("pinned-tile-name");
+    const off = () => name.evaluate((el) => {
+      const tile = el.closest('[data-testid="pinned-tile"]')!.getBoundingClientRect(), box = el.getBoundingClientRect();
+      return box.width === 0 ? null : Math.abs((box.left + box.right) / 2 - (tile.left + tile.right) / 2);
+    });
+    await expect(name).toBeVisible({ timeout: 15000 });
+    expect(await off(), "asked, not answered yet").toBeLessThanOrEqual(0.5);
+    const answered = page.waitForResponse(/\/api\/projects\/icon(\?|$)/);
+    answer();
+    await answered;
+    await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
+    expect(await off(), "answered: no icon").toBeLessThanOrEqual(0.5);
   });
 
   test("TILE-CENTRO-b: il centraggio non dipende dal FONT ne' dalla DENSITA'", async ({ page, request }) => {
@@ -385,9 +415,8 @@ test.describe("Sidebar — tessere fissate", () => {
           // appena create appiccicava un pezzo di inchiostro al bordo destro e
           // il centraggio risultava fuori di ~13px: il rosso accusava il font,
           // che non c'entrava niente — bastava il retry, dove il badge non
-          // c'era, per tornare a 0px. `data-notification-count` e' l'appiglio
-          // che il badge espone apposta, e non parla nessuna lingua.
-          if ((n.parentElement as HTMLElement | null)?.closest("[data-notification-count]")) continue;
+          // c'era, per tornare a 0px.
+          if ((n.parentElement as HTMLElement | null)?.closest(".state-sign")) continue;
           const rg = document.createRange(); rg.selectNodeContents(n);
           const b = rg.getBoundingClientRect();
           const clip = (n.parentElement as HTMLElement).getBoundingClientRect();
