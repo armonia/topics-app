@@ -19,10 +19,11 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useAnchorWidth } from '@/hooks/useAnchorWidth';
 import { useDismissable } from '@/hooks/useDismissable';
-import { computeMenuPosition } from '@/lib/popoverPosition';
+import { computeMenuPosition, flushLeft } from '@/lib/popoverPosition';
 import { toFixed } from '@/lib/fixedFrame';
-import { POPOVER_MARGIN, POPOVER_PANEL, Z_POPOVER, menuWidthCss } from '@/lib/popoverStyles';
+import { POPOVER_PANEL, Z_POPOVER, menuWidthCss } from '@/lib/popoverStyles';
 import { LevelFrame } from '../Shared/LevelFrame';
 import { useExitGhost } from '@/lib/exitGhost';
 import { useMenuKeyboard } from '@/hooks/useMenuKeyboard';
@@ -50,7 +51,7 @@ export function PresencePopover({
   const ancora = useRef<HTMLElement | null>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   // The row it stands on spans the column, so its width is the column's.
-  const [across, setAcross] = useState(() => anchorEl?.getBoundingClientRect().width ?? 0);
+  const across = useAnchorWidth(anchorEl);
 
   // The anchor arrives as a raw element: it is mirrored into a ref (inside an
   // effect, not during render) because `useDismissable` only counts refs as
@@ -101,15 +102,12 @@ export function PresencePopover({
     const measure = () => {
       const a = anchorEl.getBoundingClientRect();
       const p = panel.getBoundingClientRect();
-      setAcross(a.width);
       const at = computeMenuPosition(
         { top: a.top, right: a.right, bottom: a.bottom, left: a.left },
         { width: p.width, height: p.height },
         { align: 'left', gap: 6 },
       );
-      // The column's rows sit closer to the window's edge than a menu may: here the row's edge wins.
-      const flush = a.left >= 0 && a.left + p.width <= window.innerWidth - POPOVER_MARGIN;
-      setPos(toFixed(flush ? { ...at, left: a.left } : at));
+      setPos(toFixed({ ...at, left: flushLeft(a, p.width, at.left) }));
     };
     measure();
     const observer = new ResizeObserver(measure);

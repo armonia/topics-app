@@ -365,7 +365,7 @@ test.describe("agents and jobs", () => {
       }
       await expect(level.getByTestId("agents-jobs-section-line")).toBeVisible({ timeout: 20_000 });
       // One sheet in sight: the level covers the menus it came from, with its way back and its close.
-      await expect(level.getByTestId("agents-jobs-back")).toHaveText("Attività");
+      await expect(level.getByTestId("agents-jobs-back")).toHaveText("Sistema");
       await expect(level.getByTestId("agents-jobs-close")).toBeVisible();
       const covered = await page.evaluate(() => {
         const el = document.querySelector<HTMLElement>('[data-testid="agents-jobs-level"]')!;
