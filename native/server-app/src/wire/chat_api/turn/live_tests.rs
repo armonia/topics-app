@@ -335,7 +335,7 @@ async fn a_final_write_the_database_refused_lands_once_it_is_free() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn deleting_a_project_stops_the_turns_of_its_chats() {
     let (app, fake) = with_fake("live-project").await;
-    sql(&app, "INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p', 'p', '/work/project', 'x', 'x'), ('q', 'q', '/work/other', 'x', 'x')".into()).await;
+    sql(&app, "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p', 'p', 'p', '/work/project', 'x', 'x'), ('q', 'q', 'q', '/work/other', 'x', 'x')".into()).await;
     let _turn = silent_turn(&app, 600_000, 600_000);
     let streams = app.services.get::<topics_server_prompt::service::PromptService>();
     let working = || streams.streams().is_streaming("topic:b").is_some();
