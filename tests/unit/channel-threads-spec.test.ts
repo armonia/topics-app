@@ -30,3 +30,9 @@ test("the routing table has the 18/12 recap row, refused so it is split into the
   expect(table).toContain("18/12 outbox 25766");
   expect(table).toContain("lands: Lands::Split");
 });
+
+// @covers CHTHREAD-06
+test("a thread closed on request keeps its Rust test", () => {
+  const src = readFileSync(new URL("../../services/channels/src/channels/discord.rs", import.meta.url), "utf8");
+  expect(src).toContain("fn a_close_asked_during_a_turn_happens_after_the_answer_and_holds");
+});

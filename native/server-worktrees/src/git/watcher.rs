@@ -199,7 +199,7 @@ fn changed(watchers: &Weak<GitWatchers>, debouncer: &Arc<Mutex<Debouncer>>, proj
     }
     drop(state);
     let (watchers, debouncer, project) = (watchers.clone(), debouncer.clone(), project.to_owned());
-    std::thread::spawn(move || loop {
+    std::thread::Builder::new().name("git-watch".into()).spawn(move || loop {
         let mut state = lock(&debouncer);
         let left = state.due.map(|due| due.saturating_duration_since(Instant::now()));
         if let Some(left) = left.filter(|left| !left.is_zero()) {
@@ -214,5 +214,5 @@ fn changed(watchers: &Weak<GitWatchers>, debouncer: &Arc<Mutex<Debouncer>>, proj
             owner.refresh(&project, Some(generation));
         }
         return;
-    });
+    }).expect("a thread starts");
 }

@@ -138,13 +138,13 @@ impl Commands {
         }
         state.ticking = true;
         let me = self.me.clone();
-        std::thread::spawn(move || loop {
+        std::thread::Builder::new().name("command-tails".into()).spawn(move || loop {
             std::thread::sleep(Duration::from_secs(1));
             let Some(commands) = me.upgrade() else { return };
             if !commands.tick_tails() {
                 return;
             }
-        });
+        }).expect("a thread starts");
     }
 
     /// `pumpTail`. True when there was something.

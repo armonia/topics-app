@@ -305,7 +305,10 @@ export function bellLayout(input: {
     .map((key) => ({ key, entries: rest.filter((c) => c.group === key).map((c) => c.entry) }))
     .filter((g) => g.entries.length > 0);
 
-  const review = needsYou ? [] : cards.filter((c) => !c.archived && c.status === 'review' && !counted.some((n) => n.entry.key === `card:${c.id}` || n.entry.key === `task:${c.id}`));
+  // A set, not a search of `counted` per card: this runs at every topic change, and a search that
+  // built two strings per step cost 5 MB of garbage per call on a board with hundreds in review.
+  const countedKeys = new Set(counted.map((n) => n.entry.key));
+  const review = needsYou ? [] : cards.filter((c) => !c.archived && c.status === 'review' && !countedKeys.has(`card:${c.id}`) && !countedKeys.has(`task:${c.id}`));
   const budget = hub.alerts.filter((a) => a.source === PROJECT_BUDGET_SOURCE);
   const pace = hub.alerts.filter((a) => a.source !== PROJECT_BUDGET_SOURCE);
   const broken = (item: InboxItem) => !isFailedRound(item) && noticeTypeOfSubject(item.subject, 'finished') === 'broken';
