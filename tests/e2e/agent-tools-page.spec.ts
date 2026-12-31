@@ -53,7 +53,7 @@ test("dal menu utente si apre Strumenti: autorizza, parcheggia, rimonta, aggiorn
   });
 
   await goToApp(page);
-  await openSettingsFromMenu(page, "agents");
+  await openSettingsFromMenu(page, "system");
   await page.getByTestId("topics-menu-agent-tools").click();
 
   const pageEl = page.getByTestId("agent-tools-page");
@@ -131,7 +131,7 @@ test("screenshots: Strumenti accanto a Dispositivi a 375, 768, 1440 e 3440", asy
     await expect(await openUserMenuLevel(page, "devices")).toBeVisible();
     await page.screenshot({ path: join(SHOT_DIR, `dispositivi-${width}.png`) });
     await goToApp(page);
-    await openSettingsFromMenu(page, "agents");
+    await openSettingsFromMenu(page, "system");
     await page.getByTestId("topics-menu-agent-tools").click();
     const tools = page.getByTestId("agent-tools-page");
     await expect(tools).toBeVisible({ timeout: 10_000 });

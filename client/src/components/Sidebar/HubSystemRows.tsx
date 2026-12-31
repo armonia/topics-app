@@ -11,33 +11,15 @@
  */
 import { Blocks, Layers, MonitorCog } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
-import { addCatalogue } from '../../lib/i18n';
-import HUB_CONTEXT_IT from '../../lib/i18n-hub-context-it';
-import HUB_CONTEXT_EN from '../../lib/i18n-hub-context-en';
-import { contextView } from '../../lib/hubContext';
-import { HUB_CONTEXT_DOC, HUB_FEATURES_DOC, useHubDoc } from '../../state/hubDocs';
-import { useHubLive } from '../../state/hubLive';
-import { macStrain } from '../../lib/hubSystem';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { openSystemPlace } from '../System/systemNav';
 import { menuRowClass } from './menuRow';
 import { shortTokens } from '../../lib/formatTokens';
-
-addCatalogue('it', HUB_CONTEXT_IT);
-addCatalogue('en', HUB_CONTEXT_EN);
-
-/** The map changes once a day: reopening System within ten minutes reads nothing. */
-const FEATURES_MAX_AGE_MS = 10 * 60_000;
+import { useHubSystemFacts } from './useHubSystemFacts';
 
 function openUtility(type: 'processes' | 'features', onNavigate?: () => void) {
   onNavigate?.();
   window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type } }));
-}
-
-/** How many features Jarvis is behind on, straight from the map's totals. */
-function behindOf(data: unknown): number | null {
-  const totals = typeof data === 'object' && data !== null ? (data as { totals?: { behind?: unknown } }).totals : undefined;
-  return typeof totals?.behind === 'number' ? totals.behind : null;
 }
 
 export interface HubSystemRowsProps {
@@ -48,12 +30,7 @@ export interface HubSystemRowsProps {
 export function HubSystemRows({ isMobile, onNavigate }: HubSystemRowsProps) {
   const tr = useT();
   const locale = useLocale();
-  const context = useHubDoc(HUB_CONTEXT_DOC, true, 60_000);
-  const features = useHubDoc(HUB_FEATURES_DOC, true, FEATURES_MAX_AGE_MS);
-  const base = contextView(context.data)?.claudeCode ?? null;
-  const behind = behindOf(features.data);
-  // Who does not open Processes still hears that the Mac is struggling.
-  const strain = macStrain(useHubLive().mac?.data);
+  const { base, behind, strain } = useHubSystemFacts(true);
   const tail = 'flex-shrink-0 text-app-text-secondary tabular-nums';
   return (
     <>

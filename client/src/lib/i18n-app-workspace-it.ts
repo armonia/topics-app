@@ -246,9 +246,9 @@ const APP_WORKSPACE_IT = {
   // THE FIVE PRIVACY SWITCHES. Each one names WHAT DISAPPEARS, not the
   // feature: 'statistics' says nothing, 'your prompt and token figures' does.
   'privacy.showProfile.label': 'Profilo visibile',
-  'privacy.showProfile.help': 'Spento, per gli altri il tuo profilo non esiste: non compare negli elenchi e aprirlo risponde \u00abnon trovato\u00bb.',
+  'privacy.showProfile.help': 'Spento, per gli altri non esisti.',
   'privacy.showStats.label': 'Statistiche d\u2019uso',
-  'privacy.showStats.help': 'I tuoi prompt, i token e il consumo. Spento, il server non li manda a nessun altro.',
+  'privacy.showStats.help': 'I tuoi prompt, i token e il consumo.',
   'privacy.showEmail.label': 'Indirizzo email',
   'privacy.showEmail.help': 'Nasce spento: un indirizzo pubblicato non si ritira più.',
   'privacy.showFollowers.label': 'Follower e seguiti',

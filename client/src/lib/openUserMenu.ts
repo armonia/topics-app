@@ -3,10 +3,10 @@
  *
  * The user menu holds who you are and what you use every day: the account and
  * its plan, the people, the devices with the machines. Appearance,
- * notifications and the column are pages of the Settings, and a request for
- * one of them opens the page. The other forms live where they are used
- * (`lib/openHome`). Doors that land here: the bell's gear on Notifications,
- * and the palette's commands for the plan, the machines,
+ * notifications, the column, the agents' jobs and Performance are pages of the
+ * Settings, and a request for one of them opens the page. The other forms live
+ * where they are used (`lib/openHome`). Doors that land here: the bell's gear
+ * on Notifications, and the palette's commands for the plan, the machines,
  * the look and the notifications. The menu is owned by two hosts (the user card on the desktop,
  * the title menu on the phone) that no caller can reach through props, so the
  * request is an event, in the same shape as `topics:open-utility`.
@@ -22,6 +22,7 @@ import { openSettingsPlace, type SettingsSection } from '../components/SettingsP
 /** The requests that are a page of the Settings, not a level of the menu (SETPAGE-08). */
 const SETTINGS_PAGE: Partial<Record<UserMenuLevel, [SettingsSection, string?]>> = {
   plan: ['agents', 'plan'], appearance: ['appearance'], notifications: ['notifications'], view: ['sidebar'],
+  performance: ['system', 'performance'], agents: ['system', 'agentsJobs'],
 };
 
 export type UserMenuLevel =
@@ -34,9 +35,9 @@ export type UserMenuLevel =
   | 'appearance'
   | 'notifications'
   | 'view'
-  /** The activity level with its Performance branch open (Health's Rust front row). */
+  /** Performance, on the System page of the Settings. */
   | 'performance'
-  /** System > the agents and jobs level (the palette, HUBBR-19). */
+  /** Agents and jobs, on the System page of the Settings (the palette, HUBBR-19). */
   | 'agents'
   /** System > the agents' context level (the palette, HUBBR-19). */
   | 'context';

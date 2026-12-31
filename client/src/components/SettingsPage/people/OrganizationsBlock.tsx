@@ -1,4 +1,5 @@
 /** One row per organization: how many people, how many here, and the door to its page. */
+import { Building2 } from 'lucide-react';
 import { useIdentityPresence } from '../../../hooks/useIdentityPresence';
 import { useT } from '../../../hooks/useT';
 import { apriProfilo, openOrganization } from '../../../state/profileTarget';
@@ -20,7 +21,7 @@ export function OrganizationsBlock() {
           </div>
         ) : orgs.map((o) => (
           <PreferenceRow
-            key={o.id} testId={`settings-org-${o.id}`} label={o.nome}
+            key={o.id} testId={`settings-org-${o.id}`} icon={<Building2 size={16} />} label={o.nome}
             hint={[o.liveMembers === 1 ? tr('settingsPeople.org.one') : tr('settingsPeople.org.many', { n: o.liveMembers }), o.online > 0 ? tr('settingsPeople.org.here', { n: o.online }) : null].filter(Boolean).join(', ')}
           >
             <Button variant="outline" className="coarse:h-11" testId={`settings-org-manage-${o.id}`} label={`${tr('settingsPeople.org.manage')}: ${o.nome}`} onClick={() => openOrganization(o.id)}>{tr('settingsPeople.org.manage')}</Button>

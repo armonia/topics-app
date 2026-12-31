@@ -51,14 +51,14 @@ export function PrivacyBlock({ self }: { self: SelfState }) {
 function Preview({ me, privacy }: { me: PersonWithProfile; privacy: ProfilePrivacy }) {
   const tr = useT();
   const locale = useLocale();
-  const n = (value: number) => value.toLocaleString(locale);
+  const n = (value: number) => value.toLocaleString(locale, { useGrouping: 'always' });
   return (
     <div data-testid="settings-privacy-preview" className="rounded-lg bg-black/10 p-4 dark:bg-black/30">
       <p className="mb-2 text-compact text-app-text-secondary">{tr('settingsPeople.preview')}</p>
       <div className="rounded-lg bg-surface p-4 shadow-lg">
         {!privacy.showProfile ? <p className="text-compact text-app-text-secondary">{tr('settingsPeople.preview.hidden')}</p> : (
           <>
-            <PersonAvatar github={me.github} size={48} />
+            <PersonAvatar github={me.github} name={me.github?.name || me.displayName} size={48} />
             <p className="mt-2.5 truncate text-body-lg font-semibold text-app-text">{me.github?.name || me.displayName}</p>
             {privacy.showEmail && me.email && <p className="truncate text-compact text-app-text-secondary">{me.email}</p>}
             {privacy.showPresence && (

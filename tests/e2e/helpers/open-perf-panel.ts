@@ -130,7 +130,7 @@ export async function closeProfileMenu(page: Page): Promise<void> {
  * the section. The phone shows the index or one section, never both: a page left
  * on a section goes back to the index first.
  */
-export async function pickSettingsSection(page: Page, section: "appearance" | "sidebar" | "notifications" | "agents" | "help"): Promise<Locator> {
+export async function pickSettingsSection(page: Page, section: "appearance" | "sidebar" | "notifications" | "agents" | "system" | "help"): Promise<Locator> {
   const pane = page.getByTestId("settings-pane");
   await expect(pane).toBeVisible({ timeout: 15_000 });
   const back = pane.getByTestId("settings-back");

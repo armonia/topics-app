@@ -61,7 +61,7 @@ export function FriendsTab() {
         className="flex min-w-0 flex-1 items-center gap-3 text-left coarse:min-h-11"
       >
         <span className="relative flex-shrink-0">
-          <PersonAvatar github={p.github} size={32} />
+          <PersonAvatar github={p.github} name={p.github?.name || p.displayName} size={32} />
           {here.has(p.id) && <span data-testid={`friend-online-${p.id}`} role="img" aria-label={t('profile.online')} title={t('profile.online')} className={`absolute bottom-0 right-0 h-2 w-2 rounded-full ring-2 ring-surface ${PALLINO_OK}`} />}
         </span>
         <span className="min-w-0 flex-1 truncate text-prose text-app-text">{p.displayName}</span>

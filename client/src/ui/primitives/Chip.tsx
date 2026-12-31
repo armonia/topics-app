@@ -90,10 +90,7 @@ const KEY_TONE = {
 } as const;
 const KEY = 'h-4 min-w-4 shrink-0 items-center justify-center rounded-xs border px-1 font-sans text-mini font-medium leading-none';
 
-/**
- * A keyboard key, as the hints of the product print it.
- * @knipignore used by the ui kit and its gallery, outside the production graph
- */
+/** A keyboard key, as the hints of the product print it. */
 export function KeyHint({ children }: { children: ReactNode }) {
   return <kbd className={clsx('inline-flex', KEY, KEY_TONE.plain)}>{children}</kbd>;
 }

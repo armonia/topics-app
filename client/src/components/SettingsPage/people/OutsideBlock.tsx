@@ -1,6 +1,7 @@
 /** What somebody outside Topics sees of you: each thing with its state and its one gesture, the rest in the Profile. */
 import '../../../lib/i18n-people-words';
 import { useState } from 'react';
+import { Globe, MessageCircle } from 'lucide-react';
 import { useT } from '../../../hooks/useT';
 import { copyText } from '../../../lib/clipboard';
 import { DANGER_TEXT } from '../../../lib/popoverStyles';
@@ -33,6 +34,7 @@ export function OutsideBlock() {
       {!page.known ? <GroupNotRead state={page.failed ? 'failed' : 'reading'} reread={page.reread} testId="settings-public" /> : (
         <PreferenceRow
           testId="settings-public-page"
+          icon={<Globe size={16} />}
           label={tr('settingsPeople.outside.page')}
           hint={(
             <>
@@ -51,6 +53,7 @@ export function OutsideBlock() {
       {!status ? <GroupNotRead state={discord.error ? 'failed' : 'reading'} reread={discord.reread} testId="settings-discord" /> : (
         <SwitchRow
           testId="settings-discord"
+          icon={<MessageCircle size={16} />}
           label={tr('settingsPeople.outside.discord')}
           hint={(
             <>

@@ -16,6 +16,7 @@ import SETTINGS_IT from '../../lib/i18n-settings-page-it';
 import SETTINGS_EN from '../../lib/i18n-settings-page-en';
 import { shortcut } from '../../lib/shortcutLabel';
 import { registerFindFallback, useFindPaneId } from '../../state/findRegistry';
+import { useHubEverRead } from '../../state/hubLive';
 import { PageRowsContext } from '../Shared/rowLook';
 import { AppearanceSettings } from './AppearanceSettings';
 import { NotificationSettings } from './NotificationSettings';
@@ -79,7 +80,9 @@ export function SettingsPane() {
   // Counts the arrivals, so asking twice for the same setting lights it twice.
   const [arrival, setArrival] = useState(0);
   const section: SettingsSection | null = place?.section ?? (isMobile ? null : 'appearance');
-  const hits = useMemo(() => searchSettings(query, tr), [query, tr]);
+  // Processes reads the usage hub: without it the page has no such row.
+  const hub = useHubEverRead();
+  const hits = useMemo(() => searchSettings(query, tr, hub ? [] : ['processes']), [query, tr, hub]);
 
   const go = useCallback((next: SettingsPlace | null) => {
     setPlace(next);

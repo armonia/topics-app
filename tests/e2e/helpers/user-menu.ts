@@ -24,7 +24,7 @@ const LEVEL_ROW = {
 } as const;
 
 /** What used to be a level and is a page of the Settings now. */
-const SETTINGS_PAGE = { appearance: "appearance", notifications: "notifications", view: "sidebar", agents: "agents", help: "help" } as const;
+const SETTINGS_PAGE = { appearance: "appearance", notifications: "notifications", view: "sidebar", agents: "agents", system: "system", help: "help" } as const;
 
 export type UserMenuLevelName = keyof typeof LEVEL_ROW;
 export type SettingsPageName = keyof typeof SETTINGS_PAGE;

@@ -45,8 +45,10 @@ const ONE_SELECT_WIDTH = 'has-[>[role=combobox]]:max-w-[60%] @2xl:has-[>[role=co
  * right edge. `id` is its address (`setting-<id>`), `lit` marks the one a search
  * or a link just led to.
  */
-export function SettingLine({ id, label, hint, changed, control, lit, wide }: {
+export function SettingLine({ id, icon, label, hint, changed, control, lit, wide }: {
   id?: string;
+  /** Only in a list of things to open or connect, where it tells the rows apart. */
+  icon?: ReactNode;
   label: ReactNode;
   hint?: ReactNode;
   /** Shown beside the name when the value is not the one it was born with. */
@@ -67,6 +69,7 @@ export function SettingLine({ id, label, hint, changed, control, lit, wide }: {
         lit && 'bg-primary/10',
       )}
     >
+      {icon && <span aria-hidden="true" className="flex w-5 flex-none justify-center text-app-text-secondary">{icon}</span>}
       <div className={clsx('min-w-0 flex-1', wide && 'basis-full @2xl:basis-0')}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-prose leading-5 text-app-text">
           <span>{label}</span>

@@ -4,6 +4,7 @@ import { useT } from '../../../hooks/useT';
 import { keyLabel } from '../../../lib/shortcutLabel';
 import { shortcutShownHere } from '../../../lib/shortcutsShown';
 import { Button } from '../../../ui/primitives/Button';
+import { KeyHint } from '../../../ui/primitives/Chip';
 import { SettingGroup } from '../../../ui/settings/SettingList';
 import { useSettingsPageState } from '../settingsPageContext';
 
@@ -29,7 +30,7 @@ export function ShortcutsBlock() {
         {rows.map((s) => (
           <li key={s.labelKey} className="flex min-h-10 items-center gap-3 border-b border-app-border py-1.5">
             <span className="min-w-0 flex-1 text-prose text-app-text">{tr(s.labelKey)}</span>
-            <span className="flex flex-none items-center gap-1">{s.keys.map((k, i) => <kbd key={i} className="kbd">{keyLabel(k)}</kbd>)}</span>
+            <span className="flex flex-none items-center gap-1">{s.keys.map((k, i) => <KeyHint key={i}>{keyLabel(k)}</KeyHint>)}</span>
           </li>
         ))}
       </ul>

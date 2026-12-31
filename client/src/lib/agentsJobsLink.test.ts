@@ -14,7 +14,7 @@ describe('agents and jobs link', () => {
   const sent: string[] = [];
   beforeEach(() => {
     sent.length = 0;
-    g.window = { dispatchEvent: (e: Event) => { sent.push(e.type); return true; } };
+    g.window = { location: { hash: '' }, dispatchEvent: (e: Event) => { sent.push(e.type); return true; } };
   });
   afterEach(() => {
     if (had) g.window = before;
@@ -32,10 +32,12 @@ describe('agents and jobs link', () => {
     expect(agentsJobsLinkFilter('/tab/chat/x')).toBeUndefined();
   });
 
-  test('a door opens System on the level, and the filter is taken once, while fresh', () => {
+  test('a door opens Settings on the list, and the filter is taken once, while fresh', () => {
     openAgentsJobs('finished', 1_000);
-    expect(sent).toEqual(['topics:open-user-menu']);
-    // A render thrown away may read it: only the mounted level consumes it.
+    expect((g.window as { location: { hash: string } }).location.hash).toBe('#impostazioni/system/agentsJobs');
+    // The page is opened, then a list already on screen is told.
+    expect(sent).toEqual(['topics:open-utility', 'topics:agents-jobs-filter']);
+    // A render thrown away may read it: only the mounted list consumes it.
     expect(peekAgentsJobsFilter(2_000)).toBe('finished');
     expect(peekAgentsJobsFilter(2_000)).toBe('finished');
     expect(takeAgentsJobsFilter(2_000)).toBe('finished');
