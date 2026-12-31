@@ -140,8 +140,6 @@ self.onmessage = (e) => { writeFileSync(${JSON.stringify(seen)} + "/" + n++, "")
   test("the thread's module is found beside its file and inside the compiled app", () => {
     expect(homeFilesWorkerSpec("file:///$bunfs/root/topics-server")).toBe("./lib/home-files-worker.ts");
     expect(homeFilesWorkerSpec("file:///app/server/lib/home-files-thread.ts")).toBe("file:///app/server/lib/home-files-worker.ts");
-    const build = readFileSync(join(import.meta.dir, "..", "..", "scripts", "build-server-sidecar.sh"), "utf8");
-    expect(build).toContain("./server/lib/home-files-worker.ts");
   });
 });
 

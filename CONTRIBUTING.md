@@ -297,102 +297,72 @@ still runs, but is unsigned and won't auto-update.
 
 #### Self-contained: the bundled server sidecar
 
-The installed app must run on a **virgin machine** (no launchd server, no Bun) — so
-the release bundles the Bun server as a **sidecar** binary. CI runs
-`scripts/build-server-sidecar.sh <os>` before `tauri-action`, which
-`bun build --compile`s `server.ts` into
-`desktop-tauri/src-tauri/binaries/topics-server-<triple>` (macOS = a **universal**
-lipo of arm64+x64). `tauri.conf.json` → `bundle.externalBin` ships it (code-signed
-with the app), and the shell (`src/lib.rs` `decide_upstream_and_spawn`) decides at
-launch:
+The installed app must run on a **virgin machine** (no server, no Bun), so the
+release bundles the Rust server (`server-rs/`) as a **sidecar** binary. CI runs
+`scripts/build-server-sidecar.sh <os>` before `tauri-action`, which builds
+`desktop-tauri/src-tauri/binaries/topics-server-rust-<triple>` and, beside it,
+`topics-ai-bridge-<triple>`, the daemon of the Claude Code chats (macOS = a
+**universal** lipo of arm64+x64). `tauri.conf.json` → `bundle.externalBin` ships
+them (code-signed with the app), and the shell (`src/sidecar_boot.rs`
+`decide_upstream_and_spawn`) decides at launch:
 
 - **A server already answers on `:3333`** (dev / the `com.armonia.topics-server`
-  launchd on a full install) → the shell defers to it, exactly as before. No sidecar
-  is spawned.
+  launchd on a full install) → the shell defers to it. No sidecar is spawned.
 - **Nothing on `:3333`** → the shell spawns the sidecar on a free loopback port with
   `NO_TLS=1` + an isolated `TOPICS_DATA_DIR` (Tauri app-data `data-standalone/`), then
   points its loopback proxy at it. The sidecar is killed on app exit.
 
-**⚠️ Isolation when testing the sidecar (never skip this).** The PTY-bridge socket
-is derived from `md5(cwd)` when `DATA_DIR` is unset
-(`server/routes/terminal.ts` `getSocketPath`). A sidecar run from the repo root with
-a bare cwd hashes to the **same socket as a live dev/launchd server** and, with its
-own empty DB, reconcile-kills that server's live PTYs — this actually happened
-(2026-07-02, 25 live sessions killed). So **every manual sidecar run MUST** set an
-explicit private socket + data dir + the standalone kill-switch. Use the codified
-path — it does exactly this and cleans up after itself:
+A sidecar that crashes, hangs or cannot be spawned is started again, at most five
+times in ten minutes; after that the app says so and offers «Retry»
+(`src/server_supervisor.rs`). There is no other server to fall back to.
+
+**⚠️ Isolation when testing the sidecar (never skip this).** A server run with a bare
+environment shares the data and the terminal bridge of a live one. Use the codified
+path, which gives it a private data dir, home, port and the terminal kill-switch:
 
 ```bash
 scripts/build-server-sidecar.sh smoke
-# sets: NO_TLS=1 BUN_PORT>=13460 SERVER_HOST=127.0.0.1
-#       TOPICS_DATA_DIR/DATA_DIR/TOPICS_HOME (isolated tempdir)
-#       TOPICS_PTY_SOCKET=/tmp/sidecar-smoke-$$.sock
-#       TOPICS_DISABLE_PTY_BRIDGE=1  (alias: TOPICS_EMBEDDED=1)
 ```
 
-Never launch the compiled binary by hand from the repo root. The shipped sidecar is
-spawned with the same isolation + the standalone kill-switch by the shell
-(`desktop-tauri/src-tauri/src/lib.rs`) — `TOPICS_DISABLE_PTY_BRIDGE=1` (or
-`TOPICS_EMBEDDED=1`; the server honors either) — so terminal endpoints answer `503`
-("terminals not available in standalone mode") instead of touching a bridge.
+**Database migrations.** The server embeds them when it is built.
 
-Two things the sidecar needs that a naïve `--compile` drops, both handled:
+**Never write the file name by hand: run `bun run migration:new <slug>`.** It
+creates `runtime/db/migrations/<UTC timestamp>-<slug>.sql`.
 
-- **DB migrations** — in a compiled binary `import.meta.dir` is virtual, so the
-  on-disk `runtime/db/migrations/*.sql` don't exist. `server/db/migrations-embedded.ts`
-  bakes them in: a Bun macro reads the folder while the module is transpiled, and
-  `runMigrations` uses the result when the disk dir is absent. **There is nothing to
-  regenerate** when you add, rename or edit a migration, and no list of migrations in
-  git (two branches appending to one were a conflict on GitHub).
+**A data migration that has to read `messages.blocks` cannot be SQL alone**: above
+512 bytes that column is a zstd blob and `json_valid(blocks)` is 0 for it, so an
+`UPDATE ... WHERE json_valid(blocks)` silently skips most real rows. Put the work in
+`server/db/migration-steps.ts`, keyed by the migration file name: the runner calls it
+in the same transaction, right after the SQL (the file still needs one statement), and
+the test must store its fixtures through `encodeCol`.
 
-  **Never write the file name by hand — run `bun run migration:new <slug>`.** It
-  creates `runtime/db/migrations/<UTC timestamp>-<slug>.sql`.
+The prefix is a UTC timestamp (`YYYYMMDDHHMMSS`, e.g.
+`20260812050317-notification-log.sql`), **not a counter**. A counter is picked when
+the migration is *born* and only verified when it *lands*, and in between the other
+cards land: on 2026-08-10 two parallel branches both produced an `089`, and on the
+night of 08-11/12 three more collided in a row (097, 100, 101). With six agents in
+parallel that is the normal outcome, not anyone's slip. A timestamp is contended by
+nobody, so the collision cannot happen. Two migrations written in the same *second*
+share a prefix and that is fine: they come from worktrees that could not see each
+other, so neither can depend on the other, and the runner applies both in
+`(number, name)` order, deterministic on every machine.
 
-  **A data migration that has to read `messages.blocks` cannot be SQL alone**: above
-  512 bytes that column is a zstd blob and `json_valid(blocks)` is 0 for it, so an
-  `UPDATE ... WHERE json_valid(blocks)` silently skips most real rows. Put the work in
-  `server/db/migration-steps.ts`, keyed by the migration file name: the runner calls it
-  in the same transaction, right after the SQL (the file still needs one statement), and
-  the test must store its fixtures through `encodeCol`.
+The digits-only shape is deliberate: every reader filters with `/^\d+-.+\.sql$/` and
+orders with `parseInt`, so they all keep working untouched, and `20260812050317` >
+`101` puts the new era after the old one by construction. A letter in the prefix
+would make an unnoticed reader skip the migration *silently*, the 089 failure.
 
-  The prefix is a UTC timestamp (`YYYYMMDDHHMMSS`, e.g.
-  `20260812050317-notification-log.sql`), **not a counter**. A counter is picked when
-  the migration is *born* and only verified when it *lands*, and in between the other
-  cards land: on 2026-08-10 two parallel branches both produced an `089`, and on the
-  night of 08-11/12 three more collided in a row (097, 100, 101). With six agents in
-  parallel that is the normal outcome, not anyone's slip. A timestamp is contended by
-  nobody, so the collision cannot happen. Two migrations written in the same *second*
-  share a prefix and that is fine: they come from worktrees that could not see each
-  other, so neither can depend on the other, and the runner applies both in
-  `(number, name)` order — deterministic on every machine.
+The number is *ordering*, not identity: the applied-migrations registry
+(`schema_migrations`) is keyed by **file name**, so two files sharing a number both
+apply. That is the net under the real failure: the old number-keyed registry skipped
+the second `089` **silently, forever**, while the code that assumed those columns
+landed anyway.
 
-  The digits-only shape is deliberate: every reader filters with `/^\d+-.+\.sql$/` and
-  orders with `parseInt`, so they all keep working untouched, and `20260812050317` >
-  `101` puts the new era after the old one by construction. A letter in the prefix
-  would make an unnoticed reader skip the migration *silently* — the 089 failure.
-
-  The number is *ordering*, not identity: the applied-migrations registry
-  (`schema_migrations`) is keyed by **file name**, so two files sharing a number both
-  apply. That is the net under the real failure: the old number-keyed registry skipped
-  the second `089` **silently, forever**, while the code that assumed those columns
-  landed anyway.
-
-  `bun run check:migrations` (also in CI) fails if your branch adds a migration that
-  still uses a counter, or if two counters claim the same number. **Never renumber or
-  rename a migration that is already on `main`:** it is applied on live databases, and
-  renaming it would make it re-run. The old counter-named migrations stay exactly as
-  they are; the two eras coexist, ordered by number.
-- **playwright-core / chromium-bidi / electron** are marked `--external` in the compile
-  (optional server-side CDP fallback with unresolvable optional deps; the native
-  WKWebView pane is the primary browser).
-
-**Known limitation (not blocking the "try it" build):** in-app **terminals** rely on a
-PTY-bridge (`pty-bridge.mjs`) resolved by disk path + the Claude CLI, neither of which
-the sidecar ships — so in standalone mode they are **explicitly disabled**: the shell
-spawns the sidecar with `TOPICS_DISABLE_PTY_BRIDGE=1` and terminal endpoints answer
-`503 "terminals not available in standalone mode"` (an honest failure, not a hang or a
-crash). Chat, topics, projects, browser pane, and the dashboards work standalone.
-Terminals need a full local dev setup.
+`bun run check:migrations` (also in CI) fails if your branch adds a migration that
+still uses a counter, or if two counters claim the same number. **Never renumber or
+rename a migration that is already on `main`:** it is applied on live databases, and
+renaming it would make it re-run. The old counter-named migrations stay exactly as
+they are; the two eras coexist, ordered by number.
 
 **Gatekeeper on macOS:** without notarization the download is refused on first launch
 with "Apple could not verify Topics is free of malware". Since macOS Sequoia the

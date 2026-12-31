@@ -1,13 +1,10 @@
 name: Sidecar smoke
 
-# The release ships a compiled server sidecar for macOS, Windows and Linux, and
-# until this job nothing started it before it reached users: CI only stubs the
-# binaries for `cargo check`. Defect D1 of the cloud quality pass broke exactly
-# that binary (the embedded migrations), on one Bun only. Each server change now
-# compiles the sidecar on the three systems and runs it in isolation
+# The release ships the Rust server as a sidecar for macOS, Windows and Linux
+# (job `smoke-rust`): CI only stubs the binaries for `cargo check`, so each server
+# change compiles it on the three systems and runs it in isolation
 # (`scripts/build-server-sidecar.sh smoke`: own port, data dir, home, no PTY bridge).
-# The Rust server, which a build can carry beside it, gets the same round in a job
-# of its own, whatever the switch says.
+# The job `smoke` runs the Windows rounds of the Bun server's own tests.
 
 on:
   pull_request:
@@ -17,7 +14,6 @@ on:
       - "shared/**"
       - "native/**"
       - "server-rs/**"
-      - "desktop-tauri/src-tauri/server-program"
       - "scripts/build-server-sidecar.sh"
       - "package.json"
       - "bun.lock"
@@ -31,7 +27,6 @@ on:
       - "shared/**"
       - "native/**"
       - "server-rs/**"
-      - "desktop-tauri/src-tauri/server-program"
       - "scripts/build-server-sidecar.sh"
       - "package.json"
       - "bun.lock"
@@ -61,11 +56,6 @@ jobs:
           bun-version-file: .bun-version
       - name: Install dependencies
         run: bun install --frozen-lockfile
-      - name: Compile and start the sidecar in isolation
-        shell: bash
-        env:
-          TOPICS_SERVER_PROGRAM: bun
-        run: bash scripts/build-server-sidecar.sh smoke
       # The turns of the chats on Windows: the broker on a named pipe, the Rust
       # turn host under it, a restart of the server, a broker killed or mute.
       # The unit suite runs on Linux and macOS only.
@@ -119,6 +109,5 @@ jobs:
       - name: Compile and start the Rust server in isolation
         shell: bash
         env:
-          TOPICS_SERVER_PROGRAM: rust
           SMOKE_TRIES: "240"
         run: bash scripts/build-server-sidecar.sh smoke

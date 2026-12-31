@@ -27,6 +27,6 @@
    "1440": "server-fallback-1440.jpg",
    "3440": "server-fallback-3440.jpg"
   },
-  "reference": "No earlier version: the notice the desktop shell raises when it went back to the previous server, on the SystemNotice primitive, line and open box. Taken by tests/e2e/server-fallback-notice.spec.ts (RUSTSRV-13) with the shell faked."
+  "reference": "No earlier version: the notice the desktop shell raises about its server, on the SystemNotice primitive, line and open box. Taken by tests/e2e/server-notice.spec.ts (RUSTSRV-13) with the shell faked."
  }
 ]

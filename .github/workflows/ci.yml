@@ -3651,29 +3651,6 @@ jobs:
         shell: bash
         run: bun test --timeout ${TOPICS_TEST_TIMEOUT_MS:-30000} native/parity.test.ts server/lib/git-status.native.test.ts
 
-      - name: Install Bun x64 compile runtime
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          npm install --prefix "$RUNNER_TEMP/bun-x64" --no-save --force "@oven/bun-darwin-x64@$(cat .bun-version)"
-          echo "BUN_DARWIN_X64_EXECUTABLE=$RUNNER_TEMP/bun-x64/node_modules/@oven/bun-darwin-x64/bin/bun" >> "$GITHUB_ENV"
-
-      # The Bun program alone: it embeds the native addon this step is about, and
-      # it ships in every build. The Rust one is started by sidecar-smoke.yml.
-      - name: Build server sidecar
-        shell: bash
-        env:
-          TOPICS_SERVER_PROGRAM: bun
-        run: |
-          case "${{ runner.os }}" in
-            macOS) scripts/build-server-sidecar.sh macos; BIN=desktop-tauri/src-tauri/binaries/topics-server-universal-apple-darwin ;;
-            Windows) scripts/build-server-sidecar.sh windows; BIN=desktop-tauri/src-tauri/binaries/topics-server-x86_64-pc-windows-msvc.exe ;;
-            Linux) scripts/build-server-sidecar.sh linux; BIN=desktop-tauri/src-tauri/binaries/topics-server-x86_64-unknown-linux-gnu ;;
-          esac
-          mv native/topics_native.node native/topics_native.node.embedded-test
-          trap 'mv native/topics_native.node.embedded-test native/topics_native.node' EXIT
-          "$BIN" --native-selftest
-
       # tauri-build validates that every externalBin resource EXISTS for the
       # host triple even under `cargo check` (it only reads their bytes in
       # `tauri build`). The real sidecars are produced by tauri-release.yml,
@@ -3691,7 +3668,7 @@ jobs:
           ext=""
           case "$triple" in *windows*) ext=".exe" ;; esac
           mkdir -p binaries
-          for s in topics-server pty-bridge webrtc-bridge turn-host; do
+          for s in topics-server-rust topics-ai-bridge pty-bridge webrtc-bridge turn-host; do
             touch "binaries/$s-$triple$ext"
           done
 

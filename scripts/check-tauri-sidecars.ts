@@ -8,7 +8,7 @@
  * `desktop-tauri/src-tauri/binaries/` is not tracked, so a dispatch worktree is
  * born without it and tauri-build stops on
  *
- *     resource path `binaries/topics-server-aarch64-apple-darwin` doesn't exist
+ *     resource path `binaries/topics-server-rust-aarch64-apple-darwin` doesn't exist
  *
  * which reads like a broken build and is really a missing setup. Worktrees
  * created after card 175735ba get the sidecars cloned in
