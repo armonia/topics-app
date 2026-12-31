@@ -467,9 +467,7 @@ function analyse(frames: Frame[], mutations: Mutation[], draftTabId: string, t0:
   // The working line comes in with the row's entrance (a 6px rise under a
   // 200ms fade, `.message-appear`); from the frame it is fully drawn to the
   // first token it neither moves nor changes height. Its WIDTH follows its own
-  // text (the timer ticking, the phrase rotating, the token count that comes
-  // with the first event of the stream), and moves nothing: the line is
-  // left-aligned and nothing sits after it on the row. It rides on the composer
+  // text and moves nothing: the line is left-aligned. It rides on the composer
   // (CHAT-WORK-02), so it is judged against the card, which goes down once.
   const firstToken = frames.findIndex((f) => f.assistantHasText);
   if (firstToken < 0) out.push("loading: the first token never arrived");
