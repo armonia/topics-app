@@ -2735,6 +2735,14 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
  * name loses a letter (`--need`, as a pill does). On a coloured row both take its ink: the hair between keeps them apart. */
 .row-figures { display: inline-flex; align-items: center; }
 .row-figure-more { display: inline-flex; align-items: center; overflow-x: clip; max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 4rem); }
+/* A PAGE AN AGENT DRIVES: the meridian goes round. One layer of its own, moved by the compositor; held out of sight; with
+ * reduced motion nothing moves and the globe is filled in. */
+.globe-in-use { position: relative; display: inline-block; flex: none; }
+.globe-in-use > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.globe-turn { animation: globe-turn 3.2s ease-in-out infinite alternate; }
+.globe-in-use[data-still] > .globe-turn { animation-play-state: paused; }
+@keyframes globe-turn { from { transform: scaleX(1); } to { transform: scaleX(-1); } }
+@media (prefers-reduced-motion: reduce) { .globe-turn { animation: none; } .globe-in-use circle { fill: currentColor; fill-opacity: 0.35; } }
 .row-figure-first { display: inline-flex; overflow-x: clip; margin-left: -3px; padding-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 3px); max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 3rem); }
 .row-figure-more::before { content: ""; flex: none; width: 1px; height: 9px; margin-inline: 4px; background: var(--text); opacity: 0.25; }
 .row-card:has(> .row-end[data-fill]) .row-figures [data-count] { color: inherit; }

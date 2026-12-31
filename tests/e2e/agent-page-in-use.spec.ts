@@ -87,6 +87,33 @@ for (const [width, height] of [[390, 844], [834, 1112], [1440, 900], [3440, 1440
   });
 }
 
+test("the globe turns while the page is in use: on the row, on its shut project, held out of sight and filled in with less motion", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "no-preference" });
+  const page = await context.newPage();
+  await fakeTauriShell(page, () => (cmd: string) => (cmd === "browser_eval_js" ? "" : cmd.startsWith("browser_take_") || cmd === "browser_download_progress" ? [] : null));
+  await goToApp(page);
+  const row = page.getByRole("treeitem", { name: new RegExp(NAME) }).first();
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await order(page, { op: "host", contextId, url: "https://example.com/", agentTopicId: topicId });
+  const globe = row.getByTestId("globe-in-use");
+  await expect(globe).toBeVisible();
+  await expect(row.getByTestId("pages-in-use-chip").locator("[data-count]"), "its glyph alone, no figure").toHaveCount(0);
+  const turn = () => globe.locator(".globe-turn").evaluate((el) => getComputedStyle(el).transform);
+  const first = await turn();
+  await expect.poll(turn, { message: "the globe turns" }).not.toBe(first);
+  // One element moves, by transform alone.
+  expect(await globe.evaluate((el) => el.getAnimations({ subtree: true }).map((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k)).filter((k) => !["offset", "easing", "composite", "computedOffset"].includes(k))).map((k) => [...new Set(k)]))).toEqual([["transform"]]);
+  await globe.evaluate((el) => { el.closest<HTMLElement>(".row-card")!.style.marginTop = "4000px"; });
+  await expect(globe, "out of sight it is held").toHaveAttribute("data-still", "");
+  await globe.evaluate((el) => { el.closest<HTMLElement>(".row-card")!.style.marginTop = ""; });
+  await expect(globe).not.toHaveAttribute("data-still", /./);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await globe.evaluate((el) => [el.getAnimations({ subtree: true }).length, getComputedStyle(el.querySelector("circle")!).fillOpacity])).toEqual([0, "0.35"]);
+  await order(page, { op: "release", contextId });
+  await expect(globe).toHaveCount(0);
+  await context.close();
+});
+
 test("the sign on the card names the site and opens the page in the card", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");

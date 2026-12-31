@@ -4,7 +4,7 @@ import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExterna
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { reviewEvidence } from '../../lib/reviewEvidence';
-import { AlarmClock, AlertTriangle, ArrowRightLeft, CalendarClock, CircleHelp, CircleSlash, Clock, GitBranch, Globe, Link2, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Target, Timer, UserRound, X } from 'lucide-react';
+import { AlarmClock, AlertTriangle, ArrowRightLeft, CalendarClock, CircleHelp, CircleSlash, Clock, GitBranch, Link2, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Target, Timer, UserRound, X } from 'lucide-react';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useIsMergedHere } from './mergedBoards';
@@ -77,7 +77,7 @@ import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';
 import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { QuestionsChip } from '../Sidebar/QuestionsChip';
 import { useSwapFreeze } from '../../state/swapFreeze';
-import { openUnattendedPage, useUnattendedPages } from '../../state/unattendedPages';
+import { openUnattendedPage, usePagesInUse } from '../../state/unattendedPages';
 import { taskHasWork, uncommittedChipCount } from './chipKey';
 import { runInitiatorName } from './taskFilter';
 import { incompleteChip } from './createdByLabel';
@@ -103,6 +103,7 @@ import { useTextDraft } from '../../hooks/useTextDraft';
 import { useReplyDraft } from '../../hooks/useReplyDraft';
 import '../../lib/i18n-card-words';
 import { cardWaits } from '../../lib/cardFact';
+import { GlobeInUse } from '../Shared/GlobeInUse';
 import { FACT_SIGNALS, NEUTRAL_CHIP, signOf } from '../../lib/rowState';
 
 const Stopped = signOf('needs-you')!;
@@ -1172,7 +1173,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const dueChip = dueDateChip(task, tr, Date.now(), locale);
   const plannedChip = scheduledChip(task, tr, locale);
   const wakeChipValue = wakeChip(task, tr, locale);
-  const pageInUse = useUnattendedPages({ taskIds: [task.id] })[0];
+  const pageInUse = usePagesInUse({ taskIds: [task.id] })[0];
   const hasMetaRow = !compact && !!(pageInUse || channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || asks || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
 
   return (
@@ -1429,7 +1430,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               title={tr('sidebar.backgroundPages.tip', { sites: pageInUse.site })}
               onClick={(e) => { e.stopPropagation(); void openUnattendedPage(pageInUse); }}
               className="tap-expand-y flex min-w-0 max-w-44 items-center gap-1 rounded bg-app-inset px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-secondary hover:bg-app-hover"
-            ><Globe className="h-3 w-3 shrink-0" aria-hidden="true" /> <span className="min-w-0 truncate">{tr('chat.now.usesSite', { site: pageInUse.site })}</span></button>
+            ><GlobeInUse size={12} /> <span className="min-w-0 truncate">{tr('chat.now.usesSite', { site: pageInUse.site })}</span></button>
           )}
           {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
           {/* PRIMO della riga, e non per gravità: è l'unico chip che cambia la

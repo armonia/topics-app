@@ -33,6 +33,8 @@ export interface RowTotals {
   cards: readonly BoardTask[];
   /** The pages in the windows of the chats inside, and the page rows themselves. */
   pages: number;
+  /** Which ones, as the browser knows them: the globe of a parent turns while an agent drives one. */
+  pageIds: readonly string[];
 }
 
 export interface RowFacts {
@@ -112,7 +114,7 @@ export function rowTotals(items: readonly SidebarItem[], facts: RowFacts): RowTo
     }
   };
   walk(items, false);
-  return { working, waiting, wanting, agents, cards: [...cards.values()], pages: pages.size };
+  return { working, waiting, wanting, agents, cards: [...cards.values()], pages: pages.size, pageIds: [...pages].map((id) => id.replace(/^browser:/, '')) };
 }
 
 /** The colour of a parent's number: the most urgent of its rows, in the order of `rowState`. */

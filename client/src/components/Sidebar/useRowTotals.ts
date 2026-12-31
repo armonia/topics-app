@@ -77,6 +77,6 @@ export function totalSegments(tr: ReturnType<typeof useT>, totals: RowTotals, ki
     { id: 'subagents', icon: Bot, n: totals.agents, label: totals.agents === 1 ? tr('sidebar.subagents.one') : tr('sidebar.subagents.many', { n: totals.agents }), testId: `${kind}-subagents`, ...press },
   ];
   if (cards) out.push(cards);
-  out.push({ id: 'pages', icon: Globe, n: totals.pages, label: totals.pages === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: totals.pages }), testId: `${kind}-pages`, ...press });
+  out.push({ id: 'pages', icon: Globe, pageIds: totals.pageIds, n: totals.pages, label: totals.pages === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: totals.pages }), testId: `${kind}-pages`, ...press });
   return out.filter((s) => s.n > 0);
 }

@@ -37,6 +37,11 @@ andare via. Il nome SHALL tenere le sue prime sedici lettere a 256 e a 288.
 
 Chi chiede e intanto va avanti SHALL dirlo accanto al nome: i puntini, con quanti agenti lavorano, o la clessidra se aspetta altro.
 
+UNA PAGINA GUIDATA DA UN AGENTE SHALL far girare il globo, sulla riga della chat, sul progetto e sulla cartella che la contengono, sulla
+card, sulla sua tab e in fondo alla chat, che la pagina sia in vista in una finestra o in nessuna (NATDEL-06). Si muove un elemento
+solo, con la sola trasformazione, senza un orologio dell'app e senza ridisegnare la riga; fuori vista è fermo, e con «riduci movimento»
+il globo è pieno. Non è ambra: non tocca alla persona. Al passaggio dice il sito e che cosa fa l'agente.
+
 Chi aspetta per nome la persona dell'app SHALL contare una cosa chiesta su ogni numero dell'app: riga, tab, campanella, Dock,
 «Chat ferme».
 

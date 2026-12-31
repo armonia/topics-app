@@ -41,15 +41,15 @@ const said = (items: SidebarItem[]) => { const t = rowTotals(items, facts); retu
 
 describe('the totals of a parent', () => {
   test('a project counts every level under it, and a page is a page', () => {
-    expect(said(shop.children!)).toEqual({ working: 2, waiting: 0, wanting: [], agents: 3, cards: ['a', 'b', 'c'], pages: 3 });
+    expect(said(shop.children!)).toEqual({ working: 2, waiting: 0, wanting: [], agents: 3, cards: ['a', 'b', 'c'], pages: 3, pageIds: expect.any(Array) });
   });
 
   test('a chat counts itself and what is nested under it', () => {
-    expect(said([mother])).toEqual({ working: 2, waiting: 0, wanting: [], agents: 3, cards: ['a', 'b', 'c'], pages: 2 });
+    expect(said([mother])).toEqual({ working: 2, waiting: 0, wanting: [], agents: 3, cards: ['a', 'b', 'c'], pages: 2, pageIds: expect.any(Array) });
   });
 
   test('a folder counts its projects, each thing once', () => {
-    expect(said([shop, blog, shop, grandchild])).toEqual({ working: 3, waiting: 0, wanting: [], agents: 3, cards: ['a', 'b', 'c', 'd'], pages: 3 });
+    expect(said([shop, blog, shop, grandchild])).toEqual({ working: 3, waiting: 0, wanting: [], agents: 3, cards: ['a', 'b', 'c', 'd'], pages: 3, pageIds: expect.any(Array) });
   });
 
   test('a card already counted by its board is not counted again', () => {

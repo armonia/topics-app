@@ -10,7 +10,7 @@ import { useDismissedSubAgents } from '../../state/endedSubAgents';
 import { useLiveWork, visibleRows } from '../../state/liveWork';
 import { useLocalWaits } from '../../state/localWaits';
 import { useMailWaits } from '../../state/mailWaits';
-import { useUnattendedPages } from '../../state/unattendedPages';
+import { usePagesInUse } from '../../state/unattendedPages';
 import { composerStopsTasks } from '../../state/backgroundWork';
 import { useTopicBackgroundTasks } from '../../state/signals';
 import type { Topic } from '../../types';
@@ -67,7 +67,7 @@ export function useChatWork(topic: Pick<Topic, 'id' | 'sessionKey'>, pane: RefOb
   const commands = commandNames.length;
   const stops = composerStopsTasks(useTopicBackgroundTasks(topic.id));
   const waits = useChatWaits(topic.id, topic.sessionKey);
-  const pages = useUnattendedPages({ topicId: topic.id });
+  const pages = usePagesInUse({ topicId: topic.id });
   const pulse = useWorkPulse(topic.id);
   // Read here, shut panel or not: the row tells them, the door counts them, the panel draws them.
   const mail = useMailWaits({ kind: 'chat', id: topic.sessionKey });

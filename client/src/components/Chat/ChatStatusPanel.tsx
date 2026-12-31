@@ -7,7 +7,7 @@
  * in the transcript says it again.
  */
 import { createElement, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, Archive, Bot, ChevronDown, ChevronUp, Clock, FileDiff, Globe, PanelRight, Play, Server, Target, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Archive, Bot, ChevronDown, ChevronUp, Clock, FileDiff, PanelRight, Play, Server, Target, type LucideIcon } from 'lucide-react';
 import type { CloseWait } from '../../../../shared/close-state';
 import { useOwnerName } from '../../hooks/useOwnerName';
 import { useLocale, useT } from '../../hooks/useT';
@@ -30,6 +30,7 @@ import { Button, RowButton, TextButton } from '../../ui/primitives/Button';
 import { loaderActivityForAction } from '../Layout/loaderState';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { FactSign } from '../Shared/FactSign';
+import { GlobeInUse } from '../Shared/GlobeInUse';
 import { SystemNoticeBar } from '../System/SystemNoticeBar';
 import { requestArchive, waitText } from './closeWaits';
 import { TurnTime, TurnUsage } from './TurnFigures';
@@ -277,7 +278,7 @@ function PageInUse({ page, more }: { page: UnattendedPage; more: number }): Reac
   const tr = useT();
   return (
     <TextButton tone="quiet" data-testid="chat-work-page" title={tr('sidebar.backgroundPages.tip', { sites: page.site })} onClick={() => { void openUnattendedPage(page); }} className="pointer-events-auto flex min-w-0 max-w-1/2 shrink-0 items-center gap-1 font-normal!">
-      <Globe size={12} aria-hidden="true" className="shrink-0" />
+      <GlobeInUse size={12} />
       <span className="min-w-0 truncate">{tr('chat.now.usesSite', { site: page.site })}{more > 0 ? ` +${more}` : ''}</span>
     </TextButton>
   );

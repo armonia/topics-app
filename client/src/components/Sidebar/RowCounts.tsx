@@ -1,7 +1,9 @@
 import type { CSSProperties } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { Globe, type LucideIcon } from 'lucide-react';
 import { FACT_SIGNALS } from '../../lib/rowState';
 import { cn } from '../../lib/utils';
+import { useAnyPageInUse } from '../../state/unattendedPages';
+import { GlobeInUse } from '../Shared/GlobeInUse';
 
 /** One count of a row: its sub-agents, its cards, its pages, its servers, its questions. */
 export interface RowSegment {
@@ -18,12 +20,21 @@ export interface RowSegment {
   working?: boolean;
   /** Its glyph alone, never a figure. */
   bare?: boolean;
+  /** An agent drives one of its pages: the globe turns. */
+  moves?: boolean;
+  /** The pages it counts, for a parent: its globe asks for them by itself. */
+  pageIds?: readonly string[];
   /** A server other devices can open: told to the tests, said by the label. */
   lan?: boolean;
   onPress?: () => void;
   /** For a segment that opens something under the row. */
   expanded?: boolean;
   testId: string;
+}
+
+/** The globe of a parent's pages, that turns while an agent drives one of them. */
+function PagesGlyph({ ids }: { ids: readonly string[] }) {
+  return useAnyPageInUse(ids) ? <GlobeInUse /> : <Globe size={11} aria-hidden="true" />;
 }
 
 /** What a pill writes: the states of its cards when it has any, the most urgent first, else how many there are. */
@@ -121,7 +132,7 @@ export function RowCounts({ segments, name, lead = 0, whole = false, quiet = fal
             style={{ '--need': own } as CSSProperties}
             className={cn('row-count', s.onPress && 'tap-expand-y')}
           >
-            <Icon size={11} aria-hidden="true" />
+            {s.moves ? <GlobeInUse /> : s.pageIds ? <PagesGlyph ids={s.pageIds} /> : <Icon size={11} aria-hidden="true" />}
             <span className="row-figures">
               {!s.bare && figuresOf(s).map((f, second) => {
                 const figure = <span key={f.kind ?? 'all'} data-count={f.n} data-kind={f.kind} className={cn('cap-box', f.kind && FACT_SIGNALS[f.kind === 'wait' ? 'needs-you' : f.kind].figure)}>{f.n}</span>;

@@ -5,7 +5,7 @@ import type { BoardTask } from '../../lib/board';
 import { cardsStanding } from '../../lib/boardTabCounts';
 import { sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { togglePageAudio, useAudiblePages } from '../../state/pageAudio';
-import { openUnattendedPage, useUnattendedPages, type UnattendedPage } from '../../state/unattendedPages';
+import { openUnattendedPage, usePagesInUse, type UnattendedPage } from '../../state/unattendedPages';
 import type { RowSegment } from './RowCounts';
 import type { SubagentsToggleState } from './SubagentsToggle';
 import type { TopicCardsChipState } from './TopicCardsNest';
@@ -67,8 +67,8 @@ export function pagesSegment(tr: ReturnType<typeof useT>, pages: Pick<TopicPages
   if (page) {
     return {
       // A card's page is not among the chat's own.
-      id: 'page-in-use', icon: Globe, n: Math.max(inUse.length, pages?.total ?? 0), working: true, bare: true, testId: 'pages-in-use-chip', onPress: () => { void openUnattendedPage(page); },
-      label: tr('sidebar.backgroundPages.tip', { sites: [...new Set(inUse.map((p) => p.site))].join(', ') }),
+      id: 'page-in-use', icon: Globe, n: Math.max(inUse.length, pages?.total ?? 0), working: true, bare: true, moves: true, testId: 'pages-in-use-chip', onPress: () => { void openUnattendedPage(page); },
+      label: tr('sidebar.backgroundPages.tip', { sites: [...new Set(inUse.map((p) => (p.action ? `${p.site} (${p.action})` : p.site)))].join(', ') }),
     };
   }
   return pages ? {
@@ -87,7 +87,7 @@ export function useChatCounts({ topicId, subagents, cards, pages, servers }: {
 }): RowSegment[] {
   const tr = useT();
   const sound = useSoundSegment(topicId, pages);
-  const inUse = useUnattendedPages({ topicId, taskIds: cards?.cards.map((c) => c.id) });
+  const inUse = usePagesInUse({ topicId, taskIds: cards?.cards.map((c) => c.id) });
   const out: RowSegment[] = sound ? [sound] : [];
   if (subagents && subagents.count > 0) {
     out.push({
