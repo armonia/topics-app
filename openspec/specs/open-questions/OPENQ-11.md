@@ -39,3 +39,9 @@ An open project's number says rows, not questions (LAYOUT-47). Every open questi
 - **GIVEN** a card on the Board whose agent asks, and its project left on another chat and not opened since the reload
 - **WHEN** the person presses the chip on the card
 - **THEN** the project opens on the chat that asks
+
+#### Scenario: A chat in one of the person's folders
+
+- **GIVEN** an open folder of the sidebar holding a project, and a chat of that project with a question
+- **THEN** the chat's own row ends with the amber sign and its second line says what is asked, as it does outside a folder
+- **AND** with the folder shut, the folder's row says that a chat waits

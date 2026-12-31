@@ -437,7 +437,7 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
     await column(page).evaluate((el) => { el.scrollTop = 60; });
     await expect.poll(async () => (await veil(header)).opacity, { message: "rows under the header" }).toBe("1");
     const drawn = await veil(header);
-    expect(drawn.blur).toContain("blur");
+    expect(drawn.blur, "a whole ground: nothing to blur").toBe("none");
     // The shape of a tab: its corners, the rows' inset on the sides, a tab's height in the header's row.
     const shape = await page.evaluate((s) => {
       const box = (sel: string) => document.querySelector(`${s} ${sel}`)!.getBoundingClientRect().toJSON() as DOMRect;
@@ -486,12 +486,10 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
     expect(end, "the last row stops one step above the foot").toBeGreaterThanOrEqual(ROW_INSET - 0.5);
   });
 
-  test("what sits on the header and the foot stays readable with rows under them", async ({ page, browserName }) => {
+  test("what sits on the header and the foot stays readable with rows under them", async ({ page }) => {
     await openColumn(page);
     await page.setViewportSize({ width: 1440, height: 360 });
-    // Headless WebKit does not paint backdrop-filter, so the rows stay sharp under the ground: light holds even
-    // so, dark is measured where the blur is drawn.
-    for (const theme of browserName === "webkit" ? ["light"] : ["light", "dark"]) {
+    for (const theme of ["light", "dark"]) {
       await page.evaluate((t) => document.documentElement.classList.toggle("dark", t === "dark"), theme);
       // The buttons fade into the new theme, and a child starts fading again while its parent still does: an ink
       // read halfway is the old theme's colour on the new ground. Wait until nothing finite runs in the bars.
