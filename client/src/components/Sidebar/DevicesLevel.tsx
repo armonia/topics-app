@@ -26,7 +26,8 @@ import { Menu } from '../Shared/Menu';
 import { SubmenuItem } from '../Shared/SubmenuItem';
 import { CHIP_INK_DIM } from './identityChip';
 import { PALLINO_OK, SEGNALE_OK } from './chromeSignals';
-import { moveDevice, renameDevice, revokeDevice } from '@/lib/devicesApi';
+import { moveDevice } from '@/lib/devicesApi';
+import { useDeviceEdit, useDeviceGestures, type RunDeviceGesture } from '@/hooks/useDeviceEdit';
 import type { DevicePerson, DevicesSnapshot, PairedDevice } from '@/lib/devicesRead';
 import { pendingRemoteRequests } from '@/lib/remoteNodeRequests';
 import { NotificationBadge } from '../Shared/NotificationBadge';
@@ -85,7 +86,7 @@ export function DevicesLevel({ devices, failed = false, onReadDevices, defaultOp
     onReadDevices();
     void pendingRemoteRequests().then(setRemote);
   }, [onReadDevices]);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const { refusal, run } = useDeviceGestures(onReadDevices);
 
   const computer = devices?.computer ?? null;
   const active = (devices?.devices ?? []).filter((d) => d.revokedAt === null);
@@ -94,14 +95,6 @@ export function DevicesLevel({ devices, failed = false, onReadDevices, defaultOp
   const activeOnline = active.filter((d) => d.connected).length;
   const listed = active.length + (computer ? 1 : 0);
   const online = activeOnline + (computer ? 1 : 0);
-
-  /** One gesture, then the list again, and the refusal (if any) stays shown. */
-  const run = useCallback(async (gesture: Promise<string | null>): Promise<boolean> => {
-    const refused = await gesture;
-    setRefusal(refused === null ? null : tr(refused));
-    onReadDevices();
-    return refused === null;
-  }, [onReadDevices, tr]);
 
   return (
     <SubmenuItem
@@ -251,12 +244,10 @@ function DeviceRow({ device: d, people, locale, run }: {
   device: PairedDevice;
   people: DevicePerson[];
   locale: string;
-  run: (gesture: Promise<string | null>) => Promise<boolean>;
+  run: RunDeviceGesture;
 }) {
   const tr = useT();
-  const [mode, setMode] = useState<'read' | 'rename' | 'confirm'>('read');
-  const [name, setName] = useState(d.name);
-  const [busy, setBusy] = useState(false);
+  const { mode, setMode, name, setName, busy, startRename, save, revoke } = useDeviceEdit(d, run);
   const [whoseOpen, setWhoseOpen] = useState(false);
   const whoseRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -267,49 +258,17 @@ function DeviceRow({ device: d, people, locale, run }: {
     testId: 'device-row-menu',
     enabled: mode === 'read',
     items: [
-      { id: 'rename', label: tr('devices.rename'), icon: Pencil, run: () => { setName(d.name); setMode('rename'); } },
+      { id: 'rename', label: tr('devices.rename'), icon: Pencil, run: startRename },
       people.length > 1 && { id: 'whose', label: tr('devices.whose'), icon: Users, run: () => setWhoseOpen(true) },
       { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(d.name), separated: true },
       { id: 'revoke', label: tr('devices.revokeShort'), icon: Trash2, danger: true, separated: true, run: () => setMode('confirm') },
     ],
   });
 
-  // ESCAPE CANCELS THE RENAME, IT DOES NOT CLOSE THE MENU. The menu listens for
-  // Escape on the document in the capture phase, so the field's own handler
-  // would run too late: this listener sits on the window, which the capture
-  // phase reaches first.
-  useEffect(() => {
-    if (mode === 'read') return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      setMode('read');
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [mode]);
-
   // The confirmation takes the focus on its safe answer.
   useEffect(() => {
     if (mode === 'confirm') cancelRef.current?.focus();
   }, [mode]);
-
-  const save = async () => {
-    const next = name.trim();
-    if (!next || next === d.name) { setMode('read'); return; }
-    setBusy(true);
-    // The field keeps what was typed when the server says no.
-    const ok = await run(renameDevice(d.id, next));
-    setBusy(false);
-    if (ok) setMode('read');
-  };
-
-  const revoke = async () => {
-    setBusy(true);
-    await run(revokeDevice(d.id));
-    setBusy(false);
-    setMode('read');
-  };
 
   const move = async (personId: string) => {
     setWhoseOpen(false);
@@ -435,7 +394,7 @@ function DeviceRow({ device: d, people, locale, run }: {
         data-testid="device-rename"
         aria-label={tr('devices.renameName', { nome: d.name })}
         title={tr('devices.rename')}
-        onClick={() => { setName(d.name); setMode('rename'); }}
+        onClick={startRename}
         className={ICON_BUTTON}
       >
         <Pencil size={12} />

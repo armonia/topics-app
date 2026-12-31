@@ -1,0 +1,41 @@
+/** Strings of the Devices section of the Settings page (English). */
+import type { Dict } from './i18n-types';
+
+const SETTINGS_DEVICES_EN: Dict = {
+  'sdev.using': 'You are using it now',
+  'sdev.version': 'Topics {v}, {os}.',
+  'sdev.versionOnly': 'Topics {v}.',
+  'sdev.dataHere': 'Your data lives here and the agents work here.',
+  'sdev.dataThere': 'Your data lives on {name}.',
+  'sdev.dataElsewhere': 'Your data lives on the computer that hosts Topics.',
+  'sdev.others': 'Your other devices',
+  'sdev.others.desc': 'They see your chats until you revoke them.',
+  'sdev.others.empty': 'No other device. Press “Connect” to add your phone.',
+  'sdev.connect': 'Link',
+  'sdev.connect.step1': 'On the other device, open Topics at this address:',
+  'sdev.connect.local': 'This address only works on this computer. From the other device, use this computer’s network address.',
+  'sdev.connect.step2': 'A code appears there. The request arrives here: check the code is the same and approve it.',
+  'sdev.connect.copy': 'Copy address',
+  'sdev.connect.close': 'Close',
+  'sdev.dataComputer': 'The computer with your data',
+  'sdev.revoked': 'Revoked',
+  'sdev.machines': 'Machines for the agents',
+  'sdev.machines.desc': 'Computers that work instead of this one.',
+  'sdev.machines.empty': 'No other computer. Press “Add” to have one work instead of this one.',
+  'sdev.machines.add': 'Add',
+  'sdev.machines.connected': 'Connected',
+  'sdev.machines.silent': 'Not responding',
+  'sdev.machines.spend': '{pct}% of the spending cap used',
+  'sdev.machines.seats': 'Cards at once',
+  'sdev.machines.seats.of': 'Cards at once on {name}',
+  'sdev.machines.cloud': 'Rented server',
+  'sdev.request.title': '{name} wants to work with this computer',
+  'sdev.request.code': 'Code {code}. Check it is the same on its screen.',
+  'sdev.tokens': '{name} token',
+  'sdev.accesses.desc': 'The logins and tokens Topics depends on, checked on their own.',
+  'sdev.accesses.add': 'Add',
+  'sdev.accesses.empty': 'No access is being watched. Press “Add” to have one checked.',
+  'sdev.cancel': 'Cancel',
+};
+
+export default SETTINGS_DEVICES_EN;

@@ -1,15 +1,15 @@
 import '../../lib/i18n-settings-words';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Check, Plus, RefreshCw, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { connectionsApi, type ConnectionAnswer, type ConnectionRequest, type ConnectionRow } from '../../lib/api';
+import { connectionsApi, type ConnectionRow } from '../../lib/api';
 import { needsSignature } from '../../lib/apiConnections';
 import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { Select } from '../Shared/Select';
 import { Tabs } from '../../ui/primitives/Tabs';
 import { PasteConnections } from './PasteConnections';
-import { CONNECTION_ROUND_MS } from '../../../../shared/connections';
+import { connectionTone, connectionWhen, nextConnectionRound, useConnections } from './useConnections';
 import { Spinner } from '../Shared/Spinner';
 
 /**
@@ -17,30 +17,13 @@ import { Spinner } from '../Shared/Spinner';
  * its state, the time of the last check and a Renew button (card 3f468723).
  * It shows state only: the secrets stay where they live.
  */
-const TONE: Record<ConnectionRow['status'], string> = {
-  valid: 'text-app-text-secondary',
-  expiring: 'text-app-text-secondary',
-  expired: 'text-amber-500',
-  'needs-person': 'text-red-500',
-  unknown: 'text-app-text-secondary',
-};
-
-function when(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '';
-}
-
-/** The time the next round will try again: the last check plus one round. */
-function nextRound(row: ConnectionRow): string {
-  return row.lastCheckAt ? when(new Date(Date.parse(row.lastCheckAt) + CONNECTION_ROUND_MS).toISOString()) : '';
-}
-
 /** A command as typed: words split on spaces, no shell and no quoting. */
 const argv = (line: string): string[] => line.trim().split(/\s+/).filter(Boolean);
 
 const KINDS: ConnectionRow['kind'][] = ['cli-token', 'browser-session', 'oauth'];
 
 /** Adds rows, one by hand or a pasted list: names, kinds and commands, never a secret. */
-function AddConnectionForm({ existingNames, onAdded }: { existingNames: string[]; onAdded: (row: ConnectionRow) => void }) {
+export function AddConnectionForm({ existingNames, onAdded }: { existingNames: string[]; onAdded: (row: ConnectionRow) => void }) {
   const t = useT();
   const [mode, setMode] = useState<'one' | 'list'>('one');
   const [name, setName] = useState('');
@@ -104,58 +87,7 @@ function AddConnectionForm({ existingNames, onAdded }: { existingNames: string[]
 
 export function ConnectionsSection() {
   const t = useT();
-  const [rows, setRows] = useState<ConnectionRow[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [requests, setRequests] = useState<ConnectionRequest[]>([]);
-  const [answering, setAnswering] = useState<string | null>(null);
-  const [answerFailed, setAnswerFailed] = useState<{ id: string; key: string } | null>(null);
-  const [renewRefused, setRenewRefused] = useState<string | null>(null);
-  const alive = useRef(true);
-
-  useEffect(() => {
-    alive.current = true;
-    connectionsApi.list()
-      .then((r) => { if (alive.current) setRows(r); })
-      .catch(() => { if (alive.current) setFailed(true); });
-    // The requests are a second read: a failure leaves the list usable.
-    connectionsApi.requests()
-      .then((r) => { if (alive.current) setRequests(r); })
-      .catch(() => {});
-    return () => { alive.current = false; };
-  }, []);
-
-  const renew = useCallback(async (id: string) => {
-    setBusy(id);
-    setRenewRefused(null);
-    try {
-      const next = await connectionsApi.renew(id);
-      if (alive.current) setRows((cur) => (cur ?? []).map((r) => (r.id === id ? next : r)));
-    } catch (err) {
-      if (!alive.current) return;
-      if (needsSignature(err)) setRenewRefused(id);
-      else setFailed(true);
-    } finally {
-      if (alive.current) setBusy(null);
-    }
-  }, []);
-
-  const answer = useCallback(async (id: string, choice: ConnectionAnswer) => {
-    setAnswering(id);
-    setAnswerFailed(null);
-    try {
-      const out = await connectionsApi.answer(id, choice);
-      if (!alive.current) return;
-      // Approve that did not fix it leaves the request pending: it stays on screen.
-      if (out.request.status !== 'pending') setRequests((cur) => cur.filter((r) => r.id !== id));
-      else setAnswerFailed({ id, key: 'connections.request.failed' });
-      if (out.connection) setRows((cur) => (cur ?? []).map((r) => (r.id === out.connection!.id ? out.connection! : r)));
-    } catch (err) {
-      if (alive.current) setAnswerFailed({ id, key: needsSignature(err) ? 'connections.needsSignature' : 'connections.request.failed' });
-    } finally {
-      if (alive.current) setAnswering(null);
-    }
-  }, []);
+  const { rows, failed, busy, requests, answering, answerFailed, renewRefused, renew, answer, added } = useConnections();
 
   const banner = requests.length > 0 && (
     <ul className="flex flex-col gap-2 p-3" data-testid="connection-requests">
@@ -204,20 +136,20 @@ export function ConnectionsSection() {
               </Button>
             </div>
             {renewRefused === r.id && <div className="text-mini text-red-500" role="alert">{t('connections.needsSignature')}</div>}
-            <div className={`break-words text-mini ${TONE[r.status]}`} data-testid="connection-status">
-              {t(`connections.status.${r.status}`, { t: r.status === 'expired' ? nextRound(r) : when(r.expiresAt) })}
+            <div className={`break-words text-mini ${connectionTone(r.status)}`} data-testid="connection-status">
+              {t(`connections.status.${r.status}`, { t: r.status === 'expired' ? nextConnectionRound(r) : connectionWhen(r.expiresAt) })}
             </div>
             <div className="break-words text-mini text-app-text-secondary">
               {t(`connections.kind.${r.kind}`)}{r.account ? ` · ${r.account}` : ''}{r.usedBy ? ` · ${r.usedBy}` : ''}
             </div>
             <div className="break-words text-mini text-app-text-secondary" data-testid="connection-last-check">
-              {r.lastCheckAt ? t('connections.lastCheck', { t: when(r.lastCheckAt) }) : t('connections.neverChecked')}
+              {r.lastCheckAt ? t('connections.lastCheck', { t: connectionWhen(r.lastCheckAt) }) : t('connections.neverChecked')}
             </div>
           </li>
         ))}
       </ul>
     )}
-    <AddConnectionForm existingNames={rows.map((r) => r.name)} onAdded={(row) => setRows((cur) => [...(cur ?? []), row])} />
+    <AddConnectionForm existingNames={rows.map((r) => r.name)} onAdded={added} />
     </>
   );
 }
