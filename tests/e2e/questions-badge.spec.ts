@@ -58,7 +58,7 @@ const asked = (scope: Locator) => scope.first().evaluate((el) => [...el.querySel
   .reduce((n, s) => n + Number(s.dataset.count ?? 1), 0));
 const expectAsked = (scope: Locator, n: number, message?: string) => expect.poll(() => asked(scope), { message, timeout: 20_000 }).toBe(n);
 const sign = (scope: Locator) => scope.locator(".state-sign").first();
-/** Every question the column counts, wherever: each one once, so this is how many are open. */
+/** What the whole column says: the chats their questions, and every parent in sight how many of its rows ask (LAYOUT-47). */
 const inColumn = (page: Page) => asked(page.getByRole("tree").first());
 
 async function pin(request: APIRequestContext, name: string, question: string): Promise<string> {
@@ -450,11 +450,14 @@ test("a chat folded away under its mother asks from the mother's row, and from i
   await openSidebar(page, request);
   const mother = row(page, PINNED);
   await expectAsked(mother, 1);
-  expect(await inColumn(page)).toBe(1);
+  // The mother and the project.
+  expect(await inColumn(page)).toBe(2);
   await shot(page, "annidata-chiusa-1440");
   await mother.getByTestId("subagents-accordion").click();
   await expectAsked(row(page, NESTED), 1);
-  await expectAsked(mother, 0);
+  // Unrolled she says the same, and her row takes no colour for it.
+  await expectAsked(mother, 1);
+  await expect(mother.locator("> .row-end")).not.toHaveAttribute("data-fill", /./);
   await shot(page, "annidata-aperta-1440");
 });
 
@@ -493,24 +496,26 @@ test("a merged project's question is on the parent's row while it is folded", as
   await shot(page, "accorpato-chiuso-1440");
   await chevron.click();
   await expect(kid).toBeVisible();
-  await expectAsked(header, 0);
+  await expectAsked(header, 1);
   await unfold(kidChevron);
   await kidChevron.click();
   await expect(row(page, IN_KID)).toHaveCount(0);
   await expectAsked(kid, 1);
-  expect(await inColumn(page)).toBe(1);
+  expect(await inColumn(page)).toBe(2);
   await kidChevron.click();
   await expectAsked(row(page, IN_KID), 1);
-  await expectAsked(kid, 0);
-  await expectAsked(header, 0);
-  expect(await inColumn(page)).toBe(1);
+  // Every level counts the one row that asks, open as shut.
+  await expectAsked(kid, 1);
+  await expectAsked(header, 1);
+  expect(await inColumn(page)).toBe(3);
   await shot(page, "accorpato-aperto-1440");
   await chevron.click();
-  // A question that stops the agent lights its chat too: the folder's number does not say again what its chip counts.
+  // A question that stops the agent lights its chat too: still one row.
   const news = () => header.locator(".row-tail [data-notification-count]").allTextContents();
   const before = await news();
   await stageAttention(ws, attentionUpdated(`topic:${id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
-  await expectAsked(header, 2);
+  await expect(sign(header)).toHaveAttribute("data-state", "needs-you");
+  await expectAsked(header, 1);
   await shot(page, "accorpato-fermo-1440");
   expect(await news()).toEqual(before);
   await sign(header).dispatchEvent("click");
@@ -604,8 +609,9 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
     await shot(page, `riga-${width}`);
     await page.getByTestId(`project-chevron-${PROJECT}`).click();
     const project = page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) });
-    await expectAsked(project, 1);
-    expect(await inColumn(page)).toBe(13);
+    // Two rows ask, the one still in sight with its twelve and the stopped one.
+    await expectAsked(project, 2);
+    expect(await inColumn(page)).toBe(14);
     expect(await lettersRead(project)).toBe(PROJECT.length);
     await shot(page, `progetto-chiuso-${width}`);
   });

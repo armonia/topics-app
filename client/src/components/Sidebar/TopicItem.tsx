@@ -15,7 +15,7 @@ import { DND_TYPES } from '@/lib/dndTypes';
 import { useSessionActivity, useTopicLoading } from '@/state/signals';
 import { useTopicLoaderState } from '@/state/agentActionHooks';
 import { useTopicAttention } from '@/state/attention';
-import { fillsRow, mostUrgent, rowState } from '@/lib/rowState';
+import { fillsRow, mostUrgent, rowState, type RowState } from '@/lib/rowState';
 import { useTopicRunningServices } from '@/state/runningServices';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
 import { useChildRow } from '@/state/childWork';
@@ -134,6 +134,10 @@ interface TopicItemProps {
   pages?: TopicPagesChipState;
   /** How many work here, itself and the chats nested under it; absent on a chat with none. */
   atWork?: number;
+  /** How many rows here have something for the person, itself included, once a nested one has: their most urgent state, and in words. */
+  insideCount?: number;
+  insideState?: RowState;
+  insideWords?: string;
   /** Move by drag (card 43ff321b): a chat dropped on the middle half of this
    *  row goes under this chat. One object for the whole sidebar (the row is
    *  `memo`); the top and bottom quarters stay the list's reorder. */
@@ -174,6 +178,9 @@ export const TopicItem = memo(function TopicItem({
   cards,
   pages,
   atWork,
+  insideCount = 0,
+  insideState = 'still',
+  insideWords = '',
   nestDrop,
 }: TopicItemProps) {
   useProjectNames();
@@ -230,7 +237,7 @@ export const TopicItem = memo(function TopicItem({
   const turnSince = useSessionActivity(topic.id)?.turnSince;
   const asked = useAsked(here);
   const waits = useWaitingWords(topic.id);
-  const counts = useChatCounts({ topicId: topic.id, here, state, subagents, cards, pages, servers, onAsk: openChatWithQuestions });
+  const counts = useChatCounts({ topicId: topic.id, here, state: insideState === 'needs-you' ? insideState : state, subagents, cards, pages, servers, onAsk: openChatWithQuestions });
 
   // NO `useSortable` HERE, and its absence is the point.
   //
@@ -567,10 +574,13 @@ export const TopicItem = memo(function TopicItem({
             <RowSign
               state={state}
               waits={waits}
-              count={state === 'needs-you' ? asked.n : shownCount}
+              // A mother counts rows, as a project does; a chat alone what it has to say.
+              count={insideCount || (state === 'needs-you' ? asked.n : shownCount)}
+              inside={{ n: insideCount, state: insideState, words: insideWords }}
+              label={fillsRow(state) && insideCount > 0 ? insideWords : undefined}
               atWork={atWork}
               open={subagents?.open}
-              onPress={state === 'needs-you' && asked.first && asked.first !== topic.id ? () => openChatWithQuestions(asked.first!) : undefined}
+              onPress={(state === 'needs-you' || insideState === 'needs-you') && asked.first && asked.first !== topic.id ? () => openChatWithQuestions(asked.first!) : undefined}
             />
           </RowTitle>
         )}
@@ -609,7 +619,7 @@ export const TopicItem = memo(function TopicItem({
           </span>
         )}
       </div>
-      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} quiet={subagents?.open} />
+      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} quiet={subagents?.open} yields={insideCount > 0 && !!atWork} />
       <RowEnd
         state={state}
         since={state === 'working' ? turnSince ?? attention.since : attention.since}

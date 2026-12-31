@@ -27,7 +27,7 @@ const html = renderToStaticMarkup(
   <SidebarFolders
     nodes={roots}
     renderRow={(item) => <i data-row={item.id} />}
-    countsOf={() => ({ tier: null, waiting: 0, working: 0, ringing: 0, chats: [], cards: 0, cardsWaiting: 0, cardsWorking: 0, lastActivity: 0, totals: { working: 0, agents: 0, cards: [], pages: 0 } })}
+    countsOf={() => ({ tier: null, working: 0, chats: [], cards: 0, cardsWaiting: 0, cardsWorking: 0, lastActivity: 0, totals: { working: 0, wanting: [], agents: 0, cards: [], pages: 0 } })}
     searching={false}
     pinned={new Set()}
   />,

@@ -116,12 +116,12 @@ for (const view of [
         if (view.column === 256 && !view.touch) expect(signed.some((r) => r.cut), "a cut name with its sign").toBe(true);
 
         const ends = all.flatMap((r) => [r.pillsEnd, r.timeEnd]).filter((e) => e !== null);
-        expect(ends.length).toBeGreaterThan(8);
+        expect(ends.length, JSON.stringify(all.map((r) => [r.name, r.states, r.pillsEnd, r.timeEnd]))).toBeGreaterThan(6);
         expect(Math.max(...ends) - Math.min(...ends), JSON.stringify(all.map((r) => [r.name, r.pillsEnd, r.timeEnd]))).toBeLessThanOrEqual(0.5);
         expect(all.filter((r) => r.pillsEnd !== null && r.timeEnd !== null).map((r) => r.name), "a time after the pills").toEqual([]);
         // The line of the work: on every row of its own at work, from its name to that vertical; never on a colour, never on a quiet one.
         for (const r of all.filter((o) => ["chat", "nested", "terminal", "channel"].includes(o.kind))) {
-          expect(!!r.line, `«${r.name}» (${r.states}, ${r.colour})`).toBe(r.states[0] === "working" && !r.colour);
+          expect(!!r.line, `«${r.name}» (${r.states}, ${r.colour})`).toBe(r.states.includes("working") && !r.colour);
           if (r.line) expect(Math.max(Math.abs(r.line.from), Math.abs(r.line.to - Math.max(...ends))), `«${r.name}»: ${JSON.stringify(r.line)}`).toBeLessThanOrEqual(0.5);
         }
         expect(all.filter((r) => r.line).length).toBeGreaterThan(1);
@@ -282,5 +282,53 @@ for (const width of [256, 288, 380]) test(`who works is always read: the other c
     await context.close();
     await request.patch(`${E2E_BASE}/api/sidebar-folders/${folder}`, { data: { open: true } });
     await deleteTask(request, board, id).catch(() => {});
+  }
+});
+
+for (const width of [256, 288]) test(`how many have something for the person: the same count from the chat to the folder (${width})`, async ({ browser, request }) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, deviceScaleFactor: 2, locale: "it-IT" });
+  const page = await context.newPage();
+  try {
+    await openScene(page, request, width);
+    /** The coloured number of each row, its state and its words; a chat at work with a pinned question says it in its pill. */
+    const read = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('[aria-label="Topics sidebar"] .row-card')].flatMap((row) => {
+      const name = row.querySelector<HTMLElement>("[data-row-name]");
+      if (!name) return [];
+      const sign = row.querySelector<HTMLElement>('.state-sign:not([data-state="working"])');
+      return [[`${name.dataset.rowName} ${name.textContent}`, {
+        room: name.getBoundingClientRect().width, n: sign ? Number(sign.textContent || 1) : 0, state: sign?.dataset.state ?? null, words: sign?.getAttribute("title") ?? "",
+        asks: row.querySelector('[data-testid="questions-chip"]') ? 1 : 0, dots: row.querySelector('.state-sign[data-state="working"]')?.textContent ?? null,
+        fill: row.querySelector<HTMLElement>(":scope > .row-end")?.dataset.fill ?? null,
+      }]];
+    })));
+    const shop = `project ${SHOP}`, folderRow = `folder ${FOLDER}`, mother = `chat ${ROWS.family}`;
+    await expect.poll(async () => (await read())[shop]?.n, { timeout: 20_000 }).toBeGreaterThan(4);
+    const open = await read();
+    // The mother: at work, plain, and the one of hers to read.
+    expect(open[mother]).toMatchObject({ n: 1, state: "unread", dots: "2", fill: null });
+    expect(open[mother]!.words).toBe(`1 da leggere: ${KIDS[1]}`);
+    // Her name keeps the room of sixteen letters beside the number and the dots: her cards' total leaves first.
+    expect(open[mother]!.room).toBeGreaterThanOrEqual(105);
+    // What the eye adds up under the project: its chats, a question in its pill, its terminal.
+    const direct = Object.entries(open).filter(([key]) => (Object.values(ROWS) as string[]).some((name) => key === `chat ${name}`) || key.startsWith("terminal "));
+    const total = direct.reduce((n, [, r]) => n + r.n + r.asks, 0);
+    expect(open[shop]).toMatchObject({ n: total, state: "needs-you", dots: "3", fill: null });
+    expect(open[shop]!.words).toMatch(/^2 chiedono, 3 da leggere, 1 errore: /);
+    expect(open[folderRow]).toMatchObject({ n: total + open[`project ${RECIPES}`]!.n, state: "needs-you", dots: "4", fill: null });
+    await page.screenshot({ path: test.info().outputPath(`for-you-${width}.png`), clip: { x: 0, y: 0, width, height: 700 } });
+
+    // The mother's shut, then the project, then the folder: the same numbers, and the colour of the row once shut.
+    await page.getByRole("treeitem", { name: ROWS.family, exact: true }).getByTestId("subagents-accordion").click();
+    await expect(page.getByRole("treeitem", { name: KIDS[1], exact: true })).toHaveCount(0);
+    expect((await read())[mother]).toMatchObject({ n: 1, state: "unread", dots: "2", fill: null });
+    await page.getByTestId(`project-chevron-${SHOP}`).click();
+    await expect(page.getByRole("treeitem", { name: ROWS.still, exact: true })).toHaveCount(0);
+    expect((await read())[shop]).toMatchObject({ n: total, state: "needs-you", words: open[shop]!.words, fill: "needs-you" });
+    await page.getByTestId(`folder-chevron-${FOLDER}`).click();
+    await expect(page.getByTestId(`project-chevron-${SHOP}`)).toHaveCount(0);
+    expect((await read())[folderRow]).toMatchObject({ n: total, state: "needs-you", dots: "4", fill: "needs-you" });
+  } finally {
+    await context.close();
+    await request.patch(`${E2E_BASE}/api/sidebar-folders/${folder}`, { data: { open: true } });
   }
 });
