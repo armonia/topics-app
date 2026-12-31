@@ -386,3 +386,33 @@ async fn a_chat_is_open_where_a_window_shows_it() {
     window.drain().await;
     assert!(hub.chat_is_open("private"));
 }
+
+/// OSLINK-02: a link handed over reaches the desktop app, never a browser window.
+#[tokio::test]
+async fn only_the_desktop_app_hears_what_is_for_it() {
+    let hub = LocalHub::new(Arc::new(Fake::default()));
+    let mut browser = Peer::owner(&hub).await;
+    let frame = json!({ "type": "open-tab", "path": "/tab/task/abc" });
+    assert!(!hub.has_desktop_shell());
+    assert_eq!(hub.send_to_desktop_shells(&frame), 0);
+
+    let mut shell = Peer::open(&hub, Admission { desktop_shell: true, ..Admission::default() }).await;
+    assert!(hub.has_desktop_shell());
+    assert_eq!(hub.send_to_desktop_shells(&frame), 1);
+    hub.broadcast_to_all(json!({ "type": "after" }));
+    let heard = |frames: Vec<Value>| frames.into_iter().filter(|f| *f == frame).count();
+    assert_eq!(heard(until_after(&mut shell).await), 1);
+    assert_eq!(heard(until_after(&mut browser).await), 0);
+}
+
+/// What a window hears up to the frame that closes the round.
+async fn until_after(peer: &mut Peer) -> Vec<Value> {
+    let mut frames = Vec::new();
+    while let Some(frame) = peer.next().await {
+        if frame["type"] == "after" {
+            break;
+        }
+        frames.push(frame);
+    }
+    frames
+}
