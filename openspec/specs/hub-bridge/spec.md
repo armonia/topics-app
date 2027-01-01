@@ -424,6 +424,11 @@ A machine that takes the load (the PC) SHALL be able to show, full screen on its
 - **WHEN** `/schermo/<PC id>` opens
 - **THEN** it SHALL show the countdown, every process row SHALL end inside its list, and Windows' own programs (dwm, System, MsMpEng) SHALL be labelled as the system's
 
+#### Scenario: Two readings of a Windows machine
+- **GIVEN** a Windows machine whose load screen reads every 20 seconds
+- **WHEN** it reads twice in a row
+- **THEN** the same PowerShell SHALL answer both, and it SHALL stop two minutes after the last reading
+
 ### Requirement: HUBBR-22 — Processes: the sessions at the centre, the backup in one line
 
 «Processi» SHALL open on the TREE of what weighs on the machine (USAGE-38): Topics by project, chat, card and agent, the rest of the machine, and what nobody can claim, with the processes a session launched only inside it. The machine (the Mac's gauges, the PC, the services and the proxy's log) SHALL be context beside the tree, narrower than them. The Mac's process list SHALL be folded on open and read-only when opened: no search, no order, no Close on any process, and nothing that closes Topics itself. The one command SHALL be «Ferma» on a card or a chat, after an inline confirmation that names the session; a card is stopped through the board's own Stop, a chat's turn is aborted, and a refusal is shown on the row. The Mac backup SHALL be one line at the foot of the view: the last outcome and when, the service's detail, and when the last run failed, the date of the last good one; no backup file is said in words.
