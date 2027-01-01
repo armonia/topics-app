@@ -50,6 +50,15 @@ const baseUrl = `http://127.0.0.1:${server.port}`;
 const recorded = recordedCases(import.meta.path, { root, base: baseUrl });
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
+/**
+ * Rust only, on purpose: a sub-agent is told how to name whoever launched it (CHAT-CLOSE-02, ce3bc29e3b).
+ * Bun's words go back in before the comparison, so every other byte is still held to them.
+ */
+const asBun = (text: string) => {
+  const added = / If another chat launched you and waits for your result, write 'the chat that launched me', not a person; what only the person can decide goes through ask_open_question, or they are not told\./g;
+  return text.replace(added, "");
+};
+
 /** What the server answered to each question of a port, by its arguments. */
 const answered = new Map<string, unknown>();
 function port(name: string, args: unknown[]): unknown {
@@ -479,7 +488,7 @@ describe("the protocol", () => {
   });
 
   test("the catalog file is Bun's list as it is today", () => {
-    expect(sha(readFileSync(join(import.meta.dir, "src/catalog.json"), "utf8"))).toBe(recorded.take("catalog sha256"));
+    expect(sha(asBun(readFileSync(join(import.meta.dir, "src/catalog.json"), "utf8")))).toBe(recorded.take("catalog sha256"));
   });
 
   for (const platform of ["darwin", "linux", "win32"] as const) {
@@ -488,7 +497,7 @@ describe("the protocol", () => {
         const answer = await driver.ask({ op: "mcp", message: { jsonrpc: "2.0", id: 1, method: "tools/list" }, platform, ...bridgeContext(profile) });
         // Rust only, on purpose: a card can wait for several others (`add_blocker_list`).
         for (const tool of answer.response.result.tools) if (/^(create|update)_task$/.test(tool.name)) delete tool.inputSchema.properties.blockedByTaskIds;
-        expect(sha(JSON.stringify(answer.response.result.tools))).toBe(recorded.take(`tools/list ${profile ?? "chat"} ${platform}`));
+        expect(sha(asBun(JSON.stringify(answer.response.result.tools)))).toBe(recorded.take(`tools/list ${profile ?? "chat"} ${platform}`));
       });
     }
   }
