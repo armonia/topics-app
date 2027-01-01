@@ -317,7 +317,12 @@ fn drop_oldest(
     let mut suffix = weights.iter().skip(2).fold((0, 0), |sum, w| (sum.0 + w.0, sum.1 + w.1));
     let head_images = weights.first().map_or(0, |w| w.1);
     let mut best = None;
-    let quoted = person_words.map(said_words);
+    let head_chars = message_chars(&head);
+    // The notices of two cuts differ in the number they open with and, when the words are read
+    // off the removed messages, in the words of those between. Written out whole at every cut,
+    // they read all the person ever said once per message: seconds of a core for a long chat.
+    let mut cut_words = Vec::new();
+    let mut notice = person_words.map(|words| notice_size(&said_words(words), budget));
     for i in 2..last_cut {
         // `suffix` holds the weights of `messages[i..]`.
         if i > 2 {
@@ -325,16 +330,21 @@ fn drop_oldest(
                 suffix = (suffix.0 - gone.0, suffix.1 - gone.1);
             }
         }
+        if person_words.is_none() {
+            let more = words_in_history(messages.get(i - 1..i).unwrap_or_default());
+            if !more.is_empty() {
+                cut_words.extend(more);
+                notice = None;
+            }
+        }
         if messages.get(i).is_none_or(|m| m.role != ChatRole::Assistant) {
             continue;
         }
         best = Some(i);
         // Weighed with every word quoted: at most what the kept request will carry.
-        let noticed = match &quoted {
-            Some(words) => with_notice(&head, before + i - 1, words, budget),
-            None => with_notice(&head, before + i - 1, &removed(i), budget),
-        };
-        let tokens = tokens_of(overhead + message_chars(&noticed) + suffix.0, head_images + suffix.1, ratio);
+        let fixed = *notice.get_or_insert_with(|| notice_size(&cut_words, budget));
+        let noticed = head_chars + fixed + digits(before + i - 1);
+        let tokens = tokens_of(overhead + noticed + suffix.0, head_images + suffix.1, ratio);
         if tokens as f64 <= target {
             break;
         }
@@ -351,6 +361,15 @@ fn drop_oldest(
     let mut kept = vec![with_notice(&head, before + i - 1, &words, budget)];
     kept.extend_from_slice(tail);
     Some((kept, i - 1))
+}
+
+/// What a notice weighs without the digits of its count.
+fn notice_size(words: &[PersonWord], budget: usize) -> usize {
+    len16(&dropped_notice(0, words, budget)) - digits(0)
+}
+
+fn digits(n: usize) -> usize {
+    n.checked_ilog10().unwrap_or(0) as usize + 1
 }
 
 /// The initial request with the notice appended.
@@ -523,3 +542,7 @@ pub fn strip_all_images(messages: &[AgentMessage], notes: &dyn ImageNotes) -> Ve
     let targets: Vec<_> = image_refs(messages).into_iter().map(|r| r.0).collect();
     replace_images(messages, &targets, notes)
 }
+
+#[cfg(test)]
+#[path = "compaction_cut_tests.rs"]
+mod cut_tests;
