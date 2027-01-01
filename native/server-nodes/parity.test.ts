@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { startTarget, type Target } from "../../tests/contract/target";
@@ -53,6 +53,20 @@ let db: Database;
 let repo: string;
 let child: ReturnType<typeof spawn>;
 let ask: (message: unknown) => Promise<any>;
+
+/** A driver over the database of the target, and how to ask it. */
+function startDriver(env: Record<string, string | undefined>): { child: ReturnType<typeof spawn>; ask: (message: unknown) => Promise<any> } {
+  const child = spawn(DRIVER, [join(target.dataDir, "topics.db"), target.dataDir], { env, stdio: ["pipe", "pipe", "inherit"] });
+  const waiting: Array<(line: string) => void> = [];
+  createInterface({ input: child.stdout! }).on("line", (line) => waiting.shift()?.(line));
+  return {
+    child,
+    ask: (message) => new Promise((done) => {
+      waiting.push((line) => done(JSON.parse(line)));
+      child.stdin!.write(`${JSON.stringify(message)}\n`);
+    }),
+  };
+}
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, {
@@ -110,15 +124,7 @@ beforeAll(async () => {
   db = new Database(join(target.dataDir, "topics.db"));
   if (!db.query("SELECT 1 FROM projects").get()) throw new Error("not the server's database");
 
-  // The server ran with a PATH that starts with the stubs: the capabilities must see the same.
-  const env = { ...process.env, PATH: `${join(target.home, ".local/bin")}:${process.env.PATH}`, DATA_DIR: target.dataDir };
-  child = spawn(DRIVER, [join(target.dataDir, "topics.db"), target.dataDir], { env, stdio: ["pipe", "pipe", "inherit"] });
-  const waiting: Array<(line: string) => void> = [];
-  createInterface({ input: child.stdout! }).on("line", (line) => waiting.shift()?.(line));
-  ask = (message) => new Promise((done) => {
-    waiting.push((line) => done(JSON.parse(line)));
-    child.stdin!.write(`${JSON.stringify(message)}\n`);
-  });
+  ({ child, ask } = startDriver({ ...process.env, PATH: `${join(target.home, ".local/bin")}:${process.env.PATH}`, DATA_DIR: target.dataDir }));
 }, 120_000);
 
 afterAll(async () => {
@@ -210,7 +216,22 @@ describe("the runs of a node, held to what Bun answered", () => {
   });
 
   test("the capabilities of this computer", async () => {
-    await same("/api/nodes/capabilities");
+    // The programs are the test's own: what is installed here is not what the recording computer had.
+    const bin = join(dirname(target.home), "parity-programs");
+    mkdirSync(bin, { recursive: true });
+    const put = (name: string, mode: number) => { writeFileSync(join(bin, name), "#!/bin/sh\n"); chmodSync(join(bin, name), mode); };
+    for (const name of ["ffmpeg", "age", "systemctl", "playwright", "google-chrome", "docker", "python3", "rustc", "cargo", "npm", "node", "bun", "gh", "git"]) put(name, 0o755);
+    put("chromium", 0o644); // not a program
+    put("parity-unknown", 0o755); // nobody asks for it
+    const everyday = ask;
+    const scripted = startDriver({ PATH: bin, HOME: target.home, DATA_DIR: target.dataDir });
+    ask = scripted.ask;
+    try {
+      await same("/api/nodes/capabilities");
+    } finally {
+      ask = everyday;
+      scripted.child.stdin?.end();
+    }
   });
 });
 
