@@ -6,12 +6,12 @@
 //! readings of the processor seconds, so the first one has none: a null, never 0.
 
 use std::collections::HashMap;
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde_json::{json, Map, Value};
 
 use crate::commands::process::parse_iso_ms;
+use crate::processes::warm_lister::WarmLister;
 
 const TOP: usize = 12;
 /// A reading younger than this is served again.
@@ -238,24 +238,16 @@ pub fn machine_readout_dir() -> Option<std::path::PathBuf> {
     std::env::var("TOPICS_MACHINE_READOUT_DIR").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).map(Into::into)
 }
 
-/// The OS's listing. Bun keeps one PowerShell warm on Windows; here each
-/// reading starts its own, which costs more CPU there.
+/// The OS's listing. On Windows one PowerShell is kept warm between readings.
 fn list_processes() -> String {
     if !cfg!(windows) {
         let mut ps = Command::new("ps");
         ps.args(["-axo", "pid=,rss=,%cpu=,comm="]);
         return crate::commands::persist::output_within(ps, std::time::Duration::from_secs(30)).unwrap_or_default();
     }
-    let script = windows_ps_loop();
-    let run = || -> std::io::Result<String> {
-        let mut child = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(b"\n")?;
-        }
-        let out = child.wait_with_output()?;
-        Ok(String::from_utf8_lossy(&out.stdout).replace(WINDOWS_PS_END, ""))
-    };
-    run().unwrap_or_default()
+    static WARM: std::sync::OnceLock<WarmLister> = std::sync::OnceLock::new();
+    let argv = || ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", &windows_ps_loop()].map(String::from).to_vec();
+    WARM.get_or_init(|| WarmLister::new(argv(), WINDOWS_PS_END)).read().unwrap_or_default()
 }
 
 /// The reader of this machine, with its cache.
@@ -307,6 +299,23 @@ impl LocalReadout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A PowerShell costs up to a second and a half of CPU to start, and the load screen reads
+    /// every 20 seconds: the one that answered a reading answers the next.
+    ///
+    /// @covers HUBBR-21
+    #[cfg(windows)]
+    #[test]
+    fn two_readings_on_windows_come_from_the_same_powershell() {
+        let shells = || -> std::collections::BTreeSet<u64> {
+            let listed = parse_win_proc_lines(&list_processes());
+            listed.iter().filter(|p| p.name.eq_ignore_ascii_case("powershell")).map(|p| p.pid).collect()
+        };
+        let first = shells();
+        assert!(!first.is_empty(), "the shell that answers lists itself");
+        let second = shells();
+        assert!(first.is_subset(&second), "{first:?}, then {second:?}");
+    }
 
     #[test]
     fn ps_lines_group_by_program_and_keep_a_job_apart() {
