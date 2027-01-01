@@ -4,6 +4,7 @@
 set -u
 G=${G:-/usr/local/sbin/node-disk-guard}; t=$(mktemp -d); holder=""
 trap '[ -n "$holder" ] && kill $holder 2>/dev/null; rm -rf "$t"' EXIT; fail=0
+export NODE_DISK_ROOT_HOME=$t/no-root  # never the real /root
 # Builds that other jobs of the same user run meanwhile stay out of sight: only the fake cargo of case (c) counts.
 mkdir -p "$t/bin"; real_ps=$(command -v ps)
 cat > "$t/bin/ps" <<PS

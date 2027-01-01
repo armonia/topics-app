@@ -6,6 +6,7 @@
 set -u
 G=${G:-/usr/local/sbin/node-disk-guard}; t=$(mktemp -d); fail=0; holders=()
 trap 'kill "${holders[@]}" 2>/dev/null; rm -rf "$t"' EXIT
+export NODE_DISK_ROOT_HOME=$t/no-root  # never the real /root
 s=$t/srv
 mkdir -p "$s/runner-a/_diag/pages" "$s/runner-b/_diag" "$s/runner-a/externals/node24/bin" "$s/rh-b/.cache/ms-playwright/chromium-1/bin" \
   "$s/rh-c/.rustup/toolchains/stable/bin"
