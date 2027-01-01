@@ -1,0 +1,73 @@
+# TEMPORARY: A/B measurement of the memory of the browser tests. Removed before the delivery.
+name: perf bench (temporary)
+on:
+  push:
+    branches: [claude/card-1744fb3a-b146-xg5pte]
+permissions:
+  contents: read
+jobs:
+  bench:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - { name: "pair 1", mode: ab, order: "base shell heap both" }
+          - { name: "pair 2", mode: ab, order: "shell both base heap" }
+          - { name: "pair 3", mode: ab, order: "heap base both shell" }
+          - { name: "pair 4", mode: ab, order: "both heap shell base" }
+          - { name: "full 1", mode: full, shard: 1 }
+          - { name: "full 2", mode: full, shard: 2 }
+          - { name: "full 3", mode: full, shard: 3 }
+          - { name: "full 4", mode: full, shard: 4 }
+          - { name: "full 5", mode: full, shard: 5 }
+          - { name: "full 6", mode: full, shard: 6 }
+          - { name: "full 7", mode: full, shard: 7 }
+          - { name: "full 8", mode: full, shard: 8 }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/build-test-server
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: npm rebuild node-pty
+      - run: bun run scripts/fix-node-pty-exec-bit.ts
+      - run: bun install --frozen-lockfile
+        working-directory: client
+      - run: bun run build:client
+      - run: bash scripts/playwright-install.sh chromium webkit
+      - uses: ./.github/actions/prepare-turn-host
+      - name: Measure
+        env:
+          E2E_TIER: pr
+          BENCH_JOB: ${{ matrix.name }}
+          MODE: ${{ matrix.mode }}
+          ORDER: ${{ matrix.order }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          echo "node $(node --version), NODE_OPTIONS='${NODE_OPTIONS:-}', $(nproc) cpu, $(free -m | awk '/Mem/{print $2}') MB"
+          export CHROMIUM_PATH="$(find "$HOME/.cache/ms-playwright" -maxdepth 3 -type f -name chrome -path '*chrome-linux*' | sort -V | tail -1)"
+          if [ "$MODE" = ab ]; then
+            bun run .github/perf-bench/sample.ts
+            bash .github/perf-bench/variants.sh
+          else
+            SAMPLE_SIZE=100000 PARTS=16 bun run .github/perf-bench/sample.ts
+            FIRST_PIECE=$(( SHARD * 2 - 1 )) bash .github/perf-bench/run.sh both
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.name }}
+          path: |
+            perf-out/
+            test-results/**/error-context.md
+          retention-days: 7
