@@ -20,7 +20,7 @@ use crate::ports_helpers::{BoxFut, DelegatedHost};
 use crate::resume_rules::*;
 use crate::state::{HeldWrite, SlotWait};
 use crate::support::{
-    hold_key, is_mirror_card, js_trim, user_clock_line, utf16_prefix, CHIP_QUEUED, CHIP_WORKING, HELD_RESUME_REFRESH_MS, HELD_WORKTREE_REREAD_MS, RESUME_SLOT_RETRY_MS, RESUME_WAIT_OPENINGS,
+    hold_key, is_mirror_card, js_trim, user_clock_line, utf16_prefix, CHIP_QUEUED, CHIP_WORKING, HELD_RESUME_WORDS_MS, HELD_WORKTREE_REREAD_MS, RESUME_SLOT_RETRY_MS, RESUME_WAIT_OPENINGS,
     WAITING_MEMORY,
 };
 use crate::types::{text, ResumeOpts, TaskExt};
@@ -351,8 +351,14 @@ impl Engine {
         let last = self.core.held_written.borrow().get(task_id).cloned();
         let queued = t.dispatch_state() == Some(CHIP_QUEUED);
         let row_says = queued && t.dispatch_error() == row_reason.as_deref();
+        // The pressure is one wait whatever it says: its figures and its motive move
+        // at every reading, and each write re-sent the card's board page.
+        let hot = self.ports.machine_hot();
+        let same_wait = |last_key: &str| {
+            last_key == key || (kind == Some("pressure") && floor_block != hot && last_key.starts_with("pressure:"))
+        };
         let same_hold = row_says
-            || last.as_ref().is_some_and(|l| self.clock() - l.at < HELD_RESUME_REFRESH_MS && queued && t.dispatch_error() == l.reason.as_deref() && l.key == key);
+            || last.as_ref().is_some_and(|l| self.clock() - l.at < HELD_RESUME_WORDS_MS && queued && t.dispatch_error() == l.reason.as_deref() && same_wait(&l.key));
         let block = kind.map(|kind| json!({ "kind": kind, "reason": row_reason }));
         let written = HeldWrite { at: self.clock(), key: key.clone(), reason: row_reason.clone() };
         if row_says {

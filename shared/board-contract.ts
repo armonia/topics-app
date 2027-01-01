@@ -130,8 +130,8 @@ export interface TaskComment {
  * dall'altra senza che niente lo dica.
  */
 export type CardComment = Pick<TaskComment, 'author' | 'content' | 'kind' | 'messageId' | 'origin' | 'actorPersonName' | 'actorDeviceName'>
-  // Only on a question that carries pictures.
-  & Partial<Pick<TaskComment, 'media'>>;
+  // Only on a question: its pictures, and the id a button answers it by.
+  & Partial<Pick<TaskComment, 'media' | 'id'>>;
 
 /**
  * Il bloccante di un task, RISOLTO dal server leggendolo dal DB.

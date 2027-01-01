@@ -109,6 +109,16 @@ Quindi:
   essere consegnata, NON SHALL far partire niente, e la card SHALL dirlo: il
   commento è già salvato, e senza quella riga la persona crede di aver
   confermato;
+- lo stesso vale per le risposte che la board esegue da sé («Landa su main» e
+  tutte quelle di `BOARD_ACTION_LABELS`) e per il sì che unisce: premute nel
+  pannello di una card su una domanda superata da una più nuova, o che ha già
+  avuto risposta, NON SHALL eseguire niente, nemmeno dopo un riavvio del server,
+  e il pannello SHALL dire quale dei due casi è. Un doppio clic sulla domanda
+  aperta SHALL valere una volta sola. Vale per i pulsanti della CARD come per il
+  pannello: nominano la domanda che mostravano al momento del clic, anche quando
+  l'invio è trattenuto dal tempo per annullare. Una
+  domanda a cui si è risposto dalla CHAT si chiude anche sulla card, con una
+  riga nel thread, qualunque sia l'attesa che raccoglie la risposta;
 - una risposta che non nomina nessun id SHALL valere per la domanda aperta, che
   è l'unica che può esserci per la regola qui sotto;
 - una SECONDA conferma di invio su una card che ne ha già una VIVA SHALL essere

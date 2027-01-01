@@ -37,7 +37,7 @@ export function useChatWork(topic: Pick<Topic, 'id' | 'sessionKey'>, pane: RefOb
     seen.observe(el);
     return () => seen.disconnect();
   }, [pane]);
-  const [picked, setPicked] = useState<{ id: string; panel?: boolean; sheet?: boolean }>({ id: topic.id });
+  const [picked, setPicked] = useState<{ id: string; panel?: boolean; sheet?: boolean; hand?: number }>({ id: topic.id });
   const remembered = useMemo(() => leftOpen(topic.id), [topic.id]);
   const phone = useLayoutMobile();
   const mine = picked.id === topic.id ? picked : undefined;
@@ -45,10 +45,11 @@ export function useChatWork(topic: Pick<Topic, 'id' | 'sessionKey'>, pane: RefOb
   const sheet = mine?.sheet ?? false;
   const layout = useMemo(() => workLayout(size.width - taken, size.measure, panel, phone), [size, taken, panel, phone]);
   const wide = layout.mode === 'panel';
+  const hand = (mine?.hand ?? 0) + 1;
   const setOpen = (open: boolean) => {
     // Over a narrow chat it is the same panel: a chat that widens keeps what was opened, or shut, by hand.
-    if (!wide) { setPicked({ id: topic.id, panel: phone ? panel : open, sheet: open }); return; }
-    setPicked({ id: topic.id, panel: open, sheet: open && sheet });
+    if (!wide) { setPicked({ id: topic.id, panel: phone ? panel : open, sheet: open, hand }); return; }
+    setPicked({ id: topic.id, panel: open, sheet: open && sheet, hand });
     try { localStorage.setItem(openKey(topic.id), open ? 'open' : 'closed'); } catch { /* the panel still opens */ }
   };
   const rows = visibleRows(useLiveWork(topic.id), useDismissedSubAgents());
@@ -78,5 +79,9 @@ export function useChatWork(topic: Pick<Topic, 'id' | 'sessionKey'>, pane: RefOb
   const checkpoints = useCheckpoints(topic.id);
   const loadCheckpoints = checkpoints.load;
   useEffect(() => { if (saves) void loadCheckpoints(); }, [saves, loadCheckpoints]);
-  return { layout, open: wide ? panel : sheet, setOpen, rows: rows.length, agents, atWork, commands, servers, agentNames, commandNames, agentsSince, pages, stops, waits, own, mail, local, checkpoints, ...pulse };
+  const open = wide ? panel : sheet;
+  // Folded to its head (`chatColumn`) it is not what the click asks for: it comes back whole.
+  const toggle = () => setOpen(!open || !!pane.current?.querySelector('aside[data-folded]'));
+  // `taken` is the docked window's: the panel stands at the edge of the chat, not of the pane that holds both.
+  return { layout: { ...layout, right: layout.right + taken, hand: mine?.hand }, open, setOpen, toggle, rows: rows.length, agents, atWork, commands, servers, agentNames, commandNames, agentsSince, pages, stops, waits, own, mail, local, checkpoints, ...pulse };
 }

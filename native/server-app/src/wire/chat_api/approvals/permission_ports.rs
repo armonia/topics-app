@@ -36,7 +36,7 @@ use topics_server_prompt::service::PromptService;
 use crate::wire::fleet::processes::refusal::REVIEWED_COMMANDS;
 use topics_server_shared::server::ask_user_bridge::{AskIdentity, AskUserBridge, AskUserBridgeOptions, ASK_LEG_MS};
 use topics_server_shared::server::{autonomy_mode, outbound_gate, subagent_tool_policy};
-use topics_server_tasks::side::runs::ask_routing::{RoutedAsks, ENDED_LINE};
+use topics_server_tasks::side::runs::ask_routing::{RoutedAsks, ANSWERED_IN_CHAT_LINE, ENDED_LINE};
 use topics_server_tasks::AddCommentArgs;
 
 use super::super::topics::host::{Codec, Host};
@@ -411,9 +411,12 @@ impl PermissionPorts for Ports {
     }
 
     fn clear_routed_ask(&self, ask_id: &str) {
-        if let Some(asks) = self.routed_asks() {
-            asks.clear(ask_id);
+        let Some(asks) = self.routed_asks() else { return };
+        // Still open here: the answer came from the chat, and the thread has no trace of it.
+        if let Some(board) = self.board() {
+            off_runtime(|| asks.close(&*board, Some(ask_id), ANSWERED_IN_CHAT_LINE));
         }
+        asks.clear(ask_id);
     }
 
     fn close_routed_ask(&self, ask_id: &str, _comment: &CardComment<'_>) {

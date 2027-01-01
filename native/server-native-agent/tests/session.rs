@@ -297,6 +297,35 @@ async fn a_turn_nobody_follows_is_adopted_before_the_next_one() {
     assert_eq!(w.host.stray_answers(), ["work done after the restart"]);
 }
 
+/// The engine gives back the conversation its turn ended with: the rows are not read to rebuild
+/// one that would be thrown away. Without it they are, as before.
+/// @covers PERF-REATTACH-01
+#[tokio::test]
+async fn a_turn_found_again_hands_its_conversation_over_without_reading_the_rows() {
+    let rows = vec![json!({ "id": "1", "role": "user", "content": "kept in the rows" }), json!({ "id": "2", "role": "assistant", "content": "told in the rows" }), json!({ "id": "3", "role": "user", "content": "q" })];
+    let without = vec![json!({ "e": "text", "d": "no history" }), json!({ "e": "done" }), json!({ "e": "end" })];
+    for (ending, reads_expected, first) in [(answer("done while away"), 0, "q"), (without, 1, "kept in the rows")] {
+        let w = World::new();
+        w.broker.store(ID, &ending, false);
+        let (provider, reads) = w.provider_counting_reads(rows.clone());
+        assert_eq!(provider.reattach("topic:t1", Heard::new()).await, ReattachOutcome::Completed);
+        let ended = || w.host.turn_ends() > 0;
+        for _ in 0..200 {
+            if ended() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert!(ended(), "the end was never taken");
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), reads_expected);
+        w.broker.answer_with(vec![answer("next")]);
+        assert!(provider.send_chat("topic:t1", "go on", Heard::new(), SendOptions::default()).await);
+        let sent: Value = serde_json::from_str(w.broker.specs().last().unwrap()).unwrap();
+        assert_eq!(sent["history"][0]["content"], first);
+        assert_eq!(sent["history"].as_array().unwrap().last().unwrap()["content"], "go on");
+    }
+}
+
 /// The options as the chat route writes them, down to the request of the model.
 async fn asked_by_the_route(w: &World, engine: NativeProvider, message: &str, options: Value) -> Value {
     let options: contract::SendOptions = serde_json::from_value(options).unwrap();
