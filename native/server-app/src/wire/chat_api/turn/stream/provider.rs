@@ -26,12 +26,11 @@ impl Ports {
     }
 
     pub(super) fn update_stream_content(&self, session_key: &str, content: &str, thinking: &str) {
-        {
-            let mut unsaved = lock(&self.body.unsaved);
-            unsaved.content = content.to_string();
-            unsaved.thinking = thinking.to_string();
-        }
+        // Before the row's own copy: whoever reads the row and then this finds it at least as far on.
         self.prompt.streams().update_stream_content(self.now(), session_key, content, thinking);
+        let mut unsaved = lock(&self.body.unsaved);
+        unsaved.content = content.to_string();
+        unsaved.thinking = thinking.to_string();
     }
 
     pub(super) fn provider_resync(&self, session_key: &str) {

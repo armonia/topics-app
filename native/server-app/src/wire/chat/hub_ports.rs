@@ -78,7 +78,9 @@ pub(crate) fn catchup_frames(app: &App, wanted: &dyn Fn(Option<&str>) -> bool) -
         };
         match partial.filter(|p| p["partial"] == true) {
             Some(mut partial) => {
-                let mut shown = catchup_stream(&stream);
+                // Read after the row, so never behind it. Gone: the turn is closing, and its end is on the way.
+                let now = prompt.streams().of_row(&session_key, &stream.message_id).map(catchup_stream);
+                let mut shown = now.unwrap_or_else(|| catchup_stream(&stream));
                 // On a turn taken back the two are one reading already.
                 if shown.replayed_blocks.is_none() {
                     in_step(&mut partial, &mut shown.content, &mut shown.thinking);
@@ -224,6 +226,20 @@ mod tests {
             let frame = catchup_frames(&app, &|_| true).remove(0);
             let drawn: String = frame["blocks"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect();
             assert_eq!((frame["content"].as_str(), drawn.as_str()), (Some(whole), whole), "row {on_row:?}, memory {in_memory:?}: {frame}");
+        }
+
+        // The row masks a secret: whole, or still too short to be one when the row was written. What is sent is the
+        // original, which the pieces count on, and the bubble draws it masked, once.
+        let secret = format!("sk-ant-{}", "a1B2".repeat(12));
+        let in_memory = format!("key {secret} then ");
+        let masked = topics_server_shared::server::secret_redaction::redact_secrets(&in_memory).into_owned();
+        assert!(!masked.contains(&secret), "{masked}");
+        for on_row in [masked.strip_suffix("then ").unwrap(), "key sk-a", masked.as_str()] {
+            db.execute("UPDATE messages SET blocks = ? WHERE id = ?", [serde_json::json!([text("key "), tool, text(on_row.strip_prefix("key ").unwrap())]).to_string(), id.clone()]).unwrap();
+            prompt.streams().update_stream_content(0, "topic:t", &in_memory, "");
+            let frame = catchup_frames(&app, &|_| true).remove(0);
+            let drawn: String = frame["blocks"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect();
+            assert_eq!((frame["content"].as_str(), drawn.as_str()), (Some(in_memory.as_str()), masked.as_str()), "row {on_row:?}: {frame}");
         }
     }
 }
