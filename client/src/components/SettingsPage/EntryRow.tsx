@@ -16,7 +16,7 @@ export function EntryRow({ icon: Icon, title, sub, children, action, className, 
   return (
     <div {...rest} className={clsx('flex min-h-13 flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2', className)}>
       {Icon && <Icon size={16} aria-hidden="true" className="flex-none text-app-text-secondary" />}
-      <div className={clsx('min-w-0 basis-40', action ? 'grow-999' : 'flex-1')}>
+      <div className={clsx('min-w-0', action ? 'grow-999 basis-32' : 'flex-1 basis-40')}>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 break-words text-prose leading-5 text-app-text">{title}</div>
         {sub && <div className="break-words text-compact leading-4.5 text-app-text-secondary">{sub}</div>}
       </div>

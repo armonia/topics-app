@@ -102,12 +102,14 @@ test("SETPAGE-14c: the longest value of before stays whole on the phone: its but
         lines: new Set([...text.getClientRects()].map((c) => Math.round(c.top))).size,
         cut: button.scrollWidth > button.clientWidth + 1,
         under: b!.top >= n!.bottom,
+        // Two storeys at most: the value now stays on the line of the name.
+        valueBeside: row.querySelector('[data-testid^="changed-value-"]')!.getBoundingClientRect().top < n!.bottom,
         spare: Math.round(r!.width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - b!.width),
       };
     }, name);
     await expect(page.getByTestId("changed-dockCount")).toBeVisible();
     const long = await measure("dockCount", "Torna a Tutto ciò che è acceso");
-    expect(long, `${width}`).toMatchObject({ lines: 1, cut: false, under: width < 768 });
+    expect(long, `${width}`).toMatchObject({ lines: 1, cut: false, valueBeside: true, under: width < 768 });
     if (width < 768) expect(long.spare, `${width}: across the row`).toBeLessThanOrEqual(1);
     expect(await measure("finishedSeen", "Torna a Mai"), `${width}: a short one stays beside`).toMatchObject({ lines: 1, cut: false, under: false });
   }
