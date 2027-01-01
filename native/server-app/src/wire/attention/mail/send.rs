@@ -263,3 +263,6 @@ pub fn start(app: &Arc<App>) {
         launch(Arc::downgrade(app), &runtime, scheduled);
     }
 }
+
+#[cfg(test)]
+mod click_tests;
