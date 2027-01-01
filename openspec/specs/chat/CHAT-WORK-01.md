@@ -17,7 +17,14 @@ domande.
 - CHI STA SOPRA CHI. Il pannello sta sopra ciò che nella chat è fermo (messaggi, tacche dei messaggi: quelle, mentre
   le copre, NON SHALL spuntare). Ciò che si apre dopo e per scelta (menu, suggerimenti, anteprime) sta sopra di lui.
   NON SHALL coprire né tagliare una domanda che aspetta la persona, il messaggio aperto intero in cima o la finestra
-  delle pagine della chat: si ferma prima (`workPanelRoom`). Se la persona trascina la finestra sulla sua testa, sta sopra lei.
+  delle pagine della chat: si ferma prima.
+- LA DESTRA DELLA CHAT HA UN GIUDICE SOLO (`client/src/lib/chatColumn.ts`), che dà il posto insieme a pannello e
+  finestra delle pagine: due che si guardavano a vicenda finivano uno sotto l'altra, e la domanda sotto tutti e due.
+  Una domanda che aspetta NON SHALL mai stare sotto qualcosa che la persona non ha aperto da quando la domanda è lì.
+  Pannello e finestra si dividono l'altezza sopra la domanda; se non basta per tutti e due, l'ultimo chiesto si vede e
+  l'altro resta con la sola testata, che un clic riapre.
+- Un clic sul lavoro SHALL far vedere sempre il pannello: se è ridotto alla testata lo riapre, non lo chiude; se sopra
+  la domanda non c'è posto, è la persona che lo ha chiesto adesso, e può coprirla.
 - Il pannello SHALL scorrere da solo. È l'unica scatola: le sezioni sono divise da un filo.
 - Dei passi: i fatti in una riga che si apre, quello in corso intero, i prossimi cinque su due
   righe al massimo, gli altri dietro «altri N» che si apre lì.
@@ -38,6 +45,13 @@ domande.
 - **GIVEN** una chat stretta col pannello aperto
 - **WHEN** in fondo c'è una domanda, o la finestra delle pagine sta in basso a destra
 - **THEN** il pannello finisce sopra, e di tutti e tre si legge e si clicca ogni punto
+
+#### Scenario: una domanda alta, la finestra delle pagine e il pannello, tutti e tre
+- **GIVEN** una domanda con due foto, e la finestra delle pagine rimasta aperta in alto a destra
+- **WHEN** si clicca il lavoro
+- **THEN** la finestra è la riga delle sue pagine, il pannello è sotto di lei, e la domanda è intera
+- **WHEN** si riapre la finestra dalla sua riga
+- **THEN** la finestra si vede intera e il pannello resta con la testata; un clic sul lavoro li scambia di nuovo
 
 #### Scenario: un piano vero
 - **GIVEN** un obiettivo con 41 passi di 150 caratteri, 11 fatti, e 6 agenti
