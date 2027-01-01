@@ -9,6 +9,7 @@
  * `closeDraft` when it was closed. The last ten closed are kept apart for thirty
  * days, for the tab reopened.
  */
+import { NEW_TAB_LABEL } from './browserTabLabel';
 import { writeTypedText } from './typedTextStorage';
 
 export interface PastedImage { dataUrl: string; mimeType: string }
@@ -96,6 +97,11 @@ const images = new Map<string, readonly PastedImage[]>();
 
 export function keptImages(paneId: string | undefined): readonly PastedImage[] {
   return (paneId && images.get(paneId)) || [];
+}
+/** A new tab nobody has used: no page, no name, nothing written or pasted in it. */
+export function isUnusedNewTab(pane: { id: string; type: string; title?: string; url?: string }): boolean {
+  return pane.type === 'browser' && (!pane.url || pane.url === 'about:blank') && (!pane.title || pane.title === NEW_TAB_LABEL)
+    && !keptText(pane.id).trim() && keptImages(pane.id).length === 0;
 }
 export function keepImages(paneId: string | undefined, list: readonly PastedImage[]): void {
   if (!paneId) return;

@@ -92,6 +92,8 @@ const FINISHED_KEEP: usize = 64;
 const BOOT_FRAMES_MAX: usize = 20;
 /// What a window holds for a quiet subject: nothing.
 const NOT_LISTED: &str = "not-listed";
+/// On a saved turn: it answered the agent that runs this sub-agent, which got the result.
+const FOR_PARENT: &str = "forParent";
 
 struct Dwell {
     subject: String,
@@ -394,8 +396,16 @@ impl AttentionStore {
         self.entries.list[i].engaged
     }
 
+    /// An answer to the person they have not read yet: the agent's next turn does not put it out.
+    fn owes_the_person(&mut self, i: usize) -> bool {
+        let row = &self.entries.list[i].row;
+        let unread = is_turn_unseen(row.last_turn.as_ref(), row.seen_at.as_deref());
+        unread && !row.last_turn.as_ref().is_some_and(|t| truthy(t.get(FOR_PARENT))) && self.is_engaged(i)
+    }
+
     fn compose(&mut self, i: usize, for_announce: bool) -> Composition {
-        let quiet = self.ports.is_subagent(&self.entries.list[i].row.subject) && !self.is_engaged(i);
+        let for_parent = self.entries.list[i].row.last_turn.as_ref().is_some_and(|t| truthy(t.get(FOR_PARENT)));
+        let quiet = self.ports.is_subagent(&self.entries.list[i].row.subject) && (for_parent || !self.is_engaged(i));
         let e = &self.entries.list[i];
         compose_attention(&Inputs {
             archived: e.live.archived,
@@ -814,12 +824,16 @@ impl AttentionStore {
         self.clear_grace(i);
         if let Some(outcome) = &end.outcome {
             let now = self.ports.now_ms();
+            let for_parent = self.ports.is_subagent(subject) && self.ports.answers_parent(subject) && !self.owes_the_person(i);
             let e = &mut self.entries.list[i];
             let id = end.turn_id.clone().filter(|id| !id.is_empty()).unwrap_or_else(|| format!("turn-{now}"));
             let at = after(e.row.last_at(), &end.at.clone().unwrap_or_else(|| iso(now)));
             let mut turn = Map::from_iter([("id".to_string(), json!(id)), ("outcome".to_string(), json!(outcome)), ("at".to_string(), json!(at))]);
             if let Some(detail) = end.detail.as_ref().filter(|d| !d.is_empty()) {
                 turn.insert("detail".into(), json!(detail));
+            }
+            if for_parent {
+                turn.insert(FOR_PARENT.into(), json!(true));
             }
             e.row.last_turn = Some(turn);
             e.last_turn_live = true;

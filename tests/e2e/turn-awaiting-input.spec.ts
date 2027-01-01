@@ -55,9 +55,11 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     await resetPaneStore(request, [topicId]);
   });
 
-  test("dice «in attesa della tua risposta», non una frase di lavoro in corso", async ({ page, chatPage }) => {
+  test("dice «Aspetta la tua risposta», non una frase di lavoro in corso", async ({ page, chatPage }) => {
 
     test.info().annotations.push({ type: "spec", description: "CHAT-WAIT-01" });
+    // The bench's server never opened this turn: without its word the window takes it for over.
+    await page.route("**/api/topics/streaming", (r) => r.fulfill({ json: { sessions: [{ topicId, sessionKey, state: "streaming" }] } }));
     const ws = await interceptWebSocket(page);
     await goToApp(page);
     await page.keyboard.press("Escape");
@@ -93,7 +95,8 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       type: "stream:tool_call",
       sessionKey,
       topicId,
-      toolCall: { id: toolCallId, name: "mcp__topics__ask_user_question", args: {}, status: "running" },
+      // The server stamps every call: asked four seconds into the turn.
+      toolCall: { id: toolCallId, name: "mcp__topics__ask_user_question", args: {}, status: "running", startedAt: Date.now() + 4_000 },
     });
     ws.send({
       type: "stream:tool_user_input_required",
@@ -109,7 +112,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     });
 
     await expect(strip).toHaveAttribute("data-waiting", "true", { timeout: 10_000 });
-    await expect(page.getByTestId("turn-phrase").first()).toHaveText("in attesa della tua risposta");
+    await expect(page.getByTestId("turn-phrase").first()).toHaveText("Aspetta la tua risposta");
     // Accanto alla frase d'attesa NON resta nessun numero: anche fermo, un
     // cronometro lì si legge come il tempo che stai facendo perdere, e la
     // domanda diventa un conto alla rovescia. L'umano l'ha detto quattro volte.
@@ -119,7 +122,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // millisecondo nuovo è attesa, e l'attesa si sottrae.
     const durata = page.getByTestId("message-duration").last();
     await expect(durata).toBeVisible({ timeout: 10_000 });
-    await expect(durata).toHaveAttribute("title", /in attesa di te/);
+    await expect(durata).toHaveAttribute("title", /il tempo della tua risposta non conta/);
     const primaLettura = await durata.textContent();
     await page.waitForTimeout(2_200);
     expect(await durata.textContent()).toBe(primaLettura);
@@ -136,7 +139,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       result: "ok",
     });
     await expect(strip).not.toHaveAttribute("data-waiting", "true", { timeout: 10_000 });
-    await expect(page.getByTestId("turn-phrase").first()).not.toHaveText("in attesa della tua risposta");
+    await expect(page.getByTestId("turn-phrase").first()).not.toHaveText("Aspetta la tua risposta");
     // A domanda chiusa il cronometro TORNA in riga, e conta il LAVORO con
     // l'attesa sottratta: il tempo che ci ha messo l'umano non diventa merito
     // o colpa dell'agente.
@@ -225,7 +228,6 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // Evidenza durevole: la riga d'attesa E la striscia di chiusura sotto,
     // nella stessa immagine — è il confronto che la lamentela chiedeva.
     await page.getByTestId("chat-streaming-indicator").first()
-      .locator("xpath=..")
       .screenshot({ path: "test-results/turno-in-attesa-chiusura.png" });
 
     // Arriva la risposta ⇒ il turno riparte: la chiusura sparisce e i numeri
@@ -292,7 +294,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     await split.scrollIntoViewIfNeeded();
     // The box of EVERY piece of the strip, not only the breakdown: the whole
     // strip must stay clear of the goal.
-    const footer = page.getByTestId("message-meta-footer").last();
+    const footer = page.getByTestId("message-meta-row").last();
     const f = (await footer.boundingBox())!;
     const s = (await split.boundingBox())!;
     const b = (await bar.boundingBox())!;
@@ -318,6 +320,9 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // mostrare l'onda del turno che macina. Chi non ha la chat davanti — cioè
     // il caso in cui la domanda serve DAVVERO — non aveva modo di sapere che
     // la palla era sua.
+    // The bench's server never opened this turn: without its word the window takes it for over.
+    let turn: "streaming" | "waiting" = "streaming";
+    await page.route("**/api/topics/streaming", (r) => r.fulfill({ json: { sessions: [{ topicId, sessionKey, state: turn }] } }));
     const ws = await interceptWebSocket(page);
     await goToApp(page);
     await page.keyboard.press("Escape");
@@ -341,6 +346,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     await expect(waiting).toHaveCount(0);
 
     const toolCallId = "toolu_ask_signal_e2e";
+    turn = "waiting";
     ws.send({
       type: "stream:tool_call",
       sessionKey,
@@ -367,9 +373,10 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // mentre l'altra dice il vero — che è peggio di mentire e basta.
     await expect(waiting.first()).toBeVisible({ timeout: 10_000 });
     await expect(working).toHaveCount(0);
-    await expect(waiting.first()).toHaveAttribute("title", /in attesa di una tua risposta/);
+    await expect(waiting.first()).toHaveAttribute("title", /in attesa (di una|della) tua risposta/i);
 
     // A domanda chiusa si torna a lavorare, e con essa l'onda.
+    turn = "streaming";
     ws.send({
       type: "stream:tool_result",
       sessionKey,

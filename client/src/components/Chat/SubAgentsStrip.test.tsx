@@ -105,7 +105,7 @@ function inRow(h: Harness, processId: string, testId: string): HostNode | undefi
 const click = (node: HostNode, currentTarget: unknown = null) => (node.props.onClick as (e: unknown) => void)({ stopPropagation() {}, currentTarget });
 
 async function mounted(): Promise<Harness> {
-  harness = mount(createElement(SubAgentsStrip, { topicId: 'topic-1' }));
+  harness = mount(createElement(SubAgentsStrip, { agents: 0, topicId: 'topic-1' }));
   await flush();
   harness.rerender();
   return harness;
@@ -165,7 +165,7 @@ describe('the rows of what works now', () => {
       [SK]: [{ id: 'm1', role: 'user', content: '', blocks: [{ kind: 'subagent-result', results: [card(agentId, status)] }] }] as never,
     }));
     const mountedFor = async (sessionKey: string): Promise<Harness> => {
-      harness = mount(createElement(SubAgentsStrip, { topicId: 'topic-1', sessionKey }));
+      harness = mount(createElement(SubAgentsStrip, { agents: 0, topicId: 'topic-1', sessionKey }));
       await flush();
       harness.rerender();
       return harness;

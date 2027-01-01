@@ -2,7 +2,7 @@
 //! In the Rust server a claimed route is matched by the slice registry; the order
 //! is kept so the precedence can be compared and wired.
 
-pub const API_ROUTER_ORDER: [&str; 69] = [
+pub const API_ROUTER_ORDER: [&str; 75] = [
     "topicsRouter",
     "orchestratorSessionsRouter",
     "voiceRouter",
@@ -10,13 +10,16 @@ pub const API_ROUTER_ORDER: [&str; 69] = [
     "diskSpaceRouter",
     "branchesRouter",
     "projectsRouter",
+    "sidebarFoldersRouter",
     "worktreesRouter",
     "machineWorktreesRouter",
     "machinesRouter",
+    "machineHeatRouter",
     "nodePrimaryRouter",
     "nodeWorktreesRouter",
     "nodesRouter",
     "filesRouter",
+    "homeFilesRouter",
     "browserRouter",
     "cronRouter",
     "contextRouter",
@@ -30,6 +33,7 @@ pub const API_ROUTER_ORDER: [&str; 69] = [
     "liveTerminalsRouter",
     "checkpointsRouter",
     "goalsRouter",
+    "closeStateRouter",
     "openRouter",
     "contextPreviewRouter",
     "authRouter",
@@ -57,8 +61,10 @@ pub const API_ROUTER_ORDER: [&str; 69] = [
     "connectionsRouter",
     "heavySlotRouter",
     "scheduledJobsRouter",
+    "projectLinksRouter",
     "mailRulesRouter",
     "topicsCheckRouter",
+    "sessionPeersRouter",
     "agentChannelsRouter",
     "agentConfigRouter",
     "agentPermissionsRouter",

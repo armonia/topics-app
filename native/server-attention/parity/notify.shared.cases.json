@@ -1,0 +1,4 @@
+{
+"notify-actions.projectPauseActionBundle f2c7cdefcae729ac":{"ok":{"actions":[{"id":"quota-continue","title":"Continua"},{"id":"quota-hold","title":"Pausa fino a domani"}],"requests":{"quota-continue":{"method":"POST","path":"/api/projects/p/quota/continue","body":{}},"quota-hold":{"method":"POST","path":"/api/projects/p/quota/hold","body":{}}}}},
+"notify-actions.projectPauseActionBundle 7e498fdacf299403":{"ok":{"actions":[{"id":"quota-continue","title":"Continua"},{"id":"quota-hold","title":"Pausa fino a domani"}],"requests":{"quota-continue":{"method":"POST","path":"/api/projects/a%20b%2Fc%3F%C3%A9/quota/continue","body":{}},"quota-hold":{"method":"POST","path":"/api/projects/a%20b%2Fc%3F%C3%A9/quota/hold","body":{}}}}}
+}

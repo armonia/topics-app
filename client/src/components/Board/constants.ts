@@ -1,9 +1,10 @@
 import type { LucideIcon } from 'lucide-react';
+import { FACT_SIGNALS, NEUTRAL_CHIP } from '../../lib/rowState';
 import { PackageCheck, Square, TimerOff } from 'lucide-react';
 import { MAX_FANOUT, PARKED_STOPPED, PARKED_WAITED_OUT } from '../../lib/board';
 import type { TaskLabel, TaskStatus } from '../../lib/board';
 import { EFFORT_TIERS } from '../../lib/effortTiers';
-import { STATUS_CHIP, STATUS_ICON } from '../../lib/statusVisual';
+import { STATUS_CHIP } from '../../lib/statusVisual';
 
 /** Compact prose for the shared ChatMarkdown renderer inside small board
  *  surfaces (session slices, comments, task description): small text, tight
@@ -118,26 +119,26 @@ export const DISPATCH_CHIP: Record<string, { textKey: string; cls: string; title
   // fatti opposti non possono condividere un'etichetta, qualunque cosa dica il
   // tooltip. Un tooltip, poi, su un telefono non esiste.
   //
-  // Its glyph is the PENDING loader (`loaderState.ts`), the slow indigo orbit:
-  // the card waits on something that is not you, and time passes by itself.
-  waiting: { textKey: 'board.dispatch.waiting', cls: STATUS_CHIP.pending, titleKey: 'board.dispatch.waiting.title', pending: true },
-  starting: { textKey: 'board.dispatch.starting', cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300' },
+  // Its sign is the hourglass of the one table (`lib/rowState`): the card waits
+  // on something that is not you, and time passes by itself.
+  waiting: { textKey: 'board.dispatch.waiting', cls: FACT_SIGNALS.waiting.chip, titleKey: 'board.dispatch.waiting.title', Icon: FACT_SIGNALS.waiting.sign! },
+  starting: { textKey: 'board.dispatch.starting', cls: STATUS_CHIP.working },
   working: { textKey: 'board.dispatch.working', cls: STATUS_CHIP.working },
   // Both live in Review, but they ask different things of the human:
   // needs_input = the agent ASKED (answer required); delivered = clean
   // hand-off, the agent believes it's done (approve/reject).
   // Amber with the "your turn" mark, the same as every other "awaiting you"
   // in the app (`lib/statusVisual.ts`): rose is the Review COLUMN, not a state.
-  needs_input: { textKey: 'board.dispatch.needsInput', cls: STATUS_CHIP.wait, Icon: STATUS_ICON.wait },
+  needs_input: { textKey: 'board.dispatch.needsInput', cls: FACT_SIGNALS['needs-you'].chip, Icon: FACT_SIGNALS['needs-you'].sign! },
   delivered: { textKey: 'board.dispatch.delivered', cls: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300', titleKey: 'board.dispatch.delivered.title', Icon: PackageCheck },
   // Same state as `delivered`, opposite meaning: the reaper pushed the card into
   // review after every attempt was spent, so nobody handed anything over. Green
   // "consegnato" on that card is a promise the thread does not keep — the human
-  // opens it expecting work to judge and finds a run that died. Amber, and the
+  // opens it expecting work to judge and finds a run that died. Neutral, and the
   // word says who moved it.
   delivered_by_system: {
     textKey: 'board.dispatch.deliveredBySystem',
-    cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
+    cls: NEUTRAL_CHIP,
     titleKey: 'board.dispatch.deliveredBySystem.title',
     Icon: PackageCheck,
   },
@@ -156,7 +157,7 @@ export const DISPATCH_CHIP: Record<string, { textKey: string; cls: string; title
   // config issue the human must fix first (no worktree / project unresolvable).
   // The specific reason rides in task.dispatchError → shown as the chip tooltip.
   failed: { textKey: 'board.dispatch.failed', cls: `${STATUS_CHIP.danger} ring-1 ring-red-400/40` },
-  blocked: { textKey: 'board.dispatch.blocked', cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300' },
+  blocked: { textKey: 'board.dispatch.blocked', cls: FACT_SIGNALS['needs-you'].chip },
   // 'stopped' = l'ha fermato una PERSONA (menu della card o bottone del
   // drawer). Neutro per costruzione: non è un fallimento e non c'è niente da
   // sistemare — il turno è stato tagliato e il task aspetta che tu lo rimetta

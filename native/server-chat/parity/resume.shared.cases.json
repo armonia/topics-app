@@ -1,0 +1,4 @@
+{
+"chat-fork.SIDE_QUESTION_TOPIC_PREFIX":"side-question-",
+"prompt-number.MACHINE_ROW_SQL":"(typeof(blocks) = 'text' AND (blocks LIKE '%\"kind\":\"goal-nudge\"%' OR blocks LIKE '%\"kind\":\"hook-nudge\"%' OR blocks LIKE '%\"kind\":\"goal-stop\"%' OR blocks LIKE '%\"kind\":\"dispatched-envelope\"%' OR blocks LIKE '%\"kind\":\"machine-stop\"%' OR blocks LIKE '%\"kind\":\"background-notice\"%' OR blocks LIKE '%\"kind\":\"process-exit\"%' OR blocks LIKE '%\"kind\":\"subagent-result\"%' OR blocks LIKE '%\"kind\":\"scheduled-job\"%' OR blocks LIKE '%\"kind\":\"card-born\"%'))"
+}

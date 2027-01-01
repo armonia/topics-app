@@ -587,6 +587,9 @@ ACK_WORDS = {"ok", "okay", "oki", "va", "bene", "benissimo", "grazie", "perfetto
              "certo", "d'accordo", "daccordo", "ricevuto", "chiaro", "capito", "bravo"}
 # invio di un bot che conta come seguito: i `bg:` sono avvisi automatici dei lavori, non risposte
 BOT_SENDS = "SELECT chat, COALESCE(thread, ''), COALESCE(sent_at, created) FROM outbox WHERE status = 'sent' AND origin NOT LIKE 'bg:%'"
+# A promise is also kept by the result of its job (`bg:<n>:esito…`), which says how the promised work went: on 01/01 a
+# promise was red for 20 hours with three results already sent. It still does not answer a message the owner wrote.
+JOB_RESULTS = "SELECT chat, COALESCE(thread, ''), COALESCE(sent_at, created) FROM outbox WHERE status = 'sent' AND origin LIKE 'bg:%:esito%'"
 
 
 def safe(f):
@@ -606,9 +609,9 @@ def is_ack(text):
     return len(words) <= 4 and all(w in ACK_WORDS for w in words)
 
 
-def last_bot_send(db):
+def last_bot_send(db, query=BOT_SENDS):
     last = {}
-    for chat, thread, t in safe(lambda: db.execute(BOT_SENDS).fetchall()):
+    for chat, thread, t in safe(lambda: db.execute(query).fetchall()):
         last[(chat, thread)] = max(last.get((chat, thread), t), t)
     return last
 
@@ -651,7 +654,8 @@ WAITS_PERSON = re.compile(
     r"|(?i:\b(?:ok|sì) tuo\b|\baspett\w+\s+che\s+(?:l[oaie]\s+)?\w+\s+tu\b)"
     r"|(?i:\bda\s+(?:te\b|<@))|\bda\s+[A-ZÀ-Ý][a-zà-ÿ]+"
     r"|(?i:\baspett\w+\s+(?:che\s+)?(?:te\b|tu\b|<@))|\b[Aa]spett\w+\s+(?:che\s+)?[A-ZÀ-Ý][a-zà-ÿ]+"
-    r"|(?i:<@\w+>,?\s+mi\s+(?:dai|dici|confermi|mandi)\b)")
+    r"|(?i:<@\w+>,?\s+mi\s+(?:dai|dici|confermi|mandi)\b)"
+    r"|<@\w+>[^?]*\?")  # a question put to someone: «<@…>, ti va bene questa intro?»
 # work of ours in the same line: the promise is still ours to keep, whoever else it also waits for
 WAITS_US = re.compile(r"(?i)\bda (?:me|jarvis)\b|\brevisore\b|\bPC\b|\bMac\b|\bin coda\b|\bfinisco\b|\bcorreggo\b|\blettura\b|\bagente\b")
 # «per la tarda mattinata di oggi, 29/12»: a time of day said in words, which the service does not store in due_at
@@ -688,7 +692,7 @@ def promises_without_follow_up(db, now):
     """DEF-B: promise at least 2 h old, open or expired in the last 7 days, past its deadline if it has one, not waiting for a
     person, with no bot send in the same conversation after created + 60 s."""
     def run():
-        bot = last_bot_send(db)
+        bot = last_bot_send(db, f"{BOT_SENDS} UNION ALL {JOB_RESULTS}")
         rows = db.execute(
             "SELECT id, chat, COALESCE(thread, ''), created, text, due_at FROM promises WHERE created <= ?"
             " AND (closed IS NULL OR (closed_text = 'scaduta' AND closed >= ?))",

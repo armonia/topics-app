@@ -326,6 +326,51 @@ async fn the_tools_of_a_long_turn_do_not_rewrite_its_row_at_every_event() {
     assert_eq!((tools(&row), &body["content"]), (62, &json!("said")));
 }
 
+/// A turn taken back after a restart keeps the row it found until it ends. Reading that row
+/// again at every event, and copying the timeline for every window, held whole cores and
+/// gigabytes for minutes. Measured against one reading of the same row, on the same machine.
+/// @covers PERF-REATTACH-01
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_taken_back_reads_its_row_once_and_shares_its_timeline() {
+    use topics_server_chat_api::ports::{StreamPorts, TurnBody};
+    let (app, _fake) = with_fake("live-reattach-cost").await;
+    let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports");
+    let key = "topic:b";
+    let row = StreamPorts::open_partial_row(&ports, key, "")["id"].as_str().expect("row").to_string();
+    StreamPorts::start_stream(&ports, key, &row, true, true);
+    let tool = |i: usize| json!({ "kind": "tool", "toolCall": { "id": format!("t{i}"), "name": "Read", "status": "success", "result": "x".repeat(40), "args": { "a": 1, "b": [1, 2, 3], "c": "d" } } });
+    let mut old: Vec<Value> = (0..20_000).map(tool).collect();
+    old[1]["toolCall"]["userResponse"] = "at 18".into();
+    let text = serde_json::to_string(&old).expect("text");
+    let snapshot = json!({ "content": "a longer answer", "thinking": null, "toolCallsJson": null, "blocksJson": text });
+    let started = std::time::Instant::now();
+    drop(serde_json::from_str::<Value>(&text).expect("read"));
+    let one_reading = started.elapsed();
+
+    let produced: Vec<Value> = [0, 1].map(|i| json!({ "kind": "tool", "toolCall": { "id": format!("t{i}"), "status": "running" } })).into();
+    let persist = |blocks: &[Value]| {
+        let body = TurnBody { session_key: key, row_id: &row, blocks, content: "a", thinking: "", tracked_tools: blocks.len(), reattach_snapshot: Some(&snapshot) };
+        StreamPorts::persist_body(&ports, body, false, 1000, false);
+    };
+    // The first event writes the row whole: it is not what repeats.
+    persist(&produced[..1]);
+    let started = std::time::Instant::now();
+    for _ in 0..60 {
+        persist(&produced);
+    }
+    let spent = started.elapsed();
+    assert!(spent < one_reading * 15, "60 events took {spent:?}, one reading of the row takes {one_reading:?}");
+
+    // What a window is shown is the replay, with the person's answer, and no copy per window.
+    let shown = || ports.prompt.streams().all().into_iter().find(|s| s.session_key == key).and_then(|s| s.replayed_blocks).expect("the replay");
+    let (one, other) = (shown(), shown());
+    assert!(Arc::ptr_eq(&one, &other), "two windows, two copies of the timeline");
+    assert_eq!((one.len(), &one[1]["toolCall"]["userResponse"]), (2, &json!("at 18")));
+    // The row does not shrink under what it held.
+    assert_eq!(lock(&ports.body.unsaved).blocks.len(), 20_000);
+    assert_eq!(lock(&ports.body.unsaved).replayed.clone().expect("replayed").0, "a longer answer");
+}
+
 /// The final write of an answer is refused while another holds the database: it
 /// is owed, not lost.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

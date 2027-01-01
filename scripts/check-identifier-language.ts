@@ -86,10 +86,14 @@ const ROOTS = ["client/src", "runtime", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // nsis: the name of the Windows installer the update trial runs.
+  "nsis",
   // Invented product names of the sample programs in the UI preview.
   "comunepro", "visurepro", "pagapro",
   // addon: the native Node library Topics loads (`server/lib/native-addon.ts`).
   "addon",
+  // glibc: the C library of Linux, whose version the packaged programs ask for.
+  "glibc",
   // releasing: present participle of "release"; the dictionary has only the stem spelled with its "e".
   "releasing",
   // getpgid: the POSIX call for the process group of a pid (`server/lib/process-group.ts`).

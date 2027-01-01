@@ -50,6 +50,10 @@ pub trait SpendStore: Send + Sync {
     fn get_spend_caps(&self) -> Result<(f64, f64), String>;
     fn spent_24h_cents(&self) -> Result<f64, String>;
     fn clears_at_ms(&self, cap_cents: f64) -> Result<Option<i64>, String>;
+    /// The tokens behind that spend, said when the rate is missing.
+    fn tokens_24h(&self) -> Option<f64>;
+    /// Points of an account's week per dollar of list price; `None` = not measured.
+    fn points_per_usd(&self) -> Option<f64>;
     fn log(&self, message: &str);
 }
 

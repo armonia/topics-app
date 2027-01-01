@@ -27,7 +27,9 @@ impl Drop for Dir {
 
 fn database() -> (Dir, PathBuf) {
     static N: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!("subagent-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    // Windows gives a process number again at once, and keeps a folder whose database is still open.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("subagent-{}-{now}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("t.db");
     Connection::open(&path).unwrap().execute_batch(&format!("PRAGMA journal_mode = WAL; {SCHEMA}")).unwrap();

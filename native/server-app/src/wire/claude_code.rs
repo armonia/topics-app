@@ -440,7 +440,18 @@ pub fn install(app: &Arc<App>) {
     match daemon_launch(&app.root) {
         Some(launch) => {
             let host = ServerBridge { state_dir: dirs::state_dir(&app.root), socket: Default::default() };
-            app.services.put(Arc::new(AiBridgeClient::new(ClientConfig::for_server(&host, launch))));
+            // A daemon that is our binary is what an earlier version's daemon gives
+            // way to; `node ai-bridge.mjs` in a checkout is no later than it.
+            let ours = launch.args.is_empty();
+            let broker = AiBridgeClient::new(ClientConfig::for_server(&host, launch));
+            if ours {
+                let broker = broker.clone();
+                match Handle::try_current() {
+                    Ok(runtime) => drop(runtime.spawn(async move { broker.retire_inherited_daemons(Default::default()).await })),
+                    Err(_) => eprintln!("[claude-code] no tokio runtime: the daemon of an earlier version is not retired"),
+                }
+            }
+            app.services.put(Arc::new(broker));
             if let Some(socket) = host.socket.into_inner() {
                 app.services.put(Arc::new(BrokerSocket(socket)));
             }

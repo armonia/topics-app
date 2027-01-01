@@ -1,6 +1,6 @@
 #!/bin/sh
-# Bun against Rust, one area at a time: each file replaces some Bun modules with
-# `mock.module`, which lasts for the whole process, so they cannot share one run.
+# Rust held to what Bun answered (the `<test>.cases.json` next to each test), one
+# area at a time.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 cargo build --manifest-path "$here/Cargo.toml" --bins

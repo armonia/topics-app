@@ -11,7 +11,8 @@ import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { closeSync, constants, existsSync, mkdtempSync, openSync, readSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { messageOf, within, type Entry } from "./auto_merge-recording";
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export const DRIVER = process.env.TOPICS_AUTO_MERGE_DRIVER ?? join(import.meta.dir, "../target/release/driver_auto_merge");
 
@@ -20,19 +21,15 @@ export type Callback = (name: string, ...args: unknown[]) => Promise<unknown>;
 export type Port = (args: unknown[], callback: Callback) => unknown;
 export type Ports = Record<string, Port>;
 
-/** The arguments of a port have the types its Rust trait gives them. */
-export const port = <A extends unknown[]>(answer: (args: A, callback: Callback) => unknown): Port => answer as unknown as Port;
-
 interface PortCall { call: number; instance: number; op: number | null; port: string; args: unknown[] }
 interface Outcome { value?: unknown; result?: unknown; threw?: string }
 type FromDriver = (PortCall | { id: number } | { callbackDone: number }) & Outcome;
 
-interface Context { entry?: Entry; ports: Ports }
 interface Waiter { done: (value: unknown) => void; failed: (e: unknown) => void }
 
 /** The ports of an instance, for what it asks outside any call (its timers). */
 export const instances = new Map<number, Ports>();
-const ops = new Map<number, Context>();
+const ops = new Map<number, Ports>();
 const waiting = new Map<number, Waiter>();
 const callbacks = new Map<number, Waiter>();
 const thrown = new Map<string, unknown>();
@@ -50,11 +47,10 @@ function message(e: unknown): string {
 const wire = (value: unknown): string =>
   `${JSON.stringify(value).replace(/(\\\\)|\\ud[89a-f][0-9a-f]{2}/g, (_all, slashes?: string) => slashes ?? "\ufffd")}\n`;
 
-function portOf(call: PortCall): { answer: Port; entry?: Entry } {
-  const context = call.op === null ? undefined : ops.get(call.op);
-  const answer = context?.ports[call.port] ?? instances.get(call.instance)?.[call.port];
+function portOf(call: PortCall): Port {
+  const answer = (call.op === null ? undefined : ops.get(call.op)?.[call.port]) ?? instances.get(call.instance)?.[call.port];
   if (!answer) throw new Error(`parity harness: nobody answers the port ${call.port}`);
-  return { answer, entry: context?.entry };
+  return answer;
 }
 
 interface Driver { child: ChildProcess; toSync: number; fromSync: number; pipes: string; left: Buffer }
@@ -125,8 +121,7 @@ function receive(line: FromDriver): void {
   });
   void (async () => {
     try {
-      const { answer, entry } = portOf(line);
-      const value = await within(entry, () => answer(line.args, callback));
+      const value = await portOf(line)(line.args, callback);
       send({ reply: line.call, value: value ?? null });
     } catch (e) {
       send({ reply: line.call, threw: message(e) });
@@ -135,9 +130,9 @@ function receive(line: FromDriver): void {
 }
 
 /** A call that is a promise in Bun. `ports`: the ones this call answers by itself. */
-export function callAsync(entry: Entry | undefined, instance: number, op: string, args: unknown[], ports: Ports = {}): Promise<unknown> {
+export function callAsync(instance: number, op: string, args: unknown[], ports: Ports = {}): Promise<unknown> {
   const id = ++ids;
-  ops.set(id, { entry, ports });
+  ops.set(id, ports);
   return new Promise<unknown>((done, failed) => {
     waiting.set(id, { done, failed });
     send({ id, op, instance, args });
@@ -167,10 +162,10 @@ function readLine(from: Driver): string {
 const noCallback: Callback = () => Promise.reject(new Error("a synchronous call has no callbacks"));
 
 /** A call that is synchronous in Bun: this thread serves its ports until it answers. */
-export function callSync(entry: Entry | undefined, instance: number, op: string, args: unknown[], ports: Ports = {}): unknown {
+export function callSync(instance: number, op: string, args: unknown[], ports: Ports = {}): unknown {
   const at = start();
   const id = ++ids;
-  ops.set(id, { entry, ports });
+  ops.set(id, ports);
   try {
     writeAll(at.toSync, wire({ id, op, instance, args }));
     for (;;) {
@@ -183,8 +178,7 @@ export function callSync(entry: Entry | undefined, instance: number, op: string,
       if (!("port" in line)) throw new Error("parity harness: unexpected line on the synchronous channel");
       let reply: Outcome & { reply: number };
       try {
-        const { answer, entry: asker } = portOf(line);
-        const value = within(asker, () => answer(line.args, noCallback));
+        const value = portOf(line)(line.args, noCallback);
         if (value instanceof Promise) throw new Error(`parity harness: ${line.port} answered a promise to a synchronous call`);
         reply = { reply: line.call, value: value ?? null };
       } catch (e) {

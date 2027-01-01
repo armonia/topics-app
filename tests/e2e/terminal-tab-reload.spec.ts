@@ -18,7 +18,7 @@ import {
   resetProjectPanes,
 } from "./helpers/api-fixtures";
 import { goToApp, openTopic } from "./helpers";
-import { projectRowSelector } from "./helpers/terminal-workspace";
+import { projectRowPlus, projectRowSelector } from "./helpers/terminal-workspace";
 import type { Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { revealInTabSheet } from "./helpers/tab-sheet";
@@ -251,10 +251,7 @@ async function navigateAndOpenTerminal(page: Page, terminalPage: TerminalPage) {
   }
 
   await projectHeader.hover();
-  const addBtn = projectHeader
-    .locator("..")
-    .getByTestId("new-tab-button")
-    .first();
+  const addBtn = projectRowPlus(page);
   await addBtn.waitFor({ state: "visible", timeout: 5_000 });
   await addBtn.click();
 

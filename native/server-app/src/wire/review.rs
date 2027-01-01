@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use serde_json::{json, Value};
@@ -330,9 +330,24 @@ fn quiet(what: &str) -> bool {
 }
 
 /// The name this machine registers itself with; `None` when it cannot be told.
+/// Remembered for a minute: a pass over the cards asks it once per card, and each answer is a process.
 pub(super) fn hostname() -> Option<String> {
-    let out = Command::new("hostname").output().ok().filter(|o| o.status.success())?;
-    Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|h| !h.is_empty())
+    static KNOWN: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+    remembered(&KNOWN, || {
+        let out = Command::new("hostname").output().ok().filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|h| !h.is_empty())
+    })
+}
+
+/// What `ask` answers, kept for a minute. No answer is not kept.
+fn remembered(known: &Mutex<Option<(Instant, String)>>, ask: impl FnOnce() -> Option<String>) -> Option<String> {
+    let mut known = known.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((_, name)) = known.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(60)) {
+        return Some(name.clone());
+    }
+    let name = ask()?;
+    *known = Some((Instant::now(), name.clone()));
+    Some(name)
 }
 
 fn worktree_row(db: &Connection, id: &str) -> rusqlite::Result<Option<preview_api::PreviewWorktree>> {
@@ -2762,4 +2777,18 @@ mod tests {
     }
 
     mod nightly;
+
+    /// @covers PERF-IDLE-READS-01
+    #[test]
+    fn a_pass_over_the_cards_asks_the_name_of_the_machine_once() {
+        let (known, asked) = (Mutex::new(None), std::cell::Cell::new(0));
+        let ask = |answer: Option<&str>| {
+            super::remembered(&known, || {
+                asked.set(asked.get() + 1);
+                answer.map(str::to_string)
+            })
+        };
+        assert_eq!((ask(None), ask(Some("desk")), ask(Some("other"))), (None, Some("desk".into()), Some("desk".into())));
+        assert_eq!(asked.get(), 2);
+    }
 }

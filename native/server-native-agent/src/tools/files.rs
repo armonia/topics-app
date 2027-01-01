@@ -168,7 +168,12 @@ pub(super) fn write_file(deps: &ToolDeps, input: &Map<String, Value>, ctx: &Tool
     }
     let content = js::string_or_empty(input.get("content"));
     // The first word of the answer proves whether the file was new: "delete forever" removes only those.
-    let said = if path.symlink_metadata().is_ok() { "scritto" } else { "creato" }; // allow-italian: text the model reads
+    let said = match path.symlink_metadata() {
+        Ok(_) => "scritto", // allow-italian: text the model reads
+        // `lstatSync` swallows only a missing file: what else it throws is Bun's answer.
+        Err(e) if e.kind() == ErrorKind::InvalidFilename => return Err(node_error(&e, "lstat", &path)),
+        Err(_) => "creato", // allow-italian: text the model reads
+    };
     std::fs::write(&path, &content).map_err(|e| node_error(&e, "open", &path))?;
     Ok(ToolResult::ok(format!("{said} {shown} ({} byte)", js::len(&content))))
 }
