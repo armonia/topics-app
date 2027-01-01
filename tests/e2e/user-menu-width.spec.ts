@@ -19,6 +19,8 @@ import { noticeBar, openNotices } from "./helpers/system-notice";
 import { openProfileMenu } from "./helpers/open-perf-panel";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { pressUserCard } from "./helpers/user-card";
+import { openPlace } from "./helpers/settings-section";
+import { SETTINGS_SECTIONS } from "../../client/src/components/SettingsPage/settingsIndex";
 
 hermetic(test);
 
@@ -343,3 +345,46 @@ test("USERMENU-01i: the figures arrive without moving a row", async ({ page }) =
   await expect(menu.getByTestId("menu-usage-week")).toHaveText("81% della settimana");
   expect(await tops()).toEqual(empty);
 });
+
+/** The pieces of the app the window has already downloaded, by name. */
+const pieces = (page: Page) => page.evaluate(() => performance.getEntriesByType("resource").map((r) => r.name));
+
+test("USERMENU-01j: warm while the app is idle, so a press nobody announced opens it in the same frame", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await stubIdentity(page, { orgs: [], members: [], people: [{ id: "io", displayName: "Utente Locale", isMe: true }], friends: [] });
+  await goToApp(page);
+  await expect(page.getByTestId("identity-me-profile")).toBeVisible({ timeout: 20_000 });
+  // No pointer near the card, as with a touch or a shortcut: the page asks for the piece by itself.
+  await expect.poll(async () => (await pieces(page)).some((name) => /\/ProfileMenu-[^/]*\.js/.test(name)), { timeout: 15_000 }).toBe(true);
+  const rows = await page.getByTestId("identity-me-profile").evaluate((card) => new Promise<number>((done) => {
+    (card as HTMLButtonElement).click();
+    requestAnimationFrame(() => done(document.querySelectorAll('[data-testid="user-menu-rows"] button').length));
+  }));
+  expect(rows, "the rows on the first frame after the press").toBe(ROWS.length - 1);
+});
+
+/** `surface.thing`: what `t()` prints for a word nobody brought. */
+const BARE_KEY = /^(account|agentJobs|ai|appearance|auth|browser|calendar|devices|disk|home|liveTerminals|mcp|notif|perms|plan|quotaDefault|runtime|sdev|sessionDefaults|settings|settingsPage|statusBar|subagentCap|system|userBar|userMenu)\.[\w.-]+$/;
+
+for (const language of ["it", "en"] as const) {
+  test(`USERMENU-01k: the words travel with the menu and with each of the nine pages (${language})`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await stubIdentity(page, { orgs: [], members: [], people: [{ id: "io", displayName: "Utente Locale", isMe: true }], friends: [] });
+    if (language === "en") await page.addInitScript(() => localStorage.setItem("app-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("app-settings") ?? "{}"), language: "en" })));
+    await goToApp(page);
+    const bare = () => page.evaluate(() => [...document.querySelectorAll("body *")].flatMap((el) => [
+      ...[...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent?.trim() ?? ""),
+      el.getAttribute("title") ?? "", el.getAttribute("aria-label") ?? "", el.getAttribute("placeholder") ?? "",
+    ]).filter(Boolean));
+    const { menu } = await openMenu(page);
+    expect((await bare()).filter((text) => BARE_KEY.test(text)), "menu").toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    for (const section of SETTINGS_SECTIONS) {
+      await openPlace(page, section);
+      await expect(page.locator('[data-testid="settings-body"] [data-setting]').last()).toBeVisible({ timeout: 20_000 });
+      expect((await bare()).filter((text) => BARE_KEY.test(text)), section).toEqual([]);
+    }
+  });
+}
