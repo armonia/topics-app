@@ -15,6 +15,9 @@ import { quarantinedGlobs } from "./scripts/e2e-quarantine";
 // otherwise-PR files are tagged `@nightly` and excluded via grepInvert below.
 // Coverage isn't lost — nightly runs everything; it's just off the PR path.
 const IS_PR = process.env.E2E_TIER === "pr";
+// Checked before the merge without a browser (unit and Rust tests): nightly only, `webkit` only (WKWebView
+// is the engine that ships). A single test of a file that stays in the gate is tagged `@nightly @webkit-only`.
+const WEBKIT_NIGHTLY_SPECS = ["pane-store-close-survives-crash", "ripresa-capped-live", "ripresa-resend-refused-live"].map((name) => `**/${name}.spec.ts`);
 const NIGHTLY_ONLY_SPECS = [
   "performance",
   // Misura click → inchiostro sui tre gesti più frequenti e scrive il JSON che
@@ -95,7 +98,7 @@ const NIGHTLY_ONLY_SPECS = [
   // Seeds 2,000 messages and 1,203 cards one request at a time in its
   // beforeAll: the tag alone would still pay that seeding on the PR gate.
   "dom-node-budget",
-].map((name) => `**/${name}.spec.ts`);
+].map((name) => `**/${name}.spec.ts`).concat(WEBKIT_NIGHTLY_SPECS);
 
 // The specs in the versioned quarantine (scripts/e2e-quarantine.json) leave the tier that blocks the
 // merge queue and run only in the nightly. A PROJECT `testIgnore` replaces the global one, so the
@@ -496,7 +499,9 @@ export default defineConfig({
       // eseguire tutte le NIGHTLY_ONLY_SPECS (file-explorer, cross-feature,
       // cross-window-topic-sync, chat-scroll…) e si riempiva di rossi che il
       // gate esiste apposta per non guardare. La lista va quindi RIPETUTA qui.
+      grepInvert: [...(IS_PR ? [/@nightly/] : []), /@webkit-only/], // replaces the global one
       testIgnore: [
+        ...WEBKIT_NIGHTLY_SPECS,
         "**/sidebar-touch-audit.spec.ts",
         "**/sidebar-finger-follow.spec.ts",
         "**/sheet-finger-follow.spec.ts",
@@ -706,6 +711,7 @@ export default defineConfig({
       // `testIgnore`), because the point is the SAME tree asserted on the two
       // engines.
       testMatch: [
+        ...WEBKIT_NIGHTLY_SPECS,
         // A report written again: the new one must not move under the reader (no scroll anchoring here).
         "**/chat-rewritten-report.spec.ts",
         // The row the arrows land on is lit: WebKit does not call a focus moved by code after a click a keyboard one.
