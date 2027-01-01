@@ -5,7 +5,8 @@
  * @covers GATE-49
  */
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { evaluate, type Ctx } from "./workflow-expression.ts";
 import { ctx, runs, runShell, skipped, walkSteps, type Doc, type Event, type Step } from "./lib/ci/workflow-scenarios.ts";
 
@@ -48,18 +49,13 @@ function nameGaps(text: string): string[] {
   return gaps;
 }
 
-/**
- * True when the job runs and a step of it fails. For jobs of shell only: a job with an action is
- * not run at all, and PATH is emptied, so a step reaches nothing but the shell's own words. These
- * scripts install, fetch and use sudo when run for real (a `git fetch --depth=1` here makes the
- * whole repository shallow).
- */
+/** True when the job runs and a step of it fails. For jobs of shell only: what an action does is not played. */
 function jobRed(doc: Doc, job: string, c: Ctx): boolean {
   const steps = (doc.jobs[job]?.steps ?? []) as Array<Step & { env?: Record<string, string>; uses?: string }>;
   if (!runs(doc, job, c) || steps.some((s) => s.uses)) return false;
   return steps.some((s) => {
     const env = Object.entries(s.env ?? {}).map(([k, v]) => `${k}='${String(v).includes("${{") ? String(evaluate(String(v), c) ?? "") : v}'`);
-    return runShell(s.run ?? "", c, ["PATH=/dev/null", ...env].join("\n")).code !== 0;
+    return runShell(s.run ?? "", c, env.join("\n")).code !== 0;
   });
 }
 
@@ -76,5 +72,34 @@ describe("the job names the installed server reads", () => {
       (c.needs as Record<string, unknown>)[missing] = skipped;
       expect(jobRed(doc, "check", c), `${missing} skipped`).toBe(true);
     }
+  });
+});
+
+const HERE = join(import.meta.dir, "..");
+const GIT = Bun.which("git")!;
+
+/** The shallow list of the repository this checkout belongs to, or null: a CI clone may already have one. */
+function shallowOfThisRepository(): string | null {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_"))) as Record<string, string>;
+  const r = Bun.spawnSync([GIT, "-C", HERE, "rev-parse", "--path-format=absolute", "--git-common-dir"], { env });
+  if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+  const file = join(r.stdout.toString().trim(), "shallow");
+  return existsSync(file) ? readFileSync(file, "utf8") : null;
+}
+
+describe("a script of the workflow never reaches this checkout", () => {
+  it("a shallow fetch lands in the throwaway repository, and .git/shallow here stays as it was", () => {
+    const before = shallowOfThisRepository();
+    // The command that did the damage, by its full path: the worst a script could do with PATH emptied.
+    const r = runShell(`${GIT} -C "${HERE}" fetch -q --depth=1 origin +main:refs/remotes/origin/main\n${GIT} rev-parse --is-shallow-repository\n${GIT} rev-parse --show-toplevel`, ctx("push"), "");
+    expect(r.code).toBe(0);
+    const [shallow, toplevel] = r.out.trim().split("\n");
+    expect(shallow).toBe("true");
+    expect(toplevel).toContain("ci-shell-");
+    expect(shallowOfThisRepository()).toBe(before);
+  });
+
+  it("no program of this computer answers by name", () => {
+    for (const name of ["git", "bun", "curl", "sudo", "npm"]) expect(runShell(name, ctx("push"), "").code, name).toBe(127);
   });
 });

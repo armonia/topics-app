@@ -3,6 +3,9 @@
  * run, and what a shell step answers. Shared by scripts/ci-pr-jobs.test.ts and
  * scripts/ci-job-names.test.ts.
  */
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { evaluate, truthy, type Ctx } from "../../workflow-expression.ts";
 
 export type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string; with?: Record<string, unknown> };
@@ -80,11 +83,57 @@ export function walkSteps(doc: Doc, job: string, c: Ctx): Map<string, boolean> {
   return ran;
 }
 
-/** Runs a `run:` script in bash -eo pipefail (as Actions does) with stubbed tools; returns stdout + exit code. */
+/** The only programs a script under test finds: the rest it calls is a function the caller stubs, or nothing. */
+const PROGRAMS = ["grep"];
+
+/**
+ * A place of its own for one script: an empty repository, a fake `origin` beside it with two
+ * commits, and an environment built from nothing. git is told where it works (GIT_DIR and
+ * GIT_WORK_TREE win over the directory and over `-C`) and speaks the file protocol alone.
+ */
+function throwaway(): { dir: string; work: string; env: Record<string, string> } {
+  const dir = mkdtempSync(join(tmpdir(), "ci-shell-"));
+  const work = join(dir, "work");
+  const origin = join(dir, "origin");
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  for (const name of PROGRAMS) symlinkSync(Bun.which(name)!, join(bin, name));
+  const base = {
+    HOME: dir,
+    TMPDIR: dir,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_ALLOW_PROTOCOL: "file",
+    GIT_AUTHOR_NAME: "ci",
+    GIT_AUTHOR_EMAIL: "ci@example.invalid",
+    GIT_COMMITTER_NAME: "ci",
+    GIT_COMMITTER_EMAIL: "ci@example.invalid",
+  };
+  const git = (...args: string[]) => {
+    const r = Bun.spawnSync([Bun.which("git")!, ...args], { cwd: dir, env: base });
+    if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+  };
+  git("init", "-q", "-b", "main", origin);
+  for (const message of ["one", "two"]) git("-C", origin, "commit", "-q", "--allow-empty", "-m", message);
+  git("init", "-q", "-b", "main", work);
+  git("-C", work, "remote", "add", "origin", `file://${origin}`);
+  return { dir, work, env: { ...base, PATH: bin, GIT_DIR: join(work, ".git"), GIT_WORK_TREE: work } };
+}
+
+/**
+ * Runs a `run:` script in bash -eo pipefail (as Actions does) with stubbed tools; returns stdout + exit code.
+ * Never near this checkout: the scripts of a workflow install, fetch and write (a `git fetch --depth=1`
+ * here makes the whole repository shallow), so each runs in a throwaway() that is removed after it.
+ */
 export function runShell(script: string, c: Ctx, prelude: string): { out: string; code: number } {
   const g = c.github as Record<string, string>;
   const body = script.replace(/\$\{\{\s*github\.event_name\s*\}\}/g, g.event_name).replace(/\$\{\{\s*github\.base_ref\s*\}\}/g, "main");
   if (/\$\{\{/.test(body)) throw new Error(`unrendered expression in: ${body}`);
-  const r = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", `${prelude}\n${body}`]);
-  return { out: r.stdout.toString(), code: r.exitCode ?? -1 };
+  const place = throwaway();
+  try {
+    const r = Bun.spawnSync([Bun.which("bash")!, "--noprofile", "--norc", "-eo", "pipefail", "-c", `${prelude}\n${body}`], { cwd: place.work, env: place.env });
+    return { out: r.stdout.toString(), code: r.exitCode ?? -1 };
+  } finally {
+    rmSync(place.dir, { recursive: true, force: true });
+  }
 }
