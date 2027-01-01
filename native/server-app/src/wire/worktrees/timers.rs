@@ -16,7 +16,7 @@ use topics_server_worktrees::cleanup::disk::process_env;
 use topics_server_worktrees::cleanup::{GC_BOOT_DELAY, GC_INTERVAL};
 use topics_server_worktrees::ports::SessionPorts;
 
-use super::gate::cleanup_gate;
+use super::gate::{cleanup_gate, empty_own_trash};
 use super::host::{Checkouts, Neighbours};
 use crate::App;
 
@@ -59,12 +59,16 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
         Err(error) => eprintln!("[worktree-gc] a cleanup timer could not start: {error}"),
     };
     if let Some(runner) = app.services.find::<GcRunner>() {
-        let closer = app.services.find::<wt::CardCloser>();
+        let (closer, db, reports) = (app.services.find::<wt::CardCloser>(), app.ctx.db.clone(), dir.to_path_buf());
         every(first(GC_BOOT_DELAY), GC_INTERVAL, Box::new(move || {
             runner.run_worktree_gc();
             // The evidence of cards closed and chats archived while the server was down.
             if let Some(closer) = &closer {
                 closer.close_leftovers();
+            }
+            // `list` does not stop this, like the ends of a card that fill it; the switch-off file does.
+            if wt::idle_sweep_off_reason(&process_env, &reports).is_none() {
+                empty_own_trash(&db, &wt::own_trash_dir(&process_env));
             }
         }));
     }

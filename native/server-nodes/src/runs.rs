@@ -31,6 +31,18 @@ fn or_zero(value: Value) -> Value {
     }
 }
 
+/// The mirrors still open here, each with the card it stands for on the primary.
+/// A guest's run answers only to its own credential: it is not listed.
+pub(crate) fn open_mirrors(db: &Connection) -> rusqlite::Result<Vec<Value>> {
+    let mut read = db.prepare(
+        "SELECT id, substr(claude_task_id, length('node-run:') + 1) AS origin FROM tasks \
+         WHERE claude_task_id LIKE 'node-run:%' AND claude_task_id NOT LIKE 'node-run:delegated:%' \
+         AND status != 'done' AND COALESCE(archived, 0) = 0",
+    )?;
+    let found = read.query_map([], |r| Ok(json!({ "runId": column(r, "id")?, "originTaskId": column(r, "origin")? })))?;
+    found.collect()
+}
+
 /// The part of a task these routes use.
 struct Task {
     id: String,

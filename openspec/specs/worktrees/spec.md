@@ -329,7 +329,9 @@ somebody holds (`worktree-gc-holders.ts`), and the plan SHALL say who:
   by real path, whoever started it;
 - a chat that is not archived, bound to the row or working inside the folder;
 - a list of processes (or of chats) that failed, timed out or is partial. Windows
-  cannot give that list, so there no pass removes a folder.
+  cannot give that list: there each folder about to go SHALL be asked instead, by
+  renaming it and back, which Windows refuses while a process works inside or holds
+  a file of it open. A refusal SHALL keep the folder.
 The processes SHALL be read once per pass, off the event loop, and read again only for a
 folder about to go: before anything is archived, parked or committed for it, and inside
 the manager's queue right before the removal. Without root the system hides where the
@@ -375,8 +377,8 @@ refused for modified or untracked files; only a person's explicit discard does.
 
 The folder SHALL go to the system's Trash, whole, on every timed road; one the Trash refuses
 SHALL stay. Topics SHALL never empty the Trash, and the report SHALL count that space apart,
-never as freed. Where the system has none (a headless Linux) the folder SHALL go to Topics' own,
-`~/.topics/removed-folders`, an expired quarantine included: one door (`folderTrash`) serves the
+never as freed. Where the system has none (a headless Linux, Windows) the folder SHALL go to Topics' own,
+`~/.topics/removed-folders`, an expired quarantine included: one door (`trash_door`) serves the
 timed roads, the ends of a card and the dispatcher's clean-up. In by rename only, so a folder on another
 disk stays; without what `worktree-slim.ts` can rebuild; with a card that says where it came from, its
 repository, branch, commit, card and time, and the commit held by a ref. `scripts/topics-trash.ts
@@ -505,7 +507,7 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **THEN** the folder SHALL be in the Trash with the file in it; with no Trash, or one that refuses, it SHALL stay and a comment on the card SHALL say why
 
 #### Scenario: a node with no Trash of its own
-- **GIVEN** a headless Linux, and a folder a land, a clean-up or a timed round takes away
+- **GIVEN** a headless Linux or a Windows, and a folder a land, a clean-up or a timed round takes away
 - **THEN** it SHALL be in `~/.topics/removed-folders` with its card; one command SHALL put it back on its commit; 7 days later it SHALL be gone for good, and nothing outside that folder with it
 
 #### Scenario: nobody can say who is inside

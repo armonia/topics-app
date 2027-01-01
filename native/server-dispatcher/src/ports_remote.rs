@@ -185,6 +185,10 @@ bridged! {
         fn has_fetch_media() -> bool;
         fn fetch_media(input: &Value) -> PortFuture<NodeResult<Option<Vec<u8>>>>;
         fn cancel_run(input: &Value) -> PortFuture<NodeResult<()>>;
+        /// The paired computers that keep a mirror of their runs; Claude's cloud keeps none.
+        fn mirroring_nodes() -> Vec<String>;
+        /// `[{ runId, originTaskId }]`: what a node (`{ baseUrl, token }`) still holds open.
+        fn open_runs(input: &Value) -> PortFuture<NodeResult<Vec<Value>>>;
         /// `taken`, `closed` (the agent withdrew the question) or `no_road` (this node takes no answer into a live run).
         fn answer_run(input: &Value) -> PortFuture<NodeResult<String>>;
         fn plant_branch(input: &Value, bundle: Option<Vec<u8>>) -> PortFuture<PortResult<Value>>;
@@ -268,7 +272,7 @@ macro_rules! plain {
         }
     )*};
 }
-plain!((), bool, i64, u64, String, Value, Option<String>, Option<i64>, Option<bool>, Option<Value>, Vec<(String, Value)>);
+plain!((), bool, i64, u64, String, Value, Option<String>, Option<i64>, Option<bool>, Option<Value>, Vec<String>, Vec<(String, Value)>);
 
 impl<T: DeserializeOwned> FromAnswer for PortResult<T> {
     fn from_answer(answer: Value) -> Self {
