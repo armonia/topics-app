@@ -28,7 +28,7 @@ fn text(folders: usize, bytes: u64, dir: &Path, english: bool, own: bool) -> (St
             "Right now there is nothing to move.".to_owned()
         } else {
             let how_many = if folders == 1 { "1 folder goes".to_owned() } else { format!("{folders} folders go") };
-            let to = if own { "Topics' own Trash, because this system has none" } else { "the Trash" };
+            let to = if own { "Topics' own Trash" } else { "the Trash" };
             let end = if own { "it deletes them for good after 7 days, sooner if the disk runs short but never before 24 hours" } else { "Topics never empties the Trash" };
             format!("At least 24 hours from now, {how_many} to {to} (up to {gb} GB; {end}).")
         };
@@ -41,7 +41,7 @@ fn text(folders: usize, bytes: u64, dir: &Path, english: bool, own: bool) -> (St
         "Adesso non c'è niente da spostare.".to_owned()
     } else {
         let how_many = if folders == 1 { "1 cartella va".to_owned() } else { format!("{folders} cartelle vanno") };
-        let to = if own { "cestino di Topics, perché questo sistema non ne ha uno" } else { "Cestino" };
+        let to = if own { "cestino di Topics" } else { "Cestino" };
         let end = if own { "dopo 7 giorni le elimina davvero, prima se il disco è quasi pieno ma mai prima di 24 ore" } else { "Topics non svuota mai il Cestino" };
         format!("Fra almeno 24 ore {how_many} nel {to} (fino a {} GB; {end}).", gb.replace('.', ","))
     };
