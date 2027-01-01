@@ -30,7 +30,8 @@ describe("suite E2E ermetica", () => {
     const missing: string[] = [];
     for (const f of specFiles()) {
       const src = readFileSync(join(E2E_DIR, f), "utf8");
-      if (!/^hermetic\(\s*\w+\s*\);\s*$/m.test(src)) missing.push(f);
+      // The one option: a spec of «For you» lets the board open where it opens for a person.
+      if (!/^hermetic\(\s*\w+\s*(?:,\s*\{\s*boardOpens:\s*"for-you"\s*\}\s*)?\);\s*$/m.test(src)) missing.push(f);
     }
     expect(missing).toEqual([]);
   });
