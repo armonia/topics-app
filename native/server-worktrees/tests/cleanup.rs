@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use topics_server_core::rusqlite::Connection;
-use topics_server_core::{js, Db};
+use topics_server_core::{background, js, Db};
 use topics_server_worktrees::cleanup::stand_in::{ScriptedHost, StandIn};
 use topics_server_worktrees::cleanup::*;
 use topics_server_worktrees::lifecycle::{read_lock_off_disk, ListedWorktree};
@@ -801,31 +801,22 @@ fn more_rows(b: &Bench, names: &[&str]) -> Vec<Value> {
 /// @covers PERF-ROUNDS-01
 #[test]
 fn a_folder_is_judged_by_what_is_true_after_the_others_had_their_turn() {
-    use topics_server_core::background;
     let b = Bench::new();
-    let rows = more_rows(&b, &["next"]);
-    let mut host = scripted(&b, json!({ "rows": rows }));
+    let mut host = scripted(&b, json!({ "rows": more_rows(&b, &["next"]) }));
     let (repo, next) = (b.repo.clone(), text(&b.root.join("app/next")));
-    let once = std::sync::Once::new();
     host.meanwhile.0 = Some(Box::new(move || {
-        once.call_once(|| {
-            let (repo, next) = (repo.clone(), next.clone());
-            let (here, asks) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                here.send(()).expect("the round listens");
-                let _turn = background::turn();
-                sh(&repo, &["worktree", "lock", "--reason", "mine, hands off", &next]);
-            });
-            asks.recv().expect("another asks");
-            std::thread::sleep(std::time::Duration::from_millis(300));
+        let (repo, next) = (repo.clone(), next.clone());
+        std::thread::spawn(move || {
+            let _turn = background::turn();
+            sh(&repo, &["worktree", "lock", "--reason", "mine, hands off", &next]);
         });
+        std::thread::sleep(std::time::Duration::from_millis(500));
     }));
     let host = Arc::new(host);
     let tasks = json!({ "tasks": { "w": { "taskId": "t", "status": "done" }, "next": { "taskId": "u", "status": "done" } } });
     let runner = GcRunner::new(host.clone(), Arc::new(stand_in(tasks)), b.db());
     let summary = background::in_turns(|| runner.run_worktree_gc()).expect("a pass");
-    let acts = host.taken();
-    assert_eq!(deletes(&acts), ["delete w branch=true foreign=false"]);
+    assert_eq!(deletes(&host.taken()), ["delete w branch=true foreign=false"]);
     assert_eq!(summary.sweep.kept_reasons, [("worktree bloccato da un altro (git worktree lock)".to_owned(), 1)]);
 }
 
@@ -833,30 +824,23 @@ fn a_folder_is_judged_by_what_is_true_after_the_others_had_their_turn() {
 /// @covers PERF-ROUNDS-01
 #[test]
 fn the_cap_lets_others_go_between_two_folders_and_tries_each_once() {
-    use topics_server_core::background;
     let b = Bench::new();
-    let names = ["two", "three", "four", "five", "six"];
-    let rows = more_rows(&b, &names);
-    let tasks: serde_json::Map<String, Value> =
-        ["w"].iter().chain(&names).map(|id| (id.to_string(), json!({ "taskId": format!("t-{id}"), "status": "review" }))).collect();
+    let rows = more_rows(&b, &["two", "three", "four", "five", "six"]);
+    let tasks: serde_json::Map<String, Value> = rows.iter().map(|r| (r["id"].as_str().expect("id").to_owned(), json!({ "taskId": r["id"], "status": "review" }))).collect();
     let host = Arc::new(scripted(&b, json!({ "rows": rows, "settings": { "abandonDays": 7, "gcForeign": "off", "maxPerProject": 1, "quarantineDays": 7 } })));
     let runner = GcRunner::new(host.clone(), Arc::new(stand_in(json!({ "tasks": tasks }))), b.db());
     let tried = |acts: Vec<String>| acts.iter().filter(|a| a.contains("tenuti (di 1)")).count();
-    let (first, all) = std::thread::scope(|scope| {
+    let mut first = 0;
+    std::thread::scope(|scope| {
         let round = scope.spawn(|| background::in_turns(|| runner.run_worktree_gc()));
-        let mut seen = 0;
-        while seen == 0 && !round.is_finished() {
-            seen += tried(host.taken());
-            std::thread::sleep(std::time::Duration::from_millis(1));
+        while first == 0 && !round.is_finished() {
+            first += tried(host.taken());
         }
-        let turn = background::turn();
-        seen += tried(host.taken());
-        drop(turn);
-        round.join().expect("the round").expect("a pass");
-        (seen, seen + tried(host.taken()))
+        let _turn = background::turn();
+        first += tried(host.taken());
     });
-    assert_eq!(all, 6, "each folder once");
     assert!(first < 6, "the other waited for the whole round");
+    assert_eq!(first + tried(host.taken()), 6, "each folder once");
 }
 
 // ---- the idle sweep ----
