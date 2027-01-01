@@ -501,7 +501,10 @@ fn status(host: &dyn Host, request: &Request) -> Answer {
     };
     if let Some((body, at)) = &slot.cached {
         if at.elapsed() < STATUS_TTL {
-            return Ok(answer(body.clone()));
+            let mut response = answer(body.clone());
+            // Kept or not, a window asked: the watcher goes by that.
+            response.watch = Some(Watch::GitDir(dir));
+            return Ok(response);
         }
     }
     let Some(body) = compute_status(&dir).map_err(failed("Git error"))? else {
