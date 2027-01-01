@@ -45,7 +45,8 @@ async function rereadAgentsBeside(): Promise<void> {
   if (jobs) etag = jobs.etag;
   // A read that failed keeps what the last one said.
   const next: Beside = {
-    jobs: jobs ? jobs.data.jobs.filter(mayAsk) : state.jobs,
+    // The demo of the site answers every call it does not know with no list in it.
+    jobs: jobs ? (jobs.data.jobs ?? []).filter(mayAsk) : state.jobs,
     checkRed: check ? isCheckRed(check) : state.checkRed,
   };
   if (sameJsonValue(next, state)) return;
