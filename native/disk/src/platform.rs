@@ -216,21 +216,26 @@ mod windows_tests {
     use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
     use windows_sys::Win32::System::Threading::{
         GetCurrentThread, GetThreadInformation, GetThreadPriority, ThreadMemoryPriority, MEMORY_PRIORITY_INFORMATION,
-        MEMORY_PRIORITY_NORMAL,
     };
+
+    /// The memory and the processor priority of this thread.
+    fn priorities() -> (u32, i32) {
+        let mut memory: MEMORY_PRIORITY_INFORMATION = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<MEMORY_PRIORITY_INFORMATION>() as u32;
+        let read = unsafe { GetThreadInformation(GetCurrentThread(), ThreadMemoryPriority, std::ptr::from_mut(&mut memory).cast(), size) };
+        assert_ne!(read, 0);
+        (memory.MemoryPriority, unsafe { GetThreadPriority(GetCurrentThread()) })
+    }
 
     /// @covers SYSTEM-DISK-11
     #[test]
     fn the_walk_keeps_the_normal_processor_priority_and_lowers_the_disk() {
         std::thread::spawn(|| {
+            // Compared with what the thread was born with: a runner of the CI starts its steps below the normal
+            // memory priority. The background mode of Windows would leave 1 there, and starve the walk.
+            let before = priorities();
             super::lower_priority();
-            let mut memory: MEMORY_PRIORITY_INFORMATION = unsafe { std::mem::zeroed() };
-            let size = std::mem::size_of::<MEMORY_PRIORITY_INFORMATION>() as u32;
-            let read = unsafe { GetThreadInformation(GetCurrentThread(), ThreadMemoryPriority, std::ptr::from_mut(&mut memory).cast(), size) };
-            assert_ne!(read, 0);
-            // The background mode of Windows would leave 1 here, and starve the walk.
-            assert_eq!(memory.MemoryPriority, MEMORY_PRIORITY_NORMAL);
-            assert_eq!(unsafe { GetThreadPriority(GetCurrentThread()) }, 0);
+            assert_eq!(priorities(), before);
         })
         .join()
         .unwrap();
