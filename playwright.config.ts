@@ -780,7 +780,7 @@ export default defineConfig({
         "**/text-drafts-project.spec.ts",
         "**/text-drafts-surfaces.spec.ts",
         "**/window-restart.spec.ts",
-        "**/window-elsewhere.spec.ts",
+        "**/window-elsewhere.spec.ts", "**/window-project-tabs.spec.ts",
         // The request leaves at the end of a turn, read from a stream: the desktop
         // shell reads it with this engine.
         "**/chat-names.spec.ts",
