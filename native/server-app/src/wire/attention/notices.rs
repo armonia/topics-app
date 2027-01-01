@@ -19,7 +19,7 @@ use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_attention::api::{
-    badge_count, collect_needs_you, is_attention_subject, job_subject, record_subject_notice, resolve_dock_count, resolve_finished_seen_after_hours, terminal_id_of_subject, topic_id_of_subject, validate_waiting_open, AttentionStore, CardLookup, NotificationRecordInput, PushService, WaitingStore,
+    badge_count, collect_needs_you, with_named_chats, NamedChat, is_attention_subject, job_subject, record_subject_notice, resolve_dock_count, resolve_finished_seen_after_hours, terminal_id_of_subject, topic_id_of_subject, validate_waiting_open, AttentionStore, CardLookup, NotificationRecordInput, PushService, WaitingStore,
 };
 use topics_server_attention::notices::types::NoticeType;
 use topics_server_attention::notify::delivery::PushTransport;
@@ -37,6 +37,7 @@ use topics_server_metering::schedule::ports;
 use topics_server_metering::schedule::store::Fail;
 use topics_server_tasks::pure::person_wait::{is_persons, WaitingCard};
 
+use crate::wire::chat_around::close_state::Closing;
 use crate::App;
 
 /// `MAX_SEEN_ITEMS` of `server/routes/attention.ts`.
@@ -465,10 +466,36 @@ fn needs_you_rows(app: &App, tasks: &[WaitingCard]) -> Vec<Value> {
         let id = topic_id_of_subject(subject)?;
         locked(&notices.db).query_row("SELECT name FROM topics WHERE id = ?", [id], |r| r.get::<_, Option<String>>(0)).optional().ok().flatten().flatten()
     });
+    // The end-of-work verdicts, when the chat area runs: the chats that name the person are counted with the rest.
+    let states = match app.services.find::<Closing>().map(|closing| closing.verdicts()) {
+        Some(Ok(states)) => states,
+        Some(Err(why)) => {
+            eprintln!("[attention] the chats that name the person are not counted: {why}");
+            Value::Null
+        }
+        None => Value::Null,
+    };
+    let rows = named_rows(&locked(&notices.db), rows, &states, tasks, &questions);
     for (mode, count) in [("needs-you", &notices.needs_you), ("lit", &notices.on_bell)] {
         count.store(badge_count(mode, &rows, js::now_ms()), Ordering::Relaxed);
     }
     rows
+}
+
+/// `rows` with the chats that wait for the person by name: one thing each, none that is already counted by a question
+/// it has open or by a card of its own that waits.
+pub(super) fn named_rows(db: &Connection, rows: Vec<Value>, states: &Value, tasks: &[WaitingCard], questions: &[Value]) -> Vec<Value> {
+    let Some(owner) = topics_server_people::owner_name(db) else { return rows };
+    let asking = questions.iter().filter_map(|q| q["topicId"].as_str());
+    let carded = tasks.iter().filter(|t| !t.wait_on_person.is_null() || t.open_questions.as_array().is_some_and(|q| !q.is_empty())).filter_map(|t| t.assigned_topic_id.as_str());
+    let taken = asking.chain(carded).map(str::to_string).collect();
+    with_named_chats(rows, states, &owner, &taken, &|id| {
+        db.query_row("SELECT name, updated_at FROM topics WHERE id = ? AND archived = 0", [id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)))
+            .optional()
+            .ok()
+            .flatten()
+            .map(|(name, at)| NamedChat { name: name.unwrap_or_else(|| id.to_string()), since: at.and_then(|at| topics_server_tasks::pure::js_text::date_parse(&at)) })
+    })
 }
 
 /// What waits on the person, as `GET /api/needs-you` answers it: the digest's rows.

@@ -10,7 +10,7 @@ import type { useT } from '../hooks/useT';
 import type { RowState } from '../lib/rowState';
 import { runsCommand } from './backgroundWork';
 import type { OwnWait } from './chatOwnWaits';
-import { askOfOwner } from './asksByName';
+import { askOfOwner } from '../../../shared/ask-of-owner';
 import { standingOf, type StandingKind } from './chatStanding';
 import type { ChatWait } from './chatWaits';
 

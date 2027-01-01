@@ -176,3 +176,46 @@ async fn a_frame_about_a_wait_asks_for_a_reading_at_once() {
     app.services.get::<LocalHub>().broadcast_to_all(json!({ "type": "local-wait:changed", "waitId": "w" }));
     assert!(asked(500).await.is_ok(), "nobody asked for a reading");
 }
+
+/// The chats that name the person are in the number: once each, never beside their own question or card, and only
+/// those that name THIS person in a chat still here.
+/// @covers HOLD-31, HUBBR-06
+#[tokio::test(flavor = "multi_thread")]
+async fn the_badge_counts_the_chats_that_wait_for_the_person_by_name() {
+    let app = app("named");
+    let db = Connection::open(app.ctx.data_dir.join("topics.db")).unwrap();
+    db.execute_batch(
+        "PRAGMA foreign_keys = OFF;
+         DELETE FROM installation_owners;
+         INSERT INTO people (id, display_name, created_at, origin, rev, updated_at) VALUES ('me', 'Sam Rossi', 1, 'local', 1, 1);
+         INSERT INTO installation_owners (person_id, added_at, is_default) VALUES ('me', 1, 1);
+         INSERT INTO topics (id, name, slug, session_key, created_at, updated_at, archived) VALUES
+           ('named', 'Named', 'named', 'k1', '2026-01-01', '2026-01-01', 0), ('other', 'Other', 'other', 'k2', '2026-01-01', '2026-01-01', 0),
+           ('event', 'Event', 'event', 'k3', '2026-01-01', '2026-01-01', 0), ('gone', 'Gone', 'gone', 'k4', '2026-01-01', '2026-01-01', 1),
+           ('asks', 'Asks', 'asks', 'k5', '2026-01-01', '2026-01-01', 0), ('carded', 'Carded', 'carded', 'k6', '2026-01-01', '2026-01-01', 0),
+           ('stopped', 'Stopped', 'stopped', 'k7', '2026-01-01', '2026-01-01', 0);",
+    )
+    .unwrap();
+    let person = |label: &str| json!({ "phase": "waiting", "waits": [{ "key": "p", "kind": "person", "label": label }] });
+    let states = json!({
+        "named": person("Sam: check"), "other": person("Ada: the prices"), "gone": person("Sam: old"), "asks": person("Sam: and this"),
+        "carded": person("Sam: the card"), "stopped": person("Sam: go on"),
+        "event": { "phase": "waiting", "waits": [{ "key": "pr:a/b#1", "kind": "pr", "label": "" }] },
+    });
+    let tasks: Vec<_> = vec![serde_json::from_value(json!({ "id": "c1", "status": "review", "assignedTopicId": "carded", "waitOnPerson": { "reason": "review" } })).unwrap()];
+    let questions = vec![json!({ "topicId": "asks", "id": "q1" })];
+    // The chat already stopped on a question has its row from the store.
+    let had = vec![json!({ "key": "topic:stopped", "source": "chat", "title": "Stopped", "reason": "chat", "since": 1 })];
+    let keys = |rows: Vec<Value>| {
+        let mut keys: Vec<String> = rows.iter().map(|r| r["key"].as_str().unwrap().to_string()).collect();
+        keys.sort();
+        keys
+    };
+    let rows = super::notices::named_rows(&db, had.clone(), &states, &tasks, &questions);
+    assert_eq!(keys(rows.clone()), ["topic:named", "topic:stopped"]);
+    assert_eq!(badge_count("lit", &rows, 0), 2);
+    assert_eq!(badge_count("needs-you", &rows, 0), 2);
+    // With no name for the owner nobody is named.
+    db.execute_batch("DELETE FROM installation_owners;").unwrap();
+    assert_eq!(keys(super::notices::named_rows(&db, had, &states, &tasks, &questions)), ["topic:stopped"]);
+}

@@ -44,6 +44,7 @@ pub struct WaitingCard {
     pub recent_comments: Value,
     pub subtask_count: Value,
     pub subtask_done_count: Value,
+    pub assigned_topic_id: Value,
 }
 
 fn filled(value: &Value) -> bool {
