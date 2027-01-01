@@ -21,6 +21,10 @@ export interface LiveTurnText {
 
 const wholes = new Map<string, { rowId?: string; text: string }>();
 const reads = new Map<string, LiveTurnText>();
+/** What a history put on screen beyond the frames heard so far: the pieces up to there are on their way, again. */
+const aheads = new Map<string, string>();
+/** The reasoning of a turn is a text of its own, kept under a name of its own. */
+export const thoughtsOf = (sessionKey: string): string => `${sessionKey}\n`;
 
 /** The chats whose live turn was pieced together here: read again from the server when it ends. */
 export const rereadAtEnd = new Set<string>();
@@ -39,21 +43,40 @@ export function endRead(sessionKey: string, rowId?: string): LiveTurnText | unde
   return rowId && live.rowId && live.rowId !== rowId ? undefined : live;
 }
 
-export function notePiece(sessionKey: string, text: string, rowId?: string): void {
+/** Keeps a piece, and returns what of it is still to be drawn: nothing, when a history already showed it. */
+export function notePiece(sessionKey: string, text: string, rowId?: string): string {
   const kept = wholes.get(sessionKey);
   const read = reads.get(sessionKey);
   const known = read?.rowId ?? kept?.rowId;
   // Another turn, and its start was not heard here.
   if (rowId && known && known !== rowId) {
     wholes.delete(sessionKey);
+    aheads.delete(sessionKey);
     if (read) reads.set(sessionKey, { rowId, since: [text], more: false });
-    return;
+    return text;
   }
   if (kept) kept.text += text;
   if (read) {
     read.since.push(text);
     read.rowId ??= rowId;
   }
+  const ahead = aheads.get(sessionKey);
+  if (!kept || ahead === undefined) return text;
+  if (ahead.length > kept.text.length && ahead.startsWith(kept.text)) return '';
+  aheads.delete(sessionKey);
+  if (kept.text.startsWith(ahead)) return kept.text.slice(ahead.length);
+  // Not the same words after all: drawn as it comes, and the row read again at the end.
+  rereadAtEnd.add(sessionKey.trimEnd());
+  return text;
+}
+
+/**
+ * What a history read put on screen. After a restart the bubble is emptied and the turn told again from its first
+ * word; a history landing in between shows ten pieces, and the same ten, told again, were written under them.
+ */
+export function noteShown(sessionKey: string, shown: string): void {
+  const kept = wholes.get(sessionKey);
+  if (kept && shown.length > kept.text.length && shown.startsWith(kept.text)) aheads.set(sessionKey, shown);
 }
 
 export function noteMore(sessionKey: string): void {
@@ -64,6 +87,7 @@ export function noteMore(sessionKey: string): void {
 /** From here on the turn goes on from `text`: what came before is in it, or is about to come again. */
 export function noteWholeText(sessionKey: string, text: string, rowId?: string): void {
   wholes.set(sessionKey, { rowId, text });
+  aheads.delete(sessionKey);
   if (reads.has(sessionKey)) reads.set(sessionKey, { rowId, since: [], more: false });
 }
 
@@ -83,10 +107,11 @@ export function forgetWhole(sessionKey: string): void {
   const kept = wholes.get(sessionKey);
   if (read && kept) Object.assign(read, { whole: kept.text, rowId: read.rowId ?? kept.rowId });
   wholes.delete(sessionKey);
+  aheads.delete(sessionKey);
 }
 
 // Frames may be missing from here to the next catch-up or replay, which says again where the turn stands.
-subscribeLifecycle((event) => { if (event === 'close') wholes.clear(); });
+subscribeLifecycle((event) => { if (event === 'close') { wholes.clear(); aheads.clear(); } });
 
 /**
  * `text` and the pieces it does not hold yet. It holds the first ones when it ends with them: the longest such run

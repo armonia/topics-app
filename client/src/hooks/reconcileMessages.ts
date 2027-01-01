@@ -216,7 +216,9 @@ function withPiecesSince(row: ChatMessage, existing: ChatMessage[], live: LiveTu
   // Under the row's own name: kept as `msg_…`, the next frame did not find its bubble and opened a second one, with
   // the question asked twice.
   if (live?.more && local && (local.content ?? '').length >= read.length) return { ...withServerBanners(local, row), id: row.id };
-  const told = live?.whole?.startsWith(read) ? live.whole : carriedOn(read, live?.since ?? []);
+  // Either of the two can be the longer one: a turn told again from its first piece is behind the row for a while.
+  const heard = live?.whole;
+  const told = heard === undefined ? carriedOn(read, live?.since ?? []) : heard.startsWith(read) ? heard : read.startsWith(heard) ? read : carriedOn(read, live?.since ?? []);
   // Nothing kept: the bubble itself, closed or not, says what came after the point the answer stops at.
   const here = local ?? existing.find((m) => m.id === row.id && m.role === 'assistant');
   const content = told === read ? pastTheEndOf(read, here?.content ?? '') : told;
@@ -230,6 +232,11 @@ function withPiecesSince(row: ChatMessage, existing: ChatMessage[], live: LiveTu
   if (!missing) return content === read ? row : { ...row, content };
   const grown: typeof blocks = last.kind === 'text' ? [...blocks.slice(0, -1), { ...last, text: last.text + missing }] : [...blocks, { kind: 'text', text: missing }];
   return { ...row, content, blocks: grown };
+}
+
+/** The live turn's bubble as the merge leaves it: its text and its reasoning. */
+export function liveTailAfter(existing: ChatMessage[], row: ChatMessage, live: LiveTurnText | undefined): ChatMessage {
+  return localAheadOf(existing, row, false) ?? withPiecesSince(row, existing, live);
 }
 
 /** The merge would show more than either copy told by itself: only then is the row worth reading again at the end. */

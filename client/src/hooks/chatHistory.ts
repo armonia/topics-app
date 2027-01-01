@@ -35,8 +35,8 @@ OUTBOUND_QUEUE_KEY,
 removeSession as removeQueueSession,
 type QueuedMessage
 } from './outboundQueue';
-import { isPiecedTogether, mergeFetchedHistory, reconcileMessages } from './reconcileMessages';
-import { beginRead, endRead, rereadAtEnd } from '../state/liveSinceRead';
+import { isPiecedTogether, liveTailAfter, mergeFetchedHistory, reconcileMessages } from './reconcileMessages';
+import { beginRead, endRead, noteShown, rereadAtEnd, thoughtsOf } from '../state/liveSinceRead';
 import { chatFailure } from '../lib/chatNetworkError';
 
 
@@ -257,6 +257,11 @@ export function useHistoryLoader(ctx: HistoryLoaderCtx) {
       const live = endRead(sessionKey, row?.id);
       // Pieced together here, and read again whole once the turn is over.
       if (!endedMeanwhile && row?.partial && isPiecedTogether(messagesRef.current[sessionKey] || [], row, live)) rereadAtEnd.add(sessionKey);
+      if (!endedMeanwhile && row?.partial && live) {
+        const tail = liveTailAfter(messagesRef.current[sessionKey] || [], row, live);
+        noteShown(sessionKey, tail.content ?? '');
+        noteShown(thoughtsOf(sessionKey), tail.thinking ?? '');
+      }
       setMessages(prev => {
         const existing = prev[sessionKey] || [];
         const merge = wholeThread ? mergeFetchedHistory : mergeHistoryPage;
