@@ -230,7 +230,8 @@ fn the_status_of_a_card_on_a_node_is_read_without_its_thread() {
     with_engine(fake, |engine, fake| async move {
         fake.state().threads_read = 0;
         engine.remote_lane().bury_run("c1", &json!({ "machineId": "m", "runId": "r" }));
-        assert_eq!((fake.state().threads_read, &fake.card("c1")["status"]), (0, &json!("review")));
+        let read = fake.state().threads_read;
+        assert_eq!((read, &fake.card("c1")["status"]), (0, &json!("review")));
     });
 }
 
