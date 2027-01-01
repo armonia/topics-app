@@ -8,10 +8,12 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 use topics_server_tasks::pure::board_parking::{BOARD_ACTION_LABELS, PUBLISH_ACTION_LABEL};
+use topics_server_tasks::side::runs::ask_routing::RoutedAsks;
 use topics_server_tasks_api::{Forward, Request, TasksApi};
 
 use super::owners_tests::app;
 use super::{call, Env};
+use crate::wire::tasks::Board;
 use crate::App;
 
 type Orders = Arc<Mutex<Vec<String>>>;
@@ -169,4 +171,22 @@ async fn superseded_or_used_a_card_button_runs_once() {
         let (_app, api) = restart(&app, &orders);
         assert_eq!((button(&api, route, label, &block).await.0, count(&orders)), (409, 1), "{route}, restarted");
     }
+}
+
+/// An answer given in the chat closes the card's row: a label pressed there afterwards runs nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn superseded_question_answered_in_the_chat_takes_no_more_presses() {
+    let label = BOARD_ACTION_LABELS[0];
+    let (app, api, orders) = card("answered-in-chat").await;
+    let (asks, board) = (app.services.get::<RoutedAsks>(), app.services.get::<Board>());
+    let question = json!({ "question": "Shall I?", "class": "visual", "options": [{ "label": label }, { "label": "Not now" }] });
+    let on = app.clone();
+    let routed = tokio::task::spawn_blocking(move || on.ctx.db.read_blocking(|db| Ok(asks.route(db, &*board, "topic:t", &[question]))))
+        .await
+        .unwrap()
+        .unwrap()
+        .expect("the session has a card");
+    let id = routed.ask_id.expect("the question row");
+    crate::wire::chat_api::approvals::answered_in_chat(&app, &id);
+    assert_eq!((press(&api, label, &id).await["stale"].clone(), count(&orders)), (json!("answered"), 0));
 }

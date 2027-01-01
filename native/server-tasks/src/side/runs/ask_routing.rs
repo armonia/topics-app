@@ -27,6 +27,7 @@ const SUPERSEDED_CANCEL: &str = "the question was replaced on the card: nobody w
 pub const DEAD_QUESTION_LINE: &str =
     "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.";
 pub const ENDED_LINE: &str = "La domanda qui sopra non aspetta piu' una risposta: chi l'aveva posta non c'e' piu'.";
+pub const ANSWERED_IN_CHAT_LINE: &str = "La domanda qui sopra ha gia' avuto risposta dalla chat."; // allow-italian: line on the card
 
 #[derive(Debug, Clone)]
 struct RoutedAsk {
