@@ -269,7 +269,7 @@ test.describe("sidebar: an open project is one card", () => {
       // A chat row with no preview line: the name and the time on one line (owner, 22/12: the name sat above the time).
       const chatLines = await page.evaluate(() =>
         Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Topics sidebar"] [data-row-name="chat"]'))
-          .filter((n) => !n.closest(".row-words")?.querySelector('[data-testid="topic-preview"], [data-testid="topic-waiting-on"]'))
+          .filter((n) => !n.closest(".row-words")?.querySelector('[data-testid="topic-preview"]'))
           .map((n) => {
             const row = n.closest<HTMLElement>('[role="treeitem"]');
             const time = row?.querySelector<HTMLElement>(".row-end .row-end-time");

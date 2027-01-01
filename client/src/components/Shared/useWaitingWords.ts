@@ -1,8 +1,8 @@
 import { useAgentsAtWorkBreakdown, agentsAtWorkText } from '../../state/childWork';
 import { type AgentsAtWork } from '../../../../shared/live-work';
-import { type WaitingOn } from '../../state/backgroundWork';
+import { waitingOnOf, type WaitingOn } from '../../state/backgroundWork';
 import { useT } from '../../hooks/useT';
-import { useSessionActivity, useTopicWaitingOn } from '../../state/signals';
+import { useSessionActivity, useTerminalBackgroundTasks, useTopicWaitingOn } from '../../state/signals';
 
 export interface WaitingWords { on: WaitingOn; text: string; agents: number }
 
@@ -15,4 +15,12 @@ export function useWaitingWords(topicId: string): WaitingWords | null {
   return on === null || working ? null : { on, text: waitingText(tr, on, agents), agents: agents.atWork };
 }
 
-export const waitingText = (tr: ReturnType<typeof useT>, on: WaitingOn, agents: AgentsAtWork) => (on === 'subagent' && agents.atWork > 0 ? agentsAtWorkText(tr, agents) : tr(`topic.waitLine.${on}`));
+const waitingText = (tr: ReturnType<typeof useT>, on: WaitingOn, agents: AgentsAtWork) => (on === 'subagent' && agents.atWork > 0 ? agentsAtWorkText(tr, agents) : tr(`topic.waitLine.${on}`));
+
+/** The same of a terminal, from the work it left running. */
+export function useTerminalWaitingWords(sessionId: string): WaitingWords | null {
+  const tr = useT();
+  const tasks = useTerminalBackgroundTasks(sessionId);
+  const on = tasks.length > 0 ? waitingOnOf(tasks) : null;
+  return on && { on, text: tr(`topic.waitLine.${on}`), agents: 0 };
+}

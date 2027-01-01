@@ -527,7 +527,11 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 31/12 «alcune tab hanno la domanda senza illuminarsi e altre invece sono gialle che hanno bisogno di me.. ci dovrebbe
   distinguere bene anche lo stato in attesa» → un fatto, un segnale: colore, segno e parole vengono da una tabella sola
   (`client/src/lib/rowState.ts`, LAYOUT-51). Chi chiede è ambra anche al lavoro: campanella se è fermo, fumetto se va avanti.
-  Chi aspetta altro è neutro, con la clessidra grigia e «Aspetta: …». Chi aspetta la persona per nome le chiede.
+  Chi aspetta altro è neutro, con la clessidra grigia; cosa aspetta lo dicono la chat e la card, non la colonna (1/1). Chi aspetta
+  la persona per nome le chiede.
+- 1/1 «non c'è bisogno di metterlo anche nelle tab secondo me perché tanto ci sono le icone e le animazioni che lo fanno capire» → nella
+  colonna chi aspetta sta su una riga sola, nome e clessidra; cosa aspetta si legge al passaggio sulla clessidra e sopra il campo
+  della chat (LAYOUT-51).
 - 28/12 «quante card si perdono però? potremmo sfruttare bene tutto lo spazio» → due righe di testo solo a chi chiede, a chi
   ha una novità e a chi è in errore; tutte le altre stanno su una. Che un lavoro è in corso lo dicono i puntini.
 - 27/12 «uniformiamo anche su tutta l'app l'uso della freccia accordion [...] i figli ce l'hanno a sx mentre i progetti a

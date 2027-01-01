@@ -147,6 +147,7 @@ function FolderBlock({ node, renderRow, countsOf, holdsFront, searching, pinned,
           </DisclosureRowButton>
           <RowSign
             state={state}
+            name={folder.name}
             // Its rows with something for the person, as its projects count them (LAYOUT-47).
             count={wanting.length}
             going={counts.tier !== 'needs-you' && allGoing(wanting)}
