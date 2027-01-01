@@ -733,7 +733,7 @@ impl NativeSubagents {
         self.store().set_queued_prompt(id, Some(text));
         self.inner.runtime.note_child_seeded(id, true);
         self.state().cap_hits.remove(id);
-        let driven = Driven { subagents: self.clone(), id: id.to_string(), key, watch: Some(self.watch_spend(id)) };
+        let mut driven = Driven { subagents: self.clone(), id: id.to_string(), key, watch: None };
         // A chat whose children already spent its ceiling starts no other one.
         let request = match self.inner.spend.verdict(&session_key, None) {
             Ok(verdict) if verdict.over => Err(verdict.detail),
@@ -741,6 +741,11 @@ impl NativeSubagents {
             Ok(_) => Ok(self.host().send_turn(&session_key, text, &driven.key, sender)),
             Err(error) => Err(error),
         };
+        // Only what was sent can spend. A task refused here is over its ceiling already: watched,
+        // it was `stopped` or `retired` by whichever of the watch and the refusal came first.
+        if request.is_ok() {
+            driven.watch = Some(self.watch_spend(id));
+        }
         let queued = {
             let mut state = self.state();
             let queued = state.task_in_line.contains(id);

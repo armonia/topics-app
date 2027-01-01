@@ -117,6 +117,44 @@ async fn ceilings_and_units() {
     assert!(!verdict("topic:old", caps_of(None, 0.0, 0.0, 50.0)).over);
 }
 
+/// The first look at the spend comes at once: the slowest machine, where every other task waits.
+struct WatchFirst {
+    clock: TokioClock,
+    looked: std::sync::atomic::AtomicBool,
+}
+
+const WATCH_MS: u64 = 4321;
+
+impl Clock for WatchFirst {
+    fn now_ms(&self) -> i64 {
+        self.clock.now_ms()
+    }
+
+    fn sleep(&self, ms: u64) -> Sleep {
+        if ms == WATCH_MS && !self.looked.swap(true, Ordering::SeqCst) {
+            return Box::pin(std::future::ready(()));
+        }
+        self.clock.sleep(ms)
+    }
+}
+
+/// @covers SUBAGENT-39
+#[tokio::test(start_paused = true)]
+async fn a_child_refused_by_the_ceiling_is_not_also_stopped_by_it() {
+    let (_d, path) = database();
+    let clock = WatchFirst { clock: TokioClock::default(), looked: false.into() };
+    let r = rig(&path, Timings { spend_watch_ms: Some(WATCH_MS), ..Timings::default() }, Arc::new(clock));
+    r.fake.store.exec("UPDATE app_settings SET subagent_cap_unit = 'currency', subagent_child_cap = 0, subagent_chain_cap = 0, subagent_parent_cap = 5", &[]);
+    add_child(&r, "spent", "topic:spent", "topic:parent-chat", "retired");
+    add_message(&r, "topic:spent", 900.0, 0);
+    spawn(&r, "refused-1", "/p");
+    settle(200).await;
+    assert_eq!(state_of(&r, "refused-1"), "retired");
+    let told = notices(&r);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0]["outcome"]["reason"]["detail"].as_str().is_some_and(|d| d.contains("per parent chat in 24 hours")), "{told:?}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn what_a_node_child_spent_counts_in_the_ceiling_of_its_parent() {
     let (_d, r) = setup(Timings::default());
