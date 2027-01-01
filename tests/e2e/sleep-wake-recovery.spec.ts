@@ -56,14 +56,15 @@ async function visiblePaneIds(page: Page): Promise<string[]> {
 }
 
 async function pauseProcess(pid: number, durationMs = STOP_MS): Promise<void> {
-  const startedAt = Date.now();
+  // Not Date.now(): a wall clock being corrected runs slower than the timer, and a whole pause read a few ms short.
+  const startedAt = performance.now();
   process.kill(pid, "SIGSTOP");
   try {
     await new Promise((resolve) => setTimeout(resolve, durationMs));
   } finally {
     process.kill(pid, "SIGCONT");
   }
-  if (Date.now() - startedAt < durationMs) throw new Error(`process pause lasted less than ${durationMs}ms`);
+  if (performance.now() - startedAt < durationMs - 5) throw new Error(`process pause lasted less than ${durationMs}ms`);
 }
 
 async function findBridgePid(timeoutMs = 15_000): Promise<number> {
