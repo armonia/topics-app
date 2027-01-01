@@ -32,7 +32,7 @@ impl Engine {
             return;
         }
         // `None` = the read failed; the card (if any) otherwise.
-        let card = || self.ports.get(task_id, None).ok().map(|f| f.and_then(|f| f.get("task").cloned()).filter(|t| !t.is_null()));
+        let card = || self.ports.card(task_id).ok();
         // Steps are never dispatched: a queued chip would strand on them.
         let Some(found) = card() else { return };
         if found.as_ref().is_some_and(|t| text(t, "parentTaskId").is_some()) {
@@ -77,7 +77,7 @@ impl Engine {
         self.forget_overflow_clock(task_id);
         // The queued chip goes off also past the grace window, but only with no turn in flight.
         if !self.core.in_flight.borrow().contains_key(task_id) {
-            let queued = self.ports.get(task_id, None).ok().flatten().is_some_and(|f| f.get("task").and_then(|t| t.dispatch_state()) == Some(CHIP_QUEUED));
+            let queued = self.ports.card(task_id).ok().flatten().is_some_and(|t| t.dispatch_state() == Some(CHIP_QUEUED));
             if queued {
                 if let Ok(card) = self.ports.set_dispatch_state(json!({ "taskId": task_id, "state": null })) {
                     self.emit(&card);
