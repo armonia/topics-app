@@ -8,7 +8,6 @@
  * reading the plan-limit notice in the column uses. The selector keeps only a
  * short warning in the Anthropic heading.
  */
-import '../../lib/i18n-settings-parts-words';
 import { claudeSubscription, subscriptionLabel, usageLine, weekUsageLine } from '../Sidebar/formLevelTails';
 import { SEGNALE_ATTESA } from '../Sidebar/chromeSignals';
 import { PLAN_USAGE_WARN_AT } from '../../../../shared/provider-hold';
