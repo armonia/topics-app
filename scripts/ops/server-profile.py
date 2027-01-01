@@ -158,10 +158,20 @@ def memory(path, symbols, repo, top):
 
 def short(name):
     """Without the types it was built for: they hide the function."""
-    before = None
-    while before != name:
-        before, name = name, re.sub(r"::<[^<>]*>", "", name)
-    return name.replace("topics_server_", "")
+    out, depth, at = "", 0, 0
+    while at < len(name):
+        if depth == 0 and name.startswith("::<", at):
+            depth, at = 1, at + 3
+            continue
+        if depth == 0:
+            out += name[at]
+        # The arrow of a function type closes nothing.
+        elif name[at] == "<":
+            depth += 1
+        elif name[at] == ">" and name[at - 1] != "-":
+            depth -= 1
+        at += 1
+    return out.replace("topics_server_", "")
 
 
 def main():

@@ -49,6 +49,31 @@ gh run download <run> -n topics-server-rs-symbols-macOS-arm64 -D /tmp/symbols
 dwarfdump --uuid <program> /tmp/symbols/topics-server-rs.dSYM
 ```
 
+## Who holds the memory of the Rust server
+
+`footprint` and the hourly `[memory]` line say how much, never who. A trial build says who:
+it notes one allocation every 256 KB with its stack, and forgets it when it is freed. Built by
+hand, for Apple Silicon only; no release can take it (its artifact has another name, its
+program no key).
+
+```bash
+gh workflow run server-rs.yml --ref <branch> -f memory_profile=true
+gh run download <run> -n topics-server-rs-memory-profile-macOS-arm64 -D /tmp/trial && chmod +x /tmp/trial/topics-server-rs
+```
+
+On a copy, beside the server in use: its own port, folder and home, and `TOPICS_QUIET=1`, so
+that it starts nothing outside itself.
+
+```bash
+mkdir -p /tmp/trial/data && sqlite3 -readonly <live topics.db> ".backup /tmp/trial/data/topics.db"
+TOPICS_QUIET=1 NO_TLS=1 BUN_PORT=20555 DATA_DIR=/tmp/trial/data TOPICS_TEST_SERVER_BIN=/tmp/trial/topics-server-rs \
+  TOPICS_MEMORY_PROFILE=/tmp/trial/who.txt bash scripts/start-test-server.sh
+python3 scripts/ops/server-profile.py --memory /tmp/trial/who.txt --symbols /tmp/trial/topics-server-rs.dSYM
+```
+
+The file is written again every minute. A copy has no turns at work and no windows: it shows
+what the server holds by itself, not what the conversations add.
+
 ## Left out, and why
 
 About 250 files of the source were not imported, in five groups:
