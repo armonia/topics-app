@@ -348,7 +348,7 @@ fn read_queue_context(svc: &TaskService, found: &[Row], b: &mut Batch) -> Result
         b.queue = Some(QueueRank(ranked.iter().map(|r| (int(r, "priority").unwrap_or(0), text(r, "created_at").unwrap_or_default())).collect()));
     }
     if queued.iter().any(|r| text(r, "dispatch_state").as_deref() == Some(DISPATCH_CHIP_QUEUED)) {
-        b.heavy = heavy_in_flight(svc.db)?;
+        b.heavy = heavy_in_flight(svc)?;
     }
     Ok(())
 }
