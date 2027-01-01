@@ -90,6 +90,8 @@ test.afterEach(async () => { await scene.dispose(); });
 
 /** A clean window: nothing remembered, the board is asked for and nothing else is said about which page. */
 async function openBoard(page: Page) {
+  // The guard of the answer keys is a clock: the page's is held by the test, which moves it instead of sleeping.
+  await page.clock.install();
   await page.goto("/");
   await expect(async () => {
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
@@ -119,7 +121,7 @@ function film(page: Page, info: TestInfo) {
 }
 
 /** Longer than a reflex: a key pressed as a card appears is ignored, on purpose (`answerKeys`). */
-const look = (page: Page) => page.waitForTimeout(1_100);
+const look = (page: Page) => page.clock.fastForward(1_100);
 
 /** The number of an answer; where it commits the person, the number only chooses and Enter gives it. */
 async function byNumber(page: Page, at: number) {
@@ -175,7 +177,6 @@ async function tenInARow(page: Page, info: TestInfo, tap: boolean) {
   await expect(request(page)).not.toHaveAttribute("data-task-id", written);
   seen.push(written);
   await give(1);
-  await page.waitForTimeout(1_500);
   await stop();
   expect(new Set(seen).size, "ten different requests were answered").toBeGreaterThanOrEqual(10);
   return { seen, putOff };
@@ -218,7 +219,7 @@ test.describe("on a computer", () => {
     }));
     const all = String(REQUESTS.length);
     await expect.poll(numbers).toEqual({ group: all, of: all, board: all });
-    await page.waitForTimeout(1_100);
+    await look(page);
     await request(page).locator('[data-answer-option="0"]').click();
     const less = String(REQUESTS.length - 1);
     await expect(page.getByTestId("for-you-undo")).toBeVisible();
@@ -232,7 +233,7 @@ test.describe("on a computer", () => {
     await openBoard(page);
     await page.getByTestId("for-you-more-decide").click();
     await page.locator(`[data-for-you-row="${scene.ids.at(-1)}"]`).getByTestId("for-you-row").click();
-    await page.waitForTimeout(1_100);
+    await look(page);
     await page.getByTestId("review-answer-no").click();
     await expect(page.getByTestId("for-you-field")).toBeFocused();
     await expect(page.getByTestId("for-you-undo")).toHaveCount(0);

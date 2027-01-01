@@ -23,6 +23,7 @@
     "tests/e2e/board-diff-review.spec.ts": 1,
     "tests/e2e/board-done-flash.spec.ts": 1,
     "tests/e2e/board-feed-reads.spec.ts": 2,
+    "tests/e2e/board-for-you-elsewhere.spec.ts": 1,
     "tests/e2e/board-intake-link.spec.ts": 1,
     "tests/e2e/board-labels.spec.ts": 1,
     "tests/e2e/board-land-conflict.spec.ts": 1,

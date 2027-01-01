@@ -63,6 +63,7 @@ test("the sentence of a card running elsewhere changes by itself, and a hidden w
     await expect(row).toContainText("Ora le ridimensiono", { timeout: 30_000 });
     await hide(page, true);
     const before = asked;
+    // DELIBERATE FIXED WAIT: what is asserted is that nothing is asked for this long, longer than two polls.
     await page.waitForTimeout(25_000);
     expect(asked, "a hidden window asks nothing").toBe(before);
     said = "Ho finito le foto";
