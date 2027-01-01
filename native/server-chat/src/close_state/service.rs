@@ -21,6 +21,10 @@ pub const COALESCE_MS: u64 = 250;
 const CARD_SIGNATURES_KEEP: usize = 5000;
 /// A hook has a minute to answer: before twice that, "not on record" only means "not yet".
 const FOLLOW_UP_GRACE_MS: i64 = 120_000;
+/// A row still half written with its turn over is a write on its way (`write_when_free`), which no frame
+/// announces: it is read again this often, for as long as that write is tried.
+const UNSETTLED_AGAIN_MS: i64 = 2_000;
+const UNSETTLED_FOR_MS: i64 = 20 * 60_000;
 const CARD_FIELDS: [&str; 7] = ["status", "archived", "openerTopicId", "text", "topicId", "assignedTopicId", "parentTaskId"];
 /// The frames after which the last words of a chat may be others.
 const MESSAGE_FRAMES: [&str; 4] = ["message:new", "stream:end", "stream:error", "topic:created"];
@@ -138,6 +142,8 @@ struct Answers {
 
 #[derive(Default)]
 pub struct CloseStates {
+    /// Since when a chat with nobody at work has its last row half written.
+    unsettled_since: HashMap<String, i64>,
     tails: HashMap<String, ChatTail>,
     answers: HashMap<String, Answers>,
     /// How many times the rows of a chat were read.
@@ -195,6 +201,7 @@ impl CloseStates {
             self.tails.remove(&topic.id);
         }
         self.answers.retain(|id, _| open.contains(id.as_str()));
+        self.unsettled_since.retain(|id, _| open.contains(id.as_str()));
         let external = std::mem::take(&mut pass.external);
         let next = self.compute(db, &pass, external, &topics)?;
         let mut frames = Vec::new();
@@ -224,16 +231,24 @@ impl CloseStates {
         let handed = handed_cards(&cards, &declarations);
         let followed = read_followed(db)?;
         let mut pending = read_pending(db, topics, &cards, &handed, external, &iso_time(pass.now))?;
-        let mut inputs = Vec::new();
+        let (mut inputs, mut again) = (Vec::new(), None);
         for topic in topics {
             let working = (pass.working)(topic);
-            let current = self.tails.get(&topic.id).is_some_and(|t| !(t.unsettled && working) && t.last_order == topic.last_order);
+            let current = self.tails.get(&topic.id).is_some_and(|t| !t.unsettled && t.last_order == topic.last_order);
             if !current {
                 self.reads += 1;
                 self.answers.remove(&topic.id);
                 self.tails.insert(topic.id.clone(), read_tail(db, &topic.session_key, pass.phrases)?);
             }
             let tail = &self.tails[&topic.id];
+            if tail.unsettled && !working {
+                let since = *self.unsettled_since.entry(topic.id.clone()).or_insert(pass.now);
+                if pass.now - since < UNSETTLED_FOR_MS {
+                    again = Some(pass.now + UNSETTLED_AGAIN_MS);
+                }
+            } else {
+                self.unsettled_since.remove(&topic.id);
+            }
             if !tail.empty {
                 inputs.push(Input { topic, working, waits: resolve_text_waits(db, &topic.session_key, &tail.phrase)? });
             }
@@ -241,7 +256,7 @@ impl CloseStates {
         let named = inputs.iter().flat_map(|i| i.waits.iter().chain(declarations.get(&i.topic.id).into_iter().flat_map(|d| &d.waits)));
         let settled = read_settled(db, named, &cards)?;
 
-        self.wake_at = None;
+        self.wake_at = again;
         let mut verdicts = IndexMap::new();
         let mut unfollowed = HashSet::new();
         let mut followers: HashMap<String, Vec<&OpenTopic>> = HashMap::new();
