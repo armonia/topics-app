@@ -1,0 +1,99 @@
+import { subscribeLifecycle } from '../lib/wsFrameBus';
+
+/**
+ * What reached this window of a live turn, set beside the history read while it runs.
+ *
+ * The answer of `/api/history` is a photograph of the row taken some time before it arrives: after a restart it
+ * stopped at piece 9 while piece 25 was on screen. The merge compared it with the bubble of the same id, but the
+ * bubble could still carry its local name, or begin differently for one piece sent twice; the older copy then
+ * replaced it, and the pieces between left the screen until a reload. So the pieces are kept here, in order.
+ */
+export interface LiveTurnText {
+  /** The turn as the frames told it, when one of them said where it stood: a start, a replay, a catch-up. */
+  whole?: string;
+  /** The pieces that came while the read was in flight. */
+  since: string[];
+  /** A tool or some reasoning came while the read was in flight: the text alone does not tell it all. */
+  more: boolean;
+}
+
+const wholes = new Map<string, string>();
+const reads = new Map<string, LiveTurnText>();
+
+/** The chats whose live turn was pieced together here: read again from the server when it ends. */
+export const rereadAtEnd = new Set<string>();
+
+export function beginRead(sessionKey: string): void {
+  reads.set(sessionKey, { since: [], more: false });
+}
+
+export function endRead(sessionKey: string): LiveTurnText | undefined {
+  const read = reads.get(sessionKey);
+  reads.delete(sessionKey);
+  return read && { ...read, whole: wholes.get(sessionKey) ?? read.whole };
+}
+
+export function notePiece(sessionKey: string, text: string): void {
+  const whole = wholes.get(sessionKey);
+  if (whole !== undefined) wholes.set(sessionKey, whole + text);
+  reads.get(sessionKey)?.since.push(text);
+}
+
+export function noteMore(sessionKey: string): void {
+  const read = reads.get(sessionKey);
+  if (read) read.more = true;
+}
+
+/** From here on the turn goes on from `text`: what came before is in it, or is about to come again. */
+export function noteWholeText(sessionKey: string, text: string): void {
+  wholes.set(sessionKey, text);
+  if (reads.has(sessionKey)) beginRead(sessionKey);
+}
+
+/** The turn is over: nothing more to carry on, except for a read already in flight. */
+export function forgetWhole(sessionKey: string): void {
+  const read = reads.get(sessionKey);
+  if (read) read.whole = wholes.get(sessionKey);
+  wholes.delete(sessionKey);
+}
+
+// Frames may be missing from here to the next catch-up or replay, which says again where the turn stands.
+subscribeLifecycle((event) => { if (event === 'close') wholes.clear(); });
+
+/**
+ * `text` and the pieces it does not hold yet. It holds the first ones when it ends with them: the longest such run
+ * counts, so a piece that is there is not written twice.
+ */
+export function carriedOn(text: string, pieces: readonly string[]): string {
+  let run = '';
+  let held = 0;
+  for (let i = 0; i < pieces.length && run.length <= text.length; i++) {
+    run += pieces[i];
+    if (text.endsWith(run)) held = i + 1;
+  }
+  return text + pieces.slice(held).join('');
+}
+
+/** Fewer characters than these in common are a coincidence, not the same place in the answer. */
+const SAME_PLACE = 16;
+
+/**
+ * `read`, and what `shown` has after the place where `read` ends. The place is looked for by the END of `read`, never
+ * by its beginning: a piece drawn twice, or missing, further up does not hide it. Not found: `read` as it is.
+ */
+export function pastTheEndOf(read: string, shown: string): string {
+  if (!read || shown.length <= read.length) return read;
+  if (shown.startsWith(read)) return shown;
+  if (read.length < SAME_PLACE) return read;
+  let size = SAME_PLACE;
+  let at = shown.lastIndexOf(read.slice(-size));
+  if (at < 0) return read;
+  // Words said more than once: the longest match is the place.
+  for (let wider = size * 2; wider <= read.length; wider *= 2) {
+    const found = shown.lastIndexOf(read.slice(-wider));
+    if (found < 0) break;
+    at = found;
+    size = wider;
+  }
+  return read + shown.slice(at + size);
+}

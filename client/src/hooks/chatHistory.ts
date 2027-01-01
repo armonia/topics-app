@@ -35,7 +35,8 @@ OUTBOUND_QUEUE_KEY,
 removeSession as removeQueueSession,
 type QueuedMessage
 } from './outboundQueue';
-import { mergeFetchedHistory, reconcileMessages } from './reconcileMessages';
+import { localAheadOf, mergeFetchedHistory, reconcileMessages } from './reconcileMessages';
+import { beginRead, endRead, rereadAtEnd } from '../state/liveSinceRead';
 import { chatFailure } from '../lib/chatNetworkError';
 
 
@@ -197,6 +198,7 @@ export function useHistoryLoader(ctx: HistoryLoaderCtx) {
       // `completeHistory`, only while nobody is looking at the list.
       const endsBefore = turnEndsRef.current.get(sessionKey) ?? 0;
       const startsBefore = turnStartsRef.current.get(sessionKey) ?? 0;
+      beginRead(sessionKey);
       const response = await chatApi.getHistory(sessionKey, { limit: HISTORY_FIRST_PAGE });
       // A 200 without the rows is a failed read: the catch below serves the local
       // copy or says it in words, instead of the engine's TypeError.
@@ -251,10 +253,14 @@ export function useHistoryLoader(ctx: HistoryLoaderCtx) {
       // Chunks still buffered for the next frame go in first: a snapshot that
       // already holds them would get them appended again when the frame comes.
       flushLiveDeltas(sessionKey);
+      const live = endRead(sessionKey);
+      // Pieced together here, and read again whole once the turn is over.
+      const row = chatMessages[chatMessages.length - 1];
+      if (!endedMeanwhile && (live?.whole || live?.since.length) && row?.partial && !localAheadOf(messagesRef.current[sessionKey] || [], row, false)) rereadAtEnd.add(sessionKey);
       setMessages(prev => {
         const existing = prev[sessionKey] || [];
         const merge = wholeThread ? mergeFetchedHistory : mergeHistoryPage;
-        const merged = merge(existing, chatMessages, { endedMeanwhile, liveRowId });
+        const merged = merge(existing, chatMessages, { endedMeanwhile, liveRowId, live });
         // La storia che arriva è quasi sempre quella che è già a schermo: se lo
         // è, questa riga restituisce l'array PRECEDENTE e React salta il render
         // — niente ri-misura delle altezze, niente lista che si ri-assembla
@@ -371,6 +377,7 @@ export function useHistoryLoader(ctx: HistoryLoaderCtx) {
       return false;
     } finally {
       inFlightHistoryRef.current.delete(sessionKey);
+      endRead(sessionKey);
       if (!revalidate) setLoading(prev => ({ ...prev, [sessionKey]: false }));
       const reread = rereadHistoryRef.current.get(sessionKey);
       if (reread) {
