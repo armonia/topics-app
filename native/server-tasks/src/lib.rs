@@ -8,7 +8,7 @@ pub mod api;
 mod asked_at_work;
 pub mod bounce_rounds;
 pub mod fake;
-mod machine_reason;
+mod machine_reasons;
 #[doc(hidden)]
 pub mod parity;
 pub mod ports;
@@ -20,7 +20,6 @@ pub mod side;
 pub mod step_log;
 
 pub use api::*;
-pub use machine_reason::{machine_hot_reason, machine_turns_full_reason};
 pub use service::triage::{Choice, Decision, Mode, Modes, Request as TriageRequest, TRIAGE_AUTHOR};
 pub use service::owner_request::owner_words_of;
 pub use service::status::{Sweep, WaitBranch, WaitSeat};

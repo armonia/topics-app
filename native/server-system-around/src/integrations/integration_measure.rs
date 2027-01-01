@@ -54,6 +54,58 @@ fn non_empty_lines(text: &str) -> impl Iterator<Item = &str> {
     jsx::trim(text).split('\n').filter(|l| !l.is_empty())
 }
 
+/// The detached checkout with git alone, git-crypt aware (`addWithGit` of
+/// `services/worktree-add.ts`): a new worktree has no key of its own, so it is
+/// added without a checkout, given the repository's key folder and then checked
+/// out. Answers the exit code and stderr of the step that failed.
+fn add_with_git(git: &impl Fn(&str, &[&str], &[(&str, &str)]) -> Result<GitOut, String>, repo: &str, dir: &str, base: &str) -> Result<(i32, String), String> {
+    let common = git(repo, &["rev-parse", "--git-common-dir"], &[])?;
+    // A git that only answers a code says nothing here: no guessing from the project folder.
+    let named = jsx::trim(&common.stdout);
+    let keys = (common.code == 0 && !named.is_empty()).then(|| Path::new(repo).join(named).join("git-crypt")).filter(|keys| keys.exists());
+    let Some(keys) = keys else {
+        let added = git(repo, &["worktree", "add", "--detach", dir, base], &[])?;
+        return Ok((added.code, added.stderr));
+    };
+    let added = git(repo, &["worktree", "add", "--no-checkout", "--detach", dir, base], &[])?;
+    if added.code != 0 {
+        return Ok((added.code, added.stderr));
+    }
+    let own = git(dir, &["rev-parse", "--git-dir"], &[])?;
+    let failed = if own.code != 0 {
+        Some((own.code, own.stderr))
+    } else {
+        let link = Path::new(dir).join(jsx::trim(&own.stdout)).join("git-crypt");
+        // Copy, never link: on Windows `worktree remove` follows a junction and deletes the real key.
+        match if link.exists() { Ok(()) } else { copy_tree(&keys, &link) } {
+            Err(error) => Some((1, error.to_string())),
+            Ok(()) => {
+                let reset = git(dir, &["reset", "--hard", "--quiet"], &[])?;
+                (reset.code != 0).then_some((reset.code, reset.stderr))
+            }
+        }
+    };
+    let Some(failed) = failed else { return Ok((0, String::new())) };
+    // Half made: the folder and its registration go.
+    git(repo, &["worktree", "remove", "--force", dir], &[])?;
+    git(repo, &["worktree", "prune"], &[])?;
+    Ok(failed)
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn measure_integration(host: &dyn IntegrationHost, repo: &str, cards: &[IntegrationCard], checks: &[Value]) -> Result<IntegrationMeasure, String> {
     let git = |cwd: &str, args: &[&str], env: &[(&str, &str)]| -> Result<GitOut, String> { host.git(cwd, args, env) };
     let mut conflicts = Vec::new();
@@ -86,12 +138,9 @@ pub fn measure_integration(host: &dyn IntegrationHost, repo: &str, cards: &[Inte
     git(repo, &["worktree", "prune"], &[])?;
     let dir = super::temp_dir_in(&host.scratch_root()?, "topics-integrazione-").map_err(|e| e.to_string())?;
     let dir = dir.to_string_lossy().into_owned();
-    let (code, stderr) = match worktree_birth::by_turn_host(Path::new(repo), Path::new(&dir), &["--detach", "--quiet", &dir, &base]) {
+    let (code, stderr) = match worktree_birth::by_turn_host(Path::new(repo), Path::new(&dir), &["--detach", &dir, &base]) {
         Some(born) => (born.code, born.stderr),
-        None => {
-            let added = git(repo, &["worktree", "add", "--detach", "--quiet", &dir, &base], &[])?;
-            (added.code, added.stderr)
-        }
+        None => add_with_git(&git, repo, &dir, &base)?,
     };
     if code != 0 {
         let _ = std::fs::remove_dir_all(&dir);
