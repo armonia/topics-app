@@ -18,7 +18,7 @@ jobs:
         with:
           path: |
             bin-keep
-          key: urgent-server-phone-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*', 'server-rs/**/*.rs', 'server-rs/Cargo.*') }}
+          key: urgent-server-phone-bf15220404e32775fc1cabf4b4af8e4d75b53203099b5d8e7e31da1c0eba8d0c
       - if: steps.kept.outputs.cache-hit != 'true'
         uses: ./.github/actions/build-test-server
       - if: steps.kept.outputs.cache-hit != 'true'
@@ -28,7 +28,7 @@ jobs:
         with:
           path: |
             bin-keep
-          key: urgent-server-phone-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*', 'server-rs/**/*.rs', 'server-rs/Cargo.*') }}
+          key: urgent-server-phone-bf15220404e32775fc1cabf4b4af8e4d75b53203099b5d8e7e31da1c0eba8d0c
   browser:
     needs: build
     strategy:
@@ -45,7 +45,7 @@ jobs:
           fail-on-cache-miss: true
           path: |
             bin-keep
-          key: urgent-server-phone-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*', 'server-rs/**/*.rs', 'server-rs/Cargo.*') }}
+          key: urgent-server-phone-bf15220404e32775fc1cabf4b4af8e4d75b53203099b5d8e7e31da1c0eba8d0c
       - run: |
           mkdir -p native/turn-host/target/release && find bin-keep -type f ! -name topics-server-rs -exec cp {} native/turn-host/target/release/ \;
           echo "TOPICS_TEST_SERVER_BIN=$PWD/bin-keep/topics-server-rs" >> "$GITHUB_ENV"
