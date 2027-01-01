@@ -849,6 +849,9 @@ impl TaskService<'_> {
     pub fn set_spend_caps(&self, patch: &Value) -> Result<Value> {
         crate::service::status::set_spend_caps(self, patch)
     }
+    pub fn agent_tokens_24h(&self) -> Result<f64> {
+        crate::service::status::agent_tokens_24h(self)
+    }
     pub fn agent_spend(&self) -> Result<Value> {
         crate::service::status::agent_spend(self)
     }
