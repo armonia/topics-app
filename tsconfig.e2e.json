@@ -32,5 +32,5 @@
   // The integration specs import server modules, and one of them imports the
   // hook script as text (Bun text import, `server/lib/topics-hook-script.ts`):
   // without its ambient declaration the program sees a module that does not exist.
-  "include": ["tests", "playwright.config.ts", "server/lib/sh-modules.d.ts"]
+  "include": ["tests", "playwright.config.ts", "shared/sh-modules.d.ts"]
 }

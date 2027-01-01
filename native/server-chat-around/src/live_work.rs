@@ -9,7 +9,7 @@ use crate::ports::{truthy, LiveWorkHost};
 
 /// A tool as one line: `Bash: npm test`.
 fn tool_line(host: &impl LiveWorkHost, name: &str, input: &Value) -> String {
-    let what = host.summarize_tool_input(name, input);
+    let what = topics_server_shared::shared::lean_tool_call::command_preview(input).unwrap_or_else(|| host.summarize_tool_input(name, input));
     if what.is_empty() { name.to_string() } else { format!("{name}: {what}") }
 }
 

@@ -244,6 +244,7 @@ mod tests {
         assert_eq!(sent, "read src/a.ts and b, list . then `.`, not /home/u/pz");
     }
 
+    /// @covers SUBAGENT-25
     #[test]
     fn an_explicit_node_wins_over_a_word_of_the_prompt_but_not_over_gh() {
         let request = |resource: &str, machine: Option<&str>| RemoteSpawnRequest {

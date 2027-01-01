@@ -366,6 +366,7 @@ impl OffloadDeps for Offload {
     }
 }
 
+/// @covers MACHINE-32
 #[tokio::test]
 async fn offload_rounds_go_only_with_a_trustworthy_process_list() {
     let fine = Offload { lines: Ok(vec!["sh".into()]) };
@@ -475,6 +476,7 @@ async fn a_child_goes_to_a_node_or_stays_here() {
     assert_eq!(node_model_of(&ports(), Some("full-id"), &[]), Some(Some("full-id".into())));
 }
 
+/// @covers SUBAGENT-27
 #[tokio::test]
 async fn the_next_node_takes_the_child_the_first_one_refused() {
     let input = ChildSpawnInput { id: "c2".into(), origin_url: Some("git@h:r".into()), ..Default::default() };

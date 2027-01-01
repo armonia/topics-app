@@ -76,7 +76,7 @@ export const P = {
   overview: () => '/panoramica',
   board: (org?: string) => (org ? `/board/${e(org)}` : '/board'),
 
-  /* ORBIT (w07, s03, s04). */
+  /* VERDEA (w07, s03, s04). */
   orbitCallCenter: (call?: string) => (call ? `/orbit/call-center/${e(call)}` : '/orbit/call-center'),
   orbitFlows: () => '/orbit/flussi',
   orbitFlow: (flow: string) => `/orbit/flussi/${e(flow)}`,

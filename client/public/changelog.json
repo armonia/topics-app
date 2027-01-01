@@ -1,5 +1,32 @@
 [
   {
+    "version": "2.5.194",
+    "date": "2026-12-31",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Eighteen reviewed pieces of work: the phone's messages in order, a cut chat that resumes, the last pieces before Bun leaves (#6758)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-885d82c0-ad42-lrr0k4 (card 885d82c0) (#6773)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "The Rust server, the releases and the tools no longer read the Bun server's folder (#6781)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.193",
     "date": "2026-12-31",
     "sections": {
@@ -14,6 +41,11 @@
         },
         {
           "it": "Attach the files a chat puts in its evidence folder (#6733)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Eight reviewed pieces of work, and a server that reads the board once (#6728)",
           "en": "",
           "scope": null
         }

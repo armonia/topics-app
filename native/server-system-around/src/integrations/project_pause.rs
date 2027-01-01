@@ -118,23 +118,96 @@ pub fn top_chats_summary(entries: &[TopChatEntry]) -> String {
         .join(", ")
 }
 
-/// `unit` is `points` or `currency` (cents).
-pub fn measure_text(n: Option<f64>, unit: &str) -> String {
+/// The locale a sentence is written in (`UsageLocale`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Locale {
+    It,
+    En,
+}
+
+/// `toLocaleString` with `digits` decimals: the shortest decimal form of the
+/// double, rounded with ties away from zero, grouped as the locale does.
+fn localized(n: f64, digits: usize, locale: Locale) -> String {
+    let exact = n.abs().to_string();
+    let (int, fraction) = exact.split_once('.').unwrap_or((&exact, ""));
+    let mut all: Vec<u8> = int.bytes().chain(fraction.bytes().chain(std::iter::repeat(b'0')).take(digits)).collect();
+    if fraction.as_bytes().get(digits).is_some_and(|d| *d >= b'5') {
+        let at = all.len() - all.iter().rev().take_while(|d| **d == b'9').count();
+        all[at..].fill(b'0');
+        match at.checked_sub(1) {
+            Some(last) => all[last] += 1,
+            None => all.insert(0, b'1'),
+        }
+    }
+    let point = all.len() - digits;
+    // Italian groups from five digits up, English from four.
+    let (group, decimal, from) = match locale {
+        Locale::It => ('.', ',', 4),
+        Locale::En => (',', '.', 3),
+    };
+    let mut out = String::from(if n < 0.0 { "-" } else { "" });
+    for (i, d) in all[..point].iter().enumerate() {
+        if i > 0 && point > from && (point - i) % 3 == 0 {
+            out.push(group);
+        }
+        out.push(char::from(*d));
+    }
+    if digits > 0 {
+        out.push(decimal);
+        out.extend(all[point..].iter().map(|d| char::from(*d)));
+    }
+    out
+}
+
+/// A limit saved in cents, said as a share of the week (`usageWords`); `None`
+/// when there is no rate to say it with.
+fn share_of_week(cents: f64, points_per_usd: Option<f64>, locale: Locale) -> Option<String> {
+    let rate = points_per_usd.filter(|r| r.is_finite() && *r > 0.0)?;
+    let pct = (cents > 0.0).then(|| cents / 100.0 * rate).filter(|p| p.is_finite())?;
+    let share = if pct < 0.01 {
+        format!("<{}%", localized(0.01, 2, locale))
+    } else {
+        // Rounded first: 0.996 is 1.0, not 1.00.
+        let digits = if (pct * 100.0 + 0.5).floor() >= 100.0 { 1 } else { 2 };
+        format!("\u{2248}{}%", localized(pct, digits, locale))
+    };
+    let week = match locale {
+        Locale::It => "sett.",
+        Locale::En => "wk",
+    };
+    Some(format!("{share} {week}"))
+}
+
+/// A measure written with its unit. `unit` is `points` or `currency` (cents).
+pub fn measure_text(n: Option<f64>, unit: &str, points_per_usd: Option<f64>, locale: Locale) -> Option<String> {
     match n {
-        None => "?".into(),
-        Some(n) if unit == "currency" => fixed(n / 100.0, 2),
-        Some(n) => format!("{}%", fixed(n, 1)),
+        None => Some("?".into()),
+        Some(n) if unit == "currency" => share_of_week(n, points_per_usd, locale),
+        Some(n) => Some(format!("{}%", fixed(n, 1))),
     }
 }
 
-pub fn pause_alert_text(name: &str, points: Option<f64>, limit: Option<f64>, unit: &str, link: &str, top: &[TopChatEntry]) -> String {
+/// What the owner's channel gets, once per pause.
+pub struct AlertText<'a> {
+    pub name: &'a str,
+    pub points: Option<f64>,
+    pub limit: Option<f64>,
+    pub unit: &'a str,
+    pub points_per_usd: Option<f64>,
+    pub link: &'a str,
+    pub top: &'a [TopChatEntry],
+}
+
+pub fn pause_alert_text(input: &AlertText) -> String {
+    let AlertText { name, points, limit, unit, points_per_usd, link, top } = *input;
     let heavy = top_chats_summary(top);
     let weigh = if heavy.is_empty() { String::new() } else { format!(" Pesano di più: {heavy}.") }; // allow-italian: message Bun sends
-    format!(
-        "{name}: in pausa, {} sul limite di {} nelle 24 ore.{weigh} Continua, Allunga o Pausa fino a domani: {link}", // allow-italian: message Bun sends
-        measure_text(points, unit),
-        measure_text(limit, unit)
-    )
+    let say = |n| measure_text(n, unit, points_per_usd, Locale::It);
+    let over = match (say(points), say(limit)) {
+        (Some(used), Some(limit)) => format!("{used} sul limite di {limit} nelle 24 ore"), // allow-italian: message Bun sends
+        _ => "oltre il limite delle 24 ore".to_string(), // allow-italian: message Bun sends
+    };
+    format!("{name}: in pausa, {over}.{weigh} Continua, Allunga o Pausa fino a domani: {link}") // allow-italian: message Bun sends
 }
 
 /// `encodeURIComponent`.
@@ -159,13 +232,19 @@ pub fn announce_pause_opened(d: &dyn PauseChannels, base_url: &str, project: &st
         }
     };
     let heaviest = if heavy.is_empty() { String::new() } else { format!(" Heaviest: {heavy}.") };
+    let points_per_usd = d.points_per_usd();
+    let say = |n| measure_text(n, &unit, points_per_usd, Locale::En);
+    let over = match (say(points), say(limit)) {
+        (Some(used), Some(limit)) => format!("{used} in 24 hours, limit {limit}"),
+        _ => "Over its 24 hour limit".to_string(),
+    };
     part(d.record_notice(
         &format!("project-pause:{project}"),
         &d.now_ms().to_string(),
         &format!("{name}: paused at its daily limit"),
-        &format!("{} in 24 hours, limit {}.{heaviest} Continue, extend or pause until tomorrow from the project.", measure_text(points, &unit), measure_text(limit, &unit)),
+        &format!("{over}.{heaviest} Continue, extend or pause until tomorrow from the project."),
     ));
-    let text = pause_alert_text(&name, points, limit, &unit, &link, &ranked);
+    let text = pause_alert_text(&AlertText { name: &name, points, limit, unit: &unit, points_per_usd, link: &link, top: &ranked });
     let reached = |answer: Result<Option<bool>, String>| match answer {
         Ok(answer) => answer != Some(false),
         Err(error) => {

@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { readFileSync } from "fs";
 import { join } from "path";
 
-const MIGRATION = join(import.meta.dir, "../../server/db/migrations/030-terminal-session-name-source.sql");
+const MIGRATION = join(import.meta.dir, "../../runtime/db/migrations/030-terminal-session-name-source.sql");
 
 function applyMigration(names: string[]): Record<string, string> {
   const db = new Database(":memory:");

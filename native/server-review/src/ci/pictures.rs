@@ -257,7 +257,7 @@ impl CardPictures {
         if out_dir.exists() {
             return Ok(());
         }
-        let diff = self.spawn.run(&argv(&["git", "diff", "--name-only", &format!("origin/main...{sha}")]), cwd, CALL_TIMEOUT_MS).await;
+        let diff = self.spawn.run(&argv(&["git", "diff", "--name-only", &format!("origin/{}...{sha}", topics_server_core::work_branch::of(std::path::Path::new(cwd)))]), cwd, CALL_TIMEOUT_MS).await;
         let touched: Vec<String> = if diff.code == 0 { diff.out.split('\n').map(js::trim).filter(|l| !l.is_empty()).map(str::to_string).collect() } else { Vec::new() };
         let got = self.fetch(cwd, &sha, &out_dir, &touched).await.map_err(|e| e.to_string())?;
         let touches_ui = touched.iter().any(|f| f.starts_with("client/src/"));

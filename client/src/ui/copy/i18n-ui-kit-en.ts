@@ -286,7 +286,7 @@ export const KIT_COPY_EN: KitCopy = {
         {
           label: 'Laws',
           items: [
-            { title: 'Regional law 4/2003, art. 13', detail: 'Land reclamation levy' },
+            { title: 'Regional law 4/1990, art. 13', detail: 'Land reclamation levy' },
           ],
         },
         {

@@ -244,7 +244,7 @@ export function PendingActionProvider({
       cancel(latest.key);
       return true;
     };
-    apiSingleton = { enqueue, cancel, tick, flushAll, cancelLatest };
+    apiSingleton = { enqueue, cancel, tick, flushAll, cancelLatest, has: (key) => entriesRef.current.some((e) => e.key === key) };
     return () => {
       if (apiSingleton && apiSingleton.enqueue === enqueue) apiSingleton = null;
     };
@@ -423,6 +423,7 @@ interface PendingActionApi {
   tick: (key: string) => void;
   flushAll: () => void;
   cancelLatest: (prefix: string) => boolean;
+  has: (key: string) => boolean;
 }
 
 let apiSingleton: PendingActionApi | null = null;
@@ -458,6 +459,9 @@ export const cancelPendingAction = withApi('cancel');
  *  (which resurrected the just-closed tab on boot). */
 // eslint-disable-next-line react-refresh/only-export-components -- imperative API bound to the module-private singleton wired by the Provider above; cannot live in a separate file
 export const flushPendingActions = withApi('flushAll');
+/** Imperative: is a tab counting down to its close? */
+// eslint-disable-next-line react-refresh/only-export-components -- imperative API bound to the module-private singleton wired by the Provider above; cannot live in a separate file
+export const isPaneClosing = (paneId: string): boolean => apiSingleton?.has(`close-tab:${paneId}`) === true;
 /** Imperative: cancel the newest tab close still counting down, if any. True
  *  when one was cancelled (the tab stays where it was). */
 // eslint-disable-next-line react-refresh/only-export-components -- imperative API bound to the module-private singleton wired by the Provider above; cannot live in a separate file

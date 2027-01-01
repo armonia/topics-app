@@ -61,7 +61,9 @@ if (import.meta.main) {
     console.error("usage: release-warm-indexes.ts <release dir> <database file>");
     process.exit(2);
   }
-  const migrationsDir = join(releaseDir, "server", "db", "migrations");
+  // A release from before the move keeps its migrations in the old server folder.
+  const current = join(releaseDir, "runtime", "db", "migrations");
+  const migrationsDir = existsSync(current) ? current : join(releaseDir, "server", "db", "migrations");
   if (existsSync(dbPath) && existsSync(migrationsDir)) {
     const db = new Database(dbPath, { readonly: true });
     const tables = largeTablesToIndex(migrationsDir, db);

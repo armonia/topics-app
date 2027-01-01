@@ -52,6 +52,9 @@ function subscribe(l: () => void): () => void {
   return () => { listeners.delete(l); };
 }
 
+/** Every verdict, for a row that sums others. */
+export const useCloseStates = (): Readonly<Record<string, CloseState>> => useSyncExternalStore(subscribe, () => states);
+
 /** Undefined when the chat has no verdict: nothing is said about closing it. */
 export function useCloseState(topicId: string): CloseState | undefined {
   return useSyncExternalStore(subscribe, () => readCloseState(topicId));

@@ -9,7 +9,6 @@ const MAIL_WAITS_EN: Dict = {
   'mailWait.subject': 'subject containing «{subject}»',
   'mailWait.short': 'Waiting for a mail from {from}',
   'mailWait.shortExpired': 'Was waiting for a mail from {from}',
-  'mailWait.until': 'expires {expires}',
   'mailWait.expiredOn': 'expired {expires}',
   'mailWait.cancel': 'Cancel',
   'mailWait.cancelAria': 'Cancel the wait for the mail from {from}',

@@ -1,13 +1,10 @@
 /**
- * The facts of S.r.l. that Settings > Organization prints, each with
- * its public source, copied from `DATI-VERI-ORBIT.md` (the round on public
- * sources of 08/11/2026, every link reopened by a second reader). Nothing here
- * is an example: a fact without a source in that file does not go in.
+ * The facts of VERDEA S.r.l. that Settings > Organization prints, each with a
+ * source link. The company is invented: every value, link and quoted passage
+ * here is sample data.
  *
  * The towns are not here: they are the table «Comuni serviti» of «Dati» (allow-italian: quotes the Italian interface)
- * (`data.ts`, `ORBIT_TOWNS`), so the two pages count the same list. The
- * sources disagree on the number (19 on the home page counter, 20 in the
- * Environmental Statement, 25 in a news item): the screen says so.
+ * (`data.ts`, `ORBIT_TOWNS`), so the two pages count the same list.
  */
 
 export interface SourceLink {
@@ -24,22 +21,22 @@ export interface OrbitFact {
   source: SourceLink;
 }
 
-const HOME: Omit<SourceLink, 'quote'> = { label: 'alfaimpianti.it', url: 'https://alfaimpianti.it/' };
-const DECLARATION: Omit<SourceLink, 'quote'> = { label: 'Dichiarazione ambientale EMAS, RINA 29/06/2026', url: 'https://alfaimpianti.it/wp-content/uploads/2026/07/DA-ORBIT-convalidato-RINA_29.06.2026.pdf' }; // allow-italian: fixture data, shown as written
-const CERTIFICATIONS: Omit<SourceLink, 'quote'> = { label: 'alfaimpianti.it, certificazioni', url: 'https://alfaimpianti.it/certificazioni/' }; // allow-italian: fixture data, shown as written
-const REGULATOR_PORTAL: Omit<SourceLink, 'quote'> = { label: 'portale ARERA di ORBIT', url: 'https://alfaimpianti-arera.com/' }; // allow-italian: fixture data, shown as written
+const HOME: Omit<SourceLink, 'quote'> = { label: 'verdea.example', url: 'https://verdea.example/' };
+const DECLARATION: Omit<SourceLink, 'quote'> = { label: 'Dichiarazione ambientale EMAS, ente di esempio 15/05/2026', url: 'https://verdea.example/dichiarazione-ambientale.pdf' }; // allow-italian: fixture data, shown as written
+const CERTIFICATIONS: Omit<SourceLink, 'quote'> = { label: 'verdea.example, certificazioni', url: 'https://verdea.example/certificazioni/' }; // allow-italian: fixture data, shown as written
+const REGULATOR_PORTAL: Omit<SourceLink, 'quote'> = { label: 'portale ARERA di VERDEA', url: 'https://verdea-utenze.example/' }; // allow-italian: fixture data, shown as written
 
-/** Who ORBIT is: name, tax numbers, offices, certified mail, toll-free number, register. */
+/** Who VERDEA is: name, tax numbers, offices, certified mail, toll-free number, register. */
 export const ORBIT_IDENTITY: OrbitFact[] = [
-  { id: 'name', label: 'Denominazione', value: 'S.r.l., Società di esempio per i servizi ambientali', source: { label: 'alfaimpianti.it, chi siamo', url: 'https://alfaimpianti.it/chi-siamo/', quote: 'Orbit: acronimo di Società di esempio per i servizi ambientali' } }, // allow-italian: fixture data, shown as written
+  { id: 'name', label: 'Denominazione', value: 'VERDEA S.r.l., Società di esempio per i servizi ambientali', source: { label: 'verdea.example, chi siamo', url: 'https://verdea.example/chi-siamo/', quote: 'Verdea è una società di esempio per i servizi ambientali' } }, // allow-italian: fixture data, shown as written
   { id: 'vat', label: 'Partita IVA', value: '00000000001', source: { ...HOME, quote: 'p.iva: 00000000001' } }, // allow-italian: fixture data, shown as written
-  { id: 'tax', label: 'Codice fiscale', value: '00000000002', source: { label: 'avviso TED 000000-2025', url: 'https://ted.europa.eu/it/notice/000000-2025/pdf', quote: 'Numero di registrazione: 00000000002' } }, // allow-italian: fixture data, shown as written
-  { id: 'legal', label: 'Sede legale', value: 'Corso Vittorio Emanuele 171, 84122 Borgoprova (SA)', source: { ...HOME, quote: 'Corso Vittorio Emanuele, 171' } }, // allow-italian: fixture data, shown as written
-  { id: 'operations', label: 'Sede amministrativa e operativa', value: 'Colleverde, Via Maestri del Lavoro, Area PIP: uffici, deposito automezzi, officina', source: { ...DECLARATION, quote: 'la sede amministrativa è ad Colleverde in Via Maestri del Lavoro in Area PIP' } }, // allow-italian: fixture data, shown as written
-  { id: 'pec', label: 'PEC', value: 'info@pec.alfaimpianti.it', source: { ...DECLARATION, quote: 'info@pec.alfaimpianti.it' } }, // allow-italian: fixture data, shown as written
-  { id: 'freephone', label: 'Numero verde', value: '800.983850, dalle 08:00 alle 19:00', source: { ...REGULATOR_PORTAL, quote: '800.983850' } }, // allow-italian: fixture data, shown as written
-  { id: 'register', label: 'Albo Nazionale Gestori Ambientali', value: 'XX00000, sezione Campania: cat. 1 classe A, 2bis, 4 classe B, 5 classe D, 8 classe C', source: { ...DECLARATION, quote: 'n° iscrizione XX00000' } }, // allow-italian: fixture data, shown as written
-  { id: 'holding', label: 'Controllata da', value: 'Capogruppo Esempio', source: { label: 'alfaimpianti.it, chi siamo', url: 'https://alfaimpianti.it/chi-siamo/', quote: 'Siamo Orbit, società controllata dalla Capogruppo Esempio' } }, // allow-italian: fixture data, shown as written
+  { id: 'tax', label: 'Codice fiscale', value: '00000000002', source: { label: 'avviso TED 000000-2025', url: 'https://gare.example/avviso', quote: 'Numero di registrazione: 00000000002' } }, // allow-italian: fixture data, shown as written
+  { id: 'legal', label: 'Sede legale', value: 'Corso Esempio 1, 00000 Borgoprova (XX)', source: { ...HOME, quote: 'Corso Esempio, 1' } }, // allow-italian: fixture data, shown as written
+  { id: 'operations', label: 'Sede amministrativa e operativa', value: 'Colleverde, Via dell’Officina, zona artigianale: uffici, deposito automezzi, officina', source: { ...DECLARATION, quote: 'la sede operativa è a Colleverde in Via dell’Officina in zona artigianale' } }, // allow-italian: fixture data, shown as written
+  { id: 'pec', label: 'PEC', value: 'info@pec.verdea.example', source: { ...DECLARATION, quote: 'info@pec.verdea.example' } }, // allow-italian: fixture data, shown as written
+  { id: 'freephone', label: 'Numero verde', value: '800.000000, dalle 08:00 alle 19:00', source: { ...REGULATOR_PORTAL, quote: '800.000000' } }, // allow-italian: fixture data, shown as written
+  { id: 'register', label: 'Albo Nazionale Gestori Ambientali', value: 'XX00000, sezione Valdesempio: cat. 1 classe C, 2bis, 4 classe D, 5 classe E, 8 classe E', source: { ...DECLARATION, quote: 'n° iscrizione XX00000' } }, // allow-italian: fixture data, shown as written
+  { id: 'holding', label: 'Controllata da', value: 'Capogruppo Esempio', source: { label: 'verdea.example, chi siamo', url: 'https://verdea.example/chi-siamo/', quote: 'Verdea fa parte della Capogruppo Esempio' } }, // allow-italian: fixture data, shown as written
 ];
 
 export interface OrbitCertification {
@@ -51,27 +48,27 @@ export interface OrbitCertification {
   expires?: string;
 }
 
-export const ORBIT_CERTIFICATIONS_SOURCE: SourceLink = { ...CERTIFICATIONS, quote: 'Certificazione che attesta la qualità dell’organizzazione e dei processi aziendali.' }; // allow-italian: fixture data, shown as written
+export const ORBIT_CERTIFICATIONS_SOURCE: SourceLink = { ...CERTIFICATIONS, quote: 'Il sistema di gestione per la qualità dell’azienda è certificato.' }; // allow-italian: fixture data, shown as written
 
 export const ORBIT_CERTIFICATIONS: OrbitCertification[] = [
   { id: 'iso9001', name: 'ISO 9001', what: 'qualità dei processi' }, // allow-italian: fixture data, shown as written
   { id: 'iso14001', name: 'ISO 14001', what: 'gestione ambientale' }, // allow-italian: fixture data, shown as written
   { id: 'iso45001', name: 'ISO 45001', what: 'salute e sicurezza sul lavoro' }, // allow-italian: fixture data, shown as written
-  { id: 'iso37001', name: 'ISO 37001', what: 'prevenzione della corruzione', expires: '2026-12-21' }, // allow-italian: fixture data, shown as written
-  { id: 'sa8000', name: 'SA 8000', what: 'responsabilità sociale verso i lavoratori', expires: '2028-03-01' }, // allow-italian: fixture data, shown as written
-  { id: 'emas', name: 'EMAS IT-001690', what: 'registrazione ambientale europea, dichiarazione convalidata da RINA il 29/06/2026' }, // allow-italian: fixture data, shown as written
+  { id: 'iso37001', name: 'ISO 37001', what: 'prevenzione della corruzione', expires: '2026-12-15' }, // allow-italian: fixture data, shown as written
+  { id: 'sa8000', name: 'SA 8000', what: 'responsabilità sociale verso i lavoratori', expires: '2028-04-15' }, // allow-italian: fixture data, shown as written
+  { id: 'emas', name: 'EMAS IT-000000', what: 'registrazione ambientale europea, dichiarazione convalidata da un ente di esempio il 15/05/2026' }, // allow-italian: fixture data, shown as written
   { id: 'pdr125', name: 'UNI/PdR 125', what: 'parità di genere' }, // allow-italian: fixture data, shown as written
-  { id: 'legality', name: 'Rating di legalità', what: 'tre stelle, RT 7468' }, // allow-italian: fixture data, shown as written
+  { id: 'legality', name: 'Rating di legalità', what: 'due stelle, RT 0000' }, // allow-italian: fixture data, shown as written
 ];
 
 /** The counters of the home page, as they read today. */
-export const ORBIT_NUMBERS_SOURCE: SourceLink = { ...HOME, quote: 'FLOTTA 930 RISORSE 1.124' };
+export const ORBIT_NUMBERS_SOURCE: SourceLink = { ...HOME, quote: 'FLOTTA 240 RISORSE 610' };
 
 export const ORBIT_NUMBERS: Array<{ id: string; label: string; value: string }> = [
-  { id: 'fleet', label: 'mezzi della flotta', value: '930' }, // allow-italian: fixture data, shown as written
-  { id: 'people', label: 'risorse', value: '1.124' }, // allow-italian: fixture data, shown as written
+  { id: 'fleet', label: 'mezzi della flotta', value: '240' }, // allow-italian: fixture data, shown as written
+  { id: 'people', label: 'risorse', value: '610' }, // allow-italian: fixture data, shown as written
   { id: 'towns', label: 'comuni serviti', value: '19' }, // allow-italian: fixture data, shown as written
-  { id: 'waste', label: 'kg di rifiuti gestiti', value: '111.111.114' }, // allow-italian: fixture data, shown as written
+  { id: 'waste', label: 'kg di rifiuti gestiti', value: '84.000.000' }, // allow-italian: fixture data, shown as written
 ];
 
 /** The portal with one page per town served. */

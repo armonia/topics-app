@@ -1,9 +1,10 @@
 //! `landTask` of `tasks-land.ts`: the land of one card, from the guards in front
 //! of the merge to what its outcome writes on the board.
 
+use std::path::Path;
 use std::sync::Arc;
 
-use topics_server_core::js;
+use topics_server_core::{js, work_branch};
 
 use super::conflict::Seen;
 use super::nothing::Empty;
@@ -493,6 +494,7 @@ impl Flow {
                 // Only when the land looked for it: `prior_branch` is never cleared.
                 prior_branch: current.as_ref().filter(|c| text(c, "deliveryBranch").is_none_or(|b| b.trim().is_empty())).and_then(|c| owned(c, "priorBranch")),
                 reason: Some(skipped.reason.clone()),
+                work: self.ports.host.integration_repo(task).map(|repo| work_branch::of(Path::new(&repo))),
             },
         );
         let Some(to) = fall.status else {

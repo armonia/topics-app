@@ -50,6 +50,7 @@ fn refused() -> (u16, Option<String>) {
     (403, Some("person_only".to_string()))
 }
 
+/// @covers PERSON-SIG-02
 #[tokio::test(flavor = "multi_thread")]
 async fn with_a_key_only_the_person_opens_a_checkout() {
     let app = crate::wire::nodes::test_app("billing-signed");

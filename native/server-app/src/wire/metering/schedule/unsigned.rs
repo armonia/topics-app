@@ -262,7 +262,7 @@ mod tests {
         command_start_refusal(db, job, Some("p"), Some("/p/a"), &action(argv), "/p/a", None)
     }
 
-    /// Windows has no command guard yet: a judged job is refused, never started.
+    /// Windows has no shell for a command yet: a judged job is refused, never started.
     #[cfg(windows)]
     #[test]
     fn a_job_nobody_signed_does_not_start_without_the_guards() {
@@ -271,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "expects a judged command to start: the command guards are not available on Windows, so it is refused")]
+    #[cfg_attr(windows, ignore = "expects a judged command to start: a command has no shell to start in on Windows, so it is refused")]
     fn a_job_nobody_signed_starts_only_as_it_was_judged() {
         let db = database(&json!({ "policy": "auto-apply", "digest": BUN_DIGEST }).to_string());
         assert_eq!(refusal(&db, "person", &["anything"]), None);
@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[cfg_attr(windows, ignore = "expects a command to be allowed: the command guards are not available on Windows, so it is refused")]
+    #[cfg_attr(windows, ignore = "expects a command to be allowed: a command has no shell to start in on Windows, so it is refused")]
     async fn a_start_is_judged_by_the_stricter_of_the_place_and_the_author() {
         let db = database("{}");
         let allowed = judged(&db, &["git", "status"], None, "unused").await;

@@ -69,6 +69,7 @@ fn launchd_sim(pid: i64, udid: &str, age_sec: i64) -> SimulatorRow {
     row(pid, 1, 5.0, age_sec, &format!("launchd_sim /x/CoreSimulator/Devices/{udid}/data/var/run/launchd_bootstrap.plist"))
 }
 
+/// @covers KANBAN-164
 /// KANBAN-164: one boot at a time, the agent's tree goes to the background and
 /// the place outlives the command until the boot settles.
 #[test]

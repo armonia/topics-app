@@ -734,6 +734,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// @covers TERM-03
     #[cfg(unix)]
     #[tokio::test]
     async fn connects_reads_frames_writes_and_says_why_a_spawn_failed() {

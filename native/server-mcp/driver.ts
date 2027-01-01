@@ -1,27 +1,25 @@
 /**
  * Talks to `src/bin/driver.rs`, for the parity test. Not a server. A function
  * of another slice, which the Rust crate only declares (`src/ports.rs`), is
- * answered here with Bun's own code.
+ * answered here: by `shared/` itself, or for server code by what the test says
+ * was recorded.
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { agentTypeDescription, readAgentProfiles } from "../../server/lib/agent-profiles";
-import { parseCodexRollout } from "../../server/lib/codex-transcript-import";
-import { readSessionToken, sessionHeaders } from "../../server/lib/session-token";
-import { DELIVERY_ANSWER_LEG_MS } from "../../server/mcp/board-tools";
-import { subagentWakeText } from "../../server/lib/subagent-wake-text";
-import { renderViewAppShell } from "../../server/views/view-html";
-import { askImagePath, cleanImageRef, cleanImageRefs, questionImageRefs, talksAboutPictures } from "../../shared/ask-images";
+import { askImagePath, cleanImageRef, cleanImageRefs, questionImageRefs } from "../../shared/ask-images";
 import { listenUrl, reachableFromNetwork } from "../../shared/background-work";
-import { acceptanceBarLine, hasCodeToLand, PARKED_WAITED_OUT } from "../../shared/board";
+import { hasCodeToLand } from "../../shared/board";
 import { isBoardActionLabel, LAND_ACTION_LABEL } from "../../shared/board-parking";
 import { questionAsksHuman } from "../../shared/board-questions";
-import { archivedSentence } from "../../shared/card-merge-note";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import { VIEW_ID_RE, viewSummary } from "../../shared/views";
+import { bunShared } from "../bun-shared";
+
+const { talksAboutPictures } = bunShared(import.meta.path, "ask-images");
+const { acceptanceBarLine, PARKED_WAITED_OUT } = bunShared(import.meta.path, "board");
+const { archivedSentence } = bunShared(import.meta.path, "card-merge-note");
 
 export const DRIVER = process.env.TOPICS_MCP_DRIVER
   ?? join(import.meta.dir, "target/debug", process.platform === "win32" ? "driver.exe" : "driver");
@@ -36,6 +34,7 @@ export interface Fakes {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- values of the wire
+/** The ports `shared/` answers. */
 const PORTS: Record<string, (...args: any[]) => unknown> = {
   commentAuthorLabel: (a) => commentAuthorLabel(a).label,
   acceptanceBarLine,
@@ -45,27 +44,18 @@ const PORTS: Record<string, (...args: any[]) => unknown> = {
   landActionLabel: () => LAND_ACTION_LABEL,
   parkedWaitedOut: () => PARKED_WAITED_OUT,
   hasCodeToLand,
-  checksLegMs: () => DELIVERY_ANSWER_LEG_MS,
-  subagentWakeText: (r) => subagentWakeText([r]),
   cleanImageRef,
   cleanImageRefs,
   questionImageRefs,
   askImagePath,
   talksAboutPictures,
   viewSummary,
-  viewAppShell: () => renderViewAppShell(),
   isViewId: (id) => VIEW_ID_RE.test(id),
-  sessionHeaders: (home, key) => {
-    const token = readSessionToken(home, key);
-    return token ? Object.entries(sessionHeaders(token, key)) : [];
-  },
-  agentTypeDescription: () => agentTypeDescription(readAgentProfiles({ home: homedir(), cwd: process.cwd() })),
   reachableFromNetwork: (host) => reachableFromNetwork({ host, port: 0 }),
   listenUrl: (host, port) => listenUrl({ host, port }),
-  parseCodexRollout: (text) => parseCodexRollout(text),
 };
 
-export function startDriver(fakes: Fakes = {}) {
+export function startDriver(recorded: (port: string, args: unknown[]) => unknown, fakes: Fakes = {}) {
   if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --manifest-path native/server-mcp/Cargo.toml`);
   const child = spawn(DRIVER, [], { stdio: ["pipe", "pipe", "inherit"] });
   let done: ((result: unknown) => void) | null = null;
@@ -80,7 +70,7 @@ export function startDriver(fakes: Fakes = {}) {
     // A helper that throws must not leave the driver waiting.
     let reply: unknown = null;
     try {
-      if (fn) reply = (await fn(...(message.args ?? []))) ?? null;
+      reply = (fn ? await fn(...(message.args ?? [])) : recorded(message.port, message.args ?? [])) ?? null;
     } catch (err) {
       reply = { error: String(err) };
     }

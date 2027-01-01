@@ -8,7 +8,6 @@ port) and stops it.
 bun run test:contract                                             # Bun
 TOPICS_CONTRACT_SERVER_CMD='["path/to/rust-server"]' bun run test:contract
 TOPICS_CONTRACT_RECORD=1 bun run test:contract                    # rewrite golden.json, against Bun only
-TOPICS_CONTRACT_SERVER_CMD='["bun","tests/contract/naive-front.ts"]' bun run test:contract   # must fail on the LAN cases
 ```
 
 - `files.test.ts` + `golden-files.json`: every files and git route, on a server

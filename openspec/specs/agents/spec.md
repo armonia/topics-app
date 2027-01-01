@@ -886,8 +886,8 @@ parent's row SHALL BE that accordion (owner, 25/11: «non una riga sotto la tab
 ma direttamente la tab stessa»): its chevron opens it, says the count and how
 many work in its label, and takes the working ink while one of them works and
 the wait ink while one waits on the person; no header row sits under the parent. It SHALL open on a click and stay
-as the person left it (remembered per parent on this device), and SHALL open by
-itself only while one of its children is the row in front.
+as the person left it (remembered per parent on this device), and SHALL NOT open by
+itself: shut over the row in front, the parent's row is lit in its place (LAYOUT-50).
 
 A sub-agent the person has not opened SHALL NOT light: its finished turn (done
 or error) makes no badge, no history row, no push, no lit sort. The attention
@@ -906,7 +906,11 @@ focus before the dwell runs out pauses it, and waking on the same subject runs
 it again. Known limit: below macOS 13.3 the webview has no
 `navigator.userActivation`, so no frame says `chosen` and only the seen door
 engages a child there. That engagement SHALL be written on the child's row
-(`engaged_at`): after a restart the child is still the person's. A closed
+(`engaged_at`): after a restart the child is still the person's. Even then, a turn
+asked by an agent, and not by the person, SHALL NOT light while the parent's chat is
+open: whoever last wrote to the child is the one it answers, and the wakes in between
+do not change that. A wait only the person can end, the answer to what they wrote
+there, and one of those not read yet SHALL keep it lit. A closed
 accordion SHALL show an amber dot while one of its children waits on the
 person.
 
@@ -918,8 +922,16 @@ person.
 
 #### Scenario: the person opens a child
 - **GIVEN** the accordion opened and a child clicked
+- **AND** the person wrote to it
 - **WHEN** that child ends its next turn
 - **THEN** it lights like any chat
+
+#### Scenario: the parent writes to a child the person once opened
+- **GIVEN** a child the person opened, and its parent's chat open
+- **WHEN** the parent sends it a message and that turn ends, with a question for the parent or without
+- **THEN** the child does not light and nothing is pushed
+- **WHEN** it asks a permission, or pins a question for the person
+- **THEN** it needs the person
 
 ### Requirement: SUBAGENT-22 — Un figlio finito esce dalla vista da solo
 
@@ -1288,9 +1300,13 @@ The chat's menu SHALL offer "Sposta" with the three places (under a chat, into a
 ### Requirement: PERSON-SIG-01 — Only the controls over the agents are the person's, and no key means the old mark
 
 Reserved to the person is ONLY the direction that concedes or approves, where an agent doing it alone would dodge a review or grant itself a permission. Inventory (the direction that concedes; revoking, switching off, Annulla and an ok on a card not in review stay open to every agent):
-- (c) person only: loosening `claudeCodePermissionMode` or `codexApprovalMode` through `PUT /api/app-settings` (tightening and every other key stay open); granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled card on (create, `PATCH enabled:true`, on its board or through `/api/scheduled-jobs`), and a scheduled job too while `scheduledDelivery.agentJobs` is `ask`, the default (PERSON-SIG-16); moving that setting from `ask` to `auto`, or setting a new receiver or sending command there (PERSON-SIG-16); `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the approval of a card named in a question panel's answer; starting the subscription checkout, only while a key is registered (PERSON-SIG-17).
+- (c) person only: loosening `claudeCodePermissionMode` or `codexApprovalMode` through `PUT /api/app-settings` (tightening and every other key stay open); granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled card on (create, `PATCH enabled:true`, on its board or through `/api/scheduled-jobs`), and a scheduled job too while `scheduledDelivery.agentJobs` is `ask`, the default (PERSON-SIG-16); moving that setting from `ask` to `auto`, or setting a new receiver or sending command there (PERSON-SIG-16); `delegateSightOk:true` on the board settings; starting the subscription checkout, only while a key is registered (PERSON-SIG-17).
 - (b) agents with an independent signed reviewer: the sight-ok when the board delegates it.
 - (a) everything else, with the agent's own token.
+
+The oks on cards (the sight-ok on a card in review, the approval of a card named in a question panel's answer) are NOT in this inventory: a click from the interface is enough, key registered or not (PERSON-SIG-12). A request carrying an agent credential, or no interface mark, SHALL NOT count as that ok, except the reviewer of (b).
+
+Switching on or running a job of `jarvis-channels`, and changing the text or the hour of a scheduled card on its board, are NOT in this inventory either: a click from the interface is enough, key registered or not (PERSON-SIG-16).
 
 The confirmation of a mail or a Google write (panel or card thread) is NOT in this inventory and SHALL ask for no signature, key registered or not: the click from the interface is enough. A request carrying an agent credential, or no interface mark, SHALL NOT count as that yes (403 on the panel, a plain note in the card thread), and without a yes nothing is sent (OUTBOUND-03).
 
@@ -1300,6 +1316,11 @@ With no key registered, the interface mark alone passes off macOS (web, headless
 - **GIVEN** a key is registered
 - **WHEN** a reserved action carries the interface mark and no signature
 - **THEN** it answers 403, and the same request signed by the app passes
+
+#### Scenario: An ok on a card is one click
+- **GIVEN** a key is registered and a card in review
+- **WHEN** its sight-ok, or an answer that approves it, arrives from the interface with no signature
+- **THEN** it passes, while an agent credential does not
 
 #### Scenario: A send is confirmed with one click
 - **GIVEN** a key is registered and a mail or a Google write waiting for its confirmation
@@ -1359,7 +1380,7 @@ On macOS the person's private key SHALL be a P-256 key in the Secure Enclave who
 
 ### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
 
-Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed. With a key registered, a scheduled job the person's interface asks to create running (`enabled` not `false`) without a signature SHALL answer 403 `person_only` and create nothing, so the app or the PWA signs and retries. With no key registered the click on the interface is the person (PERSON-SIG-16) and the job is saved as asked; where `TOPICS_REQUIRE_PERSON_SIGNATURE=1` asks for a signature nobody can give, it is saved switched off. A job an agent asks on is born off with `agentJobs` at `ask`; asked on and born off for the missing signature, it SHALL wait for the owner (`awaiting_owner`) and tell them on the bell, whatever name `createdBy` declares, while a job asked off waits for nobody. A scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on. A scheduled card born off this way SHALL also be waiting for the person: it reads `awaitingOwner`, the bell gets one row naming it, and only switching it on ends the wait.
+Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed. With a key registered, a scheduled job the person's interface asks to create running (`enabled` not `false`) without a signature SHALL answer 403 `person_only` and create nothing, so the app or the PWA signs and retries. With no key registered the click on the interface is the person (PERSON-SIG-16) and the job is saved as asked; where `TOPICS_REQUIRE_PERSON_SIGNATURE=1` asks for a signature nobody can give, it is saved switched off. A job an agent asks on is born off with `agentJobs` at `ask`; asked on and born off for the missing signature, it SHALL wait for the owner (`awaiting_owner`) and tell them on the bell, whatever name `createdBy` declares, while a job asked off waits for nobody. A scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on. A scheduled card born off this way SHALL also be waiting for the person: it reads `awaitingOwner`, the bell gets one row naming it, and only switching it on ends the wait. An approved scheduled card changed by anyone but the person's interface waits the same way (PERSON-SIG-16).
 
 #### Scenario: Unsigned job
 - **GIVEN** a registered key and `agentJobs` at `ask`

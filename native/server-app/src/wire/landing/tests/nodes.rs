@@ -287,6 +287,7 @@ async fn the_review_sweep_measures_a_delivery_that_has_no_worktree_here() {
     assert_eq!(status_of_card(&card.app), "review");
 }
 
+/// @covers LAND-20+WORKTREE-STD-02
 #[tokio::test(flavor = "multi_thread")]
 async fn the_boot_removes_the_checkouts_a_dead_process_left_and_a_quiet_copy_none() {
     let folder = Folder::new("node-leftover");
@@ -294,7 +295,7 @@ async fn the_boot_removes_the_checkouts_a_dead_process_left_and_a_quiet_copy_non
     let left = card.checks_root().join("t1-dead");
     std::fs::create_dir_all(card.checks_root()).unwrap();
     git(&card.repo, &["worktree", "add", "-q", "--detach", left.to_str().unwrap(), "topics/card"]);
-    let env = |quiet: &str| topics_server_shared::api::Env::from([("TOPICS_QUIET".to_string(), quiet.to_string())]);
+    let env = |quiet: &str| topics_server_shared::api::Env::from([("TOPICS_QUIET".to_string(), quiet.to_string()), ("TOPICS_TEST_BOOT_TIMER_MS".to_string(), "10".to_string())]);
 
     assert!(super::super::node_delivery::arm_checkout_sweep(&card.app, &env("1")).is_none());
     assert!(left.exists());

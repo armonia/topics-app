@@ -220,6 +220,11 @@ queste regole.
    lui: la sua sessione non ha un progetto, e lì `update_task` risponde
    `no_project`.
 
+   Uno script che chiede su una card e legge lui la risposta apre il blocco con
+   ```` ```question no-resume ````: né la domanda né i suoi bottoni spostano la
+   card o fanno ripartire il suo agente. Parole diverse dalle opzioni rimandano
+   la card come sempre.
+
 1-bis. **Una card in review si deve poter LEGGERE senza rileggere il diff.**
    Quando un turno viene tagliato prima che l'agente commenti (riavvio del
    server, watchdog, sessione morta) la card sale in `review` con un ramo
@@ -510,7 +515,7 @@ avere regole piu' vecchie.
 
    - **Tre classi, non due**, e la regola sta scritta una volta sola in
      `shared/task-labels.ts` (`deriveCloser`), applicata ai file dei commit
-     PROPRI del task (`server/services/own-commits.ts` — non `main...ramo`: un
+     PROPRI del task (`scripts/lib/git/own-commits.ts` — non `main...ramo`: un
      ramo che eredita il lavoro di un altro risponderebbe per conto suo):
      · **`visibile`** — tocca `client/src/**` fuori dai `*.test.*` ⇒ **la guarda
        un umano**. Basta UN file: una superficie che si vede si guarda, il peso

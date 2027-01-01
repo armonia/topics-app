@@ -14,6 +14,10 @@ export interface PrimaryHoldStatus {
   epoch: number;
   confirmed: PrimaryHoldNode[];
   missing: PrimaryHoldNode[];
+  /** This server writes, but these nodes never confirmed it since the boot. */
+  unconfirmed?: PrimaryHoldNode[];
+  /** This server launched cards until a day ago, and now takes this computer for the primary: nobody ordered the move. */
+  stoppedBy?: PrimaryHoldNode;
 }
 
 export const PRIMARY_HOLD_PATH = "/api/machines/primary-hold";

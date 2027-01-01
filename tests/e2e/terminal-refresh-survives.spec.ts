@@ -18,6 +18,7 @@ import { restartTestServer } from "./helpers/restart-test-server";
 import {
   cleanupTerminalTopic,
   gotoTerminalProject,
+  projectRowPlus,
   projectRowSelector,
   resetTerminalWorkspace,
   seedTerminalTopic,
@@ -52,7 +53,7 @@ async function afterPrunePass(page: Page, dormantRead: Promise<unknown>): Promis
 async function addClaudeCode(page: Page): Promise<void> {
   const row = page.locator(projectRowSelector()).first();
   await row.hover();
-  await row.locator("..").getByTestId("new-tab-button").first().click();
+  await projectRowPlus(page).click();
   await page.getByTestId("new-tab-create-agent").filter({ visible: true }).click();
   await page.getByTestId("new-tab-agent-claude-code").click();
 }

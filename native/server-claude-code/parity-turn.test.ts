@@ -1,48 +1,36 @@
 /**
  * @covers RUSTSRV-05
- * The `turn` area of the Rust port against Bun's own functions, on the same
- * inputs: the cases of `server/providers/claude/*.test.ts` for these files, the
- * recorded CLI sessions, and generated line sequences.
+ * The `turn` area of the Rust port held to what Bun answered on the same
+ * inputs (`parity-turn.cases.json`, hashes): the cases of Bun's tests for these
+ * files, the recorded CLI sessions, and generated line sequences. The ports of
+ * the driver answer what Bun's code answered.
  *
  *   cargo build --manifest-path native/server-claude-code/Cargo.toml --bin driver_turn
+ *   cargo build --release --manifest-path native/server-db/Cargo.toml
  *   bun test ./native/server-claude-code/parity-turn.test.ts
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { closeDatabase, getDatabase, initDatabase } from "../../server/db";
-import * as events from "../../server/providers/claude/events";
-import * as bg from "../../server/providers/claude/background-work";
-import * as shell from "../../server/providers/claude/background-shell";
-import * as partial from "../../server/providers/claude/partial-input";
-import * as pproc from "../../server/providers/claude/persistent-process";
-import * as woken from "../../server/providers/claude/woken-turn";
-import { isSubAgentToolName, SidechainTracker } from "../../server/providers/claude/sidechain-tracker";
-import { readMonitorEnd, resolveWakeSource } from "../../server/providers/claude/wake-source";
-import * as session from "../../server/providers/claude-code-session";
-import { extractPartialToolArgs } from "../../server/providers/partial-tool-input";
-import { detectUserInputRequest } from "../../server/providers/ask-user-detector";
-import { hasPriorMessagesInDB } from "../../server/providers/claude/history-replay";
-import { resolveInheritedMcp } from "../../server/providers/mcp-inheritance";
-import { gatewayServerSpec } from "../../server/mcp/gateway/session-spec";
-import { isSpawnedChildSession } from "../../server/lib/subagent-tool-policy";
-import { claudeTranscriptPath, findClaudeTranscript } from "../../server/lib/claude-transcript-path";
-import { restoreSweptTranscript } from "../../server/lib/transcript-keeper";
-import { forkStartFor } from "../../server/lib/chat-fork";
-import { insertChatFork, readForkOrigin } from "../../server/lib/chat-fork-store";
-import { insertSubagent } from "../../server/lib/subagent-store";
-import { readDispatchBinding } from "../../server/services/agent-job-quota";
-import { topicsHome } from "../../server/services/daemon-state";
-import { issueSessionTokenFile, sessionTokenPath } from "../../server/lib/session-token";
-import { topicsMcpBridgeLaunch } from "../../server/lib/topics-mcp-bridge-argv";
-import { emitHumanHoldChange, humanHoldReleasedAt } from "../../server/lib/human-hold-events";
-import { cancelled } from "../../server/providers/stop-reason";
+import { recordedCases } from "../recorded";
 
 const REPO = resolve(import.meta.dir, "../..");
 const BINARY = join(import.meta.dir, "target", process.env.PARITY_PROFILE ?? "debug", "driver_turn");
 
 const root = mkdtempSync(join(tmpdir(), "parity-turn-"));
+const encoded = (path: string) => path.replace(/[^a-zA-Z0-9]/g, "-");
+const cases = recordedCases(import.meta.path, { root, rootName: encoded(root), repo: REPO, repoName: encoded(REPO), bun: process.execPath });
+let current = "";
+const test = (name: string, fn: () => unknown, timeout?: number) => bunTest(name, () => { current = name; return fn() as Promise<void>; }, timeout);
+/** A short hash of a value, this run's folders taken out of it. */
+function digest(value: unknown): string {
+  let text = JSON.stringify(value === undefined ? null : value);
+  for (const [name, path] of [["root", root], ["rootName", encoded(root)], ["repo", REPO], ["bun", process.execPath]] as const) text = text.replaceAll(path, `{${name}}`);
+  return new Bun.CryptoHasher("sha256").update(text).digest("hex").slice(0, 16);
+}
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g;
 const saved: Record<string, string | undefined> = {};
 function setEnv(key: string, value: string | undefined): void {
   if (!(key in saved)) saved[key] = process.env[key];
@@ -50,32 +38,21 @@ function setEnv(key: string, value: string | undefined): void {
   else process.env[key] = value;
 }
 
-/** Every port of the driver, answered with Bun's own code. */
-const PORTS: Record<string, (...args: any[]) => unknown> = {
-  readBackgroundTasks: (e) => events.readBackgroundTasks(e),
-  readParentToolUseId: (e) => events.readParentToolUseId(e),
-  decodePartialStreamEvent: (e) => events.decodePartialStreamEvent(e),
-  parseToolInputBuffer: (b) => events.parseToolInputBuffer(b),
-  extractPartialToolArgs: (name, b) => extractPartialToolArgs(name, b),
-  detectUserInputRequest: (name, input) => detectUserInputRequest({ name, input }),
-  isSpawnedChildSession: (k) => isSpawnedChildSession(k),
-  claudeTranscriptPath: (cwd, id) => claudeTranscriptPath(cwd, id),
-  findClaudeTranscript: (cwd, id) => findClaudeTranscript(cwd, id),
-  restoreSweptTranscript: (ws, id, who) => restoreSweptTranscript(getDatabase(), ws, id, who),
-  forkStart: (key, id, exists) => {
-    const origin = readForkOrigin(getDatabase(), key);
-    return origin ? forkStartFor(origin, id, exists) : null;
-  },
-  hasPriorMessagesInDB: (k) => hasPriorMessagesInDB(k),
-  isDispatched: (k) => readDispatchBinding(getDatabase(), k).dispatched,
-  topicsHome: () => topicsHome(),
-  issueSessionTokenFile: (home, key) => issueSessionTokenFile(home, key),
-  topicsMcpBridgeLaunch: (flags) => topicsMcpBridgeLaunch(flags),
-  resolveInheritedMcp: () => resolveInheritedMcp(),
-  gatewayServerSpec: (base, home) => gatewayServerSpec(base, home),
-  humanHoldReleasedAt: (k) => humanHoldReleasedAt(k) ?? null,
-  cancelled: (cause, detail) => cancelled(cause, detail ?? undefined),
-};
+/**
+ * A port of the driver, answered with what Bun's own code answered to the same
+ * call. A session id born at run time stands as `<id0>` in the key and in the
+ * answer.
+ */
+function port(name: string, args: unknown[]): unknown {
+  const ids = [...new Set(JSON.stringify(args).match(UUID) ?? [])];
+  const swap = (text: string, pairs: [string, string][]) => pairs.reduce((out, [from, to]) => out.replaceAll(from, to), text);
+  const hidden = ids.map((id, i): [string, string] => [id, `<id${i}>`]);
+  const key = `port ${name} ${digest(JSON.parse(swap(JSON.stringify(args), hidden)))}`;
+  const answer = cases.take<string>(key);
+  return JSON.parse(swap(answer, hidden.map(([id, mark]): [string, string] => [mark, id])));
+}
+/** The ports Rust asked, in order. */
+const asked: string[] = [];
 
 let child: ReturnType<typeof spawnDriver>;
 function spawnDriver() {
@@ -108,8 +85,8 @@ async function rust(op: string, fields: Record<string, unknown> = {}): Promise<a
     if (!line.startsWith("{")) continue;
     const reply = JSON.parse(line);
     if (reply.call) {
-      const ret = PORTS[reply.call]!(...reply.args);
-      child.stdin.write(`${JSON.stringify({ ret: ret ?? null })}\n`);
+      asked.push(reply.call);
+      child.stdin.write(`${JSON.stringify({ ret: port(reply.call, reply.args) })}\n`);
       child.stdin.flush();
       continue;
     }
@@ -118,30 +95,45 @@ async function rust(op: string, fields: Record<string, unknown> = {}): Promise<a
   }
 }
 
-/** Equal as JSON text: same values and same key order. */
-function same(got: unknown, expected: unknown, what = ""): void {
-  expect(`${what} ${JSON.stringify(got)}`).toBe(`${what} ${JSON.stringify(expected === undefined ? null : expected)}`);
+/** Equal as JSON text (same values, same key order) to what Bun answered, kept as a hash. */
+function same(got: unknown, what = ""): void {
+  expect(`${what} ${digest(got)}`).toBe(`${what} ${cases.take<string>(current)}`);
 }
 
-beforeAll(() => {
+/** The database of this run, made by the Rust migration. */
+let db: Database;
+async function migratedDatabase(): Promise<Database> {
+  const path = join(root, "data", "topics.db");
+  const migrate = Bun.spawn([join(REPO, "native/server-db/target/release/driver_db")], { stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+  migrate.stdin.write(`${JSON.stringify({ op: "migrate", db: path, dir: null })}\n`);
+  migrate.stdin.end();
+  const reply = JSON.parse((await new Response(migrate.stdout).text()).split("\n")[0]!);
+  if (reply.error) throw new Error(reply.error);
+  const made = new Database(path);
+  made.run("PRAGMA journal_mode = WAL");
+  made.run("PRAGMA foreign_keys = ON");
+  return made;
+}
+
+beforeAll(async () => {
   if (!existsSync(BINARY)) throw new Error(`build the driver first: ${BINARY}`);
   setEnv("HOME", join(root, "home"));
   setEnv("TMPDIR", join(root, "tmp"));
   setEnv("TOPICS_HOME", join(root, "topics-home"));
   setEnv("DATA_DIR", join(root, "data"));
+  setEnv("CLAUDE_CONFIG_DIR", undefined);
   setEnv("TOPICS_MCP_CONFIG_FILE", join(root, "claude.json"));
   setEnv("PORT", "4111");
   setEnv("NO_TLS", "1");
   for (const dir of ["home", "tmp", "topics-home", "data"]) mkdirSync(join(root, dir), { recursive: true });
-  try { closeDatabase(); } catch { /* none open */ }
-  initDatabase(REPO, root);
+  db = await migratedDatabase();
   child = spawnDriver();
   reader = child.stdout.getReader();
 });
 
 afterAll(() => {
   child?.kill();
-  try { closeDatabase(); } catch { /* cleanup */ }
+  db?.close();
   for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -151,44 +143,7 @@ afterAll(() => {
 
 // ---------------------------------------------------------------- background work
 
-function dumpWork(w: bg.BackgroundWork) {
-  return {
-    tasks: [...w.tasks].map(([id, t]) => [id, t.type, t.description, t.startedAt ?? null]),
-    facts: [...w.facts].map(([id, f]) => [id, f.toolUseId ?? null, f.subagent, f.listed, !!f.monitor, f.startedAt ?? null, f.description ?? null]),
-    crons: [...w.crons].map(([id, c]) => [id, c.recurring, c.armedAt, c.schedule]),
-    lastSignalAt: w.lastSignalAt,
-    wakeQueuedAt: w.wakeQueuedAt,
-    wakeDueBy: w.wakeDueBy,
-    monitorCalls: [...w.monitorCalls].sort(),
-    cronCalls: [...w.cronCalls].sort(),
-    commands: [...w.commands],
-    fired: [...w.fired],
-    commandStarted: w.commandStarted,
-    lastReport: w.lastReport ? [w.lastReport.description, w.lastReport.monitor, w.lastReport.end ?? null, w.lastReport.at] : null,
-    turnEndedAt: w.turnEndedAt,
-    initAt: w.initAt,
-    cliCwd: w.cliCwd ?? null,
-    cliSessionId: w.cliSessionId ?? null,
-  };
-}
-
-function answers(w: bg.BackgroundWork | undefined, now: number) {
-  return {
-    until: bg.wakeQueuedUntil(w),
-    queued: bg.isWakeQueued(w, now),
-    live: bg.hasLiveTasks(w, now),
-    task: bg.hasTaskWork(w, now),
-    cron: bg.hasArmedCron(w, now),
-    alive: bg.isBackgroundWorkAlive(w, now),
-    describe: bg.describeBackgroundWork(w, now),
-    key: bg.backgroundWorkKey(w),
-    attention: bg.attentionBackgroundOf(w, now),
-    silent: bg.closedWork(w, "silent"),
-    stuck: bg.closedWork(w, "stuck-turn"),
-  };
-}
-
-/** The driver writes `dumpWork` and `answers` with its own key order for maps: compare sorted keys only there. */
+/** The driver writes its work and its answers with its own key order for maps: compare sorted keys only there. */
 function canon(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canon);
   if (value && typeof value === "object") {
@@ -199,22 +154,21 @@ function canon(value: unknown): unknown {
 
 type Step = { event: unknown; now: number; unattended: boolean };
 
-/** Folds `steps` on both sides, comparing state and every answer after each line, then at later clocks. */
-async function fold(steps: Step[], later: number[] = []): Promise<bg.BackgroundWork> {
+/** Folds `steps`, holding state and every answer after each line to Bun's, then at later clocks. */
+async function fold(steps: Step[], later: number[] = []) {
   await rust("work.reset");
-  const work = bg.newBackgroundWork();
   let last = 0;
   for (const [i, step] of steps.entries()) {
-    bg.noteBackgroundLine(work, step.event, step.now, { unattended: step.unattended });
     const got = await rust("work.line", step);
-    same(canon(got), canon({ work: dumpWork(work), answers: answers(work, step.now) }), `line ${i}`);
+    same(canon(got), `line ${i}`);
     last = step.now;
   }
-  for (const delta of [0, 1, 2_000, 59_999, 60_000, bg.BACKGROUND_WORK_CAP_MS - 1, bg.BACKGROUND_WORK_CAP_MS, ...later]) {
-    same(canon(await rust("work.answers", { now: last + delta })), canon(answers(work, last + delta)), `after +${delta}`);
+  for (const delta of [0, 1, 2_000, 59_999, 60_000, capMs() - 1, capMs(), ...later]) {
+    same(canon(await rust("work.answers", { now: last + delta })), `after +${delta}`);
   }
-  return work;
 }
+
+const capMs = () => cases.take<number>("background work cap");
 
 const ndjson = (name: string) =>
   readFileSync(join(REPO, "tests/fixtures", name), "utf8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
@@ -330,11 +284,10 @@ describe("background work", () => {
 
   test("a replay dated by the child's last write", async () => {
     for (const at of [1_000, 4_999_999, 9_000_000]) {
-      const work = await fold([snapshot([task("b1")]), started("b1", "toolu_b1"), snapshot([task("b2")]), notification("b1")].map((event) => ({ event, now: 5_000_000, unattended: true })));
-      bg.datedByLastWrite(work, at);
-      same(canon(await rust("work.date", { at })), canon(dumpWork(work)));
+      await fold([snapshot([task("b1")]), started("b1", "toolu_b1"), snapshot([task("b2")]), notification("b1")].map((event) => ({ event, now: 5_000_000, unattended: true })));
+      same(canon(await rust("work.date", { at })), "");
     }
-    same(canon(await rust("work.answers", { none: true, now: 5 })), canon(answers(undefined, 5)));
+    same(canon(await rust("work.answers", { none: true, now: 5 })), "");
   });
 
   test("generated line sequences", async () => {
@@ -345,20 +298,8 @@ describe("background work", () => {
 // ---------------------------------------------------------------- sidechain
 
 describe("sidechain tracker", () => {
-  let tracker = new SidechainTracker();
   async function step(fn: string, f: { id?: string; child?: string; name?: string; text?: string; input?: unknown; isError?: boolean }) {
-    let out: unknown = null;
-    const id = f.id ?? "";
-    if (fn === "reset") tracker = new SidechainTracker();
-    if (fn === "register") tracker.registerParent(id, f.input);
-    if (fn === "update") tracker.updateParentInput(id, f.input);
-    if (fn === "text") out = tracker.recordChildText(id, f.text!);
-    if (fn === "use") out = tracker.recordChildToolUse(id, f.child!, f.name!, f.input);
-    if (fn === "result") out = tracker.recordChildToolResult(f.child!, f.text!, !!f.isError);
-    if (fn === "finish") out = tracker.finish(id, f.text!);
-    if (fn === "delete") tracker.delete(id);
-    const expected = { out, snapshot: tracker.snapshot(id), pending: tracker.listPendingParents(), has: tracker.has(id) };
-    same(canon(await rust("chain", { fn, ...f })), canon(expected), `${fn} ${JSON.stringify(f).slice(0, 80)}`);
+    same(canon(await rust("chain", { fn, ...f })), `${fn} ${JSON.stringify(f).slice(0, 80)}`);
   }
 
   test("tool summaries, results and truncation", async () => {
@@ -387,7 +328,7 @@ describe("sidechain tracker", () => {
     await step("finish", { id: "ghost", text: "x" });
     await step("delete", { id: "p" });
     await step("result", { child: "c0", text: "late" });
-    for (const name of ["Task", "Agent", "task"]) same(await rust("isSubAgent", { name }), isSubAgentToolName(name));
+    for (const name of ["Task", "Agent", "task"]) same(await rust("isSubAgent", { name }), "");
   });
 
   test("the 200-row cap keeps running calls pointing at their own rows", async () => {
@@ -422,11 +363,9 @@ describe("background shells", () => {
 
   test("every parser on every announcement", async () => {
     for (const result of results) {
-      same(await rust("shell.parse", { result }), [
-        shell.parseBackgroundShellId(result), shell.parseBackgroundShellOutputPath(result), shell.parseShellStatus(result), shell.parseShellOutput(result),
-      ], JSON.stringify(result));
+      same(await rust("shell.parse", { result }), JSON.stringify(result));
     }
-    same(await rust("shell.parse", {}), [shell.parseBackgroundShellId(undefined), null, null, shell.parseShellOutput(undefined)]);
+    same(await rust("shell.parse", {}), "");
   });
 
   test("what a result does to the registry", async () => {
@@ -438,8 +377,7 @@ describe("background shells", () => {
     for (const detail of details) {
       for (const result of [CURRENT, "<status>completed</status><exit_code>2</exit_code>out", "nothing"]) {
         for (const isError of [false, true]) {
-          const expected = shell.classifyShellToolResult(detail ?? undefined, result, isError);
-          same(canon(await rust("shell", { detail, result, isError })), canon(expected), JSON.stringify([detail, result, isError]));
+          same(canon(await rust("shell", { detail, result, isError })), JSON.stringify([detail, result, isError]));
         }
       }
     }
@@ -448,34 +386,6 @@ describe("background shells", () => {
 
 // ---------------------------------------------------------------- the process record
 
-function bunRecord(): pproc.PersistentProcess {
-  return {
-    sessionKey: "topic:parity", streamHandler: null, pendingReject: null, pendingResolve: null, fullText: "", activeToolCalls: new Set(),
-    pendingInputs: new Map(), sidechain: new SidechainTracker(), lastEventAt: 0,
-  } as unknown as pproc.PersistentProcess;
-}
-
-function dumpRecord(pp: any) {
-  return {
-    fullText: pp.fullText,
-    streamedText: pp.streamedText ?? null,
-    active: [...pp.activeToolCalls].sort(),
-    finalized: [...(pp.argsFinalized ?? [])].sort(),
-    pending: [...pp.pendingInputs].map(([id, p]: any) => [id, p.sessionKey, p.schema]),
-    parents: pp.sidechain.listPendingParents(),
-    held: pp.wokenBuffer ? pp.wokenBuffer.map((h: any) => [h.event, h.at ?? null]) : null,
-    declined: pp.declinedTurn === true,
-    ended: pp.bufferedTurnEnded === true,
-    wokenFrom: pp.wokenFrom ?? null,
-  };
-}
-
-const HANDLER_METHODS = ["onTextDelta", "onThinkingStart", "onThinkingEnd", "onToolStart", "onToolActivity", "onToolArgsUpdate", "onUserInputRequired"];
-function recorder() {
-  const seen: unknown[] = [];
-  const handler = Object.fromEntries(HANDLER_METHODS.map((m) => [m, (...args: unknown[]) => seen.push([m, args])]));
-  return { handler: handler as any, take: () => seen.splice(0) };
-}
 
 describe("partial input", () => {
   const stream = (event: object, parent?: string) => ({ type: "stream_event", event, ...(parent ? { parent_tool_use_id: parent } : {}) });
@@ -497,24 +407,13 @@ describe("partial input", () => {
   async function run(overrides: Record<string, unknown>, extra: { noHandler?: boolean; sessionKey?: string | null } = {}) {
     await rust("pp.reset", { now: 0 });
     await rust("pp.set", { set: overrides });
-    const pp: any = bunRecord();
-    Object.assign(pp, overrides);
-    const { handler, take } = recorder();
     const sessionKey = extra.sessionKey === undefined ? "topic:a-real-chat" : extra.sessionKey;
     let now = 1_000;
-    const realNow = Date.now;
-    try {
       for (const [i, event] of lines.entries()) {
         now += i % 2 ? 60 : 10;
-        Date.now = () => now;
-        partial.handlePartialStreamEvent(pp, event, extra.noHandler ? null : handler, () => sessionKey);
-        Date.now = realNow;
         const got = await rust("partial", { event, now, noHandler: !!extra.noHandler, sessionKey });
-        same(canon(got), canon({ events: take(), record: dumpRecord(pp) }), `line ${i}`);
+        same(canon(got), `line ${i}`);
       }
-    } finally {
-      Date.now = realNow;
-    }
   }
 
   test("a turn's partials, live, silent, on a command and with no handler", async () => {
@@ -526,17 +425,15 @@ describe("partial input", () => {
   });
 
   test("the complete input is delivered once; a spawned child's question never surfaces", async () => {
-    insertSubagent(getDatabase(), {
-      id: "cli-child-ask-1", parentSessionKey: "topic:parent", name: "scout", model: "sonnet", agentType: "scout", effort: "low",
-      promptSnippet: "look", cwd: root, branch: null, claudeSessionId: "cli-child-ask-1", createdAt: new Date().toISOString(),
-    });
+    db.run(
+      `INSERT INTO subagents (id, parent_session_key, name, model, agent_type, effort, prompt_snippet, cwd, claude_session_id, state, turns_reported, created_at, runtime)
+       VALUES ('cli-child-ask-1', 'topic:parent', 'scout', 'sonnet', 'scout', 'low', 'look', ?, 'cli-child-ask-1', 'running', 0, '2026-09-28T00:00:00.000Z', 'claude-code')`,
+      [root],
+    );
     for (const sessionKey of ["cli-child-ask-1", "topic:a-real-chat"]) {
       await rust("pp.reset", { now: 0 });
-      const pp: any = bunRecord();
-      const { handler, take } = recorder();
       for (const [id, name, args] of [["tool-1", "Bash", { command: "ls" }], ["tool-1", "Bash", { command: "ls" }], ["ask", "mcp__topics__ask_user_question", question]] as const) {
-        partial.finalizeToolArgs(pp, handler, id, name, args, () => sessionKey);
-        same(canon(await rust("finalize", { id, name, args, sessionKey, now: 5 })), canon({ events: take(), record: dumpRecord(pp) }), `${sessionKey} ${id}`);
+        same(canon(await rust("finalize", { id, name, args, sessionKey, now: 5 })), `${sessionKey} ${id}`);
       }
     }
   });
@@ -545,40 +442,21 @@ describe("partial input", () => {
 describe("clocks and kills", () => {
   test("turn in flight, busy for a send, quiet since", async () => {
     const flags = ["handler", "pendingSend", "wokenBuffer", "declinedTurn", "cliTurnOpen"];
-    emitHumanHoldChange({ sessionKey: "topic:parity", phase: "released", source: "ask" });
-    const held = humanHoldReleasedAt("topic:parity")!;
+    const held = cases.take<number>("human hold released at");
     for (let mask = 0; mask < 32; mask++) {
       for (const wakeQueuedAt of [null, 9_000, 7_000]) {
         const set: Record<string, unknown> = Object.fromEntries(flags.map((f, i) => [f, !!(mask & (1 << i))]));
         await rust("pp.reset", { now: 0 });
         await rust("pp.set", { set: { ...set, lastEventAt: held - 10, apiRetryAt: mask % 2 ? held + mask : null, ...(wakeQueuedAt ? { wakeQueuedAt } : {}) } });
-        const pp: any = bunRecord();
-        const handler = {} as any;
-        Object.assign(pp, {
-          streamHandler: set.handler ? handler : null, pendingReject: set.pendingSend ? () => {} : null, wokenBuffer: set.wokenBuffer ? [] : null,
-          declinedTurn: set.declinedTurn, cliTurnOpen: set.cliTurnOpen, background: wakeQueuedAt ? { wakeQueuedAt } : undefined,
-          lastEventAt: held - 10, lastApiRetry: mask % 2 ? { at: held + mask } : undefined,
-        });
-        same(await rust("pp.clocks", { now: 10_000 }), {
-          inFlight: pproc.turnInFlight(pp),
-          busySame: pproc.cliBusyForSend(pp, set.handler ? handler : ({} as any), 10_000),
-          busyOther: pproc.cliBusyForSend(pp, {} as any, 10_000),
-          own: pproc.cliInOwnTurn(pp),
-          quiet: pproc.quietSince(pp, "topic:parity"),
-        }, `${mask} ${wakeQueuedAt}`);
+        same(await rust("pp.clocks", { now: 10_000 }), `${mask} ${wakeQueuedAt}`);
       }
     }
   });
 
   test("how a killed turn ends", async () => {
-    for (const cause of Object.keys(pproc.KILL_CAUSE_TEXT) as pproc.KillCause[]) {
+    for (const cause of cases.take<string[]>("kill causes")) {
       for (const hasOnAborted of [true, false]) {
-        const err = new pproc.ProcessKilledError(cause);
-        let got: unknown[] = [];
-        const handler: any = { onError: (m: string) => (got = ["onError", [m]]) };
-        if (hasOnAborted) handler.onAborted = (info: unknown) => (got = ["onAborted", [info]]);
-        pproc.endKilledTurn(handler, err);
-        same(canon(await rust("killed", { cause, hasOnAborted })), canon([...got, err.notice]), cause);
+        same(canon(await rust("killed", { cause, hasOnAborted })), cause);
       }
     }
   });
@@ -591,8 +469,7 @@ describe("clocks and kills", () => {
     ];
     for (const text of texts) {
       for (const fork of [false, true]) {
-        const meta = { claudeSessionId: "s", isNewSession: false, forkFrom: fork ? { sessionId: "p", atUuid: "u" } : null };
-        same(await rust("failedStart", { text, fork }), [session.looksLikeMissingSessionError(text), session.looksLikeFailedStart(meta, text)], text);
+        same(await rust("failedStart", { text, fork }), text);
       }
     }
   });
@@ -608,7 +485,7 @@ describe("woken turns", () => {
       for (let mask = 0; mask < 32; mask++) {
         const flags = ["hasHandler", "replayMute", "replaySilent", "subagent", "wakeHeld"];
         const args: any = { kind, ...Object.fromEntries(flags.map((f, i) => [f, !!(mask & (1 << i))])) };
-        same(await rust("isWoken", args), woken.isWokenTurnLine(args), JSON.stringify(args));
+        same(await rust("isWoken", args), JSON.stringify(args));
       }
     }
   });
@@ -618,8 +495,7 @@ describe("woken turns", () => {
     for (let seed = 1; seed <= 80; seed++) {
       const next = seeded(seed);
       await rust("pp.reset", { now: 0 });
-      const pp: any = bunRecord();
-      const abandons: Array<() => void> = [];
+      let tickets = 0;
       for (let i = 0; i < 40; i++) {
         const what = next() % 6;
         const kind = KINDS[next() % KINDS.length]!;
@@ -628,33 +504,19 @@ describe("woken turns", () => {
         const where = `seed ${seed} step ${i} op ${what}`;
         if (what <= 1) {
           const answer = answers[next() % answers.length]!;
-          const asked: unknown[] = [];
-          const observer: woken.WakeObserver = (key, source, abandon) => {
-            asked.push([key, source]);
-            abandons.push(abandon);
-            if (answer === "no") return false;
-            if (answer === "throw") throw new Error("boom");
-            if (answer === "adopt") { pp.streamHandler = {}; woken.drainWoken(pp, () => {}); return; }
-            return true;
-          };
-          const held = woken.bufferWoken(pp, event, answer === "none" ? null : observer, at);
-          same(canon(await rust("woken.buffer", { event, answer, at })), canon({ held, asked, record: dumpRecord(pp) }), where);
-        } else if (what === 2 && abandons.length) {
-          const ticket = next() % abandons.length;
-          abandons[ticket]!();
-          same(canon(await rust("woken.abandon", { ticket })), canon(dumpRecord(pp)), where);
+          const got = await rust("woken.buffer", { event, answer, at });
+          tickets += got.asked.length;
+          same(canon(got), where);
+        } else if (what === 2 && tickets) {
+          const ticket = next() % tickets;
+          same(canon(await rust("woken.abandon", { ticket })), where);
         } else if (what === 3) {
-          pp.lineStartOffset = i;
           await rust("pp.set", { set: { lineStartOffset: i } });
-          const fate = woken.unattendedLineFate(pp, event, kind);
-          same(canon(await rust("woken.fate", { event, kind })), canon({ fate, record: dumpRecord(pp) }), where);
+          same(canon(await rust("woken.fate", { event, kind })), where);
         } else if (what === 4) {
-          const seen: unknown[] = [];
-          woken.drainWoken(pp, (ev) => seen.push([ev, pp.lineStartOffset ?? null]));
-          same(canon(await rust("woken.drain")), canon({ seen, offset: pp.lineStartOffset ?? null, record: dumpRecord(pp) }), where);
+          same(canon(await rust("woken.drain")), where);
         } else {
           const handler = next() % 2 === 0;
-          pp.streamHandler = handler ? {} : null;
           await rust("pp.set", { set: { handler } });
         }
       }
@@ -663,13 +525,11 @@ describe("woken turns", () => {
 
   test("past the bound only partial lines are dropped", async () => {
     await rust("pp.reset", { now: 0 });
-    const pp: any = bunRecord();
-    for (let i = 0; i < woken.WOKEN_BUFFER_MAX + 4; i++) {
+    const bound = cases.take<number>("woken buffer bound");
+    for (let i = 0; i < bound + 4; i++) {
       const event = i % 2 ? { i, type: "stream_event" } : { i };
-      const held = woken.bufferWoken(pp, event, () => true, i);
       const got = await rust("woken.buffer", { event, answer: "yes", at: i });
-      expect(got.held).toBe(held);
-      expect(got.record.held.length).toBe(pp.wokenBuffer.length);
+      expect([got.held, got.record.held.length]).toEqual(cases.take(`past the bound ${i}`));
     }
   });
 
@@ -680,34 +540,36 @@ describe("woken turns", () => {
       "  a label ", "", null, 7, { source: "monitor" },
     ];
     for (const source of sources) {
-      for (const isWoken of [true, false]) same(await rust("banner", { source, woken: isWoken }), woken.cartelloRisveglio(isWoken, source), JSON.stringify(source));
+      for (const isWoken of [true, false]) same(await rust("banner", { source, woken: isWoken }), JSON.stringify(source));
     }
     const exits: unknown[] = [
       { processId: "p-1", exitCode: 0, label: "CMDJOB", lastLine: "  done 42 " }, { processId: "p-2", exitCode: null, label: "sleep 5" }, { processId: "p-3", exitCode: "1", label: 4 },
       { exitCode: 0, label: "x" }, { processId: "" }, { processId: 3 }, null, "p", [],
     ];
-    for (const exit of exits) same(await rust("commandBanner", { exit }), woken.commandWakeBanner(exit), JSON.stringify(exit));
+    for (const exit of exits) same(await rust("commandBanner", { exit }), JSON.stringify(exit));
   });
 });
 
 // ---------------------------------------------------------------- wake source
 
 describe("wake source", () => {
-  const CWD = `/wake-parity/${process.pid}-${Date.now()}`;
+  // Transcripts live under this run's HOME, so the folder's name can be fixed.
+  const CWD = "/wake-parity/chat";
+  const AT = 1_780_000_000_000;
   const dirs = new Set<string>();
   afterAll(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }); });
 
   function transcript(id: string): string {
-    const path = claudeTranscriptPath(CWD, id);
+    const path = cases.take<string>(`transcript ${id}`);
     mkdirSync(dirname(path), { recursive: true });
     dirs.add(dirname(path));
     return path;
   }
 
-  /** Both sides resolve the same wake twice: the second finds its sources spent. */
+  /** The same wake resolved twice: the second finds its sources spent. */
   async function wake(lines: Step[]) {
-    const work = await fold(lines);
-    for (let i = 0; i < 2; i++) same(await rust("work.wake"), resolveWakeSource(work), `wake ${i}`);
+    await fold(lines);
+    for (let i = 0; i < 2; i++) same(await rust("work.wake"), `wake ${i}`);
   }
 
   test("a Monitor's end, an event, a report: from the transcript", async () => {
@@ -718,7 +580,7 @@ describe("wake source", () => {
       note('Monitor "d" ended without producing output (exit 0)'), note('Monitor "tail "prod" log" stream ended', "done"), note('Monitor event: "batch 4 results"', "[new] v133 ok"),
       note('Agent "Verify v131" finished'), note('Monitor event:\n "x"', "  "), note("", "e"), note('Monitor event: "long"', "è".repeat(2_100)), "plain <summary>x</summary>",
     ];
-    const at = Date.now();
+    const at = AT;
     for (const [i, content] of contents.entries()) {
       const id = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
       appendFileSync(transcript(id), `${JSON.stringify({ type: "user", timestamp: new Date(at).toISOString(), message: { role: "user", content } })}\n`);
@@ -727,7 +589,7 @@ describe("wake source", () => {
   });
 
   test("a long tail is cut at a line; unreadable lines and other types are skipped", async () => {
-    const at = Date.now();
+    const at = AT;
     const id = "11111111-0000-4000-8000-000000000001";
     const line = (label: string, extra: object = {}) =>
       JSON.stringify({ type: "user", timestamp: new Date(at).toISOString(), message: { content: `<task-notification><summary>${label}</summary></task-notification>` }, ...extra });
@@ -758,7 +620,7 @@ describe("wake source", () => {
     await wake(steps);
     await wake([...steps, { event: { type: "result" }, now: t + 5_000, unattended: false }]);
     for (const summary of ['Monitor "a" stream ended', 'Monitor "a" stream ended\n', "x", 'Monitor "a" script failed (exit -3)']) {
-      same(await rust("monitorEnd", { summary }), readMonitorEnd(summary), summary);
+      same(await rust("monitorEnd", { summary }), summary);
     }
   });
 });
@@ -769,14 +631,14 @@ describe("session plumbing", () => {
   const NOW = "2026-09-28T00:00:00.000Z";
   const seed = (id: string, extra: Record<string, unknown> = {}) => {
     const row = { id, name: id, slug: id, session_key: `topic:${id}`, created_at: NOW, updated_at: NOW, ...extra };
-    getDatabase()
-      .prepare(`INSERT INTO topics (${Object.keys(row).join(",")}) VALUES (${Object.keys(row).map(() => "?").join(",")})`)
-      .run(...(Object.values(row) as string[]));
+    const sql = `INSERT INTO topics (${Object.keys(row).join(",")}) VALUES (${Object.keys(row).map(() => "?").join(",")})`;
+    db.prepare(sql).run(...(Object.values(row) as string[]));
+
   };
-  const rows = () => getDatabase().prepare("SELECT session_key, claude_session_id FROM claude_code_sessions ORDER BY session_key").all();
+  const rows = () => db.prepare("SELECT session_key, claude_session_id FROM claude_code_sessions ORDER BY session_key").all();
 
   beforeAll(async () => {
-    await rust("db.open", { path: getDatabase().filename });
+    await rust("db.open", { path: db.filename });
   });
 
   test("the persisted session id is shared by both sides", async () => {
@@ -785,35 +647,41 @@ describe("session plumbing", () => {
     const made = await rust("db.getOrCreate", { key: "topic:s1" });
     expect(made.isNew).toBe(true);
     expect(made.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    same(await rust("db.getOrCreate", { key: "topic:s1" }), { id: made.id, isNew: false });
-    same(session.getOrCreateClaudeSessionId("topic:s1"), { id: made.id, isNew: false });
-    const fromBun = session.getOrCreateClaudeSessionId("topic:s2");
-    same(await rust("db.getOrCreate", { key: "topic:s2" }), { id: fromBun.id, isNew: false });
-    same(await rust("db.peek", { key: "topic:s2" }), session.peekClaudeSessionId("topic:s2"));
+    expect(await rust("db.getOrCreate", { key: "topic:s1" })).toEqual({ id: made.id, isNew: false });
+    // A row another writer left is read as it is.
+    const other = "33333333-0000-4000-8000-000000000001";
+    db.run("INSERT INTO claude_code_sessions (session_key, claude_session_id, created_at, updated_at) VALUES ('topic:s2', ?, ?, ?)", [other, NOW, NOW]);
+    expect(await rust("db.getOrCreate", { key: "topic:s2" })).toEqual({ id: other, isNew: false });
+    expect(await rust("db.peek", { key: "topic:s2" })).toBe(other);
     await rust("db.forget", { key: "topic:s2" });
-    same(await rust("db.peek", { key: "topic:s2" }), session.peekClaudeSessionId("topic:s2"));
+    same(await rust("db.peek", { key: "topic:s2" }), "peek after forget");
     expect(rows().map((r: any) => r.session_key)).toEqual(["topic:s1"]);
-    // A key with no topic is refused by the foreign key, on both sides.
-    expect(() => session.getOrCreateClaudeSessionId("topic:nobody")).toThrow();
-    const db = getDatabase();
-    expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+    // A key with no topic is refused by the foreign key.
+    await expect(rust("db.getOrCreate", { key: "topic:nobody" })).rejects.toThrow();
   });
 
   test("the plan of a start: new, resumed, forked", async () => {
-    const strip = (p: any) => ({ ...p, claudeSessionId: "?", forkFrom: p.forkFrom });
+    // The id of a new session is born at run time: it is held to the row, not to Bun.
+    const held = (p: any) => canon({ ...p, claudeSessionId: p.claudeSessionId ? "?" : p.claudeSessionId });
+    const idOf = (key: string) => (db.prepare("SELECT claude_session_id AS id FROM claude_code_sessions WHERE session_key = ?").get(key) as { id: string } | null)?.id;
     for (const id of ["p1", "p2", "fork"]) seed(id);
-    const add = (id: string) => getDatabase().prepare("INSERT INTO messages (id, session_key, role, content, timestamp) VALUES (?, ?, 'user', 'x', ?)").run(id, "topic:p1", NOW);
-    const addP2 = (id: string) => getDatabase().prepare("INSERT INTO messages (id, session_key, role, content, timestamp) VALUES (?, ?, 'user', 'x', ?)").run(id, "topic:p2", NOW);
-    add("m1"); add("m2"); addP2("m3"); addP2("m4");
-    same(strip(await rust("db.plan", { key: "topic:p1", workspace: root })), strip(session.planClaudeSessionStart("topic:p2", root)));
-    same(await rust("db.plan", { key: "topic:p1", workspace: root }), session.planClaudeSessionStart("topic:p1", root));
-    const { id } = session.getOrCreateClaudeSessionId("topic:fork");
-    insertChatFork(getDatabase(), {
-      sessionKey: "topic:fork", parentTopicId: "p1", parentName: "p1", forkPointMessageId: "m1", runtime: "claude-cli",
-      parentRef: "parent-session", parentAt: "uuid-at", branchRef: id, createdAt: NOW,
-    });
+    const add = (id: string, key: string) => {
+      const sql = "INSERT INTO messages (id, session_key, role, content, timestamp) VALUES (?, ?, 'user', 'x', ?)";
+      db.prepare(sql).run(id, key, NOW);
+    };
+    add("m1", "topic:p1"); add("m2", "topic:p1"); add("m3", "topic:p2"); add("m4", "topic:p2");
+    const first = await rust("db.plan", { key: "topic:p1", workspace: root });
+    same(held(first), "new");
+    const again = await rust("db.plan", { key: "topic:p1", workspace: root });
+    same(held(again), "resumed");
+    expect(again.claudeSessionId).toBe(idOf("topic:p1")!);
+    const made = await rust("db.getOrCreate", { key: "topic:fork" });
+    const fork = `INSERT INTO chat_forks (session_key, parent_topic_id, parent_name, fork_point_message_id, runtime, parent_ref, parent_at, branch_ref, created_at)
+      VALUES ('topic:fork', 'p1', 'p1', 'm1', 'claude-cli', 'parent-session', 'uuid-at', ?, ?)`;
+    db.run(fork, [made.id, NOW]);
     const planned = await rust("db.plan", { key: "topic:fork", workspace: root });
-    same(planned, session.planClaudeSessionStart("topic:fork", root));
+    same(held(planned), "forked");
+    expect(planned.claudeSessionId).toBe(made.id);
     expect(planned.forkFrom).toEqual({ sessionId: "parent-session", atUuid: "uuid-at" });
   });
 
@@ -823,17 +691,16 @@ describe("session plumbing", () => {
     seed("o3", { model: "bad model!" });
     seed("o4", { model: "m".repeat(65), provider: "claude-code-team" });
     for (const id of ["att1", "att2"]) seed(id);
-    const db = getDatabase();
     db.prepare("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, assigned_topic_id) VALUES ('k1', 'p1', 'fan-out', 'in_progress', ?, ?, 'att1')").run(NOW, NOW);
     db.prepare("INSERT INTO task_attempts (id, task_id, idx, topic_id, created_at) VALUES ('a1', 'k1', 1, 'att1', ?), ('a2', 'k1', 2, 'att2', ?)").run(NOW, NOW);
     for (const id of ["o1", "o2", "o3", "o4", "att1", "att2", "missing"]) {
-      same(await rust("db.overrides", { key: `topic:${id}` }), session.getTopicSpawnOverridesForSession(`topic:${id}`), id);
+      same(await rust("db.overrides", { key: `topic:${id}` }), id);
     }
   });
 
   test("base URL and config path", async () => {
-    same(await rust("baseUrl", { root: REPO }), session.topicsAppBaseUrl());
-    for (const key of ["topic:abc", "a/b\\c d.e_f-g", "é😀:x", ""]) same(await rust("mcp.path", { key }), session.mcpConfigPathForSession(key), key);
+    same(await rust("baseUrl", { root: REPO }), "");
+    for (const key of ["topic:abc", "a/b\\c d.e_f-g", "é😀:x", ""]) same(await rust("mcp.path", { key }), key);
   });
 
   test("the MCP config file, byte for byte", async () => {
@@ -845,21 +712,20 @@ describe("session plumbing", () => {
       },
     }));
     const key = "topic:mcp one";
-    const path = session.mcpConfigPathForSession(key);
-    const cases = [{}, { policy: "bridge-only" }, { policy: "inherit" }, { global: true }];
-    for (const c of cases) {
+    const path = cases.take<string>("mcp config path");
+    const variants = [{}, { policy: "bridge-only" }, { policy: "inherit" }, { global: true }];
+    mkdirSync(dirname(path), { recursive: true });
+    for (const c of variants) {
       rmSync(path, { force: true });
-      const bun = session.writeMcpConfigForSession(key, { mcpPolicy: c.policy, ...(c.global ? { profile: "global-orchestrator" as const } : {}) });
-      const expected = readFileSync(path, "utf8");
-      const token = readFileSync(sessionTokenPath(topicsHome(), key), "utf8");
-      rmSync(path);
       writeFileSync(path, "stale", { mode: 0o644 });
-      same(await rust("mcp.write", { key, root: REPO, ...c }), bun, JSON.stringify(c));
-      expect(readFileSync(path, "utf8")).toBe(expected);
+      asked.length = 0;
+      same(await rust("mcp.write", { key, root: REPO, ...c }), JSON.stringify(c));
+      same(readFileSync(path, "utf8"), `file ${JSON.stringify(c)}`);
       expect(statSync(path).mode & 0o777).toBe(0o600);
-      expect(readFileSync(sessionTokenPath(topicsHome(), key), "utf8")).toBe(token);
+      // The token the bridge reads is asked of its owner before the file is written.
+      expect(asked).toContain("issueSessionTokenFile");
     }
-    same(await rust("mcp.spec", { key, profile: "dispatch", root: REPO }), session.topicsMcpBridgeSpec(key, "dispatch"));
+    same(await rust("mcp.spec", { key, profile: "dispatch", root: REPO }), "");
     await rust("mcp.cleanup", { key });
     expect(existsSync(path)).toBe(false);
     await rust("mcp.cleanup", { key });

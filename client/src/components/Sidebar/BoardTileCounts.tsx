@@ -1,37 +1,28 @@
-import { useMemo, type ComponentProps } from 'react';
-import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
+import type { ComponentProps } from 'react';
 import type { WorkCount, WorkCountKind } from '../../lib/boardTabCounts';
-import { useAttentionRows } from '../../state/attention';
-import { boardAttention } from '../../state/attentionRollups';
 import { useT } from '../../hooks/useT';
 import { useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { NotificationBadge } from '../Shared/NotificationBadge';
-import { useBoardTasks } from '../../lib/boardTasksStore';
 import { useDispatchBrakes } from '../../state/dispatchBrakes';
 import { brakeHeldText, holdingBrakes } from '../Board/brakeText';
 import { BoardBrakeTag } from './BoardBrakeTag';
 import { DoorRow } from './DoorRow';
 import { TileCount } from './TileCount';
 import { workCountText } from './workCountText';
+import { FACT_SIGNALS } from '../../lib/rowState';
 
-/** The tile's three numbers (`boardWorkCounts`), what the cards ask (ATTN-16) on the needs-you one. */
-function useTileCounts() {
-  const rows = useAttentionRows();
-  const tasks = useBoardTasks();
-  const lit = useMemo(() => boardAttention(rows, tasks, null).count, [rows, tasks]);
-  return useBoardWorkCounts(undefined, lit);
-}
+const ASKS = { ...FACT_SIGNALS['needs-you'], sign: FACT_SIGNALS['needs-you'].sign! };
 
 /**
- * The Board tile's badge: what needs you (ATTN-16, the lit cards the inbox
- * counts), in the amber of a wait, hung on the glyph's corner the way
+ * The Board tile's badge: what needs you (ATTN-16, the cards the board
+ * paints amber), in the amber of a wait, hung on the glyph's corner the way
  * Automazioni hangs its own (card 76c69af7: badges small, attached to the
  * glyph, never over it). The caller places it (`NAV_TILE_BADGE`).
  */
 export function BoardTileBadge({ className }: { className: string }) {
   const tr = useT();
-  const needs = useTileCounts().find((c) => c.kind === 'needsYou');
+  const needs = useBoardWorkCounts().find((c) => c.kind === 'needsYou');
   if (!needs) return null;
   const label = tr('attention.board.waiting', { n: needs.n });
   return <NotificationBadge count={needs.n} variant="needsYou" title={label} ariaLabel={label} className={className} testId="board-count-review" />;
@@ -43,7 +34,7 @@ export function BoardTileBadge({ className }: { className: string }) {
  */
 export function BoardTileWork({ className }: { className: string }) {
   const tr = useT();
-  const counts = useTileCounts();
+  const counts = useBoardWorkCounts();
   const state = useDispatchBrakes();
   const holding = holdingBrakes(state);
   if (holding.length > 0) return <BoardBrakeTag className={className} />;
@@ -66,7 +57,7 @@ export function BoardTileWork({ className }: { className: string }) {
 /** The Board tile: its tooltip says every count in words, the one a narrow tile has no room for included. */
 export function BoardDoorRow({ title, ...row }: ComponentProps<typeof DoorRow>) {
   const tr = useT();
-  const counts = useTileCounts();
+  const counts = useBoardWorkCounts();
   const brake = brakeHeldText(useDispatchBrakes(), tr);
   const words = counts.map((c) => workCountText(tr, c));
   return <DoorRow {...row} title={[title, ...words, brake].filter(Boolean).join(' · ')} />;
@@ -82,7 +73,7 @@ const TEST_ID: Record<WorkCountKind, string> = {
 /** The glyph of one state of work, alone. */
 export function WorkCountGlyph({ kind, size = 12, onFill = false }: { kind: WorkCountKind; size?: number; onFill?: boolean }) {
   return kind === 'needsYou'
-    ? <STATUS_ICON.wait className={`h-3 w-3 shrink-0 ${onFill ? '' : STATUS_INK.wait}`} aria-hidden />
+    ? <ASKS.sign className={`h-3 w-3 shrink-0 ${onFill ? '' : ASKS.ink}`} aria-hidden />
     : <SparkLoader size={size} state={kind} onFill={onFill} className="shrink-0" />;
 }
 

@@ -1,13 +1,15 @@
 /**
- * The Rust voice calls against the Bun ones, on the same inputs.
+ * The Rust voice calls against what the Bun ones did, on the same inputs.
  *
- *  - every call and bridge session the Bun module's own tests run, the failures
- *    of `parity/errors.ts` and the random calls of `parity/fuzz.ts`, recorded on
- *    Bun and replayed on Rust: same sequence of states, log lines and messages;
+ *  - every call and bridge session the Bun module's own tests ran, plus
+ *    failures and random calls, recorded on Bun and replayed on Rust: same
+ *    sequence of states, log lines and messages;
  *  - the Gemini session on the same scripts;
  *  - every plain function on the same arguments.
  *
- * Nothing reaches the network and no sound is played.
+ * The Bun answers are data in `parity.cases.json` (long ones as a SHA-256, the
+ * tapes packed by `parity/tapes.ts`). Nothing reaches the network and no sound
+ * is played.
  *
  *   cargo build --release --manifest-path native/server-voice-call/Cargo.toml
  *   bun test ./native/server-voice-call/parity.test.ts
@@ -19,13 +21,21 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startDriver } from "./driver";
-import { buildTree, type Recorded } from "./parity/tree";
 import { pureCases } from "./parity/cases";
-import { sessionScripts, runSession } from "./parity/session";
+import { sessionScripts } from "./parity/session";
+import { unpack, type Recorded } from "./parity/tapes";
+import { recordedCases } from "../recorded";
 
 const root = mkdtempSync(join(tmpdir(), "voice-parity-"));
 let driver: ReturnType<typeof startDriver>;
 const recorded: Record<string, Recorded[]> = {};
+const cases = recordedCases(import.meta.path, { root });
+
+/** A long answer (audio, mostly) is held by its length and SHA-256. */
+function brief(value: unknown): unknown {
+  const text = JSON.stringify(value);
+  return text.length <= 2000 ? value : { length: text.length, sha256: new Bun.CryptoHasher("sha256").update(text).digest("hex") };
+}
 
 beforeAll(() => {
   driver = startDriver(join(root, "scratch"));
@@ -61,7 +71,7 @@ async function replay(tape: any): Promise<number> {
 describe("recorded calls, Bun against Rust", () => {
   for (const [what, atLeast] of [["tests", { call: 50, bridge: 6 }], ["errors", { call: 8, bridge: 15 }], ["fuzz", { call: 160, bridge: 0 }]] as const) {
     test(what, async () => {
-      const tapes = (recorded[what] = buildTree(root, what));
+      const tapes = (recorded[what] = unpack(cases.take<string>(`tapes ${what}`)));
       const count = { call: 0, bridge: 0 };
       let steps = 0;
       for (const tape of tapes) {
@@ -78,16 +88,15 @@ describe("recorded calls, Bun against Rust", () => {
 describe("the Gemini session, Bun against Rust", () => {
   for (const script of sessionScripts) {
     test(script.name, async () => {
-      expect(await driver.session(script)).toEqual(await runSession(script));
+      expect(await driver.session(script)).toEqual(cases.take(`session ${script.name}`));
     }, 30_000);
   }
 });
 
 describe("plain functions, Bun against Rust", () => {
-  const cases = pureCases(root);
-  test.each(cases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
+  test.each(pureCases(root).map((c) => [c.name, c] as const))("%s", async (_name, c) => {
     const rust = await driver.run(c.fn, c.rustArgs?.() ?? c.args);
-    expect(c.scrub?.(rust) ?? rust).toEqual(JSON.parse(JSON.stringify((await c.bun()) ?? null)));
+    expect(brief(c.scrub?.(rust) ?? rust)).toEqual(cases.take(c.name));
   });
 });
 
@@ -143,7 +152,7 @@ const elsewhere: Record<string, string> = {
   socket_message: "session", socket_error: "session", socket_closed: "session", flush_waiting: "session", is_queued: "session",
   to_wire: "session", is_open: "session",
   // Rust only: `tests/errors.rs`
-  port: "rust", port_mut: "rust", outcome: "rust", is_ended: "rust", host_mut: "rust", call_mut: "rust", begin: "rust", done: "rust",
+  upgrade: "rust", port: "rust", port_mut: "rust", outcome: "rust", is_ended: "rust", host_mut: "rust", call_mut: "rust", begin: "rust", done: "rust",
   with_file: "rust", new: "rust", heard: "rust", said: "rust", finish: "rust",
 };
 

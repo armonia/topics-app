@@ -143,3 +143,9 @@ Without a board configuration, the check SHALL only report its thresholds.
 - **GIVEN** Topics replies with a JSON array to a card creation or status update
 - **WHEN** the check runs with board sync enabled
 - **THEN** it reports the sync error and exits with status 2 without recording that transition as successful
+
+#### Scenario: the result of a promised job is its follow-up
+- **GIVEN** a promise older than two hours, and the background job behind it that sent its result in the same conversation
+- **WHEN** the check runs
+- **THEN** that promise is not counted, while one followed only by a progress line still is
+- **AND** the result does not count as the answer to a message the owner wrote after the promise

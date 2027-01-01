@@ -44,18 +44,6 @@ export function isProvisionalName(name: string, firstMessage: string): boolean {
 type Named = Pick<Topic, "nameSource" | "nameRounds">;
 
 /**
- * Where a chat stands after the AI was asked: 0 never, -1 one try without a
- * name, 1 named and owed a second look, 2 over. Two tries without a name are
- * enough, or a broken provider would be called at every turn. The second look is
- * the last whatever it says, and a name read from a long talk needs none.
- */
-export function nextNameRounds(rounds: number, named: boolean, longTalk: boolean): number {
-  if (rounds > 0) return 2;
-  if (named) return longTalk ? 2 : 1;
-  return rounds === 0 ? -1 : 2;
-}
-
-/**
  * Whether the AI owes this chat a name: after the first answer, and once more
  * when the talk has gone on, in case it is about something else by now. Never
  * for a name the person wrote. The window asks and the server checks, with the

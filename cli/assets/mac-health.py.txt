@@ -944,7 +944,7 @@ def agents(now):
                              and age_s.get(p, 0) >= 7200 and resp(p) in host and not running_job(p, c))
         fp = lambda keys: sum(memhog.footprint_mb(p) or 0 for p, (_, c) in procs.items() if any(k in c for k in keys)) / 1024
         # il nucleo di ciascuna app; i processi delle sessioni (CLI, MCP) pesano uguale da tutte e due le parti
-        out["gb"] = dict(topics=fp(["topics-app/server.ts", "topics-app/server/ai-bridge.mjs", ".topics/releases/", "Topics Host.app", "Topics.app/Contents/MacOS"]),
+        out["gb"] = dict(topics=fp(["topics-app/server.ts", "topics-app/runtime/bridges/ai-bridge.mjs", ".topics/releases/", "Topics Host.app", "Topics.app/Contents/MacOS"]),
                          claude=fp(["/Applications/Claude.app/Contents/"]))
     except Exception:
         pass

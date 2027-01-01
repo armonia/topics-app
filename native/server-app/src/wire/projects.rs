@@ -220,8 +220,35 @@ async fn project(app: Arc<App>, env: Arc<projects::Env>, ctx: Ctx, method: Metho
             return send(&app, &ctx, &method, &uri, written).await;
         }
     }
-    let response = answer(app, env, ctx, method, uri, headers.clone(), body).await;
+    let doomed = uri.path().strip_prefix("/api/projects/").filter(|id| method == Method::DELETE && !id.contains('/')).map(str::to_string);
+    let chats = match doomed {
+        Some(id) => ctx.db.read(move |c| sessions_of(c, &id)).await.unwrap_or_else(|error| {
+            eprintln!("[projects] chats of a project to delete: {error}");
+            Vec::new()
+        }),
+        None => Vec::new(),
+    };
+    let response = answer(app.clone(), env, ctx, method, uri, headers.clone(), body).await;
+    if response.status().is_success() {
+        stop_turns(&app, chats).await;
+    }
     revalidated(&headers, response)
+}
+
+/// The sessions of the chats of a project, read while its row is still there.
+fn sessions_of(db: &Connection, id: &str) -> topics_server_core::rusqlite::Result<Vec<String>> {
+    db.prepare("SELECT t.session_key FROM topics t JOIN projects p ON p.path = t.project_path WHERE p.id = ?")?.query_map([id], |r| r.get(0))?.collect()
+}
+
+/// The chats outlive their project, their turns do not: with the project gone
+/// from the column nobody sees that they still spend.
+async fn stop_turns(app: &Arc<App>, sessions: Vec<String>) {
+    let Some(prompt) = app.services.find::<PromptService>() else { return };
+    for session in sessions {
+        if prompt.streams().is_streaming(&session).is_some() {
+            crate::wire::chat_api::turn::stop_for_person(app, &session).await;
+        }
+    }
 }
 
 /// `If-None-Match` of the icon: its entity tag answers 304 without the bytes.
@@ -309,7 +336,8 @@ async fn answer(app: Arc<App>, env: Arc<projects::Env>, ctx: Ctx, method: Method
             ctx.db
                 .write(move |c| {
                     let gate = person_gate(&host, &context, &asked, &headers);
-                    Ok(projects::write_gated(&asked.env, c, &asked.request(), &streaming, &gate))
+                    let from_app = || Person::new(&host, &context).signer_is_human(&headers);
+                    Ok(projects::write_gated(&asked.env, c, &asked.request(), &streaming, &gate, &from_app))
                 })
                 .await
         }
@@ -454,6 +482,7 @@ mod tests {
         let mut waited = Vec::new();
         for (method, path, told) in routes {
             let slow = SlowGit::on(&repo);
+            let asked = std::time::Instant::now();
             let windows = [(); 4].map(|()| ask(method.clone(), path));
             let stopped = tokio::task::spawn_blocking(move || slow.stopped()).await.unwrap();
             // One git is stopped: the other three windows get there too.
@@ -471,7 +500,8 @@ mod tests {
             drop(stopped);
             for window in windows {
                 let (status, body) = window.await.unwrap();
-                assert!(status == StatusCode::OK && body.pointer(told).is_some_and(Value::is_string), "{path}: {status} {body}");
+                // Past the server's own git deadline, one git stayed stopped.
+                assert!(status == StatusCode::OK && body.pointer(told).is_some_and(Value::is_string), "{path}: {status} {body} after {:?}", asked.elapsed());
             }
         }
         assert!(waited.is_empty(), "the others waited for the git of {waited:?}");

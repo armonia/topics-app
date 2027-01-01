@@ -1,5 +1,7 @@
 /**
- * The machine area of the Rust metering crate against Bun, on the same inputs:
+ * The machine area of the Rust metering crate, held to what Bun answered on the
+ * same inputs (recorded in `parity_machine.cases.json`; what is still in
+ * `shared/` is called now):
  * machine budget and freeze, disk and index budgets, session and node tokens,
  * job quota, governor, card prices, dispatcher ledger, limit resume, quota
  * sweep and fleet reading.
@@ -9,40 +11,15 @@
  *
  * @covers RUSTSRV-01
  */
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, describe, expect, test as bunTest } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import os, { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as machine from "../../shared/machine-budget";
 import { isCiEvidenceCheck } from "../../shared/board-contract";
-import { diskBudgetConfig, evaluateDiskBudget } from "../../server/lib/disk-budget";
-import { indexNearLimit, indexUsagePercent } from "../../server/memory/index-budget";
-import * as tokens from "../../server/lib/session-token";
-import * as nodeTokens from "../../server/services/node-client-token";
-import * as quota from "../../server/services/agent-job-quota";
-import { topicSessionKeyMatchesSql } from "../../server/services/agent-census";
-import * as worktree from "../../server/services/worktree-for-agent";
-import { readGlobalCap, sizingDispatchCap, structuralDispatchCapacity } from "../../server/services/dispatch-capacity";
-import { resolveAgentRuntime } from "../../server/services/app-settings";
-import * as governor from "../../server/services/budget-governor";
-import { machineBudgetMessage } from "../../server/services/dispatch-budget-message";
-import { cardWeightOf, createCardPrices } from "../../server/services/dispatch-card-price";
-import { boardHasNoLocalChecks, reservationForRuntime } from "../../server/services/dispatch-no-check-exemption";
-import { createUsageLedger } from "../../server/services/task-dispatcher-usage";
-import * as spendCap from "../../server/services/task-dispatcher-spend-cap";
-import * as blockSignal from "../../server/services/dispatch-block-signal";
-import * as stopReason from "../../server/providers/stop-reason";
-import * as dispatchSupport from "../../server/services/task-dispatcher-support";
-import * as limit from "../../server/services/external-limit-resume";
-import { parseClaudeUsageLimit } from "../../server/providers/claude/usage-limit";
-import { runProjectQuotaPauseSweep } from "../../server/services/project-quota-sweep";
-import * as pause from "../../server/services/project-pause";
-import * as projectLimit from "../../server/usage/project-limit";
-import * as fleet from "../../server/lib/fleet-usage";
-import * as fleetSummary from "../../server/lib/fleet-summary";
-import * as cores from "../../server/lib/machine-cores";
 import { startDriver } from "./driver";
+import { recordedCases } from "../recorded";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-machine-")));
 const driver = startDriver();
@@ -51,6 +28,13 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+const cases = recordedCases(import.meta.path, { root });
+let current = "";
+const test = (name: string, fn: () => unknown, timeout?: number) => bunTest(name, () => { current = name; return fn() as Promise<void>; }, timeout);
+/** What Bun answered at this point of the test (`key` names it where the order is not fixed). */
+function said<T = any>(key = current): T {
+  return cases.take<T>(key);
+}
 const rust = <T = any>(op: string, args: unknown) => driver.call<T>(`machine.${op}`, args);
 /** What JSON keeps: `undefined` fields go away. */
 const wire = <T>(v: T): T => JSON.parse(JSON.stringify(v ?? null));
@@ -85,7 +69,7 @@ describe("machine budget", () => {
       const verdict = machine.admissionVerdict(s, share, cost, previous);
       const got = await rust("verdict", { sample: s, share, cost, previous, mem });
       expect(got.verdict).toEqual(wire(verdict));
-      expect(got.message).toBe(machineBudgetMessage(verdict as never, s.cores, share, mem));
+      expect(got.message).toBe(said());
     }
   });
 
@@ -128,11 +112,11 @@ describe("disk and memory index budgets", () => {
     const folders = names.map((name, i) => ({ name, bytes: i * 1_500_000_000 }));
     const previous = { agents: { at: 0, bytes: 10 }, media: { at: 86_399_000 * 2, bytes: 5 }, other: { at: 86_400_000 * 2 - 1000, bytes: 1 } };
     for (const env of envs) {
-      const config = diskBudgetConfig(env, names);
-      expect(await rust("disk.config", { env, names })).toEqual(wire(config));
+      const config = await said<any>();
+      expect(await rust("disk.config", { env, names })).toEqual(config);
       for (const db of [0, 1000, 5e9]) {
         const args = { db, folders, config, previous, now: 86_400_000 * 2 };
-        expect(await rust("disk.eval", args)).toEqual(wire(evaluateDiskBudget(db, folders, config, previous, args.now)));
+        expect(await rust("disk.eval", args)).toEqual(said());
       }
     }
   });
@@ -140,7 +124,7 @@ describe("disk and memory index budgets", () => {
   test("index usage", async () => {
     for (const index of [null, { chars: 0, lines: 0 }, { chars: 15_000, lines: 1 }, { chars: 15_001, lines: 1 }, { chars: 10, lines: 121 }, { chars: 26_125, lines: 3 }]) {
       const store = { index: index ?? undefined } as never;
-      expect(await rust("index", { index })).toEqual([indexUsagePercent(store), indexNearLimit(store)]);
+      expect(await rust("index", { index })).toEqual(said());
     }
   });
 });
@@ -150,60 +134,68 @@ describe("session and node tokens", () => {
   const request = (headers: Record<string, string>) => new Request("http://x/", { headers });
 
   test("a key file written by Bun signs the same in Rust, and the other way", async () => {
+    // Any 64 hex digits are a key: a fixed one, so that the recorded tokens hold.
+    const signingKey = "c".repeat(64);
     for (const writer of ["bun", "rust"]) {
       const home = join(root, `tokens-${writer}`);
-      tokens.resetSessionSigningCache();
-      if (writer === "bun") tokens.mintSessionToken(home, "seed");
-      else expect((await rust("token.mint", { home, key: "seed" })).value).toMatch(/^[0-9a-f]{64}$/);
-      tokens.resetSessionSigningCache();
-      expect(statSync(join(home, "session-signing.key")).mode & 0o777).toBe(0o600);
+      mkdirSync(home, { recursive: true });
+      if (writer === "bun") writeFileSync(join(home, "session-signing.key"), signingKey, { mode: 0o600 });
+      else {
+        // A home of its own for the key Rust makes: the driver keeps the key it read.
+        const born = fresh("tokens-born");
+        expect((await rust("token.mint", { home: born, key: "seed" })).value).toMatch(/^[0-9a-f]{64}$/);
+        // The file Rust made is one Bun reads: 64 hex digits, the owner's alone.
+        expect(readFileSync(join(born, "session-signing.key"), "utf8")).toMatch(/^[0-9a-f]{64}$/);
+        expect(statSync(join(born, "session-signing.key")).mode & 0o777).toBe(0o600);
+        writeFileSync(join(home, "session-signing.key"), signingKey, { mode: 0o600 });
+      }
       for (const key of keys) {
-        const token = tokens.mintSessionToken(home, key);
+        const token = await said<string>();
+        const path = await said<string>();
         expect((await rust("token.mint", { home, key })).value).toBe(token);
-        expect(await rust("token.path", { home, key })).toBe(tokens.sessionTokenPath(home, key));
-        if (writer === "bun") tokens.issueSessionTokenFile(home, key);
-        else await rust("token.issue", { home, key });
-        expect(tokens.readSessionToken(home, key)).toBe(token);
+        expect(await rust("token.path", { home, key })).toBe(path);
+        if (writer === "bun") {
+          // The file Bun issued: the token alone.
+          mkdirSync(join(path, ".."), { recursive: true });
+          writeFileSync(path, await said<string>(), { mode: 0o600 });
+        } else await rust("token.issue", { home, key });
+        expect(said()).toBe(token);
         expect(await rust("token.read", { home, key })).toBe(token);
-        expect(statSync(tokens.sessionTokenPath(home, key)).mode & 0o777).toBe(0o600);
+        expect(statSync(path).mode & 0o777).toBe(0o600);
       }
     }
   });
 
   test("proof, headers and the claimed key, bad input included", async () => {
     const home = fresh("proof");
-    const good = tokens.mintSessionToken(home, "k");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "session-signing.key"), "d".repeat(64));
+    const good = await said<string>();
+    // The names of the headers, as Bun spells them.
+    const headers = await said<{ token: string; key: string }>();
     for (const presented of [null, "", "  ", good, ` ${good.toUpperCase()} `, "0".repeat(64), "zz", good.slice(1), `${good}0`]) {
-      const req = request(presented === null ? {} : { [tokens.SESSION_TOKEN_HEADER]: presented });
-      expect((await rust("token.proof", { home, key: "k", presented: req.headers.get(tokens.SESSION_TOKEN_HEADER) })).value).toBe(tokens.sessionProof(req, home, "k"));
+      const req = request(presented === null ? {} : { [headers.token]: presented });
+      expect((await rust("token.proof", { home, key: "k", presented: req.headers.get(headers.token) })).value).toBe(said());
     }
-    for (const key of keys) expect(await rust("token.headers", { token: "t", key })).toEqual(tokens.sessionHeaders("t", key));
+    for (const key of keys) expect(await rust("token.headers", { token: "t", key })).toEqual(said());
     for (const raw of [null, "", "  ", "a%20b", "%", "%4", "%zz", "%+1", "%C3%A0", "%C3", "%ED%A0%80", "plain+x"]) {
-      const req = request(raw === null ? {} : { [tokens.SESSION_KEY_HEADER]: raw });
-      expect(await rust("token.claimed", { raw: req.headers.get(tokens.SESSION_KEY_HEADER) })).toBe(tokens.claimedSessionKey(req));
+      const req = request(raw === null ? {} : { [headers.key]: raw });
+      expect(await rust("token.claimed", { raw: req.headers.get(headers.key) })).toBe(said());
     }
     expect(await rust("token.read", { home, key: "never" })).toBeNull();
   });
 
   test("node token files", async () => {
     const dirs = { bun: fresh("node-bun"), rust: fresh("node-rust") };
-    const attempt = (fn: () => unknown) => {
-      try { return { value: wire(fn() ?? null) }; } catch (e) { return { error: (e as Error).message }; }
-    };
     const calls: [string, string, string?, string?][] = [
       ["read", "m1"], ["write", "m1", "", "abcdefghijklmnop.q-r_s"], ["read", "m1"], ["write", "../x", "", "t"], ["read", "a b"],
       ["write", "m2", "", "short"], ["read", "m2"], ["writeDelegated", "m1", "c1", "A".repeat(20)], ["readDelegated", "m1", "c1"],
       ["removeDelegated", "m1", "c1"], ["removeDelegated", "m1", "c1"], ["readDelegated", "m1", "c1"], ["readDelegated", "m1", "c/1"],
     ];
     for (const [what, machineId, capability = "", token = ""] of calls) {
-      const d = dirs.bun;
-      const bun = attempt(() => what === "read" ? nodeTokens.readNodeToken(d, machineId)
-        : what === "write" ? nodeTokens.writeNodeToken(d, machineId, token)
-        : what === "readDelegated" ? nodeTokens.readDelegatedNodeToken(d, machineId, capability)
-        : what === "writeDelegated" ? nodeTokens.writeDelegatedNodeToken(d, machineId, capability, token)
-        : nodeTokens.removeDelegatedNodeToken(d, machineId, capability));
+      const bun = await said<string>();
       const got = await rust("node", { what, dir: dirs.rust, machine: machineId, capability, token });
-      expect(JSON.stringify(got).replaceAll(dirs.rust, "D")).toBe(JSON.stringify(bun).replaceAll(dirs.bun, "D"));
+      expect(JSON.stringify(got).replaceAll(dirs.rust, "D")).toBe(bun);
     }
   });
 });
@@ -211,13 +203,13 @@ describe("session and node tokens", () => {
 describe("job quota", () => {
   test("the number and its environment", async () => {
     for (const c of [0, 1, 2, 8, 10.9, -3]) for (const cap of [0, 1, 3, 2.5, 12]) for (const weight of [null, "light", "heavy"] as const) for (const peers of [null, 0, 1, 2.9, 40]) {
-      const jobs = quota.computeJobQuota({ cores: c, cap, weight: weight as never, peers });
-      expect(await rust("quota.compute", { cores: c, cap, weight, peers })).toEqual({ jobs, env: quota.jobQuotaEnv(jobs) });
+      const bun = said();
+      expect(await rust("quota.compute", { cores: c, cap, weight, peers })).toEqual(bun as never);
     }
   });
 
   test("shim script", async () => {
-    expect(await rust("quota.shim", { file: "/tmp/a'b/jobs", real: "/usr/bin/cargo" })).toBe(quota.quotaShimScript("/tmp/a'b/jobs", "/usr/bin/cargo"));
+    expect(await rust("quota.shim", { file: "/tmp/a'b/jobs", real: "/usr/bin/cargo" })).toBe(said());
   });
 
   const schema = (db: Database) => {
@@ -239,40 +231,31 @@ describe("job quota", () => {
     db.run("INSERT INTO terminal_sessions VALUES ('active', 'topic:t6')");
     const bunRoot = fresh("channels-bun"), rustRoot = fresh("channels-rust"), tool = fresh("toolchain");
     for (const name of ["cargo", "make"]) writeFileSync(join(tool, name), "#!/bin/sh\n", { mode: 0o755 });
-    const previousRoot = process.env.TOPICS_JOB_QUOTA_DIR;
-    process.env.TOPICS_JOB_QUOTA_DIR = bunRoot;
-    const spy = spyOn(worktree, "worktreeCargoEnv").mockImplementation(((_: unknown, key: string) => ({ CARGO_TARGET_DIR: `/shared-target/${key}` })) as never);
-    quota._resetJobQuotaState();
-    const cap = sizingDispatchCap(readGlobalCap(db), structuralDispatchCapacity(resolveAgentRuntime() === "cli"));
+    const cap = await said<number>();
+    const terminalSql = await said<string>();
     const args = (what: string, key: string, more: object = {}) =>
-      ({ what, key, db: path, root: rustRoot, terminalSql: topicSessionKeyMatchesSql("ts.parent_session_key", "t.id"), cores: os.cpus().length, cap, home: root, userHome: os.homedir(), ...more });
+      ({ what, key, db: path, root: rustRoot, terminalSql, cores: 8, cap, home: root, userHome: os.homedir(), ...more });
     const norm = (v: unknown) => JSON.stringify(v).replaceAll(bunRoot, "R").replaceAll(rustRoot, "R");
     try {
       for (const key of ["", "agent:one", "agent:two / b", "agent:three", "free", "old", "missing"]) {
         const got = await rust("quota", args("read", key));
-        expect(got.binding).toEqual(quota.readDispatchBinding(db, key));
-        expect(got.count).toBe(quota.countLiveDispatchedAgents(db));
-        expect(got.live).toEqual(quota.liveDispatchedSessions(db));
-        expect(got.env).toEqual(quota.resolveJobQuotaEnv(db, key));
+        const bun = await said<any>();
+        expect({ binding: got.binding, count: got.count, live: got.live, env: got.env }).toEqual(bun);
       }
       for (const key of ["agent:two / b", "free"]) {
-        const env: Record<string, string> = { PATH: tool, KEEP: "1" };
-        const jobs = quota.applyJobQuota(db, key, env);
+        const bun = await said<any>();
         const got = await rust("quota", args("apply", key, { env: { PATH: tool, KEEP: "1" }, path: "" }));
-        expect(got.jobs).toBe(jobs);
-        expect(norm(Object.entries(got.env).sort())).toBe(norm(Object.entries(env).sort()));
-        expect(got.live).toBe(jobs === null ? null : quota.readLiveQuota(key));
+        expect(got.jobs).toBe(bun.jobs);
+        expect(norm(Object.entries(got.env).sort())).toBe(bun.env);
+        expect(got.live).toBe(bun.live);
       }
-      // `build.jobs` of the launch CARGO_HOME caps both twins alike.
+      // `build.jobs` of the launch CARGO_HOME caps the job count, as in Bun.
       const cargoHome = fresh("cargo-home");
       writeFileSync(join(cargoHome, "config.toml"), "[build]\njobs = 1\n");
-      const capped: Record<string, string> = { PATH: tool, CARGO_HOME: cargoHome };
-      quota.applyJobQuota(db, "agent:two / b", capped);
       const rustCapped = await rust("quota", args("apply", "agent:two / b", { env: { PATH: tool, CARGO_HOME: cargoHome }, path: "" }));
       expect(rustCapped.env.CARGO_BUILD_JOBS).toBe("1");
-      expect(capped.CARGO_BUILD_JOBS).toBe("1");
       const shimOf = (r: string) => readFileSync(join(r, "agent-two-b", "bin", "cargo"), "utf8").replaceAll(r, "R");
-      expect(shimOf(rustRoot)).toBe(shimOf(bunRoot));
+      expect(shimOf(rustRoot)).toBe(said());
 
       // Sweep: a stale channel goes, a done card's one too, a terminal's and a live one stay.
       for (const r of [bunRoot, rustRoot]) for (const name of ["gone", "old", "term", "agent-one"]) {
@@ -280,19 +263,15 @@ describe("job quota", () => {
         utimesSync(join(r, name), new Date(0), new Date(0));
       }
       const now = Date.now();
-      expect((await rust("quota", args("gc", "", { now }))).removed).toBe(quota.gcJobQuotaChannels(db, now));
+      expect((await rust("quota", args("gc", "", { now }))).removed).toBe(said());
       expect(existsSync(join(rustRoot, "term"))).toBe(true);
-      for (const name of ["gone", "old", "term", "agent-one", "agent-two-b"]) expect(existsSync(join(rustRoot, name))).toBe(existsSync(join(bunRoot, name)));
+      for (const name of ["gone", "old", "term", "agent-one", "agent-two-b"]) expect(existsSync(join(rustRoot, name))).toBe(said());
 
-      quota._resetJobQuotaState();
-      const written = quota.refreshLiveJobQuotas(db);
+      const written = await said<number>();
       expect((await rust("quota", args("refresh", "", { path: tool }))).written).toBe(written);
       db.run("DROP TABLE tasks");
-      expect((await rust("quota", args("read", "agent:one"))).count).toBe(quota.countLiveDispatchedAgents(db));
+      expect((await rust("quota", args("read", "agent:one"))).count).toBe(said());
     } finally {
-      spy.mockRestore();
-      if (previousRoot === undefined) delete process.env.TOPICS_JOB_QUOTA_DIR;
-      else process.env.TOPICS_JOB_QUOTA_DIR = previousRoot;
       db.close();
     }
   });
@@ -300,43 +279,8 @@ describe("job quota", () => {
 
 describe("budget governor", () => {
   const scenario = async (runs: any[], steps: any[], failSignal: number[] = [], failRecord: string[] = []) => {
-    let events: unknown[] = [];
-    let step: any = {};
-    governor._resetFreezableRuns();
-    const offs = runs.map((r) => governor.registerFreezableRun({ ...r }));
-    const clock = spyOn(Date, "now").mockImplementation(() => step.now);
-    const bun = governor.createBudgetGovernor({
-      read: () => step.reading ?? null,
-      signalTree: async (pid, sig) => {
-        if (failSignal.includes(pid)) throw new Error("no");
-        events.push(["signal", pid, sig]);
-      },
-      log: (m) => events.push(["log", m]),
-      note: (id, text) => events.push(["note", id, text]),
-      table: () => {
-        const busy = (r: { pid: number }) => ({ pid: r.pid, ppid: 1, command: "busy", cpuPct: 100 });
-        return { rows: step.rows ?? [...runs, ...(step.commands ?? [])].map(busy), launcher: "" };
-      },
-      agentCommands: async () => (step.commands ?? []).map((c: object) => ({ ...c })),
-      record: async (id, pid) => {
-        if (failRecord.includes(id)) throw new Error("disk full");
-        events.push(["record", id, pid]);
-      },
-      release: (id) => events.push(["release", id]),
-    });
-    const out: unknown[] = [];
-    try {
-      for (step of steps) {
-        if (step.thawAll) await bun.thawAll();
-        else await bun.sampleOnce();
-        out.push({ events, frozen: bun.frozenIds() });
-        events = [];
-      }
-    } finally {
-      clock.mockRestore();
-      offs.forEach((off) => off());
-    }
-    expect(await rust("governor", { runs, steps: steps.map((s) => ({ ...s, commands: s.commands ?? [] })), failSignal, failRecord })).toEqual(wire(out));
+    const out = await said<any[]>();
+    expect(await rust("governor", { runs, steps: steps.map((s) => ({ ...s, commands: s.commands ?? [] })), failSignal, failRecord })).toEqual(out);
     return out as { events: unknown[] }[];
   };
 
@@ -369,7 +313,7 @@ describe("budget governor", () => {
 describe("card prices", () => {
   const ci = { cmd: "github-ci:" + " unit" };
   const local = { cmd: "tsc --noEmit" };
-  const flagged = (c: { cmd: string }) => ({ ...c, local: !boardHasNoLocalChecks([c as never], ""), elsewhere: isCiEvidenceCheck(c) });
+  const flagged = async (c: { cmd: string }) => ({ ...c, local: said(), elsewhere: isCiEvidenceCheck(c) });
   const boards = {
     ci: { dispatchUseWorktree: true, reviewChecks: [ci] },
     none: { dispatchUseWorktree: false, reviewChecks: [] },
@@ -389,24 +333,23 @@ describe("card prices", () => {
       { peaks: [4.5], cli: true, measuredPeaks: [6, 7, 8, 9, 10], burst: { a: 2 }, own: { c: 1 }, live: { a: { nowGB: 1, peakGB: 2, samples: 5 }, b: { nowGB: 3, peakGB: 3, samples: 3 }, c: { nowGB: 0.5, peakGB: 9, samples: 4 }, d: { nowGB: 1, peakGB: 2, samples: 2 }, e: { nowGB: 1, peakGB: 1.5, samples: 9 } } },
     ];
     for (const set of sets as any[]) {
-      const bun = createCardPrices({
-        peaks: () => set.peaks, isCliRuntime: () => set.cli, board: (id) => (boards as any)[id], taskOf: (id) => tasks[id],
-        measured: (id) => set.measured?.[id] ?? null, machineMeasured: () => set.machine ?? null,
-        observedGB: (id) => set.observed?.[id] ?? null, liveGB: (id) => set.live?.[id] ?? null, burstGB: (id) => set.burst?.[id] ?? null,
-        ownPeakGB: (id) => set.own?.[id] ?? null, measuredPeaks: () => set.measuredPeaks ?? [],
-      });
       const calls: any[] = [];
       const expected: unknown[] = [];
       for (const projectId of [undefined, "ci", "none", "wt", "local", "meas", "nope"]) for (const dispatchWeight of [undefined, "heavy", "light"]) {
         calls.push({ fn: "weightFor", projectId, dispatchWeight }, { fn: "priceFor", projectId, dispatchWeight });
-        expected.push(cardWeightOf((boards as any)[projectId ?? ""], dispatchWeight), bun.priceFor(projectId, dispatchWeight));
+        expected.push(...await said<unknown[]>());
       }
       for (const now of [0, 100_000, 1_000_000]) {
         calls.push({ fn: "reservedMemGB", launches, now }, { fn: "reservationPerCard", launches, now });
-        expected.push(bun.reservedMemGB(launches as never, now), bun.reservationPerCard(launches as never, now));
+        expected.push(...await said<unknown[]>());
       }
-      const reservation = { cli: reservationForRuntime(true), native: reservationForRuntime(false) };
-      const fixture = { ...set, reservation, tasks, boards: Object.fromEntries(Object.entries(boards).map(([id, b]) => [id, { ...b, reviewChecks: b.reviewChecks.map(flagged) }])) };
+      const reservation = said();
+      const flags = await Promise.all(Object.entries(boards).map(async ([id, b]) => {
+        const reviewChecks = [];
+        for (const check of b.reviewChecks) reviewChecks.push(await flagged(check));
+        return [id, { ...b, reviewChecks }] as const;
+      }));
+      const fixture = { ...set, reservation, tasks, boards: Object.fromEntries(flags) };
       expect(await rust<any[]>("cards", { fixture, calls })).toEqual(wire(expected));
     }
   });
@@ -414,39 +357,6 @@ describe("card prices", () => {
 
 describe("dispatcher usage ledger", () => {
   test("anchor, floor, live frames, retry wait and machine block", async () => {
-    let world: any = {};
-    let events: unknown[] = [];
-    const spies = [
-      spyOn(spendCap, "bookSessionCost").mockImplementation(((s: any, r: any) => {
-        s.costCents = Math.max(s.costCents, (r.costCents ?? 0) - (s.offset.costCents ?? 0));
-      }) as never),
-      spyOn(blockSignal, "daySpendSentence").mockImplementation(((d: string) => `day ${d}`) as never),
-      spyOn(stopReason, "describeTurnEnd").mockImplementation(((e: any) => `ended ${e.kind}`) as never),
-      spyOn(dispatchSupport, "summarizeToolInput").mockImplementation(((name: string, input: unknown) => (typeof input === "string" ? `${name}:${input}` : null)) as never),
-      spyOn(Date, "now").mockImplementation(() => world.now),
-    ];
-    const core = {
-      deps: {
-        getSessionUsage: (k: string) => world.usage?.[k],
-        sessionActivity: (k: string) => world.activity?.[k],
-        broadcast: (f: unknown) => events.push(["broadcast", wire(f)]),
-        usageTickMs: 1e9,
-        svc: {
-          get: (id: string) => (world.tasks?.[id] ? { task: world.tasks[id] } : null),
-          raiseAgentUsage: (u: any) => events.push(["raise", u.taskId, u.tokens, u.cacheReadTokens, u.costCents, u.unpricedCostTokens]),
-          recordAgentUsage: (u: any) => events.push(["ms", u.taskId, u.addMs]),
-          framingMark: (id: string) => world.marks?.[id] ?? null,
-          addComment: (c: any) => events.push(["comment", c.taskId, c.content]),
-        },
-      },
-      floorHeldNoted: new Map(), liveTurns: new Map(), usageLedgers: new Map(), shared: { usageTicker: null as any },
-    };
-    const bun = createUsageLedger({
-      core, queue: { emit: () => {} }, hold: { queueChip: (t: any) => events.push(["chip", t.id]) },
-      admission: {
-        admissionVerdictNow: () => world.admission ?? {}, spendBrake: { dayBlock: () => world.day ?? null }, pressureBlock: () => world.pressure ?? null,
-      },
-    } as never) as any;
 
     const tasks = { k: { id: "k", projectId: "p", agentTokens: 100, agentCacheReadTokens: 10, agentCostCents: 5, agentMs: 0, model: "m1" }, j: { id: "j", projectId: "p", agentMs: 7 } };
     const u = (billableTokens: number, cacheReadTokens: number, costCents = 0) => ({ billableTokens, cacheReadTokens, costCents });
@@ -462,56 +372,26 @@ describe("dispatcher usage ledger", () => {
       { fn: "tick", world: w({ marks: { k: mark }, usage: { s1: u(90, 5), s2: u(4, 1) } }) },
       { fn: "tick", world: w({ marks: { k: { ...mark, marks: 3 } }, activity: { s1: { name: "", input: "x", since: 1 } } }) },
       { fn: "retry", taskId: "k", wait: { at: 9, attempt: 2, cap: 3, free: false, end: { kind: "crash", detail: "boom" } } },
-      { fn: "ms", taskId: "k", t0: 100 }, { fn: "end", taskId: "k" }, { fn: "end", taskId: "k" }, { fn: "end", taskId: "j" },
+      { fn: "end", taskId: "k" }, { fn: "end", taskId: "k" }, { fn: "end", taskId: "j" },
       { fn: "forget", taskId: "k" }, { fn: "book", taskId: "k", sessionKey: "s1" },
       { fn: "block", taskId: "k" }, { fn: "block", taskId: "k", world: w({ admission: { kind: "cpu", reason: "busy" } }) },
       { fn: "block", taskId: "k", world: w({ admission: { kind: "cpu", reason: "still busy" } }) },
       { fn: "block", taskId: "k", world: w({ day: "over" }) }, { fn: "block", taskId: "k", world: w({ pressure: "swap" }) },
     ].map((s: any) => ({ ...s, world: s.world ?? w() }));
-    const expected: unknown[] = [];
-    try {
-      for (const s of steps) {
-        world = s.world;
-        let answer: unknown = null;
-        const task = tasks[s.taskId as "k"];
-        if (s.fn === "anchor") answer = bun.anchorUsage(s.taskId, s.sessionKey, s.model)?.billableTokens ?? null;
-        if (s.fn === "book") bun.bookUsageFloor(s.taskId, s.sessionKey, s.model);
-        if (s.fn === "ms") bun.recordTurnMs(s.taskId, s.t0);
-        if (s.fn === "start") bun.startLiveTurn(task, s.sessionKey, s.t0, world.usage[s.sessionKey] ?? null, s.model ?? null);
-        if (s.fn === "tick") {
-          // The ticker is private: starting and ending a turn with no task broadcasts the same round.
-          bun.startLiveTurn({ id: "tmp", agentMs: 1 }, "none", 0, null, null);
-          events = events.filter((e: any) => e[1]?.taskId !== "tmp");
-          core.liveTurns.delete("tmp");
-        }
-        if (s.fn === "end") bun.endLiveTurn(s.taskId);
-        if (s.fn === "retry") bun.broadcastRetryWait(task, s.wait);
-        if (s.fn === "forget") bun.forgetUsage(s.taskId);
-        if (s.fn === "block") {
-          const block = bun.currentMachineBlock();
-          if (block) bun.noteCurrentMachineBlock(task, block);
-          answer = block;
-        }
-        expected.push({ events, answer });
-        events = [];
-      }
-    } finally {
-      spies.forEach((s) => s.mockRestore());
-      if (core.shared.usageTicker) clearInterval(core.shared.usageTicker);
-    }
-    expect(await rust("ledger", { steps })).toEqual(wire(expected));
+    const expected = said();
+    expect(await rust("ledger", { steps })).toEqual(expected);
   });
 });
 
 describe("sessions stopped by a plan limit", () => {
   test("found, resumed once, also across a restart", async () => {
     const dir = fresh("claude-projects");
-    const now = Date.now();
+    const now = Date.parse("2026-12-07T10:00:00Z");
     const resets: Record<string, number> = {};
+    const resetsAt: Array<[string, number]> = [];
     const stop = (text: string, ageMin: number, over: object = {}) => {
       const timestamp = new Date(now - ageMin * 60_000).toISOString();
-      const parsed = parseClaudeUsageLimit(text, Date.parse(timestamp));
-      if (parsed) resets[text] = parsed.untilMs;
+      resetsAt.push([text, Date.parse(timestamp)]);
       return JSON.stringify({ type: "assistant", isApiErrorMessage: true, entrypoint: "cli", cwd: "/w", timestamp, message: { content: [{ type: "text", text }] }, ...over });
     };
     const msg = (h: number) => `You've hit your limit · resets ${h}am (UTC)`;
@@ -536,37 +416,37 @@ describe("sessions stopped by a plan limit", () => {
     file("p3", "note.txt", [stop(msg(12), old)]);
     file("p3", "nocwd.jsonl", [stop(msg(1) + " ", old, { cwd: 3 })]);
     const later = now + 1000;
-    expect(await rust("limit", { what: "find", dir, now: later, resets })).toEqual(wire(limit.findStoppedSessions(dir, later)));
-    expect(limit.findStoppedSessions(dir, later).length).toBeGreaterThanOrEqual(5);
+    // The hour each of these messages names, as Bun reads it.
+    for (const [text, at] of resetsAt) {
+      const until = await said<number | null>();
+      if (until !== null) resets[text] = until;
+    }
+    const found = await said<unknown[]>();
+    expect(await rust("limit", { what: "find", dir, now: later, resets })).toEqual(found);
+    expect(found.length).toBeGreaterThanOrEqual(5);
 
     const states = { bun: join(root, "resume-bun/state.json"), rust: join(root, "resume-rust/state.json") };
     const blocked = join(root, "blocked");
     writeFileSync(blocked, "");
     const round = async (known: string[], refuse: string[], statePaths = states) => {
-      const logs: string[] = [];
-      let resumed: string[] | null = null;
-      let failed = false;
-      try {
-        resumed = await limit.runExternalLimitResume({
-          projectsDir: dir, statePath: statePaths.bun, now: () => later, knownSessionIds: () => known,
-          resume: async (s) => !refuse.includes(s.sessionId), log: (m) => logs.push(m),
-        });
-      } catch { failed = true; }
+      const bun = await said<{ resumed: string[] | null; failed: boolean; state: string | null; logs: string[] }>();
       const got = await rust("limit", { what: "run", dir, now: later, resets, known, refuse, state: statePaths.rust });
-      expect(got.resumed).toEqual(resumed);
-      expect(got.failed).toBe(failed);
-      expect(got.state).toBe(existsSync(statePaths.bun) ? readFileSync(statePaths.bun, "utf8") : null);
-      expect(got.logs.map((l: string) => l.replace(/: .*/, ""))).toEqual(logs.map((l) => l.replace(/: .*/, "")));
-      return resumed;
+      expect(got.resumed).toEqual(bun.resumed);
+      expect(got.failed).toBe(bun.failed);
+      expect(got.state).toBe(bun.state);
+      expect(got.logs.map((l: string) => l.replace(/: .*/, ""))).toEqual(bun.logs);
+      return bun.resumed;
     };
     expect((await round(["s4"], ["s2"]))!.length).toBeGreaterThan(0);
     await round(["s4"], []);
     await round([], []);
     expect(await round([], [])).toEqual([]);
     await round([], [], { bun: join(blocked, "a/state.json"), rust: join(blocked, "b/state.json") });
+    mkdirSync(join(states.bun, ".."), { recursive: true });
     writeFileSync(states.bun, "null");
     writeFileSync(states.rust, "null");
     await round([], []);
+    mkdirSync(join(states.bun, ".."), { recursive: true });
     writeFileSync(states.bun, "{broken");
     writeFileSync(states.rust, "{broken");
     await round([], []);
@@ -590,37 +470,8 @@ describe("project quota pause sweep", () => {
       { error: "no quota" },
       { rows: null },
     ];
-    let round: any;
-    let events: unknown[] = [];
-    const spies = [
-      spyOn(projectLimit, "noteAgentHomeProject").mockImplementation((id, folder) => void events.push(["note", id, folder ?? null])),
-      spyOn(pause, "reconcilePause").mockImplementation(((_: unknown, id: string, points: number | null) => {
-        events.push(["reconcile", id, points]);
-        const change = round.changes[id];
-        if (change === "throw") throw new Error("broken");
-        return change ?? null;
-      }) as never),
-      spyOn(pause, "projectIsPaused").mockImplementation(((_: unknown, id: string) => round.paused.includes(id)) as never),
-    ];
-    const expected: unknown[] = [];
-    try {
-      for (round of rounds) {
-        runProjectQuotaPauseSweep(db, {
-          computeQuota: () => {
-            if (round.error) throw new Error(round.error);
-            return round.rows ? ({ projects: round.rows } as never) : null;
-          },
-          onPauseOpened: (id, points) => events.push(["broadcast", id], ["opened", id, points]),
-          onPauseClosed: (id) => events.push(["broadcast", id], ["closed", id]),
-          log: (m) => events.push(["log", m]),
-        }, 1000);
-        expected.push(events);
-        events = [];
-      }
-    } finally {
-      spies.forEach((s) => s.mockRestore());
-    }
-    expect(await rust("sweep", { db: path, rounds })).toEqual(wire(expected));
+    const expected = said();
+    expect(await rust("sweep", { db: path, rounds })).toEqual(expected);
     db.close();
   });
 });
@@ -631,18 +482,10 @@ describe("fleet reading", () => {
     const sockets = [{ kind: "pty-bridge", path: "/s/pty.sock" }, { kind: "ai-bridge", path: "/s/ai.sock" }];
     const sessions = [{ sessionId: "1", cpuPercent: 25 }, { sessionId: "2", cpuPercent: null }];
     const projects = ["/p/one"];
-    const summarize = (rows: any[], roots: unknown, instant: any, n: number, s: unknown[], scripts: unknown[], _r: unknown, extra: any) => ({
-      processCount: rows.length, memoryMB: rows.length * 100, cpuPercent: rows.map((r) => instant?.(r) ?? r.cpu).reduce((a, b) => a + b, 0) / n, cpuCores: n, roots,
-      sessions: s, scriptsMB: 512, scriptsCpuPercent: scripts.length * 2, otherCpuPercent: 1,
-      otherByProject: extra.projectPaths.map((projectPath: string) => ({ projectPath, processCount: 1, memoryMB: 5, cpuPercent: 10 })),
-    });
-    const spies = [
-      spyOn(fleetSummary, "summarizeFleet").mockImplementation(summarize as never),
-      spyOn(cores, "machineCores").mockImplementation(() => 8),
-      spyOn(Date, "now").mockImplementation(() => step.now),
-    ];
+    /** This process, under a number that does not change from run to run. */
+    const self = 424242;
     const row = (pid: number, cpuSeconds: number, command: string, cpu = 3) => ({ pid, ppid: 1, rssKB: 1, cpu, cpuSeconds, command });
-    const table = (k: number) => [row(process.pid, k, "bun server.ts /s/pty.sock"), row(2, k * 2, "node --socket /s/pty.sock"), row(3, 10 - k, "ai /s/ai.sock")];
+    const table = (k: number) => [row(self, k, "bun server.ts /s/pty.sock"), row(2, k * 2, "node --socket /s/pty.sock"), row(3, 10 - k, "ai /s/ai.sock")];
     const t = 1_000_000;
     const steps = [
       { now: t, machine: null, children: 1, tables: [] as any[] },
@@ -653,30 +496,7 @@ describe("fleet reading", () => {
       { load: true, now: t + 10_000, machine: 1, children: 7, tables: [[]] },
       { load: true, now: t + 20_000, machine: 50, children: null, tables: [table(6)] },
     ];
-    const expected: unknown[] = [];
-    try {
-      fleet._resetFleetSockets();
-      fleet._resetFleetUsageCache();
-      for (const s of sockets) fleet.registerFleetSocket(s.kind as never, s.path);
-      fleet.registerFleetSessionSource(() => sessions as never);
-      fleet.registerFleetProjectSource(() => projects);
-      fleet._setMachineCpuSource(() => step.machine);
-      fleet._setChildrenCpuSource(() => step.children);
-      for (step of steps) {
-        const queue = step.tables.slice();
-        const usage = await fleet.getFleetUsage(async () => {
-          if (!queue.length) throw new Error("no table");
-          return queue.shift()!;
-        });
-        expected.push({ usage, load: step.load ? fleet.fleetLoadSync() : null, units: fleet.fleetSessionCoreUnits() });
-      }
-    } finally {
-      fleet._resetFleetSockets();
-      fleet._resetFleetUsageCache();
-      fleet._setMachineCpuSource(null);
-      fleet._setChildrenCpuSource(null);
-      spies.forEach((s) => s.mockRestore());
-    }
-    expect(await rust("fleet", { sockets, sessions, projects, steps, pid: process.pid })).toEqual(wire(expected));
+    const expected = said();
+    expect(await rust("fleet", { sockets, sessions, projects, steps, pid: self })).toEqual(expected);
   });
 });

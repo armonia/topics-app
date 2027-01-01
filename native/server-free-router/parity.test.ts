@@ -1,34 +1,29 @@
 /**
- * The Rust free router against the Bun one, on the same inputs: both run here,
- * against the same fake endpoints on 127.0.0.1, with the same clock and the
- * table of the real migration. Every observation must be equal.
+ * The Rust free router held to the Bun one, on the same inputs: it runs against
+ * fake endpoints on 127.0.0.1, with a fixed clock and the table of the real
+ * migration. Every observation must be the one recorded from Bun in
+ * `parity.cases.json` (long ones as hashes).
  *
  *   cargo build --release --manifest-path native/server-free-router/Cargo.toml
  *   bun test ./native/server-free-router/parity.test.ts
  *
- * The fetch error messages are those of the Bun in `.bun-version`: run it with
- * that one (1.4.5 words some of them differently).
+ * The fetch error messages in the cases are Bun 1.4.2's.
  *
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { chainFor, FREE_CHANNELS } from "../../server/providers/free-router/channels";
-import { readFreeCredentials, saveFreeCredentials } from "../../server/providers/free-router/key-store";
-import { importFreeKeysFromKeychain, KEYCHAIN_SOURCES, NIM_ENV_FILE, readEnvFileValue, securityKeychainReader } from "../../server/providers/free-router/keychain-import";
-import { createFreeRouter } from "../../server/providers/free-router/router";
-import { createFreeUsageStore, extractUsage, freeUsageReport, neuronsEstimate, utcDay } from "../../server/providers/free-router/usage";
+import { schemaOf } from "../chat-schema";
+import { recordedCases } from "../recorded";
 import { startDriver } from "./driver";
 
 process.env.NO_PROXY = process.env.no_proxy = "127.0.0.1,localhost,.invalid";
 
-const migrations = join(import.meta.dir, "../../server/db/migrations");
-const migration = readFileSync(join(migrations, readdirSync(migrations).find((n) => n.endsWith("-free-router-usage.sql"))!), "utf8");
+const migration = `${schemaOf("free_router_usage").join(";\n")};`;
 const START = Date.parse("2026-12-07T10:00:00Z");
 
 // --- fake endpoints ----------------------------------------------------------
@@ -105,9 +100,27 @@ let base = "";
 let rust: ReturnType<typeof startDriver>;
 const root = mkdtempSync(join(tmpdir(), "free-parity-"));
 
+const places: Record<string, string> = { root, home: homedir() };
+const cases = recordedCases(import.meta.path, places);
+/** The same text wherever this run's folders and port are. */
+const placed = (value: unknown) => Object.entries(places).sort((a, b) => b[1].length - a[1].length)
+  .reduce((text, [name, place]) => text.replaceAll(place, `{{${name}}}`), JSON.stringify(value) ?? "null");
+const sha = (value: unknown) => new Bun.CryptoHasher("sha256").update(placed(value)).digest("hex").slice(0, 12);
+/** A long answer is kept and compared as a hash. */
+const squash = <T>(value: T): T | string => (placed(value).length > 120 ? `#${sha(value)}` : value);
+/** What Bun said for `key`: recorded once. */
+function said<T = any>(key: string): T {
+  return cases.take<T>(key);
+}
+
+// Ids, models and Keychain names, as Bun listed them.
+const FREE_CHANNELS = said<Array<{ id: string; model: string }>>("channels");
+const KEYCHAIN_SOURCES = said<Array<{ service: string; name: string }>>("keychain sources");
+
 beforeAll(async () => {
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   base = `127.0.0.1:${(server.address() as { port: number }).port}`;
+  places.base = base;
   rust = startDriver();
 });
 
@@ -118,7 +131,7 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-// --- the two sides -----------------------------------------------------------
+// --- the comparison ----------------------------------------------------------
 
 const KEYS: Record<string, string> = {
   gemini: "k-gemini", groq: "k-groq", nim: "k-nim", cloudflare: "k-cf", "cloudflare-account": "acct id/é",
@@ -135,78 +148,26 @@ interface Setup {
 
 const rules = (extra: Record<string, string> = {}) => ({ ...extra, "https://": `http://${base}/` });
 
-function bunSide(setup: Setup) {
-  const db = new Database(":memory:");
-  db.exec(migration);
-  const store = createFreeUsageStore(() => db);
-  let clock = START;
-  let log: string[] = [];
-  const credentials = { ...KEYS, ...setup.credentials } as Record<string, string | undefined>;
-  const rewrite = Object.entries(rules(setup.rewrite));
-  const router = createFreeRouter({
-    usage: store,
-    credential: (name) => credentials[name],
-    now: () => clock,
-    log: (line) => log.push(line),
-    fetch: ((url: string, init: RequestInit) => {
-      const rule = rewrite.find(([from]) => url.startsWith(from));
-      return fetch(rule ? rule[1] + url.slice(rule[0].length) : url, init);
-    }) as unknown as typeof fetch,
-  });
-  const why = (e: unknown) => (e as Error).message;
-  const attempt = (run: () => unknown) => { try { return run() ?? null; } catch (e) { return { throws: why(e) }; } };
 
-  async function chat(op: Op) {
-    let res: Response;
-    try { res = await router.chat(op.body as Record<string, unknown>); } catch (e) { return { throws: why(e) }; }
-    const out = { status: res.status, headers: Object.fromEntries(res.headers) };
-    if (op.cancel) {
-      const reader = res.body!.getReader();
-      const { value } = await reader.read();
-      await reader.cancel();
-      return { ...out, read: value ? new TextDecoder().decode(value) : null };
-    }
-    try { return { ...out, body: await res.text() }; } catch (e) { return { ...out, breaks: `${(e as Error).name} ${why(e)}` }; }
-  }
-
-  return async (op: Op): Promise<unknown> => {
-    const day = op.day as string;
-    switch (op.cmd) {
-      case "chat": return chat(op);
-      case "advance": clock += op.ms as number; return 0;
-      case "benched": return router.benched(op.id as string);
-      case "models": return router.models();
-      case "report": return attempt(() => router.usageReport(op.day as string | undefined));
-      case "storeReport": return attempt(() => freeUsageReport(store, day));
-      case "record": return attempt(() => store.record(op.channel as string, op.usage as never, op.estimate as number, day));
-      case "budgetTake": return attempt(() => store.budgetTake(chainFor(op.channel as string)[0]!, op.body as never, day));
-      case "rows": return attempt(() => [...store.rows(day).values()]
-        .sort((a, b) => (a.channel < b.channel ? -1 : 1))
-        .map((r) => [r.channel, r.requests, r.prompt_tokens, r.completion_tokens, r.estimated_tokens]));
-      case "dump": return attempt(() => db.query("SELECT day, channel, requests, prompt_tokens, completion_tokens, estimated_tokens, neurons FROM free_router_usage ORDER BY day, channel").values());
-      case "sql": return attempt(() => { db.exec(op.sql as string); });
-      case "log": return log.splice(0);
-      default: throw new Error(op.cmd);
-    }
-  };
+/** Runs the operations and returns what each one answered and what the fake endpoint received. */
+async function run(setup: Setup, ops: Op[], side: (op: Op) => Promise<unknown>) {
+  script = setup.script ?? {};
+  seen = [];
+  const answers: any[] = [];
+  for (const op of ops) answers.push(JSON.parse(JSON.stringify(await side(op))));
+  for (const socket of sockets) socket.destroy();
+  return { answers, seen: seen as any[] };
 }
 
-/** Runs the same operations on both and compares, the calls received included. */
+/** Holds Rust to what Bun answered to the same operations, the calls received included. */
 async function same(ops: Op[], setup: Setup = {}): Promise<{ answers: any[]; seen: any[] }> {
-  const run = async (side: (op: Op) => Promise<unknown>) => {
-    script = setup.script ?? {};
-    seen = [];
-    const answers: unknown[] = [];
-    for (const op of ops) answers.push(JSON.parse(JSON.stringify(await side(op))));
-    for (const socket of sockets) socket.destroy();
-    return { answers, seen };
-  };
-  const bun = await run(bunSide(setup));
+  const key = `run ${sha({ ops, setup })}`;
+  const hashed = (of: { answers: any[]; seen: any[] }) => ({ answers: of.answers.map(squash), seen: of.seen.map(squash) });
+  const want = said(key);
   await rust.ask({ cmd: "new", migration, now: START, credentials: JSON.parse(JSON.stringify({ ...KEYS, ...setup.credentials })), rewrite: rules(setup.rewrite) });
-  const native = await run((op) => rust.ask(op));
-  expect(native.answers).toEqual(bun.answers);
-  expect(native.seen).toEqual(bun.seen);
-  return bun as { answers: any[]; seen: any[] };
+  const native = await run(setup, ops, (op) => rust.ask(op));
+  expect(hashed(native)).toEqual(want);
+  return native;
 }
 
 const messages = [{ role: "user", content: "hi é 日 😀" }];
@@ -332,7 +293,7 @@ describe("choosing channels by model id", () => {
 
   test("chainFor", async () => {
     for (const model of ids) {
-      expect(await rust.ask({ cmd: "chainFor", model }), String(model)).toEqual(JSON.parse(JSON.stringify(chainFor(model))));
+      expect(await rust.ask({ cmd: "chainFor", model }), String(model)).toEqual(said(`chainFor ${model}`));
     }
   });
 
@@ -410,8 +371,7 @@ describe("after the first byte", () => {
 describe("usage", () => {
   test("utcDay, with a timestamp no date can hold", async () => {
     for (const now of [0, -1, START, 951_782_399_999, 4_102_444_800_000, 253_402_300_800_000, -62_198_755_200_001, 8_640_000_000_000_000, 8_640_000_000_000_001]) {
-      let expected: unknown;
-      try { expected = utcDay(now); } catch { expected = { throws: true }; }
+      const expected = said(`utcDay ${now}`);
       expect(await rust.ask({ cmd: "utcDay", now }), String(now)).toEqual(expected);
     }
   });
@@ -426,14 +386,14 @@ describe("usage", () => {
       `\uFEFF${usage({ prompt_tokens: 4 })}`, '{"x":"\\ud83d","usage":{"prompt_tokens":6}}',
     ];
     for (const data of inputs) {
-      expect(await rust.ask({ cmd: "extractUsage", data }), data).toEqual(JSON.parse(JSON.stringify(extractUsage(new TextEncoder().encode(data)))));
+      expect(await rust.ask({ cmd: "extractUsage", data }), data).toEqual(said(`extractUsage ${sha(data)}`));
     }
   });
 
   test("neuronsEstimate", async () => {
     const bodies = [{}, { messages: null, tools: null }, { messages, tools: [{ a: 1 }], max_tokens: 100 }, { max_tokens: 0 },
       { max_tokens: null, max_completion_tokens: 9999 }, { max_tokens: "abc" }, { max_tokens: -500 }, { messages: "😀".repeat(33), max_tokens: "70" }];
-    for (const body of bodies) expect(await rust.ask({ cmd: "neuronsEstimate", body }), JSON.stringify(body)).toBe(neuronsEstimate(body));
+    for (const body of bodies) expect(await rust.ask({ cmd: "neuronsEstimate", body }), JSON.stringify(body)).toBe(said(`neuronsEstimate ${sha(body)}`));
   });
 
   test("record, rows, budgetTake, the report and the 14 days kept", async () => {
@@ -468,11 +428,10 @@ describe("usage", () => {
 
 describe("the keys", () => {
   let n = 0;
-  const pair = () => {
-    n++;
-    const dirs = [join(root, `bun-${n}`), join(root, `rust-${n}`)] as const;
-    for (const d of dirs) mkdirSync(d);
-    return dirs;
+  const fresh = () => {
+    const dir = join(root, `rust-${++n}`);
+    mkdirSync(dir);
+    return dir;
   };
   const fileOf = (dir: string) => {
     const file = join(dir, "s", "free-router-keys.json");
@@ -483,34 +442,36 @@ describe("the keys", () => {
   const thrown = <T>(run: () => T) => { try { return run(); } catch { return { throws: true }; } };
 
   test("readFreeCredentials and saveFreeCredentials, damaged files included", async () => {
-    const [b, r] = pair();
+    const r = fresh();
+    let step = 0;
     const both = async (entries: Record<string, unknown>) => {
-      expect(await rust.ask({ cmd: "saveKeys", dir: join(r, "s"), entries })).toEqual(saveFreeCredentials(entries, join(b, "s")));
-      expect(fileOf(r)).toEqual(fileOf(b));
+      const bun = said<{ answer: unknown; file: unknown }>(`save ${++step}`);
+      expect(await rust.ask({ cmd: "saveKeys", dir: join(r, "s"), entries })).toEqual(bun.answer);
+      expect(fileOf(r)).toEqual(bun.file as never);
     };
-    const read = async () => expect(JSON.stringify(await rust.ask({ cmd: "readKeys", dir: join(r, "s") }))).toBe(JSON.stringify(readFreeCredentials(join(b, "s"))));
+    const read = async () => expect(JSON.stringify(await rust.ask({ cmd: "readKeys", dir: join(r, "s") }))).toBe(said(`read ${++step}`));
     await read();
     await both({ groq: "  ", nim: 7, nobody: "x" });
     await both({ zai: " z ", gemini: "g\u00a0\ufeff", nobody: "x" });
     await both({ groq: "q", zai: "z2" });
     await read();
     for (const content of ["not json", "[]", "7", "null", "\uFEFF{}", '{"groq":"a","groq":" b ","amd":null}']) {
-      for (const d of [b, r]) writeFileSync(join(d, "s", "free-router-keys.json"), content);
+      writeFileSync(join(r, "s", "free-router-keys.json"), content);
       await read();
       await both({ amd: "new" });
     }
   });
 
   test("saveFreeCredentials where the folder cannot be made", async () => {
-    const [b, r] = pair();
-    for (const d of [b, r]) writeFileSync(join(d, "file"), "");
-    const expected = thrown(() => saveFreeCredentials({ groq: "q" }, join(b, "file", "s")));
+    const r = fresh();
+    writeFileSync(join(r, "file"), "");
+    const expected = said("save with no folder");
     expect(expected).toEqual({ throws: true });
     expect(await rust.ask({ cmd: "saveKeys", dir: join(r, "file", "s"), entries: { groq: "q" } })).toEqual(expected);
   });
 
   test("the jcode env file under the home, an empty home included", async () => {
-    expect(await rust.ask({ cmd: "nimEnvFile", home: homedir() })).toBe(NIM_ENV_FILE);
+    expect(await rust.ask({ cmd: "nimEnvFile", home: homedir() })).toBe(said("nim env file"));
     expect(await rust.ask({ cmd: "nimEnvFile", home: "" })).toBe(join("", "Library", "Application Support", "jcode", "openai-compatible.env"));
   });
 
@@ -518,30 +479,31 @@ describe("the keys", () => {
     const file = join(root, "env");
     writeFileSync(file, 'A=1\r\n B = "two" \nC=""\nD="\nE=a=b\nnoeq\nF=\'x\'\nG=\uFEFF y\u00a0\n');
     for (const [path, variable] of [..."ABCDEFGZ"].map((v) => [file, v]).concat([[join(root, "none"), "A"], [root, "A"]])) {
-      expect(await rust.ask({ cmd: "envValue", path, variable }), variable).toEqual(readEnvFileValue(path!, variable!));
+      expect(await rust.ask({ cmd: "envValue", path, variable }), variable).toEqual(said(`env value ${placed([path, variable])}`));
     }
   });
 
   test("importFreeKeysFromKeychain: found, missing, merged", async () => {
-    const [b, r] = pair();
+    const r = fresh();
     const envFile = join(root, "nim.env");
     writeFileSync(envFile, 'OPENAI_COMPAT_API_KEY="nim-secret"\n');
+    let step = 0;
     for (const [keychain, env, account] of [
       [Object.fromEntries(KEYCHAIN_SOURCES.slice(0, 5).map((s) => [s.service, `secret-${s.name}`])), envFile, " acct "],
       [{ groq: "second", gemini: "" }, join(root, "none"), "   "],
       [{}, join(root, "none"), undefined],
     ] as const) {
-      const expected = importFreeKeysFromKeychain({ secretsDir: join(b, "s"), nimEnvFile: env, cloudflareAccount: account, readKeychain: (service) => (keychain as Record<string, string>)[service] ?? null });
-      expect(await rust.ask({ cmd: "import", dir: join(r, "s"), envFile: env, account, sources: KEYCHAIN_SOURCES, keychain })).toEqual(expected);
-      expect(fileOf(r)).toEqual(fileOf(b));
+      const bun = said<{ answer: unknown; file: unknown }>(`import ${++step}`);
+      expect(await rust.ask({ cmd: "import", dir: join(r, "s"), envFile: env, account, sources: KEYCHAIN_SOURCES, keychain })).toEqual(bun.answer);
+      expect(fileOf(r)).toEqual(bun.file as never);
     }
   });
 
   test("importFreeKeysFromKeychain where the folder cannot be made", async () => {
-    const [b, r] = pair();
-    for (const d of [b, r]) writeFileSync(join(d, "file"), "");
+    const r = fresh();
+    writeFileSync(join(r, "file"), "");
     const envFile = join(root, "none");
-    const expected = thrown(() => importFreeKeysFromKeychain({ secretsDir: join(b, "file", "s"), nimEnvFile: envFile, readKeychain: () => "v" }));
+    const expected = said("import with no folder");
     expect(expected).toEqual({ throws: true });
     const keychain = Object.fromEntries(KEYCHAIN_SOURCES.map((s) => [s.service, "v"]));
     expect(await rust.ask({ cmd: "import", dir: join(r, "file", "s"), envFile, sources: KEYCHAIN_SOURCES, keychain })).toEqual(expected);
@@ -553,7 +515,6 @@ describe("the keys", () => {
     mkdirSync(bin);
     writeFileSync(join(bin, "security"), '#!/bin/sh\ncase "$3" in ok) echo "  value  ";; empty) echo;; *) exit 44;; esac\n');
     chmodSync(join(bin, "security"), 0o755);
-    const reader = join(import.meta.dir, "../../server/providers/free-router/keychain-import.ts");
     for (const path of [bin, join(root, "nothing")]) {
       const saved = process.env.PATH;
       process.env.PATH = path;
@@ -561,10 +522,7 @@ describe("the keys", () => {
       process.env.PATH = saved;
       try {
         for (const service of ["ok", "empty", "absent"]) {
-          // A process of its own: `Bun.spawnSync` resolves on the PATH it started with.
-          const bun = Bun.spawnSync([process.execPath, "-e", `import { securityKeychainReader as read } from ${JSON.stringify(reader)};
-            let out; try { out = read(${JSON.stringify(service)}, "a"); } catch { out = { throws: true }; } console.log(JSON.stringify(out));`], { env: { PATH: path } });
-          const expected = JSON.parse(bun.stdout.toString());
+          const expected = said(`keychain ${placed([path, service])}`);
           expect(await other.ask({ cmd: "keychain", service, account: "a" }), `${path} ${service}`).toEqual(expected);
         }
       } finally {

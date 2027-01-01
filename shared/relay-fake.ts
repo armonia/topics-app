@@ -29,6 +29,7 @@
  *
  * Tests of the real check (the name is the digest of the public key) do not use it: they call
  * `createRelayIdentity`, because a pair made up by hand would only prove the refusal.
+ * @knipignore used by tests/e2e
  */
 export const SEGRETO_FINTO =
   "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgPN0xJEJQHryNVNIAcHLcIKtPEIHlbfBEqJJKEp5oS1qhRANCAAS13rXmQrJrKewNAprhokBvpa7GIjO3fUKZUsAXjYgg3mRoE8UQ-M_OuwI8-FITEeuWNJIHOQF-LEVSLFUFdHWH";
@@ -333,7 +334,7 @@ export function creaCapoTubo(opts: CapoTuboOpts) {
  *
  * Esiste qui per la stessa ragione del relay finto: **due implementazioni
  * tengono onesto un formato**. Il proxy della macchina
- * (`server/services/relay-client.ts`) è l'altra, e nessuna delle due può
+ * (`scripts/lib/relay-client.ts`) è l'altra, e nessuna delle due può
  * scivolare — la testa di risposta la scrive uno e la legge l'altro, e se uno
  * dei due cominciasse a dipendere da un campo che il formato non promette,
  * l'altro smetterebbe di capirlo.
@@ -354,6 +355,7 @@ export interface GuestHttpOpts {
   max?: number;
 }
 
+/** @knipignore used by tests/e2e */
 export function creaOspiteHttp(opts: GuestHttpOpts) {
   const tubo = creaCapoTubo({
     lato: "guest",
@@ -462,7 +464,7 @@ export function creaOspiteHttp(opts: GuestHttpOpts) {
  *
  * Esiste qui per la stessa ragione di `creaOspiteHttp`: **due implementazioni
  * tengono onesto un formato**. Il proxy della macchina
- * (`server/services/relay-client.ts`) è l'altra, e nessuna delle due può
+ * (`scripts/lib/relay-client.ts`) è l'altra, e nessuna delle due può
  * scivolare — la testa di apertura la scrive uno e la legge l'altro, il credito
  * lo conta uno e lo restituisce l'altro. Il giorno in cui uno dei due
  * cominciasse a dipendere da un campo che il formato non promette, questo

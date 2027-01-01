@@ -38,7 +38,7 @@ import { readFileSync, readdirSync, lstatSync, statSync, existsSync } from "fs";
 import { join, resolve, relative } from "path";
 
 /** Le radici sorgente. `tests/` resta fuori: lì un disable non spedisce nulla. */
-const DEFAULT_ROOTS = ["client/src", "server", "shared", "cli", "scripts"];
+const DEFAULT_ROOTS = ["client/src", "server", "runtime", "shared", "cli", "scripts"];
 
 const SOURCE_EXT = /\.(ts|tsx|mjs)$/;
 const SKIP_DIRS = new Set(["node_modules", "dist", "assets", ".git"]);

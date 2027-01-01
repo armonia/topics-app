@@ -41,7 +41,7 @@ export type SystemBlockCategory =
   | "synthetic";
 
 // `ProviderContextStrategy` e `ProviderChatMessage` stanno in `shared/types.ts`:
-// li importa anche `server/providers/types.ts` per dichiarare `contextStrategy`
+// li importa anche il `types.ts` dei provider per dichiarare `contextStrategy`
 // sull'interfaccia `AIProvider` senza dipendere da questo modulo.
 
 // ────────────────────────────────────────────────────────────────────────────

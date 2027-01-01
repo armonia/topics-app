@@ -1,60 +1,35 @@
 /**
- * Dispatch passes of Bun (real `TaskService` on an in-memory database) and of
- * Rust (fake store) over the same board: spend cap, project pause, landed
+ * Dispatch passes of the Rust dispatcher (fake store) held to what Bun's (real
+ * `TaskService`) did over the same board: spend cap, project pause, landed
  * delivery, night mode, "by resources" admission and the overflow.
  *
- * What sits behind a port is not the dispatcher's: both sides get the same
- * answer from the same function. Bun calls it as its dependency or import, Rust
- * asks for it over the driver (`Driver.answer`). What is compared is what the
- * dispatcher did with the answers: rows, threads, log lines and outside calls.
+ * What sits behind a port is not the dispatcher's: Rust asks for it over the
+ * driver (`Driver.answer`) and gets the answer Bun's function gave, its
+ * question held to the recorded one. What is compared is what the dispatcher did
+ * with the answers: rows, threads, log lines and outside calls.
  */
-import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { createTaskService } from "../../../server/services/tasks";
-import { createTaskDispatcher, type DispatcherDeps } from "../../../server/services/task-dispatcher";
-import { APP_SETTINGS_DDL, TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../../../server/db/test-schema";
-import * as overflow from "../../../server/services/dispatch-overflow";
-import { missingCapabilities, capabilityWaitReason } from "../../../server/services/machine-capabilities";
-import { carriedBranch, BRANCH_NOWHERE_REASON } from "../../../server/services/branch-on-origin";
-import { predictCardMb } from "../../../server/services/dispatch-fleet-plan";
-import { wakeBreaker, wakeProbe, nodeBlocked } from "../../../server/services/wake-breaker";
-import { decideNight, deadlineFrom } from "../../../server/services/night-mode";
-import * as signal from "../../../server/services/dispatch-block-signal";
-import { machineBudgetMessage } from "../../../server/services/dispatch-budget-message";
-import { createCardPrices } from "../../../server/services/dispatch-card-price";
-import { effectiveDispatchCap } from "../../../server/services/dispatch-capacity";
-import { reopenedByMainRed, MAIN_RED_NOTE as MAIN_RED_REOPEN_NOTE } from "../../../server/services/red-bounce";
 import { admissionVerdict, budgetShare, capMode, estimatedAgentCost, machineBudget, reservedCost } from "../../../shared/board";
 import type { Driver } from "../driver";
+import { cases } from "./cases";
+import { ruled } from "./ruled";
+
+/** The rules of the host that were Bun's own code, not the fake's script: replayed. */
+const RECORDED = ["reopenedByMainRed", "decideNight", "deadlineFrom", "publishDispatchBlock", "setMemoryWait", "effectiveDispatchCap", "machineBudgetMessage", "cardPriceGB", "reservationPerCard", "reservedMemGB", "overflowEligible", "macOnlyMatch", "needsMacBridge", "effectiveRequires", "machineFitsRequires", "effectiveSlots", "machineForbidden", "machineLacksModel", "machineMute", "pinBoundReason", "pickOverflowMachine", "pickReassignTarget", "pickNodeToWake", "withSent", "noteSent", "pinBoundNote", "reassignNote", "textHoldNote", "verdictHoldNote", "overflowNote", "missingCapabilities", "capabilityWaitReason", "carriedBranch", "predictCardMb", "nodeBlocked", "wakeHasFailed", "wakeFailed", "wakeProbeDue", "wakeProbeBegin", "wakeProbeSettle", "wakeProbeNextAt", "setNodeWaking", "setCloudPaceHold", "setCloudRefusalHold"];
+
+/** A machine of the overflow, as `dispatch-overflow.ts` shaped it. */
+interface OverflowMachine {
+  id: string; name: string; kind: "cloud" | "node"; online: boolean;
+  wakeable?: boolean; slots?: number; refused?: boolean; lastHeartbeatMs?: number;
+  capabilities?: { os: string; tools: string[]; secrets: string[] };
+}
 
 const PID = "p";
+const NOWHERE = cases.take("branch nowhere");
+const MAIN_RED_REOPEN_NOTE = cases.take("main red note");
 const LOCAL = "mac";
 const CLOUD = "cloud-claude";
 const PC = "pc";
-
-const BOARD_DDL = `CREATE TABLE board_settings (
-  project_id TEXT PRIMARY KEY, require_approval_for_done INTEGER DEFAULT 0,
-  require_review_before_done INTEGER DEFAULT 0, block_status_with_pending INTEGER DEFAULT 0,
-  only_lead_can_change_status INTEGER DEFAULT 0, max_agents INTEGER DEFAULT 5, auto_expire_hours INTEGER DEFAULT 24,
-  auto_dispatch INTEGER NOT NULL DEFAULT 0, dispatch_effort TEXT NOT NULL DEFAULT 'medium', dispatch_model TEXT,
-  dispatch_use_worktree INTEGER NOT NULL DEFAULT 1, dispatch_timeout_min INTEGER NOT NULL DEFAULT 20,
-  dispatch_idle_min INTEGER NOT NULL DEFAULT 5, dispatch_mcp TEXT, dispatch_retry_cap INTEGER,
-  dispatch_retry_backoff_s INTEGER, review_checks TEXT, kickoff_rules TEXT, max_agents_auto INTEGER,
-  dispatch_fanout INTEGER, dispatch_paused INTEGER NOT NULL DEFAULT 0,
-  night_mode INTEGER NOT NULL DEFAULT 0, night_mode_until TEXT, night_mode_started_at TEXT,
-  dispatch_overflow INTEGER NOT NULL DEFAULT 1, dispatch_stay_local INTEGER NOT NULL DEFAULT 0, dispatch_placement TEXT)`;
-const COMMENTS_DDL = `CREATE TABLE task_comments (
-  id TEXT PRIMARY KEY, task_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT 'user', content TEXT NOT NULL,
-  mentions TEXT, media TEXT, created_at TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'comment', message_id TEXT)`;
-
-const COLUMNS: Record<string, string> = {
-  text: "text", description: "description", status: "status", priority: "priority", model: "model",
-  dispatchAttempts: "dispatch_attempts", dispatchState: "dispatch_state", dispatchWeight: "dispatch_weight",
-  machineId: "machine_id", stayLocal: "stay_local", planFirst: "plan_first", agentId: "agent_id",
-  priorBranch: "prior_branch", deliveryCommit: "delivery_commit", reopenedActor: "reopened_actor",
-  agentCostCents: "agent_cost_cents", overflowedAt: "overflowed_at", requires: "requires",
-  claudeTaskId: "claude_task_id", deliveryUncommittedFiles: "delivery_uncommitted_files",
-};
 
 interface Card { id: string; extra?: Record<string, unknown> }
 export interface Scenario {
@@ -72,7 +47,7 @@ export interface Scenario {
   paused?: boolean;
   landed?: { answer?: boolean | null | "throw"; mainRed?: boolean; settle?: "refuse" | "throw" };
   budget?: { sample: Record<string, unknown> | null; costs?: number[] };
-  machines?: overflow.OverflowMachine[];
+  machines?: OverflowMachine[];
   /** `false`: no git origin. */
   origin?: boolean;
   github?: boolean;
@@ -93,22 +68,10 @@ const sampled = <T>(v: T | ((tick: number) => T), tick: number): T => (typeof v 
 /** What crosses the driver: no `undefined`, no functions. */
 const plain = <T>(v: T): T => (v === undefined ? (null as T) : (JSON.parse(JSON.stringify(v)) as T));
 
-/** The hosts and rules of one side: fresh for each, so no memory crosses over. */
-function world(s: Scenario, settings: Record<string, unknown>) {
+/** The hosts and rules of one pass. */
+function world(s: Scenario) {
   const calls: unknown[] = [];
   const state = { tick: -1 };
-  const ledger = overflow.createSentLedger();
-  const prices = createCardPrices({
-    measured: () => null, machineMeasured: () => null, peaks: () => [], isCliRuntime: () => false,
-    board: () => ({ reviewChecks: [], dispatchUseWorktree: !!settings.dispatchUseWorktree }) as never,
-    taskOf: (id) => ({ projectId: PID, dispatchWeight: (s.cards.find((c) => c.id === id)?.extra?.dispatchWeight as string) ?? null }) as never,
-  });
-  // The breakers and the block signal are process wide: both sides start clean.
-  for (const m of s.machines ?? []) { wakeBreaker.success(m.id); wakeProbe.forget(m.id); }
-  signal.setDispatchBlock(null);
-  signal.setMemoryWait(null);
-  for (const c of s.cards) { signal.setNodeWaking(c.id, null); signal.setCloudPaceHold(c.id, null); signal.setCloudRefusalHold(c.id, null); }
-
   const spend = () => {
     if (s.spend?.throws === "spend") throw new Error("ledger unreadable");
     return { cents24h: sampled(s.spend?.cents24h ?? 0, state.tick), centsTotal: 0, unpricedCostTokens24h: 0, unpricedCostTokensTotal: 0 };
@@ -137,7 +100,7 @@ function world(s: Scenario, settings: Record<string, unknown>) {
   const push = (projectId: string, branch: string) => {
     calls.push(["push", projectId, branch]);
     if (s.push === "fail") return { ok: false as const, reason: "rejected by the remote" };
-    if (s.push === "nowhere") return { ok: false as const, reason: BRANCH_NOWHERE_REASON };
+    if (s.push === "nowhere") return { ok: false as const, reason: NOWHERE };
     return { ok: true as const };
   };
   const run = (input: { baseUrl: string; body: { originTaskId: string; baseBranch?: string | null } }) => {
@@ -152,21 +115,9 @@ function world(s: Scenario, settings: Record<string, unknown>) {
   const address: Record<string, string> = { [CLOUD]: "claude-cloud://", [PC]: "https://pc.local" };
   const nameOf = (id: string) => s.machines?.find((m) => m.id === id)?.name ?? null;
   const refusal = s.cloudRefusal ? { repo: "acme/app", accounts: [{ account: "one", untilMs: Date.UTC(2030, 0, 1) }] } : null;
-  const night = (input: Record<string, unknown>) => decideNight({
-    ...(input as never as Parameters<typeof decideNight>[0]),
-    startedAt: input.startedAt == null ? null : new Date(input.startedAt as number),
-    now: new Date(input.now as number),
-  });
-
-  const loads = (choice: Record<string, unknown>) => ({
-    ...(choice as object),
-    cardMb: (choice.cardMb as number | null) ?? undefined,
-    load: (id: string) => (choice.load as Record<string, number | null>)[id] ?? Infinity,
-    wakeBlocked: (id: string) => !!(choice.wakeBlocked as Record<string, boolean>)[id],
-  }) as overflow.OverflowChoice;
-
-  /** Rule by rule, the answer Rust gets: the function Bun runs. */
+  /** Rule by rule, the answer Rust gets. */
   const rules: Record<string, (...a: any[]) => unknown> = {
+    ...Object.fromEntries(RECORDED.map((name) => [name, (...a: unknown[]) => ruled(cases, `tick ${s.name}: ${name}`, a)])),
     beforeTick: () => { state.tick++; return null; },
     resourceBlock,
     getSpendCaps: () => { try { return caps(); } catch (e) { return { throw: (e as Error).message }; } },
@@ -176,66 +127,20 @@ function world(s: Scenario, settings: Record<string, unknown>) {
     hasDeliveryLanded: () => !!s.landed,
     deliveryLanded: (repo: string, commit: string) => { calls.push(["deliveryLanded", repo, commit]); try { return landed(); } catch (e) { return { throw: (e as Error).message }; } },
     mainIsRed: () => s.landed?.mainRed ?? null,
-    reopenedByMainRed: (comments: never[]) => reopenedByMainRed(comments),
     settleLanded: (args: never) => { try { return settle(args); } catch (e) { return { throw: (e as Error).message }; } },
     stopCardProcesses: (id: string) => { calls.push(["stopCardProcesses", id]); return true; },
-    decideNight: (input: Record<string, unknown>) => night(input),
-    deadlineFrom: (from: number, until: string) => deadlineFrom(new Date(from), until)?.getTime() ?? null,
     humanSessionsLive: () => s.humanSessions ?? 0,
-    publishDispatchBlock: (floor: string | null, day: string | null, pressure: string | null) => signal.publishDispatchBlock(floor, day, pressure),
-    setMemoryWait: (wait: [number, number] | null) => { signal.setMemoryWait(wait ? { needGB: wait[0], freeGB: wait[1] } : null); return true; },
     budgetSample: () => s.budget?.sample ?? null,
     agentCostSamples: () => s.budget?.costs ?? [],
     activeFrozenCount: () => 0,
     capInResourcesMode: (cap: never) => capMode(cap) === "resources",
-    effectiveDispatchCap: (cap: never, rec: number | null) => effectiveDispatchCap(cap, rec),
     budgetShare: (cap: never) => budgetShare(cap),
     estimatedAgentCost: (samples: number[]) => estimatedAgentCost(samples),
     reservedCoreUnits: (launches: number[], cost: never, now: number) => reservedCost(launches, cost, now).coreUnits,
     admissionVerdict: (sample: never, share: number, cost: never, gate: never) => admissionVerdict(sample, share, cost, gate),
     usableMemGB: (sample: never, share: number) => machineBudget(sample, share).usableMemGB,
-    machineBudgetMessage: (v: never, cores: number, share: number, mem: never) => machineBudgetMessage(v, cores, share, mem),
-    cardPriceGB: (projectId: string | null, weight: string | null) => prices.priceFor(projectId, weight as never),
-    reservationPerCard: (launches: [string, number][], now: number) => prices.reservationPerCard(launches, now),
-    reservedMemGB: (launches: [string, number][], now: number) => prices.reservedMemGB(launches, now),
 
     homeDir: () => "/home/u",
-    overflowEligible: (card: never, board: never, localId: string | null, root: string | null, home: string, covers: boolean | null) =>
-      overflow.overflowEligible(card, board, localId, { root, home }, covers === null ? undefined : { covers: () => covers }),
-    macOnlyMatch: (card: never, root: string | null, home: string) => overflow.macOnlyMatch(card, { root, home }),
-    needsMacBridge: (card: never, root: string | null, home: string) => overflow.needsMacBridge(card, { root, home }),
-    effectiveRequires: (card: never) => overflow.effectiveRequires(card),
-    machineFitsRequires: (m: never, requires: string[] | null) => overflow.machineFitsRequires(m, requires),
-    effectiveSlots: (m: never, running: number | null, now: number, cardMb: number | null) => overflow.effectiveSlots(m, running ?? Infinity, now || Date.now(), cardMb ?? undefined),
-    machineForbidden: (m: never, blocked: boolean) => overflow.machineForbidden(m, () => blocked),
-    machineLacksModel: (m: never, model: string | null) => overflow.machineLacksModel(m, model),
-    machineMute: (m: never, now: number) => overflow.machineMute(m, now),
-    pinBoundReason: (card: never, pinned: never, others: never) => overflow.pinBoundReason(card, pinned, others),
-    pickOverflowMachine: (machines: never, choice: Record<string, unknown>) => overflow.pickOverflowMachine(machines, loads(choice)),
-    pickReassignTarget: (machines: never, pinned: string, choice: Record<string, unknown>) => overflow.pickReassignTarget(machines, pinned, loads(choice)),
-    pickNodeToWake: (machines: never, model: string | null, load: Record<string, number>, due: Record<string, boolean>) =>
-      overflow.pickNodeToWake(machines, { model, load: (id) => load[id] ?? Infinity, due: (id) => !!due[id] }),
-    withSent: (m: never) => ledger.withSent(m),
-    noteSent: (m: never) => { ledger.noteSent(m); return true; },
-    pinBoundNote: (name: string, reason: string) => overflow.pinBoundNote(name, reason),
-    reassignNote: (from: string, to: string | null, mute: number | null) => overflow.reassignNote(from, to, mute ?? undefined),
-    textHoldNote: (matched: string) => overflow.textHoldNote(matched),
-    verdictHoldNote: () => overflow.verdictHoldNote(),
-    overflowNote: (name: string) => overflow.overflowNoteImmediate(name),
-    missingCapabilities: (caps_: never, requires: string[]) => missingCapabilities(caps_, requires),
-    capabilityWaitReason: (missing: string[], holder: string | null) => capabilityWaitReason(missing, holder),
-    carriedBranch: (task: never, phantom: string[]) => carriedBranch(task, new Set(phantom)),
-    predictCardMb: (kind: never, peak: number | null) => predictCardMb({ kind, measuredPeakMb: peak }),
-    nodeBlocked: (id: string) => nodeBlocked(id),
-    wakeHasFailed: (id: string) => wakeBreaker.hasFailed(id),
-    wakeFailed: (id: string) => { wakeBreaker.failure(id); return true; },
-    wakeProbeDue: (id: string) => wakeProbe.due(id),
-    wakeProbeBegin: (id: string) => { wakeProbe.begin(id); return true; },
-    wakeProbeSettle: (id: string) => { wakeProbe.settle(id); return true; },
-    wakeProbeNextAt: (id: string) => wakeProbe.nextAt(id),
-    setNodeWaking: (id: string, note: never) => { signal.setNodeWaking(id, note); return true; },
-    setCloudPaceHold: (id: string, reason: string | null) => { signal.setCloudPaceHold(id, reason); return true; },
-    setCloudRefusalHold: (id: string, hold: never) => { signal.setCloudRefusalHold(id, hold); return true; },
 
     localCapabilities: () => s.localCaps ?? null,
     macBridgeCovers: () => null,
@@ -268,7 +173,7 @@ function world(s: Scenario, settings: Record<string, unknown>) {
     create_run: (input: never) => ({ ok: run(input), later: true }),
     node_run_description: () => ({ ok: "work" }),
     run_node_hook: (_id: string, payload: unknown) => ({ ok: hook(payload), later: true }),
-    carried_branch: (task: never, skip: string[]) => ({ ok: carriedBranch(task, new Set(skip)) }),
+    carried_branch: (task: never, skip: string[]) => ({ ok: ruled(cases, `tick ${s.name}: node.carried_branch`, [task, skip]) }),
   };
 
   return {
@@ -283,47 +188,6 @@ function world(s: Scenario, settings: Record<string, unknown>) {
       ...Object.keys(rules).filter((r) => (r === "localCapabilities" ? !!s.localCaps : r === "overflowMachines" ? !!s.machines : true)),
       "node",
     ],
-    deps: {
-      resourceBlock: (hold: unknown) => resourceBlock(hold) as never,
-      ...(s.capacity ? { capacity: () => s.capacity as never } : {}),
-      humanSessionsLive: () => s.humanSessions ?? 0,
-      ...(s.budget ? { budgetSample: () => s.budget!.sample as never, agentCostSamples: () => s.budget!.costs ?? [] } : {}),
-      ...(s.landed ? {
-        deliveryLanded: async (repo: string, commit: string) => { calls.push(["deliveryLanded", repo, commit]); return landed(); },
-        ...(s.landed.mainRed !== undefined ? { mainIsRed: async () => s.landed!.mainRed! } : {}),
-        stopCardProcesses: async (id: string) => { calls.push(["stopCardProcesses", id]); },
-      } : {}),
-      ...(s.machines ? {
-        overflowMachines: machines,
-        node: {
-          localMachineId: () => LOCAL,
-          baseUrlOf: (id: string) => address[id] ?? null,
-          tokenOf: () => "tok",
-          nameOf,
-          projectPathOf: () => "/repo",
-          originUrlOf: async () => { if (failing("origin")) throw new Error("not a repository"); return originUrl; },
-          ensureBranchOnOrigin: async (a: { projectId: string; branch: string }) => {
-            const answer = push(a.projectId, a.branch);
-            if (failing("push")) throw new Error("push blew up");
-            return answer;
-          },
-          createRun: async (input: never) => run(input),
-          readRun: async () => new Promise<never>(() => {}),
-          fetchBundle: async () => ({ empty: true as const }),
-          cancelRun: async () => {},
-          plantBranch: async () => ({ planted: true, commit: "c0ffee", commitCount: 1, reason: null }),
-          hooks: { declares: () => true, run: async (_n: string, payload: unknown) => hook(payload) },
-        } as never,
-        cloudCredit: () => s.cloudCredit ?? true,
-        cloudQuota: () => s.cloudQuota ?? "unknown",
-        githubOriginOf: async () => s.github ?? true,
-        ...(s.cloudPaced ? { cloudPaced: () => true, cloudPaceReason: () => s.cloudPaced! } : {}),
-        ...(s.cloudRefusal ? { cloudRefusesProject: () => refusal } : {}),
-        ...(s.localCaps ? { localCapabilities: () => s.localCaps as never } : {}),
-        ...(s.localFiles !== undefined || failing("classify") ? { classifyLocalFiles: async () => { if (failing("classify")) throw new Error("model down"); return s.localFiles!; } } : {}),
-        ...(s.repoPath ? { repoPathOfTask: () => s.repoPath! } : {}),
-      } : {}),
-    } satisfies Partial<DispatcherDeps>,
   };
 }
 
@@ -331,108 +195,9 @@ const boardSettings = (s: Scenario) => ({ autoDispatch: true, dispatchUseWorktre
 const capOf = (s: Scenario) => ({ auto: false, max: 10, ...s.cap });
 const statusLine = /^[a-z_]+→[a-z_]+$/;
 
-async function bun(s: Scenario) {
-  const db = new Database(":memory:");
-  db.run("PRAGMA foreign_keys = ON");
-  db.run("CREATE TABLE topics (id TEXT PRIMARY KEY)");
-  db.run("CREATE TABLE machines (id TEXT PRIMARY KEY, name TEXT, base_url TEXT)");
-  for (const ddl of [TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, APP_SETTINGS_DDL, BOARD_DDL, COMMENTS_DDL]) db.run(ddl);
-  for (const id of [LOCAL, CLOUD, PC]) db.run("INSERT INTO machines (id) VALUES (?)", [id]);
-  const svc = createTaskService(db);
-  const { nightMode, nightModeUntil, nightModeStartedAt, dispatchPlacement, ...rest } = boardSettings(s) as Record<string, unknown>;
-  svc.updateBoardSettings(PID, rest as never);
-  db.run("UPDATE board_settings SET night_mode = ?, night_mode_until = ?, night_mode_started_at = ?, dispatch_placement = ? WHERE project_id = ?",
-    [nightMode ? 1 : 0, (nightModeUntil as string) ?? null, (nightModeStartedAt as string) ?? null, (dispatchPlacement as string) ?? null, PID]);
-  for (const [i, c] of s.cards.entries()) {
-    const ts = new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString();
-    const row: Record<string, unknown> = { id: c.id, project_id: PID, text: c.id, status: "todo", priority: 1, created_at: ts, updated_at: ts };
-    for (const [key, value] of Object.entries(c.extra ?? {})) {
-      if (key === "overflowSkipMachines") {
-        row.overflow_skip_machine = (value as string[]).join(",");
-        row.overflow_skip_until = "2999-01-01T00:00:00.000Z";
-        continue;
-      }
-      const column = COLUMNS[key];
-      if (!column) throw new Error(`no column for ${key}`);
-      row[column] = key === "requires" ? JSON.stringify(value) : typeof value === "boolean" ? Number(value) : value;
-    }
-    const keys = Object.keys(row);
-    db.run(`INSERT INTO tasks (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`, keys.map((k) => row[k]) as never[]);
-  }
-  for (const [taskId, thread] of Object.entries(s.comments ?? {})) {
-    for (const c of thread) svc.addComment({ taskId, author: c.author, content: c.content, kind: (c.kind ?? "comment") as never });
-  }
-
-  const w = world(s, boardSettings(s));
-  const logs: string[] = [];
-  let topics = 0;
-  let turns = 0;
-  // The same answers the Rust fake store gives.
-  const on = (id: string) => (db.query("SELECT id, status FROM tasks WHERE machine_id = ?").all(id) as { id: string; status: string }[]);
-  Object.assign(svc, {
-    getGlobalCap: () => capOf(s),
-    getSpendCaps: () => { const c = w.answer("getSpendCaps", []) as { throw?: string }; if (c.throw) throw new Error(c.throw); return c; },
-    agentSpend: () => { const v = w.answer("agentSpend", []) as { throw?: string }; if (v.throw) throw new Error(v.throw); return v; },
-    agentSpendClearsAt: () => s.spend?.clearsAt ?? null,
-    projectPaused: () => !!s.paused,
-    countOnMachine: (id: string) => on(id).length,
-    countRunningOnMachine: (id: string, except?: string) => on(id).filter((r) => r.status === "in_progress" && r.id !== except).length,
-    restingOnMachine: () => [],
-    settleLanded: (args: { taskId: string; by: string; reason?: string }) => {
-      const answer = w.answer("settleLanded", [args]) as boolean | { throw: string };
-      if (typeof answer === "object") throw new Error(answer.throw);
-      if (answer) db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [args.taskId]);
-      return svc.get(args.taskId)!.task;
-    },
-    ...(s.fails?.includes("move") ? { overflowToMachine: () => { throw new Error("database is locked"); } } : {}),
-  });
-  const deps: DispatcherDeps = {
-    ...w.deps,
-    svc,
-    broadcast: () => {},
-    resolveProject: () => ({ path: "/repo", projectStoreId: "store" }),
-    createTopic: () => {
-      topics++;
-      const n = String(topics).padStart(8, "0");
-      db.run("INSERT INTO topics (id) VALUES (?)", [`${n}-topic`]);
-      return { topicId: `${n}-topic`, sessionKey: `topic:${n}` };
-    },
-    runTurn: () => { turns++; return new Promise(() => {}); },
-    log: (m: string, e?: unknown) => logs.push(e ? `${m}: ${(e as Error).message ?? e}` : m),
-  } as DispatcherDeps;
-  const printed = console.log;
-  console.log = (...a: unknown[]) => { const line = a.join(" "); if (line.startsWith("[dispatch] ")) logs.push(line); else printed(...a); };
-  try {
-    const dispatcher = createTaskDispatcher(deps);
-    for (let i = 0; i < (s.ticks ?? 1); i++) {
-      w.answer("beforeTick", []);
-      await dispatcher.tick(PID);
-      await Bun.sleep(5);
-    }
-    const cards = s.cards.map((c) => {
-      const got = svc.get(c.id)!;
-      return {
-        id: c.id,
-        status: got.task.status,
-        attempts: got.task.dispatchAttempts,
-        chip: got.task.dispatchState ?? null,
-        error: got.task.dispatchError ?? null,
-        machine: got.task.machineId ?? null,
-        bound: !!got.task.assignedTopicId,
-        comments: got.comments.map((x) => x.content).filter((t) => !statusLine.test(t)),
-      };
-    });
-    const nightAfter = (db.query("SELECT night_mode FROM board_settings WHERE project_id = ?").get(PID) as { night_mode: number }).night_mode;
-    dispatcher.shutdown();
-    return { cards, logs, turns, nightMode: !!nightAfter, calls: w.calls, published: published(s) };
-  } finally {
-    console.log = printed;
-  }
-}
-
 async function rust(driver: Driver, s: Scenario) {
   const settings = boardSettings(s);
-  const w = world(s, settings);
+  const w = world(s);
   driver.answer(w.answer);
   const got = (await driver.call("tick.run", {
     rules: w.asked(),
@@ -451,16 +216,8 @@ async function rust(driver: Driver, s: Scenario) {
     logs: got.logs.map((l) => l.replace(/^\S+ \[dispatcher\] /, "")),
     nightMode: !!got.nightMode,
     calls: w.calls,
-    published: published(s),
   };
 }
-
-/** What the board's card mapper reads of the pass, beside the rows. */
-const published = (s: Scenario) => ({
-  block: signal.currentDispatchBlock(),
-  memoryWait: signal.currentMemoryWait(),
-  holds: s.cards.map((c) => [signal.nodeWakingOf(c.id)?.node ?? null, signal.cloudPaceHoldOf(c.id), signal.cloudRefusalHoldOf(c.id)]),
-});
 
 /** Instants and ids that differ between two runs of the same thing. */
 const steady = (v: unknown): unknown => JSON.parse(JSON.stringify(v)
@@ -485,8 +242,7 @@ function perCard<T extends { calls: unknown[] }>(side: T): T {
 
 export function compare(driver: Driver, s: Scenario): void {
   test(s.name, async () => {
-    const want = perCard(await bun(s));
-    expect(steady(perCard(await rust(driver, s)))).toEqual(steady(want));
+    expect(steady(perCard(await rust(driver, s)))).toEqual(cases.take(`tick: ${s.name}`));
   });
 }
 

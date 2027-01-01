@@ -81,6 +81,7 @@ fn chat(app: &Arc<App>, id: &str) -> (Option<String>, String) {
     app.ctx.db.read_blocking(|db| db.query_row("SELECT permission_policy, autonomy_level FROM topics WHERE id = ?1", [&id], |r| Ok((r.get(0)?, r.get(1)?)))).unwrap()
 }
 
+/// @covers PERSON-SIG-08
 #[tokio::test(flavor = "multi_thread")]
 async fn the_level_picker_run_command_child_chats_and_the_native_engine_read_the_policy() {
     let (_at, app) = built("policy").await;

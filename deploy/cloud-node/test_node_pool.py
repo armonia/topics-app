@@ -141,7 +141,7 @@ class RealignOnlyWhenNodeCodeChanged(unittest.TestCase):
     def setUp(self):
         self.saved = {k: getattr(np, k) for k in ("ssh", "mac", "slot_busy", "log", "changed_files")}
         self.addCleanup(lambda: [setattr(np, k, v) for k, v in self.saved.items()])
-        self.cmds, self.changed = [], ["server/app.ts"]
+        self.cmds, self.changed = [], ["server-rs/src/main.rs"]
         def fake_ssh(ip, cmd, timeout=120, inp=None):
             self.cmds.append(cmd)
             if "healthz" in cmd:
@@ -165,8 +165,8 @@ class RealignOnlyWhenNodeCodeChanged(unittest.TestCase):
         self.assertEqual(self.sl["realign_deferred"], {"commit": "new", "why": "no-node-code"})
         self.assertNotIn("behind_since", self.sl, "a deferred commit does not start the clock «behind»")
 
-    def test_tests_and_fixtures_inside_server_do_not_count(self):
-        self.changed = ["server/routes/x.test.ts", "server/fixtures/a.json", "docs/types.md", "README.md"]
+    def test_tests_and_fixtures_inside_the_node_paths_do_not_count(self):
+        self.changed = ["scripts/x.test.ts", "runtime/fixtures/a.json", "docs/types.md", "README.md"]
         self.run_at(1000 + 10 * self.HOUR)
         self.assertEqual(self.restarts(), [])
 
@@ -206,19 +206,19 @@ class RealignOnlyWhenNodeCodeChanged(unittest.TestCase):
         self.assertEqual(len(self.restarts()), 1)
 
     def test_prose_inside_the_node_paths_counts_because_the_server_reads_it(self):
-        """server/agents/base/SOUL.md is read at runtime (server/agents/persona.ts): ignoring every .md would miss it."""
-        self.changed = ["server/agents/base/SOUL.md"]
+        """runtime/agents/base/SOUL.md is read at runtime (native/server-agents, the persona): ignoring every .md would miss it."""
+        self.changed = ["runtime/agents/base/SOUL.md"]
         self.run_at(1000 + 3 * self.HOUR)
         self.assertEqual(len(self.restarts()), 1)
 
     def test_a_migration_realigns_inside_the_interval(self):
-        self.changed = ["server/db/migrations/20261218000000-x.sql"]
+        self.changed = ["runtime/db/migrations/20261218000000-x.sql"]
         self.run_at(1000 + 60)
         self.assertEqual(len(self.restarts()), 1)
         self.assertEqual(self.sl["aligned"], "new")
 
     def test_other_server_code_inside_the_interval_still_waits(self):
-        self.changed = ["server/app.ts", "server/db/schema.ts"]
+        self.changed = ["server-rs/src/main.rs", "native/server-db/src/lib.rs"]
         self.run_at(1000 + 60)
         self.assertEqual(self.restarts(), [])
 
@@ -322,11 +322,11 @@ class RealignWithARealRepo(unittest.TestCase):
     def restarts(self): return [c for c in self.cmds if "systemctl restart" in c]
 
     def test_a_deferred_server_commit_is_recovered_by_the_next_docs_only_commit(self):
-        base = self.commit({"server/app.ts": "1", "docs/a.md": "1"})
-        a = self.commit({"server/app.ts": "2"})
+        base = self.commit({"server-rs/src/main.rs": "1", "docs/a.md": "1"})
+        a = self.commit({"server-rs/src/main.rs": "2"})
         b = self.commit({"docs/a.md": "2"})
         sl = {"machine_id": "m1", "aligned": base, "aligned_at": 1000, "slots": 3}
-        self.lap(sl, a, 1000 + 60)                 # A touches server/ but the node realigned a minute ago
+        self.lap(sl, a, 1000 + 60)                 # A touches the server but the node realigned a minute ago
         self.assertEqual(self.restarts(), [])
         self.assertEqual(sl["realign_deferred"]["why"], "min-interval")
         self.lap(sl, b, 1000 + 3 * self.HOUR)      # B is docs only, yet the node still owes A
@@ -334,23 +334,23 @@ class RealignWithARealRepo(unittest.TestCase):
         self.assertEqual(sl["aligned"], b)
 
     def test_a_docs_only_range_never_realigns(self):
-        base = self.commit({"server/app.ts": "1", "docs/a.md": "1"})
+        base = self.commit({"server-rs/src/main.rs": "1", "docs/a.md": "1"})
         b = self.commit({"docs/a.md": "2", "client/x.tsx": "1"})
         sl = {"machine_id": "m1", "aligned": base, "aligned_at": 1000, "slots": 3}
         self.lap(sl, b, 1000 + 10 * self.HOUR)
         self.assertEqual(self.restarts(), [])
 
     def test_moving_a_node_file_out_of_the_node_paths_counts(self):
-        base = self.commit({"server/app.ts": "same file body\n" * 20})
-        moved = self.commit({"tools/app.ts": "same file body\n" * 20}, remove=["server/app.ts"])
-        self.assertIn("server/app.ts", np.changed_files(base, moved))
+        base = self.commit({"server-rs/src/main.rs": "same file body\n" * 20})
+        moved = self.commit({"tools/app.ts": "same file body\n" * 20}, remove=["server-rs/src/main.rs"])
+        self.assertIn("server-rs/src/main.rs", np.changed_files(base, moved))
         sl = {"machine_id": "m1", "aligned": base, "aligned_at": 1000, "slots": 3}
         self.lap(sl, moved, 1000 + 10 * self.HOUR)
         self.assertEqual(len(self.restarts()), 1)
 
     def test_a_node_moved_by_hand_realigns_even_when_the_range_since_aligned_is_docs_only(self):
-        base = self.commit({"server/app.ts": "1", "docs/a.md": "1"})
-        s = self.commit({"server/app.ts": "2"})
+        base = self.commit({"server-rs/src/main.rs": "1", "docs/a.md": "1"})
+        s = self.commit({"server-rs/src/main.rs": "2"})
         d = self.commit({"docs/a.md": "2"})
         sl = {"machine_id": "m1", "aligned": s, "aligned_at": 1000, "slots": 3}   # saved: s, but the checkout sits on base
         self.node_head = base
@@ -360,8 +360,8 @@ class RealignWithARealRepo(unittest.TestCase):
     def test_a_checkout_that_worked_with_a_deferred_restart_is_realigned_on_the_next_lap(self):
         """The checkout moves HEAD to A, a card starts, the restart waits. HEAD is A, the server still runs
         base: the next lap must diff base..A (server code), not A..A (empty, the server stays old forever)."""
-        base = self.commit({"server/app.ts": "1", "docs/a.md": "1"})
-        a = self.commit({"server/app.ts": "2"})
+        base = self.commit({"server-rs/src/main.rs": "1", "docs/a.md": "1"})
+        a = self.commit({"server-rs/src/main.rs": "2"})
         sl = {"machine_id": "m1", "aligned": base, "aligned_at": 1000, "slots": 3}
         busy, checkouts = {"n": 0}, []
         np.slot_busy = lambda m, running_only=False: busy["n"] if running_only else 0
@@ -390,8 +390,8 @@ class RealignWithARealRepo(unittest.TestCase):
         self.assertEqual(sl["aligned"], a)
 
     def test_a_restart_that_timed_out_after_the_checkout_is_not_forgotten(self):
-        base = self.commit({"server/app.ts": "1"})
-        a = self.commit({"server/app.ts": "2"})
+        base = self.commit({"server-rs/src/main.rs": "1"})
+        a = self.commit({"server-rs/src/main.rs": "2"})
         b = self.commit({"docs/a.md": "2"})
         sl = {"machine_id": "m1", "aligned": base, "aligned_at": 1000, "slots": 3}
         self.node_head = base
@@ -448,6 +448,8 @@ class FakeNode:
         self.origin = set()               # what origin/main holds after a fetch
         self.broken = set()               # commits on origin whose checkout fails on the node
         self.dropin_unwritable = False
+        self.up = True                    # something answers on the server's port
+        self.detaches = True              # a server with the bridge keeps its turns through a restart; the Rust one does not
 
     def dropin(self):
         try:
@@ -468,7 +470,9 @@ class FakeNode:
 
     def ssh(self, ip, cmd, timeout=120, inp=None):
         if "healthz" in cmd:
-            return R(0, '{"losslessRestart":%s}' % ("true" if self.server_has_bridge else "false"))
+            return R(0, '{"losslessRestart":%s}' % ("true" if self.server_has_bridge and self.detaches else "false")) if self.up else R(7)
+        if "/environ" in cmd:
+            return R(0 if self.server_has_bridge else 1)
         if "show topics.service -p KillMode" in cmd:
             return R(0, self.killmode + "\n")
         if "pgrep" in cmd:
@@ -550,7 +554,7 @@ class LosslessRealign(unittest.TestCase):
         if args[0] == "git" and "rev-parse" in args:
             out = self.mac_commit + "\n"
         elif args[0] == "git" and "diff" in args:
-            out = "server/app.ts\n"   # the Mac commits since the aligned one touch node code
+            out = "server-rs/src/main.rs\n"   # the Mac commits since the aligned one touch node code
         elif args[0] == "scp":
             self.scp.append(args)
         return type("Done", (), {"returncode": 0, "stdout": out, "stderr": ""})()
@@ -798,6 +802,192 @@ class LosslessRealign(unittest.TestCase):
         self.assertEqual(n.restarts, 0, "no restart on a commit whose realign failed")
         self.assertTrue(sl.get("lossless_pending"), "left to the realign retry")
 
+    def down(self):
+        """01/01/2027: the node moved to a commit whose server its compiler could not build. The pool
+        restarted the service at every lap, 87 times, and every lap ended 0."""
+        self.node.origin.add("mac1")
+        self.lap()
+        self.node.up, self.node.restarts = False, 0
+
+    def test_a_server_that_is_never_lossless_is_restarted_once_and_keeps_its_seats(self):
+        self.node.detaches = False
+        self.node.origin.add("mac1")
+        for _ in range(5):
+            sl = self.lap()
+        self.assertEqual((self.node.restarts, self.node.reloads), (1, 1), "the realign: a restart changes nothing of what it answers")
+        self.assertEqual((sl["slots"], sl.get("capped"), sl.get("lossless_pending")), (self.slots, None, None))
+        self.running, self.mac_commit = 1, "mac2"
+        self.node.origin.add("mac2")
+        self.lap()
+        self.assertEqual(self.node.head, "mac1", "a restart would cut the turn in flight: it waits")
+        self.running = 0
+        self.lap()
+        self.assertEqual((self.node.head, self.node.restarts), ("mac2", 2))
+
+    def test_a_server_that_does_not_answer_is_not_restarted(self):
+        self.down()
+        for _ in range(5):
+            self.lap()
+        self.assertEqual(self.node.restarts, 0, "a restart ends the build before it is done")
+        self.node.up = True
+        self.assertEqual((self.lap()["slots"], self.node.restarts), (self.slots, 0))
+
+    def test_a_server_that_does_not_answer_still_gets_the_next_commit(self):
+        self.down()
+        self.node.origin.add("mac2")
+        self.mac_commit = "mac2"
+        self.lap()
+        self.assertEqual(self.node.head, "mac2", "it may be the cure")
+
+    def test_a_server_down_for_a_quarter_of_an_hour_is_said_once_and_fails_the_lap(self):
+        self.down()
+        said = lambda: len([m for m in self.logs if "non risponde da" in m])
+        sl = self.lap()
+        sl["down_since"] -= np.DOWN_ALARM_S - 60
+        self.lap()
+        self.assertEqual((said(), self.giro()), (0, 0), "a first build takes ten minutes: not yet")
+        sl["down_since"] -= 120
+        self.lap()
+        self.lap()
+        self.assertEqual((said(), self.giro()), (1, 1))
+        self.node.up = True
+        self.lap()
+        self.assertEqual((sl.get("down_since"), self.giro()), (None, 0))
+
+    def giro(self):
+        swap = {"local_role": lambda: "primary", "uplink_giro": lambda role: None, "permanent_server": lambda: None,
+                "pool_servers": lambda: [], "sweep_stale_bundles": lambda: None, "Lock": NoLock, "load_state": lambda: self.state,
+                "run_harness_sync": lambda targets, force=False: None}
+        kept = {k: getattr(np, k) for k in swap}
+        vars(np).update(swap)
+        try:
+            return np.giro()
+        finally:
+            vars(np).update(kept)
+
+
+class TheNodeGetsItsServerReady(unittest.TestCase):
+    """01/01/2027: the node has no GitHub login, so it compiled its server for ten minutes, and would have started
+    the same one again at the next version; it had no front end, so the server was judged not healthy. Both are
+    carried to it before it moves. What the node does with them is the real script, in a home of its own."""
+    KEY, OLD, WAY_BACK = "a" * 40, "b" * 40, "c" * 40
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="np-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home, self.app = os.path.join(self.tmp, "home"), os.path.join(self.tmp, "app")
+        self.write("home/topics-app/.git/HEAD", "x")
+        self.write("home/topics-app/public/index.html", "old page")
+        self.write("home/topics-app/public/assets/old.js", "old")
+        self.write("home/.topics/server-engine-healthy", f"{self.WAY_BACK}\t/x\n")
+        for k in (self.OLD, self.WAY_BACK):
+            self.write(f"home/.topics/server-rs/{k}/topics-server-rs", "x")
+        self.write("app/scripts/server-program-key.sh", f"echo {self.KEY}")
+        self.write("app/scripts/pinned-bun.sh", f"echo {self.tmp}/bun")
+        self.write("bun", f"""#!/bin/bash
+echo "$*" >> {self.tmp}/bun.log
+[ -f {self.tmp}/red ] && {{ echo "run 1 ended failure"; exit 1; }}
+cp {self.tmp}/built "$6/topics-server-rs"; echo "$6/topics-server-rs"
+""", 0o755)
+        self.program_says(self.KEY)
+        self.write("data/releases/new/public/.bundle-generations.json", json.dumps({"generations": [{"assets": ["a.js", "a.js.br"]}, {"assets": ["gone.js"]}]}))
+        self.write("data/releases/new/public/index.html", "new page")
+        self.write("data/releases/new/.release-ok", "{}")
+        for name in ("a.js", "a.js.br", "gone.js"):
+            self.write(f"data/releases/new/public/assets/{name}", name, 0o444)
+        kept = {k: getattr(np, k) for k in ("ssh", "scp", "APP_DIR", "APP_DATA", "ST")}
+        self.addCleanup(lambda: vars(np).update(kept))
+        np.APP_DIR, np.APP_DATA, np.ST = self.app, os.path.join(self.tmp, "data"), self.tmp
+        np.scp = lambda ip, file, dest, timeout, known=None: shutil.copy(file, self.tmp + dest)
+        os.makedirs(self.tmp + "/tmp")
+        np.ssh = self.node
+
+    def write(self, path, text, mode=0o644):
+        path = os.path.join(self.tmp, path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+        os.chmod(path, mode)
+
+    def read(self, path):
+        try:
+            with open(os.path.join(self.tmp, path)) as f:
+                return f.read()
+        except FileNotFoundError:
+            return None
+
+    def program_says(self, key):
+        self.write("built", f"""#!/bin/bash\n[ "$1" = --program ] && echo '{{"commit":"c","key":"{key}"}}'\n""")
+
+    def node(self, ip, cmd, timeout=120, inp=None):
+        """`su - topics -c <script> args` is a bash of its own, in the node user's home."""
+        for a, b in (("su - topics -c", "bash -c"), ("/home/topics", self.home), ("/tmp/topics-coming", self.tmp + "/tmp/topics-coming"),
+                     ("sha256sum -c --status", "shasum -a 256 -c --status")):
+            cmd = cmd.replace(a, b)
+        return subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, env={"HOME": self.home, "PATH": "/usr/bin:/bin"})
+
+    def test_it_gets_the_program_and_the_front_end_of_the_commit_once(self):
+        self.assertEqual(np.bring_release("1.2.3.4", "new"), (True, ""))
+        self.assertIn(f"fetch {self.app} new linux-x64 ", self.read("bun.log"))
+        self.assertIn(self.KEY, self.read(f"home/.topics/server-rs/{self.KEY}/topics-server-rs"))
+        self.assertEqual(self.read("home/topics-app/public/index.html"), "new page")
+        self.assertEqual(sorted(os.listdir(self.home + "/topics-app/public/assets")), ["a.js", "a.js.br"], "the old ones do not pile up")
+        self.assertEqual(sorted(os.listdir(self.home + "/.topics/server-rs")), [self.KEY, self.WAY_BACK], "the way back stays, the rest goes")
+        self.assertEqual(os.listdir(self.tmp + "/tmp"), [], "nothing left where it landed")
+        np.scp = None   # a second time nothing travels
+        self.assertEqual(np.bring_release("1.2.3.4", "new"), (True, ""))
+
+    def test_a_program_of_another_key_is_not_kept(self):
+        self.program_says("d" * 40)
+        ready, why = np.bring_release("1.2.3.4", "new")
+        self.assertFalse(ready)
+        self.assertEqual(os.listdir(f"{self.home}/.topics/server-rs/{self.KEY}"), [])
+        self.assertIsNotNone(self.read(f"home/.topics/server-rs/{self.OLD}/topics-server-rs"), "and nothing is forgotten for it")
+
+    def test_the_front_end_of_another_version_is_not_sent_for_this_one(self):
+        """The program is ready before the release folder is: the checkout still holds the version before."""
+        for f in (".bundle-generations.json", "index.html"):
+            self.write(f"app/public/{f}", json.dumps({"generations": [{"assets": []}]}) if f[0] == "." else "page of the version before")
+        os.remove(self.tmp + "/data/releases/new/.release-ok")
+        self.assertFalse(np.bring_release("1.2.3.4", "new")[0])
+        shutil.move(self.tmp + "/data/releases/new", self.tmp + "/later")
+        self.assertFalse(np.bring_release("1.2.3.4", "new")[0])
+        self.assertEqual(self.read("home/topics-app/public/index.html"), "old page")
+        shutil.rmtree(self.tmp + "/data/releases")   # no releases at all: the checkout is what runs
+        self.assertEqual(np.bring_release("1.2.3.4", "new"), (True, ""))
+
+    def test_a_cut_front_end_leaves_the_one_before(self):
+        big = os.path.join(self.tmp, "data/releases/new/public/assets/a.js")
+        os.chmod(big, 0o644)
+        with open(big, "wb") as f:
+            f.write(os.urandom(300_000))   # it does not compress: half the archive is half of this file
+        whole = np.scp
+        def cut(ip, file, dest, timeout, known=None):
+            whole(ip, file, dest, timeout)
+            if dest.endswith("bundle.tgz"):
+                os.truncate(self.tmp + dest, os.path.getsize(self.tmp + dest) // 2)
+        np.scp = cut
+        self.assertFalse(np.bring_release("1.2.3.4", "new")[0])
+        self.assertEqual((self.read("home/topics-app/public/index.html"), self.read("home/topics-app/public/assets/old.js")), ("old page", "old"))
+
+    def test_the_node_does_not_move_until_they_are_there(self):
+        self.write("red", "")
+        cmds, logs, seats = [], [], []
+        kept = {k: getattr(np, k) for k in ("log", "mac", "slot_busy", "changed_files", "commit_on_origin")}
+        self.addCleanup(lambda: vars(np).update(kept))
+        np.log, np.slot_busy, np.changed_files = logs.append, (lambda m, running_only=False: 0), (lambda a, b: None)
+        np.mac, np.commit_on_origin = (lambda method, path, body=None, timeout=30: seats.append(body)), (lambda ip, c: (True, ""))
+        node = np.ssh
+        np.ssh = lambda ip, cmd, timeout=120, inp=None: (cmds.append(cmd), node(ip, cmd) if "topics-server-rs" in cmd or "index.html" in cmd else R(0))[1]
+        sl = {"machine_id": "m1", "aligned": "old", "slots": 4}
+        for _ in range(3):
+            np.align_permanent(sl, "1.2.3.4", "1", "new", 0)
+        self.assertEqual((sl["aligned"], seats, [c for c in cmds if "checkout" in c or "restart" in c]), ("old", [], []))
+        self.assertEqual(len([m for m in logs if "run 1 ended failure" in m]), 1, "said once, with what it waits for")
+        os.remove(self.tmp + "/red")
+        np.align_permanent(sl, "1.2.3.4", "1", "new", 0)
+        self.assertEqual((sl["aligned"], sl.get("waiting_release")), ("new", None))
+
 
 class StartProdWaitsForItsServer(unittest.TestCase):
     """#6: under KillMode=process the unit is stopped when scripts/start-prod.sh exits, so its cleanup must
@@ -990,8 +1180,9 @@ class BrokenTunnelIsEnded(unittest.TestCase):
         np.LPORT = 47000 + os.getpid() % 1000
         self.sl = {"n": 1, "ip": "192.0.2.1", "server_id": 1, "tunnel_pid": 999999}
         mark = f"127.0.0.1:{np.LPORT + 1}:127.0.0.1:3341"
-        # stands in for the orphaned ssh: a process whose argv carries this slot's -L
-        self.orphan = subprocess.Popen(["python3", "-c", "import time; time.sleep(60)", "-L", mark])
+        # stands in for the orphaned ssh: a process whose argv carries this slot's -L, once it has started
+        self.orphan = subprocess.Popen(["python3", "-uc", "import time; print(); time.sleep(60)", "-L", mark], stdout=subprocess.PIPE)
+        self.orphan.stdout.readline()
         self.spawned = []
         self._popen = np.subprocess.Popen
         real = self._popen
@@ -1006,11 +1197,12 @@ class BrokenTunnelIsEnded(unittest.TestCase):
             setattr(np, k, v)
         if self.orphan.poll() is None:
             self.orphan.kill()
-        self.orphan.wait()
+        self.orphan.communicate()
 
     def test_the_orphan_is_ended_before_the_new_ssh(self):
         self.assertTrue(np.open_tunnel(self.sl))
-        self.assertIsNotNone(self.orphan.poll(), "the old ssh is still running next to the new one")
+        # wait, not poll: a process on its way out is no longer listed and not yet over
+        self.assertEqual(self.orphan.wait(timeout=20), -15, "the old ssh is still running next to the new one")
         self.assertEqual(len(self.spawned), 1)
 
     def test_the_tunnel_is_never_a_mux_master(self):
@@ -1068,6 +1260,8 @@ class SyncRepoIdentity(unittest.TestCase):
     """
 
     def setUp(self):
+        real, ssh = np.subprocess.run, np.ssh
+        self.addCleanup(lambda: (setattr(np.subprocess, "run", real), setattr(np, "ssh", ssh)))
         self.tmp = tempfile.mkdtemp()
         np.ST = self.tmp
         self.ssh_scripts = []

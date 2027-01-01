@@ -1,5 +1,5 @@
 /**
- * «Flussi» of the ORBIT edition (orbit-flows): the eight flows with their (allow-italian: quotes the Italian interface)
+ * «Flussi» of the VERDEA edition (orbit-flows): the eight flows with their (allow-italian: quotes the Italian interface)
  * state (a paused flow says so), what starts them, the monthly estimate, the
  * programs, how many steps an agent does and where their live cards stand,
  * step by step. Narrowed with the one filter bar of every list (team, state,

@@ -223,7 +223,8 @@ async fn git(cwd: &str, args: &[&str], timeout_ms: Option<u64>) -> GitOutput {
         Err(_) => refused("timeout".into()),
         Ok(Err(error)) => refused(error.to_string()),
         Ok(Ok(out)) => match out.status.code() {
-            Some(code) => GitOutput { code, out: String::from_utf8_lossy(&out.stdout).into_owned() },
+            // 0 and 1 are answers; past them the words are on stderr.
+            Some(code) => GitOutput { code, out: String::from_utf8_lossy(if code > 1 { &out.stderr } else { &out.stdout }).into_owned() },
             None => refused(String::from_utf8_lossy(&out.stderr).into_owned()),
         },
     }

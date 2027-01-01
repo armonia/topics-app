@@ -1,7 +1,7 @@
 /**
- * The ORBIT flows as the list, the flow page and the overview show them. The
+ * The VERDEA flows as the list, the flow page and the overview show them. The
  * seeds (`fixtures/orbit.ts`) hold the shape; where `org/flows.ts` also lists
- * a ORBIT flow, its name, trigger, version, volume and state win, so the
+ * a VERDEA flow, its name, trigger, version, volume and state win, so the
  * counts agree with the list of flows everywhere.
  */
 import type { UiCopy } from '../../../../ui/copy/types';

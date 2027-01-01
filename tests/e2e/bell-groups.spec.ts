@@ -162,6 +162,8 @@ async function buildScene(request: APIRequestContext, root: string): Promise<Sce
   const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Sign release builds", status: "review" } });
   expect(created.ok(), await created.text()).toBe(true);
   const cardId = ((await created.json()) as { id: string }).id;
+  const asked = await request.patch(`${E2E_BASE}/api/boards/${boardId}/tasks/${cardId}`, { data: { human_ask: "Do I sign the release builds?", human_ask_class: "decision" } });
+  expect(asked.ok(), await asked.text()).toBe(true);
 
   return { question, done, chat, sessionKey, toolCallId, decided, cardId, boardId, dir: root };
 }
@@ -174,10 +176,10 @@ async function dropScene(request: APIRequestContext, scene: Scene | null): Promi
 }
 
 const panel = (page: Page) => page.getByTestId("inbox-panel");
-/** The top rows plus the groups of «Then»: the number the pill must say. */
-const rowsListed = (page: Page) => panel(page).locator('[data-testid="inbox-waiting"], [data-testid="bell-then"]').evaluateAll((els) => String(els.reduce((n, e) => n + Number((e as HTMLElement).dataset.count ?? 0), 0)));
-/** What counts of the default fake: 3 things to decide and the expired token. */
-const HUB_COUNTED = 4;
+/** The top rows, the automations that failed and the groups of «Then»: the number the pill must say. */
+const rowsListed = (page: Page) => panel(page).locator('[data-testid="inbox-waiting"], [data-testid="bell-failed"], [data-testid="bell-then"]').evaluateAll((els) => String(els.reduce((n, e) => n + Number((e as HTMLElement).dataset.count ?? 0), 0)));
+/** What counts of the default fake: 3 things to decide, the expired token and the automation whose last round failed (AUTO-05). */
+const HUB_COUNTED = 5;
 
 test.describe("the bell in groups", () => {
   let hub: FakeHub | null = null;
@@ -287,7 +289,7 @@ test.describe("the bell in groups", () => {
       }
       await expect(decideRows.nth(withTopics ? 4 : 2)).toHaveAttribute("data-source", "account");
       // The last wait of the hub has no deadline: under «Then», one click away.
-      if (withTopics) await panel(page).getByTestId("bell-group-recent").getByTestId("bell-fold").click();
+      if (withTopics) await panel(page).getByTestId("bell-group-decisions").getByTestId("bell-fold").click();
 
       // A hub item says who opened it and how long it has waited, also beside a deadline.
       const release = panel(page).locator('[data-testid="bell-row"]').filter({ hasText: "Rilasciare Topics 0.48" });
@@ -316,7 +318,11 @@ test.describe("the bell in groups", () => {
       for (const key of ["broken", "quota", "look"]) await openOther(page, key);
       // A service switched off on purpose or asleep on demand is not broken.
       const broken = panel(page).getByTestId("bell-group-broken");
-      await expect(broken).toHaveAttribute("data-count", "2");
+      await expect(broken).toHaveAttribute("data-count", "1");
+      // The automation that failed is not among them: it is in sight, under the rows to answer.
+      const failed = panel(page).getByTestId("bell-failed");
+      await expect(failed).toHaveAttribute("data-count", "1");
+      await expect(failed).toContainText("Reindex dell'indice documenti");
       await expect(broken).not.toContainText("Gateway vecchio");
       await expect(broken).not.toContainText("Router dei modelli gratis");
       // The full window is under «Other»; the account switch is History's (it asks nothing of anybody).
@@ -339,8 +345,8 @@ test.describe("the bell in groups", () => {
       await page.emulateMedia({ colorScheme: "dark" });
 
       // The fix button queues the job on the hub, the done button closes the item there.
-      await broken.getByTestId("bell-fix").click();
-      await expect(broken.getByTestId("bell-fix-queued")).toBeVisible();
+      await failed.getByTestId("bell-fix").click();
+      await expect(failed.getByTestId("bell-fix-queued")).toBeVisible();
       expect(hub!.posts).toContainEqual({ path: "fix", key: "gh:docs-reindex" });
       // The expired token is renewed on the proxy, under its own name for the account.
       const login = decide.locator('[data-source="account"]');
@@ -448,7 +454,7 @@ test.describe("the bell in groups", () => {
     await goToApp(page);
     await openMainChat(page, shot!);
     await page.getByTestId("inbox-button").click();
-    await expect(panel(page).getByTestId("bell-group-recent").or(panel(page).getByTestId("inbox-waiting")).first()).toBeVisible({ timeout: 15_000 });
+    await expect(panel(page).getByTestId("bell-group-decisions").or(panel(page).getByTestId("inbox-waiting")).first()).toBeVisible({ timeout: 15_000 });
 
     await hub!.close();
     await waitForHubDown(request);

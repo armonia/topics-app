@@ -8,13 +8,13 @@ import { classify, isSleep, parseLagLog, summarize } from "./lag-by-profile";
 
 const lag = (at: string, ms: number, load1: number, cpu: string) =>
   `${at} [LAG] loop stopped ${ms}ms footprint=900MB compressed=10MB resident=800MB disk-faults=+0 load1=${load1.toFixed(2)} cpu=${cpu} queued=+0ms`;
-const prof = (at: string, under: string) => `${at} [LAG-PROFILE] samples=40 self: timed@server/lib/db-slow-log.ts:57 61% | under: ${under}`;
+const prof = (at: string, under: string) => `${at} [LAG-PROFILE] samples=40 self: timed@scripts/lib/db/db-slow-log.ts:57 61% | under: ${under}`;
 
 const LOG = [
   lag("2026-12-16T16:45:00.000Z", 1800, 12.3, "+900ms"),
-  prof("2026-12-16T16:45:00.000Z", "timed@server/lib/db-slow-log.ts:57 61%, all 43%, notifyMemoryQueue@server/services/task-dispatcher-queue.ts:126 40%, tick@server/services/task-dispatcher-tick.ts:19 38%"),
+  prof("2026-12-16T16:45:00.000Z", "timed@scripts/lib/db/db-slow-log.ts:57 61%, all 43%, notifyMemoryQueue@server/services/task-dispatcher-queue.ts:126 40%, tick@server/services/task-dispatcher-tick.ts:19 38%"),
   lag("2026-12-16T16:46:00.000Z", 1200, 8.0, "+700ms"),
-  prof("2026-12-16T16:46:00.000Z", "timed@server/lib/db-slow-log.ts:57 73%, all 63%, dispatchRouteTable@server/route-table.ts:135 90%, iconAllowedDirs@server/routes/projects.ts:146 55%"),
+  prof("2026-12-16T16:46:00.000Z", "timed@scripts/lib/db/db-slow-log.ts:57 73%, all 63%, dispatchRouteTable@server/route-table.ts:135 90%, iconAllowedDirs@server/routes/projects.ts:146 55%"),
   lag("2026-12-16T16:47:00.000Z", 1500, 9.0, "+800ms"),
   prof("2026-12-16T16:47:00.000Z", "dispatchRouteTable@server/route-table.ts:135 95%, loadTopics@server/utils.ts:819 80%, topicUpdateRoutes@server/routes/topics-update.ts:50 82%"),
   lag("2026-12-16T16:48:00.000Z", 1100, 7.0, "+600ms"),
@@ -55,7 +55,7 @@ describe("lag-by-profile", () => {
 
   test("the topics router has its own name, apart from route: other, and the PATCH keeps its own", () => {
     // The frames of the 16:57, 17:06 and 17:08 stalls of 16/12: GET /api/topics.
-    const list = new Map([["dispatchRouteTable@server/route-table.ts:135", 96], ["topicsRouter@server/routes/topics.ts:451", 88], ["loadTopics@server/utils.ts:819", 80], ["timed@server/lib/db-slow-log.ts:57", 70]]);
+    const list = new Map([["dispatchRouteTable@server/route-table.ts:135", 96], ["topicsRouter@server/routes/topics.ts:451", 88], ["loadTopics@server/utils.ts:819", 80], ["timed@scripts/lib/db/db-slow-log.ts:57", 70]]);
     expect(classify(list)).toBe("route: topics (loadTopics)");
     // The PATCH runs under the same router: the specific frame still names it.
     const patch = new Map([["dispatchRouteTable@server/route-table.ts:135", 96], ["topicsRouter@server/routes/topics.ts:451", 90], ["topicUpdateRoutes@server/routes/topics-update.ts:50", 60]]);

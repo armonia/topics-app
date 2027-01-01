@@ -26,6 +26,17 @@ fn commit(dir: &Path, file: &str) {
     sh(dir, &["commit", "-qm", file]);
 }
 
+/// A repository cloned inside `dir` and committed: the branch gets a pointer, no
+/// `.gitmodules`, and the status of `dir` is clean.
+fn commit_clone(dir: &Path) {
+    let clone = dir.join("tool");
+    fs::create_dir(&clone).expect("mkdir");
+    sh(&clone, &["init", "-q", "-b", "main"]);
+    commit(&clone, "only-here.txt");
+    sh(dir, &["add", "tool"]);
+    sh(dir, &["commit", "-qm", "tool"]);
+}
+
 struct Bench {
     host: Arc<Host>,
     manager: Arc<WorktreeManager>,
@@ -136,6 +147,39 @@ fn uncommitted_work_stays() {
     fs::remove_file(path.join("new.txt")).expect("rm");
     fs::write(path.join("a.txt"), "changed").expect("write");
     bench.assert_kept(&row, UNCOMMITTED);
+}
+
+#[test]
+fn a_clone_committed_in_the_folder_keeps_it_and_an_empty_pointer_does_not() {
+    let bench = bench();
+    let (row, path) = bench.worktree("work");
+    commit_clone(&path);
+    assert_eq!(sh(&path, &["status", "--porcelain", "--ignored"]), "", "git says nothing");
+    bench.assert_kept(&row, "sottomodulo nella cartella");
+    fs::remove_dir_all(path.join("tool")).expect("rm");
+    fs::create_dir(path.join("tool")).expect("mkdir");
+    assert!(bench.delete(&row.id).expect("delete"));
+}
+
+/// A landed card, a losing attempt, a clean-up of the dispatcher.
+#[test]
+fn a_finished_folder_goes_to_the_trash_whole_or_stays() {
+    let bench = bench();
+    let (row, path) = bench.worktree("work");
+    fs::write(bench.repo.join(".git/info/exclude"), "out\n").expect("write");
+    fs::create_dir(path.join("out")).expect("mkdir");
+    fs::write(path.join("out/final.mp4"), "only here").expect("write");
+    let full: TrashDoor = Arc::new(|_| Err("full".into()));
+    let refused = bench.manager.delete_to_trash(&row.id, Some(full)).expect_err("refused").to_string();
+    assert_eq!((refused.as_str(), path.join("out/final.mp4").exists()), ("Cestino: full", true));
+    assert!(bench.manager.store.get(&row.id).expect("db").is_some());
+    let bin = bench.base.join("bin");
+    let into = bin.clone();
+    let door: TrashDoor = Arc::new(move |path| fs::rename(path, &into).map_err(|error| error.to_string()));
+    assert!(bench.manager.delete_to_trash(&row.id, Some(door)).expect("moved"));
+    assert!(bin.join("out/final.mp4").exists());
+    assert!(!path.exists() && bench.manager.store.get(&row.id).expect("db").is_none());
+    assert_eq!(sh(&bench.repo, &["branch", "--list", "topics/*"]), "");
 }
 
 #[test]
@@ -354,15 +398,7 @@ fn each_refusal_alone_stops_a_move_and_a_removal() {
             sh(path, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &repo, "sub"]);
             sh(path, &["commit", "-qm", "sub"]);
         }),
-        (RelocateRefusal::Submodules, |_| {}, |_, path| {
-            // `submodule status` fails on a submodule with no entry: nobody can tell.
-            let head = sh(path, &["rev-parse", "HEAD"]);
-            fs::create_dir(path.join("sub")).expect("mkdir");
-            fs::write(path.join(".gitmodules"), "").expect("write");
-            sh(path, &["add", ".gitmodules"]);
-            sh(path, &["update-index", "--add", "--cacheinfo", &format!("160000,{head},sub")]);
-            sh(path, &["commit", "-qm", "sub"]);
-        }),
+        (RelocateRefusal::Submodules, |_| {}, |_, path| commit_clone(path)),
     ];
     for (refusal, host, change) in cases {
         let bench = bench_with(host);
@@ -390,6 +426,7 @@ fn a_detached_folder_that_alone_holds_its_commits_is_not_removed() {
     assert!(!path.exists());
 }
 
+/// @covers WORKTREE-STD-07
 #[test]
 fn a_foreign_worktree_moves_into_the_root_with_its_commits() {
     let bench = bench();
@@ -686,4 +723,27 @@ fn a_folder_taken_back_before_its_archive_script_does_not_run_it() {
     assert!(!bench.manager.delete_unless_held(&row.id, DeleteWorktree::default(), &held, None).expect("delete"));
     assert!(path.exists(), "the folder stays");
     assert!(!ran.exists(), "the script would run again at the next attempt");
+}
+
+/// @covers WORKTREE-22
+#[test]
+fn an_origin_with_another_history_is_neither_merged_in_nor_asked_what_is_on_main() {
+    let bench = bench();
+    let mirror = bench.base.join("mirror");
+    sh(&bench.base, &["init", "-q", "-b", "main", "mirror"]);
+    commit(&mirror, "public.txt");
+    sh(&bench.repo, &["remote", "add", "origin", &mirror.to_string_lossy()]);
+    sh(&bench.repo, &["fetch", "-q", "origin"]);
+    sh(&bench.repo, &["branch", "topics/old"]);
+    commit(&bench.repo, "base.txt");
+
+    let revived = revive_agent_worktree(&bench.manager, "p", "topics/old", WAIT, "main").expect("revive");
+    let row = bench.manager.store.get(&revived.worktree_id).expect("db").expect("row");
+    assert_eq!(revived.merge_conflict, Vec::<String>::new());
+    assert!(Path::new(&row.abs_path).join("base.txt").exists());
+
+    assert_eq!(resolve_main_ref(&bench.repo), "main");
+    sh(&bench.repo, &["branch", "topics/landed"]);
+    let custody = guard_branch_delete(&bench.repo, "topics/landed", Some("main"));
+    assert_eq!(custody, BranchCustody::Merged);
 }

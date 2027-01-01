@@ -238,7 +238,13 @@ mod tests {
             std::fs::write(dir.join("topics.db"), "x").expect("file");
         }
         let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
-        std::fs::File::open(&old).expect("open").set_modified(long_ago).expect("time");
+        let mut as_folder = std::fs::OpenOptions::new();
+        // Windows opens a folder only with this flag, and sets its time only through a handle that may write.
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(as_folder.write(true), 0x0200_0000);
+        #[cfg(not(windows))]
+        as_folder.read(true);
+        as_folder.open(&old).expect("open").set_modified(long_ago).expect("time");
         super::remove_old_runs();
         assert!(!old.exists() && recent.exists());
         std::fs::remove_dir_all(&recent).expect("cleanup");

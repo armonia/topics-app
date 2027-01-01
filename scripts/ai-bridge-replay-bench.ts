@@ -34,7 +34,7 @@ import net from "node:net";
 import { mkdtempSync, rmSync, existsSync, writeFileSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLineFolder } from "../server/lib/ndjson-lines";
+import { createLineFolder } from "./lib/bridge/ndjson-lines";
 
 // ---------------------------------------------------------------- args ----
 
@@ -173,7 +173,7 @@ async function main(): Promise<void> {
   console.log(`[bench:${label}] ${sessions} sessioni × ${(seedBytes / 1048576).toFixed(2)} MB (${seedPath ? `semente reale ${seedPath}` : "sintetico"})`);
 
   const daemon = Bun.spawn(
-    [process.execPath, join(import.meta.dir, "..", "server", "ai-bridge.mjs"), "--socket", socketPath, "--store-dir", storeDir],
+    [process.execPath, join(import.meta.dir, "..", "runtime", "bridges", "ai-bridge.mjs"), "--socket", socketPath, "--store-dir", storeDir],
     { stdout: "ignore", stderr: "ignore" },
   );
   for (let i = 0; i < 200 && !existsSync(socketPath); i++) await new Promise((r) => setTimeout(r, 50));
@@ -181,7 +181,7 @@ async function main(): Promise<void> {
 
   // Import DOPO che l'env è stato scritto: il costruttore del client legge lì
   // socket e store dir.
-  const { AiBridgeClient } = await import("../server/lib/ai-bridge-client");
+  const { AiBridgeClient } = await import("./lib/bridge/ai-bridge-client");
   const client = new AiBridgeClient();
 
   const folded = new Map<string, { bytes: number; lines: number; done: (() => void) | null }>();

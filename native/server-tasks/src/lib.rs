@@ -8,6 +8,7 @@ pub mod api;
 mod asked_at_work;
 pub mod bounce_rounds;
 pub mod fake;
+mod machine_reasons;
 #[doc(hidden)]
 pub mod parity;
 pub mod ports;

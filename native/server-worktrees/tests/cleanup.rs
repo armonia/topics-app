@@ -107,6 +107,7 @@ fn slim(bench: &Bench, siblings: bool) -> SlimResult {
     slim_worktree(&StandIn::default(), &bench.wt, &Skip::new(), &SlimOptions { sibling_proofs: siblings, cargo: None })
 }
 
+/// @covers WORKTREE-07
 #[test]
 fn slimming_takes_only_what_can_be_built_again() {
     let b = Bench::new();
@@ -297,6 +298,7 @@ fn root_pass(host: &ScriptedHost, live: &dyn LiveInside, now_ms: i64) -> RootPas
     RootPass { host, live, quarantine_days: 7, abandon_days: 7.0, now_ms, saved_only: false, trash: host.trash() }.run().expect("pass").expect("a root")
 }
 
+/// @covers WORKTREE-STD-15
 #[test]
 fn the_root_pass_moves_an_old_ghost_and_nothing_else() {
     let b = Bench::new();
@@ -445,6 +447,7 @@ fn a_foreign_lock_keeps_the_worktree() {
     assert!(deletes(&acts).is_empty(), "{acts:?}");
 }
 
+/// @covers WORKTREE-10
 #[test]
 fn a_closed_task_with_commits_of_its_own_is_archived_and_keeps_its_branch() {
     let b = Bench::new();
@@ -491,6 +494,7 @@ fn a_detached_checkout_is_judged_by_its_head() {
     assert_eq!(status(&StandIn::default()), BranchState::Unmerged, "git that does not answer is not 'merged'");
 }
 
+/// @covers WORKTREE-11
 #[test]
 fn uncommitted_work_is_put_on_the_branch_or_keeps_the_folder() {
     let b = Bench::new();
@@ -644,6 +648,49 @@ fn a_branch_left_behind_goes_only_when_its_pull_request_holds_it() {
     }
 }
 
+/// Thousands of branches stay because they hold what their pull request did not: judging each
+/// again at every restart was most of the processes of the cleanup.
+/// @covers PERF-IDLE-READS-01
+#[test]
+fn a_branch_found_different_is_not_judged_again_after_a_restart() {
+    found_different_once(false);
+}
+
+/// The mode an install starts with: no branch is removed there, and a restart costs the same.
+/// @covers PERF-IDLE-READS-01
+#[test]
+fn nor_where_branches_always_stay() {
+    found_different_once(true);
+}
+
+fn found_different_once(saved_only: bool) {
+    let b = Bench::new();
+    b.sql("DROP TABLE tasks; CREATE TABLE tasks (id TEXT, status TEXT, archived INTEGER, assigned_topic_id TEXT, delivery_branch TEXT, prior_branch TEXT, base_branch TEXT, past_delivery_branches TEXT);");
+    let main = sh(&b.repo, &["branch", "--show-current"]);
+    sh(&b.repo, &["checkout", "-q", "-b", "topics/more", &main]);
+    commit(&b.repo, "merged.txt");
+    let head = sh(&b.repo, &["rev-parse", "HEAD"]);
+    sh(&b.repo, &["checkout", "-q", &main]);
+    sh(&b.repo, &["merge", "--squash", "-q", "topics/more"]);
+    sh(&b.repo, &["commit", "-qm", "squash"]);
+    let pull = json!({ "number": 7, "mergeCommit": sh(&b.repo, &["rev-parse", "HEAD"]), "headRefOid": head, "intoDefault": true });
+    sh(&b.repo, &["checkout", "-q", "topics/more"]);
+    commit(&b.repo, "later.txt");
+    sh(&b.repo, &["checkout", "-q", &main]);
+    let settings = json!({ "abandonDays": 7, "gcForeign": "off", "maxPerProject": 20, "quarantineDays": 7, "savedOnly": saved_only });
+    // Each pass is a runner of its own, as after a restart.
+    let judged = || {
+        let (_, acts) = collect(&b, json!({ "settings": settings, "reportDir": text(&b.root.join("reports")), "mergedPulls": { "topics/more": [&pull] } }), json!({}));
+        acts.iter().filter(|a| a.contains("ramo topics/more tenuto")).count()
+    };
+    assert_eq!((judged(), judged()), (1, 0));
+    // A new commit is a new question.
+    sh(&b.repo, &["checkout", "-q", "topics/more"]);
+    commit(&b.repo, "again.txt");
+    sh(&b.repo, &["checkout", "-q", &main]);
+    assert_eq!(judged(), 1);
+}
+
 #[test]
 fn a_process_an_open_chat_or_an_unreadable_list_keeps_the_worktree() {
     let cases = [
@@ -746,11 +793,12 @@ struct Night {
     open: Option<Vec<String>>,
     allow: bool,
     lines: Mutex<Vec<String>>,
+    measured: Mutex<Vec<String>>,
 }
 
 impl Default for Night {
     fn default() -> Self {
-        Night { card: ActiveCard::Free, own_ignored: OwnIgnored::None, open: Some(vec![]), allow: true, lines: Mutex::default() }
+        Night { card: ActiveCard::Free, own_ignored: OwnIgnored::None, open: Some(vec![]), allow: true, lines: Mutex::default(), measured: Mutex::default() }
     }
 }
 
@@ -772,6 +820,10 @@ impl SweepHost for Night {
     }
     fn log(&self, line: &str) {
         self.lines.lock().expect("lock").push(line.to_owned());
+    }
+    fn size(&self, path: &str) -> u64 {
+        self.measured.lock().expect("lock").push(path.to_owned());
+        1
     }
 }
 
@@ -801,6 +853,7 @@ fn kept(b: &Bench, host: &Night, change: impl FnOnce(&mut SweepOptions)) -> Stri
     reasons.collect::<Vec<_>>().join(",")
 }
 
+/// @covers WORKTREE-19
 #[test]
 fn an_idle_worktree_goes_and_its_branch_stays() {
     let b = Bench::new();
@@ -840,6 +893,30 @@ fn each_protection_alone_stops_the_idle_sweep() {
     assert_eq!(kept(&b, &calm, |_| {}), "git-unreadable", "an unknown HEAD is never on main");
     fs::write(b.repo.join(".git/worktrees/work/HEAD"), head).expect("mend");
     assert_eq!(sweep_after(&b, &calm, 30, |_| {}).removed.count, 1, "with every fact gone it goes");
+}
+
+/// Two hundred folders, most of them kept, at every round: measuring one reads every file in it.
+/// @covers PERF-IDLE-READS-01
+#[test]
+fn only_a_folder_that_goes_is_measured() {
+    let b = Bench::new();
+    let (wt, trash) = (text(&b.wt), b.root.join("trash"));
+    // For the whole test run: the options of a sweep take any lifetime.
+    let gate: &CleanupGate = Box::leak(Box::new(CleanupGate::new(GateOptions {
+        road: CleanupRoad::SessionEnd,
+        mode: Box::new(|| GcMode::Saved),
+        held: Box::new(|| None),
+        db: None,
+        trash: Some(Arc::new(move |path: &Path| fs::rename(path, &trash).map_err(|e| e.to_string()))),
+        read_processes: Box::new(move || Ok(vec![ProcessCwd { command: "zsh".into(), cwd: wt.clone() }])),
+        own_ignored: Box::new(|_, _| OwnIgnored::None),
+        clock: js::now_ms,
+        report_dir: None,
+    })));
+    let night = Night::default();
+    let report = sweep_after(&b, &night, 30, |o| o.gate = Some(gate));
+    assert_eq!((report.removed.count, report.unsaved.len()), (0, 1), "{report:?}");
+    assert_eq!(*night.measured.lock().expect("lock"), Vec::<String>::new());
 }
 
 #[test]
@@ -1051,6 +1128,7 @@ fn the_main_checkout_is_never_a_session_worktree() {
 
 // ---- throwaway checkouts, the summary, one run at a time ----
 
+/// @covers WORKTREE-STD-02
 #[test]
 fn the_scratch_sweep_takes_its_kinds_and_leaves_the_leased_ones() {
     let b = Bench::new();
@@ -1103,57 +1181,4 @@ fn the_summary_survives_a_failed_measure() {
     assert_eq!(source.refresh(), Some(first));
     source.invalidate();
     assert_eq!(source.refresh(), None);
-}
-
-// ---- Bun and Rust on the same inputs ----
-
-/// The part of `parity.cleanup.test.ts` or `parity.rounds.test.ts` whose names
-/// match, with the driver of this very build. Skipped without Bun.
-fn parity(names: &str) {
-    let file = if names.starts_with("rounds:") { "rounds" } else { "cleanup" };
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // Git must not climb from the disk of the build into this very checkout.
-    let temp = env!("CARGO_TARGET_TMPDIR");
-    let run = Command::new("bun")
-        .args(["test", &format!("./native/server-worktrees/parity.{file}.test.ts"), "-t", names])
-        .env("TOPICS_WORKTREES_DRIVER", env!("CARGO_BIN_EXE_driver_worktrees"))
-        .envs(["TMPDIR", "TEMP", "TMP", "GIT_CEILING_DIRECTORIES"].map(|name| (name, temp)))
-        .current_dir(repo)
-        .status();
-    match run {
-        Ok(status) => assert!(status.success(), "parity of «{names}»"),
-        // The job that measures parity says so: there a skip would read as green.
-        Err(error) if std::env::var("TOPICS_PARITY_REQUIRED").is_ok_and(|on| on == "1") => panic!("parity needs bun: {error}"),
-        Err(error) => eprintln!("parity skipped, no bun: {error}"),
-    }
-}
-
-#[test]
-fn parity_of_the_pure_decisions() {
-    parity("pure decisions");
-}
-
-#[test]
-fn parity_on_the_disk() {
-    parity("the disk");
-}
-
-#[test]
-fn parity_of_the_idle_sweep() {
-    parity("rounds: the idle sweep");
-}
-
-#[test]
-fn parity_of_finished_sessions() {
-    parity("rounds: finished sessions");
-}
-
-#[test]
-fn parity_of_the_collector() {
-    parity("rounds: the collector (?!preview)");
-}
-
-#[test]
-fn parity_of_the_preview() {
-    parity("rounds: the collector preview");
 }

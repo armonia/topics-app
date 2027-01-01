@@ -46,7 +46,7 @@ export function QualityScreen({ ctx }: { ctx: ScreenCtx }) {
     ctx.startJob({
       id: 'quality-run',
       title: t.job.title,
-      steps: [{ label: t.job.topics, ms: 700 }, { label: t.job.halley, ms: 800 }, { label: t.job.prunes, ms: 800 }, { label: t.job.teamsystem, ms: 800 }],
+      steps: [{ label: t.job.topics, ms: 700 }, { label: t.job.comunepro, ms: 800 }, { label: t.job.visurepro, ms: 800 }, { label: t.job.pagapro, ms: 800 }],
       onDone: () => {
         setRun(() => ({ at: ctx.now }));
         ctx.log(d.log.qualityRun(q.rowsMeasured), 'test', P.quality());

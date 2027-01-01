@@ -246,7 +246,7 @@ impl HostPorts for DispatcherHost {
     fn delete_worktree(&self, worktree_id: &str) -> Option<PortFuture<PortResult<()>>> {
         let manager = self.worktree_manager()?;
         let id = worktree_id.to_string();
-        Some(on_thread(move || manager.delete(&id, Default::default()).map(drop).map_err(|e| PortError::new(e.to_string()))))
+        Some(on_thread(move || manager.delete_to_trash(&id, crate::wire::worktrees::trash_door()).map(drop).map_err(|e| PortError::new(e.to_string()))))
     }
 
     /// In doubt, yes: not knowing does not allow destroying.
@@ -276,7 +276,7 @@ impl HostPorts for DispatcherHost {
             let Some(branch) = branch.filter(|b| !b.is_empty()) else { return Ok(false) };
             let Some(repo) = repo.filter(|r| !r.is_empty()) else { return Ok(true) };
             // Anything but a proven merge counts as work.
-            Ok(worktrees::branch_status_from_repo(Path::new(&repo), Some(&branch), "main") != worktrees::BranchStatus::Merged)
+            Ok(worktrees::branch_status_from_repo(Path::new(&repo), Some(&branch), &topics_server_core::work_branch::of(Path::new(&repo))) != worktrees::BranchStatus::Merged)
         }))
     }
 
@@ -285,7 +285,7 @@ impl HostPorts for DispatcherHost {
         let folder = self.cell("SELECT abs_path FROM worktrees WHERE id = ?", worktree_id).filter(|_| ours);
         let branch = self.worktree_branch(worktree_id);
         Some(on_thread(move || {
-            let read = folder.filter(|f| Path::new(f).exists()).and_then(|f| worktrees::worktree_diff_stat(Path::new(&f), branch.as_deref(), "main"));
+            let read = folder.filter(|f| Path::new(f).exists()).and_then(|f| worktrees::worktree_diff_stat(Path::new(&f), branch.as_deref(), &topics_server_core::work_branch::of(Path::new(&f))));
             read.map(|stat| serde_json::to_value(stat).map_err(|e| PortError::new(e.to_string()))).transpose()
         }))
     }
@@ -759,7 +759,7 @@ impl HostPorts for DispatcherHost {
     }
 
     fn save_node_media(&self, task_id: &str, comment_id: &str, node_path: &str, bytes: &[u8]) -> Option<String> {
-        let dir = self.app.ctx.data_dir.join("media").join("node-delivery");
+        let dir = crate::wire::capacity::peaks::app_data_dir(&self.app).join("media").join("node-delivery");
         let short = |id: &str| id.chars().take(8).collect::<String>();
         // The base name only: the node's path never chooses where this writes.
         let name = Path::new(node_path).file_name()?.to_string_lossy().into_owned();

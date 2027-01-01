@@ -107,7 +107,7 @@ fn local_main_where_nothing_is_published(db: &Db, repo: &Path) -> Option<String>
         .ok()?;
     let here = canonical_text(&repo.to_string_lossy());
     silent.iter().flatten().any(|path| canonical_text(path) == here).then_some(())?;
-    let head = git(repo, &["rev-parse", "--verify", "--quiet", "refs/heads/main^{commit}"]);
+    let head = git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}^{{commit}}", topics_server_core::work_branch::of(repo))]);
     head.ok().then(|| head.stdout.trim().to_owned())
 }
 
@@ -285,6 +285,9 @@ pub fn file_only_in_folder(path: &Path, repo: &Path) -> Option<String> {
     let status = run_git(path, &["--no-optional-locks", "status", "--porcelain=v1", "--ignored=matching", "--ignore-submodules=none"], Vec::new(), LONG);
     if !status.ok() {
         return Some("git non risponde".into());
+    }
+    if !status.complete() {
+        return Some(format!("git non legge tutta la cartella: {}", status.stderr.trim()));
     }
     let lines: Vec<&str> = status.stdout.split('\n').filter(|l| is_kept_by_status(l)).collect();
     let tail = |l: &str| l.chars().skip(3).collect::<String>();

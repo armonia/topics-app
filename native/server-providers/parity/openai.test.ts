@@ -1,22 +1,20 @@
 /**
  * @covers RUSTSRV-05
- * The OpenAI and configured-endpoint providers of Bun against `src/openai`, on
- * the same fake server: request bodies, headers and emitted events.
+ * The OpenAI and configured-endpoint providers of `src/openai` against what
+ * Bun's providers did with the same fake server, recorded in
+ * `openai.cases.json`: request bodies, headers and emitted events.
  *
  *   cargo build --release --manifest-path native/server-providers/Cargo.toml
  *   bun test ./native/server-providers/parity
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { OpenAIProvider } from "../../../server/providers/openai";
-import { describeContextOverflow, OpenAICompatibleProvider } from "../../../server/providers/openai-compatible";
-import type { StreamHandler } from "../../../server/providers/types";
-import { bunAnswer, startDriver } from "./harness";
+import { afterAll, describe, expect, test } from "bun:test";
+import { recordedCases } from "../../recorded";
+import { caseKey, startDriver } from "./harness";
 
 delete process.env.OPENAI_MODEL;
 delete process.env.OPENAI_MAX_TOKENS;
 process.env.NO_PROXY = process.env.no_proxy = "127.0.0.1,localhost";
 const driver = startDriver();
-const realFetch = globalThis.fetch;
 
 // ---- the fake server ----
 
@@ -56,77 +54,34 @@ const server = Bun.serve({
   },
 });
 const base = `http://127.0.0.1:${server.port}/v1`;
+const cases = recordedCases(import.meta.path, { base });
+const named = (op: string, input: unknown) => caseKey(op, input, { base });
 
-beforeAll(() => {
-  globalThis.fetch = Object.assign(
-    (input: Parameters<typeof fetch>[0], init?: RequestInit) => realFetch(String(input).replace("https://api.openai.com/v1", base), init),
-    { preconnect: () => {} },
-  ) as typeof fetch;
-});
 afterAll(() => {
-  globalThis.fetch = realFetch;
   server.stop(true);
   driver.stop();
 });
 
-// ---- the two sides ----
-
-function recorder() {
-  const events: Record<string, unknown>[] = [];
-  const push = (e: Record<string, unknown>) => events.push(JSON.parse(JSON.stringify(e)));
-  const handler: StreamHandler = {
-    onTextDelta: (text, fullText) => push({ type: "textDelta", text, fullText }),
-    onToolStart: (toolCallId, name, args) => push({ type: "toolStart", toolCallId, name, args }),
-    onToolResult: () => {},
-    onContextSize: (tokens, model, windowTokens) => push({ type: "contextSize", tokens, model, windowTokens }),
-    onCallUsage: (usage) => push({ type: "callUsage", usage }),
-    onDone: (message) => push({ type: "done", message }),
-    onError: (error) => push({ type: "error", error }),
-    onAborted: (message) => push({ type: "aborted", message }),
-  };
-  return { handler, events };
-}
+// ---- the turns ----
 
 const OPENAI = { kind: "openai", apiKey: "test-key" };
 const endpoint = (over: Record<string, unknown> = {}) => ({ id: "box", label: "Local box", baseUrl: base, auth: "none", includeUsage: true, ...over });
 type Target = { kind: string; apiKey?: string; model?: string; maxTokens?: number; endpoint?: ReturnType<typeof endpoint>; token?: string; settings?: { model?: string; maxTokens?: number } };
 
-function bunProvider(target: Target) {
-  const p = target.kind === "openai"
-    ? new OpenAIProvider({ type: "openai", apiKey: target.apiKey ?? "", model: target.model, maxTokens: target.maxTokens })
-    : new OpenAICompatibleProvider({ type: "openai-compatible", endpoint: target.endpoint as never, token: target.token });
-  p.start();
-  return p;
-}
-function setSettings(target: Target) {
-  for (const [name, value] of [["OPENAI_MODEL", target.settings?.model], ["OPENAI_MAX_TOKENS", target.settings?.maxTokens]] as const) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = String(value);
-  }
-}
 const rustInput = (target: Target, more: Record<string, unknown>) => ({ ...target, baseUrl: target.kind === "openai" ? base : undefined, ...more });
 
-/** One turn on each side: the same events and the same requests. */
+type Seen = typeof seen;
+
+/** One turn: the events and the requests Bun had. */
 async function sameTurn(target: Target, how: Scenario, extra: { options?: Record<string, unknown>; abortAfterMs?: number; probeFirst?: boolean; message?: string } = {}) {
   scenario = how;
-  setSettings(target);
   const message = extra.message ?? "Hello";
-  seen = [];
-  const p = bunProvider(target);
-  const out = recorder();
-  if (extra.probeFirst) await p.listModels();
-  const turn = p.sendChat("s", message, out.handler, extra.options as never);
-  if (extra.abortAfterMs !== undefined) {
-    await Bun.sleep(extra.abortAfterMs);
-    await p.abort("s");
-  }
-  const bunRun = !!(await turn).runId;
-  const bunRequests = seen;
+  const bun = cases.take<{ events: Record<string, unknown>[]; run: boolean; requests: Seen }>(named("openai.send", { target, how, extra }));
   seen = [];
   const rust = await driver.ask("openai.send", rustInput(target, { ...extra, message }));
-  expect({ how, ...rust }).toEqual({ how, ok: { events: out.events, run: bunRun } });
-  expect(seen).toEqual(bunRequests);
-  return out.events;
+  expect({ how, ...rust }).toEqual({ how, ok: { events: bun.events, run: bun.run } });
+  expect(seen).toEqual(bun.requests);
+  return bun.events;
 }
 
 const frame = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
@@ -193,7 +148,6 @@ describe("the built-in OpenAI provider", () => {
   });
 
   test("streamHTTP", async () => {
-    setSettings(OPENAI);
     const messages = [{ role: "user", content: "hi" }];
     for (const [target, how] of [
       [OPENAI, { chunks: [delta("a"), DONE] }],
@@ -202,17 +156,10 @@ describe("the built-in OpenAI provider", () => {
       [{ kind: "openai", apiKey: "" }, {}],
     ] as [Target, Scenario][]) {
       scenario = how;
+      const bun = cases.take<{ answer: unknown; requests: Seen }>(named("openai.streamHttp", { target, how }));
       seen = [];
-      const answer = await (bunProvider(target) as OpenAIProvider).streamHTTP(messages as never);
-      const bun = {
-        status: answer.status,
-        headers: Object.fromEntries(["content-type", "cache-control", "connection"].flatMap((h) => (answer.headers.get(h) ? [[h, answer.headers.get(h)]] : []))),
-        body: await answer.text(),
-      };
-      const bunRequests = seen;
-      seen = [];
-      expect(await driver.ask("openai.streamHttp", rustInput(target, { messages }))).toEqual({ ok: bun });
-      expect(seen).toEqual(bunRequests);
+      expect(await driver.ask("openai.streamHttp", rustInput(target, { messages }))).toEqual({ ok: bun.answer });
+      expect(seen).toEqual(bun.requests);
     }
   });
 });
@@ -220,17 +167,14 @@ describe("the built-in OpenAI provider", () => {
 /** complete(): the same result (or the same thrown message) and the same request. */
 async function sameCompletion(target: Target, how: Scenario, options?: Record<string, unknown>) {
   scenario = how;
-  setSettings(target);
   const messages = [{ role: "system", content: "s" }, { role: "user", content: "Name" }];
-  seen = [];
-  const bun = await bunAnswer(() => bunProvider(target).complete(messages as never, options));
-  const bunRequests = seen;
+  const bun = cases.take<{ answer: object; requests: Seen }>(named("openai.complete", { target, how, options }));
   seen = [];
   const rust = await driver.ask("openai.complete", rustInput(target, { messages, options }));
   // A body that is not JSON: the engine's parser words its own sentence, so both only have to say it.
   const unreadable = (a: unknown) => JSON.parse(JSON.stringify(a).replace(/JSON Parse error: [^}]*?"(?=[},])|Failed to parse JSON"/, 'unreadable body"'));
-  expect({ how, ...unreadable(rust) }).toEqual({ how, ...unreadable(bun) });
-  expect(seen).toEqual(bunRequests);
+  expect({ how, ...unreadable(rust) }).toEqual({ how, ...bun.answer });
+  expect(seen).toEqual(bun.requests);
 }
 
 const ANSWERS: Scenario[] = [
@@ -282,7 +226,7 @@ describe("a configured endpoint", () => {
   test("overflow sentences", async () => {
     for (const raw of ["", "context", "context exceeded", "too many tokens", "maximum context is 1", "exceeds", "unrelated too long"]) {
       for (const window of [undefined, 0, 999, 1000, 200000, 12345678]) {
-        expect(await driver.ask("openai.overflow", { raw, model: "m", window })).toEqual(await bunAnswer(() => describeContextOverflow(raw, "m", window) ?? null));
+        expect(await driver.ask("openai.overflow", { raw, model: "m", window })).toEqual(cases.take(named("openai.overflow", { raw, window })));
       }
     }
   });
@@ -306,24 +250,13 @@ test("diagnosis, catalog, default model and windows", async () => {
     { kind: "compatible", endpoint: endpoint({ baseUrl: "http://127.0.0.1:1/v1", modelFilter: ["kept"] }) },
     { kind: "compatible", endpoint: endpoint({ baseUrl: "http://169.254.169.254/v1" }) },
   ];
-  setSettings(OPENAI);
   for (const models of catalogs) {
     for (const target of targets) {
       scenario = { models };
+      const bun = cases.take<{ answer: object; requests: Seen }>(named("openai.catalog", { models, target }));
       seen = [];
-      const p = bunProvider(target);
-      const diagnostic = await p.diagnose();
-      const bun = await bunAnswer(async () => ({
-        diagnostic,
-        models: await p.listModels(),
-        defaultModel: p.defaultModel(),
-        windows: p instanceof OpenAICompatibleProvider ? p.contextWindows() : {},
-        connected: p.connected,
-      }));
-      const bunRequests = seen;
-      seen = [];
-      expect({ models, target, ...(await driver.ask("openai.catalog", rustInput(target, {}))) }).toEqual({ models, target, ...bun });
-      expect(seen).toEqual(bunRequests);
+      expect({ models, target, ...(await driver.ask("openai.catalog", rustInput(target, {}))) }).toEqual({ models, target, ...bun.answer });
+      expect(seen).toEqual(bun.requests);
     }
   }
 });

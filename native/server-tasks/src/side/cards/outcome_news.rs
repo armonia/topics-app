@@ -31,7 +31,7 @@ pub fn write_told(db: &Connection, session_key: &str, task_id: &str, facts: &[St
 
 fn is_land_problem(content: &str) -> bool {
     // allow-italian: matches board notes
-    ["Land NON riuscito", "in conflitto con main", "ha fatto conflitto"].iter().any(|m| content.contains(m))
+    ["Land NON riuscito", "in conflitto con ", "in conflitto col ", "ha fatto conflitto"].iter().any(|m| content.contains(m))
 }
 
 pub(crate) fn land_problem_line(f: &CardFrame) -> String {

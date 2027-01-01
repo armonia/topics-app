@@ -609,8 +609,6 @@ pub trait StreamPorts: Send + Sync {
     fn register_body_flush(&self, session_key: &str);
     fn release_body_flush(&self, session_key: &str);
     fn stop_turn_body(&self, row_id: &str);
-    /// Is a late answer being written on this turn's row (`late-answer-lane`)?
-    fn late_answer_open(&self) -> bool;
     fn open_compaction(&self, session_key: &str) -> bool;
     fn insert_compaction(&self, session_key: &str, topic_id: Option<&str>, after_message_id: Option<&str>, marker: Value) -> Option<Value>;
     fn backfill_post_tokens(&self, session_key: &str, tokens: f64) -> Option<Value>;
@@ -712,6 +710,8 @@ pub trait StreamPorts: Send + Sync {
     fn tool_outcome_at_turn_end(&self, reason: &str, turn_end: Option<&Value>, error: Option<&str>) -> Value;
     fn merge_reattached_row(&self, snapshot: &Value, current: Value) -> Value;
     fn replayed_view(&self, snapshot: Option<&Value>, blocks: &[Value]) -> Value;
+    /// From here on a window that connects is shown the replay of this turn.
+    fn open_replay(&self, _session_key: &str, _row_id: &str, _snapshot: &Value, _blocks: &[Value]) {}
     fn derive_tool_detail(&self, name: &str, args: Option<&Value>, result: Option<&str>, failed: Option<bool>) -> Value;
     fn failed_tool_text(&self, result: &str, name: Option<&str>) -> String;
     fn tools_suspend_soft_timer(&self, announced: usize, executing: usize, signals_exec_start: bool) -> bool;
@@ -1305,6 +1305,8 @@ pub trait AbortPorts: SessionStore {
     /// `recordTurnEnd(key, {...cancelled(cause, "POST /api/chat/abort"), turnId})`.
     fn record_turn_cancelled(&self, session_key: &str, cause: &str, turn_id: Option<&str>);
     fn note_ledger_stopped(&self, session_key: &str);
+    /// `dropHandedOver` then `noteSteerHeld`: a person's Stop gives a phone its queue back.
+    fn return_handed_over(&self, session_key: &str);
     fn log_stop_pressed(&self, session_key: &str, topic_id: Option<&str>);
     fn log_machine_stop(&self, session_key: &str, topic_id: Option<&str>, cause: &str, message_id: &str);
     /// `abort` (not awaited) and `unregisterStreamHandler`.

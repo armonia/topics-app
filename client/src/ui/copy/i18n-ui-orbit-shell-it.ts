@@ -3,7 +3,7 @@ import { orgWords } from './org-words';
 
 const W = orgWords();
 
-/** Italian words of the ORBIT organization and person menus. */
+/** Italian words of the VERDEA organization and person menus. */
 export const ORBIT_SHELL_COPY_IT: OrbitShellCopy = {
   orgMenu: `Menu ${W.articled.of}`,
   org: {

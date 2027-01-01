@@ -2,6 +2,7 @@
 //! whose push CI has an answer. Green: nothing. Red and not owned: one card for
 //! the commit. Pending: asked again at the next sweep.
 
+use topics_server_core::work_branch;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -75,6 +76,10 @@ pub trait MainCiPort: Send + Sync {
     async fn enters_at(&self, commit: &str, sha: &str) -> Got<bool>;
     /// The quarantine state; `None` when there is none.
     async fn quarantine(&self) -> Got<Option<String>> {
+        Ok(None)
+    }
+    /// The outcome of the last e2e nightly; `None` when there is none.
+    async fn nightly(&self) -> Got<Option<String>> {
         Ok(None)
     }
 }
@@ -352,8 +357,9 @@ impl RealMainCi {
 impl MainCiPort for RealMainCi {
     async fn recent(&self) -> Got<Vec<MainCiCommit>> {
         // A failed fetch reads the copy this machine has: stale, never wrong.
-        self.git(&["fetch", "--quiet", "origin", "main"]).await;
-        let r = self.git(&["log", "--first-parent", "-n", "10", "--since=24 hours ago", "--format=%H%x09%ct%x09%s", "origin/main"]).await;
+        let work = work_branch::of(Path::new(&self.repo_path));
+        self.git(&["fetch", "--quiet", "origin", &work]).await;
+        let r = self.git(&["log", "--first-parent", "-n", "10", "--since=24 hours ago", "--format=%H%x09%ct%x09%s", &format!("origin/{work}")]).await;
         if r.code != 0 {
             return Ok(Vec::new());
         }
@@ -410,6 +416,14 @@ impl MainCiPort for RealMainCi {
             return Ok(None);
         }
         let r = self.git(&["show", "origin/ci-state:quarantine.json"]).await;
+        Ok((r.code == 0).then_some(r.stdout))
+    }
+
+    async fn nightly(&self) -> Got<Option<String>> {
+        if self.git(&["fetch", "--quiet", "origin", "+refs/heads/ci-state:refs/remotes/origin/ci-state"]).await.code != 0 {
+            return Ok(None);
+        }
+        let r = self.git(&["show", "origin/ci-state:nightly-red.json"]).await;
         Ok((r.code == 0).then_some(r.stdout))
     }
 }

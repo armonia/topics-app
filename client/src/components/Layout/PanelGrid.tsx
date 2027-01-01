@@ -2673,7 +2673,7 @@ export function PanelGrid({
       // `role="dialog"`): with any of those, Escape would stop interrupting the
       // streaming turn, and a native browser pane inside the zoomed cell would
       // freeze the very instant you zoom it.
-      data-pane-zoom={isZoomed ? '1' : undefined}
+      data-pane-zoom={isZoomed ? 'framed' : undefined}
       // Mid tab-drag, neutralise the divider grab band (CSS below) so a tab
       // dropped onto a pane's inner edge that abuts a divider still splits —
       // the built-in SplitTree divider is z-50 pointer-events:auto but has no
@@ -2942,7 +2942,7 @@ export function PanelGrid({
           // Under the status bar, never behind it: --sat is 0 where there is none (index.css).
           style={{
             top: 'var(--sat)',
-            minHeight: 'var(--pane-zoom-inset)',
+            minHeight: 'var(--pane-zoom-top)',
             left: `calc(${ROW_INSET}px + var(${CONTENT_CHROME_INSET_PROPERTY}, 0px))`,
           }}
           {...NO_DRAG_REGION}

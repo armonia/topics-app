@@ -1,4 +1,4 @@
-//! The database of the Topics server: `server/db.ts`, `server/db/**` and the
+//! The database of the Topics server: `scripts/lib/db/db.ts`, `server/db/**` and the
 //! migrations they run, in Rust, with the same file as the result.
 //!
 //! No global state. What the TypeScript modules import from outside (the clock,

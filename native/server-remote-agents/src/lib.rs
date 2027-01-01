@@ -5,6 +5,8 @@
 //! No global state: whatever the Bun server imported (settings, events,
 //! database) comes in as a parameter or as a trait ([`acp::AcpHost`]).
 
+#[path = "../../turn-host/src/outbound_client.rs"]
+mod outbound_client;
 pub mod acp;
 mod acp_host;
 pub mod adapter;

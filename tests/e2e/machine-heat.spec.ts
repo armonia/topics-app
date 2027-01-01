@@ -83,20 +83,20 @@ test.describe("A hot computer is said in one line where someone waits", () => {
   // Topics itself is what weighs: it is named, and the line says what that means for whoever reads it.
   for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440]] as const) {
     for (const scheme of ["light", "dark"] as const) {
-      test(`the notice names Topics and says what it means at ${width}, ${scheme}`, async ({ page }) => {
+      test(`the notice says who waits and, pressed, that Topics weighs at ${width}, ${scheme}`, async ({ page }) => {
         mkdirSync(PROOF, { recursive: true });
         await resetPaneStore(page.request, [topic.id]);
         await page.setViewportSize({ width, height });
         await page.emulateMedia({ colorScheme: scheme });
         await heatSocket(page, true, { cause: null, causeSince: null, resumeAt: null, waiting: 8, heaviest: { kind: "topics", name: "" } });
         await page.goto("/");
-        await expect(page.getByTestId("notice-heat")).toContainText("Mac carico · Topics · 8 in fila", { timeout: 20_000 });
+        await expect(page.getByTestId("notice-heat")).toContainText("Mac carico · 8 chat in attesa", { timeout: 20_000 });
         const words = page.getByTestId("notice-heat").locator(".truncate");
         expect(await words.evaluate((el) => el.scrollWidth <= el.clientWidth), "the line is read whole").toBe(true);
         const box = await openNotices(page);
         await expect(box).toContainText("8 chat riprendono da sole, i tuoi messaggi partono subito.");
         await expect(box).toContainText("Pesa di più Topics.");
-        await expect(box).toContainText("Le chat partono una alla volta, appena c'è posto.");
+        await expect(box).toContainText("Le chat partono una alla volta, quando il Mac si libera.");
         // It is placed once its words are measured: the shot is of where it stays.
         await expect(box).toBeInViewport({ ratio: 1 });
         await page.screenshot({ path: join(PROOF, `heat-notice-${width}-${scheme}.png`) });
@@ -121,12 +121,12 @@ test.describe("A hot computer is said in one line where someone waits", () => {
       const signal = page.getByTestId("notice-heat");
       await expect(signal).toContainText("Mac carico · ", { timeout: 20_000 });
       await expect(signal).toContainText("compilazione");
-      await expect(signal).toContainText("2 in fila");
+      await expect(signal).toContainText("~4 min");
       await page.screenshot({ path: join(SHOTS, `colonna-${width}.png`) });
       // A press says what weighs, what is held and when it goes on, and how to go on now.
       const box = await openNotices(page);
       await expect(box).toContainText("Pesa di più swift-build di arm-tracker");
-      await expect(box).toContainText("Le chat partono una alla volta, appena c'è posto.");
+      await expect(box).toContainText("Si libera fra ~4 min.");
       await expect(box.getByTestId("notice-heat-resume")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(noticePanel(page)).toHaveCount(0);

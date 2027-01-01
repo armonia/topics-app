@@ -18,7 +18,6 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { lastConversationMessage, lastPersonText, messageToSpeak } from './machineRow';
 import { turnLooksUnanswered } from './turnError';
-import { postBackgroundNotice } from '../../../../server/lib/background-notice';
 import type { ContentBlock } from '../../types';
 
 const src = readFileSync(join(import.meta.dir, 'ChatInput.tsx'), 'utf8');
@@ -35,11 +34,9 @@ const retry = (messages: unknown[]) => {
 /** The frame the server broadcasts for a stall recycle's notice. */
 type Frame = { messageId: string; role: string; content: string; blocks: ContentBlock[] };
 function noticeFrame(): Frame {
-  const frames: Frame[] = [];
-  postBackgroundNotice({ activeStreams: new Map(), broadcastToAll: (f: Frame) => frames.push(f),
-    appendLocalMessage: () => ({ id: 'n1' }) } as never, { sessionKey: 'topic:x', topicId: 't' },
-    { kind: 'background-notice', event: 'closed', tasks: ['slow counter', 'tick counter loop'], why: 'stuck-turn' });
-  return frames[0];
+  const text = 'Background work closed with a turn that was stuck: slow counter; tick counter loop.';
+  return { messageId: 'n1', role: 'assistant', content: text,
+    blocks: [{ kind: 'background-notice', event: 'closed', tasks: ['slow counter', 'tick counter loop'], why: 'stuck-turn', text } as ContentBlock] };
 }
 
 const user = { id: 'u1', role: 'user', content: 'continua il task', timestamp: '2026-09-25T10:00:00Z' };

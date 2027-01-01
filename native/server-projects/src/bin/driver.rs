@@ -1,6 +1,6 @@
 //! Test driver of the library: one JSON request per line on stdin, one JSON
 //! answer per line on stdout (`null` = the request is Bun's). Used by
-//! `front.ts`; the Rust server calls the library itself.
+//! the parity test; the Rust server calls the library itself.
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;

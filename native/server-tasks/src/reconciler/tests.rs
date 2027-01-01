@@ -13,8 +13,8 @@ use super::*;
 const C1: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const C2: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const SCHEMA: &str = concat!(
-    include_str!("../../../../server/db/migrations/20261223100000-reconciler.sql"),
-    include_str!("../../../../server/db/migrations/20261224090000-reconciler-pulls.sql")
+    include_str!("../../../../runtime/db/migrations/20261223100000-reconciler.sql"),
+    include_str!("../../../../runtime/db/migrations/20261224090000-reconciler-pulls.sql")
 );
 
 fn checks(state: ChecksState, commit: Option<&str>, attempt: i64) -> Fact<ChecksFact> {

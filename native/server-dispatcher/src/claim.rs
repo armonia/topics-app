@@ -86,6 +86,10 @@ impl Engine {
                 }
             }
             let Ok(delegated) = self.delegated_of(&task) else {
+                // A revoked card keeps saying so: why it cannot start is already written.
+                if text(&task, "dispatchError") == Some("delegated_capability_revoked") {
+                    continue;
+                }
                 // Fail closed even if the chip cannot be written.
                 if let Ok(updated) = self.ports.set_dispatch_state(json!({ "taskId": id, "state": null, "error": "delegated_capability_invalid" })) {
                     self.emit(&updated);
@@ -706,6 +710,7 @@ mod tests {
         });
     }
 
+    /// @covers BOARD-POLICY-02
     #[test]
     fn a_floor_episode_is_counted_and_logged_once() {
         with_engine(Fake::new(), |engine, fake| async move {
@@ -725,6 +730,7 @@ mod tests {
         });
     }
 
+    /// @covers KANBAN-97
     #[test]
     fn two_presses_of_start_anyway_start_one_agent() {
         with_engine(Fake::new(), |engine, fake| async move {

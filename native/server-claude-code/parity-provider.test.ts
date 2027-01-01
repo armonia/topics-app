@@ -1,7 +1,9 @@
 /**
- * The `provider` area in Rust against Bun's own functions, on the same inputs.
- * Bun's modules also stand behind every port of the Rust side.
+ * The `provider` area in Rust held to what Bun's own functions answered on the
+ * same inputs, and on the ports of the Rust side (`parity-provider.cases.json`;
+ * long answers by hash).
  *
+ *   cargo build --release --manifest-path native/server-db/Cargo.toml
  *   cargo build --manifest-path native/server-claude-code/Cargo.toml --bin driver_provider
  *   bun test ./native/server-claude-code/parity-provider.test.ts
  *
@@ -11,34 +13,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeDatabase, getDatabase, initDatabase } from "../../server/db";
-import { agentBaseEnv } from "../../server/lib/agent-env";
-import { ASK_TRANSPORT_CEILING_MS } from "../../server/lib/ask-user-bridge";
-import { liveCheckoutGuardSettings } from "../../server/lib/live-checkout-branch-guard";
-import * as holds from "../../server/lib/provider-hold";
-import { thinkingGenerationOf } from "../../server/lib/thinking-generation";
-import { topicsHooksSettings, topicsWorktreeHooksSettings } from "../../server/lib/topics-hooks";
-import { resolveClaudeMaxTokens, resolveClaudeModel } from "../../server/services/app-settings";
-import { cleanupMcpConfigForSession, mcpConfigDir, mcpConfigPathForSession } from "../../server/providers/claude-code-session";
-import { ClaudeProvider } from "../../server/providers/claude";
-import * as models from "../../server/providers/claude-models";
-import { noteApiHealth, silentTurnEnd } from "../../server/providers/claude/api-outage";
-import * as argv from "../../server/providers/claude/args";
-import { checkClaudeCliCompat } from "../../server/providers/claude/cli-compat";
-import { applyAiMemoryOptOut, buildSafeEnv, runOneshotCompletion } from "../../server/providers/claude/cli-launch";
-import { parseCompactBoundary } from "../../server/providers/claude/compaction";
-import * as ev from "../../server/providers/claude/events";
-import * as F from "../../server/providers/claude/events.fixture";
-import RECORDED from "../../server/providers/claude/fixtures/command-lines-2.1.288.json";
-import * as replay from "../../server/providers/claude/history-replay";
-import * as rows from "../../server/providers/claude/row-turn";
-import { readClaudeSubscription, refreshClaudeSubscription, resetClaudeSubscriptionForTests } from "../../server/providers/claude/subscription";
-import { parseClaudeUsageLimit } from "../../server/providers/claude/usage-limit";
-import { skillBodyFromInjectedText } from "../../server/providers/claude/user-event-text";
-import { buildUserTurnContent } from "../../server/providers/claude/user-turn";
-import { readCredentials, readCredentialsOffLoop } from "../../server/providers/native/auth";
-import { normalizeAlternating } from "../../server/providers/normalize-history";
-import { applyPromptCache } from "../../server/providers/prompt-cache";
+import { migratedDatabase } from "../chat-schema";
+import { recordedCases } from "../recorded";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const BIN = join(import.meta.dir, "target", process.env.DRIVER_PROFILE ?? "debug", "driver_provider");
@@ -47,29 +23,29 @@ const work = mkdtempSync(join(tmpdir(), "parity-provider-"));
 /** Plain JSON, as it would travel: `undefined` fields gone, `undefined` itself null. */
 const plain = (v: unknown): any => JSON.parse(JSON.stringify(v ?? null));
 
+// A HOME of its own: no login and no setting of the person who runs the test.
+const home = join(work, "home");
+mkdirSync(home, { recursive: true });
+process.env.HOME = home;
+process.env.TOPICS_CREDENTIALS_KEYCHAIN = "0";
+// A temp folder of the run: the machine's own may be `/tmp`, which the fixtures also name as plain data.
+process.env.TMPDIR = join(work, "tmp");
+mkdirSync(process.env.TMPDIR, { recursive: true });
+
+// What Bun answered. `base` (the fake API of this run) is added when it listens.
+// `tmp` is inside `work`, so it is taken out first.
+const roots: Record<string, string> = { tmp: tmpdir(), work, root: ROOT, bunPath: process.execPath, workName: work.replace(/[^a-zA-Z0-9]/g, "-") };
+const cases = recordedCases(import.meta.path, roots);
+const sha = (value: unknown) => {
+  let text = JSON.stringify(value ?? null);
+  for (const [name, path] of Object.entries(roots)) text = text.replaceAll(path, `{${name}}`);
+  return new Bun.CryptoHasher("sha256").update(text).digest("hex").slice(0, 12);
+};
+const bunSaid = <T = any>(key: string): T => cases.take<T>(key);
+
 // ---- the driver, and Bun behind its ports
 
 const GUARD_SCRIPT = "/h/claude-hooks/live-checkout-guard.mjs";
-
-const PORTS: Record<string, (...args: any[]) => unknown> = {
-  topicsHooks: (p) => topicsHooksSettings(p).hooks,
-  worktreeHooks: (p) => topicsWorktreeHooksSettings(p).hooks,
-  liveGuard: () => liveCheckoutGuardSettings(GUARD_SCRIPT).hooks,
-  agentBaseEnv: () => agentBaseEnv(),
-  askCeiling: () => ASK_TRANSPORT_CEILING_MS,
-  mcpDir: () => mcpConfigDir(),
-  mcpPath: (k) => mcpConfigPathForSession(k),
-  mcpCleanup: (k) => cleanupMcpConfigForSession(k),
-  holdForApiDown: (now) => void holds.holdForApiDown(now),
-  liftApiDownHold: (now) => holds.liftApiDownHold(now),
-  readFiles: () => { try { return { found: readCredentials({ keychain: false }) }; } catch (e: any) { return { error: e.message }; } },
-  readAll: async () => { try { return { found: await readCredentialsOffLoop() }; } catch (e: any) { return { error: e.message }; } },
-  claudeModel: () => resolveClaudeModel() ?? null,
-  claudeMaxTokens: () => { const v = resolveClaudeMaxTokens(); return v === undefined ? null : Number.isNaN(v) ? "NaN" : v; },
-  applyPromptCache: (params, oneShot) => { applyPromptCache(params, oneShot ? { mode: "oneShot" } : {}); return params; },
-  normalizeAlternating: (m) => normalizeAlternating(m),
-  isLegacyThinking: (m) => thinkingGenerationOf(m) === "legacy",
-};
 
 let driver: ReturnType<typeof Bun.spawn<"pipe", "pipe", "inherit">>;
 let pending = "";
@@ -95,18 +71,44 @@ function send(v: unknown) {
   driver.stdin.flush();
 }
 
+/** Ports whose answer depends on their arguments alone: kept once, however often Rust asks. */
+const PURE = new Set(["topicsHooks", "worktreeHooks", "liveGuard", "applyPromptCache"]);
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/;
+const answered = new Map<string, unknown>();
+function port(name: string, args: unknown[]): unknown {
+  // A session id born at run time stands as `<id>` in the key and in the answer.
+  const id = JSON.stringify(args).match(UUID)?.[0];
+  const key = `port ${name} ${sha(id ? JSON.parse(JSON.stringify(args).replaceAll(id, "<id>")) : args)}`;
+  if (answered.has(key)) return answered.get(key);
+  const kept = bunSaid(key);
+  const answer = id ? JSON.parse(JSON.stringify(kept).replaceAll("<id>", id)) : kept;
+  if (PURE.has(name)) answered.set(key, answer);
+  return answer;
+}
+
+/** A long answer is held by its length and hash. */
+const short = (value: unknown) => {
+  const text = JSON.stringify(value);
+  return text.length <= 1500 ? value : { length: text.length, sha: sha(value) };
+};
+
+/** The calls Rust made on the provider hold. */
+const held: unknown[] = [];
+
 async function rust(op: string, args: unknown = {}): Promise<any> {
   send({ op, args });
   for (;;) {
     const line = await nextLine();
     if (!("port" in line)) return line.ok;
-    send({ value: (await PORTS[line.port]!(...line.args)) ?? null });
+    // The ports Rust stands on, answered as Bun's modules did.
+    if (line.port === "holdForApiDown" || line.port === "liftApiDownHold") held.push([line.port, line.args]);
+    send({ value: port(line.port, line.args) });
   }
 }
 
 beforeAll(() => {
   if (!existsSync(BIN)) throw new Error(`build the driver first: ${BIN}`);
-  driver = Bun.spawn([BIN], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+  driver = Bun.spawn([BIN], { stdin: "pipe", stdout: "pipe", stderr: "inherit", env: { ...process.env } });
   reader = driver.stdout.getReader();
 });
 
@@ -125,32 +127,7 @@ function random(seed: number) {
 
 // ---- events, compaction
 
-function bunEvents(e: any) {
-  const usage = ev.readAssistantCallUsage(e);
-  return plain({
-    classify: ev.classifyStreamLine(e),
-    rateLimit: ev.readRateLimitUsage(e),
-    apiRetry: ev.readApiRetry(e),
-    commands: ev.readCliCommandList(e),
-    outcome: ev.readCommandOutcome(e),
-    synthetic: ev.readSyntheticText(e),
-    answer: ev.isCommandAnswer(true, e),
-    parent: ev.readParentToolUseId(e),
-    tasks: ev.readBackgroundTasks(e),
-    content: ev.readEventContent(e),
-    callUsage: usage,
-    split: usage ? ev.splitCallUsage(usage, 3) : null,
-    messageId: ev.readAssistantMessageId(e),
-    context: ev.readAssistantContextTokens(e),
-    result: ev.readResultUsage(e),
-    resultError: ev.readResultErrorText(e),
-    partial: ev.decodePartialStreamEvent(e),
-    compact: parseCompactBoundary(e),
-  });
-}
-
-function eventCorpus(): unknown[] {
-  const fixtures: unknown[] = [...Object.values(F), ...Object.values(RECORDED as Record<string, unknown>).flat()];
+function eventCorpus(fixtures: unknown[]): unknown[] {
   for (const name of ["claude-cli-2.1.282-background-work", "claude-cli-2.1.282-session-cron", "claude-cli-2.1.285-monitor-wakes"]) {
     for (const line of readFileSync(join(ROOT, "tests/fixtures", `${name}.ndjson`), "utf8").split("\n")) {
       try { if (line.trim()) fixtures.push(JSON.parse(line)); } catch { /* not a JSON line */ }
@@ -186,17 +163,21 @@ function eventCorpus(): unknown[] {
   return fixtures;
 }
 
-/** Bun's `readSyntheticText` throws on a `null` content block; the CLI never writes one. */
-function readable(e: unknown): boolean {
-  try { bunEvents(e); return true; } catch { return false; }
-}
+/** Key order is not part of the answer. */
+const sorted = (v: any): any => Array.isArray(v) ? v.map(sorted)
+  : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v;
 
 describe("events and compaction", () => {
   test("every reader, on the fixtures and on made-up lines", async () => {
-    const events = eventCorpus().filter(readable).map(plain);
+    // The lines Bun's own tests use, and the ones recorded from a real CLI: data.
+    const all = eventCorpus(bunSaid("event fixtures"));
+    // Bun's readers threw on a few made-up lines: those are not compared.
+    const unread = new Set(bunSaid<number[]>("unreadable lines"));
+    const events = all.filter((_, i) => !unread.has(i)).map(plain);
     const got = await rust("events", { events });
+    const bun = bunSaid<string[]>("readers");
     for (let i = 0; i < events.length; i++) {
-      expect({ event: events[i], ...got[i] }).toEqual({ event: events[i], ...bunEvents(events[i]) });
+      expect({ event: events[i], rust: got[i], same: sha(sorted(got[i])) === bun[i] }).toEqual({ event: events[i], rust: got[i], same: true });
     }
     expect(events.length).toBeGreaterThan(3500);
   });
@@ -212,15 +193,15 @@ describe("events and compaction", () => {
       { type: "system", subtype: "init" }, null, "x", [],
     ];
     const got = await rust("events", { events });
-    expect(got.map((g: any) => g.compact)).toEqual(events.map((e) => plain(parseCompactBoundary(e))));
+    expect(got.map((g: any) => g.compact)).toEqual(bunSaid("compaction frames"));
   });
 
   test("invoked command and tool input buffer", async () => {
     for (const text of ["/recap", "  /Code-Review x", "/tmp/x", "hello /x", "/", "// a", "/a:b_c d", "\n\t\ufeff/Z", "/é", "/x\u00a0y", "/_a"]) {
-      expect(await rust("invoked", { text })).toEqual(ev.invokedCommandName(text));
+      expect(await rust("invoked", { text })).toEqual(bunSaid(`invoked ${sha(text)}`));
     }
     for (const buffer of ["", "{}", '{"file_path":"/tmp/App.tsx","content":"x"}', '{"file_path":"/tmp/App', "[1]", "3", '"x"', "null", " {\"a\":1} "]) {
-      expect(await rust("toolBuffer", { buffer })).toEqual(plain(ev.parseToolInputBuffer(buffer)));
+      expect(await rust("toolBuffer", { buffer })).toEqual(bunSaid(`toolBuffer ${sha(buffer)}`));
     }
   });
 });
@@ -231,7 +212,7 @@ test("user turn content and skill body", async () => {
   for (const message of ["hi", "", "/recap x"]) {
     for (const prologue of [undefined, "", "P"]) {
       for (const slashContext of [undefined, "", "<context>c</context>"]) {
-        expect(await rust("userTurn", { message, prologue, slashContext })).toEqual(buildUserTurnContent(message, { prologue, slashContext }));
+        expect(await rust("userTurn", { message, prologue, slashContext })).toEqual(bunSaid(`userTurn ${sha([message, prologue, slashContext])}`));
       }
     }
   }
@@ -239,12 +220,12 @@ test("user turn content and skill body", async () => {
     "Base directory for this skill: /a/skills/zz\n\nbody", "Base directory for this skill: /a\r\n\r\n  body\n", "Base directory for this skill: \n\nbody",
     "Base directory for this skill: /a\n\n", "Base directory for this skill: /a\nbody", "body only", "", "  \n ", "\ufeffx\u00a0",
   ];
-  for (const text of texts) expect(await rust("skillBody", { text })).toEqual(plain(skillBodyFromInjectedText(text)));
+  for (const text of texts) expect(await rust("skillBody", { text })).toEqual(bunSaid(`skillBody ${sha(text)}`));
 });
 
 test("cli compat", async () => {
   for (const version of [null, "", "2.1.224 (Claude Code)", "2.1.100", "1.9.3", "v9.0.0", "2.2", "2.1.220", "2.1.219", "canary-build", "007.01", "0.0.0", "2.1.233", "x 3.4.5.6"]) {
-    expect(await rust("compat", { version })).toEqual(plain(checkClaudeCliCompat(version)));
+    expect(await rust("compat", { version })).toEqual(bunSaid(`compat ${version}`));
   }
 });
 
@@ -263,21 +244,15 @@ test("row turns", async () => {
   for (let run = 0; run < 400; run++) {
     let end = 0;
     const script = Array.from({ length: pick(12) }, () => ({ event: lines[pick(lines.length)], end: (end += 1 + pick(20)) }));
-    let turns: rows.RowTurns | undefined;
-    for (const l of script) turns = rows.foldRowTurns(turns, l.event, l.end);
     const got = await rust("rowTurns", { lines: script, rowIds });
-    expect(got).toEqual({
-      turns: turns ? plain({ byRow: Object.fromEntries(turns.byRow), notified: turns.notified, results: turns.results }) : null,
-      rows: plain(rowIds.map((id) => rows.rowTurn(turns, id ?? undefined) ?? null)),
-      marks: script.map((l) => [rows.isDeliveryMark(l.event), rows.isWakeMark(l.event), rows.isNotificationTurnEnd(l.event)]),
-      wake: rows.wakeMark("row", 12),
-    });
+    const bun = bunSaid<string>(`row turns ${run}`);
+    expect({ script, got, same: sha(sorted(got)) === bun }).toEqual({ script, got, same: true });
   }
 });
 
 test("usage limit", async () => {
   const NOW = Date.parse("2026-11-25T10:00:00Z");
-  const cases: Array<[string, number]> = [
+  const walls: Array<[string, number]> = [
     "You've hit your limit · resets 3pm (Europe/Rome)", "You've hit your limit · resets 9am (UTC)", "You've hit your weekly limit · resets Nov 28, 4am (UTC)",
     "You've hit your limit", "API Error: 400 bad request", "you’ve HIT your session limit · RESETS at 11:45PM (utc)", "You've hit your limit · resets 3pm (Mars/Base)",
     "You've hit your limit · resets 3pm (europe/rome)", "You've hit your limit · resets 3pm ()", "You've hit your limit · resets 3pm", "You've hit your limit · resets Foo 3, 4am (UTC)",
@@ -294,41 +269,36 @@ test("usage limit", async () => {
     // Around the clock changes of 2026 and 2027.
     const bases = ["2026-03-07", "2026-03-28", "2026-04-04", "2026-10-03", "2026-10-24", "2026-10-31", "2026-12-31", "2027-03-27"];
     const now = Date.parse(`${bases[pick(bases.length)]}T00:00:00Z`) + pick(96) * 3_600_000 + pick(1000);
-    cases.push([`You've hit your limit · resets ${date}${1 + pick(12)}${minute}${pick(2) ? "am" : "pm"} (${zones[pick(zones.length)]})`, now]);
+    walls.push([`You've hit your limit · resets ${date}${1 + pick(12)}${minute}${pick(2) ? "am" : "pm"} (${zones[pick(zones.length)]})`, now]);
   }
-  const got = await rust("usageLimit", { cases });
-  for (let i = 0; i < cases.length; i++) {
-    expect([cases[i], got[i]]).toEqual([cases[i], plain(parseClaudeUsageLimit(...cases[i]!))]);
-  }
+  const got = await rust("usageLimit", { cases: walls });
+  const bun = bunSaid<any[]>("usage limit");
+  for (let i = 0; i < walls.length; i++) expect([walls[i], got[i]]).toEqual([walls[i], bun[i]]);
 });
 
 test("api outage: the same mark, the same end, the same hold", async () => {
   const NOW = 1_800_000_000_000;
   const retry = (error_status: unknown) => ({ type: "system", subtype: "api_retry", attempt: 1, max_retries: 10, retry_delay_ms: 8000, error_status });
-  const reset = () => { holds.clearProviderHold(); holds.resetProviderHoldStore(); };
-  const state = () => plain([holds.providerHold(NOW + 1), holds.lastApiAnswerMs()]);
+  /**
+   * Rust on the same call as Bun: the same answer, and on the hold the same
+   * calls (recorded once they led to the state Bun's own call left).
+   */
+  async function sameOutage(key: string, run: () => Promise<unknown>) {
+    held.length = 0;
+    const answer = await run();
+    expect([answer, plain(held)]).toEqual(bunSaid(key));
+  }
   for (const kind of ["noise", "partial", "result"] as const) {
     for (const event of [retry(null), retry(429), retry(529), retry("500"), { type: "system" }]) {
-      reset();
-      const a = plain(noteApiHealth(kind, event, NOW));
-      const held = state();
-      reset();
-      expect(await rust("apiHealth", { kind, event, now: NOW })).toEqual(a);
-      expect(state()).toEqual(held);
+      await sameOutage(`health ${kind} ${sha(event)}`, () => rust("apiHealth", { kind, event, now: NOW }));
     }
   }
   const detail = "Nessuna attività dal modello per 30 minuti. Turno terminato.";
   for (const mark of [undefined, { at: NOW, outage: true }, { at: NOW, outage: false }]) {
     for (const last of [NOW - 60_000, NOW, NOW + 1]) {
-      reset();
-      const a = plain(silentTurnEnd(mark, last, detail, NOW + 1));
-      const held = state();
-      reset();
-      expect(await rust("silentEnd", { retry: mark, last, detail, now: NOW + 1 })).toEqual(a);
-      expect(state()).toEqual(held);
+      await sameOutage(`silent end ${sha([mark, last])}`, () => rust("silentEnd", { retry: mark, last, detail, now: NOW + 1 }));
     }
   }
-  reset();
 });
 
 test("subscription, from the credentials file the CLI writes", async () => {
@@ -351,16 +321,14 @@ test("subscription, from the credentials file the CLI writes", async () => {
       const file = join(home, ".claude", ".credentials.json");
       if (doc === null) rmSync(file, { force: true });
       else writeFileSync(file, JSON.stringify({ claudeAiOauth: { accessToken: secret, refreshToken: secret, expiresAt: Date.now() + 3_600_000, ...(doc as object) } }));
-      resetClaudeSubscriptionForTests();
       // The Rust cache outlives a case: a refresh is what both sides read after.
-      await refreshClaudeSubscription();
-      expect(await rust("subscriptionRefresh")).toEqual(plain(readClaudeSubscription()));
+      const bun = bunSaid(`subscription ${documents.indexOf(doc)}`);
+      expect(await rust("subscriptionRefresh")).toEqual(bun);
     }
   } finally {
     process.env.HOME = saved.home;
     if (saved.keychain === undefined) delete process.env.TOPICS_CREDENTIALS_KEYCHAIN;
     else process.env.TOPICS_CREDENTIALS_KEYCHAIN = saved.keychain;
-    resetClaudeSubscriptionForTests();
   }
 });
 
@@ -383,33 +351,29 @@ describe("claude-models", () => {
       "claude-opus-5-5", "claude-opus-5-5[1m]", "claude-sonnet-5-5", "claude-sonnet-5-5[1m]", "claude-haiku-4-5", "claude-fable-5-1", "claude-opus-4-8",
       "claude-opus-4-8[1m]", "claude-sonnet-4-6", "claude-sonnet-4-6[1m]", "claude-haiku-3-5",
     ];
-    const lists = [measured, [...REAL_SCAN, "claude-haiku-5-5"], ["claude-opus-4-10", "claude-opus-4-8"], ["claude-opus-5[1m]"], REAL_SCAN, [...REAL_SCAN].reverse(), [...models.FALLBACK_MODELS], []];
+    const fallback = bunSaid<string[]>("fallback models");
+    const lists = [measured, [...REAL_SCAN, "claude-haiku-5-5"], ["claude-opus-4-10", "claude-opus-4-8"], ["claude-opus-5[1m]"], REAL_SCAN, [...REAL_SCAN].reverse(), fallback, []];
     for (let i = 0; i < 300; i++) lists.push(Array.from({ length: pick(10) }, () => pool[pick(pool.length)]!));
-    const cached = models.cachedClaudeModels();
-    for (const ids of lists) {
+    const cached = bunSaid("cached models");
+    for (const [at, ids] of lists.entries()) {
       const families = ["opus", "sonnet", "haiku", "fable", "nope"];
       const got = await rust("catalog", { ids });
       delete got.cached;
       if (cached === null) expect(got.defaultChat).toBeString();
       delete got.defaultChat;
-      expect(got).toEqual(plain({
-        newest: families.map((f) => models.newestOfFamily(f, ids)),
-        newestLong: families.map((f) => models.newestOfFamily(f, ids, { preferLong: true })),
-        long: ids.map((id) => models.longVariantOf(id, ids)),
-        family: ids.map((id) => models.familyOf(id)),
-        generations: models.claudeModelGenerations(ids),
-      }));
+      expect(got).toEqual(bunSaid(`family questions ${at}`));
     }
   });
 
+  let scans = 0;
   async function sameScan(file: string, live: string[] = []) {
-    const a = await models.scanCli(file);
-    const b = await rust("scan", { path: file });
-    expect({ ids: b.ids, hits: b.hits }).toEqual({ ids: [...a.ids], hits: [...a.hits] });
-    const found = await models.discoverClaudeModels(file, live);
+    const n = scans++;
+    const scanned = await rust("scan", { path: file });
+    expect({ ids: scanned.ids, hits: scanned.hits }).toEqual(bunSaid(`scan ${n}`));
+    const found = bunSaid<string[]>(`discovered ${n}`);
     expect(await rust("discover", { cliPath: file, path: process.env.PATH, live })).toEqual(found);
     const chat = await rust("catalog", { ids: found });
-    expect([chat.cached, chat.defaultChat]).toEqual([models.cachedClaudeModels(), models.defaultChatModel()]);
+    expect([chat.cached, chat.defaultChat]).toEqual(bunSaid(`catalog after ${n}`));
   }
 
   test("the scan of made-up binaries", async () => {
@@ -443,7 +407,7 @@ describe("claude-models", () => {
     const before = process.env.PATH;
     process.env.PATH = `${dir}:${before}`;
     try {
-      const found = await models.discoverClaudeModels("claude-on-path");
+      const found = bunSaid<string[]>("discovered on PATH");
       expect(found).toContain("claude-opus-5-5");
       expect(await rust("discover", { cliPath: "claude-on-path", path: process.env.PATH, live: [] })).toEqual(found);
     } finally {
@@ -452,8 +416,15 @@ describe("claude-models", () => {
   });
 
   const installed = Bun.which("claude");
+  // The binary is whatever this machine has: there is no recorded answer for it,
+  // so what is held is that the real one is read and its ids reach the catalogue.
   test.skipIf(!installed)("the scan of the installed CLI", async () => {
-    await sameScan(installed!, ["claude-opus-5-5", "claude-sonnet-5-6"]);
+    const live = ["claude-opus-5-5", "claude-sonnet-5-6"];
+    const scanned = await rust("scan", { path: installed! });
+    expect(scanned.ids.length).toBeGreaterThan(0);
+    const found = await rust("discover", { cliPath: installed!, path: process.env.PATH, live });
+    for (const id of live) expect(found).toContain(id);
+    expect((await rust("catalog", { ids: found })).cached).toEqual(found);
   }, 120_000);
 });
 
@@ -475,7 +446,7 @@ test("chat argv over every lever", async () => {
     const opts: any = { ...BASE };
     if (i > 0) for (const [k, values] of Object.entries(levers)) if (pick(2)) opts[k] = values[pick(values.length)];
     // The Rust server builds its own guard command (the port): it takes the switch, not the path.
-    expect(await rust("args", { opts: { ...opts, guardLiveCheckout: Boolean(opts.liveCheckoutGuardPath) } })).toEqual(argv.buildClaudeArgs(opts));
+    expect(await rust("args", { opts: { ...opts, guardLiveCheckout: Boolean(opts.liveCheckoutGuardPath) } })).toEqual(bunSaid(`chat argv ${i}`));
   }
 });
 
@@ -484,16 +455,13 @@ test("one-shot argv, trim and compact window", async () => {
     for (const emptyMcpConfigPath of [null, "", "/tmp/x.json"]) {
       for (const userFacing of [false, true]) {
         const opts = { permissionMode: "plan", model: "m", effort, emptyMcpConfigPath, userFacing };
-        expect(await rust("oneshotArgs", { opts })).toEqual(argv.buildClaudeOneshotArgs(opts));
+        expect(await rust("oneshotArgs", { opts })).toEqual(bunSaid(`oneshot argv ${sha(opts)}`));
       }
     }
   }
   for (const dispatched of [false, true]) {
     for (const env of [undefined, "off", "on", ""]) {
-      expect(await rust("levers", { dispatched, env })).toEqual({
-        trim: argv.resolveToolTrim({ dispatched, env: { TOPICS_TOOL_TRIM: env } }),
-        window: argv.autonomousCompactWindow(dispatched, { TOPICS_AUTONOMOUS_COMPACT: env }),
-      });
+      expect(await rust("levers", { dispatched, env })).toEqual(bunSaid(`levers ${dispatched} ${env}`));
     }
   }
 });
@@ -511,17 +479,16 @@ test("the CLI path, as a server with that HOME resolves it", async () => {
       writeFileSync(join(home, ".local/share/claude/versions", v), "");
     }
     if (layout.launcher) writeFileSync(join(home, ".local/bin/claude"), "");
-    const code = `import { resolveCliPath } from "${join(ROOT, "server/providers/claude/cli-launch.ts")}"; process.stdout.write(resolveCliPath());`;
     const env: Record<string, string> = { PATH: process.env.PATH!, HOME: home };
     if (layout.override !== undefined) env.TOPICS_CLAUDE_CLI_PATH = layout.override;
-    const bun = Bun.spawnSync([process.execPath, "-e", code], { env, cwd: ROOT });
-    expect(await rust("cliPath", { home, override: layout.override })).toBe(bun.stdout.toString());
+    const bun = bunSaid(`cli path ${i}`);
+    expect(await rust("cliPath", { home, override: layout.override })).toBe(bun);
   }
 });
 
 test("environment of a spawn", async () => {
   for (const cwd of [null, "", "/tmp", "/tmp/x", "/tmpfoo/x", "/private/tmp/scratch", "/var/folders/ab/cd/T/giu", "/home/u/Projects/app", `${tmpdir()}/a`]) {
-    expect(await rust("safeEnv", { cwd })).toEqual(applyAiMemoryOptOut(buildSafeEnv(), cwd));
+    expect(await rust("safeEnv", { cwd })).toEqual(bunSaid(`spawn env ${sha(cwd)}`));
   }
 });
 
@@ -568,14 +535,14 @@ exit $(cat ${dir}/code)
       writeFileSync(join(dir, "code"), String(c.code ?? 0));
       for (const [flag, on] of [["sleep", c.sleep], ["noread", c.noread]] as const) on ? writeFileSync(join(dir, flag), "") : rmSync(join(dir, flag), { force: true });
       const options = { timeoutMs: c.timeoutMs, reasoningEffort: "low" as const };
-      const bun = await runOneshotCompletion(messages, options, resolved).then((result) => ({ result: plain(result) }), (e) => ({ throws: e.message }));
-      const bunSaw = seen();
+      const bun = bunSaid(`oneshot ${outputs.indexOf(c)}`);
       expect(await rust("oneshot", { cli, messages, options, resolved })).toEqual(bun);
-      expect(seen()).toEqual(bunSaw);
+      // Long pieces (the prompt on stdin) by hash.
+      expect(seen().map((t) => (t && t.length > 300 ? sha(t) : t))).toEqual(bunSaid(`oneshot saw ${outputs.indexOf(c)}`));
     }
     for (const missing of [join(dir, "no-such-cli"), "no-such-claude-cli"]) {
       process.env.TOPICS_CLAUDE_CLI_PATH = missing;
-      const bun = await runOneshotCompletion(messages, {}, resolved).then((result) => ({ result }), (e) => ({ throws: e.message }));
+      const bun = bunSaid(`oneshot without ${sha(missing)}`);
       expect(await rust("oneshot", { cli: missing, messages, options: {}, resolved })).toEqual(bun);
     }
   } finally {
@@ -589,10 +556,10 @@ test("history replay on the same database", async () => {
   const saved = process.env.DATA_DIR;
   process.env.DATA_DIR = join(work, "data");
   mkdirSync(process.env.DATA_DIR, { recursive: true });
-  closeDatabase();
-  initDatabase(ROOT);
+  const file = join(process.env.DATA_DIR, "topics.db");
+  const db = migratedDatabase(file);
+  db.run("PRAGMA journal_mode = WAL");
   try {
-    const db = getDatabase();
     let n = 0;
     const insert = (session: string, role: string, content: string, parent: string | null, branch = 0, partial = 0) => {
       const id = `m${++n}`;
@@ -614,10 +581,8 @@ test("history replay on the same database", async () => {
     insert("tree2", "assistant", "child", first);
     insert("tree2", "user", "tail", `m${n}`);
     const compare = async (session: string) => {
-      const turns = replay.loadActiveBranchForReplay(session);
-      expect(await rust("history", { db: db.filename, session })).toEqual({
-        turns, prior: replay.hasPriorMessagesInDB(session), prologue: replay.renderReplayPrologue(turns), recap: replay.renderRecapPrologue("handoff text"),
-      });
+      const bun = bunSaid(`history ${session}`);
+      expect(await rust("history", { db: db.filename, session })).toEqual(bun);
     };
     for (const s of ["long", "one", "marks", "tree", "tree2", "none"]) await compare(s);
     const active = db.prepare("INSERT OR REPLACE INTO active_branches (parent_id, session_key, active_branch_index) VALUES (?,?,?)");
@@ -625,7 +590,7 @@ test("history replay on the same database", async () => {
     active.run("__root__", "tree2", 1);
     for (const s of ["tree", "tree2"]) await compare(s);
   } finally {
-    closeDatabase();
+    db.close();
     if (saved === undefined) delete process.env.DATA_DIR;
     else process.env.DATA_DIR = saved;
   }
@@ -703,6 +668,8 @@ describe("ClaudeProvider", () => {
       },
     });
     base = `http://127.0.0.1:${server.port}`;
+    roots.base = base;
+    roots.port = `127.0.0.1:${server.port}`;
     process.env.ANTHROPIC_BASE_URL = base;
   });
 
@@ -715,48 +682,21 @@ describe("ClaudeProvider", () => {
   const sdkEnv = () => ({ baseUrl: process.env.ANTHROPIC_BASE_URL, apiKey: process.env.ANTHROPIC_API_KEY, authToken: process.env.ANTHROPIC_AUTH_TOKEN });
   const rustApi = (args: Record<string, unknown>) => rust("api", { env: sdkEnv(), config: { apiKey: "key" }, ...args });
 
-  /** Runs one call on both sides against the same scripted replies, and compares answers and requests. */
-  async function both(script: Reply[], args: Record<string, unknown>, bun: () => Promise<unknown>) {
+  let calls = 0;
+  /** Runs one call on Rust against the scripted replies Bun had, and compares answers and requests. */
+  async function both(script: Reply[], args: Record<string, unknown>) {
+    const n = calls++;
     replies = [...script];
     requests = [];
-    const a = await bun();
-    const sent = requests;
-    replies = [...script];
-    requests = [];
-    const b = await rustApi(args);
-    expect(b).toEqual(plain(a));
-    expect(requests).toEqual(sent);
-    return b;
-  }
-
-  function bunProvider(config: any = { apiKey: "key" }) {
-    const p = new ClaudeProvider(config);
-    p.start();
-    return p;
-  }
-
-  async function bunSendChat(config: any, message: string, options: any, abortAfter?: number, abortAfterMs?: number) {
-    const p = bunProvider(config);
-    const events: unknown[] = [];
-    const emit = (method: string) => (...args: unknown[]) => {
-      events.push([method, args]);
-      if (events.length === abortAfter) void p.abort("s");
-    };
-    const handler = Object.fromEntries(["onTextDelta", "onThinkingDelta", "onToolStart", "onDone", "onError", "onAborted"].map((m) => [m, emit(m)]));
-    const timer = abortAfterMs ? setTimeout(() => void p.abort("s"), abortAfterMs) : undefined;
-    try {
-      await p.sendChat("s", message, handler as any, options);
-      return { events };
-    } catch (e: any) {
-      return { throws: e.message };
-    } finally {
-      clearTimeout(timer);
-    }
+    const answer = await rustApi(args);
+    expect(answer).toEqual(bunSaid(`api ${n}`));
+    expect(short(sorted(requests))).toEqual(bunSaid(`api requests ${n}`));
+    return answer;
   }
 
   const chat = (script: Reply[], options: any = {}, extra: { config?: any; abortAfter?: number; abortAfterMs?: number } = {}) => {
     const config = extra.config ?? { apiKey: "key" };
-    return both(script, { method: "sendChat", message: "hello", options, ...extra, config }, () => bunSendChat(config, "hello", structuredClone(options), extra.abortAfter, extra.abortAfterMs));
+    return both(script, { method: "sendChat", message: "hello", options, ...extra, config });
   };
 
   const stream = (...chunks: string[]): Reply => ({ headers: { "content-type": "text/event-stream" }, chunks });
@@ -848,21 +788,10 @@ describe("ClaudeProvider", () => {
       delete process.env.ANTHROPIC_API_KEY;
       delete process.env.ANTHROPIC_AUTH_TOKEN;
     }
-    await both([stream(FULL)], { method: "sendChat", message: "hello", start: false }, async () => {
-      try {
-        await new ClaudeProvider({ type: "claude", apiKey: "key" } as any).sendChat("s", "hello", {} as any);
-        return { events: [] };
-      } catch (e: any) {
-        return { throws: e.message };
-      }
-    });
+    await both([stream(FULL)], { method: "sendChat", message: "hello", start: false });
     for (const config of [{}, { apiKey: "" }, { apiKey: "k" }, { apiKey: "k", model: "claude-x" }]) {
       for (const start of [true, false]) {
-        await both([], { method: "info", config, start, options: {} }, async () => {
-          const p = new ClaudeProvider(config as any);
-          if (start) p.start();
-          return { connected: p.connected, defaultModel: p.defaultModel(), completionModel: p.completionModel() };
-        });
+        await both([], { method: "info", config, start, options: {} });
       }
     }
   }, 60_000);
@@ -870,14 +799,7 @@ describe("ClaudeProvider", () => {
   test("SSE for HTTP", async () => {
     const run = async (script: Reply[], abortAfterMs?: number) => {
       const messages = [{ role: "system", content: "s" }, { role: "user", content: "a" }, { role: "assistant", content: "b" }, { role: "user", content: "c" }];
-      await both(script, { method: "streamHTTP", messages, abortAfterMs }, async () => {
-        const abort = new AbortController();
-        const timer = abortAfterMs ? setTimeout(() => abort.abort(), abortAfterMs) : undefined;
-        const response = await bunProvider().streamHTTP(structuredClone(messages) as any, { signal: abort.signal });
-        const body = await response.text();
-        clearTimeout(timer);
-        return { body };
-      });
+      await both(script, { method: "streamHTTP", messages, abortAfterMs });
     };
     await run([stream(FULL)]);
     await run([stream(sse(start))]);
@@ -892,13 +814,7 @@ describe("ClaudeProvider", () => {
       ({ headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "m", type: "message", role: "assistant", model, content, usage }) });
     const run = (script: Reply[], options: any = {}, config: any = { apiKey: "key" }) => {
       const messages = [{ role: "system", content: "s" }, { role: "user", content: "a" }];
-      return both(script, { method: "complete", messages, options, config }, async () => {
-        try {
-          return { result: await bunProvider(config).complete(structuredClone(messages) as any, options) };
-        } catch (e: any) {
-          return { throws: e.message };
-        }
-      });
+      return both(script, { method: "complete", messages, options, config });
     };
     await run([answer({ input_tokens: 3, output_tokens: 7, cache_read_input_tokens: 2, cache_creation_input_tokens: 12810, cache_creation: { ephemeral_1h_input_tokens: 12 } })]);
     await run([answer({ input_tokens: 3, output_tokens: 7 }, [], "")], { model: "claude-haiku-4-5" });
@@ -918,8 +834,8 @@ describe("ClaudeProvider", () => {
     ];
     for (const config of [{ apiKey: "key" }, {}]) {
       for (const reply of lists) {
-        await both([reply], { method: "diagnose", redirect: base, config }, async () => ({ result: await bunProvider(config).diagnose() }));
-        await both([reply], { method: "listModels", redirect: base, config }, async () => ({ result: await bunProvider(config).listModels() }));
+        await both([reply], { method: "diagnose", redirect: base, config });
+        await both([reply], { method: "listModels", redirect: base, config });
       }
     }
     globalThis.fetch = realFetch;

@@ -115,6 +115,31 @@ fn database() -> Connection {
     db
 }
 
+/// The strip of a running child asks this every few seconds, and the chat may be long.
+/// Counted in steps of the database, not in time.
+/// @covers PERF-IDLE-READS-01
+#[test]
+fn the_last_answer_of_a_long_chat_is_found_without_reading_it() {
+    let mut db = database();
+    db.execute_batch("CREATE INDEX messages_order ON messages(session_key, sort_order);
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
+         INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order, parent_id, branch_index)
+         SELECT 'm' || i, 's', iif(i % 2, 'user', 'assistant'), 'said ' || i, 0, 't', i, iif(i = 1, NULL, 'm' || (i - 1)), 0 FROM n;
+         INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order, parent_id, branch_index) VALUES ('q', 's', 'user', 'and now?', 0, 't', 3001, 'm3000', 0);").unwrap();
+    let steps = Arc::new(Mutex::new(0));
+    let counted = steps.clone();
+    let _ = db.progress_handler(10, Some(move || {
+        *counted.lock().unwrap() += 10;
+        false
+    }));
+    let ports = Fake::default();
+    let thread = Thread::new(&db, &ports);
+    let last = thread.last_answer("s").unwrap();
+    assert_eq!((last.len(), &last[0]["id"], &last[0]["content"]), (1, &json!("m3000"), &json!("said 3000")));
+    assert!(*steps.lock().unwrap() < 1_000, "{} steps to find the last of 3001 messages", steps.lock().unwrap());
+    assert!(thread.last_answer("nobody").unwrap().is_empty());
+}
+
 const WRITERS: usize = 20;
 /// Chats written one after the other: one alone can pass by luck.
 const ROUNDS: usize = 5;

@@ -385,7 +385,11 @@ pub struct AskUserQuestionItem {
     pub question: String,
     pub header: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub images: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation: Option<bool>,
     pub options: Vec<AskUserQuestionOption>,
     #[serde(rename = "multiSelect", default, skip_serializing_if = "Option::is_none")]
     pub multi_select: Option<bool>,
@@ -1209,6 +1213,8 @@ pub struct ToolCall {
     pub detail_bytes: Option<f64>,
     #[serde(rename = "argsBytes", default, skip_serializing_if = "Option::is_none")]
     pub args_bytes: Option<f64>,
+    #[serde(rename = "cutFields", default, skip_serializing_if = "Option::is_none")]
+    pub cut_fields: Option<Vec<String>>,
     #[serde(rename = "movedOutput", default, skip_serializing_if = "Option::is_none")]
     pub moved_output: Option<MovedOutputMark>,
     #[serde(rename = "userInputSchema", default, skip_serializing_if = "Option::is_none")]
@@ -1432,6 +1438,8 @@ pub enum ContentBlock {
     DispatchedEnvelope {
         #[serde(rename = "commentIds", default, skip_serializing_if = "Option::is_none")]
         comment_ids: Option<Vec<String>>,
+        #[serde(rename = "byPerson", default, skip_serializing_if = "Option::is_none")]
+        by_person: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wake: Option<bool>,
         #[serde(flatten)]
@@ -1443,6 +1451,12 @@ pub enum ContentBlock {
         into: Option<String>,
         #[serde(rename = "byAgent", default, skip_serializing_if = "Option::is_none")]
         by_agent: Option<bool>,
+        #[serde(flatten)]
+        extra: Map<String, Value>,
+    },
+    #[serde(rename = "held")]
+    Held {
+        reason: String,
         #[serde(flatten)]
         extra: Map<String, Value>,
     },
@@ -1588,6 +1602,12 @@ pub struct TopicBrowserState {
 pub struct Topic {
     pub id: String,
     pub name: String,
+    /// `auto`: the machine wrote the name and may better it. Absent: the person's.
+    #[serde(rename = "nameSource", default, skip_serializing_if = "Option::is_none")]
+    pub name_source: Option<String>,
+    /// Where the AI stands with an automatic name.
+    #[serde(rename = "nameRounds", default, skip_serializing_if = "Option::is_none")]
+    pub name_rounds: Option<f64>,
     pub slug: String,
     #[serde(rename = "parentId")]
     pub parent_id: Option<String>,
@@ -1634,6 +1654,9 @@ pub struct Topic {
     pub provider: Option<Option<String>>,
     #[serde(default, deserialize_with = "crate::shared::types::present", skip_serializing_if = "Option::is_none")]
     pub model: Option<Option<String>>,
+    /// The model Automatic moved this chat up to, set by the server only.
+    #[serde(rename = "autoModel", default, skip_serializing_if = "Option::is_none")]
+    pub auto_model: Option<String>,
     #[serde(rename = "topicsRouting", default, deserialize_with = "crate::shared::types::present", skip_serializing_if = "Option::is_none")]
     pub topics_routing: Option<Option<bool>>,
     #[serde(default, deserialize_with = "crate::shared::types::present", skip_serializing_if = "Option::is_none")]

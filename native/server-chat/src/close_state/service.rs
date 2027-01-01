@@ -10,9 +10,9 @@ use topics_server_core::js::{iso_time, stringify};
 use topics_server_core::rusqlite::{self, Connection};
 
 use super::declaration::CloseRefused;
-use super::reader::{read_declarations, read_open_cards, read_open_topics, read_pending, read_settled, resolve_text_waits, ExternalWait, OpenCards, OpenTopic};
-use super::tail::{follow_up_done, person_wrote_after, read_tail, ChatTail};
-use super::verdict::{close_verdict, CloseFacts, CloseState, CloseWait, HandoffOffer, Pending, Phase, TextFacts, Verdict, WaitKind};
+use super::reader::{handed_cards, read_declarations, read_followed, read_open_cards, read_open_topics, read_pending, read_settled, resolve_text_waits, ExternalWait, OpenCards, OpenTopic, ParentChat};
+use super::tail::{agent_spoke_last, follow_up_done, person_wrote_after, read_tail, ChatTail};
+use super::verdict::{close_verdict, CloseFacts, CloseState, CloseWait, Declaration, HandoffOffer, Pending, Phase, TextFacts, Verdict, WaitKind};
 use crate::external::util::parse_iso_ms;
 
 /// How long a burst of frames waits to become one pass.
@@ -130,6 +130,8 @@ impl Moved {
 struct Answers {
     /// Did the person write after a declaration made at this moment?
     person_wrote: Option<(String, bool)>,
+    /// Did an agent, and not the person, write to it last?
+    for_agent: Option<bool>,
     /// Is the end-of-work turn on record, for a declaration made at this moment?
     follow_up: Option<(Option<String>, bool)>,
 }
@@ -146,6 +148,15 @@ pub struct CloseStates {
     started: bool,
     /// When a chat still inside its hook's grace must be looked at again.
     wake_at: Option<i64>,
+}
+
+/// The declaration as it reads; the one on record keeps its words.
+fn waits_on_parent(d: &Declaration, parent: &ParentChat) -> Declaration {
+    let read = |w: &CloseWait| match w.kind {
+        WaitKind::Person => CloseWait::new(format!("parent:{}", parent.id), WaitKind::Parent, parent.name.clone()),
+        _ => w.clone(),
+    };
+    Declaration { waits: d.waits.iter().map(read).collect(), ..d.clone() }
 }
 
 /// The one other chat that already follows everything `waits` names.
@@ -209,8 +220,10 @@ impl CloseStates {
             waits: Vec<CloseWait>,
         }
         let cards = read_open_cards(db)?;
-        let mut pending = read_pending(db, topics, &cards, external, &iso_time(pass.now))?;
         let declarations = read_declarations(db)?;
+        let handed = handed_cards(&cards, &declarations);
+        let followed = read_followed(db)?;
+        let mut pending = read_pending(db, topics, &cards, &handed, external, &iso_time(pass.now))?;
         let mut inputs = Vec::new();
         for topic in topics {
             let working = (pass.working)(topic);
@@ -241,9 +254,24 @@ impl CloseStates {
             if let Some(asked) = (pass.asking)(&topic.id) {
                 facts.push(Pending { wait: CloseWait::new("question:on-screen", WaitKind::Question, asked), parked: false });
             }
+            let parent = followed.get(&topic.id);
+            let names_a_person = declaration.is_some_and(|d| d.waits.iter().any(|w| w.kind == WaitKind::Person));
+            let for_agent = parent.is_some()
+                && (tail.asks || names_a_person)
+                && match answers.for_agent {
+                    Some(known) => known,
+                    None => {
+                        self.reads += 1;
+                        *answers.for_agent.insert(agent_spoke_last(db, &topic.session_key)?)
+                    }
+                };
+            // What a sub-agent asks the agent that wrote to it is that one's to answer, and so is
+            // the person it says it waits for: one it asks nothing is whoever runs it.
+            let asks_the_person = facts.iter().any(|f| f.wait.kind == WaitKind::Question);
+            let read = parent.zip(declaration).filter(|_| for_agent && names_a_person && !asks_the_person).map(|(parent, d)| waits_on_parent(d, parent));
             let verdict = close_verdict(CloseFacts {
                 working,
-                declaration,
+                declaration: read.as_ref().or(declaration),
                 declaration_stands: stands,
                 person_wrote_since: match declaration {
                     Some(d) => match &answers.person_wrote {
@@ -257,7 +285,7 @@ impl CloseStates {
                     },
                     None => false,
                 },
-                text: TextFacts { verdict: tail.phrase.verdict, stands: tail.stands, asks: tail.asks, questions: tail.questions, waits },
+                text: TextFacts { verdict: tail.phrase.verdict, stands: tail.stands, asks: tail.asks && !for_agent, questions: tail.questions, waits },
                 unanswered: tail.unanswered,
                 cut_short: tail.cut_short,
                 pending: facts,
@@ -298,7 +326,10 @@ impl CloseStates {
                     followers.entry(wait.key.clone()).or_default().push(topic);
                 }
             }
-            verdicts.insert(topic.id.clone(), TopicVerdict { archivable: ended && (declared.is_some() || tail.phrase_is_last) && followed, verdict });
+            // The automatic archive still keeps a chat whose card goes on; one in the backlog never held it.
+            let card_goes_on = handed.get(topic.id.as_str()).is_some_and(|ids| ids.iter().filter_map(|id| cards.get(id)).any(|c| c.status != "backlog"));
+            let archivable = ended && (declared.is_some() || tail.phrase_is_last) && followed && !card_goes_on;
+            verdicts.insert(topic.id.clone(), TopicVerdict { archivable, verdict });
         }
 
         // The board closes the chat of a card still open.
@@ -307,7 +338,14 @@ impl CloseStates {
         for (id, TopicVerdict { verdict, .. }) in verdicts.iter().filter(|(id, _)| !board.contains_key(id.as_str())) {
             let handoff = if verdict.phase == Phase::Waiting { offer_of(id, &verdict.waits, &followers, &cards, &self.tails) } else { None };
             let follow_up = unfollowed.contains(id).then_some("missing");
-            states.insert(id.clone(), CloseState { phase: verdict.phase, waits: verdict.waits.clone(), follow_up, handoff });
+            let state = CloseState {
+                phase: verdict.phase,
+                waits: verdict.waits.clone(),
+                follow_up,
+                handoff,
+                handed_cards: handed.get(id.as_str()).cloned().unwrap_or_default(),
+            };
+            states.insert(id.clone(), state);
         }
         self.verdicts = verdicts;
         Ok(states)
@@ -337,7 +375,7 @@ impl CloseStates {
     pub fn answer_for(&self, topic_id: &str) -> CloseState {
         self.published.get(topic_id).cloned().unwrap_or_else(|| {
             let known = self.verdicts.get(topic_id).map(|v| &v.verdict);
-            CloseState { phase: known.map_or(Phase::Working, |v| v.phase), waits: known.map(|v| v.waits.clone()).unwrap_or_default(), follow_up: None, handoff: None }
+            CloseState { phase: known.map_or(Phase::Working, |v| v.phase), waits: known.map(|v| v.waits.clone()).unwrap_or_default(), follow_up: None, handoff: None, handed_cards: Vec::new() }
         })
     }
 

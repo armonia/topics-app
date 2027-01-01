@@ -1,5 +1,5 @@
 /**
- * Who and when, as the ORBIT screens print them: a person, an agent or a
+ * Who and when, as the VERDEA screens print them: a person, an agent or a
  * program as the chip of `ui/orbit/WorkParts`, and a moment of the demo said
  * the short way (`oggi 09:41`, `ieri 15:00`, `02/11 15:00`). One place, so «Da fare» (allow-italian: quotes the Italian interface)
  * and «Flussi» name the same actor and the same moment with the same words. (allow-italian: quotes the Italian interface)

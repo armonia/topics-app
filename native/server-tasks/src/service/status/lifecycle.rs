@@ -89,7 +89,7 @@ pub(crate) fn claim(svc: &TaskService, args: &Value) -> Result<Option<Task>> {
         truthy_text(&row, "base_branch").as_deref(),
         text(&row, "dispatch_weight").as_deref(),
     );
-    if !remote && heavy_in_flight(svc.db)? && !exempt && !child {
+    if !remote && heavy_in_flight(svc)? && !exempt && !child {
         return Ok(None);
     }
     let heavy = text(&row, "dispatch_weight").as_deref() == Some("heavy");
@@ -249,9 +249,11 @@ pub(crate) fn defer_for_wait(svc: &TaskService, args: &Value, asked: &WaitBranch
     if now.held {
         return Err(TaskError::new("card_changed", "the card is in a person's hands: nothing was parked. Read it again before going on."));
     }
-    // Somebody moved or archived the card while git answered: that came last and stays.
+    // Somebody moved or archived the card while git answered: that came last and stays,
+    // and the agent is refused as the Bun routes refuse it.
     if now.archived != before.archived || now.status != before.status || (now.topic_id.is_none() && before.topic_id.is_some()) {
-        return mapping::row_to_task(svc, &row).map(Ok);
+        let state = if now.archived { "archived" } else { now.status.as_str() };
+        return Err(TaskError::new("card_changed", format!("the card changed while its wait was being written (now {state}): nothing was parked. Read it again before going on.")));
     }
     if (&now.project_id, &now.topic_id) != (&before.project_id, &before.topic_id) {
         return Ok(Err(now));
@@ -268,7 +270,8 @@ fn mail_wait_over(svc: &TaskService, wait_id: &str) -> Result<bool> {
 }
 
 /// One mail wait per card: the wake of a wait finds only a card parked on it, so parking a held
-/// card on a second wait would lose the mail of the first. Refuses, naming the wait that holds it.
+/// card on another wait, a second mail or a timed one (`wait_id` empty), would lose the mail of the
+/// first. Refuses, naming the wait that holds it.
 fn refuse_second_mail_wait(svc: &TaskService, task_id: &str, wait_id: &str) -> Result<()> {
     if one(svc.db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mail_waits'", &[])?.is_none() {
         return Ok(());
@@ -330,6 +333,7 @@ fn put_to_wait(svc: &TaskService, args: &Value, task_id: &str, branch: Option<&s
         to_todo(svc);
         return reread(svc, task_id);
     }
+    refuse_second_mail_wait(svc, task_id, "")?;
     // Before any write: a bad id is an error, not half a wait.
     let until_card = match said(args, "untilTaskId").filter(|u| !js_text::trim(u).is_empty()) {
         Some(reference) => Some(resolve_until_card(svc, task_id, reference)?),

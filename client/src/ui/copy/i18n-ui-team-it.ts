@@ -480,7 +480,7 @@ export const TEAM_COPY_IT: TeamCopy = {
       scopeKindField: 'Cosa condividi',
       targetField: 'Quale',
       emailField: 'Indirizzo della persona',
-      emailPlaceholder: 'studio.legale@pec.esempio.it',
+      emailPlaceholder: 'studio.legale@pec.example.it',
       emailInvalid: 'Scrivi un indirizzo mail completo.',
       guestField: 'Chi è',
       canField: 'Può',
