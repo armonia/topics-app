@@ -714,6 +714,8 @@ export default defineConfig({
         "**/project-display-name.spec.ts",
         // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.
         "**/board-answer-draft.spec.ts",
+        // The drawer on a question a newer one replaced: the press and the line it draws, on both engines.
+        "**/board-superseded-question.spec.ts",
         // A card answered in place: its keys, its focus and the pictures over the board, on the engine that ships.
         "**/board-decide-on-card.spec.ts",
         // The glass of the board's field and a line that wraps its figures: both are the shell's engine to draw.

@@ -153,6 +153,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const [task, setTask] = useState<BoardTask | null>(null);
   const [comments, setComments] = useState<TaskComment[]>([]);
   const acknowledgedComments = useRef(new Map<string, TaskComment>());
+  const [staleAnswer, setStaleAnswer] = useState<{ taskId: string; why: 'superseded' | 'answered' } | null>(null);
   const [commentReceipt, setCommentReceipt] = useState<{ id: string; delivery: TaskCommentAcknowledgement['delivery'] | 'saved' } | null>(null);
   const [children, setChildren] = useState<BoardTask[]>([]);
   // Shared with the free reply on the card, and kept on the server only.
@@ -542,6 +543,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
         acknowledgedComments.current.set(saved.id, saved);
         setComments((previous) => previous.some((comment) => comment.id === saved.id) ? previous : [...previous, saved]);
         setCommentReceipt({ id: saved.id, delivery: saved.delivery ?? 'saved' });
+        setStaleAnswer(saved.stale ? { taskId, why: saved.stale } : null);
         stickRef.current = true;
         setWorkspaceOpen(false);
       }
@@ -1424,6 +1426,11 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                       text over it is; with «Details» open it takes its own place again.
                       The dock is a direct child of the column: a sticky box travels only
                       inside its parent. */}
+                  {staleAnswer?.taskId === taskId && (
+                    <p data-testid="task-answer-stale" role="status" className="py-1 text-compact leading-4 text-app-text-muted">
+                      {tr(staleAnswer.why === 'superseded' ? 'board.task.questionSuperseded' : 'board.task.questionAnswered')}
+                    </p>
+                  )}
                   {task.status === 'review' && (<>
                     <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest ? 'sticky bottom-0 z-10 bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`}>
                       <AskBox
