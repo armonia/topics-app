@@ -565,6 +565,9 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   aperta è velato del suo colore, quello di un progetto aperto fuori dalle cartelle del colore del suo logo; senza colore
   resta grigio. È un velo: scelta, novità e attesa sono colori delle righe e restano i più forti, perciò arancione,
   rosso e rosa velano meno degli altri (TOPIC-FOLDER-03).
+- 1/1 «doveva resettare i colori facendolo tipo grigio di default anche se è in cartella» → ogni cartella e ogni progetto è un
+  riquadro suo, chiuso e aperto, grigio se la persona non gli ha dato un colore; dentro una cartella colorata riparte da grigio
+  e la copre. Supera il colore preso dal logo (30/12) e «chiusa, nessun fondo» (29/12) (TOPIC-FOLDER-04).
 - 28/12 «la card della milestone non mi sembra completa come quella di un task» → una milestone aperta dice
   quando è finita, chi ci lavora adesso, le prove delle consegne e cosa è successo, con le stesse due larghezze
   della scheda di un task.

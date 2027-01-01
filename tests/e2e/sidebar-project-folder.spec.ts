@@ -430,11 +430,38 @@ test.describe("Sidebar folders", () => {
       });
       await expect.poll(ends).toEqual({ rows: true, lines: 1 });
 
-      // Shut, the inner one is a plain row again: a ground says «open».
+      // Shut, the inner one keeps its card, where it was: a fold changes only the height.
+      const head = page.getByTestId("sidebar-folder-e2e-wrap-in").locator("[data-sidebar-folder-head]");
+      const was = (await head.boundingBox())!;
       await page.getByTestId("folder-toggle-e2e-wrap-in").click();
-      await expect.poll(async () => (await card("e2e-wrap-in", [])).painted).toBe(0);
+      await expect(within(page, "e2e-wrap-in", two!)).toHaveCount(0);
+      expect((await card("e2e-wrap-in", [])).painted).toBe(1);
+      expect(await head.boundingBox()).toEqual(was);
     });
   }
+
+  test("TOPIC-FOLDER-04a: inside a green folder what has no colour is grey, and covers the green", async ({ page }) => {
+    const [one, two] = KEPT;
+    const top = await makeFolder(page.request, "e2e-green", { items: [key(one!)] });
+    await makeFolder(page.request, "e2e-plain", { parentId: top, items: [key(two!)] });
+    expect((await page.request.patch(`${E2E_BASE}/api/sidebar-folders/${top}`, { data: { color: "#10b981" } })).ok()).toBe(true);
+    await open(page);
+    await expect(within(page, "e2e-plain", two!)).toBeVisible();
+    /** What the ground of the box around a header paints over black and over white: the same only if nothing comes through. */
+    const ground = (head: string) => page.locator(head).first().evaluate((el) => {
+      const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d")!;
+      const color = getComputedStyle(el.closest("[data-nested-shell]")!, "::before").backgroundColor;
+      return ["#000", "#fff"].map((under) => { for (const c of [under, color]) { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); } return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)]; });
+    });
+    const folder = '[data-testid="sidebar-folder-e2e-plain"] [data-sidebar-folder-head]';
+    for (const head of [folder, `[data-testid="project-toggle-${one}"]`, `[data-testid="project-toggle-${two}"]`]) {
+      const [black, white] = await ground(head);
+      expect(black, head).toEqual(white);
+      expect(Math.max(...black!) - Math.min(...black!), `${head} is grey`).toBeLessThan(6);
+    }
+    // Grey in grey: one step, or the two levels read as one.
+    expect(await ground(folder)).not.toEqual(await ground(`[data-testid="project-toggle-${two}"]`));
+  });
 
   test("TOPIC-FOLDER-03p: an open folder is washed with its own colour, and one with none stays grey", async ({ page }) => {
     const colors = { "e2e-wash-red": "#ff0000", "e2e-wash-blue": "#0000ff", "e2e-wash-none": null };

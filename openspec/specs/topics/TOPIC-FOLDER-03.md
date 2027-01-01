@@ -21,7 +21,7 @@ A folder SHALL be an entity of its own (name, colour, icon, parent, position) wi
 - **WHEN** both folders are open
 - **THEN** each SHALL paint one card around its header and all its rows
 - **AND** the pills and times at the end of the rows SHALL stand on one line, whatever the depth
-- **AND** shutting the inner one SHALL leave its header with no ground
+- **AND** shutting the inner one SHALL leave its header on its card, where it was (TOPIC-FOLDER-04)
 - **AND** each card SHALL be washed with its own folder's colour, and one with no colour SHALL be grey
 
 #### Scenario: A chat between two projects
