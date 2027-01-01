@@ -1,7 +1,7 @@
 //! The thread with fake ports: who owns which column, branches and streams.
 //! (`server/utils-message-persistence.test.ts` is where these rules come from.)
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Barrier, Mutex};
@@ -15,6 +15,8 @@ use topics_server_prompt::{Author, EndStreamOpts, LoadOpts, SkeletonEntry, Skele
 #[derive(Default)]
 struct Fake {
     ids: Cell<u32>,
+    /// Run once, between the reading of a row and its writing back.
+    between: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 
 fn text(value: Option<&Value>) -> Option<String> {
@@ -61,6 +63,9 @@ impl ThreadPorts for Fake {
         text(Some(blocks))
     }
     fn blocks_column(&self, blocks: Option<&Value>, _is_final: bool) -> BlocksColumn {
+        if let Some(between) = self.between.take() {
+            between();
+        }
         BlocksColumn { value: text(blocks).map(SqlValue::Text).unwrap_or(SqlValue::Null), split: None }
     }
     fn write_split_row(
@@ -166,7 +171,7 @@ fn all_at_once(path: &Path, write: impl Fn(&Thread, &str, usize) -> Result<(), T
             scope.spawn(move || {
                 let db = Connection::open(path).unwrap();
                 db.busy_timeout(std::time::Duration::from_secs(10)).unwrap();
-                let ports = Fake { ids: Cell::new(1_000 * (writer as u32 + 1)) };
+                let ports = Fake { ids: Cell::new(1_000 * (writer as u32 + 1)), ..Fake::default() };
                 for round in 0..ROUNDS {
                     start.wait();
                     if let Err(error) = write(&Thread::new(&db, &ports), &format!("s{round}"), writer) {
@@ -311,6 +316,53 @@ fn every_writer_owns_its_columns() {
     assert_eq!(last["thinking"], "think");
     assert_eq!(last["toolCalls"][0]["result"], "out");
     assert_eq!(last["toolCalls"][0]["status"], "success");
+}
+
+/// The answer to a question is written on its row while the turn it freed runs to its end. Until 01/01 the
+/// answer, read before the end and written after it, opened the row again and put the old blocks back: a chat
+/// that had ended well said "turn cut halfway", and its last words were gone at the next reading.
+///
+/// @covers CHAT-CLOSE-05
+#[test]
+fn a_turn_that_ends_while_its_row_is_patched_stays_ended() {
+    for patch_fields in [true, false] {
+        let path = shared_file(if patch_fields { "ends-meanwhile-tool" } else { "ends-meanwhile-body" });
+        let connect = |path: &Path| {
+            let db = Connection::open(path).unwrap();
+            db.busy_timeout(std::time::Duration::from_secs(10)).unwrap();
+            db
+        };
+        let (db, ports) = (connect(&path), Fake::default());
+        let thread = Thread::new(&db, &ports);
+        let id = thread.create_partial_message("s", "assistant").unwrap()["id"].as_str().unwrap().to_string();
+        let map = |v: Value| v.as_object().unwrap().clone();
+        let asked = json!([{ "kind": "tool", "toolCall": { "id": "ask", "status": "waiting_for_input" } }]);
+        thread.update_last_message("s", &map(json!({ "blocks": asked })), Some(&id)).unwrap();
+
+        let ending = Arc::new(Mutex::new(None));
+        let (ended, row, file) = (ending.clone(), id.clone(), path.clone());
+        *ports.between.borrow_mut() = Some(Box::new(move || {
+            *ended.lock().unwrap() = Some(std::thread::spawn(move || {
+                let (db, ports) = (connect(&file), Fake::default());
+                let last = json!([{ "kind": "tool", "toolCall": { "id": "ask", "status": "success" } }, { "kind": "text", "text": "the last words" }]);
+                let end = json!({ "content": "the last words", "blocks": last, "partial": false, "streamedAt": null, "endReason": "done" });
+                Thread::new(&db, &ports).update_last_message("s", end.as_object().unwrap(), Some(&row)).unwrap();
+            }));
+            // Long enough for the end to be written, where nothing holds it back.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }));
+        if patch_fields {
+            thread.update_tool_call_fields("s", "ask", &map(json!({ "status": "success", "userResponse": "Two" })), Some(&id)).unwrap();
+        } else {
+            thread.update_last_message("s", &map(json!({ "blocks": asked })), Some(&id)).unwrap();
+        }
+        ending.lock().unwrap().take().expect("the turn ended meanwhile").join().unwrap();
+
+        let (partial, end_reason, blocks): (i64, Option<String>, String) =
+            db.query_row("SELECT partial, end_reason, blocks FROM messages WHERE id = ?", [&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        assert_eq!((partial, end_reason.as_deref()), (0, Some("done")), "tool fields: {patch_fields}");
+        assert!(blocks.contains("the last words"), "{blocks}");
+    }
 }
 
 #[test]
