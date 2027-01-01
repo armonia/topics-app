@@ -58,6 +58,7 @@ describe('a project window drawn many times', () => {
 
     function Probe() {
       const [n, setN] = useState(0);
+      // eslint-disable-next-line react-hooks/globals -- the test asks for the next draw from outside
       draw = setN;
       const topics = useMemo<Record<string, Topic>>(() => {
         const map = { [`t${n}`]: { id: `t${n}`, name: 'x' } as Topic };
@@ -70,6 +71,7 @@ describe('a project window drawn many times', () => {
         onFocusPanel: () => void n,
         onBrowserNavigateUrl: () => void n,
       });
+      // eslint-disable-next-line react-hooks/immutability -- the test moves the tabs from outside
       box.reorder = (ids) => layout.handlers.reorderGroupPanes('g1', ids);
       // Nothing of the render goes into the output: the harness keeps every pass of it.
       return null;
