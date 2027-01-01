@@ -124,6 +124,7 @@ mod browser_dialogs;
 mod browser_panes;
 mod shortcuts_menu;
 mod server_launch;
+mod quit_file;
 mod server_supervisor;
 mod sidecar_boot;
 mod updater_background;

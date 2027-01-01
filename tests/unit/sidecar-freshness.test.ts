@@ -35,7 +35,6 @@ const read = (p: string) => readFileSync(resolve(ROOT, p), "utf8");
 const CONF = JSON.parse(read("desktop-tauri/src-tauri/tauri.conf.json"));
 const HOOKS = read("desktop-tauri/src-tauri/installer-hooks.nsh");
 const INSTALLER_FRAGMENT = read("desktop-tauri/src-tauri/wix/close-sidecars.wxs");
-const RUST_CONF = JSON.parse(read("desktop-tauri/src-tauri/tauri.rust-server.conf.json"));
 const BUILD_RS = read("desktop-tauri/src-tauri/build.rs");
 const INTEGRITY_RS = read("desktop-tauri/src-tauri/src/sidecar_integrity.rs");
 const LIB_RS = readTauriShellSource();
@@ -79,8 +78,9 @@ describe("the MSI installer stops the sidecars too", () => {
     expect(CONF.bundle.windows?.wix?.componentGroupRefs).toContain("CloseSidecarsGroup");
   });
 
-  it("stops every sidecar of both builds before the install folder is checked", () => {
-    const all = [...SIDECARS, ...(RUST_CONF.bundle.externalBin as string[]).map((p) => p.split("/").pop()!)];
+  it("stops every sidecar, and the server of an earlier version, before the install folder is checked", () => {
+    // `topics-server` is no longer shipped, and is what an update from 2.x finds running.
+    const all = [...SIDECARS, "topics-server"];
     for (const name of all) expect(INSTALLER_FRAGMENT).toContain(`/IM ${name}.exe`);
     expect(INSTALLER_FRAGMENT).toContain('Before="InstallValidate"');
   });
