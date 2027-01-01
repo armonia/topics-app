@@ -32,3 +32,12 @@ together, most of the bursts above one core.
 #### Scenario: a request of the server to itself
 - **WHEN** a tool of a chat calls the server on its own machine
 - **THEN** no certificate authority is read
+
+#### Scenario: the preview of a running child
+- **GIVEN** a child chat of three thousand messages
+- **WHEN** the strip under its parent asks what it is doing
+- **THEN** its last answer is found without reading the chat
+
+#### Scenario: a pass over the cards
+- **WHEN** a pass asks the name of the machine for each card
+- **THEN** it is asked to the system once a minute at most
