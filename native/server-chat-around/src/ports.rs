@@ -574,7 +574,7 @@ pub trait LiveWorkHost {
     fn has_unreported_turn(&self, id: &str) -> bool;
     fn subagent(&self, id: &str) -> Option<Value>;
     fn live_commands(&self, topic_id: &str) -> Value;
-    /// Messages without blocks and tool calls.
+    /// The messages a preview is taken from, without blocks and tool calls: the last answer is enough.
     fn lean_messages(&self, session_key: &str) -> Result<Vec<Value>, Thrown>;
     fn hydrate_message(&self, message: &mut Value) -> Result<(), Thrown>;
     fn summarize_tool_input(&self, name: &str, input: &Value) -> String;
