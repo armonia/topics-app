@@ -111,10 +111,12 @@ test.describe.serial("DOM node budget @nightly", () => {
     await seedTranscript(request, sessionKey, MESSAGE_COUNT, `DOM${Date.now()}`);
 
     // The 15/10/2026 live distribution: 1,155 backlog, 21 todo, 1 review, 4,156 done.
-    for (let i = 0; i < 1_155; i++) await createTask(request, "backlog", i);
-    for (let i = 0; i < 21; i++) await createTask(request, "todo", i);
-    await createTask(request, "review", 0);
-    for (let i = 0; i < COLUMN_PAGE + 1; i++) await createTask(request, "done", i);
+    // In waves of 20, like the cleanup below: one at a time the 1,203 cards took 24-27 s of this hook's 30.
+    for (const [status, count] of [["backlog", 1_155], ["todo", 21], ["review", 1], ["done", COLUMN_PAGE + 1]] as const) {
+      for (let i = 0; i < count; i += 20) {
+        await Promise.all(Array.from({ length: Math.min(20, count - i) }, (_, k) => createTask(request, status, i + k)));
+      }
+    }
   });
 
   test.afterAll(async ({ request }) => {
