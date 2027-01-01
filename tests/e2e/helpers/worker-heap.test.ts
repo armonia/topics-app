@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { capWorkerHeap, WORKER_HEAP_FLAGS } from './worker-heap';
 
+/** @covers E2E-MEM-01 */
 describe('capWorkerHeap', () => {
   it('adds the ceiling to the options already there, once', () => {
     const env: Record<string, string | undefined> = { NODE_OPTIONS: '--no-warnings' };
