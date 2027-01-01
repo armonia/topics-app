@@ -1,0 +1,7 @@
+{
+"effort.MUSE_REASONING_EFFORTS":["none","minimal","low","medium","high","xhigh","max","ultra"],
+"background-work.BIND_LOOPBACK_NOTE":"Bind a server to 127.0.0.1, not 0.0.0.0, unless the person wants other devices to reach it: `--host 127.0.0.1`, and through npm `npm run dev -- --host 127.0.0.1` (without the `--` npm keeps the flag).",
+"background-work.runScriptBindNote d4e6aa1dc011c904":{"ok":"run_script passes no flags: when a script's server listens on every interface (`vite --host`), start it with `mcp__topics__run_command` instead, as `npm run <script> -- --host 127.0.0.1`."},
+"background-work.runScriptBindNote 00d66a4384fb2b1b":{"ok":"run_script passes no flags: when a script's server listens on every interface (`vite --host`), start it as a shell command instead, as `npm run <script> -- --host 127.0.0.1`."},
+"session-defaults.resolveSessionDefaults c20179e82d1ab43c":{"ok":{"provider":"p","model":"m","effort":"low","fast":false,"subagentModel":null}}
+}
