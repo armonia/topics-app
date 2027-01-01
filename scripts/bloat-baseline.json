@@ -303,7 +303,7 @@
   "clone_groups": 23,
   "max_over_files": 144,
   "files": {
-    "client/src/App.tsx": 1140,
+    "client/src/App.tsx": 1143,
     "client/src/components/Board/Card.tsx": 2275,
     "client/src/components/Board/FloatingTaskComposer.tsx": {
       "lines": 908,
@@ -433,11 +433,12 @@
     "native/server-tasks-api/src/routes.rs": 1408,
     "native/server-tasks/src/api.rs": 928,
     "native/server-tasks/src/service/mapping.rs": 953,
+    "native/server-tasks/src/service/status/update.rs": 809,
     "native/server-voice-call/src/bin/driver.rs": 930,
     "native/server-voice-call/src/call/events.rs": 831,
     "native/server-worktrees/src/cleanup/runner.rs": 853,
     "native/server-worktrees/tests/cleanup.rs": 1123,
-    "playwright.config.ts": 1019,
+    "playwright.config.ts": 1021,
     "relay/ponte-ws.test.ts": 969,
     "relay/ponte.test.ts": 809,
     "relay/src/ponte.ts": 933,
@@ -715,6 +716,14 @@
     },
     "native/server-tasks/src/api.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-tasks/src/service/status/update.rs": {
+      "why": "2027-01-01: +11 lines, a delivery sent by a status change keeps the fields of its question (short sentence, answers, what a yes does); the block moves to ask_fields.rs in a change that compiles the Rust.",
+      "expires": "2027-02-28"
+    },
+    "client/src/App.tsx": {
+      "why": "2027-01-01: +3 lines, a delivery read full screen on the phone takes the bottom row away, as a chat does.",
       "expires": "2027-02-28"
     },
     "native/server-tasks/src/service/mapping.rs": {
