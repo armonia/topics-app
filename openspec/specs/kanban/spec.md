@@ -1515,7 +1515,8 @@ sbloccati, e questa asimmetria è voluta: si può spegnere una domanda superata,
 mai accenderne una già risolta.
 
 Il rastrello periodico NON SHALL toccare chi ha un turno addosso o in arrivo, chi
-è già in revisione, e chi è appena stato rimesso in coda.
+è già in revisione, chi è appena stato rimesso in coda, e chi ha una data a cui
+riparte da solo.
 
 La nota di contabilità SHALL essere scritta PRIMA della domanda: appesa dopo, la
 seppellisce.
@@ -1527,6 +1528,10 @@ seppellisce.
 #### Scenario: la seconda volta
 - **GIVEN** una card già rimessa in coda una volta e di nuovo ferma
 - **THEN** le scelte offerte NON SHALL comprendere «rimettili in coda»
+
+#### Scenario: una card rimandata a stanotte
+- **GIVEN** una card con sottotask aperti, in backlog con una data a cui riparte
+- **THEN** NON SHALL porre la domanda, e riparte a quell'ora coi suoi sottotask
 
 ### Requirement: KANBAN-20 — Non si dispaccia in un repo dove c'è una persona al lavoro
 
