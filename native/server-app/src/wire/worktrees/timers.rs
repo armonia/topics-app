@@ -36,9 +36,9 @@ fn first(delay: Duration) -> Duration {
 /// and of the landing audit meet every half an hour.
 fn taking_turns(round: Box<dyn Fn() + Send>) -> Box<dyn Fn() + Send> {
     Box::new(move || {
-        let _turn = topics_server_core::background::turn();
         // A panic would end the thread of this timer, and its rounds until the next start.
-        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&round)).is_err() {
+        let round = || std::panic::catch_unwind(std::panic::AssertUnwindSafe(&round));
+        if topics_server_core::background::in_turns(round).is_err() {
             eprintln!("[worktree-gc] a round of the cleanup fell, the next one runs at its time");
         }
     })
