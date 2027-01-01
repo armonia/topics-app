@@ -1,14 +1,6 @@
 {
   "$schema": "spec-flow-mutation-baseline-v1",
   "scores": {
-    "server/providers/native/permissions.ts": 95.6,
-    "server/providers/native/rm-guard-targets.ts": 73.5,
-    "server/providers/native/rm-guard-words.ts": 96.3,
-    "server/providers/native/rm-guard.ts": 85.8,
-    "server/services/dispatch-card-price.ts": 86.5,
-    "server/services/dispatch-card-weight.ts": 93.3,
-    "server/services/dispatch-topic-identity.ts": 64.8,
-    "server/services/landing-files.ts": 93.1,
-    "server/services/landing-verdict.ts": 64.6
+    "scripts/lib/git/landing-verdict.ts": 64.6
   }
 }
