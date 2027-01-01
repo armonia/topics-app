@@ -359,7 +359,8 @@ async fn a_turn_taken_back_reads_its_row_once_and_shares_its_timeline() {
         persist(&produced);
     }
     let spent = started.elapsed();
-    assert!(spent < one_reading * 15, "60 events took {spent:?}, one reading of the row takes {one_reading:?}");
+    // Read at every event, the row cost two readings each: 120. A loaded machine gives 15 to 19.
+    assert!(spent < one_reading * 40, "60 events took {spent:?}, one reading of the row takes {one_reading:?}");
 
     // What a window is shown is the replay, with the person's answer, and no copy per window.
     let shown = || ports.prompt.streams().all().into_iter().find(|s| s.session_key == key).and_then(|s| s.replayed_blocks).expect("the replay");
