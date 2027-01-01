@@ -1,9 +1,8 @@
 #!/usr/bin/env bun
 /**
  * A FAKE CLI WHOSE TURN STARTS A REAL HTTP SERVER WITH `run_command`, through
- * the same code the Topics MCP bridge runs for that tool (`callRunCommand`),
- * with the bridge's own arguments read from the `--mcp-config` the server
- * hands the CLI (the pattern of `fake-claude-command.ts`).
+ * the Topics MCP bridge named in the `--mcp-config` the server hands the CLI
+ * (the pattern of `fake-claude-command.ts`).
  *
  * "srvcard-start" starts the server of `$SRVCARD_DIR/srv.ts` on
  * `$SRVCARD_PORT` with `wake: false`, as an agent starts a dev server, and
@@ -13,10 +12,8 @@
  * an agent starts a declared dev server, and ends with "SCRIPT-STARTED".
  * The server stops by itself once `$SRVCARD_DIR` is gone.
  */
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { callRunCommand } from "../../../server/mcp/command-tools";
-import { callRunScript } from "../../../server/mcp/topics-mcp-server";
+import { bridgeOfArgv, callBridgeTool } from "./topics-bridge";
 
 const SESSION_ID = "00000000-0000-4000-8000-0000000000c9";
 const DIR = process.env.SRVCARD_DIR ?? "";
@@ -39,23 +36,6 @@ function finish(text: string): void {
   out({ type: "result", subtype: "success", is_error: false, num_turns: 1, stop_reason: "end_turn", session_id: SESSION_ID, result: text, duration_ms: 90, total_cost_usd: 0 });
 }
 
-/** The bridge's arguments, as `topicsMcpBridgeSpec` writes them into the session's MCP config. */
-function bridgeArgs(): { baseUrl: string; sessionKey: string; topicsHome?: string } | null {
-  const i = process.argv.indexOf("--mcp-config");
-  if (i < 0 || !process.argv[i + 1]) return null;
-  try {
-    const config = JSON.parse(readFileSync(process.argv[i + 1]!, "utf8")) as { mcpServers?: { topics?: { args?: string[] } } };
-    const args = config.mcpServers?.topics?.args ?? [];
-    const flag = (name: string) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-    const baseUrl = flag("base-url");
-    const sessionKey = flag("session-key");
-    // No token in the config: the bridge code reads the daemon token from this home.
-    return baseUrl && sessionKey ? { baseUrl, sessionKey, topicsHome: flag("topics-home") } : null;
-  } catch {
-    return null;
-  }
-}
-
 async function startServer(port: string, wake: boolean, description: string, done: string): Promise<void> {
   const tool = `toolu_srvcard_${wake ? "wake" : "srv"}`;
   const input = {
@@ -64,10 +44,10 @@ async function startServer(port: string, wake: boolean, description: string, don
     ...(wake ? {} : { wake: false }),
   };
   out({ type: "assistant", session_id: SESSION_ID, message: { role: "assistant", content: [{ type: "tool_use", id: tool, name: "mcp__topics__run_command", input }], model: "claude-finto" } });
-  const args = bridgeArgs();
+  const bridge = bridgeOfArgv();
   let result: string;
   try {
-    result = args ? await callRunCommand(args, input) : "NO-MCP-CONFIG";
+    result = bridge ? await callBridgeTool(bridge, "run_command", input) : "NO-MCP-CONFIG";
   } catch (err) {
     result = `RUN-FAILED ${err instanceof Error ? err.message : String(err)}`;
   }
@@ -79,10 +59,10 @@ async function startServer(port: string, wake: boolean, description: string, don
 async function startScript(): Promise<void> {
   const tool = "toolu_srvcard_script";
   out({ type: "assistant", session_id: SESSION_ID, message: { role: "assistant", content: [{ type: "tool_use", id: tool, name: "mcp__topics__run_script", input: { script: "serve" } }], model: "claude-finto" } });
-  const args = bridgeArgs();
+  const bridge = bridgeOfArgv();
   let result: string;
   try {
-    result = args ? await callRunScript(args, { script: "serve" }) : "NO-MCP-CONFIG";
+    result = bridge ? await callBridgeTool(bridge, "run_script", { script: "serve" }) : "NO-MCP-CONFIG";
   } catch (err) {
     result = `RUN-FAILED ${err instanceof Error ? err.message : String(err)}`;
   }

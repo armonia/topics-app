@@ -177,17 +177,6 @@ export function resolveAppDataDir(inputs: AppDataDirInputs = {}): string {
   return env.APP_DATA_DIR || topicsHome(env, inputs.home ?? env.HOME ?? homedir());
 }
 
-/**
- * The roots a saved path may belong to: the live one and the Topics home,
- * which differ when `APP_DATA_DIR` pins the root elsewhere. Read by the file
- * and preview allowlists.
- */
-export function appDataRoots(inputs: AppDataDirInputs = {}): string[] {
-  const env = inputs.env ?? process.env;
-  const home = inputs.home ?? env.HOME ?? homedir();
-  return [...new Set([resolveAppDataDir(inputs), topicsHome(env, home)])];
-}
-
 /** The repo this server runs from: in dev and under the prod LaunchAgent, the live state root. */
 export const LIVE_REPO_ROOT = resolve(import.meta.dir, "..", "..", "..");
 

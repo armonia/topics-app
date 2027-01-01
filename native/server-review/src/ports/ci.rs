@@ -257,6 +257,8 @@ pub trait Board: Send + Sync {
     async fn settings(&self, project_id: &str) -> Got<BoardSettings>;
     async fn rules(&self, project_id: &str) -> Got<WorkflowRules>;
     async fn create(&self, task: NewTask) -> Got<Task>;
+    /// Closes a card the board opened itself, on the proof that its cause is gone.
+    async fn close_by_system(&self, project_id: &str, task_id: &str, proof: &str) -> Got<Task>;
     /// `gateAutomationCard` of `card-dedupe.ts`: `true` = merged into a card already there.
     async fn merged_into_twin(&self, project_id: &str, text: &str, description: &str, created_by: &str, fingerprint: &str) -> Got<bool>;
     /// `wait_reason`, `wait_since`, `wait_streak = 0`.

@@ -2,7 +2,7 @@
 //! `topics-native` answered in this process, and how often it could not.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use serde_json::{json, Value};
 
@@ -48,12 +48,24 @@ fn text(last: &Mutex<Option<String>>) -> Option<String> {
     last.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// The person's switch for the git status read in this process, asked at every
+/// status. Not set: on.
+static GIT_SWITCH: OnceLock<Box<dyn Fn() -> bool + Send + Sync>> = OnceLock::new();
+
+pub fn set_git_switch(read: impl Fn() -> bool + Send + Sync + 'static) {
+    let _ = GIT_SWITCH.set(Box::new(read));
+}
+
+pub(crate) fn git_is_on() -> bool {
+    GIT_SWITCH.get().is_none_or(|read| read())
+}
+
 /// `nativeGitStatusSnapshot` and `nativeFileTreeSnapshot`. The crate is linked
-/// into this binary and always used: loaded and enabled are not a choice here.
+/// into this binary: loaded is always true, and the tree has no other walker.
 pub fn snapshots() -> (Value, Value) {
     let (calls, fallbacks) = STATUS.counts();
     let (numstat_calls, numstat_fallbacks) = NUMSTAT.counts();
-    let git = json!({ "loaded": true, "enabled": true, "calls": calls, "fallbacks": fallbacks,
+    let git = json!({ "loaded": true, "enabled": git_is_on(), "calls": calls, "fallbacks": fallbacks,
         "numstatCalls": numstat_calls, "numstatFallbacks": numstat_fallbacks, "lastError": text(&GIT_ERROR) });
     let (calls, fallbacks) = TREE.counts();
     let tree = json!({ "loaded": true, "enabled": true, "calls": calls, "fallbacks": fallbacks, "lastError": text(&TREE_ERROR) });

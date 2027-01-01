@@ -58,8 +58,6 @@ export const CODICI_ACCOUNT = [
   'unavailable',
 ] as const;
 
-export type CodiceAccount = (typeof CODICI_ACCOUNT)[number];
-
 /**
  * Lo stato dell'account su un'installazione. Ogni campo esce dal database
  * locale, tranne `configured` che esce dalla variabile d'ambiente: nessuno di

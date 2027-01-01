@@ -14,7 +14,6 @@ import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import path from "node:path";
 import { PROJECT_ROOT } from "./helpers";
-import { chatHasCounts, noteResendCopy, recordResend, resendChainOf } from "../../server/lib/resend-count";
 
 const read = (name: string) => fs.readFileSync(path.join(PROJECT_ROOT, "runtime/db/migrations", name), "utf-8");
 const MIGRATION_SQL = read("20260928170113-resend-counts.sql");
@@ -51,41 +50,5 @@ describe("migration 20260928170113: resend_counts", () => {
     db.close();
   });
 
-  test("after it the table is empty, a chain in flight has no count, and no message moved", () => {
-    const db = dbBefore();
-    const before = messages(db);
-    db.run(MIGRATION_SQL);
-    expect(db.prepare("SELECT * FROM resend_counts").all()).toEqual([]);
-    expect(resendChainOf(db, SK, "u2")).toBeNull();
-    expect(chatHasCounts(db, SK)).toBe(false);
-    expect(messages(db)).toEqual(before);
-    db.close();
+  
   });
-
-  test("a resend's count is found from the copy the route wrote, until that copy is answered", () => {
-    const db = dbBefore();
-    db.run(MIGRATION_SQL);
-    recordResend(db, SK, { messageId: "u2", attempts: 2, freeProbes: 1 });
-    expect(resendChainOf(db, SK, "u2")).toEqual({ messageId: "u2", attempts: 2, freeProbes: 1 });
-    // From its first counted resend on, the chat's numbers are the table's.
-    expect(chatHasCounts(db, SK)).toBe(true);
-    // The route writes the resend's copy of the message, and the chain goes on from it.
-    db.run("INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order, parent_id) VALUES ('u4', ?, 'user', 'fai il deploy', 0, '2026-09-28', 4, 'a3')", [SK]);
-    noteResendCopy(db, SK, "u2", "u4");
-    recordResend(db, SK, { messageId: "u2", attempts: 3, freeProbes: 1 });
-    expect(resendChainOf(db, SK, "u4")).toEqual({ messageId: "u2", attempts: 3, freeProbes: 1 });
-    // A copy left under a cut is still the chain's, and so is one under a row
-    // written whole with no latency (a report, a notice); a turn after it the
-    // route closed by itself ends the chain.
-    db.run("INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order, parent_id, end_reason) VALUES ('a5', ?, 'assistant', 'fatto', 0, '2026-09-28', 5, 'u4', 'error')", [SK]);
-    expect(resendChainOf(db, SK, "u4")?.attempts).toBe(3);
-    db.run("UPDATE messages SET end_reason = 'done' WHERE id = 'a5'");
-    expect(resendChainOf(db, SK, "u4")?.attempts).toBe(3);
-    db.run("UPDATE messages SET latency_ms = 1200 WHERE id = 'a5'");
-    expect(resendChainOf(db, SK, "u4")).toEqual({ messageId: "u4", attempts: 0, freeProbes: 0 });
-    // A message nobody resent has no count, and another session's copy is not this one's.
-    expect(resendChainOf(db, SK, "u0")).toBeNull();
-    expect(resendChainOf(db, "topic:y", "u4")).toBeNull();
-    db.close();
-  });
-});

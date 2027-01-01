@@ -19,11 +19,13 @@ use topics_server_prompt::service::PromptService;
 use topics_server_prompt::thread::LoadOpts;
 use topics_server_providers::registry::small::NATIVE_USAGE;
 use topics_server_shared::server::delegated_agent_start::{append_delegated_run_audit, delegated_policy_for_task, Appended, AuditEntry};
+use topics_server_shared::server::project_identity::canonical_project_identity;
 use topics_server_tasks::pure::board_base::project_id_for_path;
 use topics_server_tasks::pure::board_parking::TURN_ERROR_PREFIX;
 use topics_server_tasks::pure::task_coding_models as models;
 
 use super::super::DispatcherHost;
+use crate::wire::fleet::machines::repository_key_of_folder;
 use crate::wire::project_reads::Ids;
 use super::{machine, not_wired, wait};
 
@@ -366,7 +368,22 @@ impl DispatcherHost {
         let local = self.local_machine()?;
         let read = self.app.ctx.db.read_blocking(|c| delegated_policy_for_task(c, &Ids, task_id, topics_server_core::js::now_ms(), Some(&local)));
         let policy = read.map_err(|e| eprintln!("[dispatcher] delegated policy of {task_id}: {e}")).ok()??;
+        // A grant made and run on this computer holds for the repository the project's folder has
+        // now. The envelope a node runs under has no grantor, and was checked when it was made.
+        let grant = &policy.capability;
+        if grant.machine_id == local && !grant.granted_by_person_id.is_empty() && self.repository_of(&grant.project_id).as_deref() != Some(grant.repository_key.as_str()) {
+            return None;
+        }
         serde_json::to_value(policy).ok()
+    }
+
+    fn repository_of(&self, project_id: &str) -> Option<String> {
+        let path = self.app.ctx.db.read_blocking(|c| {
+            let identity = canonical_project_identity(c, &Ids, project_id);
+            c.query_row("SELECT path FROM projects WHERE id = ?", [identity.store_id], |r| r.get::<_, String>(0)).optional()
+        });
+        let path = path.ok().flatten()?;
+        wait(async move { repository_key_of_folder(&path).await }).ok()?
     }
 
     pub(super) fn delegated_phase(&self, input: Value) -> PortResult<Value> {

@@ -985,6 +985,7 @@ const PONG_DEADLINE_TICKS = 10;
  *  drops it, the next attempt starts from the shortest wait. */
 const STABLE_TICKS = 5;
 
+/** @knipignore used by tests/e2e */
 export function creaRelayClient(deps: RelayDeps) {
   const now = deps.now ?? (() => Date.now());
   const log = deps.log ?? (() => {});

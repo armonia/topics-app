@@ -233,8 +233,10 @@ async function armOpenClock(page: Page, needle: string): Promise<void> {
     w.__openPaintAt = null;
     const tick = () => {
       if (w.__openPaintAt !== null) return;
-      const el = document.querySelector('[data-testid="file-pane"]');
-      if (el && (el.textContent || "").includes(text)) { w.__openPaintAt = performance.now(); return; }
+      // Each open file is a tab with a pane of its own, hidden ones included: only what is SEEN counts.
+      const seen = [...document.querySelectorAll('[data-testid="file-pane"]')]
+        .filter((el) => el.checkVisibility({ visibilityProperty: true }));
+      if (seen.some((el) => (el.textContent || "").includes(text))) { w.__openPaintAt = performance.now(); return; }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -271,7 +273,7 @@ test.describe("OPEN - a file already seen opens on the click", () => {
     // to open a file that is NOT already on screen - with a single file the
     // pane comes back from the reload already showing it, and the clock would
     // stop before the click had done anything.
-    const pane = page.getByTestId("file-pane").first();
+    const pane = page.getByTestId("file-pane").filter({ visible: true }).first();
     await explorer.fileTree.getByRole("treeitem", { name: /package\.json/ }).first().click();
     await expect(pane).toContainText("e2e-test-project", { timeout: 15000 });
     await explorer.fileTree.getByRole("treeitem", { name: /newfile\.txt/ }).first().click();

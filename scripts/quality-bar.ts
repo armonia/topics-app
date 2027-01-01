@@ -113,7 +113,7 @@ export function collect(): Verdict[] {
     out.push(judgeMutationMain(mutationRuns));
   }
   out.push(judgeCrashLog(readLog()));
-  const t = Bun.spawnSync(["bun", "test", "server/routes/topics.create-one-call.test.ts"], { stdout: "ignore", stderr: "ignore" });
+  const t = Bun.spawnSync(["cargo", "test", "--manifest-path", "native/server-app/Cargo.toml", "--lib", "a_chat_takes_model_and_effort_in_one_post"], { stdout: "ignore", stderr: "ignore" });
   out.push(judgeCreateRoute(t.exitCode ?? 1));
   return out;
 }

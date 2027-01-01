@@ -368,7 +368,7 @@ if (-not (Test-Path $exePath)) { Say "NO EXE at $exePath"; exit 2 }
 $installed = (Get-Item $exePath).VersionInfo.FileVersion
 Say "installed $installed"
 
-foreach ($name in @($ProcName, "topics-server")) {
+foreach ($name in @($ProcName, "topics-server", "topics-server-rust")) {
   Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 Start-Sleep 3
@@ -423,7 +423,7 @@ while ((Get-Date) -lt $deadline) {
   Start-Sleep -Milliseconds 400
 }
 
-$sidecar = (Get-Process topics-server -ErrorAction SilentlyContinue | Measure-Object).Count
+$sidecar = (Get-Process topics-server-rust -ErrorAction SilentlyContinue | Measure-Object).Count
 $branch = "marker=$(if (Test-Path $markerPath) { 'present' } else { 'absent' }) sidecar=$sidecar"
 $serveTxt = if ($null -ne $tServe) { "$([Math]::Round($tServe, 1))s" } else { ">$($BootTimeoutSec)s" }
 $paintTxt = if ($null -ne $tPaint) { "$([Math]::Round($tPaint, 1))s" } else { ">$($BootTimeoutSec)s" }

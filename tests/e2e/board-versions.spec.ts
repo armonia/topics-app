@@ -252,18 +252,10 @@ test.describe("Versions", () => {
   test("in the open card a wait is said once, by the chain", async ({ page, request }) => {
     const linked = await request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks/${ids[NOTES]}`, { data: { blockedByTaskId: ids[STUCK] } });
     expect(linked.ok()).toBe(true);
-    // The chain as the Rust server sends it; the Bun server of this suite does not.
-    await page.route(new RegExp(`/api/boards/[^/]+/tasks/${ids[NOTES]}(\\?.*)?$`), async (route) => {
-      if (route.request().method() !== "GET") return route.fallback();
-      const res = await route.fetch();
-      const body = (await res.json()) as { task: Record<string, unknown> };
-      const blocker = { id: ids[STUCK], text: STUCK, status: "review", archived: false, done: false };
-      Object.assign(body.task, { blockers: [blocker], waitsOn: { kind: "cards", cards: [blocker] } });
-      await route.fulfill({ response: res, body: JSON.stringify(body) });
-    });
     await openBoard(page);
     await versionCard(page, NEXT).click();
-    await page.getByTestId("goal-panel").getByText(NOTES).click();
+    // The panel names the card twice, among the waits and among the cards to look at: the waits say what it waits for.
+    await page.getByTestId("goal-panel").getByTestId("goal-technical-list").getByText(NOTES).click();
     const drawer = page.getByTestId("task-detail-drawer");
     await expect(drawer.getByTestId("card-chain-before")).toContainText(STUCK);
     await expect(drawer.getByTestId("task-blocked-by-chip")).toHaveCount(0);

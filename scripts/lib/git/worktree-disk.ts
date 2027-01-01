@@ -51,12 +51,3 @@ export function readVolume(path: string, stat: StatFs = statfsSync): VolumeReadi
   }
 }
 
-/** The fullest volume among `roots` (least free GB); `null` when none can be read. */
-export function fullestWorktreeVolume(roots: readonly string[], stat: StatFs = statfsSync): VolumeReading | null {
-  let fullest: VolumeReading | null = null;
-  for (const root of roots) {
-    const r = readVolume(root, stat);
-    if (r && (fullest === null || r.freeGb < fullest.freeGb)) fullest = r;
-  }
-  return fullest;
-}

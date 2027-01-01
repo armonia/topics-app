@@ -1,0 +1,6 @@
+# The bundle no longer carries the Bun server: the tauri job stops compiling it
+# (sidecar-smoke.yml builds and starts the Rust one) and stubs the Rust sidecars.
+merge_group: tauri step Build server sidecar runs differently
+merge_group: tauri step Stub sidecar binaries (cargo check existence gate) changed
+push: tauri step Build server sidecar runs differently
+push: tauri step Stub sidecar binaries (cargo check existence gate) changed

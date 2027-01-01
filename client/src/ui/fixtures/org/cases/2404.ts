@@ -14,7 +14,7 @@ import { original } from './originals';
 
 export const CASE_2404: CaseSeed = {
   id: '2404',
-  org: 'nocera',
+  org: 'pontesempio',
   kind: 'send',
   title: 'Rimborso notificato con SEND, contributo pagato due volte', // allow-italian: fixture data, shown as written
   subject: 'Provvedimento di rimborso del contributo consortile 2025 versato due volte', // allow-italian: fixture data, shown as written

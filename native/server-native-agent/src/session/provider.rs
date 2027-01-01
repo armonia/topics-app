@@ -1417,6 +1417,7 @@ impl NativeProvider {
 mod tests {
     use super::*;
 
+    /// @covers RT-08
     #[test]
     fn a_session_idle_past_the_limit_leaves_and_a_running_one_never_does() {
         let ttl = session_ttl_ms(None);

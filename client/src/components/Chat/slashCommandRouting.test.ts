@@ -47,7 +47,7 @@ const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 
 const SLASH_COMMANDS_SRC = read("client/src/components/Chat/slashCommands.ts");
 const CHAT_PANE = read("client/src/components/Chat/ChatPane.tsx") + read("client/src/components/Chat/chatSlashCommands.ts");
-const ADAPT = read("server/context/adapt.ts");
+const ADAPT = read("native/server-prompt/src/context/adapt.rs");
 
 /** The commands the composer offers, from the `SLASH_COMMANDS` literal. */
 const offered: string[] = [...SLASH_COMMANDS_SRC.matchAll(/\{\s*cmd:\s*'\/([a-z-]+)'/g)].map((m) => m[1]!);
@@ -55,7 +55,7 @@ const offered: string[] = [...SLASH_COMMANDS_SRC.matchAll(/\{\s*cmd:\s*'\/([a-z-
 /** The names the server hands to the CLI untouched. */
 const naked: Set<string> = (() => {
   const start = ADAPT.indexOf("const CLI_BUILTINS");
-  const end = ADAPT.indexOf("]);", start);
+  const end = ADAPT.indexOf("];", start);
   expect(start, "CLI_BUILTINS non e' piu' dove questo test lo cerca").toBeGreaterThan(-1);
   return new Set([...ADAPT.slice(start, end).matchAll(/"([a-z-]+)"/g)].map((m) => m[1]!));
 })();

@@ -114,6 +114,7 @@ fn pick(answer: Result<&str, &str>, options: Value) -> (Value, Vec<(String, Comp
     (picked, asked)
 }
 
+/// @covers AGPT-01
 #[test]
 fn a_card_on_auto_gets_the_model_and_effort_the_cheapest_model_chose() {
     let answer = "```json\n{\"provider\":\"claude-code\",\"model\":\"claude-opus-5-6\",\"effort\":\"high\",\"weight\":\"heavy\"}\n```";
@@ -135,6 +136,7 @@ fn a_fixed_effort_is_asked_for_and_kept() {
     assert!(asked[0].0.contains("The user fixed effort to xhigh"), "{}", asked[0].0);
 }
 
+/// @covers AGPT-02
 /// A classifier that fails never leaves the card without a model: the workhorse, at medium.
 #[test]
 fn a_failed_classifier_falls_back_to_the_workhorse() {

@@ -13,7 +13,7 @@ import { original } from './originals';
 
 export const CASE_2381: CaseSeed = {
   id: '2381',
-  org: 'nocera',
+  org: 'pontesempio',
   kind: 'irrigazione',
   title: 'Turno irriguo, finocchio a San Fittizio', // allow-italian: fixture data, shown as written
   subject: 'Richiesta di turno irriguo per il 14 e 15 ottobre 2026', // allow-italian: fixture data, shown as written

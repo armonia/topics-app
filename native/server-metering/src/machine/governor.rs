@@ -47,6 +47,10 @@ pub struct FreezableRun {
 
 /// In registration order.
 static RUNS: LazyLock<Mutex<Vec<FreezableRun>>> = LazyLock::new(Mutex::default);
+/// Whoever keeps runs of its own, asked at every reading: their weight and their
+/// place in the queue change while they last. `None` once it is gone.
+type RunSource = Box<dyn Fn() -> Option<Vec<FreezableRun>> + Send + Sync>;
+static SOURCES: LazyLock<Mutex<Vec<RunSource>>> = LazyLock::new(Mutex::default);
 static ACTIVE: LazyLock<Mutex<Option<Arc<BudgetGovernor>>>> = LazyLock::new(Mutex::default);
 
 fn upsert(list: &mut Vec<FreezableRun>, run: FreezableRun) {
@@ -67,13 +71,24 @@ pub fn reset_freezable_runs() {
     lock(&RUNS).clear();
 }
 
+/// The runs of `source` are weighed, counted and stopped like the registered ones.
+pub fn add_freezable_source(source: impl Fn() -> Option<Vec<FreezableRun>> + Send + Sync + 'static) {
+    lock(&SOURCES).push(Box::new(source));
+}
+
 pub fn freezable_runs() -> Vec<FreezableRun> {
-    lock(&RUNS).clone()
+    let mut runs = lock(&RUNS).clone();
+    lock(&SOURCES).retain(|source| {
+        let Some(list) = source() else { return false };
+        list.into_iter().for_each(|run| upsert(&mut runs, run));
+        true
+    });
+    runs
 }
 
 /// Memory of the largest check tree, in GB.
 pub fn live_check_tree_gb() -> Option<f64> {
-    let kb = lock(&RUNS).iter().map(|r| r.tree_kb.unwrap_or(0.0)).fold(0.0, f64::max);
+    let kb = freezable_runs().iter().map(|r| r.tree_kb.unwrap_or(0.0)).fold(0.0, f64::max);
     (kb > 0.0).then_some((kb * 1024.0) / 1e9)
 }
 

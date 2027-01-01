@@ -26,7 +26,7 @@ const AT = "2026-01-01T10:00:00.000Z";
 const folder = (path: string, name: string, gb: number, children: unknown[] = []) =>
   ({ path, name, bytes: gb * GB, reclaimBytes: (gb - 1) * GB, unreadable: 0, measuredAt: AT, children });
 const NODE_MAP = {
-  scanner: true, measuring: false, paused: false, measuredAt: AT,
+  scanner: true, measuring: true, paused: true, progress: { read: 5, total: 22 }, measuredAt: AT,
   volumes: [{
     mount: "D:\\", totalBytes: 1000 * GB, freeBytes: 400 * GB, usedBytes: 600 * GB,
     uses: [{ use: "games", bytes: 200 * GB, partial: false, folders: [{ ...folder("D:\\Games", "D:\\Games", 200, [folder("D:\\Games\\Library", "Library", 150)]), rest: { count: 7, bytes: 50 * GB } }] },
@@ -99,6 +99,8 @@ test.describe("Disk space, two machines", () => {
     await panel.getByTestId("disk-machine").filter({ hasText: NODE_NAME }).click();
     const volume = panel.getByTestId("disk-volume");
     await expect(volume).toHaveAttribute("data-mount", "D:\\");
+    // A round that waits for a busy computer says how far it got.
+    await expect(panel.getByTestId("disk-progress")).toContainText(/5 .* 22/);
     await expect(volume.getByTestId("disk-free")).toContainText("400 GB");
     await expect(volume.getByTestId("disk-unmeasured")).toContainText("400 GB");
     const games = volume.locator('[data-testid="disk-use"][data-use="games"]');

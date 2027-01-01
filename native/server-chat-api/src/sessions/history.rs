@@ -8,6 +8,7 @@ use topics_server_core::js;
 use crate::topics::previews::not_person_row_sql;
 use super::{decoded, js_number, js_string, js_trim, match_route, set, text_of, truthy, Answer};
 use crate::policy::{is_turn_still_live, should_consult_broker, BrokerTurnState, HistoryCleanupInput};
+use crate::intake::{mark_held_row, HELD_ROWS_SQL};
 use crate::ports::{HistoryPorts, MessageColumns};
 
 /// `HISTORY_PAGE_MAX_BYTES` (`shared/history-paging.ts`).
@@ -227,10 +228,12 @@ fn answer(ports: &dyn HistoryPorts, key: &str, query: &[(String, String)], body:
             ports.message_ids(&format!("SELECT id FROM messages WHERE session_key = ? AND role = 'user' AND {}", not_person_row_sql("blocks")), key).unwrap_or_default()
         });
         let numbers = ports.prompt_numbers(&complete, &machine);
+        let held = ports.message_ids(HELD_ROWS_SQL, key).unwrap_or_default();
         let stream = ports.is_streaming(key);
         let content = stream.as_ref().and_then(|_| ports.stream_content(key));
         let last = page.len().checked_sub(1);
         let shape = |i: usize, mut row: Value| -> Value {
+            mark_held_row(&mut row, &held);
             if let Some(n) = numbers.get(text_of(&row, "id")).filter(|n| truthy(n)) {
                 set(&mut row, "promptNumber", n.clone());
             }

@@ -18,7 +18,7 @@
  * pass, `"unexpected"` for a failure, `"flaky"` for one that passed on retry.
  */
 import { describe, expect, test, afterAll } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -125,5 +125,31 @@ describe("the names of the red tests", () => {
     const p = Bun.spawnSync(["bun", SCRIPT], { stdout: "pipe", stderr: "pipe" });
     expect(p.exitCode).toBe(0);
     expect(new TextDecoder().decode(p.stdout)).toContain("no path");
+  });
+});
+
+/** @covers GATE-48 */
+describe("the nightly's outcome for the board", () => {
+  const WORKFLOW = join(import.meta.dir, "../.github/workflows/e2e-nightly.yml");
+
+  function outcome(dir: string, result: string): { result: string; runId: string; reds: Array<{ file: string; line: number; title: string }> } {
+    const out = join(root, `${result}.json`);
+    const p = Bun.spawnSync(["bun", SCRIPT, dir, "--json", out], { env: { ...process.env, GITHUB_RUN_ID: "77", NIGHTLY_RESULT: result } });
+    expect(p.exitCode).toBe(0);
+    return JSON.parse(readFileSync(out, "utf8"));
+  }
+
+  test("every red with its file and line; a green night carries none", () => {
+    const dir = write("outcome", { suites: [{ file: "a.spec.ts", specs: [{ title: "t", line: 3, tests: [{ status: "unexpected" }] }] }] });
+    expect(outcome(dir, "failure")).toMatchObject({ result: "failure", runId: "77", reds: [{ file: "a.spec.ts", line: 3, title: "t" }] });
+    expect(outcome(dir, "success").reds).toEqual([]);
+  });
+
+  test("the nightly prepares the turn host and publishes to ci-state, never to an issue", () => {
+    const text = readFileSync(WORKFLOW, "utf8");
+    expect(text.indexOf("uses: ./.github/actions/prepare-turn-host")).toBeGreaterThan(0);
+    expect(text.indexOf("uses: ./.github/actions/prepare-turn-host")).toBeLessThan(text.indexOf("npx playwright test"));
+    expect(text).toContain("ci-state-file.sh put nightly-red.json");
+    expect(text).not.toContain("issues.create(");
   });
 });

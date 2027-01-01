@@ -166,7 +166,9 @@ impl Engine {
             _ => true,
         });
         let clock_line = user_clock_line(self.ports.as_ref(), self.clock());
-        resume_prompt(task.id(), message, has_bar, &clock_line)
+        let prompt = resume_prompt(task.id(), message, has_bar, &clock_line);
+        let branch = self.ports.work_branch(task.project_id());
+        prompt.replace("LOCAL merge onto main", &format!("LOCAL merge onto {branch}"))
     }
 
     /// The nudge through the claim on the task; if the service does not answer, the whole text goes.

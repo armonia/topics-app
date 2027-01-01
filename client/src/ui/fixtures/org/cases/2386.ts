@@ -13,7 +13,7 @@ import { original } from './originals';
 
 export const CASE_2386: CaseSeed = {
   id: '2386',
-  org: 'nocera',
+  org: 'pontesempio',
   kind: 'concessione',
   title: 'Concessione, ponticello sul Canale Ginepro', // allow-italian: fixture data, shown as written
   subject: 'Domanda di concessione per un attraversamento del Canale Ginepro con ponticello carrabile', // allow-italian: fixture data, shown as written
@@ -157,7 +157,7 @@ export const CASE_2386: CaseSeed = {
       lines: [
         'Concessione n. 41/2026 (esempio), firmata dal Dirigente dell\'Area Tecnica', // allow-italian: fixture data, shown as written
         'Protocollo in partenza n. 2026/0018503 (esempio)', // allow-italian: fixture data, shown as written
-        'Inviata via PEC a societa.agricola@pec.esempio.it: consegnata il 06/11/2026 alle 10:32', // allow-italian: fixture data, shown as written
+        'Inviata via PEC a societa.agricola@pec.example.it: consegnata il 06/11/2026 alle 10:32', // allow-italian: fixture data, shown as written
         'Registro delle concessioni aggiornato · canone in CatastoPro', // allow-italian: fixture data, shown as written
       ],
     },

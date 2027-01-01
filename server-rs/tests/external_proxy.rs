@@ -90,6 +90,7 @@ async fn messages_go_to_the_engine_and_the_rest_to_anthropic() {
     assert_eq!(post(&client, "/api/oauth/profile").await, "anthropic /api/oauth/profile Bearer mine hi");
 }
 
+/// @covers EXTPROXY-01
 /// @covers RUSTSRV-30
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dead_engine_fails_open_and_a_slow_one_is_waited_for() {

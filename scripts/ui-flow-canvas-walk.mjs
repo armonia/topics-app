@@ -16,7 +16,7 @@
  * WHAT. Serves a build of `client/` (default `dist-ui`) and drives it in
  * headless WebKit. The views come from the real fixtures, with the lanes they
  * already have:
- *   - consorzio.html#/flussi/nocera-pec                        edit (PEC flow, 7 lanes)
+ *   - consorzio.html#/flussi/pontesempio-pec                        edit (PEC flow, 7 lanes)
  *   - consorzio.html#/da-fare/card/PEC-2418/flusso             read
  *   - app.html#/flussi/pec/esecuzioni/e-0412                   run
  *   - orbit.html#/flussi/orbit-segnalazioni                    edit (5 lanes)
@@ -68,7 +68,7 @@ const CLOSE_LABEL = "Chiudi il dettaglio del passo"; // allow-italian: aria-labe
 
 /** The five views of the bar: the entry (html page), the address, the mode the canvas must be in. */
 const VIEWS = [
-  { id: "consorzio-editor", entry: "consorzio", path: "/flussi/nocera-pec", mode: "edit" },
+  { id: "consorzio-editor", entry: "consorzio", path: "/flussi/pontesempio-pec", mode: "edit" },
   { id: "consorzio-card", entry: "consorzio", path: "/da-fare/card/PEC-2418/flusso", mode: "read" },
   { id: "app-esecuzione", entry: "app", path: "/flussi/pec/esecuzioni/e-0412", mode: "run" },
   { id: "orbit-editor", entry: "orbit", path: "/flussi/orbit-segnalazioni", mode: "edit" },

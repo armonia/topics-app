@@ -256,6 +256,7 @@ mod tests {
         bash_refusal(cmd, "auto-apply", &server.scope(Path::new("/work/p"), &created))
     }
 
+    /// @covers CHAT-NTOOL-08
     #[test]
     fn pkill_with_an_option_after_the_pattern_is_refused() {
         assert!(kill_guard_reason("pkill -f foo -P 1").unwrap().contains("option -P after the pattern"));

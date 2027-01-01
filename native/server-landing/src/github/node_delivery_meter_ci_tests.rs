@@ -94,6 +94,7 @@ fn a_verdict_of_github_takes_no_place_and_an_inherited_red_is_no_reason_to_hold_
     }
 }
 
+/// @covers KANBAN-NODE-EVIDENCE-01
 #[test]
 fn a_green_ci_brings_the_pictures_of_the_delivered_commit_onto_the_card_once() {
     let (_, hub, meter) = delivery(DeliveryCi::Green, 1);

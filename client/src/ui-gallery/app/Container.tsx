@@ -84,7 +84,7 @@ function prepare(edition: Edition): Prepared {
 }
 
 /** The id of the edition that joins every organization: the others are editions of one organization. */
-const COMBINED_EDITION = 'nocera';
+const COMBINED_EDITION = 'pontesempio';
 
 /** Every place of an edition, for the gallery and the tests (PascalCase so the fast-refresh rule reads it as part of this component module). */
 export const PlacesOfEdition = (edition: Edition): ScreenDef[] => prepare(edition).defs;

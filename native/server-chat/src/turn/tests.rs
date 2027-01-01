@@ -120,6 +120,7 @@ fn timeline_text(blocks: &[Value]) -> String {
     blocks.iter().filter_map(|b| (b["kind"] == "text").then(|| b["text"].as_str().unwrap())).collect()
 }
 
+/// @covers CHAT-PERSIST-01
 #[test]
 fn every_chunk_reaches_the_row_through_a_busy_database_and_a_close() {
     let mut table = Table::new();

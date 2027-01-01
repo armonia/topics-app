@@ -39,7 +39,7 @@ intentions.
 | Dropped frames under gesture | % of frames dropped while scrolling, median of 5 runs | `node scripts/check-frames.mjs` | not yet |
 | Compositor layer growth | `owned unmapped (graphics)` regions per minute on the REAL window | `bun run scripts/layer-growth.ts` | no (needs a live window) |
 | Cost of a window | footprint of a freshly-opened window vs one that has lived | `node scripts/window-cost.mjs` | no (diagnostic) |
-| **Boot memory peak** | `phys_footprint (peak)` of a FRESH server booted on a copy of the real DB | `bun run probe:boot-memory` | not yet — new 2026-08-19 |
+| **Boot memory peak** | `phys_footprint (peak)` of a FRESH server booted on a copy of the real DB | none: the probe measured the Bun server and left with it | not measured |
 | **What the memory panel SAYS** | that the headline number is explained when most of it is swapped, and that the advice matches the case | `tests/e2e/perf-panel.spec.ts` | yes — its 4 cases land in shard 3 of the real planner (verified, not assumed) |
 
 ## 2026-08-19: what "1.8 GB and 57 fps" actually was
@@ -247,7 +247,7 @@ were **four**. With `iterate()` the peak is proportional to what is FOUND, not
 to the database. Verified against the real DB before touching the code: both
 paths return the same 4 ids.
 
-`bun run probe:boot-memory` now guards it, and the guard was proven able to say
+`probe:boot-memory` (removed with the Bun server) guarded it, and the guard was proven able to say
 no: **353 MB green** with the fix, **801 MB red (exit 1)** with the `.all()`
 put back. That check is the reason this row will not silently regress — every
 functional test passes either way, because the defect never got an answer

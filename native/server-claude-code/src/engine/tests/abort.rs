@@ -15,6 +15,7 @@ fn registered(h: &H, key: &str) -> std::sync::Arc<Tape> {
     t
 }
 
+/// @covers CCLI-01
 /// `claude-code-abort-exit`: how a child's exit reads.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_clean_or_stopped_exit_is_not_an_error() {
@@ -373,6 +374,7 @@ async fn the_watchdog_counts_silence_not_a_persons_wait() {
     assert!(!h.pooled("w"));
 }
 
+/// @covers CCLI-03
 /// `claude-code-queue`.
 #[tokio::test(flavor = "multi_thread")]
 async fn sends_of_one_session_are_serial_and_a_failed_one_moves_the_queue() {
@@ -442,6 +444,7 @@ async fn reset_forgets_one_session_only() {
     assert_ne!(id("a"), before_a);
 }
 
+/// @covers GLOBAL-ORCHESTRATOR-PROVIDER-01
 /// `global-orchestrator-provider-guard`.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_global_coordinator_is_never_spawned() {

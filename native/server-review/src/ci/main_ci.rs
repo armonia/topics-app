@@ -78,6 +78,10 @@ pub trait MainCiPort: Send + Sync {
     async fn quarantine(&self) -> Got<Option<String>> {
         Ok(None)
     }
+    /// The outcome of the last e2e nightly; `None` when there is none.
+    async fn nightly(&self) -> Got<Option<String>> {
+        Ok(None)
+    }
 }
 
 /// The failing `<testcase>`s of a JUnit report, as `classname > name`.
@@ -412,6 +416,14 @@ impl MainCiPort for RealMainCi {
             return Ok(None);
         }
         let r = self.git(&["show", "origin/ci-state:quarantine.json"]).await;
+        Ok((r.code == 0).then_some(r.stdout))
+    }
+
+    async fn nightly(&self) -> Got<Option<String>> {
+        if self.git(&["fetch", "--quiet", "origin", "+refs/heads/ci-state:refs/remotes/origin/ci-state"]).await.code != 0 {
+            return Ok(None);
+        }
+        let r = self.git(&["show", "origin/ci-state:nightly-red.json"]).await;
         Ok((r.code == 0).then_some(r.stdout))
     }
 }
