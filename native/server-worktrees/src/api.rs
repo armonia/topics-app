@@ -47,6 +47,12 @@ impl GitResult {
     pub fn ok(&self) -> bool {
         self.code == 0
     }
+
+    /// It answered for the whole folder: a directory git cannot open is skipped,
+    /// named on stderr only, and the exit code is still 0.
+    pub fn complete(&self) -> bool {
+        self.ok() && self.stderr.trim().is_empty()
+    }
 }
 
 /// Deadlines of `scripts/lib/git/bounded-spawn.ts`.

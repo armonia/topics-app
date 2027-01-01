@@ -1,0 +1,5 @@
+# The tests of the permanent node's watchdog run in the CI: two of them were red on main and nobody ran them.
+merge_group: gates-2 step Guardiano del nodo permanente (node-pool) runs differently
+push: gates-2 step Guardiano del nodo permanente (node-pool) runs differently
+merge_group: pr-guards step CI script guards (pull request; gates-2 runs them on merge group and push) changed
+push: pr-guards step CI script guards (pull request; gates-2 runs them on merge group and push) changed
