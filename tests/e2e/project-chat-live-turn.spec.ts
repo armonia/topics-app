@@ -174,6 +174,15 @@ async function bubbleOf(page: Page, topicId: string): Promise<{ start: boolean; 
 
 const WHOLE = { start: true, middle: true, end: true, tools: 1 };
 
+/** The chunk numbers `<tag>-NNN` the last assistant bubble of a chat shows, in order. */
+async function chunksOf(page: Page, topicId: string, tag: string): Promise<number[]> {
+  const text = await page.evaluate((id) => {
+    const bubbles = document.querySelector(`[data-chat-topic-id="${id}"]`)?.querySelectorAll('[data-testid="chat-message"][data-role="assistant"]');
+    return bubbles?.[bubbles.length - 1]?.textContent ?? "";
+  }, topicId);
+  return (text.match(new RegExp(`${tag}-(\\d{3})`, "g")) ?? []).map((c) => Number(c.slice(-3)));
+}
+
 /** The chat still says a turn is running: the streaming indicator, or the Stop button. */
 const busy = (page: Page, topicId: string) =>
   page.evaluate((id) => {
@@ -313,6 +322,41 @@ test.describe("a chat inside a project pane shows the true state of its turn", (
       .poll(() => bubbleOf(page, a), { timeout: 1_000, message: `within 1 s of the end, frames about A: ${app.state.frames.join(",")}` })
       .toEqual(WHOLE);
     await turn.done;
+  });
+
+  /**
+   * The chat on screen, fast turns from outside, one token at a time as Codex
+   * sends them: every chunk shows once. A history read in the middle of the
+   * turn (the reconcile on `topic:updated`) answered with a snapshot that
+   * already held the chunk the window was still buffering for its next frame,
+   * the chunk was drawn twice, and the reconcile at the end was skipped as a
+   * repeat within 5 s: the doubled chunk stayed until a refresh.
+   */
+  test("the chat on screen, fast turns from outside: every chunk shows once @nightly @webkit-only", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CCPROV-02" });
+    test.setTimeout(180_000);
+    // Its own chat: six turns of 150 chunks make a thread long enough that the
+    // virtualised list no longer draws its tail, and the tests after this one
+    // read the last bubble of theirs.
+    const d = (await createTopic(request, "Live fast", { projectPath: p1, provider: "claude-code" })).id;
+    try {
+      const skD = await sessionKeyOf(request, d);
+      await startTurn(skD, "warm up").done;
+      await seedLayout(request, p1, d, p2, b);
+      const sent = historyRequests(page, skD);
+      await goToApp(page);
+      await bringTabForward(projectTab(page, p1));
+      await expect(page.locator(`[data-chat-topic-id="${d}"]`).first()).toBeVisible({ timeout: 20_000 });
+      const all = Array.from({ length: 150 }, (_, i) => i + 1);
+      for (let rep = 1; rep <= 6; rep++) {
+        await pastHistoryDedup(sent);
+        const tag = `f${rep}`;
+        await startTurn(skD, `FAST:150:20:${tag}`).done;
+        await expect.poll(() => chunksOf(page, d, tag), { timeout: 5_000, message: `turn ${rep}` }).toEqual(all);
+      }
+    } finally {
+      await deleteTopic(request, d).catch(() => {});
+    }
   });
 
   /**
