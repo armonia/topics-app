@@ -15,6 +15,7 @@ use topics_server_core::js;
 
 use super::host_binary::{host_spawn_failed_message, TurnHost, BROKER_OFF_MESSAGE};
 use super::journal::{JournalReader, OnEvent, OnUsage, Utf8Chunks};
+use super::opening::{Opening, Silence};
 use super::spec::spec_line;
 use crate::api::{AbortSignal, StreamHandler, TurnEnd, TurnEndInfo};
 use crate::engine::text::head_units;
@@ -25,9 +26,6 @@ use crate::tools::ToolDeps;
 
 const PREFIX: &str = "native:";
 
-/// How long the host has to answer a line it was sent before the line counts as lost.
-const OPENING_ANSWER_MS: i64 = 30_000;
-const OPENING_RESENDS: u32 = 2;
 pub const NEVER_STARTED_MESSAGE: &str = "The message never reached the process that runs the turn, so nothing was done. Send it again.";
 
 /// What `AbortSignal#reason` reads as when nobody said why.
@@ -183,14 +181,6 @@ impl Undo {
     }
 }
 
-/// The line the host has to get before it can write anything: the spec, or the
-/// Stop that overtook it.
-struct Opening {
-    line: Option<String>,
-    sent_at: i64,
-    resends: u32,
-}
-
 /// A reader wired to the broker's frames for one id. Frames can arrive twice (a
 /// replay overlapping live data), so each byte is folded once, by offset.
 struct Follow {
@@ -251,27 +241,15 @@ impl Follow {
         self.done.send_replace(Some(DetachedTurnResult { terminal, end, last_request_at, exit_code }));
     }
 
-    fn set_opening(&self, line: String) {
-        *lock(&self.opening) = Opening { line: Some(line), sent_at: js::now_ms(), resends: 0 };
-    }
-
-    /// A host that has written anything got its turn: the line, the whole conversation as
-    /// text, is never sent again. Called after each of the two that can come last.
+    /// Called after each of the two that can come last: the line kept, and the host's first bytes.
     fn forget_heard_opening(&self) {
         if lock(&self.bytes).consumed > 0 {
-            lock(&self.opening).line = None;
+            lock(&self.opening).forget();
         }
     }
 
-    /// Safe to repeat: a host runs one spec per tag, also after its turn ended.
     fn resend_opening(&self, owner: &Inner, now: i64) {
-        let mut opening = lock(&self.opening);
-        if let Some(line) = &opening.line {
-            // A socket gone again comes back through its own reconnect.
-            if owner.broker.write(&self.id, line).is_ok() {
-                opening.sent_at = now;
-            }
-        }
+        lock(&self.opening).send_again(now, |line| owner.broker.write(&self.id, line).is_ok());
     }
 
     /// Hears the turn again from the last byte read, and finds out whether its
@@ -309,16 +287,11 @@ impl Follow {
         if lock(&self.bytes).consumed > 0 || attached.end_offset > 0 {
             return true;
         }
-        let resend = {
-            let mut opening = lock(&self.opening);
-            if now - opening.sent_at < OPENING_ANSWER_MS {
-                return true;
-            }
-            let again = opening.line.is_some() && opening.resends < OPENING_RESENDS;
-            opening.resends += u32::from(again);
-            again
-        };
-        if resend {
+        let silence = lock(&self.opening).on_silence(now);
+        if silence == Silence::Wait {
+            return true;
+        }
+        if silence == Silence::SendAgain {
             eprintln!("[native-detached] {}: its host is alive and never got the turn, sending it again", self.id);
             self.resend_opening(&owner, now);
         } else {
@@ -557,7 +530,7 @@ impl Detached {
             settled: Mutex::new(false),
             done: watch::channel(None).0,
             undo,
-            opening: Mutex::new(Opening { line: None, sent_at: js::now_ms(), resends: 0 }),
+            opening: Mutex::new(Opening::new(None)),
             on_started: Mutex::new(None),
             resyncing: tokio::sync::Mutex::new(()),
             runtime,
@@ -638,7 +611,7 @@ impl Detached {
             follow.undo.effects.set_host_pid(pid);
             let line = spec_line(spec.borrow());
             inner.broker.write(&id, &line).map_err(TurnError::Broker)?;
-            follow.set_opening(line);
+            *lock(&follow.opening) = Opening::new(Some(line));
             follow.forget_heard_opening();
             Ok(())
         };
@@ -658,7 +631,7 @@ impl Detached {
             () = signal.cancelled() => {
                 // A spec still on its way must not start a turn the person stopped.
                 let stop = serde_json::to_value(HostControl::Abort { cause: cause_text(&signal) }).unwrap_or(Value::Null);
-                follow.set_opening(spec_line(&stop));
+                *lock(&follow.opening) = Opening::new(Some(spec_line(&stop)));
                 self.abort(&session_key, &cause_text(&signal)).await;
                 Ok(done.await)
             }
@@ -766,7 +739,7 @@ impl Detached {
     /// The turn of this session is still kept to be sent again: its host has said nothing yet.
     pub fn keeps_opening(&self, session_key: &str) -> bool {
         let follow = lock(&self.inner.followed).get(&broker_id_for(session_key)).cloned();
-        follow.is_some_and(|f| lock(&f.opening).line.is_some())
+        follow.is_some_and(|f| lock(&f.opening).is_kept())
     }
 
     /// `resyncDetachedTurn`: false when no turn of this session is followed.
