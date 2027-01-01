@@ -974,6 +974,8 @@ const closeStateUpdatedSchema = z.looseObject({
       waits: z.array(z.looseObject({ key: z.string(), kind: z.enum(CLOSE_WAIT_KINDS), label: z.string() })),
       handoff: z.nullable(z.looseObject({ topicId: z.string(), name: z.string() })),
       followUp: z.optional(z.literal('missing')),
+      handedCards: z.optional(z.array(z.string())),
+      followedBy: z.optional(z.looseObject({ topicId: z.string(), name: z.string() })),
     }),
   ),
 });

@@ -92,6 +92,11 @@ export function saidOf(tr: Tr, locale: string, state: CloseState | null | undefi
     // Somebody else, or another chat: a wait like the others.
     return { kind: 'needsYou', fact: asked ? 'needs-you' : 'waiting', going: busy, text: asked ? many(tr, 'chat.standing.questions', Math.max(1, c.questions)) : tr('chat.standing.waitsFor', { what: people.map((w) => waitText(w, tr, locale)).join(', ') }) };
   }
+  // At rest on cards, a sub-agent goes on when its chat says so: that chat is named, not what it holds.
+  const going = c.agents + c.commands > 0 || c.resuming || c.own.some((w) => !w.expired) || others.some((w) => w.kind !== 'card');
+  if (state?.followedBy && !going && (standing ? standing.kind === 'onItsOwn' : busy)) {
+    return { kind: 'onItsOwn', fact: 'waiting', text: tr('chat.standing.followedBy', { name: state.followedBy.name }), names: 'waits', still: true };
+  }
   if (standing?.kind === 'onItsOwn' || busy) return { ...waitsFor(tr, locale, c, others, standing?.waits ?? []), still: !busy };
   if (standing?.kind === 'stopped') {
     const w = standing.waits.find((x) => x.kind !== 'goal');

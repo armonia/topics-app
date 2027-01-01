@@ -5,7 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { attentionOf, type AttentionRows } from '../../state/attention';
 import { useSignalsStore } from '../../state/signals';
 import { useBoardTasks } from '../../lib/boardTasksStore';
-import { openersOf, standsWaiting, useChatsAskingOwner, useParkedChats } from '../../state/chatStandsWaiting';
+import { awaitsCard, standsWaiting, useChatsAskingOwner, useParkedChats } from '../../state/chatStandsWaiting';
 import { useCloseStates } from '../../state/closeStates';
 import { terminalSubject, topicSubject } from '../../../../shared/attention';
 import { agentsAtWorkUnder, type ChildAgentRow } from '../../../../shared/live-work';
@@ -33,7 +33,6 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
   const parked = useParkedChats();
   const board = useBoardTasks();
   const facts = useMemo((): RowFacts => {
-    const sent = openersOf(board);
     const agents = [...children.values()];
     const isWaiting: RowFacts['isWaiting'] = (item) => {
       const id = item.topic?.id ?? item.terminal?.id;
@@ -41,7 +40,7 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
       const own = attention.get(item.topic ? topicSubject(id) : terminalSubject(id));
       return standsWaiting({
         turnOpen: live.has(id) || hydrated.has(id) || children.get(id)?.state === 'working', inProgress: own?.state === 'working', tasks: own?.background ?? [],
-        agents: item.topic ? agentsAtWorkUnder(agents, id) : 0, state: item.topic && verdicts[id], sent: sent.has(id), asksOwner: askOwner.has(id),
+        agents: item.topic ? agentsAtWorkUnder(agents, id) : 0, state: item.topic && verdicts[id], sent: awaitsCard(board, id, item.topic && verdicts[id]), asksOwner: askOwner.has(id),
       });
     };
     const facts: RowFacts = {

@@ -30,6 +30,8 @@ pub struct ChatTail {
     pub stands: bool,
     pub asks: bool,
     pub questions: bool,
+    /// Those words answer an agent or a wake, not the person.
+    pub answers_news: bool,
     /// When something else last reached the chat: a declaration from before it is over.
     pub broken_at: Option<String>,
     pub unanswered: bool,
@@ -181,6 +183,7 @@ pub fn read_tail(db: &Connection, session_key: &str, phrases: &[String]) -> rusq
                 if matches!(opener, Opener::Person | Opener::News) {
                     tail.broken_at.get_or_insert_with(when);
                     if words {
+                        tail.answers_news = opener == Opener::News;
                         return Ok(tail);
                     }
                 }

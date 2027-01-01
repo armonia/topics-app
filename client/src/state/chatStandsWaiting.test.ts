@@ -2,7 +2,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { CloseState, CloseWait } from '../../../shared/close-state';
 import { saidOf, saidWords, type WaitFacts } from './chatSaid';
-import { standsWaiting, type StandingFacts } from './chatStandsWaiting';
+import type { BoardTask } from '../lib/board';
+import { awaitsCard, standsWaiting, type StandingFacts } from './chatStandsWaiting';
 
 const rest: StandingFacts = { turnOpen: false, inProgress: false, tasks: [], agents: 0, state: undefined, sent: false };
 const verdict = (...waits: Partial<CloseWait>[]) => ({ phase: 'waiting', waits: waits.map((w, i) => ({ key: `${i}`, label: '', ...w })) }) as unknown as CloseState;
@@ -17,6 +18,23 @@ describe('a chat that waits', () => {
     for (const facts of [{ turnOpen: true, agents: 2 }, { inProgress: true, tasks: [{ kind: 'subagent' }, { kind: 'command' }] }, { state: verdict({ kind: 'question' }) }, { inProgress: true }, { state: verdict({ kind: 'person' }), asksOwner: true }, {}]) {
       expect(standsWaiting({ ...rest, ...facts }), JSON.stringify(facts)).toBe(false);
     }
+  });
+  test('a card left to the board is no wait of its chat, one opened later is', () => {
+    const board = [{ id: 'check', status: 'todo', openerTopicId: 'a' }, { id: 'other', status: 'todo', openerTopicId: 'b' }] as BoardTask[];
+    const handed = { ...verdict(), handedCards: ['check'] };
+    expect([awaitsCard(board, 'a', undefined), awaitsCard(board, 'a', handed), awaitsCard(board, 'b', handed)]).toEqual([true, false, true]);
+    expect(awaitsCard([...board, { id: 'later', status: 'todo', openerTopicId: 'a' } as BoardTask], 'a', handed)).toBe(true);
+  });
+  test('a sub-agent at rest names the chat that follows it, unless it asks the person or works', () => {
+    const tr = (key: string, vars?: Record<string, unknown>) => [key, ...Object.values(vars ?? {})].join(' ');
+    const none: WaitFacts = { agents: 0, atWork: 0, commands: 0, questions: 0, agentNames: [], own: [], resuming: false };
+    const followed = (kind: CloseWait['kind']) => ({ ...verdict({ kind, label: 'Appigli' }), followedBy: { topicId: 'p', name: 'Gioco' } });
+    const card = { key: 'c', kind: 'card', label: 'Appigli', count: 1 };
+    const text = (...a: Parameters<typeof saidOf> extends [unknown, unknown, ...infer R] ? R : never) => saidOf(tr as never, 'it', ...a)?.text;
+    expect(text(followed('card'), null, none, [card])).toBe('chat.standing.followedBy Gioco');
+    expect(text(followed('question'), null, none, [card])).toBe('chat.standing.questionsOne');
+    expect(text(followed('card'), null, { ...none, agents: 1, atWork: 1, agentNames: ['Spigolo'] }, [card])).toBe('chat.now.agentNamed Spigolo');
+    expect(text(followed('card'), null, none, [{ ...card, kind: 'monitor' }])).toBe('chat.standing.waitsFor Appigli');
   });
   test('the words are the ones of the line over the field, and the fact agrees with them', () => {
     const tr = (key: string, vars?: Record<string, unknown>) => [key, ...Object.values(vars ?? {})].join(' ');

@@ -14,6 +14,7 @@ const CHAT_WORK_EN: Dict = {
   'chat.standing.questions': 'Waits for {n} answers from you',
   'chat.standing.questionsOne': 'Waits for your answer',
   'chat.standing.asksYou': 'Asks you: {what}',
+  'chat.standing.followedBy': 'Not waiting for you: “{name}” follows it',
   'chat.standing.waitsFor': 'Waits for: {what}',
   'chat.standing.why.waits': 'waits for {what}',
   'chat.standing.agentsWait': '{n} agents waiting',

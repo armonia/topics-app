@@ -153,6 +153,56 @@ async fn without_a_declaration_the_records_decide() {
     assert_eq!(w.swept(), ["said", "parked"]);
 }
 
+/// @covers CHAT-CLOSE-02
+/// 31/12: a chat had put its last check on a card and declared itself closable. The card held
+/// it all the same, and asking why it still waited took the declaration back for good.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_left_to_the_board_holds_nobody_even_after_the_person_writes() {
+    let mut w = World::new("handed");
+    w.chat("a", &[("user", "Make the video"), ("assistant", "It renders alone.")]);
+    w.card("check", Some("a"), "todo");
+    assert_eq!(kinds(&w.of("a")), ["card"], "opened and nothing declared: the chat follows it");
+    w.now += 1_000;
+    w.declare("a", json!({ "state": "closable", "reason": "the check is on its card" })).unwrap();
+    assert_eq!(w.of("a"), json!({ "phase": "closable", "waits": [], "handoff": null, "handedCards": ["check"] }));
+    w.now += 1_000;
+    w.say("a", "user", "I still see you waiting", None, None);
+    w.say("a", "assistant", "The card follows the video.", None, Some("done"));
+    for status in ["todo", "in_progress", "review", "backlog"] {
+        w.run("UPDATE tasks SET status = ?1", [status]);
+        assert_eq!(w.of("a"), json!({ "phase": "undeclared", "waits": [], "handoff": null, "handedCards": ["check"] }), "{status}");
+    }
+    // What it opens afterwards, and what it names, it does wait for.
+    w.card("later", Some("a"), "todo");
+    assert_eq!(w.of("a")["waits"][0]["taskId"], "later");
+    w.now += 1_000;
+    w.declare("a", json!({ "state": "waiting", "reason": "r", "waits": [{ "kind": "card", "task_id": "check" }] })).unwrap();
+    assert_eq!(w.of("a")["waits"].as_array().map(Vec::len), Some(2));
+}
+
+/// @covers CHAT-CLOSE-02
+/// 31/12: a sub-session at rest looked like it waited for the person, and its chat was about to send it on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sub_agent_says_which_chat_follows_it_and_asks_that_one() {
+    let mut w = World::new("followed");
+    w.chat("lead", &[("user", "x"), ("assistant", "Sent.")]);
+    w.chat("sub", &[("user", "x")]);
+    w.say("sub", "user", "Do the grips.", Some(r#"[{"kind":"agent-message"}]"#), None);
+    w.say("sub", "assistant", "Done.\n\nShall I go on with the drop?", None, Some("done"));
+    let at = iso_time(w.now);
+    assert_eq!(kinds(&w.of("sub")), ["question"], "nobody follows it: it asks the person");
+    w.run("INSERT INTO subagents (id, parent_session_key, name, cwd, created_at) VALUES ('sub', 'sk-lead', 'Grips', '/x', ?1)", [&at]);
+    assert_eq!(w.of("sub"), json!({ "phase": "undeclared", "waits": [], "handoff": null, "followedBy": { "topicId": "lead", "name": "Chat lead" } }));
+    w.card("c", Some("sub"), "todo");
+    assert_eq!(kinds(&w.of("sub")), ["card"]);
+    // The person wrote there themselves: the question is theirs again.
+    w.say("sub", "user", "And the jump?", None, None);
+    w.say("sub", "assistant", "Two ways.\n\nWhich one?", None, Some("done"));
+    assert_eq!(kinds(&w.of("sub")), ["card", "question"]);
+    w.run("UPDATE topics SET archived = 1 WHERE id = 'lead'", []);
+    assert_eq!(w.of("sub")["followedBy"], Value::Null);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_keep_open_sentence_settles_with_what_it_names() {
     let mut w = World::new("text");

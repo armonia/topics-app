@@ -74,6 +74,10 @@ export interface CloseState {
    * not, it is the person's call.
    */
   followUp?: "missing";
+  /** The cards it opened and left to the board, by id: it declared it can be closed after opening them. */
+  handedCards?: string[];
+  /** The open chat this sub-agent reports to: its results and its questions go there, not to the person. */
+  followedBy?: CloseHandoffOffer;
 }
 
 /** WS `close-state:updated`: the whole verdict of one chat, null when it has none (archived, or run by a card). */

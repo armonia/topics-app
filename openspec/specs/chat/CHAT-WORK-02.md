@@ -16,6 +16,7 @@ Un turno fermo su una domanda ha già quella riga, come un messaggio finito (CHA
   ferma, i quadratini che si muovono con un turno o un comando della chat in corso, la clessidra se aspetta altro, agenti compresi.
   Se aspetta per nome la persona dell'app SHALL dire «Ti chiede: …». Un turno finito in questa finestra è finito: l'elenco del server
   letto un attimo prima NON SHALL riportare la riga a «Ragiona».
+- Un sotto-agente fermo sulle sole card SHALL dire «Non aspetta te: la segue «chat madre»» (CHAT-CLOSE-02), non le card.
 - Se non è scritto da nessuna parte che cosa si aspetta SHALL dire «In attesa», mai un testo inventato.
 - La seconda riga, più quieta, SHALL esserci solo se accanto alla chat lavora qualcuno: i nomi di agenti,
   comandi e attese non già detti nella prima, tagliati e scorribili al passaggio, la pagina che un agente

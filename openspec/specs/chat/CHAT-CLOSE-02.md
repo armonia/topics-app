@@ -20,8 +20,15 @@ abbia detto prima.
 Sono fatti: turno aperto, lavoro in background, sotto-agenti e comandi; attese su pull request
 (`pr_waits`); card aperte dalla chat e non `done`; domande appuntate; obiettivo attivo; attese
 di mail; lavori programmati che tornano nella chat; l'ultimo messaggio della persona rimasto
-senza risposta. Un fatto pendente SHALL valere più di qualunque frase o dichiarazione, con una
-sola eccezione: una card ferma in `backlog` non trattiene una chat dichiarata chiudibile.
+senza risposta. Un fatto pendente SHALL valere più di qualunque frase o dichiarazione, con
+due eccezioni: una card ferma in `backlog` non trattiene una chat dichiarata chiudibile, e una card
+aperta PRIMA di una dichiarazione `closable` è lasciata alla board (`handedCards`): in qualunque stato
+SHALL NOT trattenere la chat, nemmeno quando la dichiarazione decade perché la persona scrive. Torna
+un'attesa solo con una dichiarazione nuova; una card aperta dopo, o nominata, trattiene.
+
+Un sotto-agente in vita con la chat madre aperta SHALL dire quale chat lo segue (`followedBy`). La domanda
+con cui chiude un turno aperto da un agente va a quella chat e SHALL NOT risultare un'attesa della persona;
+lo resta quella appuntata, o scritta in risposta alla persona.
 
 Un'attesa su una pull request SHALL sciogliersi quando GitHub la dà unita o chiusa, quella su
 una card quando è `done`, archiviata o eliminata, quella su un orario quando passa. Un'attesa
@@ -64,6 +71,16 @@ finita non ha stato: la chiude la board.
 #### Scenario: «Puoi chiuderla» con una pull request ancora attesa
 - **GIVEN** l'ultimo messaggio dice «Puoi chiuderla.» e la chat ha un'attesa aperta su una pull request
 - **THEN** lo stato è `waiting` e nomina la pull request, finché non è unita o chiusa
+
+#### Scenario: La card lasciata alla board non trattiene
+- **GIVEN** una chat che ha messo il controllo finale su una card e poi si è dichiarata `closable`
+- **WHEN** la persona scrive «vedo ancora che sei in attesa» e l'agente risponde, con la card ancora aperta
+- **THEN** lo stato è `undeclared`, senza attese, e né la riga sopra il campo né quella nella colonna dicono «Aspetta»
+
+#### Scenario: La sotto-sessione ferma dice chi la segue
+- **GIVEN** un sotto-agente fermo con una card aperta, e la chat madre aperta
+- **THEN** la sua riga dice «Non aspetta te: la segue «Nome della chat madre»»
+- **AND** se ha una domanda appuntata per la persona dice «Aspetta la tua risposta», in ambra
 
 #### Scenario: Attesa su una persona
 - **GIVEN** una chat che ha dichiarato di aspettare una persona

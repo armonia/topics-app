@@ -24,12 +24,20 @@ import { useAgentsAtWork, useChildrenOf } from './childWork';
 import { useCloseState, useCloseStates } from './closeStates';
 import { useSignalsStore, useTopicBackgroundTasks, useTopicInProgress, useTopicLoading } from './signals';
 
-const openers = new WeakMap<readonly BoardTask[], ReadonlySet<string>>();
-/** The chats with a card still going, read once for each list of the board and not once for each row. */
-export function openersOf(tasks: readonly BoardTask[]): ReadonlySet<string> {
-  let ids = openers.get(tasks);
-  if (!ids) openers.set(tasks, ids = new Set(tasks.flatMap((t) => (t.openerTopicId && isAwaitedCard(t) ? [t.openerTopicId] : []))));
+const openers = new WeakMap<readonly BoardTask[], ReadonlyMap<string, readonly string[]>>();
+/** The cards still going by the chat that opened them, read once for each list of the board and not once for each row. */
+function goingByOpener(tasks: readonly BoardTask[]): ReadonlyMap<string, readonly string[]> {
+  const known = openers.get(tasks);
+  if (known) return known;
+  const ids = new Map<string, string[]>();
+  for (const t of tasks) if (t.openerTopicId && isAwaitedCard(t)) ids.set(t.openerTopicId, [...(ids.get(t.openerTopicId) ?? []), t.id]);
+  openers.set(tasks, ids);
   return ids;
+}
+
+/** Does a card this chat opened still go on, and is it one it waits for? One it left to the board is not. */
+export function awaitsCard(tasks: readonly BoardTask[], topicId: string, state: CloseState | undefined): boolean {
+  return !!goingByOpener(tasks).get(topicId)?.some((id) => !state?.handedCards?.includes(id));
 }
 
 export interface StandingFacts {
@@ -63,7 +71,7 @@ export function useStandsWaiting(topicId: string | undefined): boolean {
   const tasks = useTopicBackgroundTasks(topicId);
   const agents = useAgentsAtWork(topicId);
   const state = useCloseState(id);
-  const sent = openersOf(useBoardTasks()).has(id);
+  const sent = awaitsCard(useBoardTasks(), id, state);
   const asksOwner = askOfOwner(state, useOwnerName()) !== null;
   return !!topicId && standsWaiting({ turnOpen, inProgress, tasks, agents, state, sent, asksOwner });
 }
