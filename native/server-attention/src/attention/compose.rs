@@ -275,20 +275,16 @@ mod tests {
         let rows = [json!({ "state": "finished", "lit": true, "since": "1970-01-01T00:00:00.000Z" }), json!({ "state": "needs-you", "lit": true, "since": "1970-01-01T00:00:00.000Z" })];
         assert_eq!(aged_finished(&rows, 3_600_000, 1.0).len(), 1);
         assert!(aged_finished(&rows, 3_600_000, 0.0).is_empty());
-        let card = |key: &str, class: &str, task: &str| json!({ "source": "card", "reason": "question", "key": key, "class": class, "taskId": task, "since": 1 });
+        let card = |key: &str, yours: bool, task: &str| json!({ "source": "card", "reason": "question", "key": key, "taskId": task, "since": 1, "yours": yours });
         let waits = [
-            card("q1", "visual", "a"),
-            card("q2", "money", "a"),
-            card("task:b", "irreversible", "b"),
-            // Not the person's: a technical question, no class, a decision older than seven days, a park, a stale entry.
-            card("task:c", "technical", "c"),
-            json!({ "source": "card", "reason": "review", "key": "task:d", "class": null, "taskId": "d" }),
-            card("task:e", "decision", "e"),
-            json!({ "source": "card", "reason": "parked", "key": "task:f", "class": "money" }),
+            card("q1", true, "a"),
+            card("q2", true, "a"),
+            card("task:b", true, "b"),
+            card("task:c", false, "c"),
             json!({ "source": "entry", "reason": "decision", "key": "entry:g", "since": 1, "due": null }),
         ];
-        assert_eq!(badge_count("needs-you", &waits, 700_000_000), 8);
-        assert_eq!(badge_count("lit", &waits, 700_000_000), 2);
-        assert_eq!(badge_count("lit", &waits, 600_000_000), 4, "a decision and an entry not yet seven days old count");
+        assert_eq!(badge_count("needs-you", &waits, 700_000_000), 5);
+        assert_eq!(badge_count("lit", &waits, 700_000_000), 2, "a card once whatever it asks, no stale entry");
+        assert_eq!(badge_count("lit", &waits, 600_000_000), 3, "an entry not yet seven days old counts");
     }
 }

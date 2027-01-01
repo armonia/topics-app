@@ -3,6 +3,7 @@
 use serde_json::{Map, Value};
 use topics_server_shared::server::chat_job_enable::clean_enable_job_ids;
 use topics_server_shared::shared::ask_class::parse_person_ask_class;
+use topics_server_shared::shared::ask_shape::panel_refusal;
 
 use super::ports::ApproveTaskIds;
 use super::text;
@@ -18,9 +19,9 @@ pub fn detect_user_input_request(name: &str, input: &Value, approve: &dyn Approv
     if name == "AskUserQuestion" || name == "ask_user_question" || name.ends_with("__ask_user_question") {
         let raw = || Some(UserInputSchema::Raw { raw_input: input.clone() });
         let Some(questions) = input.get("questions").and_then(Value::as_array).filter(|q| !q.is_empty()) else { return raw() };
-        // The Topics tool refuses a call with no person class, so no panel (and no notification)
-        // for it. The built-in one has no `class` to declare.
-        if name != "AskUserQuestion" && questions.iter().any(|q| parse_person_ask_class(&q["class"]).is_none()) {
+        // The Topics tool refuses a call with no person class or a question nobody can read, so no panel (and no
+        // notification) for it. The built-in one has no `class` to declare.
+        if name != "AskUserQuestion" && panel_refusal(questions).is_some() {
             return None;
         }
         let cleaned: Vec<Value> = questions.iter().filter_map(|q| sanitise_question(q, approve)).take(4).collect();
@@ -119,6 +120,9 @@ mod tests {
         for class in [Value::Null, json!("technical")] {
             assert_eq!(detect_user_input_request("mcp__topics__ask_user_question", &input(class), &NoIds), None);
         }
+        let mut told = input(json!("money"));
+        told["questions"][0]["question"] = json!("The bill is 40.");
+        assert_eq!(detect_user_input_request("mcp__topics__ask_user_question", &told, &NoIds), None, "it asks nothing: the tool refuses it");
         let drawn = |name: &str, class: Value| match detect_user_input_request(name, &input(class), &NoIds) {
             Some(UserInputSchema::Questions { questions }) => questions[0].get("class").cloned(),
             other => panic!("no panel: {other:?}"),

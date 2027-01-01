@@ -1,3 +1,4 @@
+import '../../lib/i18n-browser-tab-words';
 import { PanelRight } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { reopenTopicBrowserWindow } from './topicBrowserWindowLazy';

@@ -1,3 +1,4 @@
+import '../../lib/i18n-browser-tab-words';
 import { Bot, Globe, Kanban, Server, Volume2 } from 'lucide-react';
 import { listenLabel, reachableFromNetwork, type RunningServiceSummary } from '../../../../shared/background-work';
 import { useT } from '../../hooks/useT';

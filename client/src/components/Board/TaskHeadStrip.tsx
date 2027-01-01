@@ -130,11 +130,15 @@ export function TaskHeadStrip({ phoneLead, deliveryOpen, detailsOpen, expandedDe
  * it (approve, send back, land, the choices), right above the composer, where
  * the person is already writing. Renders nothing when the card cannot be decided.
  */
-export function ReviewDecisionDock({ phone, asking, busy, commentRef, decide, doLand, load, onChanged, saveField, sendBack, sending, setError, task, tr }: {
+export function ReviewDecisionDock({ phone, asking, aside = false, quiet = false, busy, commentRef, decide, doLand, load, onChanged, saveField, sendBack, sending, setError, task, tr }: {
   /** The buttons on one row. */
   phone: boolean;
   /** A question waits above: «done when» is one line, opened by a tap. With none there is room for all of it. */
   asking: boolean;
+  /** The question above is about something else: these buttons decide the delivery and say so. */
+  aside?: boolean;
+  /** None of them is filled: something above is the thing to answer. */
+  quiet?: boolean;
   busy: boolean;
   commentRef: RefObject<HTMLTextAreaElement | null>;
   decide: (decision: 'approve' | 'reject', opts?: { force?: boolean; }) => Promise<void>;
@@ -160,9 +164,10 @@ export function ReviewDecisionDock({ phone, asking, busy, commentRef, decide, do
           <span className="text-app-text-muted">{tr('board.task.barLabel')}:</span> {task.bar}
         </p>
       )}
+      {aside && <p data-testid="task-delivery-aside" className="text-mini leading-4 text-app-text-secondary">{tr('board.task.aboutDelivery')}</p>}
       <div className="flex w-full flex-wrap items-center gap-1.5 max-md:flex-nowrap max-md:overflow-x-auto max-md:[&>div]:shrink-0 max-md:[&>div]:flex-nowrap max-md:[&_button]:whitespace-nowrap max-md:[&:has([data-testid=task-land],[data-testid=task-choices]>:nth-child(2))_button]:px-2 max-md:[&:has([data-testid=task-land],[data-testid=task-choices]>:nth-child(2))_svg]:hidden" data-testid="task-review-actions">
         <ReviewDecisionRow
-          task={task} busy={busy || sending}
+          task={task} busy={busy || sending} quiet={quiet}
           onAccept={() => decide('approve', { force: forcesChecksGate(task) })}
           onSendBack={() => void sendBack()}
           onLand={doLand}

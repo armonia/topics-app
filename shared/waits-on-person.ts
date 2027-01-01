@@ -84,15 +84,21 @@ const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$
 function waitsLineRegex(ownerNames: readonly string[] | undefined): RegExp | null {
   const names = (ownerNames ?? []).map((n) => n.trim()).filter(Boolean);
   if (names.length === 0) return null;
-  return new RegExp(`aspetta:\\s*(?:${names.map(escapeRegex).join("|")})\\b[\\s\\u2013\\u2014:-]*(.*)`, "i"); // allow-italian: the parked-wait prefix is data written by users into task text
+  return new RegExp(`aspetta:\\s*(?:${names.map(escapeRegex).join("|")})\\b[\\s\\u2013\\u2014:-]*(.*)`, "gi"); // allow-italian: the parked-wait prefix is data written by users into task text
 }
 
 /** The question on the waits line of a description (the person's turn): `""` for a bare line, `null` for none. */
 export function waitsLine(description: string | null | undefined, ownerNames: readonly string[] | undefined): string | null {
   const re = waitsLineRegex(ownerNames);
-  const m = re && description ? description.match(re) : null;
-  // The line is often quoted inside a sentence: drop the closing quote and full stop.
-  return m ? (m[1] ?? "").replace(/[»"”'.\s]+$/, "").trim() : null;
+  if (!re || !description) return null;
+  for (let m = re.exec(description); m; m = re.exec(description)) {
+    // Written as `code`, the sentence names the line: it asks nobody.
+    const before = description.slice(description.lastIndexOf("\n", m.index) + 1, m.index);
+    if (before.split("`").length % 2 === 0) { re.lastIndex = m.index + 1; continue; }
+    // The line is often quoted inside a sentence: drop the closing quote and full stop.
+    return (m[1] ?? "").replace(/[»"”'.\s]+$/, "").trim();
+  }
+  return null;
 }
 
 /** The question on the waits line, or `null` when there is none (a bare line asks nothing). */

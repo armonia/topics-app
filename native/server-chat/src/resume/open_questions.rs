@@ -23,12 +23,15 @@ pub struct QuestionBody {
     pub options: Value,
     /// The server pinned it from a report (OPENQ-14) and may withdraw it.
     pub declared: bool,
+    /// The question in one sentence and what a yes does, when its asker said them.
+    pub short: Option<String>,
+    pub yes: Option<String>,
 }
 
 /// `options_json` holds `{ class, images, declared, options }`. Rows written before the class are a
 /// plain option list, or `{ images, options }`, and still read.
 fn encode_body(body: &QuestionBody) -> String {
-    if body.class.is_none() && body.images.is_empty() && !body.declared {
+    if body.class.is_none() && body.images.is_empty() && !body.declared && body.short.is_none() && body.yes.is_none() {
         return topics_server_core::js::stringify(&body.options);
     }
     let mut out = Map::new();
@@ -40,6 +43,11 @@ fn encode_body(body: &QuestionBody) -> String {
     }
     if body.declared {
         out.insert("declared".into(), true.into());
+    }
+    for (key, value) in [("short", &body.short), ("yes", &body.yes)] {
+        if let Some(value) = value {
+            out.insert(key.into(), value.as_str().into());
+        }
     }
     out.insert("options".into(), body.options.clone());
     topics_server_core::js::stringify(&Value::Object(out))
@@ -54,6 +62,8 @@ fn decode_body(images: &dyn AskImages, text: &str) -> QuestionBody {
             images: images.clean_image_refs(body.get("images")),
             options: body.get("options").filter(|o| !o.is_null()).cloned().unwrap_or_else(|| json!([])),
             declared: body["declared"] == true,
+            short: body["short"].as_str().map(String::from),
+            yes: body["yes"].as_str().map(String::from),
         },
     }
 }
@@ -74,6 +84,11 @@ fn map_row(images: &dyn AskImages, row: &Row) -> Result<Value> {
     }
     if !body.images.is_empty() {
         out.insert("images".into(), body.images.into());
+    }
+    for (key, value) in [("short", body.short), ("yes", body.yes)] {
+        if let Some(value) = value {
+            out.insert(key.into(), value.into());
+        }
     }
     out.insert("options".into(), body.options);
     out.insert("createdAt".into(), text(4)?.into());
@@ -217,7 +232,7 @@ pub fn ask_card_question(db: &Connection, images: &dyn AskImages, topic_id: &str
         let body = if stored.declared || images.question_image_count(&body.images, &body.options) > 0 {
             body.clone()
         } else {
-            QuestionBody { class: body.class, ..stored }
+            QuestionBody { class: body.class, short: body.short.clone().or(stored.short.clone()), yes: body.yes.clone().or(stored.yes.clone()), ..stored }
         };
         db.execute("UPDATE open_questions SET options_json = ?, task_id = COALESCE(?, task_id) WHERE id = ?", params![encode_body(&body), task_id, id])?;
         return read(id);

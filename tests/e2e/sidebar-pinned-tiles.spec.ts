@@ -4,7 +4,7 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import fs from "node:fs";
 import { E2E_BASE } from "./helpers/test-server";
-import { createTopic, deleteTopic, putAgentOnCard } from "./helpers/api-fixtures";
+import { askPersonOnCard, createTopic, deleteTopic, putAgentOnCard } from "./helpers/api-fixtures";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot } from "./helpers/file-project";
@@ -1113,6 +1113,8 @@ test.describe("Sidebar — il ritmo verticale del blocco fissati", () => {
         expect(res.ok()).toBe(true);
         const { id } = (await res.json()) as { id: string };
         creati.push(id);
+        // A card in review waits for the person only with a question that is theirs (`whyNotPerson`).
+        if (status === "review") await askPersonOnCard(request, "_none", id, "Va bene la pagina nuova?");
         if (status !== "in_progress") continue;
         await putAgentOnCard(request, id);
         // The page is open, and that route tells no window: an edit of the card does.

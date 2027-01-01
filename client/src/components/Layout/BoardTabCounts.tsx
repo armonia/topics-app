@@ -8,6 +8,7 @@
  * tasks come from `boardTasksStore`, the same list the sidebar reads: tab bars
  * are one per split group, so a fetch per reader would mean N fetches.
  */
+import { useBoardInForYou } from '../../state/boardForYou';
 import { useEffect, useMemo } from 'react';
 import { boardWaitGroups, boardWorkCounts, type WorkCount } from '../../lib/boardTabCounts';
 import { useBoardTasks, useBoardTasksLoaded } from '../../lib/boardTasksStore';
@@ -83,6 +84,12 @@ export function useBoardWaitGroups(projectPath?: string): TrayGroup[] {
 }
 
 const WORK_CACHE_PREFIX = 'topics-board-work-counts:';
+
+/** Is this board showing «Per te»? The general one has no path. */
+export function useTitleInForYou(projectPath?: string): boolean {
+  const ownId = useBoardProjectId(projectPath);
+  return useBoardInForYou(projectPath ? ownId : 'all');
+}
 
 /**
  * The three numbers of a board (`boardWorkCounts`). The tab, the global tile, a

@@ -45,6 +45,7 @@ pub use crate::attention::boot::DbBootReader;
 pub use crate::attention::card_sync::sync_card;
 pub use crate::attention::compose::{badge_count, ProcessEnd, TaskMap, EXTERNAL_WAIT_KINDS, SEEN_DWELL_MS};
 pub use crate::attention::external::{read_external_waits, with_external_waits, ExternalWaits, Waits};
+pub use crate::attention::named::{with_named_chats, NamedChat};
 pub use crate::attention::needs_you::{collect_needs_you, merge_needs_you, NEEDS_YOU_REASONS};
 /// The one writer of `subject_attention`; snapshots and frames are JSON values.
 pub use crate::attention::store::{AttentionStore, BootReader, Focus, TurnEnd};

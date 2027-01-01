@@ -33,7 +33,7 @@ async fn asked(name: &str, status: &str, questions: &[&str]) -> (Arc<App>, Vec<S
     let mut ids = Vec::new();
     for question in questions {
         // The agent's own door: the board's signs the row as the person.
-        let body = json!({ "content": question, "options": ["Blue (recommended)", "Grey"] });
+        let body = json!({ "content": question, "options": ["Blue (recommended)", "Grey"], "humanAskShort": question, "humanAskYes": "It is painted." });
         let (code, said) = post(&app, "/api/sessions/topic:t/tasks/c/comments", body, false).await;
         assert!(code < 300, "{said}");
         ids.push(said["id"].as_str().unwrap().to_string());

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import type { CloseState, CloseWait } from '../../../shared/close-state';
 import { saidOf, saidWords, type WaitFacts } from './chatSaid';
 import type { BoardTask } from '../lib/board';
-import { askOfOwner } from './asksByName';
+import { askOfOwner } from '../../../shared/ask-of-owner';
 import { standsWaiting, waitsForCard, type StandingFacts } from './chatStandsWaiting';
 
 const rest: StandingFacts = { turnOpen: false, inProgress: false, tasks: [], agents: 0, state: undefined, sent: false };
