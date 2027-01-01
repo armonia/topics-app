@@ -9,6 +9,7 @@ pub mod agent_wait_cap;
 pub mod agents_health;
 pub mod api_provider_credentials;
 pub mod ask_class;
+pub mod ask_forms;
 pub mod ask_images;
 pub mod auth_codes;
 pub mod background_shell_registry;

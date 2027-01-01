@@ -4,7 +4,9 @@
  * `bellLayout`: five rows on top, the automations that failed under them, the rest of what waits in folded groups,
  * everything that asks nothing under «Other», the finished chats in History.
  */
-import { cardCallOf, isStaleWait, type NeedsYouRow } from '../../../shared/needs-you';
+import { whyNotPerson } from './personWait';
+import { waitsOnPerson } from './waitsOnPerson';
+import { isStaleWait, type NeedsYouRow } from '../../../shared/needs-you';
 import type { TurnCard } from '../../../shared/person-turns';
 import type { BoardTask } from './board';
 import type { HealthProblem } from '../../../shared/agents-health';
@@ -13,7 +15,7 @@ import { noticeTypeOfSubject } from '../../../shared/notice-routing';
 import type { WaitOnPerson } from '../../../shared/waits-on-person';
 import type { CardReviewPlace } from '../../../shared/review-place-field';
 import { saidThing, soundsAlike, type SaidThing } from './bellSameThing';
-import { cardStanding, type StandingCard } from './boardTabCounts';
+import { type StandingCard } from './boardTabCounts';
 import type { Topic } from '../types';
 import { isFailedRound, type InboxItem } from './inboxModel';
 import {
@@ -158,6 +160,7 @@ export interface BellCard {
   reviewAt: string | null;
   updatedAt?: string | null;
   assignedTopicId?: string | null;
+  answeredHere?: boolean;
 }
 
 /** What a card asks, in the asker's own words; null when it only waits for an approval. */
@@ -228,10 +231,10 @@ function compareCounted(a: Counted, b: Counted): number {
 const isUnsignedJob = (item: InboxItem) => item.kind === 'job' && item.reason === 'parked';
 
 /**
- * WHAT ONLY THE PERSON CAN ANSWER, EACH THING ONCE. The Board's tile counts the cards that stand on the person
- * (`cardStanding`); of those, the bell counts the ones nobody else can decide (`cardCallOf`, the phone's badge reads the
- * same) and hands the others to «Other». A card's question, the turn its chat is stopped on and the hub's note about it
- * are that same card. Beside the cards: the chats that ask with no card, and what the hub holds for the person.
+ * WHAT ONLY THE PERSON CAN ANSWER, EACH THING ONCE. Its cards are the ones the Board's tile and «Per te» count, by the
+ * same rule (`whyNotPerson`); the others that stand on somebody go to «Other». A card's question, the turn its chat is
+ * stopped on and the hub's note about it are that same card. Beside the cards: the chats that ask with no card, and what
+ * the hub holds for the person. So the bell may say more than the Board, never less.
  *
  * A row is left out only for what is surely on another: the same card, the same question of the same chat, a note with
  * the same words. One that only sounds alike goes to `similar`, listed and counted.
@@ -262,8 +265,10 @@ function countedOf(
   for (const o of openQuestions) if (o.card && !asked.has(o.card.id)) asked.set(o.card.id, o);
   for (const card of cards) {
     const { id } = card;
+    // Every card stopped on somebody is seen here; the person's are the ones the Board's number counts, by the same rule.
     // Its agent stopped on a permission has a row of its own below, with the buttons that answer it.
-    const waits = cardStanding({ ...card, workHeld: undefined, status: card.status as BoardTask['status'], dispatchState: card.dispatchState ?? null } as StandingCard) === 'needsYou';
+    const standing = { ...card, workHeld: undefined, status: card.status as BoardTask['status'], dispatchState: card.dispatchState ?? null } as StandingCard;
+    const waits = card.status !== 'done' && !card.archived && !standing.answeredHere && waitsOnPerson(standing);
     known.set(id, waits ? 'waits' : card.archived || card.status === 'done' ? 'closed' : 'open');
     if (!waits) continue;
     if (card.assignedTopicId) cardChats.add(card.assignedTopicId);
@@ -271,8 +276,8 @@ function countedOf(
     const askClass = card.humanAskClass ?? open?.question.class;
     const since = msOf(card.reviewAt ?? card.updatedAt);
     const entry: BellEntry = open ? { source: 'open-question', key: `card:${id}`, ...open } : { source: 'card', key: `card:${id}`, card };
-    const call = cardCallOf(askClass, since === LATEST ? null : since, now);
-    if (call !== 'person') { aside[call].push(entry); continue; }
+    const why = whyNotPerson(standing as unknown as BoardTask, now);
+    if (why) { aside[why === 'old' ? 'old' : 'sorted'].push(entry); continue; }
     say(cardAsk(card));
     say(card.text);
     say(open?.question.question);

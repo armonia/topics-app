@@ -20,7 +20,9 @@ import { allGoing, anyAsks, cardsBeyond, rowTotals, tierWith, unlistedAsking, wa
 
 const row = (id: string, type: SidebarItem['type'], over: Partial<SidebarItem> = {}): SidebarItem =>
   ({ id, type, name: id, icon: '', lastActivity: 0, notificationCount: 0, archived: false, ...over }) as SidebarItem;
-const card = (id: string, projectId: string, status = 'todo') => ({ id, projectId, status, text: id }) as unknown as BoardTask;
+// A card in review comes with its question, as a real one that waits for the person does.
+const card = (id: string, projectId: string, status = 'todo') =>
+  ({ id, projectId, status, text: id, ...(status === 'review' ? { humanAsk: 'Ok?', humanAskClass: 'decision', reviewAt: new Date().toISOString() } : {}) }) as unknown as BoardTask;
 
 const grandchild = row('grandchild', 'chat');
 const mother = row('mother', 'chat', { subAgents: [row('child', 'chat', { subAgents: [grandchild] }), row('terminal:t', 'terminal')] });
@@ -67,7 +69,7 @@ describe('the totals of a parent', () => {
 
   test('a project is the sum of its chats plus the cards no chat opened, waiting and at work', () => {
     const of = (id: string, opener: string | null, over: object) => ({ ...card(id, 'shop'), openerTopicId: opener, ...over }) as unknown as BoardTask;
-    const place = (section: string) => ({ status: 'review', reviewPlace: section === 'you' ? { section, reason: { key: 'k', vars: {} }, lands: true } : { section, at: { key: 'k' }, lands: true } });
+    const place = (section: string) => ({ status: 'review', ...(section === 'you' ? { humanAsk: 'Ok?', humanAskClass: 'visual' } : {}), reviewPlace: section === 'you' ? { section, reason: { key: 'k', vars: {} }, lands: true } : { section, at: { key: 'k' }, lands: true } });
     const tasks = [
       of('yours', 'mother', place('you')),
       // In review with its checks running, or on its way by itself: not the person's.
@@ -76,7 +78,7 @@ describe('the totals of a parent', () => {
       of('asks', 'grandchild', { status: 'in_progress', dispatchState: 'working', waitOnPerson: { reason: 'question' } }),
       of('runs', 'grandchild', { status: 'in_progress', dispatchState: 'working' }),
       // Stopped on a question: the board counts it, so its chat shows it.
-      of('parked', 'mother', { status: 'in_progress', dispatchState: 'failed', waitOnPerson: { reason: 'parked' } }),
+      of('parked', 'mother', { status: 'in_progress', dispatchState: 'failed', waitOnPerson: { reason: 'parked', detail: 'Which one?' } }),
       of('loose', null, place('you')),
       of('loose-runs', null, { status: 'in_progress', dispatchState: 'working' }),
     ];

@@ -196,6 +196,14 @@ fn peek(call: &mut Call, reference: &str) -> Routed {
         }
         let none = || ok(json!({ "peek": null }));
         let task = call.task(&task_id, None)?.unwrap_or(Value::Null);
+        if task.is_null() {
+            return none();
+        }
+        // A run on another machine outranks the chat left here by an earlier turn of the card.
+        let doing = if call.has("dispatcher")? { call.ports.dispatcher_node_run_doing(json!(task_id))? } else { Value::Null };
+        if !doing.is_null() {
+            return ok(json!({ "peek": call.ports.remote_session_peek(task, doing)? }));
+        }
         if !truthy(&task["assignedTopicId"]) {
             return none();
         }
@@ -900,6 +908,10 @@ fn session_comment(call: &mut Call, session_key: &str, task_id: &str, origin: &s
     if requested > 0 && media.as_ref().map_or(0, Vec::len) < requested {
         return status(400, json!({ "error": "some attachments are outside the allowed dirs. Copy the file(s) into ~/.topics/media/ (or the workspace) and re-attach from there", "code": "media_path_not_allowed" }));
     }
+    let unanswered = call.ports.comment_ask_refusal(body.clone())?;
+    if truthy(&unanswered) {
+        return status(400, json!({ "error": unanswered, "code": "ask_incomplete" }));
+    }
     guarded(call, |call| {
         let message_id = call.ports.streaming_message_id(json!(session_key))?;
         let comment = call.comment(object([
@@ -916,6 +928,7 @@ fn session_comment(call: &mut Call, session_key: &str, task_id: &str, origin: &s
             // A note between agents unless a person must read it.
             ("agentNote", Some(json!(body.get("forPerson") != Some(&json!(true))))),
         ]))?;
+        call.ports.store_comment_ask(json!(task_id), body.clone(), json!(session.actor))?;
         let task = call.task(task_id, Some(&session.project_id))?;
         call.task_updated(&session.project_id, task.clone().unwrap_or(Value::Null))?;
         status(201, spread(&comment, object([("taskTitle", task.and_then(|t| t.get("text").cloned()))])))

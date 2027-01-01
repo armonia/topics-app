@@ -211,7 +211,23 @@ queste regole.
    (`update_task(status="review")`). L'umano approva; l'agente non porta mai a `done`.
 
    La consegna può portare una domanda per la persona: `human_ask` = cosa deve
-   guardare o decidere, insieme alla consegna. Vale anche un commento dell'agente
+   guardare o decidere, insieme alla consegna. **Una domanda per una
+   persona si dice da sé**, nella consegna come in un commento che la chiede:
+   `human_ask_short` (la domanda in una frase, max 90 caratteri) e, se è una
+   scelta (`human_ask_kind: "choice"`, di fabbrica), le risposte
+   (`human_ask_options`, `options` su un commento: 2-6, la consigliata per prima
+   con ` (consigliata)`) e `human_ask_yes` (cosa succede col sì, max 140). Se non
+   è una scelta: `open` (parole libere), `password`, `phone`, `hands` (un suo
+   gesto), `news` (niente da decidere, solo «Ho letto», fuori dai conti).
+   `human_ask_topic` facoltativo: stessa chiave, mostrate insieme. In `short` e
+   `yes` niente numeri di card o PR, id, percorsi, file di codice né comandi fra
+   apici inversi (date, versioni, siti ed «e/o» passano). Il server **rifiuta**
+   ciò che manca o non si legge (`ask_incomplete`) e dice come riscriverlo; vale
+   anche per `ask_open_question`, la cui `question` è quella frase. I campi
+   restano legati alla loro domanda: un `human_ask` riscritto li lascia cadere.
+   Su una card già aperta si scrivono senza toccare la domanda, lo stato o
+   l'agente con `PUT /api/boards/:projectId/tasks/:id/ask-fields`, mandando la
+   `human_ask` letta (se è cambiata, rifiuta); resta scritto chi l'ha fatto. Vale anche un commento dell'agente
    con `options` (il blocco ```question```) che sia l'ultima parola del thread al
    momento della consegna: la domanda diventa il suo `human_ask`. Le opzioni che
    sono solo azioni della board («Landa su main») non sono una domanda. Ogni
