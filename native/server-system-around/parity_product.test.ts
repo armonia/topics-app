@@ -1534,10 +1534,12 @@ describe("cases of the Bun tests: the route table and the view", () => {
     };
     const evil = '<img src=x onerror="alert(1)">';
     const specs = [trainsTable(), doorToDoorTimeline(), staysCompare("/i"), { view: "table", title: evil, verdict: evil, columns: [evil, "n"], rows: [{ cells: [evil, 1], note: evil }], footnote: evil }].map(spec) as any[];
+    // The sample trip may change: the text is escaped here, not replayed from the recorded one.
+    const escapeHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     for (const s of specs) {
       for (const language of ["it", "en"] as const) {
         const want = said();
-        expect(kept(await driver.out("view", { spec: s, language }, viewPorts))).toEqual(want);
+        expect(kept(await driver.out("view", { spec: s, language }, { ...viewPorts, escapeHtml }))).toEqual(want);
       }
     }
   });
