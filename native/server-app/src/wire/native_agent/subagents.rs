@@ -42,6 +42,7 @@ use crate::wire::chat::route::{drain, next_chunk};
 use crate::wire::chat::TurnEnds;
 use crate::wire::chat_api::archive_for_system;
 use crate::wire::chat_api::turn::{OwnWords, ServerBuilt};
+use crate::wire::chat_around::wakes::server_waits;
 use crate::App;
 
 /// `ENDED_CHILD_SWEEP_MS`.
@@ -363,6 +364,10 @@ impl NativeHost for Host {
         commands.is_some_and(|c| !matches!(c.command_wake_state(session_key, None), CommandWakeState::None))
     }
 
+    fn open_waits(&self, session_key: &str) -> bool {
+        self.app().is_some_and(|app| server_waits(&app, session_key) != "none")
+    }
+
     fn stop_background_work(&self, session_key: &str) {
         if let Some(commands) = self.app().and_then(|app| app.services.find::<Commands>()) {
             let _guard = self.handle.enter();
@@ -619,6 +624,47 @@ mod archive_tests {
             .await
             .expect("read");
         assert_eq!(row, (1, Some("subagent-end".into())));
+    }
+
+    /// The wake it asked for is a row of the server: with one still open the
+    /// turn is over, the child is not, and its chat stays.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_child_with_an_open_wait_is_still_at_work() {
+        let app = crate::wire::nodes::test_app("subagent-open-wait");
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('p','p','p','parent','x','x'), ('w','w','w','waits','x','x'), ('d','d','d','done','x','x');
+                    INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at)
+                        VALUES ('a','parent','a','/tmp','running','topics','waits','2026-01-01T00:00:00.000Z'), ('b','parent','b','/tmp','running','topics','done','2026-01-01T00:00:00.000Z');
+                    INSERT INTO local_waits (id, session_key, kind, target, expires_at, created_at) VALUES ('l', 'waits', 'pid', '42', '2999-01-01T00:00:00.000Z', 'x');",
+                )
+            })
+            .await
+            .expect("rows");
+        start(&app);
+        let natives = app.services.get::<NativeSubagents>();
+        for child in ["waits", "done"] {
+            natives.on_turn_start(child, child, false, None).expect("turn");
+            app.services.get::<TurnEnds>().record(child, json!({ "end": "end_turn", "turnId": child }));
+            app.services.get::<TurnEnded>().announce(child);
+        }
+        let read = || {
+            let of = |c: &rusqlite::Connection, id: &str| {
+                let sql = "SELECT s.state, t.archived, s.turns_reported FROM subagents s JOIN topics t ON t.session_key = s.session_key WHERE s.id = ?";
+                c.query_row(sql, [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))
+            };
+            app.ctx.db.read_blocking(|c| Ok((of(c, "a")?, of(c, "b")?))).expect("read")
+        };
+        for _ in 0..200 {
+            let (waits, done) = read();
+            if waits.2 == 1 && done.1 == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(read(), (("running".into(), 0, 1), ("retired".into(), 1, 1)));
     }
 
     /// The end of a child's turn is recorded before the next one can open:

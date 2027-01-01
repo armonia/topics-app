@@ -5,9 +5,8 @@ use std::sync::{Arc, Weak};
 
 use topics_server_attention::api::{ChatWakeTarget, LocalSystemProbes, LocalWaitPorts, LocalWaits, Wake};
 use topics_server_attention::ports::inbox::BoxFuture;
-use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::Db;
-use topics_server_shared::server::wake_adoption::chat_takes_turns;
+use topics_server_shared::server::wake_adoption::session_takes_turns;
 
 use super::pr_waits::{quiet, Door};
 use crate::App;
@@ -36,13 +35,7 @@ impl LocalWaitPorts for Ports {
 }
 
 fn takes_turns(db: &Db, session_key: &str) -> bool {
-    let read = db.read_blocking(|db| {
-        let topic = db
-            .query_row("SELECT id, archived FROM topics WHERE session_key = ?", [session_key], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?)))
-            .optional()?;
-        Ok(topic.is_some_and(|(id, archived)| chat_takes_turns(db, Some(&id), archived.unwrap_or(0) != 0, session_key)))
-    });
-    read.unwrap_or(true)
+    db.read_blocking(|db| session_takes_turns(db, session_key)).unwrap_or(true)
 }
 
 /// The service, for the routes. [`start`] sets it looking.
