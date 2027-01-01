@@ -23,13 +23,14 @@ import { test, expect } from "./fixtures/test-fixtures";
 import type { APIRequestContext, Page, TestInfo } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
-import { E2E_BASE } from "./helpers/test-server";
-import { mkdirSync } from "fs";
+import { E2E_BASE, E2E_DATA_DIR } from "./helpers/test-server";
+import { mkdirSync, rmSync, writeFileSync } from "fs";
 import { homedir } from "os";
 
 hermetic(test);
 
 const SHOTS = `${homedir()}/.topics/media/pairing-card`;
+const NODE_TOKENS = `${E2E_DATA_DIR}/nodes`;
 const MACHINE_NAME = "Studio Mac";
 const MACHINE_HEADER = "x-topics-machine-id";
 const EPOCH_HEADER = "x-topics-primary-epoch";
@@ -50,7 +51,15 @@ async function attachShots(testInfo: TestInfo, state: "before" | "after", width:
  * take it over at epoch 50. Returns the ghost request, to deny once done: a
  * pending request outlives the file and would knock on the next spec's screen.
  */
-async function seedChannelHandover(request: APIRequestContext): Promise<{ machineId: string; ghostRequestId: string }> {
+async function seedChannelHandover(request: APIRequestContext): Promise<{ machineId: string; ownNodeId: string; ghostRequestId: string }> {
+  // A node of its own first, as on a computer in use: with none, the pairing below makes the other machine the
+  // primary, and the test server starts no card for the specs that come after this file.
+  const own = await request.post(`${E2E_BASE}/api/test/machines`, { data: { name: "A node of this server", baseUrl: "http://127.0.0.1:9", status: "offline" } });
+  expect(own.ok(), await own.text()).toBe(true);
+  const ownNodeId = ((await own.json()) as { machine: { id: string } }).machine.id;
+  // Its token is what makes a machine a node of this server (native/server-metering/src/machine/node_token.rs).
+  mkdirSync(NODE_TOKENS, { recursive: true });
+  writeFileSync(`${NODE_TOKENS}/${ownNodeId}.token`, "e2e-node-of-this-server\n");
   const seeded = await request.post(`${E2E_BASE}/api/test/machines`, { data: { name: MACHINE_NAME } });
   expect(seeded.ok(), await seeded.text()).toBe(true);
   const { machine } = await seeded.json() as { machine: { id: string } };
@@ -70,7 +79,7 @@ async function seedChannelHandover(request: APIRequestContext): Promise<{ machin
     currentPrimaryMachineId: machine.id,
     currentPrimaryMachineName: MACHINE_NAME,
   });
-  return { machineId: machine.id, ghostRequestId };
+  return { machineId: machine.id, ownNodeId, ghostRequestId };
 }
 
 async function openCard(page: Page, stripName: boolean) {
@@ -88,14 +97,17 @@ async function openCard(page: Page, stripName: boolean) {
   return card;
 }
 
-let seeded: { machineId: string; ghostRequestId: string } | null = null;
+let seeded: { machineId: string; ownNodeId: string; ghostRequestId: string } | null = null;
 
 test.beforeAll(async ({ request }) => {
   seeded = await seedChannelHandover(request);
 });
 
 test.afterAll(async ({ request }) => {
-  if (seeded) await request.post(`${E2E_BASE}/api/auth/pair/deny`, { data: { requestId: seeded.ghostRequestId } });
+  if (!seeded) return;
+  await request.post(`${E2E_BASE}/api/auth/pair/deny`, { data: { requestId: seeded.ghostRequestId } });
+  await request.delete(`${E2E_BASE}/api/machines/${seeded.ownNodeId}`);
+  rmSync(`${NODE_TOKENS}/${seeded.ownNodeId}.token`, { force: true });
 });
 
 for (const [width, height] of [[375, 812], [1440, 900]] as const) {
