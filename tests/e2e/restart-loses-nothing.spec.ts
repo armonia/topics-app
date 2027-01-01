@@ -321,7 +321,7 @@ test("three native turns in flight survive a server restart, nothing redone and 
     const bootLines = bootLog.join("").split("\n");
     console.log(`[restart-loses-nothing] new server:\n${bootLines.filter((l) => /partial sweep|chat-reattach|reattach|ripres|native-detached/i.test(l)).map((l) => `  ${l.slice(0, 240)}`).join("\n")}`);
     console.log(`[restart-loses-nothing] rounds served: ${JSON.stringify([...served])}`);
-    expect(bootLog.join(""), "the boot closed no partial row").toContain("partial sweep: reset 0,");
+    expect(bootLog.join(""), "the boot closed no partial row").toContain("[ripresa] boot: 0 half-written row(s) closed, 3 chat(s) kept");
     await didascalia(page, "Nessun turno interrotto, nessun Riprova: il riavvio non si è visto");
     await beat(page, 1200);
   } finally {
