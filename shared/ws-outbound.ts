@@ -1702,8 +1702,6 @@ const OUTBOUND_SCHEMAS = {
   'auth:pair-resolved': authPairResolvedSchema,
   'auth:device-revoked': authDeviceRevokedSchema,
   'auth:shares-changed': authSharesChangedSchema,
-  // Cronologia delle notifiche
-  // Lo stato di attenzione (notifications-redesign)
   'notice:test': noticeTestSchema,
   'notice:ring': noticeRingSchema,
   'attention:init': attentionInitSchema,

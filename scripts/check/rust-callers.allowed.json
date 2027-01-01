@@ -622,7 +622,6 @@
       "topics_server_attention::default_notification_group_key native/server-attention/src/notify/log.rs",
       "topics_server_attention::device_label_from_user_agent native/server-attention/src/notify/devices.rs",
       "topics_server_attention::is_board_action_path native/server-attention/src/notify/actions.rs",
-      "topics_server_attention::is_topic_silenced native/server-attention/src/notify/triggers.rs",
       "topics_server_attention::notification_target_url native/server-attention/src/notify/log.rs",
       "topics_server_attention::resolve_finished_session_phrases native/server-attention/src/notify/settings.rs",
       "topics_server_browser::BrowserEngine::create_context native/server-browser/src/engine.rs",
