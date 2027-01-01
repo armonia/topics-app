@@ -35,6 +35,8 @@ struct Cell {
     column: &'static str,
     rowid: i64,
     value: String,
+    /// A message of a chat that writes into the folder.
+    own: bool,
 }
 
 /// The tools whose arguments and answer the person sees as pictures or files.
@@ -75,7 +77,7 @@ fn spellings(kind: &str, topic_id: &str, rel: &str) -> [String; 5] {
     [path.clone(), windows, inside_json, percent(&path, "-_.!~*'();/?:@&=+$,#"), percent(&path, "-_.!~*'()")]
 }
 
-fn files_under(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+pub(super) fn files_under(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let kind = entry.file_type()?;
@@ -99,7 +101,7 @@ fn columns_of(db: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
 }
 
 /// A stored value as text; a packed one is opened.
-fn unpacked(stored: &SqlValue) -> rusqlite::Result<Option<String>> {
+pub(super) fn unpacked(stored: &SqlValue) -> rusqlite::Result<Option<String>> {
     Ok(match stored {
         SqlValue::Text(text) => Some(text.clone()),
         SqlValue::Blob(packed) => {
@@ -111,15 +113,15 @@ fn unpacked(stored: &SqlValue) -> rusqlite::Result<Option<String>> {
     })
 }
 
-/// Runs `sql`, which selects the rowid and then `columns`, and keeps the values that name the chat.
-fn add(db: &Connection, cells: &mut Vec<Cell>, topic_id: &str, table: &'static str, columns: &[&'static str], sql: &str, args: &[SqlValue]) -> rusqlite::Result<()> {
+/// Runs `sql`, which selects the rowid and then `columns`, and keeps the values that hold `name`.
+fn add(db: &Connection, cells: &mut Vec<Cell>, name: &str, table: &'static str, columns: &[&'static str], sql: &str, args: &[SqlValue]) -> rusqlite::Result<()> {
     let mut statement = db.prepare_cached(sql)?;
     let mut rows = statement.query(params_from_iter(args))?;
     while let Some(row) = rows.next()? {
         let rowid: i64 = row.get(0)?;
         for (at, column) in columns.iter().enumerate() {
-            if let Some(value) = unpacked(&row.get(at + 1)?)?.filter(|v| v.contains(topic_id)) {
-                cells.push(Cell { table, column, rowid, value });
+            if let Some(value) = unpacked(&row.get(at + 1)?)?.filter(|v| v.contains(name)) {
+                cells.push(Cell { table, column, rowid, value, own: false });
             }
         }
     }
@@ -130,18 +132,18 @@ fn marks(count: usize) -> String {
     if count == 0 { "NULL".to_string() } else { vec!["?"; count].join(",") }
 }
 
-/// Every stored value that names a file of this chat. The messages are the large
-/// table: they are read in steps, each on a reader of its own, so nobody who
-/// writes waits for the search; of the other chats only what was written since
-/// this one exists.
-fn cells_naming(db: &Db, topic_id: &str) -> Result<Vec<Cell>, DbError> {
-    let like = SqlValue::Text(format!("%chat-evidence%{topic_id}%"));
+/// Every stored value that holds `name` and matches `like`. The messages are the
+/// large table: they are read in steps, each on a reader of its own, so nobody
+/// who writes waits for the search. The rows of `writers` are read whole; of the
+/// other chats only what was written since the chat `born_of` exists.
+fn cells_naming(db: &Db, name: &str, like: String, writers: &[String], born_of: Option<&str>) -> Result<Vec<Cell>, DbError> {
+    let like = SqlValue::Text(like);
     let mut cells = Vec::new();
     let stored = db.read_blocking(|c| {
         for (table, column) in PLAIN_COLUMNS {
             if columns_of(c, table)?.iter().any(|n| n == column) {
                 let sql = format!("SELECT rowid, {column} FROM {table} WHERE {column} LIKE ?");
-                add(c, &mut cells, topic_id, table, &[column], &sql, std::slice::from_ref(&like))?;
+                add(c, &mut cells, name, table, &[column], &sql, std::slice::from_ref(&like))?;
             }
         }
         columns_of(c, "messages")
@@ -152,16 +154,18 @@ fn cells_naming(db: &Db, topic_id: &str) -> Result<Vec<Cell>, DbError> {
     }
 
     // A packed column cannot be searched by SQL: the writers' own rows are read whole.
-    let (keys, own) = db.read_blocking(|c| {
-        let keys = sessions_writing_into(c, topic_id)?;
+    let keys = writers;
+    let own = db.read_blocking(|c| {
         let mut statement = c.prepare(&format!("SELECT rowid FROM messages WHERE session_key IN ({})", marks(keys.len())))?;
-        let own = statement.query_map(params_from_iter(&keys), |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok((keys, own))
+        let own = statement.query_map(params_from_iter(keys), |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>();
+        own
     })?;
     for step in own.chunks(OWN_STEP) {
         let sql = format!("SELECT rowid, {} FROM messages WHERE rowid IN ({})", whole.join(", "), marks(step.len()));
         let args: Vec<SqlValue> = step.iter().map(|id| SqlValue::Integer(*id)).collect();
-        db.read_blocking(|c| add(c, &mut cells, topic_id, "messages", &whole, &sql, &args))?;
+        let from = cells.len();
+        db.read_blocking(|c| add(c, &mut cells, name, "messages", &whole, &sql, &args))?;
+        cells[from..].iter_mut().for_each(|cell| cell.own = true);
     }
 
     // Any other chat, by its plain text. A row older than this chat cannot name its folder.
@@ -170,7 +174,10 @@ fn cells_naming(db: &Db, topic_id: &str) -> Result<Vec<Cell>, DbError> {
         return Ok(cells);
     }
     let (since, first, last) = db.read_blocking(|c| {
-        let born: Option<String> = c.query_row("SELECT created_at FROM topics WHERE id = ?", [topic_id], |r| r.get(0)).optional()?.flatten();
+        let born: Option<String> = match born_of {
+            Some(id) => c.query_row("SELECT created_at FROM topics WHERE id = ?", [id], |r| r.get(0)).optional()?.flatten(),
+            None => None,
+        };
         // The day alone, so two ways of writing a date still compare; `+rowid` keeps SQLite on the timestamp index.
         let day = |b: &str| b.get(..10).filter(|d| d.bytes().enumerate().all(|(i, x)| if i == 4 || i == 7 { x == b'-' } else { x.is_ascii_digit() })).map(str::to_owned);
         let since = born.as_deref().and_then(day).unwrap_or_default();
@@ -190,7 +197,7 @@ fn cells_naming(db: &Db, topic_id: &str) -> Result<Vec<Cell>, DbError> {
         let mut args = vec![SqlValue::Integer(at), SqlValue::Integer(at + STEP), SqlValue::Text(since.clone())];
         args.extend(keys.iter().cloned().map(SqlValue::Text));
         args.extend(plain.iter().map(|_| like.clone()));
-        db.read_blocking(|c| add(c, &mut cells, topic_id, "messages", &plain, &sql, &args))?;
+        db.read_blocking(|c| add(c, &mut cells, name, "messages", &plain, &sql, &args))?;
         at += STEP;
     }
     Ok(cells)
@@ -242,11 +249,11 @@ fn lexical(path: &Path) -> PathBuf {
 }
 
 /// The file of the folder a link points at, or `None` for a link that leaves it.
-fn linked(found: &str, from: &Path, dir: &Path, topic_id: &str) -> Option<PathBuf> {
+/// `marker` is how a full path names the folder.
+fn linked(found: &str, from: &Path, dir: &Path, marker: &str) -> Option<PathBuf> {
     let text = percent_decoded(found.trim()).replace('\\', "/");
     let bare = |t: &str| t.split(['?', '#']).next().unwrap_or_default().to_string();
-    let marker = format!("chat-evidence/{topic_id}/");
-    if let Some(at) = text.find(&marker) {
+    if let Some(at) = text.find(marker) {
         return Some(lexical(&dir.join(bare(&text[at + marker.len()..]))));
     }
     let path = bare(&text);
@@ -258,7 +265,7 @@ fn linked(found: &str, from: &Path, dir: &Path, topic_id: &str) -> Option<PathBu
 }
 
 /// `kept`, and every file of the folder they show, directly or through another one.
-fn with_linked(mut kept: Vec<PathBuf>, files: &[PathBuf], dir: &Path, topic_id: &str) -> std::io::Result<Vec<PathBuf>> {
+fn with_linked(mut kept: Vec<PathBuf>, files: &[PathBuf], dir: &Path, marker: &str) -> std::io::Result<Vec<PathBuf>> {
     let present: HashMap<PathBuf, &PathBuf> = files.iter().map(|f| (lexical(f), f)).collect();
     let mut all: HashSet<PathBuf> = kept.iter().cloned().collect();
     let mut at = 0;
@@ -276,7 +283,7 @@ fn with_linked(mut kept: Vec<PathBuf>, files: &[PathBuf], dir: &Path, topic_id: 
                 Some(list) => list.split(',').filter_map(|entry| entry.split_whitespace().next()).collect(),
                 None => [1, 2, 3, 6].into_iter().find_map(group).into_iter().collect(),
             };
-            for target in refs.into_iter().filter_map(|r| linked(r, &file, dir, topic_id)) {
+            for target in refs.into_iter().filter_map(|r| linked(r, &file, dir, marker)) {
                 let Some(real) = present.get(&target) else { continue };
                 if all.insert((*real).clone()) {
                     kept.push((*real).clone());
@@ -334,7 +341,11 @@ pub fn keep_shown_evidence(db: &Db, topic_id: &str, dir: &Path, attachments: &Pa
     if let Err(error) = files_under(dir, &mut files) {
         return Some(failed(error.to_string()));
     }
-    let cells = match if files.is_empty() { Ok(Vec::new()) } else { cells_naming(db, topic_id) } {
+    let search = || {
+        let writers = db.read_blocking(|c| sessions_writing_into(c, topic_id))?;
+        cells_naming(db, topic_id, format!("%chat-evidence%{topic_id}%"), &writers, Some(topic_id))
+    };
+    let cells = match if files.is_empty() { Ok(Vec::new()) } else { search() } {
         Ok(cells) => cells,
         Err(error) => return Some(failed(error.to_string())),
     };
@@ -360,7 +371,7 @@ fn copy_and_rewrite(db: &Db, cells: &[Cell], topic_id: &str, dir: &Path, files: 
 
     let mut moves = Vec::new();
     let mut copied = Vec::new();
-    for file in with_linked(named, files, dir, topic_id).map_err(|e| e.to_string())? {
+    for file in with_linked(named, files, dir, &format!("chat-evidence/{topic_id}/")).map_err(|e| e.to_string())? {
         let Some(rel) = rel_of(&file) else { continue };
         let Ok(rel_path) = file.strip_prefix(dir) else { continue };
         let to = attachments.join(rel_path);
@@ -377,6 +388,62 @@ fn copy_and_rewrite(db: &Db, cells: &[Cell], topic_id: &str, dir: &Path, files: 
         follow(file, &moves).map_err(|e| e.to_string())?;
     }
     db.write_blocking(|c| rewrite(c, cells, &moves)).map_err(|e| e.to_string())
+}
+
+/// What a text says is in the folder `name`: the start of each relative path it
+/// gives, empty for the folder itself.
+fn cited(text: &str, name: &str) -> Vec<String> {
+    let text = percent_decoded(&text.replace("\\n", " ")).replace("\\ ", " ").replace('\\', "/");
+    let needle = format!("media/{name}");
+    let in_name = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+    let mut out = Vec::new();
+    for (at, _) in text.match_indices(&needle) {
+        let mut rest = text[at + needle.len()..].chars();
+        let next = rest.next();
+        // `media/shots2` and `media/shots.zip` are something else.
+        if next.is_some_and(in_name) || (next == Some('.') && rest.clone().next().is_some_and(in_name)) {
+            continue;
+        }
+        if next != Some('/') {
+            out.push(String::new());
+            continue;
+        }
+        let path: String = rest.skip_while(|c| *c == '/').take_while(|c| !c.is_whitespace() && !"\"'`;&|<>(),".contains(*c)).collect();
+        let path = path.trim_end_matches(['.', ':', '/']);
+        out.push(if path.contains(['*', '?', '{', '$', '[']) { String::new() } else { path.to_string() });
+    }
+    out
+}
+
+/// The files of a loose folder that stay: texts, what a writer showed, what
+/// anybody else cites, and what those link. Nothing moves, no path is rewritten.
+pub(super) fn kept_of_loose(db: &Db, dir: &Path, files: &[PathBuf], writers: &[String]) -> Result<HashSet<PathBuf>, String> {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    // The longest plain run of the name is written the same way in every spelling.
+    let plain = name.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).max_by_key(|run| run.len()).unwrap_or_default();
+    let cells = cells_naming(db, plain, format!("%{plain}%"), writers, None).map_err(|e| e.to_string())?;
+    let mut shown = Vec::new();
+    let mut prefixes = Vec::new();
+    for cell in &cells {
+        if cell.own {
+            let json = cell.column == "blocks" || cell.column == "tool_calls";
+            shown.push(if json { shown_in_json(&cell.value) } else { cell.value.clone() });
+        } else {
+            prefixes.extend(cited(&cell.value, &name));
+            shown.push(cell.value.clone());
+        }
+    }
+    let named: Vec<PathBuf> = files
+        .iter()
+        .filter(|file| {
+            let Ok(rel) = file.strip_prefix(dir) else { return true };
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            let spelled = spellings("media", &name, &rel);
+            has_extension(file, &KEPT_TEXT) || prefixes.iter().any(|p| rel.starts_with(p.as_str())) || shown.iter().any(|s| spelled.iter().any(|n| s.contains(n.as_str())))
+        })
+        .cloned()
+        .collect();
+    Ok(with_linked(named, files, dir, &format!("media/{name}/")).map_err(|e| e.to_string())?.into_iter().collect())
 }
 
 #[cfg(test)]

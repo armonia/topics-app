@@ -499,3 +499,90 @@ fn a_card_whose_dispatcher_never_answers_says_that_and_nothing_more() {
     assert!(!note.contains("ancora in corso"), "{note}");
     b.intact();
 }
+
+/// A turn of `session` that has just started, with one shell call and an answer.
+fn turn(b: &Bench, session: &str, command: &str, said: &str) {
+    let call = json!([{ "name": "Bash", "args": { "command": command }, "result": "ok", "status": "success" }]);
+    let db = Connection::open(b.base.join("topics.db")).expect("db");
+    let sql = "INSERT INTO messages (session_key, role, content, tool_calls, timestamp) VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
+    db.execute(sql, [session, "user", "go", "[]"]).expect("asked");
+    db.execute(sql, [session, "assistant", said, &call.to_string()]).expect("answered");
+    // The file system stamps with a coarser clock than the database.
+    std::thread::sleep(Duration::from_millis(50));
+}
+
+fn until(done: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while !done() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+const CHATS: &str = "ALTER TABLE subagents ADD COLUMN parent_session_key TEXT;
+     ALTER TABLE subagents ADD COLUMN adopted_at TEXT;
+     CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, media TEXT, blocks TEXT, tool_calls TEXT, timestamp TEXT);
+     INSERT INTO topics VALUES ('gone', NULL, NULL, 0, 'kg'), ('other', NULL, NULL, 0, 'ko');";
+
+/// @covers WORKTREE-25
+///
+/// Archiving a chat takes what it wrote in folders of its own: not what it showed
+/// or attached, not what anybody else writes or cites, not what was there before.
+#[test]
+fn an_archived_chat_loses_the_loose_folders_it_wrote_and_nothing_it_showed() {
+    let b = Bench::new();
+    b.sql(CHATS);
+    let media = b.base.join("data/media");
+    let file = |path: &str| media.join(path);
+    write(&file("older/before.mov"), "from before");
+    write(&file("only-read/theirs.png"), "png");
+    write(&file("older/score.wav"), "from before");
+    std::thread::sleep(Duration::from_millis(1100));
+
+    let m = text(&media);
+    turn(&b, "kg", &format!("render {m}/renders {m}/scratch {m}/shared {m}/cited {m}/older {m}/input {m}/browser; ls {m}/only-read"), &format!("Here: ![cut]({m}/renders/shown.png)"));
+    for path in ["renders/frame.png", "renders/shown.png", "renders/attached.mp4", "renders/notes.md", "scratch/frames/1.png", "shared/a.png", "cited/a.png", "older/new.png", "input/score.wav", "browser/page.png"] {
+        write(&file(path), "x");
+    }
+    b.sql(&format!("INSERT INTO task_comments VALUES ('n', 'other-card', 'clip', '{}')", json!([text(&file("renders/attached.mp4"))])));
+    let host = Arc::new(b.host(json!({})));
+    let closer = b.closer(&host);
+    assert_eq!(closer.claim_written("kg"), None);
+
+    turn(&b, "ko", &format!("cp x {m}/theirs/a.png; cp x {m}/shared/b.png; ffmpeg -i {m}/input/score.wav"), &format!("The takes are in {m}/cited/"));
+    write(&file("theirs/a.png"), "x");
+    write(&file("shared/b.png"), "x");
+    assert_eq!(closer.claim_written("ko"), None);
+
+    b.sql("UPDATE topics SET archived = 1 WHERE id = 'gone'");
+    closer.close_chat("gone");
+    until(|| !file("scratch").exists() && !file("renders/frame.png").exists() && !file("older/new.png").exists());
+
+    assert!(!file("scratch").exists(), "a folder nothing is kept of goes whole: {:?}", host.taken());
+    assert!(!file("renders/frame.png").exists());
+    for kept in ["renders/shown.png", "renders/attached.mp4", "renders/notes.md", "theirs/a.png", "shared/a.png", "shared/b.png", "cited/a.png", "input/score.wav", "older/before.mov", "only-read/theirs.png", "browser/page.png"] {
+        assert!(file(kept).exists(), "{kept}");
+    }
+    assert!(!file("older/new.png").exists());
+    assert!(b.base.join("trash/scratch/frames/1.png").exists(), "restorable");
+}
+
+/// @covers WORKTREE-25
+///
+/// The chat of a card writes for the card, and closing the card takes it.
+#[test]
+fn a_closed_card_loses_the_loose_folder_its_chat_wrote() {
+    let b = Bench::new();
+    b.sql(CHATS);
+    b.sql("UPDATE tasks SET status = 'doing'");
+    let folder = b.base.join("data/media/takes");
+    turn(&b, "k", &format!("render {}/1.png", text(&folder)), "done");
+    write(&folder.join("1.png"), "x");
+    let host = Arc::new(b.host(json!({})));
+    let closer = b.closer(&host);
+    assert_eq!(closer.claim_written("k"), None);
+    assert!(folder.join(".topics-owners").exists());
+    b.sql("UPDATE tasks SET status = 'done'");
+    closer.close("t");
+    until(|| !folder.exists());
+    assert!(!folder.exists(), "{:?}", host.taken());
+}

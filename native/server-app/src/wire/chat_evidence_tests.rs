@@ -163,3 +163,36 @@ async fn archiving_a_chat_removes_its_evidence_and_keeps_what_it_showed() {
     assert_eq!(status, 200, "{body}");
     assert_eq!(folder_told(&app, "t").await, dir);
 }
+
+/// The server's own end of turn is what gives a loose folder its owner.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_end_of_a_turn_gives_the_folder_it_wrote_to_the_chat() {
+    let (_at, app) = built("chat-loose-folder").await;
+    let media = super::capacity::peaks::app_data_dir(&app).join("media");
+    // Unique: the app data folder of the tests may be shared.
+    let folder = media.join(format!("loose-takes-{}", std::process::id()));
+    super::worktrees::loose_folders::claim(&app);
+    let call = json!([{ "name": "Bash", "args": { "command": format!("render {}/1.png", folder.display()) }, "status": "success" }]).to_string();
+    app.ctx
+        .db
+        .write(move |db| {
+            let sql = "INSERT INTO messages (id, session_key, role, content, tool_calls, timestamp, sort_order) VALUES (?1, 'topic:t', ?2, 'x', ?3, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?4)";
+            db.execute(sql, topics_server_core::rusqlite::params!["u", "user", "[]", 1])?;
+            db.execute(sql, topics_server_core::rusqlite::params!["a", "assistant", call, 2])
+        })
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    write(&folder, "1.png");
+    app.services.get::<topics_server_chat::api::TurnEnded>().announce("topic:t");
+    let record = folder.join(".topics-owners");
+    for _ in 0..500 {
+        if record.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let said = std::fs::read_to_string(&record).expect("an owner");
+    assert!(said.starts_with("chat-evidence/t\t"), "{said}");
+    let _ = std::fs::remove_dir_all(&folder);
+}

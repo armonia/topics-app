@@ -102,3 +102,19 @@ fn an_evidence_folder_that_is_a_link_is_left_alone() {
     .expect("scan");
     assert_eq!(files.own.len(), 2);
 }
+
+/// "Delete forever" takes what the chat wrote in a loose folder it alone owns.
+#[test]
+fn a_loose_folder_of_the_chat_alone_is_among_its_files_and_a_shared_one_is_not() {
+    let files = scan_of("loose", &[], |root| {
+        for (folder, owners) in [("takes", "chat-evidence/gone\t0\n"), ("shared", "chat-evidence/gone\t0\nchat-evidence/other\t0\n")] {
+            let dir = root.join("media").join(folder);
+            std::fs::create_dir_all(&dir).expect("folder");
+            std::fs::write(dir.join(format!("{folder}-render.mov")), "x").expect("file");
+            std::fs::write(dir.join(".topics-owners"), owners).expect("owners");
+        }
+    })
+    .expect("scan");
+    let own = names(&files.own);
+    assert!(own.contains(&"takes-render.mov".to_string()) && own.len() == 3, "{own:?}");
+}

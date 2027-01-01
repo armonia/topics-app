@@ -20,6 +20,7 @@ mod events;
 pub mod js;
 pub mod land_stops;
 pub mod listing;
+pub mod media_owner;
 mod off_loop;
 pub mod page;
 mod recent;
