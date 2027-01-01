@@ -13,7 +13,8 @@ use super::node_join;
 pub const PROTECTED_LIBRARY_DIRS: [&str; 6] = ["Containers", "Group Containers", "Mail", "Messages", "Safari", "Calendars"];
 
 const MEDIA_LIBRARY_SUFFIXES: [&str; 6] = [".photoslibrary", ".photolibrary", ".migratedphotolibrary", ".aplibrary", ".musiclibrary", ".tvlibrary"];
-const MEDIA_LIBRARY_NAMES: [&str; 1] = ["Photo Booth Library"];
+/// Protected by their whole name, wherever they sit: one more library, and the folder Topics keeps for itself.
+const PROTECTED_NAMES: [&str; 2] = ["Photo Booth Library", ".topics-secrets"];
 const FOLD_CASE: bool = cfg!(any(windows, target_os = "macos"));
 
 /// A name as the file system compares it (NFKC, then upper and lower case).
@@ -29,9 +30,9 @@ fn inside(candidate: &str, dir: &str) -> bool {
     paths::is_inside(Path::new(candidate), Path::new(dir))
 }
 
-fn is_media_library_name(name: &str) -> bool {
+fn is_protected_name(name: &str) -> bool {
     let n = fold(name);
-    MEDIA_LIBRARY_SUFFIXES.iter().any(|s| n.ends_with(s)) || MEDIA_LIBRARY_NAMES.iter().any(|m| fold(m) == n)
+    MEDIA_LIBRARY_SUFFIXES.iter().any(|s| n.ends_with(s)) || PROTECTED_NAMES.iter().any(|m| fold(m) == n)
 }
 
 /// Every protected area `abs` lies in (the area's own root, case-folded).
@@ -55,7 +56,7 @@ fn areas_of(abs: &str, home: &str, whole_library: bool) -> Vec<String> {
     let resolved = paths::text(&paths::resolve(abs));
     let parts: Vec<&str> = resolved.split(MAIN_SEPARATOR).collect();
     for i in 1..=parts.len() {
-        if is_media_library_name(parts[i - 1]) {
+        if is_protected_name(parts[i - 1]) {
             let area = parts[..i].join(MAIN_SEPARATOR_STR);
             out.push(key(if area.is_empty() { MAIN_SEPARATOR_STR } else { &area }));
         }
@@ -105,13 +106,13 @@ pub fn protected_dir_excludes(root: &str, home: &str) -> Vec<String> {
     }
     let library_names = names.len();
     names.extend(MEDIA_LIBRARY_SUFFIXES.iter().map(|s| format!("*{s}")));
-    names.extend(MEDIA_LIBRARY_NAMES.map(String::from));
+    names.extend(PROTECTED_NAMES.map(String::from));
     let resolved: PathBuf = paths::resolve(root);
     let own = resolved.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     names
         .into_iter()
         .enumerate()
-        .filter(|(_, n)| if n.starts_with('*') { !is_media_library_name(&own) } else { fold(n) != fold(&own) })
+        .filter(|(_, n)| if n.starts_with('*') { !is_protected_name(&own) } else { fold(n) != fold(&own) })
         .map(|(i, n)| if FOLD_CASE && i >= library_names { caseless(&n) } else { n })
         .collect()
 }
