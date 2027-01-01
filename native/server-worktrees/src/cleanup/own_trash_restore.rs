@@ -1,18 +1,59 @@
 //! What a person with only the app does with Topics' own Trash (WORKTREE-09): see
 //! what is in there, and put a folder back where it was, registered in git again.
+//! What was put back is written down: the cleanup leaves it alone for 7 days.
 
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use topics_server_core::js;
 
-use super::disk::DAY_MS;
+use super::disk::{canonical_text, DAY_MS};
 use super::own_trash::{own_trash_entries, own_trash_turn, trash_ref, OwnTrashEntry, KEEP_MS};
 use super::own_trash_clock::OwnTrashClock;
 use crate::api::{git, run_git, LONG};
 use crate::lifecycle::worktree_admin_dir;
+
+/// Not the name of an entry: the list passes over it.
+const GIVEN_BACK: &str = "given-back.json";
+const GIVEN_BACK_VERSION: u8 = 1;
+
+#[derive(Serialize, Deserialize)]
+struct GivenBack {
+    version: u8,
+    folders: Vec<Taken>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Taken {
+    path: String,
+    at: i64,
+}
+
+/// What was put back in the last 7 days. A note nobody can read says nothing: the
+/// folder then goes to Topics' own Trash again, from where nothing is lost.
+fn taken_back(dir: &Path, now_ms: i64) -> Vec<Taken> {
+    let note = fs::read(dir.join(GIVEN_BACK)).ok().and_then(|text| serde_json::from_slice::<GivenBack>(&text).ok());
+    let folders = note.filter(|note| note.version == GIVEN_BACK_VERSION).map(|note| note.folders);
+    folders.unwrap_or_default().into_iter().filter(|taken| now_ms.saturating_sub(taken.at) < KEEP_MS).collect()
+}
+
+/// When a person took `path` back, if that holds it still.
+pub(super) fn given_back_at(dir: &Path, path: &Path, now_ms: i64) -> Option<i64> {
+    let wanted = canonical_text(&path.to_string_lossy());
+    taken_back(dir, now_ms).into_iter().find(|taken| canonical_text(&taken.path) == wanted).map(|taken| taken.at)
+}
+
+/// Whole or not at all, and only what still holds.
+fn note_given_back(dir: &Path, path: &str, now_ms: i64) -> std::io::Result<()> {
+    let mut folders = taken_back(dir, now_ms);
+    folders.retain(|taken| taken.path != path);
+    folders.push(Taken { path: path.to_owned(), at: now_ms });
+    let draft = dir.join(format!("{GIVEN_BACK}.tmp"));
+    fs::write(&draft, serde_json::to_vec(&GivenBack { version: GIVEN_BACK_VERSION, folders })?)?;
+    fs::rename(&draft, dir.join(GIVEN_BACK))
+}
 
 /// One folder in there, as it is shown.
 #[derive(Debug, Serialize)]
@@ -62,7 +103,7 @@ pub fn list_own_trash(
 
 /// Puts the folder of the entry `id` back where it was. `Ok(None)`: there is no such
 /// entry. `Err`: why it is not back; the entry is then still there, whole.
-pub fn restore_own_trash(dir: &Path, id: &str) -> Result<Option<PathBuf>, String> {
+pub fn restore_own_trash(dir: &Path, id: &str, now_ms: i64) -> Result<Option<PathBuf>, String> {
     // Not while a round is deleting it.
     let _turn = own_trash_turn();
     let Some((_, entry)) = own_trash_entries(dir).into_iter().find(|(_, entry)| entry.id == id) else { return Ok(None) };
@@ -77,6 +118,10 @@ pub fn restore_own_trash(dir: &Path, id: &str) -> Result<Option<PathBuf>, String
     }
     if let Some(parent) = from.parent() {
         fs::create_dir_all(parent).map_err(|error| format!("la cartella che la conteneva non si può ricreare: {error}"))?;
+    }
+    // Written before the folder is there: a round must not find it in between.
+    if let Err(error) = note_given_back(dir, &entry.from, now_ms) {
+        eprintln!("[topics-trash] {} is not written down as given back, the cleanup may take it again: {error}", entry.from);
     }
     let folder = at.join("folder");
     match (&entry.repo, &entry.head) {

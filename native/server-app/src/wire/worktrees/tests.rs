@@ -685,3 +685,38 @@ async fn the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back() {
     assert_eq!(std::fs::read_to_string(plain.join("f.txt")).unwrap(), "mine");
     assert_eq!(through_the_router(&app, "POST", &url).await.0, 404);
 }
+
+/// The timer takes up the evidence folder of every closed card again: not one a person
+/// has just taken back.
+///
+/// @covers WORKTREE-09
+#[tokio::test(flavor = "multi_thread")]
+async fn an_evidence_folder_given_back_is_left_where_it_is_by_the_round() {
+    let at = Scratch::new("own-trash-given-back");
+    let Some(home) = without_a_trash(&at, "an_evidence_folder_given_back_is_left_where_it_is_by_the_round") else { return };
+    let app = app(&at);
+    sql(&app, "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('t1','p','x','done','x','x');");
+    crate::wire::dispatcher::start(&app);
+    let (evidence, trash) = (app.ctx.data_dir.join("media/card-evidence/t1"), home.join("removed-folders"));
+    std::fs::create_dir_all(&evidence).unwrap();
+    std::fs::write(evidence.join("shot.png"), "mine").unwrap();
+    // Past the day in which a new installation only tells.
+    wt::mark_announced(&gate::report_dir(), 0, 0, topics_server_core::js::now_ms() - 48 * HOUR).unwrap();
+    gate::own_trash_door(&app.ctx.db, trash.clone())(&evidence).unwrap();
+    let id = wt::own_trash_entries(&trash)[0].1.id.clone();
+    wt::restore_own_trash(&trash, &id, topics_server_core::js::now_ms()).unwrap();
+
+    let neighbours = host::Neighbours::new(&app);
+    let waits = wt::CloseWaits { attempts: vec![std::time::Duration::ZERO], ..wt::CloseWaits::default() };
+    let (collector, checkouts) = (Arc::new(collector::Collector(neighbours.clone())), Arc::new(host::Checkouts(neighbours)));
+    let closer = wt::CardCloser::new(collector, checkouts, app.ctx.db.clone(), app.ctx.data_dir.clone(), waits);
+    closer.close_leftovers();
+    let said = || {
+        let db = Connection::open(topics_server_db::database_file_path(&app.ctx.data_dir, false)).unwrap();
+        db.query_row("SELECT content FROM task_comments WHERE task_id = 't1'", [], |r| r.get::<_, String>(0)).unwrap_or_default()
+    };
+    // The card says so: the round did ask, and was refused.
+    assert!(within_20_s(|| said().contains("l'ha ripresa una persona")).await, "{}", said());
+    assert_eq!(std::fs::read_to_string(evidence.join("shot.png")).unwrap(), "mine");
+    assert!(wt::own_trash_entries(&trash).is_empty());
+}

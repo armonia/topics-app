@@ -415,6 +415,10 @@ it back where it was. Both SHALL be the owner's alone. A checkout SHALL come bac
 its branch when that still points at its commit, else detached on the commit; the restore SHALL refuse when
 something is already there, and one that fails half way SHALL leave the entry whole and say what happened.
 A restore and a round that deletes SHALL NOT run on an entry together.
+What was put back SHALL be written down (`given-back.json`, whole or not at all, dropped after 7 days), and
+for 7 days the door into Topics' own Trash SHALL refuse that folder before touching any file of it, saying
+who took it back and when: the rounds take up finished work again. A note that cannot be read SHALL count as
+empty; one that cannot be written SHALL NOT stop the restore.
 
 On every installation the first round of `saved` SHALL only list, and tell once in the app's
 notices, restarts included, how many folders, how much space and how to switch it off. It SHALL
@@ -592,6 +596,14 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **AND** what an interrupted deletion left as `{id}.deleting` SHALL NOT be listed nor restored, and the next round SHALL delete it, while a folder somebody else named `mine.deleting` SHALL stay
 
 > Tests: `native/server-worktrees/tests/own_trash.rs`, `what_a_deletion_left_behind_is_no_entry_and_the_next_round_finishes_it`, `an_entry_that_cannot_be_taken_out_stays_whole` (Unix), `a_file_held_open_keeps_the_whole_folder_until_it_is_closed` (Windows).
+
+#### Scenario: a folder taken back is not taken again
+- **GIVEN** the evidence folder of a closed card, put back by its owner
+- **WHEN** the round takes up the folders of closed cards, within 7 days
+- **THEN** it SHALL stay where it is, whole, and the card SHALL say that a person took it back
+- **AND** after 7 days the door SHALL take it again
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_folder_given_back_to_a_person_is_left_alone_for_seven_days`, `a_note_of_what_was_given_back_that_cannot_be_kept_stops_neither_way`; `native/server-app/src/wire/worktrees/tests.rs`, `an_evidence_folder_given_back_is_left_where_it_is_by_the_round`.
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user

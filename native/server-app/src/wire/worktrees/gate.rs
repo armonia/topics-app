@@ -97,7 +97,7 @@ pub fn listed_own_trash(db: &Db, dir: &Path, clock: &wt::OwnTrashClock, reports:
 
 /// `restore_own_trash` in the Trash of this server.
 pub fn restore_own_folder(id: &str) -> Result<Option<PathBuf>, String> {
-    wt::restore_own_trash(&wt::own_trash_dir(&process_env), id)
+    wt::restore_own_trash(&wt::own_trash_dir(&process_env), id, js::now_ms())
 }
 
 /// The gate of the roads that are not the collector's (which builds its own).

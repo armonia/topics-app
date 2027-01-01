@@ -344,13 +344,13 @@ fn a_folder_taken_out_is_where_it_was_registered_in_git_and_on_its_branch() {
         if forgotten {
             forget(&b);
         }
-        assert_eq!(restore_own_trash(&b.trash, &id_of(&b, "work")), Ok(Some(b.wt.clone())), "forgotten: {forgotten}");
+        assert_eq!(restore_own_trash(&b.trash, &id_of(&b, "work"), now_ms()), Ok(Some(b.wt.clone())), "forgotten: {forgotten}");
         assert_eq!(fs::read_to_string(b.wt.join("build/notes.docx")).expect("whole"), "only here");
         assert_eq!(sh(&b.wt, &["rev-parse", "--abbrev-ref", "HEAD"]), "topics/own");
         assert_eq!(sh(&b.wt, &["rev-parse", "HEAD"]), b.head);
         assert_eq!(sh(&b.wt, &["status", "--porcelain"]), "");
         assert_eq!(b.refs(), "");
-        assert!(b.trash.read_dir().expect("dir").next().is_none(), "nothing of the entry is left");
+        assert!(b.left().is_empty() && b.trash.read_dir().expect("dir").count() == 1, "only the note of what was given back");
     }
 }
 
@@ -366,7 +366,7 @@ fn a_branch_that_moved_or_is_gone_leaves_the_folder_detached_on_its_commit() {
         } else {
             sh(&b.repo, &["branch", "-q", "-f", "topics/own", "main"]);
         }
-        restore_own_trash(&b.trash, &id_of(&b, "work")).expect("back");
+        restore_own_trash(&b.trash, &id_of(&b, "work"), now_ms()).expect("back");
         assert_eq!(sh(&b.wt, &["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD", "gone: {gone}");
         assert_eq!(sh(&b.wt, &["rev-parse", "HEAD"]), b.head);
         if !gone {
@@ -382,7 +382,7 @@ fn a_restore_leaves_alone_what_is_already_there() {
     b.put(&b.wt, now).expect("in the Trash");
     write(b.wt.join("new.txt"), "somebody's");
     let id = id_of(&b, "work");
-    let why = restore_own_trash(&b.trash, &id).expect_err("taken");
+    let why = restore_own_trash(&b.trash, &id, now_ms()).expect_err("taken");
     assert!(why.contains("esiste già"), "{why}");
     assert_eq!(fs::read_to_string(b.wt.join("new.txt")).expect("theirs"), "somebody's");
     assert!(b.trash.join(&id).join("folder/build/notes.docx").exists());
@@ -391,15 +391,15 @@ fn a_restore_leaves_alone_what_is_already_there() {
     b.plain("plain", now, 0);
     let there = b.base.join("worktrees/app/plain");
     fs::create_dir(&there).expect("mkdir");
-    let why = restore_own_trash(&b.trash, &id_of(&b, "plain")).expect_err("taken");
+    let why = restore_own_trash(&b.trash, &id_of(&b, "plain"), now_ms()).expect_err("taken");
     assert!(why.contains("esiste già"), "{why}");
     assert!(there.read_dir().expect("dir").next().is_none());
     fs::remove_dir(&there).expect("rmdir");
-    assert_eq!(restore_own_trash(&b.trash, &id_of(&b, "plain")), Ok(Some(there.clone())));
+    assert_eq!(restore_own_trash(&b.trash, &id_of(&b, "plain"), now_ms()), Ok(Some(there.clone())));
     assert_eq!(fs::read_to_string(there.join("f.txt")).expect("back"), "plain");
 
-    assert_eq!(restore_own_trash(&b.trash, "1700000000000-aaaaaa"), Ok(None));
-    assert_eq!(restore_own_trash(&b.trash, "../worktrees"), Ok(None));
+    assert_eq!(restore_own_trash(&b.trash, "1700000000000-aaaaaa", now_ms()), Ok(None));
+    assert_eq!(restore_own_trash(&b.trash, "../worktrees", now_ms()), Ok(None));
 }
 
 /// Git registers the folder and then cannot read the tree of its commit: the last step fails.
@@ -417,7 +417,7 @@ fn a_restore_that_fails_half_way_leaves_the_entry_whole() {
     let (object, away) = (b.repo.join(".git/objects").join(&tree[..2]).join(&tree[2..]), b.base.join("tree.away"));
     fs::rename(&object, &away).expect("away");
 
-    let why = restore_own_trash(&b.trash, &id).expect_err("git cannot read the commit");
+    let why = restore_own_trash(&b.trash, &id, now_ms()).expect_err("git cannot read the commit");
     assert!(why.contains("intera nel cestino"), "{why}");
     assert!(!b.wt.exists());
     assert_eq!(fs::read_to_string(folder.join("build/notes.docx")).expect("whole"), "only here");
@@ -427,7 +427,7 @@ fn a_restore_that_fails_half_way_leaves_the_entry_whole() {
     assert_eq!(b.left(), ["work"]);
 
     fs::rename(&away, &object).expect("back");
-    assert_eq!(restore_own_trash(&b.trash, &id), Ok(Some(b.wt.clone())));
+    assert_eq!(restore_own_trash(&b.trash, &id, now_ms()), Ok(Some(b.wt.clone())));
 }
 
 /// @covers WORKTREE-09
@@ -465,8 +465,8 @@ fn what_a_deletion_left_behind_is_no_entry_and_the_next_round_finishes_it() {
     fs::rename(b.trash.join(&id), &left).expect("rename");
     write(b.trash.join("mine.deleting/f.txt"), "mine");
     assert!(b.left().is_empty());
-    assert_eq!(restore_own_trash(&b.trash, &id), Ok(None));
-    assert_eq!(restore_own_trash(&b.trash, &format!("{id}.deleting")), Ok(None));
+    assert_eq!(restore_own_trash(&b.trash, &id, now_ms()), Ok(None));
+    assert_eq!(restore_own_trash(&b.trash, &format!("{id}.deleting"), now_ms()), Ok(None));
     assert_eq!(b.expire(now, Some(100.0)), 0, "the first round holds");
     assert!(!left.exists(), "it was on its way out already");
     assert_eq!(fs::read_to_string(b.trash.join("mine.deleting/f.txt")).expect("somebody's"), "mine");
@@ -530,4 +530,34 @@ fn a_night_with_the_computer_off_does_not_count_towards_the_hold() {
         assert_eq!(b.expire(morning + half_hour * 30 * MINUTE, Some(1.0)), 0, "round {half_hour}");
     }
     assert_eq!(b.expire(morning + 47 * 30 * MINUTE, Some(100.0)), 1);
+}
+
+/// The rounds take up every folder of finished work again: not one a person has just taken out.
+///
+/// @covers WORKTREE-09
+#[test]
+fn a_folder_given_back_to_a_person_is_left_alone_for_seven_days() {
+    let (b, now) = (Bench::new(), now_ms());
+    b.put(&b.wt, now - 8 * DAY).expect("in the Trash");
+    forget(&b);
+    restore_own_trash(&b.trash, &id_of(&b, "work"), now).expect("back");
+    write(b.wt.join("node_modules/x.js"), "x");
+    let why = b.put(&b.wt, now + 7 * DAY - MINUTE).expect_err("left alone");
+    assert!(why.contains("l'ha ripresa una persona"), "{why}");
+    assert!(b.wt.join("node_modules/x.js").exists() && b.wt.join("build/notes.docx").exists(), "not even slimmed");
+    assert_eq!((b.left().len(), b.refs().as_str()), (0, ""));
+    b.put(&b.wt, now + 7 * DAY).expect("in the Trash again");
+}
+
+/// A folder where the note goes: it can be neither written nor read.
+///
+/// @covers WORKTREE-09
+#[test]
+fn a_note_of_what_was_given_back_that_cannot_be_kept_stops_neither_way() {
+    let (b, now) = (Bench::new(), now_ms());
+    b.plain("plain", now, 0);
+    fs::create_dir(b.trash.join("given-back.json")).expect("mkdir");
+    let from = b.base.join("worktrees/app/plain");
+    assert_eq!(restore_own_trash(&b.trash, &id_of(&b, "plain"), now), Ok(Some(from.clone())));
+    b.put(&from, now).expect("in the Trash again, where nothing is lost");
 }
