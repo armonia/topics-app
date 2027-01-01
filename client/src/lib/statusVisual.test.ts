@@ -83,7 +83,7 @@ function veil(fg: Rgb, bg: Rgb, alpha: number): Rgb {
 
 /** The surfaces the tokens sit on, as `index.css` declares them (light, dark). */
 const SURFACES = {
-  chrome: { light: [220, 5.6, 93], dark: [224, 26, 4.5], decl: ['--chrome-bg: hsl(220 5.6% 93%)', '--chrome-bg: hsl(224 26% 4.5%)'] },
+  chrome: { light: [220, 5.6, 93], dark: [224, 26, 4.5], decl: ['--chrome-solid: hsl(220 5.6% 93%)', '--chrome-solid: hsl(224 26% 4.5%)'] },
   card: { light: [220, 4.9, 98.1], dark: [220, 4.5, 14], decl: ['--bg-elevated: hsl(220 4.9% 98.1%)', '--bg-elevated: hsl(220 4.5% 14%)'] },
 } as const;
 const ground = (s: keyof typeof SURFACES, theme: 'light' | 'dark'): Rgb => {
