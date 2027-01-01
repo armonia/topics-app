@@ -977,8 +977,11 @@ impl NativeProvider {
                 }));
             })
         };
+        // The session keeps the conversation: the copies made to send it go with the sending.
+        let (wire, system) = (spec.to_value(), spec.system.clone());
+        drop(spec);
         let outcome = self
-            .run_detached(session_key, session, &spec.to_value(), handler, signal, &model, on_started)
+            .run_detached(session_key, session, wire, handler, signal, &model, on_started)
             .await;
         let turn_id = options.turn_id.as_deref();
         match outcome {
@@ -994,7 +997,7 @@ impl NativeProvider {
                     drop(s);
                     // No conversation came back: a ping on the old one would be a guess.
                     if kept.is_some() {
-                        let warm = Warm { model, effort, system: Some(spec.system), tools };
+                        let warm = Warm { model, effort, system: Some(system), tools };
                         self.keep_cache_warm(session_key, session, warm, r.last_request_at.unwrap_or(requested_at));
                     }
                 } else {
@@ -1029,7 +1032,7 @@ impl NativeProvider {
         &self,
         session_key: &str,
         session: &Shared,
-        spec: &Value,
+        spec: Value,
         handler: &Arc<dyn StreamHandler>,
         signal: &AbortSignal,
         model: &str,

@@ -890,7 +890,8 @@ fn each_protection_alone_stops_the_idle_sweep() {
 fn only_a_folder_that_goes_is_measured() {
     let b = Bench::new();
     let (wt, trash) = (text(&b.wt), b.root.join("trash"));
-    let gate = CleanupGate::new(GateOptions {
+    // For the whole test run: the options of a sweep take any lifetime.
+    let gate: &CleanupGate = Box::leak(Box::new(CleanupGate::new(GateOptions {
         road: CleanupRoad::SessionEnd,
         mode: Box::new(|| GcMode::Saved),
         held: Box::new(|| None),
@@ -900,9 +901,9 @@ fn only_a_folder_that_goes_is_measured() {
         own_ignored: Box::new(|_, _| OwnIgnored::None),
         clock: js::now_ms,
         report_dir: None,
-    });
+    })));
     let night = Night::default();
-    let report = sweep_after(&b, &night, 30, |o| o.gate = Some(&gate));
+    let report = sweep_after(&b, &night, 30, |o| o.gate = Some(gate));
     assert_eq!((report.removed.count, report.unsaved.len()), (0, 1), "{report:?}");
     assert_eq!(*night.measured.lock().expect("lock"), Vec::<String>::new());
 }

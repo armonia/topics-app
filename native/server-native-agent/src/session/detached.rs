@@ -3,6 +3,7 @@
 //! forwards a Stop, and after a restart finds it again: the store holds this
 //! turn only, so a replay from offset 0 is the whole turn.
 
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
@@ -588,12 +589,18 @@ impl Detached {
 
     /// Starts a turn in its own process and follows it to the end; the handler
     /// has had every event by then.
-    pub async fn run(&self, spec: &Value, handler: Arc<dyn StreamHandler>, options: RunOptions) -> Result<DetachedTurnResult, TurnError> {
+    ///
+    /// A spec handed over is freed once it is written: it holds the whole conversation,
+    /// and the turn may last hours.
+    pub async fn run<S>(&self, spec: S, handler: Arc<dyn StreamHandler>, options: RunOptions) -> Result<DetachedTurnResult, TurnError>
+    where
+        S: Borrow<Value> + Send + Sync,
+    {
         let inner = &self.inner;
         if !self.enabled() {
             return Err(TurnError::Start(BROKER_OFF_MESSAGE.into()));
         }
-        let session_key = spec["sessionKey"].as_str().unwrap_or_default().to_string();
+        let session_key = spec.borrow()["sessionKey"].as_str().unwrap_or_default().to_string();
         let id = broker_id_for(&session_key);
         inner.broker.ensure_connected().await.map_err(TurnError::Broker)?;
         // A host still alive under this id is a turn nobody follows: the
@@ -605,7 +612,7 @@ impl Detached {
         *lock(&follow.on_started) = options.on_started;
         let started = async {
             let failed = |detail: &str| TurnError::Start(host_spawn_failed_message(&bin, detail, &inner.turn_host.lookup.tree));
-            let cwd = [spec["workspace"].as_str(), env.get("HOME").map(String::as_str)]
+            let cwd = [spec.borrow()["workspace"].as_str(), env.get("HOME").map(String::as_str)]
                 .into_iter()
                 .flatten()
                 .find(|c| !c.is_empty())
@@ -620,7 +627,7 @@ impl Detached {
             let pid = pid.ok_or_else(|| failed("no process was created"))?;
             println!("[native-detached] {id}: turn host {bin} pid {pid}");
             follow.undo.effects.set_host_pid(pid);
-            let line = spec_line(spec);
+            let line = spec_line(spec.borrow());
             inner.broker.write(&id, &line).map_err(TurnError::Broker)?;
             follow.set_opening(line);
             Ok(())
@@ -631,6 +638,7 @@ impl Detached {
             inner.broker.kill(&id);
             return Err(error);
         }
+        drop(spec);
         follow.arm_reconnect();
         let done = Done(follow.done.subscribe()).wait();
         let Some(signal) = options.signal else { return Ok(done.await) };
@@ -788,7 +796,7 @@ impl deps::TurnRunner for Detached {
             on_usage(serde_json::from_value::<RoundUsage>(u.clone()).unwrap_or_default());
         });
         let options = RunOptions { on_usage: Some(on_usage), signal, ..RunOptions::default() };
-        let r = self.run(&spec, handler, options).await.map_err(|e| e.to_string())?;
+        let r = self.run(spec, handler, options).await.map_err(|e| e.to_string())?;
         Ok(HostedTurnResult {
             terminal: r.terminal.as_ref().and_then(|t| t["e"].as_str()).map(str::to_owned),
             turn_end: typed_end(&detached_turn_end(&r)),
