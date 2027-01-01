@@ -109,8 +109,10 @@ export const TAB_RESTING_SURFACE =
 export const TAB_SELECTED_SURFACE =
   'bg-[var(--tab-bg-sel)] text-app-text';
 
+/** In front of a group without the focus: its fill says so. Its name keeps the full ink, as at rest: dimmer than the
+ *  tabs beside it, the one in front read as the one put away. */
 export const TAB_SELECTED_SURFACE_SOFT =
-  'bg-[var(--tab-bg-soft)] text-app-text-secondary';
+  'bg-[var(--tab-bg-soft)] text-app-text';
 
 /** The tab in front drawn as a window's title (tabs at the side): no fill and
  *  no edge at rest (`.tab-as-title` in index.css), the selected tab's fill

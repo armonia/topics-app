@@ -48,8 +48,8 @@ test.afterAll(async ({ request }) => {
  * itself, so each project's window is opened once first: that is what knows its
  * git state and its processes.
  */
-async function open(page: Page, ids: string[]) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+async function open(page: Page, ids: string[], width = 1440) {
+  await page.setViewportSize({ width, height: 900 });
   await resetPaneStore(page.request, ids);
   await page.goto("/");
   const bar = page.getByTestId("panel-tab-bar").first();
@@ -220,19 +220,54 @@ test("a project never opened in this page shows what the server already knows", 
   await request.post(`${E2E_BASE}/api/scripts/${processId}/stop`, { ignoreHTTPSErrors: true });
 });
 
-test("a name too long for the widest tab takes no numbers", async ({ page }) => {
-  const long = canonicalTmpDir("e2e-tabs-un-progetto-dal-nome-molto-molto-lungo");
+test("however full the strip, the questions behind a project are counted on its tab, whole", async ({ page, request }) => {
+  const asking = (await createTopic(request, "Colore della vetrina", { projectPath: dir })).id;
+  const url = `${E2E_BASE}/api/sessions/${encodeURIComponent(`topic:${asking.slice(0, 8)}`)}/open-questions`;
+  for (const question of ["Tengo il vecchio logo?", "Quale foto in apertura?"]) {
+    expect((await request.post(url, { data: { class: "decision", question, options: [{ label: "Sì" }, { label: "No" }] } })).status()).toBe(201);
+  }
+  try {
+    const bar = await open(page, [...chats.slice(0, 10), project], 3440);
+    const tab = bar.locator(`[data-pane-id="${project}"]`);
+    const chip = tab.getByTestId("questions-chip");
+    for (const [width, density] of [[3440, "full"], [1900, "compact"], [1024, "square"]] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(tab, `${width}`).toHaveAttribute("data-tab-density", density);
+      await tab.scrollIntoViewIfNeeded();
+      await page.mouse.move(width / 2, 600);
+      await expect(chip.locator("[data-count]"), `${width}`).toHaveText("2");
+      // Inside its tab, and every corner of it is its own.
+      const out = await chip.evaluate((el) => {
+        const [c, t] = [el.getBoundingClientRect(), el.closest('[role="tab"]')!.getBoundingClientRect()];
+        const points = [[c.left + 3, c.top + 3], [c.right - 3, c.bottom - 3], [(c.left + c.right) / 2, (c.top + c.bottom) / 2]] as const;
+        return { left: Math.min(0, c.left - t.left), right: Math.min(0, t.right - c.right), covered: points.filter(([x, y]) => !el.contains(document.elementFromPoint(x, y))).length };
+      });
+      expect(out, `${width}: cut or covered`).toEqual({ left: 0, right: 0, covered: 0 });
+      await page.screenshot({ path: `${SHOTS}/tabs-asked-${width}.jpg`, quality: 80, clip: { x: 0, y: 0, width, height: 120 } });
+    }
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await chip.click();
+    await expect(page.getByTestId("questions-deck")).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await deleteTopic(request, asking).catch(() => {});
+  }
+});
+
+test("a name too long for the widest tab is cut, and keeps its numbers", async ({ page }) => {
+  const long = canonicalTmpDir(`e2e-tabs-un-progetto-dal-nome-${"molto-".repeat(20)}lungo`);
   mkdirSync(long, { recursive: true });
   writeFileSync(`${long}/note.md`, "one\n");
   initGitRepo(long);
   writeFileSync(`${long}/note.md`, "two\n");
   try {
-    const bar = await open(page, [chats[0]!, project, `project:${encodeURIComponent(long)}`]);
+    const bar = await open(page, [chats[0]!, project, `project:${encodeURIComponent(long)}`], 1900);
     // The short one carries its number: the numbers have loaded.
     await expect(bar.locator(`[data-pane-id="${project}"]`).getByTestId("tab-project-number-git")).toBeVisible({ timeout: 15_000 });
     const tab = bar.locator(`[data-pane-id="project:${encodeURIComponent(long)}"]`);
-    await expect.poll(async () => Math.round((await tab.boundingBox())!.width)).toBe(320);
-    await expect(tab.getByTestId("tab-project-numbers")).toHaveCount(0);
+    await expect.poll(async () => Math.round((await tab.boundingBox())!.width)).toBeGreaterThan(480);
+    // The name is cut, its number is not.
+    await expect(tab.getByTestId("tab-project-number-git")).toBeVisible();
+    expect(await tab.getByTestId("pane-tab-label").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   } finally {
     removeTmpDir(long);
   }
@@ -257,5 +292,58 @@ test("screenshots at four widths, light and dark", async ({ page }) => {
       await page.emulateMedia({ colorScheme });
       await page.screenshot({ path: `${SHOTS}/tabs-${width}${colorScheme === "dark" ? "-dark" : ""}.jpg`, quality: 70 });
     }
+  }
+});
+
+test("a long name takes the room left over, gives it back to a tab opened beside it, and the others never move", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "LAYOUT-TABS-01" });
+  const name = "Confronto fra i preventivi dei tre fornitori per il nuovo magazzino";
+  const long = (await createTopic(request, name)).id;
+  try {
+    const bar = await open(page, [chats[0]!, long, chats[1]!], 1900);
+    const label = bar.locator(`[data-pane-id="${long}"]`).getByTestId("pane-tab-label");
+    await expect.poll(() => label.evaluate((el) => el.scrollWidth - el.clientWidth), { message: "read whole at 1900" }).toBeLessThanOrEqual(0);
+    const [ok, whole, prices] = await widths(bar);
+    expect(whole).toBeGreaterThan(350);
+
+    // Hovering moves nothing.
+    for (const id of [chats[0]!, long, chats[1]!]) await bar.locator(`[data-pane-id="${id}"]`).hover();
+    expect(await widths(bar)).toEqual([ok, whole, prices]);
+
+    /** Opens a tab from the column, and the widths of the first three on every frame until they rest. */
+    const opened = async (id: string) => {
+      await page.evaluate((ids) => {
+        const w = window as unknown as { __frames: number[][] };
+        w.__frames = [];
+        const tick = () => {
+          w.__frames.push(ids.map((i) => document.querySelector(`[role="tab"][data-pane-id="${i}"]`)?.getBoundingClientRect().width ?? 0));
+          if (w.__frames.length < 60) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }, [chats[0]!, long, chats[1]!]);
+      await page.evaluate((topicId) => window.dispatchEvent(new CustomEvent("topics:open-topic", { detail: { topicId, mode: "permanent", reveal: true } })), id);
+      await expect(bar.locator(`[data-pane-id="${id}"]`)).toBeVisible();
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __frames: number[][] }).__frames.length), { timeout: 20_000 }).toBe(60);
+      return page.evaluate(() => (window as unknown as { __frames: number[][] }).__frames);
+    };
+    // Room to spare: a tab opened beside them moves none of the three, on no frame.
+    for (const frame of await opened(chats[2]!)) expect(frame.map(Math.round)).toEqual([ok, whole, prices]);
+
+    // And when it runs out the long one alone gives way, a little at a time.
+    let last = whole!;
+    for (const id of chats.slice(3, 6)) {
+      const frames = await opened(id);
+      for (const [i, frame] of frames.entries()) {
+        expect([Math.round(frame[0]!), Math.round(frame[2]!)], "the short ones stay").toEqual([ok, prices]);
+        if (i > 0) expect(frame[1]!, "it only gives way").toBeLessThanOrEqual(frames[i - 1]![1]! + 0.5);
+      }
+      const now = frames.at(-1)![1]!;
+      expect(now).toBeLessThanOrEqual(last);
+      last = now;
+      if (await bar.getAttribute("data-density") !== "full") break;
+    }
+    expect(last).toBeLessThan(whole!);
+  } finally {
+    await deleteTopic(request, long).catch(() => {});
   }
 });
