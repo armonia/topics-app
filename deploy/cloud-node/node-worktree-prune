@@ -1,0 +1,105 @@
+#!/bin/bash
+# Runs ON the permanent node (as root, hourly, via node-worktree-prune.timer): moves the finished card worktrees of the
+# node's Topics (~topics/.topics/worktrees/*/*) to that user's Trash, which node-disk-guard empties after 14 days.
+# 191 topics-app checkouts (29 GB, 131 idle for 7+ days) once kept the disk at 75-80%: the disk guard only drops
+# their node_modules.
+# A worktree goes only when: clean (no changes, no untracked), no process inside, HEAD on a named branch (the branch
+# stays, so the commits are restorable) or on a remote branch, nothing modified for DAYS days (default 2), and nothing
+# in it that only it holds: a repository cloned inside, a part git cannot read, an ignored file that no command
+# rebuilds. Same rule as scripts/ops/finished-worktrees and own-ignored-file.ts: change one, change the others.
+# Until 2027-01-01 it deleted for good, and asked none of the last three.
+# Usage: node-worktree-prune [--dry-run] [--days N]      (--dry-run also says what stays, and why)
+set -u
+DRY=0; DAYS=2; LOCKED_DAYS=${NODE_WT_LOCKED_DAYS:-4}; CARGO_CAP_MB=${NODE_WT_CARGO_CAP_MB:-15000}
+while [ $# -gt 0 ]; do case "$1" in --dry-run) DRY=1;; --days) DAYS=$2; shift;; esac; shift; done
+OWNER=${NODE_WT_OWNER:-topics}; OWNER_HOME=${NODE_WT_HOME:-/home/$OWNER}
+ROOT=${NODE_WT_ROOT:-$OWNER_HOME/.topics/worktrees}; REPOS=${NODE_WT_REPOS:-$OWNER_HOME/repos}
+TRASH=$OWNER_HOME/.local/share/Trash
+cd /   # a folder the owner may open: `find` fails from one it may not
+# HOME too: with root's, git warns about a configuration it may not open, and a warning keeps the folder.
+own() { if [ "$(id -un)" = "$OWNER" ]; then env HOME="$OWNER_HOME" "$@"; else runuser -u "$OWNER" -- env HOME="$OWNER_HOME" "$@"; fi; }
+g() { own git --no-optional-locks "$@"; }
+busy() { readlink /proc/[0-9]*/cwd /proc/[0-9]*/exe 2>/dev/null | grep -F -- "$1" >/dev/null; }
+
+REGEN='(^|/)(node_modules|\.next|\.turbo|target|dist|build|out|coverage|test-results|playwright-report|\.venv|venv|__pycache__|\.pytest_cache|\.cache|\.parcel-cache|\.svelte-kit|\.astro|\.vercel|\.wrangler|\.open-next|generated/prisma|dist-[^/]+|\.build-client|reports/mutation)(/|$)|(^|/)openspec/coverage-map\.json$|(^|/)design-conformity\.json$|test-results\.json$|\.DS_Store$|\.tsbuildinfo$|\.log$|\.pyc$'
+# Precious names count inside a regenerable folder too (`build/.env`), except in the dependencies: packages ship test keys.
+PRECIOUS=(':(glob)**/.env*' ':(glob)**/*.local.json' ':(glob)**/*.sqlite*' ':(glob)**/*.db' ':(glob)**/*.pem' ':(glob)**/*.key'
+  ':(glob)**/.claude-task-summary.md' ':(exclude,glob)**/node_modules/**' ':(exclude,glob)**/target/**' ':(exclude,glob)**/.venv/**')
+
+# What only this folder holds, in one line; nothing when it can go. No answer from git is a reason to keep it.
+only_here() { # only_here <worktree> <main checkout>
+  local wt=$1 main=$2 said at p list
+  said=$(g -C "$wt" status --porcelain --ignored=matching 2>&1 >/dev/null) && [ -z "$said" ] \
+    || { echo "git cannot read the whole folder: ${said%%$'\n'*}"; return; }
+  at=$(g -C "$wt" rev-parse --absolute-git-dir)/modules
+  [ -e "$at" ] && [ -n "$(ls -A "$at" 2>&1)" ] && { echo "the commits of its submodules are only here"; return; }
+  at=$(find "$wt" \( -name node_modules -prune \) -o \( -name .git ! -path "$wt/.git" -print -quit \) 2>&1)
+  [ -n "$at" ] && { echo "another repository inside: ${at#"$wt"/}"; return; }
+  # Committed as a pointer (entry 160000): no status shows what it holds.
+  at=$(g -C "$wt" ls-files --stage -z | tr '\0' '\n' | sed -n $'s/^160000 [0-9a-f]* [0-3]\t//p' | while IFS= read -r p; do
+    [ -e "$wt/$p" ] && [ -n "$(ls -A "$wt/$p" 2>&1)" ] && { echo "$p"; break; }; done)
+  [ -n "$at" ] && { echo "another repository inside: $at"; return; }
+  list=$(set -o pipefail; g -C "$wt" status --porcelain -z --ignored=matching | tr '\0' '\n' | sed -n 's/^!! //p' | sed 's#/$##') \
+    || { echo "git does not list the ignored files"; return; }
+  list=$(printf '%s\n' "$list" | grep -Ev "$REGEN")
+  p=$(set -o pipefail; g -C "$wt" ls-files -z -o -i --exclude-standard -- "${PRECIOUS[@]}" | tr '\0' '\n') \
+    || { echo "git does not list the ignored files"; return; }
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    [ -f "$wt/$p" ] && [ ! -L "$wt/$p" ] && cmp -s "$wt/$p" "$main/$p" && continue   # a copy of the main checkout's
+    echo "ignored file of its own: $p"; return
+  done <<<"$list"$'\n'"$p"
+}
+
+# Into the Trash by rename only, never a copy and never a deletion instead: one that does not move stays where it is.
+to_trash() { # to_trash <worktree>
+  own bash -c '
+    set -eu; from=$1; trash=$2; mkdir -p "$trash/files" "$trash/info"; chmod 700 "$trash"
+    [ "$(stat -c %d "$from")" = "$(stat -c %d "$trash/files")" ] || { echo "the Trash is on another disk" >&2; exit 1; }
+    base=$(basename "$from"); name=$base; i=2; set -C
+    until [ ! -e "$trash/files/$name" ] && { printf "[Trash Info]\nPath=%s\nDeletionDate=%s\n" "$from" "$(date +%FT%T)" > "$trash/info/$name.trashinfo"; } 2>/dev/null; do
+      name="$base $i"; i=$((i+1)); [ $i -lt 1000 ] || exit 1; done
+    mv -nT -- "$from" "$trash/files/$name" && [ ! -e "$from" ] || { rm -- "$trash/info/$name.trashinfo"; exit 1; }' _ "$1" "$TRASH"
+}
+
+total=0; kept=0
+stays() { kept=$((kept+1)); [ "$DRY" = 0 ] || echo "kept $1 ($2)"; }
+for repo in "$REPOS"/*/; do repo=${repo%/}; [ -d "$repo/.git" ] || continue
+  [ "$DRY" = 1 ] || g -C "$repo" worktree prune 2>/dev/null
+  while IFS= read -r wt; do
+    case "$wt" in "$ROOT"/*) ;; *) continue ;; esac
+    [ -f "$wt/.git" ] || continue
+    busy "$wt" && { stays "$wt" "a process inside"; continue; }
+    # Topics itself locks every card worktree it creates, so a lock alone proves nothing: a locked one goes only after
+    # LOCKED_DAYS of idleness (150 locked checkouts, 24 GB, were skipped for good by the old blanket rule).
+    d=$DAYS; locked=0
+    if g -C "$repo" worktree list --porcelain | grep -A4 -xF "worktree $wt" | grep '^locked' >/dev/null; then d=$LOCKED_DAYS; locked=1; fi
+    dirt=$(g -C "$wt" status --porcelain 2>&1) && [ -z "$dirt" ] || { stays "$wt" "not clean: ${dirt%%$'\n'*}"; continue; }
+    # the commits must survive the checkout: a named branch keeps them, a detached HEAD needs a remote
+    br=$(g -C "$wt" symbolic-ref -q --short HEAD)
+    [ -n "$br" ] || [ -n "$(g -C "$wt" branch -r --contains HEAD 2>/dev/null | head -1)" ] || { stays "$wt" "commits on no branch"; continue; }
+    [ -z "$(find "$wt" \( -name node_modules -o -name .next -o -name .wrangler -o -name dist -o -name .turbo -o -name target \) -prune -o -type f -mtime -"$d" -print -quit 2>/dev/null)" ] \
+      || { stays "$wt" "written less than $d days ago"; continue; }
+    why=$(only_here "$wt" "$repo"); [ -z "$why" ] || { stays "$wt" "$why"; continue; }
+    mb=$(du -xsm "$wt" 2>/dev/null | cut -f1)
+    if [ "$DRY" = 1 ]; then echo "would trash ${mb} MB $wt (branch ${br:-none})"; total=$((total + ${mb:-0})); continue; fi
+    busy "$wt" && { stays "$wt" "a process inside"; continue; }   # the questions above took a while
+    if to_trash "$wt"; then
+      [ $locked = 0 ] || g -C "$repo" worktree unlock "$wt"
+      g -C "$repo" worktree remove "$wt"   # the registration only: the folder is no longer there
+      total=$((total + ${mb:-0})); echo "trashed ${mb} MB $wt (branch ${br:-none})"
+    else kept=$((kept+1)); echo "STAYS $wt: the Trash did not take it"; fi
+  done < <(g -C "$repo" worktree list --porcelain | sed -n 's/^worktree //p' | tail -n +2)
+done
+# the shared cargo target cache is rebuildable: drop it when nothing in it was touched for DAYS days
+for c in "$ROOT"/_cache/cargo/*; do [ -d "$c" ] || continue
+  mb=$(du -xsm "$c" 2>/dev/null | cut -f1); mb=${mb:-0}
+  # Idle for DAYS days: drop. Active but over the cap: drop too when no cargo/rustc runs for the owner (the cache reached
+  # 51 GB in under 3 days of constant use, so "untouched" never held; the next build only recompiles).
+  if [ -z "$(find "$c" -type f -mtime -"$DAYS" -print -quit 2>/dev/null)" ]; then :
+  elif [ "$mb" -gt "$CARGO_CAP_MB" ] && ! pgrep -u "$OWNER" -x 'cargo|rustc' >/dev/null 2>&1; then :
+  else continue; fi
+  total=$((total + mb))
+  if [ "$DRY" = 1 ]; then echo "would remove ${mb} MB $c"; else rm -rf --one-file-system "$c" && echo "removed ${mb} MB $c"; fi
+done
+echo "total ${total} MB, $kept kept"
