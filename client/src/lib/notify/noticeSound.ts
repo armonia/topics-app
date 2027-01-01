@@ -5,14 +5,17 @@ const FULL_GAIN = 0.53;
 const PAUSE_S = 0.18;
 
 /** Loaded ahead, while the app is idle: a window open for days still rings after an update took its files away. */
-export const loadNoticeSamples = () => import('./noticeSamples');
+export async function loadNoticeSamples() {
+  const { samplesOf } = await import('./noticeSamples');
+  return samplesOf;
+}
 
 /** Plays a notice's sound with WebAudio. False when it could not start; it never throws. */
 export async function playNoticeSound(sound: NoticeSound): Promise<boolean> {
   if (sound.volume <= 0) return true;
   // A sound of a newer server: the usual one, not silence.
   const id = noticeSoundIdOf(sound.id) ?? DEFAULT_NOTICE_SOUND.id;
-  const samples = await loadNoticeSamples().then((m) => m.samplesOf(id)).catch(() => null);
+  const samples = await loadNoticeSamples().then((samplesOf) => samplesOf(id)).catch(() => null);
   return samples !== null && playSamples(samples, sound) !== null;
 }
 
