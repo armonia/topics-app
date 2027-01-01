@@ -113,8 +113,8 @@ const JOB: &str = "INSERT INTO bg_jobs (turn_id, key, channel, chat, chat_type, 
 // @covers RETRO-02
 #[tokio::test(flavor = "multi_thread")]
 async fn a_question_that_starts_long_work_belongs_to_its_thread_with_answer_and_outcome() {
-    // the job is there before the answer, which opens the thread; or after it, when the answer stayed in the channel and
-    // only the job knows the thread its own lines opened
+    // the job is there before the answer or registered after it: either way the answer stays in the channel, and only
+    // the job knows the thread its progress line opened
     for before in [true, false] {
         let b = bed(if before { "job-before" } else { "job-after" }, on(&["*"]));
         if before {
@@ -126,14 +126,14 @@ async fn a_question_that_starts_long_work_belongs_to_its_thread_with_answer_and_
             b.db.lock().unwrap().execute(JOB, []).unwrap();
         }
         let job: i64 = b.db.lock().unwrap().query_row("SELECT id FROM bg_jobs", [], |r| r.get(0)).unwrap();
-        for (text, step) in [("⏳ sito: partito", "start"), ("Il sito è a posto", "esito")] {
+        for (text, step) in [("⏳ sito: 15 minuti", "15"), ("Il sito è a posto", "esito")] {
             b.outbox.enqueue(Message { channel: "discord", chat: "100", thread: None, text, origin: &format!("bg:{job}:{step}"), media: None });
             b.outbox.tick().await;
         }
         let on_turn: Option<String> = b.db.lock().unwrap().query_row("SELECT thread FROM turns", [], |r| r.get(0)).unwrap();
-        assert_eq!(on_turn.as_deref(), before.then_some("900"), "where the thread is written");
+        assert_eq!(on_turn, None, "no thread is written on the turn");
         let answer = lines(&b.db).into_iter().find(|x| x.5.contains("Risposta")).unwrap_or_else(|| panic!("no answer: {:?}", lines(&b.db)));
-        assert_eq!(answer.3.as_deref(), before.then_some("900"), "where the answer was sent");
+        assert_eq!(answer.3, None, "the answer was sent to the channel");
 
         diary::follow_threads(&b.db.lock().unwrap()).unwrap();
         let l = lines(&b.db);
