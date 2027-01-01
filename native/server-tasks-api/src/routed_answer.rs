@@ -9,7 +9,7 @@ use crate::ports::PortError;
 /// The line a press on a question that is over leaves on the card.
 pub(crate) fn over_line(why: &str) -> &'static str {
     if why == "superseded" {
-        "Questa domanda è stata superata da una più nuova: non è partito niente." // allow-italian: line on the card
+        "Non è partito niente: hai risposto a una domanda superata da una più nuova" // allow-italian: line on the card
     } else {
         "Questa domanda ha già avuto risposta: non è partito niente." // allow-italian: line on the card
     }

@@ -23,7 +23,7 @@ test.describe.configure({ timeout: 120_000 });
 
 const repo = canonicalTmpDir('e2e-superseded-question');
 const board = boardIdFor(repo);
-const SUPERSEDED = 'Questa domanda è stata superata da una più nuova';
+const SUPERSEDED = 'Non è partito niente: hai risposto a una domanda superata da una più nuova';
 const tasks: string[] = [];
 const topics: string[] = [];
 let projectId = '';
