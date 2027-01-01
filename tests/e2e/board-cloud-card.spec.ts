@@ -7,7 +7,7 @@
  * only a browser can see. What the machine then does with the card (session,
  * branch on origin, bundle planted in the checkout, delivery comment, review)
  * runs on the real server without a browser in
- * `tests/integration/cloud-card-lane.test.ts`, so nothing is dispatched here:
+ * `server-rs/tests/cloud_card_lane.rs`, so nothing is dispatched here:
  * the dispatcher stays off and the sessions API points at a closed port.
  */
 import { openAddMenuItem } from "./helpers/add-menu";

@@ -4,7 +4,7 @@
  * Past the resend ceiling the resume sweep writes its notice and starts
  * nothing: the `message:new` it sends is the only way that row reaches a window
  * holding the chat. The server side (both windows get the frame, once) is
- * `tests/integration/resume-sweep-frames.test.ts`; here the frame goes through
+ * `server-rs/tests/resume_sweep_frames.rs`; here the frame goes through
  * the real `useChat` and `usePanelLifecycle`.
  *
  * @covers RESUME-02
