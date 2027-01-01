@@ -57,9 +57,25 @@ class Realign(unittest.TestCase):
 
     def test_lossless_restarts_with_turns_in_flight(self):
         self.lossless = True
+        self.changes("native/server-app/src/lib.rs")
         self.run_at(1000)
         self.assertEqual(len(self.restarts()), 1)
         self.assertEqual(self.patches, [])
+
+    def changes(self, *files):
+        real = np.changed_files
+        self.addCleanup(setattr, np, "changed_files", real)
+        np.changed_files = lambda aligned, target: list(files)
+
+    def test_a_version_that_rebuilds_the_turn_host_waits_for_the_turns(self):
+        """LOSSLESS-09: the build keeps the server down past the 90 s the broker waits, and its turns end with it."""
+        self.lossless = True
+        self.changes("native/server-app/src/lib.rs", "native/turn-host/src/main.rs")
+        self.run_at(1000)
+        self.assertEqual(self.restarts(), [])
+        self.busy = 0
+        self.run_at(1060)
+        self.assertEqual(len(self.restarts()), 1)
 
     def test_failed_realign_marks_failed_and_does_not_retry(self):
         self.busy, self.ssh_rc = 0, 1
@@ -449,7 +465,7 @@ class FakeNode:
         self.broken = set()               # commits on origin whose checkout fails on the node
         self.dropin_unwritable = False
         self.up = True                    # something answers on the server's port
-        self.detaches = True              # a server with the bridge keeps its turns through a restart; the Rust one does not
+        self.detaches = True              # a server with the bridge keeps its turns through a restart; the Rust one said it did not until 3.0
 
     def dropin(self):
         try:

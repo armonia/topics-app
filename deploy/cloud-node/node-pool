@@ -1078,7 +1078,7 @@ def lossless_check(ip):
 def dropin_in_use(ip):
     """The running service already started with the drop-in: a restart adds nothing, whatever its server answers.
     01/01/2027: one that was still being built was restarted at every lap, 87 times, and then again for good,
-    with no seats, because the Rust server always says losslessRestart:false (nothing of it runs detached)."""
+    with no seats, because the Rust server of then always said losslessRestart:false."""
     return ssh(ip, DROPIN_IN_USE_PROBE, timeout=30).returncode == 0
 
 
@@ -1087,6 +1087,17 @@ def node_lossless(ip):
     if not ok:
         log(f"nodo permanente non lossless: {why}")
     return ok
+
+
+# start-prod.sh builds the turn host before it starts the server, and only when one of these changed.
+TURN_HOST_SOURCES = ("native/turn-host/src/", "native/turn-host/Cargo.toml", "native/turn-host/Cargo.lock")
+
+
+def builds_turn_host(aligned, target):
+    """Moving to `target` keeps the server down longer than the broker waits for one: 141 s of build on 01/01/2027
+    against 90 s, after which it ends with its turns. Not knowing what changed counts as yes."""
+    changed = changed_files(aligned, target)
+    return changed is None or any(x.startswith(TURN_HOST_SOURCES) for x in changed)
 
 
 def runs_on_node(path):
@@ -1348,9 +1359,10 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
         set_slots(sl, key, permanent_slots(ci_busy))
     # cards without a turn in flight (waiting on a person) do not hold the restart
     running = slot_busy(sl.get("machine_id"), running_only=True)
-    lossless = None
+    lossless = False if builds_turn_host(sl.get("aligned"), c) else None
     if running:
-        lossless = node_lossless(ip)
+        if lossless is None:
+            lossless = node_lossless(ip)
         if not lossless:
             if dropin and sl.get("lossless_pending") and sl.get("machine_id"):
                 hold_seats(sl, key, running, persist)

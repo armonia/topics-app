@@ -79,3 +79,22 @@ Una mail rimasta `unknown` (server fermato a metà invio, o CLI oltre la scadenz
 - **GIVEN** una mail `delivering` quando il server si ferma, e la posta inviata di Gmail senza quella mail
 - **WHEN** il server riparte e passa l'attesa
 - **THEN** la mail SHALL partire esattamente una volta e la riga SHALL essere `delivered`
+
+### Requirement: LOSSLESS-09 — Il server dice se un riavvio adesso perde turni
+
+`losslessRestart` di `/__daemon/healthz` SHALL valere per il momento in cui è letto: `true` solo col broker acceso sia per i turni nativi sia per quelli della CLI e con ogni turno aperto dentro il broker, compresi quelli che l'ultimo riavvio ci ha lasciato. Un turno che gira dentro il server o in un suo figlio (un endpoint, Codex, Muse, un agente ACP) finisce col riavvio: finché è aperto la risposta SHALL essere `false`. Ciò che non si riesce a sapere SHALL contare come perdita. Il giro del nodo SHALL trattare come riavvio con perdite anche quello verso una versione che cambia i sorgenti del turn host: il nodo lo compila prima di avviare il server, più a lungo di quanto il broker aspetti.
+
+#### Scenario: un turno della CLI o nativo in corso
+- **GIVEN** il broker acceso e una chat che sta rispondendo con Claude Code o con un modello nativo
+- **WHEN** si legge `healthz`, prima e subito dopo un riavvio
+- **THEN** `losslessRestart` SHALL essere `true`, e la risposta SHALL arrivare intera una volta sola
+
+#### Scenario: un turno che il broker non tiene
+- **GIVEN** la stessa chat e una seconda che risponde da un endpoint
+- **WHEN** si legge `healthz`
+- **THEN** `losslessRestart` SHALL essere `false`
+
+#### Scenario: broker spento
+- **GIVEN** un server avviato con `TOPICS_AI_BRIDGE=0`
+- **WHEN** si legge `healthz`, anche senza turni
+- **THEN** `losslessRestart` SHALL essere `false`
