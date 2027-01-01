@@ -241,9 +241,13 @@ function leftBehind(w: ReturnType<typeof roleWorld>) {
   const d = new Database(w.db);
   const row = d.query("SELECT * FROM primary_state").all();
   d.close();
-  const files = readdirSync(w.appDataDir).sort().map((f) => [f, readFileSync(join(w.appDataDir, f), "utf8")]);
+  // Since fc664b057 the state file also names its database, which Bun's did not:
+  // exactly this world's is taken out, any other one stays and fails the case.
+  const ours = `,"database":${JSON.stringify(w.db)}}`;
+  const files = readdirSync(w.appDataDir).sort().map((f) => [f, readFileSync(join(w.appDataDir, f), "utf8").replace(ours, "}")]);
   return { row, files };
 }
+const stateNames = (w: ReturnType<typeof roleWorld>) => JSON.parse(readFileSync(w.stateFile, "utf8")).database;
 
 const epoch = (e: number | string, m?: string) => ({ "x-topics-primary-epoch": String(e), ...(m ? { "x-topics-primary-machine": m } : {}) });
 const node = (e: number, p: string) => ({ "x-topics-epoch": String(e), "x-topics-primary": p });
@@ -323,6 +327,7 @@ describe("the role, the boot wait and the fence", () => {
       rust = rust.map((s: any) => ({ ...s, events: s.events.filter((e: any[]) => e[0] !== "readOnly" && e[0] !== "retiredFile") }));
       expect(rust).toEqual(bun.out);
       expect(leftBehind(b)).toEqual(bun.left);
+      if (name === "a fresh computer") expect(stateNames(b)).toBe(b.db);
     });
   }
 
