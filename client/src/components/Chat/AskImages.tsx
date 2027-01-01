@@ -4,8 +4,8 @@ import { useT } from '../../hooks/useT';
 import { getMediaUrl } from '../../lib/api';
 import { askImagePath, questionImageRefs } from '../../../../shared/ask-images';
 import { basename } from '../../lib/path-utils';
-import { Button } from '../../ui/primitives/Button';
 import { ImageLightbox } from '../Shared/ImageLightbox';
+import { TextButton } from '../../ui/primitives/Button';
 import { PHOTO_ROW, optionsInRow, photoClass, type PicturedQuestion } from './askPhotoLayout';
 
 const pictureName = (q: PicturedQuestion, ref: string) => {
@@ -119,18 +119,23 @@ export function OptionImage({ question, image, label }: { question: PicturedQues
   );
 }
 
-/** Where there is no room to draw them (a row of the bell): how many there are, and one touch to see them. */
-export function PicturesButton({ question }: { question: PicturedQuestion }) {
+/**
+ * Where there is no room to draw them (a row of the bell): how many there are, and one touch to see them. It stands in
+ * the row's line of words, inside the button that unfolds it: a press here, or in the viewer it opens, stays here.
+ * The sign and the number alone: with the word, a phone had no room left for the chat's name and the age.
+ */
+export function PicturesSign({ question }: { question: PicturedQuestion }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const count = questionImageRefs([question]).length;
   if (count === 0) return null;
   return (
-    <>
-      <Button variant="outline" size="compact" icon={Images} testId="ask-pictures-button" title={tr('ask.image.open')} onClick={() => setOpen(true)}>
-        {tr('ask.image.count', { n: count })}
-      </Button>
+    <span className="flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+      <TextButton tone="quiet" data-testid="ask-pictures-button" title={tr('ask.image.count', { n: count })} aria-label={tr('ask.image.count', { n: count })} onClick={() => setOpen(true)} className="tap-expand inline-flex items-center gap-1 font-medium text-app-text">
+        <Images size={12} aria-hidden="true" />
+        {count}
+      </TextButton>
       {open && <PictureViewer question={question} start={0} onClose={() => setOpen(false)} />}
-    </>
+    </span>
   );
 }

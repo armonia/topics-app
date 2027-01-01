@@ -28,7 +28,7 @@ const item = (n: number, ageDays: number): FakeHubItem => ({ id: `fake-${n}`, ti
 /** Pill, «Now» tab, and the sections added up: the same number, or the test is red. */
 async function oneNumber(page: Page): Promise<number> {
   const read = async () => {
-    const counts = await panel(page).locator('[data-testid="inbox-waiting"], [data-testid="bell-then"]').evaluateAll((els) => els.map((e) => Number((e as HTMLElement).dataset.count)));
+    const counts = await panel(page).locator('[data-testid="inbox-waiting"], [data-testid="bell-failed"], [data-testid="bell-then"]').evaluateAll((els) => els.map((e) => Number((e as HTMLElement).dataset.count)));
     const sum = counts.reduce((a, b) => a + b, 0);
     const tab = panel(page).getByTestId("inbox-now-count");
     const shown = (await tab.count()) ? Number.parseInt(await tab.innerText(), 10) : 0;
@@ -97,7 +97,7 @@ test("five on top, groups, «Other», still-valid closed by hand, 200 rows, sile
     const waiting = panel(page).getByTestId("inbox-waiting");
     await expect(waiting).toContainText("Pay the yearly plan?", { timeout: 60_000 });
     await expect(waiting.locator("li")).toHaveCount(5, { timeout: 60_000 });
-    await expect(panel(page).getByTestId("bell-group-recent")).toBeVisible({ timeout: 60_000 });
+    await expect(panel(page).getByTestId("bell-group-decisions")).toBeVisible({ timeout: 60_000 });
     const total = await oneNumber(page);
     await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(total));
     await expect(panel(page)).not.toContainText("Which library for charts?");
@@ -108,7 +108,7 @@ test("five on top, groups, «Other», still-valid closed by hand, 200 rows, sile
     expect(chip.y).toBeGreaterThanOrEqual(button.y);
     expect(chip.x).toBeGreaterThan(glyph.x + glyph.width / 3);
     await page.keyboard.press("Escape");
-    await shoot(page, "resting", "bell-group-recent", out);
+    await shoot(page, "resting", "bell-group-decisions", out);
 
     // «Other» open, «still valid?»: only the ticked one closes, and only on the press.
     await page.goto("/");
@@ -133,11 +133,11 @@ test("five on top, groups, «Other», still-valid closed by hand, 200 rows, sile
     await expect.poll(async () => Number(await page.getByTestId("inbox-count").getAttribute("data-notification-count")), { timeout: 90_000 }).toBeGreaterThanOrEqual(206);
     await open(page);
     expect(await oneNumber(page)).toBeGreaterThanOrEqual(206);
-    const recent = panel(page).getByTestId("bell-group-recent");
+    const recent = panel(page).getByTestId("bell-group-decisions");
     await recent.getByTestId("bell-fold").click();
     await expect(recent.locator("li")).toHaveCount(Number(await recent.getAttribute("data-count")));
     await page.keyboard.press("Escape");
-    await shoot(page, "two-hundred", "bell-group-recent", out);
+    await shoot(page, "two-hundred", "bell-group-decisions", out);
 
     // The hub goes silent: it says so, and the number is marked as partial.
     await page.goto("/");

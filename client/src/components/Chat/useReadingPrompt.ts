@@ -12,7 +12,7 @@ export interface Reading {
   n: number;
   /** What is under the edge is the answer to it, not the prompt itself. */
   out: boolean;
-  /** Nothing of that prompt is left on screen, not even behind the title bar. */
+  /** Nothing of that prompt is left to read: past the foot of the bar, whose ground is full (CHROME-UNDER-02). */
   gone: boolean;
 }
 
@@ -86,8 +86,8 @@ export function useReadingPrompt({ scrollerEl, lineRef, edgePx, numberAt, lastNu
         const at = firstRowBelow(list.children, line.getBoundingClientRect().top + s.edgePx);
         const row = at < 0 ? s.numberAt.length : Number((list.children[at] as HTMLElement).dataset.index);
         const out = !s.isPromptRow(row);
-        // The rows drawn above the edge, up to the prompt: past the first one that ends over the top of the view there is no more to see.
-        const top = el!.getBoundingClientRect().top;
+        // The rows drawn above the edge, up to the prompt: past the first one that ends over the foot of the bar there is no more to see.
+        const top = line.getBoundingClientRect().top;
         let i = at < 0 ? list.children.length - 1 : at - 1;
         let gone = out;
         for (; gone && i >= 0 && list.children[i]!.getBoundingClientRect().bottom > top + 0.5; i--) {

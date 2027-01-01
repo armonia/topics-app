@@ -18,8 +18,8 @@ annotazioni `spec` dei test, non nei titoli.
 ### Requirement: MOBILE-CHROME-07 — La home non ha la riga in alto, i suoi comandi stanno nel Profilo
 
 Sotto i 768px la home SHALL NOT avere una riga in alto (dal 09/12, Attilio: come
-l'app di Claude). La lista SHALL partire a `--sat`, con le due porte a filo
-(44 px di bersaglio con l'aria dentro) e, scorrendo, le righe SHALL passare sotto la safe area, dietro il vetro
+l'app di Claude). La lista SHALL partire a `--sat`, con le due porte 6 px sotto
+(44 px di bersaglio) perché non tocchino l'orologio, e, scorrendo, le righe SHALL passare sotto la safe area, dietro il vetro
 (`MOBILE-CHROME-15`). Nessun comando di quella riga SHALL sparire:
 - il menu «Topics» (`sidebar-topics-menu`) e la campanella (`inbox-button`)
   SHALL stare in testa alla pane Profilo (`profile-home-tools`);
@@ -52,13 +52,21 @@ tasto SHALL avere il raggio basso esterno sopra 12px (concentrico, da
 e fra i tasti e il fondo dello schermo SHALL esserci lo stesso PASSO (6px, dal
 08/12; prima stavano a filo) e sopra i tasti l'aria SOPRA (6px), il glifo di ogni tasto SHALL stare al centro del tasto
 (±1px su entrambi gli assi) e la parola SHALL stare sotto il glifo, fuori dal
-flusso, con aria misurabile fra il glifo e il fondo del tasto.
+flusso, con aria misurabile fra il glifo e il fondo del tasto. Da 360px in su ogni parola
+SHALL stare su una riga e dentro il suo tasto: dove un quinto della fila non basta a «Da guardare»,
+il posto lo cedono i tasti dalle parole corte, non il PASSO né la misura del testo, e la fila
+NON SHALL muoversi quando quella porta passa da «Chat ferme» a «Da guardare».
 
 #### Scenario: raggi, aria e glifi al centro
 - **GIVEN** un viewport da telefono con la fascia forzata a 34px e il raggio a 55px
 - **THEN** il basso esterno del primo e dell'ultimo tasto è sopra 12px
 - **AND** fra un tasto e l'altro, ai due lati e sotto ci sono 6px (±1) e sopra i tasti 6px (±1)
 - **AND** ogni glifo è al centro del suo tasto (±1px) con la parola sotto
+
+#### Scenario: telefoni stretti
+- **GIVEN** uno schermo largo 360, 375 o 390
+- **WHEN** la porta dice «Da guardare» e poi «Chat ferme»
+- **THEN** ogni parola è alta una riga e sta dentro il suo tasto, e nessun tasto cambia posto
 
 ### Requirement: MOBILE-CHROME-09 — Il toggle Cerca sta al passo degli altri tasti
 

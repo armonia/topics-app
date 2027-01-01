@@ -6,11 +6,12 @@
  * (react-refresh/only-export-components).
  */
 
-import { Terminal as TerminalIcon, FileText, FilePen, FilePlus, Search, Globe, ListChecks, Bot, Brain, Sparkles, Wrench, Activity, Timer, ScrollText, Ban, NotebookPen, Wand2, Slash, Braces, Send, Users, LayoutTemplate, LayoutGrid, MessageCircleQuestion, KanbanSquare, SquareTerminal, type LucideIcon } from 'lucide-react';
+import { Terminal as TerminalIcon, FileText, FilePen, FilePlus, Search, Globe, ListChecks, Bot, Brain, Sparkles, Wrench, Activity, Timer, ScrollText, Ban, NotebookPen, Wand2, Slash, Braces, Send, Users, LayoutTemplate, LayoutGrid, KanbanSquare, SquareTerminal, type LucideIcon } from 'lucide-react';
 import type { ToolCallDetail } from '../../types';
 import { workKindOf } from './workKind';
 import type { ToolCategory } from '../../../../shared/tool-phrase';
 import { phraseFor } from '../../state/toolPhraseFallback';
+import { FACT_SIGNALS } from '../../lib/rowState';
 
 /** The icon of the 7-category bucket a generic (`mcp`/`unknown`) row's own
  *  tool name falls into (`shared/tool-phrase.ts`): read, write, search,
@@ -49,7 +50,7 @@ export function iconForDetail(detail: ToolCallDetail, rawName?: string): LucideI
     case 'agent_message': return Send;
     case 'agent_control': return Users;
     case 'artifact': return LayoutTemplate;
-    case 'ask_user': return MessageCircleQuestion;
+    case 'ask_user': return FACT_SIGNALS['needs-you'].going!;
     case 'browser': return Globe;
     case 'view': return LayoutGrid;
     case 'unknown': return rawName ? genericIcon(rawName, rawName, detail.raw.args, Wrench) : Wrench;

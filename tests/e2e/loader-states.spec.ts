@@ -226,7 +226,7 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     const board = page.getByTestId("kanban-board").first();
     await expect(board).toBeVisible({ timeout: 15_000 });
     const deferredCard = board.locator("[data-task-card]", { hasText: `E2E-Rinviata-${STAMP}` });
-    await expect(deferredCard.locator('[data-testid="dispatch-chip"][data-state="waiting"]')).toHaveAttribute("data-loader-state", "pending", { timeout: 15_000 });
+    await expect(deferredCard.locator('[data-testid="dispatch-chip"][data-state="waiting"] .lucide-hourglass')).toBeVisible({ timeout: 15_000 });
     await expect(board.locator("[data-task-card]", { hasText: `E2E-Controlli-${STAMP}` }).getByTestId("card-checks-running")).toHaveAttribute("data-loader-state", "pending");
     for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height });

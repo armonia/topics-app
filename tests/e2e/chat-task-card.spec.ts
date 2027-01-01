@@ -71,7 +71,7 @@ test("the card in the transcript and the waiting line follow the board without a
   const card = page.locator(`[data-testid="task-tool-card"][data-task-id="${id}"]`);
   // The one line says what the chat waits for; its loader, that somebody is at work on it.
   const waiting = page.locator(WORK_LINE);
-  const line = page.locator(`${WORK_LINE} [data-loader-state]`);
+  const line = page.locator(`${WORK_LINE} [data-fact="waiting"]`);
   await expect(card).toBeVisible({ timeout: 20_000 });
   // The title is said once, by the row; the card under it does not repeat it.
   await expect(page.getByTestId(`tool-call-row-ct-${stamp}`)).toContainText(title);
@@ -81,7 +81,7 @@ test("the card in the transcript and the waiting line follow the board without a
   await expect(card.getByTestId("status-glyph")).toHaveAttribute("data-status", "todo");
   await expect(waiting).toContainText(title);
   // Queued, the dispatcher will take it: the chat waits on it, nobody is at work yet.
-  await expect(line).toHaveAttribute("data-loader-state", "pending");
+  await expect(line, "the hourglass, and no mark of work").toHaveAttribute("data-fact", "waiting");
 
   const patch = (data: Record<string, unknown>) =>
     request.patch(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks/${id}`, { data });
@@ -94,7 +94,7 @@ test("the card in the transcript and the waiting line follow the board without a
   await expect(card.locator("canvas")).toHaveCount(1);
   // Moved by hand, with no agent on it: nothing will ever wake the chat, so the
   // line is not up (17/11: it stayed five hours on a chat with nothing running).
-  await expect(line).toHaveCount(0);
+  await expect(page.locator(`${WORK_LINE} [data-loader-state]`), "nothing moves: nobody is at work").toHaveCount(0);
 
   // The dispatcher gives it to an agent: now the chat is waiting on it. The hold
   // keeps the reconcile sweep from recovering an agent that has no live turn.
@@ -111,7 +111,7 @@ test("the card in the transcript and the waiting line follow the board without a
   expect((await patch({ status: "review" })).ok()).toBe(true);
   await expect(card).toHaveAttribute("data-phase", "review", { timeout: 20_000 });
   await expect(card.getByTestId("status-glyph")).toHaveAttribute("data-status", "review");
-  await expect(line).toHaveCount(0);
+  await expect(page.locator(`${WORK_LINE} [data-loader-state]`), "nothing moves: nobody is at work").toHaveCount(0);
 
   // The clip of this very transition, kept next to the screenshots.
   const video = page.video();

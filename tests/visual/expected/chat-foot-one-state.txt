@@ -1,0 +1,3 @@
+# The words of the field have a row of their own, and the last answer rests 16 px higher for the panel over the field.
+visual-desktop/chat.png
+visual-phone/chat.png

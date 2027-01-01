@@ -145,4 +145,32 @@ describe("a trial build of tauri-release is never published", () => {
     expect(evaluate(tag, { inputs: { tag: "tauri-v2.0.0" }, github: { ref_name: "main" } })).toBe("tauri-v2.0.0");
     expect(evaluate(tag, { inputs: {}, github: { ref_name: "tauri-v2.0.1" } })).toBe("tauri-v2.0.1");
   });
+
+  it("two runs of one version wait for each other", () => {
+    const lock = /^concurrency:\n  group: tauri-release-\$\{\{ (.+) \}\}\n  cancel-in-progress: false$/m.exec(WORKFLOW);
+    expect(lock).not.toBeNull();
+    expect(evaluate(lock![1]!, { inputs: { draft_version: "3.0.0" }, github: { ref_name: "main" } })).toBe("tauri-v3.0.0");
+    expect(evaluate(lock![1]!, { inputs: {}, github: { ref_name: "tauri-v3.0.0" } })).toBe("tauri-v3.0.0");
+  });
+
+  it("ends red if the trial's release turns out public", () => {
+    const { script } = step("The trial build is still a draft");
+    const env = { ...TRIAL, RELEASE_TAG: "tauri-v3.0.0" };
+    // The stand-in `gh` answers `--jq .draft` with the body.
+    expect(runStep(script, env, { id: 7, draft: true, body: "true" }).exit).toBe(0);
+    expect(runStep(script, env, { id: 7, draft: false, body: "false" }).exit).not.toBe(0);
+  });
+
+  it("takes only a version as `draft_version`, and builds the packages with it", () => {
+    const bump = 'bash scripts/bump-version.sh "$DRAFT_VERSION"';
+    // Once to check the tag, once on each runner that builds.
+    expect(LINES.filter((l) => l.includes(bump))).toHaveLength(2);
+    const { script } = step("Give the trial build its version");
+    expect(script).toContain(bump);
+    // The bump itself stays out: it would rewrite this checkout.
+    const check = script.replace(bump, "true");
+    expect(runStep(check, { DRAFT_VERSION: "3.0.0" }, null).exit).toBe(0);
+    for (const bad of ["v3.0.0", "3.0", "3.0.0-rc1"]) expect(runStep(check, { DRAFT_VERSION: bad }, null).exit).not.toBe(0);
+  });
 });
+
