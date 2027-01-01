@@ -57,6 +57,7 @@ import { join } from "path";
 import { hermetic } from "./fixtures/hermetic";
 import { openAdvanced, openCapMode } from "./helpers/open-cap-mode";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { closeBoardSettings, openBoardSettings } from "./helpers/board-sheet";
 import { stubQuotaRate } from "./helpers/quota-rate";
 
 hermetic(test);
@@ -142,7 +143,6 @@ const column = (page: Page) => page.getByTestId("kanban-column-in_progress");
 const header = (page: Page) => column(page).locator(":scope > div").first();
 const gauge = (page: Page) => column(page).getByTestId("dispatch-load-gauge");
 const word = (page: Page) => gauge(page).getByTestId("dispatch-load-word");
-const gear = (page: Page) => page.getByTitle("Impostazioni avvio automatico");
 
 test.describe("Il carico del dispatcher si legge nell'header di In progress", () => {
   test.describe.configure({ timeout: 90_000 });
@@ -228,10 +228,10 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
       }));
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await openAdvanced(page);
     await page.getByTestId("global-cap-brake-resources").click();
-    await page.keyboard.press("Escape");
+    await closeBoardSettings(page);
 
     // The ring is not empty any more in this mode: it fills with use over
     // budget, 4.8 of 7.2 = two thirds.
@@ -261,7 +261,7 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     // GAUGE-05 went red once and green on the retry, because the retry resets
     // the server.
     await page.keyboard.press("Escape");
-    await gear(page).click();
+    await openBoardSettings(page);
     await openAdvanced(page);
     await page.getByTestId("global-cap-brake-count").click();
     await openCapMode(page);
@@ -293,7 +293,7 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
       }));
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await openAdvanced(page);
     await page.getByTestId("global-cap-brake-resources").click();
     // Topics holds 22.0 GB over a 20.4 GB ceiling. The wait says how busy the
@@ -302,7 +302,7 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     const WAIT = "In attesa: il Mac è occupato al 79%";
     // The panel says it once, in the answer on top (when cards wait); the old line at the bottom is gone.
     await expect(page.getByTestId("global-cap-verdict")).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    await closeBoardSettings(page);
 
     const g = gauge(page);
     await expect(word(page)).toHaveText("aspetta: Mac occupato");
@@ -320,7 +320,7 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
 
     // Back to count, for the same reason as GAUGE-06.
     await page.keyboard.press("Escape");
-    await gear(page).click();
+    await openBoardSettings(page);
     await openAdvanced(page);
     await page.getByTestId("global-cap-brake-count").click();
     await openCapMode(page);

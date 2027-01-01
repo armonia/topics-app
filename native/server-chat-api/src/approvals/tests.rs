@@ -185,12 +185,28 @@ async fn a_codex_pane_captures_the_id_of_its_rollout() {
 async fn a_question_with_no_person_class_is_refused_and_opens_no_wait() {
     for classes in [vec![Value::Null], vec![json!("technical")], vec![json!("money"), json!("system")]] {
         let fake = Scripted::new(&json!({}));
-        let questions: Vec<Value> = classes.into_iter().map(|class| json!({ "question": "Spend 40?", "class": class })).collect();
+        let questions: Vec<Value> = classes.into_iter().map(|class| json!({ "question": "Spend 40?", "class": class, "options": ["Yes", "No"] })).collect();
         let answer = post(&fake, "/api/sessions/a/ask-user", json!({ "questions": questions, "legMs": 100 })).await;
         assert_eq!((answer.status, answer.body["cancelled"].as_bool()), (200, Some(true)));
         assert!(answer.body["reason"].as_str().is_some_and(|r| r.starts_with("question refused: declare its `class`")));
         assert!(!fake.names().iter().any(|n| n == "beginAsk" || n == "waitForAnswer" || n == "routeAskToTaskThread"));
     }
+}
+
+/// @covers KANBAN-REVIEW-OPTIONS-01
+#[tokio::test]
+async fn a_panel_nobody_can_read_is_refused_once_with_every_reason_and_opens_no_wait() {
+    let fake = Scripted::new(&json!({}));
+    let questions = json!([
+        { "question": "The margins of #437 go up: answer merge.", "class": "decision" },
+        { "question": "Do I merge? Do I publish?", "class": "decision", "options": ["Yes", "No"] },
+    ]);
+    let answer = post(&fake, "/api/sessions/a/ask-user", json!({ "questions": questions, "legMs": 100 })).await;
+    let reason = answer.body["reason"].as_str().unwrap_or_default();
+    for said in ["question 1 holds a card or pull request number", "asks nothing", "comes without its answers", "question 2 asks 2 things", "«Do I publish?»"] {
+        assert!(reason.contains(said), "{said}: {reason}");
+    }
+    assert!(!fake.names().iter().any(|n| n == "beginAsk" || n == "routeAskToTaskThread"));
 }
 
 /// @covers OUTBOUND-06
@@ -216,7 +232,7 @@ async fn a_late_click_on_an_expired_google_confirmation_never_reaches_the_provid
 #[tokio::test]
 async fn superseded_question_answered_in_the_chat_is_closed_by_any_leg() {
     let fake = Scripted::new(&json!({ "routeAskToTaskThread": [{ "askId": "q1", "created": false }], "waitForAnswer": [{ "Which?": "Blue" }] }));
-    let answer = post(&fake, "/api/sessions/a/ask-user", json!({ "questions": [{ "question": "Which?", "class": "visual" }], "legMs": 100 })).await;
+    let answer = post(&fake, "/api/sessions/a/ask-user", json!({ "questions": [{ "question": "Which?", "class": "visual", "options": ["Blue", "Red"] }], "legMs": 100 })).await;
     assert_eq!(answer.status, 200, "{:?}", answer.body);
     assert!(fake.names().iter().any(|n| n == "clearRoutedAsk"));
 }

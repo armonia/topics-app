@@ -963,6 +963,26 @@ fn waits_for_a_yes(call: &Call, card: &Value) -> Result<bool, PortError> {
         && !truthy(&card["archived"]))
 }
 
+/// The door that fills in how an already open question is said, without moving the card or commenting on it: no status
+/// change, no turn woken. `human_ask` is the question as read, so a question rewritten in the meantime is not filled.
+fn ask_fields(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Routed {
+    let body = call.body();
+    let by = if truthy(&call.ports.is_person_by_interface(call.headers())?) { "user" } else { "agent" };
+    call.tried(|call| {
+        if call.task(task_id, Some(project_id))?.is_none() {
+            return task_not_found();
+        }
+        let written = call.ports.write_ask_fields(json!(task_id), body.clone(), json!(by))?;
+        if written["ok"] != json!(true) {
+            let code = written["status"].as_u64().unwrap_or(400) as u16;
+            return status(code, json!({ "error": written["error"], "code": written["code"] }));
+        }
+        let task = call.task(task_id, Some(project_id))?;
+        call.task_updated(project_id, task.clone().unwrap_or(Value::Null))?;
+        ok(task.unwrap_or(Value::Null))
+    })
+}
+
 /// A person's approval (`approvalIsPersons`) is theirs alone at every door that approves or merges.
 fn persons_approval(call: &mut Call, project_id: &str, task_id: &str) -> Result<Option<(u16, Value)>, PortError> {
     let card = call.task(task_id, Some(project_id))?.unwrap_or(Value::Null);
@@ -1029,6 +1049,12 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
                 sight_ok_wanted = json!("plain yes");
             }
         }
+        if !is_person {
+            let unanswered = call.ports.comment_ask_refusal(body.clone())?;
+            if truthy(&unanswered) {
+                return status(400, json!({ "error": unanswered, "code": "ask_incomplete" }));
+            }
+        }
         let nobody_resumes = !quiet && resumes_nobody(call, project_id, task_id, str_of(&body, "content").unwrap_or(""))?;
         let mentions = body.get("mentions").filter(|m| m.is_array()).cloned();
         let media = filter_media(call, body.get("media").unwrap_or(&Value::Null)).map(|m| json!(m));
@@ -1036,12 +1062,15 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
         let api = call.api;
         let answering = api.answering.lock().unwrap_or_else(|p| p.into_inner());
         let mut over = Value::Null;
+        // The thread as this answer found it, and whether a card's button has taken the block meanwhile.
+        let (mut found, mut taken) = (Value::Null, false);
         if let Some(answer_to) = str_of(&body, "answerTo").filter(|a| !quiet && !a.is_empty()) {
             let target = root_or(&bound_root(call, task_id)?, task_id);
             if str_of(&call.ports.pending_routed_ask(json!(target))?, "askId") != Some(answer_to) {
                 // A block a card's button has taken waits for nobody, whatever the thread says yet.
-                let taken = api.claimed.lock().unwrap_or_else(|p| p.into_inner()).contains(answer_to);
-                let thread = if taken { json!([]) } else { call.get(task_id, Some(project_id))?.map(|g| g["comments"].clone()).unwrap_or(Value::Null) };
+                taken = api.claimed.lock().unwrap_or_else(|p| p.into_inner()).contains(answer_to);
+                found = call.get(task_id, Some(project_id))?.map(|g| g["comments"].clone()).unwrap_or(Value::Null);
+                let thread = if taken { json!([]) } else { found.clone() };
                 // A send confirmation keeps its own road: the mail register answers it, or nobody.
                 let yes = is_person && truthy(&call.ports.is_sight_ok_yes(content.clone())?) && !truthy(&call.ports.is_confirm_reply(content.clone())?);
                 over = call.ports.stale_answer(thread, json!(answer_to), content.clone(), json!(yes))?;
@@ -1059,6 +1088,9 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
             ("quiet", Some(json!(quiet || over.is_string()))),
             ("agentNote", Some(json!(!is_person && body.get("forPerson") != Some(&json!(true))))),
         ]))?;
+        if !is_person {
+            call.ports.store_comment_ask(json!(task_id), body.clone(), json!(author))?;
+        }
         drop(answering);
         let task = call.task(task_id, Some(project_id))?;
         call.task_updated(project_id, task.clone().unwrap_or(Value::Null))?;
@@ -1087,8 +1119,7 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
                 return ok(answered("answered"));
             }
             if let Some(answer_to) = answer_to.filter(|a| !open && !a.is_empty()) {
-                let comments = call.get(task_id, Some(project_id))?.map(|g| g["comments"].clone()).unwrap_or(Value::Null);
-                dead_click = truthy(&call.ports.pressed_a_dead_quick_reply(comments, json!(answer_to), json!(text))?);
+                dead_click = taken || truthy(&call.ports.pressed_a_dead_quick_reply(found, json!(answer_to), json!(text))?);
             }
             if open && (may_confirm || !truthy(&call.ports.routed_ask_is_confirmation(json!(target))?)) {
                 let said = match &content {
@@ -1500,6 +1531,7 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
     card_route!("/api/boards/:projectId/tasks/:taskId/preview", m == "POST", |project, task| preview(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/retitle", m == "POST", |project, task| retitle(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/answers", m == "POST", |project, task| crate::card_answers::answer(call, &board, project, task));
+    card_route!("/api/boards/:projectId/tasks/:taskId/ask-fields", m == "PUT", |project, task| ask_fields(call, &board, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/comments", m == "POST", |project, task| comment(call, &board, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId", true, |project, task| match m {
         "GET" => get_card(call, project, task),

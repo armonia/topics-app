@@ -85,6 +85,7 @@ fn live(dispatcher: &Handle, method: &str, args: &[Value]) -> Answer {
         "busy_count" => json!(dispatcher.busy_count()),
         "admission_preview" => json!(dispatcher.admission_preview(arg(args, 0).as_str())),
         "node_status" => Value::Array(dispatcher.node_status()),
+        "node_run_doing" => dispatcher.node_run_doing(text(0)).unwrap_or(Value::Null),
         "dispatch_work" => dispatcher.dispatch_work(),
         "memory_queue_snapshot" => dispatcher.memory_queue_snapshot(),
         "night_status" => serde_json::to_value(dispatcher.night_status(text(0))).map_err(|e| PortError::new(e.to_string()))?,

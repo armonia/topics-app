@@ -28,7 +28,12 @@ test.afterEach(async () => { await scene?.dispose(); });
 
 const column = (page: Page) => page.getByTestId("kanban-column-review").filter({ visible: true });
 const yours = (page: Page) => column(page).getByTestId("review-yours");
-const card = (page: Page, key: string) => yours(page).locator(`[data-task-card="${scene.ids[key]}"]`);
+/** «N more that do not wait for you»: whole cards, with their buttons, in no number. */
+const others = (page: Page) => column(page).getByTestId("review-others");
+/** A finished work whose delivery asks nobody anything; the rest of the scene asks the person. */
+const DELIVERED: ReadonlySet<string> = new Set(["prices", "export", "shoulders"]);
+/** Looked for only where the rule puts it: in the other part it is not found. */
+const card = (page: Page, key: string, part = DELIVERED.has(key) ? others : yours) => part(page).locator(`[data-task-card="${scene.ids[key]}"]`);
 const said = (page: Page, key: string) => card(page, key).getByTestId("review-said");
 const answer = (page: Page, key: string, name: string) => card(page, key).getByTestId("review-answers").getByRole("button", { name, exact: true });
 
@@ -184,11 +189,18 @@ test("the scene of the study keeps four whole cards on a computer and three on a
   for (const [size, least] of [[SIZES[2], 4], [SIZES[0], 3]] as const) {
     const { context, page } = await open(browser, size);
     try {
-      await expect(yours(page).locator("[data-task-card]")).toHaveCount(9);
+      // Nine cards: six ask the person and are the number, the three deliveries follow under their own line.
+      await expect(yours(page).locator("[data-task-card]")).toHaveCount(6);
+      await expect(yours(page).getByTestId("review-yours-count")).toHaveText("6");
+      await expect(others(page).locator("[data-task-card]")).toHaveCount(3);
+      const drawn = column(page).getByTestId("review-yours").or(others(page)).locator("[data-task-card]");
+      await expect(drawn).toHaveCount(9);
+      // The pictures of the cards further down load only when approached: asked for now, so the cards are measured whole.
+      await page.evaluate(() => { for (const i of document.querySelectorAll<HTMLImageElement>('[data-testid="review-picture"] img')) i.loading = "eager"; });
       await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLImageElement>('[data-testid="review-picture"] img')].every((i) => i.complete)), { message: "the pictures are in" }).toBe(true);
-      expect(await yours(page).locator("[data-task-card]").evaluateAll((els) => els.slice(0, 4).map((el) => el.getAttribute("data-task-card"))), "the order of the drawing").toEqual(["form", "theme", "prices", "disk"].map((k) => scene.ids[k]));
+      expect(await drawn.evaluateAll((els) => els.map((el) => el.getAttribute("data-task-card"))), "the order of the drawing, what asks first").toEqual(["form", "theme", "disk", "reminder", "digest", "fall", "prices", "export", "shoulders"].map((k) => scene.ids[k]));
       const floor = (await page.getByTestId("board-task-composer").filter({ visible: true }).boundingBox())!.y;
-      const boxes = await yours(page).locator("[data-task-card]").evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { bottom: r.bottom, right: r.right, inner: el.scrollWidth - el.clientWidth }; }));
+      const boxes = await drawn.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { bottom: r.bottom, right: r.right, inner: el.scrollWidth - el.clientWidth }; }));
       const whole = boxes.filter((b) => b.bottom <= floor).length;
       console.log(`[decide] whole cards at ${size.width}x${size.height}: ${whole}`);
       expect(whole).toBeGreaterThanOrEqual(least);
@@ -257,6 +269,82 @@ test("the keys answer the card that has the focus, and show on it alone", async 
   } finally { await context.close(); }
 });
 
+/**
+ * With a field of the columns in use the board's own field is away, and it comes back where the last cards are. The press
+ * on a second card's «Other» takes the focus away: the board's field must not slide under it and take its click.
+ */
+for (const gesture of ["tapped", "held"] as const) {
+  test(`on a phone, «Other» where the board's field comes back opens its card's field: ${gesture}`, async ({ browser, request }) => {
+    scene = await seedDecideScene(request, browser, ["form", "theme", "reminder", "digest"]);
+    const { context, page } = await open(browser, SIZES[0]);
+    try {
+      const composer = page.getByTestId("board-task-composer").filter({ visible: true });
+      const strip = (await composer.boundingBox())!;
+      const middle = strip.y + strip.height / 2;
+      await answer(page, "digest", "Altro").click();
+      await expect(card(page, "digest").getByTestId("review-reply-field")).toBeFocused();
+      await expect(composer, "away while a card's field is in use").toHaveCount(0);
+
+      // The second «Other» is brought right where the board's field was.
+      const other = answer(page, "theme", "Altro");
+      await other.evaluate((el, y) => {
+        const list = el.closest<HTMLElement>('[data-testid="kanban-column-body-review"]')!;
+        const need = () => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 - y; };
+        list.style.scrollSnapType = "none";
+        // The first cards cannot go that low by scrolling: the list is given the room above them.
+        if (need() < -list.scrollTop) (list.firstElementChild as HTMLElement).style.marginTop = `${-need() - list.scrollTop + 1}px`;
+        list.scrollTop += need();
+      }, middle);
+      const box = async () => (await other.boundingBox())!;
+      await expect.poll(async () => { const b = await box(); return Math.abs(b.y + b.height / 2 - middle); }, { message: "the button is in the strip" }).toBeLessThanOrEqual(2);
+      const at = await box();
+      const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];
+      if (gesture === "tapped") await page.touchscreen.tap(x, y);
+      else {
+        // Longer than a delay that would only put the field's return off.
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        const downAt = Date.now();
+        await expect.poll(() => Date.now() - downAt).toBeGreaterThan(650);
+        await page.mouse.up();
+      }
+      const field = card(page, "theme").getByTestId("review-reply-field");
+      await expect(field, "the card's field opens").toBeFocused();
+      await expect(composer, "the board's field stays away").toHaveCount(0);
+      // Nobody writes in a card any more: the board's field is back.
+      await page.keyboard.press("Escape");
+      await expect(field).toHaveCount(0);
+      await expect(composer).toBeVisible();
+    } finally { await context.close(); }
+  });
+}
+
+/** «‹ 2 of 2» ends the question, so where it falls is up to the width: with a finger the card's «…» covered it. */
+test("with a finger the way back to the first question is never under the card's menu, at any width", async ({ browser, request }) => {
+  scene = await seedDecideScene(request, browser, ["reminder"]);
+  const { context, page } = await open(browser, SIZES[0]);
+  try {
+    await answer(page, "reminder", "Alle 18").click();
+    const back = card(page, "reminder").getByTestId("review-step-back");
+    await expect(back).toBeVisible();
+    const covered: number[] = [];
+    for (let width = 360; width <= 600; width += 8) {
+      await page.setViewportSize({ width, height: 844 });
+      const at = await back.evaluate((el) => new Promise<{ free: boolean }>((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
+        el.scrollIntoView({ block: "center" });
+        const r = el.getBoundingClientRect();
+        // Its whole face, not only the middle: the corners a finger may land on.
+        const points = [[r.left + 2, r.top + r.height / 2], [r.left + r.width / 2, r.top + r.height / 2], [r.right - 2, r.top + r.height / 2]] as const;
+        done({ free: points.every(([x, y]) => el.contains(document.elementFromPoint(x, y))) });
+      }))));
+      if (!at.free) covered.push(width);
+    }
+    expect(covered, "widths where something covers it").toEqual([]);
+    await back.click();
+    await expect(card(page, "reminder").getByTestId("review-ask")).toHaveText("A che ora parte il promemoria? 1 di 2");
+  } finally { await context.close(); }
+});
+
 for (const size of [SIZES[2], SIZES[0]]) {
   test(`what is not in this column at ${size.width}: a card out of launches asks whether to go on, and one at work is a row away`, async ({ browser, request }) => {
     scene = await seedDecideScene(request, browser, ["export", "space"]);
@@ -265,10 +353,12 @@ for (const size of [SIZES[2], SIZES[0]]) {
     const patched = await request.patch(`/api/boards/${scene.board.export}/tasks/${scene.ids.export}`, { data: { humanAsk: ask, humanAskClass: "decision" } });
     expect(patched.ok(), await patched.text()).toBe(true);
     const { context, page } = await open(browser, size);
+    // Out of launches it does ask: nobody starts it again by itself, so it is among the person's.
+    const stopped = card(page, "export", yours);
     try {
-      await expect(card(page, "export").getByTestId("review-ask")).toHaveText("Ha provato 17 volte: riprovo o chiudo?");
-      await expect(card(page, "export")).not.toContainText("$");
-      await expect(card(page, "export").getByTestId("review-answers").getByRole("button")).toHaveText(["Riprova", "Chiudi", "Altro"]);
+      await expect(stopped.getByTestId("review-ask")).toHaveText("Ha provato 17 volte: riprovo o chiudo?");
+      await expect(stopped).not.toContainText("$");
+      await expect(stopped.getByTestId("review-answers").getByRole("button")).toHaveText(["Riprova", "Chiudi", "Altro"]);
 
       const row = yours(page).getByTestId("review-elsewhere");
       await expect(row).toHaveText("Altra 1 in In Progress");
@@ -276,8 +366,8 @@ for (const size of [SIZES[2], SIZES[0]]) {
       await expect(page.locator(`[data-task-card="${scene.ids.space}"]`)).toBeInViewport({ timeout: 10_000 });
 
       await column(page).scrollIntoViewIfNeeded();
-      await answer(page, "export", "Riprova").click();
-      await expect(said(page, "export")).toContainText("Riprova, torna in coda");
+      await stopped.getByTestId("review-answers").getByRole("button", { name: "Riprova", exact: true }).click();
+      await expect(stopped.getByTestId("review-said")).toContainText("Riprova, torna in coda");
       await expect.poll(() => scene.status("export")).not.toBe("review");
       await pageNeverOpened(page);
     } finally { await context.close(); }

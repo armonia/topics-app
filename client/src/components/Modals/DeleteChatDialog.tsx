@@ -1,3 +1,4 @@
+import '../../lib/i18n-delete-chat-words';
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, DialogButton } from '@/components/Shared/Dialog';
 import { Checkbox } from '@/ui/primitives/Field';

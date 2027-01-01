@@ -62,7 +62,7 @@ async fn card(name: &str) -> (Arc<App>, Arc<TasksApi>, Orders) {
 
 /// A question the card's agent asks, offering `label`; its row id.
 async fn ask(api: &Arc<TasksApi>, question: &str, label: &str) -> String {
-    let (code, said) = post(api, "/api/sessions/topic:t/tasks/c/comments", json!({ "content": question, "options": [label, "Not now"] })).await;
+    let (code, said) = post(api, "/api/sessions/topic:t/tasks/c/comments", json!({ "content": question, "options": [label, "Not now"], "humanAskShort": question, "humanAskYes": "The work goes on." })).await;
     assert!(code < 300, "{said}");
     said["id"].as_str().unwrap().to_string()
 }

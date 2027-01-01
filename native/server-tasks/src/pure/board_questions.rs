@@ -12,6 +12,8 @@ use super::comment_author::comment_author_label;
 use super::js_text::{collapse_spaces, pattern, trim};
 
 pub const DEPLOY_ACTION_LABEL: &str = "Deploya ora";
+/// The button of a send confirmation, lowercased.
+const CONFIRM_OPTION: &str = "conferma";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Question {
@@ -60,6 +62,12 @@ pub fn parse_question_block(text: &str) -> Option<Question> {
         question: question.into(),
         options: options.into_iter().filter(|o| !publishes(o)).map(Into::into).collect(),
     })
+}
+
+/// `parseQuestionBlocks`: every question block of a text, in order.
+pub fn parse_question_blocks(text: &str) -> Vec<Question> {
+    static BLOCKS: LazyLock<Regex> = LazyLock::new(|| pattern(r"```question[{S}]+(?s:.)*?```"));
+    BLOCKS.find_iter(text).filter_map(|block| parse_question_block(block.as_str())).collect()
 }
 
 /// Whether writing `content` on the thread must leave the card's agent where it
@@ -128,22 +136,39 @@ pub fn is_person_speech(kind: Option<&str>, author: Option<&str>, quiet: Option<
     is_thread_speech(kind) && quiet != Some(true) && matches!(comment_author_label(author).kind, "user" | "guest")
 }
 
-/// The index of the comment whose question the thread still waits on.
+/// `CARRIED_QUESTION_OPENINGS`: a question a turn is blocked on, answered by the time that turn delivers.
+const CARRIED_QUESTION_OPENINGS: [&str; 2] = ["Domanda a meta' turno:", "Una sessione di lavoro di questo task chiede:"]; // allow-italian: matched against server text
+
+/// The question at the end of the thread, also when its own delivery follows: by a shared message anchor, or standing
+/// right above it with no person in between (a CLI agent's comments carry no anchor).
 pub fn pending_question_comment(comments: &[ThreadRow]) -> Option<usize> {
+    let blank = |v: &Option<String>| trim(v.as_deref().unwrap_or("")).is_empty();
     let mut delivery: Option<&ThreadRow> = None;
+    let mut person_between = false;
     for (i, comment) in comments.iter().enumerate().rev() {
-        if !is_thread_speech(comment.kind.as_deref()) || comment.quiet == Some(true) {
+        if !is_thread_speech(comment.kind.as_deref()) {
             continue;
         }
-        if delivery.is_some_and(|d| comment.author != d.author || comment.message_id != d.message_id) {
-            return None;
+        if comment.quiet == Some(true) {
+            person_between |= delivery.is_some() && matches!(comment_author_label(comment.author.as_deref()).kind, "user" | "guest");
+            continue;
         }
-        if parse_question_block(&comment.content).is_some() {
+        let block = parse_question_block(&comment.content);
+        if let Some(d) = delivery {
+            if comment.author != d.author {
+                return None;
+            }
+            if blank(&d.message_id) || comment.message_id != d.message_id {
+                // Two different anchors prove two different turns; only a missing one proves nothing.
+                let anchorless = blank(&d.message_id) || blank(&comment.message_id);
+                let waited = anchorless && block.is_some_and(|q| !CARRIED_QUESTION_OPENINGS.iter().any(|o| q.question.starts_with(o)));
+                return (waited && !person_between).then_some(i);
+            }
+        }
+        if block.is_some() {
             return Some(i);
         }
-        let blank = |v: &Option<String>| trim(v.as_deref().unwrap_or("")).is_empty();
         if comment.kind.as_deref() != Some("delivery")
-            || blank(&comment.message_id)
             || blank(&comment.author)
             || comment_author_label(comment.author.as_deref()).kind != "agent"
             || comment.content.contains("```question")
@@ -169,7 +194,7 @@ pub fn stale_answer(comments: &[ThreadRow], answer_to: &str, runs: bool) -> Opti
 /// Whether `content` is a button of the block `id`.
 pub fn button_of(comments: &[ThreadRow], id: &str, content: &str) -> bool {
     let said = trim(content).to_lowercase();
-    comments
+    !said.is_empty() && comments
         .iter()
         .find(|c| c.id.as_deref() == Some(id))
         .and_then(|row| parse_question_block(&row.content))
@@ -182,17 +207,17 @@ pub fn offers_pending(comments: &[ThreadRow], content: &str) -> bool {
     pending_question(comments).is_some_and(|q| q.options.iter().any(|o| trim(o).to_lowercase() == said))
 }
 
-/// Whether `content` is a button of the question `answer_to` asked.
+/// Whether `content` is a button of the question `answer_to` asked, which
+/// `comments` (the thread before that reply) no longer waits on. A block that
+/// confirms an action, and the board's own labels, are dead even while pending:
+/// the send gate writes that it gave up in a quiet row, which the thread skips.
 pub fn pressed_a_dead_quick_reply(comments: &[ThreadRow], answer_to: &str, content: &str) -> bool {
-    let said = trim(content).to_lowercase();
-    if said.is_empty() || answer_to.is_empty() {
+    if !button_of(comments, answer_to, content) {
         return false;
     }
-    comments
-        .iter()
-        .find(|c| c.id.as_deref() == Some(answer_to))
-        .and_then(|row| parse_question_block(&row.content))
-        .is_some_and(|q| q.options.iter().any(|o| trim(o).to_lowercase() == said))
+    button_of(comments, answer_to, CONFIRM_OPTION)
+        || is_board_action_label(Some(trim(content)))
+        || !pending_question_comment(comments).is_some_and(|i| comments[i].id.as_deref() == Some(answer_to))
 }
 
 #[derive(Debug, Clone, Serialize)]

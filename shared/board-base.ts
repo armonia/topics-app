@@ -196,19 +196,28 @@ export const REVIEW_CARD_FIELDS = [
 
  // allow-italian: the headings are quoted verbatim
 
+/** What stands under one heading of a delivery summary, `""` when the heading is missing. */
+function deliverySection(text: string, heading: string): string {
+  const at = text.indexOf(heading);
+  if (at < 0) return "";
+  const from = at + heading.length;
+  const ends = REVIEW_CARD_FIELDS.map((h) => text.indexOf(h, from)).filter((i) => i >= 0);
+  return text.slice(from, ends.length ? Math.min(...ends) : text.length).replace(/^\s*:/, "").trim();
+}
+
+/** The five parts of a delivery summary, in the order of its headings. Null without the first one. */
+export function deliverySections(text: string): { change: string; proof: string; verify: string; risk: string; decision: string } | null {
+  const [change, proof, verify, risk, decision] = REVIEW_CARD_FIELDS.map((h) => deliverySection(text, h));
+  return change ? { change, proof: proof!, verify: verify!, risk: risk!, decision: decision! } : null;
+}
+
 /**
  * The parts of a delivery summary that can stay in view: «what changes», the
  * risk, and the decision line unless there is nothing to decide. Null when the text
  * does not carry the first heading: then it is shown whole.
  */
 export function splitDeliverySummary(text: string): { change: string; risk: string | null; decision: string | null } | null {
-  const section = (heading: string): string => {
-    const at = text.indexOf(heading);
-    if (at < 0) return "";
-    const from = at + heading.length;
-    const ends = REVIEW_CARD_FIELDS.map((h) => text.indexOf(h, from)).filter((i) => i >= 0);
-    return text.slice(from, ends.length ? Math.min(...ends) : text.length).replace(/^\s*:/, "").trim();
-  };
+  const section = (heading: string): string => deliverySection(text, heading);
   const change = section(REVIEW_CARD_FIELDS[0]);
   if (!change) return null;
   const decision = section(REVIEW_CARD_FIELDS[4]);
