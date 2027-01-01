@@ -98,3 +98,12 @@ Una mail rimasta `unknown` (server fermato a metà invio, o CLI oltre la scadenz
 - **GIVEN** un server avviato con `TOPICS_AI_BRIDGE=0`
 - **WHEN** si legge `healthz`, anche senza turni
 - **THEN** `losslessRestart` SHALL essere `false`
+
+### Requirement: LOSSLESS-10 — Una card si giudica solo quando il suo motore c'è
+
+Dopo un riavvio il dispatcher SHALL decidere se una card al lavoro ha ancora il suo turno vivo solo quando tutte le aree sono partite e i motori sono registrati, al più dopo 60 secondi. Un motore non ancora registrato SHALL non valere come «nessun turno vivo»: la card ripartirebbe da capo accanto al turno che il broker sta ancora portando avanti.
+
+#### Scenario: il motore si registra tardi
+- **GIVEN** una card a metà turno, il server riavviato, e il motore nativo che si registra dopo qualche secondo
+- **WHEN** il dispatcher guarda le card del riavvio
+- **THEN** la card SHALL essere ripresa in diretta e il modello SHALL ricevere la domanda una volta sola
