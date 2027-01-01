@@ -9,6 +9,9 @@ On 1/1/2027, after a restart with nineteen turns in flight, the row was read
 again at every event and copied for each of seven windows: for two minutes the
 server used one to four and a half cores, and its memory touched 2.5 GB.
 
+The copy of a conversation made to send a turn to its host SHALL be freed once
+sent, not at the end of the turn.
+
 #### Scenario: a long turn taken back
 - **GIVEN** a turn whose row holds twenty thousand tool calls, taken back after a restart
 - **WHEN** sixty events arrive
