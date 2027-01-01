@@ -236,7 +236,7 @@ describe("the pure rules", () => {
     same(rust.billing, recorded.take("billing"));
     same(rust.history, recorded.take("history"));
     same(rust.dates, recorded.take("dates"));
-    same(rust.paging, [paging.HISTORY_FIRST_PAGE, paging.HISTORY_PAGE_MAX_BYTES, paging.HISTORY_FETCH_ALL, paging.OLDER_STAGE_SCREENS, paging.OLDER_MERGE_SCREENS]);
+    same(rust.paging, [paging.HISTORY_FIRST_PAGE, recorded.take("history page max bytes"), paging.HISTORY_FETCH_ALL, paging.OLDER_STAGE_SCREENS, paging.OLDER_MERGE_SCREENS]);
   });
 
   test("what a finalized turn still hears", async () => {
