@@ -53,3 +53,7 @@ together, most of the bursts above one core.
 - **GIVEN** an open turn with megabytes of output where nobody waits
 - **WHEN** a window asks for the list twice, and the turn has written nothing in between
 - **THEN** its text is read once; as soon as it writes, it is read again
+
+#### Scenario: who still needs a checkout
+- **WHEN** the collector asks which sub-agents, attempts and cards need a checkout
+- **THEN** each of them is found by index, none by reading the whole table
