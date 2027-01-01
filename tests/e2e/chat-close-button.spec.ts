@@ -24,6 +24,7 @@ import { seedMessage } from "./helpers/seed-messages";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE, E2E_DATA_DIR } from "./helpers/test-server";
 import { videoIfAllowed } from "./helpers/recording";
+import { interceptWebSocket } from "./helpers/ws-helpers";
 import type { CloseState } from "../../shared/close-state";
 import IT from "../../client/src/lib/i18n-it";
 
@@ -202,6 +203,27 @@ test.describe("Archivia la chat dal messaggio finale", () => {
 
     await finishCardLive(page, request, cardId, noRow(page));
     await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
+  });
+
+  // The chat said it waited for a card it had left behind: the card goes on, on the board, without it.
+  test("la card lasciata alla board non tiene la riga «Aspetta», anche se è ancora aperta", async ({ page, request }) => {
+    const final = "Il controllo del video è sulla sua card.";
+    const chat = await seedChat(request, final);
+    const title = "Controllo del video di presentazione";
+    const cardId = await openCard(request, chat, title);
+    const ws = await interceptWebSocket(page);
+    await openChat(page, chat, final);
+    await expect(waitingRow(page)).toContainText(`Aspetta: ${title}`);
+    await shoot(page, "handed-before", waitingRow(page));
+
+    // The verdict the server gives once the chat said it can be closed and the person wrote after it (`whose_turn_tests.rs`).
+    ws.send({ type: "close-state:updated", topicId: chat.id, state: { phase: "undeclared", waits: [], handoff: null, handedCards: [cardId] } } as never);
+    await expect(waitingRow(page)).toHaveCount(0);
+    await expect(noRow(page)).toHaveCount(1);
+    // On the phone a field with the caret in it stands on two rows (CHAT-FIELD-03): the two shots differ by the line alone.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await shoot(page, "handed-after", page.getByText(final).first());
+    await expect(page.getByText(`Aspetta: ${title}`)).toHaveCount(0);
   });
 
   test("l'attesa dichiarata su una card finisce con la card e compare il tasto senza ricaricare", async ({ page, request }) => {

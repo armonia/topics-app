@@ -11,5 +11,9 @@ pub mod errors;
 pub mod platform;
 pub mod wire;
 
-pub use client::{AiBridgeClient, ClientConfig, SpawnAck};
+pub use client::{AiBridgeClient, ClientConfig, RetireTiming, Retirement, SpawnAck};
+
+/// What our daemon names itself in a pong. The daemon of an earlier version
+/// names nothing.
+pub const DAEMON_PROGRAM: &str = "topics-ai-bridge";
 pub use errors::BridgeError;

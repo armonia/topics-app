@@ -272,6 +272,11 @@ impl AttentionPorts for StorePorts {
             .flatten()
             .is_some_and(|at| !at.is_empty())
     }
+
+    fn answers_parent(&self, subject: &str) -> bool {
+        let Some(id) = Self::agent_of(subject) else { return false };
+        self.query(|db| topics_server_chat::close_state::reader::answers_parent(db, id)).unwrap_or(false)
+    }
 }
 
 /// The two text rules of other owners the announcements read.

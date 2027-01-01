@@ -15,6 +15,7 @@ mod leased_push;
 mod powershell;
 mod read_paths;
 mod real_path;
+mod windows;
 
 use std::future::Future;
 use std::sync::Arc;
@@ -30,6 +31,7 @@ use crate::host::tools::LiveGuard;
 
 pub use inline::{inline_scripts, lines_to_judge, plain_line, with_inline_code};
 pub use powershell::powershell_as_shell;
+pub use windows::windows_lines;
 pub use topics_server_chat::checks::shell_read_only::is_read_only_shell;
 
 const MAX_REVIEWED_CHARS: usize = 4000;
@@ -42,6 +44,9 @@ const READ_ONLY_CLI_TOOLS: [&str; 7] = ["Read", "Glob", "Grep", "LS", "NotebookR
 
 /// The CLI's second shell: its line is rewritten as a bash one before the rules read it.
 const POWERSHELL_TOOL: &str = "PowerShell";
+
+/// A `run_command` and a job have no shell to start in on Windows (`has_command_shell`).
+const NO_COMMAND_SHELL: &str = "Refused: background commands are not available on Windows yet, whatever the command: do not call this again. Run a command that ends by itself with Bash; for one that must stay on, tell the person.";
 
 /// The refusal of a line the fixed rules could not read whole.
 const UNREAD: &str = "Comando bloccato (comando che non si riesce ad analizzare)."; // allow-italian: the refusal the model reads
@@ -127,11 +132,20 @@ pub fn fixed_refusal(req: &ReviewRequest, chat: Chat) -> Option<String> {
     if !is_shell_tool(&req.tool_name) {
         return None;
     }
+    if cfg!(windows) && req.tool_name == RUN_COMMAND_TOOL {
+        return Some(NO_COMMAND_SHELL.into());
+    }
     let input = input_of(req);
     let written = command_of(&input);
-    let line = if req.tool_name == POWERSHELL_TOOL { powershell_as_shell(&written) } else { Some(written) };
+    let line = if req.tool_name == POWERSHELL_TOOL { powershell_as_shell(&if cfg!(windows) { windows::powershell_written_out(&written) } else { written }) } else { Some(written) };
     // The line itself, then every script it carries inline: any refusal is enough.
-    let Some(commands) = line.as_deref().and_then(lines_to_judge) else { return Some(UNREAD.into()) };
+    let Some(mut commands) = line.as_deref().and_then(lines_to_judge) else { return Some(UNREAD.into()) };
+    // There a line can hand its work to `cmd` or PowerShell, which the rules read as any other program.
+    if cfg!(windows) {
+        // Each of them: the line may sit inside a `bash -c` too.
+        let Some(behind) = commands.iter().map(|c| windows_lines(c)).collect::<Option<Vec<_>>>() else { return Some(UNREAD.into()) };
+        commands.extend(behind.into_iter().flatten());
+    }
     commands.into_iter().find_map(|command| {
         let mut input = input.clone();
         input.insert("command".into(), Value::String(command));

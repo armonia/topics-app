@@ -63,6 +63,7 @@
         "scripts/hooks/session-neighbours.ts!", // reference session-start hook, enabled from hooks.json: bun run scripts/hooks/session-neighbours.ts
         "scripts/hooks/delegate-guard.ts!", // reference post-tool hook, enabled from hooks.json: bun run scripts/hooks/delegate-guard.ts
         "scripts/primary-watchdog.ts!", // run by deploy/primary/topics-watchdog.service
+        "scripts/update-trial/mirror.ts!", // spawned by scripts/update-trial/update-trial.ts, under sudo
         "runtime/bridges/pty-bridge.mjs!", // idem
         "cli/topics.ts!", // the `topics` CLI binary
         // Loaded by bun before EVERY `bun test` of this repo (`preload` in

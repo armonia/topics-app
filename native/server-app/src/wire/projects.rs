@@ -336,7 +336,8 @@ async fn answer(app: Arc<App>, env: Arc<projects::Env>, ctx: Ctx, method: Method
             ctx.db
                 .write(move |c| {
                     let gate = person_gate(&host, &context, &asked, &headers);
-                    Ok(projects::write_gated(&asked.env, c, &asked.request(), &streaming, &gate))
+                    let from_app = || Person::new(&host, &context).signer_is_human(&headers);
+                    Ok(projects::write_gated(&asked.env, c, &asked.request(), &streaming, &gate, &from_app))
                 })
                 .await
         }

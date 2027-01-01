@@ -24,6 +24,15 @@ name: Release (Tauri)
 #   • `scripts/ship.sh` (or a hand-pushed `tauri-vX.Y.Z` tag) — one-off release.
 #   • workflow_dispatch — manual (re-)run from the Actions tab.
 #
+# `draft_version` (dispatch only) is a TRIAL BUILD of a version main does not have
+# yet: the signed packages and latest.json of the chosen commit, in the draft
+# `tauri-v<version>`, for update-trial.yml. It never publishes, whatever `publish`
+# says, tags nothing and changes no branch:
+#   gh workflow run tauri-release.yml --ref <branch of this file> \
+#     -f draft_version=3.0.0 -f ref=<commit>
+# The draft it makes carries a marker: a new trial of that version replaces it,
+# and so does the real release, which must not ship a trial's packages.
+#
 # `publish: false` (dispatch / workflow_call) holds the release back: the publish
 # job still builds latest.json and checks the assets but skips the final step that
 # flips the draft, so the release stays a draft with every asset and latest.json, and
@@ -47,6 +56,10 @@ on:
         required: false
         type: boolean
         default: true
+      draft_version:
+        description: 'TRIAL BUILD: version X.Y.Z to build into a draft, never published (blank = a normal release)'
+        required: false
+        default: ''
   workflow_call:
     inputs:
       ref:
@@ -65,6 +78,15 @@ on:
 
 permissions:
   contents: write # GITHUB_TOKEN creates + publishes the GitHub Release
+
+env:
+  # Empty on a tag push and on workflow_call, which have no such input.
+  DRAFT_VERSION: ${{ inputs.draft_version }}
+  # A trial build is always tauri-v<its version>. Otherwise: explicit on
+  # workflow_call (github.ref_name is "main" there), the ref name on a tag push.
+  RELEASE_TAG: ${{ inputs.draft_version && format('tauri-v{0}', inputs.draft_version) || inputs.tag || github.ref_name }}
+  # In the body of a trial's draft, and nowhere else.
+  TRIAL_MARKER: '<!-- topics-trial-build: never publish -->'
 
 jobs:
   # Create (or reuse) the single draft release for this version and export its id.
@@ -103,9 +125,17 @@ jobs:
         with:
           ref: ${{ steps.resolve.outputs.sha }}
 
+      # The commit keeps its own version: the trial's is set on the runner only.
+      - name: Give the trial build its version
+        if: ${{ env.DRAFT_VERSION != '' }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$DRAFT_VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || { echo "draft_version must be X.Y.Z, not '$DRAFT_VERSION'" >&2; exit 1; }
+          bash scripts/bump-version.sh "$DRAFT_VERSION"
+
       - name: Reject a tag that does not match tauri.conf.json
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: |
           set -euo pipefail
           case "$TAG" in
@@ -126,11 +156,11 @@ jobs:
       # whose pushes never start another workflow. HEAD is the checked-out commit,
       # the resolved SHA that git/refs needs.
       - name: Create the tag now (publish=false only)
-        if: ${{ format('{0}', inputs.publish) == 'false' }}
+        if: ${{ env.DRAFT_VERSION == '' && format('{0}', inputs.publish) == 'false' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: |
           set -euo pipefail
           sha="$(git rev-parse HEAD)"
@@ -150,20 +180,46 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          # tag: explicit on workflow_call (github.ref_name is "main" there); the
-          # ref name on a tag push / dispatch. commitish: the exact commit to tag
-          # (the bumped commit on workflow_call; the tag's own commit otherwise).
-          TAG: ${{ inputs.tag || github.ref_name }}
+          # commitish: the exact commit to tag (the bumped commit on
+          # workflow_call; the tag's own commit otherwise).
+          TAG: ${{ env.RELEASE_TAG }}
           COMMITISH: ${{ steps.resolve.outputs.sha }}
         run: |
           set -euo pipefail
-          id="$(gh api "repos/$REPO/releases" \
-                 --jq "map(select(.tag_name==\"$TAG\")) | .[0].id // empty")"
+          found="$(gh api "repos/$REPO/releases?per_page=100" \
+                     --jq "map(select(.tag_name==\"$TAG\")) | .[0] // empty")"
+          id="" draft="" trial=""
+          if [ -n "$found" ]; then
+            id="$(jq -r .id <<<"$found")"
+            draft="$(jq -r .draft <<<"$found")"
+            trial="$(jq -r --arg m "$TRIAL_MARKER" '(.body // "") | contains($m)' <<<"$found")"
+          fi
+          if [ -n "$DRAFT_VERSION" ]; then
+            # A trial touches nothing it did not make itself.
+            if [ -n "$id" ] && { [ "$draft" != true ] || [ "$trial" != true ]; }; then
+              echo "::error::$TAG already has a release that is not a trial draft: a trial build leaves it alone"
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+              echo "::error::the tag $TAG already exists: that version is taken"
+              exit 1
+            fi
+          fi
+          # A trial draft is replaced, never reused: its packages and the commit
+          # it would tag are of another build.
+          if [ "$trial" = true ] && [ "$draft" = true ]; then
+            gh api -X DELETE "repos/$REPO/releases/$id"
+            echo "Removed the trial draft $id of $TAG"
+            id=""
+          fi
           if [ -z "$id" ]; then
+            body=""
+            [ -z "$DRAFT_VERSION" ] || body="$TRIAL_MARKER"
             id="$(gh api -X POST "repos/$REPO/releases" \
                     -f tag_name="$TAG" \
                     -f target_commitish="$COMMITISH" \
                     -f name="Topics ${TAG#tauri-}" \
+                    -f body="$body" \
                     -F draft=true -F prerelease=false --jq .id)"
             echo "Created draft release $id for $TAG @ $COMMITISH"
           else
@@ -195,6 +251,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.create-release.outputs.sha }}
+
+      - name: Give the trial build its version
+        if: ${{ env.DRAFT_VERSION != '' }}
+        shell: bash
+        run: bash scripts/bump-version.sh "$DRAFT_VERSION"
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -494,7 +555,7 @@ jobs:
           # all three builds, from the release assets and their real signatures.
           # This prevents concurrent release-asset replacement.
           releaseId: ${{ needs.create-release.outputs.release_id }}
-          tagName: ${{ inputs.tag || github.ref_name }}
+          tagName: ${{ env.RELEASE_TAG }}
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: false
@@ -573,7 +634,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           ID: ${{ needs.create-release.outputs.release_id }}
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/signatures"
@@ -615,12 +676,31 @@ jobs:
 
       # `format` and not `inputs.publish != false`: on a tag push `inputs` is empty
       # and null == false in an expression, which would skip the publish there.
+      # Two locks keep a trial build a draft: this step is skipped, and refuses by
+      # itself, a trial draft found under this id included.
       - name: Publish the release
-        if: ${{ format('{0}', inputs.publish) != 'false' && needs.build.result == 'success' }}
+        if: ${{ format('{0}', inputs.draft_version) == '' && format('{0}', inputs.publish) != 'false' && needs.build.result == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           ID: ${{ needs.create-release.outputs.release_id }}
         run: |
           set -euo pipefail
+          [ -z "$DRAFT_VERSION" ] || { echo "::error::a trial build is never published" >&2; exit 1; }
+          body="$(gh api "repos/$REPO/releases/$ID" --jq '.body // ""')"
+          case "$body" in
+            *"$TRIAL_MARKER"*) echo "::error::release $ID is a trial draft: it is never published" >&2; exit 1 ;;
+          esac
           gh api -X PATCH "repos/$REPO/releases/$ID" -F draft=false -f make_latest=true --jq '.html_url'
+
+      - name: The trial build is still a draft
+        if: ${{ env.DRAFT_VERSION != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          [ "$(gh api "repos/$REPO/releases/$ID" --jq .draft)" = true ] || { echo "::error::release $ID is public" >&2; exit 1; }
+          echo "Draft $RELEASE_TAG is ready. Try the update to it with:"
+          echo "  gh workflow run update-trial.yml --ref <branch> -f to=$RELEASE_TAG"
