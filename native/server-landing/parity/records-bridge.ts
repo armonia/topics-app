@@ -31,7 +31,9 @@ function open(): { write: number; read: number } {
   const dir = mkdtempSync(join(tmpdir(), "records-pipes-"));
   const [input, output] = [join(dir, "in"), join(dir, "out")];
   if (Bun.spawnSync(["mkfifo", input, output]).exitCode !== 0) throw new Error("mkfifo failed");
-  Bun.spawn(["sh", "-c", 'exec "$0" <"$1" >"$2"', RECORDS_DRIVER, input, output], { stdio: ["ignore", "ignore", "inherit"] }).unref();
+  // Rust writes a path under the home as `~/...`, and a checkout may sit under the home or not.
+  const env = { ...process.env, HOME: join(tmpdir(), "records-no-home") };
+  Bun.spawn(["sh", "-c", 'exec "$0" <"$1" >"$2"', RECORDS_DRIVER, input, output], { env, stdio: ["ignore", "ignore", "inherit"] }).unref();
   pipes = { write: openSync(input, "w"), read: openSync(output, "r") };
   rmSync(dir, { recursive: true });
   send({ agentAuthorSql: agentAuthorSql(), snapshotColumns: SNAPSHOT_COLUMNS });
