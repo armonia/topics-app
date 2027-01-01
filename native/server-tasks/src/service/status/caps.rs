@@ -165,6 +165,16 @@ pub(crate) fn agent_spend(svc: &TaskService) -> Result<Value> {
     Ok(json!({ "cents24h": day, "centsTotal": total, "unpricedCostTokens24h": day_tokens, "unpricedCostTokensTotal": total_tokens }))
 }
 
+/// The tokens behind the last 24 hours of spend: a priced row counts as its
+/// cents at its own card's tokens per cent, an unpriced one as itself.
+pub(crate) fn agent_tokens_24h(svc: &TaskService) -> Result<f64> {
+    let since = js::iso_time(ms_of(&svc.ports.now()).unwrap_or(0) - DAY_MS);
+    let sum = "SELECT SUM(COALESCE(s.cents * 1.0 * t.agent_tokens / NULLIF(t.agent_cost_cents, 0), 0) + s.unpriced_cost_tokens) AS n \
+               FROM agent_spend s LEFT JOIN tasks t ON t.id = s.task_id WHERE s.at >= ?";
+    let found = one(svc.db, sum, &[&since]).ok().flatten();
+    Ok(found.as_ref().and_then(|r| real(r, "n")).unwrap_or(0.0).round().max(0.0))
+}
+
 /// When the rows still inside the window will sum to less than the cap.
 pub(crate) fn agent_spend_clears_at(svc: &TaskService, cap_cents: f64) -> Result<Option<f64>> {
     let since = js::iso_time(ms_of(&svc.ports.now()).unwrap_or(0) - DAY_MS);
