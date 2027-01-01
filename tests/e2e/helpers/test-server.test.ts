@@ -67,6 +67,7 @@ describe('testServerEnv server browsers', () => {
   });
 });
 
+/** @covers E2E-MEM-01 */
 describe('headlessShellOf', () => {
   const build = (arch: string, shell: string) => {
     const root = mkdtempSync(join(tmpdir(), 'pw-cache-'));
