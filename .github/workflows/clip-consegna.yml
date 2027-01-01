@@ -8,7 +8,29 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - id: kept
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bin-keep
+          key: urgent-server-phone-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*', 'server-rs/**/*.rs', 'server-rs/Cargo.*') }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: ./.github/actions/build-test-server
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: mkdir -p bin-keep && cp server-rs/target/release/topics-server-rs bin-keep/ && find native/turn-host/target/release -maxdepth 1 -type f -perm -u+x -exec cp {} bin-keep/ \; && ls -la bin-keep
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            bin-keep
+          key: urgent-server-phone-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*', 'server-rs/**/*.rs', 'server-rs/Cargo.*') }}
   browser:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -18,7 +40,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
-      - uses: ./.github/actions/build-test-server
+      - uses: actions/cache/restore@v4
+        with:
+          fail-on-cache-miss: true
+          path: |
+            bin-keep
+          key: urgent-server-phone-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*', 'server-rs/**/*.rs', 'server-rs/Cargo.*') }}
+      - run: |
+          mkdir -p native/turn-host/target/release && find bin-keep -type f ! -name topics-server-rs -exec cp {} native/turn-host/target/release/ \;
+          echo "TOPICS_TEST_SERVER_BIN=$PWD/bin-keep/topics-server-rs" >> "$GITHUB_ENV"
       - uses: oven-sh/setup-bun@v2
         with: { bun-version-file: .bun-version }
       - uses: actions/setup-node@v5
@@ -34,19 +64,19 @@ jobs:
         env: { PROOF_ALL: "1", E2E_TIER: pr }
         run: npx playwright test tests/e2e/board-phone-question.spec.ts $ARGS --reporter=list --retries=0
       - name: Keep its pictures
-        if: always()
+        if: success() || failure()
         run: mkdir -p out-shots && cp -R test-results out-shots/cure
       - name: The neighbours
-        if: always()
+        if: success() || failure()
         env: { PROOF_ALL: "1", E2E_TIER: pr }
         run: npx playwright test tests/e2e/board-delivery-details.spec.ts tests/e2e/board-drawer-scroll.spec.ts tests/e2e/board-answer-draft.spec.ts tests/e2e/board-card-bar.spec.ts $ARGS --reporter=list --retries=1
       - name: Without the cure (this one must be red)
-        if: always()
+        if: success() || failure()
         env: { PROOF_ALL: "1", E2E_TIER: pr }
         run: |
           git checkout -q f2fcb8d37d5eb0f3ccc51d7aa85bdd211c7aa200 -- client/src/components/Board/TaskDetail.tsx && bun run build:client > /tmp/b.log 2>&1
-          npx playwright test tests/e2e/board-phone-question.spec.ts $ARGS --reporter=list --retries=0; c=$?
-          cp -R test-results out-shots/base; echo "RESULT without-cure exit=$c"; [ $c != 0 ]
+          npx playwright test tests/e2e/board-phone-question.spec.ts $ARGS --reporter=list --retries=0 > /tmp/w.log 2>&1; c=$?
+          cat /tmp/w.log; cp -R test-results out-shots/base; echo "RESULT without-cure exit=$c"; grep -qE '^ +[0-9]+ failed' /tmp/w.log
         shell: bash {0}
       - uses: actions/upload-artifact@v4
         if: always()
@@ -85,7 +115,7 @@ jobs:
           exit $bad
         shell: bash {0}
       - name: The weight, this branch against its base
-        if: always()
+        if: success() || failure()
         run: |
           bun run check:bundle 2>&1 | grep -E 'total|entry|raw' | sed 's/^/BRANCH /'
           git worktree add -q ../base f2fcb8d37d5eb0f3ccc51d7aa85bdd211c7aa200 && cd ../base && bun install --frozen-lockfile --ignore-scripts >/dev/null 2>&1 && (cd client && bun install --frozen-lockfile >/dev/null 2>&1) && bun run build:client >/dev/null 2>&1; bun run check:bundle 2>&1 | grep -E 'total|entry|raw' | sed 's/^/BASE /'
