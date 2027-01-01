@@ -1,4 +1,5 @@
 # TEMPORARY: A/B measurement of the memory of the browser tests. Removed before the delivery.
+# Pairs: base / shell / heap / both on one runner, in rotated order. Full: the whole PR tier once.
 name: perf bench (temporary)
 on:
   push:
