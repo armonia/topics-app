@@ -13,7 +13,7 @@ use super::js_text::{collapse_spaces, pattern, trim};
 
 pub const DEPLOY_ACTION_LABEL: &str = "Deploya ora";
 /// The button of a send confirmation, lowercased.
-const CONFIRM_OPTION: &str = "conferma";
+pub(crate) const CONFIRM_OPTION: &str = "conferma";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Question {

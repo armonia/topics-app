@@ -390,6 +390,12 @@ impl RunPorts for Run {
         unreached("ask_comment");
         None
     }
+    fn holds_answer(&self, _session_key: &str) -> bool {
+        false
+    }
+    fn take_reply(&self, _comment_id: &str) -> topics_server_tasks::ports::ReplyTaken {
+        topics_server_tasks::ports::ReplyTaken::Before
+    }
     fn ask_deliver(&self, _session_key: &str, _answers: Value) -> Result<bool, String> {
         unreached("ask_deliver");
         Err("not wired".into())

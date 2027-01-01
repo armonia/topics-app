@@ -21,6 +21,8 @@ use crate::ports_helpers::{BoxFut, CostParts, FreeRules, GitOutput, Pricing, Res
 /// What the fake holds; tests may read and edit it through `state()`.
 #[derive(Default)]
 pub struct FakeState {
+    /// Reply comments whoever asked already read from the card's thread.
+    pub held_replies: Vec<String>,
     pub cards: IndexMap<String, Value>,
     pub comments: IndexMap<String, Vec<Value>>,
     pub board_settings: Value,
@@ -1072,6 +1074,14 @@ impl HostPorts for Fake {
 }
 
 impl CorePorts for Fake {
+    fn mark_replies_sent(&self, comment_ids: &[String]) -> Vec<String> {
+        let held = self.state().held_replies.clone();
+        comment_ids.iter().filter(|id| !held.contains(id)).cloned().collect()
+    }
+    fn replies_held_by_asker(&self, comment_ids: &[String]) -> Vec<String> {
+        let held = self.state().held_replies.clone();
+        comment_ids.iter().filter(|id| held.contains(id)).cloned().collect()
+    }
     fn provider_hold(&self, now_ms: i64, key: Option<&str>) -> Option<Value> {
         let hold = self.state().holds.get(key.unwrap_or("claude")).cloned()?;
         (number(&hold, "untilMs") as i64 > now_ms).then_some(hold)

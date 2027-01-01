@@ -406,6 +406,12 @@ impl RunPorts for Changes {
     fn ask_deliver(&self, session_key: &str, answers: Value) -> Result<bool, String> {
         self.board().ask_deliver(session_key, answers)
     }
+    fn holds_answer(&self, session_key: &str) -> bool {
+        self.board().holds_answer(session_key)
+    }
+    fn take_reply(&self, comment_id: &str) -> topics_server_tasks::ports::ReplyTaken {
+        self.board().take_reply(comment_id)
+    }
     fn destroy_browser_context(&self, context_id: &str) {
         self.board().destroy_browser_context(context_id)
     }
