@@ -89,6 +89,7 @@ impl Server {
         }
     }
 
+    #[allow(dead_code)]
     pub fn restart(&mut self, signal: &str) {
         let mut child = self.child.take().unwrap();
         assert!(Command::new("kill").args([signal, &child.id().to_string()]).status().unwrap().success());
