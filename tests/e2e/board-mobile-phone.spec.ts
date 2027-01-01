@@ -11,7 +11,8 @@
  *
  *  KANBAN-MOBILE-01  the top bar never scrolls vertically (phone, landscape, iPad)
  *  KANBAN-MOBILE-02  under a finger the search field and every control of the
- *                    bar are 44 tall, and on a phone the field is the row
+ *                    bar are 44 tall, and on a phone the field shares its row
+ *                    with the two pages alone («Per te», «Tutte le card»)
  *  KANBAN-MOBILE-03  a column fills the height whatever it holds, and scrolls
  *                    only when its cards overflow
  *  KANBAN-MOBILE-04  scrolled to its end, the last card keeps room above the
@@ -130,7 +131,7 @@ test.describe("La board sul telefono", () => {
     });
   }
 
-  test("KANBAN-MOBILE-02: col dito il campo di ricerca e i controlli della barra sono alti 44, e il campo e' la riga", async ({ page }) => {
+  test("KANBAN-MOBILE-02: col dito il campo di ricerca e i controlli della barra sono alti 44, e il campo riempie la riga accanto alle due pagine", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-MOBILE-02" });
     test.info().annotations.push({ type: "spec", description: "KANBAN-12" });
     await openBoard(page);
@@ -153,6 +154,7 @@ test.describe("La board sul telefono", () => {
       walk(bar);
       return {
         vw: window.innerWidth,
+        pages: box(document.querySelector('[data-testid="board-phone-search"] [data-testid="board-page"]')),
         field: box(document.querySelector('[data-testid="filter-token-field"]')),
         input: box(document.querySelector('[data-testid="filter-token-input"]')),
         controls,
@@ -162,7 +164,10 @@ test.describe("La board sul telefono", () => {
     await shot(page, "ricerca");
     expect(m.field.h, "il campo di ricerca e' un bersaglio da dito").toBeGreaterThanOrEqual(44);
     expect(m.input.h, "e l'<input> lo riempie: e' lui che riceve il tocco").toBeGreaterThanOrEqual(44);
-    expect(m.field.w, `sul telefono il campo prende la riga: ${m.field.w} su ${m.vw}`).toBeGreaterThanOrEqual(Math.round(m.vw * 0.75));
+    expect(m.pages.h, "le due pagine sono un bersaglio da dito").toBeGreaterThanOrEqual(44);
+    expect(m.pages.x, "le due pagine aprono la riga").toBeLessThanOrEqual(9);
+    expect(m.field.x - (m.pages.x + m.pages.w), "il campo sta accanto a loro").toBeLessThanOrEqual(9);
+    expect(m.vw - (m.field.x + m.field.w), `e prende il resto della riga: ${JSON.stringify(m.field)} su ${m.vw}`).toBeLessThanOrEqual(9);
     const short = m.controls.filter((c) => c.h < 44);
     // The bar has the button of the sheet alone, the search is the row below: the rest is measured there (board-review-cures).
     expect(m.controls.length).toBe(1);

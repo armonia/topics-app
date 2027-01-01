@@ -17,6 +17,7 @@ import { useStagedAttachments } from '../../hooks/useStagedAttachments';
 import { isSupersededPreviewNote } from '../../../../shared/preview-retirement';
 import { isResolvedParkedQuestion } from '../../../../shared/parked-question';
 import { canSendToAgent as canSendToAgentTask, pendingQuestionComment } from '../../../../shared/board';
+import { isApprovalOnly } from '../../../../shared/workflow';
 import { surfaceTopicsRoutingEnabled } from '../../lib/topicsRoutingGate';
 import { useTaskModelTrigger } from '../../hooks/useTaskModelTrigger';
 import { copyText } from '../../lib/clipboard';
@@ -502,7 +503,11 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       : []),
     [pending, task, tr],
   );
-  const askedContent = pending ? lastThreadComment!.content : '';
+  // The answers sent with the delivery stand under its question, also when the thread ends on a bare «merge it?» block.
+  const offered = task?.status === 'review' && task.humanAsk && task.humanAskOptions && (!pending || isApprovalOnly(pending))
+    ? usableQuestionOptions(task, task.humanAskOptions, { t: tr, surfaceLabels: drawerSurfaceLabels(task, tr) })
+    : null;
+  const askedContent = pending && !offered ? lastThreadComment!.content : '';
   const moreQuestions = useMemo(() => parseQuestionBlocks(askedContent).slice(1).map((q) => ({ ...q, question: stripMarkdown(q.question) })), [askedContent]);
   // Quale commento è il piano, e quando NON c'è nessun piano: la regola sta in
   // `planPanel.ts`, che è puro e ha i suoi test — qui resta solo il legame.
@@ -1444,10 +1449,10 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                     <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest ? 'sticky bottom-0 z-10 bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`}>
                       <AskBox
                         taskId={task.id}
-                        question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
-                        options={pending ? replyOptions : []} more={moreQuestions}
+                        question={pending && !offered ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
+                        options={offered ?? (pending ? replyOptions : [])} more={moreQuestions}
                         busy={sending || busy || uploading}
-                        consent={cardConsent(task, replyOptions, pending?.question) || moreQuestions.some((q) => cardConsent(task, q.options, q.question))}
+                        consent={cardConsent(task, offered ?? replyOptions, offered ? task.humanAsk : pending?.question) || moreQuestions.some((q) => cardConsent(task, q.options, q.question))}
                         onAnswer={(opt) => void answerOption(opt)}
                       />
                     </div>

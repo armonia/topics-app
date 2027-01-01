@@ -46,3 +46,17 @@ export async function openBoardSettings(page: Page): Promise<void> {
   if (!(await gear.isVisible())) await openBoardSheet(page);
   await gear.click();
 }
+
+/** The settings away again, and the sheet they were opened from: with either of them open the next press on the page only closes it. */
+export async function closeBoardSettings(page: Page): Promise<void> {
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("board-settings-menu")).toHaveCount(0);
+  await closeBoardSheet(page);
+}
+
+/** On a project's board: its own cards or every project's, two buttons of the sheet. */
+export async function showOnBoard(page: Page, scope: "Questo progetto" | "Tutti i progetti"): Promise<void> {
+  await openBoardSheet(page);
+  await page.getByTestId("board-filters-sheet").getByRole("button", { name: scope, exact: true }).click();
+  await closeBoardSheet(page);
+}

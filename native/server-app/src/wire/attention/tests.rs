@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::io::AsyncReadExt;
-use topics_server_attention::api::{AttentionStore, TurnEnd};
+use topics_server_attention::api::{badge_count, collect_needs_you, AttentionStore, TurnEnd};
 use topics_server_attention::notices::preferences::notice_person_of;
 use topics_server_hub::local::{Admission, LocalHub};
 use topics_server_hub::wire::{Decoder, Message};
@@ -11,7 +11,7 @@ use topics_server_core::rusqlite::Connection;
 use topics_server_core::{Bun, Caller, Ctx, Db, Events, SOLE_WRITER};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
 
-use super::notices::{locked, owner_alert};
+use super::notices::{locked, owner_alert, waiting_cards};
 use crate::App;
 
 /// The app on a freshly migrated database in a folder of its own.
@@ -33,6 +33,28 @@ fn app(name: &str) -> Arc<App> {
         events: Events::new(bun),
     };
     App::build(ctx, dir, 0)
+}
+
+/// On the same examples the phone says the number the Board says (`client/src/lib/personWait.test.ts`).
+/// @covers HOLD-31, HUBBR-06
+#[test]
+fn the_badge_counts_the_cards_the_board_counts() {
+    let table: Value = serde_json::from_str(include_str!("../../../../../shared/person-wait.cases.json")).unwrap();
+    let now = topics_server_tasks::pure::js_text::date_parse(table["now"].as_str().unwrap()).unwrap();
+    let badge = |more: &[Value]| {
+        let cards = table["cases"].as_array().unwrap().iter().map(|case| &case["card"]).chain(more);
+        let cards: Vec<_> = cards.map(|card| serde_json::from_value(card.clone()).unwrap()).collect();
+        badge_count("lit", &collect_needs_you(&waiting_cards(&cards, now), &[], &[], &[], &|_| None), now)
+    };
+    let again = |name: &str| {
+        let mut card = table["cases"].as_array().unwrap().iter().find(|case| case["name"] == name).unwrap()["card"].clone();
+        card["id"] = json!(format!("more {name}"));
+        card
+    };
+    let count = table["count"].as_i64().unwrap();
+    assert_eq!(badge(&[]), count);
+    assert_eq!(badge(&[again("a question with no class")]), count + 1);
+    assert_eq!(badge(&[again("a wait for somebody, with no question in its note"), again("a bare merge order")]), count);
 }
 
 #[tokio::test(flavor = "multi_thread")]

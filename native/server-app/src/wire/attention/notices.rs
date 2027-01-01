@@ -35,6 +35,7 @@ use topics_server_metering::schedule::deliver::owner_alert::{OwnerAlert, OwnerAl
 use topics_server_metering::schedule::deliver::send::Sender;
 use topics_server_metering::schedule::ports;
 use topics_server_metering::schedule::store::Fail;
+use topics_server_tasks::pure::person_wait::{is_persons, WaitingCard};
 
 use crate::App;
 
@@ -378,27 +379,13 @@ fn seen(app: &App, bytes: &Bytes) -> Response {
 /// Why the cards cannot be read yet.
 const NO_CARDS: &str = "not wired: server-tasks-api::GET /api/all-boards/tasks";
 
-/// What the feed of the board says of a card, for whoever waits on a person.
-#[derive(Default, serde::Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct FeedCard {
-    id: Value,
-    text: Value,
-    status: Value,
-    wait_on_person: Value,
-    open_questions: Value,
-    human_ask_class: Value,
-    review_at: Value,
-    updated_at: Value,
-}
-
 #[derive(serde::Deserialize)]
 struct Feed {
-    tasks: Vec<FeedCard>,
+    tasks: Vec<WaitingCard>,
 }
 
 /// Every card of every board, as the feed of the board lists them.
-async fn read_cards(app: &Arc<App>) -> Result<Vec<FeedCard>, String> {
+async fn read_cards(app: &Arc<App>) -> Result<Vec<WaitingCard>, String> {
     let notices = app.services.get::<Notices>();
     let routes = notices.routes.get_or_init(|| app.router()).clone();
     if !routes.has_routes() {
@@ -450,16 +437,21 @@ fn chat_questions(db: &Connection) -> Vec<Value> {
     all.into_iter().filter(|q| q["taskId"].is_null() && q["topicId"].as_str().is_some_and(live)).collect()
 }
 
-fn needs_you_rows(app: &App, tasks: &[FeedCard]) -> Vec<Value> {
-    let notices = app.services.get::<Notices>();
-    let cards: Vec<Value> = ["review", "backlog", "todo", "in_progress"]
+/// The cards that wait on somebody, as the list of `collect_needs_you` takes them.
+pub(super) fn waiting_cards(tasks: &[WaitingCard], now: i64) -> Vec<Value> {
+    ["review", "backlog", "todo", "in_progress"]
         .iter()
         .flat_map(|status| tasks.iter().filter(move |t| t.status == *status && !t.wait_on_person.is_null()))
         .map(|t| {
             let since = if t.review_at.is_null() { &t.updated_at } else { &t.review_at };
-            json!({ "id": t.id, "text": t.text, "waitOnPerson": t.wait_on_person, "openQuestions": t.open_questions, "humanAskClass": t.human_ask_class, "since": since })
+            json!({ "id": t.id, "text": t.text, "waitOnPerson": t.wait_on_person, "openQuestions": t.open_questions, "humanAskClass": t.human_ask_class, "since": since, "yours": is_persons(t, now) })
         })
-        .collect();
+        .collect()
+}
+
+fn needs_you_rows(app: &App, tasks: &[WaitingCard]) -> Vec<Value> {
+    let notices = app.services.get::<Notices>();
+    let cards = waiting_cards(tasks, js::now_ms());
     let entries = {
         let waiting = app.services.get::<Mutex<WaitingStore>>();
         let mut waiting = locked(&waiting);

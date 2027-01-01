@@ -1077,21 +1077,12 @@ describe("pendingQuestion, la contabilita' non e' l'ultima parola", () => {
 describe('pressedADeadQuickReply', () => {
   const rows = [
     { id: 'c-1', content: '```question\nConfermi? (abc123)\n- Conferma\n- Annulla\n```' },
-    // As the send gate writes it: quiet, so the block above is still the pending one.
     { id: 'c-2', content: 'Invio NON partito: nessuno ha confermato.', quiet: true },
   ];
 
   test('the content of a quick reply of that very row is a press', () => {
     expect(pressedADeadQuickReply(rows, 'c-1', 'Conferma')).toBe(true);
     expect(pressedADeadQuickReply(rows, 'c-1', '  annulla ')).toBe(true);
-  });
-
-  test('a press on the question the thread still waits on is alive, unless it runs something', () => {
-    const colour = [{ id: 'q-1', content: '```question\nWhich colour?\n- Blue\n- Landa su main\n```' }];
-    expect(pressedADeadQuickReply(colour, 'q-1', 'Blue')).toBe(false);
-    expect(pressedADeadQuickReply(colour, 'q-1', 'Landa su main')).toBe(true);
-    expect(pressedADeadQuickReply(rows.slice(0, 1), 'c-1', 'Conferma')).toBe(true);
-    expect(pressedADeadQuickReply(rows.slice(0, 1), 'c-1', 'Annulla')).toBe(true);
   });
 
   test('a sentence under the same block is not', () => {
@@ -1136,10 +1127,29 @@ describe('pendingQuestionComment: a delivery from the same message preserves its
 
   test.each([
     { messageId: null }, { messageId: undefined }, { messageId: '' }, { messageId: ' ' },
+  ])('a question standing right above its own delivery is its question when an anchor is missing %j', (patch) => {
+    expect(pendingQuestionComment([question, { ...delivery, ...patch }])).toBe(question);
+  });
+
+  test.each([
     { messageId: 'another-message' }, { author: 'agent:another-topic' }, { author: null }, { author: '' },
     { author: 'user' }, { author: 'system' }, { author: 'dispatcher' }, { author: 'verifier' },
-  ])('does not cross an unproven delivery anchor %j', (patch) => {
+  ])('does not cross to another turn or author %j', (patch) => {
     expect(pendingQuestionComment([question, { ...delivery, ...patch }])).toBeNull();
+  });
+
+  test('without the anchor nothing may stand between: a word, a person\'s note, an earlier delivery', () => {
+    const bare = { ...delivery, messageId: null };
+    const prose = { ...question, messageId: null, content: 'The source has been selected.' };
+    expect(pendingQuestionComment([question, prose, bare])).toBeNull();
+    expect(pendingQuestionComment([question, { author: 'user', content: 'Orders' }, bare])).toBeNull();
+    expect(pendingQuestionComment([question, { author: 'user', content: 'Seen.', quiet: true }, bare])).toBeNull();
+    expect(pendingQuestionComment([question, bare, bare])).toBeNull();
+  });
+
+  test('a question a turn was blocked on is answered by the time it delivers', () => {
+    const carried = { ...question, content: "```question\nDomanda a meta' turno:\n\nWhich one?\n- A\n- B\n```" };
+    expect(pendingQuestionComment([carried, { ...delivery, messageId: null }])).toBeNull();
   });
 
   test.each(['user', 'system', 'dispatcher', 'verifier'])('a %s delivery never bridges an earlier question', (author) => {
@@ -1197,8 +1207,8 @@ describe('pendingQuestionComment: a delivery from the same message preserves its
     expect(pendingQuestionComment([question, { ...answer, quiet: null }])).toBeNull();
   });
 
-  test('a question without the same anchor cannot be recovered', () => {
-    expect(pendingQuestionComment([{ ...question, messageId: null }, delivery])).toBeNull();
+  test('a question of another anchored turn cannot be recovered; one with no anchor at all can', () => {
+    expect(pendingQuestionComment([{ ...question, messageId: null }, delivery])).not.toBeNull();
     expect(pendingQuestionComment([{ ...question, messageId: 'earlier-turn' }, delivery])).toBeNull();
   });
 

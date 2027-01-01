@@ -61,7 +61,7 @@ import {
   TopicStreamingSpinner, ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner,
   SparkLoader,
 } from './StreamingIndicator';
-import { useBoardRunning, useBoardWaitGroups, useBoardWorkCounts } from './BoardTabCounts';
+import { useBoardRunning, useBoardWaitGroups, useBoardWorkCounts, useTitleInForYou } from './BoardTabCounts';
 
 /** The slot's width, in px. Fixed and always reserved (TABSLOT-02). */
 const SLOT_PX = 20;
@@ -172,6 +172,7 @@ function BoardSlot(props: TabSlotProps) {
   const projectPath = props.type === 'kanban' ? props.boardProjectPath : undefined;
   const waits = useBoardWaitGroups(projectPath);
   const counts = useBoardWorkCounts(projectPath);
+  const quiet = useTitleInForYou(projectPath);
   const working = counts.find((c) => c.kind === 'working')?.n ?? 0;
   const pending = counts.find((c) => c.kind === 'pending')?.n ?? 0;
   const timeLeft = runningSentence(tr, useBoardRunning(projectPath));
@@ -184,7 +185,7 @@ function BoardSlot(props: TabSlotProps) {
     <SlotView
       {...props}
       working={false}
-      counts={counts.length > 0 ? (
+      counts={counts.length > 0 && !quiet ? (
         <span title={summary || undefined}><WorkCountChips counts={counts} testIdPrefix="tab-board" /></span>
       ) : undefined}
       glyph={null}

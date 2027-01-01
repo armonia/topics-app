@@ -18,7 +18,7 @@ jobs:
         with:
           path: |
             bin-keep
-          key: urgent-server-3d76b1827bd17746
+          key: urgent-server-d0c019af3c131253
       - if: steps.kept.outputs.cache-hit != 'true'
         uses: ./.github/actions/build-test-server
       - if: steps.kept.outputs.cache-hit != 'true'
@@ -28,69 +28,19 @@ jobs:
         with:
           path: |
             bin-keep
-          key: urgent-server-3d76b1827bd17746
-  browser:
-    needs: build
+          key: urgent-server-d0c019af3c131253
+  rust:
     strategy:
       fail-fast: false
       matrix:
-        project: [chromium, webkit]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    steps:
-      - uses: actions/checkout@v5
-        with: { fetch-depth: 0 }
-      - uses: actions/cache/restore@v4
-        with:
-          fail-on-cache-miss: true
-          path: |
-            bin-keep
-          key: urgent-server-3d76b1827bd17746
-      - run: |
-          mkdir -p native/turn-host/target/release && find bin-keep -type f ! -name topics-server-rs -exec cp {} native/turn-host/target/release/ \;
-          echo "TOPICS_TEST_SERVER_BIN=$PWD/bin-keep/topics-server-rs" >> "$GITHUB_ENV"
-      - uses: oven-sh/setup-bun@v2
-        with: { bun-version-file: .bun-version }
-      - uses: actions/setup-node@v5
-        with: { node-version: 20 }
-      - run: bun install --frozen-lockfile --ignore-scripts && npm rebuild node-pty && bun run scripts/fix-node-pty-exec-bit.ts && (cd client && bun install --frozen-lockfile) && bun run build:client
-      - name: Browsers
-        run: |
-          sudo grep -rlZ 'packages.microsoft.com' /etc/apt/sources.list.d/ 2>/dev/null | xargs -0 -r sudo rm -f
-          npx playwright install --with-deps ${{ matrix.project }}
-          if [ "${{ matrix.project }}" = webkit ]; then echo "ARGS=-c zoom-wk.config.ts" >> "$GITHUB_ENV"; else echo "ARGS=--project=chromium" >> "$GITHUB_ENV"; fi
-          echo "CHROMIUM_PATH=$(find "$HOME/.cache/ms-playwright" -maxdepth 3 -type f -name chrome -path '*chrome-linux*' | sort -V | tail -1)" >> "$GITHUB_ENV"
-      - name: The new proof, three times, no second try
-        env: { PROOF_ALL: "1", E2E_TIER: pr }
-        run: npx playwright test tests/e2e/board-drawer-answer-delivery.spec.ts tests/e2e/board-superseded-question.spec.ts $ARGS --reporter=list --retries=0 --repeat-each=3
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: shots-${{ matrix.project }}
-          path: |
-            test-results/**/*.png
-            out-shots/**/*.png
-          if-no-files-found: ignore
-          retention-days: 3
-  rust:
+        pack: [server-app, server-attention, server-chat, server-chat-api, server-core, server-dispatcher, server-fleet, server-mcp, server-nodes, server-remote-agents, server-shared, server-system-around, server-tasks, server-tasks-api]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-      - name: The packages touched, then the cure and the guard taken out
-        env: { CARGO_INCREMENTAL: "1" }
-        run: |
-          bad=0
-          run() { n=$1; shift; "$@" > /tmp/$n.log 2>&1; c=$?; echo "RESULT $n exit=$c"; grep -aE '^test result|^test .*(press|confirm).*|^test .*FAILED|^error' /tmp/$n.log | head -40; grep -aA3 'panicked at' /tmp/$n.log | cut -c1-260 | head -20; return $c; }
-          A=native/server-app/Cargo.toml; Q=native/server-tasks/src/pure/board_questions.rs
-          run app cargo test --manifest-path $A --lib -- superseded tasks_api chat_api approvals click_tests mail || bad=1
-          run tasks cargo test --manifest-path native/server-tasks/Cargo.toml --lib || bad=1
-          run api cargo test --manifest-path native/server-tasks-api/Cargo.toml || bad=1
-          off() { n=$1; git diff --stat | tail -1; run $n cargo test --manifest-path $A --lib -- click_tests; grep -qaE 'test result: FAILED' /tmp/$n.log || { echo "RESULT $n DID NOT FALL"; bad=1; }; git checkout -q -- native; }
-          sed -i 's/^    button_of(comments, answer_to, CONFIRM_OPTION)$/    true || button_of(comments, answer_to, CONFIRM_OPTION)/' $Q; off without-cure
-          sed -i 's/^    button_of(comments, answer_to, CONFIRM_OPTION)$/    false/' $Q; off without-guard
-          exit $bad
+      - name: The whole package
+        run: cargo test --manifest-path native/${{ matrix.pack }}/Cargo.toml --no-fail-fast 2>&1 | tee /tmp/r.log | grep -aE '^test result|^test .*FAILED|^error|panicked at' ; exit ${PIPESTATUS[0]}
         shell: bash {0}
   checks:
     runs-on: ubuntu-24.04

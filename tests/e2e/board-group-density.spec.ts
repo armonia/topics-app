@@ -344,7 +344,7 @@ test.describe("Board per progetto e card compatte", () => {
     const asked = await createTask(request, ID_C, `Card con domanda ${STAMP}`, "review");
     const sessionKey = `topic:${topics[2]!.slice(0, 8)}`;
     const posted = await request.post(`${BASE}/api/sessions/${encodeURIComponent(sessionKey)}/tasks/${asked}/comments`, {
-      data: { content: "Porto la modifica sul ramo principale?", options: ["Si, subito", "No, aspetto"] },
+      data: { content: "Porto la modifica sul ramo principale?", options: ["Si, subito", "No, aspetto"], humanAskShort: "Porto la modifica sul ramo principale?", humanAskYes: "La modifica entra subito." },
     });
     expect(posted.status(), await posted.text()).toBe(201);
 
@@ -446,7 +446,7 @@ test.describe("Board per progetto e card compatte", () => {
     const asked = await createTask(request, ID_C, `Serve te ${STAMP}`, "review");
     const sessionKey = `topic:${topics[2]!.slice(0, 8)}`;
     const posted = await request.post(`${BASE}/api/sessions/${encodeURIComponent(sessionKey)}/tasks/${asked}/comments`, {
-      data: { content: "Posso procedere?", options: ["Si", "No"] },
+      data: { content: "Posso procedere?", options: ["Si", "No"], humanAskShort: "Posso procedere?", humanAskYes: "Il lavoro va avanti." },
     });
     expect(posted.status(), await posted.text()).toBe(201);
     const quiet = await createTask(request, ID_C, `Nessuna attesa ${STAMP}`, "todo");
