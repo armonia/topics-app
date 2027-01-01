@@ -71,17 +71,20 @@ const SUMMARY_STEPS: Record<string, RegExp> = {
 
 const isGreen = (job: GithubJob): boolean => job.conclusion === "success" || job.conclusion === "skipped";
 
+/** A summary name, and not the `check` that runs the unit suite itself: that one has its own preparation step. */
+export const sumsUp = (job: GithubJob): boolean =>
+  job.name in SUMMARY_STEPS && !(job.name === "check" && (job.steps ?? []).some((s) => s.name === "Preparation done"));
 const isSummaryRed = (job: GithubJob, step: string): boolean => SUMMARY_STEPS[job.name]?.test(step) ?? false;
 
 /** The rule, pure: the merge group's jobs in, whose red it is out. */
 export function classifyEjection(jobs: readonly GithubJob[], flake?: FlakeFacts): EjectionVerdict {
   const env: string[] = [];
   // A summary is judged on its own only when nothing else in the run explains it.
-  const explained = jobs.some((j) => !isGreen(j) && !(j.name in SUMMARY_STEPS));
+  const explained = jobs.some((j) => !isGreen(j) && !sumsUp(j));
   for (const job of jobs) {
     if (isGreen(job)) continue;
     const step = stuckStep(job);
-    if (explained && job.name in SUMMARY_STEPS && (!step || isSummaryRed(job, step.name) || job.conclusion !== "failure")) continue;
+    if (explained && sumsUp(job) && (!step || isSummaryRed(job, step.name) || job.conclusion !== "failure")) continue;
     // A step left unfinished under a failed job is a lost runner: a step the code broke concludes.
     const concluded = step?.how === "failure" || step?.how === "timed_out";
     if (job.conclusion === "failure" && step && concluded && !isSetupStep(step.name)) {

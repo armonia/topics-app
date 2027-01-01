@@ -111,28 +111,41 @@ export type State = "success" | "failure";
 type Need = { result?: string; outputs?: Record<string, string> };
 
 /**
+ * The jobs that measure the tree on every run of it. On a tree nobody judged before
+ * (`proven` unset) a skip of one of them is a check that never started, not a choice:
+ * red. The old `check` job did this for `verdict` by reading their results.
+ */
+const MUST_RUN = ["check", "gates"];
+const neverStarted = (needs: Record<string, Need>, job: string): boolean => needs[job]?.result === "skipped";
+
+/**
  * The verdict of a full run from the `needs` of its inherit job: green only when no need
- * failed or was cancelled. A skip is green: the inherit job needs EVERY blocking job of
- * ci.yml (the test "inherit-verdict needs every blocking job" fails otherwise), so a job
- * skipped because a need upstream went red carries that red in its upstream, and every
- * other skip is one ci.yml chose (a proven tree, a scope `changes` turned off, a
- * pull-request-only job). The ONE verdict: the inherit job writes it on the tip too
- * (VERDICT_CONTEXT), and a late mark reads it from there (tipVerdict), never recomputes it.
+ * failed or was cancelled, and the jobs of MUST_RUN ran unless the tree is `proven`. Any
+ * other skip is green: the inherit job needs EVERY blocking job of ci.yml (the test
+ * "inherit-verdict needs every blocking job" fails otherwise), so a job skipped because a
+ * need upstream went red carries that red in its upstream, and every other skip is one
+ * ci.yml chose (a proven tree, a scope `changes` turned off, a pull-request-only job). The
+ * ONE verdict: the inherit job writes it on the tip too (VERDICT_CONTEXT), and a late mark
+ * reads it from there (tipVerdict), never recomputes it.
  */
 export function runVerdict(needs: Record<string, Need>): State {
   const entries = Object.values(needs);
   if (!entries.length || needs.changes?.result !== "success") return "failure";
+  if (needs.changes.outputs?.proven !== "true" && MUST_RUN.some((job) => neverStarted(needs, job))) return "failure";
   return entries.every((n) => n.result === "success" || n.result === "skipped") ? "success" : "failure";
 }
 
 /**
- * The required `verdict` of a pull request or a merge group: runVerdict, plus tauri must have RUN outside a pull request.
- * ci.yml skips tauri on a pull request only (verdict needs it, and a `needs` cannot change per event), so a skipped tauri
- * on a merge group means a broken `if`, and the queue would land a tree nobody built for the desktop.
+ * The required `verdict` of a pull request or a merge group: runVerdict, plus tauri and
+ * `gates-2` must have RUN outside a pull request. ci.yml skips both on a pull request only
+ * (verdict needs them, and a `needs` cannot change per event), so a skipped one on a merge
+ * group means a broken `if`, and the queue would land a tree nobody measured.
  */
 export function eventVerdict(needs: Record<string, Need>, event: string): { state: State; red: string[] } {
   const red = Object.entries(needs).filter(([, n]) => n.result !== "success" && n.result !== "skipped").map(([name]) => name);
-  if (event !== "pull_request" && needs.tauri && needs.tauri.result !== "success" && !red.includes("tauri")) red.push(`tauri (${needs.tauri.result} on ${event})`);
+  if (needs.changes?.outputs?.proven !== "true") for (const job of MUST_RUN) if (neverStarted(needs, job)) red.push(`${job} (never started)`);
+  if (event !== "pull_request")
+    for (const job of ["tauri", "gates-2"]) if (needs[job] && needs[job].result !== "success" && !red.includes(job)) red.push(`${job} (${needs[job].result} on ${event})`);
   const state = runVerdict(needs) === "success" && !red.length ? "success" : "failure";
   return { state, red };
 }
@@ -432,7 +445,8 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
 
   if (argv[0] === "inherit") {
     const needs = parseNeeds(arg(argv, "--needs"));
-    const state = runVerdict(needs);
+    // A push runs `gates-2` even on a proven tree (the growth budget): skipped, it never started.
+    const state = neverStarted(needs, "gates-2") ? "failure" : runVerdict(needs);
     // On the tip itself first: a commit marked late reads this, the same verdict its siblings got.
     await setStatus(repo, sha, token, fetcher, state, `verdict of this full run, inherited by the commits it superseded`, url, VERDICT_CONTEXT).catch(() => false);
     if (!chain) {

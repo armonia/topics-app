@@ -82,8 +82,17 @@ pub fn failed_test_files(log: &str) -> Vec<String> {
 static CHECK_STEP: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(Unit \+ integration tests|Gates \([^\n\r\x{2028}\x{2029}]*\))$"));
 
 /// The jobs of ci.yml that sum up others.
-pub(super) fn is_summary(job: &str) -> bool {
+fn is_summary(job: &str) -> bool {
     matches!(job, "unit" | "check" | "verdict")
+}
+
+/// The `check` that runs the unit suite itself has its own preparation; the one that only
+/// added up `unit` and `gates`, still on branches made before, has none.
+const SUITE_PREPARED_STEP: &str = "Preparation done";
+
+/// Does this job only report the others: a summary name, and not the `check` that runs the suite.
+pub(super) fn sums_up(job: &GithubJob) -> bool {
+    is_summary(&job.name) && !(job.name == "check" && job.steps.iter().flatten().any(|s| s.name == SUITE_PREPARED_STEP))
 }
 
 /// Is `step` the one where a summary job reports the others' result.
@@ -104,11 +113,11 @@ fn is_green(job: &GithubJob) -> bool {
 pub fn classify_ejection(jobs: &[GithubJob], flake: Option<&FlakeFacts>) -> EjectionVerdict {
     let mut env = Vec::new();
     // A summary is judged on its own only when nothing else in the run explains it.
-    let explained = jobs.iter().any(|j| !is_green(j) && !is_summary(&j.name));
+    let explained = jobs.iter().any(|j| !is_green(j) && !sums_up(j));
     for job in jobs.iter().filter(|j| !is_green(j)) {
         let step = stuck_step(job);
         let failed = job.conclusion.as_deref() == Some("failure");
-        if explained && is_summary(&job.name) && (!failed || step.is_none_or(|(name, _)| is_summary_red(&job.name, name))) {
+        if explained && sums_up(job) && (!failed || step.is_none_or(|(name, _)| is_summary_red(&job.name, name))) {
             continue;
         }
         match step {

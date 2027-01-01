@@ -23,6 +23,7 @@ Paths are from the repository root. The header of each program says how to run i
 | `scripts/check-cross-shell.sh` | whoever changes the native shell: compiles the Windows and Linux branches (`CONTRIBUTING.md`) |
 | `scripts/check-frames.mjs` | whoever works on dropped frames during a gesture (`docs/perf-map.md`) |
 | `scripts/check-idle-writes.mjs` | whoever changes what an idle window writes (`docs/perf-map.md`) |
+| `scripts/ci-job-peak.ts` | whoever changes the jobs of a workflow, to print how many run at once per event (GATE-49) |
 | `scripts/conio-licenze.ts` | the seller only, to run the license service (`docs/licenze-rilascio.md`) |
 | `scripts/gen-browser-snapshot.mjs` | whoever changes the page the landing demo replays in its Browser pane |
 | `scripts/gen-tray-loader-frames.ts` | whoever changes the loader engine or its action map |

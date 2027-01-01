@@ -6,13 +6,13 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::evidence::CiEvidence;
+use super::evidence::{runs_the_suite, CiEvidence};
 use super::github::GithubPort;
 use super::js;
 
 const BEFORE: usize = 40;
 const MAX_ROWS: usize = 120;
-/// Jobs that only summarise a verdict: their log holds no `(fail)` row.
+/// Jobs that only summarise a verdict, `check` unless it runs the suite itself.
 const SUMMARY_JOBS: [&str; 2] = ["check", "unit"];
 const MAX_LOG_JOBS: usize = 4;
 
@@ -39,7 +39,8 @@ pub async fn red_log_rows(port: &dyn GithubPort, repo: &str, outcome: &CiEvidenc
     let CiEvidence::Fail { run, .. } = outcome else { return Vec::new() };
     let Ok(jobs) = port.jobs(repo, run.id).await else { return Vec::new() };
     let mut rows = Vec::new();
-    let red = jobs.iter().filter(|j| j.conclusion.as_deref() == Some("failure") && !SUMMARY_JOBS.contains(&j.name.as_str()));
+    // A job that only summarises a verdict holds no `(fail)` row: `unit`, and the `check` that only added up.
+    let red = jobs.iter().filter(|j| j.conclusion.as_deref() == Some("failure") && (runs_the_suite(j) || !SUMMARY_JOBS.contains(&j.name.as_str())));
     for job in red.take(MAX_LOG_JOBS) {
         if let Ok(log) = port.failed_log(repo, job.id).await {
             rows.extend(fail_log_excerpt(&log));

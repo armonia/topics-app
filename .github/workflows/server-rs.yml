@@ -73,6 +73,9 @@ jobs:
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     strategy:
       fail-fast: false
+      # A push waits for nobody's merge: two systems at a time, Linux and Intel Mac first (the
+      # ones a release reads soonest), so the organisation's 20 machines stay with the queue.
+      max-parallel: ${{ github.event_name == 'push' && 2 || 3 }}
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         # A pull request is judged on Linux. The whole organization shares five hosted Macs, and on 27/12
@@ -176,6 +179,8 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      # Two of the 20 machines of the organisation at a time; by hand, all four.
+      max-parallel: ${{ github.event_name == 'workflow_dispatch' && 4 || 2 }}
       matrix:
         shard: [1, 2, 3, 4]
     steps:

@@ -106,10 +106,11 @@ const env = (fn: () => Promise<unknown>) => async () => {
     if (keep.out !== undefined) process.env.GITHUB_OUTPUT = keep.out;
   }
 };
-const BLOCKING = ["changes", "unit-scope", "unit-shard", "unit", "process-groups", "gates", "pr-unit", "pr-guards", "gates-2", "growth", "ink-budget", "quarantine-cap", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
+const BLOCKING = ["changes", "check", "process-groups", "gates", "gates-2", "ink-budget", "quarantine-cap", "hcloud", "prepare-e2e", "e2e", "tauri"];
 const fullGreen: Record<string, { result: string; outputs?: Record<string, string> }> = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success" }]));
 /** A proven tree: changes skips everything it already saw green (ci.yml, the `proven != 'true'` jobs). */
-const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["unit-scope", "unit-shard", "unit", "gates", "gates-2", "check", "hcloud", "prepare-e2e", "e2e", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };
+// `gates-2` is not in it: on a proven tree it still runs, for the growth budget.
+const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["check", "gates", "hcloud", "prepare-e2e", "e2e", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };
 
 describe("an inherited green is not a tested green", () => {
   it(
@@ -165,8 +166,29 @@ describe("the verdict covers every blocking job of ci.yml", () => {
     expect(blocking.sort()).toEqual([...BLOCKING].sort());
   });
 
-  it("growth red on the tip: the commits below inherit failure", () => {
-    expect(runVerdict({ ...fullGreen, growth: { result: "failure" } })).toBe("failure");
+  it("growth (a step of gates-2) red on a proven tip: the commits below inherit failure", () => {
+    expect(runVerdict({ ...proven, "gates-2": { result: "failure" } })).toBe("failure");
+  });
+
+  // `verdict` waits for these jobs itself now (the old `check` aggregator turned a skip into a red):
+  // one that never started must not read as green.
+  it("a check that never started is a red, unless the tree was already judged", async () => {
+    for (const job of ["check", "gates"]) {
+      const never = { ...fullGreen, [job]: { result: "skipped" } };
+      for (const event of ["pull_request", "merge_group"]) expect(eventVerdict(never, event).state, `${job} on ${event}`).toBe("failure");
+      expect(runVerdict(never), job).toBe("failure");
+      expect(await main(["verdict", "--needs", JSON.stringify(never), "--event", "pull_request"])).toBe(1);
+    }
+    // gates-2 is skipped on a pull request by design, and only there.
+    const noGates2 = { ...fullGreen, "gates-2": { result: "skipped" } };
+    expect(eventVerdict(noGates2, "pull_request").state).toBe("success");
+    expect(eventVerdict(noGates2, "merge_group")).toEqual({ state: "failure", red: ["gates-2 (skipped on merge_group)"] });
+    // On a push the inherited verdict says the same, also for a proven tree.
+    const gh = fakeGithub(chain(3));
+    await env(async () => {
+      await main(["inherit", "--sha", sha(3), "--needs", JSON.stringify({ ...proven, "gates-2": { result: "skipped" } }), "--url", "u"], gh.fetcher, quiet);
+    })();
+    expect(gh.statuses.get(sha(3))?.find((st) => st.context === "ci/tip-verdict")?.state).toBe("failure");
   });
 
   it("a proven tip (check and the rest skipped on purpose) is green", () => {
@@ -249,7 +271,7 @@ describe("the merge queue (T6): a full suite per group, one required check", () 
     expect(verdictNeedsAll(doc)).toEqual([]);
     expect(verdictHardened(text)).toEqual([]);
     // Mutation: e2e dropped from needs, its red would not reach the check.
-    expect(verdictNeedsAll(parse(text.replace("needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, ink-budget, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, ink-budget, quarantine-cap, check, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
+    expect(verdictNeedsAll(parse(text.replace("needs: [changes, check, process-groups, gates, gates-2, ink-budget, quarantine-cap, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, check, process-groups, gates, gates-2, ink-budget, quarantine-cap, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
   });
 
   it("the verdict job cannot be softened: each mutation turns the check red", () => {

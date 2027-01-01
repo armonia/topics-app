@@ -9,7 +9,7 @@ use regex::Regex;
 use serde::Deserialize;
 
 use super::gh::spawn;
-use super::merge_queue_ejection::{classify_ejection, EjectionVerdict};
+use super::merge_queue_ejection::{classify_ejection, sums_up, EjectionVerdict};
 use super::text::{head, nullable, pattern};
 use crate::ports::{GithubJob, GithubStep, Runner};
 
@@ -110,7 +110,7 @@ fn own_red_jobs(jobs: &[GithubJob]) -> Vec<String> {
     jobs.iter()
         .filter(|j| matches!(j.conclusion.as_deref(), Some("failure" | "timed_out")))
         // Red only because another job is: they name nothing.
-        .filter(|j| !matches!(j.name.as_str(), "verdict" | "check") && !(j.name == "unit" && shard_red))
+        .filter(|j| !(sums_up(j) && (j.name != "unit" || shard_red)))
         .filter(|j| is_own(std::slice::from_ref(j)))
         .map(|j| j.name.clone())
         .collect()
@@ -335,6 +335,10 @@ mod tests {
         assert_eq!(red(&[job("pr-unit", "Run the tests", "completed"), job("unit (2)", "Run the tests", "in_progress"), verdict.clone()]), named(&["pr-unit"]));
         assert_eq!(red(&[job("unit (2)", "Run the tests", "completed"), job("unit", "Every shard green", "completed"), verdict.clone()]), named(&["unit (2)"]));
         assert_eq!(red(std::slice::from_ref(&verdict)), CommitCi::Absent);
+        // The `check` that ran the suite names itself; the one that only added up names nothing.
+        let suite = r#"{"databaseId":1,"name":"check","status":"completed","conclusion":"failure","steps":[{"name":"Preparation done","status":"completed","conclusion":"success"},{"name":"Unit + integration tests","status":"completed","conclusion":"failure"}]}"#.to_string();
+        assert_eq!(red(&[suite, verdict.clone()]), named(&["check"]));
+        assert_eq!(red(&[job("check", "Unit + integration tests", "completed"), verdict.clone()]), CommitCi::Absent);
         assert_eq!(red(&[job("unit (2)", "Run the tests", "in_progress"), verdict]), CommitCi::Absent);
     }
 

@@ -1,5 +1,5 @@
 /**
- * The `unit` job of ci.yml runs the WHOLE suite, through the runner with a
+ * The `check` job of ci.yml runs the WHOLE suite, through the runner with a
  * process per file, and nothing narrows it.
  *
  * WHY THIS TEST EXISTS. The job used to be cut by suite root into slices, and
@@ -10,6 +10,8 @@
  * quietly narrow what the job runs (explicit paths REPLACE the default roots),
  * and a `strategy.matrix` brought back would run the suite once per entry.
  * So the job is pinned to one command with no arguments and no matrix.
+ * (Eight shards and an aggregator until 01/01/2027: each compiled the test server
+ * for 13-18 minutes to run under a minute of tests.)
  *
  * A text scan and not a YAML parse, like the other tests that read ci.yml: the
  * repo has no YAML dependency, and the shape asserted is the one a person edits.
@@ -32,33 +34,40 @@ function jobBody(name: string): string {
   return next >= 0 ? rest.slice(0, next) : rest;
 }
 
-const unit = jobBody("unit");
+const unit = jobBody("check");
 
-describe("the unit job of ci.yml covers the whole suite", () => {
+describe("the unit suite of ci.yml runs whole, in one job", () => {
   test("the suite has roots to cover", () => {
     // Without them the checks below would compare nothing with nothing.
     expect(SUITE_ROOTS.length).toBeGreaterThan(0);
   });
 
-  test("the required unit check aggregates eight named shards", () => {
-    expect(unit).toContain("needs: [changes, unit-scope, unit-shard]");
-    expect(CI).toContain("name: unit (${{ matrix.shard }})");
-    expect(CI).toContain("shard: [0, 1, 2, 3, 4, 5, 6, 7]");
+  test("one job, no matrix, no shard variables: one machine runs every file", () => {
+    expect(unit).not.toContain("strategy:");
+    expect(unit).not.toContain("matrix.");
+    expect(CI).not.toContain("TOPICS_UNIT_SHARD_INDEX");
+    expect(CI).not.toContain("TOPICS_UNIT_SHARD_TOTAL");
   });
 
-  test("PRs use test-touched and pushes use the full suite on each shard", () => {
-    expect(CI).toContain("run: bun run scripts/test-touched.ts --base");
-    expect(CI).toContain('run: bun run scripts/slot.ts test:unit -- "bun run scripts/test-unit-shards.ts"');
-    expect(CI).toContain("TOPICS_UNIT_SHARD_INDEX: ${{ matrix.shard }}");
-    expect(CI).toContain("TOPICS_UNIT_SHARD_TOTAL: 8");
+  test("PRs use test-touched and every other run the full suite, with nothing after the command", () => {
+    expect(unit).toContain('bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600\n');
+    expect(unit).toContain('bun run scripts/slot.ts test:unit -- "bun run scripts/test-unit-shards.ts"\n');
+    // A PR too wide to narrow runs whole here too: nothing else would run it.
+    expect(unit).not.toContain("--no-full");
   });
 
   test("push JUnit reports keep the living-doc artifact name", () => {
-    expect(CI).toContain("bun run scripts/merge-unit-junit.ts unit-junit --out test-results/bun-junit.xml");
-    expect(CI).toContain("name: specflow-unit-junit");
+    expect(unit).toContain("'test-results/bun-junit.xml'");
+    expect(unit).toContain("name: specflow-unit-junit");
   });
 
-  test("the `check` job still reads its verdict", () => {
-    expect(CI).toMatch(/UNIT_RESULT: \$\{\{ needs\.unit\.result \}\}/);
+  test("the board reads its verdict from this step of this job", () => {
+    expect(unit).toContain("- name: Unit + integration tests\n        if: ${{ !cancelled() }}");
+    expect(unit).toContain('if [ "$PREPARED" != "success" ]; then');
+  });
+
+  test("the job says it prepared its own run, which tells it apart from a summary", () => {
+    // The board and the CI scripts read this step name to know that a red `check` is a red of the tests.
+    expect(unit).toContain("      - name: Preparation done\n        id: setup\n");
   });
 });

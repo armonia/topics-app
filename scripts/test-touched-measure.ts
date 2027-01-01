@@ -41,7 +41,8 @@ const gh = <T>(args: string[]): T => JSON.parse(sh(["gh", ...args]));
 
 function unitJob(runId: number): Job | undefined {
   const { jobs } = gh<{ jobs: Job[] }>(["run", "view", String(runId), "--json", "jobs"]);
-  return jobs.find((j) => j.name === "unit");
+  // `unit` in the runs that have it: since then `check` runs the suite itself.
+  return jobs.find((j) => j.name === "unit") ?? jobs.find((j) => j.name === "check");
 }
 
 /** The test files the `unit` job of a run reported as red. */

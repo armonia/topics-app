@@ -32,7 +32,7 @@ const ok = { result: "success" };
 const skipped = { result: "skipped" };
 
 /** What every job of the run sees: `changes` answered like a small diff that touches neither e2e-critical nor tauri files. */
-function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: boolean; wide?: string; screens?: string } = {}): Ctx {
+function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: boolean; screens?: string; proven?: string } = {}): Ctx {
   return {
     github: {
       event_name: event,
@@ -54,25 +54,20 @@ function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: bo
           process_groups: "true",
           macos: event === "pull_request" ? "false" : "true",
           tauri_systems: event === "pull_request" ? '["ubuntu-latest"]' : '["macos-latest","windows-latest","ubuntu-latest"]',
-          proven: "false",
+          proven: over.proven ?? "false",
           superseded: "",
           screens: over.screens ?? "false",
           e2e_full: "false",
         },
       },
       hcloud: skipped,
-      "unit-scope": event === "pull_request" ? { ...ok, outputs: { wide: over.wide ?? "false" } } : skipped,
       // On a pull request prepare-e2e and client-bundle are skipped: it runs no e2e.
       "prepare-e2e": event === "pull_request" ? skipped : { ...ok, outputs: { "plan-ok": "true", shards: "" } },
       "client-bundle": event === "pull_request" ? skipped : ok,
       "process-groups": ok,
-      "unit-shard": ok,
-      unit: ok,
-      gates: ok,
-      "pr-unit": event === "pull_request" ? ok : skipped,
-      "gates-2": ok,
-      growth: ok,
       check: ok,
+      gates: ok,
+      "gates-2": ok,
     },
     steps: {},
   };
@@ -109,10 +104,14 @@ export const QUEUE_ONLY_GATES = [
   "Click-to-ink budget",
 ];
 
-/** The steps of gates that run only on a pull request: their queue share is gates-2 and the unit shards. */
+/** The two long-session growth steps of gates-2: they run on a proven tree too. */
+const GROWTH_STEPS = ["Long-session growth budget", "Long-session growth budget (WebKit)"];
+
+/** The step of `check` the board reads, which runs the unit tests of every event. */
+const UNIT_STEP = "Unit + integration tests";
+
+/** The steps of gates that run only on a pull request: their queue share is gates-2. */
 export const PR_ONLY_GATES = [
-  "Install age (pull request unit)",
-  "pr-unit",
   "CI script guards (pull request; gates-2 runs them on merge group and push)",
 ];
 
@@ -147,7 +146,7 @@ const STUB_BUN = 'bun() { echo "bun $*"; }';
 
 /** The guard commands the PR step of gates runs after its diff check, one per line. */
 export function ciScriptGuards(doc: Doc): string[] {
-  const run = step(doc, "pr-guards", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
+  const run = step(doc, "gates", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
   const tail = run.slice(run.indexOf("\nfi\n") + 4);
   return tail.split("\n").map((l) => l.trim()).filter(Boolean);
 }
@@ -166,13 +165,11 @@ export function needsClosure(doc: Doc, job: string): Set<string> {
 /** The jobs that really run the unit tests of the touched files on this event, steps that run counted. */
 export function touchedRunners(doc: Doc, c: Ctx): string[] {
   const out: string[] = [];
-  const wide = (c.needs as Record<string, { outputs?: { wide?: string } }>)["unit-scope"]?.outputs?.wide === "true";
   for (const job of Object.keys(doc.jobs)) {
     if (!runs(doc, job, c)) continue;
     const walked = walkSteps(doc, job, c);
-    // A step with `--no-full` leaves a wide selection to the shards: it counts for narrow diffs only.
     const code = (st: Step) => (st.run ?? "").split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
-    const hit = (doc.jobs[job]!.steps ?? []).some((st) => walked.get(st.id ?? st.name ?? st.uses ?? "") && /scripts\/test-touched\.ts/.test(code(st)) && !/--list/.test(code(st)) && !(wide && /--no-full/.test(code(st))));
+    const hit = (doc.jobs[job]!.steps ?? []).some((st) => walked.get(st.id ?? st.name ?? st.uses ?? "") && /scripts\/test-touched\.ts/.test(code(st)) && !/--list/.test(code(st)));
     if (hit) out.push(job);
   }
   return out;
@@ -227,8 +224,7 @@ export function mergeGroupGaps(text: string): string[] {
   const gaps: string[] = [];
   for (const event of ["merge_group", "push"] as const) {
     const c = ctx(event, { e2e: "true" });
-    // growth runs only on push, before and after this change.
-    const jobs = ["changes", "prepare-e2e", "client-bundle", "e2e", "tauri", "unit-shard", "unit", "gates", "gates-2", "check", ...(event === "push" ? ["growth"] : [])];
+    const jobs = ["changes", "prepare-e2e", "client-bundle", "e2e", "tauri", "check", "gates", "gates-2"];
     for (const job of jobs) {
       if (!runs(doc, job, c)) gaps.push(`${event}: ${job} does not run`);
     }
@@ -277,6 +273,15 @@ export function mergeGroupGaps(text: string): string[] {
     // The lint script itself, run with bun stubbed: the queue must lint the whole tree, nothing else.
     const lint = runShell(step(doc, "gates", LINT_STEP)?.run ?? "", c, STUB_BUN);
     if (lint.code !== 0 || lint.out.trim() !== "bun run lint") gaps.push(`${event}: gates does not lint the whole tree (${JSON.stringify(lint.out.trim())})`);
+    // The whole unit suite, from the step the board reads: run with `bun` stubbed.
+    const suite = runShell(step(doc, "check", UNIT_STEP)?.run ?? "", c, `${STUB_BUN}\nPREPARED=success`);
+    if (suite.code !== 0 || !suite.out.includes("scripts/test-unit-shards.ts") || suite.out.includes("test-touched")) gaps.push(`${event}: check does not run the whole unit suite`);
+    if (walkSteps(doc, "check", c).get(UNIT_STEP) !== true) gaps.push(`${event}: check skips the unit suite`);
+    // The long-session growth budget: every push and group, also on a tree already judged.
+    for (const proven of ["false", "true"]) {
+      const walked = walkSteps(doc, "gates-2", ctx(event, { e2e: "true", proven }));
+      if (!runs(doc, "gates-2", ctx(event, { proven })) || !GROWTH_STEPS.every((n) => walked.get(n))) gaps.push(`${event}: no growth budget (proven ${proven})`);
+    }
     // The landing demo and the graphify guards stay in gates-2, never gated to pull requests.
     for (const name of ["Landing demo boots clean", "Guardie del rebuild del grafo (graphify-regen)"]) {
       const st = step(doc, "gates-2", name);
@@ -314,11 +319,10 @@ export function pullRequestGaps(text: string): string[] {
   for (const st of doc.jobs.changes?.steps ?? []) {
     if (/tree-verdict --mark/.test(st.run ?? "") && truthy(evaluate(String(st.if ?? "true"), { ...c, steps: { impact: { outputs: { reduced: "false" } } } }))) gaps.push("changes marks the tree of a PR run as judged");
   }
-  // The touched tests run once: narrow diff = pr-unit alone, wide diff = the shards alone (gates leaves it with --no-full).
-  const narrowRunners = JSON.stringify(touchedRunners(doc, c));
-  const wideRunners = JSON.stringify(touchedRunners(doc, ctx("pull_request", { wide: "true" })));
-  if (narrowRunners !== '["pr-unit"]') gaps.push(`touched tests on a narrow PR run in ${narrowRunners}`);
-  if (wideRunners !== '["unit-shard"]') gaps.push(`touched tests on a wide PR run in ${wideRunners}`);
+  // The touched tests run once, in `check`; a selection too wide to narrow runs whole there.
+  const runners = JSON.stringify(touchedRunners(doc, c));
+  if (runners !== '["check"]') gaps.push(`touched tests on a PR run in ${runners}`);
+  if (step(doc, "check", UNIT_STEP)?.run?.includes("--no-full")) gaps.push("check leaves a wide selection to nobody");
   if (JSON.stringify(matrix(doc, "process-groups", c, "os")) !== '["ubuntu-latest"]') gaps.push("process-groups macOS on a PR that touches no macOS file");
   if (runs(doc, "tauri", c)) gaps.push("tauri runs on a PR that touches none of its files");
   // verdict needs tauri, so on a PR tauri must not run at all, even on its own files: the merge queue judges it.
@@ -326,19 +330,12 @@ export function pullRequestGaps(text: string): string[] {
   if (!(doc.jobs.verdict?.needs ?? []).includes("tauri")) gaps.push("verdict does not wait for tauri (merge group)");
   if (!doc.jobs.e2e?.steps?.some((s) => s.name === "Restore the Playwright browsers")) gaps.push("e2e: no browser cache");
   if (!doc.jobs.tauri?.steps?.some((s) => s.uses?.startsWith("Swatinem/rust-cache"))) gaps.push("tauri: no Rust build cache");
-  for (const job of ["unit-shard", "unit", "gates-2"]) if (runs(doc, job, c)) gaps.push(`${job} runs on a PR`);
-  // A diff too wide for one job (whole suite, >40 files) gets the four unit shards back.
-  const wide = ctx("pull_request", { wide: "true" });
-  for (const job of ["unit-shard", "unit"]) if (!runs(doc, job, wide)) gaps.push(`${job} skipped on a wide PR`);
-  if (!runs(doc, "unit-scope", c)) gaps.push("unit-scope does not run on a PR");
-  if (needsClosure(doc, "unit-scope").has("changes")) gaps.push("unit-scope waits for changes");
-  if (!step(doc, "pr-unit", "pr-unit")?.run?.includes("--budget=600 --no-full")) gaps.push("gates: runs a wide selection in one job");
+  if (runs(doc, "gates-2", c)) gaps.push("gates-2 runs on a PR");
   if (!runs(doc, "gates", c)) gaps.push("gates does not run on a PR");
-  // The verdict path is the longer of gates and pr-unit, not their sum: neither waits for the other, `check` waits for both.
-  if (!runs(doc, "pr-unit", c)) gaps.push("pr-unit does not run on a PR");
-  if (needsClosure(doc, "pr-unit").has("gates") || needsClosure(doc, "gates").has("pr-unit")) gaps.push("gates and pr-unit run in series");
-  if (!(doc.jobs.check?.needs as string[] | undefined)?.includes("pr-unit")) gaps.push("check does not wait for pr-unit");
-  if (!step(doc, "pr-unit", "pr-unit")?.run?.includes("scripts/test-touched.ts")) gaps.push("gates: no unit tests of the touched files");
+  // The verdict path is the longer of gates and check, not their sum: neither waits for the other.
+  if (!runs(doc, "check", c)) gaps.push("check does not run on a PR");
+  if (needsClosure(doc, "check").has("gates") || needsClosure(doc, "gates").has("check")) gaps.push("gates and check run in series");
+  if (!step(doc, "check", UNIT_STEP)?.run?.includes("scripts/test-touched.ts")) gaps.push("check: no unit tests of the touched files");
   // The fast gates: the queue-only steps and the browser install do not run on a PR.
   const prepared = { ...c, steps: { setup: { outcome: "success" } } };
   for (const name of QUEUE_ONLY_GATES) {
@@ -348,9 +345,9 @@ export function pullRequestGaps(text: string): string[] {
   const browsers = step(doc, "gates", "browsers");
   if (browsers && truthy(evaluate(String(browsers.if ?? "true"), c))) gaps.push("gates installs the browsers on a PR");
   if (!step(doc, "gates", "Lint client + relay worker + server (eslint)")?.run?.includes("scripts/lint.ts touched")) gaps.push("gates lints the whole tree on a PR");
-  if (!step(doc, "pr-guards", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run?.includes("grep -qE '^(scripts|deploy|\\.github)/'")) gaps.push("gates runs the CI script guards on every PR");
+  if (!step(doc, "gates", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run?.includes("grep -qE '^(scripts|deploy|\\.github)/'")) gaps.push("gates runs the CI script guards on every PR");
   // The guard step run with git diff failing: every guard must run, never an early exit 0.
-  const guardStep = step(doc, "pr-guards", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
+  const guardStep = step(doc, "gates", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
   const stubs = 'git() { return 128; }\nbash() { echo "ran $*"; }\nsh() { echo "ran $*"; }\npython3() { echo "ran $*"; }\nbun() { echo "ran $*"; }';
   const failed = runShell(guardStep, c, stubs);
   if (failed.code !== 0 || failed.out.split("\n").filter((l) => l.startsWith("ran ")).length !== ciScriptGuards(doc).length) gaps.push("gates skips the CI script guards when git diff fails");
@@ -543,27 +540,17 @@ describe("a pull request takes the fast path", () => {
     expect(pullRequestGaps(m)).toContain("changes marks the tree of a PR run as judged");
   });
 
-  for (const [needs, what] of [["changes", "changes"]]) it(`mutation: unit-scope waits for ${what} again, red`, () => {
-    const m = TEXT.replace("  unit-scope:\n    timeout-minutes: 5\n", `  unit-scope:\n    timeout-minutes: 5\n    needs: [${needs}]\n`);
-    expect(pullRequestGaps(m)).toContain(`unit-scope waits for ${what}`);
-  });
-
-  it("mutation: pr-unit waits for gates again, red", () => {
-    const m = TEXT.replace("  pr-unit:\n    timeout-minutes: 40\n    needs: [changes, light-placement]", "  pr-unit:\n    timeout-minutes: 40\n    needs: [changes, light-placement, gates]");
+  it("mutation: check waits for gates, red", () => {
+    const m = TEXT.replace(/(\n  check:\n(?:.*\n)*?    needs: \[changes, light-placement)\]/, "$1, gates]");
     expect(m).not.toBe(TEXT);
-    expect(pullRequestGaps(m)).toContain("gates and pr-unit run in series");
+    expect(pullRequestGaps(m)).toContain("gates and check run in series");
   });
 
-  it("mutation: gates runs the wide selection too (no --no-full), the touched tests run twice, red", () => {
-    const m = TEXT.replace("--budget=600 --no-full", "--budget=600");
-    expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a wide PR run in"))).toBe(true);
+  it("mutation: a second job runs the touched tests, red", () => {
+    const m = TEXT.replace("      - name: Typecheck (client + server ratchet + e2e)\n", "      - name: Again\n        run: bun run scripts/test-touched.ts --base origin/main\n\n      - name: Typecheck (client + server ratchet + e2e)\n");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a PR run in"))).toBe(true);
   });
-
-  it("mutation: the shards also run on a narrow PR, the touched tests run twice, red", () => {
-    const m = TEXT.replace("(github.event_name != 'pull_request' || needs.unit-scope.outputs.wide == 'true') }}", "true }}");
-    expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a narrow PR run in"))).toBe(true);
-  });
-
 
   it("mutation: prepare-e2e back on the PR, red", () => {
     const m = TEXT.replace("needs.changes.result == 'success' && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') }}", "needs.changes.result == 'success' }}");
@@ -595,11 +582,22 @@ describe("tauri and the setup caches", () => {
 });
 
 describe("one quality job on a pull request", () => {
-  it("mutation: unit-shard skipped on merge_group too, red", () => {
-    const i = TEXT.indexOf("\n  unit-shard:\n");
-    const m = TEXT.slice(0, i) + TEXT.slice(i).replace("(github.event_name != 'pull_request' || needs.unit-scope.outputs.wide == 'true') }}", "github.event_name == 'push' }}");
+  it("mutation: check runs on a PR only, red on merge_group", () => {
+    const m = TEXT.replace(/(\n  check:\n(?:.*\n)*?    if: )[^\n]*/, "$1${{ github.event_name == 'pull_request' }}");
     expect(m).not.toBe(TEXT);
-    expect(mergeGroupGaps(m)).toContain("merge_group: unit-shard does not run");
+    expect(mergeGroupGaps(m)).toContain("merge_group: check does not run");
+  });
+
+  it("mutation: the merge group runs only the touched unit tests, red", () => {
+    const m = TEXT.replace('if [ "${{ github.event_name }}" = "pull_request" ]; then\n            # --budget', 'if [ "${{ github.event_name }}" != "push" ]; then\n            # --budget');
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: check does not run the whole unit suite");
+  });
+
+  it("mutation: the growth budget skipped on a proven tree, red on push", () => {
+    const m = TEXT.replace("      - name: Long-session growth budget\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}", "      - name: Long-session growth budget\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.changes.outputs.proven != 'true' }}");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("push: no growth budget (proven true)");
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
@@ -620,7 +618,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("mutation: a CI script guard in gates-2 gated to pull requests, red", () => {
-    const m = TEXT.replace("      - name: Posto degli shard e2e (e2e-placement)\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}", "      - name: Posto degli shard e2e (e2e-placement)\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}");
+    const m = TEXT.replace("      - name: Posto degli shard e2e (e2e-placement)\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.changes.outputs.proven != 'true' }}", "      - name: Posto degli shard e2e (e2e-placement)\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}");
     expect(m).not.toBe(TEXT);
     expect(mergeGroupGaps(m)).toContain("merge_group: gates-2 skips bash scripts/e2e-placement.test.sh");
     expect(mergeGroupGaps(m)).toContain("push: gates-2 skips bash scripts/e2e-placement.test.sh");
@@ -633,30 +631,27 @@ describe("one quality job on a pull request", () => {
   });
 
   it("mutation: the landing demo gated to pull requests only, red", () => {
-    const m = TEXT.replace("      - name: Landing demo boots clean\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}", "      - name: Landing demo boots clean\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}");
+    const m = TEXT.replace("      - name: Landing demo boots clean\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.changes.outputs.proven != 'true' }}", "      - name: Landing demo boots clean\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}");
     expect(m).not.toBe(TEXT);
     expect(mergeGroupGaps(m)).toContain("merge_group: gates-2 skips Landing demo boots clean");
   });
 
-  it("mutation: the unit tests of the touched files gone from gates, red", () => {
-    const m = TEXT.replace("        id: pr-unit\n", "        id: pr-unit-gone\n");
-    expect(pullRequestGaps(m)).toContain("gates: no unit tests of the touched files");
+  it("mutation: the unit tests of the touched files gone from check, red", () => {
+    const m = TEXT.replace('bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600', "true");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("check: no unit tests of the touched files");
   });
 
-  it("mutation: unit-shard left skipped on a wide PR, red", () => {
-    const i = TEXT.indexOf("\n  unit-shard:\n");
-    const m = TEXT.slice(0, i) + TEXT.slice(i).replace(" || needs.unit-scope.outputs.wide == 'true')", ")");
-    expect(pullRequestGaps(m)).toContain("unit-shard skipped on a wide PR");
-  });
-
-  it("mutation: gates runs a wide selection itself, red", () => {
-    const m = TEXT.replace("--budget=600 --no-full", "--budget=600");
-    expect(pullRequestGaps(m)).toContain("gates: runs a wide selection in one job");
+  it("mutation: check leaves a wide selection to nobody (--no-full), red", () => {
+    const m = TEXT.replace("--budget=600\n", "--budget=600 --no-full\n");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("check leaves a wide selection to nobody");
   });
 
   it("mutation: gates-2 back on the PR, red", () => {
     const i = TEXT.indexOf("\n  gates-2:\n");
-    const m = TEXT.slice(0, i) + TEXT.slice(i).replace("&& github.event_name != 'pull_request' }}", "}}");
+    const m = TEXT.slice(0, i) + TEXT.slice(i).replace("if: ${{ !cancelled() && github.event_name != 'pull_request' }}", "if: ${{ !cancelled() }}");
+    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("gates-2 runs on a PR");
   });
 });
@@ -701,7 +696,8 @@ describe("fast gates on a pull request, everything in the queue", () => {
 
 describe("the queue holes the evergreen verifier found (M1, M3, M4, failed diff)", () => {
   it("M1 mutation: Preparation done gated to pull requests, red on every measure", () => {
-    const m = TEXT.replace("        id: setup\n        run:", "        id: setup\n        if: ${{ github.event_name == 'pull_request' }}\n        run:");
+    const i = TEXT.indexOf("\n  gates:\n");
+    const m = TEXT.slice(0, i) + TEXT.slice(i).replace("        id: setup\n        run:", "        id: setup\n        if: ${{ github.event_name == 'pull_request' }}\n        run:");
     expect(m).not.toBe(TEXT);
     const g = mergeGroupGaps(m);
     for (const e of ["merge_group", "push"]) {
