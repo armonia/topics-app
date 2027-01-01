@@ -335,3 +335,79 @@ fn the_daemon_is_launched_with_our_own_executable() {
     let bundled = ai_bridge_daemon_launch("/$bunfs/root", "/app/topics-server", |_| false);
     assert_eq!(bundled, Launch { cmd: "/app/topics-server".into(), args: vec![AI_BRIDGE_DAEMON_FLAG.into()] });
 }
+
+/// A process that stands for a daemon, reaped as soon as it ends.
+fn stand_in() -> (u32, std::thread::JoinHandle<()>) {
+    let mut child = std::process::Command::new("sleep").arg("30").spawn().expect("sleep");
+    let pid = child.id();
+    (pid, std::thread::spawn(move || drop(child.wait())))
+}
+
+fn quick_retirement() -> RetireTiming {
+    RetireTiming { every: Duration::from_millis(20), empty_for: Duration::from_millis(100), end: Duration::from_secs(5) }
+}
+
+/// One look at the daemon, answering its `list` with these sessions.
+async fn look(d: &mut Daemon, c: &AiBridgeClient, sessions: Value) -> Retirement {
+    let looking = {
+        let c = c.clone();
+        tokio::spawn(async move { c.retire_inherited_daemon(quick_retirement()).await })
+    };
+    let list = d.next().await;
+    assert_eq!(list["type"], "list");
+    d.say(with_rid(json!({ "type": "list", "sessions": sessions }), &list["rid"]));
+    looking.await.expect("task")
+}
+
+/// @covers RUSTSRV-34
+#[tokio::test]
+async fn an_earlier_daemon_is_kept_while_it_runs_a_session_and_closed_after() {
+    let mut d = daemon();
+    let c = client(&d);
+    c.ensure_connected().await.expect("connect");
+    assert_eq!(c.retire_inherited_daemon(quick_retirement()).await, Retirement::Unknown);
+    let (pid, ended) = stand_in();
+    d.say(json!({ "type": "pong", "pid": pid, "live": 1 }));
+    settle().await;
+
+    let alive = json!([{ "id": "t", "alive": true }]);
+    assert_eq!(look(&mut d, &c, alive.clone()).await, Retirement::Waiting);
+    // Its session ended: not closed at once, and a new one starts the wait over.
+    assert_eq!(look(&mut d, &c, json!([{ "id": "t", "alive": false }])).await, Retirement::Waiting);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(look(&mut d, &c, alive).await, Retirement::Waiting);
+    assert_eq!(look(&mut d, &c, json!([])).await, Retirement::Waiting);
+    assert!(!ended.is_finished());
+
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(look(&mut d, &c, json!([])).await, Retirement::Retired);
+    ended.join().expect("the earlier daemon was ended");
+}
+
+/// @covers RUSTSRV-34
+#[tokio::test]
+async fn our_own_daemon_is_never_closed() {
+    let d = daemon();
+    let c = client(&d);
+    c.ensure_connected().await.expect("connect");
+    let (pid, ended) = stand_in();
+    d.say(json!({ "type": "pong", "pid": pid, "live": 0, "program": crate::bridge::DAEMON_PROGRAM }));
+    settle().await;
+    assert_eq!(c.retire_inherited_daemon(quick_retirement()).await, Retirement::Ours);
+    assert!(!ended.is_finished());
+    crate::bridge::platform::signal_pid(pid, crate::bridge::platform::SIGKILL);
+}
+
+/// @covers RUSTSRV-34
+#[tokio::test]
+async fn the_daemon_already_there_is_taken_without_a_chat_asking() {
+    let d = daemon();
+    let c = client(&d);
+    let watching = {
+        let c = c.clone();
+        tokio::spawn(async move { c.retire_inherited_daemons(quick_retirement()).await })
+    };
+    settle().await;
+    d.say(json!({ "type": "pong", "pid": std::process::id(), "live": 0, "program": crate::bridge::DAEMON_PROGRAM }));
+    tokio::time::timeout(Duration::from_secs(5), watching).await.expect("connected, and it is ours").expect("task");
+}

@@ -29,7 +29,7 @@ pub(super) struct Conn {
 }
 
 impl Conn {
-    fn destroy(&self) {
+    pub(super) fn destroy(&self) {
         self.reader.abort();
         self.writer.abort();
     }
@@ -77,20 +77,25 @@ impl AiBridgeClient {
         let client = self.clone();
         let connecting = tokio::spawn(async move {
             let result = client.connect_or_spawn().await;
-            let waiters = {
-                let mut state = client.state();
-                state.connecting = false;
-                std::mem::take(&mut state.ready_waiters)
-            };
-            for w in waiters {
-                let _ = w.send(());
-            }
+            client.connected();
             result
         });
         connecting.await.unwrap_or_else(|e| Err(BridgeError::Other(format!("ai-bridge: {e}"))))
     }
 
-    async fn connect_or_spawn(&self) -> Result<(), BridgeError> {
+    /// The attempt is over, however it went: whoever waited on it goes on.
+    pub(super) fn connected(&self) {
+        let waiters = {
+            let mut state = self.state();
+            state.connecting = false;
+            std::mem::take(&mut state.ready_waiters)
+        };
+        for w in waiters {
+            let _ = w.send(());
+        }
+    }
+
+    pub(super) async fn connect_or_spawn(&self) -> Result<(), BridgeError> {
         if self.try_connect().await {
             return Ok(());
         }
@@ -172,7 +177,7 @@ impl AiBridgeClient {
         Ok(())
     }
 
-    async fn try_connect(&self) -> bool {
+    pub(super) async fn try_connect(&self) -> bool {
         let path = self.inner.config.socket_path.clone();
         if platform::SOCKET_IS_FILE && !Path::new(&path).exists() {
             return false;
@@ -205,6 +210,8 @@ impl AiBridgeClient {
         state.conn = Some(Conn { generation, tx, reader: reader.abort_handle(), writer: writer.abort_handle() });
         state.last_pong_at = self.now();
         state.daemon_pid = None;
+        state.inherited = None;
+        state.empty_since = None;
         // Right away: the pid lets an orphaned daemon adopt this server.
         state.rid_seq += 1;
         let ping = json!({ "type": "ping", "pid": std::process::id(), "rid": state.rid_seq });
