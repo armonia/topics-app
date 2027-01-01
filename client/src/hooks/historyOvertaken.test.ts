@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { dispatchLifecycle } from '../lib/wsFrameBus';
 import { applyCatchupToMessages } from './streamCatchupMerge';
-import { beginRead, carriedOn, endRead, forgetWhole, noteMore, notePiece, noteWholeText, pastTheEndOf } from '../state/liveSinceRead';
-import { mergeFetchedHistory } from './reconcileMessages';
+import { beginRead, carriedOn, endRead, forgetWhole, noteMore, notePiece, noteStored, noteWholeText, pastTheEndOf, rereadAtEnd } from '../state/liveSinceRead';
+import { isPiecedTogether, mergeFetchedHistory } from './reconcileMessages';
 import type { ChatMessage } from '../types';
 
 /**
@@ -27,7 +27,7 @@ function merged(local: ChatMessage[], answer: ChatMessage, meanwhile: () => void
 }
 const came = (pieces: string[]) => () => pieces.forEach((p) => notePiece('s', p));
 
-afterEach(() => { endRead('s'); forgetWhole('s'); });
+afterEach(() => { endRead('s'); forgetWhole('s'); rereadAtEnd.clear(); });
 
 describe('a history older than the pieces already here', () => {
   test('pieces sent twice at a reconnect: nothing leaves the screen, and nothing stays twice', () => {
@@ -148,4 +148,23 @@ test('the place is the end of the answer, and a few letters in common are not it
   expect(pastTheEndOf('an answer of the server', 'quite another bubble, and longer than that')).toBe('an answer of the server');
   const refrain = 'the same words again. ';
   expect(pastTheEndOf(`${refrain}one. ${refrain}`, `x${refrain}one. ${refrain}two. ${refrain}three.`)).toBe(`${refrain}one. ${refrain}two. ${refrain}three.`);
+});
+
+test('a turn nobody interrupted is not read again at its end', () => {
+  const answer = row(text(1, 20));
+  const live = { whole: text(1, 20), since: words(15, 20), more: false };
+  expect(isPiecedTogether([row(text(1, 20))], answer, live)).toBe(false);
+  expect(isPiecedTogether([row(text(1, 25))], answer, { ...live, whole: text(1, 25) })).toBe(false);
+  expect(isPiecedTogether([row(text(22, 25), { id: 'msg_1' })], answer, { ...live, whole: text(1, 25) })).toBe(true);
+});
+
+test('pieces sent twice are found out by the stored answer, and a turn told once is not', () => {
+  noteWholeText('s', text(1, 10));
+  came(words(11, 12))();
+  noteStored('s', `${text(1, 12).trim()}\n`);
+  expect(rereadAtEnd.has('s')).toBe(false);
+  noteWholeText('s', text(1, 10));
+  came(words(7, 12))();
+  noteStored('s', text(1, 12));
+  expect(rereadAtEnd.has('s')).toBe(true);
 });

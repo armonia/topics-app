@@ -194,7 +194,7 @@ export function mergeFetchedHistory(existing: ChatMessage[], fetched: ChatMessag
  * bubble closed for another reason (the stream watchdog, a frame lost) is not
  * evidence that the server's partial row is stale.
  */
-export function localAheadOf(existing: ChatMessage[], serverTail: ChatMessage, endedMeanwhile: boolean): ChatMessage | null {
+function localAheadOf(existing: ChatMessage[], serverTail: ChatMessage, endedMeanwhile: boolean): ChatMessage | null {
   if (!serverTail.id) return null;
   const local = existing.find((m) => m.id === serverTail.id);
   if (!local || local.role !== 'assistant') return null;
@@ -228,6 +228,11 @@ function withPiecesSince(row: ChatMessage, existing: ChatMessage[], live: LiveTu
   if (!missing) return content === read ? row : { ...row, content };
   const grown: typeof blocks = last.kind === 'text' ? [...blocks.slice(0, -1), { ...last, text: last.text + missing }] : [...blocks, { kind: 'text', text: missing }];
   return { ...row, content, blocks: grown };
+}
+
+/** The merge would show more than either copy told by itself: only then is the row worth reading again at the end. */
+export function isPiecedTogether(existing: ChatMessage[], row: ChatMessage, live: LiveTurnText | undefined): boolean {
+  return !localAheadOf(existing, row, false) && withPiecesSince(row, existing, live) !== row;
 }
 
 /**
