@@ -18,6 +18,8 @@ export interface WorkLayout {
   inset: number;
   /** The panel's distance from the chat's right edge. */
   right: number;
+  /** How many times it was opened or shut by hand in this sitting: nothing when it came back by itself. */
+  hand?: number;
 }
 
 /** `measure`: the reading column, in px; not finite when the text uses the whole width. */
