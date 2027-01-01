@@ -476,7 +476,8 @@ impl Engine {
     /// The sweeps that run whatever the global switch says.
     fn sweep_board(self: &Rc<Self>, boot: bool) {
         // The `queued` chip left on a backlog card promises a start that never comes.
-        match self.list_status("backlog") {
+        // Asked by chip: every beat read the whole backlog, two hundred cards, to find none.
+        match self.ports.list(json!({ "scope": "all", "status": "backlog", "dispatchState": CHIP_QUEUED })) {
             Ok(cards) => {
                 for t in cards.iter().filter(|t| t.dispatch_state() == Some(CHIP_QUEUED)) {
                     let busy = self.core.in_flight.borrow().contains_key(t.id()) || self.core.grace_timers.borrow().contains_key(t.id());

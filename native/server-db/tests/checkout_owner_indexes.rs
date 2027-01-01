@@ -33,6 +33,17 @@ fn the_collector_finds_who_needs_a_checkout_without_reading_whole_tables() {
         let steps: Vec<String> = plan.query_map(topics_server_db::rusqlite::params_from_iter(nothing), |r| r.get(3)).unwrap().map(Result::unwrap).collect();
         assert!(steps.iter().all(|step| !step.starts_with("SCAN")), "{question}\n{steps:#?}");
     }
+    // The beat of the dispatcher (`server-tasks/src/service`): an index of the few rows that
+    // answer may be read whole, the table may not.
+    for question in [
+        "SELECT id FROM tasks WHERE (work_since IS NOT NULL OR work_held_at IS NOT NULL) \
+         AND NOT (status = 'in_progress' AND (node_run_open = 1 OR COALESCE(work_hold_reason, '') IN ('question', 'permission')))",
+        "SELECT id, node_run_id, machine_id, delegated_start_capability_id FROM tasks \
+         WHERE node_run_id IS NOT NULL AND (status = 'done' OR COALESCE(archived, 0) = 1)",
+    ] {
+        let steps: Vec<String> = db.prepare(&format!("EXPLAIN QUERY PLAN {question}")).unwrap().query_map([], |r| r.get(3)).unwrap().map(Result::unwrap).collect();
+        assert!(steps.iter().all(|step| step.contains("idx_tasks_work_clock") || step.contains("idx_tasks_node_run")), "{question}\n{steps:#?}");
+    }
     drop(db);
     let _ = std::fs::remove_file(path);
 }
