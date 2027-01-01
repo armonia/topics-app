@@ -25,7 +25,9 @@ const STARTED = Date.now();
 const seen = (value: unknown): any => {
   const text = JSON.stringify(value ?? null).replace(/\b[0-9a-f]{40}\b/g, "<sha>").replace(/("port":)\d+/g, "$1\"<port>\"")
     // Made for this installation; a ref carries the start of its chat's id.
-    .replace(/\b[0-9a-f]{32}\b/g, "<id32>").replace(/topic-[0-9a-f]{8}\b/g, "topic-<chat>");
+    .replace(/\b[0-9a-f]{32}\b/g, "<id32>").replace(/topic-[0-9a-f]{8}\b/g, "topic-<chat>")
+    // One git writes a UTC instant with `Z`, another with `+00:00`.
+    .replace(/(T\d\d:\d\d:\d\d)\+00:00/g, "$1Z");
   return stableAnswers(STARTED - 60_000, () => ({ root: join(target.home, ".."), encodedRoot: encodeURIComponent(join(target.home, "..")) }))(JSON.parse(text));
 };
 /** The name of a case: ids and folders are each run's own. */
