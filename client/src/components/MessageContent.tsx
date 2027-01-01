@@ -985,7 +985,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             // stare su una bolla blu. Su un grigio di sistema quello stesso
             // azzurro diventa una barra colorata a caso — la stessa ragione per
             // cui la selezione in quest'app non si colora.
-            <div key={i} className="border-l-3 border-app-border-light pl-2 mb-1 text-body-lg leading-5 opacity-75 italic">
+            <div key={i} className="border-l-3 border-app-text/70 pl-2 mb-1 text-body-lg leading-5 opacity-75 italic">
               {plainMentions(block.content)}
             </div>
           );
