@@ -1,0 +1,125 @@
+//! @covers OUTBOUND-03
+//!
+//! A board label pressed on a question that is over runs nothing. The ports that
+//! execute (the reserved replies, a land) are a fake that records; every other
+//! port, the thread and the rules are the server's own.
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+use topics_server_tasks::pure::board_parking::BOARD_ACTION_LABELS;
+use topics_server_tasks_api::{Forward, Request, TasksApi};
+
+use super::owners_tests::app;
+use super::{call, Env};
+use crate::App;
+
+type Orders = Arc<Mutex<Vec<String>>>;
+
+fn door(app: &Arc<App>, orders: &Orders) -> Arc<TasksApi> {
+    let (env, orders) = (Env { app: app.clone() }, orders.clone());
+    let ports = move |name: &str, args: Vec<Value>| {
+        if matches!(name, "intercept_board_action" | "land_direct" | "land_after_person_ok") {
+            orders.lock().unwrap().push(name.to_string());
+            return Ok(json!({ "status": 202, "body": {} }));
+        }
+        call(&env, name, args)
+    };
+    Arc::new(TasksApi::new(Arc::new(Forward { call: ports, db: app.ctx.db.clone() })))
+}
+
+async fn post(api: &Arc<TasksApi>, path: &str, body: Value) -> (u16, Value) {
+    let api = api.clone();
+    let headers = vec![("x-topics-action-origin".into(), "interface".into())];
+    let request = Request { method: "POST".into(), path: path.into(), headers, body: body.to_string().into_bytes(), ..Default::default() };
+    let outcome = tokio::task::spawn_blocking(move || api.handle(&request)).await.unwrap().expect("a route");
+    (outcome.reply.status, serde_json::from_slice(&outcome.reply.body).unwrap())
+}
+
+/// A card in review, on a server with its own database.
+async fn card(name: &str) -> (Arc<App>, Arc<TasksApi>, Orders) {
+    let app = app(name);
+    app.ctx
+        .db
+        .write(|db| {
+            db.execute_batch(
+                "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t', 'chat', 'chat', 'topic:t', 'x', 'x');
+                 INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('c', 'p', 'a', 'review', 't', '2026-01-01', '2026-01-01');",
+            )
+        })
+        .await
+        .unwrap();
+    let orders = Orders::default();
+    let api = door(&app, &orders);
+    (app, api, orders)
+}
+
+/// A question the card's agent asks, offering `label`; its row id.
+async fn ask(api: &Arc<TasksApi>, question: &str, label: &str) -> String {
+    let (code, said) = post(api, "/api/sessions/topic:t/tasks/c/comments", json!({ "content": question, "options": [label, "Not now"] })).await;
+    assert!(code < 300, "{said}");
+    said["id"].as_str().unwrap().to_string()
+}
+
+async fn press(api: &Arc<TasksApi>, label: &str, block: &str) -> Value {
+    post(api, "/api/boards/p/tasks/c/comments", json!({ "content": label, "answerTo": block })).await.1
+}
+
+fn count(orders: &Orders) -> usize {
+    orders.lock().unwrap().len()
+}
+
+/// The same database under new services, as after a restart.
+fn restart(app: &Arc<App>, orders: &Orders) -> (Arc<App>, Arc<TasksApi>) {
+    let new = App::build(app.ctx.clone(), app.root.clone(), 1);
+    let api = door(&new, orders);
+    (new, api)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn superseded_question_runs_no_label_and_says_so() {
+    for (i, label) in BOARD_ACTION_LABELS.iter().enumerate() {
+        let (app, api, orders) = card(&format!("superseded-{i}")).await;
+        let old = ask(&api, "Shall I?", label).await;
+        let new = ask(&api, "Shall I, with the new one?", label).await;
+        assert_eq!((press(&api, label, &old).await["stale"].clone(), count(&orders)), (json!("superseded"), 0), "{label}");
+        let (_app, api) = restart(&app, &orders);
+        assert_eq!((press(&api, label, &old).await["stale"].clone(), count(&orders)), (json!("superseded"), 0), "{label}, restarted");
+        // The newer question still takes its answer: the stale press did not bury it.
+        press(&api, label, &new).await;
+        assert_eq!(count(&orders), 1, "{label}, the pending one");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn superseded_or_used_a_label_runs_once_however_often_it_is_pressed() {
+    for (i, label) in BOARD_ACTION_LABELS.iter().enumerate() {
+        let (app, api, orders) = card(&format!("used-{i}")).await;
+        let block = ask(&api, "Shall I?", label).await;
+        let (first, second) = tokio::join!(press(&api, label, &block), press(&api, label, &block));
+        assert_eq!(count(&orders), 1, "{label}, double press: {first} {second}");
+        let (_app, api) = restart(&app, &orders);
+        assert_eq!((press(&api, label, &block).await["stale"].clone(), count(&orders)), (json!("answered"), 1), "{label}, used");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn superseded_by_a_press_on_the_card_the_drawer_runs_nothing_more() {
+    let label = BOARD_ACTION_LABELS[0];
+    let (_app, api, orders) = card("used-on-card").await;
+    let block = ask(&api, "Shall I?", label).await;
+    post(&api, "/api/boards/p/tasks/c/review", json!({ "decision": "reject", "comment": label })).await;
+    assert_eq!(count(&orders), 1);
+    assert_eq!((press(&api, label, &block).await["stale"].clone(), count(&orders)), (json!("answered"), 1));
+}
+
+/// A label sent without naming a question is the card's own button: as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn superseded_thread_still_takes_a_label_that_names_no_question() {
+    let label = BOARD_ACTION_LABELS[0];
+    let (_app, api, orders) = card("no-answer-to").await;
+    ask(&api, "Shall I?", label).await;
+    ask(&api, "Which colour?", "Blue").await;
+    post(&api, "/api/boards/p/tasks/c/comments", json!({ "content": label })).await;
+    assert_eq!(count(&orders), 1);
+}

@@ -184,6 +184,8 @@ const CARD_EN = {
   'board.task.quietNote': 'Note',
   'board.task.quietNoteTitle': 'Save the note on the card. The agent does not restart and the task stays in Review.',
   'board.task.steerPlaceholder': 'Write to the agent while it works. It gets it on the next turn.',
+  'board.task.questionSuperseded': 'A newer question has replaced this one',
+  'board.task.questionAnswered': 'This question has already been answered',
   'board.task.answerPlaceholder': 'Answer the question: the agent restarts from here.',
   'board.task.commentPlaceholder': 'Comment: it stays on the card.',
   'board.task.workspaceLabel': 'Workspace',
