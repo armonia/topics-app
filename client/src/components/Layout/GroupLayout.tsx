@@ -1528,7 +1528,7 @@ export function GroupLayout({
           {leadingSlot && gid === leadingGid && <LeadingSlot node={leadingSlot} />}
           {/* As a title the tab drops its own inset (PaneTabBar, `asTitle`):
               the row gives the 6 instead, as `cell-title-row` does. */}
-          <div data-command-row={tabsBeside ? 'title' : 'strip'} className={`flex-1 flex items-center min-w-0 overflow-hidden ${tabsBeside ? 'pl-1.5' : ''}`}>
+          <div data-command-row={tabsBeside ? 'title' : 'strip'} className={`flex-1 flex items-center min-w-0 overflow-hidden ${tabsBeside ? '@container/title pl-1.5' : ''}`}>
           {tabBar(tabsBeside)}
           <CellCommandsSlot cell={gid} onSlot={onCommandsSlot} />
           </div>

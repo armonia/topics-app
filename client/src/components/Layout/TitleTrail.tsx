@@ -8,6 +8,7 @@
  * always shows what stands beside it.
  */
 import { Fragment, useMemo } from 'react';
+import { ChevronLeft } from 'lucide-react';
 import type { Pane } from '../../types';
 import { useTopics, useWorkspaceProjects } from '../../contexts/TopicsContext';
 import { chatAncestors, chatSiblings } from '../../lib/titleTrail';
@@ -21,9 +22,10 @@ import { projectRootOf } from '../../state/projectRoots';
 
 /** The pieces before the last give way first, down to a few letters. */
 const PIECE = `${TAB_LABEL_TYPE} ${TAB_BUTTON_H} ${ROW_PX} flex min-w-10 items-center rounded-lg text-app-text-secondary transition-colors hover:bg-[var(--tab-bg-sel)] hover:text-app-text aria-expanded:bg-[var(--tab-bg-sel)]`;
+const BACK = `${TAB_BUTTON_H} flex w-6 items-center justify-center rounded-lg text-app-text-secondary transition-colors hover:bg-[var(--tab-bg-sel)] hover:text-app-text coarse:w-11`;
 export const GIVES_WAY = 10_000;
 /** In a cell this narrow (`@container/title`, the row) the levels would leave
- *  the name no letter to show: they stay in the column. */
+ *  the name no letter to show: of them only the way back to the chat above stays. */
 export const LEVELS_NEED_ROOM = '@max-xs/title:hidden';
 
 const openChat = (topicId: string) =>
@@ -119,16 +121,21 @@ export function TitleTrail({ pane, projectPath, label, underProject, peers, labe
       );
 
   if (!underProject && pieces.length === 0) return null;
+  const above = pieces.at(-1);
   return (
-    <div data-testid="title-trail" className={`flex min-w-0 items-center ${LEVELS_NEED_ROOM}`} style={{ flexShrink: GIVES_WAY }}>
+    <>
+    {above?.onOpen && <span data-testid="title-back" className="hidden shrink-0 @max-xs/title:flex"><BreadcrumbSegment label={above.label} icon={<ChevronLeft size={14} aria-hidden="true" />} onOpen={above.onOpen} className={BACK} /></span>}
+    {/* No box of its own: each piece shrinks beside the name, and before it. */}
+    <div data-testid="title-trail" className={`contents ${LEVELS_NEED_ROOM}`}>
       {pieces.map((piece, i) => (
         <Fragment key={piece.key}>
           {(i > 0 || underProject) && <BreadcrumbSeparator size={12} next={piece.label} menu={piece.beside} />}
-          <BreadcrumbSegment label={piece.label} onOpen={piece.onOpen} menu={piece.beside} className={PIECE} />
+          <BreadcrumbSegment label={piece.label} onOpen={piece.onOpen} menu={piece.beside} className={PIECE} gives={GIVES_WAY} />
         </Fragment>
       ))}
       <BreadcrumbSeparator size={12} next={label} menu={last} />
     </div>
+    </>
   );
 }
 

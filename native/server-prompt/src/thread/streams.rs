@@ -41,6 +41,9 @@ pub struct ActiveStream {
     /// On a re-adopted turn, the replay so far. Shared: every window that connects reads it,
     /// and a long turn holds megabytes.
     pub replayed_blocks: Option<Arc<Vec<Value>>>,
+    /// What was said after `replayed_blocks` was taken, as blocks of its own: the timeline is
+    /// handed over every few pieces, and a window that connects in between must miss none.
+    pub replayed_tail: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -97,6 +100,7 @@ impl StreamRegistry {
                 panels: HashSet::new(),
                 live_tool_tails: HashMap::new(),
                 replayed_blocks: None,
+                replayed_tail: Vec::new(),
             },
         );
         thread.ports.set_route_turn(session_key, true);
@@ -113,6 +117,15 @@ impl StreamRegistry {
 
     pub fn update_stream_content(&mut self, now_ms: i64, session_key: &str, content: &str, thinking: &str) {
         if let Some(stream) = self.active.get_mut(session_key) {
+            if stream.replayed_blocks.is_some() {
+                for (kind, before, after) in [("thinking", &stream.thinking, thinking), ("text", &stream.content, content)] {
+                    let Some(new) = after.strip_prefix(before.as_str()).filter(|new| !new.is_empty()) else { continue };
+                    match stream.replayed_tail.last_mut().filter(|b| b["kind"] == kind).map(|b| &mut b["text"]) {
+                        Some(Value::String(said)) => said.push_str(new),
+                        _ => stream.replayed_tail.push(serde_json::json!({ "kind": kind, "text": new })),
+                    }
+                }
+            }
             stream.content = content.to_string();
             stream.thinking = thinking.to_string();
             stream.last_activity = crate::jsx::iso_time(now_ms);
