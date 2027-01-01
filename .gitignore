@@ -504,6 +504,15 @@ output/
 # restart in STATE_DIR, the repo root under start-prod: same story as the files above.
 /node-breakers.json
 
+# The same story for the state the Rust server writes: the heat ladder's history and the folders it pauses first
+# (native/server-app/src/wire/metering/money/heat.rs), and the phone simulator's last page, session and console
+# (native/server-relay/src/phone/mod.rs). Found untracked in the production checkout on 01/01/2027, the first day of 3.0.
+/heat-history.json
+/machine-heat.json
+/phone-last-url.txt
+/phone-session-timer.json
+/phone-ios-console.txt
+
 # Native addon build outputs and its isolated Cargo home.
 /native/.cargo-home/
 /native/target/
