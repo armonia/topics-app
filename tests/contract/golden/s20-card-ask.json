@@ -539,6 +539,12 @@
      "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "La domanda qui sopra ha gia' avuto risposta dalla chat.",
+     "media": 0,
+     "quiet": null
     }
    ],
    "task": {
@@ -608,6 +614,12 @@
     {
      "author": "agent",
      "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "La domanda qui sopra ha gia' avuto risposta dalla chat.",
      "media": 0,
      "quiet": null
     }
@@ -688,6 +700,12 @@
     {
      "author": "agent",
      "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "La domanda qui sopra ha gia' avuto risposta dalla chat.",
      "media": 0,
      "quiet": null
     },
@@ -794,6 +812,12 @@
      "quiet": null
     },
     {
+     "author": "agent",
+     "content": "La domanda qui sopra ha gia' avuto risposta dalla chat.",
+     "media": 0,
+     "quiet": null
+    },
+    {
      "author": "user",
      "content": "backlog→review",
      "media": 0,
@@ -888,6 +912,12 @@
     {
      "author": "agent",
      "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "La domanda qui sopra ha gia' avuto risposta dalla chat.",
      "media": 0,
      "quiet": null
     },
@@ -1002,6 +1032,12 @@
     {
      "author": "agent",
      "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "media": 0,
+     "quiet": null
+    },
+    {
+     "author": "agent",
+     "content": "La domanda qui sopra ha gia' avuto risposta dalla chat.",
      "media": 0,
      "quiet": null
     },

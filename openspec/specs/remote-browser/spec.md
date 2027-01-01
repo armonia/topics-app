@@ -1557,6 +1557,10 @@ SHALL funzionare per uno stato salvato qui.
 Una memoria locale MANCANTE SHALL essere SEGNALATA, non taciuta: uno stato di
 accesso senza di essa somiglia a uno completo e non lo è.
 
+Il ripristino SHALL finire anche quando una pagina del sito tiene aperto il suo
+database, nella pane o in un'altra finestra, e la pane SHALL tornare sul sito già
+autenticata.
+
 Un nome sconosciuto SHALL valere NIENTE.
 
 La memoria locale salvata da una pane nativa SHALL appartenere solo all'origine
