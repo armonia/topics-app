@@ -136,3 +136,48 @@ describe('tabDensity, squeezing tabs that are as wide as their names', () => {
     expect(tabDensity(280, 0, 28, tabs(1), true).widths).toEqual([80, 120, 80]);
   });
 });
+
+/** @covers LAYOUT-TABS-01 */
+describe('tabDensity, long names in the room left over', () => {
+  const tab = (wholePx: number, active = false): TabDensityTab => ({ naturalPx: Math.min(320, wholePx), wholePx, active });
+  const used = (widths: readonly number[]) => widths.reduce((sum, width) => sum + width, 0) + gapPx * (widths.length - 1);
+
+  it('gives every name its whole width while there is room', () => {
+    expect(tabDensity(1_400, gapPx, tabHeightPx, [tab(640, true), tab(150), tab(410)], true)).toEqual({ mode: 'full', widths: [640, 150, 410] });
+    expect(tabDensity(1_400, gapPx, tabHeightPx, [tab(640, true)], true).widths).toEqual([640]);
+    expect(tabDensity(500, gapPx, tabHeightPx, [tab(640, true)], true)).toEqual({ mode: 'full', widths: [500] });
+  });
+
+  it('shares a shorter room among the long ones, up to one width, and never fills past it', () => {
+    const { mode, widths } = tabDensity(1_300, gapPx, tabHeightPx, [tab(640, true), tab(150), tab(410), tab(700)], true);
+    expect(mode).toBe('full');
+    expect(widths[1]).toBe(150);
+    expect(widths[0]).toBeCloseTo(widths[3]!, 1);
+    expect(widths.every((width, i) => i === 1 || width >= 320)).toBe(true);
+    expect(used(widths)).toBeLessThanOrEqual(1_300);
+    expect(used(widths)).toBeGreaterThan(1_299);
+  });
+
+  it('a tab opened beside them moves nobody while there is room, and only the long ones when there is not', () => {
+    const before = [tab(640, true), tab(150), tab(200)];
+    const after = [...before, tab(180)];
+    expect(tabDensity(1_400, gapPx, tabHeightPx, after, true).widths.slice(0, 3)).toEqual(tabDensity(1_400, gapPx, tabHeightPx, before, true).widths);
+    const tight = tabDensity(1_050, gapPx, tabHeightPx, after, true);
+    expect(tight.mode).toBe('full');
+    expect(tight.widths.slice(1)).toEqual([150, 200, 180]);
+    expect(tight.widths[0]).toBeLessThan(640);
+  });
+
+  it('squeezes at the same width as before: the room over 320 decides nothing', () => {
+    const plain = [320, 320, 320, 320].map((naturalPx, i): TabDensityTab => ({ naturalPx, active: i === 0 }));
+    const long = plain.map((t) => ({ ...t, wholePx: 700 }));
+    for (const room of [1_298, 1_297, 900, 400, 200]) expect(tabDensity(room, gapPx, tabHeightPx, long, true).mode).toBe(tabDensity(room, gapPx, tabHeightPx, plain, true).mode);
+    expect(tabDensity(900, gapPx, tabHeightPx, long, true)).toEqual(tabDensity(900, gapPx, tabHeightPx, plain, true));
+  });
+
+  it('gives the same widths whichever tab is in front', () => {
+    const at = (front: number) => tabDensity(1_300, gapPx, tabHeightPx, [640, 150, 410, 700].map((px, i) => tab(px, i === front)), true).widths;
+    expect(at(1)).toEqual(at(0));
+    expect(at(3)).toEqual(at(0));
+  });
+});
