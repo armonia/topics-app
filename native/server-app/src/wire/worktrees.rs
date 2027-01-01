@@ -65,6 +65,8 @@ pub fn install(app: &Arc<App>) {
     // Where an earlier release told chats to write: those folders still have to leave.
     closer.also_clean(app.ctx.data_dir.clone());
     app.services.put(closer);
+    // One for the whole run: it counts how long Topics has been on.
+    app.services.put(Arc::new(wt::OwnTrashClock::default()));
     app.services.put(Arc::new(GcRunner::new(collector, checkouts, app.ctx.db.clone())));
 }
 

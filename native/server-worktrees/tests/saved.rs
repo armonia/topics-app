@@ -125,9 +125,18 @@ fn a_saved_folder_goes_to_the_trash_with_the_line_to_rebuild_it() {
 }
 
 /// The round of Topics' own Trash `days` after `now`, with the rule that keeps an entry.
+/// Topics has been on for the day before it, so the clock holds nothing.
 fn trash_round(db: &Db, dir: &Path, now: i64, days: i64, free_gb: f64) -> usize {
-    let (at, memo) = (now + days * 24 * HOUR, SavedMemo::default());
-    expire_own_trash(dir, at, 12.0, &|| Some(free_gb), &|entry| why_entry_stays(db, dir, entry, at, &memo))
+    let clock = OwnTrashClock::default();
+    let round = |at: i64| {
+        let memo = SavedMemo::default();
+        expire_own_trash(dir, &clock, at, 12.0, &|| Some(free_gb), &|entry| why_entry_stays(db, dir, entry, at, &memo))
+    };
+    let at = now + days * 24 * HOUR;
+    for ago in (1..=48).rev() {
+        assert_eq!(round(at - ago * HOUR / 2), 0, "held");
+    }
+    round(at)
 }
 
 /// The ends of a card put in Topics' own Trash folders whose commits are only in the

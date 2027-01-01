@@ -60,6 +60,7 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
     };
     if let Some(runner) = app.services.find::<GcRunner>() {
         let (closer, db, reports) = (app.services.find::<wt::CardCloser>(), app.ctx.db.clone(), dir.to_path_buf());
+        let clock = app.services.get::<wt::OwnTrashClock>();
         every(first(GC_BOOT_DELAY), GC_INTERVAL, Box::new(move || {
             runner.run_worktree_gc();
             // The evidence of cards closed and chats archived while the server was down.
@@ -68,7 +69,7 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
             }
             // `list` does not stop this, like the ends of a card that fill it; the switch-off file does.
             if wt::idle_sweep_off_reason(&process_env, &reports).is_none() {
-                empty_own_trash(&db, &wt::own_trash_dir(&process_env));
+                empty_own_trash(&db, &wt::own_trash_dir(&process_env), &clock);
             }
         }));
     }

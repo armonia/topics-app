@@ -1,7 +1,8 @@
 //! Topics' own Trash, for the systems that have none: a folder goes in whole but
 //! for what can be rebuilt, says where it came from, and is deleted for good only
 //! from in there, only when Topics wrote it, after 7 days (or after one, when the
-//! disk is short). The command that puts it back: `scripts/lib/git/topics-trash.test.ts`.
+//! disk is short), and never while the clock of the computer has just jumped. The
+//! command that puts it back: `scripts/lib/git/topics-trash.test.ts`.
 //!
 //! @covers WORKTREE-09
 
@@ -42,6 +43,7 @@ struct Bench {
     wt: PathBuf,
     trash: PathBuf,
     head: String,
+    clock: OwnTrashClock,
 }
 
 impl Bench {
@@ -60,7 +62,7 @@ impl Bench {
         write(wt.join("node_modules/x.js"), "x");
         write(wt.join("build/notes.docx"), "only here");
         let head = sh(&wt, &["rev-parse", "HEAD"]);
-        Bench { _dir: dir, trash: base.join("home/removed-folders"), base, repo, wt, head }
+        Bench { _dir: dir, trash: base.join("home/removed-folders"), base, repo, wt, head, clock: OwnTrashClock::default() }
     }
 
     fn put(&self, path: &Path, at: i64) -> Result<(), String> {
@@ -75,7 +77,20 @@ impl Bench {
     }
 
     fn expire(&self, now: i64, free_gb: Option<f64>) -> usize {
-        expire_own_trash(&self.trash, now, 12.0, &|| free_gb, &|_| None)
+        expire_own_trash(&self.trash, &self.clock, now, 12.0, &|| free_gb, &|_| None)
+    }
+
+    /// A round every half hour for the day before `now`, short of the last half hour: the
+    /// round at `now` ends the first hold and deletes what it may.
+    fn on_for_almost_a_day(&self, now: i64) {
+        for ago in (1..=48).rev() {
+            assert_eq!(self.expire(now - ago * 30 * MINUTE, Some(100.0)), 0, "held");
+        }
+    }
+
+    /// Topics closed and opened again: nothing stays in memory.
+    fn restart(&mut self) {
+        self.clock = OwnTrashClock::default();
     }
 
     fn left(&self) -> Vec<String> {
@@ -144,12 +159,12 @@ fn a_trash_on_another_disk_leaves_the_folder_whole() {
 }
 
 #[test]
-fn seven_days_and_not_before_and_a_clock_set_back_waits() {
+fn seven_days_and_not_before_and_an_entry_dated_ahead_waits() {
     let (b, now) = (Bench::new(), now_ms());
     b.plain("old", now, 7 * DAY + MINUTE);
     b.plain("young", now, 7 * DAY - MINUTE);
     b.plain("ahead", now, -30 * DAY);
-    assert_eq!(b.expire(now - 60 * DAY, Some(100.0)), 0);
+    b.on_for_almost_a_day(now);
     assert_eq!(b.expire(now, Some(100.0)), 1);
     assert_eq!(b.left(), ["ahead", "young"]);
 }
@@ -160,13 +175,14 @@ fn on_a_short_disk_the_oldest_go_first_only_until_there_is_room() {
     for (name, ago) in [("c", 2 * DAY), ("a", 5 * DAY), ("b", 3 * DAY), ("fresh", DAY - MINUTE)] {
         b.plain(name, now, ago);
     }
+    b.on_for_almost_a_day(now);
     let free = Cell::new(10.0);
     let filling = || Some(free.replace(free.get() + 1.0));
-    assert_eq!(expire_own_trash(&b.trash, now, 12.0, &filling, &|_| None), 2);
+    assert_eq!(expire_own_trash(&b.trash, &b.clock, now, 12.0, &filling, &|_| None), 2);
     assert_eq!(b.left(), ["c", "fresh"]);
     assert_eq!(b.expire(now, Some(1.0)), 1);
     assert_eq!(b.left(), ["fresh"], "never before 24 hours");
-    assert_eq!(b.expire(now + 2 * DAY, None), 0, "a disk nobody could measure is not a short one");
+    assert_eq!(b.expire(now + DAY / 2, None), 0, "a disk nobody could measure is not a short one");
 }
 
 #[cfg(unix)]
@@ -192,9 +208,10 @@ fn only_what_topics_put_there_goes_and_no_link_is_followed() {
     symlink(&outside, b.trash.join("1700000000000-cccccc")).expect("link");
     write(b.trash.join("1700000000000-dddddd/entry.json"), &renamed("1700000000000-dddddd"));
     symlink(&outside, b.trash.join("1700000000000-dddddd/folder")).expect("link");
+    b.on_for_almost_a_day(now);
     assert_eq!(b.expire(now, Some(100.0)), 1);
     assert_eq!(fs::read_to_string(outside.join("folder/f.txt")).expect("still there"), "mine");
-    assert_eq!(b.trash.read_dir().expect("dir").count(), 5);
+    assert_eq!(b.trash.read_dir().expect("dir").count(), 6, "five that are not Topics' and the note of the last round");
 }
 
 #[cfg(unix)]
@@ -218,6 +235,92 @@ fn the_commit_is_held_until_the_folder_goes_for_good() {
     sh(&b.repo, &["worktree", "remove", &b.wt.to_string_lossy()]);
     sh(&b.repo, &["branch", "-D", "topics/own"]);
     assert!(sh(&b.repo, &["for-each-ref", "--contains", &b.head, "refs/topics"]).contains("archive/trash/"));
+    b.on_for_almost_a_day(now);
     assert_eq!(b.expire(now, Some(100.0)), 1);
-    assert_eq!((b.refs().as_str(), b.trash.read_dir().expect("dir").count()), ("", 0));
+    assert_eq!((b.refs().as_str(), b.left().len()), ("", 0));
+}
+
+/// @covers WORKTREE-09
+#[test]
+fn a_clock_put_seven_days_ahead_deletes_nothing_and_nothing_is_lost_once_it_is_right_again() {
+    let (b, now) = (Bench::new(), now_ms());
+    b.plain("one", now, DAY);
+    b.plain("two", now, 2 * DAY);
+    b.on_for_almost_a_day(now);
+    assert_eq!(b.expire(now, Some(100.0)), 0);
+    assert_eq!(b.expire(now + 7 * DAY, Some(100.0)), 0, "eight and nine days old, by that clock");
+    assert_eq!(b.expire(now + 7 * DAY + 30 * MINUTE, Some(1.0)), 0, "not even on a full disk");
+    for half_hour in 0..=48 {
+        assert_eq!(b.expire(now + half_hour * 30 * MINUTE, Some(100.0)), 0, "right again, round {half_hour}");
+    }
+    assert_eq!(b.left(), ["one", "two"]);
+}
+
+/// @covers WORKTREE-09
+#[test]
+fn the_first_round_ever_holds_until_topics_has_been_on_for_a_day() {
+    let (b, now) = (Bench::new(), now_ms());
+    b.plain("old", now, 8 * DAY);
+    for half_hour in 0..48 {
+        assert_eq!(b.expire(now + half_hour * 30 * MINUTE, Some(1.0)), 0, "round {half_hour}, disk full");
+    }
+    assert_eq!(b.expire(now + DAY, Some(100.0)), 1);
+}
+
+/// @covers WORKTREE-09
+#[test]
+fn a_note_of_the_last_round_nobody_can_understand_opens_a_hold() {
+    let (mut b, now) = (Bench::new(), now_ms());
+    b.plain("old", now, 8 * DAY);
+    b.on_for_almost_a_day(now - 30 * MINUTE);
+    write(b.trash.join("last-round.json"), "{\"version\":1,\"at\":");
+    b.restart();
+    assert_eq!(b.expire(now, Some(1.0)), 0);
+    assert_eq!(b.left(), ["old"]);
+}
+
+/// @covers WORKTREE-09
+#[test]
+fn a_computer_off_for_ten_days_holds_before_it_deletes() {
+    let (mut b, now) = (Bench::new(), now_ms());
+    b.plain("two-days", now, 2 * DAY);
+    b.on_for_almost_a_day(now);
+    assert_eq!(b.expire(now, Some(100.0)), 0);
+    b.restart();
+    let back = now + 10 * DAY;
+    for half_hour in 0..48 {
+        assert_eq!(b.expire(back + half_hour * 30 * MINUTE, Some(1.0)), 0, "round {half_hour}");
+    }
+    assert_eq!(b.expire(back + DAY, Some(100.0)), 1);
+}
+
+/// Each start comes after a jump of almost two days: if that started the hold over,
+/// the Trash of this computer would never be emptied.
+///
+/// @covers WORKTREE-09
+#[test]
+fn eight_starts_of_three_hours_are_enough_for_the_hold_to_end() {
+    let (mut b, now) = (Bench::new(), now_ms());
+    b.plain("old", now, 10 * DAY);
+    for start in 0..8 {
+        b.restart();
+        for half_hour in 0..=6 {
+            let gone = b.expire(now + start * 2 * DAY + half_hour * 30 * MINUTE, Some(100.0));
+            assert_eq!(gone, usize::from((start, half_hour) == (7, 6)), "start {start}, round {half_hour}");
+        }
+    }
+}
+
+/// A folder where the note goes: it can be neither read nor written, as on a full disk.
+///
+/// @covers WORKTREE-09
+#[test]
+fn the_hold_ends_while_the_server_is_on_even_if_nothing_can_be_written_down() {
+    let (b, now) = (Bench::new(), now_ms());
+    b.plain("old", now, 8 * DAY);
+    fs::create_dir(b.trash.join("last-round.json")).expect("mkdir");
+    for half_hour in 0..48 {
+        assert_eq!(b.expire(now + half_hour * 30 * MINUTE, Some(100.0)), 0, "round {half_hour}");
+    }
+    assert_eq!(b.expire(now + DAY, Some(100.0)), 1);
 }

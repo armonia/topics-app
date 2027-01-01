@@ -407,12 +407,19 @@ async fn with_no_trash_of_the_system_a_folder_goes_to_topics_own_and_leaves_it_i
     let old = at.0.join("old");
     std::fs::create_dir(&old).unwrap();
     wt::move_to_own_trash(&old, &trash, None, topics_server_core::js::now_ms() - 8 * 24 * 3_600_000).unwrap();
-    gate::empty_own_trash(&app.ctx.db, &trash);
+    no_hold(&trash);
+    gate::empty_own_trash(&app.ctx.db, &trash, &wt::OwnTrashClock::default());
     let left: Vec<String> = wt::own_trash_entries(&trash).into_iter().map(|(_, entry)| entry.name).collect();
     assert_eq!(left, ["tree"], "eight days are over, a minute is not");
 }
 
 const HOUR: i64 = 3_600_000;
+
+/// The note of a round that passed just now with no hold open: the clock stops nothing.
+fn no_hold(trash: &Path) {
+    let note = json!({ "version": 1, "at": topics_server_core::js::now_ms(), "held": null });
+    std::fs::write(trash.join("last-round.json"), note.to_string()).unwrap();
+}
 
 /// A folder Topics put in its own Trash `days` ago, as its card says.
 fn entry_of(trash: &Path, name: &str, days: i64) -> PathBuf {
@@ -447,9 +454,10 @@ async fn the_round_of_the_server_never_takes_work_published_nowhere() {
     let mut card: Value = serde_json::from_slice(&std::fs::read(ours.join("entry.json")).unwrap()).unwrap();
     (card["repo"], card["head"]) = (json!(repo), json!(String::from_utf8(head).unwrap().trim()));
     std::fs::write(ours.join("entry.json"), card.to_string()).unwrap();
+    no_hold(&trash);
     let round = || {
         let (db, trash) = (app.ctx.db.clone(), trash.clone());
-        tokio::task::spawn_blocking(move || gate::empty_own_trash(&db, &trash))
+        tokio::task::spawn_blocking(move || gate::empty_own_trash(&db, &trash, &wt::OwnTrashClock::default()))
     };
 
     round().await.unwrap();
@@ -486,7 +494,7 @@ async fn the_door_names_the_card_of_a_folder_and_an_open_card_holds_it() {
     let (db, trash) = (app.ctx.db.clone(), at.0.join("home/removed-folders"));
     let round = || {
         let (db, trash) = (db.clone(), trash.clone());
-        tokio::task::spawn_blocking(move || gate::empty_own_trash(&db, &trash))
+        tokio::task::spawn_blocking(move || gate::empty_own_trash(&db, &trash, &wt::OwnTrashClock::default()))
     };
     let door = gate::own_trash_door(&db, trash.clone());
     door(&tree).unwrap();
@@ -498,6 +506,7 @@ async fn the_door_names_the_card_of_a_folder_and_an_open_card_holds_it() {
     for (_, entry) in &entries {
         backdate(&trash.join(&entry.id), 30);
     }
+    no_hold(&trash);
 
     round().await.unwrap();
     assert_eq!(wt::own_trash_entries(&trash).len(), 2, "both cards are open");

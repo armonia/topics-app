@@ -7,7 +7,8 @@
 //! In by rename only, never a copy: a folder on another disk stays where it is.
 //! Out by `bun run scripts/topics-trash.ts restore <id>`, or for good after 7
 //! days; sooner, the oldest first and never before 24 hours, while free disk is
-//! under the floor. Never for good while `why_entry_stays` has a reason.
+//! under the floor. Never for good while `why_entry_stays` has a reason, nor
+//! while the clock holds (`own_trash_clock.rs`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::{js, Db};
 
 use super::disk::{names_in, parse_date, topics_home, Env, DAY_MS};
+use super::own_trash_clock::OwnTrashClock;
 use super::process_cwds::refuses_to_move;
 use super::salvage::ARCHIVE_REF_PREFIX;
 use super::saved::{unpublished_commit, SavedMemo};
@@ -199,8 +201,19 @@ pub fn why_entry_stays(db: &Db, dir: &Path, entry: &OwnTrashEntry, now_ms: i64, 
 
 /// Deletes for good the entries whose time is over and says how many went. A time
 /// in the future (a clock set back) waits; a disk nobody can measure is not short.
-/// `kept`: why an entry stays all the same.
-pub fn expire_own_trash(dir: &Path, now_ms: i64, floor_gb: f64, free_gb: &dyn Fn() -> Option<f64>, kept: &dyn Fn(&OwnTrashEntry) -> Option<String>) -> usize {
+/// `clock`: nothing goes while it holds. `kept`: why an entry stays all the same.
+pub fn expire_own_trash(
+    dir: &Path,
+    clock: &OwnTrashClock,
+    now_ms: i64,
+    floor_gb: f64,
+    free_gb: &dyn Fn() -> Option<f64>,
+    kept: &dyn Fn(&OwnTrashEntry) -> Option<String>,
+) -> usize {
+    // No folder of its own yet: nothing to delete, and nothing to write down in it.
+    if !real_directory(dir) || !clock.round(dir, now_ms) {
+        return 0;
+    }
     let short_disk = || free_gb().is_some_and(|free| free < floor_gb);
     let mut gone = 0;
     for (since, entry) in own_trash_entries(dir) {

@@ -395,6 +395,13 @@ Nor SHALL it delete for good a folder whose card is open today (not `done` and n
 cannot be read; a card that no longer exists holds nothing. The card of an entry is the one the folder
 served, that of a discarded attempt and of an evidence folder included, an open one first; when the cards
 cannot be read as the folder goes in, the folder SHALL stay where it is.
+A clock put forward SHALL NOT make the entries old. The time of the last round SHALL be written down in
+there (`last-round.json`, whole or not at all). When two rounds are more than 24 hours apart, when the
+time went back, or when that note is missing or cannot be read, a hold SHALL open, and while it is open
+nothing SHALL be deleted, not even on a full disk. The hold SHALL end once Topics has been on for 24
+hours: only the intervals from one round to the next between 0 and 24 hours are added up, and a new jump
+while it is open SHALL NOT start it over, it only does not count. The round SHALL also be kept in memory,
+so that the hold ends while the server is on even if the note cannot be written.
 `list` does not stop this, the switch-off file does. A folder that stays after its lock was lifted SHALL get it back
 with the same reason.
 
@@ -534,6 +541,18 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **THEN** both SHALL stay; once the cards are done, archived or gone, the next round SHALL delete them
 
 > Tests: `native/server-worktrees/tests/saved.rs`, `the_folder_of_a_card_that_is_open_again_is_never_deleted_for_good`; `native/server-app/src/wire/worktrees/tests.rs`, `the_door_names_the_card_of_a_folder_and_an_open_card_holds_it`.
+
+#### Scenario: the clock of the computer jumps
+- **GIVEN** entries one and two days old, and the clock put seven days ahead while the server is on
+- **WHEN** the rounds pass, on a full disk too, and the clock is then put right
+- **THEN** nothing SHALL be deleted
+- **AND** the first round ever, a note nobody can understand and a computer off for ten days SHALL hold the same way
+
+#### Scenario: a computer that is on for a few hours every other day
+- **GIVEN** an entry over 7 days old and a server started eight times, two days apart, for three hours
+- **THEN** the hold SHALL end with the eighth start, and the entry SHALL go
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_clock_put_seven_days_ahead_deletes_nothing_and_nothing_is_lost_once_it_is_right_again`, `the_first_round_ever_holds_until_topics_has_been_on_for_a_day`, `a_note_of_the_last_round_nobody_can_understand_opens_a_hold`, `a_computer_off_for_ten_days_holds_before_it_deletes`, `eight_starts_of_three_hours_are_enough_for_the_hold_to_end`, `the_hold_ends_while_the_server_is_on_even_if_nothing_can_be_written_down`.
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user
