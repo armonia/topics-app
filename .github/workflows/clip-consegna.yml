@@ -18,7 +18,7 @@ jobs:
         with:
           path: |
             bin-keep
-          key: urgent-server-a2bb3fa77c678e8a
+          key: urgent-server-d94f62e752678e8a
       - if: steps.kept.outputs.cache-hit != 'true'
         uses: ./.github/actions/build-test-server
       - if: steps.kept.outputs.cache-hit != 'true'
@@ -28,7 +28,7 @@ jobs:
         with:
           path: |
             bin-keep
-          key: urgent-server-a2bb3fa77c678e8a
+          key: urgent-server-d94f62e752678e8a
   browser:
     needs: build
     strategy:
@@ -45,7 +45,7 @@ jobs:
           fail-on-cache-miss: true
           path: |
             bin-keep
-          key: urgent-server-a2bb3fa77c678e8a
+          key: urgent-server-d94f62e752678e8a
       - run: |
           mkdir -p native/turn-host/target/release && find bin-keep -type f ! -name topics-server-rs -exec cp {} native/turn-host/target/release/ \;
           echo "TOPICS_TEST_SERVER_BIN=$PWD/bin-keep/topics-server-rs" >> "$GITHUB_ENV"
@@ -78,7 +78,7 @@ jobs:
       - name: The neighbours
         if: success() || failure()
         env: { PROOF_ALL: "1", E2E_TIER: pr }
-        run: npx playwright test tests/e2e/board-delivery-details.spec.ts tests/e2e/board-drawer-scroll.spec.ts tests/e2e/board-answer-draft.spec.ts tests/e2e/board-card-bar.spec.ts tests/e2e/board-phone-question.spec.ts tests/e2e/board-superseded-question.spec.ts tests/e2e/open-question.spec.ts $ARGS --reporter=list --retries=1
+        run: npx playwright test tests/e2e/board-delivery-details.spec.ts tests/e2e/board-drawer-scroll.spec.ts tests/e2e/board-answer-draft.spec.ts tests/e2e/board-card-bar.spec.ts tests/e2e/board-phone-question.spec.ts tests/e2e/board-superseded-question.spec.ts tests/e2e/open-question.spec.ts tests/e2e/board-drawer-answer-delivery.spec.ts tests/e2e/board-ask-while-working.spec.ts tests/e2e/board-decide-on-card.spec.ts $ARGS --reporter=list --retries=1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -88,6 +88,48 @@ jobs:
             out-shots/**/*.png
           if-no-files-found: ignore
           retention-days: 3
+  rust:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked --manifest-path native/turn-host/Cargo.toml
+      - name: The three packages the lost click touches
+        run: |
+          bad=0
+          for p in server-tasks server-tasks-api server-app; do
+            echo "PACKAGE $p"; cargo test --manifest-path native/$p/Cargo.toml --no-fail-fast 2>&1 | tee /tmp/r.log | grep -aE '^test result|^test .*FAILED|^error|panicked at'; [ ${PIPESTATUS[0]} = 0 ] || bad=1
+          done
+          exit $bad
+        shell: bash {0}
+  contract:
+    needs: rust
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache/restore@v4
+        with:
+          fail-on-cache-miss: true
+          path: |
+            bin-keep
+          key: urgent-server-d94f62e752678e8a
+      - run: |
+          mkdir -p bin native/turn-host/target/release && cp bin-keep/topics-server-rs bin/
+          find bin-keep -type f ! -name topics-server-rs -exec cp {} native/turn-host/target/release/ \;
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version-file: .bun-version }
+      - uses: actions/setup-node@v5
+        with: { node-version: 20 }
+      - run: bun install --frozen-lockfile --ignore-scripts && npm rebuild node-pty && bun run scripts/fix-node-pty-exec-bit.ts
+      - run: git fetch -q origin topics/contract-told && git checkout FETCH_HEAD -- tests/contract/golden/s20-card-ask.json tests/contract/slices/s20-card-ask.ts
+      - name: Contract without Bun
+        shell: bash
+        run: |
+          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$PWD/bin/topics-server-rs\"]" bun tests/contract/solo-count.ts
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
