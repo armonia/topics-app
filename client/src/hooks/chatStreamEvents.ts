@@ -16,10 +16,10 @@ import {
 // dipendenze, mentre il vecchio `setMessages` di `useState` ci compariva.
 updateMessages as setMessages
 } from '../state/messageStore';
-import { forgetWhole, noteMore, notePiece, noteStored, noteWholeText, rereadAtEnd } from '../state/liveSinceRead';
+import { forgetWhole, noteMore, notePiece, noteStored, noteWholeText, rereadAtEnd, thoughtsOf } from '../state/liveSinceRead';
 import { noteServerTurn, noteStopHeard, noteTurnSnapshot } from '../state/serverTurn';
 import {
-finishStreamTokenRate
+finishStreamTokenRate, recordStreamText
 } from '../state/streamTokenRate';
 import { cacheMessages } from './chatMessageCache';
 import { cleanInvisibleMarkers, generateMessageId, setStreaming, setThinking } from './chatShared';
@@ -199,6 +199,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
         // in testa al replay.
         if (event.reattached) liveDeltaBufferRef.current.delete(sessionKey);
         noteWholeText(sessionKey, '', event.messageId);
+        noteWholeText(thoughtsOf(sessionKey), '', event.messageId);
         // Only create assistant placeholder if there isn't already a partial one
         // (sendMessage creates one via SSE, so WS broadcast to OTHER windows only)
         setMessages(prev => {
@@ -264,7 +265,12 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
         // A closed turn's late answer names its bubble, and waits apart from
         // the live buffer, which belongs to the turn in flight.
         if (event.content && !event.late) noteMore(sessionKey);
-        if (event.content) bufferLiveDelta(sessionKey, undefined, event.content, event.late ? { messageId: event.messageId, late: true } : undefined);
+        if (event.content && event.late) bufferLiveDelta(sessionKey, undefined, event.content, { messageId: event.messageId, late: true });
+        else if (event.content) {
+          const fresh = notePiece(thoughtsOf(sessionKey), event.content, event.messageId);
+          if (fresh) bufferLiveDelta(sessionKey, undefined, fresh);
+          else recordStreamText(sessionKey, event.content);
+        }
         break;
 
       case 'stream:thinking_end':
@@ -281,7 +287,10 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
             if (cleanedChunk) bufferLiveDelta(sessionKey, cleanedChunk, undefined, { messageId: event.messageId, late: true, ...(opens ? { lateStart: true as const } : {}) });
             break;
           }
-          if (cleanedChunk) { bufferLiveDelta(sessionKey, cleanedChunk, undefined); notePiece(sessionKey, cleanedChunk, event.messageId); }
+          const fresh = cleanedChunk ? notePiece(sessionKey, cleanedChunk, event.messageId) : '';
+          if (fresh) bufferLiveDelta(sessionKey, fresh, undefined);
+          // Already on screen, but said by the turn all the same: its speed counts them.
+          else if (cleanedChunk) recordStreamText(sessionKey, cleanedChunk);
           relightSettledTurn(sessionKey);
           resetStreamTimeout(sessionKey); // Reset watchdog on each chunk (immediate, not deferred)
         }
@@ -480,6 +489,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
 
       case 'stream:error':
         forgetWhole(sessionKey);
+        forgetWhole(thoughtsOf(sessionKey));
         heldToolFactsRef.current.clear(sessionKey);
         finishStreamTokenRate(sessionKey);
         clearStreamTimeout(sessionKey);
@@ -493,6 +503,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
 
       case 'stream:end':
         forgetWhole(sessionKey);
+        forgetWhole(thoughtsOf(sessionKey));
         heldToolFactsRef.current.clear(sessionKey);
         turnEndsRef.current.set(sessionKey, (turnEndsRef.current.get(sessionKey) ?? 0) + 1);
         finishStreamTokenRate(sessionKey, event.usageCompletionTokens);
@@ -617,6 +628,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
         // nome della riga in volo glielo dice il catchup, ed è lo stesso.
         if (event.messageId) streamMessageIdRef.current.begin(sessionKey, event.messageId);
         noteWholeText(sessionKey, event.content ?? '', event.messageId);
+        noteWholeText(thoughtsOf(sessionKey), event.thinking ?? '', event.messageId);
         if (event.isThinking) {
           setThinking(prev => ({ ...prev, [sessionKey]: true }));
         }
