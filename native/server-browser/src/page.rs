@@ -167,8 +167,7 @@ impl Page {
     /// Evaluate an expression in the main world; the JSON of its (awaited)
     /// value, `None` for `undefined`. Object key order is the page's.
     pub async fn eval_json(&self, expression: &str) -> EngineResult<Option<Value>> {
-        let wrapped = format!("(async()=>JSON.stringify(await ({expression})))()");
-        let res = self.send("Runtime.evaluate", json!({ "expression": wrapped, "returnByValue": true, "awaitPromise": true })).await?;
+        let res = self.send("Runtime.evaluate", json!({ "expression": crate::expression::awaited_json(expression), "returnByValue": true, "awaitPromise": true })).await?;
         if let Some(details) = res.get("exceptionDetails") {
             return Err(exception("evaluate", details));
         }
