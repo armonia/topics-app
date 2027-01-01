@@ -1,3 +1,5 @@
+import type { TaskCommentAcknowledgement } from '../../../../shared/task-comment-ack';
+
 /**
  * Which chip a card shows, when the dispatch state alone is not the whole truth.
  *
@@ -16,8 +18,6 @@
  * Pure and separate from the component for the usual reason: a rule inside a
  * render body is a rule that can only be checked by rendering.
  */
-import type { TaskCommentAcknowledgement } from '../../../../shared/task-comment-ack';
-
 export function chipKey(state: string, deliveredBy?: string | null, hasWork = true): string {
   if (state !== 'delivered') return state;
   // Nothing produced beats who moved it. A card with no branch, no commit and
