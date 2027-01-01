@@ -41,6 +41,7 @@ const TAKEN: Array<[string, RegExp]> = [
   ["POST", /^\/api\/memory-stores\/[^/]+\/cards\/[^/]+\/archive$/],
   ["GET", /^\/api\/harness-startup$/],
   ["POST", /^\/api\/harness-startup\/switch$/],
+  ["GET", /^\/api\/tool-sources$/],
   ["POST", /^\/api\/tool-sources\/park$/],
 ];
 
@@ -142,7 +143,7 @@ describe("S8 contract cases, the taken routes answered by Rust", () => {
   test("every taken route the contract asks was answered by Rust", () => {
     const shapes = new Set([...answeredByRust].map((r) => r.replace(/[0-9a-f-]{36}/, ":id").replace(/cards\/[^/]+/, "cards/:file")));
     // The other taken routes have no S8 case: the reads below ask them of both.
-    expect(shapes.size).toBe(16);
+    expect(shapes.size).toBe(17);
   });
 });
 
