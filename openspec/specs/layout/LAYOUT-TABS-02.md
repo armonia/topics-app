@@ -38,7 +38,7 @@ budget nella pagina dei consumi. Sul telefono i numeri NON SHALL esserci.
 - **THEN** i numeri non ci sono
 
 #### Scenario: un nome più lungo della tab più larga
-- **GIVEN** un progetto il cui nome non sta in 720 px
+- **GIVEN** un progetto il cui nome non sta in 480 px
 - **THEN** il nome è tagliato e i suoi numeri si leggono
 
 #### Scenario: venti tab, e in un progetto aspettano due domande

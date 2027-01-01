@@ -11,8 +11,8 @@ import { getTerminalSessionFromPaneId } from '../../state/pane/adapters/paneConf
 const NAME_TAB_MIN_PX = 96;
 /** What a name takes before the strip starts to squeeze anybody. */
 const NAME_TAB_MAX_PX = 320;
-/** And what a longer one grows to where the strip has room left (`wholePx`): some hundred and ten letters. */
-export const WHOLE_NAME_MAX_PX = 720;
+/** And what a longer one grows to where the strip has room left (`wholePx`): some seventy letters. Wider than this a tab reads as a bar. */
+export const WHOLE_NAME_MAX_PX = 480;
 /** The gap before the project numbers, in a full tab. */
 const FULL_GAP_PX = 8;
 /** What the padding of a full tab adds over a squeezed one. */

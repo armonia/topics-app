@@ -2,7 +2,7 @@
 
 Su desktop una tab SHALL essere larga quanto serve al suo nome intero, fra 96 e
 320 px (una tab browser almeno 200, una board 190). Un nome più lungo SHALL
-crescere oltre i 320, fino a 720 px, con lo spazio che nella fila avanza: se non
+crescere oltre i 320, fino a 480 px, con lo spazio che nella fila avanza: se non
 basta per tutti i nomi lunghi, crescono insieme fino a una larghezza comune. Una
 tab aperta accanto SHALL riprendersi per prima quello spazio; finché ne avanza, le
 altre NON SHALL muoversi, né all'apertura né alla chiusura, e quando finisce

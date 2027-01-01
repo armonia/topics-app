@@ -264,7 +264,7 @@ test("a name too long for the widest tab is cut, and keeps its numbers", async (
     // The short one carries its number: the numbers have loaded.
     await expect(bar.locator(`[data-pane-id="${project}"]`).getByTestId("tab-project-number-git")).toBeVisible({ timeout: 15_000 });
     const tab = bar.locator(`[data-pane-id="project:${encodeURIComponent(long)}"]`);
-    await expect.poll(async () => Math.round((await tab.boundingBox())!.width)).toBeGreaterThan(720);
+    await expect.poll(async () => Math.round((await tab.boundingBox())!.width)).toBeGreaterThan(480);
     // The name is cut, its number is not.
     await expect(tab.getByTestId("tab-project-number-git")).toBeVisible();
     expect(await tab.getByTestId("pane-tab-label").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
@@ -297,14 +297,14 @@ test("screenshots at four widths, light and dark", async ({ page }) => {
 
 test("a long name takes the room left over, gives it back to a tab opened beside it, and the others never move", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-TABS-01" });
-  const name = "Confronto fra i preventivi dei tre fornitori per il nuovo magazzino, con tempi di consegna e garanzie";
+  const name = "Confronto fra i preventivi dei tre fornitori per il nuovo magazzino";
   const long = (await createTopic(request, name)).id;
   try {
     const bar = await open(page, [chats[0]!, long, chats[1]!], 1900);
     const label = bar.locator(`[data-pane-id="${long}"]`).getByTestId("pane-tab-label");
     await expect.poll(() => label.evaluate((el) => el.scrollWidth - el.clientWidth), { message: "read whole at 1900" }).toBeLessThanOrEqual(0);
     const [ok, whole, prices] = await widths(bar);
-    expect(whole).toBeGreaterThan(400);
+    expect(whole).toBeGreaterThan(350);
 
     // Hovering moves nothing.
     for (const id of [chats[0]!, long, chats[1]!]) await bar.locator(`[data-pane-id="${id}"]`).hover();
