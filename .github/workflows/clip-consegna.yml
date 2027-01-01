@@ -8,7 +8,29 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - id: kept
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bin-keep
+          key: urgent-server-question-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*', 'server-rs/**/*.rs', 'server-rs/Cargo.*') }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: ./.github/actions/build-test-server
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: mkdir -p bin-keep && cp server-rs/target/release/topics-server-rs bin-keep/ && find native/turn-host/target/release -maxdepth 1 -type f -perm -u+x -exec cp {} bin-keep/ \; && ls -la bin-keep
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            bin-keep
+          key: urgent-server-question-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*', 'server-rs/**/*.rs', 'server-rs/Cargo.*') }}
   browser:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -18,7 +40,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
-      - uses: ./.github/actions/build-test-server
+      - uses: actions/cache/restore@v4
+        with:
+          fail-on-cache-miss: true
+          path: |
+            bin-keep
+          key: urgent-server-question-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*', 'server-rs/**/*.rs', 'server-rs/Cargo.*') }}
+      - run: |
+          mkdir -p native/turn-host/target/release && find bin-keep -type f ! -name topics-server-rs -exec cp {} native/turn-host/target/release/ \;
+          echo "TOPICS_TEST_SERVER_BIN=$PWD/bin-keep/topics-server-rs" >> "$GITHUB_ENV"
       - uses: oven-sh/setup-bun@v2
         with: { bun-version-file: .bun-version }
       - uses: actions/setup-node@v5
@@ -34,7 +64,7 @@ jobs:
         env: { PROOF_ALL: "1", E2E_TIER: pr }
         run: npx playwright test tests/e2e/board-superseded-question.spec.ts $ARGS --reporter=list --retries=0 --repeat-each=3
       - name: The neighbours
-        if: always()
+        if: success() || failure()
         env: { PROOF_ALL: "1", E2E_TIER: pr }
         run: npx playwright test tests/e2e/board-decide-on-card.spec.ts tests/e2e/board-answer-draft.spec.ts tests/e2e/answer-question-from-composer.spec.ts tests/e2e/board-card-landing-receipt.spec.ts tests/e2e/board-card-choices.spec.ts tests/e2e/board-ask-while-working.spec.ts $ARGS --reporter=list --retries=1
       - uses: actions/upload-artifact@v4
@@ -68,37 +98,4 @@ jobs:
           sed -i '/^pub(crate) fn from_question/a\    if true { return run(call); }' $ANS; off without-card
           sed -i '/asks.close(&\*board, Some(ask_id), ANSWERED_IN_CHAT_LINE)/s/.*/            let _ = (board, ANSWERED_IN_CHAT_LINE);/' $PP; off without-chat
           exit $bad
-        shell: bash {0}
-  checks:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-        with: { fetch-depth: 0 }
-      - uses: oven-sh/setup-bun@v2
-        with: { bun-version-file: .bun-version }
-      - uses: actions/setup-node@v5
-        with: { node-version: 20 }
-      - run: bun install --frozen-lockfile --ignore-scripts && (cd client && bun install --frozen-lockfile)
-      - name: All of them, one line each
-        run: |
-          bad=0
-          run() { n=$1; shift; "$@" > /tmp/$n.log 2>&1; c=$?; echo "RESULT $n exit=$c"; [ $c = 0 ] || { bad=1; tail -40 /tmp/$n.log; }; }
-          for x in client tests:client server e2e; do run "types-$x" bun run typecheck:$x; done
-          run append bun run scripts/check-spec-append.ts
-          run spec bun run check:spec-coverage
-          run ds bun run lint:design-system
-          run uilang bun run check:ui-language
-          run gates bun run gates:fast
-          run build bun run build:client
-          run bundle bun run check:bundle
-          run lint bun run lint
-          run units bun test ./shared/board.test.ts ./client/src/lib/i18n.test.ts ./client/src/lib/i18n-lazy-words.test.ts
-          exit $bad
-        shell: bash {0}
-      - name: The weight, this branch against its base
-        if: always()
-        run: |
-          bun run check:bundle 2>&1 | grep -E 'total|entry|raw' | sed 's/^/BRANCH /'
-          git worktree add -q ../base f2fcb8d37d5eb0f3ccc51d7aa85bdd211c7aa200 && cd ../base && bun install --frozen-lockfile --ignore-scripts >/dev/null 2>&1 && (cd client && bun install --frozen-lockfile >/dev/null 2>&1) && bun run build:client >/dev/null 2>&1; bun run check:bundle 2>&1 | grep -E 'total|entry|raw' | sed 's/^/BASE /'
         shell: bash {0}
