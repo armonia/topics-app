@@ -2645,11 +2645,11 @@ export function TopicTree({
           y={projectContextMenu.y}
           onClose={() => setProjectContextMenu(null)}
         >
+          <ProjectFolderMenu projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
           {/* The «+» of the row stands on an open project and never under a finger: here it is for a shut one too. */}
           {onAddProjectPane && (
             <RowMenuItem icon={Plus} label={tr('newTab.title')} testId="project-menu-new-tab" onClick={() => { onAddProjectPane(projectContextMenu.projectPath, 'browser'); setProjectContextMenu(null); }} />
           )}
-          <ProjectFolderMenu projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
           {onAddProjectPane && (
             <RowMenuItem icon={Kanban} label={tr('sidebar.projectBoard', { name: projectContextMenu.projectName })} testId="project-open-board" onClick={() => { onAddProjectPane(projectContextMenu.projectPath, 'kanban'); setProjectContextMenu(null); }} />
           )}

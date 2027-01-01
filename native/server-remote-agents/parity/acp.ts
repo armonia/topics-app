@@ -44,7 +44,13 @@ class Side {
   private changed: Array<() => void> = [];
 
   constructor(command: string, args: string[]) {
-    const env = { ...process.env, HOME: home, ACP_PARITY_DATA: join(root, "data"), SECRET_OF_THE_SERVER: "x", GEMINI_API_KEY: "key", TZ: "" };
+    // The agent's environment is compared name by name: the server gets a known one, not the machine's.
+    // On Windows a process cannot start without a few variables of the system, so there it keeps its own.
+    const known = WINDOWS ? process.env : {
+      PATH: process.env.PATH, TMPDIR: root, SHELL: "/bin/sh", TERM: "dumb", NODE_ENV: "test",
+      HTTPS_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9", NO_PROXY: "localhost", no_proxy: "localhost",
+    };
+    const env = { ...known, HOME: home, ACP_PARITY_DATA: join(root, "data"), SECRET_OF_THE_SERVER: "x", GEMINI_API_KEY: "key", TZ: "" };
     this.child = spawn(command, args, { env, stdio: ["pipe", "pipe", "inherit"] });
     onLines(this.child.stdout!, (line) => {
       const message = wellFormed(JSON.parse(line));

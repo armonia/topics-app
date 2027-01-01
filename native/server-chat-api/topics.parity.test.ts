@@ -204,7 +204,8 @@ describe("project binding", () => {
   });
 
   test("the workspace scan", async () => {
-    expect((await rust({ op: "workspace", dir: workspace })).projects).toEqual(cases.take("workspace"));
+    // The order is the one the filesystem lists the folders in.
+    expect((await rust({ op: "workspace", dir: workspace })).projects.sort()).toEqual(cases.take<string[]>("workspace").sort());
     expect((await rust({ op: "workspace", dir: join(root, "absent") })).projects).toEqual([]);
   });
 

@@ -8,6 +8,7 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -217,7 +218,12 @@ describe("routes", () => {
       { TOPICS_PTY_SOCKET: "/s/x.sock" }, { TOPICS_EMBEDDED: "1" }, { TOPICS_DISABLE_PTY_BRIDGE: "1" }, { TOPICS_EMBEDDED: "1", TOPICS_PTY_BRIDGE_BIN: "/b" }];
     const here = (v: unknown) => JSON.parse(JSON.stringify(v).replaceAll(process.cwd(), "<cwd>"));
       for (const env of variants) {
-        expect(here(await rust({ op: "socket", env, cwd: process.cwd(), platform: "linux" }))).toEqual(said.take<any>(`socket under ${JSON.stringify(env)}`));
+        // The socket's name is a hash of the folder of the run and, when set, the data folder: Bun's rule, applied here.
+        const data = env.DATA_DIR || env.TOPICS_DATA_DIR;
+        const own = createHash("md5").update(data ? `${process.cwd()}\0${data}` : process.cwd()).digest("hex").slice(0, 8);
+        const got = here(await rust({ op: "socket", env, cwd: process.cwd(), platform: "linux" }));
+        got.pidPath = got.pidPath.replace(`-${own}.`, "-<folder-hash>.");
+        expect(got).toEqual(said.take<any>(`socket under ${JSON.stringify(env)}`));
       }
     for (const f of [{ spawnError: "ENOENT", logLine: "x" }, { logLine: "boom", logOpenError: "e" }, { logOpenError: "EACCES" }, {}, { spawnError: "", logLine: null }]) {
       const input = { ...f, logPath: "/l" };
