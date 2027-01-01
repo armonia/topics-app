@@ -149,9 +149,9 @@ fn contains_precious(ports: &dyn WorktreePorts, dir: &Path) -> bool {
 }
 
 struct Scan<'a> {
-    ports: &'a dyn WorktreePorts,
+    /// Who says what is precious, when `dist` beside a `package.json` may go too.
+    siblings: Option<&'a dyn WorktreePorts>,
     skip: &'a Skip,
-    siblings: bool,
     found: Vec<String>,
 }
 
@@ -168,11 +168,9 @@ impl Scan<'_> {
             }
             let path = entry.path();
             let relative = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
-            let beside = self.siblings
-                && name == BESIDE.0
-                && !self.skip.contains(&name)
-                && dir.join(BESIDE.1).exists()
-                && !contains_precious(self.ports, &path);
+            let beside = self.siblings.is_some_and(|ports| {
+                name == BESIDE.0 && !self.skip.contains(&name) && dir.join(BESIDE.1).exists() && !contains_precious(ports, &path)
+            });
             if beside || is_slimmable_dir_name(&name, |marker| path.join(marker).exists(), self.skip) {
                 self.found.push(relative);
             } else if depth < MAX_DEPTH {
@@ -209,10 +207,19 @@ fn refuse_all(candidates: Vec<String>, reason: SlimRefusal) -> SlimResult {
 }
 
 pub fn slim_worktree(ports: &dyn WorktreePorts, root: &Path, skip: &Skip, options: &SlimOptions) -> SlimResult {
+    slim(options.sibling_proofs.then_some(ports), root, skip, options.cargo.as_deref())
+}
+
+/// Only the folders known by their name.
+pub(super) fn slim_by_name(root: &Path) -> SlimResult {
+    slim(None, root, &Skip::new(), None)
+}
+
+fn slim(siblings: Option<&dyn WorktreePorts>, root: &Path, skip: &Skip, cargo: Option<&str>) -> SlimResult {
     if !root.exists() {
         return SlimResult::default();
     }
-    let mut scan = Scan { ports, skip, siblings: options.sibling_proofs, found: Vec::new() };
+    let mut scan = Scan { siblings, skip, found: Vec::new() };
     scan.walk(root, "", 1);
     let candidates = scan.found;
     if candidates.is_empty() {
@@ -241,7 +248,7 @@ pub fn slim_worktree(ports: &dyn WorktreePorts, root: &Path, skip: &Skip, option
     for rel_path in verdict.purge {
         let path = root.join(&rel_path);
         let bytes = directory_size_bytes(&path);
-        let via = if options.cargo.as_deref().is_some_and(|cargo| cargo_clean(cargo, &path)) {
+        let via = if cargo.is_some_and(|cargo| cargo_clean(cargo, &path)) {
             SlimVia::Cargo
         } else {
             match std::fs::remove_dir_all(&path) {

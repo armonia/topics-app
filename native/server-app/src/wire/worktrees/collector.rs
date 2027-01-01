@@ -190,7 +190,7 @@ impl RunnerPorts for Collector {
         wt::read_open_paths()
     }
     fn trash(&self) -> Option<wt::TrashDoor> {
-        super::gate::trash_door()
+        Some(super::gate::trash_door(&self.0.db))
     }
     fn report_dir(&self) -> Option<std::path::PathBuf> {
         Some(super::gate::report_dir())
@@ -205,7 +205,7 @@ impl RunnerPorts for Collector {
         wt::announce_cleanup(paths, &wt::Announce {
             dir: &dir,
             language: language.as_deref(),
-            trash: super::gate::trash_door().is_some(),
+            own_trash: !super::gate::has_system_trash(),
             notify: &|notice| self.system_notice(notice),
             now_ms: js::now_ms(),
         });

@@ -270,7 +270,7 @@ pub(super) fn merged_pr_note(env: &Env, task_id: &str) -> Value {
     json!(desk.merged_branches.note(Path::new(&repo), wt.branch.as_deref()))
 }
 
-/// Into the system's Trash, never deleted instead; why the folder stayed, if it did.
+/// Into the Trash, never deleted instead; why the folder stayed, if it did.
 fn to_trash(trash: &TrashDoor, repo: &str, path: &str) -> Option<String> {
     let moved = trash(Path::new(path));
     if let Err(error) = moved {
@@ -288,18 +288,17 @@ fn to_trash(trash: &TrashDoor, repo: &str, path: &str) -> Option<String> {
 }
 
 /// `deleteTaskWorktree`: worktree, branch and row, through the manager, which
-/// refuses a folder with unsaved work. Where the system has no Trash git removes
-/// the folder, without `--force`.
+/// refuses a folder with unsaved work.
 pub(super) fn delete_worktree(env: &Env, task_id: &str) -> Answer {
-    delete_through(env, task_id, trash_door())
+    delete_through(env, task_id, trash_door(&env.app.ctx.db))
 }
 
-pub(super) fn delete_through(env: &Env, task_id: &str, trash: Option<TrashDoor>) -> Answer {
+pub(super) fn delete_through(env: &Env, task_id: &str, trash: TrashDoor) -> Answer {
     let Some(wt) = of_task(env, task_id) else { return Ok(json!(false)) };
     let Some(manager) = env.app.services.find::<WorktreeManager>() else {
         return Err(not_wired("server-worktrees::WorktreeManager::delete"));
     };
-    let door = trash.zip(project_path(env, &wt.project_id));
+    let door = project_path(env, &wt.project_id).map(|repo| (trash, repo));
     let refused = std::cell::RefCell::new(None);
     let take = || {
         let (trash, repo) = door.as_ref()?;

@@ -376,9 +376,6 @@ impl CleanupGate {
             Ok(ignored) => ignored,
             Err(why) => return refuse(why),
         };
-        if let Some(why) = refuses_to_move(Path::new(&f.path)) {
-            return refuse(why);
-        }
         // Never a deletion instead: a folder the Trash refuses stays where it is.
         match trash(Path::new(&f.path)) {
             Err(error) => return refuse(format!("Cestino: {error}")),

@@ -388,3 +388,26 @@ async fn a_quiet_copy_arms_no_cleanup_and_any_other_server_does() {
     assert!(app.services.find::<timers::Armed>().is_some());
     assert!(dir.join("server-env.json").is_file());
 }
+
+/// @covers WORKTREE-09
+#[tokio::test(flavor = "multi_thread")]
+async fn with_no_trash_of_the_system_a_folder_goes_to_topics_own_and_leaves_it_in_time() {
+    let at = Scratch::new("own-trash");
+    let app = app(&at);
+    let (repo, tree, trash) = (repository(&at), at.0.join("tree"), at.0.join("home/removed-folders"));
+    git_in(&repo, &["worktree", "add", "-q", "-b", "topics/own", &tree.to_string_lossy()]);
+    add_project(&app, "p", &repo);
+    add_row(&app, "w", "p", "tree", &tree, "topics");
+    sql(&app, "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('t1', 'p', 'a', 'done', 'x', 'x');
+               INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at) VALUES ('a1', 't1', 0, 'w', 'done', 'x');");
+    gate::own_trash_door(&app.ctx.db, trash.clone())(&tree).unwrap();
+    let (_, entry) = wt::own_trash_entries(&trash).remove(0);
+    assert_eq!((entry.task.as_deref(), entry.branch.as_deref(), tree.exists()), (Some("t1"), Some("topics/own"), false));
+
+    let old = at.0.join("old");
+    std::fs::create_dir(&old).unwrap();
+    wt::move_to_own_trash(&old, &trash, None, topics_server_core::js::now_ms() - 8 * 24 * 3_600_000).unwrap();
+    gate::empty_own_trash(&app.ctx.db, &trash);
+    let left: Vec<String> = wt::own_trash_entries(&trash).into_iter().map(|(_, entry)| entry.name).collect();
+    assert_eq!(left, ["tree"], "eight days are over, a minute is not");
+}
