@@ -1199,10 +1199,14 @@ def bring_program(ip, c, k, d):
 def bring_bundle(ip, c, k, d):
     """The front end of `c`, from the release folder of this computer. The node builds none, and its server is judged
     not healthy without: started again every two minutes, then left off."""
-    for public in (os.path.join(APP_DATA, "releases", c, "public"), os.path.join(APP_DIR, "public")):
-        if os.path.exists(os.path.join(public, ".bundle-generations.json")):
-            break
-    else:
+    releases = os.path.join(APP_DATA, "releases")
+    public, built = os.path.join(releases, c, "public"), os.path.join(releases, c, ".release-ok")
+    if not os.path.isdir(releases):   # this computer runs from its checkout
+        public = os.path.join(APP_DIR, "public")
+        built = os.path.join(public, ".bundle-generations.json")
+    # Never the checkout's beside the releases: until the new one is built it holds the front end before, and a
+    # node that took it is aligned and is not sent another.
+    if not os.path.exists(built):
         return False, "la grafica di questa versione non è su questo computer"
     with open(os.path.join(public, "index.html"), "rb") as f:
         index = hashlib.sha256(f.read()).hexdigest()
