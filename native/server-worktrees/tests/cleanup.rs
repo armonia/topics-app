@@ -827,7 +827,8 @@ fn the_cap_lets_others_go_between_two_folders_and_tries_each_once() {
     let rows = more_rows(&b, &["two", "three", "four", "five", "six"]);
     rows.iter().for_each(|r| commit(Path::new(r["absPath"].as_str().expect("path")), "own.txt"));
     let host = Arc::new(scripted(&b, json!({ "rows": rows, "settings": { "abandonDays": 7, "gcForeign": "off", "maxPerProject": 1, "quarantineDays": 7 } })));
-    let runner = GcRunner::with_clock(host.clone(), Arc::new(stand_in(json!({}))), b.db(), || js::now_ms() + LATER.load(SeqCst));
+    let tasks: serde_json::Map<String, Value> = ["w", "two", "three", "four", "five", "six"].map(|id| (id.to_owned(), json!({ "taskId": id, "status": "review" }))).into_iter().collect();
+    let runner = GcRunner::with_clock(host.clone(), Arc::new(stand_in(json!({ "tasks": tasks }))), b.db(), || js::now_ms() + LATER.load(SeqCst));
     let tried = || host.taken().iter().filter(|a| a.contains("tenuti (di 1)")).count();
     let mut first = 0;
     std::thread::scope(|scope| {
