@@ -12,8 +12,10 @@ text arrives.
   at most and whole lines of it, with `lines_above`: how many lines come before.
   It replaces the one before it, so a window that reconnects shows the text once.
 - Of an edit, the side being written is the one shown, and the card says which.
-- Updates SHALL be at least 50 ms apart, more on a longer text (CHAT-TOOL-17):
-  20 KB/s at most.
+- The first piece SHALL go out as soon as it reads (looked at every 50 ms); the
+  following ones SHALL be at least 500 ms apart, more on a longer text
+  (CHAT-TOOL-17): 20 KB/s at most. The complete input SHALL go out as soon as the
+  call is written, without waiting for that pace.
 - `write_file` and `edit_file` SHALL be sent with `eager_input_streaming`.
 - The body SHALL open by itself once there is text. With none yet it reads
   «sta scrivendo il file…», never an empty box.

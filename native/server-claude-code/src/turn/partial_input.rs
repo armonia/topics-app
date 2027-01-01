@@ -12,6 +12,9 @@ use super::sidechain::is_sub_agent_tool_name;
 use crate::api::{Sink, StreamEvent};
 use crate::ports::turn::{InputHost, PartialToolEvent, StreamEvents};
 
+/// Until something of a call is on screen, its input is looked at this often.
+const FIRST_LOOK_MS: i64 = 50;
+
 /// Which session owns a process record (the provider's pool lookup).
 pub type SessionKeyOf<'a> = dyn Fn(&PersistentProcess) -> Option<String> + 'a;
 
@@ -73,7 +76,8 @@ pub fn handle_partial_stream_event(pp: &mut PersistentProcess, event: &Value, ha
             }
             // `partialArgsEvery`: every look sends the whole piece again, 20 KB/s at most.
             let shown: usize = entry.emitted.iter().flat_map(Map::values).filter_map(Value::as_str).map(str::len).sum();
-            let every = ctx.host.partial_args_emit_ms().max((shown / 20) as i64);
+            let pace = ctx.host.partial_args_emit_ms();
+            let every = if entry.emitted.is_none() { pace.min(FIRST_LOOK_MS) } else { pace.max((shown / 20) as i64) };
             if entry.last_emit_at.is_some_and(|at| at != 0 && ctx.now - at < every) {
                 return;
             }

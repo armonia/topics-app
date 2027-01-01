@@ -6309,8 +6309,8 @@ Il runtime nativo annuncia una chiamata quando il modello comincia a scriverla
 Mentre arrivano i frammenti `input_json_delta` di una chiamata, il runtime
 nativo SHALL anticipare il suo argomento principale (`file_path`, `path`,
 `command`, `url`, …) con `onToolArgsUpdate(id, { [chiave]: valore }, { partial: true })`,
-al massimo una volta ogni `PARTIAL_ARGS_EMIT_MS` (50 ms, di più su un argomento lungo: CHAT-TOOL-17) e solo quando il
-valore è cambiato. Il valore SHALL valere anche se non è ancora chiuso,
+al massimo una volta ogni `PARTIAL_ARGS_EMIT_MS` (500 ms, di più su un argomento lungo: CHAT-TOOL-17) e solo quando il
+valore è cambiato. Il primo valore leggibile SHALL partire senza aspettare quel passo, e l'argomento intero appena la chiamata è scritta. Il valore SHALL valere anche se non è ancora chiuso,
 tagliato all'ultimo carattere intero: un escape a metà (`\`, `\u12`) non si
 mostra finché non arriva il resto.
 

@@ -10,8 +10,12 @@ use topics_server_shared::shared::tool_detail::{is_file_edit_tool, is_file_write
 use super::text::SPACE;
 use crate::core::stop_reason::pattern;
 
-/// How often a still-streaming input is looked at.
-pub const PARTIAL_ARGS_EMIT_MS: u64 = 50;
+/// At least this far apart are the updates of a call still being written, once
+/// something of it is on screen: two a second. Every update sends the whole piece
+/// again and every open window rebuilds the row from it; at 50 ms that was most of
+/// what a window received with thirty agents at work. The first piece does not
+/// wait for this pace, and the complete input goes out when the call ends.
+pub const PARTIAL_ARGS_EMIT_MS: u64 = 500;
 
 /// Primary input fields, in priority order.
 const PRIMARY_KEYS: [&str; 8] = ["file_path", "filePath", "path", "command", "cmd", "url", "pattern", "query"];

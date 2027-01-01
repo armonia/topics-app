@@ -11,6 +11,9 @@ use super::text::{head_units, string_of, trim};
 use crate::api::{Block, StreamHandler};
 use crate::ports::EngineHost;
 
+/// Until something of a call is on screen, its input is looked at this often.
+const FIRST_LOOK_MS: u128 = 50;
+
 /// The API's explanation next to a `stop_reason`; on a refusal it is the only
 /// place the reason exists.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -244,7 +247,9 @@ impl<'a> Stream<'a> {
                 let seen = self.partial_args.get(&index);
                 // Every look sends the whole argument again: a long one is looked at less often, 20 KB/s at most.
                 let shown: usize = seen.and_then(|(_, args)| args.as_ref()).into_iter().flat_map(Map::values).filter_map(Value::as_str).map(str::len).sum();
-                let every = u128::from(self.host.partial_args_emit_ms()).max((shown / 20) as u128);
+                let pace = u128::from(self.host.partial_args_emit_ms());
+                let nothing_shown = seen.is_none_or(|(_, args)| args.is_none());
+                let every = if nothing_shown { pace.min(FIRST_LOOK_MS) } else { pace.max((shown / 20) as u128) };
                 if seen.is_some_and(|(at, _)| now.duration_since(*at).as_millis() < every) {
                     return;
                 }

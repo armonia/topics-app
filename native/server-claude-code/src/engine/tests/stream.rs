@@ -383,3 +383,67 @@ async fn the_background_detail_names_the_listed_tasks() {
     assert_eq!(h.p.background_state("b"), crate::api::BackgroundState::WakeQueued);
     assert_eq!(detail(&h).unwrap()["tasks"], json!([]));
 }
+
+/// Counts what a call written for four seconds puts on the wire, at the host's pace.
+struct Pace(i64);
+
+impl crate::ports::turn::InputHost for Pace {
+    fn partial_args_emit_ms(&self) -> i64 {
+        self.0
+    }
+    fn extract_partial_tool_args(&self, _: &str, buf: &str) -> Option<serde_json::Map<String, Value>> {
+        let text = buf.strip_prefix("{\"command\":\"")?.trim_end_matches("\"}");
+        (!text.is_empty()).then(|| serde_json::Map::from_iter([("command".to_owned(), text.into())]))
+    }
+    fn detect_user_input_request(&self, _: &str, _: &Value) -> Option<Value> {
+        None
+    }
+    fn is_spawned_child_session(&self, _: &str) -> bool {
+        false
+    }
+}
+
+/// One delta every 20 ms for four seconds, then the end of the block: when each
+/// update went out, and the characters of argument it carried.
+fn written_for_four_seconds(pace: i64) -> Vec<(i64, usize)> {
+    use crate::turn::partial_input::{handle_partial_stream_event, InputContext};
+    let (host, tape) = (Pace(pace), Tape::new());
+    let handler = sink(&tape);
+    let mut pp = crate::turn::persistent_process::PersistentProcess::default();
+    let key_of = |_: &crate::turn::persistent_process::PersistentProcess| None;
+    let mut sent = Vec::new();
+    let mut step = |at: i64, event: Value| {
+        let ctx = InputContext { events: &super::super::adapters::Decoder, host: &host, session_key_of: &key_of, now: 1_000 + at };
+        let before = tape.count("onToolArgsUpdate");
+        handle_partial_stream_event(&mut pp, &json!({ "type": "stream_event", "event": event }), Some(&handler), ctx);
+        if tape.count("onToolArgsUpdate") > before {
+            let args = tape.all("onToolArgsUpdate").pop().expect("an update");
+            sent.push((at, args[1]["command"].as_str().unwrap_or_default().len()));
+        }
+    };
+    let delta = |chunk: &str| json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "input_json_delta", "partial_json": chunk } });
+    step(0, json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "tool_use", "id": "t1", "name": "Bash" } }));
+    step(0, delta("{\"command\":\""));
+    for i in 1..200 {
+        step(i * 20, delta("abcdefgh"));
+    }
+    step(4_000, delta("\"}"));
+    step(4_001, json!({ "type": "content_block_stop", "index": 1 }));
+    sent
+}
+
+// @covers CHAT-TOOL-19 CHAT-NTOOL-06
+#[test]
+fn a_call_being_written_is_sent_twice_a_second_with_its_first_and_last_words_at_once() {
+    let (before, after) = (written_for_four_seconds(50), written_for_four_seconds(500));
+    let chars = |sent: &[(i64, usize)]| sent.iter().map(|s| s.1).sum::<usize>();
+    println!("pace 50: {} updates, {} chars; pace 500: {} updates, {} chars", before.len(), chars(&before), after.len(), chars(&after));
+    // The first words do not wait for the pace.
+    assert!(after[0].0 <= 100, "first words at {} ms", after[0].0);
+    // Then at most two a second.
+    let paced = &after[..after.len() - 1];
+    assert!(paced.windows(2).all(|w| w[1].0 - w[0].0 >= 500), "{after:?}");
+    // The whole command leaves with the end of the block, one millisecond after the last delta.
+    assert_eq!(after.last(), Some(&(4_001, 199 * 8)), "{after:?}");
+    assert!(after.len() <= 10, "{} updates", after.len());
+}
