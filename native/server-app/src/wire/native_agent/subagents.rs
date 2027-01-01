@@ -38,6 +38,7 @@ use topics_server_shared::server::subagent_tool_policy::engine_tools_of_profile;
 use topics_server_subagents::Subagents;
 use topics_server_worktrees::api::WorktreeManager;
 
+use crate::wire::chat::resume::Resume;
 use crate::wire::chat::route::{drain, next_chunk};
 use crate::wire::chat::TurnEnds;
 use crate::wire::chat_api::archive_for_system;
@@ -283,6 +284,26 @@ impl NativeHost for Host {
         };
         let id = id.to_string();
         self.handle.spawn(async move { subagents.stop_cli_child(&id).await });
+    }
+
+    /// While the resume can still send the turn a restart cut, the child stays suspended; one
+    /// that it gives up is told by `abandon_cut_turn`.
+    fn cut_turn_resumable(&self, session_key: &str) -> PortFuture<bool> {
+        let (resume, key) = (self.app().and_then(|app| app.services.find::<Resume>()), session_key.to_string());
+        Box::pin(async move {
+            let Some(resume) = resume else {
+                eprintln!("[subagent-native] not wired: wire::chat::Resume, the cut turn of {key} is given up at once");
+                return false;
+            };
+            let asked = tokio::task::spawn_blocking({
+                let key = key.clone();
+                move || resume.cut_turn_resumable(&key)
+            });
+            asked.await.unwrap_or_else(|e| Err(e.to_string())).unwrap_or_else(|error| {
+                eprintln!("[subagent-native] {key}: cannot tell if its cut turn is sent again: {error}");
+                false
+            })
+        })
     }
 
     /// A turn at work. The boot hold is none: the boot's own pass asks while it
@@ -630,6 +651,28 @@ mod archive_tests {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
         assert_eq!((state("a"), state("its"), state("other")), ("stopped".into(), "stopped".into(), "running".into()));
+    }
+
+    /// Two children whose turn a restart cut. The resume can still send the first, so its
+    /// parent hears nothing yet; the second has its answer written, and is given up.
+    ///
+    /// @covers SUBAGENT-19
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_child_the_resume_can_still_send_is_not_reported_cut_short() {
+        let app = crate::wire::nodes::test_app("subagent-cut-turn");
+        let at = topics_server_core::js::iso_time(topics_server_core::js::now_ms() - 10 * 60_000);
+        let cut = format!("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('p','p','p','parent','x','x'), ('c','c','c','cut','x','x'), ('d','d','d','over','x','x');
+            INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES ('a','parent','a','/tmp','running','topics','cut','x'), ('b','parent','b','/tmp','running','topics','over','x');
+            INSERT INTO messages (id, session_key, role, content, blocks, partial, timestamp, sort_order) VALUES ('u1','cut','user','go',NULL,0,'{at}',1), ('u2','over','user','go',NULL,0,'{at}',1),
+              ('m2','over','assistant','half an answer','[{{\"type\":\"text\",\"text\":\"half an answer\"}}]',0,'{at}',2);
+            INSERT INTO subagent_started_turns (subagent_id, turn_id, started_at) VALUES ('a','u1','{at}'), ('b','u2','{at}');");
+        rows(&app, cut).await;
+        app.services.put(Resume::new(app.clone(), Handle::current()));
+        start(&app);
+        app.services.get::<NativeSubagents>().adopt_native_children_at_boot(Some(0), Some(10)).await;
+        let reported = |id: &str| one(&app, &format!("SELECT CAST(COUNT(*) AS TEXT) FROM subagent_reported_turns WHERE subagent_id = '{id}'"));
+        assert_eq!((reported("a"), reported("b")), ("0".into(), "1".into()), "(the one sent again, the one given up)");
+        assert_eq!(one(&app, "SELECT state FROM subagents WHERE id = 'a'"), "running");
     }
 
     /// A child that is over leaves through the archive of the system

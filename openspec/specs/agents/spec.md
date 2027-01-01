@@ -837,6 +837,8 @@ path did (the status written with its name), not the row's `endReason`:
 - **THEN** the child SHALL be `stopped` and its chat SHALL run no new turn
 - **AND** the grandchild's result SHALL be written in the child's chat as a row
 
+> Tests on the server itself: `native/server-app/src/wire/native_agent/subagents.rs`, `stopping_a_child_stops_the_terminal_children_it_launched` and `a_child_the_resume_can_still_send_is_not_reported_cut_short`.
+
 ### Requirement: SUBAGENT-20 — Stopping work another session started asks first
 
 Owner, 04/10: «poi in realtà non dovrei poterle chiudere allegramente come
