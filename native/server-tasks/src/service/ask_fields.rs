@@ -5,7 +5,8 @@
 
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{params, Connection, OptionalExtension};
-use topics_server_shared::shared::ask_forms::form_refusal;
+use topics_server_shared::shared::ask_forms::form_refusals;
+use topics_server_shared::shared::ask_shape::{last_paragraph_asks, nothing_to_decide, several_questions, title_refusals, title_within};
 use topics_server_shared::shared::workflow::{ask_needs_person, is_approval_only};
 
 use crate::pure::board_questions::{parse_question_block, pending_question_comment, question_asks_human, ThreadRow};
@@ -17,7 +18,7 @@ const MIN_ASK_OPTIONS: usize = 2;
 const MAX_ASK_OPTIONS: usize = 6;
 /// Lengths are UTF-16 units, as `String.length` counts them.
 const MAX_ASK_OPTION_CHARS: usize = 200;
-pub const MAX_ASK_SHORT_CHARS: usize = 90;
+pub use topics_server_shared::shared::ask_shape::MAX_ASK_SHORT_CHARS;
 pub const MAX_ASK_YES_CHARS: usize = 140;
 const MAX_ASK_TOPIC_CHARS: usize = 60;
 
@@ -25,14 +26,27 @@ fn units(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-/// Why a sentence for a person cannot be taken, or none.
-pub fn sentence_refusal(value: &Value, max: usize) -> Option<String> {
+fn joined(reasons: Vec<String>) -> Option<String> {
+    (!reasons.is_empty()).then(|| reasons.join(" "))
+}
+
+fn line_refusals(value: &Value, max: usize) -> Vec<String> {
     let text = value.as_str().filter(|v| !js_text::trim(v).is_empty() && !v.contains('\n'));
-    let Some(text) = text.map(js_text::trim) else { return Some("one sentence on one line, not empty".into()) };
-    if units(text) > max {
-        return Some(format!("at most {max} characters, got {}: the detail stays in the long text", units(text)));
-    }
-    form_refusal(text)
+    let Some(text) = text.map(js_text::trim) else { return vec!["one sentence on one line, not empty.".into()] };
+    let long = (units(text) > max).then(|| format!("at most {max} characters, got {}: the detail stays in the long text.", units(text)));
+    long.into_iter().chain(form_refusals(text)).collect()
+}
+
+/// Why a sentence for a person cannot be taken, with every reason, or none.
+pub fn sentence_refusal(value: &Value, max: usize) -> Option<String> {
+    joined(line_refusals(value, max))
+}
+
+/// Why the sentence a question is shown by cannot be taken. `asks`: its kind asks something; `long`: the whole question.
+pub fn short_refusal(value: &Value, asks: bool, long: &str) -> Option<String> {
+    let mut reasons = line_refusals(value, MAX_ASK_SHORT_CHARS);
+    reasons.extend(title_refusals(value.as_str().unwrap_or_default(), asks, long));
+    joined(reasons)
 }
 
 /// The fields as a call carries them; `Null` where it sends none.
@@ -48,6 +62,11 @@ pub struct Sent {
 impl Sent {
     fn any(&self) -> bool {
         [&self.options, &self.short, &self.yes, &self.kind, &self.topic].iter().any(|v| !v.is_null())
+    }
+
+    /// Beside its answers, which a comment may send empty.
+    fn says_a_question(&self) -> bool {
+        [&self.short, &self.yes, &self.kind, &self.topic].iter().any(|v| !v.is_null())
     }
 
     fn read(of: &dyn Fn(&str, &str) -> Value) -> Self {
@@ -91,43 +110,60 @@ fn options_refusal(options: &Value, kind: &str) -> Option<String> {
     list.iter().filter_map(Value::as_str).any(unfit).then(|| format!("each answer is one line, not empty, at most {MAX_ASK_OPTION_CHARS} characters"))
 }
 
-/// What is wrong with the fields of one question. `required`: it is a person's, so what its kind needs must be there.
-fn field_errors(sent: &Sent, required: bool) -> Vec<(&'static str, String)> {
-    if !sent.kind.is_null() && !sent.kind.as_str().is_some_and(|k| ASK_KINDS.contains(&k)) {
-        return vec![("human_ask_kind", format!("expected one of: {}", ASK_KINDS.join(", ")))];
-    }
+/// What is wrong with the fields of the question `ask`. `required`: it is a person's, so what its kind needs must be
+/// there, in a shape a person reads at a glance.
+fn field_errors(sent: &Sent, required: bool, ask: &str) -> Vec<(&'static str, String)> {
+    let known = sent.kind.is_null() || sent.kind.as_str().is_some_and(|k| ASK_KINDS.contains(&k));
     let kind = sent.kind.as_str().unwrap_or("choice");
-    let choice = kind == "choice";
+    let (choice, asks) = (kind == "choice", matches!(kind, "choice" | "open"));
     let mut errors = Vec::new();
     let mut refuse = |field: &'static str, reason: Option<String>| {
         if let Some(reason) = reason {
             errors.push((field, reason));
         }
     };
+    refuse("human_ask_kind", (!known).then(|| format!("expected one of: {}.", ASK_KINDS.join(", "))));
+    let short = sent.short.as_str().unwrap_or_default();
+    if let Some(words) = Some(short).into_iter().chain([ask]).find_map(nothing_to_decide).filter(|_| required && asks) {
+        let title = title_within(short, false).or_else(|| title_within(ask, false)).map(|t| format!(", human_ask_short=\"{t}\"")).unwrap_or_default();
+        refuse("human_ask_kind", Some(format!("the text says «{words}», so there is nothing to answer: send human_ask_kind=\"news\"{title}, with no answers and no human_ask_yes. If there is something to decide, take those words out.")));
+    }
     if !sent.short.is_null() {
-        refuse("human_ask_short", sentence_refusal(&sent.short, MAX_ASK_SHORT_CHARS));
+        refuse("human_ask_short", if required { short_refusal(&sent.short, asks, ask) } else { sentence_refusal(&sent.short, MAX_ASK_SHORT_CHARS) });
     } else if required {
-        refuse("human_ask_short", Some(format!("a question for a person comes in one sentence of at most {MAX_ASK_SHORT_CHARS} characters, e.g. human_ask_short=\"Unisco la modifica dei colori?\".")));
+        let example = title_within(ask, asks).unwrap_or("Unisco la modifica dei colori?"); // allow-italian: an example for the agent
+        refuse("human_ask_short", Some(format!("a question for a person comes in one sentence of at most {MAX_ASK_SHORT_CHARS} characters, e.g. human_ask_short=\"{example}\".")));
+    }
+    if !known {
+        return errors;
     }
     if !sent.yes.is_null() {
-        refuse("human_ask_yes", if choice { sentence_refusal(&sent.yes, MAX_ASK_YES_CHARS) } else { Some("read only with human_ask_kind=\"choice\": leave it out".into()) });
+        refuse("human_ask_yes", if choice { sentence_refusal(&sent.yes, MAX_ASK_YES_CHARS) } else { Some("read only with human_ask_kind=\"choice\": leave it out.".into()) });
     } else if required && choice {
         refuse("human_ask_yes", Some(format!("say what a yes does, in one sentence of at most {MAX_ASK_YES_CHARS} characters, e.g. human_ask_yes=\"La modifica entra e arriva a tutti col prossimo aggiornamento.\".")));
     }
     if !sent.options.is_null() {
         refuse("human_ask_options", options_refusal(&sent.options, kind));
     } else if required && choice {
-        refuse("human_ask_options", Some(format!("a choice comes with its answers: human_ask_options=[\"<your pick> (recommended)\", \"<the other answer>\"] ({MIN_ASK_OPTIONS} to {MAX_ASK_OPTIONS}, one line each; \" (consigliata)\" in Italian). Not a choice? Say what it is with human_ask_kind=\"open\" (free words), \"password\", \"phone\", \"hands\" or \"news\" (nothing to decide).")));
+        refuse("human_ask_options", Some(format!("a choice comes with its answers as buttons, words in the text («answer merge») are not one: human_ask_options=[\"<your pick> (recommended)\", \"<the other answer>\"] ({MIN_ASK_OPTIONS} to {MAX_ASK_OPTIONS}, one line each; \" (consigliata)\" in Italian). Not a choice? Say what it is with human_ask_kind=\"open\" (free words), \"password\", \"phone\", \"hands\" or \"news\" (nothing to decide).")));
     }
     if !sent.topic.is_null() {
         let fits = sent.topic.as_str().is_some_and(|t| !js_text::trim(t).is_empty() && !t.contains('\n') && units(t) <= MAX_ASK_TOPIC_CHARS);
-        refuse("human_ask_topic", (!fits).then(|| format!("a short key on one line, at most {MAX_ASK_TOPIC_CHARS} characters")));
+        refuse("human_ask_topic", (!fits).then(|| format!("a short key on one line, at most {MAX_ASK_TOPIC_CHARS} characters.")));
     }
     errors
 }
 
+/// The errors of a question for a person as it is asked: its fields', and that its long text asks one thing.
+fn asked_errors(field: &'static str, sent: &Sent, ask: &str) -> Vec<(&'static str, String)> {
+    let asks = sent.kind.is_null() || matches!(sent.kind.as_str(), Some("choice" | "open"));
+    let mut errors = field_errors(sent, true, ask);
+    errors.extend(several_questions(ask).filter(|_| asks).map(|reason| (field, reason)));
+    errors
+}
+
 fn alone() -> Vec<(&'static str, String)> {
-    vec![("human_ask", "these fields say a question: send `human_ask` in the same call".into())]
+    vec![("human_ask", "these fields say a question: send `human_ask` in the same call.".into())]
 }
 
 /// An agent's `human_ask` and its fields.
@@ -136,7 +172,10 @@ fn delivery_errors(ask: &Value, ask_class: &Value, sent: &Sent) -> Vec<(&'static
         return if sent.any() { alone() } else { Vec::new() };
     };
     // The server's own reading of whose question it is: a technical one goes back to an agent, not to a person.
-    field_errors(sent, ask_needs_person(&BoardWords, ask, ask_class.as_str()))
+    if ask_needs_person(&BoardWords, ask, ask_class.as_str()) {
+        return asked_errors("human_ask", sent, ask);
+    }
+    field_errors(sent, false, ask)
 }
 
 fn error_text(errors: &[(&str, String)]) -> String {
@@ -154,7 +193,7 @@ pub fn ask_patch_errors(agent: bool, patch: &Value) -> Value {
     } else if sent.any() && ask.as_str().is_none_or(str::is_empty) {
         alone()
     } else {
-        field_errors(&sent, false)
+        field_errors(&sent, false, "")
     };
     json!(errors.into_iter().map(|(field, reason)| json!({ "field": field, "reason": reason })).collect::<Vec<_>>())
 }
@@ -165,30 +204,26 @@ pub fn delivery_ask_refusal(body: &Value) -> Option<String> {
     (!errors.is_empty()).then(|| error_text(&errors))
 }
 
-/// A comment's last words are a question: punctuation and markdown that close it aside.
-fn ends_asking(content: &str) -> bool {
-    content.trim_end_matches(|c: char| js_text::is_space(c) || "\"'»”)]*_`".contains(c)).ends_with('?')
-}
-
-/// Is this comment a question for a person? One they must read that ends by asking, or one whose options a person has
-/// to choose between.
-fn comment_asks_person(content: &Value, for_person: &Value, options: &Value) -> bool {
+/// Is this comment a question for a person? One whose options a person has to choose between, or one they must read that
+/// asks in its last paragraph («Do I send it? Answer yes.») or comes with the fields of a question.
+fn comment_asks_person(content: &Value, for_person: &Value, sent: &Sent) -> bool {
     let Some(content) = content.as_str() else { return false };
-    if let Some(list) = listed(options) {
+    if let Some(list) = listed(&sent.options) {
         let words: Vec<String> = list.iter().filter_map(Value::as_str).map(str::to_string).collect();
         return question_asks_human(Some(&words)) && !is_approval_only(&BoardWords, Some(content), &words);
     }
-    for_person == &Value::Bool(true) && ends_asking(js_text::trim(content))
+    for_person == &Value::Bool(true) && (sent.says_a_question() || last_paragraph_asks(content))
 }
 
 /// Why an agent's comment cannot be taken: a question for a person carries the same fields as a delivery's.
 pub fn comment_ask_refusal(body: &Value) -> Option<String> {
     let sent = sent_from_body(body);
     let get = |key: &str| body.get(key).cloned().unwrap_or(Value::Null);
-    if !comment_asks_person(&get("content"), &get("forPerson"), &sent.options) {
+    if !comment_asks_person(&get("content"), &get("forPerson"), &sent) {
         return None;
     }
-    let errors = field_errors(&sent, true);
+    let content = get("content");
+    let errors = asked_errors("content", &sent, content.as_str().unwrap_or_default());
     (!errors.is_empty()).then(|| error_text(&errors).replace("human_ask_options", "options"))
 }
 
@@ -265,7 +300,7 @@ pub(crate) fn fields_of_row(raw: Option<&str>, ask: Option<&str>, thread: Option
 pub fn store_comment_ask(db: &Connection, task_id: &str, body: &Value, by: &str) -> topics_server_core::rusqlite::Result<()> {
     let sent = sent_from_body(body);
     let get = |key: &str| body.get(key).cloned().unwrap_or(Value::Null);
-    if sent.short.is_null() || !comment_asks_person(&get("content"), &get("forPerson"), &sent.options) {
+    if sent.short.is_null() || !comment_asks_person(&get("content"), &get("forPerson"), &sent) {
         return Ok(());
     }
     let ask = js_text::trim(body.get("content").and_then(Value::as_str).unwrap_or_default());
@@ -296,7 +331,7 @@ pub fn write_ask_fields(db: &Connection, task_id: &str, body: &Value, by: &str) 
         topic: or_kept(&sent.topic, "topic"),
         kind,
     };
-    let errors = field_errors(&merged, true);
+    let errors = field_errors(&merged, true, &ask);
     if !errors.is_empty() {
         return Ok(json!({ "ok": false, "status": 400, "code": "ask_incomplete", "error": error_text(&errors) }));
     }
@@ -369,5 +404,93 @@ mod tests {
         assert_eq!(refusal(json!({ "content": "Do I send it?" })), None, "a note between agents");
         assert_eq!(refusal(json!({ "content": "I asked «ready?» and it was.", "forPerson": true })), None, "an answer");
         assert_eq!(refusal(json!({ "content": "Do I send it?", "options": ["Yes (recommended)", "No"], "human_ask_short": "Mando la mail?", "human_ask_yes": "La mail parte adesso." })), None);
+    }
+
+    /// A delivery a hurried agent sends: `short` from its title or first words, a choice with two stock answers.
+    fn hurried(ask: &str, short: &str) -> Value {
+        json!({ "human_ask": ask, "human_ask_class": "decision", "human_ask_short": short, "human_ask_yes": "Il lavoro va avanti.", "human_ask_options": ["Va bene (consigliata)", "Non così"] })
+    }
+
+    fn refused(body: &Value) -> Vec<(&'static str, String)> {
+        delivery_errors(&body["human_ask"], &body["human_ask_class"], &sent_from_body(body))
+    }
+
+    const TOLD: &str = "I margini di sei progetti salgono perché l'acconto IVA di dicembre non è più contato come costo: due dal 9% al 45%, tre dal 25% al 42%, uno dal 14% al 17%. Se ti torna, unisci entro stasera: domattina alle 7:00 parte il giro.";
+    const READ_IT: &str = "Leggi le 5 righe del conteggio di metà prova; non c'è niente da decidere.";
+
+    /// The requests of a real day that nobody understood, each held by one rule: without it, its case passes.
+    ///
+    /// @covers KANBAN-REVIEW-OPTIONS-01
+    #[test]
+    fn a_request_that_asks_nothing_or_too_much_is_refused_with_its_rewriting() {
+        for (ask, short, field, says) in [
+            // News: it does not end with «?».
+            (TOLD, "I margini di sei progetti salgono", "human_ask_short", "human_ask_kind=\"news\", human_ask_short=\"I margini di sei progetti salgono\""),
+            ("Da sapere: nei canali, le tue risposte con lavoro aperto ora finiscono con «Fine di tutto: …», e la leggono anche gli altri presenti nel thread.", "Nei canali la riga «Fine di tutto» non arriva: 0 volte su 8", "human_ask_short", "asks nothing"),
+            ("Guarda i quattro testi nelle foto: pagina pubblica, avviso nel calcolatore, dichiarazione 2027. Vanno bene?", "Guarda i quattro testi nelle foto", "human_ask_short", "the long text asks «Vanno bene?»"),
+            ("Arrivano domande come «unisco? (sì)». Lo attivo?", "Arrivano domande come «unisco?»", "human_ask_short", "asks nothing"),
+            ("Cosa tolgo dal disco: le copie di metà dicembre, dopo che sono state verificate e spostate altrove, oppure i giochi vecchi?", "Cosa tolgo dal disco: le copie di metà dicembre", "human_ask_short", "oppure i giochi vecchi?»: say that in at most 90 characters"),
+            // It says so itself, and a «?» put on top does not make it a question.
+            (READ_IT, "Ti va bene?", "human_ask_kind", "send human_ask_kind=\"news\", human_ask_short=\"Leggi le 5 righe del conteggio di metà prova; non c'è niente da decidere.\""),
+            ("The count is ready: nothing to decide.", "Is it fine?", "human_ask_kind", "«nothing to decide»"),
+            // Two requests.
+            ("Archivio i due progetti fermi, e tengo il terzo.", "Archivio i due fermi? Tengo il terzo?", "human_ask_short", "keep \"Archivio i due fermi?\" and ask «Tengo il terzo?»"),
+            ("Archivio i due progetti fermi? Il browser resta. Il terzo lo tengo?", "Archivio i due progetti fermi?", "human_ask", "ask «Il terzo lo tengo?»"),
+            // A paragraph as a title.
+            ("Unisco il blocco? Se vuoi anche la segnalazione pubblica, dillo.", "Unisco il blocco? Se vuoi anche la segnalazione pubblica, dillo.", "human_ask_short", "Keep one, \"Unisco il blocco?\""),
+        ] {
+            let errors = refused(&hurried(ask, short));
+            assert!(matches!(&errors[..], [(at, said)] if *at == field && said.contains(says)), "{short}: {errors:?}");
+        }
+    }
+
+    /// The good ones of the same day, in the words they were asked with and the fields of a careful agent.
+    ///
+    /// @covers KANBAN-REVIEW-OPTIONS-01
+    #[test]
+    fn a_question_a_person_reads_at_a_glance_passes() {
+        for (ask, short) in [
+            ("Guarda i quattro testi nelle foto: pagina pubblica sugli scaglioni, avviso INPS nel calcolatore e nei cedolini, dichiarazione fringe benefit 2027. Vanno bene?", "Vanno bene i quattro testi nuovi sugli scaglioni fino a 55.000 euro?"),
+            ("La striscia con riferimento, approvata e vincoli ti va? Se sì la unisco in Darkroom.", "La striscia con riferimento, approvata e vincoli ti va?"),
+            ("Unisco la 423 e pubblico i nuovi colori del tema scuro su tutta la dashboard?", "Unisco la 423 e pubblico i nuovi colori del tema scuro su tutta la dashboard?"),
+            ("Nella clip le spalle a destra ti sembrano abbastanza ferme?", "Nella clip le spalle a destra ti sembrano abbastanza ferme?"),
+            ("Posso cancellare i tre rami vecchi delle addizionali comunali? Consiglio sì: i dati giusti sono già su main.", "Posso cancellare i tre rami vecchi delle addizionali comunali?"),
+            ("Da ora, per le schede che toccano soldi o persone, ricevi domande come «unisco? (consigliata: sì) La revisione dice di unire; decidi tu perché tocca persone o soldi». Lo attivo unendo?", "Attivo le domande per le schede che toccano soldi o persone?"),
+            ("Tolgo «Niente da decidere?» dal menu della 3.0?", "Tolgo «Niente da decidere?» dal menu della 3.0?"),
+        ] {
+            assert_eq!(refused(&hurried(ask, short)), [], "{short}");
+        }
+        let news = json!({ "human_ask": READ_IT, "human_ask_class": "decision", "human_ask_kind": "news", "human_ask_short": READ_IT });
+        assert_eq!(delivery_ask_refusal(&news), None);
+        assert_eq!(delivery_ask_refusal(&json!({ "human_ask": TOLD, "human_ask_class": "decision", "human_ask_kind": "news", "human_ask_short": "I margini di sei progetti salgono: l'acconto IVA non è più un costo." })), None);
+    }
+
+    /// @covers KANBAN-REVIEW-OPTIONS-01
+    #[test]
+    fn one_refusal_carries_every_reason() {
+        let ask = "Ho finito. Va bene? Pubblico? Niente da decidere.";
+        let sent = json!({ "human_ask": ask, "human_ask_class": "decision", "human_ask_short": format!("Ho finito la #437 in /srv/copie. {}", "Leggi tutto. ".repeat(6)) });
+        let said = delivery_ask_refusal(&sent).unwrap_or_default();
+        for reason in ["niente da decidere", "at most 90 characters", "a card or pull request number", "a file path", "asks nothing", "sentences, and it is shown as a title", "human_ask_yes: say what", "human_ask_options: a choice", "human_ask: asks 2 things"] {
+            assert!(said.contains(reason), "{reason}: {said}");
+        }
+        let unknown = json!({ "human_ask": "Unisco?", "human_ask_class": "decision", "human_ask_kind": "maybe", "human_ask_short": "Unisco la #437?" });
+        assert_eq!(refused(&unknown).iter().map(|(at, _)| *at).collect::<Vec<_>>(), ["human_ask_kind", "human_ask_short"]);
+    }
+
+    /// @covers KANBAN-REVIEW-OPTIONS-01
+    #[test]
+    fn an_answer_written_in_the_text_is_not_a_button_at_any_door() {
+        let asked = "I testi sono pronti.\n\nUnisco? Rispondi unisci.";
+        let fields = json!({ "human_ask_short": "Unisco i testi nuovi?", "human_ask_yes": "I testi vanno in linea." });
+        let with = |more: Value| Value::Object(fields.as_object().into_iter().chain(more.as_object()).flatten().map(|(k, v)| (k.clone(), v.clone())).collect());
+        let delivery = delivery_ask_refusal(&with(json!({ "human_ask": asked, "human_ask_class": "decision" }))).unwrap_or_default();
+        assert!(delivery.starts_with("human_ask_options: a choice"), "{delivery}");
+        for content in [asked, "I testi sono pronti: rispondi unisci."] {
+            let comment = comment_ask_refusal(&with(json!({ "content": content, "forPerson": true }))).unwrap_or_default();
+            assert!(comment.starts_with("options: a choice"), "{comment}");
+        }
+        assert!(comment_ask_refusal(&json!({ "content": asked, "forPerson": true })).is_some_and(|said| said.contains("human_ask_short=\"Unisco?\"")));
+        assert_eq!(comment_ask_refusal(&json!({ "content": "Unisco? No, non ancora.\n\nHo corretto i testi.", "forPerson": true, "options": [] })), None, "it asks nothing at its end");
     }
 }

@@ -10,6 +10,7 @@ use axum::Router;
 use serde_json::{json, Value};
 use topics_server_chat::api::open_questions::{self as questions, QuestionBody};
 use topics_server_shared::shared::ask_class::{parse_person_ask_class, USER_ASK_REFUSAL};
+use topics_server_shared::shared::ask_shape::chat_question_refusals;
 use topics_server_chat::checks::global_orchestrator_session::{is_global_orchestrator_session, is_global_orchestrator_topic};
 use topics_server_chat::ports::AskImages;
 use topics_server_chat_around::goals::{self, js_trim, LoopUpdate};
@@ -161,19 +162,17 @@ async fn pin_question(app: Arc<App>, ctx: Ctx, Path(key): Path<String>, bytes: B
         if question.is_empty() {
             return Ok(Reply::error(400, "question required"));
         }
-        // A question in a chat is read on its own hours later, with its risks and conditions: no length, only the forms.
-        if let Some(unreadable) = topics_server_shared::shared::ask_forms::form_refusal(question) {
-            return Ok(Reply::error(400, &format!("question: {unreadable}")));
-        }
-        // The one sentence and what a yes does are the asker's to add, never required.
-        for (field, max) in [("short", topics_server_tasks::MAX_ASK_SHORT_CHARS), ("yes", topics_server_tasks::MAX_ASK_YES_CHARS)] {
-            let said = body.get(field).filter(|v| !v.is_null());
-            if let Some(refused) = said.and_then(|v| topics_server_tasks::sentence_refusal(v, max)) {
-                return Ok(Reply::error(400, &format!("{field}: {refused}")));
-            }
-        }
+        // A question in a chat is read on its own hours later, with its risks and conditions: no length, only the forms
+        // and the shape. The one sentence and what a yes does are the asker's to add, never required.
+        let sent = |field: &str| body.get(field).filter(|v| !v.is_null());
+        let asked = chat_question_refusals(question).into_iter().map(|reason| format!("question: {reason}"));
+        let short = sent("short").and_then(|v| topics_server_tasks::short_refusal(v, true, question)).map(|reason| format!("short: {reason}"));
+        let yes = sent("yes").and_then(|v| topics_server_tasks::sentence_refusal(v, topics_server_tasks::MAX_ASK_YES_CHARS)).map(|reason| format!("yes: {reason}"));
+        let class = parse_person_ask_class(&body["class"]);
+        let no_class = class.is_none().then(|| USER_ASK_REFUSAL.to_string());
+        let refused: Vec<String> = no_class.into_iter().chain(asked).chain(short).chain(yes).collect();
+        let Some(class) = class.filter(|_| refused.is_empty()) else { return Ok(Reply::error(400, &refused.join(" "))) };
         let line = |field: &str| body.get(field).and_then(Value::as_str).map(|v| js_trim(v).to_string());
-        let Some(class) = parse_person_ask_class(&body["class"]) else { return Ok(Reply::error(400, USER_ASK_REFUSAL)) };
         let extras = QuestionBody {
             class: Some(class),
             images: Images.clean_image_refs(body.get("images")),

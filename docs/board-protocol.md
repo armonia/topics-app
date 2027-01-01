@@ -219,11 +219,15 @@ queste regole.
    con ` (consigliata)`) e `human_ask_yes` (cosa succede col sì, max 140). Se non
    è una scelta: `open` (parole libere), `password`, `phone`, `hands` (un suo
    gesto), `news` (niente da decidere, solo «Ho letto», fuori dai conti).
+   Una domanda chiede una cosa: la frase breve è un periodo solo e finisce col
+   suo unico «?», il testo lungo ne ha uno solo; ciò che sta fra virgolette non
+   conta. Chi scrive «niente da decidere» manda una `news`, senza risposte.
    `human_ask_topic` facoltativo: stessa chiave, mostrate insieme. In `short` e
    `yes` niente numeri di card o PR, id, percorsi, file di codice né comandi fra
    apici inversi (date, versioni, siti ed «e/o» passano). Il server **rifiuta**
-   ciò che manca o non si legge (`ask_incomplete`) e dice come riscriverlo; vale
-   anche per `ask_open_question`, la cui `question` è quella frase. I campi
+   ciò che manca o non si legge (`ask_incomplete`), con tutti i motivi insieme e come
+   riscriverlo; le forme vietate e «una domanda, una cosa» valgono anche per
+   `ask_open_question` e `ask_user_question`. I campi
    restano legati alla loro domanda: un `human_ask` riscritto li lascia cadere.
    Su una card già aperta si scrivono senza toccare la domanda, lo stato o
    l'agente con `PUT /api/boards/:projectId/tasks/:id/ask-fields`, mandando la

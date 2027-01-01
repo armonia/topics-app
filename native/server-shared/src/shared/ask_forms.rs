@@ -18,26 +18,32 @@ static CODE_FILE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 /// Names of products that look like a file.
 const NOT_A_FILE: [&str; 7] = ["node.js", "next.js", "vue.js", "three.js", "nuxt.js", "express.js", "chart.js"];
 
-/// The first form `text` holds: what it is, the words found, the same said for a person.
-fn found(text: &str) -> Option<(&'static str, String, &'static str)> {
+type Found = (&'static str, String, &'static str);
+
+/// The forms `text` holds, one of each: what it is, the words found, the same said for a person.
+fn found(text: &str) -> Vec<Found> {
     let first = |re: &Option<Regex>| re.as_ref().and_then(|r| r.find(text)).map(|m| m.as_str().to_string());
     let each = |re: &Option<Regex>, keep: &dyn Fn(&str) -> bool| re.as_ref().and_then(|r| r.find_iter(text).map(|m| m.as_str()).find(|w| keep(w))).map(str::to_string);
-    if let Some(found) = first(&BACKTICKS) {
-        return Some(("a command in backticks", found, "«Rilancio le prove?» rather than «Lancio `bun test`?»"));
-    }
-    if let Some(found) = first(&CARD_NUMBER) {
-        return Some(("a card or pull request number", found, "«Unisco la modifica dei colori?» rather than «Unisco la #437?»"));
-    }
-    if let Some(found) = each(&HEX_RUN, &|w| w.chars().any(|c| c.is_ascii_digit()) && w.chars().any(|c| c.is_ascii_alphabetic())) {
-        return Some(("a hash or an id", found, "«Torno alla versione di ieri?» rather than «Torno a 9f86d08?»"));
-    }
-    if let Some(found) = PATH.as_ref().and_then(|r| r.captures(text)).and_then(|c| c.get(1)).map(|m| m.as_str().to_string()) {
-        return Some(("a file path", found, "«Cancello le copie vecchie sul server?» rather than «Cancello /srv/copie?»"));
-    }
-    each(&CODE_FILE, &|w| !NOT_A_FILE.contains(&w.to_lowercase().as_str())).map(|found| ("a code file name", found, "«Cambio le regole dei permessi?» rather than «Cambio permissions.ts?»"))
+    let an_id = |w: &str| w.chars().any(|c| c.is_ascii_digit()) && w.chars().any(|c| c.is_ascii_alphabetic());
+    [
+        ("a command in backticks", first(&BACKTICKS), "«Rilancio le prove?» rather than «Lancio `bun test`?»"),
+        ("a card or pull request number", first(&CARD_NUMBER), "«Unisco la modifica dei colori?» rather than «Unisco la #437?»"),
+        ("a hash or an id", each(&HEX_RUN, &an_id), "«Torno alla versione di ieri?» rather than «Torno a 9f86d08?»"),
+        ("a file path", PATH.as_ref().and_then(|r| r.captures(text)).and_then(|c| c.get(1)).map(|m| m.as_str().to_string()), "«Cancello le copie vecchie sul server?» rather than «Cancello /srv/copie?»"),
+        ("a code file name", each(&CODE_FILE, &|w| !NOT_A_FILE.contains(&w.to_lowercase().as_str())), "«Cambio le regole dei permessi?» rather than «Cambio permissions.ts?»"),
+    ]
+    .into_iter()
+    .filter_map(|(what, found, instead)| Some((what, found?, instead)))
+    .collect()
 }
 
-/// The refusal of the first form `text` holds; none when it holds none.
+/// The refusals of the forms `text` holds, all of them: an asker told of one at a time asks again for each.
+pub fn form_refusals(text: &str) -> Vec<String> {
+    found(text).into_iter().map(|(what, found, instead)| format!("holds {what} («{found}»). The person reads this on its own: say what the thing is, {instead}.")).collect()
+}
+
+/// [`form_refusals`] in one line; none when it holds none.
 pub fn form_refusal(text: &str) -> Option<String> {
-    found(text).map(|(what, found, instead)| format!("holds {what} («{found}»). The person reads this on its own: say what the thing is, {instead}."))
+    let all = form_refusals(text);
+    (!all.is_empty()).then(|| all.join(" "))
 }

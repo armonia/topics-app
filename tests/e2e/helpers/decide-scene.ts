@@ -112,7 +112,7 @@ export async function seedDecideScene(request: APIRequestContext, browser: Brows
     }
     if (s.comment) await ok(await request.post(`/api/sessions/${session}/tasks/${id}/comments`, { data: { content: s.comment.question, options: s.comment.options,
       // A question for a person comes with its one sentence and what a yes does, or the server refuses it.
-      humanAskShort: s.comment.question.length <= 90 ? s.comment.question : `${s.comment.question.slice(0, 89)}…`,
+      humanAskShort: s.comment.question.length <= 90 ? s.comment.question : `${s.comment.question.slice(0, 88)}…?`,
       humanAskYes: "Il lavoro segue la scelta." } }), `${s.key} comments`);
     if (s.change) {
       const summary = `**Cosa e perché**: ${s.change}\n**Prova**: allegata\n**Come verificarlo tu**: guarda la foto\n**Rischio e come si annulla**: nessuno\n**Decisione**: va bene così?`;

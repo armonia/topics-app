@@ -1020,11 +1020,11 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. It asks ONE thing, with one «?». No length limit, but no card or PR numbers, ids, paths, code file names or commands."
             },
             "short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused."
+              "description": "The question in ONE sentence ending with «?», max 90 characters, when `question` is long. Optional; same forms refused."
             },
             "yes": {
               "type": "string",
@@ -1309,7 +1309,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -1325,7 +1325,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -1830,7 +1830,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -1846,7 +1846,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -2163,7 +2163,7 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel. It asks ONE thing, with one «?»; no card or PR numbers, ids, paths, file names or commands."
                   },
                   "class": {
                     "type": "string",
@@ -4135,11 +4135,11 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. It asks ONE thing, with one «?». No length limit, but no card or PR numbers, ids, paths, code file names or commands."
             },
             "short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused."
+              "description": "The question in ONE sentence ending with «?», max 90 characters, when `question` is long. Optional; same forms refused."
             },
             "yes": {
               "type": "string",
@@ -4424,7 +4424,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -4440,7 +4440,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -4945,7 +4945,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -4961,7 +4961,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -5278,7 +5278,7 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel. It asks ONE thing, with one «?»; no card or PR numbers, ids, paths, file names or commands."
                   },
                   "class": {
                     "type": "string",
@@ -7174,11 +7174,11 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. It asks ONE thing, with one «?». No length limit, but no card or PR numbers, ids, paths, code file names or commands."
             },
             "short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused."
+              "description": "The question in ONE sentence ending with «?», max 90 characters, when `question` is long. Optional; same forms refused."
             },
             "yes": {
               "type": "string",
@@ -7344,7 +7344,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -7360,7 +7360,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -7865,7 +7865,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -7881,7 +7881,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -8163,7 +8163,7 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel. It asks ONE thing, with one «?»; no card or PR numbers, ids, paths, file names or commands."
                   },
                   "class": {
                     "type": "string",
@@ -9836,11 +9836,11 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. It asks ONE thing, with one «?». No length limit, but no card or PR numbers, ids, paths, code file names or commands."
             },
             "short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused."
+              "description": "The question in ONE sentence ending with «?», max 90 characters, when `question` is long. Optional; same forms refused."
             },
             "yes": {
               "type": "string",
@@ -10006,7 +10006,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -10022,7 +10022,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -10527,7 +10527,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -10543,7 +10543,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -10825,7 +10825,7 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel. It asks ONE thing, with one «?»; no card or PR numbers, ids, paths, file names or commands."
                   },
                   "class": {
                     "type": "string",
@@ -12536,11 +12536,11 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. It asks ONE thing, with one «?». No length limit, but no card or PR numbers, ids, paths, code file names or commands."
             },
             "short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused."
+              "description": "The question in ONE sentence ending with «?», max 90 characters, when `question` is long. Optional; same forms refused."
             },
             "yes": {
               "type": "string",
@@ -12706,7 +12706,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -12722,7 +12722,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -13227,7 +13227,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -13243,7 +13243,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -13525,7 +13525,7 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel. It asks ONE thing, with one «?»; no card or PR numbers, ids, paths, file names or commands."
                   },
                   "class": {
                     "type": "string",
@@ -15114,11 +15114,11 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. It asks ONE thing, with one «?». No length limit, but no card or PR numbers, ids, paths, code file names or commands."
             },
             "short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, when `question` is long. Optional; same forms refused."
+              "description": "The question in ONE sentence ending with «?», max 90 characters, when `question` is long. Optional; same forms refused."
             },
             "yes": {
               "type": "string",
@@ -15284,7 +15284,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -15300,7 +15300,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -15805,7 +15805,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -15821,7 +15821,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -16103,7 +16103,7 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel. It asks ONE thing, with one «?»; no card or PR numbers, ids, paths, file names or commands."
                   },
                   "class": {
                     "type": "string",
@@ -16985,7 +16985,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -17001,7 +17001,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
@@ -17230,7 +17230,7 @@
             },
             "human_ask_short": {
               "type": "string",
-              "description": "The question in ONE sentence, max 90 characters, in the person's language. No card or PR numbers, ids, paths, file names or commands: they read it alone."
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
             },
             "human_ask_yes": {
               "type": "string",
@@ -17246,7 +17246,7 @@
                 "hands",
                 "news"
               ],
-              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it»)."
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
             },
             "human_ask_topic": {
               "type": "string",
