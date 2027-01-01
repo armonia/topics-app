@@ -713,9 +713,7 @@ export default defineConfig({
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.
         "**/project-display-name.spec.ts",
         // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.
-        "**/board-answer-draft.spec.ts",
-        // The question of a card in review against its buttons on a phone: sticky, `cqh` and the finger are Safari's.
-        "**/board-phone-question.spec.ts",
+        "**/board-answer-draft.spec.ts", "**/board-phone-question.spec.ts",
         // A card answered in place: its keys, its focus and the pictures over the board, on the engine that ships.
         "**/board-decide-on-card.spec.ts",
         // The glass of the board's field and a line that wraps its figures: both are the shell's engine to draw.
