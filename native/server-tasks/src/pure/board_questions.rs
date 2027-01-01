@@ -155,6 +155,23 @@ pub fn pending_question_comment(comments: &[ThreadRow]) -> Option<usize> {
     None
 }
 
+/// Why a reply to `answer_to` must run nothing: the thread (`comments`, before
+/// that reply) waits on another question, or on none. `None` while it is the
+/// pending one, or when the reply runs nothing by itself.
+pub fn stale_answer(comments: &[ThreadRow], answer_to: &str, runs: bool) -> Option<&'static str> {
+    let waiting = pending_question_comment(comments).map(|i| comments[i].id.as_deref());
+    if !runs || waiting == Some(Some(answer_to)) {
+        return None;
+    }
+    Some(if waiting.is_some() { "superseded" } else { "answered" })
+}
+
+/// Whether `content` is a button of the question the thread waits on.
+pub fn offers_pending(comments: &[ThreadRow], content: &str) -> bool {
+    let said = trim(content).to_lowercase();
+    pending_question(comments).is_some_and(|q| q.options.iter().any(|o| trim(o).to_lowercase() == said))
+}
+
 /// Whether `content` is a button of the question `answer_to` asked.
 pub fn pressed_a_dead_quick_reply(comments: &[ThreadRow], answer_to: &str, content: &str) -> bool {
     let said = trim(content).to_lowercase();
