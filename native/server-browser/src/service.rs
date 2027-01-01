@@ -39,6 +39,8 @@ const STORAGE_SCRIPT: &str = include_str!("../vendor/storage-script.js");
 /// The recorder the server ships, at the version of the client's replayer.
 const RRWEB: &str = include_str!("../../../runtime/assets/rrweb.min.js");
 
+/// How long closing a page waits for its storage to be saved.
+const FINAL_SAVE: Duration = Duration::from_secs(10);
 const FOCUS_TIMEOUT: Duration = Duration::from_millis(700);
 const RECORDER_TIMEOUT: Duration = Duration::from_secs(3);
 const EMPTY_DOCUMENT: &str = "PGh0bWw+PC9odG1sPg=="; // <html></html>
@@ -230,7 +232,14 @@ fn cast_params(o: &ScreencastOptions, size: Viewport, dsf: f64) -> Value {
 /// be read or written without loading the site. The caller closes it.
 async fn open_blank_tab(conn: &Arc<Connection>, browser_context: Option<&str>) -> EngineResult<(Page, mpsc::UnboundedReceiver<Event>)> {
     let (page, events) = open_tab(conn, browser_context).await?;
-    if let Err(e) = page.send("Fetch.enable", json!({ "patterns": [{ "urlPattern": "*" }] })).await {
+    // A site's service worker answers before `Fetch` is asked: without the bypass the real site opened in this tab, ran
+    // there, and held the storage being written.
+    let ready = async {
+        page.send("Network.enable", json!({})).await?;
+        page.send("Network.setBypassServiceWorker", json!({ "bypass": true })).await?;
+        page.send("Fetch.enable", json!({ "patterns": [{ "urlPattern": "*" }] })).await
+    };
+    if let Err(e) = ready.await {
         close_tab(&page).await;
         return Err(e);
     }
@@ -1076,11 +1085,17 @@ impl ChromiumEngine {
             }
             Owner::Ours { context, .. } => {
                 if !ctx.is_dead() {
-                    if let Err(e) = self.save_state(&ctx).await {
-                        eprintln!("[browser] final state save failed for {id}: {e}");
-                    }
-                    if ctx.persist_cookies {
-                        self.save_cookie_file(&ctx).await;
+                    let save = async {
+                        if let Err(e) = self.save_state(&ctx).await {
+                            eprintln!("[browser] final state save failed for {id}: {e}");
+                        }
+                        if ctx.persist_cookies {
+                            self.save_cookie_file(&ctx).await;
+                        }
+                    };
+                    // A page whose storage does not answer is closed all the same.
+                    if tokio::time::timeout(FINAL_SAVE, save).await.is_err() {
+                        eprintln!("[browser] final state save of {id} did not end: the page is closed without it");
                     }
                 }
                 let _ = ctx.connection().call(None, "Target.disposeBrowserContext", json!({ "browserContextId": context })).await;
@@ -1333,9 +1348,11 @@ impl BrowserEngine for ChromiumEngine {
         self.create(id, opts).await
     }
 
+    /// On a task of its own: a caller that gives up (a request cut at its timeout) used to cut the close half way, and the
+    /// page stayed alive with nobody left to close it.
     async fn destroy_context(&self, id: &str) -> EngineResult<()> {
-        self.destroy(id).await;
-        Ok(())
+        let (engine, id) = (self.arc()?, id.to_owned());
+        tokio::spawn(async move { engine.destroy(&id).await }).await.map_err(|e| err(e.to_string()))
     }
 
     async fn ensure_context(&self, id: &str) -> EngineResult<()> {
@@ -1743,10 +1760,14 @@ impl BrowserEngine for ChromiumEngine {
         let ctx = self.live(id).await?;
         let cookies = state["cookies"].as_array().cloned().unwrap_or_default();
         let origins = state["origins"].as_array().cloned().unwrap_or_default();
-        add_cookies(ctx.connection(), ctx.browser_context(), &cookies).await?;
-        restore_origins(ctx.connection(), ctx.browser_context(), &origins).await?;
-        lock(&ctx.data).origins.extend(origins.iter().filter_map(|o| o["origin"].as_str().map(str::to_owned)));
-        Ok(json!({ "cookies": cookies.len(), "origins": origins.len() }))
+        // To the end whatever the caller does: the tab it writes through is closed by nobody else.
+        let restored = tokio::spawn(async move {
+            add_cookies(ctx.connection(), ctx.browser_context(), &cookies).await?;
+            restore_origins(ctx.connection(), ctx.browser_context(), &origins).await?;
+            lock(&ctx.data).origins.extend(origins.iter().filter_map(|o| o["origin"].as_str().map(str::to_owned)));
+            Ok(json!({ "cookies": cookies.len(), "origins": origins.len() }))
+        });
+        restored.await.map_err(|e| err(e.to_string()))?
     }
 
     async fn flush_storage_state(&self, id: &str) -> bool {
