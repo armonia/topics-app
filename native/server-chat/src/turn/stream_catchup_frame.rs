@@ -22,6 +22,20 @@ pub struct CatchupStream {
     pub live_tool_tails: HashMap<String, String>,
     /// On a re-adopted turn, the replay so far.
     pub replayed_blocks: Option<Arc<Vec<Value>>>,
+    /// What was said after `replayed_blocks` was taken.
+    pub replayed_tail: Vec<Value>,
+}
+
+/// The timeline with what came after it: a piece goes on the block it continues.
+fn with_replayed_tail(mut blocks: Vec<Value>, tail: &[Value]) -> Vec<Value> {
+    for piece in tail {
+        let same = blocks.last_mut().filter(|b| b["kind"] == piece["kind"]).map(|b| &mut b["text"]);
+        match (same, piece["text"].as_str()) {
+            (Some(Value::String(said)), Some(new)) => said.push_str(new),
+            _ => blocks.push(piece.clone()),
+        }
+    }
+    blocks
 }
 
 fn is_finished(call: &Value) -> bool {
@@ -95,7 +109,7 @@ pub fn as_replayed(message: &Value, stream: Option<&CatchupStream>) -> Value {
         false => out.insert("thinking".into(), json!(stream.thinking)),
     };
     out.shift_remove("toolCalls");
-    out.insert("blocks".into(), Value::Array(blocks.to_vec()));
+    out.insert("blocks".into(), Value::Array(with_replayed_tail(blocks.to_vec(), &stream.replayed_tail)));
     Value::Object(out)
 }
 
@@ -120,7 +134,7 @@ pub fn lean_catchup_message(partial: &Value, lean: &dyn LeanToolCall) -> Value {
 /// The whole `stream:catchup` frame for one active stream.
 pub fn build_stream_catchup_frame(session_key: &str, topic_id: Option<&str>, stream: &CatchupStream, partial: &Value, lean: &dyn LeanToolCall) -> Value {
     let lean_message = match &stream.replayed_blocks {
-        Some(blocks) => json!({ "blocks": map_blocks(blocks, |c| lean_finished(c, lean)) }),
+        Some(blocks) => json!({ "blocks": with_replayed_tail(map_blocks(blocks, |c| lean_finished(c, lean)), &stream.replayed_tail) }),
         None => lean_catchup_message(partial, lean),
     };
     let mut message = match stream.live_tool_tails.is_empty() {

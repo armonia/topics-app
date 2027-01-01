@@ -1362,8 +1362,8 @@ html {
     position: absolute;
     inset-inline: var(--sidebar-float-inset);
     z-index: -1;
-    /* The chrome's colour, whole, translucent window or not: nothing of a row is read through it. */
-    background-image: linear-gradient(rgb(from var(--chrome-bg) r g b), rgb(from var(--chrome-bg) r g b));
+    /* The chrome's colour, whole, translucent window or not (`/ 1`: unsaid, it is the window's own 55%): nothing of a row is read through it. */
+    background-image: linear-gradient(rgb(from var(--chrome-bg) r g b / 1), rgb(from var(--chrome-bg) r g b / 1));
     opacity: 0;
     transition: opacity var(--motion-fast);
   }
