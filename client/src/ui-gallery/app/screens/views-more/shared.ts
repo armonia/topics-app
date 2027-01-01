@@ -152,8 +152,8 @@ export function rolesOf(entry: ViewEntry, st: ViewsState, roleId: string): boole
 
 /* ---------- cases ---------- */
 
-export const parcelCases = (): CaseSeed[] => CASES.filter((c) => c.org === 'nocera' && c.parcel);
-export const cadCases = (): CaseSeed[] => CASES.filter((c) => c.org === 'nocera' && (c.kind === 'concessione' || c.kind === 'verbale'));
+export const parcelCases = (): CaseSeed[] => CASES.filter((c) => c.org === 'pontesempio' && c.parcel);
+export const cadCases = (): CaseSeed[] => CASES.filter((c) => c.org === 'pontesempio' && (c.kind === 'concessione' || c.kind === 'verbale'));
 
 /** The case a view opens on when nothing names one: the first that fits it. */
 export const sampleParcelId = () => (parcelCases()[0]?.id ?? '2418');

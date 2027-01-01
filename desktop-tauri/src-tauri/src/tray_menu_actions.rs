@@ -24,7 +24,7 @@ pub enum Action {
     /// Hand the primary over to `machine` by hand: the dialog asks «Passa a <name>?», a yes sends the command to this computer's daemon.
     PrimarySwitch { machine: String, name: String, confirm: String },
     /// Take the primary over when it is silent (the claim command of track T9).
-    PrimaryClaim { confirm: String },
+    PrimaryClaim,
     /// A request to the account proxy (switchboard, :3335), not the hub: the reserve API keys live there.
     Switchboard { method: &'static str, path: String, body: Option<Value> },
     /// Archive a Claude account: the dialog asks `confirm` about `who` (the email), a yes sends `name` to the hub.
@@ -139,7 +139,7 @@ pub fn action_for(id: &str, procs: &Option<String>) -> Option<Action> {
         return Some(Action::PrimarySwitch { machine, name, confirm });
     }
     if id == crate::tray_menu_primary::CLAIM_ID {
-        return Some(Action::PrimaryClaim { confirm: "Prendi tu il ruolo di principale?".into() });
+        return Some(Action::PrimaryClaim);
     }
     if let Some(rest) = id.strip_prefix("key-toggle:") {
         let (name, d) = rest.rsplit_once(':')?;
@@ -207,9 +207,17 @@ fn daemon_request(method: &str, path: &str, body: Option<&Value>, patience: Dura
 }
 
 /// A control call to this computer's own daemon (`/__daemon/*`): authenticated with its token, patient because a
-/// handover waits for the cards in flight.
-pub fn daemon_call(path: &str, body: &Value) -> bool {
-    daemon_request("POST", path, Some(body), Duration::from_secs(600)).is_some()
+/// handover waits for the cards in flight. `headers` are extra header lines, each ending in CRLF. The status and
+/// the answer come back whatever they are: a refusal says why.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn daemon_exchange(path: &str, body: &Value, headers: &str) -> Option<(u16, Value)> {
+    let state = std::fs::read_to_string(crate::daemon_record::daemon_state_path()?).ok()?;
+    let (base, token) = daemon_target(&state)?;
+    let hostport = base.strip_prefix("http://")?;
+    let patience = Duration::from_secs(600);
+    let (status, text) = exchange(hostport, true, "POST", path, Some(body), Some(&token), headers, patience)
+        .or_else(|| exchange(hostport, false, "POST", path, Some(body), Some(&token), headers, patience))?;
+    Some((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
 }
 
 /// A read of this computer's own daemon (`GET /api/*`), with the same client and fallback as
@@ -238,6 +246,13 @@ pub(crate) fn http_send_with(base: &str, method: &str, path: &str, body: Option<
 /// any certificate — loopback is the trust boundary here, not a public identity, same as the
 /// proxy in `sidecar_boot.rs` and `scripts/primary.ts`'s `rejectUnauthorized: false`.
 fn request(hostport: &str, tls: bool, method: &str, path: &str, body: Option<&Value>, bearer: Option<&str>, patience: Duration) -> Option<String> {
+    let (status, text) = exchange(hostport, tls, method, path, body, bearer, "", patience)?;
+    (200..300).contains(&status).then_some(text)
+}
+
+/// One request and its whole answer: status and body.
+#[allow(clippy::too_many_arguments)]
+fn exchange(hostport: &str, tls: bool, method: &str, path: &str, body: Option<&Value>, bearer: Option<&str>, headers: &str, patience: Duration) -> Option<(u16, String)> {
     let addr = hostport.to_socket_addrs().ok()?.next()?;
     let host = hostport.split(':').next().unwrap_or("127.0.0.1").to_string();
     let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).ok()?;
@@ -246,7 +261,7 @@ fn request(hostport: &str, tls: bool, method: &str, path: &str, body: Option<&Va
     let payload = body.map(Value::to_string).unwrap_or_default();
     // One write: head and body leave together.
     let req = format!(
-        "{method} {path} HTTP/1.0\r\nHost: {hostport}\r\ncontent-type: application/json\r\n{auth}content-length: {}\r\nConnection: close\r\n\r\n{payload}",
+        "{method} {path} HTTP/1.0\r\nHost: {hostport}\r\ncontent-type: application/json\r\n{auth}{headers}content-length: {}\r\nConnection: close\r\n\r\n{payload}",
         payload.len()
     );
     let mut buf = Vec::new();
@@ -262,8 +277,8 @@ fn request(hostport: &str, tls: bool, method: &str, path: &str, body: Option<&Va
     }
     let text = String::from_utf8_lossy(&buf).into_owned();
     let cut = text.find("\r\n\r\n")?;
-    text.split_whitespace().nth(1).filter(|c| c.starts_with('2'))?;
-    Some(text[cut + 4..].to_string())
+    let status = text.split_whitespace().nth(1)?.parse().ok()?;
+    Some((status, text[cut + 4..].to_string()))
 }
 
 /// The pids that may still be closed once the person said yes: the ones the menu showed AND

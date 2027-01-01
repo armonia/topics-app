@@ -4,6 +4,8 @@
  * The key of the Rust program covers the migrations wherever a commit keeps them: under server/, or under
  * runtime/ once they moved. A supervisor that reads only the old place refuses the program of the new commit
  * and goes back to the Bun server, so both places have to answer, and a changed migration has to change the key.
+ *
+ * @covers RUSTSRV-13
  */
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";

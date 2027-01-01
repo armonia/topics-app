@@ -25,11 +25,9 @@ import { join } from "path";
 import { resolveDataDir, resolveStateDir } from "../../scripts/lib/state/data-dir";
 import { dataDirForPort } from "../e2e/helpers/test-server";
 import { E2E_DEFAULT_PORT } from "../e2e/helpers/worktree-port";
-import { readServerSource } from "../helpers/server-source";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const START_TEST_SERVER = readFileSync(join(ROOT, "scripts/start-test-server.sh"), "utf8");
-const SERVER_TS = readServerSource();
 
 describe("E2E-ISO-01 · il banco non scrive nella cartella viva", () => {
   test("resolveStateDir onora TOPICS_DATA_DIR invece della cartella del repo", () => {
@@ -87,19 +85,10 @@ describe("E2E-ISO-01 · il banco non scrive nella cartella viva", () => {
 });
 
 describe("BOOT-NONFATAL-01 · un file rigenerabile non decide se l'app parte", () => {
-  test("rebuildSummary() all'avvio sta dentro un try", () => {
-    const line = SERVER_TS.split("\n").find((l) => l.includes("rebuildSummary()"));
-    expect(line, "la chiamata di avvio e' sparita o si e' spostata").toBeDefined();
-    expect(line!.trim(), "una chiamata nuda qui uccide il server sul disco pieno").toStartWith("try {");
-  });
-
-  test("e il catch DICE cosa non e' riuscito, invece di ingoiare", () => {
-    const i = SERVER_TS.split("\n").findIndex((l) => l.includes("rebuildSummary()"));
-    const catchLine = SERVER_TS.split("\n")[i + 1] ?? "";
-    expect(catchLine, "manca il catch subito dopo").toContain("catch");
-    expect(
-      /console\.(error|warn|log)/.test(catchLine),
-      "un catch muto e' come il difetto torna senza farsi vedere",
-    ).toBe(true);
+  test("il ricalcolo del riassunto all'avvio dice l'errore e va avanti", () => {
+    const boot = readFileSync(join(ROOT, "native/server-app/src/wire/metering/money/services.rs"), "utf8").split("\n");
+    const i = boot.findIndex((l) => l.includes("rebuild_summary()"));
+    expect(boot[i], "la chiamata di avvio e' sparita o si e' spostata").toContain("Err(error)");
+    expect(boot[i + 1], "un errore muto e' come il difetto torna senza farsi vedere").toContain("non-fatal");
   });
 });

@@ -11,6 +11,7 @@ export type { ScheduledCardInput } from '../../../shared/scheduled-cards';
 const encode = encodeURIComponent;
 
 export const scheduledCardsApi = {
+  /** A click is enough for a new text or hour: `req` sends the interface mark, and no signature is asked. */
   update: (projectId: string, id: string, body: ScheduledCardInput) =>
-    req<ScheduledCard>(`/boards/${encode(projectId)}/scheduled-cards/${encode(id)}`, { method: 'PATCH', personGesture: true, body: JSON.stringify(body) }),
+    req<ScheduledCard>(`/boards/${encode(projectId)}/scheduled-cards/${encode(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
 };

@@ -376,7 +376,7 @@ jobs:
 
   unit-shard:
     name: unit (${{ matrix.shard }})
-    timeout-minutes: 20
+    timeout-minutes: 40
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
     needs: [changes, light-placement, unit-scope]
     # ON A PULL REQUEST this job is skipped unless `unit-scope` says the diff is wide: `gates` runs its pull-request share (one job
@@ -478,6 +478,9 @@ jobs:
         uses: ./.github/actions/prepare-turn-host
         with:
           test: ${{ matrix.shard == 0 && github.event_name != 'pull_request' }}
+
+      # The release smoke and the test server age test start the server program.
+      - uses: ./.github/actions/build-test-server
 
       - name: Unit + integration tests of the files this pull request touches
         if: ${{ github.event_name == 'pull_request' }}
@@ -714,56 +717,6 @@ jobs:
       - uses: actions/checkout@v5
         timeout-minutes: 5
 
-      - name: Setup Bun
-        timeout-minutes: 5
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
-
-      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
-      - name: Setup Node (node-pty native bridge used by route imports)
-        id: setup-node
-        continue-on-error: true
-        timeout-minutes: 4
-        uses: actions/setup-node@v5
-        with:
-          node-version: 20
-
-      - name: Setup Node (node-pty native bridge used by route imports) (retry)
-        if: ${{ steps.setup-node.outcome == 'failure' }}
-        timeout-minutes: 4
-        uses: actions/setup-node@v5
-        with:
-          node-version: 20
-
-      - name: Install server deps
-        timeout-minutes: 5
-        run: bun install --frozen-lockfile --ignore-scripts
-
-      - name: Rebuild node-pty
-        timeout-minutes: 5
-        run: npm rebuild node-pty
-
-      - name: Restore executable bit on node-pty helpers
-        timeout-minutes: 5
-        run: bun run scripts/fix-node-pty-exec-bit.ts
-
-      - name: Process group registry tests
-        timeout-minutes: 5
-        run: bun test server/lib/command-process-groups.test.ts --timeout 500000
-
-      - name: Command process tests
-        timeout-minutes: 5
-        run: bun test server/lib/command-process.test.ts --timeout 500000
-
-      - name: Card command route tests
-        timeout-minutes: 5
-        run: bun test server/routes/processes.command.test.ts --timeout 500000
-
-      - name: Card status process cleanup tests
-        timeout-minutes: 5
-        run: bun test server/routes/tasks.process-groups.test.ts --timeout 500000
-
       # GitHub's machines carry Rust, our own runners do not (the queue runs there).
       # Asked by running it: a cargo without a toolchain is as good as none.
       - name: Look for cargo
@@ -778,61 +731,31 @@ jobs:
         timeout-minutes: 5
         uses: dtolnay/rust-toolchain@stable
 
-      # The real cargo on both systems: the lock it takes is the system's own.
-      - name: Rust build folders tests
-        timeout-minutes: 5
-        env:
-          TOPICS_REQUIRE_CARGO_PROOF: "1"
-        run: |
-          export PATH="$HOME/.cargo/bin:$PATH"
-          bun test server/services/disk-space-rust.test.ts --timeout 500000
-      # A save on macOS goes by a clone and an exchange of names that no other system has, and
-      # the unit shards run on Linux: without this leg nothing ever runs it.
-      - name: Saves and copies of the home files on macOS
-        if: ${{ matrix.os == 'macos-latest' }}
-        timeout-minutes: 5
-        run: bun test server/lib/home-files-save.test.ts server/lib/home-files-copies.test.ts server/routes/home-files.loss-and-secrets.test.ts --timeout 60000
       # macOS hides the environment of its own programs (`sleep`, `ssh`, `bash`): what a chat
       # leaves running is found there by its process group, and only a Mac can say so.
-      - name: Processes a chat leaves running on macOS
-        if: ${{ matrix.os == 'macos-latest' }}
-        timeout-minutes: 5
-        run: bun test server/lib/chat-processes.test.ts --timeout 60000
-      # A worktree born on APFS shares its blocks with the main checkout, and only a Mac can
-      # say so: the test asks the disk for the private size and is red without clones.
       # A debug build, in two steps: on a macOS runner the release one does not fit the
-      # 5 min of a step, and a single debug step took 4m39s (run 52032900076). The
-      # test reads the disk, not the speed.
-      - name: Build the turn host dependencies (worktree birth on macOS)
-        if: ${{ matrix.os == 'macos-latest' }}
+      # 5 min of a step, and a single debug step took 4m39s (run 52032900076).
+      - name: Build the turn host dependencies
         timeout-minutes: 5
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           CARGO_TARGET_DIR=native/turn-host/target cargo build --locked --manifest-path native/turn-host/Cargo.toml -p reqwest -p tokio
-      - name: Build the turn host (worktree birth on macOS)
-        if: ${{ matrix.os == 'macos-latest' }}
+      - name: Build the turn host
         timeout-minutes: 5
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           CARGO_TARGET_DIR=native/turn-host/target cargo build --locked --manifest-path native/turn-host/Cargo.toml
-      - name: Turn host, processes a chat leaves running on macOS
-        if: ${{ matrix.os == 'macos-latest' }}
+      - name: Turn host, processes a chat leaves running
         timeout-minutes: 5
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           CARGO_TARGET_DIR=native/turn-host/target cargo test --locked --manifest-path native/turn-host/Cargo.toml chat_process
-      - name: Worktree birth on APFS
-        if: ${{ matrix.os == 'macos-latest' }}
-        timeout-minutes: 5
-        env:
-          TOPICS_TURN_HOST_BIN: ${{ github.workspace }}/native/turn-host/target/debug/turn-host
-        run: bun test server/services/worktree-add.test.ts server/services/worktree-add-throwaway.test.ts --timeout 60000
 
   # EVERY MEASUREMENT THAT IS NOT THE UNIT SUITE, STARTED WITH THE UNIT JOBS.
   #
@@ -844,7 +767,7 @@ jobs:
   # (1.2-4.6). The unit verdict moved to the small `check` job below, which
   # keeps the job and step names the board reads.
   gates:
-    timeout-minutes: 25
+    timeout-minutes: 45
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
@@ -855,6 +778,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 2
+      - uses: ./.github/actions/build-test-server
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -1247,17 +1171,9 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run check:deadcode-blindspots
 
-      # THE SERVER CONTRACT (tests/contract, RUSTSRV-01): the answers a second server
-      # must match, judged on every change so a red is seen by whoever caused it. A step
-      # here and not a job of its own: this job is already set up and is not the critical
-      # path, so it takes no extra runner and no extra place in the queue (about 10 s).
-      - name: Server contract (HTTP, WebSocket, SSE)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: bun run test:contract
-
       # THE ACCESS GATE IN RUST (native/gate, RUSTSRV-04), on the truth table the unit test
-      # runs on the Bun gate. It skips itself when neither the crate nor the table changed.
-      - name: Access gate in Rust, on the truth table of the Bun gate
+      # was recorded on. It skips itself when neither the crate nor the table changed.
+      - name: Access gate in Rust, on its truth table
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: ./.github/actions/test-gate-crate
 
@@ -1556,7 +1472,7 @@ jobs:
   # prepare and measure at the same time, and the verdict waits for the longest of them. The CI script guards are `pr-guards`. Merge group and push never run it:
   # their unit shards and gates-2 judge the same things there.
   pr-unit:
-    timeout-minutes: 15
+    timeout-minutes: 40
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name == 'pull_request' }}
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
@@ -1643,6 +1559,10 @@ jobs:
         uses: ./.github/actions/prepare-turn-host
         with:
           test: "true"
+
+      # The release smoke and the test server age test start the server program.
+      - uses: ./.github/actions/build-test-server
+        if: ${{ github.event_name == 'pull_request' && steps.setup.outcome == 'success' }}
 
       - name: Unit + integration tests of the files this pull request touches
         id: pr-unit
@@ -2032,6 +1952,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+      - uses: ./.github/actions/build-test-server
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -2692,6 +2613,8 @@ jobs:
           [ -n "${SHELL:-}" ] || echo "SHELL=/bin/bash" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v5
+        if: ${{ needs.changes.outputs.e2e != 'false' }}
+      - uses: ./.github/actions/build-test-server
         if: ${{ needs.changes.outputs.e2e != 'false' }}
 
       - name: Setup Bun
@@ -3638,42 +3561,6 @@ jobs:
       - name: Disk scanner tests
         run: cargo test --release --locked --manifest-path native/disk/Cargo.toml
 
-      - name: Native git status parity
-        # Two files, and `bun test` without `--timeout` only raises the default
-        # for whichever one the preload is loading at that moment: the SECOND
-        # file (git-status.native.test.ts) stayed on bun's hardcoded 5000ms, and
-        # a slow Windows runner spawning real git processes for three repo
-        # shapes ran past it. Every other multi-file `bun test` in this repo
-        # already carries this flag (see tests/setup/bun-test-preload.ts); this
-        # step was the one outlier. Run 44988011790, windows-latest, 2026-11-22.
-        # `shell: bash` explicit: the default on windows-latest is pwsh, which
-        # does not expand `${VAR:-default}`.
-        shell: bash
-        run: bun test --timeout ${TOPICS_TEST_TIMEOUT_MS:-30000} native/parity.test.ts server/lib/git-status.native.test.ts
-
-      - name: Install Bun x64 compile runtime
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          npm install --prefix "$RUNNER_TEMP/bun-x64" --no-save --force "@oven/bun-darwin-x64@$(cat .bun-version)"
-          echo "BUN_DARWIN_X64_EXECUTABLE=$RUNNER_TEMP/bun-x64/node_modules/@oven/bun-darwin-x64/bin/bun" >> "$GITHUB_ENV"
-
-      # The Bun program alone: it embeds the native addon this step is about, and
-      # it ships in every build. The Rust one is started by sidecar-smoke.yml.
-      - name: Build server sidecar
-        shell: bash
-        env:
-          TOPICS_SERVER_PROGRAM: bun
-        run: |
-          case "${{ runner.os }}" in
-            macOS) scripts/build-server-sidecar.sh macos; BIN=desktop-tauri/src-tauri/binaries/topics-server-universal-apple-darwin ;;
-            Windows) scripts/build-server-sidecar.sh windows; BIN=desktop-tauri/src-tauri/binaries/topics-server-x86_64-pc-windows-msvc.exe ;;
-            Linux) scripts/build-server-sidecar.sh linux; BIN=desktop-tauri/src-tauri/binaries/topics-server-x86_64-unknown-linux-gnu ;;
-          esac
-          mv native/topics_native.node native/topics_native.node.embedded-test
-          trap 'mv native/topics_native.node.embedded-test native/topics_native.node' EXIT
-          "$BIN" --native-selftest
-
       # tauri-build validates that every externalBin resource EXISTS for the
       # host triple even under `cargo check` (it only reads their bytes in
       # `tauri build`). The real sidecars are produced by tauri-release.yml,
@@ -3691,7 +3578,7 @@ jobs:
           ext=""
           case "$triple" in *windows*) ext=".exe" ;; esac
           mkdir -p binaries
-          for s in topics-server pty-bridge webrtc-bridge turn-host; do
+          for s in topics-server-rust topics-ai-bridge pty-bridge webrtc-bridge turn-host; do
             touch "binaries/$s-$triple$ext"
           done
 

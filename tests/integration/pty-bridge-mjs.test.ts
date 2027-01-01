@@ -15,7 +15,7 @@ import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
 import { testTmpDir, PROJECT_ROOT } from "./helpers";
-import { resolveNodeBin, nodeMancanteMessage } from "../../server/lib/test-node-bin";
+import { resolveNodeBin, missingNodeMessage } from "../helpers/test-node-bin";
 // Every window below is written for a quiet machine and widened with the load:
 // in the four-shard round the SIGTERM case went red twice on 2026-09-07 with a
 // fixed 5 s for the child to die, and was green alone (5/5 in 7 s) each time.
@@ -74,7 +74,7 @@ class Bridge {
       // cinque rossi che sembravano difetti dello shutdown, e sono costati una
       // diagnosi: il rosso deve dire cosa manca e come si ripara.
       if (RUST_BRIDGE) throw new Error(`binario Rust del ponte PTY non avviabile (${RUST_BRIDGE}): ${String(e)}`);
-      throw new Error(nodeMancanteMessage(NODE, e));
+      throw new Error(missingNodeMessage(NODE, e));
     }
     // Ready means a connect goes through, the rule `ensureBridge` already uses: the
     // socket file appears at bind(), a beat before listen(), and a connect in that

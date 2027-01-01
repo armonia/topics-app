@@ -29,6 +29,7 @@
  *
  * Tests of the real check (the name is the digest of the public key) do not use it: they call
  * `createRelayIdentity`, because a pair made up by hand would only prove the refusal.
+ * @knipignore used by tests/e2e
  */
 export const SEGRETO_FINTO =
   "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgPN0xJEJQHryNVNIAcHLcIKtPEIHlbfBEqJJKEp5oS1qhRANCAAS13rXmQrJrKewNAprhokBvpa7GIjO3fUKZUsAXjYgg3mRoE8UQ-M_OuwI8-FITEeuWNJIHOQF-LEVSLFUFdHWH";
@@ -354,6 +355,7 @@ export interface GuestHttpOpts {
   max?: number;
 }
 
+/** @knipignore used by tests/e2e */
 export function creaOspiteHttp(opts: GuestHttpOpts) {
   const tubo = creaCapoTubo({
     lato: "guest",

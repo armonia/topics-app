@@ -350,7 +350,7 @@ export function flowTestScreen(p: Params, ctx: ScreenCtx): ReactNode {
 export const FLOW_TEST_SCREEN: ScreenDef = {
   id: 'c01',
   path: '/flussi/:flow/collaudo',
-  org: 'nocera',
+  org: 'pontesempio',
   nav: 'flows',
   needs: 'view:flows',
   samples: [P.flowTest('pec'), P.flowTest('concessioni'), P.flowTest('fatture'), P.flowTest('accesso')],

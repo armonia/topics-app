@@ -750,6 +750,7 @@ mod tests {
         render_screen(stream, Some(cols), Some(rows), true).lines
     }
 
+    /// @covers TERM-06
     #[test]
     fn redraw_in_place_leaves_only_the_last_version() {
         assert_eq!(lines("progress 10%\rprogress 99%", 40, 5), ["progress 99%"]);

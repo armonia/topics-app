@@ -10,7 +10,7 @@ import type { CaseSeed } from '../types';
 
 export const CASE_2417: CaseSeed = {
   id: '2417',
-  org: 'nocera',
+  org: 'pontesempio',
   kind: 'ricorso',
   title: 'Avviso contestato, ricorso del contribuente', // allow-italian: fixture data, shown as written
   subject: 'Ricorso avverso avviso di pagamento contestato', // allow-italian: fixture data, shown as written

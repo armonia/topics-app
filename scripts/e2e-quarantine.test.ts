@@ -26,7 +26,7 @@ describe("the list", () => {
   test("holds exactly the listed spec, with reason, its cure card and a 7 day expiry", () => {
     expect(entries.map((e) => e.spec).sort()).toEqual([...LISTED].sort());
     expect(malformedEntries(entries, exists)).toEqual([]);
-    for (const e of entries) expect(e.expires).toBe("2026-12-27");
+    for (const e of entries) expect(e.expires).toBe("2027-01-07");
   });
 });
 

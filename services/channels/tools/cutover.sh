@@ -411,8 +411,11 @@ install|installa)
   }
   # una riga per avviso: «⚠️ Canali: a; b» → a, b
   avvisi() { printf '%s\n' "$1" | sed 's/^[^:]*: //' | tr ';' '\n' | sed 's/^ *//; s/ *$//' | grep -v '^$'; }
+  # A count that moves is the same warning: on 31/12 «1 turni fermi» read «2 turni fermi» after the restart, and a sound
+  # binary was being sent back.
+  without_numbers() { sed 's/[0-9][0-9]*/N/g'; }
   # gli avvisi di adesso che prima del riavvio non c'erano
-  avvisi_nuovi() { avvisi "$HEALTH_OUT" | while IFS= read -r a; do avvisi "$BASE_OUT" | grep -qxF -- "$a" || printf '%s\n' "$a"; done; }
+  avvisi_nuovi() { avvisi "$HEALTH_OUT" | while IFS= read -r a; do avvisi "$BASE_OUT" | without_numbers | grep -qxF -- "$(printf '%s\n' "$a" | without_numbers)" || printf '%s\n' "$a"; done; }
   gia=
   # kickstart non aspetta e --version legge il file, non il processo: si controlla che il servizio sia ripartito davvero
   ok=; steady=0; prev=
@@ -447,7 +450,7 @@ install|installa)
     if cmp -s "$BIN" "$prima"; then
       echo "ATTENZIONE: il servizio non risulta in salute dopo il riavvio, ma la copia di prima è uguale al binario in servizio: tornare non cambia niente" >&2; exit 1
     fi
-    echo "ATTENZIONE: il servizio non risulta in salute dopo il riavvio: torno alla copia di prima ($prima)" >&2
+    echo "ATTENZIONE: il servizio non risulta in salute dopo il riavvio: torno alla copia di prima ($prima). Avvisi nuovi: $(avvisi_nuovi | tr '\n' ';')" >&2
     # JC_ROLLBACK_AUTO: il binario rotto non va salvato come ultima copia (il prossimo rientro sceglierebbe lui) e, se non
     # riesce nemmeno ad avviarsi, non c'è nessun giro suo da aspettare
     if JC_ROLLBACK_AUTO=1 sh "$0" indietro "$prima"; then

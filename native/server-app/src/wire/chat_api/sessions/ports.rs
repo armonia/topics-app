@@ -79,6 +79,8 @@ pub(super) struct Ports<'a> {
     pub method: &'a str,
     pub target: &'a str,
     pub body: &'a [u8],
+    /// Whose request this is: the agent token is read from here.
+    pub headers: &'a HeaderMap,
     /// The stream opened for an edit or a regeneration, until it is piped.
     pub reply: Mutex<Option<(HttpStream, watch::Sender<bool>)>>,
     /// The chat of this request and its provider, for the share of each message.
@@ -339,12 +341,7 @@ impl MovePorts for Ports<'_> {
         if self.host.ctx.caller.device.is_none() || self.headers_auth(headers) {
             return None;
         }
-        let canonical = self.canonical_project_path(path);
-        let known = self
-            .host
-            .read(|db| db.prepare("SELECT path FROM projects WHERE path IS NOT NULL AND path != ''")?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>())
-            .unwrap_or_default();
-        (!known.iter().any(|p| Path::new(&canonical).starts_with(p))).then(|| "path must be inside a known project".into())
+        (!crate::wire::files::device_may_name(&self.host.app, path)).then(|| "path must be inside a known project".into())
     }
     fn canonical_project_path(&self, path: &str) -> String {
         topics_server_shared::server::canonical_project_path::canonical_project_path(path, &self.host.ctx.home.to_string_lossy())
@@ -417,17 +414,17 @@ impl ChatMoveHost for Ports<'_> {
         self.host.read(|db| Ok(subagent_store::pending_results_of(db, row_id).len())).unwrap_or(0)
     }
     fn release_subagent(&self, row_id: &str) -> Result<(), String> {
-        let id = row_id.to_string();
+        let (id, waiters) = (row_id.to_string(), Waiters::of(&self.host.app));
         self.host.write(move |db| {
-            subagent_store::release_subagent_row(db, &NoWaiters, &id);
+            subagent_store::release_subagent_row(db, &waiters, &id);
             Ok(())
         });
         self.host.failure().map_or(Ok(()), |(_, why)| Err(why))
     }
     fn reparent_subagent(&self, row_id: &str, parent_session_key: &str) -> Result<(), String> {
-        let (id, parent) = (row_id.to_string(), parent_session_key.to_string());
+        let (id, parent, waiters) = (row_id.to_string(), parent_session_key.to_string(), Waiters::of(&self.host.app));
         self.host.write(move |db| {
-            subagent_store::reparent_subagent(db, &NoWaiters, &id, &parent);
+            subagent_store::reparent_subagent(db, &waiters, &id, &parent);
             Ok(())
         });
         self.host.failure().map_or(Ok(()), |(_, why)| Err(why))
@@ -441,21 +438,24 @@ impl ChatMoveHost for Ports<'_> {
             cwd: chat.cwd.clone(),
             adopted_by: chat.adopted_by.clone(),
         };
-        self.host.write(move |db| Ok(subagent_store::adopt_chat(db, &NoWaiters, &chat, &now_iso()))).unwrap_or(false)
+        let waiters = Waiters::of(&self.host.app);
+        self.host.write(move |db| Ok(subagent_store::adopt_chat(db, &waiters, &chat, &now_iso()))).unwrap_or(false)
     }
 }
 
-/// Nobody waits on a sub-agent's state in this process yet: the sidebar's
-/// "waiting for a sub-agent" is not refreshed by a move.
-struct NoWaiters;
+/// The chat that waits on a sub-agent: its waits are read again, on a thread of their own.
+struct Waiters(std::sync::Weak<crate::App>, tokio::runtime::Handle);
 
-impl SubagentWaitEvents for NoWaiters {
+impl Waiters {
+    fn of(app: &Arc<crate::App>) -> Self {
+        Self(Arc::downgrade(app), tokio::runtime::Handle::current())
+    }
+}
+
+impl SubagentWaitEvents for Waiters {
     fn note_subagent_wait_changed(&self, parent_session_key: Option<&str>) {
-        if let Some(parent) = parent_session_key {
-            // The listener of Bun (`boot/tracker.ts`) rewrites the chat's background
-            // task map; no crate of this process offers it.
-            eprintln!("[solo] not wired: server-attention::sync_chat_background_tasks, {parent} keeps its waiting state");
-        }
+        let Some((app, parent)) = self.0.upgrade().zip(parent_session_key.map(str::to_string)) else { return };
+        self.1.spawn_blocking(move || crate::wire::agents_around::sync_waits(&app, &parent));
     }
 }
 
@@ -668,10 +668,11 @@ impl SessionControlPorts for Ports<'_> {
     }
     fn resolve_project_ref(&self, reference: &str, trust_raw_paths: bool) -> Option<String> {
         let db = self.host.open_reader()?;
-        projects::resolve_project_ref(&super::super::topics::ports(self.host), &db, reference, trust_raw_paths).unwrap_or_else(|why| {
+        let found = projects::resolve_project_ref(&super::super::topics::ports(self.host), &db, reference, trust_raw_paths).unwrap_or_else(|why| {
             self.host.fail(why);
             None
-        })
+        });
+        found.filter(|dir| !trust_raw_paths || self.client_project_path_refusal(self.headers, dir).is_none())
     }
     /// Fire and forget: the hub is asked off this thread.
     fn seed_chat_project_unless_card(&self, session_key: &str, name: &str) {

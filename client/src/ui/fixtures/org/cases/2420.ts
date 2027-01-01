@@ -15,7 +15,7 @@ import { original } from './originals';
 
 export const CASE_2420: CaseSeed = {
   id: '2420',
-  org: 'nocera',
+  org: 'pontesempio',
   kind: 'segnalazione',
   title: 'Griglia ostruita sul Canale Airone', // allow-italian: fixture data, shown as written
   subject: 'Griglia del Canale Airone ostruita, acqua sulla strada', // allow-italian: fixture data, shown as written

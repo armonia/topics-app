@@ -126,6 +126,7 @@ fn sweep(w: &World, cards: &[CardBranches]) -> FinishedBranchSweep {
     sweep_finished_branches_on_origin(&Fake::default(), &w.work, &read).expect("board").expect("origin")
 }
 
+/// @covers WORKTREE-17
 #[test]
 fn a_finished_branch_leaves_origin_only_with_its_tip_under_a_tag() {
     let w = world();
@@ -177,6 +178,7 @@ fn a_tag_that_holds_another_commit_is_never_moved() {
     assert_eq!(w.on_origin("topics/again"), Some(tip));
 }
 
+/// @covers LAND-26
 /// A repository that works on `topics/trial`, the branch a finished card once had.
 /// @covers LAND-23
 #[test]
@@ -384,62 +386,6 @@ fn a_warm_checkout_goes_when_its_time_is_over() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!path.exists());
-}
-
-/// The part of `parity.branches.test.ts` whose names match, with the driver of this
-/// very build. Skipped without Bun.
-fn parity(names: &str) {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // Hundreds of repositories: on the disk of the build, and with git told not to
-    // climb from there into this very checkout.
-    let temp = env!("CARGO_TARGET_TMPDIR");
-    let run = Command::new("bun")
-        .args(["test", "./native/server-worktrees/parity.branches.test.ts", "-t", names])
-        .env("TOPICS_WORKTREES_DRIVER", env!("CARGO_BIN_EXE_driver_worktrees"))
-        .envs(["TMPDIR", "TEMP", "TMP", "GIT_CEILING_DIRECTORIES"].map(|name| (name, temp)))
-        .current_dir(repo)
-        .status();
-    match run {
-        Ok(status) => assert!(status.success(), "parity of «{names}»"),
-        // The job that measures parity says so: there a skip would read as green.
-        Err(error) if std::env::var("TOPICS_PARITY_REQUIRED").is_ok_and(|on| on == "1") => panic!("parity needs bun: {error}"),
-        Err(error) => eprintln!("parity skipped, no bun: {error}"),
-    }
-}
-
-#[test]
-fn parity_of_what_is_on_main() {
-    parity("what is on main");
-}
-
-#[test]
-fn parity_of_merged_pull_requests() {
-    parity("the merged pull request of a branch");
-}
-
-#[test]
-fn parity_of_pushes() {
-    parity("origin: pushes");
-}
-
-#[test]
-fn parity_of_bundles() {
-    parity("origin: bundles");
-}
-
-#[test]
-fn parity_of_bases() {
-    parity("origin: bases");
-}
-
-#[test]
-fn parity_of_node_deliveries() {
-    parity("the delivery of a node");
-}
-
-#[test]
-fn parity_of_checkouts_text_and_database() {
-    parity("throwaway checkouts|a checkout and the branches|text rules|the board's database");
 }
 
 /// A branch whose content a squash put on main, which main then edited again.

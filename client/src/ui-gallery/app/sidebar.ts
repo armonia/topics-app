@@ -20,7 +20,7 @@ import { P } from './paths';
 
 /** The surfaces of each organization, in sidebar order, with their address. */
 export const NAV_PATHS: Partial<Record<OrgKey, Array<[NavId & NavItemModel['kind'], string]>>> = {
-  nocera: [
+  pontesempio: [
     ['today', P.today()], ['inbox', P.inbox()], ['flows', P.flows()], ['data', P.data()], ['knowledge', P.knowledge()],
     ['views', P.views()], ['channels', P.channels()], ['programs', P.programs()], ['overview', P.overview()], ['settings', P.settings()],
   ],
@@ -29,7 +29,7 @@ export const NAV_PATHS: Partial<Record<OrgKey, Array<[NavId & NavItemModel['kind
 
 /** The chats of an organization in the sidebar, with what you need to see them. */
 const CHATS: Partial<Record<OrgKey, Array<{ id: string; title: string; age: string; needs: Permission; subagents?: number }>>> = {
-  nocera: [
+  pontesempio: [
     { id: 'nuovo-flusso-fatture', title: 'Nuovo flusso: fatture', age: '2m', needs: 'edit:structure', subagents: 1 }, // allow-italian: fixture data, shown as written
     { id: 'intervista-catasto', title: 'Intervista: catasto e ruoli', age: '1g', needs: 'admin' }, // allow-italian: fixture data, shown as written
   ],
@@ -65,7 +65,7 @@ export function liveFlowCount(org: OrgKey): number {
 }
 
 export function sidebarModel(state: DemoState, persona: Persona, can: (p: Permission) => boolean, activeId: string | undefined, expanded: string[]): SidebarModel {
-  const queue = queueFor(state, persona, 'nocera');
+  const queue = queueFor(state, persona, 'pontesempio');
   const orgs: OrgModel[] = ORGS.filter((o) => persona.orgs.includes(o.id)).map((o) => {
     const nav = (NAV_PATHS[o.id] ?? [])
       .filter(([kind]) => can(`view:${kind}` as Permission))
@@ -76,7 +76,7 @@ export function sidebarModel(state: DemoState, persona: Persona, can: (p: Permis
         urgent: kind === 'inbox' && queue.some((c) => c.urgent),
       }));
     const chats = (CHATS[o.id] ?? []).filter((c) => can(c.needs)).map((c) => ({ id: `chat:${c.id}`, title: c.title, age: c.age, subagents: c.subagents }));
-    const waiting = o.id === 'nocera' ? queue.length : 0;
+    const waiting = o.id === 'pontesempio' ? queue.length : 0;
     return {
       id: o.id,
       name: o.name,
@@ -99,7 +99,7 @@ export function sidebarModel(state: DemoState, persona: Persona, can: (p: Permis
   // in the vault, from whichever screen, or while someone disconnected it: the strip asks the connection, as n16 does.
   const comunepro = connectionOf('comunepro');
   const registryNow = comunepro ? connectionState(comunepro, (state.slices.connections as ConnectionsSlice | undefined) ?? CONNECTIONS_INITIAL, (state.slices[VAULT_SLICE] as Vault | undefined) ?? {}) : 'connected';
-  const registryStopped = persona.orgs.includes('nocera') && registryNow !== 'connected';
+  const registryStopped = persona.orgs.includes('pontesempio') && registryNow !== 'connected';
   const numbers: Array<[string, string]> = [['robot', String(robots)], ['agenti PC', '2'], ['collaudi', String(testing)]]; // allow-italian: fixture data, shown as written
   return {
     inboxCount: queue.length || undefined,

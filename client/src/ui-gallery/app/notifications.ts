@@ -20,7 +20,7 @@ export function seedNotifications(): NotificationEntry[] {
   out.push({ id: 'seed-test', at: '2026-11-05T18:00:00+01:00', tone: 'info', title: 'Collaudo della versione 5 del flusso PEC: giorno 4 di 7', body: 'Nessuna differenza sui casi di ieri.', path: P.flowTest('pec') }); // allow-italian: fixture data, shown as written
   out.push({ id: 'seed-quarantine', at: '2026-11-05T15:25:00+01:00', tone: 'warn', title: 'Dato in quarantena: IBAN del fornitore cambiato', body: 'La fattura resta ferma finché qualcuno non conferma.', path: P.qualityItem('q-iban') }); // allow-italian: fixture data, shown as written
   const next = CASES.flatMap((c) => c.deadlines.map((d) => ({ c, d })))
-    .filter(({ c, d }) => c.org === 'nocera' && daysFromToday(d.date) >= 0)
+    .filter(({ c, d }) => c.org === 'pontesempio' && daysFromToday(d.date) >= 0)
     .sort((a, b) => a.d.date.localeCompare(b.d.date))[0];
   if (next) {
     const days = daysFromToday(next.d.date);

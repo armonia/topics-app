@@ -249,6 +249,10 @@ fn device_path_refused(env: &Env, db: &Connection, request: &Request, path: &str
     if request.device_id.is_none_or(str::is_empty) {
         return false;
     }
+    // The text of `..` and where the disk takes it differ after a link.
+    if Path::new(path).components().any(|part| part == std::path::Component::ParentDir) {
+        return true;
+    }
     let real = paths::real_or_same(&paths::resolve(path));
     let home = paths::real_or_same(&env.home);
     let broad = real.parent().is_none() || real == home || paths::is_inside(&home, &real);

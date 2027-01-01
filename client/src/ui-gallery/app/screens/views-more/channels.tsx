@@ -132,7 +132,7 @@ export function renderChannels(params: { channel?: string }, ctx: ScreenCtx): Re
   });
 
   const messagesOf = (seed: ChannelSeed): ChannelDetailModel['messages'] => (seed.id === 'send' ? [] : CASES
-    .filter((x) => x.org === 'nocera' && x.channel === seed.caseChannel)
+    .filter((x) => x.org === 'pontesempio' && x.channel === seed.caseChannel)
     .sort((a, b) => b.arrivedAt.localeCompare(a.arrivedAt))
     .slice(0, 5)
     .map((x) => ({ id: x.id, title: x.title, from: x.counterpart, at: shortStamp(x.arrivedAt), onOpen: () => ctx.go(P.record(x.id)) })));
@@ -261,7 +261,7 @@ export function renderChannels(params: { channel?: string }, ctx: ScreenCtx): Re
           copy={ctx.copy}
           draft={rule}
           onDraft={(patch) => setRule({ ...rule, ...patch })}
-          flows={FLOWS.filter((f) => f.org === 'nocera' && f.status !== 'spento')} // allow-italian: a status id of the flows fixture
+          flows={FLOWS.filter((f) => f.org === 'pontesempio' && f.status !== 'spento')} // allow-italian: a status id of the flows fixture
           onClose={() => setRule(EMPTY_RULE)}
           onSubmit={() => {
             if (!rule.when.trim() || !rule.then.trim()) {

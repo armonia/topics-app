@@ -9,7 +9,7 @@ import type { OrgModel, SidebarModel, TabModel } from '../types';
 
 /* Darker shades of the scenario colours: the monogram carries white text and
  * has to stay legible at 9px. */
-const CONSORTIUM: Pick<OrgModel, 'id' | 'name' | 'monogram' | 'color'> = { id: 'org-nocera', name: 'Consorzio di Pontesempio', monogram: 'CN', color: '#15803d' };
+const CONSORTIUM: Pick<OrgModel, 'id' | 'name' | 'monogram' | 'color'> = { id: 'org-pontesempio', name: 'Consorzio di Pontesempio', monogram: 'CN', color: '#15803d' };
 const OTHERS: OrgModel[] = [
   { id: 'org-orbit', name: 'VERDEA', monogram: 'SA', color: '#b45309', attention: 'needs-you', age: '4m', count: 4 },
   { id: 'org-armonia', name: 'Armonia', monogram: 'A', color: '#1f2937', age: '1g', count: 3 },

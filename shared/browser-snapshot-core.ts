@@ -81,11 +81,6 @@ export const REF_ACTIONS = [
 
 export const ACT_ACTIONS = [...REF_ACTIONS, "press", "scroll", "get_text"] as const;
 
-export type ExtractField =
-  | string
-  | { selector: string; attr?: string; all?: boolean };
-export type ExtractFields = Record<string, ExtractField>;
-
 /**
  * In-page snapshot builder. MUST be fully self-contained — it is serialized and
  * executed in the browser page (DOM globals only, no outer-scope references).

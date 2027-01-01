@@ -47,7 +47,7 @@ export function statusOf(date: string, closed: boolean, scheduled = false): Dead
 
 export function allDeadlines(state: DemoState, persona: Persona): DeadlineItem[] {
   const out: DeadlineItem[] = [];
-  for (const c of visibleCases(state, persona, 'nocera')) {
+  for (const c of visibleCases(state, persona, 'pontesempio')) {
     const flow = FLOWS.find((f) => f.id === c.flow);
     for (const d of c.deadlines) {
       if (isReminder(d.id)) continue;

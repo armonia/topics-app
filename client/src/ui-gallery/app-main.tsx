@@ -13,7 +13,7 @@ import './app/app.css';
 import { UI_COPY_IT } from '../ui/copy/i18n-ui-it';
 import { UI_COPY_EN } from '../ui/copy/i18n-ui-en';
 import { App } from './app/App';
-import { NOCERA_EDITION } from './app/edition';
+import { PONTESEMPIO_EDITION } from './app/edition';
 
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle('dark', params.get('theme') === 'dark');
@@ -23,6 +23,6 @@ const copies = params.has('lang') ? undefined : { it: UI_COPY_IT, en: UI_COPY_EN
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App copy={copy} copies={copies} edition={NOCERA_EDITION} />
+    <App copy={copy} copies={copies} edition={PONTESEMPIO_EDITION} />
   </StrictMode>,
 );

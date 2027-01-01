@@ -7,10 +7,10 @@ import type { UiCopy } from '../ui/copy/types';
 import { SCREENS } from './screens';
 import { App } from './app/App';
 import { PlacesOfEdition } from './app/Container';
-import { NOCERA_EDITION } from './app/edition';
+import { PONTESEMPIO_EDITION } from './app/edition';
 
 /** Every place of the multi-organization preview. */
-const PLACES = PlacesOfEdition(NOCERA_EDITION);
+const PLACES = PlacesOfEdition(PONTESEMPIO_EDITION);
 
 const currentId = () => decodeURIComponent(location.hash.replace(/^#/, ''));
 
@@ -23,14 +23,14 @@ export function Gallery({ copy }: { copy: UiCopy }) {
   }, []);
 
   /* `ui.html#/…` is the connected app too, for links written that way. */
-  if (id.startsWith('/')) return <div className="h-screen"><App copy={copy} edition={NOCERA_EDITION} /></div>;
+  if (id.startsWith('/')) return <div className="h-screen"><App copy={copy} edition={PONTESEMPIO_EDITION} /></div>;
   const screen = SCREENS.find((s) => s.id === id);
   /* A mockup id drawn by a place of the app: the app itself, on that place, fresh. */
   const place = screen ? undefined : PLACES.find((p) => p.id === id);
   if (place) {
     return (
       <div data-gallery={place.id} style={{ width: 1440, height: 900 }} className="overflow-hidden">
-        <App copy={copy} embedPath={place.samples[0]} edition={NOCERA_EDITION} />
+        <App copy={copy} embedPath={place.samples[0]} edition={PONTESEMPIO_EDITION} />
       </div>
     );
   }

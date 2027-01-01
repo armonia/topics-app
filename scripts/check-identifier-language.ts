@@ -77,7 +77,7 @@ const DICTS = process.env.IDENTIFIER_LANGUAGE_DICT
       "/usr/share/dict/american-english",
     ];
 
-const ROOTS = ["client/src", "server", "runtime", "shared", "scripts", "tests"];
+const ROOTS = ["client/src", "runtime", "shared", "scripts", "tests"];
 
 /**
  * Words this project uses that no dictionary carries: coinages, abbreviations,
@@ -206,7 +206,7 @@ export const PROJECT_WORDS = new Set([
   "hetzner", "uptime", "reboot",
   // UI layer (card e12b765a): plain English the dictionary lacks, and the names of the example organization's documents.
   "queries", "ups", "padded", "satisfies", "closing", "busiest", "typing", "properties",
-  // consorzio, dlgs, libro: Italian terms of the example data (a consortium, a legislative decree, a book) in `client/src/ui/fixtures/nocera-org/`.
+  // consorzio, dlgs, libro: Italian terms of the example data (a consortium, a legislative decree, a book) in `client/src/ui/fixtures/pontesempio-org/`.
   "consorzio", "dlgs", "libro",
   // openssl: the binary that builds the local CA of the external-sessions proxy (`server/services/external-proxy-ca.ts`).
   "openssl",
@@ -604,7 +604,7 @@ export const PROJECT_WORDS = new Set([
   // organizations (Consorzio di Pontesempio, VERDEA), the programs and services their
   // flows talk to (ProtocolloPro, PEC = certified e-mail, Normattiva, BURC = the
   // regional bulletin, WhatsApp). The code names the thing it simulates.
-  "burc", "halley", "nocera", "normattiva", "pec", "orbit", "whatsapp",
+  "burc", "halley", "pontesempio", "normattiva", "pec", "orbit", "whatsapp",
   // Platforms and devices the code has to name to test them. Proper nouns: no
   // dictionary carries "iPhone", and the user-agent constants in
   // `push/environment.test.ts` cannot say which device they impersonate

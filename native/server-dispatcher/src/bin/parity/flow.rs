@@ -118,7 +118,7 @@ async fn step(engine: &Rc<Engine>, fake: &Arc<Fake>, s: &Value) -> Value {
         "blockerDone" => engine.on_blocker_done(&id),
         "markInterrupted" => return json!(engine.mark_interrupted(&text(s, "by"))),
         "cancel" => return json!(engine.cancel_delegated_task(&card(fake, &id), &text(s, "outcome")).await),
-        "revoke" => return json!(engine.revoke_delegated_capability(&text(s, "capability")).await),
+        "revoke" => return json!(engine.revoke_delegated_capability(&text(s, "capability")).await.unwrap_or(0)),
         "shutdown" => engine.shutdown(),
         "night" => return serde_json::to_value(engine.night_status(opt(s, "project").unwrap_or("p"))).unwrap_or_default(),
         "anchor" => return json!(engine.anchor_usage(&id, &text(s, "session"), opt(s, "model"))),

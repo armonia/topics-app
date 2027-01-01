@@ -145,6 +145,7 @@ mod tests {
         }
     }
 
+    /// @covers KANBAN-WORK-REF-01
     #[test]
     fn only_a_red_verdict_refuses() {
         let dir = Scratch::new("workref");

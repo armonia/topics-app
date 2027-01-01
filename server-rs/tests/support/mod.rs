@@ -101,6 +101,14 @@ impl Server {
         self.port
     }
 
+    /// The computer loses power: no signal the server could catch.
+    #[allow(dead_code)]
+    pub fn power_off(&mut self) {
+        let mut child = self.child.take().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
     /// Waits for the server to end by itself and returns its exit code.
     #[allow(dead_code)]
     pub fn wait_exit(&mut self) -> Option<i32> {
@@ -132,6 +140,26 @@ impl Server {
         stream
     }
 
+    /// A command of this computer that takes no signature, with its token.
+    #[allow(dead_code)]
+    pub fn api_daemon(&self, path: &str, body: Value) -> Value {
+        // Just after a boot the state file is written a second time, with a new token.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let state: Value = serde_json::from_str(&std::fs::read_to_string(self.root.join("topics/daemon-state.json")).unwrap()).unwrap();
+            let owner = format!("Authorization: Bearer {}\r\n", state["token"].as_str().unwrap());
+            let mut answer = Vec::new();
+            self.open_with("POST", path, &owner, &body).read_to_end(&mut answer).unwrap();
+            let text = String::from_utf8_lossy(&answer);
+            let status = text.split(' ').nth(1).unwrap_or_default();
+            if status != "401" || Instant::now() > deadline {
+                assert!(status.starts_with('2'), "{path}: {text}");
+                return text.find('{').and_then(|at| serde_json::Deserializer::from_str(&text[at..]).into_iter::<Value>().next()?.ok()).unwrap_or_default();
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     pub fn api(&self, method: &str, path: &str, body: Value) -> Value {
         let mut answer = Vec::new();
         self.open(method, path, &body).read_to_end(&mut answer).unwrap();
@@ -157,5 +185,72 @@ impl Drop for Server {
             }
         }
         let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// The person of this installation, as the app signs for them.
+#[cfg(unix)]
+#[allow(dead_code)]
+pub mod person {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use base64::Engine as _;
+    use p256::ecdsa::signature::Signer as _;
+    use p256::ecdsa::{Signature, SigningKey};
+    use sha2::{Digest, Sha256};
+
+    /// The person's key on the computers of these tests; any other scalar is a
+    /// key nobody installed.
+    pub const PERSON: u8 = 7;
+
+    fn key(scalar: u8) -> SigningKey {
+        SigningKey::from_slice(&[scalar; 32]).unwrap()
+    }
+
+    pub fn public(scalar: u8) -> String {
+        let point = key(scalar).verifying_key().to_encoded_point(false);
+        base64::engine::general_purpose::STANDARD.encode(&point.as_bytes()[1..])
+    }
+
+    /// Registers their public key as an administrator would: in the folder a
+    /// debug build takes for the one only root writes.
+    pub fn register(server: &mut super::Server) {
+        let folder = server.root.join("anchor");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("person-key.pub");
+        std::fs::write(&file, public(PERSON) + "\n").unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        server.env.push(("TOPICS_ADMIN_BENCH_PASSKEYS".into(), folder.to_string_lossy().into_owned()));
+    }
+
+    /// As an administrator lists the key of another computer of the person.
+    pub fn trust(server: &super::Server, scalar: u8) {
+        let file = server.root.join("anchor/peer-keys");
+        std::fs::write(&file, public(scalar) + "\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+
+    /// The header lines of a signed `POST` of `body` to `target`.
+    pub fn signs(target: &str, body: &str) -> String {
+        format!("X-Topics-Action-Origin: interface\r\nX-Topics-Person-Signature: {}\r\n", signature(PERSON, target, body))
+    }
+
+    /// A signed order, as a server keeps it and shows it to the other computers.
+    pub fn order(scalar: u8, target: &str, body: &serde_json::Value) -> topics_server_fleet::primary::order::Order {
+        let body = body.to_string();
+        let signature = Some(signature(scalar, target, &body));
+        topics_server_fleet::primary::order::Order { target: target.into(), body, signature, passkey: None }
+    }
+
+    fn signature(scalar: u8, target: &str, body: &str) -> String {
+        static USED: AtomicU64 = AtomicU64::new(0);
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+        let nonce = format!("{:032x}", ts * 1000 + u128::from(USED.fetch_add(1, Ordering::SeqCst)));
+        let digest: String = Sha256::digest(body.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        let signed: Signature = key(scalar).sign(format!("v2\nPOST\n{target}\n{digest}\n{ts}\n{nonce}").as_bytes());
+        let signature = base64::engine::general_purpose::STANDARD.encode(signed.to_der().as_bytes());
+        format!("{ts}.{nonce}.{signature}")
     }
 }

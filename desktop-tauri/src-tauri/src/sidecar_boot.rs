@@ -3,8 +3,8 @@
 //! Moved out of lib.rs verbatim.
 
 use super::*;
-use crate::server_fallback::Program;
 use crate::server_launch::{self, SERVER_CLOSING};
+use crate::server_supervisor::SIDECAR;
 use std::sync::atomic::Ordering;
 
 /// Loopback port the WKWebView reaches the data server through (plain HTTP/WS).
@@ -525,7 +525,7 @@ pub(crate) async fn proxy_loop(listener: tokio::net::TcpListener, source: Upstre
 // :3333 (TLS) and the shell defers to it — nothing here runs. On a VIRGIN machine
 // (the download the "ragazzi" try) nothing is on :3333, so the app would show a
 // blank "connecting" screen. To be truly standalone, the shell instead spawns a
-// bundled server sidecar (`topics-server`, a `bun build --compile` binary declared
+// bundled server sidecar (`topics-server-rust`, built from `server-rs/` and declared
 // in tauri.conf bundle.externalBin) on a free loopback port with plain HTTP
 // (NO_TLS) and an isolated per-user data dir, then points the loopback proxy at it.
 // The sidecar is killed when the app exits (RunEvent::Exit), and survives webview
@@ -579,8 +579,8 @@ pub(crate) fn external_server_marker(app: &tauri::AppHandle) -> std::path::PathB
 
 /// Resolve the bundled **Rust PTY bridge** sidecar (`binaries/pty-bridge-<triple>` →
 /// bundled beside the app binary in `Contents/MacOS/pty-bridge`). It's a ~0.5 MB
-/// self-contained, wire-compatible port of pty-bridge.mjs that the compiled Bun
-/// sidecar spawns for terminals on a virgin install — Bun itself can't run node-pty.
+/// self-contained, wire-compatible port of pty-bridge.mjs that the bundled server
+/// spawns for terminals on a virgin install.
 ///
 /// Returns `Some` only when the binary exists. On unix the packaged binary can lose
 /// its exec bit, so we re-assert it — a non-executable bridge would fail to spawn and
@@ -658,8 +658,8 @@ pub(crate) fn bundled_pty_bridge_bin() -> Option<std::path::PathBuf> {
 /// → bundled beside the app binary in `Contents/MacOS/webrtc-bridge`). It streams a
 /// server-side headless-Chromium pane as one shared H.264 WebRTC track to N viewers —
 /// the transport the browser pane's `<video>` renders (see server/webrtc-bridge.ts +
-/// client/src/hooks/useRemoteBrowser.ts). The compiled Bun server can't hold an
-/// openh264 encoder / webrtc-rs stack in-process, so it spawns this binary.
+/// client/src/hooks/useRemoteBrowser.ts). The bundled server does not hold the
+/// openh264 encoder / webrtc-rs stack in-process: it spawns this binary.
 ///
 /// Same shape as `bundled_pty_bridge_bin`: `Some` only when the binary exists (Windows
 /// ships a no-op stub, so we don't advertise one there → the server keeps
@@ -703,7 +703,6 @@ pub(crate) fn bundled_turn_host_bin() -> Option<std::path::PathBuf> {
 /// The command of the server, with the environment that keeps it to itself.
 pub(crate) fn server_command(
     app: &tauri::AppHandle,
-    program: Program,
     port: u16,
     data_dir: &std::path::Path,
 ) -> Result<tauri_plugin_shell::process::Command, tauri_plugin_shell::Error> {
@@ -717,12 +716,12 @@ pub(crate) fn server_command(
     // <video> transport works on a virgin install; absent → server/webrtc-bridge.ts
     // reports available()==false and the pane uses the DOM fallback.
     let webrtc_bin = bundled_webrtc_bridge_bin();
-    let c = app.shell().sidecar(program.sidecar())?;
+    let c = app.shell().sidecar(SIDECAR)?;
     let mut c = c
         .env("NO_TLS", "1")
         .env("BUN_PORT", port.to_string())
         // Bind IPv4 loopback explicitly: the proxy connects to 127.0.0.1 and a
-        // bare "::" bind is IPv6-only on some Bun/macOS combos (see server.ts).
+        // bare "::" bind can be IPv6-only.
         .env("SERVER_HOST", "127.0.0.1")
         // ── ISOLATION (all partition keys, not just one) ─────────────────
         // The server partitions its mutable state across SEPARATE env vars,
@@ -772,11 +771,8 @@ pub(crate) fn server_command(
     if let Some(pubdir) = bundled_public_dir(&app) {
         c = c.env("TOPICS_PUBLIC_DIR", pubdir.to_string_lossy().to_string());
     }
-    // The Rust program takes the same variables. These two tell it to run
-    // on its own, without Bun and without a checkout (`server-program`).
-    if program == Program::Rust {
-        c = c.env("TOPICS_RUST_SOLO", "1").env("TOPICS_FRONT_ROOT", data_dir.to_string_lossy().to_string());
-    }
+    // The server runs on its own, without a checkout under it.
+    c = c.env("TOPICS_RUST_SOLO", "1").env("TOPICS_FRONT_ROOT", data_dir.to_string_lossy().to_string());
     match &bridge_bin {
         // Bundled Rust bridge present: hand the server the binary to spawn.
         // This flips isPtyBridgeDisabled() to false (terminal.ts) so terminals
@@ -787,7 +783,7 @@ pub(crate) fn server_command(
         }
         // No bundled bridge (older bundle / dev build without the sidecar):
         // keep the hard kill-switch — a virgin machine has no external
-        // bridge and Bun can't run one itself, so terminals answer 503.
+        // bridge and the server has none inside, so terminals answer 503.
         None => {
             c = c.env("TOPICS_DISABLE_PTY_BRIDGE", "1");
         }

@@ -89,6 +89,7 @@ fn marked_processes() -> usize {
     sweep::ps_snapshot().map_or(0, |ps| ps.lines().filter(|l| l.contains(&mark)).count())
 }
 
+/// @covers SITEDATA-02
 #[tokio::test(flavor = "multi_thread")]
 // Quarantine until 31/01/2027: on GitHub's Intel Mac Chrome never ends the download (80 s, and its cookie store does not
 // answer either), run 52922187471. It is the only red of 3061 there; Linux, Windows and the Apple Mac still run it.

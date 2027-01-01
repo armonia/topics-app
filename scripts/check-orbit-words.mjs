@@ -23,7 +23,7 @@
  *    document (a law, a mail in a card's original) may still say «pratica».
  *
  * The step names of the flows (`client/src/ui/fixtures/orbit-org/flows.ts` and
- * `nocera-org/flows.ts`, so the glossary holds for both editions)
+ * `pontesempio-org/flows.ts`, so the glossary holds for both editions)
  * are read too, with «controllo» added: a step of a person is «verifica».
  *
  *   node scripts/check-orbit-words.mjs [--src-only]
@@ -158,7 +158,7 @@ for (const f of orbitCopy) {
 }
 
 /* The same words in the fixtures that name the steps of the flows: the copy files do not hold them, the screens print them. */
-const fixtureFiles = ["client/src/ui/fixtures/orbit-org/flows.ts", "client/src/ui/fixtures/nocera-org/flows.ts"].map((p) => join(ROOT, p)).filter(existsSync);
+const fixtureFiles = ["client/src/ui/fixtures/orbit-org/flows.ts", "client/src/ui/fixtures/pontesempio-org/flows.ts"].map((p) => join(ROOT, p)).filter(existsSync);
 for (const f of fixtureFiles) {
   const text = readFileSync(f, "utf8");
   for (const { s, at } of stringsOf(text)) {

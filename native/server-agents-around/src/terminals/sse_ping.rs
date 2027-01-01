@@ -4,6 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
 /// Well under the 255 s idle timeout, and under a proxy's.
@@ -44,7 +45,13 @@ pub fn start_sse_ping(mut write: impl FnMut(&[u8]) + Send + 'static, alive: impl
 
 type Write = Arc<Mutex<dyn FnMut(&[u8]) + Send>>;
 
+/// Pushes out the last frames before a silence. WebKit (bug 322545, Safari and the
+/// webview of the Mac app) keeps the tail of a burst until later bytes arrive while
+/// the page is reading: without a comment line behind it, the window that sent the
+/// message sees the end of a tool and the answer only at the next ping, 20 s later.
+/// Several, because a page still busy strands the first one with the burst.
 pub struct SseNudge {
+    runtime: Handle,
     write: Write,
     alive: Arc<dyn Fn() -> bool + Send + Sync>,
     delays: Arc<[u64]>,
@@ -52,15 +59,16 @@ pub struct SseNudge {
 }
 
 impl SseNudge {
+    /// Needs a tokio runtime; `touch` may then come from any thread.
     pub fn new(write: impl FnMut(&[u8]) + Send + 'static, alive: impl Fn() -> bool + Send + Sync + 'static, delays_ms: Option<&[u64]>) -> SseNudge {
-        SseNudge { write: Arc::new(Mutex::new(write)), alive: Arc::new(alive), delays: delays_ms.unwrap_or(&SSE_NUDGE_DELAYS_MS).into(), timer: None }
+        SseNudge { runtime: Handle::current(), write: Arc::new(Mutex::new(write)), alive: Arc::new(alive), delays: delays_ms.unwrap_or(&SSE_NUDGE_DELAYS_MS).into(), timer: None }
     }
 
     /// Call after every write: the nudges go out only while the stream stays quiet.
     pub fn touch(&mut self) {
         self.stop();
         let (write, alive, delays) = (self.write.clone(), self.alive.clone(), self.delays.clone());
-        self.timer = Some(tokio::spawn(async move {
+        self.timer = Some(self.runtime.spawn(async move {
             let mut elapsed = 0;
             for &at in delays.iter() {
                 tokio::time::sleep(Duration::from_millis(at.saturating_sub(elapsed))).await;

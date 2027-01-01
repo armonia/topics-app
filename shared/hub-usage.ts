@@ -11,9 +11,6 @@
 export const HUB_USAGE_DAYS = [1, 7, 30] as const;
 export type HubUsageDays = (typeof HUB_USAGE_DAYS)[number];
 
-/** The proxy keeps this many rows and drops the oldest: a full history means the window may be cut. */
-export const PROXY_ROW_CAP = 50_000;
-
 export interface HubUsageSlice {
   /** A model id or an account label, as the proxy wrote it. */
   key: string;
@@ -63,28 +60,6 @@ export interface HubUsage {
   series: HubUsageSeries[];
   /** `partial`: the proxy's history is full and does not reach back to `sinceMs`; `fromMs` is its oldest row. */
   coverage: { partial: boolean; fromMs: number | null };
-}
-
-/** `days` from a query string; anything else is the week. */
-export function parseUsageDays(raw: string | null): HubUsageDays {
-  const n = Number(raw);
-  return (HUB_USAGE_DAYS as readonly number[]).includes(n) ? (n as HubUsageDays) : 7;
-}
-
-/** The folder of a proxy row: the last part of its `repo`, empty when there is none. */
-export function repoKey(repo: unknown): string {
-  return typeof repo === "string" ? repo.replace(/[/\\]+$/, "").split(/[/\\]/).pop() ?? "" : "";
-}
-
-/** The filter from a query string: an empty or missing value is «all». */
-export function parseUsageFilter(params: URLSearchParams): HubUsageFilter {
-  const one = (k: string) => {
-    const v = params.get(k);
-    return v === null || v === "" ? null : v;
-  };
-  // `repo` may be the empty folder itself: «-» stands for it on the wire.
-  const repo = one("repo");
-  return { model: one("model"), account: one("account"), repo: repo === "-" ? "" : repo };
 }
 
 /** The query string of a filter, the inverse of `parseUsageFilter`. */

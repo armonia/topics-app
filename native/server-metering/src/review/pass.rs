@@ -172,11 +172,11 @@ pub fn scheduled_review_due(card: &ScheduledReviewCard, now_ms: f64, every_minut
 
 /// What the agent reads when the pass sends its card back. `None` for a report
 /// that is not a red or a conflict.
-pub fn scheduled_review_message(commit: &str, report: &InspectionReport) -> Option<String> {
+pub fn scheduled_review_message(commit: &str, work: &str, report: &InspectionReport) -> Option<String> {
     let head = format!("Ripasso a orario su `{}`:", short(commit));
     match report {
         InspectionReport::Conflict { files } => Some(format!(
-            "{head} il merge con main non è pulito, conflitto in {}. Rifai la base: `git fetch origin main && git rebase origin/main`, risolvi i conflitti e rimetti in review.",
+            "{head} il merge con {work} non è pulito, conflitto in {}. Rifai la base: `git fetch origin {work} && git rebase origin/{work}`, risolvi i conflitti e rimetti in review.",
             files.iter().take(5).cloned().collect::<Vec<_>>().join(", ")
         )),
         InspectionReport::Red { failures } => {
@@ -403,7 +403,8 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
     if let Ok(Some(claims)) = deps.0.false_main_claims(card) {
         if !claims.is_empty() {
             let named = claims.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
-            let why = format!("Ripasso a orario su `{}`: dici che {named} è già su main, ma origin/main non ha quel commit. Consegna il lavoro invece di dichiararlo fatto.", short(commit));
+            let work = deps.0.work_branch(card);
+            let why = format!("Ripasso a orario su `{}`: dici che {named} è già su {work}, ma origin/{work} non ha quel commit. Consegna il lavoro invece di dichiararlo fatto.", short(commit));
             return if deps.bounce(card, &why) { verdict(Outcome::Bounced, "a claim of already on main that origin/main does not bear out") } else { skipped() };
         }
     }
@@ -459,7 +460,7 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
         }
         InspectionReport::Green { .. } => {}
         InspectionReport::Red { .. } | InspectionReport::Conflict { .. } => {
-            let message = scheduled_review_message(commit, &report).unwrap_or_default();
+            let message = scheduled_review_message(commit, &deps.0.work_branch(card), &report).unwrap_or_default();
             let reason = if matches!(report, InspectionReport::Red { .. }) { "tests red" } else { "conflict with main" };
             return if deps.bounce(card, &message) { verdict(Outcome::Bounced, reason) } else { skipped() };
         }
@@ -510,5 +511,18 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
         verdict(Outcome::Landed, note)
     } else {
         verdict(Outcome::Held, "the land verdict refuses")
+    }
+}
+
+#[cfg(test)]
+mod work_branch_words {
+    use super::*;
+
+    /// @covers LAND-23
+    #[test]
+    fn the_pass_sends_a_conflict_back_naming_the_branch_the_repository_works_on() {
+        let conflict = InspectionReport::Conflict { files: vec!["a.rs".into()] };
+        let said = scheduled_review_message("abcdef1234", "trunk", &conflict).unwrap();
+        assert!(said.contains("il merge con trunk non è pulito") && said.contains("git rebase origin/trunk") && !said.contains("main"), "{said}");
     }
 }

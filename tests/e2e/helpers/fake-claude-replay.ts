@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * A FAKE CLI THAT REPLAYS LINES RECORDED FROM THE REAL ONE (Claude Code
- * 2.1.288, `server/providers/claude/fixtures/command-lines-2.1.288.json`), for
+ * 2.1.288, `tests/e2e/helpers/fixtures/command-lines-2.1.288.json`), for
  * the specs of the commands (CMDUI-01..07).
  *
  * What it plays, as the real CLI wrote it when driven with Topics' flags:
@@ -44,7 +44,7 @@ const LOG = process.env.FAKE_CLI_LOG;
 const note = (o: Record<string, unknown>) => { if (LOG) appendFileSync(LOG, JSON.stringify({ at: Date.now(), ...o }) + "\n"); };
 
 const RECORDED = JSON.parse(
-  readFileSync(join(__dirname, "..", "..", "..", "server", "providers", "claude", "fixtures", "command-lines-2.1.288.json"), "utf8"),
+  readFileSync(join(__dirname, "fixtures", "command-lines-2.1.288.json"), "utf8"),
 ) as Record<string, Record<string, unknown>>;
 
 if (flag("--output-format") === "json") {

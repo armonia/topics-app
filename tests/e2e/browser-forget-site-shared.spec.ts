@@ -158,6 +158,8 @@ function shownState(page: Page) {
 async function apriIlDialogo(page: Page): Promise<void> {
   await page.locator('[data-pane-id^="browser:"]').first().hover();
   await page.getByTestId("browser-tab-menu").first().click();
+  // It sits one level down, under "Tools" (spec `layout`, TABSHEET-03).
+  await page.getByRole("menuitem", { name: /^(Strumenti|Tools)$/ }).click();
   await page.getByTestId("browser-tab-forget-site").click();
   await expect(page.getByTestId("forget-site-dialog")).toBeVisible({ timeout: 15_000 });
 }

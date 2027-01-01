@@ -201,9 +201,16 @@ test.describe("Chip «aspetta: …» · bloccante fuori dalla lista", () => {
     await beat(page, 1600);
 
     // `card.click()` with no position: Playwright lands on the geometric
-    // centre. That is the whole point of the test.
+    // centre. That is the whole point of the test. On a short card the name of
+    // the blocker is there: the click opens a card, this one or the one it
+    // waits for, and writes on neither.
     await card.click();
     const drawer = page.getByTestId("task-detail-drawer");
+    await expect(drawer).toBeVisible({ timeout: 10000 });
+    await expect(drawer).toContainText(new RegExp(`${SHORT_BLOCKED}|${SHORT_BLOCKER}`));
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden({ timeout: 5000 });
+    await card.getByText(SHORT_BLOCKED, { exact: true }).click();
     await expect(drawer).toBeVisible({ timeout: 10000 });
     expect(writes, `il click ha scritto sui task: ${writes.join(", ")}`).toEqual([]);
     await drawer.getByTestId("task-details-toggle").click();
