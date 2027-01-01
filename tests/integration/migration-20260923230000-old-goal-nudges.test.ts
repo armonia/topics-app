@@ -7,10 +7,10 @@
  * @covers CHAT-GOALLOOP-01
  */
 import { describe, expect, test, beforeAll } from "bun:test";
+import { initDatabase } from "../../scripts/lib/db/db";
 import * as fs from "node:fs";
 import path from "node:path";
-import { setupTestDataDir, createTestAppContext, PROJECT_ROOT, testTmpDir } from "./helpers";
-import type { AppContext } from "../../server/types";
+import { setupTestDataDir, PROJECT_ROOT, testTmpDir } from "./helpers";
 
 const TEST_DATA = testTmpDir("migration-old-goal-nudges");
 const MIGRATION_SQL = fs.readFileSync(
@@ -22,18 +22,18 @@ const NUDGE = '[{"kind":"goal-nudge","attempt":1}]';
 beforeAll(() => setupTestDataDir(TEST_DATA));
 
 let seq = 0;
-function insert(ctx: AppContext, rows: Array<{ id: string; role?: string; content: string; blocks?: string | null }>): void {
+function insert(ctx: { db: ReturnType<typeof initDatabase> }, rows: Array<{ id: string; role?: string; content: string; blocks?: string | null }>): void {
   const insertRow = ctx.db.prepare(
     `INSERT INTO messages (id, session_key, role, content, blocks, timestamp, sort_order) VALUES (?, 'topic:old', ?, ?, ?, ?, ?)`,
   );
   for (const r of rows) insertRow.run(r.id, r.role ?? "user", r.content, r.blocks ?? null, new Date(Date.now() + ++seq * 1000).toISOString(), seq);
 }
-const blocksOf = (ctx: AppContext, id: string) =>
+const blocksOf = (ctx: { db: ReturnType<typeof initDatabase> }, id: string) =>
   (ctx.db.query(`SELECT blocks FROM messages WHERE id = ?`).get(id) as { blocks: string | null }).blocks;
 
 describe("migration 20260923230000: the old goal continuations", () => {
   test("marks the unmarked continuation and nothing else", async () => {
-    const ctx = await createTestAppContext();
+    const ctx = { db: initDatabase(PROJECT_ROOT) };
     const already = '[{"kind":"goal-nudge","attempt":4}]';
     insert(ctx, [
       { id: "n1", content: "Objective still open: finish the gate. Continue." },

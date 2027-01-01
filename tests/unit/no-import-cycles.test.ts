@@ -41,7 +41,7 @@ import { resolve, dirname, join } from "path";
  */
 
 const ROOT = resolve(import.meta.dir, "..", "..");
-const SCOPES = ["server", "client/src", "shared", "relay"];
+const SCOPES = ["scripts", "client/src", "shared", "relay"];
 
 /** Cicli ammessi, come insieme di file (l'ordine di partenza non conta). */
 const DEROGHE: ReadonlyArray<readonly string[]> = [];

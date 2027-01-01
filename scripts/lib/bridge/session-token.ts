@@ -31,22 +31,29 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** The request header that carries the proof. */
+/** The request header that carries the proof.
+ * @knipignore used by tests/e2e
+ */
 export const SESSION_TOKEN_HEADER = "X-Topics-Session-Token";
 
 /**
  * The header that names the session the token was minted for, URI-encoded
  * (a key may hold any character). With it the server checks ONE HMAC instead
  * of minting a token for every known session to find the match.
+ * @knipignore used by tests/e2e
  */
 export const SESSION_KEY_HEADER = "X-Topics-Session-Key";
 
-/** The headers a caller sends to speak as `sessionKey`: its token and its key. */
+/** The headers a caller sends to speak as `sessionKey`: its token and its key.
+ * @knipignore used by tests/e2e
+ */
 export function sessionHeaders(token: string, sessionKey: string): Record<string, string> {
   return { [SESSION_TOKEN_HEADER]: token, [SESSION_KEY_HEADER]: encodeURIComponent(sessionKey) };
 }
 
-/** The session key a request claims in its header, decoded, or null. */
+/** The session key a request claims in its header, decoded, or null.
+ * @knipignore used by tests/e2e
+ */
 export function claimedSessionKey(req: Request): string | null {
   const raw = req.headers.get(SESSION_KEY_HEADER)?.trim() ?? "";
   if (!raw) return null;
@@ -60,7 +67,9 @@ const TOKEN_RE = /^[0-9a-f]{64}$/;
 /** Signing keys already read, by home. A restart empties it, the file stays. */
 const signingKeys = new Map<string, Buffer>();
 
-/** @internal Forget the cached signing keys, which is what a server restart does. */
+/** @internal Forget the cached signing keys, which is what a server restart does.
+ * @knipignore used by tests/e2e
+ */
 export function resetSessionSigningCache(): void {
   signingKeys.clear();
 }
@@ -93,7 +102,9 @@ function signingKey(home: string): Buffer {
   return key;
 }
 
-/** The token of one session. Stable across restarts while the key file stays. */
+/** The token of one session. Stable across restarts while the key file stays.
+ * @knipignore used by tests/e2e
+ */
 export function mintSessionToken(home: string, sessionKey: string): string {
   return createHmac("sha256", signingKey(home)).update(sessionKey, "utf-8").digest("hex");
 }
@@ -104,7 +115,9 @@ export function sessionTokenPath(home: string, sessionKey: string): string {
   return join(home, TOKEN_DIR, `${name}.token`);
 }
 
-/** Server side: mint the token of a session and leave it where its bridge reads it. */
+/** Server side: mint the token of a session and leave it where its bridge reads it.
+ * @knipignore used by tests/e2e
+ */
 export function issueSessionTokenFile(home: string, sessionKey: string): void {
   const dir = join(home, TOKEN_DIR);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -114,7 +127,9 @@ export function issueSessionTokenFile(home: string, sessionKey: string): void {
   try { chmodSync(path, 0o600); } catch { /* best-effort on Windows */ }
 }
 
-/** Bridge side: the token of this session, or undefined when none was issued. */
+/** Bridge side: the token of this session, or undefined when none was issued.
+ * @knipignore used by tests/e2e
+ */
 export function readSessionToken(home: string, sessionKey: string): string | undefined {
   try {
     const token = readFileSync(sessionTokenPath(home, sessionKey), "utf-8").trim();
@@ -132,6 +147,7 @@ export function readSessionToken(home: string, sessionKey: string): string | und
  */
 export type SessionProof = "valid" | "invalid" | "absent";
 
+/** @knipignore used by tests/e2e */
 export function sessionProof(req: Request, home: string, sessionKey: string): SessionProof {
   const presented = req.headers.get(SESSION_TOKEN_HEADER)?.trim().toLowerCase() ?? "";
   if (!presented) return "absent";

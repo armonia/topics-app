@@ -9,6 +9,7 @@ use axum::http::HeaderMap;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
+use topics_server_agents_around::terminals::sse_ping::SseNudge;
 use topics_server_chat::api::{is_open_tool, Registration, TurnEnded, TurnLedger, TurnSteer, TurnWriter};
 use topics_server_chat_api::api::TurnMessage;
 use topics_server_chat_around::block_persist_throttle::{BlockPersistThrottle, WriteError};
@@ -251,6 +252,8 @@ pub(super) struct Live {
     pub inbox: Option<UnboundedSender<TurnMessage>>,
     pub sse: Option<UnboundedSender<Vec<u8>>>,
     pub ping: Option<JoinHandle<()>>,
+    /// Behind every write of `sse`, while the stream stays quiet.
+    pub nudge: Option<SseNudge>,
     pub http: Option<HttpStream>,
     /// The row the gateway consumer writes `http` into.
     pub gateway: Option<String>,
@@ -417,18 +420,28 @@ impl Ports {
     }
 
     pub fn queue_sse(&self, chunk: Vec<u8>) {
-        if let Some(sse) = &lock(&self.live).sse {
+        let mut live = lock(&self.live);
+        if let Some(sse) = &live.sse {
             // The reader is gone: the turn goes on, its row is what matters.
             let _ = sse.send(chunk);
+            if let Some(nudge) = &mut live.nudge {
+                nudge.touch();
+            }
         }
     }
 
-    pub fn close_sse(&self) {
+    /// No more comment lines: the turn is over. They hold the stream open too.
+    pub fn stop_comments(&self) {
         let mut live = lock(&self.live);
         if let Some(ping) = live.ping.take() {
             ping.abort();
         }
-        live.sse = None;
+        live.nudge = None;
+    }
+
+    pub fn close_sse(&self) {
+        self.stop_comments();
+        lock(&self.live).sse = None;
     }
 
     pub fn now(&self) -> i64 {
@@ -448,6 +461,7 @@ impl Ports {
 mod tests {
     use super::*;
 
+    /// @covers CHAT-PERSIST-03
     #[test]
     fn the_text_that_came_after_the_last_write_joins_the_timeline_once() {
         let mut unsaved = Unsaved { blocks: vec![json!({ "kind": "text", "text": "a b " })], written: "a b ".into(), content: "a b c".into(), ..Unsaved::default() };

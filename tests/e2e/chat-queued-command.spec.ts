@@ -18,6 +18,7 @@ import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { restartTestServer } from "./helpers/restart-test-server";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic, type FakeRound } from "./helpers/fake-anthropic-api";
+import { noticeDetail, openNotices } from "./helpers/system-notice";
 
 const SCRIPTS: Record<string, FakeRound[]> = {
   // One character of the input every second or so: for about ten seconds the
@@ -118,8 +119,12 @@ test.describe("a command that has not started", () => {
     await expect(rows(page).first()).toHaveAttribute("data-status", "running", { timeout: 10_000 });
     const restart = restartTestServer({ downtimeMs: 7_000 });
     // While it is down: the connection notice, and no second one about the network.
-    await expect(page.getByText(/scollegato da [3-9]/).first()).toBeVisible({ timeout: 20_000 });
+    // The line says what happens; since when is in the box a press opens (LAYOUT-49).
+    await expect(page.getByTestId("ws-connection-status")).toBeVisible({ timeout: 20_000 });
+    await openNotices(page);
+    await expect(noticeDetail(page, "link").getByText(/scollegato da [3-9]/)).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath("during-restart-375.png") });
+    await page.keyboard.press("Escape");
     await expect(page.getByTestId("chat-error")).toHaveCount(0);
     await expect(page.getByTestId("no-reply-banner")).toHaveCount(0);
     await restart;

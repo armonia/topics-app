@@ -4085,6 +4085,19 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
 .anims-paused *::after {
   animation-play-state: paused !important;
 }
+/* Nobody can see one pixel of the window, but WebKit counts it as visible
+ * because an agent holds a background page (IDLE-08): paint nothing. Layout,
+ * rects, scroll positions and the DOM stay, so nothing has to be rebuilt on the
+ * way back. `visibility` and not `display` or `content-visibility`, which move
+ * what the native panes and the virtual lists measure. The focused element is
+ * left visible: hiding it would blur it. */
+.window-unseen body,
+.window-unseen body *:not(:focus) {
+  visibility: hidden !important;
+}
+.window-unseen body *:focus {
+  visibility: visible !important;
+}
 /* The same for a looping animation whose element is off screen: scrolled out of
  * a list, a board column out to the side. `lib/pauseOffScreen.ts` sets the
  * attribute. */

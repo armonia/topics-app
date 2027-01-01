@@ -150,10 +150,6 @@ const SHELL_NAMES = new Set(["bash", "shell", "exec_command", "run_command", "te
 const READ_NAMES = new Set(["read", "read_file", "view_file", "view"]);
 const EDIT_NAMES = new Set(["edit", "edit_file", "multiedit", "apply_patch", "apply_diff", "str_replace_editor", "str_replace"]);
 const WRITE_NAMES = new Set(["write", "write_file", "create_file"]);
-/** A tool whose call carries the whole text of a file. */
-export const isFileWriteTool = (name: string): boolean => WRITE_NAMES.has(canon(name));
-/** A tool whose call carries a piece of a file, before and after. */
-export const isFileEditTool = (name: string): boolean => EDIT_NAMES.has(canon(name));
 const SEARCH_NAMES = new Set(["search", "websearch", "web_search"]);
 const FETCH_NAMES = new Set(["webfetch", "web_fetch", "fetch"]);
 /** The whole-list form: one call carries the ENTIRE todo list. */

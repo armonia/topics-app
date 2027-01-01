@@ -40,9 +40,6 @@ export interface WorkflowColumn {
   explicitOnly?: boolean;
 }
 
-/** Reserved scope of the global rules row, the same key `board_settings` uses. */
-export const GLOBAL_WORKFLOW_SCOPE = '*';
-
 /**
  * The CI phase: the work was accepted (a person's Approva/Landa or the
  * automatic land) and waits for the integration queue to measure it together

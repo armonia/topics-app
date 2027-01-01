@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, Multipart, Request};
-use axum::http::{header, HeaderName, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::routing::{on, MethodFilter};
 use axum::Router;
@@ -115,7 +115,24 @@ impl Slice for Files {
     }
 }
 
+/// What a proxy in front of this port writes. It calls from this computer, and
+/// whoever it speaks for may be anywhere.
+const FORWARDED: [&str; 8] =
+    ["forwarded", "via", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "cf-connecting-ip", "tailscale-user-login"];
+
+/// Was this asked on this computer, and not by a device or for somebody else?
+/// The gate reads no cookie on loopback: one that is there came with a request
+/// passed on from a device.
+fn asked_here(caller: &topics_server_core::Caller, headers: &HeaderMap) -> bool {
+    let cookies = || headers.get_all(header::COOKIE).iter().any(|c| topics_gate::read_session_cookie(c.to_str().ok()).is_some());
+    caller.is_owner() && caller.is_loopback() && !caller.via_tunnel && caller.device.is_none()
+        && !FORWARDED.iter().any(|name| headers.contains_key(*name))
+        && !headers.contains_key("x-topics-delegated-capability")
+        && !cookies()
+}
+
 async fn answer(shared: Arc<Shared>, ctx: Ctx, req: Request) -> Response {
+    let here = asked_here(&ctx.caller, req.headers());
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
     let query = url::form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes()).into_owned().collect();
@@ -127,7 +144,7 @@ async fn answer(shared: Arc<Shared>, ctx: Ctx, req: Request) -> Response {
     let asked = files::Request { method, path, query, headers, body };
     let host = shared.host(&ctx);
     // git and the file system block: off the threads that move bytes.
-    let Ok(answered) = tokio::task::spawn_blocking(move || files::handle(host.as_ref(), &asked)).await else {
+    let Ok(answered) = tokio::task::spawn_blocking(move || if here { files::handle_here(host.as_ref(), &asked) } else { files::handle(host.as_ref(), &asked) }).await else {
         return Reply::error(500, "Internal Server Error");
     };
     let Some(reply) = answered else { return Reply::error(404, "Not Found") };

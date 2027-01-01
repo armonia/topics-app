@@ -12,7 +12,7 @@ use super::switch_on_tests::{ask, built, Scratch};
 use crate::App;
 
 /// The app with an anchor of its own, its folder owned by whoever runs the test.
-async fn anchored(name: &str, protection: Option<&str>) -> (Scratch, Arc<App>) {
+pub(super) async fn anchored(name: &str, protection: Option<&str>) -> (Scratch, Arc<App>) {
     let (at, app) = built(name).await;
     let folder = app.root.join("anchor");
     std::fs::create_dir_all(&folder).unwrap();

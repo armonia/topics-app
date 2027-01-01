@@ -182,9 +182,6 @@ impl StreamPorts for Fake {
     fn stop_turn_body(&self, row: &str) {
         self.say("stopTurnBody", json!([row]));
     }
-    fn late_answer_open(&self) -> bool {
-        false
-    }
     fn open_compaction(&self, _: &str) -> bool {
         self.flag("openCompaction")
     }

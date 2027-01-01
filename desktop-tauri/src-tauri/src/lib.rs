@@ -54,6 +54,9 @@ mod tray_menu_hover_view;
 mod tray_menu_detail;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod tray_menu_primary;
+// The tray that calls it exists on macOS alone.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod tray_primary_flow;
 mod tray_menu_procs;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod tray_menu_pic;
@@ -120,8 +123,8 @@ mod browser_background;
 mod browser_dialogs;
 mod browser_panes;
 mod shortcuts_menu;
-mod server_fallback;
 mod server_launch;
+mod server_supervisor;
 mod sidecar_boot;
 mod updater_background;
 mod refresh_rate;
@@ -131,6 +134,8 @@ use window_recompose::trace as window_trace;
 mod window_handoff;
 mod window_spaces;
 mod window_tear_off;
+// The localStorage WAL truncated at launch (RUNTIME-27).
+mod webview_wal_boot;
 mod traffic_light_geometry;
 mod os_integration;
 mod perf_metrics;
@@ -439,6 +444,8 @@ pub fn run() {
             let paths = os_open::open_paths_from_args(&args);
             deliver_os_open_paths(app, paths);
         }))
+        // Right AFTER single-instance and before any window: see the module.
+        .plugin(webview_wal_boot::plugin())
         // Navigation guard: a stray external nav in the MAIN webview would escape
         // tauri://localhost and white-screen the whole app (no recovery but
         // restart). Allow only the app origin + the loopback proxy; route anything
@@ -657,8 +664,9 @@ pub fn run() {
             // says it too, but only a document navigation ever reaches that page.
             boot_degraded::boot_degraded,
             boot_degraded::boot_degraded_clear,
-            // Said to the person after the way back to Bun (`server_fallback.rs`).
-            server_fallback::server_notice
+            // What the person is told about the bundled server, and their «Retry».
+            server_supervisor::server_notice,
+            server_supervisor::server_retry
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

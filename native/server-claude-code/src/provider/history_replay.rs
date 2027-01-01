@@ -96,6 +96,15 @@ fn active_branch(conn: &rusqlite::Connection, session_key: &str) -> rusqlite::Re
         cursor = &row.id;
     }
 
+    // A message still in line (held, or carried by the turn that is opening) is
+    // not history: it comes with its own words. The newest row is popped below.
+    let waiting: HashSet<String> = conn
+        .prepare("SELECT row_id FROM waiting_messages WHERE session_key = ?1 AND row_id IS NOT NULL")
+        .and_then(|mut q| q.query_map([session_key], |r| r.get(0))?.collect())
+        .unwrap_or_default();
+    let newest = active.last().map(|row| row.id.as_str());
+    active.retain(|row| Some(row.id.as_str()) == newest || !waiting.contains(&row.id));
+
     let mut turns: Vec<ReplayTurn> = active
         .into_iter()
         .filter(|r| r.role == "user" || r.role == "assistant")
@@ -150,4 +159,29 @@ pub fn render_replay_prologue(turns: &[ReplayTurn]) -> String {
     }
     lines.extend(["</conversation_recap>".to_owned(), String::new()]);
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// @covers CHAT-QUEUE-10
+    #[test]
+    fn the_recap_leaves_out_a_message_still_in_line() {
+        let db = rusqlite::Connection::open_in_memory().expect("memory");
+        db.execute_batch(
+            "CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, parent_id TEXT, branch_index INTEGER, partial INTEGER);
+             CREATE TABLE active_branches (parent_id TEXT, session_key TEXT, active_branch_index INTEGER);
+             CREATE TABLE waiting_messages (session_key TEXT, row_id TEXT);
+             INSERT INTO messages VALUES ('a', 's', 'user', 'before', NULL, 0, 0), ('b', 's', 'assistant', 'noted', 'a', 0, 0),
+                 ('c', 's', 'user', 'held', 'b', 0, 0), ('d', 's', 'user', 'asked', 'c', 0, 0);
+             INSERT INTO waiting_messages VALUES ('s', 'c'), ('s', 'd');",
+        )
+        .expect("schema");
+        let said = || active_branch(&db, "s").expect("rows").into_iter().map(|t| t.content).collect::<Vec<_>>();
+        assert_eq!(said(), ["before", "noted"]);
+        // Delivered, it is history; the newest row is the message being sent.
+        db.execute("DELETE FROM waiting_messages WHERE row_id = 'c'", []).expect("delivered");
+        assert_eq!(said(), ["before", "noted", "held"]);
+    }
 }

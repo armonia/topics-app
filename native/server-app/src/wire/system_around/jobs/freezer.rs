@@ -189,6 +189,11 @@ impl Freezer {
         .unwrap_or_default()
     }
 
+    /// Continues every tree it holds: nobody would after this server.
+    pub(crate) fn thaw_all(&self, reason: &str) {
+        self.with(|freezer, world| freezer.thaw_all(world, reason));
+    }
+
     /// The same screen for a tree that is not one of the commands (a detached job).
     pub(crate) fn stoppable(&self, pid: i64) -> bool {
         self.with(|freezer, world| freezer.stoppable(world, pid)).unwrap_or(false)

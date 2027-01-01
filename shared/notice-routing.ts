@@ -14,10 +14,6 @@ import { JOB_SUBJECT_PREFIX, type AttentionState } from "./attention";
 export const NOTICE_TYPES = ["decide", "broken", "quota", "look", "finished"] as const;
 export type NoticeType = (typeof NOTICE_TYPES)[number];
 
-export function isNoticeType(v: unknown): v is NoticeType {
-  return typeof v === "string" && (NOTICE_TYPES as readonly string[]).includes(v);
-}
-
 /**
  * The type of an attention subject: what waits is to decide, a failed scheduled job is broken, the rest finished.
  * `failed`: its turn ended in an error, so the notice is broken too, or turning «finished» off would hide it. The
@@ -63,7 +59,6 @@ export interface NoticeSound {
   repeat: number;
 }
 
-export const NOTICE_REPEAT_MAX = 5;
 export const DEFAULT_NOTICE_SOUND: NoticeSound = { id: "classic", volume: 50, repeat: 1 };
 
 /** What the person's preferences say of one announce, as it travels to that person's windows. */

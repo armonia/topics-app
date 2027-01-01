@@ -40,23 +40,6 @@ export interface AttentionTask {
   recurring?: boolean;
 }
 
-/**
- * The kinds of a wait that lives outside the CLI (BGVIS-11): the chat's card
- * parked on a condition, its checks or its queued land (`card-wait`), a mail it
- * waits for (`mail`), a pull request event it waits for (`pr`), a file, process or launchd job on this machine (`local`), a scheduled job that keeps its chat (`scheduled`). They
- * keep the chat `working` for the person, but they are no work of the CLI: no
- * phase clock, no reaper and no composer Stop reads them.
- */
-export const EXTERNAL_WAIT_KINDS = ["card-wait", "local", "mail", "pr", "scheduled"] as const;
-export type ExternalWaitKind = (typeof EXTERNAL_WAIT_KINDS)[number];
-
-export function isExternalWaitKind(kind: string): kind is ExternalWaitKind {
-  return (EXTERNAL_WAIT_KINDS as readonly string[]).includes(kind);
-}
-
-/** The task map as the store keeps it: task id to what it is. */
-export type AttentionTaskMap = Record<string, Omit<AttentionTask, "id">>;
-
 /** What a subject looks like on the wire, in `attention:init` and `attention:updated`. */
 export interface AttentionSnapshot {
   subject: string;
@@ -127,7 +110,6 @@ export const SEEN_DWELL_MS = 1200;
 export const TOPIC_SUBJECT_PREFIX = "topic:";
 export const TERMINAL_SUBJECT_PREFIX = "terminal:";
 export const TASK_SUBJECT_PREFIX = "task:";
-export const SYSTEM_SUBJECT_PREFIX = "system:";
 export const JOB_SUBJECT_PREFIX = "job:";
 
 export function topicSubject(topicId: string): string {
@@ -142,15 +124,6 @@ export function taskSubject(taskId: string): string {
   return `${TASK_SUBJECT_PREFIX}${taskId}`;
 }
 
-/** A scheduled job's own subject: its failure row counts on the bell, unlike a system row. */
-export function jobSubject(jobId: string): string {
-  return `${JOB_SUBJECT_PREFIX}${jobId}`;
-}
-
-export function systemSubject(key: string): string {
-  return `${SYSTEM_SUBJECT_PREFIX}${key}`;
-}
-
 /** `topic:<id>` -> `<id>`, anything else -> null. */
 export function topicIdOfSubject(subject: string): string | null {
   return subject.startsWith(TOPIC_SUBJECT_PREFIX) ? subject.slice(TOPIC_SUBJECT_PREFIX.length) || null : null;
@@ -161,12 +134,3 @@ export function taskIdOfSubject(subject: string): string | null {
   return subject.startsWith(TASK_SUBJECT_PREFIX) ? subject.slice(TASK_SUBJECT_PREFIX.length) || null : null;
 }
 
-/** `terminal:<id>` -> `<id>`, anything else -> null. */
-export function terminalIdOfSubject(subject: string): string | null {
-  return subject.startsWith(TERMINAL_SUBJECT_PREFIX) ? subject.slice(TERMINAL_SUBJECT_PREFIX.length) || null : null;
-}
-
-/** A subject the attention store keeps a state for (not a `system:` notice). */
-export function isAttentionSubject(subject: string): boolean {
-  return [TOPIC_SUBJECT_PREFIX, TERMINAL_SUBJECT_PREFIX, TASK_SUBJECT_PREFIX, JOB_SUBJECT_PREFIX].some((p) => subject.startsWith(p) && subject.length > p.length);
-}

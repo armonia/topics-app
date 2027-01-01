@@ -112,8 +112,11 @@ describe("a message the project pause held", () => {
     if (target) killAgents(target);
   }, 60_000);
 
-  /** A paused project's chat with one held message, then a person's turn in it. */
-  async function heldThenBusy(tag: string): Promise<{ sessionKey: string; words: string; projectId: string }> {
+  // A model of its own: the person's next turn does not carry it.
+  const apart = { sender, model: "contract-held" };
+
+  /** The chat of a paused project. */
+  async function pausedChat(tag: string): Promise<{ sessionKey: string; words: string; projectId: string }> {
     const path = join(target.home, "projects", `held-${tag}`);
     mkdirSync(path, { recursive: true });
     await api("/api/projects", { name: `Held ${tag}`, path });
@@ -121,12 +124,31 @@ describe("a message the project pause held", () => {
     const projectId = projectIdForPath(path);
     const sessionKey = await chat(`Held ${tag}`, { projectPath: path });
     await api(`/api/projects/${projectId}/quota/hold`, {});
-    const words = `held words of ${tag}.`;
-    expect(await send(sessionKey, words, `${tag}-held`, { sender })).toEqual({ status: 202, code: "project_paused" });
+    return { sessionKey, words: `held words of ${tag}.`, projectId };
+  }
+
+  /** One held message there, then a person's turn that leaves it waiting. */
+  async function heldThenBusy(tag: string): Promise<{ sessionKey: string; words: string; projectId: string }> {
+    const { sessionKey, words, projectId } = await pausedChat(tag);
+    expect(await send(sessionKey, words, `${tag}-held`, apart)).toEqual({ status: 202, code: "project_paused" });
     expect((await send(sessionKey, `keep busy ${tag}`, `${tag}-busy`)).status).toBe(200);
     await until("the turn", () => requests().some((r) => r.includes(`keep busy ${tag}`)));
     return { sessionKey, words, projectId };
   }
+
+  test("it shows in its chat with the reason, and a person's turn carries it, once", async () => {
+    const { sessionKey, words, projectId } = await pausedChat("shown");
+    const marks = async () => (await rows(sessionKey)).filter((r) => r.content === words).map((r) => (r.blocks ?? []).filter((b: any) => b.kind === "held"));
+    expect(await send(sessionKey, words, "shown-held", { sender })).toEqual({ status: 202, code: "project_paused" });
+    expect(await marks()).toEqual([[{ kind: "held", reason: "project-paused" }]]);
+    expect((await send(sessionKey, "where is my request?", "shown-person")).status).toBe(200);
+    await until("the person's turn", () => requests().some((r) => r.includes("where is my request?")));
+    expect(requests().find((r) => r.includes("where is my request?"))).toContain(words);
+    await api(`/api/projects/${projectId}/quota/continue`, {});
+    await Bun.sleep(7_000);
+    await arrivedOnce(await rows(sessionKey), words);
+    expect(await marks()).toEqual([[]]);
+  }, 60_000);
 
   test("the chat stays busy longer than any retry: it arrives at the turn's end, once", async () => {
     const { sessionKey, words, projectId } = await heldThenBusy("pause");
@@ -143,7 +165,7 @@ describe("a message the project pause held", () => {
     const { sessionKey, words, projectId } = await heldThenBusy("five");
     const all = [words, ...[2, 3, 4, 5].map((n) => `held words number ${n}.`)];
     for (const [n, more] of all.slice(1).entries()) {
-      expect(await send(sessionKey, more, `five-held-${n}`, { sender })).toEqual({ status: 202, code: "project_paused" });
+      expect(await send(sessionKey, more, `five-held-${n}`, apart)).toEqual({ status: 202, code: "project_paused" });
     }
     await api(`/api/projects/${projectId}/quota/continue`, {});
     await Bun.sleep(7_000);

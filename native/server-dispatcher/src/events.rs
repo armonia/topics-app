@@ -211,8 +211,10 @@ impl Engine {
         false
     }
 
-    pub async fn revoke_delegated_capability(self: &Rc<Self>, capability_id: &str) -> usize {
-        let Ok(tasks) = self.ports.list(json!({ "scope": "all" })) else { return 0 };
+    /// Stops the runs of a revoked capability and says how many. Cards that
+    /// cannot be read are an error, never a zero.
+    pub async fn revoke_delegated_capability(self: &Rc<Self>, capability_id: &str) -> Result<usize, String> {
+        let tasks = self.ports.list(json!({ "scope": "all" })).map_err(|e| format!("delegated runs not stopped, the cards cannot be read: {}", e.message))?;
         let mut canceled = 0;
         for task in tasks {
             if task.get("delegatedStartCapabilityId").and_then(Value::as_str) != Some(capability_id) {
@@ -222,7 +224,7 @@ impl Engine {
                 canceled += 1;
             }
         }
-        canceled
+        Ok(canceled)
     }
 
     pub fn shutdown(self: &Rc<Self>) {

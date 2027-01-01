@@ -113,6 +113,10 @@ fn rows_cut_by_restart(rows: &[Value]) -> HashSet<usize> {
 }
 
 fn turn_note(row: &Value, cut: bool) -> Option<String> {
+    let held = js::array(row, "blocks").is_some_and(|b| b.iter().any(|b| js::string(b, "kind") == Some("held")));
+    if held {
+        return Some("held, not read yet: the project is paused. It goes out with the next message a person writes there, or when the project is resumed".into());
+    }
     if js::string(row, "role") != Some("assistant") {
         return None;
     }
@@ -261,7 +265,7 @@ impl Bridge {
         }
         let read = self.post_chat(session_key, message, topic).await?;
         if read.held {
-            return Ok(format!("send_chat_message: the project of topic {topic} is paused, so the message is held in memory and goes out by itself when the project is resumed, as long as the server stays up. Its reply will not come back to this call. After the project is resumed check read_chat_messages(topic_id=\"{topic}\"): if the message is not there, send it again."));
+            return Ok(format!("send_chat_message: the project of topic {topic} is paused, so the message is held: it shows in that chat, survives a restart, and goes out with the next message a person writes there, or by itself when the project is resumed. Do not send it again. Its reply will not come back to this call: read it later with read_chat_messages(topic_id=\"{topic}\")."));
         }
         if let (true, Some((end, cause))) = (read.complete, &read.end) {
             return fail(unfinished_turn(end, cause.as_deref(), &read.text, topic));

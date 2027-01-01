@@ -839,6 +839,11 @@ della CI, il diff letto dal revisore, la merge queue interrogata, il land e le
 prove che il lavoro è atterrato SHALL leggerlo, e il land NON SHALL toccare
 `main` quando il ramo di lavoro è un altro. Una PR con una base diversa da quel
 ramo NON SHALL essere landata, anche se la base è il ramo di default di GitHub.
+I testi che mandano un agente a rifare la base (primo messaggio, riallineamento,
+conflitto, ripasso, CI della PR) SHALL nominare quel ramo. La dichiarazione SHALL
+viaggiare con la corsa verso un nodo: il nodo appaiato la scrive nel git config
+del suo checkout e ne parte, la sessione cloud parte da quel ramo. Una corsa
+delegata da un ospite non la porta.
 
 Quando `main` del repo di origin è dietro la merge queue di GitHub (GraphQL
 `mergeQueue(branch:"main")` non nullo, risposta tenuta in cache qualche minuto),
