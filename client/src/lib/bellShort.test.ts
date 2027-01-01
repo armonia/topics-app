@@ -2,10 +2,12 @@
  * A FULL BELL MADE SHORT: the shapes a long-used install holds on one morning, with invented names. Eight kinds of
  * things wait at once, some of them twice, some old, some over, some written in English by the server or with a path
  * in the middle. What only the person can answer is five rows and four closed groups, and that is the number: the cards
- * that somebody else can sort are listed under «Other», though the board still counts them.
+ * that somebody else can sort are listed under «Other». Of the cards the board counts the same ones, and so does «Per te».
  * @covers HUBBR-06, ATTN-16, HOLD-31
  */
-import { describe, expect, test } from 'bun:test';
+// The bell takes the person rule from the chunk it is loaded in: here it is simply in.
+import './personWait';
+import { describe, expect, setSystemTime, test } from 'bun:test';
 import { NO_HUB, bellLayout, bellSum, cardAsk, type BellCard, type BellEntry, type BellOpenQuestion } from './bellGroups';
 import { bellAutomations } from './bellAutomations';
 import { boardWorkCounts } from './boardTabCounts';
@@ -86,19 +88,23 @@ const counted = (l: ReturnType<typeof layout>) => [...l.top, ...l.groups.flatMap
 describe('HUBBR-06: a full bell is five rows and four closed groups', () => {
   test('the number: the cards only the person can decide, the chats and the notes that are on no card', () => {
     const l = layout();
+    // The board ages a question by the clock: read it at the scene's time, or this test turns red by itself.
+    setSystemTime(new Date(NOW));
     const board = boardWorkCounts(CARDS as unknown as BoardTask[], null).find((c) => c.kind === 'needsYou')!.n;
+    setSystemTime();
     const ofCards = (entries: readonly BellEntry[]) => keys(entries).filter((k) => k.startsWith('card:'));
     const mine = ofCards(counted(l));
-    expect(mine.sort()).toEqual(['card:dec-1', 'card:licence', 'card:look-1', 'card:look-2', 'card:move', 'card:post', 'card:reminder', 'card:wipe']);
-    // No card is lost: what the board counts and the bell does not is in «Other», in one of its two groups.
+    // Two carry no class and ask all the same: the agent stopped halfway and the parked question.
+    expect(mine.sort()).toEqual(['card:dec-1', 'card:halfway', 'card:later', 'card:licence', 'card:look-1', 'card:look-2', 'card:move', 'card:post', 'card:reminder', 'card:wipe']);
+    // No card is lost: what the bell does not count is in «Other», in one of its two groups.
     const aside = ofCards(l.other.filter((g) => g.key === 'sorted' || g.key === 'stale').flatMap((g) => g.entries));
-    expect(aside.sort()).toEqual(['card:dec-old', 'card:done-1', 'card:done-2', 'card:halfway', 'card:later', 'card:tech']);
-    expect(board).toBe(mine.length + aside.length);
+    expect(aside.sort()).toEqual(['card:dec-old', 'card:done-1', 'card:done-2', 'card:tech']);
+    expect(board).toBe(mine.length);
     expect(keys(counted(l)).filter((k) => !k.startsWith('card:')).sort()).toEqual(['hub:login', 'hub:twice-a', 'open-question:q1', 'topic:alone']);
     // The note that only sounds like the licence card is under «Other», and in the number.
     expect(l.other.filter((g) => g.key === 'similar').flatMap((g) => keys(g.entries))).toEqual(['hub:same-matter']);
     // And the three automations that broke, which are in sight and in the number (AUTO-05).
-    expect(l.total).toBe(16);
+    expect(l.total).toBe(18);
     expect(l.total).toBe(l.top.length + l.failed.length + bellSum(l.groups) + 1);
   });
 
@@ -109,8 +115,8 @@ describe('HUBBR-06: a full bell is five rows and four closed groups', () => {
 
   test('four groups at most, in one order; everything else under «Other», off the number', () => {
     const l = layout();
-    expect(l.groups.map((g) => [g.key, g.entries.length])).toEqual([['irreversible', 2], ['chat', 1], ['visual', 2], ['decisions', 2]]);
-    expect(l.other.map((g) => [g.key, g.entries.length])).toEqual([['similar', 1], ['sorted', 5], ['stale', 71], ['cards', 1], ['automations', 16]]);
+    expect(l.groups.map((g) => [g.key, g.entries.length])).toEqual([['irreversible', 2], ['chat', 1], ['visual', 2], ['decisions', 4]]);
+    expect(l.other.map((g) => [g.key, g.entries.length])).toEqual([['similar', 1], ['sorted', 3], ['stale', 71], ['cards', 1], ['automations', 16]]);
   });
 
   test('every card says what it asks; one with no question only waits for an approval', () => {

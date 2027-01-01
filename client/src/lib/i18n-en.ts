@@ -19,14 +19,12 @@ import BOARD_SETTINGS_EN from './i18n-board-settings-en';
 import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import CHAT_MOVE_EN from './i18n-chat-move-en';
-import DIALOGS_EN from './i18n-dialogs-en'; import DELETE_CHAT_EN from './i18n-delete-chat-en'; import SURFACES_EN from './i18n-surfaces-en';
+import DIALOGS_EN from './i18n-dialogs-en'; import SURFACES_EN from './i18n-surfaces-en';
 import FIND_EN from './i18n-find-en';
 import SESSION_DEFAULTS_EN from './i18n-session-defaults-en';
 import ATTENTION_EN from './i18n-attention-en';
-import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
 import IDENTITY_EN from './i18n-identity-en';
-import BROWSER_TAB_EN from './i18n-browser-tab-en';
 import COLUMN_EN from './i18n-column-en';
 import APP_CONVERSATION_EN from './i18n-app-conversation-en';
 import APP_SHELL_EN from './i18n-app-shell-en';
@@ -47,14 +45,12 @@ const EN = {
   ...CHAT_EN,
   ...CHAT_MOVE_EN,
   ...DIALOGS_EN,
-  ...DELETE_CHAT_EN, ...SURFACES_EN,
+  ...SURFACES_EN,
   ...FIND_EN,
   ...SESSION_DEFAULTS_EN,
   ...ATTENTION_EN,
-  ...SYSTEM_HEALTH_EN,
   ...PROCESSES_EN,
   ...IDENTITY_EN,
-  ...BROWSER_TAB_EN,
   ...COLUMN_EN,
 
   ...BOARD_SETTINGS_EN,

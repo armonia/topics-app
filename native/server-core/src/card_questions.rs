@@ -124,6 +124,8 @@ fn picture_refs(raw: &Value) -> Vec<Value> {
 fn question_of(row: &Row) -> Result<Value> {
     let text = |name: &str| row.get::<_, Option<String>>(name).map(Option::unwrap_or_default);
     let body: Value = serde_json::from_str(&text("options_json")?).unwrap_or(Value::Null);
+    // The asker's own words: the question in one sentence and what a yes does. A card shows them as the chat does.
+    let words: Vec<(&str, String)> = ["short", "yes"].into_iter().filter_map(|key| Some((key, body[key].as_str()?.to_string()))).collect();
     let (options, class, images) = match body {
         Value::Array(options) => (Value::Array(options), None, Vec::new()),
         body => {
@@ -144,6 +146,9 @@ fn question_of(row: &Row) -> Result<Value> {
     }
     if !images.is_empty() {
         out.insert("images".into(), images.into());
+    }
+    for (key, value) in words {
+        out.insert(key.into(), value.into());
     }
     out.insert("options".into(), options);
     out.insert("createdAt".into(), text("created_at")?.into());

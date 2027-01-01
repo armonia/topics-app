@@ -8,8 +8,9 @@
  */
 import { recommendedFirst } from '../../lib/recommendedAnswer';
 import { isPreviewablePath } from '../../../../shared/media-kind';
-import { parseQuestionBlocks } from '../../../../shared/board';
+import { CARRIED_QUESTION_OPENINGS, isLandActionLabel, isPublishActionLabel, parseQuestionBlock, parseQuestionBlocks } from '../../../../shared/board';
 import type { OpenQuestion } from '../../../../shared/open-questions';
+import type { BoardTask } from '../../lib/board';
 import { readRecommendation } from '../Chat/questionAnswers';
 import { askClassLine, askClassOfText } from '../../../../shared/ask-class';
 import { isConsentClass } from '../../lib/answerKeys';
@@ -31,18 +32,18 @@ export interface AskStep {
   options: AskOption[];
   /** Money, public, people, irreversible, a plan, a merge, a send (`cardConsent`): it leaves after a pause, and never on a plain Enter. */
   consent: boolean;
+  /** Why it is the person's call, when whoever asked or the card says so. */
+  askClass?: string | null;
   /** Pictures of the question as a whole. */
   pictures: string[];
 }
 
-/** What the server writes in front of a question it carries to the thread. */
-const OPENINGS = ["Domanda a meta' turno:", 'Una sessione di lavoro di questo task chiede:']; // allow-italian: matched against server text
 const PICTURES_TAIL = /\s*Immagini: ((?:.+? = n\. \d+)(?:, .+? = n\. \d+)*)\s*$/; // allow-italian: matched against server text
 
 /** The question without what the server wrote around it, and what those lines said. */
 export function readRoutedQuestion(text: string): { question: string; askClass: string | null; pictureOf: ReadonlyMap<string, number> } {
   let rest = text.trim();
-  const opening = OPENINGS.find((o) => rest.startsWith(o));
+  const opening = CARRIED_QUESTION_OPENINGS.find((o) => rest.startsWith(o));
   if (opening) rest = rest.slice(opening.length).trim();
   const askClass = askClassOfText(rest);
   if (askClass) rest = rest.slice(0, -askClassLine(askClass).length).trimEnd();
@@ -84,8 +85,27 @@ export const readOpenQuestions = (open: readonly OpenQuestion[]): AskStep[] => o
     ...(o.image && isPreviewablePath(o.image) ? { picture: o.image } : {}),
   }))),
   consent: isConsentClass(q.class),
+  askClass: q.class,
   pictures: (q.images ?? []).filter(isPreviewablePath),
 }));
+
+/**
+ * WHAT A CARD AT WORK IS STOPPED ON, in words: the question its turn carried to the thread, else the one the server
+ * quotes on the row. Null when the row only says it waits: then there is nothing to draw whole.
+ */
+export function stoppedQuestion(comment: { content: string } | null, detail: string | undefined): string | null {
+  const block = comment ? parseQuestionBlocks(comment.content)[0] : undefined;
+  return readRoutedQuestion(block?.question ?? detail ?? '').question || null;
+}
+
+/** A `human_ask` that came with its answers: the delivery said them, so nothing is read out of its text. */
+export const readHumanAsk = (question: string, options: readonly string[], humanAskClass?: string | null): AskStep[] => [{
+  question,
+  options: inOrder(options.map(readOption)),
+  consent: cardConsent({ humanAskClass: humanAskClass ?? null }, options, question),
+  askClass: humanAskClass ?? null,
+  pictures: [],
+}];
 
 /** The questions of a comment, ready to draw. `humanAskClass`: the class of the card, for a question that declares none. */
 export function readAsk(comment: { content: string; media?: readonly string[] }, humanAskClass?: string | null): AskStep[] {
@@ -97,10 +117,23 @@ export function readAsk(comment: { content: string; media?: readonly string[] },
       const picture = media[pictureOf.get(o.label) ?? pictureOf.get(o.words) ?? -1];
       return picture && isPreviewablePath(picture) ? { ...o, picture } : o;
     });
-    return { question, options: inOrder(options), consent: cardConsent({ humanAskClass: askClass ?? humanAskClass ?? null }, block.options, null), pictures: [] as string[] };
+    const why = askClass ?? humanAskClass ?? null;
+    return { question, options: inOrder(options), consent: cardConsent({ humanAskClass: why }, block.options, null), askClass: why, pictures: [] as string[] };
   });
   const taken = new Set(steps.flatMap((s) => s.options.map((o) => o.picture)));
   // A picture nobody claimed is about the question: it stands beside the first one.
   if (steps[0]) steps[0].pictures = media.filter((m) => isPreviewablePath(m) && !taken.has(m));
   return steps;
+}
+
+/**
+ * Do the answers of a question of the thread belong to the card? Beside one the card declares or asked at work, only
+ * when it asks something itself and offers more than a merge order: an old report that ends with the order to merge
+ * would otherwise cover the question that waits. One rule for «For you» and the card of the columns.
+ */
+export function threadSpeaks(task: Pick<BoardTask, 'humanAsk' | 'openQuestions'>, comment: { content: string } | null | undefined): boolean {
+  const block = comment ? parseQuestionBlock(comment.content) : null;
+  if (!block?.options.length) return false;
+  if (!task.humanAsk?.trim() && !task.openQuestions?.length) return true;
+  return block.question.includes('?') && !block.options.every((option) => isLandActionLabel(option) || isPublishActionLabel(option));
 }

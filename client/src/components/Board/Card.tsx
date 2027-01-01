@@ -36,9 +36,15 @@ import { TaskChoiceMenu, TaskChoiceRow } from './TaskChoiceRow';
 import { LandingNotice } from './LandingNotice';
 import { CardTurnLine } from './StepOwners';
 import { ReviewFace } from './ReviewFace';
+import { LandingMark } from './LandingMark';
+import { landsAlone } from './landingChoices';
 import { ReviewSections, type DecideWhenControl, type ElsewhereRowProps } from './ReviewSections';
 import { useStillAsking } from '../../state/cardDecisions';
-import { askedWhileWorking, reviewPlaceOf, reviewPlaceText, splitReview, splitWorking } from '../../lib/reviewPlace';
+import { readRoutedQuestion, stoppedQuestion } from './cardAsk';
+import { approvalOnFace } from '../../lib/asksYesNo';
+import { waitsOnPerson } from '../../lib/waitsOnPerson';
+import { splitReviewForPerson } from '../../lib/personWait';
+import { askedWhileWorking, reviewPlaceOf, reviewPlaceText, splitWorking } from '../../lib/reviewPlace';
 import { OwedAnswers } from './AgentNow';
 import { WorkingParts } from './WorkingParts';
 import { DispatchLoadGauge, CheckQueueChip } from './DispatchLoadGauge';
@@ -236,10 +242,11 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   }, [viewKey, colKey, shown]);
   // REVIEW IS IN TWO PARTS (KANBAN-REVIEW-PARTS-01), and only its own column: the CI phase and the archive stay one list.
   // The pages are of the cards that ask; the rows of the others are short and all there.
-  const parts = useMemo(() => (colKey === 'review' && !archived ? splitReview(tasks) : null), [colKey, archived, tasks]);
+  const parts = useMemo(() => (colKey === 'review' && !archived ? splitReviewForPerson(tasks, clock) : null), [colKey, archived, tasks, clock]);
   const working = useMemo(() => (colKey === 'in_progress' && !archived ? splitWorking(tasks, awaitingHuman) : null), [colKey, archived, tasks, awaitingHuman]);
   const paged = parts ? parts.yours : working ? working.yours : tasks;
-  const stillAsking = useStillAsking(paged);
+  // The head's number is the person's alone, as the Board button's.
+  const stillAsking = useStillAsking(useMemo(() => (parts ? paged.filter((t) => !parts.others.has(t.id)) : paged), [parts, paged]));
   const slice = useMemo(() => columnSlice(status, paged, shown, unloaded), [status, paged, shown, unloaded]);
   // Past the rows on hand the next page comes from the server.
   const showMore = () => {
@@ -461,19 +468,19 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
             and at the top, where a new card lands. Outside the sortable list:
             it is not a card yet and nothing can drag it. */}
         {ownScroll && notes}
-        {lead}
+        {!working?.yours.length && lead}
         {draft && <DraftCard draft={draft} />}
         {split && split.waiting.length > 0 && (
           <div data-testid="kanban-todo-ready-header" className="px-2 text-compact leading-4 font-semibold text-app-text-secondary">{tr('board.column.ready', { n: split.ready.length })}</div>
         )}
         <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
           {virtualized ? (
-            <WorkingParts yours={working?.yours ?? []} yoursTotal={stillAsking} movingCount={readyTasks.length} renderCard={renderCard}>
+            <WorkingParts yours={working?.yours ?? []} yoursTotal={stillAsking} movingCount={readyTasks.length} renderCard={renderCard} lead={lead}>
               <VirtualizedCards tasks={readyTasks} activeId={activeId} viewport={virtualViewport} renderCard={renderCard} />
             </WorkingParts>
           ) : parts && !(tasks.length === 0 && (onShowAll || inLane)) ? (
             <ReviewSections
-              yours={slice.rows} yoursTotal={stillAsking} elsewhere={elsewhere} moving={parts.moving} renderCard={renderCard}
+              yours={slice.rows} yoursTotal={stillAsking} elsewhere={elsewhere} moving={parts.moving} others={parts.others} renderCard={renderCard}
               renderMenu={(t, row) => (
                 <WithCardMenu
                   task={t} live={liveById.get(t.id)} archived={archived} sessionState={resolveSession?.(t.assignedTopicId) ?? 'unknown'}
@@ -783,7 +790,13 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // In review the server says whose the card is and what it asks: nothing here decides it again.
   const place = reviewPlaceOf(task);
   const goesOn = place?.section === 'moving';
-  const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr)) : askedWhileWorking(task);
+  // La riga della lista comanda; il fetch è la ricaduta per un server vecchio.
+  const rowThread = useMemo(() => cardCommentsFromRow(task), [task]);
+  const questionComment = rowThread ? rowThread.questionComment : thread?.questionComment ?? null;
+  // In Progress, the same test that puts a card under «Up to you»: its turn is stopped on a question in the thread.
+  const stopped = task.status === 'in_progress' && !archived && (!!awaiting || !!task.awaitingAnswer || waitsOnPerson(task));
+  const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr))
+    : askedWhileWorking(task) ?? (stopped ? stoppedQuestion(questionComment, task.waitOnPerson?.detail) : null);
   // A card that asks is enough by itself, and the preview of its session would cover the answers of the card beside it.
   const peeks = !!task.assignedTopicId && asked === null;
   // The session can reach the card under the pointer (`sessionPeekIntent.ts`); an answer just given opens nothing over its receipt.
@@ -818,8 +831,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // Il testo del corpo: l'anteprima della lista, o la descrizione intera quando
   // a rispondere è un server che l'anteprima non la manda.
   const descriptionText = task.descriptionPreview ?? task.description;
-  // La riga della lista comanda; il fetch è la ricaduta per un server vecchio.
-  const rowThread = useMemo(() => cardCommentsFromRow(task), [task]);
   const lastComment = rowThread?.latest ?? thread?.latest ?? null;
   /** Chi parla non e' una persona ne' un agente: vedi `isMachineVoice`. */
   const notesOfMachine = lastComment ? isMachineVoice(lastComment) : false;
@@ -858,7 +869,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // un insieme vuoto. La card ha solo due numeri, quindi usa il predicato piu'
   // stretto — puo' lasciarne viva una risolta, mai spegnerne una viva. Vedi
   // `shared/parked-question.ts`.
-  const questionComment = rowThread ? rowThread.questionComment : thread?.questionComment ?? null;
   const pending = questionComment && !isSettledParkedQuestion(questionComment, task)
     ? parseQuestionBlock(questionComment.content)
     : null;
@@ -1007,7 +1017,9 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // and the door to its session. Everything about the turn (state, model,
   // tokens, git) moved to the card's foot, so this row renders only when it
   // has something of its own to say.
-  const showTopRow = (showProject && !unassigned) || canOpenSession || sessionEnded;
+  // Beside the project, on the first line: there the words are read without opening anything.
+  const alone = density !== 'title' && landsAlone(task);
+  const showTopRow = (showProject && !unassigned) || canOpenSession || sessionEnded || alone;
   // Three stops (`DensitySlider`): the title alone, the compact card, the whole card.
   const compact = density !== 'full';
   const titleOnly = density === 'title';
@@ -1277,6 +1289,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
                 <ProjectFamilyLabelText label={projectLabel} className="min-w-0 truncate font-medium" />
               </>
             )}
+            {/* The project's name gives way, never this. */}
+            {alone && <LandingMark task={task} className={`shrink-0 text-compact! leading-4 font-normal! md:text-mini! ${showProject && !unassigned ? 'ml-1.5' : ''}`} />}
             {/* Il `#` NON sta più qui. Nell'eyebrow leggeva come una proprietà
                 del PROGETTO — «topics-app #» — mentre è l'identità di QUESTA
                 card, e chi lo copia lo copia per parlare del task. Adesso apre
@@ -2296,7 +2310,12 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           task={task} live={live} archived={archived} sessionState={sessionState}
           menu={ctxMenu} setMenu={setCtxMenu} snoozeDraft={snoozeAt} setSnoozeDraft={setSnoozeAt}
           onOpen={onOpen} onOpenTopic={onOpenTopic} onRefetch={onRefetch} onError={(message) => onError(task.id, message)}
-          review={asked === null ? undefined : { onFace: !compact && replyOptions.length === 0, onCorrect: () => setReplying(true), onLanding: setLanding }}
+          review={asked === null ? undefined : {
+            onFace: !compact && replyOptions.length === 0,
+            // The same reading as the card's own buttons (`useCardDecision`): a «which one?» has no «Approve» on it.
+            approveOnFace: !compact && replyOptions.length === 0 && approvalOnFace(!!(place?.section === 'you' && place.reason.vars.question) || !!task.openQuestions?.length || task.status !== 'review', task.openQuestions?.[0]?.question ?? readRoutedQuestion(asked).question),
+            onCorrect: () => setReplying(true), onLanding: setLanding,
+          }}
         />
       )}
     </div>

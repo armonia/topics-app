@@ -7,6 +7,9 @@ export interface OpenQuestion {
   /** The board card whose agent asks: the question is answered on it, and stays with it when its chat changes. */
   taskId?: string;
   question: string;
+  /** The question in one sentence and what a yes does, when its asker said them: otherwise the question is shown whole. */
+  short?: string;
+  yes?: string;
   /** Why it is the person's call. Absent on rows asked before the class was required. */
   class?: PersonAskClass;
   /** Pictures the question is about, as `ask_user_question` carries them (`shared/ask-images.ts`). */
@@ -25,6 +28,12 @@ export interface CardAsks {
   /** Answered on the card, and not received by its agent yet. */
   owedAnswers?: OwedAnswer[];
 }
+
+/**
+ * What is asked of the person: a choice (the default), free words, a password, something on their phone, something
+ * with their hands, or news with nothing to decide (one answer, «I read it», and no place in the counts).
+ */
+export type AskKind = 'choice' | 'open' | 'password' | 'phone' | 'hands' | 'news';
 
 /** WS `open-questions:updated`: the whole open list of the topic. */
 export interface WSOpenQuestionsUpdatedMessage {

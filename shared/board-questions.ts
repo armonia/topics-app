@@ -192,11 +192,17 @@ export function isPersonSpeech(comment: { kind?: string | null; author?: string 
 }
 
 /**
- * The question at the end of the conversation, including one followed by its
- * own delivery summary. Only a shared, nonempty assistant-message anchor and
- * the same agent author prove that a delivery belongs to that question.
- * Ordinary prose, a human reply or a different turn stops the scan. Legacy
- * unanchored rows keep their old last-word behavior.
+ * What the server writes in front of a question a turn is blocked on (`board-ask-routing.ts`). That turn cannot deliver
+ * before the question is answered, wherever the answer was typed.
+ */
+export const CARRIED_QUESTION_OPENINGS: readonly string[] = ["Domanda a meta' turno:", "Una sessione di lavoro di questo task chiede:"]; // allow-italian: written to the thread and matched back
+
+/**
+ * The question at the end of the conversation, including one followed by its own delivery summary. Two things prove a
+ * delivery belongs to the question above it, both from the same agent author: a shared, nonempty assistant-message
+ * anchor, through further summaries of that message; or, when an anchor is missing (a CLI agent's comments carry
+ * none), the question standing right above the delivery with no person in between. Ordinary prose, a human reply or a
+ * different author stops the scan.
  *
  * Return the original row so callers can apply their parked-question guards
  * and keep the displayed delivery summary separate from the question to answer.
@@ -205,6 +211,7 @@ export function pendingQuestionComment<T extends PendingQuestionComment>(
   comments: readonly T[] | null | undefined,
 ): T | null {
   let delivery: T | null = null;
+  let personBetween = false;
   for (let i = (comments?.length ?? 0) - 1; i >= 0; i--) {
     const comment = comments![i]!;
     if (!isThreadSpeech(comment)) continue;
@@ -216,11 +223,22 @@ export function pendingQuestionComment<T extends PendingQuestionComment>(
     // the two gestures were indistinguishable once stored: annotating a card
     // silently removed the buttons from the question above. Same collision the
     // flag was introduced to end, one surface further along.
-    if (comment.quiet) continue;
-    if (delivery && (comment.author !== delivery.author || comment.messageId !== delivery.messageId)) return null;
-    if (parseQuestionBlock(comment.content)) return comment;
+    if (comment.quiet) {
+      const who = delivery ? commentAuthorLabel(comment.author).kind : null;
+      if (who === 'user' || who === 'guest') personBetween = true;
+      continue;
+    }
+    const block = parseQuestionBlock(comment.content);
+    if (delivery) {
+      if (comment.author !== delivery.author) return null;
+      if (!delivery.messageId?.trim() || comment.messageId !== delivery.messageId) {
+        // Two different anchors prove two different turns; only a missing one proves nothing.
+        const anchorless = !delivery.messageId?.trim() || !comment.messageId?.trim();
+        return anchorless && block && !personBetween && !CARRIED_QUESTION_OPENINGS.some((o) => block.question.startsWith(o)) ? comment : null;
+      }
+    }
+    if (block) return comment;
     if (comment.kind !== 'delivery'
-      || !comment.messageId?.trim()
       || !comment.author?.trim()
       || commentAuthorLabel(comment.author).kind !== 'agent'
       || comment.content.includes('```question')) return null;
@@ -241,7 +259,10 @@ export function pendingQuestionComment<T extends PendingQuestionComment>(
  * answers), which are quick replies too and are intercepted before this is read.
  *
  * Pure and here rather than in the route because it is a rule about the shape of
- * a thread, and the same shape the buttons are drawn from.
+ * a thread, and the same shape the buttons are drawn from. `comments` is the
+ * thread BEFORE that reply: a press on the question it still waits on is alive,
+ * except on a block that confirms an action or on a label the board runs itself
+ * - the send gate writes that it gave up in a quiet row, which the thread skips.
  */
 export function pressedADeadQuickReply(
   comments: readonly (PendingQuestionComment & { id?: string })[] | null | undefined,
@@ -254,7 +275,9 @@ export function pressedADeadQuickReply(
   if (!row) return false;
   const parsed = parseQuestionBlock(row.content ?? '');
   if (!parsed) return false;
-  return parsed.options.some((o) => o.trim().toLowerCase() === said);
+  const offers = (word: string) => parsed.options.some((o) => o.trim().toLowerCase() === word);
+  if (!offers(said)) return false;
+  return offers('conferma') || isBoardActionLabel(content.trim()) || pendingQuestionComment(comments)?.id !== answerTo; // allow-italian: the option's own label, compared by value
 }
 
 /**

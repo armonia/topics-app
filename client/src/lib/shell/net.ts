@@ -117,8 +117,16 @@ async function noticeIdentityRefusal(res: Response): Promise<Response> {
  */
 export function apiFetch(path: string, init?: GestureInit): Promise<Response> {
   const send = (p: string, i?: RequestInit) => globalThis.fetch(serverHttpBase() + p, i);
+  if (outlivingNow) init = { ...init, keepalive: true };
   const sent = send(path, init);
   return (isTauri ? sent : sent.then((first) => signOnPhone(first, path, init, send))).then(noticeIdentityRefusal);
+}
+
+let outlivingNow = 0;
+/** What `run` asks of the server outlives the page (`keepalive`, headers included): an answer leaving as it is closed. */
+export async function outliving<T>(run: () => Promise<T>): Promise<T> {
+  outlivingNow++;
+  try { return await run(); } finally { outlivingNow--; }
 }
 
 /**
