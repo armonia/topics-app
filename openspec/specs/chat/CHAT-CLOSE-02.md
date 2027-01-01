@@ -28,7 +28,9 @@ un'attesa solo con una dichiarazione nuova; una card aperta dopo, o nominata, tr
 
 La domanda con cui un sotto-agente chiude un turno chiesto da un agente, con la chat madre aperta, va a
 quell'agente e NON SHALL risultare un'attesa sulla persona. Lo restano una domanda appuntata, un permesso
-e la domanda con cui risponde a ciò che la persona ha scritto lì.
+e la domanda con cui risponde a ciò che la persona ha scritto lì. Allo stesso modo un'attesa su una persona
+dichiarata da quel sotto-agente SHALL leggersi come attesa della chat madre, col suo nome, finché non c'è una di
+quelle domande; la dichiarazione registrata NON SHALL cambiare.
 
 Un'attesa su una pull request SHALL sciogliersi quando GitHub la dà unita o chiusa, quella su
 una card quando è `done`, archiviata o eliminata, quella su un orario quando passa. Un'attesa
@@ -76,6 +78,12 @@ finita non ha stato: la chiude la board.
 - **GIVEN** una chat che ha messo il controllo finale su una card e poi si è dichiarata `closable`
 - **WHEN** la persona scrive «vedo ancora che sei in attesa» e l'agente risponde, con la card ancora aperta
 - **THEN** la card non è fra le sue attese, né nel verdetto né nella riga sopra il campo
+
+#### Scenario: Un sotto-agente che dice di aspettare una persona
+- **GIVEN** un sotto-agente con la chat madre aperta, che dichiara di aspettare «chi coordina» e non fa domande
+- **THEN** la sua riga dice che la segue la chat madre, per nome, e non chiede niente alla persona
+- **WHEN** appunta una domanda, o la chat madre viene archiviata
+- **THEN** l'attesa torna sulla persona
 
 #### Scenario: Attesa su una persona
 - **GIVEN** una chat che ha dichiarato di aspettare una persona

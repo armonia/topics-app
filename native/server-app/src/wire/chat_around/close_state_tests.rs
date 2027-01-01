@@ -235,6 +235,35 @@ async fn a_sub_agent_asks_the_agent_that_wrote_to_it_and_not_the_person() {
     assert_eq!(kinds(&w.of("sub")), ["card", "question"], "its parent is archived: nobody else answers");
 }
 
+/// @covers CHAT-CLOSE-02
+/// A sub-agent that waits for «whoever coordinates» and asks nobody anything waits for the chat that runs it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sub_agent_that_declares_a_person_and_asks_nothing_waits_for_its_parent() {
+    let mut w = World::new("declared-person");
+    w.chat("lead", &[("user", "x"), ("assistant", "Sent.")]);
+    w.chat("sub", &[]);
+    w.say("sub", "user", "Do the run.", Some(r#"[{"kind":"agent-message"}]"#), None);
+    w.say("sub", "assistant", "The branch is ready.", None, Some("done"));
+    let person = json!({ "kind": "person", "who": "whoever coordinates", "note": "merge the branch" });
+    w.declare("sub", json!({ "state": "waiting", "reason": "r", "waits": [person] })).unwrap();
+    assert_eq!(kinds(&w.of("sub")), ["person"], "nobody runs it");
+    w.run("INSERT INTO subagents (id, parent_session_key, name, cwd, created_at) VALUES ('sub', 'sk-lead', 'Run', '/x', 'x')", []);
+    assert_eq!(w.of("sub"), json!({ "phase": "waiting", "waits": [{ "key": "parent:lead", "kind": "parent", "label": "Chat lead" }], "handoff": null }));
+    let kept: String = w.app.ctx.db.read_blocking(|db| db.query_row("SELECT waits_json FROM chat_close_declarations", [], |r| r.get(0))).unwrap();
+    assert!(kept.contains("whoever coordinates: merge the branch"), "{kept}");
+
+    w.run("INSERT INTO open_questions (id, topic_id, question, status, created_at) VALUES ('q', 'sub', 'Which run?', 'open', 'x')", []);
+    assert_eq!(kinds(&w.of("sub")), ["question", "person"], "it asks the person");
+    w.run("UPDATE open_questions SET status = 'answered'", []);
+    assert_eq!(kinds(&w.of("sub")), ["parent"]);
+    w.run("UPDATE topics SET archived = 1 WHERE id = 'lead'", []);
+    assert_eq!(kinds(&w.of("sub")), ["person"], "its parent is archived");
+    w.run("UPDATE topics SET archived = 0", []);
+    w.say("sub", "user", "And the jump?", None, None);
+    w.say("sub", "assistant", "Ready too.", None, Some("done"));
+    assert_eq!(kinds(&w.of("sub")), ["person"], "the person wrote there last: it answers them");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_keep_open_sentence_settles_with_what_it_names() {
     let mut w = World::new("text");

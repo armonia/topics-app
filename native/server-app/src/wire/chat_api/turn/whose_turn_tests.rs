@@ -132,15 +132,21 @@ async fn a_child_answers_its_parent_in_silence_and_still_lights_for_what_only_th
     asked.await.expect("the permission");
     light(&app, "the permission is given", |state, _| state == "idle").await;
 
+    // Declaring that it waits for somebody asks the person nothing.
+    let waiting = json!({ "state": "waiting", "reason": "r", "waits": [{ "kind": "person", "who": "whoever coordinates" }] });
+    assert_eq!(ask(&app, "PUT", "/api/sessions/topic%3Ab/close-state", &person(), waiting).await.0, 200);
+    assert_eq!(waits(&app, "b").await.1, ["parent"]);
+    assert_eq!(light(&app, "a declared wait", |_, _| true).await.0, "idle");
+
     // So is a question it pins for them.
     let pinned = json!({ "class": "decision", "question": "Which colour?", "options": [{ "label": "Blue" }, { "label": "Red" }] });
     let (status, said) = ask(&app, "POST", "/api/sessions/topic%3Ab/open-questions", &person(), pinned).await;
     assert_eq!(status, 201, "{said}");
-    assert_eq!(waits(&app, "b").await.1, ["question"]);
+    assert_eq!(waits(&app, "b").await.1, ["question", "person"]);
     sql(&app, "UPDATE open_questions SET status = 'withdrawn'".into()).await;
 
     // And the answer to what they write there themselves.
     post(&app, "topic:b", "And the jump?", json!({}), &person()).await;
     light(&app, "the answer to the person", |state, _| state == "finished").await;
-    assert_eq!(waits(&app, "b").await.1, ["question"], "this one is asked of them");
+    assert_eq!(waits(&app, "b").await.1, ["person", "question"], "this one is asked of them");
 }
