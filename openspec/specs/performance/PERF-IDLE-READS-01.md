@@ -1,0 +1,29 @@
+### Requirement: PERF-IDLE-READS-01 — A periodic round does not read again what has not changed
+
+A round that repeats by itself SHALL NOT pay, at every turn, for things that
+did not change since the one before: the size of a folder that stays, the
+verdict on a branch whose commits are the same, the date of a transcript nobody
+writes, the whole table of cards to find one of them.
+
+Measured on 31/12/2026 and 1/1/2027, on a server with some twenty chats at
+work: these rounds were 15% of the processor time at rest, and, falling
+together, most of the bursts above one core.
+
+#### Scenario: a folder that stays
+- **GIVEN** a finished session whose folder the cleanup keeps
+- **WHEN** a round passes
+- **THEN** the folder is not measured
+
+#### Scenario: a branch that holds more than its pull request
+- **GIVEN** a branch found different from its merged pull request
+- **WHEN** the server restarts and the cleanup passes again within seven days
+- **THEN** the branch is not judged again, unless it has a new commit or a newer pull request
+
+#### Scenario: a transcript nobody writes
+- **GIVEN** a transcript untouched for longer than the window of the census
+- **WHEN** two censuses pass within a minute
+- **THEN** its date is asked once; a census asked to be fresh asks it again
+
+#### Scenario: the card of a request
+- **WHEN** a request about a card is counted
+- **THEN** the card is found by its key, also from the start of its id

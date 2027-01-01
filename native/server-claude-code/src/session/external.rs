@@ -188,8 +188,9 @@ fn transcripts(opts: &ScanOptions) -> Vec<Listed> {
                 continue;
             }
             let path = paths::join(&dir, &file);
-            let Some(st) = opts.fs.stat(&paths::text(&path)) else { continue };
-            found.push(Listed { path, mtime_ms: st.mtime_ms, size: st.size });
+            let ask = || opts.fs.stat(&paths::text(&path)).map(|st| (st.mtime_ms, st.size));
+            let Some((mtime_ms, size)) = listing::dated(&path, opts.now_ms - opts.window_ms, opts.listing_max_age, ask) else { continue };
+            found.push(Listed { path, mtime_ms, size });
         }
     }
     found
@@ -238,4 +239,45 @@ pub fn scan_external_claude_sessions(opts: &ScanOptions) -> Vec<ExternalSession>
     cache.retain(|path, _| seen.contains(path));
     out.sort_by(|a, b| b.last_activity_ms.total_cmp(&a.last_activity_ms));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    /// One project folder with an old transcript and a live one; says who was asked its date.
+    struct Asked(RefCell<Vec<String>>);
+
+    impl ScanFs for Asked {
+        fn readdir(&self, dir: &str) -> Vec<String> {
+            if dir.ends_with("project") { vec!["old.jsonl".into(), "live.jsonl".into()] } else { vec!["project".into()] }
+        }
+        fn stat(&self, path: &str) -> Option<FileStat> {
+            let old = path.ends_with("old.jsonl");
+            self.0.borrow_mut().push(if old { "old" } else { "live" }.into());
+            Some(FileStat { mtime_ms: if old { 1.0 } else { 9.9e8 }, size: 0 })
+        }
+    }
+
+    /// @covers PERF-IDLE-READS-01
+    #[test]
+    fn a_transcript_nobody_writes_is_not_asked_at_every_census() {
+        let (known, fs) = (HashSet::new(), Asked(RefCell::default()));
+        let id_for = |path: &str| path.to_string();
+        let census = |max_age: Duration| {
+            let mut opts = ScanOptions::new("/nowhere/census-asks", &known, &[], &id_for);
+            (opts.now_ms, opts.window_ms, opts.listing_max_age, opts.fs) = (1e9, 1e8, max_age, &fs);
+            scan_external_claude_sessions(&opts);
+            std::thread::sleep(Duration::from_millis(3));
+            fs.0.take()
+        };
+        // The listing itself is too old at every census: only the dates are spared.
+        let soon = Duration::from_millis(1);
+        assert_eq!(census(soon), ["old", "live"]);
+        assert_eq!(census(soon), ["live"]);
+        // Who cannot take an old answer asks them all.
+        assert_eq!(census(Duration::ZERO), ["old", "live"]);
+    }
 }
