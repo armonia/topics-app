@@ -64,12 +64,10 @@ impl ChatStream {
                 self.reset_stream_timer();
                 self.thinking.push_str(&text);
                 self.append_text("thinking", &text);
-                let frame = self.frame("stream:thinking_chunk", [("content", json!(text))]);
-                self.to_topic(frame);
+                self.piece("stream:thinking_chunk", &text, js::len(&self.thinking));
                 if !text.is_empty() {
                     self.sse(json!({ "choices": [{ "index": 0, "delta": { "thinking": text } }] }).to_string());
                 }
-                self.ports.update_stream_content(&self.input.session_key, &self.content, &self.thinking);
             }
             ProviderEvent::ToolStart { id, name, args } => self.tool_start(&id, &name, args),
             ProviderEvent::ToolExecStart { id } => self.tool_exec_start(&id),
@@ -105,9 +103,17 @@ impl ChatStream {
         }
     }
 
-    fn content_chunk(&mut self, delta: &str) {
-        let frame = self.frame("stream:content_chunk", [("content", json!(delta))]);
+    /// A piece of the answer, with the place it ends at in its row: a window that connects now is told the text so far,
+    /// and this says whether the piece is already in it. Said after the text is up to date, never before, or a window
+    /// that connects in between has the piece from neither.
+    fn piece(&self, kind: &str, text: &str, end: usize) {
+        self.ports.update_stream_content(&self.input.session_key, &self.content, &self.thinking);
+        let frame = self.frame(kind, [("content", json!(text)), ("messageId", json!(self.row_id)), ("end", json!(end))]);
         self.to_topic(frame);
+    }
+
+    fn content_chunk(&mut self, delta: &str) {
+        self.piece("stream:content_chunk", delta, js::len(&self.content));
         self.sse(json!({ "choices": [{ "index": 0, "delta": { "content": delta } }] }).to_string());
     }
 
@@ -127,10 +133,13 @@ impl ChatStream {
             self.last_broadcast = cumulative;
             if !delta.is_empty() {
                 self.content_chunk(&delta);
+            } else {
+                self.ports.update_stream_content(&self.input.session_key, &self.content, &self.thinking);
             }
+        } else {
+            self.ports.update_stream_content(&self.input.session_key, &self.content, &self.thinking);
         }
         self.chunk_count += 1;
-        self.ports.update_stream_content(&self.input.session_key, &self.content, &self.thinking);
         if self.chunk_count - self.last_save_chunk >= SAVE_INTERVAL {
             self.last_save_chunk = self.chunk_count;
             self.persist(true, false);

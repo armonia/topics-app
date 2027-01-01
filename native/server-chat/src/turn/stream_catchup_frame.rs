@@ -38,6 +38,30 @@ fn with_replayed_tail(mut blocks: Vec<Value>, tail: &[Value]) -> Vec<Value> {
     blocks
 }
 
+/// A live row is read a moment apart from its text in memory, and each may be behind the other: whichever is behind gets
+/// the rest. The bubble draws the blocks, so a text ahead of them was a hole in the answer.
+pub fn in_step(row: &mut Value, content: &mut String, thinking: &mut String) {
+    let blocks = row["blocks"].as_array().cloned().unwrap_or_default();
+    // A row from before the timeline is drawn from its flat fields.
+    if blocks.is_empty() && non_empty(row, "toolCalls").is_some() {
+        return;
+    }
+    let reasoning_last = blocks.last().is_some_and(|b| b["kind"] == "thinking");
+    let mut behind = Vec::new();
+    for (kind, text) in if reasoning_last { [("thinking", thinking), ("text", content)] } else { [("text", content), ("thinking", thinking)] } {
+        let drawn: String = blocks.iter().filter(|b| b["kind"] == kind).filter_map(|b| b["text"].as_str()).collect();
+        match text.strip_prefix(drawn.as_str()) {
+            Some("") => {}
+            Some(rest) => behind.push(json!({ "kind": kind, "text": rest })),
+            None if drawn.starts_with(text.as_str()) => *text = drawn,
+            None => {}
+        }
+    }
+    if let (false, Some(row)) = (behind.is_empty(), row.as_object_mut()) {
+        row.insert("blocks".into(), Value::Array(with_replayed_tail(blocks, &behind)));
+    }
+}
+
 fn is_finished(call: &Value) -> bool {
     matches!(call.get("status").and_then(Value::as_str), Some("success" | "error"))
 }
