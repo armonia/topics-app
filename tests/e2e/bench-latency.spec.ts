@@ -110,8 +110,12 @@ const TODO_CARD = '[data-testid="kanban-column-body-todo"] [data-task-card]';
  * of the ones outside the window (D2f virtualizes the working columns).
  */
 const TODO_TARGET = '[data-testid="kanban-column-body-todo"] :is([data-task-card], [data-sortable-placeholder])';
-/** Cards that must be painted at once: the first window, never fewer than a screenful. */
-const MIN_PAINTED_CARDS = 8;
+/**
+ * What a card not drawn yet leaves in its place. None may be on the screen when
+ * the board counts as painted: how many cards that takes is for the card's
+ * height to say, and a fixed 8 went red the day a taller card made it 7.
+ */
+const TODO_PLACEHOLDER = '[data-testid="kanban-column-body-todo"] [data-sortable-placeholder]';
 
 /** Ceiling for one probe before it reports "never painted" instead of hanging. */
 const PROBE_TIMEOUT_MS = 40_000;
@@ -132,6 +136,8 @@ interface ProbeTarget {
   minCount: number;
   /** Optional second condition, counted by presence (no ink test). */
   total?: { selector: string; minCount: number };
+  /** Optional third condition: nothing matching this is inside the window. */
+  noneOnScreen?: string;
 }
 
 declare global {
@@ -310,12 +316,13 @@ test.describe("@nightly Latency bench — boot, cold topic open, board paint", (
         await clearPersistedState(p);
         await installStall(p, STALL_MS);
         // The column virtualizes: the n-th card is a placeholder until scrolled to,
-        // so "n painted" cannot happen. Ready = a full first window is painted AND
-        // all n cards exist as targets.
+        // so "n painted" cannot happen. Ready = the screen is full of cards, none
+        // of them still a placeholder, AND all n cards exist as targets.
         await armBootProbe(p, {
           selector: TODO_CARD,
-          minCount: Math.min(volume, MIN_PAINTED_CARDS),
+          minCount: 1,
           total: { selector: TODO_TARGET, minCount: volume },
+          noneOnScreen: TODO_PLACEHOLDER,
         });
         // A clean client has no focused pane (`focusedPaneId` is device-local and
         // `clearPersistedState` wipes it), so `/` boots on an empty shell until the
@@ -452,6 +459,13 @@ async function armBootProbe(page: Page, target: ProbeTarget): Promise<void> {
         return n;
       };
       const totalCount = (): number => (want.total ? document.querySelectorAll(want.total.selector).length : 0);
+      const onScreenCount = (): number =>
+        want.noneOnScreen
+          ? Array.from(document.querySelectorAll(want.noneOnScreen)).filter((el) => {
+              const rect = el.getBoundingClientRect();
+              return rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+            }).length
+          : 0;
       const promise = new Promise<ProbeResult>((resolve) => {
         const deadline = performance.now() + timeoutMs;
         let frames = 0;
@@ -462,7 +476,7 @@ async function armBootProbe(page: Page, target: ProbeTarget): Promise<void> {
             resolve({ ms: ts, frames, error: null });
             return;
           }
-          if (paintedCount() >= want.minCount && totalCount() >= (want.total?.minCount ?? 0)) {
+          if (paintedCount() >= want.minCount && totalCount() >= (want.total?.minCount ?? 0) && onScreenCount() === 0) {
             domReady = true;
           } else if (performance.now() > deadline) {
             resolve({
@@ -470,7 +484,7 @@ async function armBootProbe(page: Page, target: ProbeTarget): Promise<void> {
               frames,
               error:
                 `${want.selector} never reached ${want.minCount} painted matches in ${timeoutMs}ms ` +
-                `(saw ${paintedCount()}, ${totalCount()} targets)`,
+                `(saw ${paintedCount()}, ${totalCount()} targets, ${onScreenCount()} still undrawn on the screen)`,
             });
             return;
           }
