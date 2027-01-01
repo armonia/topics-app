@@ -81,3 +81,6 @@ lto = "thin"
 codegen-units = 4
 strip = true
 panic = "unwind"
+
+[workspace]
+members = ["../native/gate", "../native/server-agents", "../native/server-agents-around", "../native/server-app", "../native/server-attention", "../native/server-browser", "../native/server-browser-api", "../native/server-capacity", "../native/server-chat", "../native/server-chat-api", "../native/server-chat-around", "../native/server-claude-code", "../native/server-context", "../native/server-core", "../native/server-db", "../native/server-dispatcher", "../native/server-files", "../native/server-fleet", "../native/server-free-router", "../native/server-hub", "../native/server-landing", "../native/server-machine", "../native/server-mcp", "../native/server-metering", "../native/server-native-agent", "../native/server-nodes", "../native/server-people", "../native/server-prefs", "../native/server-projects", "../native/server-prompt", "../native/server-providers", "../native/server-relay", "../native/server-remote-agents", "../native/server-review", "../native/server-shared", "../native/server-subagents", "../native/server-system-around", "../native/server-tasks", "../native/server-tasks-api", "../native/server-terminals", "../native/server-usage", "../native/server-voice-call", "../native/server-worktrees"]

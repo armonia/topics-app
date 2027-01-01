@@ -1,4 +1,5 @@
 [package]
+workspace = "../../server-rs"
 name = "topics-server-people"
 version = "0.1.0"
 edition = "2021"
@@ -28,9 +29,3 @@ url = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
 topics-server-db = { path = "../server-db" }
 
-[profile.release]
-opt-level = 3
-lto = true
-codegen-units = 1
-panic = "unwind"
-strip = true

@@ -1,7 +1,7 @@
 /**
  * «Approve» on a card, left alone: nothing leaves during the pause, then the review route gets the approval. The hook
  * is read from a static render and its answer picked as a click would; the server side of that request is
- * `server/routes/tasks-board.signer.test.ts`, the pause and «Undo» are drawn by `tests/e2e/board-decide-on-card.spec.ts`.
+ * `native/server-app/src/wire/landing/tests/approve.rs`, the pause and «Undo» are drawn by `tests/e2e/board-decide-on-card.spec.ts`.
  *
  * @covers KANBAN-REVIEW-DECIDE-01
  */

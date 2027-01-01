@@ -169,7 +169,7 @@ for (const size of SIZES) {
       await expect(card(page, "disk").getByTestId("review-change"), "too late to change it").toHaveCount(0);
 
       // Long after the pause, the choice made before the reload has still not left. An approval left alone is not
-      // waited for here: what it sends is `useCardDecision.approve.test.tsx`, what that does `tasks-board.signer.test.ts`.
+      // waited for here: what it sends is `useCardDecision.approve.test.tsx`, what that does `landing/tests/approve.rs`.
       await expect.poll(() => Date.now() - reloadedAt, { timeout: 15_000 }).toBeGreaterThan(6_000);
       expect(await scene.status("export")).toBe("review");
       await pageNeverOpened(page);
