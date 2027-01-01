@@ -9,12 +9,12 @@
  */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { migratedDatabase } from "../../chat-schema";
 import { recordedCases } from "../../recorded";
@@ -31,6 +31,8 @@ setDefaultTimeout(60_000);
 
 const REPO = resolve(import.meta.dir, "..", "..", "..");
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "g4-parity-")));
+/** From the account database, as the driver reads it: Bun's `homedir()` is `$HOME` when that is set. */
+const accountHome = execFileSync("sh", ["-c", 'eval echo "~$(id -un)"'], { encoding: "utf8" }).trim();
 const HOME = join(ROOT, "home");
 mkdirSync(HOME, { recursive: true });
 process.env.HOME = HOME;
@@ -43,7 +45,7 @@ const LOGIN = "/from/login:/bin";
 
 /** What the Bun server answered (`g4.cases.json`); this run's folders are stored by name. */
 const places: Record<string, string> = { root: ROOT, dashed: ROOT.replace(/[^a-zA-Z0-9]/g, "-"), repo: REPO };
-if (!homedir().startsWith(ROOT)) places.userHome = homedir();
+places.userHome = accountHome;
 const cases = recordedCases(import.meta.path, places);
 const was = <T = any>(key: string, compute?: () => T): T => cases.take<T>(key, compute);
 
@@ -140,10 +142,10 @@ describe("data folders and paths", () => {
     symlinkSync(real, join(ROOT, "proj", "link"));
     for (const p of ["", "   ", "~", "~/", "~/projects/a/", "~/projects/../projects/a", "~x", "/", "///", join(ROOT, "proj", "link") + "//", `  ${real}  `,
       `\uFEFF${real}`, `${real}\u0085`, "/does/not/exist///"]) {
-      await same("paths.canonical", [p, homedir()]);
+      await same("paths.canonical", [p, accountHome]);
     }
     for (const env of [{}, { JARVIS_CHANNELS_DB: "  " }, { JARVIS_CHANNELS_DB: " /c.sqlite " }, { JARVIS_CHANNELS_DB: "\u0085/c\u0085" }]) {
-      await same("paths.channels_db", [env, homedir()]);
+      await same("paths.channels_db", [env, accountHome]);
     }
   });
 
@@ -674,7 +676,7 @@ describe("path env", () => {
     }
     expect(await rust("path_env.real_home")).toEqual(was(`real home ${process.platform}`));
     const extra = was<string[]>(`extra paths ${process.platform}`);
-    expect(await rust("path_env.extra", process.platform, homedir())).toEqual({ ok: extra });
+    expect(await rust("path_env.extra", process.platform, accountHome)).toEqual({ ok: extra });
     const current = "/usr/bin:/x::/y:/x";
     await same("path_env.join", [process.platform, extra, LOGIN, current]);
     const shell = file(join(ROOT, "shell.sh"), '#!/bin/sh\necho noise; printf "__TP__ /from/shell:/bin \\n__TP__"\n');
@@ -729,7 +731,7 @@ describe("native parity", () => {
       await same("native_parity.memory_index", [sub, home, env]);
     }
     for (const [topic, env] of [["/t", {}], [null, { TOPICS_WORKSPACE: "/ws" }], ["", { TOPICS_WORKSPACE: "" }]] as const) {
-      await same("native_parity.working_dir", [topic, env, homedir()]);
+      await same("native_parity.working_dir", [topic, env, accountHome]);
     }
     const bin = file(join(home, "bin", "memrecall"), '#!/bin/sh\nread x\nprintf \'{"hookSpecificOutput":{"additionalContext":"from %s"}}\' "$1"\n');
     chmodSync(bin, 0o755);
