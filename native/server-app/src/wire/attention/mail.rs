@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use axum::Router;
 use serde_json::{json, Value};
-use topics_server_shared::server::wake_adoption::chat_takes_turns;
+use topics_server_shared::server::wake_adoption::session_takes_turns;
 use topics_server_attention::api::{
     current_mailboxes, mail_waits, start_mail_rules, ChatWakeTarget, Inbox, MailRules, MailWaits, RulesPorts, ServerMail, Wake, WaitOwnerKind,
 };
@@ -48,10 +48,9 @@ fn off_runtime<T: Send>(step: impl FnOnce() -> T + Send) -> T {
     })
 }
 
+/// A chat that cannot be read counts as open: a failure never cancels a wait.
 fn chat_open(db: &Mutex<Connection>, session_key: &str) -> bool {
-    let db = locked(db);
-    let row = db.query_row("SELECT id, archived FROM topics WHERE session_key = ?", [session_key], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?))).optional();
-    row.ok().flatten().is_some_and(|(id, archived)| chat_takes_turns(&db, Some(&id), archived.unwrap_or(0) != 0, session_key))
+    session_takes_turns(&locked(db), session_key).unwrap_or(true)
 }
 
 /// What this file keeps between calls.
@@ -312,5 +311,16 @@ pub fn start(app: &Arc<App>) {
     start_mail_rules((*rules).clone(), &Beats);
     if !quiet_skip("mail inbox polling") {
         inbox.start();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chat_that_cannot_be_read_is_not_given_up() {
+        let no_tables = Mutex::new(Connection::open_in_memory().unwrap());
+        assert!(chat_open(&no_tables, "topic:x"));
     }
 }

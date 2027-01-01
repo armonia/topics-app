@@ -58,6 +58,7 @@ use topics_server_review::ports::evidence as ev;
 use topics_server_review::ports::preview as pv;
 use topics_server_system_around::integrations::retry_ceiling::{self, RetryColumns, RetryRecord};
 use topics_server_shared::server::low_priority;
+use topics_server_shared::server::wake_adoption::session_takes_turns;
 use topics_server_shared::services::{image_shape, red_bounce, rework_notes};
 use topics_server_shared::shared::{ask_class, error_text, gate_slowdown, media_kind, person_copy, test_time_slack};
 use topics_server_tasks::ports::Clock;
@@ -1229,22 +1230,14 @@ impl ci::Chats for ReviewHost {
     // A chat that cannot be read counts as open: a wait is never cancelled by a failure.
     asynk!(fn is_open<'a>(&'z self, session_key: &'a str) -> bool {
         let key = session_key.to_string();
-        let archived = self.read(move |db| db.query_row("SELECT archived FROM topics WHERE session_key = ?1", [key], |r| r.get::<_, i64>(0)).optional()).await;
-        match archived {
-            Ok(row) => row == Some(0),
-            Err(_) => true,
-        }
+        self.read(move |db| session_takes_turns(db, &key)).await.unwrap_or(true)
     });
     // One turn through the server's own chat route.
     asynk!(fn wake<'a, 'b, 'c>(&'z self, wait_id: &'a str, session_key: &'b str, text: Option<&'c str>) -> ci::Got<ci::Wake> {
         let app = self.0.app.upgrade().ok_or("the server is closing")?;
         let host = self.clone();
         // A chat that cannot be read is not given up, the route answers for it.
-        let open = Arc::new(move |key: &str| {
-            let key = key.to_string();
-            host.read_now(|db| db.query_row("SELECT archived FROM topics WHERE session_key = ?1", [key], |r| r.get::<_, Option<i64>>(0)).optional())
-                .map_or(true, |row| row.is_some_and(|archived| archived.unwrap_or(0) == 0))
-        });
+        let open = Arc::new(move |key: &str| host.read_now(|db| session_takes_turns(db, key)).unwrap_or(true));
         let target = ChatWakeTarget { id: wait_id.into(), owner_id: session_key.into(), wake_text: text.map(str::to_string) };
         Ok(match crate::wire::chat_wakes::wake_chat(&app, &target, open).await {
             ChatWake::Done => ci::Wake::Done,

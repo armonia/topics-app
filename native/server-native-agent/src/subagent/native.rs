@@ -919,8 +919,9 @@ impl NativeSubagents {
         if self.state().open(id).is_some() {
             return Ok(());
         }
-        // A child that delegated or left a command running is not done: it
-        // waits, and its own wake turn reports again.
+        // A child that delegated, left a command running or asked to be woken is
+        // not done: it waits, and its own wake turn reports again. Closed here,
+        // its chat was archived and the wake it had asked for cancelled.
         let completed = outcome.status == "completed";
         if self.store().get(id).is_some_and(|r| r.state == "running") && self.still_working_for(session_key) {
             self.inner.runtime.set_child_phase(id, Phase::WaitingResults);
@@ -1046,7 +1047,7 @@ impl NativeSubagents {
 
     /// Work that will wake this chat: a child's result, or background work.
     fn still_working_for(&self, session_key: &str) -> bool {
-        self.inner.runtime.wake_owed(session_key) || self.host().background_work(session_key)
+        self.inner.runtime.wake_owed(session_key) || self.host().background_work(session_key) || self.host().open_waits(session_key)
     }
 
     /// What a waiting child still waits for, in words for its parent.
@@ -1063,6 +1064,9 @@ impl NativeSubagents {
         }
         if self.host().background_work(session_key) {
             parts.push("background commands of its own".into());
+        }
+        if self.host().open_waits(session_key) {
+            parts.push("an event it asked to be woken for".into());
         }
         if parts.is_empty() {
             "work of its own".into()
