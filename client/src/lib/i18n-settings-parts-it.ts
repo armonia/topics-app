@@ -26,9 +26,6 @@ const SETTINGS_PARTS_IT: Dict = {
   'statusBar.shellGapTitle': 'A schermo gira il client v{client}, l’app installata è la v{shell}. Un aggiornamento sostituisce l’app, non il client.',
   'statusBar.lastCodeUpdateAgo': ' Ultimo aggiornamento codice: {t} fa.',
   'statusBar.restartApp': "Riavvia l'app",
-  'userMenu.subscription': 'Abbonamento Claude {plan}',
-  'userMenu.subscriptionUnknown': 'Abbonamento Claude',
-  'userMenu.usage.none': 'Nessuna lettura ancora: arriva col primo turno di Claude Code',
   'objectMenu.copyPath': 'Copia percorso',
   // The agent runtime: with which MECHANICS an agent runs, which is a different
   // question from WHO answers. The number is in the copy because it is the whole
