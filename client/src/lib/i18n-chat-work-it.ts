@@ -16,6 +16,7 @@ const CHAT_WORK_IT: Dict = {
   'chat.standing.asksYou': 'Ti chiede: {what}',
   'chat.standing.waitsFor': 'Aspetta: {what}',
   'chat.standing.parent': 'Non aspetta te: la segue {name}',
+  'chat.standing.parentBrief': 'La segue {name}',
   'chat.standing.why.waits': 'aspetta {what}',
   'chat.standing.agentsWait': '{n} agenti in attesa',
   'chat.standing.agentsWaitOne': '1 agente in attesa',
