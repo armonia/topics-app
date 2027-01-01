@@ -515,3 +515,19 @@ fn a_file_held_open_keeps_the_whole_folder_until_it_is_closed() {
     assert_eq!(b.expire(now, Some(100.0)), 1);
     assert!(b.left().is_empty() && !folder.exists());
 }
+
+/// @covers WORKTREE-09
+#[test]
+fn a_night_with_the_computer_off_does_not_count_towards_the_hold() {
+    let (mut b, now) = (Bench::new(), now_ms());
+    b.plain("old", now, 8 * DAY);
+    assert_eq!(b.expire(now, Some(1.0)), 0);
+    assert_eq!(b.expire(now + 30 * MINUTE, Some(1.0)), 0);
+    b.restart();
+    let morning = now + 30 * MINUTE + 14 * 60 * MINUTE;
+    // Half an hour was on before the night: twenty three and a half are still due.
+    for half_hour in 0..47 {
+        assert_eq!(b.expire(morning + half_hour * 30 * MINUTE, Some(1.0)), 0, "round {half_hour}");
+    }
+    assert_eq!(b.expire(morning + 47 * 30 * MINUTE, Some(100.0)), 1);
+}

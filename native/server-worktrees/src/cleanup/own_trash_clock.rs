@@ -1,6 +1,6 @@
 //! The hold of Topics' own Trash (WORKTREE-09): with the clock of the computer put
 //! forward, every entry is old at once. A jump between two rounds holds every
-//! deletion until Topics has been on for a day.
+//! deletion until Topics has been on for a day; a computer that was off is not on.
 
 use std::fs;
 use std::path::Path;
@@ -9,10 +9,14 @@ use std::sync::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 
 use super::disk::DAY_MS;
+use super::runner::GC_INTERVAL;
 
 /// Not the name of an entry: the list passes over it.
 const NOTE: &str = "last-round.json";
 const VERSION: u8 = 1;
+/// Rounds further apart than this had Topics closed, or the computer asleep, in between.
+/// A few beats, not one: a long round skips some.
+const ON_GAP_MS: i64 = 4 * GC_INTERVAL.as_millis() as i64;
 
 /// What is written down of a round.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -31,14 +35,15 @@ impl Round {
             // Nothing says what the clock did.
             None => Some(0),
             Some(last) => {
-                // Back in time, or more than a day apart: a jump, and not time Topics was on.
-                let on = Some(now.saturating_sub(last.at)).filter(|gap| (0..=DAY_MS).contains(gap));
-                match (last.held, on) {
-                    (None, Some(_)) => None,
-                    (None, None) => Some(0),
+                let gap = now.saturating_sub(last.at);
+                // Back in time, or more than a day apart: a jump.
+                let jump = !(0..=DAY_MS).contains(&gap);
+                let on = if (0..=ON_GAP_MS).contains(&gap) { gap } else { 0 };
+                match last.held {
+                    None => jump.then_some(0),
                     // A new jump does not start the hold over, it only does not count: a computer
                     // on for a few hours every other day still gets to the end of it.
-                    (Some(held), on) => Some(held.saturating_add(on.unwrap_or(0))).filter(|held| *held < DAY_MS),
+                    Some(held) => Some(held.saturating_add(on)).filter(|held| *held < DAY_MS),
                 }
             }
         };

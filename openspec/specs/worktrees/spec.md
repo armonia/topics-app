@@ -404,8 +404,9 @@ A clock put forward SHALL NOT make the entries old. The time of the last round S
 there (`last-round.json`, whole or not at all). When two rounds are more than 24 hours apart, when the
 time went back, or when that note is missing or cannot be read, a hold SHALL open, and while it is open
 nothing SHALL be deleted, not even on a full disk. The hold SHALL end once Topics has been on for 24
-hours: only the intervals from one round to the next between 0 and 24 hours are added up, and a new jump
-while it is open SHALL NOT start it over, it only does not count. The round SHALL also be kept in memory,
+hours: an interval from one round to the next counts only when it is at most four periods of the round
+(two hours), a longer one had Topics closed or the computer asleep and SHALL count nothing; a new jump
+while the hold is open SHALL NOT start it over, it only does not count. The round SHALL also be kept in memory,
 so that the hold ends while the server is on even if the note cannot be written.
 Who has only the app SHALL see what is in there and take it back: `GET /api/removed-folders` SHALL give,
 for each folder, its id, name, where it was, its card, when it went in, and either when it may be deleted
@@ -561,6 +562,12 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **WHEN** the rounds pass, on a full disk too, and the clock is then put right
 - **THEN** nothing SHALL be deleted
 - **AND** the first round ever, a note nobody can understand and a computer off for ten days SHALL hold the same way
+
+#### Scenario: a night with the computer off during a hold
+- **GIVEN** a hold open for half an hour, the computer then off for 14 hours
+- **THEN** nothing SHALL be deleted until Topics has been on for 23 and a half hours more
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_night_with_the_computer_off_does_not_count_towards_the_hold`.
 
 #### Scenario: a computer that is on for a few hours every other day
 - **GIVEN** an entry over 7 days old and a server started eight times, two days apart, for three hours
