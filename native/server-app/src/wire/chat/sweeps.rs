@@ -11,7 +11,7 @@ use serde_json::json;
 use tokio::runtime::Handle;
 use topics_server_attention::api::AttentionStore;
 use topics_server_chat::api::{declared_wait, open_questions, TurnLedger};
-use topics_server_chat::external::finished_session_archive::{has_open_todos, session_is_live, sweep_finished_sessions, LiveProbes};
+use topics_server_chat::external::finished_session_archive::{has_open_todos, reopened_and_not_answered_since, session_is_live, sweep_finished_sessions, LiveProbes};
 use topics_server_chat::external::watched_chat::{chat_is_on_screen, OnScreen};
 use topics_server_chat::ports::{Checkouts, GitOut};
 use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
@@ -151,7 +151,10 @@ fn finished_pass(app: &Arc<App>, handle: &Handle) -> Result<(), String> {
         let _runtime = handle.enter();
         archive_for_system(app, id, "finished-session")
     };
-    let done = sweep_finished_sessions(&db, &phrases, &archivable, now_ms(), &|key| unsaved.contains(key) || session_is_live(&probes, key), &|id| on_screen(app, id), &archive, &|line| {
+    // Brought back by a person: it stays until something new is said in it.
+    let reopened = reopened_and_not_answered_since(&db).map_err(|e| e.to_string())?;
+    let kept = |key: &str| unsaved.contains(key) || reopened.contains(key) || session_is_live(&probes, key);
+    let done = sweep_finished_sessions(&db, &phrases, &archivable, now_ms(), &kept, &|id| on_screen(app, id), &archive, &|line| {
         eprintln!("{line}")
     })
     .map_err(|e| e.to_string())?;

@@ -425,6 +425,8 @@ pub trait TopicsPorts: Send + Sync {
     /// wired with `topics::ui_state`.
     fn archive_topic_fully(&self, id: &str) -> ArchiveOutcome;
     fn reopen_topic_fully(&self, id: &str) -> Option<serde_json::Value>;
+    /// A person asked for this chat back: the automatic archive is told.
+    fn note_reopened(&self, _id: &str) {}
     /// Runs `rewrite` on every ui_state record in one immediate transaction,
     /// stores the changed ones with fresh `server_seq`, and returns them.
     fn rewrite_ui_state(&self, rewrite: &mut dyn FnMut(&str, &str) -> Option<String>) -> Result<Vec<UiStateRow>, String>;

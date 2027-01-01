@@ -5,7 +5,7 @@ use axum::body::Body;
 use axum::http::{Method, Request};
 use tower::ServiceExt;
 use topics_server_chat::close_state::verdict::Phase;
-use topics_server_chat::external::finished_session_archive::{sweep_finished_sessions, FINISHED_IDLE_MS};
+use topics_server_chat::external::finished_session_archive::{reopened_and_not_answered_since, sweep_finished_sessions, FINISHED_IDLE_MS};
 use topics_server_core::js::iso_time;
 use topics_server_core::Caller;
 
@@ -318,4 +318,18 @@ async fn a_card_that_carries_its_own_work_does_not_hold_the_chat_that_opened_it(
     let mut swept = w.swept();
     swept.sort();
     assert_eq!(swept, ["delivered", "queued", "working"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_a_person_brought_back_waits_for_a_newer_reply() {
+    let mut w = World::new("reopened");
+    w.chat("a", &[("user", "x"), ("assistant", DONE)]);
+    assert_eq!(w.swept(), ["a"]);
+    let reopened = |w: &World| w.app.ctx.db.read_blocking(reopened_and_not_answered_since).unwrap();
+    assert!(reopened(&w).is_empty());
+    w.run("INSERT INTO topic_reopens (topic_id, reopened_at) VALUES ('a', ?)", [iso_time(w.now)]);
+    assert!(reopened(&w).contains("sk-a"), "opened only to be read: it stays");
+    w.now += 60_000;
+    w.say("a", "assistant", DONE, None, Some("done"));
+    assert!(reopened(&w).is_empty(), "answered since: the sweep may take it again");
 }

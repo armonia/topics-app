@@ -339,6 +339,7 @@ pub fn delete(ports: &dyn TopicsPorts, req: &Request, id: &str) -> Answer {
         }
     }
     let reopened = ports.reopen_topic_fully(id).unwrap_or(topic);
+    ports.note_reopened(id);
     Answer::ok(ports.present_orchestrator_topic(reopened))
 }
 

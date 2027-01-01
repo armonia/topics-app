@@ -473,6 +473,7 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
             ui_state::restore_topic_in_ui_state(ports, &id);
             ports.clear_retirement(&id);
             ports.set_topic_closed(&id, false);
+            ports.note_reopened(&id);
         }
     }
     // The project's own tabs and pin, after the chats' purge (PROJECT-16).
