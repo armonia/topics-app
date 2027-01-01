@@ -1761,7 +1761,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               // The real project favicon, or the project-type glyph when it
               // ships none, with the marker / org warning on its corner
               // (CHROME-14, TABSLOT-03).
-              <ProjectTabLead path={pane.projectPath} onFill={onFill} titled={asTitle} />
+              <ProjectTabLead path={pane.projectPath} onFill={onFill} />
             ) : Icon ? (
               <span data-tab-icon className="flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
                 <Icon size={14} />

@@ -579,15 +579,17 @@ cui si legge se il progetto è quello selezionato.
 
 ### Requirement: CHROME-14 — Una scheda di progetto si legge come tale, in ogni stato
 
-Una scheda di progetto SHALL portare un marcatore di tipo, distinto dall'icona
-reale del progetto, e SHALL restare visibile tanto a riposo quanto
-SELEZIONATA. Il marcatore SHALL essere un segno d'angolo sull'icona
-(TABSLOT-03), largo zero: non SHALL togliere spazio al nome. Un progetto senza
-un'icona spedita SHALL mostrare al suo posto l'icona di tipo progetto. Quando il
-segno d'angolo è l'avviso di condivisione con un'organizzazione, che solo un
-progetto porta, quell'avviso vale anche come marcatore di tipo. Sulla riga del
-titolo l'icona SHALL stare da sola: il posto dice già che è un progetto, e un
-secondo segno sopra un logo a 14 px è una macchia.
+Una scheda di progetto SHALL portare un'icona sola, intera, tanto a riposo quanto
+SELEZIONATA: il logo del progetto se ne ha uno, altrimenti l'icona di tipo
+progetto. Sul logo NON SHALL esserci un secondo segno: il logo dice già di quale
+progetto si tratta, e a 14 px un glifo sopra si legge come una macchia (1/1). Il
+solo segno ammesso sull'angolo è l'avviso di condivisione con un'organizzazione
+(TABSLOT-03), largo zero: dice che qualcun altro legge questa sessione.
+
+#### Scenario: progetto col suo logo
+- **GIVEN** una scheda di progetto che ha un logo, con le tab in alto o di lato
+- **WHEN** è a riposo, poi selezionata
+- **THEN** SHALL mostrare il logo intero e nessun altro segno, e il nome NON SHALL spostarsi
 
 #### Scenario: progetto senza favicon, a riposo
 - **GIVEN** una scheda di progetto che non ha un'icona spedita
@@ -3275,13 +3277,11 @@ Sulla tab SHALL NON comparire lo spillo del fissaggio, il tempo di lavoro, il
 segno «ha aperto un browser» né quello del cloud: la riga di sidebar li mostra,
 e il nome accessibile della tab li dice.
 
-Il marcatore di progetto (CHROME-14), l'avviso di condivisione con
-un'organizzazione, gli errori della console di un browser e il tipo di un
+L'avviso di condivisione con un'organizzazione, gli errori della console di un browser e il tipo di un
 browser (agente al volante, connessione assente o lenta, pagina pesante,
 Chromium vero, condiviso) SHALL stare in un segno d'angolo sull'icona, largo
 zero: quando un segno compare o sparisce il nome SHALL NON spostarsi. Se ne
-vale più d'uno, vince l'avviso di organizzazione, poi gli errori, poi il
-marcatore di progetto. Su un browser gli errori SHALL vincere su qualunque
+vale più d'uno, vince l'avviso di organizzazione, poi gli errori. Su un browser gli errori SHALL vincere su qualunque
 tipo, agente e pagina pesante compresi, salvo un collegamento che non è vivo
 (connessione assente, in corso o lenta): senza collegamento il conto degli
 errori non si muove più, e il fatto nuovo è il collegamento. Il tipo che perde

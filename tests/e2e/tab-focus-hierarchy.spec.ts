@@ -250,3 +250,35 @@ test("un progetto senza favicon resta marcato come progetto, selezionato o a rip
   const label = (await projectTab.getByTestId("pane-tab-label").boundingBox())!;
   expect(marker.x + marker.width, "the marker sits in the lead zone, before the label").toBeLessThanOrEqual(label.x);
 });
+
+test("a project with a logo shows the logo alone, at rest and selected, in the strip", async ({ request, page }) => {
+  test.info().annotations.push({ type: "spec", description: "CHROME-14" });
+  const dir = canonicalTmpDir("e2e-tab-logo");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${dir}/favicon.svg`, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#e5484d"/></svg>');
+  const pane = `project:${encodeURIComponent(dir)}`;
+  try {
+    await resetPaneStore(request, [topics[0].id, pane]);
+    await goToApp(page);
+    const tab = page.locator(tabSelector(pane));
+    const logo = tab.locator("img");
+    await expect(logo).toHaveCount(1, { timeout: 20000 });
+    const names: number[] = [];
+    for (const front of [topics[0].id, pane]) {
+      await page.locator(tabSelector(front)).click();
+      await expect(tab).toHaveAttribute("data-active", String(front === pane));
+      await expect(tab.getByTestId("tab-project-marker"), "no second mark over the logo").toHaveCount(0);
+      // Its lower right corner, where the mark was: the logo's own.
+      const own = await logo.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.right - 2, r.bottom - 2);
+        return { loaded: (el as HTMLImageElement).naturalWidth > 0, corner: !!hit && (hit === el || hit.contains(el)) };
+      });
+      expect(own).toEqual({ loaded: true, corner: true });
+      names.push((await tab.getByTestId("pane-tab-label").boundingBox())!.x - (await tab.boundingBox())!.x);
+    }
+    expect(names[1], "the name stays where it was").toBeCloseTo(names[0]!, 0);
+  } finally {
+    removeTmpDir(dir);
+  }
+});
