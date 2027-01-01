@@ -3,7 +3,9 @@
     "component": "client/src/components/Board/AnswersBelow.tsx",
     "widths": {
       "375": "drawer-375.jpg",
-      "768": "drawer-768.jpg"
+      "768": "drawer-768.jpg",
+      "1440": "drawer-1440.jpg",
+      "3440": "drawer-3440.jpg"
     },
     "reference": "The form approved on 01/01 (question, answers, Approve and the field together): the sign says how many answers sit under the foot. It is drawn under 768px only, so the wider drawer is the 768 one, unchanged."
   }

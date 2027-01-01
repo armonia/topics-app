@@ -1,0 +1,42 @@
+[
+  {
+    "component": "client/src/components/Board/forYou/ForYouView.tsx",
+    "widths": {
+      "375": "for-you-list-375.jpg",
+      "768": "for-you-list-768.jpg",
+      "1440": "for-you-list-1440.jpg",
+      "3440": "for-you-list-3440.jpg"
+    },
+    "reference": "The page approved on the real data on 01/01 (list, one request, who is working). Pictures: tests/e2e/for-you-visual-proof.spec.ts."
+  },
+  {
+    "component": "client/src/components/Board/forYou/ForYouRequest.tsx",
+    "widths": {
+      "375": "for-you-request-375.jpg",
+      "768": "for-you-request-768.jpg",
+      "1440": "for-you-request-1440.jpg",
+      "3440": "for-you-request-3440.jpg"
+    },
+    "reference": "The page approved on the real data on 01/01 (list, one request, who is working). Pictures: tests/e2e/for-you-visual-proof.spec.ts."
+  },
+  {
+    "component": "client/src/components/Board/forYou/PageSwitch.tsx",
+    "widths": {
+      "375": "for-you-list-375.jpg",
+      "768": "for-you-list-768.jpg",
+      "1440": "for-you-list-1440.jpg",
+      "3440": "for-you-list-3440.jpg"
+    },
+    "reference": "The page approved on the real data on 01/01 (list, one request, who is working). Pictures: tests/e2e/for-you-visual-proof.spec.ts."
+  },
+  {
+    "component": "client/src/components/Board/forYou/WorkingRows.tsx",
+    "widths": {
+      "375": "for-you-list-375.jpg",
+      "768": "for-you-list-768.jpg",
+      "1440": "for-you-list-1440.jpg",
+      "3440": "for-you-list-3440.jpg"
+    },
+    "reference": "The page approved on the real data on 01/01 (list, one request, who is working). Pictures: tests/e2e/for-you-visual-proof.spec.ts."
+  }
+]
