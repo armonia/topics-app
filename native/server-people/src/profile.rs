@@ -267,12 +267,6 @@ fn banner(stats: &Stats, name: Option<String>, light: bool, subtitle: Option<Str
             t.spark_fill, t.spark
         )
     });
-    let cost = if stats.measured_usd() > 0.0 {
-        let plus = if stats.uncertain_rows > 0.0 { "+" } else { "" };
-        format!("${}{plus} measured spend", js::to_fixed(stats.measured_usd(), 2))
-    } else {
-        "self-hosted".to_string()
-    };
     let description = escape(&format!(
         "{} sessions, {} tasks done, {} tokens",
         compact(stats.sessions_total),
@@ -281,7 +275,6 @@ fn banner(stats: &Stats, name: Option<String>, light: bool, subtitle: Option<Str
     ));
     let Theme { bg, card, border, text, muted, accent, .. } = t;
     let (right, inner_w, inner_h, foot) = (W - PAD_X, W - 1, H - 1, H - 12);
-    let cost = escape(&cost);
     format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-labelledby="t d">
   <title id="t">{name} · Topics stats</title>
@@ -292,7 +285,7 @@ fn banner(stats: &Stats, name: Option<String>, light: bool, subtitle: Option<Str
     <text x="{PAD_X}" y="44" fill="{text}" font-size="20" font-weight="700">{name}</text>
     <text x="{PAD_X}" y="64" fill="{muted}" font-size="12">{subtitle}</text>
     <text x="{right}" y="44" fill="{accent}" font-size="12" font-weight="600" text-anchor="end">TOPICS</text>
-    <text x="{right}" y="64" fill="{muted}" font-size="11" text-anchor="end">{cost}</text>
+    <text x="{right}" y="64" fill="{muted}" font-size="11" text-anchor="end">self-hosted</text>
     <line x1="{PAD_X}" y1="78" x2="{right}" y2="78" stroke="{border}"/>
     {boxes}
     {spark_svg}
