@@ -653,6 +653,17 @@ fn a_branch_left_behind_goes_only_when_its_pull_request_holds_it() {
 /// @covers PERF-IDLE-READS-01
 #[test]
 fn a_branch_found_different_is_not_judged_again_after_a_restart() {
+    found_different_once(false);
+}
+
+/// The mode an install starts with: no branch is removed there, and a restart costs the same.
+/// @covers PERF-IDLE-READS-01
+#[test]
+fn nor_where_branches_always_stay() {
+    found_different_once(true);
+}
+
+fn found_different_once(saved_only: bool) {
     let b = Bench::new();
     b.sql("DROP TABLE tasks; CREATE TABLE tasks (id TEXT, status TEXT, archived INTEGER, assigned_topic_id TEXT, delivery_branch TEXT, prior_branch TEXT, base_branch TEXT, past_delivery_branches TEXT);");
     let main = sh(&b.repo, &["branch", "--show-current"]);
@@ -666,7 +677,7 @@ fn a_branch_found_different_is_not_judged_again_after_a_restart() {
     sh(&b.repo, &["checkout", "-q", "topics/more"]);
     commit(&b.repo, "later.txt");
     sh(&b.repo, &["checkout", "-q", &main]);
-    let settings = json!({ "abandonDays": 7, "gcForeign": "off", "maxPerProject": 20, "quarantineDays": 7 });
+    let settings = json!({ "abandonDays": 7, "gcForeign": "off", "maxPerProject": 20, "quarantineDays": 7, "savedOnly": saved_only });
     // Each pass is a runner of its own, as after a restart.
     let judged = || {
         let (_, acts) = collect(&b, json!({ "settings": settings, "reportDir": text(&b.root.join("reports")), "mergedPulls": { "topics/more": [&pull] } }), json!({}));
