@@ -7,10 +7,21 @@ import './i18n-board-words';
 import type { CardReviewPlace } from '../../../shared/review-place-field';
 import { columnOfTask, type WorkflowColumn } from '../../../shared/workflow';
 import type { TaskStatus } from '../../../shared/board';
-import { reviewPlaceOf } from './reviewPlaceRule';
 import { waitsOnPerson, type Placed } from './waitsOnPerson';
 
-export { askedWhileWorking, reviewPlaceOf } from './reviewPlaceRule';
+export { askedWhileWorking } from './reviewPlaceRule';
+
+/**
+ * A server older than the field (the moment after an update) sends none. The card is not lost and is not guessed at:
+ * it is the person's, with the sentence that is true of any finished work.
+ */
+const PLACE_UNKNOWN: CardReviewPlace = { section: 'you', reason: { key: 'board.review.ask.approve', vars: {} }, lands: false };
+
+/** The place of a card in review, or null for one that is not there (or is archived). */
+export function reviewPlaceOf(card: Placed): CardReviewPlace | null {
+  if (card.status !== 'review' || card.archived) return null;
+  return card.reviewPlace ?? PLACE_UNKNOWN;
+}
 
 export type { CardReviewPlace } from '../../../shared/review-place-field';
 

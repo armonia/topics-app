@@ -5,7 +5,8 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { columnOfCard, reviewPlaceOf, reviewPlaceText, splitReview, type CardReviewPlace } from '../../lib/reviewPlace';
+import { columnOfCard, reviewPlaceOf, reviewPlaceText, type CardReviewPlace } from '../../lib/reviewPlace';
+import { splitReview } from '../../lib/reviewPlaceRule';
 import { waitsOnPerson } from '../../lib/waitsOnPerson';
 import { AnswerButtons } from './AnswerButtons';
 import { DecideWhenChoice, ReviewSections } from './ReviewSections';

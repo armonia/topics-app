@@ -8,7 +8,7 @@ import { notPersonOf, type NotPerson, type PersonWaitFacts } from '../../../shar
 import { cardCommentsFromRow } from '../components/Board/cardComments';
 import type { BoardTask } from './board';
 import { registerPersonRule } from './personRule';
-import { askedWhileWorking, reviewPlaceOf, splitReview } from './reviewPlaceRule';
+import { askedWhileWorking, splitReview } from './reviewPlaceRule';
 import { decisionLine, rowDelivery } from './rowDelivery';
 
 /** Places of a review card where somebody has to unblock it, not to judge it. */
@@ -26,7 +26,8 @@ export const askClassOf = (task: BoardTask): string | null => task.humanAskClass
 
 /** The card's fields as the judgement reads them. The server reads the same ones, field by field, in `person_wait.rs`. */
 function waitFactsOf(task: BoardTask): PersonWaitFacts {
-  const place = reviewPlaceOf(task);
+  // The server's place, read as it is: one older than the field says none, and that stops nothing.
+  const place = task.status === 'review' && !task.archived ? task.reviewPlace : null;
   const reason = place?.section === 'you' ? place.reason : null;
   const wait = task.waitOnPerson;
   const noted = (wait?.reason === 'waits' || wait?.reason === 'parked') && !!wait.detail;

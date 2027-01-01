@@ -1,27 +1,17 @@
 /**
- * Where a card in review stands, as pure reads of the card: what the count of «waits for you» needs, with none of the
+ * Pure reads of where a card stands: what the count of «waits for you» needs of `reviewPlace.ts`, with none of the
  * words `reviewPlace.ts` registers to draw it.
  */
-import type { CardReviewPlace } from '../../../shared/review-place-field';
 import type { Placed } from './waitsOnPerson';
 
-/**
- * A server older than the field (the moment after an update) sends none. The card is not lost and is not guessed at:
- * it is the person's, with the sentence that is true of any finished work.
- */
-const PLACE_UNKNOWN: CardReviewPlace = { section: 'you', reason: { key: 'board.review.ask.approve', vars: {} }, lands: false };
-
-/** The place of a card in review, or null for one that is not there (or is archived). */
-export function reviewPlaceOf(card: Placed): CardReviewPlace | null {
-  if (card.status !== 'review' || card.archived) return null;
-  return card.reviewPlace ?? PLACE_UNKNOWN;
-}
+/** A card of a server older than the field has no place: it is the person's (`reviewPlaceOf`). */
+const isMoving = (card: Placed): boolean => card.status === 'review' && !card.archived && card.reviewPlace?.section === 'moving';
 
 /** The Review column's two parts, each in the column's own order. No card is in both, none is left out. */
 export function splitReview<T extends Placed>(cards: readonly T[]): { yours: T[]; moving: T[] } {
   const yours: T[] = [];
   const moving: T[] = [];
-  for (const card of cards) (reviewPlaceOf(card)?.section === 'moving' ? moving : yours).push(card);
+  for (const card of cards) (isMoving(card) ? moving : yours).push(card);
   return { yours, moving };
 }
 
