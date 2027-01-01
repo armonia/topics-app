@@ -10,6 +10,8 @@ export interface TabDensityTab {
   /** The least it takes while it shows its name, and down to its face, when it says what waits for the person. */
   leastPx?: number;
   facePx?: number;
+  /** `byName`: the width its name is down to before a number leaves, and the least it takes in a wide strip. */
+  basePx?: number;
 }
 
 export interface TabDensityResult {
@@ -20,8 +22,15 @@ export interface TabDensityResult {
 const COMPACT_INACTIVE_MIN_PX = 76;
 const COMPACT_ACTIVE_MIN_PX = 120;
 const SQUARE_ACTIVE_MIN_PX = 96;
-/** `byName`: every squeezed tab keeps this much, so changing tab moves nothing. */
-const STEADY_MIN_PX = 96;
+/**
+ * `byName`: what a squeezed tab keeps, some fifteen letters beside its icon and its slot: the first two words of most
+ * names. Under it the strip scrolls: initials in a row told nobody which chat was which.
+ */
+export const TWO_WORDS_PX = 144;
+/** A strip narrower than this keeps less of each name, so that a cell of 340px shows three tabs and not two. */
+const WIDE_STRIP_PX = 600;
+/** What that is: the icon, the start of the name and the slot. Never the initial alone. */
+const NAME_START_PX = 96;
 /** `byName`: a tab up to this wide carries a short name, cut only after the long ones. */
 const SHORT_NAME_MAX_PX = 160;
 
@@ -65,15 +74,17 @@ export function tabDensity(
     return { mode, widths: [width] };
   }
 
-  const steady = tabs.map(({ leastPx = 0 }) => Math.max(STEADY_MIN_PX, leastPx));
-  const floors = byName && sum(steady) + gapsTotal <= available
-    ? steady
-    : tabs.map(({ active, leastPx = 0 }) => Math.max(active ? COMPACT_ACTIVE_MIN_PX : COMPACT_INACTIVE_MIN_PX, leastPx));
+  if (byName) {
+    const least = tabs.map(({ basePx = TWO_WORDS_PX, leastPx = 0 }, index) =>
+      Math.min(natural[index]!, available < WIDE_STRIP_PX ? Math.max(NAME_START_PX, leastPx) : basePx));
+    return { mode: 'compact', widths: sum(least) + gapsTotal < available ? cutLongestFirst(natural, least, tabs, available - gapsTotal) : least };
+  }
+
+  const floors = tabs.map(({ active, leastPx = 0 }) => Math.max(active ? COMPACT_ACTIVE_MIN_PX : COMPACT_INACTIVE_MIN_PX, leastPx));
   const compactMinimum = floors.reduce((sum, width) => sum + width, 0) + gapsTotal;
 
   if (compactMinimum <= available) {
     const widths = natural.map((width, index) => Math.max(width, floors[index]!));
-    if (byName) return { mode: 'compact', widths: cutLongestFirst(widths, floors, tabs, available - gapsTotal) };
     let remainingShrink = widths.reduce((sum, width) => sum + width, 0) - (available - gapsTotal);
     let shrinkable = widths
       .map((_, index) => index)
@@ -117,9 +128,9 @@ export function tabDensity(
 }
 
 /**
- * The long names give room first, down to 96px; only if that is not enough the
- * short ones are cut too, down to the same 96px, and only then does anything go
- * under it.
+ * The long names give room first, down to two words; only if that is not enough the
+ * short ones are cut too, then the numbers beside them go, and in a narrow strip
+ * every name gives a little more.
  */
 function cutLongestFirst(
   widths: readonly number[],
@@ -128,7 +139,7 @@ function cutLongestFirst(
   roomPx: number,
 ): number[] {
   const bonus = tabs.map(({ weight }) => weight === undefined ? 0 : Math.max(0, RECENCY_RANKS - (weight - 1)) * RECENCY_STEP_PX);
-  const shortMin = widths.map((width, i) => Math.min(width, Math.max(floors[i]!, STEADY_MIN_PX)));
+  const shortMin = widths.map((width, i) => Math.min(width, Math.max(floors[i]!, TWO_WORDS_PX)));
   const longMin = widths.map((width, i) => width > SHORT_NAME_MAX_PX ? shortMin[i]! : width);
   const allMin = widths.map((width, i) => Math.min(width, floors[i]!));
   let from: readonly number[] = widths;

@@ -97,7 +97,7 @@ describe('tabDensity, squeezing tabs that are as wide as their names', () => {
     [200, 200, 200].map((naturalPx, index) => ({ naturalPx, active: index === active, weight: weights[index] }));
 
   it('takes most from the least recently used', () => {
-    expect(tabDensity(450, 0, 28, tabs(0, [1, 2, 3]), true)).toEqual({ mode: 'compact', widths: [158, 150, 142] });
+    expect(tabDensity(500, 0, 28, tabs(0, [1, 2, 3]), true)).toEqual({ mode: 'compact', widths: [174.67, 166.67, 158.67] });
   });
 
   it('cuts the long names first and leaves a short one whole, however old', () => {
@@ -108,32 +108,37 @@ describe('tabDensity, squeezing tabs that are as wide as their names', () => {
     expect(first).toBeGreaterThan(second!);
   });
 
-  it('takes the long names down to 96 before a short one, even one wider than what is left of them', () => {
-    const mixed = [96, 146, 239, 312].map((naturalPx, index) => ({ naturalPx, active: index === 0 }));
-    expect(tabDensity(460, 0, 28, mixed, true).widths).toEqual([96, 146, 109, 109]);
+  it('cuts a name shorter than 160 only once the long ones are down to two words', () => {
+    const at = (room: number) => tabDensity(room, 0, 28, [156, 156, 300].map((naturalPx, index) => ({ naturalPx, active: index === 0 })), true).widths;
+    expect(at(460)).toEqual([156, 156, 148]);
+    expect(at(450)).toEqual([153, 153, 144]);
   });
 
-  it('cuts the short names only once the long ones are at 96', () => {
-    const mixed = [146, 146, 300].map((naturalPx, index) => ({ naturalPx, active: index === 0 }));
-    expect(tabDensity(340, 0, 28, mixed, true).widths).toEqual([122, 122, 96]);
+  it('never takes two words away in a strip of 600 or more: past that it is wider than its room', () => {
+    for (const count of [6, 20, 40]) for (const room of [600, 1_000, 1_400]) {
+      const names = Array.from({ length: count }, (_, i) => 100 + 20 * (i % 12));
+      const { widths } = tabDensity(room, 6, 28, names.map((naturalPx, i) => ({ naturalPx, active: i === 3 })), true);
+      for (const [i, width] of widths.entries()) expect(width, `${names[i]} of ${count} in ${room}`).toBeGreaterThanOrEqual(Math.min(names[i]!, 144));
+    }
   });
 
-  it('under 96px a tab, cuts a short name no more than a long one used longer ago', () => {
-    const weights = [1, 8, 3, 5, 7, 6, 2];
-    const mixed = [268, 214, 281, 278, 129, 243, 155].map((naturalPx, index) => ({ naturalPx, active: index === 0, weight: weights[index]! }));
-    const { widths } = tabDensity(642, 0, 28, mixed, true);
-    expect(widths[4]!).toBeGreaterThanOrEqual(widths[1]!);
-    expect(widths[6]!).toBeGreaterThanOrEqual(widths[3]!);
+  it('in a narrower strip keeps 96, so a cell of 340 shows three tabs of six; a shorter name stays whole', () => {
+    const at = (room: number) => tabDensity(room, 6, 28, [300, 300, 300, 300, 300, 90].map((naturalPx, i) => ({ naturalPx, active: i === 0 })), true).widths;
+    expect(at(599)).toEqual([96, 96, 96, 96, 96, 90]);
+    expect(at(300)).toEqual([96, 96, 96, 96, 96, 90]);
+    expect(at(600)).toEqual([144, 144, 144, 144, 144, 90]);
   });
 
-  it('gives the same widths whichever tab is in front', () => {
-    // 330px: under the active tab's own floor of 120, the case a change of tab used to move.
-    const widths = [0, 1, 2].map((active) => tabDensity(330, 0, 28, tabs(active), true).widths);
-    expect(widths).toEqual([[110, 110, 110], [110, 110, 110], [110, 110, 110]]);
+  it('in a narrow strip a tab with questions behind it keeps the room of their number', () => {
+    expect(tabDensity(300, 6, 28, [{ naturalPx: 300, active: true }, { naturalPx: 300, active: false, leastPx: 113 }, { naturalPx: 300, active: false }], true).widths).toEqual([96, 113, 96]);
   });
 
-  it('keeps 120px for the active tab when the strip cannot give every tab 96', () => {
-    expect(tabDensity(280, 0, 28, tabs(1), true).widths).toEqual([80, 120, 80]);
+  it('gives the same widths whichever tab is in front, squeezed or scrolling', () => {
+    for (const room of [480, 300]) {
+      const widths = [0, 1, 2].map((active) => tabDensity(room, 0, 28, tabs(active), true).widths);
+      expect(widths[1]).toEqual(widths[0]!);
+      expect(widths[2]).toEqual(widths[0]!);
+    }
   });
 });
 

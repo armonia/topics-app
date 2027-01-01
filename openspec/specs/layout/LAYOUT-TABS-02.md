@@ -10,14 +10,19 @@ repository già sorvegliati e non lancia git; i processi dall'unica lettura
 `GET /api/scripts`, senza porte. Un dato che nessuno conosce NON
 SHALL lasciare un posto vuoto.
 
-QUANDO LO SPAZIO CALA cede prima il nome, fino a una tab di 96 px, poi questi numeri, dal meno
+QUANDO LO SPAZIO CALA cede prima il nome, fino a una tab di 144 px (in una fila sotto i 600 cede ancora, ma dopo i numeri), poi questi numeri, dal meno
 importante (file, processi, git, budget). Il numero delle domande che aspettano la persona NON SHALL
 sparire mai né essere tagliato, in nessuna densità: la tab NON SHALL scendere sotto la larghezza che
-gli serve, e ridotta a quadratino SHALL mostrare icona e numero, non un puntino. È la sola cosa sulla
-tab che chiede qualcosa. Sul progetto in primo piano non c'è: lo dicono le chat della sua barra
+gli serve, e sul telefono, ridotta a quadratino, SHALL mostrare icona e numero, non un puntino. È la sola
+cosa sulla tab che chiede qualcosa. Sul progetto in primo piano non c'è: lo dicono le chat della sua barra
 (TABSLOT-02). Ogni numero SHALL dire al passaggio del puntatore cosa conta, e un clic
 SHALL portare al suo posto: git, processi e file nella colonna del progetto, il
 budget nella pagina dei consumi. Sul telefono i numeri NON SHALL esserci.
+
+LE DOMANDE DELLE TAB FUORI VISTA. Quando la fila scorre, in fondo SHALL restare fermo un numero ambra
+con quante domande aspettano nelle tab che non si vedono, di chat o di progetto: un clic SHALL portare alla prima.
+Una tab in vista lo dice da sé e NON SHALL contare qui, come la chat in primo piano, che ha le domande sullo schermo.
+Senza domande fuori vista NON SHALL esserci, né lasciare un posto vuoto.
 
 #### Scenario: due tab in una finestra larga
 - **GIVEN** un progetto con un file modificato, a 1440 px, con due tab
@@ -43,5 +48,6 @@ budget nella pagina dei consumi. Sul telefono i numeri NON SHALL esserci.
 
 #### Scenario: venti tab, e in un progetto aspettano due domande
 - **GIVEN** una barra di 20 tab a 1024 px, con un progetto non in primo piano che ha due domande aperte
-- **THEN** la sua tab mostra l'icona e il 2, intero, e un clic sul 2 porta alla domanda
-- **AND** le altre tab non in primo piano sono quadrati
+- **THEN** finché la sua tab è fuori vista, in fondo alla fila c'è il 2, e un clic porta alla domanda
+- **WHEN** la fila scorre fino a quella tab
+- **THEN** il 2 è sulla tab, intero, e in fondo alla fila non c'è più

@@ -14,7 +14,7 @@ import { FACT_SIGNALS, rowState } from '../../lib/rowState';
 import { useChatsAskingOwner } from '../../state/chatStandsWaiting';
 import { attentionFillFor } from '../../state/signals';
 import { litTierOf, useAttentionRows } from '../../state/attention';
-import { describeProjectAttention, projectAttention, projectAttentionChildren, projectChatIds } from '../../state/attentionRollups';
+import { describeProjectAttention, paneChatIds, projectAttention, projectAttentionChildren, projectChatIds } from '../../state/attentionRollups';
 import { terminalSubject, topicSubject } from '../../../../shared/attention';
 import { ClaudeIcon } from '../Shared/ClaudeIcon';
 import { TopicColorDot } from '../Shared/TopicColorDot';
@@ -35,6 +35,7 @@ import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { useT } from '../../hooks/useT';
 import { NO_QUESTIONS, beyondQuestions, openChatWithQuestions, sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { QuestionsChip } from '../Sidebar/QuestionsChip';
+import { StripQuestions } from './StripQuestions';
 import { TabSlot, TabLabel, TabRename, TabWords, ProjectTabLead } from './TabSlot';
 import { GIVES_WAY, LEVELS_NEED_ROOM, ProjectChoices, TitleTrail } from './TitleTrail';
 import { Menu } from '../Shared/Menu';
@@ -62,6 +63,7 @@ import { browserTabLabel, browserTabSubtitle, NEW_TAB_LABEL } from '../../lib/br
 import { releaseNativeFocus } from '../../lib/shell/tauri';
 import { DRAG_REGION, NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { useActiveTabInView } from '../../hooks/useActiveTabInView';
+import { useStripWheel } from '../../hooks/useStripWheel';
 import { chatApi } from '../../lib/apiChat';
 import { isResident } from '../../state/pane/residency/registry';
 import { tabDensity, type TabDensityMode } from './tabDensity';
@@ -628,7 +630,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   // A title is one tab with the whole row: always full, never squeezed.
   const densityMode = asTitle ? 'full' : (frozenDensity?.mode ?? densityPlan.mode);
   const plannedWidths = densityPlan.widths;
-  useActiveTabInView(scrollContainerRef, activePaneId ? `[data-pane-id="${CSS.escape(activePaneId)}"]` : null);
+  useActiveTabInView(scrollContainerRef, activePaneId ? `[data-pane-id="${CSS.escape(activePaneId)}"]` : null, plannedWidths.reduce((total, width) => total + width, 0));
+  useStripWheel(scrollContainerRef);
 
   // A RIGHT CLICK, A LONG PRESS AND SHIFT+F10 OPEN THE TAB'S SHEET, from the
   // commands door (TABSHEET-01): the same surface a click on an active browser
@@ -1179,7 +1182,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // comando. È la stessa regola della colonna — «il primo non porta la sua
         // metà perché sopra c'è chi l'ha già messa» — applicata in orizzontale.
         // A title starts from its name's width: from zero, the levels before it would never give way.
-        className={`${asTitle ? 'flex-initial' : 'flex-1'} min-w-0 ${
+        className={`${asTitle ? 'flex-initial' : `flex-1 flex items-center ${TAB_GAP_CLASS}`} min-w-0 ${
           hasMenuItems ? CHROME_ROW_ACTION_RESERVE : 'pr-1.5'
         } ${
           hasLeftOverlay
@@ -1197,7 +1200,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // La riserva sta sul wrapper, così il viewport scrollabile si ferma
         // prima dei comandi assoluti; qui resta solo lo spazio verticale.
         data-tab-list=""
-        className={`flex items-center ${TAB_GAP_CLASS} min-w-0 min-h-7 overflow-x-auto scrollbar-topbar`}
+        className={`flex flex-auto items-center ${TAB_GAP_CLASS} min-w-0 min-h-7 overflow-x-auto scrollbar-topbar`}
         style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x', paddingTop: 1, paddingBottom: 1 }}
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes(DND_TYPES.PANE_TAB)) return;
@@ -1317,8 +1320,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 : null;
         // The questions the slot draws as the chip of the rows: this chat's, or
         // those of a project out of sight. The number beside it counts the rest.
-        const askingChats = pane.type === 'chat' && pane.topicId ? [pane.topicId]
-          : pane.type === 'project' && pane.projectPath && !isSelected ? projectChatIds(pane.projectPath, topics) : [];
+        const askingChats = paneChatIds(pane, isSelected, topics);
         const asks = sumQuestions(questions, askingChats);
         const asksOnFace = pane.type === 'project' && asks.chats.length > 0;
         // The colour is the table's (`rowState`): a question lights the tab whether its agent stopped on it or goes on.
@@ -1852,6 +1854,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         );
       })}
         </div>
+        {!asTitle && <StripQuestions stripRef={scrollContainerRef} panes={panes} activePaneId={activePaneId} topics={topics} />}
       </div>
 
       {/* Edge-split preview — a narrow strip at the bar's left or right edge
