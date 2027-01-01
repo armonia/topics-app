@@ -544,6 +544,12 @@ impl Engine {
         self.clear_slot_wait(&task_id, true);
         self.forget_hold(&task_id);
         self.resume.person_wrote.borrow_mut().remove(&task_id);
+        // A reply whoever asked already read from the thread is not sent a second time as a message.
+        if let Some(ids) = opts.comment_ids.as_ref().filter(|ids| !ids.is_empty()) {
+            if self.ports.mark_replies_sent(ids).is_empty() {
+                return Ok(());
+            }
+        }
         let session_key = topic_session_key(topic_id);
         let mut deadline_at = None;
         if matches!(policy, Delegation::Policy(_)) {

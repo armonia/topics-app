@@ -222,7 +222,8 @@ async fn archiving_a_chat_that_waits_for_an_answer_stops_its_turn_and_keeps_the_
         assert_eq!(ask(&app, "DELETE", "/api/topics/b", &[], json!({ "archived": true })).await.0, 200);
         let over = || streams.streams().is_streaming("topic:b").is_none() && !bridge.has_pending_ask("topic:b");
         assert!(run(&mut turn, over).await, "with a turn: {with_turn}: the turn still waits");
-        assert_eq!(heard.try_recv(), Ok(true), "the wait of the tool ends without an answer");
+        // The bridge drops the question first and tells the waiter right after.
+        assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(5)), Ok(true), "the wait of the tool ends without an answer");
         if with_turn {
             assert_eq!(*lock(&fake.aborts), [AbortReason::Superseded], "the agent was not told to stop");
         }

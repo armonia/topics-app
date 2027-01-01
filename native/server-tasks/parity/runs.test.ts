@@ -193,13 +193,13 @@ test("a question asked inside a card goes to its thread, one at a time", async (
   expect(Object.keys(owners)).toEqual([A, C]);
   let n = 0;
   type Step = { isPending: string[]; outcome: unknown; cancelled: string[]; made: unknown[] };
-  const both = async (fn: string, args: Record<string, unknown>) => {
+  const both = async (fn: string, args: Record<string, unknown>, held: { holdsAnswer?: boolean } = {}) => {
     n += 1;
     // Who was waiting, what Bun answered, whom it cancelled and what it wrote or delivered.
     const bun = cases.take<Step>(`ask.${fn} ${JSON.stringify(args)}`);
     const r = await rust.ask({
       fn: `runs.ask.${fn}`, args, db: t.rustPath,
-      answers: { owners, pending: bun.isPending, commentId: `c-${n}`, nowMs: Date.now(), imagePaths: { "/tmp/a.png": askImagePath("/tmp/a.png"), "b.png": askImagePath("b.png") } },
+      answers: { owners, pending: bun.isPending, commentId: `c-${n}`, nowMs: Date.now(), imagePaths: { "/tmp/a.png": askImagePath("/tmp/a.png"), "b.png": askImagePath("b.png") }, ...held },
     });
     const calls = (r.calls ?? []) as Array<{ cancel?: string[] }>;
     delete r.calls;
@@ -234,7 +234,10 @@ test("a question asked inside a card goes to its thread, one at a time", async (
   await route(C, two);
   const both18 = said("At 18 (the night before) (consigliata)", "Only\n\nsome"); // allow-italian: the word the thread prints
   await both("answer", { taskId: "q1", text: both18 });
-  await route(C, two);
+  // Where the server parts from the recording on purpose: a reply still held for this very
+  // question goes out instead of writing it again. The recording is a new row, so this one
+  // step is asked with the reply already collected.
+  await both("route", { sessionKey: C, questions: two }, { holdsAnswer: false });
   await both("answer", { taskId: "q1", text: "as you like" });
   await route(C, two.slice(0, 1));
   await both("answer", { taskId: "q1", text: "At 9 (same day) (consigliata)" }); // allow-italian: the word the thread prints

@@ -36,7 +36,7 @@ use topics_server_prompt::service::PromptService;
 use crate::wire::fleet::processes::refusal::REVIEWED_COMMANDS;
 use topics_server_shared::server::ask_user_bridge::{AskIdentity, AskUserBridge, AskUserBridgeOptions, ASK_LEG_MS};
 use topics_server_shared::server::{autonomy_mode, outbound_gate, subagent_tool_policy};
-use topics_server_tasks::side::runs::ask_routing::{RoutedAsks, ENDED_LINE};
+use topics_server_tasks::side::runs::ask_routing::{self, RoutedAsks, ENDED_LINE};
 use topics_server_tasks::AddCommentArgs;
 
 use super::super::topics::host::{Codec, Host};
@@ -412,8 +412,16 @@ impl PermissionPorts for Ports {
 
     fn clear_routed_ask(&self, ask_id: &str) {
         let Some(asks) = self.routed_asks() else { return };
+        let db = self.host.ctx.db.clone();
         match self.board() {
-            Some(board) => off_runtime(|| asks.answered(&*board, ask_id)),
+            Some(board) => off_runtime(move || {
+                if asks.answered(&*board, ask_id) {
+                    let now = topics_server_core::js::iso_time(topics_server_core::js::now_ms());
+                    if let Err(error) = db.write_blocking(|db| ask_routing::mark_reply_read(db, ask_id, &now)) {
+                        eprintln!("[tasks] reply read: {error}");
+                    }
+                }
+            }),
             None => asks.clear(ask_id),
         }
     }

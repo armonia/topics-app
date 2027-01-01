@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 use topics_server_core::card_questions;
-use topics_server_tasks::side::runs::attempts;
+use topics_server_tasks::side::runs::{ask_routing, attempts};
 use topics_server_tasks::{Actor, AddCommentArgs, CreateTaskInput, ListTasksInput, ReviewDecisionArgs, TaskError, TaskService, UpdateArgs};
 use topics_server_tasks_api::{Answer, PortError};
 
@@ -110,7 +110,15 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
         }
         "add_comment" => {
             let comment = parsed!(AddCommentArgs, input(&first, &[]));
-            write(env, move |s| shaped!(s.add_comment(&comment)?))
+            let now = topics_server_core::js::iso_time(topics_server_core::js::now_ms());
+            write(env, move |s| {
+                let saved = s.add_comment(&comment)?;
+                // A person's reply to the open question is owed to its asker, whatever happens to this process.
+                if let Err(error) = ask_routing::owe_reply(s.db, &saved.id, &now) {
+                    eprintln!("[tasks] reply owed: {error}");
+                }
+                shaped!(saved)
+            })
         }
         "set_labels" => {
             let (task, source, project) = (field("taskId"), field("source"), project());
