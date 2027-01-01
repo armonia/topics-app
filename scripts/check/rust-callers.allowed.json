@@ -66,12 +66,6 @@
     ]
   },
   {
-    "reason": "Missing (31/12): a background command that ended is closed by the periodic round, not at once.",
-    "functions": [
-      "topics_server_fleet::Commands::settle_ended_shells native/server-fleet/src/commands/shells.rs"
-    ]
-  },
-  {
     "reason": "Missing (31/12): a project born inside a worktree is not tied to its parent at boot.",
     "functions": [
       "topics_server_chat_api::boot_sweep native/server-chat-api/src/sessions/fork.rs",
