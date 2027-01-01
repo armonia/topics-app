@@ -51,6 +51,67 @@ async function show(page: Page, id: string, name: string) {
   return last;
 }
 
+for (const [length, parent] of [["long", "Sviluppo del gioco: eroe e tigre che attraversano il villaggio"], ["short", "Gioco"]] as const) for (const colorScheme of ["dark", "light"] as const) {
+  test(`who follows the chat is said at every width, ${length} name, ${colorScheme}`, async ({ page, request }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme });
+    const name = "Giocatore che cavalca";
+    const chat = await seeded(request, name);
+    await request.put(`/api/topics/${chat.id}/goal`, { data: { content: "Il giocatore cavalca la tigre" } });
+    const { goal } = (await (await request.get(`/api/topics/${chat.id}/goal`)).json()) as { goal: { id: string } };
+    const steps = Array.from({ length: 6 }, (_, i) => ({ content: `Passo ${i + 1}`, status: i < 3 ? "completed" : "pending" }));
+    await request.put(`/api/goals/${goal.id}/steps`, { data: { steps } });
+    await page.route(`**/api/topics/${chat.id}/live-work`, (r) => r.fulfill({ json: { rows: [] } }));
+    const ws = await interceptWebSocket(page);
+    try {
+      await show(page, chat.id, name);
+      const panel = page.getByTestId("chat-work-row").filter({ visible: true });
+      await expect(async () => {
+        ws.send({ type: "close-state:updated", topicId: chat.id, state: { phase: "waiting", handoff: null, waits: [{ key: "parent:p", kind: "parent", label: parent }] } } as never);
+        await expect(panel.getByTestId("chat-standing")).toHaveAttribute("title", /la segue/, { timeout: 1_000 });
+        await expect(panel.getByTestId("chat-work-plan")).toBeVisible({ timeout: 1_000 });
+      }).toPass({ timeout: 15_000 });
+      const standing = panel.getByTestId("chat-standing");
+      const long = `Non aspetta te: la segue ${parent}`;
+      for (const width of [720, 420, 320, 300, 270]) {
+        // The panel alone, as narrow as a tab beside three others.
+        await panel.evaluate((el, w) => { const place = el.closest<HTMLElement>("[data-testid=chat-work-place]")!.parentElement!; place.style.maxWidth = `${w}px`; }, width);
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        await expect(standing, "whole under the pointer").toHaveAttribute("title", long);
+        const seen = await standing.evaluate((el) => {
+          const row = el.closest("[data-testid=chat-work-row]")!.getBoundingClientRect();
+          const words = el.firstElementChild!;
+          const clip = words.getBoundingClientRect();
+          let text = "";
+          const walk = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
+          for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+            const host = n.parentElement!;
+            if (host !== words && (getComputedStyle(host).display === "none" || host.getBoundingClientRect().width <= 1)) continue;
+            const range = document.createRange();
+            for (let i = 0; i < n.textContent!.length; i++) {
+              range.setStart(n, i); range.setEnd(n, i + 1);
+              if (range.getBoundingClientRect().right <= clip.right + 0.5) text += n.textContent![i];
+            }
+          }
+          const figures = el.closest("[data-testid=chat-work-row]")!.querySelector("[data-testid=chat-work-figures]")?.getBoundingClientRect();
+          return { text, spare: words.scrollWidth - words.clientWidth, counts: !!figures && figures.top < row.bottom - 8 && figures.top < clip.bottom, heard: words.textContent };
+        });
+        const of = `${width}: ${JSON.stringify(seen)}`;
+        expect(seen.text, of).toContain("la segue".slice(1));
+        expect(seen.text.replace(/^.*a segue /, "").length, of).toBeGreaterThanOrEqual(Math.min(parent.length, 12));
+        expect(seen.heard, "who listens hears it whole").toContain(long);
+        if (width <= 420) expect(seen.text, of).toMatch(/^La segue /);
+        // The counts go before a letter of it does.
+        if (seen.spare > 1 && width <= 420) expect(seen.counts, of).toBe(false);
+        if (length === "short") expect(seen.counts, `room for both, ${of}`).toBe(true);
+        if (process.env.TITLE_SHOTS) await panel.screenshot({ path: join(process.env.TITLE_SHOTS, `riga-${length}-${colorScheme}-${width}.png`) });
+      }
+    } finally {
+      await deleteTopic(request, chat.id);
+    }
+  });
+}
+
 for (const [width, height] of WINDOWS) for (const colorScheme of ["dark", "light"] as const) {
   test(`one state, in one place, that moves nothing: ${width} ${colorScheme}`, async ({ page, request }) => {
     await page.setViewportSize({ width, height });

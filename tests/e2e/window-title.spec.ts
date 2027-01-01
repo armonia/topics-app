@@ -242,6 +242,71 @@ test.describe("the window's title", () => {
     await expect(trail).toHaveCount(0);
   });
 
+  /** Two cells side by side, and the window as wide as it takes for the one of the child to be `width`. */
+  const beside = async (page: Page, mine: Locator, width: number) => {
+    const row = page.getByTestId("cell-title-row").filter({ has: mine });
+    for (let i = 0; i < 4; i++) {
+      const off = width - (await row.evaluate((el) => el.closest("[data-split-card]")?.getBoundingClientRect().width ?? el.parentElement!.getBoundingClientRect().width));
+      if (Math.abs(off) < 1) break;
+      const now = page.viewportSize()!;
+      await page.setViewportSize({ width: Math.round(now.width + off * 2), height: 900 });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    }
+    return row;
+  };
+
+  for (const [length, motherName, childName] of [
+    ["long", "Sviluppo del gioco: eroe e tigre", "Giocatore che cavalca la tigre fino al villaggio"],
+    ["short", "Gioco", "Cavalcata"],
+  ] as const) for (const colorScheme of ["dark", "light"] as const) {
+    test(`LAYOUT-TITLE-02h: in a narrow cell the chat is the last to give way, ${length} names, ${colorScheme}`, async ({ page, request }) => {
+      test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-02" });
+      await page.emulateMedia({ colorScheme });
+      const mother = await chat(request, motherName);
+      const child = await chat(request, childName);
+      const moved = await request.post(`${E2E_BASE}/api/topics/${child}/move`, { data: { parent: mother }, headers: { "X-Topics-Action-Origin": "interface" } });
+      expect(moved.ok(), await moved.text()).toBe(true);
+      await resetPaneStore(request, [child, alone.short]);
+      await page.goto(`/topic/${child}?windowChrome=mac`);
+      await expect(titleLabel(page)).toHaveText(childName, { timeout: 20_000 });
+      await page.locator(`[role="treeitem"][aria-label="${NAMES.short}"]`).first().click({ button: "right" });
+      await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
+      await page.getByRole("menuitem", { name: /^(Apri a destra|Open on the right)$/ }).click();
+      await expect(titleTab(page)).toHaveCount(2, { timeout: 10_000 });
+      const mine = titleLabel(page).filter({ hasText: childName });
+      for (const width of [720, 420, 320, 300, 270]) {
+        const row = await beside(page, mine, width);
+        await shot(page, `figlia-${length}-${colorScheme}-${width}`);
+        const seen = await mine.evaluate((el) => {
+          const text = el.firstChild as Text;
+          const box = el.getBoundingClientRect();
+          const clip = el.closest('[data-tab-list]')!.getBoundingClientRect();
+          const range = document.createRange();
+          let letters = 0;
+          for (let i = 0; i < text.length; i++) {
+            range.setStart(text, i); range.setEnd(text, i + 1);
+            if (range.getBoundingClientRect().right <= Math.min(box.right, clip.right) + 0.5) letters++;
+          }
+          return { letters, all: text.length, outside: box.right - clip.right, dots: getComputedStyle(el).textOverflow };
+        });
+        const of = `${width}: ${JSON.stringify(seen)}`;
+        expect(seen.letters, of).toBeGreaterThanOrEqual(Math.min(seen.all, 12));
+        expect(seen.outside, `never cut short of its dots, ${of}`).toBeLessThanOrEqual(0.5);
+        expect(seen.dots).toBe("ellipsis");
+        const above = row.getByTestId("breadcrumb-segment").filter({ visible: true });
+        await expect(above, "one way to the chat above, its name whole under the pointer").toHaveCount(1);
+        await expect(above).toHaveAttribute("title", motherName);
+        const [a, t] = await Promise.all([above.boundingBox(), mine.boundingBox()]);
+        expect(a!.x + a!.width, `nothing on top of the name, ${width}`).toBeLessThanOrEqual(t!.x + 0.5);
+        // The name is cut only once the mother is down to a few letters, or to the arrow.
+        if (seen.letters < seen.all) expect(a!.width, of).toBeLessThanOrEqual(41);
+        await expect(row.getByTestId("title-back").filter({ visible: true })).toHaveCount(width <= 320 ? 1 : 0);
+      }
+      await page.getByTestId("title-back").filter({ visible: true }).getByRole("button").click();
+      await expect(titleLabel(page).filter({ hasText: motherName })).toHaveCount(1, { timeout: 10_000 });
+    });
+  }
+
   test("LAYOUT-TITLE-03: a double click renames in place; Esc puts the name back, Enter saves", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-03" });
     const id = await chat(request, "Fatture del mese di novembre");
