@@ -1124,6 +1124,10 @@ def selftest():
             assert not acquiring(os.getpid()), "past ACQUIRE_S a silent acknowledgement no longer pins the runner"
             open(d + "/_diag/Runner_x.log", "a").write("Skipping message Job. Job message already acquired 'c'\n")
             assert not acquiring(os.getpid()), "an acquisition GitHub refused ends the hold"
+            open(d + "/_diag/Runner_x.log", "a").write("Acknowledging runner request 'd'\nWorker finished for job c. Code: 100\n")
+            assert acquiring(os.getpid()), "the end of the previous job does not free a runner that holds the next one"
+            open(d + "/_diag/Runner_x.log", "a").write("Worker finished for job d. Code: 100\n")
+            assert not acquiring(os.getpid()), "its own end does"
         finally:
             os.chdir(old); import shutil; shutil.rmtree(d, ignore_errors=True)
     t = {"ci-runner": 75, "ci-probe-runner": 1}
@@ -1509,7 +1513,8 @@ def recent_log(pid, secs=None):
 
 def taking_job(pid, secs=None, tail=65536):
     """recent_log() narrowed to a job being taken: the log was written in the last `secs` (QUIET_S) AND its last job event
-    is an 'Acknowledging runner request', not a 'Worker finished' or a lost first renewal (runner 2.338.2). From the
+    is an 'Acknowledging runner request' with no end of that same job after it (finished, refused, or its first renewal
+    lost; runner 2.338.2). From the
     acknowledgement to the Worker (~2 s) a freeze can leave the job acquired and never run (23/11, Zeno run 45107953165).
     Right after a job ends it is False even with the log just written; it never holds longer than recent_log() would, so a
     stale acknowledgement cannot pin a runner. Unreadable log: same answer as recent_log()."""
@@ -1523,8 +1528,14 @@ def taking_job(pid, secs=None, tail=65536):
             s = fh.read().decode("utf-8", "replace")
     except (OSError, ValueError):
         return True
-    return s.rfind("Acknowledging runner request") > max(s.rfind("Worker finished for job"), s.rfind("Unable to renew job request"),
-                                                         s.rfind("Skipping message Job"))
+    acked = s.rfind("Acknowledging runner request '")
+    if acked < 0:
+        return False
+    # Only the end of THIS job frees the runner. The next job is acknowledged while the Worker of the previous one is still
+    # closing, whose "finished" line then comes last: read as free, the runner was paused with the job in hand (01/01
+    # 19:11:02Z, quadra-runner@2, 11 minutes: GitHub gave the job up after 10).
+    job = re.escape(s[acked:].split("'", 2)[1])
+    return not re.search(rf"(Worker finished for job|Unable to renew job request for job|Job message already acquired) '?{job}\b", s[acked:])
 
 
 def acquiring(pid):
