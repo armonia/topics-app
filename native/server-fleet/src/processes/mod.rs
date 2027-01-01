@@ -8,6 +8,7 @@ pub mod liveness;
 pub mod misc;
 pub mod pty_bridge;
 pub mod readout;
+mod warm_lister;
 pub mod reaper;
 pub mod reaper_rules;
 pub mod shell_text;
