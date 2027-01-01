@@ -1,4 +1,6 @@
 {
+"worktree-settings.CLAUDE_WORKTREE_HOOK_MODES":["off","topics"],
+"worktree-settings.DEFAULT_CLAUDE_WORKTREE_HOOK_MODE":"topics",
 "memory-gate-settings.MEM_GATE_PRESSURE_LEVEL_RANGE":{"min":2,"max":5},
 "memory-gate-settings.DEFAULT_MEM_GATE_PRESSURE_LEVEL":2,
 "memory-gate-settings.MEM_GATE_FREE_MB_RANGE":{"min":0,"max":65536},

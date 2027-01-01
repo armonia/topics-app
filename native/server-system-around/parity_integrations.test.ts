@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test
 import { createHash } from "node:crypto";
 import { migratedDatabase } from "../chat-schema";
 import { recordedCases } from "../recorded";
+import { bunShared } from "../bun-shared";
 import { Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -516,7 +517,7 @@ describe("project pause", () => {
   });
 
   test("announcing and the last resort", async () => {
-    const { projectPauseActionBundle } = await import("../../shared/notify-actions");
+    const { projectPauseActionBundle } = bunShared(import.meta.path, "notify-actions");
     const realNow = Date.now;
     Date.now = () => 5000;
     try {

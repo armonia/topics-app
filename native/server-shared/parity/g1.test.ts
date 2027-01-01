@@ -41,7 +41,7 @@ const free = bunShared(import.meta.path, "free-models");
 const types = bunShared(import.meta.path, "types");
 
 /** The types the Bun server declared (`server/types.ts`): their samples and field lists are recorded in `g1.cases.json`. */
-const SERVER_OWNED = new Set(["StoredMessage", "ThreadLoadOpts", "ThreadSkeletonNode", "ActiveStream", "StreamRetryInfo", "MessageEndReason"]);
+const SERVER_OWNED = new Set(["StoredMessage", "ThreadLoadOpts", "ThreadSkeletonNode", "ActiveStream", "StreamRetryInfo", "MessageEndReason", "TopicsFilter", "AgentToolsSettings", "FriendshipEdge"]);
 const cases = recordedCases(import.meta.path);
 const sampleOf = (name: string, mode: Mode): unknown =>
   SERVER_OWNED.has(name) ? cases.take(`sample ${name} ${mode}`) : ofType(name, mode);
