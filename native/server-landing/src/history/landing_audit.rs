@@ -65,6 +65,8 @@ pub trait AuditSources {
     fn unchanged(&self, _task: &AuditTask) -> bool {
         false
     }
+    /// A card is about to be judged.
+    fn judging(&self) {}
     /// The verdict just written, to answer [`Self::unchanged`] next time.
     fn judged(&self, _task: &AuditTask, _state: LandingState) {}
     fn now(&self) -> String;
@@ -139,7 +141,10 @@ pub fn audit_landings(from: &dyn AuditSources) -> Result<AuditSummary, String> {
             continue;
         }
         let stands = before == Some(LandingState::Unlanded) && from.unchanged(&task);
-        let verdict = || verdict_of(from, &task).and_then(|state| from.record(&task.id, state, &checked_at).map(|()| state));
+        let verdict = || {
+            from.judging();
+            verdict_of(from, &task).and_then(|state| from.record(&task.id, state, &checked_at).map(|()| state))
+        };
         let state = match if stands { Ok(LandingState::Unlanded) } else { verdict() } {
             Ok(state) => state,
             Err(error) => {

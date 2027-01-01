@@ -9,7 +9,6 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use super::landing_candidates::SETTLED_LANDING_RECHECK_MS;
-use crate::api::LandingState;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Judged {
@@ -42,13 +41,13 @@ impl AuditMemory {
         self.known().get(task_id).is_some_and(|j| j.from == from && (0..SETTLED_LANDING_RECHECK_MS).contains(&(now - j.at)))
     }
 
-    /// Only an accusation is remembered: a card told as landed is asked again by its own rule.
-    pub fn note(&self, task_id: &str, state: LandingState, from: &str, now: i64) {
+    /// `from`: what an accusation was made from. `None` forgets the card: it was told
+    /// something else, or git did not answer all that was asked.
+    pub fn note(&self, task_id: &str, from: Option<String>, now: i64) {
         let mut known = self.known();
-        if state == LandingState::Unlanded {
-            known.insert(task_id.into(), Judged { from: from.into(), at: now });
-        } else {
-            known.remove(task_id);
+        match from {
+            Some(from) => drop(known.insert(task_id.into(), Judged { from, at: now })),
+            None => drop(known.remove(task_id)),
         }
     }
 
