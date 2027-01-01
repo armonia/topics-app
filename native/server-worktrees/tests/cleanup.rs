@@ -837,11 +837,10 @@ fn the_cap_lets_others_go_between_two_folders_and_tries_each_once() {
         let _turn = background::turn();
         first += tried();
     });
-    assert_eq!((first < 6, first + tried()), (true, 6), "{first} before the other went; each folder once");
+    assert!(first < 6 && first + tried() == 6, "{first} before the other went; each folder once");
     assert!(runner.enforce_cap(Some("p")) == 0 && runner.run_worktree_gc().is_some_and(|s| s.sweep.kept == 6));
     assert_eq!(tried(), 0, "kept a moment ago and asked again");
-    LATER.store(31 * 60_000, SeqCst);
-    assert_eq!((runner.enforce_cap(Some("p")), tried()), (0, 6));
+    assert_eq!((LATER.store(31 * 60_000, SeqCst), runner.enforce_cap(Some("p")), tried()), ((), 0, 6));
 }
 
 // ---- the idle sweep ----
