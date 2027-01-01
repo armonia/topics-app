@@ -86,11 +86,14 @@ describe('a project window drawn many times', () => {
         box.reorder!(n % 2 ? ['file:b', 'file:a'] : ['file:a', 'file:b']);
         h.rerender();
       }
-      for (let i = 0; i < 5; i += 1) {
-        await new Promise((r) => setTimeout(r, 0));
+      // When a map goes is the collector's choice, later with more of the suite around: a few passes more are waited for.
+      // A chain that holds them never lets go, however long this waits.
+      let alive = DRAWS;
+      for (let i = 0; i < 100 && alive >= 8; i += 1) {
+        await new Promise((r) => setTimeout(r, i < 5 ? 0 : 20));
         Bun.gc(true);
+        alive = drawn.filter((r) => r.deref() !== undefined).length;
       }
-      const alive = drawn.filter((r) => r.deref() !== undefined).length;
       expect(drawn.length).toBeGreaterThanOrEqual(DRAWS);
       expect(alive).toBeLessThan(8);
     } finally {
