@@ -9,7 +9,7 @@
 //! What the hub does not know by itself comes through [`World`].
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -245,11 +245,11 @@ impl Sockets {
                         Some(small) => wire::encode(wire::TEXT, &small, true, false),
                         None => wire::encode(wire::TEXT, delivery.payload.as_bytes(), false, false),
                     };
-                    *cached = Some((delivery.payload, frame.clone()));
+                    *cached = Some((delivery.payload.clone(), frame.clone()));
                     frame
                 }
             };
-            socket.push(frame);
+            socket.deliver(frame, &delivery.frame_type, &delivery.payload);
         }
     }
 }
@@ -593,6 +593,7 @@ impl LocalHub {
                 out: out.clone(),
                 control: controls.sender.clone(),
                 held: Some(Vec::new()),
+                told: HashMap::new(),
             });
             seq
         };
@@ -650,14 +651,7 @@ impl LocalHub {
             Vec::new()
         });
         if let Some(socket) = lock(&self.inner.sockets).by_seq.get_mut(&seq) {
-            if let Some(held) = socket.held.take() {
-                for frame in &greeting {
-                    socket.send(&js::stringify(frame), frame_type(frame));
-                }
-                for frame in held {
-                    socket.push(frame);
-                }
-            }
+            socket.release(&greeting);
         }
 
         let ended = transport::read_loop(read, deflate, &out, controls, |data| self.receive(&id, &data)).await;
@@ -736,6 +730,10 @@ impl LocalHub {
                         None => HashSet::new(),
                     };
                     socket.open_topics = Some(next.into_iter().collect());
+                    if !joined.is_empty() {
+                        // Its pieces are this window's from here on, and the catch-up goes before them.
+                        socket.held = Some(Vec::new());
+                    }
                     (socket.visitor.clone(), joined)
                 };
                 if joined.is_empty() {
@@ -745,9 +743,7 @@ impl LocalHub {
                 let mut frames = world.catchup(&wanted);
                 frames.retain(|f| may_receive(world, &visitor, f));
                 if let Some(socket) = lock(&self.inner.sockets).get(id) {
-                    for frame in &frames {
-                        socket.send(&js::stringify(frame), "stream:catchup");
-                    }
+                    socket.release(&frames);
                 }
             }
             _ => {}
