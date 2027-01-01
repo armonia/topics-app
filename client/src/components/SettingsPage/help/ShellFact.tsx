@@ -4,6 +4,7 @@
  * update replaces the installed app: without this line the update notice reads
  * as a mistake to whoever looks at the bigger number.
  */
+import '../../../lib/i18n-settings-parts-words';
 import '../../../lib/i18n-settings-words';
 import { useT } from '../../../hooks/useT';
 import { PreferenceRow } from '../../Sidebar/PreferenceRow';

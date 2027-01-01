@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-parts-words';
 import { AlertCircle } from 'lucide-react';
 import { type AppBehaviorSettings, type AgentRuntime } from '../../lib/api';
 import { DEFAULT_AGENT_RUNTIME } from '../../../../shared/types';

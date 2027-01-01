@@ -2,8 +2,6 @@
 import type { Dict } from './i18n-types';
 
 const DISK_EN: Dict = {
-  'home.disk': 'Disk space',
-  'home.palette.disk': 'What takes the space on each computer, what grew, and what can be freed',
   'disk.blurb': 'What takes the space on each disk. Measured in the background: you see the last saved measure.',
   'disk.measure': 'Measure now',
   'disk.measuring': 'Measuring…',

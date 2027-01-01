@@ -1,6 +1,7 @@
 /** @covers SETPAGE-01, SETPAGE-02 */
 import { describe, expect, test } from 'bun:test';
-import { SETTINGS, SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, settingsHash } from './settingsNav';
+import { settingsHash } from './settingsNav';
+import { SETTINGS_SECTIONS, SETTINGS, searchSettings, settingsPlaceFromHash } from './settingsIndex';
 import SETTINGS_IT from '../../lib/i18n-settings-page-it';
 import SETTINGS_EN from '../../lib/i18n-settings-page-en';
 

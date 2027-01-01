@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import type { WorktreePlanEntryPayload } from '../../../../../shared/worktree-plan';
-import { CLEANUP_OPTIONS, SETTINGS } from '../settingsNav';
+import { CLEANUP_OPTIONS, SETTINGS } from '../settingsIndex';
 import { busiestProject, floorScale, listOf } from './workCopiesModel';
 
 const entry = (cls: string, projectName: string | null) => ({ cls, projectName }) as WorktreePlanEntryPayload;

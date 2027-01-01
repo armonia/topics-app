@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-parts-words';
 import { Check, TriangleAlert } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Switch } from '../Shared/Switch';

@@ -11,7 +11,8 @@
  * on the desktop, the title menu on the phone) that no caller can reach through
  * props, so the request is an event, in the same shape as `topics:open-utility`.
  */
-import { openSettingsPlace, type SettingsSection } from '../components/SettingsPage/settingsNav';
+import { openSettingsPlace } from '../components/SettingsPage/settingsNav';
+import { type SettingsSection } from '../components/SettingsPage/settingsIndex';
 
 /** The event both hosts listen to. */
 export const OPEN_USER_MENU_EVENT = 'topics:open-user-menu';

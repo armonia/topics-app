@@ -14,7 +14,7 @@ import { PartialRead } from '../../Shared/NotRead';
 import { EntryRow, TOUCH } from '../EntryRow';
 import { NOTICE_TYPE_WORDS } from '../noticeTypesModel';
 import { TickBox } from '../notices/TickBox';
-import { SETTINGS } from '../settingsNav';
+import { SETTINGS } from '../settingsIndex';
 import { useReadValues } from './context';
 import { startImport, useImport } from './importState';
 import { buildSettingsFile, FILE_MAX_BYTES, fileReady, planImport, type ImportPlan, type ImportRow } from './settingsFile';

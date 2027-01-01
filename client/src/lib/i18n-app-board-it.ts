@@ -19,8 +19,6 @@ const APP_BOARD_IT = {
   // The row and the palette entry of «Consumi», the Dashboard (HUBBR-12).
   'usage.open': 'Consumi',
   'usage.openHint': 'Token, quota della settimana, resa dei piani e consumo per progetto',
-  'accounts.notif': 'Avvisi del proxy degli account',
-  'accounts.notifHint': 'Notifiche del Mac su cambi di account, limiti ed errori',
   'topic.settings.model': 'Provider e modello',
   'topic.settings.modelHint': 'Chi risponde in questa chat: lo stesso selettore del composer.',
   'project.chatWaits': 'Una chat di questo progetto aspetta una tua risposta',
@@ -532,10 +530,6 @@ const APP_BOARD_IT = {
   'quotaBar.fiveH': '5 ore',
   'quotaBar.week': 'Settimana',
   'quotaBar.mark': 'A passo costante saresti al {pct}%',
-  'quotaDefault.blurb': "Un progetto ferma i turni nuovi quando ha usato il suo limite (% della settimana di un account nelle ultime 24 ore), dopo che glielo dai dal suo menu. Finché non lo fai non ha limite. Questo è il limite proposto quando decidi di impostarne uno.",
-  'quotaDefault.saveFailed': 'Non sono riuscito a salvare il limite predefinito.',
-  // Quota by project: the menu's 24h limit, the sidebar meter, the Dashboard table.
-  'projectQuota.limit': 'Limite',
   'projectQuota.limitDay': 'Tetto in 24 ore: tutto il lavoro automatico',
   'projectQuota.limitDayHint': 'In % della settimana di un account Claude. Oltre, il progetto va in pausa: niente card, automazioni e sottoagenti. I tuoi messaggi partono sempre.',
   'projectQuota.unit': 'Unità',

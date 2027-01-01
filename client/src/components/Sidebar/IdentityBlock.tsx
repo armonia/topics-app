@@ -40,7 +40,7 @@
  * something about the person, and it was not. The tooltip still says it in
  * words, from the rows the System level lists (`activeAgentCount`).
  */
-import { Suspense, useCallback, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { Monitor, Smartphone } from 'lucide-react';
 import { usePresenceSummary } from '@/hooks/usePresenceSummary';
 import { presenceSummary } from '../../../../shared/presence-phrase';
@@ -48,7 +48,7 @@ import { openPersonProfile } from '@/state/profileTarget';
 import { IDENTITY_GLYPH_BOX, IDENTITY_GLYPH_INK, ROW_INSET } from '@/lib/selectionStyles';
 import { chipClass, meRowClass } from './identityChip';
 import { PALLINO_OK } from './chromeSignals';
-import { ProfileMenu, prefetchProfileMenu } from './profileMenuLazy';
+import { ProfileMenu, prefetchProfileMenu, warmProfileMenu } from './profileMenuLazy';
 import { useIdentityMenuData, type IdentityMenuData } from '@/hooks/useIdentityMenuData';
 import { useAppFlag } from '@/hooks/useAppSetting';
 import { useUserMenuRequest } from '@/hooks/useUserMenuHost';
@@ -58,6 +58,7 @@ import { activeAgentCount, useActiveAgentRows, useAgentActivityCounts } from '@/
 import { useOutsideAgents } from '../../state/atWork';
 import { useTopics, useTerminalSessions } from '@/contexts/TopicsContext';
 import { useLocale, useT } from '@/hooks/useT';
+import { whenIdle } from '@/lib/whenIdle';
 import { FpsFigureChip, LoadFigureChips } from './UserBarFigures';
 
 export function IdentityBlock() {
@@ -165,6 +166,7 @@ function UserCard({ identity }: { identity: IdentityMenuData }) {
   const [asked, setAsked] = useState(0);
   useUserMenuRequest(true, useCallback(() => { setAsked((n) => n + 1); setOpen(true); }, []));
   const [card, setCard] = useState<HTMLButtonElement | null>(null);
+  useEffect(() => whenIdle(warmProfileMenu), []);
   const { counts } = usePresenceSummary();
   const roster = useTerminalSessions();
   const topics = useTopics();

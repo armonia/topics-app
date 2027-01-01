@@ -1,4 +1,5 @@
 /** The calendar feed: read it or not, the secret address (tried before it is saved) and the two dials. */
+import '../../../lib/i18n-settings-parts-words';
 import { Calendar } from 'lucide-react';
 import { useT } from '../../../hooks/useT';
 import { calendarDials, type CalendarDial } from '../../Settings/calendarDials';

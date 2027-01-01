@@ -1,4 +1,5 @@
 /** «Friends and organizations»: who waits for your answer, otherwise how many are here now, otherwise nothing. Opens «Profile and plan» on the friends. */
+import '../../lib/i18n-user-menu-words';
 import { Users } from 'lucide-react';
 import type { IdentityMenuData } from '../../hooks/useIdentityMenuData';
 import { useT } from '../../hooks/useT';

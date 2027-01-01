@@ -4,6 +4,7 @@
  * and the facts of this installation. The figures and switches are the ones of
  * the menu's level (`usePerfPanel`); they are read only while `seen`.
  */
+import '../../../lib/i18n-settings-parts-words';
 import '../../../lib/i18n-perf-words';
 import { useSyncExternalStore } from 'react';
 import { useLocale, useT } from '../../../hooks/useT';

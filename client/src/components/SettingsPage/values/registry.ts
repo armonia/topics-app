@@ -5,6 +5,7 @@
  *
  * First values are imported from where the app applies them, never written here.
  */
+import '../../../lib/i18n-settings-parts-words';
 import '../../../lib/i18n-settings-words';
 import '../../../lib/i18n-perf-words';
 import '../../../lib/i18n-surface-words';

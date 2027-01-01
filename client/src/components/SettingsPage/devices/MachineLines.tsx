@@ -1,4 +1,5 @@
 /** One row per computer: the hub's (with its confirmed power action) and the paired node, both with its seats. */
+import '../../../lib/i18n-settings-parts-words';
 import '../../../lib/i18n-settings-words';
 import { useState } from 'react';
 import { Cloud, Monitor, Power, Server } from 'lucide-react';

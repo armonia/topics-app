@@ -109,15 +109,7 @@ const APP_AGENTS_IT = {
   'tool.agentWaits': "L'agente attende la tua risposta",
   'plan.edit.label': 'Il piano, correggibile',
   'plan.edit.hint': "Approvare manda questa versione al posto di quella scritta dall'agente. Le correzioni restano se chiudi il pannello.",
-  'perms.title': 'Strumenti sempre consentiti',
-  'perms.blurb': 'Quando una chat chiede il permesso di usare uno strumento puoi rispondere «Consenti sempre»: la regola finisce qui e vale per tutte le chat. Tutto il resto continua a chiedere, una volta per volta.',
   'permission.policy.changeFailed': 'Non sono riuscito a cambiare i permessi.',
-  'perms.empty': 'Nessuna regola. Ogni strumento che una modalità di permessi non copre viene chiesto in chat.',
-  'perms.revoke': 'Revoca: da qui in poi tornerà a chiedere',
-  'agentJobs.label': 'Le automazioni create dagli agenti partono da sole',
-  'agentJobs.blurb': 'Se è spento, ogni automazione nuova aspetta che la accendi tu.',
-  'agentJobs.readFailed': 'Impostazione non letta. Riapri questa pagina per riprovare.',
-  'agentJobs.saveFailed': 'Non salvato. Per accenderlo serve la tua conferma.',
   'tool.failed': 'fallita',
   'tool.awaitingYou': 'In attesa della tua risposta',
   'tool.queued': 'in coda',
@@ -192,12 +184,6 @@ const APP_AGENTS_IT = {
   'goal.closeFailed': 'Non sono riuscito a chiudere l\u2019obiettivo.',
   'goal.editFailed': 'Non sono riuscito a cambiare l\u2019obiettivo.',
   'goal.actionFailed': 'Non sono riuscito ad aggiornare l\u2019obiettivo.',
-  'subagentCap.title': 'Tetti dei sotto-agenti',
-  'subagentCap.blurb': "Un sotto-agente avviato con spawn_agent si ferma quando supera il suo tetto, e per quella chat non ne parte un altro. La chat padre può chiedere di sbloccare e allungare. 0 = nessun tetto.",
-  'subagentCap.child': 'Per sotto-agente',
-  'subagentCap.chain': 'Per catena',
-  'subagentCap.parent': 'Per chat, 24 ore',
-  'subagentCap.off': 'Nessun tetto',
 } satisfies Dict;
 
 export default APP_AGENTS_IT;

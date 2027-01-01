@@ -3,6 +3,7 @@
  * seen, from where it paired): the only place where an access you do not
  * recognise shows up. The revoked ones keep their date under their own title.
  */
+import '../../../lib/i18n-settings-parts-words';
 import { useState } from 'react';
 import { Copy, Ellipsis, Monitor, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useActiveLocale, useT } from '../../../hooks/useT';

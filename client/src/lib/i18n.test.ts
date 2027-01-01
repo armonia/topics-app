@@ -18,9 +18,11 @@ import './i18n-local-waits-words';
 import './i18n-modals-words';
 import './i18n-people-words';
 import './i18n-perf-words';
+import './i18n-settings-parts-words';
 import './i18n-settings-words';
 import './i18n-share-words';
 import './i18n-surface-words';
+import './i18n-user-menu-words';
 import {
   t,
   resolveLocale,

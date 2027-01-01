@@ -27,7 +27,7 @@ import { AppearanceSettings } from './AppearanceSettings';
 import { NotificationSettings } from './NotificationSettings';
 import { nodeRequestsLabel } from '../Sidebar/formLevelTails';
 import { SidebarSettings } from './SidebarSettings';
-import { CHANGED_PAGE, SETTINGS, SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, writeSettingsPlace, type SettingHit, type SettingsPageId, type SettingsPlace, type SettingsSection } from './settingsNav';
+import { CHANGED_PAGE, SETTINGS_SECTIONS, writeSettingsPlace, type SettingsPageId, type SettingsSection, SETTINGS, searchSettings, settingsPlaceFromHash, type SettingHit, type SettingsPlace } from './settingsIndex';
 import { ChangedSettings } from './values/ChangedSettings';
 import { SettingsValuesContext } from './values/context';
 import { useImport } from './values/importState';

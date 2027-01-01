@@ -1,4 +1,5 @@
 /** «Usage»: how much of the week's quota is gone, amber only when it does not last until it renews. Opens the Usage page. */
+import '../../lib/i18n-user-menu-words';
 import { ChartNoAxesColumn } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { WARNING_TEXT } from '../../lib/popoverStyles';

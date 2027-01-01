@@ -1,4 +1,5 @@
 /** The calendar feed: what is saved, the address being typed and its trial read. */
+import '../../lib/i18n-settings-parts-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { appSettingsApi, calendarApi, type AppBehaviorSettings, type CalendarProbe } from '../../lib/api';

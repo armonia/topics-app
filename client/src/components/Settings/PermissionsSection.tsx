@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-parts-words';
 import { useT } from '../../hooks/useT';
 import { ShieldCheck, Trash2 } from 'lucide-react';
 import { useToolGrants } from './useToolGrants';

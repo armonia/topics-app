@@ -16,7 +16,7 @@ import SYSTEM_IT from '../../../lib/i18n-settings-system-it';
 import SYSTEM_EN from '../../../lib/i18n-settings-system-en';
 import CONNECTIONS_IT from '../../../lib/i18n-settings-connections-it';
 import CONNECTIONS_EN from '../../../lib/i18n-settings-connections-en';
-import { SETTINGS } from '../settingsNav';
+import { SETTINGS } from '../settingsIndex';
 import { changedValues, REGISTRY } from './registry';
 import { inversePatch, mergePatches, writePatch, type Writers } from './write';
 import { startValues } from './testSupport';

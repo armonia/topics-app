@@ -19,8 +19,6 @@ const APP_BOARD_EN = {
   // The row and the palette entry of «Consumi», the Dashboard (HUBBR-12).
   'usage.open': 'Usage',
   'usage.openHint': 'Tokens, share of the week, what the plans return and usage per project',
-  'accounts.notif': 'Accounts proxy alerts',
-  'accounts.notifHint': 'Mac notifications on account switches, limits and errors',
   'topic.settings.model': 'Provider and model',
   'topic.settings.modelHint': 'Who answers in this chat: the same selector as the composer.',
   'project.chatWaits': 'A chat in this project is waiting for your answer',
@@ -525,10 +523,6 @@ const APP_BOARD_EN = {
   'quotaBar.fiveH': '5 hours',
   'quotaBar.week': 'Week',
   'quotaBar.mark': 'At a steady pace you would be at {pct}%',
-  'quotaDefault.blurb': "A project stops new turns when it has used its limit (% of one account's week over 24 hours), once you give it one from its menu. Until then it has no limit. This is the limit offered when you choose to set one.",
-  'quotaDefault.saveFailed': 'Could not save the default limit.',
-  // Quota by project: the menu's 24h limit, the sidebar meter, the Dashboard table.
-  'projectQuota.limit': 'Limit',
   'projectQuota.limitDay': 'Cap over 24 hours: all automatic work',
   'projectQuota.limitDayHint': 'In % of one Claude account-week. Past it the project pauses: no cards, automations or sub-agents. Your own messages always go.',
   'projectQuota.unit': 'Unit',

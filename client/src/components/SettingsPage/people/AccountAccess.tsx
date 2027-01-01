@@ -6,6 +6,7 @@
  * it whether or not it knew the address, so signing in and signing up are one
  * gesture. The address stays in sight on the second step.
  */
+import '../../../lib/i18n-user-menu-words';
 import '../../../lib/i18n-settings-words';
 import { mostraSezione as accountsExist } from '../../Settings/accountState';
 import type { AccountLink } from '../../../hooks/useAccountLink';

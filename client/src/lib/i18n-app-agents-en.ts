@@ -107,15 +107,7 @@ const APP_AGENTS_EN = {
   'tool.agentWaits': 'The agent is waiting for your answer',
   'plan.edit.label': 'The plan, yours to correct',
   'plan.edit.hint': 'Approving sends this version instead of the one the agent wrote. Corrections survive closing the panel.',
-  'perms.title': 'Always-allowed tools',
-  'perms.blurb': 'When a chat asks permission to use a tool you can answer «Always allow»: the rule lands here and applies to every chat. Everything else keeps asking, one time at a time.',
   'permission.policy.changeFailed': 'Could not change the permissions.',
-  'perms.empty': 'No rules. Every tool a permission mode does not cover is asked for in chat.',
-  'perms.revoke': 'Revoke: from here on it will ask again',
-  'agentJobs.label': 'Automations created by agents start on their own',
-  'agentJobs.blurb': 'When off, every new automation waits for you to turn it on.',
-  'agentJobs.readFailed': 'Setting not read. Reopen this page to try again.',
-  'agentJobs.saveFailed': 'Not saved. Turning it on needs your confirmation.',
   'tool.failed': 'failed',
   'tool.awaitingYou': 'Waiting for your answer',
   'tool.queued': 'queued',
@@ -190,12 +182,6 @@ const APP_AGENTS_EN = {
   'goal.closeFailed': 'Could not close the goal.',
   'goal.editFailed': 'Could not change the goal.',
   'goal.actionFailed': 'Could not update the goal.',
-  'subagentCap.title': 'Sub-agent ceilings',
-  'subagentCap.blurb': "A sub-agent started with spawn_agent is stopped when it passes its ceiling, and no new one starts for that chat. The parent chat can ask to unblock and raise it. 0 = no ceiling.",
-  'subagentCap.child': 'Per sub-agent',
-  'subagentCap.chain': 'Per chain',
-  'subagentCap.parent': 'Per chat, 24 hours',
-  'subagentCap.off': 'No ceiling',
 } satisfies Dict;
 
 export default APP_AGENTS_EN;

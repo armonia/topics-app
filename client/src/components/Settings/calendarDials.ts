@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-parts-words';
 import {
   CALENDAR_HORIZON_CHOICES,
   CALENDAR_REFRESH_CHOICES,

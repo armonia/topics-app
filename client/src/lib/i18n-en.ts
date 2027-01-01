@@ -21,7 +21,6 @@ import CHAT_EN from './i18n-chat-en';
 import CHAT_MOVE_EN from './i18n-chat-move-en';
 import DIALOGS_EN from './i18n-dialogs-en'; import DELETE_CHAT_EN from './i18n-delete-chat-en'; import SURFACES_EN from './i18n-surfaces-en';
 import FIND_EN from './i18n-find-en';
-import SESSION_DEFAULTS_EN from './i18n-session-defaults-en';
 import ATTENTION_EN from './i18n-attention-en';
 import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
@@ -35,6 +34,8 @@ import APP_BOARD_EN from './i18n-app-board-en';
 import APP_AGENTS_EN from './i18n-app-agents-en';
 import LOCAL_WAITS_EN from './i18n-local-waits-en';
 import SETTINGS_EN from './i18n-settings-en';
+import SETTINGS_PARTS_EN from './i18n-settings-parts-en';
+import USER_MENU_EN from './i18n-user-menu-en';
 import CARD_EN from './i18n-card-en';
 import CODE_EN from './i18n-code-en';
 import FIRST_RUN_EN from './i18n-first-run-en';
@@ -49,7 +50,6 @@ const EN = {
   ...DIALOGS_EN,
   ...DELETE_CHAT_EN, ...SURFACES_EN,
   ...FIND_EN,
-  ...SESSION_DEFAULTS_EN,
   ...ATTENTION_EN,
   ...SYSTEM_HEALTH_EN,
   ...PROCESSES_EN,
@@ -64,7 +64,7 @@ const EN = {
   ...APP_BOARD_EN,
   ...APP_AGENTS_EN,
   ...LOCAL_WAITS_EN,
-  ...SETTINGS_EN,
+  ...SETTINGS_EN, ...SETTINGS_PARTS_EN, ...USER_MENU_EN,
   ...CARD_EN,
   ...CODE_EN,
   ...FIRST_RUN_EN,

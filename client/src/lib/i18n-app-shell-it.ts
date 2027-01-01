@@ -341,11 +341,6 @@ const APP_SHELL_IT = {
   'statusBar.planUsage.remaining': 'La quota rimanente è condivisa tra chat e agenti Claude.',
   'statusBar.degraded.fix': 'Avvia server',
   'statusBar.degraded.fixFailed': "Non ci sono riuscito: elimina il file a mano e riapri Topics.",
-  // The two sentences the badge next to the number cannot hold: what a
-  // development install is, and which number an update actually replaces.
-  'statusBar.shellGapTitle': 'A schermo gira il client v{client}, l’app installata è la v{shell}. Un aggiornamento sostituisce l’app, non il client.',
-  'statusBar.lastCodeUpdateAgo': ' Ultimo aggiornamento codice: {t} fa.',
-  'statusBar.restartApp': "Riavvia l'app",
   // THE THREE IDENTITY ROWS at the bottom of the column: me, the
   // organisations, the friends. Every row shows a fact AND leads to the page
   // that governs it, so every row carries two texts: what it says, and where
@@ -356,13 +351,6 @@ const APP_SHELL_IT = {
   'statusBar.signals.working': '{n} sessioni al lavoro adesso',
   'statusBar.agents.title': 'Agenti attivi',
   'statusBar.system.title': 'Sistema',
-  // THE PANELS the three chips open. The chip gives the short answer, the
-  // panel shows it in full and carries the actions: these are the only texts
-  // that can afford a whole sentence, because in there the space exists.
-  // One word: with the count in its tail the row holds one line at the
-  // menu's 288px floor, where «Dispositivi autorizzati» wrapped to two.
-  // The devices level with no paired device: the computer is the row above it.
-  'statusBar.me.thisComputer': 'Questo computer',
   // The same machine seen from a phone: the one the server runs on, which is
   // not «this» one to whoever is holding the phone.
   // THE SUBJECT AT ZERO. The chip stays even with no group at all, and this is
@@ -372,8 +360,6 @@ const APP_SHELL_IT = {
   // because repeating the word over a card that holds one thing says nothing.
   'statusBar.orgs.title': 'Organizzazioni',
   'statusBar.friends.title': 'Amici',
-  'statusBar.friends.pendingCount': '{n} da accettare',
-  'statusBar.friends.pending': '{n} in attesa di una tua risposta',
   // ── The panel behind the left chip: the account, not "your profile".
   // The group of absent people in the open list: their being there is not a
   // mistake, it is the reason the list gets opened at all.
@@ -390,7 +376,6 @@ const APP_SHELL_IT = {
   // The user menu's preference levels and the Settings panel's five forms (sidebar-menu-settings).
   // The tails of the user menu's form levels, and their frame (the 02/10/2026 change).
   'userMenu.none': 'Nessuno',
-  'statusBar.me.thisDevice': 'Questo dispositivo',
   'userMenu.tools.off': 'Spenti',
   'userMenu.tools.one': '1 attivo',
   'userMenu.tools.many': '{n} attivi',
@@ -399,11 +384,8 @@ const APP_SHELL_IT = {
   'userMenu.calendar.none': 'Non collegato',
   'userMenu.nodes.requestOne': '1 richiesta da un altro computer aspetta una risposta',
   'userMenu.nodes.requests': '{n} richieste da altri computer aspettano una risposta',
-  'userMenu.subscription': 'Abbonamento Claude {plan}',
-  'userMenu.subscriptionUnknown': 'Abbonamento Claude',
   'userMenu.usage.fiveHours': 'Finestra di 5 ore al {pct}%',
   'userMenu.usage.fiveHoursReset': 'Finestra di 5 ore al {pct}% · riparte alle {time}',
-  'userMenu.usage.none': 'Nessuna lettura ancora: arriva col primo turno di Claude Code',
   'userMenu.level.close': 'Chiudi {nome}',
   'palette.settings': 'Impostazioni',
   'palette.settingsHint': 'Tema, colonna, notifiche e agenti, con la ricerca',
@@ -416,6 +398,7 @@ const APP_SHELL_IT = {
   'home.connections': 'Accessi',
   'home.palette.connections': 'Ogni login e token da cui dipende il sistema, con lo stato e il pulsante Rinnova',
   'home.quota': 'Limite di consumo',
+  'home.disk': 'Spazio su disco',
   'home.palette.quota': 'Il limite predefinito dei progetti, in % della settimana di un account',
   'home.palette.worktrees': 'Dove stanno le worktree degli agenti, quante tenerne e il pavimento del disco',
   'home.providers.ready': '{n} pronti',
@@ -425,6 +408,7 @@ const APP_SHELL_IT = {
   'home.palette.providers': 'Chiavi, endpoint, CLI e predefiniti, accanto al selettore del modello',
   'home.palette.tools': 'Server MCP e permessi, dal «+» del composer',
   'home.palette.calendar': 'Il feed iCal dell’agenda, dal menu della tessera del calendario',
+  'home.palette.disk': 'Cosa occupa lo spazio di ogni computer, cosa è cresciuto e cosa si può liberare',
   'home.palette.plan': 'Il piano di Topics e la licenza, sotto l’account',
   'home.palette.friends': 'Chi hai fra gli amici, chi c’è adesso e le richieste',
   'home.palette.organizations': 'I tuoi gruppi, con persone, ruoli e progetti',
@@ -454,7 +438,6 @@ const APP_SHELL_IT = {
   'objectMenu.copyName': 'Copia nome',
   'objectMenu.copyText': 'Copia testo',
   'objectMenu.copyCommand': 'Copia comando',
-  'objectMenu.copyPath': 'Copia percorso',
   'objectMenu.markRead': 'Segna come letta',
   'objectMenu.edit': 'Modifica',
   'objectMenu.run': 'Esegui',
