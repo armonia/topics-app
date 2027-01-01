@@ -35,9 +35,8 @@ jobs:
       fail-fast: false
       matrix:
         project: [chromium, webkit]
-        part: [proof, neighbours, race]
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
@@ -58,34 +57,40 @@ jobs:
       - name: Browsers
         run: |
           sudo grep -rlZ 'packages.microsoft.com' /etc/apt/sources.list.d/ 2>/dev/null | xargs -0 -r sudo rm -f
-          npx playwright install --with-deps chromium webkit
+          npx playwright install --with-deps ${{ matrix.project }}
           if [ "${{ matrix.project }}" = webkit ]; then echo "ARGS=-c zoom-wk.config.ts" >> "$GITHUB_ENV"; else echo "ARGS=--project=chromium" >> "$GITHUB_ENV"; fi
           echo "CHROMIUM_PATH=$(find "$HOME/.cache/ms-playwright" -maxdepth 3 -type f -name chrome -path '*chrome-linux*' | sort -V | tail -1)" >> "$GITHUB_ENV"
-      - name: The new proof, three times, no second try
-        if: matrix.part == 'proof'
-        env: { PROOF_ALL: "1", E2E_TIER: pr }
-        run: npx playwright test tests/e2e/board-superseded-question.spec.ts $ARGS --reporter=list --retries=0 --repeat-each=3
-      - name: At 390, twelve times with the cure and twelve without
-        if: matrix.part == 'race'
-        env: { PROOF_ALL: "1", E2E_TIER: pr }
+      - name: Without the cure (this one must be red)
+        if: success() || failure()
+        env: { PROOF_ALL: "1", E2E_TIER: pr, PHONE_SHOTS: out-shots/base }
         run: |
-          T='npx playwright test tests/e2e/board-superseded-question.spec.ts -g 390 --reporter=list --retries=0 --repeat-each=20'
-          $T $ARGS > /tmp/a.log 2>&1; a=$?; grep -aE '^ +[0-9]+ (passed|failed|flaky)' /tmp/a.log | sed 's/^/WITH /'; [ $a = 0 ] || tail -60 /tmp/a.log
-          git restore --source=48e2fcda861a61783afafc4b4ff487f85b76a165 --staged --worktree -- client/src/components/Board/TaskDetail.tsx && bun run build:client > /tmp/b.log 2>&1 || { tail -20 /tmp/b.log; exit 3; }
-          $T $ARGS > /tmp/o.log 2>&1; grep -aE '^ +[0-9]+ (passed|failed|flaky)' /tmp/o.log | sed 's/^/WITHOUT /'
-          exit $a
+          git restore --source=7236c5084c316a3ea111629db928e01b8d1f5ba1 --staged --worktree -- client && git diff --quiet 7236c5084c316a3ea111629db928e01b8d1f5ba1 -- client && bun run build:client > /tmp/b.log 2>&1 || { tail -30 /tmp/b.log; exit 3; }
+          npx playwright test tests/e2e/board-phone-question.spec.ts $ARGS --reporter=list --retries=0 > /tmp/w.log 2>&1; c=$?
+          cat /tmp/w.log; echo "RESULT without-cure exit=$c"; grep -qE '^ +[0-9]+ failed' /tmp/w.log
         shell: bash {0}
-      - name: Its pictures are kept
-        if: matrix.part == 'proof' && !cancelled()
-        run: mkdir -p out-shots && cp -R test-results out-shots/new
+      - name: With the cure
+        if: success() || failure()
+        env: { PROOF_ALL: "1", E2E_TIER: pr, PHONE_SHOTS: out-shots/cure, PHONE_WIDE_BASE: out-shots/base }
+        run: |
+          git restore --source="$GITHUB_SHA" --staged --worktree -- client && git diff --quiet "$GITHUB_SHA" -- client && bun run build:client > /tmp/b.log 2>&1 || { tail -30 /tmp/b.log; exit 3; }
+          npx playwright test tests/e2e/board-phone-question.spec.ts $ARGS --reporter=list --retries=0
+        shell: bash {0}
       - name: The neighbours
-        if: matrix.part == 'neighbours'
-        env: { PROOF_ALL: "1", E2E_TIER: pr }
-        run: npx playwright test tests/e2e/board-decide-on-card.spec.ts tests/e2e/board-answer-draft.spec.ts tests/e2e/answer-question-from-composer.spec.ts tests/e2e/board-card-landing-receipt.spec.ts tests/e2e/board-card-choices.spec.ts tests/e2e/board-ask-while-working.spec.ts $ARGS --reporter=list --retries=1
+        if: success() || failure()
+        env: { PROOF_ALL: "1", E2E_TIER: pr, PHONE_SHOTS: out-shots/spare }
+        run: npx playwright test tests/e2e/board-head-strip.spec.ts tests/e2e/board-delivery-details.spec.ts tests/e2e/board-review-cures.spec.ts tests/e2e/board-conversation-details.spec.ts tests/e2e/board-decide-on-card.spec.ts tests/e2e/board-drawer-scroll.spec.ts tests/e2e/mobile-screens-under-chrome.spec.ts tests/e2e/board-mobile-phone.spec.ts tests/e2e/board-touch-targets-44.spec.ts tests/e2e/board-superseded-question.spec.ts tests/e2e/board-answer-draft.spec.ts $ARGS --reporter=list --retries=1
+      - name: The cure sent back (this one must be red)
+        if: success() || failure()
+        env: { PROOF_ALL: "1", E2E_TIER: pr, PHONE_SHOTS: out-shots/sent-back }
+        run: |
+          git restore --source=c1f8d03056386a5acc6d901fbe59a61a55caf671 --staged --worktree -- client && git diff --quiet c1f8d03056386a5acc6d901fbe59a61a55caf671 -- client && bun run build:client > /tmp/b.log 2>&1 || { tail -30 /tmp/b.log; exit 3; }
+          npx playwright test tests/e2e/board-phone-question.spec.ts $ARGS --reporter=list --retries=0 > /tmp/w.log 2>&1; c=$?
+          cat /tmp/w.log; echo "RESULT sent-back exit=$c"; grep -qE '^ +[0-9]+ failed' /tmp/w.log
+        shell: bash {0}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots-${{ matrix.project }}-${{ matrix.part }}
+          name: shots-${{ matrix.project }}
           path: |
             test-results/**/*.png
             out-shots/**/*.png
@@ -122,5 +127,5 @@ jobs:
         if: success() || failure()
         run: |
           bun run check:bundle 2>&1 | grep -E 'total|entry|raw' | sed 's/^/BRANCH /'
-          git worktree add -q ../base 90a87e02c8c550a997ead8484c403bd86442a349 && cd ../base && bun install --frozen-lockfile --ignore-scripts >/dev/null 2>&1 && (cd client && bun install --frozen-lockfile >/dev/null 2>&1) && bun run build:client >/dev/null 2>&1; bun run check:bundle 2>&1 | grep -E 'total|entry|raw' | sed 's/^/BASE /'
+          git worktree add -q ../base 7236c5084c316a3ea111629db928e01b8d1f5ba1 && cd ../base && bun install --frozen-lockfile --ignore-scripts >/dev/null 2>&1 && (cd client && bun install --frozen-lockfile >/dev/null 2>&1) && bun run build:client >/dev/null 2>&1; bun run check:bundle 2>&1 | grep -E 'total|entry|raw' | sed 's/^/BASE /'
         shell: bash {0}
