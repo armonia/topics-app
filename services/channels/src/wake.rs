@@ -929,10 +929,15 @@ impl TurnQueue {
                 }
                 look.words_at = now;
             }
+            let (p, t) = (Arc::clone(probe), topic.clone());
+            let Ok(Ok(messages)) = tokio::task::spawn_blocking(move || p.messages(&t)).await else { continue };
+            let wakes = wakes_in(&messages);
+            if !jobs.iter().any(|j| j.topic_id == topic && matches!(later_wake(&wakes, j, 0, now), Some((Some(_), _)))) {
+                continue;
+            }
             // the list of the agents after the messages: at work now means at work after that answer
             let (p, t) = (Arc::clone(probe), topic.clone());
-            let Ok((Ok(messages), Ok(live))) = tokio::task::spawn_blocking(move || (p.messages(&t), p.live_work(&t))).await else { continue };
-            let wakes = wakes_in(&messages);
+            let Ok(Ok(live)) = tokio::task::spawn_blocking(move || p.live_work(&t)).await else { continue };
             let at_work = |j: &Job| live["rows"].as_array().is_some_and(|rows| rows.iter().any(|r| r["id"] == j.reference.as_str() && r["state"] == "working"));
             for j in jobs.iter().filter(|j| j.topic_id == topic && at_work(j)) {
                 // a silent answer does not move the mark: if it was the last one, the end of the job still has its line to give
