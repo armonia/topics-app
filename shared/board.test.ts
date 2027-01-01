@@ -1087,9 +1087,9 @@ describe('pressedADeadQuickReply', () => {
   });
 
   test('a press on the question the thread still waits on is alive, unless it runs something', () => {
-    const colour = [{ id: 'q-1', content: '```question\nWhich colour?\n- Blue\n- Landa su main\n```' }];
-    expect(pressedADeadQuickReply(colour, 'q-1', 'Blue')).toBe(false);
-    expect(pressedADeadQuickReply(colour, 'q-1', 'Landa su main')).toBe(true);
+    const color = [{ id: 'q-1', content: '```question\nWhich colour?\n- Blue\n- Landa su main\n```' }];
+    expect(pressedADeadQuickReply(color, 'q-1', 'Blue')).toBe(false);
+    expect(pressedADeadQuickReply(color, 'q-1', 'Landa su main')).toBe(true);
     expect(pressedADeadQuickReply(rows.slice(0, 1), 'c-1', 'Conferma')).toBe(true);
     expect(pressedADeadQuickReply(rows.slice(0, 1), 'c-1', 'Annulla')).toBe(true);
   });
