@@ -351,7 +351,7 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
                 chat_fork_store::insert_chat_fork(&db, &chat_fork_store::ChatForkRow {
                     session_key: s(row, "sessionKey").into(), parent_topic_id: s(row, "parentTopicId").into(), parent_name: s(row, "parentName").into(),
                     fork_point_message_id: s(row, "forkPointMessageId").into(), runtime: s(row, "runtime").into(), parent_ref: opt("parentRef"),
-                    parent_at: opt("parentAt"), branch_ref: opt("branchRef"), created_at: s(row, "createdAt").into(),
+                    parent_at: opt("parentAt"), branch_ref: opt("branchRef"), created_at: s(row, "createdAt").into(), history_from: None,
                 }).map_err(say)?;
             }
             if a["consume"] == true {

@@ -598,6 +598,10 @@ impl SessionControlHost for Ports<'_> {
     fn save_topic(&self, topic: &Value) -> Result<(), String> {
         ChatMoveHost::save_topic(self, topic)
     }
+    fn history_room(&self, model: Option<&str>, with_tools: bool) -> usize {
+        // No engine, no turn: the branch is made all the same, at a cautious size.
+        self.host.app.services.find::<NativeAgent>().map_or(300_000, |agent| agent.limited_history_chars(model, with_tools))
+    }
     fn slugify(&self, name: &str) -> String {
         topics_server_chat_around::utils::slugify(name)
     }
@@ -927,6 +931,7 @@ impl ForkPorts for Ports<'_> {
                     parent_at: text(&fork["parentAt"]),
                     branch_ref: text(&fork["branchRef"]),
                     created_at: text(&fork["createdAt"]).unwrap_or_default(),
+                    history_from: text(&fork["historyFrom"]),
                 },
             )?;
             if let Some(tools) = plan["tools"].as_array() {

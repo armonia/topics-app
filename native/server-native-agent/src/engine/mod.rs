@@ -10,6 +10,7 @@ pub mod context_window;
 pub mod deps;
 pub mod history_rehydrate;
 pub mod history_source;
+pub mod limited_history;
 pub mod long_window;
 pub mod repair;
 pub mod request;

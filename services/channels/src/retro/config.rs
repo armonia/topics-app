@@ -7,6 +7,13 @@ pub struct Config {
     pub enabled: bool,
     /// The chats allowed: `<chat>` or `<channel>:<chat>`. Empty = none, `*` = all.
     pub chats: Vec<String>,
+    /// The messages of guests behind the wall too, in the chats allowed. Never implied by `*`.
+    pub guests: bool,
+    /// Added to the name of a chat about guests. Empty = nothing.
+    pub guest_mark: String,
+    /// The most characters of the messages of guests, and of the outcome before, that one question carries: past it the
+    /// middle goes, the beginning and the end stay.
+    pub guest_chars: usize,
     /// Hours without a message before a finished job is looked at.
     pub quiet_hours: u32,
     /// Retrospectives started in a day, over the whole service.
@@ -20,6 +27,9 @@ pub struct Config {
     /// The only tools of the copy (names of the native engine). Sub-agents are never among them, listed or not. By default
     /// it only reads: with a shell or the skills it can start an agent without limits through a queue of jobs.
     pub tools: Vec<String>,
+    /// The commands that write to the channels: in the copy, which carries only the text, a message sent with one of them
+    /// stays. Without it a question answered with `jc s` reads as never answered.
+    pub send_commands: Vec<String>,
     /// Name of the copy: `{chat}` and `{date}` are replaced.
     pub name: String,
     /// What the copy is asked to do, after the list of jobs: `{marker}` is `decisionMarker`.
@@ -35,12 +45,16 @@ impl Default for Config {
         Config {
             enabled: false,
             chats: vec![],
+            guests: false,
+            guest_mark: "(ospite)".into(),
+            guest_chars: 40_000,
             quiet_hours: 48,
             max_per_day: 5,
             keep_days: 14,
             split_hour: 4,
             model: String::new(),
             tools: ["read_file", "grep", "glob", "todo_write", "list_tasks", "get_task"].map(String::from).to_vec(),
+            send_commands: ["jc s", "jc send", "jc send-to", "jc message send", "jarvis-channels send-to"].map(String::from).to_vec(),
             name: "Retrospettiva: {chat}, {date}".into(),
             instruction: INSTRUCTION.into(),
             decision_marker: "DA DECIDERE:".into(),
@@ -88,6 +102,8 @@ mod tests {
     fn off_and_without_chats_by_default() {
         let c: Config = serde_json::from_str("{}").unwrap();
         assert!(!c.enabled && c.chats.is_empty());
+        let all: Config = serde_json::from_str(r#"{"enabled":true,"chats":["*"]}"#).unwrap();
+        assert!(!all.guests, "every chat does not mean the guests");
         let c: Config = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
         assert!(!c.allows("discord", "1"), "no chat listed, none allowed");
         let c: Config = serde_json::from_str(r#"{"chats":["*"]}"#).unwrap();

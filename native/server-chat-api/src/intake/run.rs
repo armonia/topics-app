@@ -51,8 +51,9 @@ pub async fn prepare_send(port: &impl IntakePort, turn: &TurnScope, envelope: &V
             said(&mut envelope, port.delegation_nudge(&ceiling["used"]));
         }
     }
-    // Memory recall of the native engine, after the person's words.
-    if provider == "topics" {
+    // Memory recall of the native engine, after the person's words. Never in a
+    // limited chat (CHAT-FORK-08): the cards are the owner's.
+    if provider == "topics" && !port.is_limited_chat(key) {
         let working_dir = envelope["sessionMeta"]["workingDir"].as_str().map(str::to_string);
         if let Some(recall) = port.recall_memory(&asked, working_dir.as_deref()).await.filter(|r| !r.is_empty()) {
             // The TypeScript appends to the original words: a nudge is replaced.

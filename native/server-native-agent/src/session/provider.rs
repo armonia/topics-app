@@ -24,6 +24,7 @@ use crate::api::{AbortSignal, AgentMessage, Content, StopCause, StreamHandler, T
 use crate::engine::compaction::{compact, CompactOptions};
 use crate::engine::deps::ImageNotes;
 use crate::engine::history_rehydrate::{rehydrate_history, REHYDRATE_WINDOW_TOKENS};
+use crate::engine::limited_history::fit_limited_history;
 use crate::engine::repair::orphan_tool_use_ids;
 use crate::engine::text::string_of;
 use crate::engine::wire;
@@ -632,7 +633,13 @@ impl NativeProvider {
         self.deps().host.session_workspace(bound.as_deref(), session_key)
     }
 
-    fn session_for(&self, session_key: &str, message_rows: usize) -> Shared {
+    /// The model a turn really runs on, from the one asked for.
+    fn served_model(&self, asked: Option<String>) -> String {
+        let deps = self.deps();
+        deps.access.served_model(asked, deps.host.as_ref(), self.inner.config.model.as_deref())
+    }
+
+    fn session_for(&self, session_key: &str, message_rows: usize, model: Option<&str>) -> Shared {
         // Read at every turn: a worktree can go while the session lives.
         let workspace = self.resolve_workspace(session_key);
         if let Some(existing) = self.session(session_key) {
@@ -646,14 +653,22 @@ impl NativeProvider {
         // A fresh session is not a new conversation: after a restart or an
         // eviction the DB is the only place it survived.
         let deps = self.deps();
+        let limited = deps.host.is_limited_chat(session_key);
         let history = rehydrate_history(
             deps.threads.as_deref(),
             session_key,
             message_rows.max(1),
-            Some(REHYDRATE_WINDOW_TOKENS),
+            (!limited).then_some(REHYDRATE_WINDOW_TOKENS),
             deps.engine_host.as_ref(),
             deps.images.as_ref(),
         );
+        // A limited chat was made to read a history whole: its cap is the window of its model (CHAT-FORK-07).
+        let history = if limited {
+            let model = self.served_model(model.map(str::to_owned).or_else(|| deps.host.topic_model(session_key)));
+            fit_limited_history(&history, &model, deps.engine_host.as_ref(), deps.images.as_ref())
+        } else {
+            history
+        };
         let fresh = Session {
             history: history.iter().map(wire::message).collect(),
             workspace,
@@ -686,7 +701,7 @@ impl NativeProvider {
             return true;
         }
         // The history of a long chat is read and measured whole.
-        let session = topics_server_core::off_the_loop(|| self.session_for(session_key, options.message_rows));
+        let session = topics_server_core::off_the_loop(|| self.session_for(session_key, options.message_rows, options.model.as_deref()));
         let adopted = self.adopt_stray_turn(session_key, &session).await;
         if let Adopted::Stopped(cause) = adopted {
             handler.event("onAborted", vec![json!({ "turnEnd": cancelled(cause) })]);
@@ -868,6 +883,7 @@ impl NativeProvider {
             deps.fleet.ensure().await;
         }
         let policy = if global { None } else { host.subagent_policy(session_key) };
+        let limited = host.is_limited_chat(session_key);
         let profile = host.agent_turn(workspace.as_deref(), fleet_allowed, global, options.continuation);
         let turn_mcp = {
             let (fleet, filter) = (deps.fleet.clone(), profile.filter.clone());
@@ -903,11 +919,7 @@ impl NativeProvider {
         };
         // Read at every turn: a change in Settings applies from the next message.
         let session_model = lock(session).model.clone();
-        let requested = session_model
-            .or_else(|| host.resolve_claude_model())
-            .or_else(|| self.inner.config.model.clone())
-            .unwrap_or_else(|| deps.access.catalog.newest_claude_id("sonnet"));
-        let model = deps.access.catalog.served_model_id(&host.native_model_id(&requested), None, None);
+        let model = self.served_model(session_model);
         let topic_effort = self.topic_column("SELECT effort FROM topics WHERE session_key = ? LIMIT 1", session_key).await.flatten();
         let effort = host.resolve_claude_effort(topic_effort.as_deref());
         let max_tokens = host.turn_max_tokens();
@@ -945,12 +957,14 @@ impl NativeProvider {
                 reminder: host.language_reminder(),
                 history: s.history.clone(),
                 calibration: s.calibration.clone(),
-                compact_at_tokens: profile.compact_at_tokens,
+                // The folder a limited chat reads from may belong to an agent: its history is what it was made for.
+                compact_at_tokens: profile.compact_at_tokens.filter(|_| !limited),
                 person_words,
                 delegation,
                 tools: own_tools(),
                 mcp_tools: if !global && fleet_allowed { turn_mcp() } else { Vec::new() },
                 policy: policy.as_ref().map(Policy::from),
+                limited,
                 autonomy: host.level_for(autonomy.as_deref()),
                 workspace: workspace.clone().unwrap_or_default(),
                 topics: topics.clone(),
@@ -1101,7 +1115,7 @@ impl NativeProvider {
         }
         // The conversation the turn ended with is the session's from now on.
         if let Some(end) = &result.end {
-            let session = self.session_for(session_key, 1);
+            let session = self.session_for(session_key, 1, None);
             let kept = end_history(end);
             let mut s = lock(&session);
             if let Some(kept) = &kept {
@@ -1364,7 +1378,7 @@ impl NativeProvider {
 
     /// `/compact` typed in a chat on this engine.
     pub fn compact_now(&self, session_key: &str) -> Result<CompactNow, String> {
-        let session = self.session_for(session_key, 1);
+        let session = self.session_for(session_key, 1, None);
         let mut s = lock(&session);
         let (chars_per_token, busy) = (s.chars_per_token(), s.running.is_some());
         compact_session_now(&mut s.history, chars_per_token, busy, self.deps().images.as_ref())

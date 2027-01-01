@@ -13,6 +13,7 @@ pub mod external_sessions;
 pub mod external_sessions_registry;
 pub mod external_sessions_worker;
 pub mod finished_session_archive;
+pub mod fork_reading;
 pub mod opencode_session;
 pub mod orphan_sessions;
 pub mod shared_chat_find;

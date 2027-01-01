@@ -272,6 +272,7 @@ impl IntakePort for FakePort {
         self.some("ceiling").unwrap_or_else(|| json!({ "action": "none" }))
     }
     fn delegation_nudge(&self, used: &Value) -> String { "NUDGE".into() }
+    fn is_limited_chat(&self, _: &str) -> bool { self.flag("limitedChat") }
     async fn recall_memory(&self, content: &str, working_dir: Option<&str>) -> Option<String> { self.text("recall") }
     fn push_snapshot(&self, envelope: &Value) { self.record("snapshot", envelope.clone()) }
     fn inline_dedup_off(&self) -> bool { self.flag("dedupOff") }

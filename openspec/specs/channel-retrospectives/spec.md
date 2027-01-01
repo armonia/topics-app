@@ -65,7 +65,7 @@ the compatible command line.
 <!-- @covers RETRO-02 -->
 - **GIVEN** the feature on and the chat in the list
 - **WHEN** a person writes, the turn answers and the agent sends a message on its own
-- **THEN** each line SHALL be kept with its turn, chat, thread, direction, author, quote and time, the assistant's ones cut at 500 characters
+- **THEN** each line SHALL be kept with its turn, chat, thread, direction, author, quote and time, cut at 2000 characters with a note that says so
 - **AND** lines older than `keepDays` SHALL be deleted
 
 #### Scenario: A question of the main channel that starts long work
@@ -154,7 +154,7 @@ the compatible command line.
 
 #### Scenario: Guests
 <!-- @covers RETRO-05 -->
-- **GIVEN** messages of guests, whose turns run outside Topics
+- **GIVEN** messages of guests, whose turns run outside Topics, and `guests` not set (RETRO-07)
 - **THEN** they SHALL be left out, with one line in the log saying why
 
 ### Requirement: RETRO-06 — Off by default, all in the configuration

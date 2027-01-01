@@ -41,6 +41,8 @@ pub trait ContextPorts {
     fn set_topic_browser_state(&self, topic_id: &str, state: &Value) -> Result<(), String>;
     /// `isGlobalOrchestratorSession` (services/global-orchestrator-session).
     fn is_global_orchestrator(&self, session_key: &str) -> bool;
+    /// A chat made with a list of tools (CHAT-FORK-06).
+    fn is_limited_chat(&self, session_key: &str) -> bool;
     /// `isEligibleGlobalOrchestratorSession`.
     fn is_eligible_global_orchestrator(&self, session_key: &str) -> bool;
     /// `goalContextContent(getActiveGoal(db, topicId))`: `Some` iff there is an

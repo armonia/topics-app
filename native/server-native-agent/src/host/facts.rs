@@ -108,6 +108,7 @@ pub struct TopicRow {
     pub mcp_policy: Option<String>,
     pub autonomy_level: Option<String>,
     pub effort: Option<String>,
+    pub model: Option<String>,
 }
 
 pub fn topic_row(db: &Db, session_key: &str) -> Option<TopicRow> {
@@ -117,7 +118,7 @@ pub fn topic_row(db: &Db, session_key: &str) -> Option<TopicRow> {
     };
     read(db, |c| {
         let exists = c.query_row("SELECT 1 FROM topics WHERE session_key = ?1 LIMIT 1", [&key], |_| Ok(())).optional()?;
-        Ok(exists.map(|()| TopicRow { mcp_policy: column(c, "mcp_policy"), autonomy_level: column(c, "autonomy_level"), effort: column(c, "effort") }))
+        Ok(exists.map(|()| TopicRow { mcp_policy: column(c, "mcp_policy"), autonomy_level: column(c, "autonomy_level"), effort: column(c, "effort"), model: column(c, "model") }))
     })
     .flatten()
 }
@@ -233,6 +234,12 @@ fn chat_limit(c: &Connection, session_key: &str) -> Option<ToolPolicy> {
             Some(ToolPolicy { allowed: Some(HashSet::new()), no_delegation: true })
         }
     }
+}
+
+/// A chat made with a list of tools (CHAT-FORK-06), empty list included. The
+/// doubt counts as one: this only leaves things out.
+pub fn is_limited_chat(db: &Db, session_key: &str) -> bool {
+    read(db, |c| Ok(chat_limit(c, session_key).is_some())).unwrap_or(true)
 }
 
 /// `nativeSubagentToolPolicy`. A database that cannot be opened gives no tool

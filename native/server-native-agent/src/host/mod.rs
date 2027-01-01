@@ -82,6 +82,13 @@ impl NativeAgent {
         Self::with_env(db, root, port, services, crate::access::Env::process())
     }
 
+    /// How much history a limited chat on this model holds (CHAT-FORK-07).
+    pub fn limited_history_chars(self: &Arc<Self>, model: Option<&str>, with_tools: bool) -> usize {
+        let sessions = session::Sessions(self.clone());
+        let served = self.access.served_model(model.map(str::to_string), &sessions, None);
+        crate::engine::limited_history::limited_history_chars(&served, with_tools, &engine::Host { holds: self.holds.clone() })
+    }
+
     /// The same on an environment of the caller's: the account and the API it names.
     pub fn with_env(db: Db, root: PathBuf, port: u16, services: Arc<dyn Neighbours>, env: crate::access::Env) -> Arc<Self> {
         let memo = services.clone();

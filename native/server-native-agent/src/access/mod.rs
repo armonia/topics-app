@@ -17,7 +17,7 @@ pub use auth::{Auth, AuthError};
 pub use env::Env;
 pub(crate) use env::{pretty, truthy};
 
-use crate::ports::{AtomicFiles, ClaudeModels, ProviderHolds, SecurityCli};
+use crate::ports::{AtomicFiles, ClaudeModels, ProviderHolds, SecurityCli, SessionHost};
 
 /// What the host gives this part of the crate.
 pub struct AccessPorts {
@@ -42,6 +42,16 @@ impl Access {
         let usage = usage_window::UsageWindows::new(&env, ports.holds);
         let catalog = model_catalog::ModelCatalog::new(env.clone(), ports.models, auth.clone(), user_agent.clone());
         Self { env, auth, usage, catalog, user_agent }
+    }
+
+    /// The model a turn really runs on, from the one asked for.
+    pub fn served_model(&self, asked: Option<String>, host: &dyn SessionHost, configured: Option<&str>) -> String {
+        let requested = asked
+            .filter(|m| !m.is_empty())
+            .or_else(|| host.resolve_claude_model())
+            .or_else(|| configured.map(str::to_owned))
+            .unwrap_or_else(|| self.catalog.newest_claude_id("sonnet"));
+        self.catalog.served_model_id(&host.native_model_id(&requested), None, None)
     }
 }
 
