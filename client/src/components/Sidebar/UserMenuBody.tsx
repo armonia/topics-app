@@ -8,6 +8,7 @@
  * opens the page and closes the menu; there is no level inside it. A row says
  * one fact at its end or none.
  */
+import '../../lib/i18n-user-menu-words';
 import { LifeBuoy, ShieldCheck } from 'lucide-react';
 import { useAppVersion } from '@/hooks/useAppVersion';
 import type { IdentityMenuData } from '@/hooks/useIdentityMenuData';

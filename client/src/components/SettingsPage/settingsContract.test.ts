@@ -11,7 +11,7 @@ import { describe, expect, test } from 'bun:test';
 import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SETTINGS } from './settingsNav';
+import { SETTINGS } from './settingsIndex';
 
 const SRC = join(import.meta.dir, '../..');
 const TRAY = readFileSync(join(SRC, '../../desktop-tauri/src-tauri/src/tray_menu.rs'), 'utf8');

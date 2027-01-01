@@ -3,6 +3,7 @@
  * then the hub's machines and the paired nodes with their state and seats, the
  * authorizations still open, and «Add» to pair another.
  */
+import '../../../lib/i18n-settings-parts-words';
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useT } from '../../../hooks/useT';

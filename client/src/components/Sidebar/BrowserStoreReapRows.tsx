@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-parts-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 // Relative and not `@/`: `bun test` does not resolve the client's alias, and
 // these rows are mounted by `BrowserStoreReapRows.test.tsx`.

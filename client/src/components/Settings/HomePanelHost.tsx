@@ -29,7 +29,6 @@
  * trigger) is the same frame the user menu's form levels use
  * (`FormPanelFrame`), on the same `Menu` primitive.
  */
-import '@/lib/i18n-disk-words';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from '../Shared/ErrorBoundary';
 import { useT } from '@/hooks/useT';

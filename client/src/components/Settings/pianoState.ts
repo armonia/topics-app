@@ -19,6 +19,7 @@
  * hanno otto e sette, e a schermo diventa una chiave nuda in mezzo alla pagina.
  */
 export type { MotivoLicenza } from '../../../../shared/licenza-motivi';
+import '../../lib/i18n-settings-parts-words';
 import type { MotivoLicenza } from '../../../../shared/licenza-motivi';
 
 export interface PlanState {

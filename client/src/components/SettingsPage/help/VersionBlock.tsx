@@ -1,4 +1,5 @@
 /** Which version runs, the one gesture about updates, and the facts of the build. */
+import '../../../lib/i18n-settings-parts-words';
 import '../../../lib/i18n-settings-words';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useAppVersion } from '../../../hooks/useAppVersion';

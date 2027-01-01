@@ -4,6 +4,7 @@
  * (`SettingsPage/people/AccountAccess`), so a row is all the menu needs, linked
  * or not.
  */
+import '../../lib/i18n-user-menu-words';
 import { Mail, ShieldCheck } from 'lucide-react';
 import { mostraSezione as accountsExist } from '@/components/Settings/accountState';
 import { useAccountLink } from '@/hooks/useAccountLink';

@@ -14,6 +14,7 @@
 // impossibile la cosa da cui il modulo si difende. Chi domani volesse il tipo
 // stretto DOPO il controllo lo prende da `shared/account`, dove vive.
 export type { AccountState } from '../../../../shared/account';
+import '../../lib/i18n-user-menu-words';
 import { CODICI_ACCOUNT } from '../../../../shared/account';
 import type { AccountState } from '../../../../shared/account';
 

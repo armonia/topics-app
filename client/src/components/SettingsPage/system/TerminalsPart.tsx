@@ -3,6 +3,7 @@
  * its screen and the field to write into it. Nothing is read while the section
  * is not on screen.
  */
+import '../../../lib/i18n-settings-parts-words';
 import { useState } from 'react';
 import { SquareTerminal } from 'lucide-react';
 import { useT } from '../../../hooks/useT';

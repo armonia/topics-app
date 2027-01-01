@@ -19,6 +19,7 @@
  *  · Topics: its models, the one-chat band, and "For every chat" the agents'
  *    engine and the checkpoint at every turn (SETHOME-01).
  */
+import '../../lib/i18n-settings-parts-words';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import '../../lib/i18n-first-run-words';
 import '../../lib/i18n-settings-words';

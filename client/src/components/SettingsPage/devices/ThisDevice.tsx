@@ -3,6 +3,8 @@
  * this page is open on. The computer has no row in the database, so it has no
  * rename and no revoke; it carries the security mark its machine row carries.
  */
+import '../../../lib/i18n-user-menu-words';
+import '../../../lib/i18n-settings-parts-words';
 import { useEffect, useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { useActiveLocale, useT } from '../../../hooks/useT';

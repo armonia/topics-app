@@ -19,7 +19,7 @@ import { useAgentTools } from '../Settings/useAgentTools';
 import { useCalendarSettings } from '../Settings/useCalendarSettings';
 import { useMailRules } from '../Settings/useMailRules';
 import { useToolGrants } from '../Settings/useToolGrants';
-import { settingsPlaceFromHash, writeSettingsPlace } from './settingsNav';
+import { writeSettingsPlace, settingsPlaceFromHash } from './settingsIndex';
 import { SettingSpot } from './SettingSpot';
 import { EmptyLine, TOUCH } from './EntryRow';
 import { Mark } from './connections/Mark';

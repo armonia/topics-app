@@ -14,7 +14,7 @@ import { goToApp } from "./helpers";
 import { openProfileMenu, pickSettingsSection } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { VIDEO_ON } from "./video-evidence";
-import { SETTINGS } from "../../client/src/components/SettingsPage/settingsNav";
+import { SETTINGS } from "../../client/src/components/SettingsPage/settingsIndex";
 import { sendToSettings } from "./helpers/settings-section";
 
 hermetic(test);

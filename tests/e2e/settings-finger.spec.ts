@@ -8,7 +8,7 @@
  * @covers USERMENU-01, USERMENU-09, SETPAGE-08
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { SETTINGS_SECTIONS } from "../../client/src/components/SettingsPage/settingsNav";
+import { SETTINGS_SECTIONS } from "../../client/src/components/SettingsPage/settingsIndex";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";

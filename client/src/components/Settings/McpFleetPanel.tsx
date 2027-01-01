@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-parts-words';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, LogIn, Plug, RefreshCw } from 'lucide-react';
 import { useT } from '../../hooks/useT';

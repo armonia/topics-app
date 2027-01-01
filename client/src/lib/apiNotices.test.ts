@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { answerNoticeTest } from './apiNoticeAnswer';
 import { noticesApi } from './apiNotices';
 
 /**
@@ -53,7 +54,7 @@ describe('noticesApi', () => {
 
   test('the answer to a test goes back as the window, without a signature', async () => {
     const seen = record();
-    await noticesApi.answerTest('t1', { banner: 'delivered', sound: 'off' });
+    await answerNoticeTest('t1', { banner: 'delivered', sound: 'off' });
     expect(seen[0].url).toEndWith('/api/notifications/test/t1/answer');
     expect([seen[0].init.method, seen[0].init.body]).toEqual(['POST', '{"banner":"delivered","sound":"off"}']);
     expect(new Headers(seen[0].init.headers).get('X-Topics-Action-Origin')).toBe('interface');

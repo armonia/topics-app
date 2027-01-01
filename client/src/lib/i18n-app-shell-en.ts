@@ -298,21 +298,13 @@ const APP_SHELL_EN = {
   'statusBar.planUsage.remaining': 'The remaining quota is shared by Claude chats and agents.',
   'statusBar.degraded.fix': 'Start server',
   'statusBar.degraded.fixFailed': 'That did not work: delete the file by hand and reopen Topics.',
-  // The two sentences the badge next to the number cannot hold: what a
-  // development install is, and which number an update actually replaces.
-  'statusBar.shellGapTitle': 'The screen runs client v{client}, the installed app is v{shell}. An update replaces the app, not the client.',
-  'statusBar.lastCodeUpdateAgo': ' Last code update: {t} ago.',
-  'statusBar.restartApp': 'Restart the app',
   'statusBar.signals.working': '{n} sessions working right now',
   // THE ACTIVE AGENTS ROW and the level it opens: who is working, who is
   // parked on a question, and the sentence for when nobody is.
   'statusBar.agents.title': 'Active agents',
   'statusBar.system.title': 'System',
-  'statusBar.me.thisComputer': 'This computer',
   'statusBar.orgs.title': 'Organizations',
   'statusBar.friends.title': 'Friends',
-  'statusBar.friends.pendingCount': '{n} to accept',
-  'statusBar.friends.pending': '{n} waiting for an answer from you',
   // The panel behind the left chip: the account, not "your profile".
   // ── Sidebar rows.
   'sidebar.noTabs': 'No tabs',
@@ -327,7 +319,6 @@ const APP_SHELL_EN = {
   // The user menu's preference levels and the Settings panel's five forms (sidebar-menu-settings).
   // The tails of the user menu's form levels, and their frame (the 02/10/2026 change).
   'userMenu.none': 'None',
-  'statusBar.me.thisDevice': 'This device',
   'userMenu.tools.off': 'Off',
   'userMenu.tools.one': '1 active',
   'userMenu.tools.many': '{n} active',
@@ -336,11 +327,8 @@ const APP_SHELL_EN = {
   'userMenu.calendar.none': 'Not connected',
   'userMenu.nodes.requestOne': '1 request from another computer is waiting for an answer',
   'userMenu.nodes.requests': '{n} requests from other computers are waiting for an answer',
-  'userMenu.subscription': 'Claude {plan} subscription',
-  'userMenu.subscriptionUnknown': 'Claude subscription',
   'userMenu.usage.fiveHours': 'Five-hour window at {pct}%',
   'userMenu.usage.fiveHoursReset': 'Five-hour window at {pct}% · resets at {time}',
-  'userMenu.usage.none': 'No reading yet: it arrives with the first Claude Code turn',
   'userMenu.level.close': 'Close {nome}',
   'palette.settings': 'Settings',
   'palette.settingsHint': 'Theme, column, notifications and agents, with a search',
@@ -353,6 +341,7 @@ const APP_SHELL_EN = {
   'home.connections': 'Access',
   'home.palette.connections': 'Every login and token the system depends on, with its state and a Renew button',
   'home.quota': 'Usage limit',
+  'home.disk': 'Disk space',
   'home.palette.quota': "The default limit for projects, in % of one account's week",
   'home.palette.worktrees': 'Where agents’ worktrees live, how many to keep, and the disk floor',
   'home.providers.ready': '{n} ready',
@@ -362,6 +351,7 @@ const APP_SHELL_EN = {
   'home.palette.providers': 'Keys, endpoints, CLIs and defaults, beside the model selector',
   'home.palette.tools': 'MCP servers and permissions, from the composer’s «+»',
   'home.palette.calendar': 'The agenda’s iCal feed, from the calendar tile’s menu',
+  'home.palette.disk': 'What takes the space on each computer, what grew, and what can be freed',
   'home.palette.plan': 'The Topics plan and licence, under the account',
   'home.palette.friends': 'Your friends, who is here now and the requests',
   'home.palette.organizations': 'Your groups, with people, roles and projects',
@@ -391,7 +381,6 @@ const APP_SHELL_EN = {
   'objectMenu.copyName': 'Copy name',
   'objectMenu.copyText': 'Copy text',
   'objectMenu.copyCommand': 'Copy command',
-  'objectMenu.copyPath': 'Copy path',
   'objectMenu.markRead': 'Mark as read',
   'objectMenu.edit': 'Edit',
   'objectMenu.run': 'Run',

@@ -11,6 +11,7 @@
  * The model list is the selector's own catalog (`buildModelCatalog` with
  * `onlyProvider`), the same rows `ProviderDefaultModel` shows.
  */
+import '../../lib/i18n-settings-parts-words';
 import { useMemo, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { useAppSettingsPatch } from '../../hooks/useAppSettingsPatch';

@@ -7,7 +7,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { readProxyAccounts } from '../lib/accountQuotas';
 import { readQuotaReadings } from '../lib/hubUsage';
 import { readQuotaUse, withWeek } from '../lib/quotaUse';
-import { apiFetch } from '../lib/shell/net';
+import { readJson } from '../lib/readJson';
 import { accountsWeekUse, planWeekUse, type WeekUse } from '../lib/weekUse';
 import { hubEverRead, useHubEverRead } from './hubLive';
 import { usePlanUsage } from './planUsage';
@@ -20,18 +20,11 @@ let raw: Raw | null = null;
 let askedAt = -Infinity;
 const listeners = new Set<() => void>();
 
-const read = async (path: string): Promise<unknown> => {
-  try {
-    const answer = await apiFetch(path);
-    return answer.ok ? await answer.json() : null;
-  } catch { return null; }
-};
-
 /** Without the hub there are no accounts to read: the plan's window answers instead. */
 export async function refreshWeekUse(): Promise<void> {
   if (!hubEverRead() || Date.now() - askedAt < KEEP_MS) return;
   askedAt = Date.now();
-  const [profiles, readings, use] = await Promise.all([read('/api/switchboard/profiles'), read('/api/quota-readings'), read('/api/usage/quota?days=7')]);
+  const [profiles, readings, use] = await Promise.all([readJson('/api/switchboard/profiles'), readJson('/api/quota-readings'), readJson('/api/usage/quota?days=7')]);
   // A failed read keeps the last good one: the page says how old it is.
   raw = { profiles: profiles ?? raw?.profiles, readings: readings ?? raw?.readings, use: use ?? raw?.use };
   for (const tell of listeners) tell();

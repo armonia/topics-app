@@ -4,6 +4,7 @@
  * rest. The subscribe button is there only when pressing it does something; with
  * the permission denied the row says where the remedy is.
  */
+import '../../../lib/i18n-settings-parts-words';
 import '../../../lib/i18n-settings-words';
 import { Smartphone } from 'lucide-react';
 import { usePushNotifications } from '../../../hooks/usePushNotifications';

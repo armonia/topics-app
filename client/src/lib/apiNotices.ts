@@ -1,7 +1,6 @@
 import type { NoticeDeviceChannel, NoticeSound, NoticeTestOutcome, NoticeType, DecideAgainMinutes } from '../../../shared/notice-routing';
 import { ApiError, API_BASE, request } from './apiBase';
 import { announceSaved } from './settingSaved';
-import type { runNoticeTest } from './notify/noticeTest';
 import { apiFetch } from './shell/net';
 
 const INTERFACE = { 'X-Topics-Action-Origin': 'interface' };
@@ -67,9 +66,5 @@ export const noticesApi = {
   /** A real notice of that type, on one kind of device of the person's own. Never asks for a signature. */
   async sendTest(type: NoticeType, channel: NoticeDeviceChannel): Promise<{ type: NoticeType; channels: Record<'mac' | 'phone' | 'sound', NoticeTestOutcome> }> {
     return request('/notifications/test', { method: 'POST', headers: INTERFACE, body: JSON.stringify({ type, channel }) });
-  },
-  /** What this window did with a test it was asked to show. */
-  async answerTest(id: string, outcome: Awaited<ReturnType<typeof runNoticeTest>>): Promise<unknown> {
-    return request(`/notifications/test/${id}/answer`, { method: 'POST', headers: INTERFACE, body: JSON.stringify(outcome) });
   },
 };

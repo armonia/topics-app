@@ -3,7 +3,7 @@ import type { AppSettings, WSMessage } from '../types';
 import { useRefMirror } from './useRefMirror';
 import { shellKind } from '../lib/shell';
 import { notificationStatus, notifyNative, webNotificationPermission } from '../lib/shell/app';
-import { noticesApi } from '../lib/apiNotices';
+import { answerNoticeTest } from '../lib/apiNoticeAnswer';
 import { describeNativeNotifications } from '../lib/notificationStatus';
 import { loadNoticeSamples, playNoticeSound } from '../lib/notify/noticeSound';
 import { runNoticeTest } from '../lib/notify/noticeTest';
@@ -85,7 +85,7 @@ export function useCompletionNotifier({ onWSMessage, settings }: CompletionNotif
           show: () => { notifyNative(msg.title, msg.body, { silent: true, tag: 'notice-test' }); },
           play: playNoticeSound,
         });
-        await noticesApi.answerTest(msg.id, outcome);
+        await answerNoticeTest(msg.id, outcome);
       }).catch(() => { /* no answer: the server says no device heard it */ });
       return;
     }

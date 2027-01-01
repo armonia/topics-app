@@ -17,7 +17,8 @@ import { useSettingsPageState } from '../settingsPageContext';
 import type { MediaRule, ModelCatalog, NoticesValues, ReadableSettings, SettingsValues } from './model';
 import type { Writers } from './write';
 
-async function readJson<T>(url: string): Promise<T> {
+/** A GET that throws on a refusal: `useSource` tells a read that failed from an empty one. */
+async function askJson<T>(url: string): Promise<T> {
   const answer = await apiFetch(url);
   if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
   return await answer.json() as T;
@@ -34,8 +35,8 @@ const SOURCES = {
     const all = await noticesApi.list();
     return { types: Object.fromEntries(all.types.map((p) => [p.type, p])), ownSound: all.ownSound ?? null };
   },
-  cleanup: async () => (await readJson<{ rule: MediaRule }>('/api/media-cleanup?only=rule')).rule,
-  readable: () => readJson<ReadableSettings>('/api/readable-view/settings'),
+  cleanup: async () => (await askJson<{ rule: MediaRule }>('/api/media-cleanup?only=rule')).rule,
+  readable: () => askJson<ReadableSettings>('/api/readable-view/settings'),
 };
 
 /** One source of the server: its value, how the read went, and the way to ask again. */

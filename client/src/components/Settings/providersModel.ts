@@ -13,6 +13,7 @@
  * Pure on purpose: the order, the companies, the action and the count are the
  * rules the revision writes down, tested without a DOM.
  */
+import '../../lib/i18n-settings-parts-words';
 import type { ProviderSnapshotEntry, ProviderStatus, ProvidersSnapshot } from '../../types';
 import { FIXED_MAKERS, engineMaker, makerLabel, modelMaker } from '../../../../shared/modelMaker';
 import { DIRECT_PROVIDER_PREFIX } from '../../../../shared/direct-endpoints';

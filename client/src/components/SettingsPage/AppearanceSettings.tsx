@@ -1,4 +1,5 @@
 /** «Aspetto»: every choice about the look is made on a picture of the app that changes with it. */
+import '../../lib/i18n-settings-parts-words';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AppSettings, ThemeMode } from '../../types';
 import { DEFAULT_SETTINGS } from '../../lib/settings';

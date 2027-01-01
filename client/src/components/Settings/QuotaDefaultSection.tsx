@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-parts-words';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
 import { useAppSettingsPatch } from '../../hooks/useAppSettingsPatch';

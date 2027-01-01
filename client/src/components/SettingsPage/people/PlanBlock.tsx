@@ -1,4 +1,5 @@
 /** The two plans side by side, yours marked, then the licence you already hold. */
+import '../../../lib/i18n-settings-parts-words';
 import '../../../lib/i18n-people-words';
 import { useState, type ReactNode } from 'react';
 import { Check } from 'lucide-react';

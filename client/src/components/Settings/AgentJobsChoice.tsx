@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-parts-words';
 import { useEffect, useRef, useState } from 'react';
 import { appSettingsApi } from '../../lib/api';
 import { agentJobsStartAlone, withAgentJobs } from '../../lib/agentJobsSetting';

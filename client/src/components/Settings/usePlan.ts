@@ -2,6 +2,7 @@
  * The plan of this installation: what is granted, how it is bought, and the
  * licence token. One logic for the narrow level of the menus and the page.
  */
+import '../../lib/i18n-settings-parts-words';
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';

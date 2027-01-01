@@ -1,4 +1,5 @@
 /** The two answers a device row turns into: the name as a field, the revoke as a question. */
+import '../../../lib/i18n-settings-parts-words';
 import { useT } from '../../../hooks/useT';
 import type { PairedDevice } from '../../../lib/devicesRead';
 import type { useDeviceEdit } from '../../../hooks/useDeviceEdit';

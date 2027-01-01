@@ -1,4 +1,5 @@
 /** The first-run setup again, the community, and the way to start the app over. */
+import '../../../lib/i18n-settings-parts-words';
 import { Compass, MessageCircle, Power, RotateCw } from 'lucide-react';
 import { useAppVersion } from '../../../hooks/useAppVersion';
 import { useT } from '../../../hooks/useT';
