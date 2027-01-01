@@ -14,8 +14,8 @@ const tabs: StripTab[] = [
 const at = (availablePx: number) => ({ availablePx, gapPx: 4, tabHeightPx: 28 });
 
 test('a squeezed strip gets the widths of the density rule, and React only when something else is drawn', () => {
-  const [wider, narrower] = [at(400), at(380)].map((m) => stripPlan(m, tabs, true));
-  expect(narrower!.widths).toEqual(tabDensity(380, 4, 28, tabs, true).widths);
+  const [wider, narrower] = [at(400), at(390)].map((m) => stripPlan(m, tabs, true));
+  expect(narrower!.widths).toEqual(tabDensity(390, 4, 28, tabs, true).widths);
   expect(narrower!.widths).not.toEqual(wider!.widths);
   expect(narrower!.drawn).toBe(wider!.drawn);
   expect(stripPlan(at(500), tabs, true).drawn).not.toBe(wider!.drawn);

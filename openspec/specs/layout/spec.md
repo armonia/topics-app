@@ -3602,25 +3602,25 @@ per la tastiera e per un browser senza IntersectionObserver.
 
 ### Requirement: LAYOUT-42 — La barra delle tab si stringe prima di scorrere
 
-La larghezza di una tab SHALL dipendere dallo spazio della sua barra, e la barra
-NON SHALL scorrere di lato finché le tab ci possono stare strette. Tre densità,
-ricalcolate solo quando cambiano lo spazio o il numero di tab, mai al passaggio
-del puntatore: piena (ogni tab larga quanto il suo nome, `LAYOUT-TABS-01`; sul
-telefono 150 / 200 / 300 px), compatta (96 px per tutte se ci stanno, se no fino
-a 76 px, la attiva mai sotto 120), quadratino (le non attive alte quanto larghe, con
-l'icona o l'iniziale della chat sul suo colore e il segnale di attenzione
-sull'angolo, o il numero delle domande accanto all'icona di un progetto,
-`LAYOUT-TABS-02`; la attiva almeno 96 px col nome). Una tab sola NON SHALL mai
-scorrere. Chiusa una tab col puntatore nella barra, le altre SHALL restare ferme
-finché il puntatore non esce. Il nome intero SHALL stare nel tooltip e
-nell'`aria-label` di ogni tab.
+La larghezza di una tab SHALL dipendere dallo spazio della sua barra, ed essere
+ricalcolata solo quando cambiano lo spazio o il numero di tab, mai al passaggio
+del puntatore. Piena: ogni tab larga quanto il suo nome (`LAYOUT-TABS-01`; sul
+telefono 150 / 200 / 300 px). Compatta: i nomi si accorciano, fino a 144 px su
+desktop (96 in una fila sotto i 600), e da lì la fila scorre. Sul telefono, dove i nomi non ci stanno
+comunque, la fila NON SHALL scorrere finché le tab ci possono stare strette:
+fino a 76 px, la attiva mai sotto 120, poi a quadratino (le non attive alte
+quanto larghe, con l'icona o l'iniziale della chat sul suo colore e il segnale di
+attenzione sull'angolo, o il numero delle domande accanto all'icona di un
+progetto, `LAYOUT-TABS-02`; la attiva almeno 96 px col nome). Una tab sola NON
+SHALL mai scorrere. Chiusa una tab col puntatore nella barra, le altre SHALL
+restare ferme finché il puntatore non esce. Il nome intero SHALL stare nel
+tooltip e nell'`aria-label` di ogni tab.
 
-#### Scenario: un gruppo stretto mostra tutte le sue tab
+#### Scenario: un gruppo stretto tiene i nomi delle sue tab
 
-- **GIVEN** un gruppo con sei tab largo 340 px
+- **GIVEN** un gruppo con sei tab largo 340 px, su desktop
 - **WHEN** la barra si ridisegna
-- **THEN** le tab non attive sono quadrati con un'icona o un'iniziale, la attiva
-  è larga almeno 96 px col nome visibile, e la barra non scorre
+- **THEN** ogni tab ha l'inizio del suo nome scritto, se ne vedono almeno tre, la attiva è in vista e la fila scorre
 
 #### Scenario: un nome lungo con mezza barra vuota
 

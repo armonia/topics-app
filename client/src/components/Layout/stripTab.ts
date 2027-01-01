@@ -1,21 +1,17 @@
 /**
  * What one tab asks of its strip (LAYOUT-TABS-02, TABSLOT-02). Room is given up in this order: the letters of the name
  * down to the least a name keeps, then the numbers beside it, and never the count of what waits for the person, which
- * is still there when the tab is down to its face.
+ * is still there when a tab of the phone is down to its face.
  */
-import type { TabDensityTab } from './tabDensity';
+import { TWO_WORDS_PX, type TabDensityTab } from './tabDensity';
 import { fitProjectTab, type ProjectTabKind, type ProjectTabWant } from './projectTabFit';
 
 export interface StripTab extends TabDensityTab {
   paneId: string;
   /** What is written beside its name when there is room. */
   numbers?: readonly ProjectTabWant[];
-  /** The width its name is down to before a number leaves. */
-  basePx?: number;
 }
 
-/** The least a tab keeps for its name, icon and slot. */
-const NAME_LEAST_PX = 96;
 /** The chip of the questions: glyph, gap and padding, then its figures in the widest font a runner resolves. */
 const chipPx = (asked: number) => 27 + 8 * (asked > 99 ? 3 : String(asked).length);
 /** Padding, icon and the gap before the chip. */
@@ -42,7 +38,7 @@ export function stripTab({ paneId, active, namePx, wholePx, numbers = [], asked 
     paneId, active, numbers, facePx, leastPx,
     naturalPx: own + more,
     wholePx: Math.max(own, wholePx) + more,
-    basePx: Math.min(own, Math.max(NAME_LEAST_PX, leastPx)),
+    basePx: Math.min(own, Math.max(TWO_WORDS_PX, leastPx)),
   };
 }
 
