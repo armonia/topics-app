@@ -261,3 +261,19 @@ test.describe("Command Palette, opening and typing", () => {
     });
   });
 });
+
+/** A key pressed by someone faster than the app: the moment the column is drawn, before anything else runs. */
+test("PALETTE-24: ⌘K pressed at the first drawing of the column opens the field", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "CMD-01" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    const drawn = new MutationObserver(() => {
+      if (!document.querySelector('[aria-label="Topics sidebar"]')) return;
+      drawn.disconnect();
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, metaKey: true, bubbles: true, cancelable: true }));
+    });
+    drawn.observe(document, { childList: true, subtree: true });
+  });
+  await goToApp(page);
+  await expect(page.getByTestId("command-palette").getByTestId("browser-new-tab-input")).toBeFocused({ timeout: 15_000 });
+});
