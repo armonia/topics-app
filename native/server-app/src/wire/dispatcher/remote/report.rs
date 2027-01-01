@@ -100,6 +100,14 @@ pub(super) fn read_run(lane: &RemoteNodes, input: &Value) -> PortFuture<NodeResu
     })
 }
 
+pub(super) fn open_runs(lane: &RemoteNodes, input: &Value) -> PortFuture<NodeResult<Vec<Value>>> {
+    let call = Call::read(input);
+    let Some(client) = crate::wire::fleet::node_client(&lane.app) else {
+        return refused(plain("not wired: server-fleet::NodeClient"));
+    };
+    on_server(async move { client.open_runs(&call.base_url, &call.token).await.map_err(paired_error) })
+}
+
 pub(super) fn has_fetch_media(_lane: &RemoteNodes) -> bool {
     true
 }

@@ -39,6 +39,10 @@ pub const NODE_BRANCH_GRACE_POLLS: u32 = 3;
 pub const MIRROR_CANCEL_TIMEOUT_MS: u64 = 10_000;
 pub const NODE_REATTACH_PATIENCE_MS: i64 = 30 * 60_000;
 pub const MIRROR_REFUSED_RETRY_MS: i64 = 10 * 60_000;
+/// How often the nodes are asked which runs they still hold open, and how many
+/// of those are closed each time: each one frees a folder there.
+pub const MIRRORS_ASKED_EVERY_MS: i64 = 10 * 60_000;
+pub const MIRRORS_CLOSED_PER_ASK: usize = 10;
 /// `SPAWN_TIMEOUT.commit` plus 30 s: the longest wait for a delivery's push.
 pub const NODE_PUBLISH_CEILING_MS: u64 = 300_000 + 30_000;
 const MEASURE_BEFORE_REVIEW_CEILING_MS: i64 = 90 * 60_000;
@@ -215,6 +219,8 @@ pub struct RemoteNodeLane {
     unanswered_since: RefCell<HashMap<String, i64>>,
     mirror_sweeping: Cell<bool>,
     mirror_refused_until: RefCell<HashMap<String, i64>>,
+    /// When the nodes are asked again which runs they still hold open.
+    mirrors_asked_again_at: Cell<i64>,
     /// Cards requeued after a person's late comment, waiting for their note.
     comment_requeued: RefCell<HashSet<String>>,
     /// The block of the last empty run per card; the boot points it at its file.
@@ -238,6 +244,7 @@ impl RemoteNodeLane {
             unanswered_since: Default::default(),
             mirror_sweeping: Default::default(),
             mirror_refused_until: Default::default(),
+            mirrors_asked_again_at: Default::default(),
             comment_requeued: Default::default(),
             empty_run_blocks: Default::default(),
         })

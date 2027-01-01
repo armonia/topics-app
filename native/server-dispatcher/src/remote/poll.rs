@@ -17,6 +17,14 @@ const NODE_LOST_NOTE: &str = "Corsa sul nodo persa"; // allow-italian: card thre
 const NODE_OLD_MIRROR_NOTE: &str = "La corsa sul nodo era la copia della consegna precedente"; // allow-italian: card thread text
 const NODE_COMMENT_NOTE: &str = "Il tuo commento è arrivato alla corsa nuova"; // allow-italian: card thread text
 
+/// What a node made of the closing of one of its mirrors.
+enum Mirror {
+    /// Closed, or already gone.
+    Gone,
+    Refused,
+    Unanswered,
+}
+
 /// An agent's signature on the node: bare `agent` or `agent:<id>`.
 fn is_agent_author(author: &str) -> bool {
     author == "agent" || author.starts_with("agent:")
@@ -341,6 +349,7 @@ impl RemoteNodeLane {
             let lane = self.clone();
             tokio::task::spawn_local(async move {
                 lane.retire_closed_mirrors().await;
+                lane.retire_forgotten_mirrors().await;
                 lane.mirror_sweeping.set(false);
             });
         }
@@ -622,28 +631,71 @@ impl RemoteNodeLane {
             let policy = text(&row, "capabilityId").and_then(|_| self.host.delegated_policy_for_task(task_id));
             let (Some(base_url), Some(token)) = (base_url, self.retire_token(machine_id, policy.as_ref())) else { continue };
             let call = node_call(&base_url, &token, run_id, policy.as_ref().map(delegation_of).as_ref());
-            if let Err(err) = with_timeout(self.ports.cancel_run(&call), MIRROR_CANCEL_TIMEOUT_MS).await {
-                if !(err.node && err.status == Some(404)) {
-                    if err.node && err.status.is_some() {
-                        // The node answered: only this row is refused, logged once.
-                        if !self.mirror_refused_until.borrow().contains_key(run_id) {
-                            self.log_error(&format!("node: mirror of run {run_id} (card {task_id}) refused by the node, retrying every {} min", MIRROR_REFUSED_RETRY_MS / 60_000), &err);
-                        }
-                        let until = self.host.now_ms() + MIRROR_REFUSED_RETRY_MS;
-                        self.mirror_refused_until.borrow_mut().insert(run_id.to_owned(), until);
-                    } else {
-                        silent.insert(machine_id.to_owned());
-                        self.log_error(&format!("node: mirror of run {run_id} (card {task_id}) not archived, retrying next round"), &err);
-                    }
-                    continue;
+            match self.close_mirror(task_id, run_id, &call).await {
+                // Only the id that was cancelled.
+                Mirror::Gone if self.host.node_run_of(task_id).as_deref() == Some(run_id) => self.forget_node_run(task_id),
+                Mirror::Gone | Mirror::Refused => {}
+                Mirror::Unanswered => {
+                    silent.insert(machine_id.to_owned());
                 }
             }
+        }
+    }
+
+    async fn close_mirror(&self, task_id: &str, run_id: &str, call: &Value) -> Mirror {
+        let failed = with_timeout(self.ports.cancel_run(call), MIRROR_CANCEL_TIMEOUT_MS).await.err();
+        let Some(err) = failed.filter(|err| !(err.node && err.status == Some(404))) else {
             self.mirror_refused_until.borrow_mut().remove(run_id);
-            // Only the id that was cancelled.
-            if self.host.node_run_of(task_id).as_deref() == Some(run_id) {
-                self.forget_node_run(task_id);
+            return Mirror::Gone;
+        };
+        if !(err.node && err.status.is_some()) {
+            self.log_error(&format!("node: mirror of run {run_id} (card {task_id}) not archived, retrying next round"), &err);
+            return Mirror::Unanswered;
+        }
+        // The node answered: only this run is refused, logged once.
+        if !self.mirror_refused_until.borrow().contains_key(run_id) {
+            self.log_error(&format!("node: mirror of run {run_id} (card {task_id}) refused by the node, retrying every {} min", MIRROR_REFUSED_RETRY_MS / 60_000), &err);
+        }
+        let until = self.host.now_ms() + MIRROR_REFUSED_RETRY_MS;
+        self.mirror_refused_until.borrow_mut().insert(run_id.to_owned(), until);
+        Mirror::Refused
+    }
+
+    /// Mirrors a node still holds for cards closed here. The card's own link is not
+    /// enough: it names one run, on the machine the card is on now, and a card that
+    /// moved or whose node was mute has left others behind. The node knows them all.
+    async fn retire_forgotten_mirrors(&self) {
+        if !self.host.has_client() || self.mirrors_asked_again_at.get() > self.host.now_ms() {
+            return;
+        }
+        self.mirrors_asked_again_at.set(self.host.now_ms() + MIRRORS_ASKED_EVERY_MS);
+        for machine_id in self.ports.mirroring_nodes() {
+            let base_url = self.ports.base_url_of(&machine_id).filter(|s| !s.is_empty());
+            let (Some(base_url), Some(token)) = (base_url, self.retire_token(&machine_id, None)) else { continue };
+            let asked = with_timeout(self.ports.open_runs(&node_call(&base_url, &token, "", None)), MIRROR_CANCEL_TIMEOUT_MS).await;
+            // A mute node, or one built before this question: asked again next time.
+            let Ok(open) = asked else { continue };
+            let mut closed = 0;
+            for run in open.iter().filter(|run| self.is_closed_here(string(run, "originTaskId"))) {
+                let (task_id, run_id) = (string(run, "originTaskId"), string(run, "runId"));
+                match self.close_mirror(task_id, run_id, &node_call(&base_url, &token, run_id, None)).await {
+                    Mirror::Gone => closed += 1,
+                    Mirror::Refused => {}
+                    Mirror::Unanswered => break,
+                }
+                if closed == MIRRORS_CLOSED_PER_ASK {
+                    break;
+                }
             }
         }
+    }
+
+    /// A card this board knows, finished or archived, with nothing of it still going.
+    /// One it does not know is another board's: left alone.
+    fn is_closed_here(&self, task_id: &str) -> bool {
+        let Some(card) = self.card(task_id) else { return false };
+        let closed = string(&card, "status") == "done" || card.get("archived").and_then(Value::as_bool) == Some(true);
+        closed && !self.has_slot(task_id) && !self.launch_pending(task_id) && !self.proving.borrow().contains(task_id)
     }
 
     /// `dropTakenRun`: a person took the card. Its run ends on the node and nothing

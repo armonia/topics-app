@@ -4336,6 +4336,12 @@ la corsa nuova è preceduta dalla cancellazione della vecchia.
 - **WHEN** il dispatcher la riprende per lo stesso nodo
 - **THEN** `DELETE /api/nodes/runs/<vecchia>` SHALL precedere la creazione
 
+#### Scenario: le copie di una card chiusa che la card non nomina più
+- **GIVEN** una card che ha lasciato una corsa su un nodo e poi ha cambiato macchina, o il cui nodo era muto quando la corsa andava cancellata
+- **WHEN** la card è chiusa o archiviata, e il server chiede a ogni nodo quali corse tiene ancora aperte (`GET /api/nodes/runs`, ogni dieci minuti)
+- **THEN** la corsa SHALL essere cancellata su quel nodo, e la sua cartella torna a chi pulisce
+- **AND** SHALL restare quella di una card ancora aperta, e quella di una card che questa board non conosce
+
 ### Requirement: KANBAN-137 — Un riavvio del server non butta via né la corsa né la consegna di un nodo
 
 Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (prima il trasporto, cioè il ramo su origin e la sua PR, poi la misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo. La ripresa SHALL rileggere tutto dalla riga della card, così che un secondo riavvio durante la ripresa la riprenda di nuovo invece di lasciarla ferma. Il tetto di tempo della misura prima della review SHALL partire quando la misura ottiene il suo slot nel meter, mai mentre la card aspetta in coda: con più consegne riprese insieme di quante il meter ne misuri alla volta, quelle in coda SHALL essere misurate anche se aspettano lo slot più a lungo del tetto.
