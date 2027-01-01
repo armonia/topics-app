@@ -4,7 +4,7 @@ import { useTopics as useTopicMap } from '../../contexts/TopicsContext';
 import { useProvidersSnapshot } from '@/hooks/useProvidersSnapshot';
 import { resolveShownEffortTier } from '@/lib/effortTiers';
 import { reconcileAcknowledgedComments } from './acknowledgedComments';
-import type { TaskCommentAcknowledgement } from '../../../../shared/task-comment-ack';
+import type { CommentChip } from './chipKey';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useSyncExternalStore, type TouchEvent as ReactTouchEvent } from 'react';
 import { useT, useLocale } from '../../hooks/useT';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
@@ -153,7 +153,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const [task, setTask] = useState<BoardTask | null>(null);
   const [comments, setComments] = useState<TaskComment[]>([]);
   const acknowledgedComments = useRef(new Map<string, TaskComment>());
-  const [commentReceipt, setCommentReceipt] = useState<{ id: string; delivery: TaskCommentAcknowledgement['delivery'] | 'saved' } | null>(null);
+  const [commentReceipt, setCommentReceipt] = useState<{ id: string; delivery: CommentChip } | null>(null);
   const [children, setChildren] = useState<BoardTask[]>([]);
   // Shared with the free reply on the card, and kept on the server only.
   const [draft, setDraft] = useReplyDraft(taskId);
@@ -541,7 +541,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
         loadGeneration.current++;
         acknowledgedComments.current.set(saved.id, saved);
         setComments((previous) => previous.some((comment) => comment.id === saved.id) ? previous : [...previous, saved]);
-        setCommentReceipt({ id: saved.id, delivery: saved.delivery ?? 'saved' });
+        setCommentReceipt({ id: saved.id, delivery: saved.stale ? `over-${saved.stale}` as const : saved.delivery ?? 'saved' });
         stickRef.current = true;
         setWorkspaceOpen(false);
       }
@@ -1200,6 +1200,14 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const sessionRuns = useMemo(() => taskSessionRuns(timeline, agentBusy, task?.inProgressAt),
     [timeline, agentBusy, task?.inProgressAt]);
   useLayoutEffect(() => { autoGrow(commentRef.current); }, [draft, task?.id, workspaceOpen, twoCol]);
+  // An answer just given is always shown, with the line that says what it did: a scroll still in flight
+  // when the reply came back would otherwise clear the follow before the row was drawn.
+  useLayoutEffect(() => {
+    const el = threadScrollRef.current;
+    if (!el || !commentReceipt) return;
+    stickRef.current = true;
+    el.scrollTop = el.scrollHeight;
+  }, [commentReceipt]);
   useEffect(() => {
     const el = threadScrollRef.current;
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
