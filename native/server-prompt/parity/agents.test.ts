@@ -45,6 +45,26 @@ async function same(op: string, args: unknown) {
   const expected = cases.take(keyOf(op, args));
   expect(await rust(op, args), `${op} ${JSON.stringify(args)}`).toEqual(expected as never);
 }
+/**
+ * The project stores come in the order the filesystem lists their folders, and the
+ * cards in the order it lists the files: those runs of entries are sorted on both
+ * sides, the agents' stores stay first and in their order.
+ */
+function inOneOrder(answer: any): any {
+  const byText = (a: unknown, b: unknown) => JSON.stringify(a).localeCompare(JSON.stringify(b));
+  const projectsSorted = (list: any[], of: (x: any) => unknown) => {
+    const isProject = (x: any) => String(of(x)).startsWith("project:");
+    return [...list.filter((x) => !isProject(x)), ...list.filter(isProject).sort(byText)];
+  };
+  const ok = structuredClone(answer).ok;
+  const agents = ok.stores.filter((s: any) => !s.id.startsWith("project:")).length;
+  ok.labels = [...ok.labels.slice(0, agents), ...ok.labels.slice(agents).sort()];
+  ok.stores = projectsSorted(ok.stores, (s) => s.id);
+  for (const store of ok.stores) store.cards?.sort(byText);
+  ok.problems = projectsSorted(ok.problems, (p) => p.storeId);
+  ok.search.sort(byText);
+  return { ok };
+}
 /** The same against a function of `shared/`. */
 async function live(op: string, args: unknown, fn: () => unknown) {
   expect(await rust(op, args), `${op} ${JSON.stringify(args)}`).toEqual(bun(fn) as never);
@@ -252,7 +272,8 @@ describe("engine home", () => {
     write(join(projects, "nomemory/x"), "");
     write(join(dir, "engine.json"), JSON.stringify({ agents: { b: { memory: [{ storeId: "agent:a", scope: "shared" }, { storeId: "project:-solo", scope: "readonly" }, { storeId: "none", scope: "shared" }, { storeId: "agent:a", scope: "own" }, null] }, a: { memory: "x" } } }));
     for (const query of ["", " NeeDLe ", "quoted", "spaced words", "absent", "dir"]) {
-      await same("stores", { home: dir, agents, projects, query });
+      const args = { home: dir, agents, projects, query };
+      expect(inOneOrder(await rust("stores", args)), `stores ${query}`).toEqual(inOneOrder(cases.take(keyOf("stores", args))) as never);
     }
     for (const env of [undefined, "  ", "~", "~/cfg/../c", "~user", "/abs//x/"]) {
       await same("claudeHome", { home: "/h", dir: env });
