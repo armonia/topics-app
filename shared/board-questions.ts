@@ -241,7 +241,10 @@ export function pendingQuestionComment<T extends PendingQuestionComment>(
  * answers), which are quick replies too and are intercepted before this is read.
  *
  * Pure and here rather than in the route because it is a rule about the shape of
- * a thread, and the same shape the buttons are drawn from.
+ * a thread, and the same shape the buttons are drawn from. `comments` is the
+ * thread BEFORE that reply: a press on the question it still waits on is alive,
+ * except on a block that confirms an action or on a label the board runs itself
+ * - the send gate writes that it gave up in a quiet row, which the thread skips.
  */
 export function pressedADeadQuickReply(
   comments: readonly (PendingQuestionComment & { id?: string })[] | null | undefined,
@@ -254,7 +257,9 @@ export function pressedADeadQuickReply(
   if (!row) return false;
   const parsed = parseQuestionBlock(row.content ?? '');
   if (!parsed) return false;
-  return parsed.options.some((o) => o.trim().toLowerCase() === said);
+  const offers = (word: string) => parsed.options.some((o) => o.trim().toLowerCase() === word);
+  if (!offers(said)) return false;
+  return offers('conferma') || isBoardActionLabel(content.trim()) || pendingQuestionComment(comments)?.id !== answerTo;
 }
 
 /**
