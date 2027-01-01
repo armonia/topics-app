@@ -18,7 +18,7 @@ jobs:
         with:
           path: |
             bin-keep
-          key: urgent-server-f973d7fc87d17746
+          key: urgent-server-1f9e871f19d17746
       - if: steps.kept.outputs.cache-hit != 'true'
         uses: ./.github/actions/build-test-server
       - if: steps.kept.outputs.cache-hit != 'true'
@@ -28,7 +28,7 @@ jobs:
         with:
           path: |
             bin-keep
-          key: urgent-server-f973d7fc87d17746
+          key: urgent-server-1f9e871f19d17746
   browser:
     needs: build
     strategy:
@@ -45,7 +45,7 @@ jobs:
           fail-on-cache-miss: true
           path: |
             bin-keep
-          key: urgent-server-f973d7fc87d17746
+          key: urgent-server-1f9e871f19d17746
       - run: |
           mkdir -p native/turn-host/target/release && find bin-keep -type f ! -name topics-server-rs -exec cp {} native/turn-host/target/release/ \;
           echo "TOPICS_TEST_SERVER_BIN=$PWD/bin-keep/topics-server-rs" >> "$GITHUB_ENV"
