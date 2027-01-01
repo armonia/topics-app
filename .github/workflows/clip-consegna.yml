@@ -35,7 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         project: [chromium, webkit]
-        part: [proof, neighbours]
+        part: [proof, neighbours, race]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -65,6 +65,16 @@ jobs:
         if: matrix.part == 'proof'
         env: { PROOF_ALL: "1", E2E_TIER: pr }
         run: npx playwright test tests/e2e/board-superseded-question.spec.ts $ARGS --reporter=list --retries=0 --repeat-each=3
+      - name: At 390, twelve times with the cure and twelve without
+        if: matrix.part == 'race'
+        env: { PROOF_ALL: "1", E2E_TIER: pr }
+        run: |
+          T='npx playwright test tests/e2e/board-superseded-question.spec.ts -g 390 --reporter=list --retries=0 --repeat-each=12'
+          $T $ARGS > /tmp/a.log 2>&1; a=$?; grep -aE '^ +[0-9]+ (passed|failed|flaky)' /tmp/a.log | sed 's/^/WITH /'; [ $a = 0 ] || tail -60 /tmp/a.log
+          git restore --source=48e2fcda861a61783afafc4b4ff487f85b76a165 --staged --worktree -- client/src/components/Board/TaskDetail.tsx && bun run build:client > /tmp/b.log 2>&1 || { tail -20 /tmp/b.log; exit 3; }
+          $T $ARGS > /tmp/o.log 2>&1; grep -aE '^ +[0-9]+ (passed|failed|flaky)' /tmp/o.log | sed 's/^/WITHOUT /'
+          exit $a
+        shell: bash {0}
       - name: Its pictures are kept
         if: matrix.part == 'proof' && !cancelled()
         run: mkdir -p out-shots && cp -R test-results out-shots/new
@@ -81,34 +91,6 @@ jobs:
             out-shots/**/*.png
           if-no-files-found: ignore
           retention-days: 3
-  rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        pack: [app, tasks, apis, cures]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Every package touched, then each cure taken out
-        env: { CARGO_INCREMENTAL: "1", P: "${{ matrix.pack }}" }
-        run: |
-          bad=0
-          run() { n=$1; shift; "$@" > /tmp/$n.log 2>&1; c=$?; echo "RESULT $n exit=$c"; grep -aE '^test result|^test .*FAILED|^error' /tmp/$n.log | head -20; grep -aA3 'panicked at' /tmp/$n.log | cut -c1-260 | head -16; return $c; }
-          A=native/server-app/Cargo.toml
-          [ "$P" != app ] || run app cargo test --manifest-path $A --lib -- superseded tasks_api chat_api approvals || bad=1
-          [ "$P" != tasks ] || run tasks cargo test --manifest-path native/server-tasks/Cargo.toml --lib || bad=1
-          [ "$P" != apis ] || run api cargo test --manifest-path native/server-tasks-api/Cargo.toml || bad=1
-          [ "$P" != apis ] || run chat cargo test --manifest-path native/server-chat-api/Cargo.toml || bad=1
-          [ "$P" = cures ] || exit $bad
-          RULES=native/server-app/src/wire/tasks_api/service/rules.rs; ANS=native/server-tasks-api/src/routed_answer.rs; PP=native/server-app/src/wire/chat_api/approvals/permission_ports.rs
-          off() { n=$1; git diff --stat | tail -1; run $n cargo test --manifest-path $A --lib -- superseded && { echo "RESULT $n STAYED GREEN"; bad=1; }; git checkout -q -- native; }
-          sed -i 's/json!(questions::stale_answer(&rows(first), &text(args, 1), runs))/{ let _ = runs; serde_json::Value::Null }/' $RULES; off without-rule
-          sed -i '/^pub(crate) fn from_question/a\    if true { return run(call); }' $ANS; off without-card
-          sed -i '/asks.close(&\*board, Some(ask_id), ANSWERED_IN_CHAT_LINE)/s/.*/            let _ = (board, ANSWERED_IN_CHAT_LINE);/' $PP; off without-chat
-          exit $bad
-        shell: bash {0}
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 40

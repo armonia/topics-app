@@ -1200,6 +1200,14 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const sessionRuns = useMemo(() => taskSessionRuns(timeline, agentBusy, task?.inProgressAt),
     [timeline, agentBusy, task?.inProgressAt]);
   useLayoutEffect(() => { autoGrow(commentRef.current); }, [draft, task?.id, workspaceOpen, twoCol]);
+  // An answer just given is always shown, with the line that says what it did: a scroll still in flight
+  // when the reply came back would otherwise clear the follow before the row was drawn.
+  useLayoutEffect(() => {
+    const el = threadScrollRef.current;
+    if (!el || !commentReceipt) return;
+    stickRef.current = true;
+    el.scrollTop = el.scrollHeight;
+  }, [commentReceipt]);
   useEffect(() => {
     const el = threadScrollRef.current;
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
