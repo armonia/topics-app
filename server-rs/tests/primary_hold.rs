@@ -392,9 +392,17 @@ fn a_refused_reclaim_keeps_no_order() {
     a.server.restart("-TERM");
     let own: String = serde_json::from_str::<Value>(&std::fs::read_to_string(a.server.root.join("data/primary-local-id.json")).unwrap()).unwrap()["machineId"].as_str().unwrap().into();
     let body = order_fields(3, &own, "refused-reclaim.test").to_string();
-    let state: Value = serde_json::from_str(&std::fs::read_to_string(a.server.root.join("topics/daemon-state.json")).unwrap()).unwrap();
-    let headers = format!("Authorization: Bearer {}\r\n{}", state["token"].as_str().unwrap(), person::signs("/__daemon/primary-reclaim", &body));
-    let answer = raw(a.server.port(), "POST", "/__daemon/primary-reclaim", &headers, &body);
+    // Just after a boot the state file is written a second time, with a new token.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let answer = loop {
+        let state: Value = serde_json::from_str(&std::fs::read_to_string(a.server.root.join("topics/daemon-state.json")).unwrap()).unwrap();
+        let headers = format!("Authorization: Bearer {}\r\n{}", state["token"].as_str().unwrap(), person::signs("/__daemon/primary-reclaim", &body));
+        let answer = raw(a.server.port(), "POST", "/__daemon/primary-reclaim", &headers, &body);
+        if answer.0 != 401 || Instant::now() > deadline {
+            break answer;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
     assert_eq!((answer.0, answer.1["code"].as_str()), (409, Some("not_uncertain")), "{answer:?}\n{}", a.server.log());
     assert!(!a.server.root.join("app/primary-order.json").exists(), "{}", a.server.log());
 }

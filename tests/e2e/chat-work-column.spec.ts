@@ -87,6 +87,9 @@ for (const width of [1440, 1024]) test(`the window of the pages at ${width}: whi
   await pages(request, "min", 1, 2);
   await visit(page, width);
   await expect(page.locator(PAGES)).toHaveAttribute("data-mode", "min", { timeout: 20_000 });
+  // Left open in another sitting, where there is no room beside the text it is the row of its pages: a click brings it back whole.
+  if ((await page.locator(PAGES).getAttribute("data-folded")) !== null) await page.getByTestId("topic-browser-unfold").click();
+  await expect(page.locator(PAGES)).not.toHaveAttribute("data-folded");
   await openChatWork(page);
   await allWhole(page, PANEL, PAGES);
   await shoot(page, `work-pages-${width}`);
