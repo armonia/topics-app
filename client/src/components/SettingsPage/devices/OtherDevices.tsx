@@ -8,7 +8,7 @@ import { Copy, Ellipsis, Monitor, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useActiveLocale, useT } from '../../../hooks/useT';
 import { useLayoutMobile } from '../../../hooks/useMobile';
 import { useDeviceEdit, type RunDeviceGesture } from '../../../hooks/useDeviceEdit';
-import { moveDevice } from '../../../lib/devicesApi';
+import { moveDevice, setDeviceAccess } from '../../../lib/devicesApi';
 import type { DevicePerson, DevicesSnapshot, PairedDevice } from '../../../lib/devicesRead';
 import { deviceKind } from '../../../lib/deviceKind';
 import { deviceRevokedLine, deviceWhen } from '../../../lib/deviceAudit';
@@ -17,6 +17,7 @@ import { SettingGroup } from '../../../ui/settings/SettingList';
 import { Button } from '../../../ui/primitives/Button';
 import { PressArea } from '../../../ui/primitives/Bare';
 import { MenuButton } from '../../../ui/primitives/Menu';
+import { Select } from '../../Shared/Select';
 import { FoldArrow } from '../../../ui/primitives/FoldArrow';
 import { PALLINO_OK } from '../../Sidebar/chromeSignals';
 import { useCopyWithToast, useObjectMenu } from '../../Shared/ObjectMenu';
@@ -125,6 +126,13 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
   const owner = people.length > 1 ? d.person ?? null : null;
   const kind = deviceKind(d.userAgent, tr('sdev.kind.app'));
   const address = d.firstIp?.replace(/^::ffff:/, '');
+  // One of yours: everything, or only what you share. A guest's, a screen's and a node's are decided elsewhere.
+  const held = d.access === 'shared';
+  const choosable = d.role === 'owner' || held;
+  const access = [
+    { value: 'full' as const, label: tr('sdev.access.full') },
+    { value: 'shared' as const, label: tr('sdev.access.shared') },
+  ];
   return (
     <EntryRow
       {...menu.target}
@@ -134,7 +142,7 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
       title={(
         <>
           <span data-testid="device-name" className="min-w-0 break-words">{d.name}</span>
-          {d.role === 'guest' && <span className="rounded bg-app-hover px-1 text-mini text-app-text-secondary" title={tr('devices.guestTitle')}>{tr('devices.guest')}</span>}
+          {d.role === 'guest' && !held && <span className="rounded bg-app-hover px-1 text-mini text-app-text-secondary" title={tr('devices.guestTitle')}>{tr('devices.guest')}</span>}
         </>
       )}
       sub={(
@@ -148,6 +156,9 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
       {d.connected
         ? <StateMark dot={PALLINO_OK} testId="device-when">{tr('sdev.now')}</StateMark>
         : <span data-testid="device-when" className="text-compact text-app-text-secondary">{deviceWhen(d.lastSeenAt, tr, locale)}</span>}
+      {!narrow && choosable && (
+        <Select value={held ? 'shared' : 'full'} options={access} onChange={(next) => void run(setDeviceAccess(d.id, next))} ariaLabel={tr('sdev.access.of', { name: d.name })} testId="device-access" className={TOUCH} align="right" />
+      )}
       {!narrow && <Button variant="ghost" className={TOUCH} label={tr('devices.revokeName', { nome: d.name })} testId="device-revoke" onClick={() => edit.setMode('confirm')}>{tr('devices.revokeShort')}</Button>}
       <span data-testid="device-more" className="flex">
         <MenuButton
@@ -158,6 +169,10 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
             ...(people.length > 1 ? [
               { id: 'whose', label: tr('devices.whose'), heading: true },
               ...people.map((p) => ({ id: `person:${p.id}`, label: p.owner ? `${p.name} ${tr('devices.you')}` : p.name, checked: p.id === d.person?.id })),
+            ] : []),
+            ...(narrow && choosable ? [
+              { id: 'access', label: tr('sdev.access'), heading: true },
+              ...access.map((a) => ({ id: `access:${a.value}`, label: a.label, checked: a.value === (held ? 'shared' : 'full') })),
             ] : []),
             ...(address ? [
               { id: 'details', label: tr('sdev.details'), heading: true },
@@ -172,6 +187,7 @@ function OtherDevice({ device: d, people, run }: { device: PairedDevice; people:
             if (id === 'rename') edit.startRename();
             else if (id === 'revoke') edit.setMode('confirm');
             else if (id === 'copy-address') void copy(address!);
+            else if (id === 'access:full' || id === 'access:shared') void run(setDeviceAccess(d.id, id === 'access:full' ? 'full' : 'shared'));
             else void run(moveDevice(d.id, id.slice('person:'.length)));
           }}
         />

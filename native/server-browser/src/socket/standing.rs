@@ -26,7 +26,7 @@ fn standing(db: &Db, device: &str) -> Option<String> {
             "SELECT json_array(d.revoked_at, d.person_id, p.revoked_at, io.person_id IS NOT NULL)
                FROM devices d
                LEFT JOIN people p ON p.id = d.person_id
-               LEFT JOIN installation_owners io ON io.person_id = d.person_id
+               LEFT JOIN installation_owners io ON io.person_id = d.person_id AND d.access = 'full'
               WHERE d.id = ?",
             [device],
             |r| r.get::<_, String>(0),

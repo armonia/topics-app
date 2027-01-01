@@ -1,3 +1,4 @@
+import { refreshSession } from '../lib/auth/session';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ConnectionStatus, WSMessage } from '../types';
 import { dispatchFrame, dispatchLifecycle } from '../lib/wsFrameBus';
@@ -407,6 +408,8 @@ export function useWebSocket(): UseWebSocketReturn {
         if (pingIntervalRef.current) { clearInterval(pingIntervalRef.current); pingIntervalRef.current = null; }
         clearOfflineTimer();
         connectionProgress.refused(Date.now());
+        // Revoked, or held to what is shared: the session says which, and the screen follows it.
+        void refreshSession();
         dispatchLifecycle('close');
         return;
       }

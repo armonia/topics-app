@@ -74,7 +74,8 @@ fn home(name: &str) -> (PathBuf, PathBuf) {
          CREATE TABLE installation_owners (person_id TEXT PRIMARY KEY);
          INSERT INTO people VALUES ('p1', NULL);
          INSERT INTO installation_owners VALUES ('p1');
-         INSERT INTO devices VALUES ('phone', 'p1', NULL);",
+         INSERT INTO devices VALUES ('phone', 'p1', NULL);
+         ALTER TABLE devices ADD COLUMN access TEXT NOT NULL DEFAULT 'full';",
     )
     .unwrap();
     (dir, database)

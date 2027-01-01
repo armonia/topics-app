@@ -150,7 +150,7 @@ pub fn resolve_principals(db: &Connection, device_id: &str) -> Result<Principals
         "SELECT d.person_id, p.revoked_at, d.revoked_at, (io.person_id IS NOT NULL)
            FROM devices d
            LEFT JOIN people p               ON p.id = d.person_id
-           LEFT JOIN installation_owners io ON io.person_id = d.person_id
+           LEFT JOIN installation_owners io ON io.person_id = d.person_id AND d.access = 'full'
           WHERE d.id = ?",
         [device_id],
     ) else {

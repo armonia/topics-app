@@ -132,7 +132,7 @@ fn device_still_owner(db: &Connection, device_id: &str) -> topics_server_core::r
             "SELECT d.person_id, p.revoked_at, d.revoked_at, (io.person_id IS NOT NULL)
                FROM devices d
                LEFT JOIN people p               ON p.id = d.person_id
-               LEFT JOIN installation_owners io ON io.person_id = d.person_id
+               LEFT JOIN installation_owners io ON io.person_id = d.person_id AND d.access = 'full'
               WHERE d.id = ?",
             [device_id],
             |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, bool>(3)?)),

@@ -296,7 +296,7 @@ fn devices(db: &Connection, here: &Here, ask: &Ask) -> Done {
     thrown(|| {
         let rows = db::all(
             db,
-            "SELECT id, name, token_hash, created_at, last_seen_at, first_ip, revoked_at, user_agent
+            "SELECT id, name, token_hash, created_at, last_seen_at, first_ip, revoked_at, user_agent, access
                FROM devices ORDER BY revoked_at IS NOT NULL, last_seen_at DESC, created_at DESC",
             [],
         )?;
@@ -313,6 +313,7 @@ fn devices(db: &Connection, here: &Here, ask: &Ask) -> Done {
                 "id": r[0], "name": r[1],
                 "role": if node { "node" } else if confined { "guest" } else { "owner" },
                 "createdAt": r[3], "person": person, "lastSeenAt": r[4], "firstIp": r[5], "userAgent": r[7], "revokedAt": r[6],
+                "access": if r[8] == "full" { "full" } else { "shared" },
                 "connected": (here.connected)(id),
                 "current": this_hash.as_deref().is_some_and(|h| r[2].as_str() == Some(h)),
             }));
@@ -331,6 +332,12 @@ fn patch_device(db: &Connection, ask: &Ask, id: String) -> Done {
     if body.as_ref().is_some_and(|b| !(b.is_object() || b.is_array() || b.is_null())) {
         // `"personId" in body` throws on a bare string or number.
         return internal();
+    }
+    if let Some(access) = field(body, "access") {
+        return match access.as_str() {
+            Some(access @ ("full" | "shared")) => set_access(db, ask, &id, access),
+            _ => Done::refuse(400, "bad_access"),
+        };
     }
     if let Some(person) = field(body, "personId") {
         let person = match person {
@@ -363,6 +370,30 @@ fn patch_device(db: &Connection, ask: &Ask, id: String) -> Done {
     thrown(|| {
         db.execute("UPDATE devices SET name = ? WHERE id = ?", [&name, &id])?;
         Ok(Done::ok(json!({ "ok": true, "name": name })))
+    })
+}
+
+/// What a device may do: everything, or only what is shared with it.
+fn set_access(db: &Connection, ask: &Ask, id: &str, access: &str) -> Done {
+    thrown(|| {
+        let Some(target) = db::first(db, "SELECT token_hash FROM devices WHERE id = ? AND revoked_at IS NULL", [id])? else {
+            return Ok(Done::refuse(404, "unknown_device"));
+        };
+        // Nobody widens or narrows the device in their own hand.
+        let own = (!ask.loopback).then(|| topics_gate::read_session_cookie(ask.cookie.as_deref())).flatten().map(db::hash_token);
+        if own.as_deref().is_some_and(|h| target[0].as_str() == Some(h)) {
+            return Ok(Done::refuse(403, "own_device"));
+        }
+        // A node and a screen have a scope of their own, decided when they paired.
+        let has = |sql: &str| db::exists(db, sql, [id]).unwrap_or(false);
+        if has("SELECT 1 FROM node_devices WHERE device_id = ?") || has("SELECT 1 FROM screen_devices WHERE device_id = ?") {
+            return Ok(Done::refuse(400, "device_has_scope"));
+        }
+        db.execute("UPDATE devices SET access = ? WHERE id = ?", [access, id])?;
+        // Browser and terminal sockets are judged once, at the upgrade: closed, they come back as what the device is now.
+        Ok(Done::ok(json!({ "ok": true, "access": access }))
+            .with(Effect::CloseDevice(id.to_string()))
+            .with(Effect::Publish(json!({ "type": "auth:device-revoked", "deviceId": id }))))
     })
 }
 

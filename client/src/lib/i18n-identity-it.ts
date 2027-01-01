@@ -169,6 +169,9 @@ const IDENTITY_IT: Dict = {
   'auth.err.unknown_resource': 'Quello che vuoi condividere non esiste più.',
   'auth.err.subject_required': 'Manca il destinatario.',
   'auth.err.bad_person_id': 'La persona indicata non ha una forma valida.',
+  'auth.err.bad_access': 'La scelta indicata non è una di quelle possibili.',
+  'auth.err.own_device': 'Questo è il dispositivo che stai usando: la scelta si fa da un altro.',
+  'auth.err.device_has_scope': 'Questo dispositivo ha già permessi suoi, decisi quando l’hai collegato.',
   'auth.err.unknown_level': 'Quel livello di accesso non esiste.',
   // The authorised DEVICES. Moved to the dictionary together with the account and
   // group area: before, it was written inline in Italian only, next to English
