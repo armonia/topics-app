@@ -73,6 +73,14 @@ pub fn missing_capabilities(caps: Option<&MachineCapabilities>, requires: &[Stri
     requires.iter().filter(|r| !have.contains(*r)).cloned().collect()
 }
 
+/// The same, asked about the machine this server runs on. A report carries a closed list of tools, so a card that names any
+/// other (`jc`, `swift`) was missing it everywhere and waited for good, on a machine that has it. Here the name can be looked
+/// for. `ssh` stays out: the command says nothing about the keys, it counts only when declared.
+pub fn missing_here(caps: Option<&MachineCapabilities>, requires: &[String], which: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let found = |token: &str| token.strip_prefix("tool:").is_some_and(|name| name != "ssh" && !KNOWN_TOOLS.contains(&name) && which(name));
+    missing_capabilities(caps, requires).into_iter().filter(|token| !found(token)).collect()
+}
+
 /// `String.prototype.slice(n)` of a token prefix.
 fn after(text: &str, n: usize) -> &str {
     text.get(n..).unwrap_or("")
@@ -130,6 +138,13 @@ pub fn on_path(name: &str, path: Option<&std::ffi::OsStr>) -> bool {
     let Some(path) = path else { return false };
     let extensions: &[&str] = if cfg!(windows) { &["", ".exe", ".cmd", ".bat", ".com"] } else { &[""] };
     std::env::split_paths(path).filter(|d| !d.as_os_str().is_empty()).any(|dir| extensions.iter().any(|ext| runnable(&dir.join(format!("{name}{ext}")))))
+}
+
+/// Is there a command of this name for an agent started here? Its login shell adds the owner's own folders, which the PATH of
+/// a service does not have.
+pub fn command_here(name: &str, home: &std::path::Path) -> bool {
+    let own = std::env::join_paths([home.join("bin"), home.join(".local/bin")]).ok();
+    on_path(name, std::env::var_os("PATH").as_deref()) || on_path(name, own.as_deref())
 }
 
 /// `browsers`: Playwright's own are downloaded here (`topics_server_core::playwright`).
@@ -220,5 +235,41 @@ impl LocalCapabilities {
             });
         }
         cache.caps.clone()
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn tokens(of: &[&str]) -> Vec<String> {
+        of.iter().map(|t| t.to_string()).collect()
+    }
+
+    #[test]
+    fn a_tool_outside_the_closed_list_is_looked_for_on_this_machine() {
+        let caps = local_capabilities("linux", &|name| name == "git", &[], None, false);
+        let installed = |name: &str| ["jc", "ssh", "cargo"].contains(&name);
+        let missing = |asked: &[&str]| missing_here(Some(&caps), &tokens(asked), &installed);
+
+        assert_eq!(missing(&["os:linux", "tool:git", "tool:jc"]), tokens(&[]));
+        assert_eq!(missing(&["tool:nobody-has-it", "os:macos", "secret:KEY"]), tokens(&["tool:nobody-has-it", "os:macos", "secret:KEY"]));
+        // Judged by the report alone: the command on the PATH is not what a card needs.
+        assert_eq!(missing(&["tool:ssh", "tool:cargo"]), tokens(&["tool:ssh", "tool:cargo"]));
+    }
+
+    #[test]
+    fn the_owner_s_own_commands_count_too() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("commands-here-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        for (name, mode) in [("a-house-tool", 0o755), ("a-note", 0o644)] {
+            std::fs::write(home.join("bin").join(name), "").unwrap();
+            std::fs::set_permissions(home.join("bin").join(name), std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+
+        let found = ["sh", "a-house-tool", "a-note", "nobody-has-it"].map(|name| command_here(name, &home));
+        std::fs::remove_dir_all(&home).unwrap();
+        assert_eq!(found, [true, true, false, false]);
     }
 }

@@ -326,6 +326,11 @@ MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts server/se
 - **THEN** the Mac SHALL count `ssh` as declared by default (it holds the owner's keys) and MAY start the card
 - **AND** a machine without `ssh` SHALL leave the card waiting with a readable reason naming the tool
 
+#### Scenario: a tool outside the closed list is looked for on this machine
+- **GIVEN** a card requiring `tool:jc`, a command installed on the Mac (on its PATH, in `~/bin` or in `~/.local/bin`) that no report lists
+- **THEN** the Mac SHALL count it and MAY start the card; the tools of the list and `ssh` SHALL still be judged by the report alone
+- **AND** a name found nowhere SHALL leave the card waiting with a readable reason naming the tool
+
 ### Requirement: MACHINE-34 - Every node is admitted on its measured RAM, the Windows PC included
 
 `readAvailableMemoryMb` SHALL report the free memory on Windows too (`os.freemem()`, the kernel's available physical memory), so the Windows PC's `/api/version` carries `freeMemoryMb` and `effectiveSlots` admits it on the RAM it reports, like the Linux node (MACHINE-35). A platform with no reading SHALL still report nothing (never zero).
