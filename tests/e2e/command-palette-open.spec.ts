@@ -277,3 +277,21 @@ test("PALETTE-24: ⌘K pressed at the first drawing of the column opens the fiel
   await goToApp(page);
   await expect(page.getByTestId("command-palette").getByTestId("browser-new-tab-input")).toBeFocused({ timeout: 15_000 });
 });
+
+test("PALETTE-25: ⌘K pressed again while the field is on its way leaves it open, and once in view closes it", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "CMD-01" });
+  await page.route(/\/assets\/(FieldOver|NewTabPage)-[^/]*\.js(\?.*)?$/, async (route) => {
+    await new Promise((done) => setTimeout(done, 3_000));
+    await route.continue();
+  });
+  await goToApp(page);
+  const field = page.getByTestId("command-palette");
+  await page.keyboard.press("Meta+k");
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
+  await expect(field, "the field is still on its way").toHaveCount(0);
+  await page.keyboard.press("Meta+k");
+  await expect(field.getByTestId("browser-new-tab-input")).toBeFocused({ timeout: 15_000 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.keyboard.press("Meta+k");
+  await expect(field, "in view, the key closes it").toHaveCount(0);
+});
