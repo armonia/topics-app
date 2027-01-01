@@ -33,14 +33,6 @@ export function slotWaitingLine(label: string): string {
   return `${SLOT_WAITING_PREFIX} ${label}: queued behind another run, the command has not started`;
 }
 
-const WAITING_RE = /(?:^|\n)\[slot\] waiting /;
-
-/** At the start of a line only: a command that merely mentions the text in
- *  its output must not stop its own deadline. */
-export function hasSlotWaiting(text: string): boolean {
-  return WAITING_RE.test(text);
-}
-
 /**
  * @knipignore used by scripts/gate-slot.ts, outside the production graph
  * `run`: the token of this `slot.ts` run, a secret of the script (never passed

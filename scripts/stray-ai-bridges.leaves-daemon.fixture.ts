@@ -25,7 +25,7 @@ let pid = 0;
 test("starts a daemon", async () => {
   const daemon = spawn(
     process.execPath,
-    [join(import.meta.dir, "..", "server", "ai-bridge.mjs"), "--socket", socket, "--store-dir", join(dir, "store")],
+    [join(import.meta.dir, "..", "runtime", "bridges", "ai-bridge.mjs"), "--socket", socket, "--store-dir", join(dir, "store")],
     // The runner's marker reaches the daemon the only way it ever does: the
     // environment it is spawned with.
     { detached: true, stdio: "ignore", env: { ...process.env } },
@@ -48,7 +48,7 @@ test.skipIf(process.env.STRAY_FIXTURE_FOREIGN !== "1")("a neighbour run's daemon
   const foreignSocket = join(foreignDir, "ai-bridge.sock");
   const daemon = spawn(
     process.execPath,
-    [join(import.meta.dir, "..", "server", "ai-bridge.mjs"), "--socket", foreignSocket, "--store-dir", join(foreignDir, "store")],
+    [join(import.meta.dir, "..", "runtime", "bridges", "ai-bridge.mjs"), "--socket", foreignSocket, "--store-dir", join(foreignDir, "store")],
     { detached: true, stdio: "ignore", env: { ...process.env, TOPICS_TEST_RUN_ID: "00000000deadbeef" } },
   );
   daemon.unref();

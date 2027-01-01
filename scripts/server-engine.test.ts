@@ -1,23 +1,22 @@
 /**
- * The verdict that sends production back to Bun.
+ * The verdict that gives up on a server program.
  *
  * @covers RUSTSRV-06
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { healthProblem, judge, PROBE_PATHS, type CheckDeps } from "./server-engine";
+import { checkTiming, healthProblem, judge, PROBE_PATHS, type CheckDeps } from "./server-engine";
 
 const state = { pid: 7, port: 1, token: "t" };
-const timing = { bootMs: 10_000, stableMs: 5_000, everyMs: 1_000, strikes: 3 };
+const timing = { bootMs: 10_000, prepareMs: 60_000, stableMs: 5_000, everyMs: 1_000, strikes: 3 };
 
 function world(problems: (string | null)[], over: Partial<CheckDeps> = {}): CheckDeps {
   let clock = 0;
   return {
     state: () => state,
     alive: () => true,
-    selected: () => "rust",
-    supervised: () => true,
+    busy: () => false,
     problem: async () => (problems.length > 1 ? problems.shift()! : problems[0]!),
     sleep: async (ms) => void (clock += ms),
     now: () => clock,
@@ -26,6 +25,10 @@ function world(problems: (string | null)[], over: Partial<CheckDeps> = {}): Chec
 }
 
 describe("judge", () => {
+  test("a start has two minutes: real ones take over 45 s now and then", () => {
+    expect(checkTiming().bootMs).toBe(120_000);
+  });
+
   test("healthy through the stable window passes", async () => {
     expect(await judge(7, world([null]), timing)).toEqual({ ok: true, reason: "healthy" });
   });
@@ -39,12 +42,13 @@ describe("judge", () => {
     expect((await judge(7, world([null], { state: () => null }), timing))?.ok).toBe(false);
   });
 
-  test("a server that ends fails", async () => {
-    expect((await judge(7, world([null], { alive: () => false }), timing))?.ok).toBe(false);
+  test("a server that ends is for `exited` to judge", async () => {
+    expect(await judge(7, world([null], { alive: () => false }), timing)).toBeNull();
   });
 
-  test("a supervisor that is stopping is no verdict", async () => {
-    expect(await judge(7, world([null], { alive: () => false, supervised: () => false }), timing)).toBeNull();
+  test("a start that is writing the database has longer, but not for ever", async () => {
+    const deps = world(["healthz answered 503"], { busy: () => true });
+    expect((await judge(7, deps, timing))?.reason).toStartWith("not healthy in 60s");
   });
 
   test("three failures in a row after a healthy answer fail", async () => {
@@ -54,10 +58,6 @@ describe("judge", () => {
 
   test("a single slow probe does not fail", async () => {
     expect((await judge(7, world([null, "a", null]), timing))?.ok).toBe(true);
-  });
-
-  test("switched off meanwhile: no verdict", async () => {
-    expect(await judge(7, world([null], { selected: () => "bun" }), timing)).toBeNull();
   });
 });
 
@@ -74,8 +74,9 @@ describe("healthProblem", () => {
     expect(await healthProblem(state, answers(whole, 501))).toBe(`GET ${PROBE_PATHS[0]} answered 501`));
 });
 
-test("the supervisor runs Rust only on the switch, and checks every Rust start", () => {
+test("the supervisor asks which program to run and checks every start", () => {
   const supervisor = readFileSync(join(import.meta.dir, "start-prod.sh"), "utf8");
-  expect(supervisor).toContain('[ "$(cat "$ENGINE_HOME/server-engine" 2>/dev/null)" = rust ]');
-  expect(supervisor).toContain('server-engine.ts" check --pid "$SERVER_PID"');
+  expect(supervisor).toContain('server-engine.ts" program "$RUN_DIR"');
+  expect(supervisor).toContain('server-engine.ts" check --pid "$SERVER_PID" --key "$ENGINE_KEY" --root "$ENGINE_ROOT"');
+  expect(supervisor).not.toContain("server.ts\" &");
 });

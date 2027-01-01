@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * scripts/check-orbit-words.mjs - exit 1 when the ORBIT edition names a thing
+ * scripts/check-orbit-words.mjs - exit 1 when the VERDEA edition names a thing
  * with a word the glossary has retired.
  *
  * WHY. Attilio (08/11): «Non lo chiamerei funnel: si chiamano flussi,
@@ -18,12 +18,12 @@
  *    `client/dist-ui/` and the names of the captures in
  *    `topics-app-mockup-flussi/png-reale/orbit/`.
  *  · SYNONYMS of a word the glossary keeps: only in the Italian words of the
- *    ORBIT interface (`client/src/ui/copy/i18n-ui-{kanban,orbit-*,contracts,
+ *    VERDEA interface (`client/src/ui/copy/i18n-ui-{kanban,orbit-*,contracts,
  *    filters}-it.ts`), where they would name our own things; the text of a real
  *    document (a law, a mail in a card's original) may still say «pratica».
  *
  * The step names of the flows (`client/src/ui/fixtures/orbit-org/flows.ts` and
- * `nocera-org/flows.ts`, so the glossary holds for both editions)
+ * `pontesempio-org/flows.ts`, so the glossary holds for both editions)
  * are read too, with «controllo» added: a step of a person is «verifica».
  *
  *   node scripts/check-orbit-words.mjs [--src-only]
@@ -60,7 +60,7 @@ const SYNONYMS = [
   /* The two steps a person takes before a card moves on are «verifica» and «approvazione»; «controlla» and «revisione» are not their names. */
   [/\b(chi|che|la|lo|li|le) controll(a|ano)\b|\brevision[ei]\b/i, "verifica (Verifica di, la verifica); per un contratto: versione"],
   [/\b(fiducia|confidenza|affidabilità)\b/i, "sicurezza (sicurezza 97%)"],
-  /* Permissions are given to a team (Vede, Lavora, Gestisce), with exceptions per person: ORBIT has no «ruoli». */
+  /* Permissions are given to a team (Vede, Lavora, Gestisce), with exceptions per person: VERDEA has no «ruoli». */
   /* «Catasto e ruoli» is the proper name of a team of the Consorzio (the tax rolls of its members), not the word for permissions. */
   [/(?<!catasto e )\bruol[oi]\b/i, "team (permessi per team: Vede, Lavora, Gestisce)"],
 ];
@@ -141,7 +141,7 @@ if (existsSync(SHOTS)) {
   }
 }
 
-/* ---------- synonyms, in the Italian words of the ORBIT interface ---------- */
+/* ---------- synonyms, in the Italian words of the VERDEA interface ---------- */
 
 const COPY = join(ROOT, "client/src/ui/copy");
 const orbitCopy = readdirSync(COPY).filter((n) => /^i18n-ui-(kanban|orbit-[a-z-]+|contracts|filters)-it\.ts$/.test(n)).map((n) => join(COPY, n));
@@ -158,7 +158,7 @@ for (const f of orbitCopy) {
 }
 
 /* The same words in the fixtures that name the steps of the flows: the copy files do not hold them, the screens print them. */
-const fixtureFiles = ["client/src/ui/fixtures/orbit-org/flows.ts", "client/src/ui/fixtures/nocera-org/flows.ts"].map((p) => join(ROOT, p)).filter(existsSync);
+const fixtureFiles = ["client/src/ui/fixtures/orbit-org/flows.ts", "client/src/ui/fixtures/pontesempio-org/flows.ts"].map((p) => join(ROOT, p)).filter(existsSync);
 for (const f of fixtureFiles) {
   const text = readFileSync(f, "utf8");
   for (const { s, at } of stringsOf(text)) {
@@ -179,4 +179,4 @@ if (hits.length) {
   for (const h of hits) console.error(`  ${h}`);
   process.exit(1);
 }
-console.log(`check-orbit-words: ok, ${sources.length + scripts.length} sources${srcOnly ? "" : `, ${buildFiles} files of the build`}, ${shots} captures, ${words} strings of ${orbitCopy.length} copy files and ${fixtureFiles.length} fixture files (the flows of ORBIT and of the Consorzio): no retired word`);
+console.log(`check-orbit-words: ok, ${sources.length + scripts.length} sources${srcOnly ? "" : `, ${buildFiles} files of the build`}, ${shots} captures, ${words} strings of ${orbitCopy.length} copy files and ${fixtureFiles.length} fixture files (the flows of VERDEA and of the Consorzio): no retired word`);

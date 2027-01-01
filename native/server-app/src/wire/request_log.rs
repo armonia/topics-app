@@ -18,6 +18,9 @@ pub(crate) async fn logged(State(app): State<Arc<App>>, request: Request, next: 
         return next.run(request).await;
     }
     let method = request.method().to_string();
+    if by_a_person(&method, &path, request.headers().get("x-topics-action-origin").and_then(|v| v.to_str().ok())) {
+        topics_server_core::background::person_acted();
+    }
     let started = now_ms();
     let response = next.run(request).await;
     let status = response.status().as_u16();
@@ -39,4 +42,28 @@ pub(crate) async fn logged(State(app): State<Arc<App>>, request: Request, next: 
         }
     }
     response
+}
+
+/// Somebody is at a window: a message sent, a button of the interface, a tab moved or opened. What windows and agents ask by themselves does not count.
+fn by_a_person(method: &str, path: &str, origin: Option<&str>) -> bool {
+    if method == "GET" {
+        return false;
+    }
+    origin == Some("interface") || path.starts_with("/api/ui-state")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::by_a_person;
+
+    /// @covers PERF-ROUNDS-01
+    #[test]
+    fn a_window_that_only_listens_is_nobody_at_work() {
+        assert!(by_a_person("PUT", "/api/ui-state/tabs", None));
+        assert!(by_a_person("POST", "/api/chat", Some("interface")));
+        assert!(by_a_person("POST", "/api/boards/b/tasks/t/review", Some("interface")));
+        assert!(!by_a_person("GET", "/api/ui-state", Some("interface")));
+        assert!(!by_a_person("POST", "/api/topics-tools/call", None));
+        assert!(!by_a_person("POST", "/api/sessions/topic%3Aa/ask-user", None));
+    }
 }

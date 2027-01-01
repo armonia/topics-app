@@ -579,9 +579,9 @@ impl Dispatch for Handle {
         self.call(move |e| e.undrain(&reason));
     }
 
-    fn revoke_delegated_capability(&self, capability_id: &str) -> impl std::future::Future<Output = usize> + Send {
+    fn revoke_delegated_capability(&self, capability_id: &str) -> impl std::future::Future<Output = Result<usize, String>> + Send {
         let id = capability_id.to_string();
         let answer = self.run(move |e| async move { e.revoke_delegated_capability(&id).await });
-        async move { answer.await.unwrap_or(0) }
+        async move { answer.await.unwrap_or_else(|| Err("delegated runs not stopped, the dispatcher did not answer".into())) }
     }
 }

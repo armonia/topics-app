@@ -56,6 +56,12 @@ impl SpendStore for SpendAdapter<'_> {
     fn clears_at_ms(&self, cap_cents: f64) -> Result<Option<i64>, String> {
         self.0.agent_spend_clears_at(cap_cents).map_err(|e| e.message)
     }
+    fn tokens_24h(&self) -> Option<f64> {
+        self.0.agent_tokens_24h().ok()
+    }
+    fn points_per_usd(&self) -> Option<f64> {
+        self.0.quota_points_per_usd()
+    }
     fn log(&self, message: &str) {
         self.0.log(&crate::support::dispatcher_log_line(message), None);
     }
@@ -505,14 +511,16 @@ impl Engine {
         self.admission.spend.day_stop(&SpendAdapter(&*self.ports)).map(|stop| json!(stop))
     }
 
-    pub fn spend_task_block(self: &Rc<Self>, spent_cents: Option<f64>) -> Option<String> {
-        self.admission.spend.task_block(&SpendAdapter(&*self.ports), spent_cents)
+    pub fn spend_task_block(self: &Rc<Self>, spent_cents: Option<f64>, tokens: Option<f64>) -> Option<String> {
+        self.admission.spend.task_block(&SpendAdapter(&*self.ports), spent_cents, tokens)
     }
 
     /// "The next turn does not start", once per episode.
     pub fn note_spend_hold(self: &Rc<Self>, task: &Task, cap_cents: f64) {
         let spent = task.get("agentCostCents").and_then(Value::as_f64);
-        self.note_hold(&self.core.spend_held_noted, task, &task_spend_message(spent, cap_cents), None);
+        let tokens = task.get("agentTokens").and_then(Value::as_f64);
+        let message = task_spend_message(spent, cap_cents, tokens, self.ports.quota_points_per_usd());
+        self.note_hold(&self.core.spend_held_noted, task, &message, None);
     }
 
     pub fn note_pause_hold(self: &Rc<Self>, task: &Task) {

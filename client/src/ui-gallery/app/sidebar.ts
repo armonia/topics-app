@@ -20,7 +20,7 @@ import { P } from './paths';
 
 /** The surfaces of each organization, in sidebar order, with their address. */
 export const NAV_PATHS: Partial<Record<OrgKey, Array<[NavId & NavItemModel['kind'], string]>>> = {
-  nocera: [
+  pontesempio: [
     ['today', P.today()], ['inbox', P.inbox()], ['flows', P.flows()], ['data', P.data()], ['knowledge', P.knowledge()],
     ['views', P.views()], ['channels', P.channels()], ['programs', P.programs()], ['overview', P.overview()], ['settings', P.settings()],
   ],
@@ -29,7 +29,7 @@ export const NAV_PATHS: Partial<Record<OrgKey, Array<[NavId & NavItemModel['kind
 
 /** The chats of an organization in the sidebar, with what you need to see them. */
 const CHATS: Partial<Record<OrgKey, Array<{ id: string; title: string; age: string; needs: Permission; subagents?: number }>>> = {
-  nocera: [
+  pontesempio: [
     { id: 'nuovo-flusso-fatture', title: 'Nuovo flusso: fatture', age: '2m', needs: 'edit:structure', subagents: 1 }, // allow-italian: fixture data, shown as written
     { id: 'intervista-catasto', title: 'Intervista: catasto e ruoli', age: '1g', needs: 'admin' }, // allow-italian: fixture data, shown as written
   ],
@@ -38,8 +38,8 @@ const CHATS: Partial<Record<OrgKey, Array<{ id: string; title: string; age: stri
 const PINS = [
   { id: 'm365', label: 'Microsoft 365', monogram: 'M', color: '#c2410c' },
   { id: 'pec', label: 'PEC', kind: 'mail' as const },
-  { id: 'halley', label: 'Halley', monogram: 'H', color: '#1d4ed8' },
-  { id: 'prunes', label: 'Prunes', monogram: 'P', color: '#92400e' },
+  { id: 'comunepro', label: 'ProtocolloPro', monogram: 'H', color: '#1d4ed8' },
+  { id: 'visurepro', label: 'CatastoPro', monogram: 'P', color: '#92400e' },
 ];
 
 export function pathOfSidebarRow(id: string): string | undefined {
@@ -55,9 +55,9 @@ export function pathOfSidebarRow(id: string): string | undefined {
 }
 
 /**
- * The live flows of an organization. ORBIT keeps its full list (six, all live) in its own fixtures and only three of
+ * The live flows of an organization. VERDEA keeps its full list (six, all live) in its own fixtures and only three of
  * them as step-by-step flows, so it is counted from that list: the sidebar, the Board and the Armonia page then agree
- * with the ORBIT screens.
+ * with the VERDEA screens.
  */
 export function liveFlowCount(org: OrgKey): number {
   if (org === 'orbit') return ORBIT_FLOWS.length;
@@ -65,7 +65,7 @@ export function liveFlowCount(org: OrgKey): number {
 }
 
 export function sidebarModel(state: DemoState, persona: Persona, can: (p: Permission) => boolean, activeId: string | undefined, expanded: string[]): SidebarModel {
-  const queue = queueFor(state, persona, 'nocera');
+  const queue = queueFor(state, persona, 'pontesempio');
   const orgs: OrgModel[] = ORGS.filter((o) => persona.orgs.includes(o.id)).map((o) => {
     const nav = (NAV_PATHS[o.id] ?? [])
       .filter(([kind]) => can(`view:${kind}` as Permission))
@@ -76,7 +76,7 @@ export function sidebarModel(state: DemoState, persona: Persona, can: (p: Permis
         urgent: kind === 'inbox' && queue.some((c) => c.urgent),
       }));
     const chats = (CHATS[o.id] ?? []).filter((c) => can(c.needs)).map((c) => ({ id: `chat:${c.id}`, title: c.title, age: c.age, subagents: c.subagents }));
-    const waiting = o.id === 'nocera' ? queue.length : 0;
+    const waiting = o.id === 'pontesempio' ? queue.length : 0;
     return {
       id: o.id,
       name: o.name,
@@ -95,11 +95,11 @@ export function sidebarModel(state: DemoState, persona: Persona, can: (p: Permis
   // Trials running now, counted by the rule c02 uses for its «In collaudo»: flows and new versions in test, plus pieces in test.
   const testing = trialsRunning((state.slices.tests as TestsSlice | undefined) ?? TESTS_INITIAL, persona.orgs);
   const role = ROLES.find((r) => r.id === persona.role);
-  // The Halley robot of Nocera stops on 05/11 (password changed in Halley, n11) and stays stopped until a new one is
+  // The ProtocolloPro robot of the Consorzio stops on 05/11 (password changed in ProtocolloPro, n11) and stays stopped until a new one is
   // in the vault, from whichever screen, or while someone disconnected it: the strip asks the connection, as n16 does.
-  const halley = connectionOf('halley');
-  const halleyNow = halley ? connectionState(halley, (state.slices.connections as ConnectionsSlice | undefined) ?? CONNECTIONS_INITIAL, (state.slices[VAULT_SLICE] as Vault | undefined) ?? {}) : 'connected';
-  const halleyStopped = persona.orgs.includes('nocera') && halleyNow !== 'connected';
+  const comunepro = connectionOf('comunepro');
+  const registryNow = comunepro ? connectionState(comunepro, (state.slices.connections as ConnectionsSlice | undefined) ?? CONNECTIONS_INITIAL, (state.slices[VAULT_SLICE] as Vault | undefined) ?? {}) : 'connected';
+  const registryStopped = persona.orgs.includes('pontesempio') && registryNow !== 'connected';
   const numbers: Array<[string, string]> = [['robot', String(robots)], ['agenti PC', '2'], ['collaudi', String(testing)]]; // allow-italian: fixture data, shown as written
   return {
     inboxCount: queue.length || undefined,
@@ -108,8 +108,8 @@ export function sidebarModel(state: DemoState, persona: Persona, can: (p: Permis
     orgs,
     activeId,
     system: can('view:flows')
-      ? halleyStopped
-        ? { tone: 'warn', headline: 'Robot Halley fermo', detail: halleyNow === 'todo' ? 'scollegato' : 'dalle 09:50', numbers } // allow-italian: fixture data, shown as written
+      ? registryStopped
+        ? { tone: 'warn', headline: 'Robot ProtocolloPro fermo', detail: registryNow === 'todo' ? 'scollegato' : 'dalle 09:50', numbers } // allow-italian: fixture data, shown as written
         : { tone: 'ok', headline: 'Tutto ok', detail: `${live} flussi girano`, numbers } // allow-italian: fixture data, shown as written
       : undefined,
     identity: { name: persona.name, monogram: persona.monogram, color: persona.color, detail: role?.label ?? '' },

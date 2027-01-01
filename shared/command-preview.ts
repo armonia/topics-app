@@ -11,8 +11,3 @@
  */
 export const COMMAND_PREVIEW_CHARS = 2_048;
 
-/** The command among a tool's arguments, cut to what travels and with its lines (a heredoc is told by them), or `null` when there is none. */
-export function commandPreview(input: unknown): string | null {
-  const { command } = (input ?? {}) as { command?: unknown };
-  return typeof command === 'string' ? command.trim().slice(0, COMMAND_PREVIEW_CHARS) || null : null;
-}

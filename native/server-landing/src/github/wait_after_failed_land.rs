@@ -50,6 +50,7 @@ mod tests {
         ThreadLine { author: Some(author.into()), content: Some(content.into()), kind: Some(kind.into()) }
     }
 
+    /// @covers KANBAN-WAIT-AFTER-LAND-FAIL-01
     #[test]
     fn a_wait_for_the_merge_after_a_failed_land_is_refused_until_a_new_delivery() {
         let mut thread = vec![line("system", "Land NON riuscito: red", "service"), line("agent:x", "I wait", "comment")];

@@ -45,7 +45,8 @@
  * shrinks instead of sitting there covering debt already paid. That is the
  * difference between a baseline and a carpet.
  *
- * HOW A TEST DECLARES — two channels, one per runner.
+ * HOW A TEST DECLARES — two channels, one per runner. Rust uses the second: a
+ * `@covers` in a comment of a `.rs` file that holds tests, per file.
  *
  *   Playwright (`.spec.ts`), per scenario, the convention ALREADY IN USE here:
  *     test.info().annotations.push({ type: "spec", description: "KANBAN-01" });
@@ -82,7 +83,7 @@ const BASELINE = join(ROOT, "openspec", "coverage-baseline.json");
 const ID_SHAPE = /^[A-Z][A-Z0-9-]*-\d+[a-z]?$/;
 
 /** Roots where a test can live. Outside these, a `@covers` is never seen. */
-const TEST_ROOTS = ["tests", "client/src", "server", "shared", "relay", "cli", "scripts", "native"];
+const TEST_ROOTS = ["tests", "client/src", "server", "runtime", "shared", "relay", "cli", "scripts", "native", "server-rs", "services", "desktop-tauri"];
 
 type Requirement = {
   id: string;
@@ -117,7 +118,7 @@ function walk(dir: string, out: string[] = []): string[] {
     return out;
   }
   for (const name of entries) {
-    if (name === "node_modules" || name === ".git" || name === "dist" || name === "data") continue;
+    if (name === "node_modules" || name === ".git" || name === "dist" || name === "data" || name === "target") continue;
     const p = join(dir, name);
     try {
       if (statSync(p).isDirectory()) walk(p, out);
@@ -262,13 +263,23 @@ function readOpenChangeAddedIds(changesDir: string): Array<{ id: string; change:
   return out;
 }
 
+/** A Rust file counts only when it holds tests, or declares the module that does. */
+const RUST_HOLDS_TESTS = /#\[(?:tokio::)?test\b|^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:\w+_)?tests\s*[;{]/m;
+
+/** In Rust the claim lives in a comment (`//!`, `///`, `//`), one line at a time: a string is not a claim. */
+function rustComments(text: string): string {
+  if (!RUST_HOLDS_TESTS.test(text)) return "";
+  return text.split("\n").filter((line) => /^\s*\/\//.test(line)).join("\n//\n");
+}
+
 /** One test file: what it claims to cover, and the ids it names its scenarios with. */
 function readTests(): FileTest[] {
   const out: FileTest[] = [];
   for (const root of TEST_ROOTS) {
     for (const f of walk(join(ROOT, root))) {
-      if (!/\.(test|spec)\.(ts|tsx)$/.test(f)) continue;
-      const text = readFileSync(f, "utf8");
+      const rust = f.endsWith(".rs");
+      if (!rust && !/\.(test|spec)\.(ts|tsx)$/.test(f)) continue;
+      const text = rust ? rustComments(readFileSync(f, "utf8")) : readFileSync(f, "utf8");
       // TWO channels, because the two runners do not have the same tool.
       //
       //  - Playwright: `test.info().annotations.push({type:"spec", ...})`. This

@@ -7,7 +7,7 @@ export type ActorKind = 'trigger' | 'rule' | 'ai' | 'person' | 'program' | 'acti
 
 export interface ActorModel {
   kind: ActorKind;
-  /** The program's name (Halley, Prunes), or the name of an agent (`ai`); without it a kind takes the product's word. */
+  /** The program's name (ComunePro, VisurePro), or the name of an agent (`ai`); without it a kind takes the product's word. */
   name?: string;
   tone?: Tone;
 }

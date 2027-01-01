@@ -1,16 +1,16 @@
 /**
- * The consumption tree of the Rust server against Bun's, row for row, on the
- * scenarios of `server/services/consumption-tree*.test.ts`: the same tables and
- * sources in, the same JSON answer out. @covers USAGE-37
+ * The consumption tree of the Rust server held to what the Bun server answered,
+ * row for row (`parity_consumption_tree.cases.json`): the same tables and sources
+ * in, the same JSON answer out. @covers USAGE-37
  *
  *   cargo build --release --manifest-path native/server-chat/Cargo.toml
+ *   bun test ./native/server-chat/parity_consumption_tree.test.ts
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { createConsumptionTree, type TreeTable } from "../../server/services/consumption-tree";
-import { createSessionConsumption } from "../../server/services/session-consumption";
+import { recordedCases } from "../recorded";
 
 const DRIVER = process.env.TOPICS_CHAT_DRIVER ?? join(import.meta.dir, "target/release/driver");
 if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-chat/Cargo.toml`);
@@ -34,6 +34,8 @@ async function rust(args: unknown): Promise<unknown> {
   return reply.ok;
 }
 
+const recorded = recordedCases(import.meta.path);
+
 type Proc = [pid: number, ppid: number, cpuSeconds: number, memMB: number, command: string];
 type Scenario = Record<string, any> & { tables: any[]; reads: (string | null)[] };
 
@@ -47,36 +49,6 @@ function tables(before: Proc[], after: Proc[], busy = 20, children?: [[number, n
     table(1_000_000, before, { busy: 0, total: 0 }, children?.[0] ?? null),
     table(1_010_000, after, { busy: busy * 100, total: 4000 }, children?.[1] ?? null),
   ];
-}
-
-async function bun(s: Scenario): Promise<unknown> {
-  const list = (key: string) => () => s[key] ?? [];
-  const consumption = createSessionConsumption({
-    now: () => s.now, table: async () => null,
-    tasks: list("tasks"), terminals: list("terminals"), cliPids: list("cliPids"), nativeCommands: list("nativeCommands"),
-    scriptOwners: list("scriptOwners"), unownedScripts: list("unownedScripts"), usageOf: () => null, turnStartedAt: () => null,
-    topicsBySessionKey: (keys) => new Map(keys.flatMap((k) => (s.topics?.[k] ? [[k, s.topics[k]] as const] : []))),
-    projectName: (src) => (src.boardId ? s.boardNames?.[src.boardId] ?? null : src.path ? src.path.split("/").pop()! : null),
-    remoteMachineName: (id) => (id ? `machine ${id}` : null),
-    subagents: list("subagents"), serverJobs: list("jobs"), cardById: (id) => s.cards?.[id] ?? null,
-  });
-  let i = 0;
-  const service = createConsumptionTree({
-    consumption,
-    table: async () => {
-      const t = s.tables[Math.min(i++, s.tables.length - 1)];
-      return { ...t, childSeconds: t.childSeconds ? new Map(t.childSeconds) : null } as TreeTable;
-    },
-    memoryUsedMB: async () => s.memoryMB ?? null,
-    startedAt: (pid) => s.startedAt?.[pid] ?? null,
-    quota: () => s.quota ?? {}, queuedCommands: () => s.queuedCommands ?? [], queuedCards: () => s.queuedCards ?? [],
-    isCloud: (m) => (s.cloud ?? []).includes(m),
-    endedJobs: list("ended"), projectOfPid: (pid) => s.projectOf?.[pid] ?? null,
-    supervisedPids: async () => new Set<number>(s.supervised ?? []),
-  });
-  const out: unknown[] = [];
-  for (const session of s.reads) out.push(await service.read(session));
-  return JSON.parse(JSON.stringify(out));
 }
 
 const CHAT = "topic:cccccccc";
@@ -134,7 +106,8 @@ const SCENARIOS: Record<string, Scenario> = {
     [SERVER, [501, 1, 0, 1, "node site/server.js"], [502, 501, 0, 1, "node site/worker.js"], [503, 1, 0, 1, "sleep 30"], [600, 1, 0, 80, "/Applications/Topics.app/Contents/MacOS/Topics"], [700, 100, 0, 20, "vite"]],
     [SERVER, [501, 1, 4, 1, "node site/server.js"], [502, 501, 4, 1, "node site/worker.js"], [503, 1, 4, 1, "sleep 30"], [600, 1, 1, 80, "/Applications/Topics.app/Contents/MacOS/Topics"], [700, 100, 2, 20, "vite"]],
   ), { projectOf: { 501: "Site", 503: "Site" }, supervised: [501], unownedScripts: [700], startedAt: { 501: 900_000 } }),
-  "automations, running and orphaned": two(tables([SERVER, [302, 100, 0, 1, "node send.js"]], [SERVER, [302, 100, 4, 1, "node send.js"]], 20, [[[100, 0]], [[100, 3]]]), {
+  // 302 has counters of its own: a listed process without them is looked up on the real machine, where 302 may be anything.
+  "automations, running and orphaned": two(tables([SERVER, [302, 100, 0, 1, "node send.js"]], [SERVER, [302, 100, 4, 1, "node send.js"]], 20, [[[100, 0], [302, 0]], [[100, 3], [302, 0]]]), {
     jobs: [{ pid: 302, owner: { kind: "automation", name: "scheduled delivery" } }],
     ended: [job(303, { kind: "automation", name: "hook turn-end" }, 1), job(304, { kind: "card", taskId: "gone" }, 2)],
   }),
@@ -150,7 +123,7 @@ const SCENARIOS: Record<string, Scenario> = {
 describe("the consumption tree: Rust gives the rows Bun gives", () => {
   for (const [name, scenario] of Object.entries(SCENARIOS)) {
     test(name, async () => {
-      const expected = await bun(scenario);
+      const expected = recorded.take(name);
       expect(await rust(scenario)).toEqual(expected);
     });
   }

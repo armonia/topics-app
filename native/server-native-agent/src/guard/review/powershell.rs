@@ -281,7 +281,8 @@ fn code_argument(name: &str, args: &[PsWord]) -> Option<String> {
     }
     if name == "cmd" {
         let at = args.iter().position(|w| w.value.eq_ignore_ascii_case("/c") || w.value.eq_ignore_ascii_case("/k"))?;
-        return Some(text(&mut args.iter().skip(at + 1)));
+        let code = text(&mut args.iter().skip(at + 1));
+        return Some(if cfg!(windows) { super::windows::cmd_as_powershell(&code) } else { code });
     }
     if name != "powershell" && name != "pwsh" {
         return None;
@@ -299,7 +300,7 @@ fn code_argument(name: &str, args: &[PsWord]) -> Option<String> {
 }
 
 /// `Buffer.from(text, "base64").toString("utf16le")`, which skips what is not base64.
-fn decoded(text: &str) -> String {
+pub(super) fn decoded(text: &str) -> String {
     let mut clean: String = text
         .chars()
         .take_while(|&c| c != '=')

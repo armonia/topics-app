@@ -10,7 +10,7 @@ import { SendAnswer } from '../Shared/SendAnswer';
 import { clearAskDraft, readAskDraft, writeAskDraft } from './askDraft';
 import { readRecommendation } from './questionAnswers';
 import { RECOMMENDED_CHIP, recommendedFirst } from '../../lib/recommendedAnswer';
-import { HelpCircle, Send, ChevronRight, ArrowRight } from 'lucide-react';
+import { Send, ChevronRight, ArrowRight } from 'lucide-react';
 import type { ToolUserResponse, UserInputSchema, AskUserQuestionItem } from '../../types';
 import { isActionsPanel, isPlanApprovalSchema, PLAN_EDIT_KEY } from '../../../../shared/plan-decision';
 import { Select } from '../Shared/Select';
@@ -23,6 +23,8 @@ import { ActionsPanel } from './ActionsPanel';
 import { AskApprovedCards } from './AskApprovedCards';
 import { AskEnabledJobs } from './AskEnabledJobs';
 import '../../lib/i18n-surface-words';
+import { FACT_SIGNALS } from '../../lib/rowState';
+const ASKS = { ...FACT_SIGNALS['needs-you'], sign: FACT_SIGNALS['needs-you'].sign! };
 
 /** The message of a rejected submit: `{ status, message }` on HTTP errors, but anything can be thrown. */
 function errorMessage(err: unknown): string | undefined {
@@ -388,12 +390,12 @@ function QuestionsForm({
       // A column with a cap: header and buttons stay put, the questions scroll
       // in the middle. The cap is the pane's room (`usePaneRoom`); outside a
       // pane, the fallback one.
-      className={inDeck ? 'flex flex-col gap-3 outline-none min-h-0 min-w-0 max-w-full overflow-y-auto' : 'flex flex-col gap-3 outline-none max-h-[min(32rem,80dvh)] min-w-0 max-w-full bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5'}
+      className={inDeck ? 'flex flex-col gap-3 outline-none min-h-0 min-w-0 max-w-full overflow-y-auto' : `flex flex-col gap-3 outline-none max-h-[min(32rem,80dvh)] min-w-0 max-w-full bg-app-hover/30 border ${ASKS.edge} rounded-md px-3 py-2.5 mt-1.5`}
       data-testid={`tool-input-form-${toolCallId}`}
     >
       {/* In the deck the card header already says the agent waits: one title, so only the step counter stays. */}
-      {(!inDeck || stepped) && <div className="flex shrink-0 items-center gap-1.5 text-mini font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
-        {!inDeck && <HelpCircle size={12} />}
+      {(!inDeck || stepped) && <div className={`flex shrink-0 items-center gap-1.5 text-mini font-medium uppercase tracking-wide ${ASKS.ink}`}>
+        {!inDeck && <ASKS.sign size={12} />}
         {!inDeck && <span>{tr('tool.agentWaits')}</span>}
         {stepped && (
           <span className="ml-auto normal-case tracking-normal text-app-text-muted" data-testid="ask-step-progress">
@@ -622,7 +624,7 @@ function ElicitationForm({ requestedSchema, message, toolCallId, submitting, err
           catch { parsed = jsonText; /* fall back to raw string */ }
           onSubmit(parsed);
         }}
-        className="space-y-2 outline-none bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5"
+        className={`space-y-2 outline-none bg-app-hover/30 border ${ASKS.edge} rounded-md px-3 py-2.5 mt-1.5`}
       >
         {message && <div className="text-prose leading-snug text-app-text">{message}</div>}
         <textarea
@@ -649,7 +651,7 @@ function ElicitationForm({ requestedSchema, message, toolCallId, submitting, err
         if (!allRequiredFilled || submitting) return;
         onSubmit(values);
       }}
-      className="space-y-2 outline-none bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5"
+      className={`space-y-2 outline-none bg-app-hover/30 border ${ASKS.edge} rounded-md px-3 py-2.5 mt-1.5`}
       data-testid={`tool-input-form-${toolCallId}`}
     >
       {message && <div className="text-prose leading-snug text-app-text">{message}</div>}
@@ -775,10 +777,10 @@ function RawForm({
         if (submitting || !text.trim()) return;
         onSubmit(text);
       }}
-      className="space-y-2 outline-none bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5"
+      className={`space-y-2 outline-none bg-app-hover/30 border ${ASKS.edge} rounded-md px-3 py-2.5 mt-1.5`}
     >
-      <div className="flex items-center gap-1.5 text-mini font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
-        <HelpCircle size={12} />
+      <div className={`flex items-center gap-1.5 text-mini font-medium uppercase tracking-wide ${ASKS.ink}`}>
+        <ASKS.sign size={12} />
         <span>{tr('tool.agentWaits')}</span>
       </div>
       <textarea

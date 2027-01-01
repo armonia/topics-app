@@ -1,31 +1,21 @@
 /**
- * The `checks` group in Rust against the Bun code it comes from: the same
- * questions to both, the same answers, errors and log lines included.
+ * The `checks` group in Rust against what the Bun code it comes from answered to
+ * the same questions, errors and log lines included: digests recorded in
+ * `checks.cases.json`. The file runs whole: the answers are taken in order.
  *
  *   cargo build --no-default-features --features checks --bin driver_checks --manifest-path native/server-review/Cargo.toml
  *   bun test ./native/server-review/parity/checks.test.ts
  *
  * @covers RUSTSRV-01
  */
-import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { staleStreamVerdict } from "../../../server/lib/stale-stream-verdict";
-import { _resetCardMemPeaks, cardMemPeakGB } from "../../../server/lib/card-memory-peaks";
-import { regenerationPromptBlock } from "../../../server/routes/regenerate-evidence";
-import { createReviewSweep, orderForSweep, unmeasuredInReview } from "../../../server/routes/tasks-review-sweep";
-import { freezableRuns } from "../../../server/services/budget-governor";
-import { CHECKS_LEG_MS, ChecksInterruptedError, clampLegMs, createChecksGate, type ChecksLane } from "../../../server/services/checks-gate";
-import { isChecksHold, sweepStaleChecksLights } from "../../../server/services/checks-lights";
-import * as rc from "../../../server/services/review-checks";
-import * as brakes from "../../../server/services/review-checks-brakes";
-import { createStaleChecksNoter } from "../../../server/services/stale-checks-note";
-import { parseChecksCi, parseChecksJson, parseChecksProgress } from "../../../server/services/tasks-checks";
-import { capReviewBounce, isHeldByBounceCap } from "../../../server/services/tasks/review-bounce";
+import { createHash } from "node:crypto";
+import { recordedCases } from "../../recorded";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
 
 const DRIVER = process.env.TOPICS_CHECKS_DRIVER
@@ -69,18 +59,20 @@ function wire(value: unknown): Json {
   return JSON.parse(JSON.stringify(value ?? null), (_k, v) => (typeof v === "string" ? v.toWellFormed() : v)) as Json;
 }
 
-async function same(questions: Question[], bun: (q: Json) => unknown): Promise<void> {
-  const rust = await ask(questions);
-  for (const [i, q] of questions.entries()) {
-    expect({ q, a: rust[i] }).toEqual({ q, a: wire(await bun(q)) });
-  }
+const cases = recordedCases(import.meta.path, { root });
+/** A long answer as a case keeps it: keys in any order, `undefined` left out. */
+function digest(value: unknown): string {
+  const sorted = (v: Json): Json => (Array.isArray(v) ? v.map(sorted)
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, x]) => [k, sorted(x)]))
+      : v);
+  return createHash("sha1").update(JSON.stringify(sorted(JSON.parse(JSON.stringify(value ?? null).replaceAll(root, "<root>"))))).digest("hex").slice(0, 10);
 }
 
-/** The log lines Bun prints while `body` runs, into `events`. */
-async function logging<T>(events: Json[], body: () => Promise<T>): Promise<T> {
-  const said = (...args: unknown[]) => { events.push({ log: args.map((a) => (a instanceof Error ? a.message : String(a))).join(" ") }); };
-  const spies = [spyOn(console, "log").mockImplementation(said), spyOn(console, "warn").mockImplementation(said), spyOn(console, "error").mockImplementation(said)];
-  try { return await body(); } finally { for (const s of spies) s.mockRestore(); }
+/** Rust's answers against the digests of what Bun answered to the same questions. */
+async function same(questions: Question[]): Promise<void> {
+  const rust = await ask(questions);
+  const key = `${questions[0]!.op}`;
+  for (const [i, q] of questions.entries()) expect({ q, a: digest(rust[i]) }).toEqual({ q, a: cases.take<string>(key) });
 }
 
 /** A repeatable sequence of picks. */
@@ -97,11 +89,11 @@ describe("rules on values", () => {
       '[{"name":"a","cmd":"b"},{"name":" ","cmd":" c "},{"cmd":"d"},{"name":"x"},{"name":3,"cmd":4.50},{"name":null,"cmd":null},{"cmd":["a",null,2]},{"cmd":{"a":1}},{"cmd":true},{"cmd":false}]',
       JSON.stringify(Array.from({ length: 9 }, (_, i) => `c${i}`)), '["","a","","b","c","d","e","f","g","h"]', '[["a"],"\\u00a0b\\ufeff"]',
     ];
-    await same(raws.map((raw) => ({ op: "parse", raw })), (q) => rc.parseReviewChecks(q.raw));
+    await same(raws.map((raw) => ({ op: "parse", raw })));
     const lists = [[], [{ name: "", cmd: "" }], [{ name: " a ", cmd: " b " }, { name: "", cmd: "c" }, { name: "d", cmd: " " }], Array.from({ length: 9 }, (_, i) => ({ name: `n${i}`, cmd: `"c${i}"\n` }))];
-    await same(lists.map((checks) => ({ op: "serialize", checks })), (q) => rc.serializeReviewChecks(q.checks));
-    await same([{ op: "rails" }], () => rc.STATIC_RAILS_CHECK);
-    await same([{ op: "constants" }], () => [rc.TOUCHED_TESTS_CHECK, rc.QUEUE_DELEGATED_NOTE, CHECKS_LEG_MS]);
+    await same(lists.map((checks) => ({ op: "serialize", checks })));
+    await same([{ op: "rails" }]);
+    await same([{ op: "constants" }]);
   });
 
   test("the tail of an output", async () => {
@@ -109,7 +101,7 @@ describe("rules on values", () => {
     const rows = ["(pass) a", "  (skip) b", "(fail) c", "error: x", "error: x", "", "   ", "exit 1", "\x1b[1m(node:12) Warning: The 'NO_COLOR' env is ignored due to x",
       "(node:) Warning: The 'NO_COLOR' env is ignored", "\x1b[33m\x1b[0m (Use `node --trace-warnings ...` to show", "\u00a0(pass) nbsp", "è 😀", "tail\r", "(passed) no", "x   [x2]"];
     const texts = ["", "\n\n", " \t\n", "one", ...Array.from({ length: 300 }, () => Array.from({ length: d.int(90) }, () => (d.int(4) ? d.pick(rows) : `line ${d.int(60)}`)).join("\n") + d.pick(["", "\n", "\n \n\ufeff"]))];
-    await same(texts.map((raw) => ({ op: "tail", raw })), (q) => rc.failureTail(q.raw));
+    await same(texts.map((raw) => ({ op: "tail", raw })));
   });
 
   test("the checks_json column", async () => {
@@ -119,7 +111,7 @@ describe("rules on values", () => {
         .map((steps) => `{"progress":{"done":0,"total":2,"steps":${steps}}}`),
       '{"progress":[1]}', '{"progress":null}', '{"progress":{"done":1}}', '[{"progress":{"done":1,"total":2}}]',
       ...['{"prUrl":"https://a"}', '{"prUrl":"https://a","runUrl":"https://b"}', '{"prUrl":"https://a","runUrl":"http://b"}', '{"prUrl":"http://a"}', '{"runUrl":"https://b"}', '"https://a"', "null", "[]"].map((ci) => `{"ci":${ci}}`)];
-    await same(raws.filter((r) => !r?.includes("1e400")).map((raw) => ({ op: "column", raw })), (q) => [parseChecksJson(q.raw), parseChecksProgress(q.raw), parseChecksCi(q.raw)]);
+    await same(raws.filter((r) => !r?.includes("1e400")).map((raw) => ({ op: "column", raw })));
   });
 
   test("what a round says, on two thousand rounds", async () => {
@@ -139,21 +131,18 @@ describe("rules on values", () => {
     const questions = Array.from({ length: 2000 }, () => ({
       op: "say", runs: wire(Array.from({ length: d.int(5) }, run)), expected: d.pick([null, 0, 1, 2, 3, 4]), commit: d.pick([null, "", "abc", "0123456789abcdef", "é😀é😀é😀"]), queue: d.pick(["on", "off", "unknown"]),
     }));
-    await same(questions, (q) => [
-      rc.checksVerdict(q.runs, q.expected ?? undefined), rc.formatChecksComment(q.runs, { commit: q.commit }), rc.formatChecksThreadSummary(q.runs),
-      rc.unmeasuredDelegatedToQueue(q.runs, q.expected ?? 0, q.queue), rc.queueSkipsRealign(q.queue),
-    ]);
+    await same(questions);
   });
 
   test("the line of the wait", async () => {
     const checks = [{ name: "lint", cmd: "l" }, { name: "", cmd: "x" }, { name: "e2e-ci", cmd: "github-ci:e2e" }, { name: "unit", cmd: "u" }];
     const questions = [];
     for (const done of [null, -2, 0, 1, 2, 3, 4, 9]) for (const total of [0, 3, 4, 7]) for (const elapsedMs of [-5, 0, 59_999, 60_000, 605_900]) for (const n of [0, 4]) questions.push({ op: "wait", done, total, elapsedMs, checks: checks.slice(0, n) });
-    await same(questions, (q) => rc.formatChecksWait(q));
+    await same(questions);
   });
 
   test("the leg a caller asks for", async () => {
-    await same([null, "9", 0, -1, 1, 99.4, 100.5, 1234.5, 25_000, 119_999.5, 120_001, 1e12, true, {}].map((raw) => ({ op: "clamp", raw })), (q) => clampLegMs(q.raw));
+    await same([null, "9", 0, -1, 1, 99.4, 100.5, 1234.5, 25_000, 119_999.5, 120_001, 1e12, true, {}].map((raw) => ({ op: "clamp", raw })));
   });
 
   test("a silent turn, the whole grid", async () => {
@@ -161,7 +150,7 @@ describe("rules on values", () => {
     for (const silentMs of [100, 180_000, 180_001, 600_000, 900_000]) for (const childAlive of [true, false, undefined]) for (const alreadyResynced of [true, false])
       for (const toolRunning of [true, false, undefined]) for (const trueSilenceMs of [undefined, 599_999, 600_000]) for (const toolRunningMs of [undefined, 1_799_999, 1_800_000])
         for (const waitingOnOurChecks of [true, undefined]) for (const own of [{}, { frozenMs: 200_000, toolStuckMs: 1000 }]) questions.push({ op: "stream", silentMs, timeoutMs: 180_000, childAlive, alreadyResynced, toolRunning, trueSilenceMs, toolRunningMs, waitingOnOurChecks, ...own });
-    await same(questions, (q) => staleStreamVerdict(q));
+    await same(questions);
   });
 
   test("the evidence of a rewritten turn", async () => {
@@ -172,7 +161,7 @@ describe("rules on values", () => {
     ];
     const limits = [undefined, { maxCalls: 2 }, { maxChars: 7 }, { maxCalls: 0, maxChars: 0 }, { maxCalls: 50, maxChars: 21 }];
     const lists = [[], ...calls.map((c) => [c]), calls, [...calls, ...calls, ...calls]];
-    await same(lists.flatMap((l) => limits.map((lim) => ({ op: "regenerate", calls: l, limits: lim }))), (q) => regenerationPromptBlock(q.calls, q.limits));
+    await same(lists.flatMap((l) => limits.map((lim) => ({ op: "regenerate", calls: l, limits: lim }))));
   });
 
   test("what the checkout declares and what its diff touches", async () => {
@@ -195,7 +184,7 @@ describe("rules on values", () => {
       if (files.length) { git(dir, "add", "."); git(dir, "commit", "-qm", "work"); }
       dirs.push(dir);
     }
-    await same(dirs.map((cwd) => ({ op: "checkout", cwd })), (q) => [rc.ownReviewChecks(q.cwd), rc.hasTouchedTests(q.cwd), rc.isMacOnlyDiff(q.cwd)]);
+    await same(dirs.map((cwd) => ({ op: "checkout", cwd })));
   }, 30_000);
 
   test("whether a command starts, on four thousand machines", async () => {
@@ -204,11 +193,11 @@ describe("rules on values", () => {
       op: "decision",
       held: { measurable: d.int(8) > 0, latestGB: 5, heldGB: d.pick([null, 1, 2.9, 3, 5.2, 20]), coveredMs: 1000 },
       swap: { sustained: d.int(3) === 0, pagesReadBackPerS: null, debtGBPerMin: null, swapPct: null, coveredMs: 0 },
-      floorGB: d.pick([0, 3, 6]), loadPerCore: d.pick([undefined, 0.5, 2, 2.1]), otherRoundRelease: d.pick([null, { at: 0, running: true }, { at: 0, running: false }, { at: 900_000, running: true }]),
+      floorGB: d.pick([0, 3, 6]), loadPerCore: d.pick([undefined, 0.5, 2, 2.1, 3.5]), otherRoundRelease: d.pick([null, { at: 0, running: true }, { at: 0, running: false }, { at: 900_000, running: true }]),
       olderWaiter: d.int(2) === 0, now: d.pick([119_999, 120_000, 1_000_000]), spent: { calmFloor: d.pick([0, 179_999, 180_000]), load: d.pick([0, 1_800_000]), other: d.pick([0, 60_000, 1_800_000]) },
       maxWaitMs: d.pick([60_000, 1_800_000]), sinceBootMs: d.pick([undefined, -1, 0, 599_999, 600_000]),
     }));
-    await same(questions, (q) => brakes.releaseDecision(q));
+    await same(questions);
   });
 });
 
@@ -226,21 +215,7 @@ describe("the card and its board", () => {
       for (const status of ["in_progress", "done", "review", null]) for (const [description, patchDescription] of [["", null], ["a\n\nb", null], [`a\n\n\n\n${ASK}\n\n\nb\n`, null], ["old", ASK], [null, null]])
         for (const covers of [[], ["ui"]]) questions.push({ op: "bounce", comments, actor, by, status, description, patchDescription, covers, broken: status === "done" });
     questions.push({ ...questions[0]!, parent: "p" }, { ...questions[0]!, current: "todo" });
-    await same(questions, (q) => {
-      const db = new Database(":memory:");
-      db.run("CREATE TABLE task_comments (task_id TEXT, author TEXT, kind TEXT, content TEXT)");
-      db.run("CREATE TABLE board_workflow_rules (x TEXT)");
-      for (const c of q.comments) db.run("INSERT INTO task_comments VALUES (?, ?, ?, ?)", c);
-      const events: Json[] = [];
-      const svc = {
-        addComment: (c: Json) => { events.push({ comment: [c.taskId, c.content] }); if (q.broken) throw new Error("no"); },
-        setLandIntent: (l: Json) => { events.push({ land: l.taskId }); },
-      } as unknown as Parameters<typeof capReviewBounce>[0];
-      const patch = { status: q.status ?? undefined, description: q.patchDescription ?? undefined };
-      const out = capReviewBounce(svc, coveredDb(db, q.covers), { parent_task_id: q.parent, description: q.description, project_id: "p1" }, q.current ?? "review", "t1", patch, q.actor, q.by);
-      const named = (v: string | null | undefined) => v?.replaceAll(owner(), "owner") ?? null;
-      return { patch: { status: out.status ?? null, description: named(out.description) }, events: events.map((e) => (e.comment ? { comment: [e.comment[0], named(e.comment[1])] } : e)), held: isHeldByBounceCap(q.description) };
-    });
+    await same(questions);
   });
 
   test("a session waiting for our checks, and the lights left on", async () => {
@@ -248,114 +223,17 @@ describe("the card and its board", () => {
     const holds: Question[] = [];
     for (const key of ["topic:abcd", "abcd-1234", "topic:ffff", "topic:", "", "topic:zz", "topic:1_0"]) for (const running of [null, [], ["a"], ["b", "c"]]) holds.push({ op: "hold", tasks, key, running });
     holds.push({ op: "hold", tasks: [], noTable: true, key: "topic:a", running: ["a"] });
-    const db = (q: Json) => {
-      const d = new Database(":memory:");
-      if (!q.noTable) d.run("CREATE TABLE tasks (id TEXT, status TEXT, assigned_topic_id TEXT)");
-      for (const t of q.tasks) d.run("INSERT INTO tasks VALUES (?, ?, ?)", t);
-      return d;
-    };
-    const live = (q: Json) => (q.running ? (id: string) => (q.running as string[]).includes(id) : null);
-    await same(holds, (q) => isChecksHold(db(q), live(q), q.key));
-    await same([{ op: "lights", lit: ["a", "b", "c"], running: ["b"] }, { op: "lights", lit: ["b"], running: ["b"] }, { op: "lights", lit: ["a"], running: null }, { op: "lights", lit: "db is locked", running: [] }], (q) => {
-      const events: Json[] = [];
-      const orphaned = sweepStaleChecksLights({
-        clearStale: (isLive) => { if (typeof q.lit === "string") throw new Error(q.lit); return (q.lit as string[]).filter((id) => !isLive(id)); },
-        isRunning: live(q), announce: (id) => { events.push({ announce: id }); }, resume: (id) => { events.push({ resume: id }); }, warn: (log) => { events.push({ log }); },
-      });
-      return { orphaned, events };
-    });
-    await same([{ op: "notes", calls: [["t", null, "c1"], ["t", null, "c1"], ["t", "c0", "c1"], ["u", "", "c1"], ["t", null, "c1"]] }], (q) => {
-      const said: Json[] = [];
-      const note = createStaleChecksNoter({ addComment: (c) => { said.push([c.taskId, `stale ${!c.content.includes("nessuna versione")}`]); throw new Error("not written"); } });
-      for (const c of q.calls) note(c[0], c[1], c[2]);
-      return said;
-    });
+    await same(holds);
+    await same([{ op: "lights", lit: ["a", "b", "c"], running: ["b"] }, { op: "lights", lit: ["b"], running: ["b"] }, { op: "lights", lit: ["a"], running: null }, { op: "lights", lit: "db is locked", running: [] }]);
+    await same([{ op: "notes", calls: [["t", null, "c1"], ["t", null, "c1"], ["t", "c0", "c1"], ["u", "", "c1"], ["t", null, "c1"]] }]);
   });
 });
-
-/** The owner the running server would name: only its place in the texts is compared. */
-let ownerSeen = "";
-function owner(): string {
-  if (!ownerSeen) {
-    const db = new Database(":memory:");
-    db.run("CREATE TABLE task_comments (task_id TEXT, author TEXT, kind TEXT, content TEXT)");
-    for (let i = 0; i < 3; i++) db.run("INSERT INTO task_comments VALUES ('t', 'agent', 'status', 'review→in_progress')");
-    const svc = { addComment() {}, setLandIntent() {} } as unknown as Parameters<typeof capReviewBounce>[0];
-    const out = capReviewBounce(svc, db, { description: "" }, "review", "t", { status: "in_progress", description: undefined as string | undefined }, "agent", "agent");
-    ownerSeen = /^aspetta: (.+?) \u2014 /m.exec(out.description ?? "")?.[1] ?? "?";
-  }
-  return ownerSeen;
-}
-
-/** The rules of the board, answered for `readWorkflowRules` whatever table it reads. */
-function coveredDb(db: Database, covers: string[]): Database {
-  return new Proxy(db, {
-    get(target, name) {
-      const own = Reflect.get(target, name) as unknown;
-      if (name !== "prepare" && name !== "query") return typeof own === "function" ? (own as (...a: unknown[]) => unknown).bind(target) : own;
-      return (sql: string) => (sql.includes("task_comments") ? target.prepare(sql) : { get: () => (covers.length ? { reviewer_covers: JSON.stringify(covers) } : null), all: () => [] });
-    },
-  });
-}
 
 describe("the brakes", () => {
   const window = (gb: number | null) => ({ measurable: true, latestGB: gb, heldGB: gb, coveredMs: 90_500 });
   const calm = { sustained: false, pagesReadBackPerS: 1, debtGBPerMin: 0, swapPct: null, coveredMs: 60_000 };
   const thrash = { sustained: true, pagesReadBackPerS: 33.6, debtGBPerMin: 8.8, swapPct: 0.92, coveredMs: 60_000 };
   const base = { op: "waiter", held: [[0, window(20)]], swap: [[0, calm]], floorGB: [[0, 6]], untilMs: 600_000, rounds: [{ from: 0, commands: [["a1", 30_000], ["a2", 30_000], ["a3", 30_000]] }, { from: 0, commands: [["b1", 30_000], ["b2", 10_000]] }] };
-
-  async function bunWaiter(q: Json): Promise<Json> {
-    brakes._resetReleaseSpacing();
-    let now = 0;
-    // First the running commands, then the waits: a command ends before anybody polls.
-    const working: Array<() => void> = [];
-    const polling: Array<() => void> = [];
-    const work = () => new Promise<void>((r) => { working.push(r); });
-    const sleep = () => new Promise<void>((r) => { polling.push(r); });
-    const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
-    const read = (timeline: Json[]) => () => {
-      const value = timeline.findLast((e) => e[0] <= now)?.[1];
-      if (value === "throw") throw new Error("no reading");
-      return value;
-    };
-    const events: Json[] = [];
-    // Apart from the log: which of the two comes first within one step is nobody's promise.
-    const starts: Json[] = [];
-    const floor: brakes.MemoryFloor = {
-      held: read(q.held), swap: read(q.swap), floorGB: read(q.floorGB), loadPerCore: q.load && read(q.load), bootedAt: q.bootedAt == null ? undefined : () => q.bootedAt,
-      maxWaitMs: q.maxWaitMs, now: () => now, sleep,
-    };
-    const abort = new AbortController();
-    return logging(events, async () => {
-      for (const [i, round] of (q.rounds as Json[]).entries()) {
-        const wait = brakes.memoryWaiter(floor, i === 0 ? abort.signal : undefined, `card${i}`);
-        void (async () => {
-          while (now < round.from) await work();
-          for (const [name, ms] of round.commands) {
-            const released = await wait(name);
-            starts.push({ start: name, at: now });
-            const until = now + ms;
-            while (now < until) await work();
-            released();
-          }
-        })();
-      }
-      await settle();
-      while (now < q.untilMs) {
-        if (q.abortAt != null && now >= q.abortAt) abort.abort();
-        now += q.stepMs ?? 5_000;
-        for (const sleepers of [working, polling]) {
-          for (const wake of sleepers.splice(0)) wake();
-          await settle();
-        }
-        const waiting = brakes.memoryWaiting().map((w) => w.taskId);
-        const last = events.findLast((e) => "waiting" in e)?.waiting;
-        if (JSON.stringify(last) !== JSON.stringify(waiting)) events.push({ waiting });
-      }
-      const holds = brakes.memoryBrakeHolds(floor);
-      return { events: [...events], starts, holds };
-    });
-  }
 
   test("two rounds share a loaded machine", async () => {
     await same([
@@ -374,7 +252,7 @@ describe("the brakes", () => {
       { ...base, floorGB: [[0, 0]], held: [[0, window(null)]] },
       { ...base, held: [[0, window(1)]], abortAt: 20_000, untilMs: 700_000 },
       { ...base, held: [[0, { measurable: false, latestGB: null, heldGB: null, coveredMs: 0 }]], swap: [[0, thrash]] },
-    ], bunWaiter);
+    ]);
   }, 30_000);
 
   test("the youngest heavy round is interrupted under sustained swap", async () => {
@@ -385,20 +263,7 @@ describe("the brakes", () => {
       { op: "swap", ticks: [tick(100_000, [a, b, light]), { round: b.taskId }, { round: b.taskId }, tick(110_000, [a, b]), tick(230_000, [a, b]), tick(360_000, [b]), tick(370_000, [b]), { forget: b.taskId }, tick(380_000, [b])] },
       { op: "swap", ticks: [tick(0, []), tick(10_000, [light]), tick(20_000, [], calm), tick(200_000, [], calm), tick(320_000, [], calm), tick(330_000, [], calm), tick(340_000, [])] },
       { op: "swap", ticks: [tick(0, [], calm), tick(200_000, [a, run("bb", { taskId: undefined }), run("d", { roundStartedAt: undefined, startedAt: 5000, commit: undefined, treeKB: 1_220_703.125 })], thrash, 100_000), tick(230_000, [a, run("d", { roundStartedAt: undefined, startedAt: 5000, commit: undefined, treeKB: 1_220_703.125 })], thrash, 100_000)] },
-    ], (q) => {
-      brakes._resetSwapBrake();
-      let now = 0;
-      const events: Json[] = [];
-      const brake = brakes.createSwapBrake({ kill: async (kill) => { events.push({ kill }); }, note: (task, note) => { events.push({ note: [task, note] }); throw new Error("not written"); }, log: (log) => { events.push({ log }); }, now: () => now });
-      for (const t of q.ticks) {
-        if (t.forget) { brakes.forgetDelivery(t.forget); continue; }
-        if (t.round) { let cut = null; try { brakes.throwIfInterrupted(t.round); } catch (e) { cut = (e as Error).message; } events.push({ round: cut }); continue; }
-        now = t.now;
-        const out = brake.tick(t.swap, t.runs, t.foreign);
-        events.push({ tick: [out.interrupted, out.skipped], counts: t.runs.map((r: Json) => brakes.deliveryInterruptionCount(r.taskId ?? "", r.commit ?? null)) });
-      }
-      return events;
-    });
+    ]);
   });
 });
 
@@ -411,40 +276,7 @@ describe("the gate and the sweep", () => {
       scenario(1, ["leg", "a", "c1"], ["leg", "b", null], ["leg", "c", "c1"], ["tell", "a", "release"], ["tell", "a", "release"], ["leg", "a", "c1"], ["tell", "a", "ok", true], ["cancel", "c"], ["leg", "c", "c1"], ["cancel", "b"], ["leg", "b", null], ["cancel", "zz"]),
       scenario(2, ["leg", "a", "c1"], ["leg", "b", "c1"], ["leg", "c", "c1"], ["tell", "b", "null"], ["leg", "b", "c1"], ["tell", "a", "boom"], ["leg", "a", "c1"], ["tell", "c", "swap"], ["leg", "c", "c1"], ["tell", "c", "shutdown"]),
       scenario(0, ["leg", "a", "c1"], ["leg", "a", "c2"], ["tell", "a", "ok", true], ["leg", "a", "c2"], ["leg", "a", "c1"], ["cancel", "a"], ["cancel", "a"]),
-    ], async (q) => {
-      let now = 0;
-      const events: Json[] = [];
-      const orders = new Map<string, (order: [string, Json]) => void>();
-      return logging(events, async () => {
-        const gate = createChecksGate({ maxConcurrent: q.maxConcurrent, retainMs: 1000, now: () => now });
-        const out: Json[] = [];
-        for (const [what, key, arg, value] of q.actions) {
-          let got: Json = null;
-          if (what === "leg") {
-            got = await gate.leg(key, { commit: arg, legMs: 30, run: async (lane: ChecksLane) => {
-              events.push({ ran: key });
-              for (;;) {
-                const [order, said] = await new Promise<[string, Json]>((done, fail) => {
-                  orders.set(key, done);
-                  lane.signal.addEventListener("abort", () => fail(new Error("aborted")), { once: true });
-                });
-                if (order === "release") lane.release();
-                else if (order === "ok") return { ok: said === true, comment: "said" };
-                else if (order === "swap" || order === "shutdown") throw new ChecksInterruptedError(order);
-                else if (order === "boom") throw new Error("boom");
-                else return null;
-              }
-            } });
-          } else if (what === "tell") { orders.get(key)?.([arg, value]); await Bun.sleep(20); }
-          else if (what === "cancel") await gate.cancel(key);
-          else if (what === "forget") gate.forget(key);
-          else if (what === "advance") now += key;
-          await Bun.sleep(5);
-          out.push({ got: wire(got), count: gate.runningCount(), keys: keys.map((k) => [gate.isRunning(k), gate.isOffLane(k), gate.verdictFor(k, "c1")]), events: events.splice(0) });
-        }
-        return out;
-      });
-    });
+    ]);
   }, 30_000);
 
   const card = { id: "card-00001", projectId: "p", deliveryCommit: "abc1234def", deliveryBranch: "topics/x", humanAsk: null, checksState: null, checksCommit: null, createdAt: "2026-01-01", landIntent: null };
@@ -455,7 +287,7 @@ describe("the gate and the sweep", () => {
       ...card, id: `k${i}`, deliveryCommit: d.pick(["abc1234def", "abc1234", null, ""]), deliveryBranch: d.pick(["b", "b", "b", null, ""]), humanAsk: d.pick([null, null, null, " ", "guarda", "La barra non dà un esito su `abc`"]), checksState: d.pick([null, "unknown", "pass", "fail", "running"]),
       checksCommit: d.pick([null, "abc1234", "abc1234def", "abc12", "zzzzzzz"]), createdAt: `2026-01-0${1 + d.int(9)}`, landIntent: d.pick([null, "human", "auto"]),
     }));
-    await same([{ op: "order", tasks }], (q) => orderForSweep(q.tasks).map((t) => [t.id, unmeasuredInReview(t)]));
+    await same([{ op: "order", tasks }]);
   });
 
   test("measured again, a few times and not for ever", async () => {
@@ -465,58 +297,11 @@ describe("the gate and the sweep", () => {
     const sweeps = [
       {}, { actions: again }, { legs: ["pending", "pending", "ok"], after: "pass" }, { legs: ["ok"], after: "fail" }, { legs: ["red"], after: "fail", red: true }, { legs: ["ok"] }, { legs: ["pending", "swap"], actions: again }, { legs: ["throw"] },
       { legs: ["ok"], fails: "capture" }, { legs: Array.from({ length: 240 }, () => "pending") }, { record: record(1) }, { record: record(3, "other") }, { record: record(3) }, { record: record(3), ciGreen: true, actions: again },
-      { record: record(3), covers: true, actions: again }, { record: record(3), covers: true, bounceRefused: true }, { record: record(4), covers: true }, { record: record(5), covers: true }, { record: record(3), task: { ...card, humanAsk: "x" } }, { record: record(3), bounceRefused: true, actions: again }, { record: record(3), actions: again, task: { ...card, humanAsk: "La barra non dà un esito su `abc`" } }, { record: record(3), bounceRefused: true, task: { ...card, humanAsk: "La barra non dà un esito su `abc`" } },
+      { record: record(4) }, { record: record(5) }, { record: record(3), task: { ...card, humanAsk: "x" } }, { noBar: true, actions: again }, { noBar: true, record: record(3) }, { task: { ...card, claudeTaskId: "node-run:o-1" }, actions: again }, { record: record(3), actions: again, task: { ...card, humanAsk: "La barra non dà un esito su `abc`" } },
       ...[{ mergeable: "CONFLICTING" }, { mergeable: "MERGEABLE" }, {}, { mergeable: "CONFLICTING", task: { ...card, humanAsk: "x" } }, { mergeable: "CONFLICTING", task: { ...card, landIntent: "human" } }, { mergeable: "CONFLICTING", task: { ...card, deliveryBranch: "" } }]
         .map((o) => ({ ...o, actions: [["probe"], ["probe"], ["advance", 1_800_000], ["probe"]] })),
     ].map((o) => ({ op: "sweep", now: T0, task: card, legs: [], actions: [["remeasure"]], ...o }));
-    await same(sweeps, async (q) => {
-      let now = q.now as number;
-      const clock = spyOn(Date, "now").mockImplementation(() => now);
-      const events: Json[] = [];
-      const legs = [...q.legs];
-      const store = new Map<string, Json>(q.record ? [["card-00001", q.record]] : []);
-      const asked = { asked: true };
-      try {
-        return await logging(events, async () => {
-          const deps = {
-            svc: { agentBarred: () => false, update: (u: Json) => { events.push({ ask: [u.taskId, u.projectId, u.patch.humanAsk] }); return asked; }, get: (id: string) => (q.after ? { task: { id, projectId: "after", checksState: q.after } } : undefined) },
-            broadcastToAll: (m: Json) => { if (m.task !== asked) events.push({ broadcast: [m.projectId, m.task.id] }); },
-            runChecksGate: async (id: string, project: string, legMs: number, _c: unknown, first: boolean) => {
-              events.push({ gate: [id, project, legMs, first] });
-              const answer = legs.shift();
-              if (answer === "throw") throw new Error("gate failed");
-              return answer === "pending" ? { pending: true } : answer === "swap" ? { interrupted: true, reason: "swap" } : answer ? { ok: answer === "ok", comment: "said" } : null;
-            },
-            capturaConsegna: async (id: string) => { events.push({ capture: id }); if (q.fails === "capture") throw new Error("capture failed"); },
-            nodeMeter: { measure: async (id: string) => { events.push({ node: id }); } },
-            bounceRed: async (project: string, id: string) => { events.push({ bounceRed: [project, id] }); return !!q.red; },
-            afterDelivery: async (project: string, id: string) => { events.push({ after: [project, id] }); },
-            bounceWithReason: (project: string, id: string, why: string, how: Json) => { events.push({ bounce: [project, id, why, how?.as === "no-outcome"] }); return !q.bounceRefused; },
-            returnConflict: async (project: string, id: string) => { events.push({ returnConflict: [project, id] }); return !q.bounceRefused; },
-            reviewPrMergeable: async () => q.mergeable ?? null,
-            reviewerCovers: () => !!q.covers, githubCiGreen: async () => !!q.ciGreen, maxConcurrent: 1,
-            remeasureStore: { get: (id: string) => store.get(id), set: (id: string, r: Json) => { events.push({ store: [id, r.commit, r.at, r.tries] }); store.set(id, r); } },
-          } as unknown as Parameters<typeof createReviewSweep>[0];
-          const sweep = createReviewSweep(deps);
-          const slot = () => events.push({ slot: [sweep.hasFreeSlot(), sweep.isMeasuring(q.task.id)] });
-          for (const [what, ms] of q.actions) {
-            let result: Json = null;
-            if (what === "remeasure") {
-              const measuring = sweep.remeasureInReview(q.task);
-              // Bun runs up to the first await before it returns: what it says there comes first.
-              const early = events.splice(events.findLastIndex((e) => "result" in e) + 1);
-              slot();
-              events.push(...early);
-              try { await measuring; } catch (e) { result = { error: (e as Error).message }; }
-              slot();
-            } else if (what === "probe") result = await sweep.probeConflict(q.task);
-            else now += ms;
-            events.push({ result });
-          }
-          return [...events];
-        });
-      } finally { clock.mockRestore(); }
-    });
+    await same(sweeps);
   });
 });
 
@@ -529,41 +314,14 @@ describe.skipIf(process.platform === "win32")("a round of real commands", () => 
     return r;
   };
 
-  async function bunRound(q: Json): Promise<Json> {
-    _resetCardMemPeaks();
-    const events: Json[] = [];
-    const abort = new AbortController();
-    if (q.abortAt === 0) abort.abort();
-    else if (q.abortAt) setTimeout(() => abort.abort(), q.abortAt);
-    if (q.stopAt) setTimeout(() => void brakes.stopReviewChecks().then((stopped) => events.push({ stopped })), q.stopAt);
-    if (q.freeze) setTimeout(() => {
-      const runs = freezableRuns();
-      for (const r of runs) r.onFreeze?.();
-      setTimeout(() => { for (const r of runs) r.onThaw?.(); }, q.freeze[1]);
-    }, q.freeze[0]);
-    try {
-      return await logging(events, async () => {
-        const over: Json = {};
-        try {
-          over.runs = await rc.runReviewChecks(q.checks, {
-            cwd: q.cwd, timeoutMs: q.timeoutMs, signal: abort.signal, taskId: q.taskId, commit: "c1", treeSampleMs: 20, sampleTreeKB: async () => q.treeKB ?? null,
-            onProgress: (run, i, total) => events.push({ progress: [run.name, i, total] }),
-            onStep: (i, state) => events.push({ step: [i, state] }),
-          });
-        } catch (e) { over.interrupted = (e as Error).message; }
-        return wire({ ...over, events, live: freezableRuns().length, peak: cardMemPeakGB(q.taskId ?? "") });
-      });
-    } finally { brakes._resetReviewChecksStop(); }
-  }
-
-  /** The two sides one after the other on their own copy of the folder: a round may write in it. */
+  /** A round may write in its folder: each has its own copy. */
   async function sameRounds(questions: Json[]): Promise<void> {
     const rust = await ask(questions.map((q, i) => ({ op: "round", cwd: q.make?.(`rust${i}`) ?? root, ...q, make: undefined })));
     for (const [i, q] of questions.entries()) {
-      const bun = await bunRound({ cwd: q.make?.(`bun${i}`) ?? root, ...q });
-      const plain = (r: Json) => JSON.parse(JSON.stringify(stable(r)).replaceAll(`rust${i}`, "side").replaceAll(`bun${i}`, "side")) as Json;
-      expect({ i, r: plain(rust[i]) }).toEqual({ i, r: plain(bun) });
-      expect(JSON.stringify(Object.keys(rust[i].runs?.[0] ?? {})), "the order of the keys").toBe(JSON.stringify(Object.keys(bun.runs?.[0] ?? {})));
+      const plain = (r: Json) => digest(JSON.parse(JSON.stringify(stable(r)).replaceAll(`rust${i}`, "side")));
+      const keys = (r: Json) => JSON.stringify(Object.keys(r.runs?.[0] ?? {}));
+      expect({ i, q: q.checks, r: plain(rust[i]) }).toEqual({ i, q: q.checks, r: cases.take<string>("round") });
+      expect(keys(rust[i]), "the order of the keys").toBe(cases.take<string>("round keys"));
     }
   }
   const c = (name: string, cmd: string) => ({ name, cmd });

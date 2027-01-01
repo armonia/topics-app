@@ -27,7 +27,7 @@
  * Exit 0: all agree. Exit 1: the list of what does not, one line each.
  */
 import { existsSync } from "node:fs";
-/* The copy reads the world while it loads: ORBIT is chosen before anything imports it. */
+/* The copy reads the world while it loads: VERDEA is chosen before anything imports it. */
 import "../client/src/ui-gallery/use-orbit-world";
 import { join, resolve } from "node:path";
 import { CASES } from "../client/src/ui/fixtures/org/cases";
@@ -126,11 +126,11 @@ for (const period of ["week", "month", "year"] as const) {
     }
     const stuck = o.model.tiles.find((t) => t.id === "k-stuck");
     const owner = PERSONAS.find((p) => p.id === "attilio")!;
-    const queue = queueFor(state, owner, "nocera").length;
+    const queue = queueFor(state, owner, "pontesempio").length;
     check(Number(stuck?.value) === queue, `panoramica: «ferme» dice ${stuck?.value}, la coda di Da fare ne ha ${queue}`);
   }
 }
-for (const f of FLOWS.filter((x) => x.org === "nocera" && x.status === "attivo")) {
+for (const f of FLOWS.filter((x) => x.org === "pontesempio" && x.status === "attivo")) {
   check(overviewFlows().some((r) => r.id === f.id), `panoramica: manca il flusso attivo ${f.id}`);
 }
 /* the same month errors on the flow page and in the overview */
@@ -138,13 +138,13 @@ for (const [id, s] of Object.entries(FLOW_STATS)) {
   const facts = FLOW_FACTS[id];
   if (facts) check(facts.errors === s.errors, `errori a 30 giorni di ${id}: la pagina del flusso dice ${facts.errors}, la panoramica ${s.errors}`);
 }
-/* ORBIT: the call-center catalogue and the flow catalogue tell the same flow the same way */
+/* VERDEA: the call-center catalogue and the flow catalogue tell the same flow the same way */
 for (const s of ORBIT_FLOWS) {
   const f = FLOWS.find((x) => x.id === s.id);
   if (!f) continue;
-  check(f.name === s.name && f.trigger === s.trigger && f.perMonth === s.perMonth && f.version === s.version, `flusso ${s.id}: nome, avvio, volume o versione diversi fra flussi ORBIT e catalogo dei flussi`);
+  check(f.name === s.name && f.trigger === s.trigger && f.perMonth === s.perMonth && f.version === s.version, `flusso ${s.id}: nome, avvio, volume o versione diversi fra flussi VERDEA e catalogo dei flussi`);
   const facts = FLOW_FACTS[s.id];
-  if (facts) check(facts.errors === s.errors, `errori a 30 giorni di ${s.id}: la pagina del flusso dice ${facts.errors}, la panoramica ORBIT ${s.errors}`);
+  if (facts) check(facts.errors === s.errors, `errori a 30 giorni di ${s.id}: la pagina del flusso dice ${facts.errors}, la panoramica VERDEA ${s.errors}`);
 }
 /* the PEC types of the sector package add up to the PEC flow's month */
 const pec = FLOWS.find((f) => f.id === "pec");
@@ -157,18 +157,18 @@ const SETTINGS_SECTIONS = ["generale", "settore", "avvio", "persone", "squadra",
 for (const t of BOARD_TASKS) {
   const g = t.target;
   if (g.kind === "flowTest") check(FLOWS.some((f) => f.id === g.flow), `Board, card ${t.id}: il flusso ${g.flow} non esiste`);
-  if (g.kind === "orbitFlow") check(ORBIT_FLOWS.some((f) => f.id === g.flow), `Board, card ${t.id}: il flusso ORBIT ${g.flow} non esiste`);
+  if (g.kind === "orbitFlow") check(ORBIT_FLOWS.some((f) => f.id === g.flow), `Board, card ${t.id}: il flusso VERDEA ${g.flow} non esiste`);
   if (g.kind === "caseKind") check(CASES.some((c) => c.kind === g.caseKind), `Board, card ${t.id}: nessuna pratica di tipo ${g.caseKind}`);
   if (g.kind === "settings") check(SETTINGS_SECTIONS.includes(g.section), `Board, card ${t.id}: la sezione ${g.section} delle impostazioni non esiste`);
   if (g.kind === "procedure") check(PROCEDURE_IDS.has(g.id), `Board, card ${t.id}: la procedura ${g.id} non esiste in Conoscenza`);
 }
 
-/* ---- the ORBIT edition (orbit.html): cards, flows, contracts ---- */
+/* ---- the VERDEA edition (orbit.html): cards, flows, contracts ---- */
 checkOrbitCards(check);
 checkOrbitContracts(check);
 
 /* ---- queue ---- */
-const queue = CASES.filter((c) => c.org === "nocera" && c.status === "da-confermare");
+const queue = CASES.filter((c) => c.org === "pontesempio" && c.status === "da-confermare");
 check(queue.length > 0, "la coda di Da fare è vuota all'inizio");
 
 console.log(`${checks} controlli, ${problems.length} problemi`);

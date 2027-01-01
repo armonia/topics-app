@@ -24,6 +24,7 @@ pub(crate) mod chat_wakes;
 mod claude_code;
 mod context;
 mod db;
+mod desktop_handoff;
 mod dispatcher;
 mod files;
 mod fleet;
@@ -45,13 +46,22 @@ mod relay;
 mod remote_agents;
 mod request_log;
 pub mod restart;
+pub use chat_around::person_signed;
+pub use fleet::machines::{primary_claim, primary_claim_preview, primary_order, primary_switch, switch_running};
 mod review;
 mod review_ci;
 pub(crate) mod shared;
+mod shutdown;
 #[cfg(all(test, unix))]
 mod anchored_tests;
 #[cfg(all(test, unix))]
+mod person_gates_tests;
+#[cfg(all(test, unix))]
 pub(crate) mod slow_git;
+#[cfg(all(test, unix))]
+mod project_allowlist_tests;
+#[cfg(test)]
+mod pairing_origin_tests;
 #[cfg(test)]
 mod automation_bell_tests;
 #[cfg(test)]
@@ -146,6 +156,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(remote_agents::router(app))
         .merge(review::router(app))
         .merge(shared::router(app))
+        .merge(desktop_handoff::router(app))
         .merge(system_around::router(app))
         .merge(tasks::router(app))
         .merge(tasks_api::router(app))
@@ -159,6 +170,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 }
 
 pub fn start(app: &Arc<App>) {
+    // Before every area registers its own step.
+    shutdown::register(app);
     agents::start(app);
     agents_around::start(app);
     attention::start(app);
@@ -201,6 +214,7 @@ pub fn start(app: &Arc<App>) {
     worktrees::start(app);
     // Last: a turn picked up or resumed goes through the chat route, which needs
     // the providers, and a cut child's parent is told by `NativeSubagents`.
+    chat_around::start_wakes(app);
     let adopting = app.clone();
     chat::resume_turns(app, move || native_agent::adopt_children(&adopting));
 }

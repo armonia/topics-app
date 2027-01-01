@@ -59,7 +59,7 @@ function FlowCard({ row, copy }: { row: FlowRowModel; copy: UiCopy }) {
 }
 
 /**
- * The flows of ORBIT as a list: the one filter bar of every list (team,
+ * The flows of VERDEA as a list: the one filter bar of every list (team,
  * state, program, agent, with the states as saved filters), and per flow what
  * starts it, the monthly estimate, the programs it uses, how many of its
  * steps an agent does and where its live cards stand, step by step. A row

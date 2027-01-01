@@ -263,7 +263,7 @@ export function defaultFakeHubItems(now = Date.now()): FakeHubItem[] {
     { id: "e2e-decide", tipo: "decisione", title: "Rilasciare Topics 0.48 su stable", why: "il fix è su main da ieri sera, la suite è verde su chromium e webkit, il canale beta lo usa da due giorni senza segnalazioni: resta solo da decidere se uscire oggi o aspettare lunedì", link: "https://example.com/release", from: "guardiano", at: now - 26 * HOUR },
     // A link to one automation: Open shows Topics' own view of it, on every device.
     { id: "e2e-look", tipo: "vista", title: "Slide del corso, lezione 4 sul telefono", from: "sessione corso", link: "#automations/gh%3Adocs-reindex", due: now + 20 * HOUR, at: now - 3 * HOUR },
-    { id: "e2e-spend", tipo: "spesa", title: "Passare studio-x al piano Launch", why: "19 EUR al mese", from: "claude", due: now + 2 * HOUR, at: now - HOUR },
+    { id: "e2e-spend", tipo: "spesa", title: "Passare studio-x al piano Launch", why: "19 EUR al mese", from: "claude", due: Math.min(now + 2 * HOUR, new Date(now).setHours(23, 59, 0, 0)), at: now - HOUR }, // Today, late at night too: «by tomorrow 00:02» is longer and cuts the «why».
   ];
 }
 
@@ -347,7 +347,7 @@ function answers(items: FakeHubItem[], devPids: number[] = [], proxy: FakeProxy 
     },
     "automations/summary": { needsYou: 0, broken: 1, ok: 81, hidden: 0, runsToday: 412, calendar: { count: 3, next: { title: "Backup of the Mac", at: now + HOUR } } },
     automations: {
-      broken: [{ key: "gh:docs-reindex", title: "Reindex dell'indice documenti", reason: "ha fallito alle 21:26", last: { at: now - HOUR, outcome: "error" } }],
+      cards: {}, broken: [{ key: "gh:docs-reindex", provider: "github", title: "Reindex dell'indice documenti", level: "rotto", reason: "ha fallito alle 21:26", since: now - HOUR, last: { at: now - HOUR, outcome: "error" }, history: [{ at: now - HOUR, outcome: "error" }] }],
       ...(jobs.on ? { ...jobsAutomations(now), cards: {}, reminders: jobsReminders() } : {}),
     },
     contesto: { contradictions: { at: now - HOUR, items: [{ a: { file: "~/rules-a.md", text: "x" }, b: { file: "~/rules-b.md", text: "y" }, why: "una chiede i commenti in inglese, l'altra in italiano" }] } },
@@ -486,15 +486,15 @@ function projectRows(budgets: Record<string, number | null>, rows: ProjectRows, 
 /**
  * The Claude proxy's raw rows of the week, in its shape: per day two Opus 5.5
  * rows, one Sonnet 5.5 and one Haiku 5.5, on two accounts. Each row is a minute
- * before `now` minus whole days, so it is always inside the window.
+ * before `now` minus whole days, less just after midnight so «today» is not zero.
  */
 function proxyRows(now: number): unknown[] {
   const rows: unknown[] = [];
   const r = (ts: number, model: string, account: string, inputTokens: number, outputTokens: number, cacheReadTokens: number, cacheCreationTokens: number) =>
     ({ ts, repo: "/w/acme-web", branch: "main", model, account, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, cwd: "/w/acme-web" });
+  const back = Math.min(60_000, (now - new Date(now).setHours(0, 0, 0, 0)) / 2);
   for (let d = 0; d < 7; d++) {
-    const ts = now - d * 24 * HOUR - 60_000;
-    const swing = 1 + (d % 3) * 0.25;
+    const ts = now - d * 24 * HOUR - back, swing = 1 + (d % 3) * 0.25;
     rows.push(r(ts, "claude-opus-5-5", "lavoro@example.com", 4_000, Math.round(900_000 * swing), 60_000_000, 1_200_000));
     rows.push(r(ts - 1000, "claude-opus-5-5", "riserva@example.com", 2_000, 400_000, 30_000_000, 500_000));
     rows.push(r(ts - 2000, "claude-sonnet-5-5", "lavoro@example.com", 3_000, Math.round(600_000 * swing), 40_000_000, 800_000));

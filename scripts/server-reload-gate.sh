@@ -1,73 +1,34 @@
 #!/bin/bash
-# ─── Il cancello del hot-reload: l'albero sta in piedi? ─────────────────────
+# ─── The gate of a release: do its pending migrations apply? ────────────────
 #
-# Il watcher di start-prod.sh riavvia il server appena UN file sotto server/
-# cambia. Una modifica fatta di più file — l'import prima, il modulo dopo — è
-# quasi sempre incoerente per qualche secondo, e in quella finestra il watcher
-# fa ripartire il server su un albero a metà. Due esiti, entrambi visti sul
-# campo:
-#
-#   • il modulo non esiste ancora → il server non parte più e il loop di
-#     riavvio gira a vuoto (19 giri di «Cannot find module ./inline-sent-state
-#     from server/context/adapt.ts» il 3 agosto): app giù, ogni sessione persa;
-#   • il modulo esiste ma non esporta ancora quel nome → il server PARTE, e la
-#     rottura salta fuori solo quando qualcuno passa di lì. È così che
-#     `createHumanWaitLedger is not defined` ha ucciso un turno vivo su
-#     topic:ed2070df alle 22:26 del 3 agosto: messaggio dell'utente salvato,
-#     nessuna risposta, e a schermo il cartello «No response received» che dà
-#     la colpa al servizio AI.
-#
-# Il cancello: prima di segare il server che sta lavorando, prova a risolvere
-# tutto il grafo dei moduli NOSTRI. Passa? Si ricarica. Non passa? Il server
-# vecchio resta su — è di sicuro migliore di uno che non parte — e il prossimo
-# salvataggio riproverà.
-#
-# `--packages=external` tiene fuori node_modules: lì dentro playwright importa
-# `electron` e `chromium-bidi`, che non installiamo, e un cancello che fallisce
-# sempre è un cancello aperto. Il costo del giro è ~30ms su 293 moduli.
+# `release.sh build` asks before the client build: a broken migration fails here
+# in seconds, on a copy of the database, instead of at the first boot.
 #
 # ─── Cancello migration SQL (2026-08-17) ────────────────────────────────────
 #
-# Il bun build prova l'albero JS, ma le migration SQL non passano di lì:
-# server/db.ts le applica all'avvio, e una .sql con un errore di sintassi fa
-# morire il boot. Salvare un file sotto server/db/migrations/ lo applica al DB
+# Il server le applica all'avvio, e una .sql con un errore di sintassi fa
+# morire il boot. Salvare un file sotto runtime/db/migrations/ lo applica al DB
 # vivo in pochi secondi, e la finestra fra «salvo» e «me ne accorgo» è il danno.
 #
 # Misurato il 17/08: 506 boot falliti in 10 minuti e 38 secondi (01:00:48 →
 # 01:11:26), un tentativo al secondo, senza nessun freno.
 #
-# Soluzione: se sotto server/db/migrations/ ci sono file non ancora in
+# Soluzione: se sotto runtime/db/migrations/ ci sono file non ancora in
 # schema_migrations del DB VIVO, si tenta di applicarli su una COPIA temporanea
 # del DB. Se sqlite3 restituisce un errore, si salta il giro: la migration rotta
 # non arriva al DB vivo, e il server vecchio resta su.
 #
 # Uso:  server-reload-gate.sh [APP_DIR]
-# Esce 0 se l'albero compila e le migration pending sono valide, 1 altrimenti
+# Esce 0 se le migration pending sono valide, 1 altrimenti
 # (e stampa il perché, corto).
 set -uo pipefail
 
 APP_DIR="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-BUN="${BUN:-$(command -v bun || echo "$HOME/.bun/bin/bun")}"
 
 # Production runs main and nothing else: the same check as every launch in
 # start-prod.sh (live-checkout-check.sh, which also raises the alarm).
 if ! why=$("$(dirname "${BASH_SOURCE[0]}")/live-checkout-check.sh" "$APP_DIR"); then
   echo "[reload-gate] $why"
-  exit 1
-fi
-
-if [ ! -x "$BUN" ] && ! command -v "$BUN" >/dev/null 2>&1; then
-  # Senza bun non possiamo giudicare: non è un motivo per bloccare il reload,
-  # che senza bun non partirebbe comunque. Lascia passare e non mentire.
-  echo "[reload-gate] bun non trovato — cancello disattivato" >&2
-  exit 0
-fi
-
-if out=$("$BUN" build "$APP_DIR/server.ts" --target=bun --packages=external --outfile=/dev/null 2>&1); then
-  : # albero JS ok
-else
-  # Solo le prime righe: l'errore vero è in cima, il resto è la cascata.
-  echo "$out" | sed -e 's/\x1b\[[0-9;]*m//g' | grep -E "^(error|warn)" | head -n 3
   exit 1
 fi
 
@@ -85,17 +46,19 @@ if [ -z "$SQLITE3" ]; then
   exit 0
 fi
 
-MIGRATIONS_DIR="$APP_DIR/server/db/migrations"
+MIGRATIONS_DIR="$APP_DIR/runtime/db/migrations"
+# A checkout rolled back to before the move keeps them under server/.
+[ -d "$MIGRATIONS_DIR" ] || MIGRATIONS_DIR="$APP_DIR/server/db/migrations"
 if [ ! -d "$MIGRATIONS_DIR" ]; then
   # Nessuna cartella migration su disco (binary sidecar): niente da fare.
   exit 0
 fi
 
-# Il DB vivo: stessa logica di server/db.ts:
+# Il DB vivo: stessa logica di scripts/lib/db/db.ts:
 #   1. $DATA_DIR (variabile d'ambiente, uguale a quella del server)
 #   2. <APP_DIR>/data  (default del server quando DATA_DIR non è impostata)
 #   3. ~/.topics/app-data/data  (ultimo ripiego del server, resolveStateDir in
-#      server/lib/data-dir.ts, quando la cartella del repo non è scrivibile)
+#      scripts/lib/state/data-dir.ts, quando la cartella del repo non è scrivibile)
 #
 # Prima usavamo la vecchia radice dei dati dell'app come primo ripiego: sbagliato,
 # perché il DB vivo è in <APP_DIR>/data e il cancello non trovava niente.

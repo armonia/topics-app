@@ -1,14 +1,13 @@
 /**
- * The shapes of the ORBIT edition's example world: the work on «Da fare» (allow-italian: quotes the Italian interface)
+ * The shapes of the VERDEA edition's example world: the work on «Da fare» (allow-italian: quotes the Italian interface)
  * (stages, cards), the flows that move it, and the contracts (allow-italian: quotes the Italian interface)
  * with their versions. Plain data, the same for every screen: the kanban, the
  * stage view, «Dati», «Contratti» and the sidebar all count from these
  * lists, so a number printed in two places cannot disagree
  * (`scripts/ui-fixtures-check.ts` checks the rest). (allow-italian: quotes the Italian interface)
  *
- * Facts about ORBIT come from `DATI-VERI-ORBIT.md` only (public sources and
- * the internal questionnaire); people other than Avv. Annarita Bruno, single
- * cards, contract values and dates are examples, coherent across screens.
+ * VERDEA and everything about it is invented: people, cards, contract values
+ * and dates are examples, coherent across screens.
  */
 import type { OrbitArea } from './people';
 
@@ -24,7 +23,7 @@ export interface Stage {
   hint: string;
 }
 
-/** Who has the card in hand right now: a person of ORBIT or an agent of Topics. */
+/** Who has the card in hand right now: a person of VERDEA or an agent of Topics. */
 export type Worker =
   | { kind: 'person'; id: string; doing: string; since: string }
   | { kind: 'agent'; id: string; doing: string; since: string };
@@ -35,7 +34,7 @@ export interface CardOriginal {
   name: string;
   /** What kind of paper it is, for the icon and the viewer. */
   kind: 'mail' | 'photo' | 'screen' | 'form' | 'invoice' | 'tender' | 'sheet' | 'letter' | 'call';
-  /** Where it came from: «mail AMA», «portale utenze», «SDI», «portale gare Innova»… (allow-italian: quotes the Italian interface) */
+  /** Where it came from: «mail Città Pulita», «portale utenze», «SDI», «portale gare PortaleGare»… (allow-italian: quotes the Italian interface) */
   from: string;
   at: string;
   /** The text as it is written on the original, one string per paragraph or line. */
@@ -95,7 +94,7 @@ export interface OrbitCard {
   lane?: string;
 }
 
-/* ---------- flows of the ORBIT edition ---------- */
+/* ---------- flows of the VERDEA edition ---------- */
 
 export interface OpsFlowStep {
   id: string;
@@ -165,7 +164,7 @@ export interface Obligation {
   /** The version whose text it was read from. */
   version: number;
   what: string;
-  /** Who in ORBIT has to do it. */
+  /** Who in VERDEA has to do it. */
   owner: string;
   kind: 'scadenza' | 'ricorrente' | 'penale' | 'rinnovo' | 'rendiconto' | 'garanzia'; // allow-italian: values compared by value
   /** The next date it falls on (`YYYY-MM-DD`), when it has one. */
@@ -230,7 +229,7 @@ export interface Contract {
   counterparty: string;
   /** What the counterparty is: «Comune», «Committente», «Fornitore», «Subappaltatore», «Sindacati», «Lavoratore». (allow-italian: quotes the Italian interface) */
   counterpartyKind: string;
-  /** One line: what ORBIT does or receives. */
+  /** One line: what VERDEA does or receives. */
   object: string;
   /** Value in euro (VAT excluded), and over what period. */
   value: number;

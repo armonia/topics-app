@@ -24,12 +24,12 @@ pub fn env_value<'a>(env: &'a Env, name: &str) -> Option<&'a str> {
     env.get(name).map(String::as_str).filter(|v| !v.is_empty())
 }
 
-// The data folders (`server/lib/data-dir.ts`).
+// The data folders (`scripts/lib/state/data-dir.ts`).
 pub use crate::server::data_dir::{
     app_data_roots, assert_not_live_state_under_test, env_data_dir, is_test_process, resolve_app_data_dir, resolve_data_dir,
     resolve_secrets_dir, resolve_state_dir, state_dir_target, topics_home, LIVE_DB_NAME, RETIRED_DB_NAME,
 };
-// Safe writes (`server/lib/atomic-write.ts`).
+// Safe writes (`scripts/lib/state/atomic-write.ts`).
 pub use crate::server::atomic_write::{atomic_temp_path, write_file_atomic};
 // Project identity.
 pub use crate::ports::BoardIds;

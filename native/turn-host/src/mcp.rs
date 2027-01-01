@@ -118,7 +118,7 @@ fn images_of(result: &Value, name: &str) -> Vec<crate::images::RawImage> {
 
 /// The client for the Topics server: it serves https with a self-signed certificate on loopback.
 pub fn client() -> Option<reqwest::Client> {
-    reqwest::Client::builder().danger_accept_invalid_certs(true).build().ok()
+    crate::outbound_client::client_builder().danger_accept_invalid_certs(true).build().ok()
 }
 
 fn max_wait() -> Duration {
@@ -328,6 +328,7 @@ async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut
 mod tests {
     use super::*;
 
+    /// @covers SUBAGENT-23
     #[test]
     fn a_profile_narrows_the_tools() {
         let spec = json!({"policy":{"allowed":["read_file","mcp__a__b"],"noDelegation":true}});

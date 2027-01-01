@@ -41,7 +41,7 @@ export function SchemaScreen({ ctx }: { ctx: ScreenCtx }) {
   const [added] = ctx.slice<FieldsAdded>('dataFieldsAdded', {});
   const [dialog, setDialog] = useState<{ name: string; about: string; tried: boolean } | null>(null);
   const canEdit = ctx.can('edit:structure');
-  const cases = orgCases(ctx.state, 'nocera');
+  const cases = orgCases(ctx.state, 'pontesempio');
 
   const countOf = (s: TypeSeed): string => {
     if (s.group === 'programs' || s.countText) return s.countText ?? s.home;
@@ -92,7 +92,7 @@ export function SchemaScreen({ ctx }: { ctx: ScreenCtx }) {
       states: current.id === 'pratica' ? CASE_STATES.map((label, i) => ({ id: label, label, state: i < 4 ? 'done' as const : i === 4 ? 'current' as const : 'todo' as const })) : undefined,
       fields: fieldRows(fields),
       links: current.links.map((l) => ({ id: l.to, label: labelOf(l.to), fieldKind: kindOf(l.to), how: l.how })),
-      usedBy: current.table ? [{ label: t.flows, value: String(FLOWS.filter((f) => f.org === 'nocera').length) }, { label: t.mcp, value: t.readOnly }] : [],
+      usedBy: current.table ? [{ label: t.flows, value: String(FLOWS.filter((f) => f.org === 'pontesempio').length) }, { label: t.mcp, value: t.readOnly }] : [],
       keep: current.keep ? [{ label: t.keepPeriod, value: current.keep.period }, ...(current.keep.sealed ? [{ label: t.keepSealed, value: current.keep.sealed }] : [])] : [],
       chain: chainIds.map((id, i) => ({ id, label: labelOf(id), fieldKind: kindOf(id), how: i > 0 ? TYPE_SEEDS.find((x) => x.id === chainIds[i - 1])?.links.find((l) => l.to === id)?.how : undefined })),
       tableLabel: undefined,
@@ -106,8 +106,8 @@ export function SchemaScreen({ ctx }: { ctx: ScreenCtx }) {
       return { path: s.table === 'pratiche' ? P.data() : P.data(s.table), label: t.openIn(m?.label ?? s.label) };
     }
     if (s.id === 'scadenza') return { path: P.deadlines(), label: t.openIn(DEADLINES_TABLE.label) };
-    if (s.id === 'protocollo') return { path: P.program('halley'), label: t.openIn(s.home) };
-    if (s.id === 'avviso') return { path: P.program('prunes'), label: t.openIn(s.home) };
+    if (s.id === 'protocollo') return { path: P.program('comunepro'), label: t.openIn(s.home) };
+    if (s.id === 'avviso') return { path: P.program('visurepro'), label: t.openIn(s.home) };
     if (s.id === 'pec' || s.id === 'allegato') return { path: P.channels(), label: t.openIn(ctx.copy.shell.nav.channels) };
     if (s.id === 'particella') return { path: P.views(), label: t.openIn(ctx.copy.shell.nav.views) };
     return { path: P.knowledge(), label: t.openIn(ctx.copy.shell.nav.knowledge) };
@@ -130,7 +130,7 @@ export function SchemaScreen({ ctx }: { ctx: ScreenCtx }) {
     id: m.id,
     label: m.label,
     summary: m.summary,
-    home: m.home === 'topics' ? t.homeTopics : m.home === 'prunes' ? 'Prunes' : m.home === 'halley' ? 'Halley' : 'TeamSystem',
+    home: m.home === 'topics' ? t.homeTopics : m.home === 'visurepro' ? 'CatastoPro' : m.home === 'comunepro' ? 'ProtocolloPro' : 'ContabilePro',
     rows: m.total ? fmt.format(m.total) : String(buildRows(m.id, ctx.state, ctx.persona, [], [], {}).length),
     fields: fieldsOf(m.id, edits, added).length,
   }));

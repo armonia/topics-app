@@ -18,7 +18,7 @@ impl Records<'_> {
         for card in &cards {
             let Some(id) = str_of(card, "id") else { continue };
             let Some(place) = sources.delivered_branch(id) else { continue };
-            let main_ref = sources.main_ref(&place.repo).unwrap_or_else(|| "main".into());
+            let main_ref = sources.main_ref(&place.repo).unwrap_or_else(|| topics_server_core::work_branch::of(std::path::Path::new(&place.repo)));
             // Its own last commit, never the tip of the branch: the tip can be another card's work.
             let Some(own) = sources.own_commit(&place.repo, &place.branch, &main_ref) else { continue };
             let Some(commit) = own.commit.as_deref().filter(|c| !c.is_empty()) else { continue };

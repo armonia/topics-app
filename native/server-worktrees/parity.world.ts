@@ -1,11 +1,11 @@
 // The worlds the two cleanup parity files build, and the driver they ask.
+// What Bun did on a world of its own is recorded next to each file.
 import { afterAll, afterEach, setDefaultTimeout } from "bun:test";
 import { Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { moveToTrashDir } from "../../server/lib/trash";
 import { startDriver } from "./driver";
 
 const bases: string[] = [];
@@ -34,7 +34,11 @@ export const DAY = 86_400_000;
 export const NOW = Date.now();
 export type Json = Record<string, unknown>;
 
-const WHEN = { GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" };
+// Who and when are fixed, so that a fixture has the same commit ids on every run, whatever the caller exports.
+const WHEN = {
+  GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
+  GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@localhost", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@localhost",
+};
 export function sh(cwd: string, ...args: string[]): string {
   return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd, encoding: "utf8", env: { ...process.env, ...WHEN }, stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
@@ -93,18 +97,35 @@ export function world(change: (w: World) => void = () => {}): World {
   return w;
 }
 
-/** The same world twice: one for Bun, one for Rust. */
-export function twins(change?: (w: World) => void): [World, World] {
-  return [world(change), world(change)];
-}
-
 /** Paths relative to the world, forward slashes; no sizes, quarantine stamps or ids of commits made now. */
 export function norm(value: unknown, w: World): unknown {
   const text = JSON.stringify(value ?? null, (key, v) => {
     if (["bytes", "scanMs", "finishedAt", "freedBytes", "slimmedBytes", "ageMs", "inTrashBytes"].includes(key)) return undefined;
     return typeof v === "string" ? v.replaceAll(/\\+/g, "/").replaceAll(w.base.replaceAll("\\", "/"), "<base>") : v;
   });
-  return JSON.parse(text.replaceAll(/\d{4}-\d\d-\d\d-\d{13}/g, "<stamp>").replaceAll(/\d+(\.\d)? (MB|bytes)/g, "<size>").replaceAll(/\([0-9a-f]{7,}\)/g, "(<sha>)"));
+  return JSON.parse(text.replaceAll(w.base.replaceAll("\\", "/"), "<base>").replaceAll(/\d{4}-\d\d-\d\d-\d{13}/g, "<stamp>").replaceAll(/\d+(\.\d)? (MB|bytes)/g, "<size>").replaceAll(/\([0-9a-f]{7,}\)/g, "(<sha>)"));
+}
+
+/**
+ * What hangs from the clock of the run, written as a distance from it: instants,
+ * days and stamps within 45 days of now. The dates a fixture fixes stay as they are.
+ */
+export function still(value: unknown): unknown {
+  const near = (ms: number) => Math.abs(ms - NOW) < 45 * DAY;
+  const hours = (ms: number) => `<now${Math.round((ms - NOW) / 3_600_000)}h>`;
+  const day = Date.parse(new Date(NOW).toISOString().slice(0, 10));
+  const words = (text: string) => text
+    .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, (t) => (near(Date.parse(t)) ? hours(Date.parse(t)) : t))
+    .replace(/(\d{4}-\d\d-\d\d)T\d{6}Z/g, (t, d) => (near(Date.parse(d)) ? "<stamp>" : t))
+    .replace(/\d{4}-\d\d-\d\d/g, (d) => (near(Date.parse(d)) ? `<day${Math.round((Date.parse(d) - day) / DAY)}>` : d))
+    .replace(/(?<![\d.])\d{13}(\.\d+)?(?![\d])/g, (n) => (near(Number(n)) ? hours(Number(n)) : n));
+  return JSON.parse(JSON.stringify(value ?? null), (_key, v) => (typeof v === "number" && near(v) ? hours(v) : typeof v === "string" ? words(v) : v));
+}
+
+/** The objects of a repository: a commit by its tree and message, the rest by id. */
+function objects(repo: string): string[] {
+  return sh(repo, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)").split("\n").filter(Boolean)
+    .map((line) => (line.startsWith("commit ") ? `commit ${sh(repo, "show", "-s", "--format=%T %s", line.slice(7))}` : line));
 }
 
 /** Every file and folder left in a world, `.git` and the database aside. */
@@ -114,8 +135,11 @@ export function left(w: World): string[] {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       if (e.name === ".git" || e.name.startsWith("topics.db")) continue;
       const path = join(dir, e.name);
-      out.push(relative(w.base, path).replaceAll("\\", "/").replaceAll(/\d{4}-\d\d-\d\d-\d{13}/g, "<stamp>"));
-      if (e.isDirectory()) walk(path);
+      const name = relative(w.base, path).replaceAll("\\", "/").replaceAll(/\d{4}-\d\d-\d\d-\d{13}/g, "<stamp>");
+      out.push(name);
+      // The objects of a remote are told by what they hold: a commit made now has an id of its own.
+      if (e.isDirectory() && e.name === "objects" && dir.endsWith(".git")) out.push(...objects(dir).map((o) => `${name}: ${o}`));
+      else if (e.isDirectory()) walk(path);
     }
   };
   walk(w.base);
@@ -128,13 +152,14 @@ export const refs = (w: World) => sh(w.repo, "for-each-ref", "--format=%(refname
 /** The Trash of a world: never the one of whoever runs this. */
 export const trashOf = (w: World) => join(w.base, "trash");
 export const reportsOf = (w: World) => join(w.base, "reports");
-export const door = (into: string) => async (path: string) => moveToTrashDir(path, into, false);
 
 /** A remote that holds `main` and `work`: what `saved` asks of a folder. */
 export function published(w: World) {
   const origin = join(w.base, "origin.git");
   sh(w.base, "init", "-q", "--bare", "-b", "main", "--template=", origin);
   sh(w.repo, "remote", "add", "origin", origin);
+  // Git 2.48 and later writes `origin/HEAD` on a fetch, the git of the recorded answers did not.
+  sh(w.repo, "config", "remote.origin.followRemoteHEAD", "never");
   sh(w.repo, "push", "-q", "origin", "main", "work");
 }
 

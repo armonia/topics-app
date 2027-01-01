@@ -5,7 +5,7 @@
 #
 # The compiled Bun server sidecar CANNOT run node-pty (needs Node, not Bun), so on a
 # virgin install shell/claude-code tabs never opened. This ~0.5 MB binary is a
-# wire-compatible port of server/pty-bridge.mjs the sidecar spawns instead (see
+# wire-compatible port of runtime/bridges/pty-bridge.mjs the sidecar spawns instead (see
 # desktop-tauri lib.rs bundled_pty_bridge_bin + server/routes/terminal.ts bundledBridge).
 #
 # macOS builds a UNIVERSAL binary (arm64 + x86_64 via lipo) to match the universal

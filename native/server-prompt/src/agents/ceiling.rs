@@ -150,6 +150,7 @@ mod tests {
         enforce_context_ceiling(&fake, true, "s", Some("t"), 300_000.0, 1).await.unwrap()
     }
 
+    /// @covers KANBAN-CTX-CEILING-01
     #[tokio::test]
     async fn compacts_or_nudges_above_the_ceiling() {
         assert_eq!(run(300_000.0, None, true).await, CeilingOutcome::None);

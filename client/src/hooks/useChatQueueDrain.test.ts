@@ -27,6 +27,7 @@ import { mount } from '../test/reactHarness';
 import { useChat } from './useChat';
 import { __setQueueStorage, enqueueTurn, getQueue, holdQueue, isHeld, releaseHold } from '../state/chatQueue';
 import { __resetServerTurns } from '../state/serverTurn';
+import { handOverQueues } from './queueHandover';
 import type { WSMessage } from '../types';
 
 class MemStorage {
@@ -439,4 +440,78 @@ describe('the close of a turn says how it ended, and the queue obeys it', () => 
     expect(sent.map((s) => s.content)).toEqual([`${FOLLOW_UP}\n\nand this`]);
     d.unmount();
   });
+});
+
+/** @covers CHAT-QUEUE-12 */
+describe('a handed-over message the server never confirmed leaves first', () => {
+  /** «first», handed over as the phone went away without network: its request never arrived. */
+  async function lostHandOver(sk: string): Promise<void> {
+    enqueueTurn(sk, 'first');
+    await handOverQueues({ handOver: async () => { throw new TypeError('Load failed'); } }, 'w1');
+  }
+
+  /** A server that never heard of it, behind a network that may be down. */
+  function network(): { up: boolean } {
+    const net = { up: true };
+    const served = globalThis.fetch;
+    g.fetch = async (input: unknown, init?: { body?: string }) => {
+      if (!net.up) throw new TypeError('Load failed');
+      const url = typeof input === 'string' ? input : (input as { url: string }).url;
+      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      if (url.includes('/api/chat/steer?')) return json(404, { error: 'unknown steer id', code: 'steer_unknown' });
+      if (url.endsWith('/api/chat') && init?.body?.includes('"handedOver":true')) {
+        const body = JSON.parse(init.body) as { sessionKey: string; messages: { content: string }[] };
+        sent.push({ sessionKey: body.sessionKey, content: body.messages.at(-1)!.content });
+        return json(202, { queued: true, steerId: 'idle-1' });
+      }
+      return served(input as string, init);
+    };
+    return net;
+  }
+
+  const snapshot = { type: 'turn:snapshot', boot: 'b', asOf: 1, open: [] };
+
+  test('the network comes back with the turn over: the drain asks before it sends', async () => {
+    const d = drive();
+    await lostHandOver(d.sk);
+    enqueueTurn(d.sk, 'second');
+    network();
+
+    d.ws(snapshot);
+    await settle();
+
+    expect(sent.map((s) => s.content)).toEqual(['first', 'second']);
+    d.unmount();
+  });
+
+  test('a message sent with no turn running waits behind it', async () => {
+    const d = drive();
+    await lostHandOver(d.sk);
+    network();
+    d.ws(snapshot);
+
+    await d.chat.sendMessage(d.sk, 'second');
+    await settle();
+
+    expect(sent.map((s) => s.content)).toEqual(['first', 'second']);
+    d.unmount();
+  });
+
+  test('still no network: nothing leaves, and it is asked again until it can', async () => {
+    const d = drive();
+    await lostHandOver(d.sk);
+    const net = network();
+    d.ws(snapshot);
+    net.up = false;
+
+    await d.chat.sendMessage(d.sk, 'second');
+    await settle();
+    expect(sent).toEqual([]);
+
+    net.up = true;
+    await new Promise<void>((r) => realSetTimeout(r, 3_200));
+    await settle();
+    expect(sent.map((s) => s.content)).toEqual(['first', 'second']);
+    d.unmount();
+  }, 10_000);
 });

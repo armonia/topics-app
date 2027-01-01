@@ -18,13 +18,14 @@
  */
 import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { LoadingState, RetryBoundary } from '../../ui/primitives/States';
+import { useSlowLoad } from '../../lib/slowLoad';
 import { Bell } from 'lucide-react';
 import type { WSMessage } from '../../types';
 import { Menu } from '../Shared/Menu';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useT } from '../../hooks/useT';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
-import { bellSum } from '../../lib/bellGroups';
+import { bellSum, numberWords } from '../../lib/bellGroups';
 import { CLOSE_INBOX_EVENT, OPEN_INBOX_EVENT, type OpenInboxDetail } from '../../lib/inboxEvents';
 import { TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
 import { retryingChunk } from '../../lib/chunkReloadGuard';
@@ -51,9 +52,11 @@ export function useInboxBadge() {
   const { bell } = useTabNotifications();
   const badge = { count: bell.total, tone: bell.tone };
   const label = bell.total === 0 ? tr('inbox.title') : tr('inbox.button.total', { n: bell.total });
-  /** What the bell lists under «Other»: it asks nothing and is in no number. */
+  /** What the number counts, said under the pointer: the Board's tile counts something else, the cards that stand on you. */
+  const about = numberWords(bell.layout, tr) || undefined;
+  /** What the bell lists under «Other»: it asks nothing and is in no number, but for the notes that sound like another. */
   const other = bellSum(bell.layout.other);
-  return { model: bell.model, badge, other, label, variant: BADGE_VARIANT[badge.tone] };
+  return { model: bell.model, badge, other, label, about, variant: BADGE_VARIANT[badge.tone] };
 }
 
 export function Inbox({
@@ -86,6 +89,7 @@ export function Inbox({
     window.addEventListener(CLOSE_INBOX_EVENT, onClose);
     return () => window.removeEventListener(CLOSE_INBOX_EVENT, onClose);
   }, []);
+  const slow = useSlowLoad();
   // A rejected `lazy()` stays rejected: a retry needs a fresh one.
   const [InboxPanel, setInboxPanel] = useState(() => lazy(loadPanel));
 
@@ -131,7 +135,7 @@ export function Inbox({
             chunk that never arrived left it blank for good: now it says it is
             loading, and a failure says so with a retry. */}
         <RetryBoundary title={tr('inbox.loadError')} retryLabel={tr('common.retry')} onRetry={() => setInboxPanel(() => lazy(loadPanel))}>
-          <Suspense fallback={<LoadingState title={tr('inbox.loading')} />}>
+          <Suspense fallback={<LoadingState title={tr(slow ? 'common.slowLoad' : 'inbox.loading')} />}>
             <InboxPanel model={model} onWSMessage={onWSMessage} onClose={close} tabRequest={tabRequest} />
           </Suspense>
         </RetryBoundary>
@@ -170,8 +174,8 @@ export function toggleInbox(): void {
  * instead, where the row is empty, so two figures do not cover the bell.
  */
 export function InboxCount({ isMobile = false, testId }: { isMobile?: boolean; testId: string }) {
-  const { badge, label, variant } = useInboxBadge();
-  return <NotificationBadge count={badge.count} variant={variant} ariaLabel={label} className={isMobile ? 'absolute top-0.5 right-0' : 'absolute top-0 -right-2'} testId={testId} />;
+  const { badge, label, about, variant } = useInboxBadge();
+  return <NotificationBadge count={badge.count} variant={variant} title={about} ariaLabel={label} className={isMobile ? 'absolute top-0.5 right-0' : 'absolute top-0 -right-2'} testId={testId} />;
 }
 
 export function InboxBell({ open, onClick, isMobile = false, className = '', triggerRef }: {

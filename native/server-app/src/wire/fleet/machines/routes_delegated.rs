@@ -476,6 +476,11 @@ async fn revoke(m: &Arc<Machines>, row: &Map<String, Value>, owner: String) -> R
     })
     .await
     .map_err(internal)?;
+    // The queue and the runs here hear of it on this road too, before the node does.
+    let stopped = match (m.app.upgrade(), row.get("capability_id").and_then(Value::as_str)) {
+        (Some(app), Some(capability)) => crate::wire::people::stop_local_runs(&app, &app.ctx, capability).await.map(drop),
+        _ => Ok(()),
+    };
     let id = text(row, "id").to_string();
     tick_revocations(m, Some(id.clone()), true).await.map_err(internal)?;
     let pending = m
@@ -485,6 +490,10 @@ async fn revoke(m: &Arc<Machines>, row: &Map<String, Value>, owner: String) -> R
         .map_err(internal)?
         .is_some();
     forget_token(m, text(row, "machine_id"), text(row, "capability_id"));
+    // The capability is revoked all the same; the caller learns that runs may still be going.
+    if let Err(why) = stopped {
+        return Err(coded(500, "delegated_runs_not_stopped", &why));
+    }
     Ok(if pending { answer(202, json!({ "ok": true, "remoteRevoked": false, "retryPending": true })) } else { ok(json!({ "ok": true, "remoteRevoked": true })) })
 }
 
@@ -600,4 +609,40 @@ pub async fn revoke_capability(m: &Arc<Machines>, capability_id: &str) -> Result
         tick_revocations(m, Some(id), true).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// This road asks for the runs here to stop, like the capability's own.
+    /// With no dispatcher to ask, a card still bound is said, never counted as none.
+    ///
+    /// @covers GUEST-15
+    #[tokio::test(flavor = "multi_thread")]
+    async fn revoking_a_request_stops_the_runs_here_or_says_it_could_not() {
+        let app = crate::wire::nodes::test_app("delegated-revoke");
+        let m = app.services.find::<Machines>().expect("machines");
+        let node = m.store.upsert_node("node.test:3333", "node", "http://127.0.0.1:1", None).await.expect("node");
+        let node = node.id.as_str().expect("id").to_string();
+        let sql = format!(
+            "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('project', 'repo', 'repo', '/nowhere', 'x', 'x');
+             INSERT OR IGNORE INTO people (id, display_name, created_at, updated_at) VALUES ('owner', 'Owner', 1, 1);
+             INSERT INTO agent_start_capabilities (id, recipient_kind, recipient_id, project_id, machine_id, repository_key, model, effort,
+               max_duration_minutes, granted_by_person_id, granted_at)
+               VALUES ('cap', 'device', 'tablet', 'project', '{node}', 'example.com/team/repo', 'a', 'low', 30, 'owner', 1);
+             INSERT INTO tasks (id, project_id, text, status, delegated_start_capability_id, created_at, updated_at)
+               VALUES ('card', 'project', 'a', 'todo', 'cap', '2026-01-01', '2026-01-01');
+             INSERT INTO delegated_node_requests (id, direction, purpose, code, state, machine_id, base_url, capability_id, repository_key,
+               origin_device_id, expires_at, created_at, updated_at)
+               VALUES ('req', 'origin', 'authorization', 'c', 'active', '{node}', 'http://127.0.0.1:1', 'cap', 'example.com/team/repo', 'tablet', 9999999999999, 1, 1);"
+        );
+        app.ctx.db.write(move |c| c.execute_batch(&sql)).await.expect("rows");
+        let row = || async { origin_row(&m, "req".into()).await.ok().flatten().expect("the request") };
+        let said = revoke(&m, &row().await, "owner".into()).await.expect_err("a card is still bound");
+        assert_eq!(said.status().as_u16(), 500);
+        app.ctx.db.write(|c| c.execute("UPDATE tasks SET status = 'done'", [])).await.expect("row");
+        let status = revoke(&m, &row().await, "owner".into()).await.expect("nothing left to stop").status().as_u16();
+        assert!(status == 200 || status == 202, "{status}");
+    }
 }

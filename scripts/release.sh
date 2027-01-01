@@ -103,6 +103,16 @@ cmd_build() {
   say "node $("$node" --version) da $node"
   say "build ${sha:0:10} in $d"
 
+  # The program before anything long: until CI has built it there is nothing to boot.
+  local program=""
+  if git -C "$REPO" cat-file -e "$sha:server-rs" 2>/dev/null; then
+    program=$(server_program ensure "$REPO" "$sha") || {
+      say "WAITING, ${sha:0:10} not built (current stays on $(link_target current)): $program"
+      remove_release "$sha"
+      exit 5
+    }
+  fi
+
   # Dependencies: Bun's global cache makes a frozen install a few seconds of clonefile.
   ( cd "$d" && "$bun" install --frozen-lockfile ) >>"$LOG" 2>&1 || fail "bun install (root)"
   ( cd "$d/client" && "$bun" install --frozen-lockfile ) >>"$LOG" 2>&1 || fail "bun install (client)"
@@ -154,7 +164,7 @@ cmd_build() {
 
   # Boot smoke: the release's own isolated test server must come up and serve its bundle.
   if [ "${RELEASE_SMOKE:-1}" = 1 ]; then
-    smoke "$d" "$bun" || fail "smoke: il server della release non parte o non serve il bundle"
+    TOPICS_TEST_SERVER_BIN="$program" smoke "$d" "$bun" || fail "smoke: il server della release non parte o non serve il bundle"
   fi
 
   # State, linked after the smoke so the smoke never sees it: every top-level entry of the
@@ -269,7 +279,8 @@ warm_indexes() { # warm_indexes <sha>
   fi
 }
 
-rust_on() { [ "$(cat "${TOPICS_HOME:-$HOME/.topics}/server-engine" 2>/dev/null)" = rust ]; }
+# A release with the sources of the server needs the program built from them.
+has_server() { [ -d "$RELEASES/$1/server-rs" ]; }
 server_program() { # server_program <command> <args...>
   local bun; bun=$("$(dirname "$0")/pinned-bun.sh" 2>/dev/null || command -v bun)
   "$bun" "$(dirname "$0")/server-program.ts" "$@"
@@ -280,7 +291,7 @@ cmd_switch() {
   sha=$(resolve_sha "${1:?usage: release.sh switch <sha>}") || die 2 "rev sconosciuta: $1"
   ready "$sha" || die 4 "${sha:0:10} non e' una release pronta: prima release.sh build"
   cur=$(link_target current)
-  if rust_on; then
+  if has_server "$sha"; then
     local program
     program=$(server_program ensure "$REPO" "$sha") || {
       say "WAITING, ${sha:0:10} not switched on (current stays on ${cur:0:10}): $program"
@@ -288,6 +299,13 @@ cmd_switch() {
       cmd_prune; exit 5
     }
     say "Rust program of ${sha:0:10}: $program"
+    # A program the supervisor gave up on (server-way-back.ts) is not switched on again: it
+    # would be left at its first start, and `current` would not say what runs.
+    # `bun run server:retry` forgets it.
+    if [ "$cur" != "$sha" ] && grep -q "^$(basename "$(dirname "$program")") " "${TOPICS_HOME:-$HOME/.topics}/server-engine-rejected" 2>/dev/null; then
+      say "REFUSED, ${sha:0:10} has a server program that failed (current stays on ${cur:0:10}): bun run server:retry to try it again"
+      exit 5
+    fi
   fi
   if [ "$cur" != "$sha" ]; then
     [ -n "$cur" ] && point previous "$cur"
@@ -340,6 +358,8 @@ cmd_prune() {
     [ -d "$RELEASES/$s" ] && [ ! -L "$RELEASES/$s" ] || continue
     [ "$s" = "$cur" ] || [ "$s" = "$prev" ] && continue
     in_use "$s" && { say "tengo ${s:0:10}: un processo vivo gira da li'"; continue; }
+    # The way back of the server starts on the folder its program was healthy on.
+    grep -qF "$RELEASES/$s" "${TOPICS_HOME:-$HOME/.topics}/server-engine-healthy" 2>/dev/null && continue
     if ready "$s"; then
       n=$((n + 1)); [ "$n" -le "$keep" ] && continue
     elif [ -z "$(find "$RELEASES/$s" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then
@@ -347,7 +367,7 @@ cmd_prune() {
     fi
     remove_release "$s" && say "tolta ${s:0:10}"
   done
-  if rust_on; then server_program prune "$REPO" "$RELEASES" >>"$LOG" 2>&1; fi
+  if [ -d "$RELEASES/$cur/server-rs" ]; then server_program prune "$REPO" "$RELEASES" >>"$LOG" 2>&1; fi
   return 0
 }
 

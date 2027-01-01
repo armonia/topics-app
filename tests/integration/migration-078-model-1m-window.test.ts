@@ -16,7 +16,7 @@ import path from "node:path";
 import { PROJECT_ROOT } from "./helpers";
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/078-topic-model-1m-window.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/078-topic-model-1m-window.sql"),
   "utf-8",
 );
 

@@ -33,6 +33,9 @@ use topics_server_shared::shared::prompt_number::opens_like_machine;
 use crate::wire::chat_api::turn::{Again, Columns};
 use crate::App;
 
+mod cut_chat;
+use cut_chat::{resumes_cut, CUT_RESUME_MS};
+
 struct Host {
     app: Weak<App>,
     cores: usize,
@@ -133,6 +136,11 @@ impl TurnCeilingHost for Host {
 
     fn person_waits(&self, session_key: &str) -> bool {
         self.app.upgrade().is_some_and(|app| person_waits(&app, session_key))
+    }
+
+    fn resumes_cut(&self, session_key: &str) -> bool {
+        let (session, since) = (session_key.to_string(), iso_time(now_ms() - CUT_RESUME_MS));
+        self.app.upgrade().is_some_and(|app| app.ctx.db.read_blocking(move |db| Ok(resumes_cut(db, &session, &since))).unwrap_or(false))
     }
 
     fn on_queued(&self, session_key: &str, queued: bool) {
@@ -358,12 +366,8 @@ async fn send_from<R: Route + Send + Sync + 'static>(
                 }
                 failures = HELD_FAILURES.min(failures + 1);
             }
-            over => {
-                if over == HeldSend::Paused {
-                    route.leave_line(session_key, payload);
-                }
-                return Ok(over);
-            }
+            // Paused again: it stays listed, and the next turn a person opens carries it.
+            over => return Ok(over),
         }
         let wait = if failures == HELD_FAILURES { every * HELD_SLOW } else { every };
         tokio::select! {

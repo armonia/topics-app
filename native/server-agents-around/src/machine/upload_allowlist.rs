@@ -62,6 +62,7 @@ pub fn parse_extra_roots(raw: Option<&str>) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// @covers AUTHGATE-02
     #[test]
     fn roots_are_contained_not_prefixes() {
         let roots = upload_allowed_roots(&UploadRootsInput {

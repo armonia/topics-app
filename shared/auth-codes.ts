@@ -102,7 +102,7 @@ export const CODICI_AUTH = [
    *  togliergli l'accesso — quello è revocare il dispositivo. */
   'still_has_devices',
 
-  // ── LA LICENZA. Nascono in `server/lib/licenza.ts` e uscivano già come
+  // ── LA LICENZA. Nascono in `scripts/lib/licenza.ts` e uscivano già come
   //    codici: sono qui perché l'elenco è UNO, e perché il client li traduce
   //    con lo stesso meccanismo degli altri invece che con un `if` a parte.
   'plan_required',

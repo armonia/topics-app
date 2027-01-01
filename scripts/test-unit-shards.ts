@@ -145,7 +145,7 @@ const DURATIONS_PATH = resolve(import.meta.dir, "test-unit-durations.json");
  */
 export const SUITE_ROOTS = [
   "client/src",
-  "server",
+  "runtime",
   "shared",
   "relay",
   "tests/unit",
@@ -158,32 +158,15 @@ export const SUITE_ROOTS = [
  * The files that run alone at the end, after every other file (globs relative
  * to `cwd`). Not "the heavy tier": only whoever races for a real OS resource
  * with TIMING assertions, which under the CPU contention of N workers slips
- * past its deadline: `ai-bridge-singleton` spawns 5 daemons fighting over a
- * socket and checks that exactly ONE is left listening within 15 s (measured
- * timeout at 15221 ms under 4 shards). Whoever turns flaky under parallelism
+ * past its deadline. Whoever turns flaky under parallelism
  * is added here; the rest of the code does not change.
  */
 export const SERIAL_GLOBS = [
-  "server/ai-bridge-singleton.test.ts",
-  "server/ai-bridge.test.ts",
-  // Spawns a real wrapper process tree and asserts a 4500ms wall-clock kill
-  // deadline: reproduced red under CPU contention three times in a row
-  // (10/09/2026), green standalone every time.
-  "server/providers/codex-complete.test.ts",
-  // Child `bun test` runs with a 300 ms ack cap and a 1000 ms route grace, and
-  // a CLI exit that must land inside them. Red in CI on 23/10 (run 40026150098:
-  // the watchdog answered at 2083 ms), green on the same tests before the
-  // rebase (run 40022305558): the window follows the load of the box.
-  "tests/integration/late-scan-past-cap.test.ts",
   // Spawns `tsc`/`eslint` and waits on their own CPU-bound deadline: five
   // consecutive pre-review rounds red on commit 027037c9 (11/11/2026),
   // green standalone every time. CPU contention from the other shards, not
   // the code under review.
   "relay/gate-coverage.test.ts",
-  // A real SSE drain against a hardcoded 10 s cap inside a 30 s test timeout,
-  // neither scaled by `TOPICS_TEST_TIME_SLACK`: same five-red streak as
-  // gate-coverage above, same commit, same fix.
-  "tests/integration/native-shutdown-notice.test.ts",
 ] as const;
 
 const TEST_GLOBS = ["**/*.test.ts", "**/*.test.tsx"] as const;

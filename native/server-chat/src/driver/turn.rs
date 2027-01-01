@@ -367,7 +367,8 @@ fn catchup(args: &Value) -> Value {
         retry: st.get("retry").cloned(),
         slow: b(st, "slow"),
         live_tool_tails: st["tails"].as_object().map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect::<HashMap<_, _>>()).unwrap_or_default(),
-        replayed_blocks: st["replayed"].as_array().cloned(),
+        replayed_blocks: st["replayed"].as_array().cloned().map(std::sync::Arc::new),
+        replayed_tail: Vec::new(),
     };
     json!({
         "frame": stream_catchup_frame::build_stream_catchup_frame(s(args, "sessionKey"), o(args, "topicId"), &stream, &args["partial"], &NoStrip),

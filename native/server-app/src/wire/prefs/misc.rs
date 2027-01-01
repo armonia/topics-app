@@ -9,11 +9,12 @@ use axum::response::Response;
 use axum::routing::{any, get, post};
 use axum::Router;
 use serde_json::{json, Value};
-use topics_server_core::{dirs, js, Ctx};
+use topics_server_core::{js, Ctx};
+use topics_server_files::host::ServerHost;
+use topics_server_files::{served, Host};
 use topics_server_prefs::js::{decode_uri_component, origin, query_param, trim};
 use topics_server_prefs::views::{self, html::Language};
 use topics_server_prefs::{calendar, client_trace};
-use topics_server_system_around::api::real_path_for_new_entry;
 
 use super::http;
 use crate::App;
@@ -83,21 +84,14 @@ fn public_origin(app: &App, ctx: &Ctx, request: &Request) -> Option<String> {
     origin(tls, http::header_text(request.headers(), header::HOST.as_str())?)
 }
 
-/// `isPathAllowed`: the uploads, the context files and the media of the app.
-fn path_allowed(root: &Path, path: &Path) -> bool {
-    let secret = |p: &Path| topics_server_chat::checks::topics_secret_path::is_topics_secret_path(&p.to_string_lossy());
-    let state = dirs::state_dir(root);
-    let mut bases = vec![state.join("uploads"), state.join("context-files")];
-    for data in [dirs::app_data_dir(), dirs::topics_home()] {
-        bases.extend([data.join("media"), data.join("workspace")]);
-    }
-    !secret(path)
-        && bases.iter().any(|base| topics_server_core::paths::is_inside(path, base))
-        && real_path_for_new_entry(Path::new("/"), &path.to_string_lossy()).is_some_and(|real| !secret(&real))
+/// `isPathAllowed`: the uploads, the context files and the media of the app, a link
+/// there followed as `/media/` follows it.
+fn path_allowed(host: &ServerHost, path: &Path) -> bool {
+    host.media_dirs().iter().any(|base| topics_server_core::paths::is_inside(path, base)) && served::may_serve(host, path)
 }
 
 /// A photo of this computer travels inside the document, within a budget.
-fn local_images(root: PathBuf) -> impl FnMut(&str) -> Option<String> {
+fn local_images(host: Option<Arc<ServerHost>>) -> impl FnMut(&str) -> Option<String> {
     const EACH: u64 = 400 * 1024;
     let mut budget: u64 = 3 * 1024 * 1024;
     move |src: &str| {
@@ -109,7 +103,7 @@ fn local_images(root: PathBuf) -> impl FnMut(&str) -> Option<String> {
             "gif" => "image/gif",
             _ => return None,
         };
-        if !path_allowed(&root, &path) {
+        if !host.as_ref().is_some_and(|host| path_allowed(host, &path)) {
             return None;
         }
         let size = std::fs::metadata(&path).ok()?.len();
@@ -158,7 +152,7 @@ async fn publish(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request
         Ok(topic) => topic,
         Err(why) => return http::db_failed(why),
     };
-    let mut local = local_images(app.root.clone());
+    let mut local = local_images(app.services.find());
     match views::publish(&views_dir(&ctx), &body, topic.as_deref(), &origin, language, js::now_ms(), Some(&mut local)) {
         Ok(published) => http::json(published.status, published.body),
         Err(_) => not_drawn(),
@@ -188,7 +182,7 @@ async fn view_app(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Reques
     let Some(view) = stored(&ctx, request.uri().path().rsplit('/').nth(1).unwrap_or("")) else { return http::error(404, "view not found") };
     let language = Language::of(query_param(request.uri().query(), "lang").as_deref());
     let Some(origin) = public_origin(&app, &ctx, &request) else { return http::failed("views", "no Host") };
-    let mut local = local_images(app.root.clone());
+    let mut local = local_images(app.services.find());
     match views::app_of(&view, &origin, language, Some(&mut local)) {
         Ok(drawn) => http::ok(drawn),
         Err(_) => not_drawn(),
@@ -197,7 +191,32 @@ async fn view_app(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Reques
 
 #[cfg(test)]
 mod tests {
-    use super::client_speaks_tls;
+    use super::*;
+
+    /// @covers PROJECT-11
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_picture_of_a_document_follows_no_link_out_of_the_media() {
+        use std::os::unix::fs::symlink;
+        let app = crate::wire::nodes::test_app("document-pictures");
+        let host = app.services.find::<ServerHost>().expect("the host");
+        let (uploads, outside) = (host.uploads_dir(), app.ctx.home.join("private"));
+        let mirror = app.ctx.home.join("archive/uploads/moved");
+        for dir in [&uploads, &outside, &mirror] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        for file in [uploads.join("own.png"), outside.join("card.png"), mirror.join("old.png")] {
+            std::fs::write(file, "png").unwrap();
+        }
+        symlink(outside.join("card.png"), uploads.join("card.png")).unwrap();
+        symlink(&outside, uploads.join("out")).unwrap();
+        symlink(&mirror, uploads.join("moved")).unwrap();
+        let mut picture = local_images(Some(host));
+        let mut shown = |file: &str| picture(&uploads.join(file).to_string_lossy()).is_some();
+        assert!(shown("own.png") && shown("moved/old.png"), "what is there, and old media moved and linked back");
+        assert!(!shown("card.png") && !shown("out/card.png"), "a link that leads out");
+        assert!(picture(&outside.join("card.png").to_string_lossy()).is_none(), "never a file outside the media");
+    }
 
     #[test]
     fn a_client_of_the_plain_tunnel_door_is_told_http() {

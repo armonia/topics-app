@@ -413,7 +413,7 @@ struct BrokerSocket(String);
 /// the server was started in). An installed server has only the first.
 fn daemon_places(root: &Path) -> (Option<PathBuf>, PathBuf) {
     let name = if cfg!(windows) { "topics-ai-bridge.exe" } else { "topics-ai-bridge" };
-    (std::env::current_exe().ok().map(|exe| exe.with_file_name(name)), root.join("server").join("ai-bridge.mjs"))
+    (std::env::current_exe().ok().map(|exe| exe.with_file_name(name)), root.join("runtime").join("bridges").join("ai-bridge.mjs"))
 }
 
 /// Never the server binary itself: it does not take the daemon flag, and would
@@ -440,7 +440,18 @@ pub fn install(app: &Arc<App>) {
     match daemon_launch(&app.root) {
         Some(launch) => {
             let host = ServerBridge { state_dir: dirs::state_dir(&app.root), socket: Default::default() };
-            app.services.put(Arc::new(AiBridgeClient::new(ClientConfig::for_server(&host, launch))));
+            // A daemon that is our binary is what an earlier version's daemon gives
+            // way to; `node ai-bridge.mjs` in a checkout is no later than it.
+            let ours = launch.args.is_empty();
+            let broker = AiBridgeClient::new(ClientConfig::for_server(&host, launch));
+            if ours {
+                let broker = broker.clone();
+                match Handle::try_current() {
+                    Ok(runtime) => drop(runtime.spawn(async move { broker.retire_inherited_daemons(Default::default()).await })),
+                    Err(_) => eprintln!("[claude-code] no tokio runtime: the daemon of an earlier version is not retired"),
+                }
+            }
+            app.services.put(Arc::new(broker));
             if let Some(socket) = host.socket.into_inner() {
                 app.services.put(Arc::new(BrokerSocket(socket)));
             }
@@ -1215,7 +1226,7 @@ impl ClaudeHooks for Hooks {
 
 fn claude_code(app: &Arc<App>, config: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
     let runtime = Handle::try_current().map_err(|_| "claude-code needs a tokio runtime")?;
-    let broker = app.services.find::<AiBridgeClient>().ok_or("not wired: the ai-bridge daemon (no topics-ai-bridge next to the server, no server/ai-bridge.mjs under its root)")?;
+    let broker = app.services.find::<AiBridgeClient>().ok_or("not wired: the ai-bridge daemon (no topics-ai-bridge next to the server, no runtime/bridges/ai-bridge.mjs under its root)")?;
     let plugs = app.services.find::<Plugs>().ok_or("not wired: server-providers Plugs")?;
     let state_dir = dirs::state_dir(&app.root);
     let host = HostContext {

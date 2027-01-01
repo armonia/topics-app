@@ -187,7 +187,6 @@ test.describe("Without the hub, no trace", () => {
       // The failed automation comes from one list of the hub, the rules that disagree from another.
       const failed = panel.locator('[data-source="failed"]').first();
       const disagree = panel.locator('[data-source="contradiction"]').first();
-      await openOther(page, "broken");
       await openOther(page, "look");
       await expect(failed).toBeVisible({ timeout: 20_000 });
       await expect(disagree).toBeAttached();

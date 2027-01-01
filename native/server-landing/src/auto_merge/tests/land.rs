@@ -14,6 +14,7 @@ fn refusal(code: Code) -> Advance {
     Advance { ok: false, code: Some(code), files: vec!["server/a.ts".into()], detail: "no".into(), ..Advance::default() }
 }
 
+/// @covers LAND-04
 #[test]
 fn a_clean_branch_lands_with_one_merge() {
     let (result, asked) = World::default().answers("diff --name-only HEAD^1", 0, "client/a.ts\nserver.ts\n").land(None);
@@ -217,6 +218,7 @@ fn the_foreign_probe_never_resets_a_checkout_somebody_uses() {
     assert!(worktree < reset);
 }
 
+/// @covers LAND-13
 #[test]
 fn an_unwanted_attribution_is_not_published() {
     let violations = Some(vec![AttributionViolation { sha: "aaa".into(), why: "an assistant".into() }]);
@@ -365,6 +367,7 @@ fn main_open_in_a_sibling_worktree_is_merged_there() {
     assert!(!asked.iter().any(|l| l.starts_with("worktree add")));
 }
 
+/// @covers LOSSLESS-06
 #[test]
 fn uncommitted_work_is_photographed_before_a_land_or_nothing_moves() {
     let dirty = |world: World| world.answers("diff --cached --name-only", 0, "server/a.ts\n");

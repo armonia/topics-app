@@ -1,53 +1,34 @@
 /**
- * Goals, questions and wakes: the Bun functions and the Rust ones on the same inputs.
+ * Goals, questions and wakes: the Rust functions held to what the Bun server
+ * answered on the same inputs (`parity.goals.cases.json`).
  *
  *   cargo build --release --manifest-path native/server-chat-around/Cargo.toml
  *   bun test ./native/server-chat-around/parity.goals.test.ts
  *
- * The collaborators owned by other crates are faked on both sides with the same
- * script; what is compared is the sequence of effects and the rows written.
+ * The collaborators owned by other crates are faked with a script, the same one
+ * Bun was given; what is compared is the sequence of effects and the rows written.
  *
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as goals from "../../server/services/goals";
-import { createGoalContinuation, goalContinuationForChatRoute, backgroundOfTurn, goalCheckInDelayMs } from "../../server/services/goal-continuation";
-import { TOOL_BUDGET_RESUME_TEXT, toolBudgetStopNotice, goalStopNotice } from "../../server/services/goal-loop";
-import { MAX_ITERATIONS } from "../../server/providers/native/agent-loop";
-import { continueAfterTurnEndHook, goalBoughtTurn, hookChainLength, lastRowIdOf } from "../../server/services/hook-continuation";
-import { createSavingHold, type SavingHold } from "../../server/services/saving-hold";
-import * as wakes from "../../server/services/subagent-wake";
-import { subagentWakeText } from "../../server/lib/subagent-wake-text";
-import { formatSubAgentExitBody } from "../../server/routes/subagent-exit";
-import { releaseHeld } from "../../server/services/turn-gate";
-import { resetBudgetsCacheForTests } from "../../server/lib/saving-phase";
-import { userRowMarks, repeatedRowMarks, answersWakeRow } from "../../server/lib/user-row-marks";
-import { waitingAskStartedAt } from "../../server/lib/waiting-ask";
-import * as ask from "../../server/lib/ask-answer-routing";
-import { createAnswerRelay, onFirstModelEvent, owedAnswerOf, type Carry } from "../../server/lib/answer-relay";
-import { announceTurnEnded } from "../../server/lib/turn-ended";
 import { MACHINE_ROW_KINDS } from "../../shared/prompt-number";
 import { startDriver } from "./driver";
+import { recordedCases } from "../recorded";
+import { schemaOf } from "../chat-schema";
 
 const root = mkdtempSync(join(tmpdir(), "parity-goals-"));
 let driver: ReturnType<typeof startDriver>;
 let dbs = 0;
-const savedTz = process.env.TZ;
-
+const recorded = recordedCases(import.meta.path, { root });
 beforeAll(() => {
-  process.env.TZ = "Europe/Rome";
   driver = startDriver({ ...process.env, TZ: "Europe/Rome" });
 });
 afterAll(() => {
   driver?.stop();
-  if (savedTz === undefined) delete process.env.TZ;
-  else process.env.TZ = savedTz;
-  delete process.env.USAGE_HUB_BUDGETS;
-  resetBudgetsCacheForTests();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -56,8 +37,6 @@ async function rust<T = unknown>(fn: string, ...args: unknown[]): Promise<T> {
   if (answer.err !== undefined) throw new Error(answer.err);
   return answer.ok as T;
 }
-
-const json = <T>(v: T): T => (v === undefined ? (null as T) : JSON.parse(JSON.stringify(v)));
 
 /** Random ids become their order of appearance, stamps become `T`. */
 function stable(value: unknown): unknown {
@@ -71,8 +50,7 @@ function stable(value: unknown): unknown {
 
 const SCHEMA = [
   "CREATE TABLE topics (id TEXT PRIMARY KEY)",
-  readFileSync(join(import.meta.dir, "../../server/db/migrations/064-topic-goals.sql"), "utf8"),
-  readFileSync(join(import.meta.dir, "../../server/db/migrations/20260903232650-goal-continuazione.sql"), "utf8"),
+  ...schemaOf("topic_goals"),
   "CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, blocks TEXT, tool_calls TEXT, partial INTEGER, timestamp TEXT, sort_order INTEGER, parent_id TEXT, branch_index INTEGER)",
   "CREATE TABLE tasks (status TEXT, assigned_topic_id TEXT)",
   "CREATE TABLE resend_counts (session_key TEXT, message_id TEXT, last_copy_id TEXT)",
@@ -90,29 +68,6 @@ function newDb(seed: (db: Database) => void = () => {}): { path: string; db: Dat
 // --- goals -------------------------------------------------------------------
 
 type Op = Record<string, any>;
-
-function bunGoals(db: Database, ops: Op[]): unknown[] {
-  const answers: Array<{ ok?: any; err?: string }> = [];
-  for (const raw of ops) {
-    const op = { ...raw };
-    if (typeof op.id === "string" && op.id.startsWith("$")) op.id = answers[Number(op.id.slice(1))]?.ok?.id ?? null;
-    const run: Record<string, () => unknown> = {
-      active: () => goals.getActiveGoal(db, op.topicId),
-      list: () => goals.listGoals(db, op.topicId),
-      get: () => goals.getGoal(db, op.id),
-      set: () => goals.setGoal(db, { topicId: op.topicId, content: op.content, createdBy: op.createdBy }),
-      close: () => goals.closeGoal(db, op.id, op.status),
-      loop: () => goals.setGoalLoop(db, op.id, op.loop),
-      promote: () => goals.promoteGoal(db, op.id),
-      reopen: () => goals.reopenGoal(db, op.id),
-      steps: () => goals.replaceSteps(db, op.id, op.steps),
-      context: () => goals.goalContextContent(goals.getGoal(db, op.id)),
-      hint: () => goals.goalToolsHintContent(),
-    };
-    try { answers.push({ ok: json(run[op.op]!()) }); } catch (e) { answers.push({ err: (e as Error).message }); }
-  }
-  return answers;
-}
 
 test("goals: same answers, errors and rows", async () => {
   const ops: Op[] = [
@@ -136,23 +91,21 @@ test("goals: same answers, errors and rows", async () => {
     { op: "close", id: "missing", status: "achieved" },
     { op: "hint" },
   ];
-  const a = newDb();
   const b = newDb();
-  const bun = bunGoals(a.db, ops);
+  const bun = recorded.take("goals");
   const got = await rust("goals", b.path, ops);
-  expect(stable(got)).toEqual(stable(bun));
+  expect(stable(got)).toEqual(bun);
   // History order within one millisecond is by rowid on both.
   const rows = (db: Database) => stable(db.query("SELECT * FROM topic_goals ORDER BY rowid").all());
-  expect(rows(new Database(b.path))).toEqual(rows(a.db));
+  expect(rows(new Database(b.path))).toEqual(recorded.take("goal rows"));
 });
 
 test("goals: what SQLite refuses is refused on both", async () => {
   const ops: Op[] = [{ op: "set", topicId: "nobody", content: "x" }, { op: "set", topicId: "t1", content: "y" }, { op: "close", id: "$1", status: "weird" }];
-  const a = newDb((db) => db.run("PRAGMA foreign_keys = ON"));
   const b = newDb();
-  const bun = bunGoals(a.db, ops) as Array<{ err?: string }>;
+  const refused = recorded.take("goals refused");
   const got = await rust<Array<{ err?: string }>>("goals", b.path, ops);
-  expect(got.map((r) => r.err !== undefined)).toEqual(bun.map((r) => r.err !== undefined));
+  expect(got.map((r) => r.err !== undefined)).toEqual(refused);
 });
 
 // --- reading rows ------------------------------------------------------------
@@ -175,7 +128,7 @@ describe("questions waiting on the row", () => {
   ];
   test("waitingAskStartedAt", async () => {
     for (const [calls, blocks, now, liveOnly] of cases) {
-      const bun = waitingAskStartedAt(calls, blocks, now ?? undefined, { liveOnly });
+      const bun = recorded.take("waiting");
       expect(await rust("waiting", calls, blocks, now, liveOnly)).toEqual(bun);
     }
   });
@@ -186,16 +139,15 @@ describe("questions waiting on the row", () => {
       { id: "m2", tool_calls: '[{"id":"q1","name":"mcp__topics__ask_user_question"}]', blocks: null },
       { id: "m1", tool_calls: '[{"id":"p9","name":"Bash"}]', blocks: null },
     ];
-    const decode = (v: unknown) => v as string | null;
     for (const id of ["q1", "p9", "", "zz", "ask"]) {
-      expect(await rust("ask", rows, id)).toEqual([ask.rowsCarryAsk(rows, id, decode), ask.rowCarryingAsk(rows, id, decode), ask.rowCarryingTool(rows, id, decode)]);
+      expect(await rust("ask", rows, id)).toEqual(recorded.take("ask"));
     }
-    const { path, db } = newDb((db) => {
+    const { path } = newDb((db) => {
       for (const [i, r] of rows.entries()) db.run("INSERT INTO messages (id, session_key, tool_calls, blocks, sort_order) VALUES (?, 's', ?, ?, ?)", [r.id, r.tool_calls, r.blocks, 3 - i]);
     });
     const ids = ["m1", "gone", "m2", "m3"];
     for (const limit of [20, 2, 0]) {
-      const bun = ask.recentActiveRows({ db, loadActiveThread: () => ids.map((id) => ({ id })) } as never, "s", limit);
+      const bun = recorded.take("recent");
       expect(await rust("recent", path, ids, limit)).toEqual(bun);
     }
   });
@@ -216,7 +168,7 @@ test("userRowMarks", async () => {
     ...[{}, { goalNudge: 1 }, { repeats }, { dispatched: true }, { dispatched: true, commentIds: ["a"] }, { scheduledJob: { jobId: "j", runId: "r" } }].map((o) => ({ ...o, route })),
     { cardOutcome: true, cards: [route.from] }, { cardOutcome: true, cards: [] }, { dispatched: true, cards: [route.from] }, { repeats: [{ kind: "agent-message", route }] },
   ];
-  for (const origin of origins) expect(await rust("marks", origin)).toEqual(json(userRowMarks(origin as never) ?? null));
+  for (const origin of origins) expect(await rust("marks", origin)).toEqual(recorded.take("marks"));
 });
 
 type Row = [id: string, role: string, content: string, blocks: unknown, parent?: string | null];
@@ -266,21 +218,21 @@ const THREADS: Array<{ rows: Row[]; resends?: Array<[string, string]> }> = [
 
 test("hook chain, last row, repeated marks and wake rows", async () => {
   for (const { rows, resends } of THREADS) {
-    const { path, db } = thread(rows, resends);
+    const { path } = thread(rows, resends);
     const kinds = [...MACHINE_ROW_KINDS];
-    expect(await rust("chain", path, "s", kinds)).toEqual(hookChainLength(db, "s"));
-    expect(await rust("lastRow", path, "s", kinds)).toEqual(lastRowIdOf(db, "s"));
+    expect(await rust("chain", path, "s", kinds)).toEqual(recorded.take("chain"));
+    expect(await rust("lastRow", path, "s", kinds)).toEqual(recorded.take("lastRow"));
     for (const content of [rows.findLast((r) => r[1] === "user")?.[2] ?? "none", "other"]) {
-      expect(await rust("repeated", path, "s", content, kinds)).toEqual(json(repeatedRowMarks(db, "s", content) ?? null));
+      expect(await rust("repeated", path, "s", content, kinds)).toEqual(recorded.take("repeated"));
     }
     for (const id of [null, ...rows.map((r) => r[0]), "absent"]) {
-      expect([rows, id, await rust("wakeRow", path, "s", id, kinds)]).toEqual([rows, id, answersWakeRow(db, "s", id ?? undefined)]);
+      expect([rows, id, await rust("wakeRow", path, "s", id, kinds)]).toEqual([rows, id, recorded.take("wakeRow")]);
     }
   }
   // A database that cannot be read is the ceiling, not an open brake.
   const empty = join(root, "empty.sqlite");
   new Database(empty).close();
-  expect(await rust("chain", empty, "s", [])).toEqual(hookChainLength(new Database(empty), "s"));
+  expect(await rust("chain", empty, "s", [])).toEqual(recorded.take("chain of an unreadable database"));
 });
 
 test("a nudge and a result, 12 times over: the total ceiling is the same on both", async () => {
@@ -288,9 +240,9 @@ test("a nudge and a result, 12 times over: the total ceiling is the same on both
   const rows: Row[] = [["u", "user", "go", null]];
   const kinds = [...MACHINE_ROW_KINDS];
   const count = async (extra: Row[] = []) => {
-    const { path, db } = thread([...rows, ...extra]);
+    const { path } = thread([...rows, ...extra]);
     const got = await rust<number>("chain", path, "s", kinds);
-    expect(got).toBe(hookChainLength(db, "s"));
+    expect(got).toBe(recorded.take("ceiling"));
     return got;
   };
   const sent: boolean[] = [];
@@ -322,29 +274,21 @@ test("the turn-end hook under its brakes", async () => {
     { ...base, turnLastRowId: "old", text: "when\n\ncard", requests: [{ text: "when", askedBy: { hook: "eta", endOfWork: true } }, { text: "card", askedBy: { hook: "defer" } }] },
     { ...base, text: "card now", askedBy: { hook: "defer" } },
   ];
-  const { path, db } = thread([["u1", "user", "go", null], ["a1", "assistant", "done", null]]);
+  const { path } = thread([["u1", "user", "go", null], ["a1", "assistant", "done", null]]);
   for (const input of inputs) {
     for (const resendFails of [false, true]) {
-      const log: unknown[] = [];
-      const result = await continueAfterTurnEndHook(input, {
-        db,
-        resend: async (r) => { log.push({ resend: [r.sessionKey, r.text, r.attempt, r.mark] }); if (resendFails) throw new Error("the chat route answered 409"); },
-        log: (l) => log.push({ log: l }),
-      });
-      expect(await rust("hook", path, input, [...MACHINE_ROW_KINDS], { set: { resendFails } })).toEqual(json([result, log]));
+      const bun = recorded.take("hook");
+      expect(await rust("hook", path, input, [...MACHINE_ROW_KINDS], { set: { resendFails } })).toEqual(bun);
     }
   }
-  for (const outcome of ["continued", "tool-budget-resumed", "achieved", "skipped"]) expect(await rust("bought", outcome)).toBe(goalBoughtTurn(outcome));
+  for (const outcome of ["continued", "tool-budget-resumed", "achieved", "skipped"]) expect(await rust("bought", outcome)).toBe(recorded.take("bought"));
 });
 
 // --- goal loop ---------------------------------------------------------------
 
 test("the body of a continuation is the one the route gets from Bun", async () => {
   for (const [mark, goalId] of [[undefined, "g1"], ["goal-nudge", "g1"], ["ripresa", undefined], ["hook-nudge", undefined]] as const) {
-    let sent: unknown;
-    const loop = goalContinuationForChatRoute({ ctx: { db: new Database(":memory:") } as never, resolveProvider: () => ({}) as never });
-    loop.useRoute(async (req) => { sent = await req.json(); return new Response(null); });
-    await loop.resend({ sessionKey: "s", text: "go on", attempt: 2, mark, goalId });
+    const sent = recorded.take("body");
     expect(await rust("body", "s", "go on", 2, mark ?? null, null, goalId ?? null)).toEqual(sent);
   }
 });
@@ -353,64 +297,13 @@ test("background of a turn and check-in delays", async () => {
   const states = ["none", "running", "wake-queued"] as const;
   for (const state of [null, ...states]) for (const command of states) for (const subagent of states) for (const card of ["none", "running"] as const) {
     for (const has of [false, true]) {
-      const provider = state ? { backgroundState: () => state } : { hasBackgroundWork: () => has };
-      expect(await rust("background", { state, has, command, subagent, card })).toEqual(backgroundOfTurn(provider, "s", command, subagent, card));
+      expect(await rust("background", { state, has, command, subagent, card })).toEqual(recorded.take("background"));
     }
   }
-  for (let spent = 0; spent < 6; spent++) expect(await rust("delay", spent)).toBe(goalCheckInDelayMs(spent));
+  for (let spent = 0; spent < 6; spent++) expect(await rust("delay", spent)).toBe(recorded.take("delay"));
 });
 
 type Step = Record<string, any>;
-
-async function bunGoalLoop(db: Database, script: Step[]): Promise<unknown[]> {
-  const log: unknown[] = [];
-  const set: Record<string, unknown> = {};
-  const queue: unknown[] = [];
-  let now = 0;
-  let timers: Array<{ fn: () => void; id: number }> = [];
-  let next = 0;
-  const say = (text: string) => (text === TOOL_BUDGET_RESUME_TEXT ? "RESUME" : `NUDGE ${text.includes("Background work")}`);
-  const loop = createGoalContinuation({
-    db,
-    judge: async () => {
-      log.push("judge");
-      const answer = queue.length ? queue.shift() : "continue";
-      if (set.busyAfterJudge) set.busy = true;
-      if (typeof answer !== "string") throw new Error("judge down");
-      return answer;
-    },
-    resend: async (r) => {
-      log.push({ resend: [r.sessionKey, say(r.text), r.attempt, r.mark ?? null] });
-      if (set.resendFails) throw new Error("the chat route answered 409");
-    },
-    announce: (topicId) => {
-      const goal = goals.getActiveGoal(db, topicId);
-      log.push({ updated: topicId, goal: goal ? [goal.content, goal.continuations, goal.loopState] : null });
-    },
-    broadcast: (msg: any) => {
-      const { messageId: _id, ...frame } = msg;
-      if (frame.content === toolBudgetStopNotice(MAX_ITERATIONS)) { log.push({ restartNotice: "BUDGET" }); return; }
-      const content = `STOP ${frame.blocks[0].reason}`;
-      log.push({ notice: [frame.sessionKey, content, JSON.stringify(frame.blocks)] }, { ...frame, content, preview: content });
-    },
-    log: (l) => { if (!l.startsWith("goal-loop: judge call at=")) log.push({ log: l }); },
-    isBusy: () => !!set.busy,
-    backgroundWork: () => !!set.background,
-    wakeQueued: () => !!set.wakeQueued,
-    now: () => now,
-    setTimer: (fn, ms) => { const t = { fn, id: ++next }; timers.push(t); log.push({ timer: ms }); return t.id; },
-    clearTimer: (id) => { if (timers.some((t) => t.id === id)) log.push("clearTimer"); timers = timers.filter((t) => t.id !== id); },
-  });
-  for (const step of script) {
-    Object.assign(set, step.set);
-    queue.push(...(step.queue?.judge ?? []));
-    now += step.advance ?? 0;
-    if (step.turn) log.push({ outcome: await loop(step.turn) });
-    else if (step.do === "fire") { timers.shift()?.fn(); await new Promise((r) => setTimeout(r, 5)); }
-    else if (step.do === "stop") loop.stopWaiting(step.sessionKey);
-  }
-  return log;
-}
 
 const endOfTurn = (over: object = {}) => ({ sessionKey: "s", topicId: "t1", dispatched: false, end: "end_turn", discarded: false, pendingAsk: false, usedTools: true, lastAssistantText: "did some", ...over });
 const budget = endOfTurn({ end: "error", cause: "tool-budget" });
@@ -438,85 +331,18 @@ test.each(LOOPS)("goal loop: %s", async (_name, withGoal, script) => {
   const seed = (db: Database) => {
     if (withGoal) db.run("INSERT INTO topic_goals (id, topic_id, content, status, created_by, created_at) VALUES ('g1', 't1', 'finish', 'active', 'human', 'x')");
   };
-  const a = newDb(seed);
   const b = newDb(seed);
-  const bun = await bunGoalLoop(a.db, script);
-  expect(await rust("goalLoop", b.path, script)).toEqual(json(bun));
+  const bun = recorded.take("goal loop");
+  expect(await rust("goalLoop", b.path, script)).toEqual(bun);
   const rows = (db: Database) => stable(db.query("SELECT status, continuations, idle_turns, loop_state, closed_at IS NULL AS open FROM topic_goals").all());
-  expect(rows(new Database(b.path))).toEqual(rows(a.db));
+  expect(rows(new Database(b.path))).toEqual(recorded.take("goal loop rows"));
 });
 
 test("the stop notice texts are the rules' own", () => {
-  expect(goalStopNotice({ kind: "stalled" }, "g")).toContain("no tool run");
+  expect(recorded.take("stop notice")).toContain("no tool run");
 });
 
 // --- answer relay ------------------------------------------------------------
-
-async function bunRelay(script: Step[]): Promise<unknown[]> {
-  const log: unknown[] = [];
-  const set: Record<string, any> = { busy: {} };
-  const queue: any[] = [];
-  const carries: Array<Carry | null> = [];
-  let now = 0;
-  let timers: Array<{ fn: () => void; id: number; soon: boolean }> = [];
-  let next = 0;
-  const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, now: Date.now };
-  const flush = () => new Promise<void>((r) => real.setTimeout(r, 1));
-  globalThis.setTimeout = ((fn: () => void, ms = 0) => {
-    const id = ms === 0 ? -1 : ++next;
-    timers.push({ fn, id, soon: ms === 0 });
-    if (ms !== 0) log.push({ timer: ms });
-    return { id, unref() {} };
-  }) as never;
-  globalThis.clearTimeout = ((h: { id: number }) => { if (timers.some((t) => t.id === h?.id)) log.push("clearTimer"); timers = timers.filter((t) => t.id !== h?.id); }) as never;
-  Date.now = () => now;
-  const relay = createAnswerRelay({
-    isBusy: (sk) => !!set.busy[sk],
-    route: async (req) => {
-      log.push({ post: await req.json() });
-      const reply = queue.shift() ?? { status: 200 };
-      if (reply.throw) throw new Error(reply.throw);
-      return reply.status ? new Response(reply.status === 200 ? null : JSON.stringify({ code: reply.code }), { status: reply.status }) : null;
-    },
-    settle: (o) => log.push({ settle: o.toolCallId }),
-    log: (l) => log.push({ log: l }),
-  });
-  let release: Array<() => void> = [];
-  let out: unknown[] = [];
-  try {
-    for (const step of script) {
-      Object.assign(set, step.set);
-      queue.push(...(step.queue?.reply ?? []));
-      now += step.advance ?? 0;
-      const carry = carries[step.carry];
-      if (step.do === "enqueue") relay.enqueue({ sessionKey: step.sessionKey, toolCallId: step.id, rowId: null, content: step.content });
-      if (step.do === "claim" || step.do === "take") {
-        const got = step.do === "claim" ? relay.claim(step.sessionKey, step.id) : relay.takeOwed(step.sessionKey);
-        log.push({ carry: got?.answers.map((a) => a.toolCallId) ?? null });
-        carries.push(got);
-      }
-      if (step.do === "started" && carry) carry.turnStarted = true;
-      if (step.do === "heard" && carry) relay.heard(carry);
-      if (step.do === "notCarried" && carry) relay.notCarried(carry);
-      if (step.do === "turnEnd") announceTurnEnded(step.sessionKey);
-      if (step.do === "hold") release.push(relay.hold());
-      if (step.do === "release") release.pop()?.();
-      if (step.do === "dispose") relay.dispose();
-      if (step.do === "fire") { const at = timers.findIndex((t) => !t.soon); if (at >= 0) timers.splice(at, 1)[0]!.fn(); }
-      await flush();
-      for (const t of timers.filter((t) => t.soon)) t.fn();
-      timers = timers.filter((t) => !t.soon);
-      await flush();
-    }
-    out = [...log];
-  } finally {
-    relay.dispose();
-    globalThis.setTimeout = real.setTimeout;
-    globalThis.clearTimeout = real.clearTimeout;
-    Date.now = real.now;
-  }
-  return out;
-}
 
 const owed = (id: string, sessionKey = "s") => ({ do: "enqueue", sessionKey, id, content: `answer ${id}` });
 const end = { do: "turnEnd", sessionKey: "s" };
@@ -537,21 +363,18 @@ const RELAYS: Array<[string, Step[]]> = [
 ];
 
 test.each(RELAYS)("answer relay: %s", async (_name, script) => {
-  const bun = await bunRelay(script);
-  expect(await rust("relay", script)).toEqual(json(bun));
+  const bun = recorded.take("relay");
+  expect(await rust("relay", script)).toEqual(bun);
 });
 
 test("first model event and owed answers off a stored call", async () => {
   const names = ["onRetry", "onError", "onText", "onTool", "onDone"];
-  const heard: number[] = [];
-  let i = 0;
-  const handler = onFirstModelEvent(Object.fromEntries(names.map((n) => [n, () => {}])) as Record<string, () => void>, () => heard.push(i));
-  for (; i < names.length; i++) handler[names[i]!]!();
-  expect(await rust("firstEvent", names)).toEqual(names.map((_, n) => heard.includes(n)));
+  const first = recorded.take("first event");
+  expect(await rust("firstEvent", names)).toEqual(first);
 
   const call = { id: "q", answerRelay: "queued", args: { questions: [{ question: "Which?" }] }, userResponse: { kind: "questions", answers: { "Which?": "that" } } };
   for (const [c, sk] of [[call, "s"], [{ ...call, answerRelay: "sent" }, "s"], [{ ...call, id: 3 }, "s"], [call, null], [{ ...call, userResponse: null }, "s"]] as const) {
-    const bun = owedAnswerOf(c as never, { sessionKey: sk, rowId: "r" });
+    const bun = recorded.take("owed");
     // The message text is another crate's: the fake answers `MESSAGE`.
     expect(await rust("owed", c, sk, "r")).toEqual(bun ? { ...bun, content: "MESSAGE" } : null);
   }
@@ -561,55 +384,6 @@ test("first model event and owed answers off a stored call", async () => {
 
 const T0 = Date.parse("2026-12-24T10:00:00Z");
 const UNTIL = Date.parse("2026-12-28T00:00:00Z");
-
-async function bunHold(dir: string, script: Step[]): Promise<unknown[]> {
-  const log: unknown[] = [];
-  const set: Record<string, any> = {};
-  let now = 0;
-  let next = 0;
-  let timers: Array<{ fn: () => void; id: number }> = [];
-  let hold: SavingHold | null = null;
-  let panelId = "";
-  let question = "";
-  const file = join(dir, "holds.json");
-  const flush = () => new Promise((r) => setTimeout(r, 2));
-  for (const step of script) {
-    Object.assign(set, step.set);
-    now += step.advance ?? 0;
-    if (step.set?.until !== undefined) {
-      writeFileSync(join(dir, "budgets.json"), JSON.stringify({ risparmio: { until: new Date(set.until).toISOString() }, projects: { Games: { match: ["-tmp-games"], priority: "bassa", label: "Games" } } }));
-      resetBudgetsCacheForTests();
-    }
-    const sk = step.sessionKey;
-    if (step.do === "boot") {
-      hold?.dispose();
-      timers = [];
-      hold = createSavingHold({
-        file,
-        now: () => now,
-        folderOf: () => set.folder ?? null,
-        storeUserRow: (_s, text, key) => { if (set.noStore) return null; log.push({ user: [text, key] }); return `row-${++next}`; },
-        paintPanel: (_s, call) => { if (set.noPanel) return null; log.push({ panel: call }); panelId = call.id; question = (call.args as any).questions[0].question; return "panel-row"; },
-        settlePanel: (_s, _p, answer) => { log.push({ settle: answer }); },
-        resend: async (s, body) => { log.push({ send: [s, body] }); },
-        log: (l) => log.push({ log: l }),
-        setTimer: (fn, ms) => { const t = { fn, id: ++next }; timers.push(t); log.push({ timer: ms }); return t.id; },
-        clearTimer: (id) => { if (timers.some((t) => t.id === id)) log.push("clearTimer"); timers = timers.filter((t) => t.id !== id); },
-      });
-      continue;
-    }
-    if (!hold) continue;
-    // Bun sends inside the call and answers after; the sends are logged first on both sides.
-    if (step.do === "intercept") { const v = hold.intercept({ sessionKey: sk, text: step.text, body: step.body }); await flush(); log.push(v); }
-    if (step.do === "answer") { const v = hold.answer(sk, panelId, { [question]: step.said }); await flush(); log.push({ answer: v }); }
-    if (step.do === "fire") timers.shift()?.fn();
-    if (step.do === "peek") log.push({ peek: ((p) => (p ? [p.state, p.held] : null))(hold.peek(sk)) });
-    if (step.do === "file") log.push({ file: existsSync(file) ? readFileSync(file, "utf8") : null });
-    await flush();
-  }
-  hold?.dispose();
-  return log;
-}
 
 const boot = { do: "boot" };
 const typed = (text: string, key = "k1", sessionKey = "s") => ({ do: "intercept", sessionKey, text, body: { sessionKey, messages: [{ role: "user", content: text }], origin: "composer", clientMessageId: key } });
@@ -632,23 +406,20 @@ const HOLDS: Array<[string, Step[]]> = [
 
 test.each(HOLDS)("saving hold: %s", async (name, script) => {
   const dirs = [mkdtempSync(join(root, "hold-")), mkdtempSync(join(root, "hold-"))] as const;
-  process.env.USAGE_HUB_BUDGETS = join(dirs[0], "budgets.json");
-  resetBudgetsCacheForTests();
-  const bun = await bunHold(dirs[0], script);
+  const bun = recorded.take(`hold ${name}`);
   const got = await rust("hold", join(dirs[1], "holds.json"), script);
-  expect([name, stable(got)]).toEqual([name, stable(json(bun))]);
+  expect([name, stable(got)]).toEqual([name, bun]);
 });
 
 test("the unreadable state file starts empty on both", async () => {
   const dirs = [mkdtempSync(join(root, "hold-")), mkdtempSync(join(root, "hold-"))] as const;
   for (const dir of dirs) writeFileSync(join(dir, "holds.json"), "{ nope");
   const script = [phase(), boot, peek];
-  process.env.USAGE_HUB_BUDGETS = join(dirs[0], "budgets.json");
-  const bun = await bunHold(dirs[0], script);
-  const got = await rust<unknown[]>("hold", join(dirs[1], "holds.json"), script);
   // The parser's own words differ.
   const heads = (log: unknown[]) => log.map((e: any) => (e?.log ? e.log.split(":")[0] : e));
-  expect(heads(got)).toEqual(heads(json(bun)));
+  const bun = recorded.take("unreadable state file");
+  const got = await rust<unknown[]>("hold", join(dirs[1], "holds.json"), script);
+  expect(heads(got)).toEqual(bun);
 });
 
 // --- sub-agent wakes ---------------------------------------------------------
@@ -664,57 +435,15 @@ const RESULTS = [
 
 test("urgency, no news, envelope and card", async () => {
   for (const r of RESULTS) {
-    expect(await rust("urgent", r)).toBe(wakes.isUrgentResult(r as never));
-    expect(await rust("noNews", r)).toEqual([wakes.isNoNewsReply(r as never), wakes.resultWakesParent(r as never)]);
-    expect(await rust("card", r)).toEqual(json(wakes.subagentResultCard(r as never)));
+    expect(await rust("urgent", r)).toBe(recorded.take("urgent"));
+    expect(await rust("noNews", r)).toEqual(recorded.take("noNews"));
+    expect(await rust("card", r)).toEqual(recorded.take("card"));
   }
   for (const set of [[RESULTS[0]!], RESULTS]) {
-    const bodies = set.map((r) => formatSubAgentExitBody({ outcome: r as never, childId: r.agentId }, "en"));
-    expect(await rust("wakeText", set, bodies)).toBe(subagentWakeText(set as never));
+    const bodies = recorded.take("bodies");
+    expect(await rust("wakeText", set, bodies)).toBe(recorded.take("wakeText"));
   }
 });
-
-async function bunWake(script: Step[]): Promise<unknown[]> {
-  const log: unknown[] = [];
-  const set: Record<string, any> = {};
-  const queue: Record<string, any[]> = { reply: [], busy: [] };
-  const wake = wakes.createSubagentWake({
-    route: async (req) => {
-      log.push({ post: await req.json() });
-      const reply = queue.reply!.shift() ?? { status: 200 };
-      if (reply.throw) throw new Error(reply.throw);
-      return reply.status ? new Response(reply.status === 409 ? JSON.stringify({ code: reply.code }) : null, { status: reply.status }) : null;
-    },
-    isBusy: () => queue.busy!.shift() === true,
-    canWake: (_sk, launch) => {
-      if (set.waits > 0) { set.waits--; return "wait"; }
-      return set.canWake?.[launch!.subagentId!] ?? "wake";
-    },
-    pausedProject: () => (set.paused ? "p1" : null),
-    log: (l) => log.push({ log: l }),
-    debounceMs: 1,
-    pollMs: 1,
-    busyRetryMs: 1,
-  });
-  for (const step of script) {
-    Object.assign(set, step.set);
-    for (const [k, v] of Object.entries(step.queue ?? {})) queue[k]!.push(...(v as unknown[]));
-    if (step.do === "request") {
-      wake.request({
-        parentSessionKey: step.parent,
-        result: step.result,
-        rowWritten: step.rowWritten,
-        writeRow: () => { if (set.rowFails === step.id) throw new Error("disk full"); log.push({ row: step.id }); },
-        settle: () => log.push({ settle: step.id }),
-        noteRowWritten: () => log.push({ noted: step.id }),
-      });
-    }
-    if (step.do === "rows") wake.writeQueuedAsRows(step.parent);
-    if (step.do === "resume") await releaseHeld("p1");
-    if (step.do === "idle") await wake.idle();
-  }
-  return log;
-}
 
 let ids = 0;
 const ask1 = (r: { agentId: string }, over: object = {}) => ({ do: "request", parent: "p", id: ++ids, result: r, ...over });
@@ -737,8 +466,8 @@ const WAKES: Array<[string, Step[]]> = [
 ];
 
 test.each(WAKES)("sub-agent wake: %s", async (_name, script) => {
-  const bun = await bunWake(script);
-  const bodies = Object.fromEntries(RESULTS.map((r) => [r.agentId, formatSubAgentExitBody({ outcome: r as never, childId: r.agentId }, "en")]));
+  const bun = recorded.take("wake");
+  const bodies = recorded.take("wake bodies");
   const got = await rust<any[]>("wake", [{ set: { bodies } }, ...script.flatMap((s) => (s.do === "resume" ? [{ ...s, parent: "p" }] : [s]))]);
-  expect(got.filter((e) => !e.held)).toEqual(json(bun));
+  expect(got.filter((e) => !e.held)).toEqual(bun);
 });

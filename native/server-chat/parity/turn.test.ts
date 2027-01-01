@@ -1,6 +1,7 @@
 /**
- * The `turn` modules of `native/server-chat` against the Bun code, on the same
- * inputs, errors included. The cases are those of the Bun tests of these files.
+ * The `turn` modules of `native/server-chat` held to what the Bun code answered
+ * on the same inputs (`turn.cases.json`), errors included. The inputs are those
+ * of the Bun tests of these files.
  *
  *   cargo build --release --manifest-path native/server-chat/Cargo.toml
  *   bun test ./native/server-chat/parity/turn.test.ts
@@ -9,35 +10,14 @@
  */
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bootHeadlessTurns } from "../../../server/boot/headless-turns";
-import { closeDatabase, initDatabase } from "../../../server/db";
-import { MACHINE_STOP_CAUSE_LIST } from "../../../server/lib/abort-cause";
-import { NOT_ARCHIVED_SQL } from "../../../server/lib/archived-scope";
-import { keyTakenBy, rowStoredUnderKey } from "../../../server/lib/client-message-key";
-import { isReusableHeadstone, HEADSTONE_PREFIX, HEADSTONE_WINDOW_MS } from "../../../server/lib/empty-turn-headstone";
-import { guardFinalizedTurn } from "../../../server/lib/finalized-turn-guard";
-import { appendInterruptedVerdict, interruptedTurnBlock, timelineWithInterruptedVerdict } from "../../../server/lib/interrupted-turn-block";
-import { autoreDaIdentita, etichettaAutore } from "../../../server/lib/message-author";
-import { finalTextOfHistory, writeStrayAnswer } from "../../../server/lib/stray-turn-answer";
-import { createStreamActionFeed } from "../../../server/lib/stream-action-feed";
-import { asReplayed, buildStreamCatchupFrame, withLiveToolTails } from "../../../server/lib/stream-catchup-frame";
-import { _resetTurnBodyFlushers, flushTurnBody, patchLiveTool, patchOpenTool, registerTurnBodyFlush, stopTurnBodyOf } from "../../../server/lib/turn-body-flush";
-import { createTurnBodyPersist } from "../../../server/lib/turn-body-persist";
-import { armProviderTurnTimeout, armTurnDeadline } from "../../../server/lib/turn-deadline";
-import { createTurnLedger, type TurnState } from "../../../server/lib/turn-ledger";
-import * as steerBun from "../../../server/lib/turn-steer";
-import { spiegaTurnoTroncato, èTroncato } from "../../../server/lib/turno-troncato";
-import { bonificaTurniMuti, verdettoDaApporre } from "../../../server/lib/verdetto-turno-interrotto";
-import { projectFolderOfTopic, projectIdOfTopic, turnGateForTopic, automation, PERSON } from "../../../server/services/turn-gate";
-import { shouldHonorClearMessages } from "../../../shared/clear-messages-policy";
-import { BILLING_FAILED_RE, isCreditExhausted } from "../../../shared/credit-exhausted";
-import { isEmptyAssistantTurn, isNoContentSentinel } from "../../../shared/empty-turn";
 import * as paging from "../../../shared/history-paging";
 import { decodeCol, encodeCol } from "../../../shared/message-blob";
 import { startDriver } from "./driver";
+import { recordedCases } from "../../recorded";
+import { migratedDatabase } from "../../chat-schema";
 
 const root = mkdtempSync(join(tmpdir(), "chat-turn-"));
 let driver: ReturnType<typeof startDriver>;
@@ -58,6 +38,7 @@ afterAll(() => {
 /** As it would leave on the wire. */
 const wire = <T>(v: T): T => (v === undefined ? (null as T) : JSON.parse(JSON.stringify(v)));
 const same = (rust: unknown, bun: unknown) => expect(rust).toEqual(wire(bun));
+const recorded = recordedCases(import.meta.path, { root });
 
 /** A small deterministic generator, so a failing run can be replayed. */
 function random(seed: number) {
@@ -68,18 +49,6 @@ function random(seed: number) {
 }
 
 describe("the ledger of open turns", () => {
-  function bun(ops: any[]) {
-    let said: TurnState | null = null;
-    const ledger = createTurnLedger({ boot: "b1", onChange: (s) => { said = s; } });
-    return ops.map((op) => {
-      said = null;
-      if (op.do === "set") { ledger.set(op.key, op.source, op.on); return said; }
-      if (op.do === "end") { ledger.noteEnd(op.key, { stopped: op.stopped, awaitsHuman: op.awaitsHuman }); return null; }
-      if (op.do === "open") return ledger.isOpen(op.key, { ignore: op.ignore });
-      if (op.do === "state") return ledger.stateOf(op.key);
-      return ledger.snapshot();
-    });
-  }
   test("random runs of every source, end and query", async () => {
     for (let seed = 1; seed <= 40; seed++) {
       const r = random(seed);
@@ -89,41 +58,12 @@ describe("the ledger of open turns", () => {
         const kind = ["set", "set", "set", "end", "open", "state", "snapshot"][r(7)]!;
         return { do: kind, key, source, on: r(2) === 0, stopped: r(4) === 0, awaitsHuman: r(4) === 0, ignore: r(2) ? [source] : [] };
       });
-      same(await driver.call("turn.ledger", { boot: "b1", ops }), bun(ops));
+      same(await driver.call("turn.ledger", { boot: "b1", ops }), recorded.take("ledger"));
     }
   });
 });
 
 describe("a message queued into a running turn", () => {
-  function bun(ops: any[]) {
-    steerBun.resetTurnSteer();
-    const log: unknown[] = [];
-    steerBun.setSteerSink({
-      taken: (k, i) => log.push(["taken", k, i.text]),
-      returned: (k, i) => log.push(["returned", k, i.text]),
-    });
-    const targets: steerBun.SteerTarget[] = [];
-    const ids: string[] = [];
-    const real = (id: string) => ids[Number(id.split("-")[1]) - 1] ?? id;
-    const meta = { key: null, dispatched: false, dispatchedFor: [], author: null, into: null };
-    for (const op of ops) {
-      let out: unknown = null;
-      const target = targets[op.target];
-      const items = (op.items ?? []).map((i: any) => ({ ...i, id: real(i.id), meta }));
-      if (op.do === "open") targets.push(steerBun.openSteerTarget(op.key));
-      else if (op.do === "offer") { const item = steerBun.offerSteer(op.key, op.text, meta); if (item) ids.push(item.id); out = item?.text ?? null; }
-      else if (op.do === "forward") target?.forwardTo((i) => log.push(["forward", i.text]));
-      else if (op.do === "take") out = target?.take() ?? null;
-      else if (op.do === "close") target?.close({ stoppedByPerson: op.stoppedByPerson, journalLost: op.journalLost });
-      else if (op.do === "taken") steerBun.steerTaken(op.key, items);
-      else if (op.do === "left") steerBun.steerLeftByHost(op.key, items, op.stoppedByPerson);
-      else if (op.do === "message") steerBun.noteSteerMessage(op.key, real(op.id), op.messageId);
-      else if (op.do === "failed") steerBun.noteSteerFailed(op.key, real(op.id));
-      else out = steerBun.steerState(op.key, real(op.id));
-      log.push(["=", out]);
-    }
-    return log;
-  }
   test("random runs: offered, forwarded, taken, returned, held, unknown", async () => {
     for (let seed = 1; seed <= 80; seed++) {
       const r = random(seed);
@@ -134,44 +74,12 @@ describe("a message queued into a running turn", () => {
         const items = [{ id: r(5) === 0 ? `steer-before-restart-${n}` : id, text: `t${r(9)}` }];
         return { do: kind, key, target: r(4), text: `m${n}`, id, items, messageId: `row${n}`, stoppedByPerson: r(3) === 0, journalLost: r(3) === 0 };
       });
-      same(await driver.call("turn.steer", { ops }), bun(ops));
+      same(await driver.call("turn.steer", { ops }), recorded.take("steer"));
     }
   });
 });
 
 describe("the body of a live turn reaches its row", () => {
-  function bun(ops: any[]) {
-    const log: unknown[] = [];
-    const blocks: any[] = [];
-    let content = "", thinking = "", fail = false;
-    const persist = createTurnBodyPersist({
-      sessionKey: "s",
-      updateLastMessage: (k, updates, opts) => {
-        if (fail) throw new Error("busy");
-        log.push(wire([k, updates, opts!.rowId]));
-      },
-      rowId: () => "row",
-      blocks,
-      content: () => content,
-      thinking: () => thinking,
-      trackedTools: () => 0,
-      reattachSnapshot: () => null,
-    });
-    for (const op of ops) {
-      content += op.text ?? "";
-      thinking += op.thinking ?? "";
-      if (op.block) blocks.push(structuredClone(op.block));
-      fail = !!op.fail;
-      try {
-        if (op.do === "request") persist.request(op.withText, op.size, op.force);
-        else if (op.do === "flush") persist.flush();
-        else if (op.do === "stop") persist.stop();
-        else if (op.do === "dispose") persist.dispose();
-      } catch (err) { log.push(["threw", (err as Error).message]); }
-    }
-    persist.dispose();
-    return log;
-  }
   function script(seed: number) {
     const r = random(seed);
     let size = 0;
@@ -189,7 +97,7 @@ describe("the body of a live turn reaches its row", () => {
   test("random runs write the same rows in the same order, failures included", async () => {
     for (let seed = 1; seed <= 150; seed++) {
       const ops = script(seed);
-      same(await driver.call("turn.persist", { ops }), bun(ops));
+      same(await driver.call("turn.persist", { ops }), recorded.take("persist"));
     }
   });
   test("no piece of an answer is lost: after a final flush the row holds all of it", async () => {
@@ -205,24 +113,6 @@ describe("the body of a live turn reaches its row", () => {
 });
 
 describe("the registry of the writers of live turns", () => {
-  function bun(ops: any[]) {
-    _resetTurnBodyFlushers();
-    const log: string[] = [];
-    const handles: Array<() => void> = [];
-    for (const op of ops) {
-      if (op.do === "register") {
-        handles.push(registerTurnBodyFlush(op.key, () => { log.push(`flush ${op.name}`); if (op.fail) throw new Error("busy"); }, {
-          rowId: () => { if (op.row === null) throw new Error("no row yet"); return op.row; },
-          stop: () => log.push(`stop ${op.name}`),
-          patchTool: (id) => log.push(`patch ${op.name} ${id}`),
-        }));
-      } else if (op.do === "unregister") handles[op.handle]?.();
-      else if (op.do === "flush") log.push(`= ${flushTurnBody(op.key)}`);
-      else if (op.do === "stopRow") stopTurnBodyOf(op.row);
-      else patchLiveTool(op.key, op.tool, {});
-    }
-    return log;
-  }
   test("two writers of a session, a failing one, a turn without its row yet", async () => {
     // One session per row: the order across sessions is that of a map.
     for (let seed = 1; seed <= 60; seed++) {
@@ -231,7 +121,7 @@ describe("the registry of the writers of live turns", () => {
         const k = r(3);
         return { do: ["register", "unregister", "flush", "stopRow", "patch"][r(5)]!, key: `s${k}`, name: `w${n}`, row: r(5) === 0 ? null : `row${k}-${r(2)}`, fail: r(5) === 0, handle: r(8), tool: "t1" };
       });
-      same(await driver.call("turn.flushers", { ops }), bun(ops));
+      same(await driver.call("turn.flushers", { ops }), recorded.take("flushers"));
     }
   });
   test("a patch reaches only a tool that has not returned", async () => {
@@ -239,38 +129,12 @@ describe("the registry of the writers of live turns", () => {
       blocks: [{ kind: "text", text: "a" }, { kind: "tool", toolCall: { id: "t1", status } }], id: "t1",
     }));
     patches.push({ blocks: [], id: "t1" });
-    const bun = patches.map((p) => {
-      let got = false;
-      patchOpenTool(p.blocks as never, () => { got = true; })(p.id, {});
-      return got;
-    });
+    const bun = recorded.take("open tool patches");
     same((await driver.call<any>("turn.pure", { patches })).open, bun);
   });
 });
 
 describe("the inactivity cap", () => {
-  function bun(args: any) {
-    let now = 0, next: (() => void) | null = null, sleep = 0, expired = false, waiting = false;
-    const common = {
-      now: () => now,
-      setTimer: (fn: () => void, ms: number) => { next = fn; sleep = ms; return 1; },
-      clearTimer: () => {},
-      onExpired: () => { expired = true; },
-    };
-    const deadline = args.provider
-      ? armProviderTurnTimeout({ ...common, sessionKey: "s", ms: args.ms, isHumanHold: () => waiting })
-      : armTurnDeadline({ ...common, ms: args.ms, rearmMs: args.rearmMs, isWaitingForHuman: () => waiting });
-    const out: unknown[] = [sleep];
-    for (const op of args.ops) {
-      if (op.activityAt !== undefined) { const at = now; now = at + op.activityAt; deadline.noteActivity(); now = at; }
-      now += sleep;
-      waiting = op.waiting;
-      (next as unknown as () => void)();
-      if (expired) { out.push("expired"); break; }
-      out.push(sleep);
-    }
-    return out;
-  }
   test("silence, activity and a person being waited for", async () => {
     for (let seed = 1; seed <= 80; seed++) {
       const r = random(seed);
@@ -278,7 +142,7 @@ describe("the inactivity cap", () => {
         provider: seed % 2 === 0, ms: 1000, rearmMs: r(2) ? 300 : undefined,
         ops: Array.from({ length: 12 }, () => ({ waiting: r(3) === 0, ...(r(2) ? { activityAt: r(1000) } : {}) })),
       };
-      same(await driver.call("turn.deadline", args), bun(args));
+      same(await driver.call("turn.deadline", args), recorded.take("deadline"));
     }
   });
 });
@@ -296,10 +160,8 @@ describe("the action feed", () => {
           ...(r(15) === 0 ? { late: true } : {}),
         };
       });
-      const emitted: unknown[] = [];
-      const feed = createStreamActionFeed((p) => emitted.push(p));
-      for (const f of frames) feed.observe(wire(f) as never);
-      same(await driver.call("turn.feed", { frames }), { emitted, current: feed.current(), size: feed.size() });
+      const bun = recorded.take("feed");
+      same(await driver.call("turn.feed", { frames }), bun);
     }
   });
 });
@@ -320,15 +182,11 @@ describe("the catch-up of a turn in flight", () => {
       { content: "z", thinking: "q", isThinking: false, messageId: "m", replayed: [] },
     ];
     for (const partial of partials) for (const stream of streams) for (const topicId of ["t", undefined]) {
-      const bunStream = {
-        ...stream,
-        liveToolTails: stream.tails ? new Map(Object.entries(stream.tails)) : undefined,
-        replayedBlocks: stream.replayed ? () => stream.replayed : undefined,
-      } as never;
+      const bun = recorded.take("catchup");
       const rust = await driver.call<any>("turn.catchup", { sessionKey: "s", topicId, stream, partial });
-      same(rust.frame, buildStreamCatchupFrame({ sessionKey: "s", topicId, stream: bunStream, partial: partial as never }));
-      same(rust.replayed, asReplayed(partial as never, bunStream));
-      same(rust.tails, withLiveToolTails(partial as never, stream.tails ? new Map(Object.entries(stream.tails)) : undefined));
+      same(rust.frame, bun.frame);
+      same(rust.replayed, bun.replayed);
+      same(rust.tails, bun.tails);
     }
   });
 });
@@ -349,7 +207,8 @@ describe("the pure rules", () => {
       { messages: [{ role: "user" }, { role: "user" }] }, { messages: [{ role: "user" }], rows: 3 }, { messages: [{ role: "user" }], rows: 0 },
     ];
     const now = Date.parse("2026-03-01T10:00:00.000Z");
-    const row = { role: "assistant", content: `${HEADSTONE_PREFIX} x`, toolCallsJson: null as string | null, blocksJson: '[{"kind":"error","text":"x"}]' as string | null, timestamp: "2026-03-01T09:59:00.000Z", partial: false };
+    const headstonePrefix = recorded.take("headstone prefix");
+    const row = { role: "assistant", content: `${headstonePrefix} x`, toolCallsJson: null as string | null, blocksJson: '[{"kind":"error","text":"x"}]' as string | null, timestamp: "2026-03-01T09:59:00.000Z", partial: false };
     const rows = [
       null, row, { ...row, role: "user" }, { ...row, partial: true }, { ...row, content: "answer" }, { ...row, toolCallsJson: "[]" },
       { ...row, toolCallsJson: "[1]" }, { ...row, toolCallsJson: "broken" }, { ...row, blocksJson: null }, { ...row, blocksJson: "[]" },
@@ -369,42 +228,22 @@ describe("the pure rules", () => {
     ];
     const dates = ["2026-03-01T09:59:00.000Z", "2026-03-01", "2026-03-01T09:59:00+02:00", "2026-03-01 09:59:00", "2024-02-29T23:59:59.9Z", "2026-02-30T00:00:00Z", "nope", ""];
     const rust = await driver.call<any>("turn.pure", { messages, texts, threads, rows, now, timelines, errors, histories, dates });
-    same(rust.empty, messages.map((m) => isEmptyAssistantTurn(m as never)));
-    same(rust.sentinel, texts.map(isNoContentSentinel));
-    same(rust.wipe, threads.map((t) => shouldHonorClearMessages(t.messages, t.rows)));
-    same(rust.headstone, rows.map((r) => isReusableHeadstone(r, now, HEADSTONE_WINDOW_MS)));
-    same(rust.blocks, timelines.map((t) => {
-      const input = { text: "\u26a0\ufe0f  cut  ", cause: "stall" as never, at: "2026-01-01T00:00:00.000Z" };
-      return {
-        block: interruptedTurnBlock(t as never, input),
-        appended: appendInterruptedVerdict(structuredClone(t ?? []) as never, input) ?? null,
-        timeline: timelineWithInterruptedVerdict(t as never, input),
-        verdict: verdettoDaApporre(t as never, "why"),
-        truncated: èTroncato("assistant", t as never),
-      };
-    }));
-    same(rust.billing, errors.map((e) => [isCreditExhausted(400, e), BILLING_FAILED_RE.test(e)]));
-    same(rust.history, histories.map(finalTextOfHistory));
-    same(rust.dates, dates.map((d) => { const n = Date.parse(d); return Number.isNaN(n) ? null : n; }));
-    same(rust.paging, [paging.HISTORY_FIRST_PAGE, paging.HISTORY_PAGE_MAX_BYTES, paging.HISTORY_FETCH_ALL, paging.OLDER_STAGE_SCREENS, paging.OLDER_MERGE_SCREENS]);
+    same(rust.empty, recorded.take("empty"));
+    same(rust.sentinel, recorded.take("sentinel"));
+    same(rust.wipe, recorded.take("wipe"));
+    same(rust.headstone, recorded.take("headstones"));
+    same(rust.blocks, recorded.take("interrupted blocks"));
+    same(rust.billing, recorded.take("billing"));
+    same(rust.history, recorded.take("history"));
+    same(rust.dates, recorded.take("dates"));
+    same(rust.paging, [paging.HISTORY_FIRST_PAGE, recorded.take("history page max bytes"), paging.HISTORY_FETCH_ALL, paging.OLDER_STAGE_SCREENS, paging.OLDER_MERGE_SCREENS]);
   });
 
   test("what a finalized turn still hears", async () => {
     const names = ["onTextDelta", "onThinkingDelta", "onDone", "onError", "onToolStart", "onToolArgsUpdate", "onToolExecStart", "onToolActivity", "onToolUpdate", "onToolResult", "onToolUsage", "onUserInputRequired", "onSubAgentUpdate", "onCompaction", "onContextSize", "onUsage", "onRetry", "onPlan", "onSomethingNew"];
     const lane = ["onTextDelta", "onThinkingDelta", "onDone", "onError"];
     for (const finalized of [false, true]) {
-      let got = "";
-      const handler = Object.fromEntries(names.map((n) => [n, () => { got += "live"; }]));
-      const guarded = guardFinalizedTurn(handler as never, () => finalized, {
-        handlers: Object.fromEntries(lane.map((n) => [n, () => { got += "late"; }])),
-        onHeard: () => { got += "heard+"; },
-        onDropped: () => { got += "dropped"; },
-      }) as unknown as Record<string, () => void>;
-      const bun = names.map((n) => {
-        got = "";
-        guarded[n]!();
-        return ({ live: finalized ? "?" : "Live", "heard+late": "Late", "heard+live": "StillHeard", dropped: "Dropped" } as Record<string, string>)[got];
-      });
+      const bun = recorded.take("guard");
       same(await driver.call("turn.guard", { names, lane, finalized }), bun);
     }
   });
@@ -429,26 +268,23 @@ describe("the pure rules", () => {
 
 describe("on the same database", () => {
   let count = 0;
-  /** Runs `bun` on one copy of the fixture and the driver on another, and compares what is left in them. */
-  async function twice(seed: (db: Database) => void, op: string, args: object, bun: (db: Database) => unknown, tables: string[] = ["messages"]) {
+  /** Runs the driver on a copy of the fixture: its answer and what it leaves are held to Bun's. */
+  async function twice(seed: (db: Database) => void, op: string, args: object, tables: string[] = ["messages"]) {
     const source = join(root, `db-${++count}`);
     const db = new Database(source);
     seed(db);
     db.close();
     copyFileSync(source, `${source}-rust`);
-    const mine = new Database(source);
-    const answer = bun(mine);
+    // The seeds stamp rows with `datetime('now')`: the clock of the run is not compared.
+    const read = (d: Database) => tables.map((table) => d.query(`SELECT * FROM ${table} ORDER BY rowid`).all().map((row: any) => Object.fromEntries(
+      Object.entries(row).map(([k, v]) => [k, v instanceof Uint8Array ? ["blob", decodeCol(v)] : typeof v === "string" && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(v) ? "NOW" : v]),
+    )));
+    const was = recorded.take(`database ${op}`);
     const rust = await driver.call(op, { ...args, db: `${source}-rust` });
     const theirs = new Database(`${source}-rust`);
-    for (const table of tables) {
-      const read = (d: Database) => d.query(`SELECT * FROM ${table} ORDER BY rowid`).all().map((row: any) => Object.fromEntries(
-        Object.entries(row).map(([k, v]) => [k, v instanceof Uint8Array ? ["blob", decodeCol(v)] : v]),
-      ));
-      expect(read(theirs)).toEqual(read(mine));
-    }
-    mine.close();
+    expect(read(theirs)).toEqual(was.left);
     theirs.close();
-    same(rust, answer);
+    same(rust, was.answer);
   }
 
   const messages = `CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER,
@@ -478,20 +314,18 @@ describe("on the same database", () => {
 
   test("a turn cut on a tool is explained, once", async () => {
     const sessions = [...rows.map((r) => r[0]), "cut-on-tool", "missing"];
-    await twice(seedRows, "turn.truncated", { sessions }, (db) => sessions.map((s) => spiegaTurnoTroncato(db, s)));
+    await twice(seedRows, "turn.truncated", { sessions }, );
   });
 
   test("the mute turns get their verdict, those stopped on purpose do not", async () => {
-    await twice(seedRows, "turn.repair", { text: "why", notArchived: NOT_ARCHIVED_SQL, causes: MACHINE_STOP_CAUSE_LIST }, (db) => bonificaTurniMuti(db, "why"));
+    const bunRules = recorded.take("repair rules");
+    await twice(seedRows, "turn.repair", { text: "why", ...bunRules }, );
   });
 
   test("the key of a send", async () => {
     const seed = (db: Database) => { db.exec(messages); db.exec("INSERT INTO messages (id, session_key, client_message_id) VALUES ('m1','s','k')"); };
     for (const [session, key, error] of [["s", "k", "UNIQUE constraint failed: messages.session_key, messages.client_message_id"], ["s", "k", "other"], ["s", "nope", "other"], ["x", "k", ""], ["s", null, "UNIQUE constraint failed: messages.session_key, messages.client_message_id"]] as const) {
-      await twice(seed, "turn.key", { session, key, error }, (db) => ({
-        stored: rowStoredUnderKey(db, session, key ?? ""),
-        taken: keyTakenBy(new Error(error), db, session, key),
-      }));
+      await twice(seed, "turn.key", { session, key, error }, );
     }
   });
 
@@ -502,28 +336,22 @@ describe("on the same database", () => {
       INSERT INTO people VALUES ('p1','Person One',NULL), ('p2',NULL,NULL), ('p0','Gone','yes');`);
     const devices = ["device-abcdefghij", "device-noname", "unknown-device-id", null];
     const people = { "device-abcdefghij": "p1", "device-noname": "p2", "unknown-device-id": "p0", "": "p0" };
-    await twice(seed, "turn.author", { devices, people }, (db) => devices.map((deviceId) => ({
-      author: autoreDaIdentita(db, { deviceId }), label: etichettaAutore(db, { deviceId }),
-    })), ["people"]);
+    await twice(seed, "turn.author", { devices, people }, ["people"]);
   });
 
   test("may this turn start: person, paused project, running project, unknown topic", async () => {
     const source = join(root, "full");
-    const db = initDatabase(join(import.meta.dir, "../../.."), source);
-    const now = Date.now();
+    mkdirSync(source);
+    const db = migratedDatabase(join(source, "topics.db"));
+    const now = Date.UTC(2026, 0, 15);
     db.exec(`INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES
       ('held','a','a','sa','/p/held','x','x'), ('free','b','b','sb','/p/free','x','x'), ('bare','c','c','sc',NULL,'x','x')`);
-    const { projectIdOfFolder } = await import("../../../server/usage/project-folders");
-    const folders = { "/p/held": projectIdOfFolder(db, "/p/held"), "/p/free": projectIdOfFolder(db, "/p/free") };
+    const folders = recorded.take("folder ids");
     db.query("INSERT INTO project_quota (project_id, paused_at, updated_at) VALUES (?, ?, ?)").run(folders["/p/held"], new Date(now).toISOString(), new Date(now).toISOString());
     const asks = ["held", "free", "bare", "absent", null].flatMap((topic) => [{ topic }, { topic, source: "boot-resume" }, { topic, source: "agent-spawn" }]);
     const rust = await driver.call("turn.gate", { db: db.filename, now, asks, brake: { paused: [folders["/p/held"]], folders } });
-    same(rust, asks.map(({ topic, source }: any) => {
-      const answer = turnGateForTopic(db, source ? automation(source) : PERSON, topic, now);
-      return { allowed: answer.allowed, reason: answer.reason, folder: projectFolderOfTopic(db, topic), project: projectIdOfTopic(db, topic) };
-    }));
-    // The handle is the process's: left open, the next test file would get this database.
-    closeDatabase();
+    same(rust, recorded.take("turn gate"));
+    db.close();
   });
 
   test("the answer of a turn nobody followed is written on its row", async () => {
@@ -542,43 +370,12 @@ describe("on the same database", () => {
         // A report written whole after it, and the turn starting now.
         db.exec("INSERT INTO messages (id, session_key, role, content, sort_order, partial, end_reason) VALUES ('report','s','assistant','x',2,0,'done'), ('open','s','assistant','',3,1,NULL)");
       };
-      await twice(seed, "turn.stray", { session: "s", text: "half tail", startedAt: c.startedAt, missing: c.missing, blocks: { r: blocks } }, (db) => {
-        const log: unknown[] = [];
-        // The same rule Bun computes; the port answers it from the arguments.
-        const row = writeStrayAnswer({
-          db,
-          getMessageById: () => ({ id: "r", content: "half", blocks: structuredClone(blocks) }) as never,
-          updateLastMessage: (k, updates, opts) => { log.push(["update", k, wire(updates), opts!.rowId]); return null; },
-        }, { sessionKey: "s", text: c.missing ? `half${c.missing}` : "half", startedAt: c.startedAt });
-        return { row, log };
-      });
+      await twice(seed, "turn.stray", { session: "s", text: "half tail", startedAt: c.startedAt, missing: c.missing, blocks: { r: blocks } }, );
     }
   });
 });
 
 describe("headless turns", () => {
-  async function bun(args: any) {
-    const sent: string[] = [];
-    const { takeTurnEnd, recordTurnEnd } = await import("../../../server/providers/turn-end-registry") as any;
-    const turns = bootHeadlessTurns({
-      topicsRouter: async (req: Request) => {
-        sent.push(await req.text());
-        if (args.deposit) recordTurnEnd(args.sessionKey, args.deposit);
-        if (args.status === undefined) return new Response(null);
-        const body = new ReadableStream({ start(c) { for (const chunk of args.chunks) c.enqueue(new TextEncoder().encode(chunk)); c.close(); } });
-        return new Response(body, { status: args.status });
-      },
-      activeStreams: new Map(), ctx: { loadLocalMessages: () => [] }, getMessageById: () => null, isChecksHold: () => false,
-    } as never);
-    takeTurnEnd(args.sessionKey);
-    const end = args.leg === "turn"
-      ? await turns.runHeadlessTurn(args.sessionKey, args.content, { timeoutMs: 0, contextMode: args.contextMode, dispatchedFor: args.dispatchedFor })
-      : args.leg === "reattach"
-        ? await turns.runHeadlessReattach(args.sessionKey, { timeoutMs: 0 }, args.provider, { dispatched: args.dispatched })
-        : await turns.runHeadlessWoken(args.sessionKey, args.wokenSource);
-    takeTurnEnd(args.sessionKey);
-    return { end, sent };
-  }
   test("the request of each leg and the end it reports", async () => {
     let n = 0;
     for (const leg of ["turn", "reattach", "woken"]) for (const status of [200, 409, 500, undefined]) {
@@ -586,7 +383,7 @@ describe("headless turns", () => {
         const deposit = n % 2 ? { end: "cancelled", cause: "stall", detail: "d" } : undefined;
         const args = { leg, status, deposit, sessionKey: `headless-${++n}`, content: "do it", chunks: [": ping\n\n", "data: x\n\n", "data: [DONE]\n\n"], ...extra };
         const rust = await driver.call<any>("turn.headless", args);
-        const theirs = await bun(args);
+        const theirs = recorded.take("headless");
         same(rust.end, theirs.end);
         expect(rust.sent).toEqual(theirs.sent);
       }

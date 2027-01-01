@@ -50,7 +50,8 @@ pub fn parse_queue_state(out: &str) -> Got<Option<QueuedPullRequest>> {
     // Removals since the head's last push: a new head starts the re-enqueue budget over.
     let since = events.iter().rposition(|e| matches!(*e, "HeadRefForcePushedEvent" | "PullRequestCommit")).map_or(0, |at| at + 1);
     let removed = |e: &&&str| **e == "RemovedFromMergeQueueEvent";
-    let base = text(p, "baseRefName").filter(|b| !b.is_empty());
+    // As Bun: the name is kept as GitHub wrote it, empty included.
+    let base = text(p, "baseRefName");
     let main = repository.and_then(|r| r.get("defaultBranchRef")).and_then(|b| text(b, "name")).filter(|b| !b.is_empty());
     Ok(Some(QueuedPullRequest {
         number: p.get("number").and_then(Value::as_u64).ok_or("no pull request number in the answer")?,
@@ -61,7 +62,7 @@ pub fn parse_queue_state(out: &str) -> Got<Option<QueuedPullRequest>> {
         dequeued: events.last().as_ref().is_some_and(removed),
         dequeues: events.iter().skip(since).filter(removed).count(),
         // Unknown is not "another base": without both names the answer says neither yes nor no.
-        into_default: base.as_ref().zip(main).map(|(base, main)| *base == main),
+        into_default: base.as_ref().filter(|b| !b.is_empty()).zip(main).map(|(base, main)| *base == main),
         base,
     }))
 }
@@ -202,7 +203,12 @@ impl QueuePort for GithubQueue {
 
     fn queue_state(&self, cwd: &str, repo: &str, branch: &str) -> Got<Option<QueuedPullRequest>> {
         let [o, n] = owner_and_name(repo);
-        self.graphql(cwd, QUEUE_STATE_QUERY, &[o, n, ("-f", format!("b={branch}"))], parse_queue_state)
+        let mut state = self.graphql(cwd, QUEUE_STATE_QUERY, &[o, n, ("-f", format!("b={branch}"))], parse_queue_state)?;
+        // The repository's own integration branch wins over GitHub's default one.
+        if let (Some(pr), Some(work)) = (state.as_mut(), topics_server_core::work_branch::configured(std::path::Path::new(cwd))) {
+            pr.into_default = pr.base.as_ref().map(|base| *base == work);
+        }
+        Ok(state)
     }
 
     fn requeue_state(&self, cwd: &str, repo: &str, pr: u64) -> Got<RequeueFacts> {

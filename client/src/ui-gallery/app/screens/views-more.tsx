@@ -31,38 +31,38 @@ const parcelSamples = () => {
 
 const screens: ScreenDef[] = [
   {
-    id: 'a01', path: '/viste', org: 'nocera', nav: 'views', needs: 'view:views', samples: [P.views()],
+    id: 'a01', path: '/viste', org: 'pontesempio', nav: 'views', needs: 'view:views', samples: [P.views()],
     title: (_p, ctx) => ctx.copy.views.root,
     render: (_p, ctx) => renderViewsList(ctx),
   },
   {
-    id: 'a02', path: '/viste/particella/:record', org: 'nocera', nav: 'views', needs: 'view:views', samples: parcelSamples(),
+    id: 'a02', path: '/viste/particella/:record', org: 'pontesempio', nav: 'views', needs: 'view:views', samples: parcelSamples(),
     title: (p) => `${viewName('particella')} · ${p.record}`,
     render: (p, ctx) => renderParcel({ record: p.record }, ctx),
   },
   {
-    id: 'a03', path: '/viste/tavola/:record', org: 'nocera', nav: 'views', needs: 'view:views', samples: [P.cad(sampleCadId()), ...cadCases().slice(1, 2).map((c) => P.cad(c.id))],
+    id: 'a03', path: '/viste/tavola/:record', org: 'pontesempio', nav: 'views', needs: 'view:views', samples: [P.cad(sampleCadId()), ...cadCases().slice(1, 2).map((c) => P.cad(c.id))],
     title: (p) => `${viewName('tavola')} · ${p.record}`,
     render: (p, ctx) => renderCad({ record: p.record }, ctx),
   },
   {
-    id: 'a04', path: '/viste/presentazione/:id', org: 'nocera', nav: 'views', needs: 'view:views', samples: [P.presentation(deckIdFor('2418'))],
+    id: 'a04', path: '/viste/presentazione/:id', org: 'pontesempio', nav: 'views', needs: 'view:views', samples: [P.presentation(deckIdFor('2418'))],
     title: (p, ctx) => `${ctx.copy.viewsMore.deck.crumb('')} · ${deckCaseId(p.id)}`,
     render: (p, ctx) => renderDeck({ id: p.id }, ctx),
   },
   {
-    id: 'a05', path: '/viste/dove/:view', org: 'nocera', nav: 'views', needs: 'view:views',
+    id: 'a05', path: '/viste/dove/:view', org: 'pontesempio', nav: 'views', needs: 'view:views',
     samples: ['particella', 'tavola', 'presentazione', 'fattura-ordine', 'conferma-originali'].map((v) => P.viewWhere(v)),
     title: (p, ctx) => `${entryOf(readViews(ctx), p.view)?.name ?? p.view} · ${ctx.copy.viewsMore.where.crumb}`,
     render: (p, ctx) => renderWhere({ view: p.view }, ctx),
   },
   {
-    id: 'ch01', path: '/canali', org: 'nocera', nav: 'channels', needs: 'view:channels', samples: [P.channels(), P.channels('pec'), P.channels('whatsapp'), P.channels('send')],
+    id: 'ch01', path: '/canali', org: 'pontesempio', nav: 'channels', needs: 'view:channels', samples: [P.channels(), P.channels('pec'), P.channels('whatsapp'), P.channels('send')],
     title: (_p, ctx) => ctx.copy.shell.nav.channels,
     render: (_p, ctx) => renderChannels({}, ctx),
   },
   {
-    id: 'ch01', path: '/canali/:channel', org: 'nocera', nav: 'channels', needs: 'view:channels', samples: [P.channels('pec'), P.channels('telefono')],
+    id: 'ch01', path: '/canali/:channel', org: 'pontesempio', nav: 'channels', needs: 'view:channels', samples: [P.channels('pec'), P.channels('telefono')],
     title: (p, ctx) => `${ctx.copy.shell.nav.channels} · ${channelName(p.channel)}`,
     render: (p, ctx) => renderChannels({ channel: p.channel }, ctx),
   },

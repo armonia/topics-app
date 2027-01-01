@@ -17,7 +17,7 @@ pub struct GuardedFetch {
 impl GuardedFetch {
     pub fn new() -> Result<Self, String> {
         // A client that follows nothing: each hop is judged first.
-        let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().map_err(|e| e.to_string())?;
+        let client = crate::outbound_client::client_builder().redirect(reqwest::redirect::Policy::none()).build().map_err(|e| e.to_string())?;
         Ok(Self { client })
     }
 }

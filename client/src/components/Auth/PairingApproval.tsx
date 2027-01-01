@@ -27,7 +27,7 @@ interface Richiesta {
   /**
    * Where it knocks from, said in words.
    *
-   * The card used to show the address alone: `192.168.1.7` and `95.253.69.40`
+   * The card used to show the address alone: `192.168.1.7` and `203.0.113.40`
    * look the same, and telling them apart required knowing what `192.168.`
    * means. Whoever approves should read a fact, not deduce one.
    *
@@ -175,8 +175,8 @@ export function PairingApproval() {
                 r.from === 'internet' ? 'text-amber-600 dark:text-amber-500' : 'text-app-text-muted'
               }`}
             >
-              {r.from && r.from !== 'ignota' ? tr(`pair.origin.${r.from}`) : null}
-              {r.from && r.from !== 'ignota' && r.ip ? ' · ' : null}
+              {r.from ? tr(`pair.origin.${r.from}`) : null}
+              {r.from && r.ip ? ' · ' : null}
               {r.ip ? r.ip.replace(/^::ffff:/, '') : null}
             </div>
           )}

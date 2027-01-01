@@ -1,5 +1,5 @@
 /**
- * orbit-deadlines: the schedule of «Dati». Every deadline of ORBIT, as a list (allow-italian: quotes the Italian interface)
+ * orbit-deadlines: the schedule of «Dati». Every deadline of VERDEA, as a list (allow-italian: quotes the Italian interface)
  * or as a month (two addresses: `/scadenzario` and `/scadenzario/mese`): the (allow-italian: address segments)
  * due day of the cards, the end and the last day for notice of the contracts,
  * the obligations written in the clauses. One filter bar (kind, area, state,

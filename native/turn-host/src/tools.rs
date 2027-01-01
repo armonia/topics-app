@@ -423,6 +423,7 @@ mod tests {
         assert!(denied_by_autonomy("edit_file", "yolo").is_none());
     }
 
+    /// @covers CHAT-NTOOL-01
     #[test]
     fn todo_write_tallies_the_plan_and_refuses_an_empty_card() {
         let (_d, w) = ws();

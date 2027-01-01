@@ -115,28 +115,36 @@ fn operand_parts(part: &shell::Param) -> &[Part] {
 }
 
 /// The scripts of `$(…)`, backticks and `<(…)` inside these parts, arithmetic included.
-pub fn nested_scripts<'a>(parts: impl IntoIterator<Item = &'a Part>, found: &mut Vec<&'a Script>) {
+/// A slice or replacement holding code goes to `reread`: read again as one word.
+pub fn nested_scripts<'a>(parts: impl IntoIterator<Item = &'a Part>, found: &mut Vec<&'a Script>, reread: &mut Vec<U>) {
     for part in parts {
-        scripts_in(part, found);
+        scripts_in(part, found, reread);
     }
 }
 
-fn scripts_in<'a>(part: &'a Part, found: &mut Vec<&'a Script>) {
+fn scripts_in<'a>(part: &'a Part, found: &mut Vec<&'a Script>, reread: &mut Vec<U>) {
     let Some(_frame) = shell::enter() else { return };
-    let each = |parts: &mut dyn Iterator<Item = &'a Part>, found: &mut Vec<&'a Script>| parts.for_each(|p| scripts_in(p, found));
+    let each = |parts: &mut dyn Iterator<Item = &'a Part>, found: &mut Vec<&'a Script>, reread: &mut Vec<U>| parts.for_each(|p| scripts_in(p, found, reread));
     match part {
             Part::Command(sub) | Part::Process(sub) => found.extend(sub.script()),
-            Part::DoubleQuoted { parts, .. } | Part::Locale { parts, .. } => each(&mut parts.iter(), found),
-            Part::Brace { parts, .. } | Part::ExtGlob { parts, .. } => each(&mut parts.iter().flat_map(|p| p.iter()), found),
+            Part::DoubleQuoted { parts, .. } | Part::Locale { parts, .. } => each(&mut parts.iter(), found, reread),
+            Part::Brace { parts, .. } | Part::ExtGlob { parts, .. } => each(&mut parts.iter().flat_map(|p| p.iter()), found, reread),
             Part::Param(p) => {
-                each(&mut operand_parts(p).iter(), found);
-                each(&mut parameter_inner_parts(p).into_iter(), found);
+                if (p.slice.is_some() || p.replace.is_some()) && re!(r"\$\(|<\(|`").is_match(&s(&p.text)) {
+                    let mut source = u(": ${_:-");
+                    source.extend_from_slice(shell::slice(&p.text, 2, p.text.len().saturating_sub(1)));
+                    source.push(u16::from(b'}'));
+                    reread.push(source);
+                    return;
+                }
+                each(&mut operand_parts(p).iter(), found, reread);
+                each(&mut parameter_inner_parts(p).into_iter(), found, reread);
             }
             Part::Arithmetic { expression, .. } => {
                 for item in arithmetic_parts(expression.as_deref()) {
                     match item {
                         Expanded::Command(sub) => found.extend(sub.script()),
-                        Expanded::Part(p) => scripts_in(p, found),
+                        Expanded::Part(p) => scripts_in(p, found, reread),
                     }
                 }
             }

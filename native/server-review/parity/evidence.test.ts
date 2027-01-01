@@ -1,9 +1,11 @@
 /**
- * The `evidence` group in Rust against the Bun code it comes from: the same
- * inputs to both, equal answers. The functions of other groups are the real Bun
- * ones on both sides; the model, the bridge and the camera are fakes.
+ * The `evidence` group in Rust against what the Bun code it comes from answered to
+ * the same inputs (`evidence.cases.json`, long answers as digests). The model, the
+ * bridge and the camera are fakes; what the functions of Bun's other groups
+ * answered to Rust is a table of the cases. The file runs whole.
  *
  *   cargo build --no-default-features --features evidence --manifest-path native/server-review/Cargo.toml
+ *   cargo build --release --manifest-path native/server-db/Cargo.toml --bin driver_db
  *   bun test ./native/server-review/parity/evidence.test.ts
  *
  * @covers RUSTSRV-01
@@ -14,37 +16,21 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EMBEDDED_MIGRATIONS } from "../../../server/db/migrations-embedded";
-import { decodePng, encodePng } from "../../../server/lib/png-pixels";
-import { runGit } from "../../../server/lib/run-git";
-import { createTopicPreviews, topicPreviewText } from "../../../server/routes/topics-preview";
-import { CHEAP_MODEL } from "../../../server/services/backlog-triage";
-import { renderDeliverySheet } from "../../../server/services/delivery-sheet";
-import { buildDispatchAdmissionPreview } from "../../../server/services/dispatch-admission-preview";
-import { imageShape } from "../../../server/services/image-shape";
-import { holdsOwnEvidence, isDurablePreviewEvidence } from "../../../server/services/preview-own-evidence";
-import {
-  askIsAgentsOwn, buildClassifyPrompt, classifyAsk, makeClassifierAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, parseOwner, TECHNICAL_ASK_NOTE,
-  technicalAskNote,
-} from "../../../server/services/review-ask-classifier";
-import { openReviewThread, readReviewThreadConfig, type ReviewThreadCard } from "../../../server/services/review-discord-thread";
-import { askLocalFilesVerdict } from "../../../server/services/task-local-files-verdict";
-import { createSharedCore } from "../../../server/services/tasks/shared-core";
-import { createSharedPreviews } from "../../../server/services/tasks/shared-previews";
-import * as sight from "../../../server/services/visual-ok-gate";
-import {
-  gitDiffNames, hasTouchedUiFiles, PROOF_WIDTHS, proofBaseRef, proofDirFor, writeVisualProof, type VisualProofDeps,
-} from "../../../server/services/visual-proof";
-import { compareOutsideZone, parseZone, pickBeforeAfter, readThreadMedia, runZoneCheck, ZONE_OUTSIDE_THRESHOLD } from "../../../server/services/visual-zone-check";
-import { askClassNeedsPerson, parseAskClass, PERSON_ASK_CLASSES, SYSTEM_ASK_CLASS } from "../../../shared/ask-class";
-import { capMode, isPersonSpeech, parseQuestionBlock, PREVIEW_CARD_MAX_RATIO, questionAsksHuman } from "../../../shared/board";
-import { agentAuthor, canonicalAgentAuthor, UNIDENTIFIED_AGENT_ID, UNKNOWN_AGENT_ID } from "../../../shared/comment-author";
+import { askClassNeedsPerson, parseAskClass, PERSON_ASK_CLASSES } from "../../../shared/ask-class";
 import { readableErrorText } from "../../../shared/error-text";
 import { isAutoCapturedPreview, isDeliverySheetPath, isPreviewablePath } from "../../../shared/media-kind";
 import { readableAnswers } from "../../../shared/open-questions";
-import { duplicatePreviewNote } from "../../../shared/person-copy";
-import { MACHINE_ROW_SQL } from "../../../shared/prompt-number";
+import { createHash } from "node:crypto";
+import { migratedDatabase } from "../../chat-schema";
+import { recordedCases } from "../../recorded";
 import { type Ports, startDriver } from "./evidence.driver";
+import { bunShared } from "../../bun-shared";
+
+const { SYSTEM_ASK_CLASS } = bunShared(import.meta.path, "ask-class");
+const { capMode, isPersonSpeech, parseQuestionBlock, PREVIEW_CARD_MAX_RATIO, questionAsksHuman } = bunShared(import.meta.path, "board");
+const { agentAuthor, canonicalAgentAuthor, UNIDENTIFIED_AGENT_ID, UNKNOWN_AGENT_ID } = bunShared(import.meta.path, "comment-author");
+const { duplicatePreviewNote } = bunShared(import.meta.path, "person-copy");
+const { MACHINE_ROW_SQL } = bunShared(import.meta.path, "prompt-number");
 
 // `bun test` runs in UTC: a zone of its own shows that times without one are read as local on both sides.
 process.env.TZ = "America/New_York";
@@ -55,10 +41,34 @@ let copies = 0;
 
 const hex = (data: Uint8Array) => Buffer.from(data).toString("hex");
 
-/** The real functions of the other groups. */
+const cases = recordedCases(import.meta.path, { root });
+const digest = (value: unknown) => {
+  const sorted = (v: any): any => (Array.isArray(v) ? v.map(sorted)
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, x]) => [k, sorted(x)]))
+      : v);
+  return createHash("sha1").update(JSON.stringify(sorted(JSON.parse(JSON.stringify(value ?? null).replaceAll(root, "<root>"))))).digest("hex").slice(0, 12);
+};
+/** What Bun's functions of other groups answered to each question: one table for the whole file. */
+const answers: Record<string, unknown> = cases.take("port answers");
+const known = (name: string) => (...args: unknown[]): any => {
+  const key = `${name} ${digest(args)}`;
+  if (!(key in answers)) throw new Error(`no recorded answer for ${name} ${JSON.stringify(args).slice(0, 200)}`);
+  return answers[key];
+};
+/** What Bun answered at this point of the run: the same labels are replayed in order. */
+const byBun = <T = any>(label: string): T => cases.take<T>(label);
+
+/** git as the runner of the server answers it. */
+function runGit(cwd: string, args: string[]) {
+  const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env } });
+  return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+}
+
+/** The functions of the other groups. */
 const REAL: Ports = {
   agentAuthor, canonicalAgentAuthor, isPersonSpeech, isDeliverySheetPath, isAutoCapturedPreview, isPreviewablePath, parseAskClass, askClassNeedsPerson,
-  readableErrorText, readableAnswers, duplicatePreviewNote, imageShape, renderDeliverySheet, runGit,
+  readableErrorText, readableAnswers, duplicatePreviewNote, runGit,
+  imageShape: known("imageShape"), renderDeliverySheet: known("renderDeliverySheet"),
   fileExists: existsSync,
   unnamedAgentIds: () => [UNKNOWN_AGENT_ID, UNIDENTIFIED_AGENT_ID],
   systemClass: () => SYSTEM_ASK_CLASS,
@@ -66,17 +76,17 @@ const REAL: Ports = {
   blockAsksPerson: (text: string) => { const block = parseQuestionBlock(text); return block && questionAsksHuman(block); },
   machineRowSql: () => MACHINE_ROW_SQL,
   cardMaxRatio: () => PREVIEW_CARD_MAX_RATIO,
-  decodePng: (bytes: string) => { const r = decodePng(Buffer.from(bytes, "hex")); return [r.width, r.height, hex(r.data)]; },
-  encodePng: (width: number, height: number, data: string) => hex(encodePng({ width, height, data: Buffer.from(data, "hex") })),
+  decodePng: known("decodePng"),
+  encodePng: known("encodePng"),
 };
 
 const wire = (value: unknown) => JSON.parse(JSON.stringify(value ?? null)) as unknown;
 const rust = (name: string, args: unknown[], ports: Ports = {}) => driver.call(name, args, { ...REAL, ...ports });
 
-/** The same call to both sides. */
-async function same(name: string, args: unknown[], bun: unknown, ports: Ports = {}): Promise<unknown> {
+/** Rust's answer against the digest of what Bun answered to the same call. */
+async function same(name: string, args: unknown[], ports: Ports = {}): Promise<unknown> {
   const got = await rust(name, args, ports);
-  expect(got, `${name} ${JSON.stringify(args).slice(0, 300)}`).toEqual(wire(await bun));
+  expect(digest(got), `${name} ${JSON.stringify(args).slice(0, 300)}`).toBe(cases.take<string>(name));
   return got;
 }
 
@@ -95,8 +105,7 @@ function insert(db: Database, table: string, row: Record<string, unknown>): void
 }
 
 beforeAll(() => {
-  const db = new Database(template, { create: true });
-  for (const m of EMBEDDED_MIGRATIONS) db.run(m.sql);
+  const db = migratedDatabase(template);
   db.run("PRAGMA foreign_keys = OFF");
   db.close();
   driver = startDriver();
@@ -108,7 +117,7 @@ afterAll(() => {
 });
 
 test("the constants are the same", async () => {
-  await same("constants", [], [TECHNICAL_ASK_NOTE, MAX_TECHNICAL_BOUNCES, PROOF_WIDTHS, ZONE_OUTSIDE_THRESHOLD]);
+  await same("constants", []);
 });
 
 describe("evidence of the card's own", () => {
@@ -121,8 +130,8 @@ describe("evidence of the card's own", () => {
       join(dir, "folder.png"), join(dir, "missing.png"), "", "   ", null, `  ${file("spaced.jpg")} `, `${file("query.png")}?v=1`,
     ];
     for (const path of paths) {
-      await same("isDurablePreviewEvidence", [path], isDurablePreviewEvidence(path));
-      for (const explain of [true, false]) await same("holdsOwnEvidence", [path, explain], holdsOwnEvidence(path, explain));
+      await same("isDurablePreviewEvidence", [path]);
+      for (const explain of [true, false]) await same("holdsOwnEvidence", [path, explain]);
     }
   });
 });
@@ -142,18 +151,18 @@ describe("the sight-ok gate", () => {
       "un « aperto\n- ok a vista sul video\npoi «citazione»", '"ok" a vista', 'ok "x" a vista', "«ok a vista\n»",
     ];
     for (const text of texts) {
-      await same("asksSightOk", [text], sight.asksSightOk(text));
-      await same("isSightOkYes", [text], sight.isSightOkYes(text));
-      await same("briefAsksSightOk", [text ?? ""], sight.briefAsksSightOk(text ?? ""));
+      await same("asksSightOk", [text]);
+      await same("isSightOkYes", [text]);
+      await same("briefAsksSightOk", [text ?? ""]);
     }
     for (const files of [null, [], ["server/a.ts"], ["client/src/a.tsx"], ["x/client/src/a.tsx"]]) {
-      for (const brief of ["plain", "ok a vista"]) await same("needsSightOk", [brief, files], sight.needsSightOk(brief, files));
+      for (const brief of ["plain", "ok a vista"]) await same("needsSightOk", [brief, files]);
     }
   });
 
   test("the credential of an agent", async () => {
     for (const headers of [{}, { authorization: "Bearer x" }, { authorization: " " }, { "x-daemon-token": "t" }, { "x-gateway-token": "t" }, { "x-agent-token": "t" }, { cookie: "x" }]) {
-      await same("carriesAgentCredential", [headers], sight.carriesAgentCredential(new Headers(headers as Record<string, string>)));
+      await same("carriesAgentCredential", [headers]);
     }
   });
 
@@ -166,12 +175,12 @@ describe("the sight-ok gate", () => {
     ];
     for (const at of [REVIEW_AT, null, ""]) {
       for (const comments of threads) {
-        for (const list of [[], ["owner"], ["user", "x"]]) await same("hasSightOk", [at, comments, list], sight.hasSightOk(at, comments, list));
+        for (const list of [[], ["owner"], ["user", "x"]]) await same("hasSightOk", [at, comments, list]);
       }
     }
     const before = process.env.TOPICS_SIGHT_OK_APPROVERS;
     process.env.TOPICS_SIGHT_OK_APPROVERS = " Owner ,, other";
-    expect(sight.hasSightOk(null, thread({ author: "OWNER" }))).toBe(await rust("hasSightOk", [null, thread({ author: "OWNER" }), await rust("approversFrom", [" Owner ,, other"])]) as boolean);
+    expect(byBun("approvers from the environment")).toBe(await rust("hasSightOk", [null, thread({ author: "OWNER" }), await rust("approversFrom", [" Owner ,, other"])]) as boolean);
     if (before === undefined) delete process.env.TOPICS_SIGHT_OK_APPROVERS;
     else process.env.TOPICS_SIGHT_OK_APPROVERS = before;
   });
@@ -182,10 +191,10 @@ describe("the sight-ok gate", () => {
       "bun run  test, vitest; npm test. go test cargo test deno testing", "Mutazioni, mutants mutation mutante mutanti MUTATIONS", "a.ts:1 a.ts:1 b.ts:2 c.ts:3 d.ts:4 e.ts:5 f.ts:6",
       "a.verylong:3 a.b.c:9 ..x:1 x..ts:4", "1.2.3:4 pytest_x jest",
     ];
-    for (const text of texts) await same("nonVisualEvidenceOf", [text], sight.nonVisualEvidenceOf(text));
+    for (const text of texts) await same("nonVisualEvidenceOf", [text]);
   });
 
-  type Card = Parameters<typeof sight.delegatedSightOfCard>[0];
+  type Card = any;
   const say = (author: string, content: string, createdAt = AFTER, over: object = {}) => ({ id: `${author}-${createdAt}`, author, content, createdAt, ...over });
   const card = (task: object = {}, comments: object[] = []): Card => ({
     task: { status: "review", text: "Detached windows", assignedTopicId: "author-topic", deliveryCommit: "abc123456789", checksState: "pass", checksCommit: "abc123456789", reviewAt: REVIEW_AT, previewImage: null, ...task },
@@ -223,7 +232,7 @@ describe("the sight-ok gate", () => {
   ];
   for (const [name, got] of cards) {
     test(`delegated: ${name}`, async () => {
-      await same("delegatedSightOfCard", [got], sight.delegatedSightOfCard(got));
+      await same("delegatedSightOfCard", [got]);
     });
   }
 
@@ -238,14 +247,13 @@ describe("the sight-ok gate", () => {
       for (const read of files) {
         for (const enabled of [null, false, true]) {
           for (const breaks of [false, true]) {
-            const traced: unknown[][] = [[], []];
-            const trace = (side: number) => (d: unknown) => { traced[side]!.push(wire(d)); if (breaks) throw new Error("no trace"); };
+            const traced: unknown[] = [];
+            const trace = (d: unknown) => { traced.push(wire(d)); if (breaks) throw new Error("no trace"); };
             await same(
               "sightOkHoldOf", [got, "card-1", !!read, enabled],
-              sight.sightOkHoldOf(got, "card-1", read, enabled === null ? undefined : { enabled, trace: trace(0) }),
-              { deliveryFiles: () => read!(), trace: trace(1) },
+              { deliveryFiles: () => read!(), trace },
             );
-            expect(traced[1]).toEqual(traced[0]);
+            expect(traced).toEqual(byBun("hold trace"));
           }
         }
       }
@@ -261,11 +269,11 @@ describe("the review question", () => {
   test("prompt, answer, note", async () => {
     for (const q of questions) {
       // Half of a pair reaches the model as U+FFFD: the wire carries UTF-8.
-      await same("buildClassifyPrompt", [q], Buffer.from(buildClassifyPrompt(q)).toString());
-      await same("technicalAskNote", [q], Buffer.from(technicalAskNote(q)).toString());
+      await same("buildClassifyPrompt", [q]);
+      await same("technicalAskNote", [q]);
     }
-    for (const a of ["AGENT", "agent\nx", "**Agent**", "agents", "PERSON", "", "the agent", "  - AGENT.", "agent_x", "èagent"]) await same("parseOwner", [a], parseOwner(a));
-    for (const ask of [null, "", " ", "x"]) for (const by of [null, "agent", "user"]) await same("askIsAgentsOwn", [ask, by], askIsAgentsOwn(ask, by));
+    for (const a of ["AGENT", "agent\nx", "**Agent**", "agents", "PERSON", "", "the agent", "  - AGENT.", "agent_x", "èagent"]) await same("parseOwner", [a]);
+    for (const ask of [null, "", " ", "x"]) for (const by of [null, "agent", "user"]) await same("askIsAgentsOwn", [ask, by]);
   });
 
   test("the question on the card or in the last block", async () => {
@@ -273,7 +281,7 @@ describe("the review question", () => {
       null, "no block", "```question\nWhich way?\n- one\n- two\n```", "```question\nDone\n- Landa su main\n```", "```question\nDone\n- Landa su main\n- Try again\n```", "```question```",
       "```question   \n```", "```questions\nWhich?\n```", "a ```question Which? - a - b``` b", "```question\r\nWhich?\r\n- a\r\n```", "```question\n- only\n- options\n```", "```question\nnever closed",
     ];
-    for (const field of [null, " ", " from the field "]) for (const c of comments) await same("openQuestionOf", [field, c], openQuestionOf(field, c));
+    for (const field of [null, " ", " from the field "]) for (const c of comments) await same("openQuestionOf", [field, c]);
   });
 
   test("who answers, with every kind of model", async () => {
@@ -283,17 +291,13 @@ describe("the review question", () => {
       for (const cls of [null, "technical", " Money ", "system", "nonsense", ""]) {
         for (const provider of providers) {
           for (const answer of answers) {
-            const asked: unknown[][] = [[], []];
-            const bun = classifyAsk(q, cls, { ask: makeClassifierAsk((() => provider && {
-              ...provider,
-              complete: async (messages: Array<{ content: string }>, options: unknown) => { asked[0]!.push(wire([provider.name, messages[0]!.content, options])); return { content: await answer() }; },
-            }) as never) });
-            await same("classifyAsk", [q, cls], bun, {
+            const asked: unknown[] = [];
+            await same("classifyAsk", [q, cls], {
               connectedProvider: () => provider?.connected ? provider.name : null,
-              cheapModel: (name: string) => CHEAP_MODEL[name] ?? null,
-              complete: (...call: unknown[]) => { asked[1]!.push(wire(call)); return answer(); },
+              cheapModel: known("cheapModel"),
+              complete: (...call: unknown[]) => { asked.push(wire(call)); return answer(); },
             });
-            expect(asked[1]).toEqual(asked[0]);
+            expect(asked).toEqual(byBun("asked"));
           }
         }
       }
@@ -307,12 +311,11 @@ test("the verdict on files of this machine", async () => {
   for (const task of tasks) {
     for (const effort of [undefined, "low"]) {
       for (const answer of answers) {
-        const asked: unknown[][] = [[], []];
-        const bun = askLocalFilesVerdict(task, { provider: "p", model: "m", effort, complete: async (prompt, options, provider) => { asked[0]!.push(wire([provider, prompt, options])); if (answer === null) throw new Error("down"); return answer; } });
-        await same("askLocalFilesVerdict", [task.text, task.description, "p", "m", effort ?? null], bun, {
-          complete: (...call: unknown[]) => { asked[1]!.push(wire(call)); if (answer === null) throw new Error("down"); return answer; },
+        const asked: unknown[] = [];
+        await same("askLocalFilesVerdict", [task.text, task.description, "p", "m", effort ?? null], {
+          complete: (...call: unknown[]) => { asked.push(wire(call)); if (answer === null) throw new Error("down"); return answer; },
         });
-        expect(asked[1]).toEqual(asked[0]);
+        expect(asked).toEqual(byBun("asked"));
       }
     }
   }
@@ -340,7 +343,7 @@ test("the admission preview, reading by reading", async () => {
   ];
   for (const over of overrides) {
     const deps = { ...base, ...over };
-    await same("buildDispatchAdmissionPreview", [], buildDispatchAdmissionPreview(deps as never), { ...deps, countsResources: (cap: never) => capMode(cap) === "resources" });
+    await same("buildDispatchAdmissionPreview", [], { ...deps, countsResources: (cap: never) => capMode(cap) === "resources" });
   }
 });
 
@@ -352,7 +355,7 @@ describe("the review thread", () => {
 
   test("the configuration", async () => {
     for (const vars of [env, {}, { TOPICS_REVIEW_THREAD_CHANNELS: "not json" }, { TOPICS_REVIEW_THREAD_CHANNELS: "null" }, { TOPICS_REVIEW_THREAD_CHANNELS: '["7"]' }, { TOPICS_REVIEW_THREAD_CHANNELS: '"text"' }]) {
-      await same("readReviewThreadConfig", [vars], readReviewThreadConfig(vars as never));
+      await same("readReviewThreadConfig", [vars]);
     }
   });
 
@@ -435,19 +438,17 @@ describe("the review thread", () => {
         };
       };
       try {
-        const [bunSide, rustSide] = [stage(scene), stage(scene)];
-        const [bunWorld, rustWorld] = [world(), world()];
+        const rows = (db: Database) => db.query("SELECT id, channel_topic_id FROM tasks ORDER BY id").all();
         const settle = (p: Promise<unknown>) => p.then((value) => ({ value: value ?? null }), () => ({ threw: true }));
-        const bun = await settle(openReviewThread(bunSide.db, bunSide.card, { config: readReviewThreadConfig(vars as never), run: bunWorld.run, threadsOf: bunWorld.threadsOf }));
+        const bun = byBun(`thread ${name}`);
+        const rustSide = stage(scene), rustWorld = world();
         const got = await settle(rust("openReviewThread", [rustSide.path, rustSide.card, vars, false], {
           channelsDbPath: () => process.env.JARVIS_CHANNELS_DB, readCardThreads: rustWorld.threadsOf, run: async (argv: string[]) => (await rustWorld.run(argv)).code,
           linkCardTopic: (card: string, topic: string) => void rustSide.db.run("UPDATE tasks SET channel_topic_id = ? WHERE id = ? AND channel_topic_id IS NULL", [topic, card]),
         }));
-        expect(got).toEqual(bun);
-        expect(rustWorld.ran).toEqual(bunWorld.ran);
-        const rows = (db: Database) => db.query("SELECT id, channel_topic_id FROM tasks ORDER BY id").all();
-        expect(rows(rustSide.db)).toEqual(rows(bunSide.db));
-        bunSide.db.close();
+        expect(got).toEqual(bun.result);
+        expect(rustWorld.ran).toEqual(bun.ran);
+        expect(rows(rustSide.db)).toEqual(bun.rows);
         rustSide.db.close();
       } finally {
         if (before === undefined) delete process.env.JARVIS_CHANNELS_DB;
@@ -459,15 +460,16 @@ describe("the review thread", () => {
   test("the real command: its exit code, a program that is not there", async () => {
     const settle = (p: Promise<unknown>) => p.then((value) => ({ value: value ?? null }), () => ({ threw: true }));
     for (const command of ["true", "false", "/nowhere/bridge"]) {
-      const [bunSide, rustSide] = [stage({}), stage({})];
+      const rustSide = stage({});
       const vars = { ...env, TOPICS_REVIEW_THREAD_COMMAND: command };
       const threads = [{ chat: "100", thread: "nowhere" }];
-      const bun = await settle(openReviewThread(bunSide.db, bunSide.card, { config: readReviewThreadConfig(vars as never), threadsOf: () => threads }));
+      const bun = byBun(`thread command ${command}`);
       expect(await settle(rust("openReviewThread", [rustSide.path, rustSide.card, vars, true], { channelsDbPath: () => join(root, "none.sqlite"), readCardThreads: () => threads }))).toEqual(bun);
     }
   });
 });
 
+const picture = (of: { width: number; height: number; data: Uint8Array }) => Buffer.from(cases.take<string>("picture"), "hex");
 const png = (width: number, height: number, paint: (x: number, y: number) => number[]) => {
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set([...paint(x, y), 255], (y * width + x) * 4);
@@ -476,13 +478,11 @@ const png = (width: number, height: number, paint: (x: number, y: number) => num
 
 describe("the board's previews", () => {
   test("the text on the card and the rejected paths", async () => {
-    const { previewOf } = createSharedPreviews(new Database(template), createSharedCore(new Database(template), {} as never), { DESCRIPTION_PREVIEW_CHARS: 240 } as never);
     const long = "A preamble that says very little and goes on for more than eighty characters before the list.";
     for (const text of ["", "  short", `${long}\n - one\n - two`, `${long}\n1. one`, `${long}\n2) one`, `${long} - not a list`, `Three things:\n- one`, `${long}\n\n\n• one`, "😀".repeat(300), `${"a".repeat(239)}😀b`, `\n- first`, `${long}\n-nospace`, `${"😀".repeat(40)}\n- one`]) {
-      await same("previewOf", [text], previewOf(text));
+      await same("previewOf", [text]);
     }
-    const { rejectedPaths } = createSharedPreviews(new Database(template), createSharedCore(new Database(template), {} as never), { DESCRIPTION_PREVIEW_CHARS: 240 } as never);
-    for (const raw of [null, "", "[]", '["/a",3,"/b"]', "{}", "broken", "null"]) await same("rejectedPaths", [raw], rejectedPaths(raw));
+    for (const raw of [null, "", "[]", '["/a",3,"/b"]', "{}", "broken", "null"]) await same("rejectedPaths", [raw]);
   });
 
   const NOW = "2026-12-20T10:00:00.000Z";
@@ -490,15 +490,15 @@ describe("the board's previews", () => {
     const dir = join(root, "media");
     if (existsSync(dir)) return dir;
     for (const folder of ["task-previews", "task-sheets", "dir.png"]) mkdirSync(join(dir, folder), { recursive: true });
-    writeFileSync(join(dir, "wide.png"), encodePng(png(20, 10, () => [1, 2, 3])));
-    writeFileSync(join(dir, "twin.png"), encodePng(png(20, 10, () => [1, 2, 3])));
-    writeFileSync(join(dir, "other.png"), encodePng(png(20, 10, () => [9, 2, 3])));
-    writeFileSync(join(dir, "tall.png"), encodePng(png(8, 13, () => [1, 1, 1])));
-    writeFileSync(join(dir, "tall2.png"), encodePng(png(8, 17, () => [1, 1, 1])));
+    writeFileSync(join(dir, "wide.png"), picture(png(20, 10, () => [1, 2, 3])));
+    writeFileSync(join(dir, "twin.png"), picture(png(20, 10, () => [1, 2, 3])));
+    writeFileSync(join(dir, "other.png"), picture(png(20, 10, () => [9, 2, 3])));
+    writeFileSync(join(dir, "tall.png"), picture(png(8, 13, () => [1, 1, 1])));
+    writeFileSync(join(dir, "tall2.png"), picture(png(8, 17, () => [1, 1, 1])));
     writeFileSync(join(dir, "diagram.svg"), '<svg viewBox="0 0 100 50"></svg>');
     writeFileSync(join(dir, "clip.webm"), "video");
     writeFileSync(join(dir, "empty.png"), "");
-    writeFileSync(join(dir, "task-previews/auto.png"), encodePng(png(20, 10, () => [1, 2, 3])));
+    writeFileSync(join(dir, "task-previews/auto.png"), picture(png(20, 10, () => [1, 2, 3])));
     writeFileSync(join(dir, "task-sheets/old.svg"), "<svg/>");
     return dir;
   };
@@ -540,35 +540,43 @@ describe("the board's previews", () => {
     (board.media ?? []).forEach((files, i) =>
       db.run("INSERT INTO task_comments (id, task_id, author, content, kind, media, created_at) VALUES (?, 'card', 'agent:x', ?, 'comment', ?, ?)", [`c${i}`, `word ${i}`, typeof files === "string" ? files : JSON.stringify(files), `2026-12-19T0${i}:00:00.000Z`]));
     let ids = 0;
+    const uuid = () => `id-${ids++}`;
     const sheets: string[] = [];
     const writeDeliverySheet = (_id: string, svg: string) => {
       sheets.push(svg);
       if (board.sheets === "throws") throw new Error("disk full");
       return board.sheets === "null" ? null : join(root, "media/task-sheets/new.svg");
     };
-    const core = createSharedCore(db, { now: () => NOW, uuid: () => `id-${ids++}`, ...(board.sheets === "none" ? {} : { writeDeliverySheet }) } as never);
+    // The note and the last word of the thread, as the board's owner writes and reads them.
+    const reviewNote = (taskId: string, content: string) => {
+      if (db.query("SELECT id FROM task_comments WHERE task_id = ? AND kind = 'review-note' AND content = ? LIMIT 1").get(taskId, content)) return;
+      db.run("INSERT INTO task_comments (id, task_id, author, content, mentions, media, kind, created_at) VALUES (?, ?, 'system', ?, NULL, NULL, 'review-note', ?)", [uuid(), taskId, content, NOW]);
+      db.run("UPDATE tasks SET updated_at = ? WHERE id = ?", [NOW, taskId]);
+    };
+    const lastWordOfThread = (taskId: string) => {
+      const last = db.query("SELECT content FROM task_comments WHERE task_id = ? AND COALESCE(kind, 'comment') NOT IN ('status', 'service') ORDER BY created_at DESC, rowid DESC LIMIT 1").get(taskId) as { content?: string } | null;
+      return (last?.content ?? "").trim() || null;
+    };
     const ports: Ports = {
-      reviewNote: core.reviewNote, lastWordOfThread: core.lastWordOfThread, drawsSheets: () => !!core.writeDeliverySheet, writeDeliverySheet,
+      reviewNote, lastWordOfThread, drawsSheets: () => board.sheets !== "none", writeDeliverySheet,
       setSheetPreview: (id: string, file: string) => void db.run("UPDATE tasks SET preview_image = ?, updated_at = ? WHERE id = ?", [file, NOW, id]),
       setPromotedPreview: (id: string, file: string) => void db.run("UPDATE tasks SET preview_image = ?, preview_retired_at = NULL, preview_retired_reason = NULL, updated_at = ? WHERE id = ?", [file, NOW, id]),
     };
     const rows = () => [db.query("SELECT * FROM tasks ORDER BY id").all(), db.query("SELECT * FROM task_comments ORDER BY id").all(), sheets];
-    return { path, db, core, ports, rows, previews: createSharedPreviews(db, core, { DESCRIPTION_PREVIEW_CHARS: 240 } as never) };
+    return { path, db, ports, rows };
   }
 
   for (const [name, make] of Object.entries(boards)) {
     for (const action of ["promoteReviewPreview", "ensureDeliverySheet"] as const) {
       test(`${action}: ${name}`, async () => {
         media();
-        const [bunSide, rustSide] = [side(make()), side(make())];
+        const bun = byBun(`${action} ${name}`);
+        const rustSide = side(make());
         for (let round = 0; round < 2; round++) {
-          bunSide.previews[action]("card");
           await rust(action, [rustSide.path, "card"], rustSide.ports);
-          expect(rustSide.rows()).toEqual(bunSide.rows());
+          expect(digest(rustSide.rows())).toBe(bun.rounds[round]!);
         }
-        const images = await rust("previewImagesFor", [rustSide.path, ["card", "other", "none"]]);
-        expect(images).toEqual(Object.fromEntries(bunSide.previews.previewImagesFor(["card", "other", "none"])));
-        bunSide.db.close();
+        expect(await rust("previewImagesFor", [rustSide.path, ["card", "other", "none"]])).toEqual(bun.images);
         rustSide.db.close();
       });
     }
@@ -577,22 +585,22 @@ describe("the board's previews", () => {
   test("duplicates: asked and noted, on a file changed in between", async () => {
     media();
     const board: Board = { other: m("twin.png")[0] };
-    const [bunSide, rustSide] = [side(board), side(board)];
+    const rustSide = side(board);
     for (const file of [...m("wide.png", "other.png", "twin.png", "empty.png", "dir.png"), "/missing.png"]) {
-      await same("duplicatePreviewOf", [rustSide.path, "card", file], bunSide.previews.duplicatePreviewOf("card", file), rustSide.ports);
-      await same("noteDuplicatePreview", [rustSide.path, "card", file], bunSide.previews.noteDuplicatePreview("card", file), rustSide.ports);
+      await same("duplicatePreviewOf", [rustSide.path, "card", file], rustSide.ports);
+      await same("noteDuplicatePreview", [rustSide.path, "card", file], rustSide.ports);
     }
-    expect(rustSide.rows()).toEqual(bunSide.rows());
+    expect(digest(rustSide.rows())).toBe(byBun("duplicate notes"));
     writeFileSync(m("other.png")[0]!, readFileSync(m("twin.png")[0]!));
-    await same("duplicatePreviewOf", [rustSide.path, "card", m("other.png")[0]], bunSide.previews.duplicatePreviewOf("card", m("other.png")[0]!), rustSide.ports);
+    await same("duplicatePreviewOf", [rustSide.path, "card", m("other.png")[0]], rustSide.ports);
     expect(await rust("noteDuplicatePreview", [rustSide.path, "card", m("other.png")[0]], { ...rustSide.ports, reviewNote: () => { throw new Error("locked"); } })).toBe(true);
   });
 
   test("the carousel stops at eight, without repetitions, in the order of the thread", async () => {
     const files = Array.from({ length: 12 }, (_, i) => `/m/${i}.png`);
-    const { path, previews } = side({ media: [["/m/0.png", "/m/0.png", 3 as never, "/m/a.pdf"], "null", files], rejected: '["/m/2.png"]' });
-    await same("previewImagesFor", [path, ["card", "card"]], Object.fromEntries(previews.previewImagesFor(["card", "card"])));
-    await same("previewImagesFor", [path, []], {});
+    const { path } = side({ media: [["/m/0.png", "/m/0.png", 3 as never, "/m/a.pdf"], "null", files], rejected: '["/m/2.png"]' });
+    await same("previewImagesFor", [path, ["card", "card"]]);
+    await same("previewImagesFor", [path, []]);
   });
 
   test("an old schema without the newer columns", async () => {
@@ -602,8 +610,7 @@ describe("the board's previews", () => {
     db.run("CREATE TABLE task_comments (id TEXT, task_id TEXT, media TEXT, created_at TEXT)");
     db.run("INSERT INTO tasks (id, status) VALUES ('card', 'review')");
     db.run("INSERT INTO task_comments VALUES ('c', 'card', '[\"/m/1.png\"]', 'x')");
-    const previews = createSharedPreviews(db, createSharedCore(db, {} as never), { DESCRIPTION_PREVIEW_CHARS: 240 } as never);
-    await same("previewImagesFor", [path, ["card"]], Object.fromEntries(previews.previewImagesFor(["card"])));
+    await same("previewImagesFor", [path, ["card"]]);
   });
 });
 
@@ -617,8 +624,8 @@ describe("the last line of a chat", () => {
 
   test("the pruning, once and twice", async () => {
     for (const text of texts) {
-      const once = await same("topicPreviewText", [text], topicPreviewText(text)) as string;
-      await same("topicPreviewText", [once], topicPreviewText(once));
+      const once = await same("topicPreviewText", [text]) as string;
+      await same("topicPreviewText", [once]);
     }
   });
 
@@ -649,17 +656,16 @@ describe("the last line of a chat", () => {
   test("every topic of a database, live and archived, and after a write", async () => {
     const path = freshDb();
     const { db, say } = seed(path, 120);
-    const { topicPreviewsPayload } = createTopicPreviews(db);
     for (const archived of [false, true]) {
-      const got = await same("topicPreviewsPayload", [path, archived], topicPreviewsPayload(archived)) as object;
-      expect(Object.keys(got)).toEqual(Object.keys(await topicPreviewsPayload(archived)));
+      const got = await same("topicPreviewsPayload", [path, archived]) as object;
+      expect(Object.keys(got)).toEqual(byBun("topic order"));
     }
     // Within the cache's life: an edit in place, then a chat deleted and its rowids reused.
     db.run("UPDATE messages SET content = 'edited' WHERE session_key = 'k0'");
-    await same("topicPreviewsPayload", [path, false], topicPreviewsPayload(false));
+    await same("topicPreviewsPayload", [path, false]);
     db.run("DELETE FROM messages WHERE session_key = 'code'");
     say("silent", { content: "now it speaks" });
-    const last = await same("topicPreviewsPayload", [path, false], topicPreviewsPayload(false)) as Record<string, { text: string }>;
+    const last = await same("topicPreviewsPayload", [path, false]) as Record<string, { text: string }>;
     expect(last.silent!.text).toBe("now it speaks");
     db.close();
   });
@@ -691,10 +697,10 @@ describe("the zone of a visual delivery", () => {
     for (const thread of [
       [], ["none"], [box("1,2,3,4")], [box("1,2,3,4"), box(" 5 , 6 ,7,8 \n.selector\n9,9,9,9")], [box("1,2,3,4"), box(".only a selector")], [box("1,2,3\n-1,2,3,4\n1.5,2,3,4")], [`${box("1,1,1,1")}${box("2,2,2,2")}`],
       ["```zone 1,2,3,4```"], ["```zone \r\n1,2,3,4\r\n```"], [box("99999999999999999999,1,1,1")],
-    ]) await same("parseZone", [thread], parseZone(thread));
+    ]) await same("parseZone", [thread]);
     for (const paths of [
       [], ["/a/before.png"], ["/a/before.png", "/a/after.png"], ["/a/prima.PNG", "/a/dopo.png", "/a/After-2.png"], ["/before/x.png", "/after/y.png"], ["/a/before.jpg", "/a/after.png"], ["/a/before-after.png"],
-    ]) await same("pickBeforeAfter", [paths], pickBeforeAfter(paths));
+    ]) await same("pickBeforeAfter", [paths]);
   });
 
   const grey = png(12, 8, (x, y) => [x * 21, y * 30, 200]);
@@ -705,9 +711,9 @@ describe("the zone of a visual delivery", () => {
     const packed = (r: typeof grey) => [r.width, r.height, hex(r.data)];
     for (const set of [[], ...rects.map((r) => [r]), rects]) {
       for (const [before, after] of [[grey, changed], [grey, grey], [grey, png(3, 3, () => [0, 0, 0])]] as const) {
-        for (const threshold of [ZONE_OUTSIDE_THRESHOLD, 0.5]) {
-          const bun = compareOutsideZone(before, after, set.map(([x, y, w, h]) => ({ x: x!, y: y!, w: w!, h: h! })), threshold);
-          await same("compareOutsideZone", [packed(before), packed(after), set, threshold], { ...bun, map: bun.map && hex(bun.map.data) });
+        // Bun's own threshold, and a looser one.
+        for (const threshold of [0.002, 0.5]) {
+          await same("compareOutsideZone", [packed(before), packed(after), set, threshold]);
         }
       }
     }
@@ -716,7 +722,7 @@ describe("the zone of a visual delivery", () => {
   test("the whole check over a thread", async () => {
     const dir = join(root, "zone");
     mkdirSync(dir);
-    for (const [name, picture] of [["before", grey], ["after", changed], ["after-small", png(3, 3, () => [0, 0, 0])]] as const) writeFileSync(join(dir, `${name}.png`), encodePng(picture));
+    for (const [name, image] of [["before", grey], ["after", changed], ["after-small", png(3, 3, () => [0, 0, 0])]] as const) writeFileSync(join(dir, `${name}.png`), picture(image));
     writeFileSync(join(dir, "after-broken.png"), "not a png");
     const f = (name: string) => join(dir, `${name}.png`);
     const threads: Array<Array<[string, string | null, string?]>> = [
@@ -729,13 +735,10 @@ describe("the zone of a visual delivery", () => {
       const db = new Database(path);
       db.run("PRAGMA foreign_keys = OFF");
       thread.forEach(([content, media, kind], i) => db.run("INSERT INTO task_comments (id, task_id, author, content, media, kind, created_at) VALUES (?, 'card', 'user', ?, ?, ?, ?)", [`c${i}`, content, media, kind ?? "comment", `2026-12-1${i}`]));
-      const rows = readThreadMedia(db, "card");
-      await same("readThreadMedia", [path, "card"], rows);
-      const bun = runZoneCheck(rows);
-      const map = bun.status === "red" && bun.mapPath ? decodePng(readFileSync(bun.mapPath)) : null;
-      if (bun.status === "red" && bun.mapPath) rmSync(bun.mapPath);
-      await same("runZoneCheck", [path, "card"], bun);
-      if (bun.status === "red" && bun.mapPath) expect(decodePng(readFileSync(bun.mapPath))).toEqual(map!);
+      await same("readThreadMedia", [path, "card"]);
+      const bun = byBun("zone check");
+      await same("runZoneCheck", [path, "card"]);
+      if (bun.map) expect(hex(readFileSync((bun.result as { mapPath: string }).mapPath))).toBe(bun.map);
       db.close();
     }
   });
@@ -777,19 +780,19 @@ describe("the visual proof", () => {
   test("names, folder, base, precheck", async () => {
     const cwd = repo(CONFIG, { ...UI, "client/src/è.tsx": "accent" });
     for (const [dir, base, tip] of [[cwd, "origin/main"], [cwd, "origin/main", "HEAD~1"], [cwd, "nowhere"], [join(root, "no-folder"), "origin/main"], [cwd, "HEAD"]] as const) {
-      await same("gitDiffNames", [dir, base, tip ?? null], gitDiffNames(dir, base, tip));
+      await same("gitDiffNames", [dir, base, tip ?? null]);
     }
-    for (const base of [null, "", "dev"]) await same("proofBaseRef", [base], proofBaseRef(base));
+    for (const base of [null, "", "dev"]) await same("proofBaseRef", [base]);
     for (const touched of [
       [], ["client/src/A.tsx"], ["openspec/changes/mine/tasks.md"], ["openspec/changes/other/visual-proof.json", "openspec/changes/other/visual-proof/F-375.jpg", "openspec/changes/mine/tasks.md"],
       ["openspec/changes/other/shot.PNG"], ["openspec/changes/_visual-proof-auto/x/notes.md"], ["openspec/changes/loose.md"], ["x/openspec/changes/a/b.md"],
-    ]) await same("proofDirFor", [touched, "slug"], proofDirFor(touched, "slug"));
+    ]) await same("proofDirFor", [touched, "slug"]);
     for (const config of [CONFIG, undefined, "broken", "null", {}, { designSystem: [] }, { designSystem: { uiRoots: ["client/src"], uiExtensions: [".ts"] } }, { designSystem: { uiRoots: ["client/src"], exclude: ["(?<!B)\\.tsx$"] } }]) {
       const dir = repo(config, UI);
-      await same("hasTouchedUiFiles", [dir, "origin/main"], hasTouchedUiFiles({ diffNames: gitDiffNames }, { cwd: dir, baseRef: "origin/main" }));
+      await same("hasTouchedUiFiles", [dir, "origin/main"]);
     }
     const bad = repo({ designSystem: { uiRoots: ["client/src"], exclude: ["("] } }, UI);
-    expect(() => hasTouchedUiFiles({ diffNames: gitDiffNames }, { cwd: bad, baseRef: "origin/main" })).toThrow();
+    expect(byBun("a broken exclude throws")).toBe(true);
     await expect(rust("hasTouchedUiFiles", [bad, "origin/main"])).rejects.toThrow();
   });
 
@@ -797,8 +800,8 @@ describe("the visual proof", () => {
     const own: Record<string, string> = {};
     for (let i = 0; i < 4600; i++) own[`client/src/${"d".repeat(220)}-${i}.tsx`] = "";
     const cwd = repo(CONFIG, own);
-    expect(gitDiffNames(cwd, "origin/main")).toEqual([]);
-    await same("gitDiffNames", [cwd, "origin/main", null], []);
+    expect(byBun("over the megabyte")).toEqual([]);
+    await same("gitDiffNames", [cwd, "origin/main", null]);
   }, 60_000);
 
   /** Everything a round leaves behind: answer, files, commits, words of the log. */
@@ -807,13 +810,13 @@ describe("the visual proof", () => {
     return { result: wire(result), files, dirt: git(cwd, "status", "--short"), history: git(cwd, "log", "-3", "--format=%an %s", "--name-only"), shots, logs };
   }
 
-  /** `steps` run on both twins of the same repository; `failAt` breaks the camera at that width. */
+  /** `steps` run on a copy of the repository, each held to what Bun left behind; `failAt` breaks the camera at that width. */
   async function rounds(config: unknown, own: Record<string, string>, steps: Array<{ request?: object; failAt?: number; before?: (cwd: string) => void }>) {
     const made = repo(config, own);
-    const twins = ["bun", "rust"].map((name) => { const cwd = join(root, `${name}-${copies++}`); cpSync(made, cwd, { recursive: true }); return cwd; });
+    const cwd = join(root, `rust-${copies++}`);
+    cpSync(made, cwd, { recursive: true });
     for (const [index, step] of steps.entries()) {
-      const seen = [];
-      for (const [side, cwd] of twins.entries()) {
+      const round = async () => {
         step.before?.(cwd);
         const shots: unknown[] = [];
         const logs: unknown[] = [];
@@ -825,23 +828,22 @@ describe("the visual proof", () => {
         };
         const request = { cwd, baseRef: "origin/main", url: "http://127.0.0.1:3400", branchName: "topics/coral card!", ...step.request };
         const settle = (p: Promise<unknown>) => p.catch(() => "threw");
-        const result = side === 0
-          ? await settle(writeVisualProof({ diffNames: gitDiffNames, screenshot, log: (text, error) => logs.push([text.replaceAll(cwd, ""), error !== undefined]) }, request))
-          : await settle(rust("writeVisualProof", [request], { screenshot, log: (text: string, error: boolean) => void logs.push([text.replaceAll(cwd, ""), error]) }));
-        seen.push(outcome(cwd, result, shots, logs));
-      }
-      expect(seen[1], `round ${index}`).toEqual(seen[0]!);
+        const result = await settle(rust("writeVisualProof", [request], { screenshot, log: (text: string, error: boolean) => void logs.push([text.replaceAll(cwd, ""), error]) }));
+        return outcome(cwd, result, shots, logs);
+      };
+      const bun = byBun<string>(`proof round ${index}`);
+      expect(digest(await round()), `round ${index}`).toBe(bun);
     }
-    return twins;
+    return cwd;
   }
 
   test("first round, unchanged, changed, then before and after", async () => {
-    const twins = await rounds(CONFIG, UI, [
+    const cwd = await rounds(CONFIG, UI, [
       {}, {},
       { before: (cwd) => { put(cwd, "client/src/A.tsx", "a2"); git(cwd, "commit", "-qam", "again"); } },
       { before: (cwd) => { put(cwd, "client/src/D.tsx", "d"); git(cwd, "add", "client"); git(cwd, "commit", "-qm", "one more"); } },
     ]);
-    const proof = JSON.parse(readFileSync(join(twins[1]!, "openspec/changes/_visual-proof-auto/topics-coral-card/visual-proof.json"), "utf8")) as Array<{ component: string; reference: string }>;
+    const proof = JSON.parse(readFileSync(join(cwd, "openspec/changes/_visual-proof-auto/topics-coral-card/visual-proof.json"), "utf8")) as Array<{ component: string; reference: string }>;
     expect(proof.map((e) => e.component).sort()).toEqual(["client/src/A.tsx", "client/src/B.tsx", "client/src/D.tsx"]);
     expect(proof[0]!.reference).toBe("before-1440.jpg");
   });

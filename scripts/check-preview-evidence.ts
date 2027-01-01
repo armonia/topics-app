@@ -21,7 +21,7 @@ import { existsSync, readFileSync, readdirSync, unlinkSync, statSync } from "fs"
 import { join } from "path";
 import { Database } from "bun:sqlite";
 import { DUPLICATE_EVIDENCE_REASON } from "../shared/preview-retirement";
-import { resolveAppDataDir } from "../server/lib/data-dir";
+import { resolveAppDataDir } from "./lib/state/data-dir";
 
 const argv = process.argv.slice(2);
 const flag = (name: string): string | null => {

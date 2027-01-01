@@ -2,6 +2,7 @@
 //! the registry behind the Processes panel, its watchers and its reapers
 //! (`routes/processes*.ts` of Bun).
 
+mod git_ceiling;
 mod host;
 mod loops;
 mod password;
@@ -96,6 +97,7 @@ impl CommandWork for RunningCommands {
 mod tests;
 
 pub fn install(app: &Arc<App>) {
+    topics_server_fleet::processes::spawn::set_spawn_env_hook(Box::new(git_ceiling::GitCeiling));
     let host = Arc::new(WireHost::new(app));
     let commands = Commands::new(host.clone(), dirs::state_dir(&app.root).join(".state"));
     // The neighbours ask the registry: wake state, live commands, card stops.

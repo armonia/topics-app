@@ -27,10 +27,22 @@ Al boot e nel giro da 10 s, una card `in_progress` con chip `starting`, senza co
 
 Il giro di `node-pool` SHALL rendere il riavvio del server del nodo senza perdite (broker attivo e processi staccati che sopravvivono a `systemctl restart`) prima di fidarsene, SHALL spostare `main` del nodo sul commit del Mac appena quel commit è su origin/main (prima il nodo aspetta senza checkout, riavvio né posti toccati: start-prod non serve un `main` con commit che origin non ha, né una testa staccata), e con un nodo senza perdite SHALL riallinearsi subito a posti pieni, anche con turni in volo.
 
+Prima di spostarsi il nodo SHALL avere già il server e la grafica di quel commit: il nodo non ha accesso a GitHub e non li può scaricare, quindi li porta il giro, e finché mancano il nodo resta sulla versione di prima coi suoi posti. Un server già partito con l'ambiente del broker SHALL NOT essere riavviato di nuovo, qualunque cosa risponda. Un nodo il cui server non risponde da 15 minuti SHALL essere detto una volta e SHALL far finire il giro in errore.
+
 #### Scenario: nodo indietro con un turno in volo
 - **GIVEN** il nodo di oggi, senza l'ambiente del broker, con turni in volo e il commit del Mac su origin/main
 - **WHEN** il giro gira
 - **THEN** il nodo SHALL arrivare al commit del Mac appena i turni di quel momento finiscono, e ogni riallineamento dopo SHALL avvenire subito senza abbassare i posti
+
+#### Scenario: il server della versione nuova non è ancora pronto
+- **GIVEN** un nodo fermo alla versione di prima e una versione nuova su origin/main il cui server la CI sta ancora costruendo
+- **WHEN** il giro gira
+- **THEN** il nodo SHALL restare sulla versione di prima coi suoi posti, e SHALL spostarsi al primo giro che gli ha consegnato server e grafica della versione nuova
+
+#### Scenario: il server del nodo è giù
+- **GIVEN** un nodo il cui server non risponde perché si sta costruendo o continua a cadere
+- **WHEN** i giri passano
+- **THEN** nessun giro SHALL riavviarlo, e dopo 15 minuti il giro SHALL dirlo una volta e finire in errore
 
 ### Requirement: LOSSLESS-04 — Il freno delle accensioni cede alla prova di vita
 
@@ -40,15 +52,6 @@ Il freno delle accensioni SHALL considerarsi chiuso quando la macchina ha un bat
 - **GIVEN** due fallimenti d'accensione che hanno aperto il freno
 - **WHEN** il PC manda un battito
 - **THEN** il PC SHALL tornare a ricevere card al giro dopo
-
-### Requirement: LOSSLESS-05 — Una migrazione di un file vivo non perde righe
-
-Una migrazione che riscrive un file vivo SHALL rifiutarsi, senza scrivere niente, se una riga non vuota del file di prima non compare in nessuna destinazione dichiarata (il file nuovo, il file in cui sposta, la base), salvo uno scarto nominato. Lo scarto «è già nella base» SHALL valere solo per un testo uguale, non per un titolo uguale.
-
-#### Scenario: sezione che sparirebbe
-- **GIVEN** un SOUL con una sezione non tenuta e un preambolo con testo
-- **WHEN** la migrazione calcola il piano
-- **THEN** ogni riga SHALL finire in SOUL, RULES o base, oppure la migrazione SHALL fermarsi elencandola
 
 ### Requirement: LOSSLESS-06 — Il land in una cartella viva non perde e non chiede stash
 

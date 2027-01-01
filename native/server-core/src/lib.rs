@@ -5,6 +5,7 @@
 //! through [`Db::read`], write through [`Db::write`] only the tables it owns, ask
 //! Bun to write everything else with [`Bun::call`], and answer with [`Reply`].
 
+pub mod background;
 mod bun;
 mod caller;
 pub mod card_questions;
@@ -16,6 +17,7 @@ pub mod chat_evidence;
 pub mod dirs;
 pub mod etag;
 pub mod github_token;
+pub mod usage_words;
 mod events;
 pub mod js;
 pub mod land_stops;
@@ -28,6 +30,7 @@ pub mod pane_marks;
 mod reply;
 pub mod other_base;
 pub mod playwright;
+pub mod readonly_origin;
 pub mod reconciler_mode;
 pub mod review_place;
 pub mod secret_cache;
@@ -35,7 +38,9 @@ pub mod server_jobs;
 pub mod settings;
 pub mod step_owners;
 pub mod wake_rows;
+pub mod work_branch;
 pub mod worktree_birth;
+pub mod write_fence;
 mod writer_watch;
 
 use std::convert::Infallible;

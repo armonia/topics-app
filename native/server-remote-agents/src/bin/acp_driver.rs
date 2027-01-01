@@ -1,6 +1,6 @@
 //! Drives the ACP library from the parity test: one JSON operation per line on
-//! stdin, events and answers as JSON lines on stdout. The Bun code answers the
-//! same operations in `parity/acp-driver.ts`. Not a server.
+//! stdin, events and answers as JSON lines on stdout. `parity/acp.ts` holds them
+//! to what Bun answered. Not a server.
 
 use std::collections::HashMap;
 use std::future::poll_fn;

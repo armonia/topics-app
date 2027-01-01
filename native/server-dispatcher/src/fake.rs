@@ -284,6 +284,9 @@ impl TaskStore for Fake {
         }))
     }
     fn list(&self, input: Value) -> PortResult<Vec<Value>> {
+        if let Some(fail) = self.take("list").filter(|f| !f.is_null()) {
+            return Err(thrown(&fail));
+        }
         let wanted = |card: &Value, key: &str| match input.get(key).and_then(Value::as_str) {
             Some(value) => arg(card, key) == value,
             None => true,
@@ -540,6 +543,12 @@ impl TaskStore for Fake {
             return unless_thrown(spend);
         }
         Ok(json!({ "cents24h": 0, "centsTotal": 0, "unpricedCostTokens24h": 0, "unpricedCostTokensTotal": 0 }))
+    }
+    fn agent_tokens_24h(&self) -> PortResult<f64> {
+        Ok(self.script("tokens24h").as_f64().unwrap_or(0.0))
+    }
+    fn quota_points_per_usd(&self) -> Option<f64> {
+        self.script("pointsPerUsd").as_f64()
     }
     fn agent_spend_clears_at(&self, cap_cents: f64) -> PortResult<Option<i64>> {
         Ok(self.rule("agentSpendClearsAt", json!([cap_cents])).and_then(|v| v.as_i64()))

@@ -1,12 +1,12 @@
 //! What the primary computer needs from other slices. Every function here is
-//! owned elsewhere today (`server/db.ts`, `instance-files.ts`, the resume gate,
+//! owned elsewhere today (`scripts/lib/db/db.ts`, `instance-files.ts`, the resume gate,
 //! the secret store, the message codec): the integrator wires the real ones.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// `server/db.ts`, the server process and the resume gate.
+/// `scripts/lib/db/db.ts`, the server process and the resume gate.
 pub trait Host: Send + Sync {
     /// `setDatabaseReadOnly`.
     fn set_database_read_only(&self, on: bool);
@@ -20,7 +20,7 @@ pub trait Host: Send + Sync {
     fn quiet_mode(&self) -> bool;
 }
 
-/// One entry of `INSTANCE_ENTRIES` (`server/lib/instance-files.ts`).
+/// One entry of `INSTANCE_ENTRIES` (`scripts/lib/instance-files.ts`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstanceEntry {

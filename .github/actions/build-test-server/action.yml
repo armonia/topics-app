@@ -1,0 +1,28 @@
+name: Build the server of the tests
+description: >
+  Compiles the Rust server the Playwright bench and the budgets start, and names it in
+  TOPICS_TEST_SERVER_BIN. Without it start-test-server.sh compiles it inside the global setup,
+  where a cold build outlasts the wait for the server.
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: server-rs
+        # One entry for every job that starts the server: the job name in the key made five of
+        # them, each a cold build of 13 to 18 minutes.
+        shared-key: test-server
+        cache-on-failure: true
+        # A pull request reads main's entry and saves none (GATE-45).
+        save-if: ${{ github.event_name == 'push' }}
+    - name: Build
+      shell: bash
+      env:
+        CARGO_PROFILE_RELEASE_LTO: "false"
+        CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      run: |
+        export PATH="$HOME/.cargo/bin:$PATH"
+        cargo build --release --locked --manifest-path server-rs/Cargo.toml --bin topics-server-rs
+        cargo build --release --locked --manifest-path native/turn-host/Cargo.toml
+        echo "TOPICS_TEST_SERVER_BIN=$PWD/server-rs/target/release/topics-server-rs" >> "$GITHUB_ENV"

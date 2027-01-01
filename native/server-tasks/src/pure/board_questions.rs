@@ -19,9 +19,10 @@ pub struct Question {
     pub options: Vec<String>,
 }
 
-/// The ```` ```question ```` block of a text.
+/// The ```` ```question ```` block of a text. `no-resume` after `question` marks
+/// a question somebody else reads the answer of ([`resumes_nobody`]).
 pub fn parse_question_block(text: &str) -> Option<Question> {
-    static BLOCK: LazyLock<Regex> = LazyLock::new(|| pattern(r"```question[{S}]+((?s:.)*?)```"));
+    static BLOCK: LazyLock<Regex> = LazyLock::new(|| pattern(r"```question(?:[ \t]+no-resume)?[{S}]+((?s:.)*?)```"));
     static OPTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[-*][{S}]+([^\n\r\u{2028}\u{2029}]*)$"));
     static INLINE: LazyLock<Regex> = LazyLock::new(|| pattern(r"[{S}]+-[{S}]+"));
     let text = text.replace("\r\n", "\n");
@@ -59,6 +60,26 @@ pub fn parse_question_block(text: &str) -> Option<Question> {
         question: question.into(),
         options: options.into_iter().filter(|o| !publishes(o)).map(Into::into).collect(),
     })
+}
+
+/// Whether writing `content` on the thread must leave the card's agent where it
+/// is: it asks a `no-resume` question (a script's own, read on its next round),
+/// or it is one of the buttons of the one the thread waits on.
+pub fn resumes_nobody(comments: &[ThreadRow], content: &str) -> bool {
+    let asks_its_own = |text: &str| {
+        static MARK: LazyLock<Regex> = LazyLock::new(|| pattern(r"```question[ \t]+no-resume[{S}]"));
+        MARK.is_match(text)
+    };
+    if asks_its_own(content) {
+        return parse_question_block(content).is_some();
+    }
+    let said = trim(content).to_lowercase();
+    pending_question_comment(comments)
+        .map(|i| &comments[i].content)
+        .filter(|asked| asks_its_own(asked))
+        .and_then(|asked| parse_question_block(asked))
+        // A button sends the option whole, or its label without the trailing "(recommended)".
+        .is_some_and(|q| q.options.iter().map(|o| o.to_lowercase()).any(|o| o == said || o.rsplit_once(" (").is_some_and(|(label, why)| why.ends_with(')') && label == said)))
 }
 
 /// `questionBlock`: the one layout [`parse_question_block`] reads.

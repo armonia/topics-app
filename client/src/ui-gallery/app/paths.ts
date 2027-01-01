@@ -2,7 +2,7 @@
  * Every address of the preview, in one place: areas link to each other only
  * through these builders, so a link and the place it opens cannot drift
  * apart. Slugs are Italian because the address is read by the people who
- * share it. The Consorzio di Nocera is the organization without a prefix;
+ * share it. The Consorzio di Pontesempio is the organization without a prefix;
  * the others live under their own (`/orbit/...`).
  */
 const e = encodeURIComponent;
@@ -76,13 +76,13 @@ export const P = {
   overview: () => '/panoramica',
   board: (org?: string) => (org ? `/board/${e(org)}` : '/board'),
 
-  /* ORBIT (w07, s03, s04). */
+  /* VERDEA (w07, s03, s04). */
   orbitCallCenter: (call?: string) => (call ? `/orbit/call-center/${e(call)}` : '/orbit/call-center'),
   orbitFlows: () => '/orbit/flussi',
   orbitFlow: (flow: string) => `/orbit/flussi/${e(flow)}`,
   orbitOverview: () => '/orbit/panoramica',
   orbitRecord: (id: string) => `/orbit/pratiche/${e(id)}`,
 
-  /* Armonia and Euro Impianti: their organization page. */
+  /* Armonia and Impianti Modello: their organization page. */
   org: (org: string) => `/org/${e(org)}`,
 } as const;

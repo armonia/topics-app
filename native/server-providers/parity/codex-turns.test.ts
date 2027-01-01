@@ -1,24 +1,29 @@
 /**
  * @covers RUSTSRV-05
- * Whole turns: `CodexProvider` of Bun and of Rust drive the same fake `codex`
- * CLI, on two homes with the same content. Events, stored thread ids, forks and
- * the argv and prompt each process received must be equal.
+ * Whole turns: the Rust `CodexProvider` drives a fake `codex` CLI. Events,
+ * stored thread ids, forks and the argv and prompt each process received must
+ * equal what Bun's provider had with the same CLI, recorded in
+ * `codex-turns.cases.json`.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startDriver } from "./harness";
+import { recordedCases } from "../../recorded";
+import { caseKey, startDriver } from "./harness";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-codex-turns-")));
-const sides = ["bun", "rust"].map((name) => {
+const sides = ["rust"].map((name) => {
   const dir = join(root, name);
   mkdirSync(join(dir, "codex-home", "sessions", "2026", "09", "10"), { recursive: true });
   mkdirSync(join(dir, "work"), { recursive: true });
   return { dir, home: join(dir, "codex-home"), work: join(dir, "work") };
 });
-const [bun, rust] = sides as [(typeof sides)[0], (typeof sides)[0]];
+const rust = sides[0]!;
+const cases = recordedCases(import.meta.path, { root });
+/** Without the folder that holds one side. */
+const sided = <T>(v: T): T => JSON.parse(JSON.stringify(v).replaceAll(rust.dir, "<side>"));
 const binary = join(root, "fake-codex");
 writeFileSync(binary, `#!${process.execPath}
 import { writeFileSync } from "node:fs";
@@ -60,67 +65,26 @@ report();
 out({ type: "turn.completed", usage: { input_tokens: 5, output_tokens: 6 } });
 `, { mode: 0o700 });
 
-const before = { ...process.env };
-let modules: Awaited<ReturnType<typeof load>>;
-async function load() {
-  return {
-    db: await import("../../../server/db"),
-    codex: await import("../../../server/providers/codex"),
-    bin: await import("../../../server/lib/codex-bin"),
-    handoff: await import("../../../server/providers/handoff"),
-    session: await import("../../../server/providers/claude-code-session"),
-    effort: await import("../../../server/lib/topics-agent-prompt"),
-    forks: await import("../../../server/lib/chat-fork-store"),
-  };
-}
 let driver: ReturnType<typeof startDriver>;
 let rustDb: Database;
 
-beforeAll(async () => {
-  process.env.TOPICS_HOME = join(root, "topics-home");
-  process.env.CODEX_HOME = bun.home;
-  process.env.CODEX_BIN = binary;
-  process.env.NOT_ALLOWED = "secret";
-  modules = await load();
-  modules.db.initDatabase(join(import.meta.dir, "..", "..", ".."), bun.dir);
-  modules.bin._resetCodexBinCache();
+beforeAll(() => {
   rustDb = new Database(join(rust.dir, "topics.db"));
   rustDb.run("PRAGMA journal_mode = WAL");
   rustDb.run("CREATE TABLE codex_sessions (session_key TEXT PRIMARY KEY, codex_thread_id TEXT, created_at TEXT, updated_at TEXT)");
   rustDb.run("CREATE TABLE topics (session_key TEXT, mcp_policy TEXT, effort TEXT)");
-  driver = startDriver({ ...process.env });
+  // What the driver inherits must never stand in for what a call's `host.env` says.
+  driver = startDriver({ ...process.env, TOPICS_HOME: join(root, "topics-home"), CODEX_HOME: rust.home, CODEX_BIN: binary, NOT_ALLOWED: "secret" });
 });
 
 afterAll(() => {
   driver?.stop();
   rustDb?.close();
-  modules?.db.closeDatabase();
-  for (const key of ["TOPICS_HOME", "CODEX_HOME", "CODEX_BIN", "NOT_ALLOWED"]) {
-    if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key];
-  }
-  modules?.bin._resetCodexBinCache();
   rmSync(root, { recursive: true, force: true });
 });
 
 type Send = { message: string; options?: Record<string, unknown>; stopAfterMs?: number; thenSend?: string };
 type Events = Array<Record<string, unknown>>;
-
-function recorder() {
-  const events: Events = [];
-  let finish: () => void;
-  const done = new Promise<void>((r) => { finish = r; });
-  const push = (type: string, body: object) => events.push(JSON.parse(JSON.stringify({ type, ...body })));
-  const handler = {
-    onTextDelta: (text: string, fullText: string) => push("textDelta", { text, fullText }),
-    onToolStart: (toolCallId: string, name: string, args?: object) => push("toolStart", { toolCallId, name, args }),
-    onToolResult: (toolCallId: string, result: string, isError?: boolean) => push("toolResult", { toolCallId, result, isError }),
-    onContextSize: (tokens: number, model?: string, windowTokens?: number) => push("contextSize", { tokens, model, windowTokens }),
-    onDone: (message: object) => { push("done", { message }); finish(); },
-    onAborted: (message: object) => { push("aborted", { message }); finish(); },
-    onError: (error: string) => { push("error", { error }); if (error.startsWith("Codex exited") || error.startsWith("Codex CLI") || error.startsWith("Global")) finish(); },
-  };
-  return { events, handler, done };
-}
 
 /** Without the wall-clock time of the turn. */
 const timeless = (events: Events) => events.map((e) => {
@@ -131,21 +95,16 @@ const timeless = (events: Events) => events.map((e) => {
   return { ...e, message: rest };
 });
 
-const row = (db: { prepare: (s: string) => { get: (k: string) => unknown } }, key: string) =>
+const row = (db: Database, key: string) =>
   (db.prepare("SELECT codex_thread_id FROM codex_sessions WHERE session_key = ?").get(key) as { codex_thread_id?: string } | null)?.codex_thread_id ?? null;
 
 let n = 0;
 async function conversation(sends: Send[], setup: { policy?: string; effort?: string; stored?: string; fork?: "unchanged" | "moved"; host?: Record<string, unknown> } = {}) {
   const sessionKey = `topic:parity-${++n}`;
-  const bunDb = modules.db.getDatabase();
-  bunDb.prepare("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at, mcp_policy, effort) VALUES (?, ?, ?, ?, 'now', 'now', ?, ?)")
-    .run(sessionKey, sessionKey, sessionKey, sessionKey, setup.policy ?? null, setup.effort ?? null);
   rustDb.prepare("INSERT INTO topics (session_key, mcp_policy, effort) VALUES (?, ?, ?)").run(sessionKey, setup.policy ?? null, setup.effort ?? null);
   if (setup.stored) {
-    for (const [db, side] of [[bunDb, bun], [rustDb, rust]] as const) {
-      db.prepare("INSERT INTO codex_sessions (session_key, codex_thread_id, created_at, updated_at) VALUES (?, ?, 'now', 'now')").run(sessionKey, setup.stored);
-      writeFileSync(join(side.home, "sessions/2026/09/10", `rollout-x-${setup.stored}.jsonl`), "");
-    }
+    rustDb.prepare("INSERT INTO codex_sessions (session_key, codex_thread_id, created_at, updated_at) VALUES (?, ?, 'now', 'now')").run(sessionKey, setup.stored);
+    writeFileSync(join(rust.home, "sessions/2026/09/10", `rollout-x-${setup.stored}.jsonl`), "");
   }
   let fork: Record<string, unknown> | undefined;
   if (setup.fork) {
@@ -154,41 +113,18 @@ async function conversation(sends: Send[], setup: { policy?: string; effort?: st
     for (const side of sides) writeFileSync(join(side.home, "sessions/2026/09/10", `rollout-x-${parent}.jsonl`), body);
     const parentAt = String(body.length + (setup.fork === "moved" ? 1 : 0));
     fork = { runtime: "codex-cli", parentRef: parent, parentAt };
-    modules.forks.insertChatFork(bunDb, { sessionKey, parentTopicId: "p", parentName: "P", forkPointMessageId: "m", runtime: "codex-cli", parentRef: parent, parentAt, branchRef: null, createdAt: "now" });
   }
 
   const history = sends[0]?.options?.history as never;
-  const profile = modules.codex.codexTopicsMcpProfile(false, setup.policy);
   const host = {
     env: { CODEX_HOME: rust.home, CODEX_BIN: binary, PATH: process.env.PATH, HOME: process.env.HOME, NOT_ALLOWED: "secret" },
-    bridge: modules.session.topicsMcpBridgeSpec(sessionKey, profile),
-    effort: modules.effort.resolveCodexReasoningEffort(),
-    preamble: history ? modules.handoff.freshSessionPreamble(sessionKey, history) : "",
+    // What Bun resolved for this session: its MCP bridge, the effort and the preamble of a fresh thread.
+    bridge: cases.take(`bridge ${sessionKey}`),
+    effort: cases.take<string | null>(`effort ${sessionKey}`),
+    preamble: history ? cases.take<string>(`preamble ${sessionKey}`) : "",
     fork,
     ...setup.host,
   };
-
-  process.env.CODEX_HOME = bun.home;
-  const provider = new modules.codex.CodexProvider({ type: "codex", defaultWorkspace: bun.work });
-  const bunTurns = [];
-  for (const send of sends) {
-    const turn = recorder();
-    const outcome = await provider.sendChat(sessionKey, send.message, turn.handler as never, send.options as never);
-    let second: unknown;
-    if (send.stopAfterMs) {
-      await Bun.sleep(send.stopAfterMs);
-      const aliveBefore = provider.isTurnProcessAlive(sessionKey);
-      await provider.abort(sessionKey);
-      if (send.thenSend) {
-        const next = recorder();
-        const sent = await provider.sendChat(sessionKey, send.thenSend, next.handler as never, send.options as never);
-        await next.done;
-        second = { sent: !!sent.runId, events: timeless(next.events), aliveBefore };
-      }
-    }
-    if (outcome.runId) await turn.done;
-    bunTurns.push({ sent: !!outcome.runId, events: timeless(turn.events), ...(second ? { second } : {}) });
-  }
 
   const answer = await driver.ask("codex.turns", {
     config: { defaultWorkspace: rust.work }, db: join(rust.dir, "topics.db"), dataDir: rust.dir, host,
@@ -197,14 +133,11 @@ async function conversation(sends: Send[], setup: { policy?: string; effort?: st
   expect(answer.err).toBeUndefined();
   const result = answer.ok as { turns: Array<{ sent: boolean; events: Events; second?: { sent: boolean; events: Events; aliveBefore: boolean } }>; calls: string[] };
   const rustTurns = result.turns.map((t) => ({ ...t, events: timeless(t.events), ...(t.second ? { second: { ...t.second, events: timeless(t.second.events) } } : {}) }));
-  // The two sides differ only in the folder that holds them.
-  const neutral = (v: unknown) => JSON.parse(JSON.stringify(v).replaceAll(rust.dir, "<side>").replaceAll(bun.dir, "<side>"));
-  expect(neutral(rustTurns)).toEqual(neutral(bunTurns));
-  expect(row(rustDb, sessionKey)).toBe(row(bunDb, sessionKey));
-  if (setup.fork) {
-    expect(result.calls.includes(`consumeFork ${sessionKey}`)).toBe(modules.forks.readForkOrigin(bunDb, sessionKey)?.parentRef === null);
-  }
-  return bunTurns;
+  const expected = cases.take<{ turns: typeof rustTurns; row: string | null; consumed: boolean | null }>(caseKey(`turns ${sessionKey}`, sends));
+  expect(sided(rustTurns)).toEqual(expected.turns);
+  expect(row(rustDb, sessionKey)).toBe(expected.row);
+  if (setup.fork) expect(result.calls.includes(`consumeFork ${sessionKey}`)).toBe(expected.consumed!);
+  return expected.turns;
 }
 
 const history = [{ role: "user", content: "earlier turn" }, { role: "assistant", content: "earlier reply" }];
@@ -260,23 +193,18 @@ describe("whole turns", () => {
 });
 
 test("one-shot completions", async () => {
-  process.env.CODEX_HOME = bun.home;
-  const provider = new modules.codex.CodexProvider({ type: "codex", defaultWorkspace: bun.work, model: "cfg" });
   const host = { env: { CODEX_HOME: rust.home, CODEX_BIN: binary, PATH: process.env.PATH, HOME: process.env.HOME } };
-  const cases: Array<{ content: string; options?: Record<string, unknown> }> = [
+  const inputs: Array<{ content: string; options?: Record<string, unknown> }> = [
     { content: "scenario:ok" }, { content: "scenario:ok", options: { model: "m", reasoningEffort: "low" } }, { content: "scenario:plain" },
     { content: "scenario:fail" }, { content: "scenario:hang", options: { timeoutMs: 500 } }, { content: "scenario:native", options: { timeoutMs: 500 } },
     { content: "scenario:ok", options: { isolated: true } },
   ];
-  for (const c of cases) {
+  for (const c of inputs) {
     const messages = [{ role: "system" as const, content: "sys" }, { role: "assistant" as const, content: "a" }, { role: "user" as const, content: c.content }];
-    let expected: unknown;
-    try { expected = { ok: await provider.complete(messages, c.options as never) }; } catch (e) { expected = { err: (e as Error).message }; }
     const actual = await driver.ask("codex.complete", { config: { defaultWorkspace: rust.work, model: "cfg" }, db: join(rust.dir, "topics.db"), dataDir: rust.dir, host, messages, options: c.options ?? {} });
-    const neutral = (v: unknown) => JSON.parse(JSON.stringify(v)
-      .replaceAll(rust.dir, "<side>").replaceAll(bun.dir, "<side>")
-      .replace(/topics-codex-classifier-[\w-]+/g, "<scratch>"));
-    expect({ c, ...neutral(actual) }).toEqual({ c, ...neutral(expected) });
+    const neutral = (v: unknown) => JSON.parse(JSON.stringify(sided(v)).replace(/topics-codex-classifier-[\w-]+/g, "<scratch>"));
+    const recorded = cases.take<object>(caseKey("complete", c));
+    expect({ c, ...neutral(actual) }).toEqual({ c, ...recorded });
   }
 }, 30_000);
 
@@ -287,21 +215,11 @@ test("no CLI, a CLI that cannot start, and the diagnosis", async () => {
   // A spawn that fails says it twice, as Bun does.
   const unrunnable = join(root, "unrunnable");
   writeFileSync(unrunnable, "x", { mode: 0o700 });
-  process.env.CODEX_BIN = unrunnable;
-  modules.bin._resetCodexBinCache();
-  const provider = new modules.codex.CodexProvider({ type: "codex", defaultWorkspace: join(root, "no-such-dir") });
-  const turn = recorder();
-  await provider.sendChat("topic:cannot", "m", turn.handler as never);
-  await turn.done;
   const rustSide = await driver.ask("codex.turns", { config: { defaultWorkspace: join(root, "no-such-dir") }, db: join(rust.dir, "topics.db"), host: { env: { CODEX_BIN: unrunnable, CODEX_HOME: rust.home } }, sends: [{ sessionKey: "topic:cannot", message: "m" }] });
-  expect((rustSide.ok as { turns: Array<{ events: Events }> }).turns[0]!.events).toEqual(turn.events);
+  expect((rustSide.ok as { turns: Array<{ events: Events }> }).turns[0]!.events).toEqual(cases.take("cannot spawn"));
 
-  process.env.CODEX_BIN = binary;
-  modules.bin._resetCodexBinCache();
-  writeFileSync(join(bun.home, "auth.json"), "{}");
   writeFileSync(join(rust.home, "auth.json"), "{}");
-  process.env.CODEX_HOME = bun.home;
-  const diagnostic = await new modules.codex.CodexProvider({ type: "codex" }).diagnose();
-  const status = await driver.ask("codex.status", { db: join(rust.dir, "topics.db"), host: { env: { CODEX_BIN: binary, CODEX_HOME: rust.home }, version: diagnostic.version } });
-  expect((status.ok as { diagnostic: unknown }).diagnostic).toEqual(JSON.parse(JSON.stringify(diagnostic)));
+  const recorded = cases.take<{ version: string }>("diagnosis");
+  const status = await driver.ask("codex.status", { db: join(rust.dir, "topics.db"), host: { env: { CODEX_BIN: binary, CODEX_HOME: rust.home }, version: recorded.version } });
+  expect(sided((status.ok as { diagnostic: unknown }).diagnostic)).toEqual(recorded);
 });

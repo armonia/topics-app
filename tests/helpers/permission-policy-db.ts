@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
-import { closeDatabase, initDatabase } from "../../server/db";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..");
 

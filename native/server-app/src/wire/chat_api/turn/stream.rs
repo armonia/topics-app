@@ -34,6 +34,7 @@ use crate::wire::chat::TurnEnds;
 use crate::wire::metering::money::message_quota_pct;
 use crate::wire::providers::plan_limits;
 
+mod context;
 mod helpers;
 mod provider;
 mod rows;
@@ -41,6 +42,7 @@ mod turn_end;
 
 pub(crate) use helpers::Columns;
 pub(super) use helpers::{abort_reason, patch_tool, patch_tool_calls};
+use context::context_update;
 use helpers::*;
 
 impl StreamPorts for Ports {
@@ -73,9 +75,7 @@ impl StreamPorts for Ports {
     }
 
     fn stop_ping(&self) {
-        if let Some(ping) = lock(&self.live).ping.take() {
-            ping.abort();
-        }
+        self.stop_comments();
     }
 
     fn close_client(&self) {
@@ -235,10 +235,6 @@ impl StreamPorts for Ports {
         if let Some(flushers) = self.app.services.find::<TurnBodyFlushers>() {
             flushers.stop_turn_body_of(Some(row_id));
         }
-    }
-
-    fn late_answer_open(&self) -> bool {
-        false
     }
 
     fn open_compaction(&self, session_key: &str) -> bool {
@@ -599,6 +595,10 @@ impl StreamPorts for Ports {
         merged(snapshot, &current, MergePhase::Final)
     }
 
+    fn open_replay(&self, session_key: &str, row_id: &str, snapshot: &Value, blocks: &[Value]) {
+        Ports::open_replay(self, session_key, row_id, snapshot, blocks);
+    }
+
     fn replayed_view(&self, snapshot: Option<&Value>, blocks: &[Value]) -> Value {
         Value::Array(reattach_merge::replayed_view(snapshot.map(snapshot_of).as_ref(), blocks))
     }
@@ -707,11 +707,8 @@ impl StreamPorts for Ports {
     }
 
     fn build_context_update(&self, tokens: f64, model: Option<&str>, fallback: Option<&str>, window: Option<f64>) -> Value {
-        let window = window.or_else(|| {
-            let model = model.or(fallback)?;
-            self.provider()?.model_context_windows().get(model).copied()
-        });
-        json!({ "usage": { "used": tokens, "size": window.unwrap_or(200_000.0) }, "model": model.or(fallback), "estimated": window.is_none() })
+        let declared = self.provider().map(|p| p.model_context_windows()).unwrap_or_default();
+        context_update(declared, tokens, model, fallback, window)
     }
 
     fn background_of_turn(&self, session_key: &str, own_wake: Option<&str>) -> Value {

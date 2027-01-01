@@ -1,0 +1,78 @@
+name: Terminal-Bench harness
+
+# The harness of bench/terminal-bench, whole: the real server in a real task
+# container, on every arm, against a model that costs nothing (fake_model.py).
+# A round on the plan quota is never started from here.
+
+on:
+  pull_request:
+    paths: ["bench/terminal-bench/**", ".github/workflows/terminal-bench-smoke.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: terminal-bench-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Tests of the rules, the count and the carry
+        run: |
+          python3 -m unittest discover -s bench/terminal-bench
+          node --test bench/terminal-bench/driver.test.mjs
+
+      # Nothing is compiled: the server of the last merge group, the turn host of the last release.
+      - name: Bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=topics-server-rs-Linux&per_page=100" \
+            -q '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch | startswith("gh-readonly-queue/main") or . == "main")][0].workflow_run.id')
+          gh run download "$run" -n topics-server-rs-Linux -D "$RUNNER_TEMP/server"
+          gh release download -p '*_amd64.deb' -D "$RUNNER_TEMP"
+          dpkg-deb -x "$RUNNER_TEMP"/*_amd64.deb "$RUNNER_TEMP/deb"
+          pip install --quiet patchelf 'harbor==0.30.0'
+          bench/terminal-bench/make-bundle.sh "$(find "$RUNNER_TEMP/server" -name topics-server-rs)" \
+            "$RUNNER_TEMP/deb/usr/bin/turn-host" "$(which node)" "$RUNNER_TEMP/bundle.tgz"
+
+      - name: One task on every arm
+        run: |
+          python3 bench/terminal-bench/fake_model.py --host 172.17.0.1 --port 8399 --log model.jsonl > /dev/null &
+          echo '{"claudeAiOauth":{"accessToken":"smoke","refreshToken":"smoke","expiresAt":4102444800000,"scopes":["user:inference","user:profile"],"subscriptionType":"max"}}' > credentials.json
+          export ANTHROPIC_BASE_URL=http://172.17.0.1:8399 ANTHROPIC_AUTH_TOKEN=smoke
+          export TOPICS_BENCH_BASE_URL="$ANTHROPIC_BASE_URL" TOPICS_BENCH_BUNDLE="$RUNNER_TEMP/bundle.tgz" TOPICS_BENCH_CREDENTIALS="$PWD/credentials.json"
+          export BENCH_ROUND=smoke BENCH_DATASET="$PWD/bench/terminal-bench/smoke" ROUND_QUOTA_MAX=1 QUOTA_COMMAND='echo {"fiveHour":0,"weekly":0}'
+          bash bench/terminal-bench/run-round.sh
+          python3 - <<'PY'
+          import json
+          arms = json.load(open("jobs/smoke/result.json"))["arms"]
+          # Two calls of the fake model for a chat, four for a card, 1007 tokens in and 20 out each.
+          want = {"topics-chat": 2, "topics-channel": 2, "topics-card": 4}
+          for arm, s in arms.items():
+              assert s["passed"] == {"value": 1, "n": 1} and s["infra"]["value"] == 0, (arm, s)
+              if arm in want:
+                  got = s["input_tokens"]["value"], s["output_tokens"]["value"]
+                  assert got == (1007 * want[arm], 20 * want[arm]), (arm, got)
+          assert set(arms) == {*want, "claude-code"}
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: terminal-bench-smoke
+          path: |
+            jobs/smoke
+            model.jsonl
+          retention-days: 3

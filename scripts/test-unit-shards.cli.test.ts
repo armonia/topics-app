@@ -22,7 +22,7 @@ const RUNNER = join(ROOT, "scripts/test-unit-shards.ts");
 // path: the SERIAL_GLOBS are repo-relative, so only a real serial path lands
 // in the serial tail.
 const FAKE_FILES = ["a", "b", "c", "d", "e", "f"].map((n) => `cli-fixture/${n}.test.ts`);
-const REAL_SERIAL = "server/ai-bridge.test.ts";
+const REAL_SERIAL = "relay/gate-coverage.test.ts";
 const ALL_FILES = [...FAKE_FILES, REAL_SERIAL];
 
 interface FakeCall {

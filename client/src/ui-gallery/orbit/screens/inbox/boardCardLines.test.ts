@@ -2,8 +2,8 @@
 import { describe, expect, test } from 'bun:test';
 import { ORBIT_CARDS } from '../../../../ui/fixtures/orbit-org/cards';
 import { ORBIT_OPS_FLOWS } from '../../../../ui/fixtures/orbit-org/flows';
-import { NOCERA_CARDS } from '../../../../ui/fixtures/nocera-org/cards';
-import { NOCERA_OPS_FLOWS } from '../../../../ui/fixtures/nocera-org/flows';
+import { PONTESEMPIO_CARDS } from '../../../../ui/fixtures/pontesempio-org/cards';
+import { PONTESEMPIO_OPS_FLOWS } from '../../../../ui/fixtures/pontesempio-org/flows';
 import type { OpsFlow, OrbitCard } from '../../../../ui/fixtures/orbit-org/types';
 import { boardCardLines, shareOfWords, type BoardCardFacts } from './boardCardLines';
 
@@ -25,22 +25,22 @@ function factsOf(cards: OrbitCard[], flows: OpsFlow[], id: string): BoardCardFac
 }
 
 describe('boardCardLines', () => {
-  test('SG-4131 (ORBIT): the agent reads the report, the step is the same job, no checker yet', () => {
+  test('SG-4131 (VERDEA): the agent reads the report, the step is the same job, no checker yet', () => {
     expect(boardCardLines(factsOf(ORBIT_CARDS, ORBIT_OPS_FLOWS, 'SG-4131'))).toEqual({ step: false, doing: true, reviewer: false });
   });
 
-  test('CT-S02 (ORBIT): the agent found the expired contract, step and checker add nothing now', () => {
+  test('CT-S02 (VERDEA): the agent found the expired contract, step and checker add nothing now', () => {
     expect(boardCardLines(factsOf(ORBIT_CARDS, ORBIT_OPS_FLOWS, 'CT-S02'))).toEqual({ step: false, doing: true, reviewer: false });
   });
 
   test('FT-2406 (Consorzio): blocked, only the red reason stays', () => {
-    const f = factsOf(NOCERA_CARDS, NOCERA_OPS_FLOWS, 'FT-2406');
+    const f = factsOf(PONTESEMPIO_CARDS, PONTESEMPIO_OPS_FLOWS, 'FT-2406');
     expect(f.blockedReason).toBeTruthy();
     expect(boardCardLines(f)).toEqual({ step: false, doing: false, reviewer: false });
   });
 
   test('PEC-2410 (Consorzio): blocked, the resend request is said once, in the reason', () => {
-    const lines = boardCardLines(factsOf(NOCERA_CARDS, NOCERA_OPS_FLOWS, 'PEC-2410'));
+    const lines = boardCardLines(factsOf(PONTESEMPIO_CARDS, PONTESEMPIO_OPS_FLOWS, 'PEC-2410'));
     expect(lines.doing).toBe(false);
     expect(lines.step).toBe(false);
   });

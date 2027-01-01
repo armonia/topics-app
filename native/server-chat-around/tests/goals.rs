@@ -13,7 +13,7 @@ fn database(name: &str) -> String {
     let db = Connection::open(&path).unwrap();
     db.execute_batch("CREATE TABLE topics (id TEXT PRIMARY KEY)").unwrap();
     for migration in ["064-topic-goals.sql", "20260903232650-goal-continuazione.sql"] {
-        let sql = std::fs::read_to_string(format!("{}/../../server/db/migrations/{migration}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let sql = std::fs::read_to_string(format!("{}/../../runtime/db/migrations/{migration}", env!("CARGO_MANIFEST_DIR"))).unwrap();
         db.execute_batch(&sql).unwrap();
     }
     db.execute_batch("INSERT INTO topics VALUES ('t1'); INSERT INTO topic_goals (id, topic_id, content, status, created_by, created_at) VALUES ('g1','t1','finish','active','human','x')").unwrap();

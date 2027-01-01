@@ -72,6 +72,7 @@ async fn send(provider: &Arc<Adapter>, key: &str, message: &str) -> Heard {
     heard
 }
 
+/// @covers ACP-04
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_streams_grants_permissions_and_is_remembered() {
     let scratch = Scratch::new("acp-turn");
@@ -148,6 +149,7 @@ async fn a_stop_cancels_and_a_new_prompt_waits_for_the_old_one() {
     provider.stop().await;
 }
 
+/// @covers ACP-02
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dead_agent_is_an_error_and_a_newer_protocol_is_refused() {
     let scratch = Scratch::new("acp-die");

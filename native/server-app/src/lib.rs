@@ -6,6 +6,8 @@
 //! `install`s, then all the `router`s, then all the `start`s, so a wiring file may
 //! ask for any neighbour from `router` on, and inside its own port methods.
 
+#[path = "../../turn-host/src/outbound_client.rs"]
+mod outbound_client;
 mod registry;
 pub mod wire;
 

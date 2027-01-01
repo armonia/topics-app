@@ -1,0 +1,3 @@
+{
+"plan.PLAN_SOURCE_KINDS":["topic","pr","branch","commit","check","cron","other"]
+}

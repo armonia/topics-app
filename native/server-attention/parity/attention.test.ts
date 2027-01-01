@@ -1,87 +1,26 @@
 /**
  * @covers RUSTSRV-05
- * The Rust attention area against Bun's own code, on the same inputs: the pure
- * pieces, the store on a real SQLite database with Bun's migrations (frames,
- * effects and table rows), the card sync, the boot, the external waits and the
- * waiting inbox. Hand-written scenarios and seeded random ones.
+ * The Rust attention area on inputs held to what Bun's code answered on the same
+ * ones (`attention.cases.json`): the pure pieces, the store on a real SQLite
+ * database with the migrations (frames, effects and table rows), the card sync,
+ * the boot, the external waits and the waiting inbox. Hand-written scenarios keep
+ * their answers whole; the seeded random ones keep a hash per answer.
  *
  *   cargo build --release --manifest-path native/server-attention/Cargo.toml
  *   bun test ./native/server-attention/parity/attention.test.ts
  */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { OpenQuestion } from "../../../shared/open-questions";
-import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import crypto from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startDriver } from "./driver";
+import { recordedCases } from "../../recorded";
+import { migratedDatabase } from "../../chat-schema";
+import { WAITING_KINDS } from "../../../shared/waiting-kind";
 
-const REPO = join(import.meta.dir, "../../..");
 const START = 1_767_225_600_000;
-
-// ── Stand-ins for what the area does not own, the same as `attention/fake.rs` ──
-
-type Json = any;
-const world = {
-  log: [] as Json[], recorded: new Set<string>(), sources: {} as Json,
-  hold: null as null | ((change: Json) => void),
-};
-const canonical = (v: Json): Json =>
-  Array.isArray(v) ? v.map(canonical)
-    : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).filter((k) => v[k] != null).sort().map((k) => [k, canonical(v[k])]))
-      : v;
-const listed = (name: string, key: string) => (world.sources[name] ?? []).includes(key);
-const taskGet = (id: string) => {
-  if (listed("broken", id)) throw new Error("boom");
-  const reason = world.sources.waits?.[id];
-  return { task: { waitOnPerson: reason ? { reason } : null }, comments: [] };
-};
-
-// `mock.module` holds for the whole `bun test` process: the other parity files
-// must find these modules as they were.
-const stubbed: Array<[string, Record<string, unknown>]> = [];
-async function stub(path: string, over: Record<string, unknown>) {
-  const full = join(REPO, path);
-  const original = { ...(await import(full)) };
-  stubbed.push([full, original]);
-  mock.module(full, () => ({ ...original, ...over }));
-}
-await stub("server/push-triggers.ts", {
-  buildAnnouncement: (fact: Json) => {
-    const said = JSON.stringify(canonical(fact));
-    return { record: { kind: fact.kind, title: fact.subject, body: said, dedupeKey: said }, push: { title: fact.kind, body: said, url: "/x" } };
-  },
-});
-await stub("server/services/tasks.ts", { createTaskService: () => ({ get: taskGet }) });
-await stub("server/lib/ask-answer-routing.ts", { recentActiveRows: () => [] });
-await stub("server/lib/question-outlives-asker.ts", { toolCallWaitingOnRows: (_: unknown, id: string) => listed("plans", id) });
-await stub("server/lib/human-hold-events.ts", { onHumanHoldChange: (fn: (c: Json) => void) => { world.hold = fn; return () => {}; } });
-await stub("server/db/notification-log.ts", {
-  updateNotificationByDedupeKey: (key: string, patch: { title: string; body?: string }) => {
-    const found = world.recorded.has(key);
-    world.log.push(["update", key, patch.title, patch.body ?? "", found]);
-    return found;
-  },
-});
-
-const store = await import(join(REPO, "server/attention/store.ts"));
-const compose = await import(join(REPO, "server/attention/compose.ts"));
-const aging = await import(join(REPO, "server/attention/aging.ts"));
-const processEnd = await import(join(REPO, "server/attention/process-end.ts"));
-const background = await import(join(REPO, "server/attention/background-tasks.ts"));
-const external = await import(join(REPO, "server/attention/external-waits.ts"));
-const needsYou = await import(join(REPO, "server/attention/needs-you.ts"));
-const waiting = await import(join(REPO, "server/attention/waiting-items.ts"));
-const wire = await import(join(REPO, "server/attention/wire.ts"));
-const terminal = await import(join(REPO, "server/attention/terminal-turns.ts"));
-const owner = await import(join(REPO, "server/attention/owner-notices.ts"));
-const system = await import(join(REPO, "server/attention/system-notices.ts"));
-const tracker = await import(join(REPO, "server/attention/tracker-sync.ts"));
-const boot = await import(join(REPO, "server/attention/boot-reader.ts"));
-const cardSync = await import(join(REPO, "server/attention/card-sync.ts"));
-const { WAITING_KINDS } = await import(join(REPO, "shared/waiting-kind.ts"));
-const { initDatabase } = await import(join(REPO, "server/db.ts"));
 
 let root: string;
 let driver: ReturnType<typeof startDriver>;
@@ -89,21 +28,16 @@ let template: string;
 
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "attention-parity-"));
-  delete process.env.DATA_DIR;
-  delete process.env.TOPICS_DATA_DIR;
-  const db = initDatabase(REPO, join(root, "state"));
-  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
-  template = db.filename;
+  template = join(root, "template.db");
+  migratedDatabase(template).close();
   driver = startDriver({ PATH: process.env.PATH, TZ: "UTC" });
 });
 afterAll(() => {
-  store.resetAttentionStore();
-  for (const [full, original] of stubbed) mock.module(full, () => original);
   driver?.stop();
   rmSync(root, { recursive: true, force: true });
 });
 
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+type Json = any;
 const plain = (v: unknown): Json => JSON.parse(JSON.stringify(v ?? null));
 
 async function ask(op: string, input: unknown): Promise<Json> {
@@ -112,160 +46,40 @@ async function ask(op: string, input: unknown): Promise<Json> {
   return answer.ok;
 }
 
-// ── The store script, on Bun ──
-
-async function bunScript(script: Json, dbPath: string | null): Promise<Json> {
-  const db = dbPath ? new Database(dbPath) : null;
-  let now = START;
-  const seed = script.seed ?? {};
-  let unread: [string, number][] = [];
-  const engaged = new Set<string>();
-  world.log = [];
-  world.recorded = new Set();
-  world.sources = script.sources ?? {};
-  const log = (...entry: Json[]) => world.log.push(plain(entry));
-  const configure = () => store.configureAttentionStore({
-    db: () => db,
-    broadcast: (f: Json) => log("frame", f),
-    now: () => now,
-    unreadOf: (t: string) => unread.find(([k]) => k === t)?.[1] ?? 0,
-    unreadTopics: () => new Set(unread.filter(([, n]) => n > 0).map(([k]) => k)),
-    resetUnread: (t: string) => { log("resetUnread", t); unread = unread.filter(([k]) => k !== t); },
-    recordRow: (input: Json) => {
-      log("record", input);
-      const key = input.dedupeKey ?? "";
-      if (world.recorded.has(key)) return null;
-      world.recorded.add(key);
-      return { id: key, title: input.title };
-    },
-    markRowsSeen: (subject: string, before?: string | null) => { log("markSeen", subject, before ?? null); return 0; },
-    sendPush: (p: Json) => log("push", p),
-    describe: (s: string) => plain(seed.described?.[s] ?? null),
-    graceMs: 40,
-    engageDwellMs: 40,
-    isServerTask: (s: string, id: string) => (seed.servers ?? []).some(([a, b]: string[]) => a === s && b === id),
-    isSubagent: (s: string) => (seed.subagents ?? []).includes(s),
-    engageSubagent: (s: string) => { log("engage", s); engaged.add(s); },
-    subagentEngaged: (s: string) => engaged.has(s),
-  }, { fresh: true });
-  store.resetAttentionStore();
-  configure();
-  wire.configureAttentionWire({
-    subjectForSessionKey: (k: string) => world.sources.sessions?.[k] ?? null,
-    cardForSession: (k: string) => world.sources.cards?.[k] ?? null,
-  });
-  wire.wireHumanHolds();
-  const ends = tracker.createTranscriptEnds();
-  // The module keeps the open cycles across scripts: a prefix per script keeps them apart.
-  const cycleKey = (k: string) => k;
-  let reads = 0;
-  external.configureExternalWaits({ read: () => { reads += 1; return new Map(); }, changed: () => {} });
-  const reader = () => boot.attentionBootReader({
-    db,
-    getTopicById: (id: string) => world.sources.topics?.[id] ?? null,
-    cliHasWork: (k: string) => listed("busy", k),
-    commandOwesWake: (k: string) => listed("commands", k),
-    subagentOwesWake: (k: string) => listed("subagents", k),
-    dispatchedSubjects: () => world.sources.dispatched ?? [],
-    decode: () => null,
-  });
-
-  const one = async (step: Json): Promise<unknown> => {
-    const s = step.subject;
-    switch (step.op) {
-      case "turnStarted": return store.turnStarted(s, { ...(step.dispatched != null ? { dispatched: step.dispatched } : {}), ...(step.archived != null ? { archived: step.archived } : {}) });
-      case "turnEnded": return store.turnEnded(s, step.end);
-      case "background": return store.setBackgroundTasks(s, step.tasks);
-      case "finish": return store.finishBackgroundTasks(s, step.ids, { late: !!step.late });
-      case "changes": return store.applyTaskChanges(s, step.changes);
-      case "hook": return tracker.hookTasks(s, step.payload, now);
-      case "openHold": return store.openHold(s, step.source, step.hold);
-      case "closeHold": return store.closeHold(s, step.source);
-      case "setCard": return store.setCard(s, step.card ?? null);
-      case "setClosed": return store.setClosed(s, step.flags);
-      case "processEnded": return store.processEnded(s, step.end);
-      case "seen": return store.markAttentionSeen(step.items, { guest: !!step.guest });
-      case "unread": return store.noteUnreadChanged(step.topicId);
-      case "setUnread": unread = [...unread.filter(([k]) => k !== step.topicId), [step.topicId, step.n]]; return null;
-      case "focus": return store.setSocketFocus(step.socket, step.focus, { guest: !!step.guest });
-      case "forget": return store.forgetSocket(step.socket);
-      case "age": return store.ageFinishedSubjects(step.hours, now);
-      case "get": return store.getAttention(s);
-      case "init": return store.attentionInitFrame();
-      case "lit": return [store.litSubjectCount(), store.pushBadgeCount()];
-      case "list": return store.listAttentionSnapshots();
-      case "externalSubjects": return store.subjectsWithExternalWaits();
-      case "counting": return store.countingTasks(s);
-      case "history": return store.recordHistoryRow(step.input);
-      case "subjectNotice": return owner.recordSubjectNotice({ subject: s, title: step.title, body: step.body, dedupeKey: step.dedupeKey, lights: step.lights });
-      case "systemNotice": return system.recordSystemNotice({ key: step.key, cycle: step.cycle, title: step.title, body: step.body });
-      case "openCycle": return system.openSystemCycle(cycleKey(step.key), { title: step.title, body: step.body }, now);
-      case "closeCycle": return system.closeSystemCycle(cycleKey(step.key), { title: step.title, body: step.body }, now);
-      case "humanHold": world.hold!(step.event); return null;
-      case "plan": return wire.planApprovalOpened(step.sessionKey, step.toolCallId, step.text);
-      case "chatBackground": return wire.chatBackgroundChanged(step.sessionKey, step.tasks);
-      case "pane": return wire.paneTombstoned(step.paneId);
-      case "terminalClosed": return wire.terminalClosed(step.id);
-      case "terminalActivity": return terminal.terminalActivity(step.id, step.session, step.busy, { getSession: () => (step.lastHookAt != null ? { lastHookAt: step.lastHookAt } : null) });
-      case "terminalExited": return terminal.terminalExited(step.id, step.byPerson);
-      case "sync": return tracker.syncAttention(s, step.prev, step.next, step.event ?? null, step.terminal, now);
-      case "transcriptTurn": return tracker.transcriptTurnStarted(s, step.prev);
-      case "read": return ends.read(s, step.line, now + (step.ago ?? 0), !!step.late);
-      case "expire": return ends.expire(s, step.state, now);
-      case "emptied": return ends.emptied(s, now);
-      case "woke": return ends.woke(s);
-      case "parked": return ends.parked(s);
-      case "drained": return ends.drained(s, now);
-      case "tick": await sleep(90); return null;
-      case "cardMethod": {
-        const service = cardSync.withCardAttention(db, { [step.method]: () => step.result, cardsByIds: (ids: string[]) => ids.map((id) => taskGet(id).task) } as never, () => false);
-        (service as Json)[step.method](step.arg);
-        return null;
-      }
-      case "externalRead": return Object.fromEntries(external.readExternalWaits(db, new Date(now), { isChecksRunning: (id: string) => listed("checking", id) }));
-      case "externalFrame": { const before = reads; external.noteExternalWaitFrame(step.message); await sleep(260); return reads > before; }
-      case "restart": store.resetAttentionStore(); configure(); store.recomposeAttentionOnBoot(reader()); return null;
-      case "reconcile": store.recomposeAttentionOnBoot(reader()); return null;
-      case "sources": world.sources = step.sources; return null;
-      default: throw new Error(`unknown step ${step.op}`);
-    }
-  };
-
-  const trace: Json[] = [];
-  for (const step of script.steps) {
-    now += step.advance ?? 1000;
-    // Some of the TypeScript reads `Date.now()` instead of the store's clock.
-    const clock = spyOn(Date, "now").mockImplementation(() => now);
-    let result: Json;
-    try { result = plain(await one(structuredClone(step))); } finally { clock.mockRestore(); }
-    trace.push({ result, effects: world.log });
-    world.log = [];
-  }
-  const table = db ? db.query("SELECT * FROM subject_attention ORDER BY subject").all() : [];
-  store.resetAttentionStore();
-  external.configureExternalWaits(null);
-  db?.close();
-  return { trace, table };
-}
+const cases = recordedCases(import.meta.path);
+/** A short hash of a value, whatever the order of its keys: the loops keep one per answer. */
+const sorted = (v: Json): Json =>
+  Array.isArray(v) ? v.map(sorted)
+    : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])]))
+      : v;
+const digest = (v: unknown) => new Bun.CryptoHasher("sha256").update(JSON.stringify(sorted(plain(v)))).digest("hex").slice(0, 16);
+/** Holds one answer of Rust to the hash of what Bun answered. */
+const held = (key: string, got: unknown) =>
+  expect(digest(got), `${key}: ${JSON.stringify(got)?.slice(0, 2000)}`).toBe(cases.take(key));
 
 let serial = 0;
-async function parity(script: Json, fill?: (db: Database) => void): Promise<Json> {
-  const paths = ["bun", "rust"].map((side) => {
-    const path = join(root, `${side}-${serial}.db`);
-    copyFileSync(template, path);
-    const db = new Database(path);
-    db.run("PRAGMA foreign_keys = OFF");
-    fill?.(db);
-    db.close();
-    return path;
-  });
-  serial += 1;
-  const bun = await bunScript(script, script.memory ? null : paths[0]!);
-  const rust = await ask("store", { ...script, db: script.memory ? undefined : paths[1] });
-  expect(rust.trace.length).toBe(bun.trace.length);
-  for (let i = 0; i < bun.trace.length; i++) expect({ i, step: script.steps[i], ...rust.trace[i] }).toEqual({ i, step: script.steps[i], ...bun.trace[i] });
-  expect(rust.table).toEqual(bun.table);
-  return bun;
+/** A copy of the migrated database, filled by the case. */
+function fixture(fill?: (db: Database) => void): string {
+  const path = join(root, `${serial++}.db`);
+  copyFileSync(template, path);
+  const db = new Database(path);
+  db.run("PRAGMA foreign_keys = OFF");
+  fill?.(db);
+  db.close();
+  return path;
+}
+
+/** `hashed` keeps one hash per step instead of the step itself: for the random scripts. */
+async function parity(key: string, script: Json, fill?: (db: Database) => void, hashed = false): Promise<Json> {
+  const expected = cases.take(key);
+  const rust = await ask("store", { ...script, db: script.memory ? undefined : fixture(fill) });
+  expect(rust.trace.length).toBe(expected.trace.length);
+  const kept = (entry: Json) => (hashed ? digest(entry) : entry);
+  for (let i = 0; i < expected.trace.length; i++) {
+    expect({ key, i, step: script.steps[i], got: kept(rust.trace[i]) }).toEqual({ key, i, step: script.steps[i], got: expected.trace[i] });
+  }
+  expect(kept(rust.table)).toEqual(expected.table);
+  return rust;
 }
 
 /** Inserts with whatever other columns the schema requires filled by type. */
@@ -346,7 +160,7 @@ describe("the store, Rust against Bun", () => {
   };
 
   test("a turn, a question, a card, tasks and a restart", async () => {
-    const bun = await parity({
+    const rust = await parity("a turn", {
       seed: { described }, sources,
       steps: [
         { op: "turnStarted", subject: "topic:a" },
@@ -367,15 +181,15 @@ describe("the store, Rust against Bun", () => {
         { op: "age", hours: 1, advance: 7_200_000 },
       ],
     });
-    expect(bun.table.length).toBeGreaterThan(2);
+    expect(rust.table.length).toBeGreaterThan(2);
   }, 30_000);
 
   test("a held database that is not there: the store lives in memory", async () => {
-    await parity({ memory: true, steps: [{ op: "turnEnded", subject: "topic:a", end: { turnId: "m1", outcome: "done" } }, { op: "init" }, { op: "get", subject: "topic:none" }] });
+    await parity("memory", { memory: true, steps: [{ op: "turnEnded", subject: "topic:a", end: { turnId: "m1", outcome: "done" } }, { op: "init" }, { op: "get", subject: "topic:none" }] });
   });
 
   test("a saved row from an older release says `background`, and unreadable JSON is empty", async () => {
-    await parity({ steps: [{ op: "get", subject: "topic:old" }, { op: "init" }, { op: "reconcile" }, { op: "list" }] }, (db) => {
+    await parity("saved row", { steps: [{ op: "get", subject: "topic:old" }, { op: "init" }, { op: "reconcile" }, { op: "list" }] }, (db) => {
       insert(db, "subject_attention", { subject: "topic:old", state: "background", since: "2026-01-01T00:00:00.000Z", background: "{broken", last_turn: "[", updated_at: "u" });
       insert(db, "subject_attention", { subject: "terminal:gone", state: "working", since: "2026-01-01T00:00:00.000Z", background: JSON.stringify({ b: { kind: "bash", label: "x", startedAt: "s" } }), updated_at: "u" });
     });
@@ -383,7 +197,7 @@ describe("the store, Rust against Bun", () => {
 
   test("more than twenty pieces of news at a start are one frame", async () => {
     const cards = Array.from({ length: 25 }, (_, i) => `k${i}`);
-    await parity({ sources: { waits: Object.fromEntries(cards.map((id) => [id, "review"])) }, steps: [{ op: "restart" }, { op: "init" }] }, (db) => {
+    await parity("twenty", { sources: { waits: Object.fromEntries(cards.map((id) => [id, "review"])) }, steps: [{ op: "restart" }, { op: "init" }] }, (db) => {
       for (const id of cards) insert(db, "tasks", { id, project_id: "p1", text: id, status: "review", updated_at: "2026-01-01T00:00:00.000Z", archived: 0 });
     });
   });
@@ -393,7 +207,7 @@ describe("the store, Rust against Bun", () => {
     const line = (content: string, operation?: string) => JSON.stringify(operation ? { type: "queue-operation", operation, content } : { type: "user", message: { content } });
     const run = { phase: "running", claudeSessionId: "cs" };
     const rest = { phase: "awaiting-user", claudeSessionId: "cs", phaseUpdatedAt: START };
-    await parity({
+    await parity("notices", {
       sources: { sessions: { sa: "topic:a" }, cards: { sk: "c1" } },
       steps: [
         { op: "subjectNotice", subject: "job:j", title: "The job failed", dedupeKey: "d1" },
@@ -439,16 +253,16 @@ describe("the store, Rust against Bun", () => {
   }, 30_000);
 
   test("the card sync reads the row back, its descendants and a failing service", async () => {
-    await parity({
+    await parity("card sync", {
       sources: { waits: { c1: "review", c2: "parked", c3: "review", c5: "waits", c6: "review", c7: "review", c8: "review" }, broken: ["c4"] },
       steps: [
-        { op: "cardMethod", method: "update", arg: { taskId: "c1" }, result: null },
-        { op: "cardMethod", method: "claim", arg: null, result: [{ id: "c2", status: "backlog" }, { intoTaskId: "c4" }] },
-        { op: "cardMethod", method: "archive", arg: { taskIds: ["c1"] }, result: { task: { id: "c3", status: "x" }, children: [{ id: "c5", status: "todo" }] } },
-        { op: "cardMethod", method: "update", arg: { taskId: "gone" }, result: null },
-        { op: "cardMethod", method: "addComment", arg: { taskId: "c6" }, result: { id: "m1", taskId: "c6" } },
-        { op: "cardMethod", method: "clearChecksCommit", arg: "c7", result: null },
-        { op: "cardMethod", method: "clearStaleChecksRuns", arg: null, result: ["c8", "c4"] },
+        { op: "syncCards", ids: ["c1"] },
+        { op: "syncCards", ids: ["c2", "c4"] },
+        { op: "syncCards", ids: ["c1", "c3", "c5"] },
+        { op: "syncCards", ids: ["gone"] },
+        { op: "syncCards", ids: ["c6"] },
+        { op: "syncCards", ids: ["c7"] },
+        { op: "syncCards", ids: ["c8", "c4"] },
         { op: "init" },
       ],
     }, (db) => {
@@ -463,7 +277,7 @@ describe("the store, Rust against Bun", () => {
 
   test("the external waits as the tables say them, and which frames ask for a reading", async () => {
     const card = { id: "c1", status: "todo", dispatchState: "waiting" };
-    await parity({
+    await parity("external", {
       sources: { checking: ["k2"] },
       steps: [
         { op: "externalRead" },
@@ -494,7 +308,7 @@ describe("the store, Rust against Bun", () => {
   }, 30_000);
 
   test("sub-agents stay quiet until a person engages them", async () => {
-    await parity({
+    await parity("sub-agents", {
       seed: { subagents: ["topic:child"], servers: [["topic:child", "srv"]] },
       steps: [
         { op: "turnEnded", subject: "topic:child", end: { turnId: "m1", outcome: "done", background: { srv: { kind: "bash", label: "serve", startedAt: "s" } } } },
@@ -513,10 +327,10 @@ describe("the store, Rust against Bun", () => {
       // At most a few real sleeps per script.
       let ticks = 0;
       const kept = steps.filter((s) => s.op !== "tick" || (seed % 5 === 0 && ++ticks <= 2));
-      await parity({ seed: { described, subagents: ["topic:child"], servers: [["topic:a", "z"]] }, sources, steps: kept, memory: seed % 7 === 0 && !kept.some((s) => s.op === "restart" || s.op === "reconcile") }, (db) => {
+      await parity(`random ${seed}`, { seed: { described, subagents: ["topic:child"], servers: [["topic:a", "z"]] }, sources, steps: kept, memory: seed % 7 === 0 && !kept.some((s) => s.op === "restart" || s.op === "reconcile") }, (db) => {
         insert(db, "tasks", { id: "c1", project_id: "p1", text: "Card", status: "review", updated_at: "2026-01-01T00:00:00.000Z", archived: 0 });
         insert(db, "terminal_sessions", { id: "t", status: seed % 2 ? "running" : "dormant" });
-      });
+      }, true);
     }
   }, 180_000);
 });
@@ -534,17 +348,16 @@ describe("the pure pieces, Rust against Bun", () => {
         lastTurn: r.maybe({ id: "m", outcome: r.pick(["done", "error"]), at: at(), detail: r.pick([null, "d"]) }, 0.7),
         seenAt: r.pick([null, at()]), background: r.maybe(tasks(r)),
       });
-      expect(await ask("compose", input)).toEqual(plain(compose.composeAttention(input)));
+      held("compose", await ask("compose", input));
       const end = { cause: r.pick(["restart", "reaper"]), commandsOwed: r.maybe(true), subagentsOwed: r.maybe(true) };
       const map = tasks(r);
-      const survivors = processEnd.survivorsOfProcessEnd(map, end);
-      expect(await ask("processEnd", { background: map, end })).toEqual(plain({ survivors, lost: processEnd.lostWithProcess(map, survivors, end) }));
+      held("processEnd", await ask("processEnd", { background: map, end }));
     }
     const rows = [
       { state: "finished", lit: true, since: "2026-01-01T00:00:00.000Z" }, { state: "finished", lit: false, since: "2026-01-01T00:00:00.000Z" },
       { state: "finished", lit: true, since: "not a date" }, { state: "needs-you", lit: true, since: "2026-01-01T00:00:00.000Z" },
     ];
-    for (const hours of [0, -1, 1, 1e9]) expect(await ask("aged", { rows, now: START + 7_200_000, hours })).toEqual(aging.agedFinished(rows as never, START + 7_200_000, hours));
+    for (const hours of [0, -1, 1, 1e9]) held("aged", await ask("aged", { rows, now: START + 7_200_000, hours }));
   }, 60_000);
 
   test("hooks, transcript lines and the folded maps, broken inputs included", async () => {
@@ -558,7 +371,7 @@ describe("the pure pieces, Rust against Bun", () => {
         tool_input: r.pick([undefined, null, "text", 4, { run_in_background: true, command: "  make  " }, { run_in_background: "true" }, { description: "  ", name: "n" }, { prompt: "p".repeat(100), recurring: false }, { cron: "* * * * *", id: " c9 " }, { run_in_background: true, prompt: "😀".repeat(50) }]),
         tool_response: r.pick([undefined, null, "Workflow started. Task ID: wf_1-a.", { backgroundTaskId: "b1" }, { agentId: " a1 " }, { taskId: "t1" }, { id: "cr1", recurring: true, humanSchedule: "daily" }, { id: "cr2", durable: true }, { id: "cr3", recurring: false }, { content: "Task ID:  zz" }, { content: [{ text: "x" }, null, { text: "Task ID: q" }] }, { result: "Task ID: res" }, {}]),
       });
-      expect(await ask("hook", { hook, at })).toEqual(plain(background.taskChangesOfHook(hook, at)));
+      held("hook", await ask("hook", { hook, at }));
     }
     const body = (extra: string) => `<task-notification>\n<task-id> t1 </task-id>\n${extra}\n</task-notification>`;
     const bodies = [
@@ -573,14 +386,14 @@ describe("the pure pieces, Rust against Bun", () => {
         { type: "queue-operation", operation: "other", content }, { type: "assistant", message: { content } },
       ]) {
         const line = JSON.stringify(shape);
-        expect(await ask("transcript", { line })).toEqual({ finished: background.finishedTasksOfTranscriptLine(line), queued: background.queuedTasksOfTranscriptLine(line) });
+        held("transcript", await ask("transcript", { line }));
       }
     }
     for (const line of ["", "{", "null", "3", '"<task-notification>"']) expect(await ask("transcript", { line })).toEqual({ finished: [], queued: [] });
     for (let i = 0; i < 300; i++) {
       const map = tasks(r);
       const owed = r.pick(["running", "wake-queued", "none"]);
-      expect(await ask("fold", { tasks: map, owed, at })).toEqual(plain([background.withCommandTask(map, owed as never, at), background.withSubagentTask(map, owed as never, at)]));
+      held("fold", await ask("fold", { tasks: map, owed, at }));
     }
   }, 60_000);
 
@@ -591,9 +404,7 @@ describe("the pure pieces, Rust against Bun", () => {
       const card = { id: "c", status: r.pick(["todo", "review", "done", "backlog"]), dispatchState: r.pick([null, "waiting"]), waitReason: r.pick([null, "  ", "CI", "mail-wait:1"]), checksState: r.pick([null, "running"]), checksLive: r.next() < 0.5, landIntent: r.pick([null, "", "land"]), stage: r.pick([null, "ci"]), landingState: r.pick([null, "landed"]), since: "s" };
       const job = { id: "j", name: "n", enabled: r.next() < 0.5, awaitingOwner: r.next() < 0.3, nextRunAt: iso(), running: r.next() < 0.3, scheduleKind: r.pick(["at", "cron"]), createdAt: "c" };
       const a = tasks(r), b = r.next() < 0.3 ? a : tasks(r);
-      expect(await ask("externalPure", { card, job, now: START, tasks: a, external: b })).toEqual(plain({
-        card: external.cardWaitTask(card), job: external.scheduledJobTask(job, new Date(START)), fold: external.withExternalWaits(a, b), same: external.sameExternalWaits(a, b),
-      }));
+      held("externalPure", await ask("externalPure", { card, job, now: START, tasks: a, external: b }));
 
       const ids = () => r.pick(["1", "2", "3"]);
       const asks = (id: string, question: string, taskId?: string) => plain({ id, topicId: "t", taskId, question, class: r.pick([undefined, "visual"]), options: r.pick([[], [{ label: "A" }, { label: "B", recommended: true }]]), createdAt: "2026-12-29T10:00:00.000Z" }) as OpenQuestion;
@@ -602,7 +413,7 @@ describe("the pure pieces, Rust against Bun", () => {
       const entries = Array.from({ length: Math.floor(r.next() * 4) }, () => plain({ id: ids(), tipo: r.pick([...WAITING_KINDS, "other"]), title: "entry", link: null, at: r.pick([1, 2]), due: r.maybe(r.pick([5, 9])), taskId: r.maybe(ids()), recommended: r.maybe("yes") }));
       const snapshots = Array.from({ length: Math.floor(r.next() * 3) }, () => ({ subject: r.pick(["topic:1", "terminal:2", "task:1"]), state: r.pick(["needs-you", "working"]), detail: r.pick([null, "d"]), since: iso() ?? "" }));
       const names: Record<string, string> = { "topic:1": "One" };
-      expect(await ask("needsYou", { cards, entries, snapshots, questions, names })).toEqual(plain(needsYou.collectNeedsYou({ cards, entries, questions, snapshots: snapshots as never, nameOf: (s: string) => names[s] ?? null })));
+      held("needsYou", await ask("needsYou", { cards, entries, snapshots, questions, names }));
     }
   }, 60_000);
 });
@@ -629,28 +440,11 @@ describe("the waiting inbox, Rust against Bun", () => {
           () => { lastId += 2; return { op: "ingest", items: [{ ...item(), id: r.pick(["h1", "h2"]), at: r.maybe(START - 10) }, r.pick([null, { id: 3 }, { ...item(), id: "h3" }])] }; },
         ])());
       }).map((s) => ({ ...s, advance: r.pick([0, 1000, 60_000]) }));
-      const files = ["bun", "rust"].map((side) => join(root, `waiting-${side}-${seed}.json`));
-      let now = START;
-      let n = 0;
-      const ids = spyOn(crypto, "randomBytes").mockImplementation((() => ({ toString: () => `id${++n}` })) as never);
-      const box = waiting.createWaitingStore({ file: files[0], now: () => now, cardOf: (id: string) => (cards as Record<string, { status: string; waits: boolean }>)[id] ?? null });
-      const results = steps.map((s: Json) => {
-        now += s.advance;
-        switch (s.op) {
-          case "validate": return waiting.validateWaitingOpen(s.input);
-          case "open": return box.open(s.input, { hubId: s.hubId });
-          case "close": return box.close(s.id, { until: s.until });
-          case "list": return box.list();
-          case "hubIds": return box.hubIdsOf(s.id);
-          case "sync": return box.syncCards();
-          default: return box.ingestHubItems(s.items);
-        }
-      });
-      ids.mockRestore();
-      const read = () => { try { return readFileSync(files[0]!, "utf8"); } catch { return null; } };
-      const rust = await ask("waiting", { kinds: WAITING_KINDS, cards, file: files[1], steps });
-      expect({ seed, results: rust.results }).toEqual({ seed, results: plain(results) });
-      expect(rust.file && JSON.parse(rust.file)).toEqual(read() && JSON.parse(read()!));
+      const file = join(root, `waiting-${seed}.json`);
+      const expected = cases.take(`waiting ${seed}`);
+      const rust = await ask("waiting", { kinds: WAITING_KINDS, cards, file, steps });
+      expect({ seed, results: rust.results.map(digest) }).toEqual({ seed, results: expected.results });
+      expect(digest(rust.file && JSON.parse(rust.file))).toBe(expected.file);
     }
   }, 60_000);
 });

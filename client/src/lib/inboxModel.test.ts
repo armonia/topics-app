@@ -135,3 +135,13 @@ describe('historyDayKey: the «History» tab groups by day', () => {
     expect(historyDayKey('not a date', now)).toBe('');
   });
 });
+
+describe('a chat that waits for the person by name', () => {
+  const topics = { a: topic('a', { updatedAt: at(3) }), b: topic('b', { updatedAt: at(1) }), old: topic('old', { archived: true, updatedAt: at(1) }) };
+  test('is one row of «Waiting for you», with what it asks, once, and never an archived one', () => {
+    const rows = rowsOf(ask('topic:a', 2), done('topic:b', 9, { unread: 2 }));
+    const model = inboxModel(rows, topics, [], [], new Map([['a', 'ok al testo'], ['b', 'sì alla mail'], ['old', 'x']]));
+    expect(model.waiting.map((i) => [i.id, i.reason, i.detail])).toEqual([['a', 'question', null], ['b', 'question', 'sì alla mail']]);
+    expect(model.finished).toEqual([]);
+  });
+});

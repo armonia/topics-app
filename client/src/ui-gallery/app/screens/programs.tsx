@@ -16,7 +16,7 @@ import { ProgramSearchPage } from './programs/SearchPage';
 import { MigrationPage } from './programs/MigrationPage';
 import { AgentsPage } from './programs/AgentsPage';
 
-const base = { org: 'nocera', nav: 'programs', needs: 'view:programs' } as const;
+const base = { org: 'pontesempio', nav: 'programs', needs: 'view:programs' } as const;
 
 const SCREENS: ScreenDef[] = [
   {
@@ -31,7 +31,7 @@ const SCREENS: ScreenDef[] = [
     ...base,
     id: 'w06',
     path: '/programmi/app/:id',
-    samples: [P.program('prunes'), P.program('halley'), P.program('teamsystem'), P.program('publisys')],
+    samples: [P.program('visurepro'), P.program('comunepro'), P.program('pagapro'), P.program('publisys')],
     title: (p, ctx) => programSeed(p.id)?.name ?? ctx.copy.programs.list.title,
     render: (p, ctx) => <ProgramsListScreen ctx={ctx} selectedId={p.id} />,
   },

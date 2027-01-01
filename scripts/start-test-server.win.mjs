@@ -32,6 +32,16 @@ import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+/** The server program: the one the caller names, else built here, before HOME moves. */
+function serverProgram() {
+  if (process.env.TOPICS_TEST_SERVER_BIN) return process.env.TOPICS_TEST_SERVER_BIN;
+  const manifest = join(REPO_ROOT, "server-rs", "Cargo.toml");
+  const built = spawnSync("cargo", ["build", "--release", "--manifest-path", manifest, "--bin", "topics-server-rs"], { stdio: "inherit" });
+  if (built.status !== 0) process.exit(built.status ?? 1);
+  return join(process.env.CARGO_TARGET_DIR || join(REPO_ROOT, "server-rs", "target"), "release", "topics-server-rs.exe");
+}
+const program = serverProgram();
+
 const port = process.env.BUN_PORT || "13334";
 const defaultDataDir = join(
   tmpdir(),
@@ -56,6 +66,8 @@ const env = {
   TOPICS_AI_BRIDGE_SOCKET:
     process.env.TOPICS_AI_BRIDGE_SOCKET || `\\\\.\\pipe\\topics-ai-bridge-e2e-${port}`,
   TOPICS_E2E: process.env.TOPICS_E2E || "1",
+  TOPICS_RUST_SOLO: "1",
+  TOPICS_FRONT_ROOT: REPO_ROOT,
   TOPICS_PUBLIC_DIR: process.env.TOPICS_PUBLIC_DIR || "",
 };
 
@@ -100,8 +112,8 @@ if (!existsSync(stubCmd)) {
   writeFileSync(stubCmd, `@echo off\r\nnode "%~dp0claude-stub.mjs" %*\r\n`);
 }
 
-// The name tag the tests' port guard reads (see start-test-server.sh); server.ts ignores it.
-const server = spawn("bun", ["run", "server.ts", "--started-by=start-test-server"], {
+// The name tag the tests' port guard reads (see start-test-server.sh); the server ignores it.
+const server = spawn(program, ["--started-by=start-test-server"], {
   cwd: REPO_ROOT,
   env,
   stdio: "inherit",
@@ -109,7 +121,7 @@ const server = spawn("bun", ["run", "server.ts", "--started-by=start-test-server
 server.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 // A test server must not outlive its run: a card that ends without cleaning up
 // left servers alive for days. After a fixed lifetime the whole tree goes
-// (bun spawns bridges), then this wrapper exits. 0 turns it off.
+// (the server spawns bridges), then this wrapper exits. 0 turns it off.
 const maxAgeSec = Number(process.env.TOPICS_TEST_SERVER_MAX_AGE_SEC ?? 10800);
 if (maxAgeSec > 0) {
   setTimeout(() => {
@@ -118,6 +130,6 @@ if (maxAgeSec > 0) {
   }, maxAgeSec * 1000);
 }
 server.on("error", (err) => {
-  console.error(`[start-test-server.win] cannot start bun: ${err.message}`);
+  console.error(`[start-test-server.win] cannot start the server: ${err.message}`);
   process.exit(1);
 });

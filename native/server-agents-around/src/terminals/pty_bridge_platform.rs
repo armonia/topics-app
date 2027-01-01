@@ -1,4 +1,4 @@
-//! `server/pty-bridge-platform.mjs`: the platform-dependent choices of the PTY
+//! `runtime/bridges/pty-bridge-platform.mjs`: the platform-dependent choices of the PTY
 //! and AI bridge daemons, as pure functions of the platform. `platform` is
 //! Node's `process.platform` (`darwin`, `linux`, `win32`).
 

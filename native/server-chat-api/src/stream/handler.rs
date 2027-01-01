@@ -40,6 +40,13 @@ pub type ToolDone = Result<Value, String>;
 
 impl ChatStream {
     pub fn on_event(&mut self, event: ProviderEvent) {
+        if self.finalized() {
+            return self.on_late_event(event);
+        }
+        self.on_live_event(event);
+    }
+
+    pub(super) fn on_live_event(&mut self, event: ProviderEvent) {
         match event {
             ProviderEvent::TextDelta(text) => self.text_delta(&text),
             ProviderEvent::ThinkingStart => {

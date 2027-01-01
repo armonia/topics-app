@@ -5,7 +5,10 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocale, useT } from '../../hooks/useT';
-import { automationList, needsLook, type AutomationItem } from '../../lib/automationList';
+import { underRegistry } from '../../lib/agentSessions';
+import { automationFaults, needsPerson } from '../../lib/automationFaults';
+import { automationList, type AutomationItem } from '../../lib/automationList';
+import { withHumanNames } from '../../lib/automationNames';
 import { scheduleParts, type CronJob } from '../../lib/automations';
 import { channelRows, type ChannelProject } from '../../lib/channelRows';
 import type { ReadSource } from '../../lib/readState';
@@ -16,6 +19,7 @@ import { useHubEverRead } from '../../state/hubLive';
 import { makeClock, scheduleWords } from '../Automations/automationsUi';
 import { useBoardProjects } from '../Automations/useBoardProjects';
 import { useAutomationsData } from '../Automations/useAutomationsData';
+import { cadence, useItemWhen } from '../Automations/itemWords';
 import { useScheduledJobs } from '../Automations/useScheduledJobs';
 import { useTopicsCheck } from '../Automations/useTopicsCheck';
 import { useSharedNow } from '../../state/useSharedNow';
@@ -41,12 +45,14 @@ export function useAgentsPage(onScreen = true) {
   const now = useSharedNow();
   // eslint-disable-next-line react-hooks/purity -- the clock is a reader called when a schedule is described, not a value read during render
   const clock = useMemo(() => makeClock(locale, () => Date.now()), [locale]);
-  const describe = useCallback((j: CronJob) => scheduleWords(scheduleParts(j), clock, tr), [clock, tr]);
+  const describe = useCallback((j: CronJob) => (
+    j.schedule?.kind === 'cron' && j.schedule.expr ? cadence(tr, { kind: 'cron', expr: j.schedule.expr }) : null
+  ) ?? scheduleWords(scheduleParts(j), clock, tr), [clock, tr]);
   const hubPresent = useHubEverRead();
   const jobs = useScheduledJobs(onScreen);
   const hub = useAutomationsData(hubPresent, describe, jobs.jobs?.some((job) => job.createdBy === 'importer') ?? false);
   const registry = useAgentRegistry();
-  const groups = useAgentGroups();
+  const sessions = useAgentGroups();
   const projects = useBoardProjects();
   const { check, source: checkSource } = useTopicsCheck();
   const { activity, source: activitySource } = useAgentActivity();
@@ -54,13 +60,19 @@ export function useAgentsPage(onScreen = true) {
   const places = useChannelPlaces();
   const channelProjects = useChannelProjects();
   const { reg } = registry;
+  const groups = useMemo(() => underRegistry(sessions, reg?.agents ?? []), [sessions, reg]);
+  const itemWhen = useItemWhen();
   const own = hub.model?.own;
-  const items: AutomationItem[] = useMemo(() => automationList({
+  const listed = useMemo(() => automationList({
     rows: hub.rows, own: own ?? [], jobs: jobs.jobs ?? [],
     projects: new Map(projects.map((p) => [p.projectId, p.name])),
     agents: new Map((reg?.agents ?? []).map((a) => [a.id, a.name])),
     jobAgents: new Map((reg?.agents ?? []).flatMap((a) => a.jobs.map((j) => [j.id, a.name] as const))),
   }), [hub.rows, own, jobs.jobs, projects, reg]);
+  const items: AutomationItem[] = withHumanNames(listed, (item) => [tr('ag.noName', { system: tr(`auto.system.${item.system}`) }), itemWhen(item)].filter(Boolean).join(', '));
+  // What «Now» answers and what its number counts: one reading for both.
+  const forPerson = items.filter(needsPerson);
+  const faults = automationFaults(items);
   const channels = useMemo(() => channelRows({ agents: reg?.agents ?? [], titles, places, projects: channelProjects.projects, turns: activity.turns }), [reg, titles, places, channelProjects.projects, activity.turns]);
   // The service writes its state for a chat, with a sign in front: here the words alone.
   const channelsDown = reg?.health && !reg.health.ok ? reg.health.text.replace(/^[^\p{L}\p{N}]+/u, '') : null;
@@ -72,7 +84,7 @@ export function useAgentsPage(onScreen = true) {
     check: checkSource,
     activity: activitySource,
   };
-  return { sources, now, clock, hubPresent, hub, jobs, registry, reg, groups, check, activity, channels, channelsDown, channelProjects, items, toLook: items.filter(needsLook) };
+  return { sources, now, clock, hubPresent, hub, jobs, registry, reg, groups, check, activity, channels, channelsDown, channelProjects, items, forPerson, faults };
 }
 
 export type AgentsPageData = ReturnType<typeof useAgentsPage>;

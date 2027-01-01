@@ -1,7 +1,7 @@
 /**
  * Model prices in USD per million tokens, with each model's cache-read rate.
  *
- * WHY IT LIVES IN shared/. The server prices a turn (`server/usage/pricing.ts`)
+ * WHY IT LIVES IN shared/. The server prices a turn (`scripts/lib/usage/pricing.ts`)
  * and the client splits that price into "cache" and "the rest"
  * (`client/src/lib/cacheBreakdown.ts`). Both need the same cache-read rate, and
  * since the 5.5 generation that rate is no longer one number for the whole

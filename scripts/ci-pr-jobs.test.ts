@@ -549,7 +549,7 @@ describe("a pull request takes the fast path", () => {
   });
 
   it("mutation: pr-unit waits for gates again, red", () => {
-    const m = TEXT.replace("  pr-unit:\n    timeout-minutes: 15\n    needs: [changes, light-placement]", "  pr-unit:\n    timeout-minutes: 15\n    needs: [changes, light-placement, gates]");
+    const m = TEXT.replace("  pr-unit:\n    timeout-minutes: 40\n    needs: [changes, light-placement]", "  pr-unit:\n    timeout-minutes: 40\n    needs: [changes, light-placement, gates]");
     expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("gates and pr-unit run in series");
   });
@@ -603,7 +603,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
-    expect(ciScriptGuards(parse(TEXT)).length).toBe(17);
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(18);
   });
 
   it("mutation: a CI script guard step removed from gates-2, red", () => {

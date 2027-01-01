@@ -32,7 +32,13 @@ fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
+/// The tunnel port is free when it is asked for and can be taken by the test next door before the server
+/// opens it: a server that ends at its start is started again, twice at most.
 fn start(name: &str) -> Server {
+    (0..3).find_map(|_| try_start(name)).expect("the server did not start")
+}
+
+fn try_start(name: &str) -> Option<Server> {
     let root = std::env::temp_dir().join(format!("solo-gate-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for dir in ["home", "topics", "data", "app", "public"] {
@@ -66,10 +72,13 @@ fn start(name: &str) -> Server {
     let mut server = Server { child, root, tunnel };
     let deadline = Instant::now() + Duration::from_secs(60);
     while !server.root.join("topics/daemon-state.json").is_file() {
-        assert!(server.child.try_wait().unwrap().is_none() && Instant::now() < deadline, "the server did not start");
+        if server.child.try_wait().unwrap().is_some() {
+            return None;
+        }
+        assert!(Instant::now() < deadline, "the server did not start");
         std::thread::sleep(Duration::from_millis(100));
     }
-    server
+    Some(server)
 }
 
 fn database(root: &Path) -> Connection {

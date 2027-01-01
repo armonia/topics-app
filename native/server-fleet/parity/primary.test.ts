@@ -1,5 +1,6 @@
 /**
- * The Rust primary-computer modules against Bun's, on the same inputs.
+ * The Rust primary-computer modules against the answers recorded from the Bun
+ * server (`primary.cases.json`) on the same inputs.
  *
  *   cargo build --manifest-path native/server-fleet/Cargo.toml
  *   bun test ./native/server-fleet/parity/primary.test.ts
@@ -15,23 +16,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import * as bh from "../../../server/lib/primary-boot-hold";
-import * as fence from "../../../server/lib/primary-fence";
-import * as inst from "../../../server/lib/primary-lease-instance";
-import * as store from "../../../server/lib/primary-lease-store";
-import { PrimaryLease } from "../../../server/lib/primary-lease";
-import * as replaced from "../../../server/lib/primary-replaced";
-import * as replica from "../../../server/lib/primary-replica";
-import * as role from "../../../server/lib/primary-role";
-import * as sw from "../../../server/lib/primary-switch";
-import * as markers from "../../../server/lib/primary-switch-markers";
-import { workingSetMediaRelativePaths } from "../../../server/lib/primary-switch-files";
-import { ID_SEGMENT, INSTANCE_ENTRIES } from "../../../server/lib/instance-files";
+import { recordedCases } from "../../recorded";
 import { startDriver } from "./primary";
 
 const NOW = "2026-01-02T03:04:05.000Z";
+const MIGRATOR = join(import.meta.dir, "../../server-db/target/release", process.platform === "win32" ? "driver_db.exe" : "driver_db");
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-primary-")));
+// The modes of the files a test writes are compared with recorded ones: the same mask everywhere.
+process.umask(0o022);
 const driver = startDriver();
+const said = recordedCases(import.meta.path, { root });
+const hash = (v: unknown) => Bun.hash(JSON.stringify(v ?? null).replaceAll(root, "{{root}}")).toString(36);
+/** A folder's own name carries a counter: written as `ROOT` in what is compared. */
+const under = <T>(v: T, base: string): T => JSON.parse(JSON.stringify(v ?? null).split(base).join("ROOT")) as T;
 let n = 0;
 const fresh = (name: string) => {
   const dir = join(root, `${name}-${++n}`);
@@ -42,11 +39,8 @@ const put = (file: string, body: string | Uint8Array) => {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, body);
 };
-const plain = <T>(v: T): T => (v === undefined ? null : JSON.parse(JSON.stringify(v))) as T;
 
 afterAll(async () => {
-  fence.setPrimaryFence(null);
-  bh.resetBootHold();
   await driver.stop();
   rmSync(root, { recursive: true, force: true });
 });
@@ -60,30 +54,28 @@ describe("the lease object and its settings", () => {
       { ...ok, machineId: "x".repeat(129) }, { ...ok, machineId: "é".repeat(128) }, { ...ok, state: "done" }, { ...ok, seq: null },
       { ...ok, nonce: 4 }, { ...ok, from: null }, { ...ok, fromNonce: "x".repeat(129) }, [], null, 4, "x",
     ].map((v) => JSON.stringify(v)).concat(["", "{", '{"epoch":1.0,"machineId":"a","state":"fatto","seq":0}']);
-    const bun = texts.map((t) => {
-      const lease = store.parseLeaseObject(t);
-      return lease ? JSON.stringify(lease) : null;
-    });
+    const bun = said.take<unknown[]>("parsed lease objects");
     expect(await driver.ask<any>({ op: "parseLease", texts })).toEqual(bun);
   });
 
   test("the settings from the environment, and the refusal", async () => {
+    const env_ = said.take<Record<string, string>>("the names of the settings");
     const full = {
-      [store.LEASE_ENDPOINT_ENV]: " https://store.example// ", [store.LEASE_BUCKET_ENV]: "b", [store.LEASE_CREDENTIALS_SECRET_ENV]: "s",
+      [env_.endpoint!]: " https://store.example// ", [env_.bucket!]: "b", [env_.secret!]: "s",
     };
-    const cases: Record<string, string>[] = [
-      {}, { [store.LEASE_BUCKET_ENV]: "  " }, full, { ...full, [store.LEASE_KEY_ENV]: "a/b.json", [store.LEASE_REGION_ENV]: "eu" },
-      { [store.LEASE_BUCKET_ENV]: "b" }, { [store.LEASE_REGION_ENV]: "eu" }, { ...full, [store.LEASE_ENDPOINT_ENV]: "http://x" },
-      { [store.LEASE_ENDPOINT_ENV]: "ftp://x" },
+    const envs: Record<string, string>[] = [
+      {}, { [env_.bucket!]: "  " }, full, { ...full, [env_.key!]: "a/b.json", [env_.region!]: "eu" },
+      { [env_.bucket!]: "b" }, { [env_.region!]: "eu" }, { ...full, [env_.endpoint!]: "http://x" },
+      { [env_.endpoint!]: "ftp://x" },
     ];
-    for (const env of cases) {
-      expect(await driver.ask<any>({ op: "config", env })).toEqual(plain({ config: store.leaseConfigFromEnv(env), refusal: store.leaseRefusal(env) }));
+    for (const env of envs) {
+      expect(await driver.ask<any>({ op: "config", env })).toEqual(said.take<any>(`settings ${hash(env)}`));
     }
   });
 
   test("credentials", async () => {
     const texts = [null, "", "x", "{}", "null", '{"accessKeyId":"a"}', '{"accessKeyId":"","secretAccessKey":"b"}', '{"accessKeyId":1,"secretAccessKey":"b"}', '{"accessKeyId":"a","secretAccessKey":"b","x":2}'];
-    expect(await driver.ask<any>({ op: "credentials", texts })).toEqual(texts.map((t) => plain(store.parseCredentials(t))));
+    expect(await driver.ask<any>({ op: "credentials", texts })).toEqual(said.take("parsed credentials"));
   });
 
   test("the S3 signature", async () => {
@@ -91,7 +83,7 @@ describe("the lease object and its settings", () => {
     for (const url of ["https://store.example/bucket/primary-lease.json", "https://Store.Example:8443/b%20x/a(1)'!*/é.json?b=2&a=x%20y", "http://127.0.0.1:80/b/k"]) {
       for (const [method, body] of [["GET", ""], ["PUT", '{"epoch":1,"é":"😀"}']] as const) {
         const input = { method, url, headers: { "If-Match": ' "abc" ', "content-type": "application/json" }, body, region: "auto" };
-        const bun = store.signS3Request({ ...input, credentials, now: new Date(1_767_323_045_007) });
+        const bun = said.take(`signature ${hash(input)}`);
         expect(await driver.ask<any>({ op: "sign", ...input, credentials, now: 1_767_323_045_007 })).toEqual(bun);
       }
     }
@@ -113,33 +105,24 @@ describe("the lease object and its settings", () => {
       const secret = '{"accessKeyId":"a","secretAccessKey":"b"}';
       const lease = { epoch: 2, machineId: "m1", state: "fatto" as const, seq: 5, nonce: "n" };
       const body = JSON.stringify(lease);
-      const bunStore = store.createS3LeaseStore(settings, { credentials: async () => store.parseCredentials(secret) });
-      const signal = new AbortController().signal;
-      const outcome = async (run: () => Promise<any>) => {
-        try {
-          const value = await run();
-          return value.lease ? { ...value, lease: JSON.stringify(value.lease) } : value;
-        } catch (e) {
-          return { error: (e as Error).message };
-        }
-      };
+      /** The server gets a port of its own at every run. */
+      const anyPort = (v: unknown) => JSON.parse(JSON.stringify(v ?? null).replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<port>"));
       const answers = [
         { status: 200, etag: '"e1"', body }, { status: 404, etag: null, body: "" }, { status: 500, etag: null, body: "" },
         { status: 200, etag: null, body }, { status: 200, etag: '"e1"', body: "{}" }, { status: 412, etag: null, body: "" },
         { status: 409, etag: null, body: "" }, { status: 403, etag: '"e"', body: "" },
       ];
-      for (const a of answers) {
+      for (const [i, a] of answers.entries()) {
         answer = a;
-        for (const call of [{}, { write: lease, ifMatch: '"e0"' }, { write: lease }]) {
-          const bun = await outcome(() => ("write" in call ? bunStore.write(lease, "ifMatch" in call ? { ifMatch: call.ifMatch! } : { ifNoneMatch: "*" }, signal) : bunStore.read(signal)));
-          const bunSeen = seen;
+        for (const [k, call] of [{}, { write: lease, ifMatch: '"e0"' }, { write: lease }].entries()) {
+          const bun = said.take<any>(`bucket answer ${i}, call ${k}`);
           seen = [];
-          expect(await driver.ask<any>({ op: "s3", settings, secret, ...call })).toEqual(bun);
-          expect(seen).toEqual(bunSeen);
+          expect(anyPort(await driver.ask<any>({ op: "s3", settings, secret, ...call }))).toEqual(bun.answered);
+          expect(anyPort(seen)).toEqual(bun.seen);
         }
       }
       const unreadable = await driver.ask<any>({ op: "s3", settings, secret: "nope" });
-      expect(unreadable).toEqual({ error: `the secret named in ${store.LEASE_CREDENTIALS_SECRET_ENV} is missing or unreadable` });
+      expect(unreadable).toEqual({ error: `the secret named in ${said.take<string>("the setting that names the secret")} is missing or unreadable` });
     } finally {
       server.stop(true);
     }
@@ -147,18 +130,18 @@ describe("the lease object and its settings", () => {
 
   test("the holder file, written by each and read by the other", async () => {
     const dir = fresh("holder");
-    const bunFile = join(dir, "a", inst.LEASE_HOLDER_FILE);
-    const rustFile = join(dir, "b", inst.LEASE_HOLDER_FILE);
-    inst.recordLeaseHolder(bunFile, "nonce-a", 4321);
+    const holderName = said.take<string>("the name of the holder file");
+    const rustFile = join(dir, "b", holderName);
+    const bunHolder = said.take<string>("the holder file");
     await driver.ask<any>({ op: "recordHolder", file: rustFile, nonce: "nonce-a", pid: 4321 });
-    expect(readFileSync(rustFile, "utf8")).toBe(readFileSync(bunFile, "utf8"));
-    const bodies = [null, readFileSync(bunFile, "utf8"), "{", "null", '{"nonce":"","pid":1}', '{"nonce":"n","pid":1.5}', '{"nonce":"n"}', '{"nonce":"n","pid":7}'];
+    expect(readFileSync(rustFile, "utf8")).toBe(bunHolder);
+    const bodies = [null, bunHolder, "{", "null", '{"nonce":"","pid":1}', '{"nonce":"n","pid":1.5}', '{"nonce":"n"}', '{"nonce":"n","pid":7}'];
     for (const body of bodies) {
       const file = join(dir, "case.json");
       rmSync(file, { force: true });
       if (body !== null) writeFileSync(file, body);
       for (const [alive, self] of [[[4321, 7], 1], [[], 1], [[4321], 4321]] as const) {
-        const bun = inst.predecessorNonce(file, (p) => (alive as readonly number[]).includes(p), self);
+        const bun = said.take<unknown>(`predecessor ${hash({ body, alive, self })}`);
         expect(await driver.ask<any>({ op: "predecessor", file, alive, self })).toEqual(bun);
       }
     }
@@ -166,70 +149,6 @@ describe("the lease object and its settings", () => {
 });
 
 type Step = Record<string, any>;
-
-/** The same scripted bucket and clocks as the driver, around Bun's lease. */
-async function bunLease(q: Record<string, any>) {
-  const clocks = { s: 1000, w: 5000 };
-  let object: { etag: string; lease: any } | null = null;
-  let etags = 0;
-  const behave: string[] = [];
-  const events: unknown[] = [];
-  const putObject = (lease: any) => {
-    const etag = `e${++etags}`;
-    object = { etag, lease: { ...lease } };
-    return etag;
-  };
-  if (q.object) putObject(q.object);
-  const next = () => {
-    const how = behave.shift() ?? "";
-    if (how.startsWith("slow:")) {
-      const ms = Number(how.slice(5));
-      clocks.s += ms;
-      clocks.w += ms;
-    }
-    return how;
-  };
-  const bucket: store.LeaseStore = {
-    async read() {
-      if (next() === "error") throw new Error("boom");
-      return object ? { kind: "found", etag: object.etag, lease: { ...object.lease } } : { kind: "missing" };
-    },
-    async write(lease, condition) {
-      const how = next();
-      if (how === "error") throw new Error("boom");
-      if (how === "conflict") return { kind: "conflict" };
-      const holds = "ifMatch" in condition ? object?.etag === condition.ifMatch : object === null;
-      if (!holds) return { kind: "conflict" };
-      const etag = putObject(lease);
-      if (how === "lands-but-error") throw new Error("boom");
-      return { kind: "written", etag };
-    },
-  };
-  const lease = new PrimaryLease({
-    store: q.noStore ? null : bucket,
-    clocks: q.noClocks ? null : { suspendAwareMs: () => clocks.s, wallMs: () => clocks.w },
-    machineId: q.machineId, nonce: "N1", predecessorNonce: q.predecessor, configProblem: q.problem,
-    onAlarm: (a) => events.push(["alarm", a.kind, a.message]),
-    onAcquired: (e) => events.push(["acquired", e]),
-    onRetired: (l) => events.push(["retired", JSON.stringify(l)]),
-  });
-  const out: unknown[] = [];
-  for (const step of q.steps as Step[]) {
-    let result: unknown = null;
-    switch (step.op) {
-      case "advance": clocks.s += step.suspend ?? 0; clocks.w += step.wall ?? 0; break;
-      case "tick": await lease.tick(); break;
-      case "behave": behave.push(...step.how); break;
-      case "put": putObject(step.object); break;
-      case "isPrimary": result = lease.isPrimary(); break;
-      case "writeAnyway": result = lease.writeAnyway(); break;
-    }
-    const status = lease.status();
-    const state = object as { etag: string; lease: unknown } | null;
-    out.push(plain({ result, status, events: events.splice(0), store: state ? { etag: state.etag, body: JSON.stringify(state.lease) } : null }));
-  }
-  return out;
-}
 
 const WINDOW = 315_000;
 const tick: Step = { op: "tick" };
@@ -288,18 +207,27 @@ describe("the lease, step by step", () => {
   for (const [name, scenario] of Object.entries(scenarios)) {
     test(name, async () => {
       const q = { machineId: "m1", ...scenario };
-      expect(await driver.ask<any>({ op: "lease", ...q })).toEqual(await bunLease(q));
+      expect(await driver.ask<any>({ op: "lease", ...q })).toEqual(said.take(`lease: ${name}`));
     });
   }
 });
 
-const migration = readFileSync(join(import.meta.dir, "../../../server/db/migrations/20261118110000-primary-state.sql"), "utf8");
+/** A database as the Rust migrations make it (`server-db`), copied for each world. */
+let template: string | undefined;
+function migrated(): string {
+  if (template) return template;
+  if (!existsSync(MIGRATOR)) throw new Error(`no migrator at ${MIGRATOR}: cargo build --release --manifest-path native/server-db/Cargo.toml`);
+  const file = join(root, "migrated.db");
+  const run = Bun.spawnSync([MIGRATOR], { stdin: Buffer.from(`${JSON.stringify({ op: "migrate", db: file, dir: null, fast: true })}\n`) });
+  if (!run.success) throw new Error(`migrate failed: ${run.stdout}${run.stderr}`);
+  return (template = file);
+}
 
 function roleWorld(seed: { row?: unknown[]; file?: string }) {
   const dir = fresh("role");
   const db = join(dir, "t.db");
+  cpSync(migrated(), db);
   const d = new Database(db);
-  d.exec(migration);
   if (seed.row) d.query("UPDATE primary_state SET primary_machine_id=?, epoch=?, since=?, channel_device_id=?, channel_machine_id=?").run(...(seed.row as any[]));
   d.close();
   const appDataDir = join(dir, "app");
@@ -313,74 +241,13 @@ function leftBehind(w: ReturnType<typeof roleWorld>) {
   const d = new Database(w.db);
   const row = d.query("SELECT * FROM primary_state").all();
   d.close();
-  const files = readdirSync(w.appDataDir).sort().map((f) => [f, readFileSync(join(w.appDataDir, f), "utf8")]);
+  // Since fc664b057 the state file also names its database, which Bun's did not:
+  // exactly this world's is taken out, any other one stays and fails the case.
+  const ours = `,"database":${JSON.stringify(w.db)}}`;
+  const files = readdirSync(w.appDataDir).sort().map((f) => [f, readFileSync(join(w.appDataDir, f), "utf8").replace(ours, "}")]);
   return { row, files };
 }
-
-const response = async (r: Response | null) => (r ? { status: r.status, headers: Object.fromEntries(r.headers), body: await r.text() } : null);
-
-async function bunRole(w: ReturnType<typeof roleWorld>, steps: Step[]) {
-  const events: unknown[] = [];
-  const log = (line: string) => events.push(["log", line]);
-  bh.resetBootHold();
-  role.resetLastCallFromPrimary();
-  fence.setPrimaryFence(null);
-  const db = new Database(w.db);
-  const r = role.initPrimaryRole({ db, stateFile: w.stateFile, localMachineId: () => "me", now: () => NOW, log });
-  const out: unknown[] = [{ events: events.splice(0) }];
-  for (const step of steps) {
-    const req = new Request("http://x/", { headers: step.headers ?? {} });
-    const caller = step.device === undefined ? null : { deviceId: step.device };
-    const setFence = (state: any) => {
-      fence.setPrimaryFence(state);
-      db.run(`PRAGMA query_only = ${state && state.phase !== "set-aside" ? "ON" : "OFF"}`);
-    };
-    let result: unknown = null;
-    switch (step.op) {
-      case "state": result = r.state(); break;
-      case "isPrimary": result = r.isPrimary(); break;
-      case "adopt": try { result = r.adopt({ primaryMachineId: step.machineId, epoch: step.epoch }); } catch (e) { result = { error: (e as Error).message }; } break;
-      case "follow": r.followLease(step as any); break;
-      case "rejectStale": result = await response(r.rejectStale(req)); break;
-      case "adoptFrom": result = r.adoptFrom(req, caller); break;
-      case "guard": result = await response(role.guardNodesCall(req, caller)); break;
-      case "called": result = role.lastCallFromPrimary() !== null; break;
-      case "channel": result = r.channel(); break;
-      case "record": r.recordChannel(step.claim); break;
-      case "outgoing": result = r.outgoingHeaders(); break;
-      case "pairing": result = r.pairingHeaders(); break;
-      case "nodeStateHeaders": result = bh.nodeStateHeaders(r); break;
-      case "startHold": bh.startBootHold({
-        role: r,
-        pairedNodes: () => step.nodes,
-        nodeFor: (url) => step.nodes.find((x: any) => url.includes(x.id)) ?? null,
-        onChange: (s) => events.push(["change", plain(s)]),
-        log,
-        onReleasedByHand: () => events.push(["byHand"]),
-      }); break;
-      case "nodeAnswer": bh.noteNodeAnswer(step.url, req.headers); break;
-      case "releaseByHand": result = bh.releaseBootHoldByHand(); break;
-      case "holdStatus": result = bh.bootHoldStatus(); break;
-      case "gated": result = await response(fence.gatedRefusal(() => null, step.path, step.method)); break;
-      case "setFence": setFence(step.state); break;
-      case "holdRetired": fence.holdRetiredRole(r, log); break;
-      case "reclaim": result = fence.reclaimPrimary({ appDataDir: w.appDataDir, role: r, localMachineId: "me", restart: () => events.push(["restart"]) });
-        if ((result as any).ok) db.run("PRAGMA query_only = OFF"); break;
-      case "stale": result = replaced.retireOnStaleAnswer({
-        appDataDir: w.appDataDir, role: r,
-        machineFor: (url) => (url.startsWith("http://node") ? { id: "m-node", name: "Node" } : null),
-        stopReplica: step.replicaFails ? () => step.replicaFails : undefined,
-        restart: () => events.push(["restart"]), now: () => NOW, log,
-      }, step.url, step.body);
-        if (result) db.run("PRAGMA query_only = ON"); break;
-    }
-    out.push(plain({ result, events: events.splice(0) }));
-  }
-  fence.setPrimaryFence(null);
-  bh.resetBootHold();
-  db.close();
-  return out;
-}
+const stateNames = (w: ReturnType<typeof roleWorld>) => JSON.parse(readFileSync(w.stateFile, "utf8")).database;
 
 const epoch = (e: number | string, m?: string) => ({ "x-topics-primary-epoch": String(e), ...(m ? { "x-topics-primary-machine": m } : {}) });
 const node = (e: number, p: string) => ({ "x-topics-epoch": String(e), "x-topics-primary": p });
@@ -453,27 +320,28 @@ const roleScenarios: Record<string, { seed: Parameters<typeof roleWorld>[0]; ste
 describe("the role, the boot wait and the fence", () => {
   for (const [name, { seed, steps }] of Object.entries(roleScenarios)) {
     test(name, async () => {
-      const a = roleWorld(seed);
       const b = roleWorld(seed);
-      const bun = await bunRole(a, steps);
+      const bun = said.take<any>(`role: ${name}`);
       let rust = await driver.ask<any>({ op: "role", db: b.db, stateFile: b.stateFile, appDataDir: b.appDataDir, localId: "me", steps });
       // What only the server process can see: the database handle and the file it opens.
       rust = rust.map((s: any) => ({ ...s, events: s.events.filter((e: any[]) => e[0] !== "readOnly" && e[0] !== "retiredFile") }));
-      expect(rust).toEqual(bun);
-      expect(leftBehind(b)).toEqual(leftBehind(a));
+      expect(rust).toEqual(bun.out);
+      expect(leftBehind(b)).toEqual(bun.left);
+      if (name === "a fresh computer") expect(stateNames(b)).toBe(b.db);
     });
   }
 
   test("reclaim out of each phase of a marker on disk", async () => {
     for (const phase of ["sent", "uncertain", "pending-set-aside", "set-aside", "fencing", "nonsense"]) {
       const seed = { row: ["m9", 7, "s", null, null] };
-      const [a, b] = [roleWorld(seed), roleWorld(seed)];
-      for (const w of [a, b]) writeFileSync(join(w.appDataDir, "primary-retired.json"), JSON.stringify(retired(phase)));
-      const bun = await bunRole(a, [{ op: "reclaim" }]);
+      const b = roleWorld(seed);
+      const mark = (w: typeof b) => writeFileSync(join(w.appDataDir, "primary-retired.json"), JSON.stringify(retired(phase)));
+      mark(b);
+      const bun = said.take<any>(`reclaim out of ${phase}`);
       const rust = await driver.ask<any>({ op: "role", db: b.db, stateFile: b.stateFile, appDataDir: b.appDataDir, localId: "me", steps: [{ op: "reclaim" }] });
       rust[1].events = rust[1].events.filter((e: any[]) => e[0] !== "readOnly" && e[0] !== "retiredFile");
-      expect(rust).toEqual(bun);
-      expect(leftBehind(b)).toEqual(leftBehind(a));
+      expect(rust).toEqual(bun.out);
+      expect(leftBehind(b)).toEqual(bun.left);
     }
   });
 
@@ -483,57 +351,51 @@ describe("the role, the boot wait and the fence", () => {
       { id: "me", name: "Me", baseUrl: "http://a" }, { id: "n", name: "N", baseUrl: "http://b" }, { id: "c", name: "C", baseUrl: "cloud:x" },
       { id: "e", name: "E", baseUrl: null }, { id: "f", name: "F", baseUrl: "" }, { id: "no-token", name: "T", baseUrl: "http://c" },
     ];
-    expect(await driver.ask<any>({ op: "nodeRules", headers, rows })).toEqual(plain({
-      states: headers.map((h) => bh.readNodeState(new Headers(h))),
-      paired: bh.pairedNodesForHold(rows, "me", (id) => (id === "no-token" ? null : "t"), (u) => u.startsWith("cloud:")),
-    }));
+    expect(await driver.ask<any>({ op: "nodeRules", headers, rows })).toEqual(said.take<any>("node headers and pairs"));
   });
 
   test("what a retired server refuses", async () => {
-    const cases = ["sent", "set-aside"].flatMap((phase) => paths.concat("/api", "/wsx").flatMap((p) => ["GET", "HEAD", "options", "PUT"].map((m) => [p, m, phase])));
-    expect(await driver.ask<any>({ op: "retiredMatrix", cases })).toEqual(cases.map(([p, m, phase]) => sw.isRefusedWhenRetired(p!, m!, phase as any)));
+    const matrix = ["sent", "set-aside"].flatMap((phase) => paths.concat("/api", "/wsx").flatMap((p) => ["GET", "HEAD", "options", "PUT"].map((m) => [p, m, phase])));
+    expect(await driver.ask<any>({ op: "retiredMatrix", cases: matrix })).toEqual(said.take("what is refused"));
   });
 
   test("the two markers, written by each and read by the other", async () => {
     const [a, b] = [fresh("marks"), fresh("marks")];
-    const state = retired("pending-set-aside") as markers.RetiredState;
-    markers.writeRetired(a, state);
+    const names = said.take<{ retired: string; restore: string }>("the names of the markers");
+    const state = retired("pending-set-aside");
     await driver.ask<any>({ op: "writeRetired", dir: b, state });
-    expect(readFileSync(join(b, markers.RETIRED_FILE), "utf8")).toBe(readFileSync(join(a, markers.RETIRED_FILE), "utf8"));
+    expect(readFileSync(join(b, names.retired), "utf8")).toBe(said.take<string>("the retired marker"));
     const status = { epoch: 3, confirmSha256: "h", state: "restored" as const, warning: "w" };
-    markers.writeRestoreStatus(a, status, () => NOW);
     await driver.ask<any>({ op: "writeStatus", dir: b, status });
-    expect(readFileSync(join(b, markers.RESTORE_STATUS_FILE), "utf8")).toBe(readFileSync(join(a, markers.RESTORE_STATUS_FILE), "utf8"));
-    for (const body of ["{", "null", "{}", JSON.stringify(state), JSON.stringify({ epoch: 1, toMachineId: "" }), JSON.stringify({ epoch: 1, toMachineId: "x", phase: "fencing", at: 3 }), JSON.stringify({ ...status, state: "no" }), JSON.stringify(status), JSON.stringify({ ...status, epoch: 1.5 })]) {
-      writeFileSync(join(a, markers.RETIRED_FILE), body);
-      writeFileSync(join(a, markers.RESTORE_STATUS_FILE), body);
-      expect(await driver.ask<any>({ op: "readRetired", dir: a })).toEqual(plain(markers.readRetired(a)));
-      expect(await driver.ask<any>({ op: "readStatus", dir: a })).toEqual(plain(markers.readRestoreStatus(a)));
+    expect(readFileSync(join(b, names.restore), "utf8")).toBe(said.take<string>("the restore status"));
+    for (const [i, body] of ["{", "null", "{}", JSON.stringify(state), JSON.stringify({ epoch: 1, toMachineId: "" }), JSON.stringify({ epoch: 1, toMachineId: "x", phase: "fencing", at: 3 }), JSON.stringify({ ...status, state: "no" }), JSON.stringify(status), JSON.stringify({ ...status, epoch: 1.5 })].entries()) {
+      writeFileSync(join(a, names.retired), body);
+      writeFileSync(join(a, names.restore), body);
+      expect(await driver.ask<any>({ op: "readRetired", dir: a })).toEqual(said.take<any>(`retired marker read ${i}`));
+      expect(await driver.ask<any>({ op: "readStatus", dir: a })).toEqual(said.take<any>(`restore status read ${i}`));
     }
     const hash = createHash("sha256").update("s3cret").digest("hex");
     for (const [h, secret] of [[hash, "s3cret"], [hash, "other"], ["short", "s3cret"]] as const) {
-      expect(await driver.ask<any>({ op: "confirms", hash: h, secret })).toBe(markers.confirmsRestore({ confirmSha256: h }, secret));
+      expect(await driver.ask<any>({ op: "confirms", hash: h, secret })).toBe(said.take<boolean>(`confirms ${h.length} ${secret}`));
     }
   });
 
   test("replica commands and who watches the database", async () => {
     for (const command of ["true", "exit 3", "kill -9 $$", "kill -TERM $$", "no-such-command-here"]) {
-      const log: string[] = [];
-      const failure = replica.runReplicaCommand("stop", command, (l) => log.push(l));
-      expect(await driver.ask<any>({ op: "replica", what: "stop", command })).toEqual({ failure, log });
+      expect(await driver.ask<any>({ op: "replica", what: "stop", command })).toEqual(said.take<any>(`replica command ${command}`));
     }
     const dir = fresh("watch");
     const db = join(dir, "topics.db");
     writeFileSync(db, "");
-    for (const holders of [[], [1, 2]]) expect(await driver.ask<any>({ op: "watching", db, holders })).toEqual(replica.replicaWatching(db, () => holders));
+    for (const holders of [[], [1, 2]]) expect(await driver.ask<any>({ op: "watching", db, holders })).toEqual(said.take<any>(`watching, holders ${holders.length}`));
     mkdirSync(join(dir, ".topics.db-litestream"));
-    expect(await driver.ask<any>({ op: "watching", db, holders: [] })).toEqual(replica.replicaWatching(db, () => []));
+    expect(await driver.ask<any>({ op: "watching", db, holders: [] })).toEqual(said.take<any>("watching through litestream"));
   });
 });
 
 // --- The switch -----------------------------------------------------------
 
-const instance = { entries: INSTANCE_ENTRIES, idSegment: ID_SEGMENT };
+const instance = said.take<{ entries: unknown; idSegment: unknown }>("what belongs to an instance");
 const SESSION = "11111111-2222-3333-4444-555555555555";
 const OTHER_SESSION = "99999999-2222-3333-4444-555555555555";
 const sha = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
@@ -581,7 +443,10 @@ function instanceTree(base: string, blobs: Record<string, string>) {
   return { home, dirs, media, projectsDir, db };
 }
 
-const byName = (files: sw.BundleSource[]) => [...files].sort((a, b) => (a.name < b.name ? -1 : 1));
+const byName = (files: Array<{ name: string; source: string }>) => [...files].sort((a, b) => (a.name < b.name ? -1 : 1));
+
+/** The databases of the staged bundles: their bytes carry the SQLite version that wrote them. */
+const databases: Array<{ sha256: string; size: number }> = [];
 
 /** Every file and folder under `base` with its mode and bytes; the database by its rows. */
 function tree(base: string): Record<string, string> {
@@ -596,7 +461,7 @@ function tree(base: string): Record<string, string> {
       } else if (entry.isFile()) {
         const mode = (statSync(path).mode & 0o777).toString(8);
         const bytes = readFileSync(path);
-        out[name] = `${mode} ${bytes.subarray(0, 15).toString() === "SQLite format 3" ? "sqlite" : sha(bytes.toString().split(base).join("ROOT"))}`;
+        out[name] = `${mode} ${bytes.subarray(0, 15).toString() === "SQLite format 3" ? "sqlite" : sha(databases.reduce((text, d) => text.replaceAll(d.sha256, "<db sha>").replaceAll(`"topics.db","size":${d.size}`, `"topics.db","size":"<db size>"`), bytes.toString().split(base).join("ROOT")))}`;
       } else out[name] = "link";
     }
   };
@@ -614,48 +479,36 @@ describe("the switch", () => {
       "views/a.json", "views/a b.json", "claude-transcripts/abc.jsonl", "transcripts/-p/abc.jsonl", "transcripts/-p/abc/sub/f.json", "transcripts/.p/abc.jsonl",
       "transcripts/-p/.x/f", "transcripts/abc.jsonl", "code/x", "media/", "", "topics.db ", "state/license-token\n",
     ];
-    expect(await driver.ask<any>({ op: "bundleTargets", ...instance, names })).toEqual(names.map((x) => plain(sw.bundleTarget(x))));
+    expect(await driver.ask<any>({ op: "bundleTargets", ...instance, names })).toEqual(said.take("bundle targets"));
   });
 
   test("what the sender collects, the media working set included", async () => {
     const blobs: Record<string, string> = {};
     const t = instanceTree(fresh("collect"), blobs);
-    const home = process.env.HOME;
-    const db = new Database(t.db, { readonly: true });
-    try {
-      const transcripts = sw.collectTranscripts(db, t.projectsDir);
-      const realHome = t.home;
-      // Bun reads the home folder of the process; `~` citations resolve against it on both sides.
-      const working = workingSetMediaRelativePaths(db, t.media, { homeDir: realHome });
-      const attachments = sw.collectAttachmentFiles(t.dirs, transcripts);
-      const whole = sw.collectAttachmentFiles(t.dirs, []);
-      const rust = await driver.ask<any>({ op: "collect", ...instance, blobs, dirs: t.dirs, db: t.db, projectsDir: t.projectsDir, home: realHome, media: t.media });
-      expect(rust.working).toEqual(working);
-      expect(rust.working).not.toContain("uncited.png");
-      expect(byName(rust.state)).toEqual(byName(sw.collectStateFiles(t.dirs)));
-      expect(byName(rust.transcripts)).toEqual(byName(transcripts));
-      expect(byName(rust.whole)).toEqual(byName(whole));
-      // With a database, only the working set of `media/` travels.
-      const cited = new Set(working.map((w) => `media/${w}`));
-      expect(byName(rust.attachments)).toEqual(byName(attachments.filter((f) => !f.name.startsWith("media/") || cited.has(f.name))));
-    } finally {
-      db.close();
-      process.env.HOME = home;
-    }
+    // Bun reads the home folder of the process; `~` citations resolve against it on both sides.
+    const bun = said.take<any>("what the sender collects");
+    const rust = under(await driver.ask<any>({ op: "collect", ...instance, blobs, dirs: t.dirs, db: t.db, projectsDir: t.projectsDir, home: t.home, media: t.media }), dirname(t.home));
+    expect(rust.working).toEqual(bun.working);
+    expect(rust.working).not.toContain("uncited.png");
+    expect(byName(rust.state)).toEqual(byName(bun.state));
+    expect(byName(rust.transcripts)).toEqual(byName(bun.transcripts));
+    expect(byName(rust.whole)).toEqual(byName(bun.whole));
+    // With a database, only the working set of `media/` travels.
+    const cited = new Set(bun.working.map((w: string) => `media/${w}`));
+    expect(byName(rust.attachments)).toEqual(byName(bun.attachments.filter((f: { name: string }) => !f.name.startsWith("media/") || cited.has(f.name))));
   });
 
   test("staging chunks: order, offsets and names", async () => {
-    const [a, b] = [fresh("chunk"), fresh("chunk")];
+    const b = fresh("chunk");
     const steps: [string, number, string][] = [
       ["media/x.png", 0, "abc"], ["media/x.png", 3, "def"], ["media/x.png", 2, "zz"], ["media/x.png", 0, "new"], ["../x", 0, "a"],
       ["topics.db", 0, "db"], ["media/x.png", 3, "gone"],
     ];
     for (const [name, offset, text] of steps) {
-      let bun: unknown;
-      try { bun = { size: sw.writeIncomingChunk(a, name, offset, Buffer.from(text)) }; } catch (e) { bun = { threw: (e as Error).message }; }
+      const bun = said.take<unknown>(`chunk ${hash({ name, offset, text })}`);
       expect(await driver.ask<any>({ op: "chunk", ...instance, stateDir: b, name, offset, text })).toEqual(bun);
     }
-    expect(tree(b)).toEqual(tree(a));
+    expect(tree(b)).toEqual(said.take("what the chunks left"));
   });
 
   /** A receiver with its own data and a staged bundle from the sender. */
@@ -664,8 +517,10 @@ describe("the switch", () => {
     const dirs = { stateDir: join(base, "state"), secretsDir: join(base, "secrets"), appDataDir: join(base, "app"), dbPath: join(base, "state/data/topics.db"), projectsDir: join(base, "projects") };
     const source = fresh("source");
     makeDb(join(source, "topics.db"), "/nowhere", {});
+    const staging = readFileSync(join(source, "topics.db"));
+    databases.push({ sha256: sha(staging), size: staging.length });
     const content: Record<string, Uint8Array> = {
-      "topics.db": readFileSync(join(source, "topics.db")),
+      "topics.db": staging,
       "state/nodes/n1.token": Buffer.from("new-token"),
       "secrets/installation-id": Buffer.from("new-id"),
       "media/same.png": Buffer.from("same"),
@@ -703,11 +558,6 @@ describe("the switch", () => {
     return { base, dirs, manifest };
   }
   const receiveOf = (d: ReturnType<typeof staged>["dirs"], extra: object = {}) => ({ secretsDir: d.secretsDir, appDataDir: d.appDataDir, dbPath: d.dbPath, projectsDir: d.projectsDir, replica: {}, holders: [], ...extra });
-  const bunReceive = (d: ReturnType<typeof staged>["dirs"], extra: { replica?: object; holders?: number[] } = {}) => ({
-    secretsDir: d.secretsDir, appDataDir: d.appDataDir, dbPath: d.dbPath, projectsDir: d.projectsDir,
-    replica: extra.replica ?? {}, holdersOf: () => extra.holders ?? [], now: () => NOW,
-  });
-
   test("commit: every verdict, and what it leaves", async () => {
     type Case = { manifest?: (m: any) => any; epoch?: number; free?: number; receive?: any; before?: (base: string) => void };
     const file = (m: any, name: string, patch: object) => ({ ...m, files: m.files.map((f: any) => (f.name === name ? { ...f, ...patch } : f)) });
@@ -732,150 +582,135 @@ describe("the switch", () => {
       "counts": { manifest: (m) => ({ ...m, counts: { tasks: 1, messages: 1, topics: 2 } }) },
     };
     for (const [name, c] of Object.entries(cases)) {
-      const [a, b] = [staged("commit"), staged("commit")];
-      c.before?.(a.base);
+      const b = staged("commit");
       c.before?.(b.base);
-      // One manifest for both: the two databases differ only by the bytes each side wrote.
-      put(join(b.dirs.stateDir, "primary-incoming/topics.db"), readFileSync(join(a.dirs.stateDir, "primary-incoming/topics.db")));
-      const manifest = c.manifest ? c.manifest(a.manifest) : a.manifest;
-      const bun = await sw.commitIncoming(a.dirs.stateDir, manifest, {
-        hostname: "host", epoch: c.epoch ?? 5, freeBytes: () => c.free ?? Number.MAX_SAFE_INTEGER,
-        receive: c.receive ? bunReceive(a.dirs, c.receive) : undefined,
-      });
-      let rust = await driver.ask<any>({
+      const manifest = c.manifest ? c.manifest(b.manifest) : b.manifest;
+      const bun = said.take<any>(`commit: ${name}`);
+      const rust = under(await driver.ask<any>({
         op: "commit", ...instance, stateDir: b.dirs.stateDir, manifest, hostname: "host", epoch: c.epoch ?? 5, free: c.free,
         ...(c.receive ? { receive: receiveOf(b.dirs, c.receive) } : {}),
-      });
-      rust = JSON.parse(JSON.stringify(rust).split(b.base).join(a.base));
-      const want = plain(bun) as any;
+      }), b.base);
       // The integrity message is SQLite's own wording, worded by each driver.
-      if (name === "integrity") expect([rust.ok, rust.code, name]).toEqual([want.ok, want.code, name]);
-      else expect([name, rust]).toEqual([name, want]);
-      expect(tree(b.dirs.stateDir)).toEqual(tree(a.dirs.stateDir));
-      expect(tree(b.dirs.appDataDir)).toEqual(tree(a.dirs.appDataDir));
+      if (name === "integrity") expect([rust.ok, rust.code, name]).toEqual([bun.verdict.ok, bun.verdict.code, name]);
+      else expect([name, rust]).toEqual([name, bun.verdict]);
+      expect(tree(b.dirs.stateDir)).toEqual(bun.state);
+      expect(tree(b.dirs.appDataDir)).toEqual(bun.app);
     }
   });
 
   test("names already copied", async () => {
-    const [a, b] = [staged("copied"), staged("copied")];
-    const files = a.manifest.files;
+    const b = staged("copied");
+    const files = b.manifest.files;
     for (const receive of [false, true]) {
-      const bun = await sw.namesAlreadyCopied(a.dirs.stateDir, files, receive ? bunReceive(a.dirs) : undefined);
+      const bun = said.take<unknown>(`already copied, receiving ${receive}`);
       expect(await driver.ask<any>({ op: "copied", ...instance, stateDir: b.dirs.stateDir, files, ...(receive ? { receive: receiveOf(b.dirs) } : {}) })).toEqual(bun);
     }
   });
 
-  const logOf = (lines: string[], base: string) => lines.map((l) => l.split(base).join("ROOT"));
 
-  async function applyBoth(a: ReturnType<typeof staged>, b: ReturnType<typeof staged>, extra: { replica?: object; holders?: number[]; holdersInTurn?: number[][] } = {}) {
-    const turns = [...(extra.holdersInTurn ?? [])];
-    const lines: string[] = [];
-    let bun: any;
-    try {
-      bun = { applied: sw.applyPendingPrimaryChange({ ...a.dirs, replica: extra.replica, holdersOf: () => turns.shift() ?? extra.holders ?? [], now: () => NOW, log: (l) => lines.push(l) }) };
-    } catch (e) {
-      bun = { threw: (e as Error).message.split(a.base).join("ROOT") };
-    }
-    const rust = await driver.ask<any>({ op: "apply", ...instance, ...b.dirs, replica: extra.replica ?? {}, holders: extra.holders ?? [], holdersInTurn: extra.holdersInTurn ?? [] });
-    expect(logOf(rust.log, b.base)).toEqual(logOf(lines, a.base));
-    delete rust.log;
-    if (rust.threw) rust.threw = rust.threw.split(b.base).join("ROOT");
-    expect(rust).toEqual(bun);
-    expect(tree(b.base)).toEqual(tree(a.base));
+  type World = ReturnType<typeof staged>;
+  type Extra = { replica?: object; holders?: number[]; holdersInTurn?: number[][] };
+  function world(label: string): World {
+    const b = staged(label);
+    return b;
+  }
+
+  /** Applies on the driver and holds its answer, its log and its files to what Bun did. */
+  async function applies(key: string, b: World, extra: Extra = {}) {
+    const bun = said.take<any>(key);
+    const rust = under(await driver.ask<any>({ op: "apply", ...instance, ...b.dirs, replica: extra.replica ?? {}, holders: extra.holders ?? [], holdersInTurn: extra.holdersInTurn ?? [] }), b.base);
+    const { log, ...answer } = rust;
+    expect(log).toEqual(bun.lines);
+    expect(answer).toEqual(bun.answer);
+    expect(tree(b.base)).toEqual(bun.left);
   }
 
   async function committed(label: string) {
-    const [a, b] = [staged(label), staged(label)];
-    // The same database bytes on both sides, then each side commits its own.
-    for (const name of ["state/primary-incoming/topics.db", "state/data/topics.db"]) put(join(b.base, name), readFileSync(join(a.base, name)));
-    for (const x of [a, b]) {
-      const verdict = await sw.commitIncoming(x.dirs.stateDir, a.manifest, { hostname: "host", epoch: 5, receive: bunReceive(x.dirs) });
-      expect(verdict.ok).toBe(true);
-    }
-    return [a, b] as const;
+    const b = world(label);
+    const verdict = await driver.ask<any>({ op: "commit", ...instance, stateDir: b.dirs.stateDir, manifest: b.manifest, hostname: "host", epoch: 5, receive: receiveOf(b.dirs) });
+    expect(verdict.ok).toBe(true);
+    return b;
   }
 
-  test("apply restores what Bun committed, the same files in the same places", async () => {
-    const [a, b] = await committed("apply");
-    for (const x of [a, b]) for (const file of ["-p/diverged.jsonl"]) utimesSync(join(x.dirs.projectsDir, file), new Date(5000), new Date(5000));
-    await applyBoth(a, b, { replica: { stop: "true", start: "exit 2" } });
+  test("apply restores what was committed, the same files in the same places", async () => {
+    const b = await committed("apply");
+    const age = (w: World) => utimesSync(join(w.dirs.projectsDir, "-p/diverged.jsonl"), new Date(5000), new Date(5000));
+    age(b);
+    await applies("apply", b, { replica: { stop: "true", start: "exit 2" } });
     expect(existsSync(`${b.dirs.dbPath}.prima-8`)).toBe(true);
     expect(readFileSync(join(b.base, "elsewhere/keep"), "utf8")).toBe("k");
     // A second boot finds nothing to do.
-    await applyBoth(a, b);
+    await applies("apply again", b);
   });
 
   test("apply fails the same way: replica stop, replica commands, a name refused", async () => {
-    for (const [extra, patch] of [
+    for (const [i, [extra, patch]] of [
       [{ replica: { stop: "exit 1", start: "true" } }, null],
       [{ holders: [1] }, null],
       [{ holders: [1], replica: { stop: "true", start: "true" } }, null],
       [{}, { files: [{ name: "code/x", size: 1, sha256: "x" }] }],
-    ] as const) {
-      const [a, b] = await committed("apply-fail");
-      if (patch) for (const x of [a, b]) writeFileSync(join(x.dirs.stateDir, "primary-incoming/manifest.json"), JSON.stringify({ ...a.manifest, ...patch }));
-      await applyBoth(a, b, extra);
+    ].entries() as Iterable<[number, [Extra, object | null]]>) {
+      const b = await committed("apply-fail");
+      const patched = (w: World) => writeFileSync(join(w.dirs.stateDir, "primary-incoming/manifest.json"), JSON.stringify({ ...w.manifest, ...patch }));
+      if (patch) patched(b);
+      await applies(`apply fails ${i}`, b, extra);
     }
   });
 
   test("a supervisor that brings the replica back: the database is not replaced", async () => {
     // The holders are asked: is it watched, after the stop, before the rename, once set aside (per file).
-    for (const holdersInTurn of [[[], [9]], [[], [], [9]], [[], [], [], [9]]]) {
-      const [a, b] = await committed("supervisor");
-      const before = readFileSync(a.dirs.dbPath);
-      await applyBoth(a, b, { replica: { stop: "true", start: "true" }, holdersInTurn });
-      expect(readFileSync(a.dirs.dbPath).equals(before)).toBe(true);
+    for (const [i, holdersInTurn] of [[[], [9]], [[], [], [9]], [[], [], [], [9]]].entries()) {
+      const b = await committed("supervisor");
+      const before = readFileSync(b.dirs.dbPath);
+      await applies(`supervisor ${i}`, b, { replica: { stop: "true", start: "true" }, holdersInTurn });
+      expect(readFileSync(b.dirs.dbPath).equals(before)).toBe(true);
       expect(existsSync(`${b.dirs.dbPath}.prima-8`)).toBe(false);
     }
   });
 
   test("a copy that fails at the restore: the receiver keeps its own database and says so", async () => {
-    const [a, b] = await committed("copy-fails");
-    for (const x of [a, b]) {
-      rmSync(x.dirs.secretsDir, { recursive: true, force: true });
-      put(x.dirs.secretsDir, "a file where the folder goes");
-    }
-    const lines: string[] = [];
-    expect(() => sw.applyPendingPrimaryChange({ ...a.dirs, holdersOf: () => [], now: () => NOW, log: (l) => lines.push(l) })).toThrow();
+    const b = await committed("copy-fails");
+    const block = (w: World) => {
+      rmSync(w.dirs.secretsDir, { recursive: true, force: true });
+      put(w.dirs.secretsDir, "a file where the folder goes");
+    };
+    const untouched = (w: World) => {
+      expect(existsSync(`${w.dirs.dbPath}.prima-8`)).toBe(false);
+      expect(existsSync(join(w.dirs.appDataDir, "primary-state.json"))).toBe(false);
+      rmSync(join(w.dirs.appDataDir, "primary-restore.json"));
+    };
+    block(b);
     const rust = await driver.ask<any>({ op: "apply", ...instance, ...b.dirs, replica: {}, holders: [] });
     expect(rust.threw).toBeString();
-    for (const x of [a, b]) {
-      expect(markers.readRestoreStatus(x.dirs.appDataDir)?.state).toBe("failed");
-      expect(existsSync(`${x.dirs.dbPath}.prima-8`)).toBe(false);
-      expect(existsSync(join(x.dirs.appDataDir, "primary-state.json"))).toBe(false);
-      rmSync(join(x.dirs.appDataDir, "primary-restore.json"));
-    }
-    expect(tree(b.base)).toEqual(tree(a.base));
+    expect((await driver.ask<any>({ op: "readStatus", dir: b.dirs.appDataDir }))?.state).toBe("failed");
+    untouched(b);
+    expect(tree(b.base)).toEqual(said.take("what a failed copy left"));
   });
 
   test("apply sets aside what was handed over, and drops unfinished uploads", async () => {
     for (const phase of ["pending-set-aside", "sent", "set-aside"]) {
-      const [a, b] = [staged("aside"), staged("aside")];
-      for (const x of [a, b]) {
+      const b = world("aside");
+      const handOver = (x: World) => {
         writeFileSync(join(x.dirs.appDataDir, "primary-retired.json"), JSON.stringify(retired(phase)));
         put(join(x.dirs.stateDir, "primary-outgoing/topics.db"), "copy");
         put(join(x.dirs.secretsDir, "installation-id"), "id");
         put(join(x.dirs.stateDir, "installation-id"), "older id");
         chmodSync(join(x.dirs.secretsDir, "installation-id"), 0o600);
-      }
-      put(join(b.dirs.dbPath), readFileSync(a.dirs.dbPath));
-      await applyBoth(a, b);
+      };
+      handOver(b);
+      await applies(`set aside, ${phase}`, b);
     }
   });
 
   test("a snapshot of the live database, and verifying one", async () => {
     const dir = fresh("snap");
     makeDb(join(dir, "live.db"), "/nowhere", {});
-    const db = new Database(join(dir, "live.db"));
-    const counts = sw.snapshotDatabase(db, join(dir, "bun/topics.db"));
-    db.close();
+    const counts = said.take<unknown>("the counts of a snapshot");
     expect(await driver.ask<any>({ op: "snapshot", db: join(dir, "live.db"), dest: join(dir, "rust/topics.db") })).toEqual({ counts });
     expect(statSync(join(dir, "rust/topics.db")).mode & 0o777).toBe(0o600);
     expect(statSync(join(dir, "rust")).mode & 0o777).toBe(0o700);
-    expect(sw.verifyDatabaseFile(join(dir, "rust/topics.db"))).toEqual(counts);
-    expect(await driver.ask<any>({ op: "verify", path: join(dir, "bun/topics.db") })).toEqual({ counts });
+    expect(await driver.ask<any>({ op: "verify", path: join(dir, "rust/topics.db") })).toEqual({ counts });
     writeFileSync(join(dir, "bad.db"), "not a database");
-    expect(() => sw.verifyDatabaseFile(join(dir, "bad.db"))).toThrow();
     expect((await driver.ask<any>({ op: "verify", path: join(dir, "bad.db") })).threw).toBeString();
   });
 });

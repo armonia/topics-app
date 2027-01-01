@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, OptionalExtension};
-use topics_server_core::{js, Db};
+use topics_server_core::{js, write_fence, Db};
 use topics_server_fleet::api::machine::{capabilities_from_wire, requires_from_wire, Machine, MachineStore, SecurityCheck};
 use topics_server_fleet::machine::store::Reported;
 use topics_server_fleet::nodes::transport::{FetchRequest, HttpTransport, Transport};
@@ -25,6 +25,10 @@ use topics_server_system_around::security::small::strip_ctrl;
 use topics_server_tasks::side::misc::dedupe;
 use topics_server_tasks::TaskError;
 
+use topics_server_chat::api::ResumeGate;
+
+use crate::wire::chat::ports::Role;
+use crate::wire::restart::Restarter;
 use crate::wire::tasks::Board;
 use crate::App;
 
@@ -105,6 +109,7 @@ impl NodeWiring for NodeLink {
     }
 
     fn pairing_headers(&self) -> Vec<(String, String)> {
+        super::first_epoch::pairing_a_node(&self.role);
         wiring::pairing_headers(&self.role)
     }
 
@@ -364,7 +369,7 @@ impl Alerts {
 }
 
 /// Runs `step` on a blocking thread, as [`Board::write`] asks.
-async fn on_board<T: Send + 'static>(board: Arc<Board>, step: impl FnOnce(&Arc<Board>) -> Result<T, TaskError> + Send + 'static) -> Result<T, String> {
+pub(super) async fn on_board<T: Send + 'static>(board: Arc<Board>, step: impl FnOnce(&Arc<Board>) -> Result<T, TaskError> + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(move || step(&board)).await.map_err(|e| e.to_string())?.map_err(|e| format!("{}: {}", e.code, e.message))
 }
 
@@ -372,7 +377,7 @@ fn input<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(|e| e.to_string())
 }
 
-fn publish_card(board: &Board, project_id: &str, task: impl serde::Serialize) {
+pub(super) fn publish_card(board: &Board, project_id: &str, task: impl serde::Serialize) {
     board.app.ctx.events.publish(json!({ "type": "task:updated", "projectId": project_id, "task": task }));
 }
 
@@ -451,28 +456,30 @@ impl AlertBoard for Alerts {
 }
 
 /// What the primary area asks of the rest of the server.
-pub struct Server;
+pub struct Server(pub Weak<App>);
 
 impl Host for Server {
     fn set_database_read_only(&self, on: bool) {
-        if on {
-            not_wired("server-core::Db::set_read_only (the database stays writable)");
+        let Some(app) = self.0.upgrade() else { return };
+        if let Some(path) = app.ctx.db.path() {
+            write_fence::set(path, on);
         }
     }
 
-    fn select_retired_database_file(&self, on: bool) {
-        if on {
-            not_wired("server-rs::open_database (the retired database file is not selected)");
-        }
-    }
+    /// Nothing to do at run time: the name is chosen from the retired marker,
+    /// before the database is opened (`solo::open_database`, `wire/db.rs`).
+    fn select_retired_database_file(&self, _on: bool) {}
 
     fn restart_server(&self) {
-        not_wired("server-rs::restart (restart this server by hand)");
+        match self.0.upgrade().and_then(|app| app.services.find::<Restarter>()) {
+            Some(restarter) => (restarter.0)(),
+            None => not_wired("restart (nothing restarts this server: restart it by hand)"),
+        }
     }
 
     fn primary_acquired(&self) {
-        // The chat of this server queues no wake on the gate: the early sweep is all there is to start.
-        topics_server_chat::api::nudge_resume_soon();
+        let Some(app) = self.0.upgrade() else { return };
+        app.services.get::<ResumeGate>().primary_acquired(&Role(&app));
     }
 
     fn quiet_mode(&self) -> bool {

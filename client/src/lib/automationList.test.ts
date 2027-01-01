@@ -1,7 +1,5 @@
 /** @covers AGENTS-ONE-DOOR-02, PERSON-SIG-16 */
-import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
-import { createCronRouter } from '../../../server/routes/cron';
 import { automationList, groupItems, heldBy, matchesItem, needsLook, saysJobError, upNext, waitsForJarvisList, type ListSources } from './automationList';
 import { blankRow, readCronJobs, withCronJobs } from './automations';
 import RECORDED from '../../../tests/fixtures/jarvis-cron-list.json';
@@ -89,22 +87,14 @@ describe('one list of automations', () => {
 
 describe('AUTO-06: a job two engines know has the state of the one that runs it', () => {
   type Listed = Record<string, unknown> & { id: string };
-  const RECORDED_JOBS = RECORDED.cli.jobs as Listed[];
+  const RECORDED_JOBS = RECORDED.route.jobs as Listed[];
   /** Off in Topics and running in Jarvis; on in Topics and paused in Jarvis; Jarvis alone. */
   const [SITES, EVENING, MORNING] = RECORDED_JOBS.map((j) => j.id) as [string, string, string];
   const copy = (id: string, enabled: boolean, over: Partial<ScheduledJob> = {}) => job(id, { enabled, createdBy: 'importer', nextRunAt: enabled ? '2026-12-23T12:15:00.000Z' : null, ...over });
 
-  /** The answer of the real `/api/cron/jobs` route to what the binary printed. */
-  async function listedByRoute(jobs: Listed[]) {
-    const router = createCronRouter({
-      db: new Database(':memory:'), json: (body: unknown, status = 200) => Response.json(body, { status }), matchRoute: () => null, readJSON: async () => ({}), broadcastToAll: () => {},
-    } as never, async () => ({ ok: true, stdout: JSON.stringify({ jobs }) }));
-    const url = new URL('http://x/api/cron/jobs');
-    return readCronJobs(await (await router(new Request(url), url, url.pathname, 'GET'))!.json());
-  }
   /** The recorded jobs as the panel shows them, by id. */
   async function shown(topics: ScheduledJob[], jobs = RECORDED_JOBS) {
-    const list = automationList(sources({ rows: withCronJobs([], await listedByRoute(jobs)), jobs: topics }));
+    const list = automationList(sources({ rows: withCronJobs([], readCronJobs({ jobs })), jobs: topics }));
     return (id: string) => list.find((i) => i.hub?.jobId === id)!;
   }
   const patched = (over: Record<string, unknown>) => RECORDED_JOBS.map((j) => ({ ...j, ...over }));

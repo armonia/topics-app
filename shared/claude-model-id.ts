@@ -71,19 +71,3 @@ export function warnGuessedRow(what: string, id: string, row: string): void {
   console.warn(`[models] ${id}: no ${what} row yet, using ${row} (newest of the same family)`);
 }
 
-/**
- * The newest TESTED id of each family, and the one place a default names a
- * version. Every built-in default (the engine's model, the cloud node's, the
- * sub-agents' aliases, the services that pin a tier) reads it, so a release is
- * one edit here instead of a hunt for `5-5` across the tree. The native
- * engine's catalog does not wait for it: it reads `/v1/models` and admits a
- * newer release on its own (`server/providers/native/live-models.ts`), and the
- * aliases `opus`/`sonnet`/`haiku`/`fable` resolve there to the newest served.
- * Each id here was probed with a 1-token request on the OAuth endpoint.
- */
-export const CLAUDE_NEWEST = {
-  opus: "claude-opus-5-6",
-  sonnet: "claude-sonnet-5-6",
-  haiku: "claude-haiku-5-5",
-  fable: "claude-fable-5-2",
-} as const;

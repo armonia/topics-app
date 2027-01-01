@@ -84,7 +84,7 @@ function prepare(edition: Edition): Prepared {
 }
 
 /** The id of the edition that joins every organization: the others are editions of one organization. */
-const COMBINED_EDITION = 'nocera';
+const COMBINED_EDITION = 'pontesempio';
 
 /** Every place of an edition, for the gallery and the tests (PascalCase so the fast-refresh rule reads it as part of this component module). */
 export const PlacesOfEdition = (edition: Edition): ScreenDef[] => prepare(edition).defs;
@@ -420,7 +420,7 @@ export function App({ copy: baseCopy, copies, embedPath, edition }: {
     setPath(next);
     if (m) {
       if (!m.def.transient) setTabs((t) => openIn(t, tabKeyOf(m), next));
-      /* The organization of the place on screen opens in the sidebar: a ORBIT screen under a closed ORBIT read as Nocera's. */
+      /* The organization of the place on screen opens in the sidebar: a VERDEA screen under a closed VERDEA read as the Consorzio's. */
       dispatch({ type: 'open-org', org: m.def.org });
     } else {
       setTabs((t) => openIn(t, 'missing', next));
@@ -439,7 +439,7 @@ export function App({ copy: baseCopy, copies, embedPath, edition }: {
   }, [embedded, show, homePath]);
 
   /* ---- the ctx every place renders from ---- */
-  /* A person's group is a role in Nocera and a team in ORBIT (its roles carry the teams' names): the messages about permissions say which. */
+  /* A person's group is a role in the Consorzio and a team in VERDEA (its roles carry the teams' names): the messages about permissions say which. */
   const teamWords = edition.id !== COMBINED_EDITION ? copy.orbitShell.access : undefined;
   const deniedTitle = (p: Permission) => (canDo(state, persona, p) ? undefined : (teamWords ?? copy.app.access).deniedAction(role.label));
   const ctx: ScreenCtx = {

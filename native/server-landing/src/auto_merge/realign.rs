@@ -12,8 +12,8 @@ use super::text::{lines, parse_int, said, trim};
 use super::types::*;
 use crate::ports::{Answer, LandMerge, Output};
 
-const MIGRATIONS_DIR: &str = "server/db/migrations";
-const MANIFEST: &str = "server/db/migrations-embedded.ts";
+const MIGRATIONS_DIR: &str = "runtime/db/migrations";
+const MANIFEST: &str = "scripts/lib/db/migrations-embedded.ts";
 
 /// The worktree `branch` is open in, when its folder still exists.
 fn branch_worktree(ports: &MergePorts, repo: &str, branch: &str) -> Answer<Option<String>> {

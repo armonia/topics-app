@@ -68,6 +68,7 @@ def main():
     test_background_registration_after_turn_closed(now)
     test_board_entry_follows_threshold_text()
     test_promises_waiting_due_and_expired()
+    test_a_job_result_keeps_the_promise_and_answers_nobody(now)
     test_a_stuck_turn_is_a_silent_one(now)
     print("ok")
 
@@ -248,12 +249,14 @@ def test_promises_waiting_due_and_expired():
         "Resta aperto: aspetto l'ok di Giuseppe.",
         "Resta aperto: aspetto la scelta di Attilio sui limiti.",
         "Resta aperto: aspetto che lo accenda tu, Attilio.",
+        "Pronta da provare. Resta aperto: <@92>, ti va bene questa intro? Per me sì.",
     ]
     ours = [
         "Resta aperto: aspetto il PC libero. Fine di tutto: domani.",
         "Resta aperto: aspetto il tuo sì e il PC libero.",
         "Resta aperto: aspetto da te il soffitto e da me le immagini.",
         "Resta aperto: aspetto il sì del revisore, poi ti mando i video.",
+        "Resta aperto: <@92>, finisco la tabella e te la mando. Va bene così?",
     ]
     morning = "le prime immagini restano per la tarda mattinata di oggi, 29/12. Resta aperto: aspetto da me quelle immagini."
     rows = [(i, f"w{i}", text, old, None, None, None) for i, text in enumerate(waiting, 1)]
@@ -271,8 +274,25 @@ def test_promises_waiting_due_and_expired():
     O = "INSERT INTO outbox (id, chat, origin, status, sent_at) VALUES (?,?,?,?,?)"
     db = build(SCHEMA, [(P, rows), (O, [(1, "c31", "turno:1", "sent", now - 20 * H)])])
     got = lambda t: reliability.promises_without_follow_up(sqlite3.connect(db), t)
-    assert got(now) == [11, 12, 13, 14, 21, 30], got(now)
-    assert got(at(29, 19)) == [11, 12, 13, 14, 20, 21, 22, 30], got(at(29, 19))
+    assert got(now) == [11, 12, 13, 14, 15, 21, 30], got(now)
+    assert got(at(29, 19)) == [11, 12, 13, 14, 15, 20, 21, 22, 30], got(at(29, 19))
+
+
+def test_a_job_result_keeps_the_promise_and_answers_nobody(now):
+    """The result of the promised job is its follow-up; a progress line is not, and neither answers the owner's message."""
+    H = 3_600_000
+    P = "INSERT INTO promises (id, chat, text, created) VALUES (?,?,?,?)"
+    O = "INSERT INTO outbox (id, chat, origin, status, sent_at) VALUES (?,?,?,?,?)"
+    T = "INSERT INTO turns (id, chat, chat_type, text, status, created, meta) VALUES (?,?,?,?,?,?,?)"
+    text = "ci lavoro, ti scrivo qui l'esito."
+    promises = [(40, "written", text, now - 5 * H), (41, "automatic", text, now - 5 * H), (42, "progress", text, now - 5 * H),
+                (43, "failed", text, now - 5 * H)]
+    outbox = [(1, "written", "bg:7:esito:514f961e", "sent", now - H), (2, "automatic", "bg:8:esito", "sent", now - H),
+              (3, "progress", "bg:9:45", "sent", now - H), (4, "failed", "bg:10:esito", "failed", now - H),
+              (5, "owner", "bg:11:esito", "sent", now - H)]
+    turns = [(1, "owner", "group", "rifai la tabella", "done", now - 2 * H, '{"owner": true}')]
+    got = checks(build(SCHEMA, [(P, promises), (O, outbox), (T, turns)]), now)
+    assert got["promessa_senza_seguito"] == [42, 43] and got["senza_risposta"] == [1], got
 
 
 # @covers CHANNELS-MUTE-01

@@ -4,6 +4,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use topics_server_capacity::api::pressure_off;
 use topics_server_fleet::nodes::mem_signal::MemSignal;
 use topics_server_review::api::checks as checks_api;
 use topics_server_review::ports::checks as cp;
@@ -71,6 +72,11 @@ pub(crate) fn memory_floor(app: &Arc<App>) -> checks_api::MemoryFloor {
         topics_server_fleet::machine::host::load_average().map(|load| load / cores as f64)
     });
     let mut memory = checks_api::server_checks_memory_floor(held, swap, floor, load, started_at());
+    // `TOPICS_HEAVY_SLOT_PRESSURE=off` (the tests): a round of checks answers the same on a
+    // loaded runner, where a delivery otherwise waits out the 120 s memory window and the load.
+    if pressure_off() {
+        memory.held = Arc::new(|| Some(cp::HeldMemory::default()));
+    }
     if let Some(staged) = app.services.find::<HeldReading>() {
         memory.held = staged.0.clone();
     }

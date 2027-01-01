@@ -53,7 +53,7 @@ async fn card_verb(Extension(app): Wired, Path((task, verb)): Path<(String, Stri
     let answer = tokio::task::spawn_blocking(move || {
         let board = app.services.find::<Board>().ok_or((500, "not wired: the board".to_string()))?;
         let answer = match verb.as_str() {
-            "anchored-comment" => anchored_comment(&board, task, &body),
+            "anchored-comment" => anchored_comment(&app, &board, task, &body),
             "bind-topic" => bind_topic(&board, task, &body),
             "dispatch-gate" => dispatch_gate(&app, &board, task, &body),
             "dispatch-state" => dispatch_state(&board, task, &body),
@@ -85,19 +85,24 @@ fn database(error: impl std::fmt::Display) -> TaskError {
     TaskError::new("database", error.to_string())
 }
 
-fn anchored_comment(board: &Arc<Board>, task: String, body: &Value) -> Answer {
+fn anchored_comment(app: &App, board: &Arc<Board>, task: String, body: &Value) -> Answer {
     let (Some(content), Some(message)) = (text(body, "content"), text(body, "messageId")) else {
         return Err((400, "content and messageId required".into()));
     };
     let args = AddCommentArgs {
-        task_id: task,
+        task_id: task.clone(),
         author: text(body, "author").unwrap_or_else(|| "agent".into()),
         content,
         message_id: Some(message),
         kind: text(body, "kind"),
+        agent_note: body["agentNote"].as_bool(),
         ..Default::default()
     };
     let comment = board.write(move |svc| svc.add_comment(&args)).map_err(refused)?;
+    // Said to every window, as the real `comment_task` does: an open card reads
+    // itself again on this frame alone.
+    let card = card_of(board, &task)?;
+    app.ctx.events.publish(json!({ "type": "task:updated", "projectId": card["projectId"], "task": card }));
     Ok(json!({ "ok": true, "comment": comment }))
 }
 

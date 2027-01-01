@@ -6,7 +6,7 @@ const NOW_MS: i64 = 1_800_000_000_000;
 
 fn database(folders: &[&str]) -> Connection {
     let db = Connection::open_in_memory().unwrap();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/db/migrations");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/db/migrations");
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "sql")).collect();
     files.sort();
     for file in files {
@@ -50,6 +50,7 @@ fn create(svc: &TaskService, req: &CureRequest, project_id: String, fingerprint:
     task
 }
 
+/// @covers BOARD-CURE-01
 #[test]
 fn a_fault_two_runners_report_is_one_card_on_the_project_that_cures_it() {
     let db = database(&["webapp", "fleet"]);

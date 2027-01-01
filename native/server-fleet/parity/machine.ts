@@ -1,6 +1,6 @@
-/** The driver of `src/bin/machine_driver.rs` and the recorded outputs the parity test feeds both sides. */
+/** The driver of `src/bin/machine_driver.rs`, for `machine.test.ts`. */
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -24,14 +24,6 @@ export function startDriver() {
       child.stdin!.end();
     }),
   };
-}
-
-/** The template literals of Bun's test: output recorded on real machines. */
-export function recorded(): Record<string, string> {
-  const source = readFileSync(join(import.meta.dir, "../../../server/lib/machine-security.test.ts"), "utf8");
-  const out: Record<string, string> = {};
-  for (const m of source.matchAll(/^const ([A-Z][A-Z0-9_]*) = (`(?:[^`\\]|\\.)*`);$/gm)) out[m[1]!] = new Function(`return ${m[2]}`)() as string;
-  return out;
 }
 
 /** A small seeded generator, so a failing combination can be run again. */

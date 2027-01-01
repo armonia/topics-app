@@ -185,6 +185,11 @@ impl AnswerRows for Rows {
     }
 }
 
+/// The answer a stored call still owes the model, for the cleanup at boot.
+pub(in crate::wire) fn owed_by_call(call: &Value, session_key: Option<&str>, row_id: &str) -> Option<OwedAnswer> {
+    owed_answer_of(call, session_key, row_id, &Rows)
+}
+
 /// `{sessionKey, toolCallId, rowId, content}` as the routes hand it over.
 pub(super) fn owed_of(value: &Value) -> Option<OwedAnswer> {
     let text = |name: &str| value[name].as_str().map(str::to_string);

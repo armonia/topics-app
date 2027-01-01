@@ -1,8 +1,8 @@
 /**
- * What moves in the mail-in area, Rust against Bun on the same scripted world:
- * the receiving round, the rules, the adapter commands and `read_mail`. Both
- * sides run on a database built from Bun's migrations; answers, effects and
- * rows must be the same.
+ * What moves in the mail-in area on a scripted world: the receiving round, the
+ * rules, the adapter commands and `read_mail`. Rust runs on a database with the
+ * migrations; answers, effects and rows are held to what Bun answered in the same
+ * world (`inbox-round.cases.json`).
  *
  *   cargo build --release --manifest-path native/server-attention/Cargo.toml
  *   bun test ./native/server-attention/parity/inbox-round.test.ts
@@ -12,28 +12,23 @@
  * @covers RUSTSRV-01
  */
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSpawnAdapter } from "../../../server/schedule/deliver/adapter";
-import { commandDraft, commandListAdapter, commandReadAdapter, commandWatchSource, parseListResponse } from "../../../server/mail/inbox/contract";
-import { createInbox } from "../../../server/mail/inbox/inbox";
-import { MAIL_SQL } from "../../../server/mail/inbox/inbox-test-support";
-import { parseMailboxes } from "../../../server/mail/inbox/mailboxes";
-import { commandClassifier } from "../../../server/mail/rules/classify";
-import { createMailRules } from "../../../server/mail/rules/engine";
-import { createRule } from "../../../server/mail/rules/store";
-import { createMailWaits } from "../../../server/mail/waits/service";
 import { startDriver, type Answer } from "./driver";
+import { MAIL_SQL } from "./mail-schema";
+import { recordedCases } from "../../recorded";
 
 const root = mkdtempSync(join(tmpdir(), "parity-round-"));
 let driver: ReturnType<typeof startDriver>;
 const script = join(root, "adapter.sh");
-const savedToken = process.env.GATEWAY_TOKEN;
-let currentRaw = "";
-const WIRING = join(import.meta.dir, "../../../server/mail/inbox/wiring.ts");
-let originalWiring: Record<string, unknown>;
+const cases = recordedCases(import.meta.path, { root });
+// A long answer is kept as its hash.
+const held = (value: unknown) => {
+  const json = JSON.stringify(value);
+  return json.length > 4_000 ? `sha256:${new Bun.CryptoHasher("sha256").update(json.replaceAll(root, "{{root}}")).digest("hex")}` : value;
+};
 
 beforeAll(async () => {
   writeFileSync(script, `#!/bin/sh
@@ -46,22 +41,13 @@ case "$MODE" in
 esac
 `);
   chmodSync(script, 0o755);
-  process.env.GATEWAY_TOKEN = "parity-token";
   driver = startDriver({ PATH: process.env.PATH, TZ: "UTC", GATEWAY_TOKEN: "parity-token" });
-  // `handleMailRead` reads the mailboxes from the app settings: stood in here, put back at the end.
-  originalWiring = { ...(await import(WIRING)) };
-  mock.module(WIRING, () => ({ ...originalWiring, currentMailboxes: () => parseMailboxes(currentRaw) }));
 });
 afterAll(() => {
-  mock.module(WIRING, () => originalWiring);
-  if (savedToken === undefined) delete process.env.GATEWAY_TOKEN;
-  else process.env.GATEWAY_TOKEN = savedToken;
   driver?.stop();
   rmSync(root, { recursive: true, force: true });
 });
 
-const plain = (v: unknown) => JSON.parse(JSON.stringify(v ?? null));
-const errorOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 let databases = 0;
 function freshDb(): string {
   const path = join(root, `${++databases}.db`);
@@ -81,102 +67,16 @@ function dump(path: string) {
 
 interface World { mailboxes: string; now: number; queues: Record<string, unknown[]>; steps: Array<Record<string, any>> }
 
-async function bunScenario(path: string, world: World) {
-  const db = new Database(path);
-  db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
-  const log: unknown[] = [];
-  const queues: Record<string, any[]> = plain(world.queues);
-  const next = (name: string) => queues[name]?.shift();
-  let boxes = parseMailboxes(world.mailboxes);
-  let at = world.now;
-  let ids = 0;
-  const now = () => new Date(at);
-  const run = async (call: { argv: string[]; stdin: string; env: Record<string, string> }) => {
-    log.push(["cmd", call.argv, call.stdin, call.env.TOPICS_MAILBOX]);
-    const answer = next("cmd");
-    if (!answer) throw new Error("no answer scripted");
-    if (answer.error) throw new Error(answer.error);
-    return { exitCode: answer.exitCode ?? 0, timedOut: answer.timedOut === true, stdout: answer.stdout ?? "", stderr: "" };
-  };
-  const waits = createMailWaits({
-    db, now, mailboxes: () => boxes, newId: () => `w${++ids}`, onChanged: (id) => log.push(["changed", id]),
-    owners: { isOpen: () => true, wakeCard: () => "done", wakeChat: async () => "done" },
-  });
-  const rules = createMailRules({
-    db, now, mailboxes: () => boxes, classify: commandClassifier(run),
-    svc: {
-      create: ((input: unknown) => {
-        log.push(["card", plain(input)]);
-        const answer = next("card") ?? {};
-        if (answer.error) throw new Error(answer.error);
-        return { id: answer.id ?? "" };
-      }) as never,
-    },
-    onCardCreated: (id, project) => log.push(["created", id, project]),
-    alert: (request) => { log.push(["alert", plain(request)]); return next("alert") ?? "sent"; },
-    draft: (box, request) => commandDraft(box, run)(request),
-    wakeChat: () => {
-      const answer = queues.wake?.length ? queues.wake.shift() : "done";
-      if (answer === null) return null;
-      return async (target) => {
-        log.push(["wake", target.id, target.ownerId, target.wakeText]);
-        if (answer.error) throw new Error(answer.error);
-        return answer;
-      };
-    },
-  });
-  const inbox = createInbox({
-    db, now, owner: "me", mailboxes: () => boxes,
-    adapterFor: (box) => async (request) => {
-      log.push(["list", box.name, plain(request)]);
-      const answer = next(`list:${box.name}`);
-      if (!answer) throw new Error("no answer scripted");
-      if (answer.steal) db.prepare("UPDATE mail_inbox_state SET lease_owner = ? WHERE mailbox = ?").run(answer.steal, box.name);
-      if (answer.error) throw new Error(answer.error);
-      return parseListResponse(answer.stdout);
-    },
-    alert: (a) => log.push(["inboxAlert", plain(a)]),
-    onStored: (box, fresh) => { waits.onStored(box, fresh); rules.onStored(box, fresh); },
-    nextWaitExpiry: waits.nextExpiry,
-    openWaits: waits.openCount,
-  });
-  const results: unknown[] = [];
-  for (const s of world.steps) {
-    if (s.at !== undefined) at = s.at;
-    const box = () => {
-      const found = boxes.find((b) => b.name === s.mailbox);
-      if (!found) throw new Error("no mailbox");
-      return found;
-    };
-    try {
-      let value: unknown = null;
-      if (s.op === "tick") value = await inbox.tick();
-      else if (s.op === "read") value = await inbox.readMailbox(box(), s.force === true);
-      else if (s.op === "ring") await inbox.ring(box());
-      else if (s.op === "sweep") value = await rules.sweep();
-      else if (s.op === "setMailboxes") boxes = parseMailboxes(s.raw);
-      else if (s.op === "sql") db.exec(s.sql);
-      else if (s.op === "rule") value = createRule(db, s.id, s.input, boxes, now()).id;
-      else if (s.op === "wait") { const c = waits.create(s.input); value = { id: c.wait.id, matched: c.matched }; }
-      results.push({ ok: plain(value) });
-    } catch (error) {
-      results.push({ err: errorOf(error) });
-    }
-  }
-  db.close();
-  return { results, log };
-}
-
-async function compare(world: World) {
-  const [bunPath, rustPath] = [freshDb(), freshDb()];
-  const bun = await bunScenario(bunPath, world);
+async function compare(key: string, world: World) {
+  const bun = cases.take(key);
+  const rustPath = freshDb();
   const answer = await driver.ask("inbox.scenario", { ...world, db: rustPath });
   if ("err" in answer) throw new Error(answer.err);
   const rust = answer.ok as { results: unknown[]; log: unknown[] };
   world.steps.forEach((s, i) => expect(rust.results[i], `step ${i} ${JSON.stringify(s).slice(0, 200)}`).toEqual(bun.results[i]));
   expect(rust.log).toEqual(bun.log);
-  expect(dump(rustPath)).toEqual(dump(bunPath));
-  return { bun, rows: dump(bunPath) };
+  expect(dump(rustPath)).toEqual(bun.rows);
+  return { bun, rows: bun.rows as Record<string, any[]> };
 }
 
 const T0 = Date.parse("2026-11-28T10:00:00.000Z");
@@ -198,7 +98,7 @@ const cls = (value: unknown) => ({ stdout: typeof value === "string" ? value : J
 describe("the receiving round", () => {
   test("cursor, cadence, expired cursor, failures and alerts, lease, bells", async () => {
     const boom = { error: `the adapter exited with code 3 ${"x".repeat(400)}` };
-    const { bun, rows } = await compare({
+    const { bun, rows } = await compare("round", {
       mailboxes: RAW, now: T0,
       queues: {
         "list:box": [
@@ -242,7 +142,7 @@ describe("the rules", () => {
     `INSERT INTO deliveries (key, kind, state, detail, payload_json, created_at, updated_at) VALUES ('${key}', 'mail', 'delivered', '{"messageId":"${messageId}"}', '{"sessionKey":"${session}"}', '2026-11-28T08:00:00.000Z', '2026-11-28T08:00:00.000Z');`;
 
   test("alert, card, chat and draft, once; retry, gone, quiet and failures", async () => {
-    const { rows } = await compare({
+    const { rows } = await compare("rules", {
       mailboxes: RAW, now: T0,
       queues: {
         "list:box": [list([msg("m1", { from: "A <a@example.test>" }), msg("m2", { authResults: null }), msg("own", { from: "me@example.test" })])],
@@ -267,7 +167,7 @@ describe("the rules", () => {
 
   test("replies, the model, stop, switched off and vanished mailboxes", async () => {
     const noDraft = JSON.stringify(BOXES.map((b) => (b.name === "box" ? { ...b, adapter: { argv: ["/bin/adapter"] } } : b)));
-    await compare({
+    await compare("replies", {
       mailboxes: RAW, now: T0,
       queues: {
         "list:box": [
@@ -312,10 +212,6 @@ describe.skipIf(process.platform === "win32")("the adapter commands, as real pro
     {}, { MODE: "exit" }, { MODE: "hang" }, { ANSWER: "" }, { ANSWER: "nope" }, { ANSWER: "null" }, { ANSWER: "{}" }, { ANSWER: good },
     { ANSWER: '{"body":"hello"}' }, { ANSWER: '{"id":"d7"}' }, { ANSWER: '{"id":7}' }, { ANSWER: '{"changed":true}\n{"changed":true}\nnoise\n{"changed":1}' },
   ];
-  const outcome = async (run: () => Promise<unknown>) => {
-    try { return { ok: plain(await run()) }; } catch (error) { return { err: errorOf(error) }; }
-  };
-  const runner = () => createSpawnAdapter({ timeoutMs: 400, pipeGraceMs: 200 });
   const seen = (path: string) => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
 
   test("list, read, draft and watch, errors included", async () => {
@@ -325,21 +221,13 @@ describe.skipIf(process.platform === "win32")("the adapter commands, as real pro
         // A watcher has no time limit: it ends with the signal or with its process.
         if (kind === "watch" && (env as any).MODE === "hang") continue;
         i++;
-        const logs = [join(root, `bun-${i}.log`), join(root, `rust-${i}.log`)];
-        const raw = (log: string) => boxesFor({ ...env, LOG: log, EXTRA: "è \"q\"", TOPICS_MAILBOX: "overridden" });
+        const log = join(root, `rust-${i}.log`);
+        const raw = boxesFor({ ...env, LOG: log, EXTRA: "è \"q\"", TOPICS_MAILBOX: "overridden" });
         const request = { cursor: i % 2 ? null : "k", sinceMs: T0, limit: 100 };
-        const box = parseMailboxes(raw(logs[0]!))[0]!;
-        const bun = await outcome(async () => {
-          if (kind === "list") return commandListAdapter(box, runner())(request);
-          if (kind === "read") return commandReadAdapter(box, runner())("id é");
-          if (kind === "draft") return commandDraft(box, runner())({ key: "mail-rule-action:1", replyTo: "p1" });
-          let bells = 0;
-          await commandWatchSource(box)(() => { bells++; }, new AbortController().signal);
-          return bells;
-        });
-        const rust: Answer = await driver.ask("inbox.adapter", { kind, mailboxes: raw(logs[1]!), name: "box", request, id: "id é", key: "mail-rule-action:1", replyTo: "p1", timeoutMs: 400 });
-        expect(rust, `${kind} ${JSON.stringify(env)}`).toEqual(bun as Answer);
-        expect(seen(logs[1]!)).toBe(seen(logs[0]!));
+        const bun = cases.take(`adapter ${kind} ${JSON.stringify(env)}`);
+        const rust: Answer = await driver.ask("inbox.adapter", { kind, mailboxes: raw, name: "box", request, id: "id é", key: "mail-rule-action:1", replyTo: "p1", timeoutMs: 400 });
+        expect(rust, `${kind} ${JSON.stringify(env)}`).toEqual(bun.answer);
+        expect(seen(log)).toBe(bun.log);
       }
     }
   }, 60_000);
@@ -347,20 +235,17 @@ describe.skipIf(process.platform === "win32")("the adapter commands, as real pro
   test("an adapter that is not there, and one that cannot draft", async () => {
     for (const [argv, canDraft] of [[["not-a-command-anywhere"], true], [[script], false]] as const) {
       const raw = JSON.stringify([{ name: "box", adapter: { argv, canDraft } }]);
-      const box = parseMailboxes(raw)[0]!;
-      const bun = await outcome(async () => commandDraft(box, runner())({ key: "k", replyTo: "r" }));
+      const bun = cases.take(`absent ${canDraft}`);
       expect(await driver.ask("inbox.adapter", { kind: "draft", mailboxes: raw, name: "box", key: "k", replyTo: "r" })).toEqual(bun as Answer);
     }
   });
 
   test("handleMailRead", async () => {
-    const { handleMailRead } = await import("../../../server/mail/read/route");
     const path = freshDb();
     const db = new Database(path);
     db.exec(`INSERT INTO mail_messages (mailbox, provider_id, from_addr, subject, snippet, received_at, own) VALUES
       ('box', 'm1', 'a@example.test', 'Invoice 100%', 's1', '2026-11-28T09:00:00.000Z', 0),
       ('box', 'm2', 'me@example.test', 'Re_ invoice', 's2', '2026-11-28T09:05:00.000Z', 1)`);
-    const json = (body: unknown, status = 200) => Response.json(body, { status });
     const bodies: unknown[] = [
       null, {}, { mailbox: "box" }, { mailbox: 3, id: "m1" }, { mailbox: "nowhere", id: "m1" }, { mailbox: "closed", id: "m1" }, { mailbox: "bare", id: "m1" },
       { mailbox: " box ", id: " m1 " }, { mailbox: "box", id: "unknown" }, { mailbox: "box", id: "  " },
@@ -374,13 +259,11 @@ describe.skipIf(process.platform === "win32")("the adapter commands, as real pro
         { name: "closed", adapter: { argv: [script] } },
         { name: "bare", agentsMayWait: true },
       ]);
-      currentRaw = raw;
       for (const op of ["read", "search"] as const) {
         for (const body of bodies) {
-          const response = await handleMailRead(db, op, body as never, json);
-          const bun = { status: response.status, body: await response.json() };
+          const bun = cases.take(`mail ${op}`);
           const rust = await driver.ask("inbox.mailRead", { db: path, mailboxes: raw, op, body });
-          expect(rust, `${op} ${JSON.stringify(body)} ${JSON.stringify(env).slice(0, 60)}`).toEqual({ ok: bun });
+          expect(held(rust), `${op} ${JSON.stringify(body)} ${JSON.stringify(env).slice(0, 60)}`).toEqual(bun as never);
         }
       }
     }

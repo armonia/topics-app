@@ -1,7 +1,7 @@
 /**
  * Le soglie del contesto — UNA copia, letta da server e client.
  *
- * Stavano solo nel server (`server/usage/context-window.ts`) e il client le
+ * Stavano solo nel server (`scripts/lib/usage/context-window.ts`) e il client le
  * riscriveva a mano: `percent > 90` / `percent > 70` in `ContextRing.tsx` e
  * `ContextBudgetBar.tsx`, contro il `>=` del server. Esattamente al 70% il
  * server diceva "warn" e l'anello restava blu — due verità sullo stesso numero,
@@ -18,7 +18,7 @@
  *
  * 1M e' lo standard della generazione Claude 5 (e di Opus/Sonnet 4.6+): non e'
  * una variante, e' il default. La tabella per-modello vive nel server
- * (`server/usage/context-window.ts`), qui sta solo il numero che serve anche al
+ * (`scripts/lib/usage/context-window.ts`), qui sta solo il numero che serve anche al
  * client per non riscriverlo a mano nei suoi fallback.
  */
 export const DEFAULT_CONTEXT_WINDOW = 1_000_000;

@@ -109,7 +109,7 @@ impl WithoutUrl for reqwest::Error {
 }
 
 async fn fetch(url: &str) -> Result<String, Failure> {
-    let client = reqwest::Client::builder().timeout(FETCH_TIMEOUT).build().map_err(|e| failure(&e))?;
+    let client = crate::outbound_client::client_builder().timeout(FETCH_TIMEOUT).build().map_err(|e| failure(&e))?;
     let mut response = client.get(url).header("Accept", "text/calendar, text/plain;q=0.9").header("User-Agent", "Topics").send().await.map_err(|e| failure(&e))?;
     if !response.status().is_success() {
         return Err(Failure::Said(format!("the calendar answered {}", response.status().as_u16())));

@@ -1,5 +1,5 @@
 /**
- * The flows of the ORBIT edition as the reader changed them, and how the live
+ * The flows of the VERDEA edition as the reader changed them, and how the live
  * cards sit on their steps:
  *  · a flow can be paused and resumed (who, when), and every screen that names
  *    the flow says so: the list, its page, the stage view; (allow-italian: quotes the Italian interface)

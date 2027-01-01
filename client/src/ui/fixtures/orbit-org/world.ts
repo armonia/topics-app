@@ -1,5 +1,5 @@
 /**
- * ORBIT as a world: the data of this folder assembled in the shape the screens
+ * VERDEA as a world: the data of this folder assembled in the shape the screens
  * of `client/src/ui-gallery/orbit/` read (`../world-types.ts`), plus the words,
  * ids and samples that used to be written in those screens. Nothing here
  * changes a datum; it only gives each one its place.
@@ -22,9 +22,9 @@ import { ORBIT_WORDS } from './words';
 
 export const ORBIT_WORLD: OrgWorld = {
   key: 'orbit',
-  name: 'ORBIT',
-  shortName: 'ORBIT',
-  monogram: 'SA',
+  name: 'VERDEA',
+  shortName: 'VERDEA',
+  monogram: 'VE',
   color: '#b45309',
   words: ORBIT_WORDS,
 
@@ -46,9 +46,9 @@ export const ORBIT_WORLD: OrgWorld = {
       'arera-titr': '2023-12-31',
       'arera-tqrif': '2025-12-31',
       'ccnl-servizi-ambientali': '2024-07-10',
-      'carta-qualita-agropoli': '2024-11-30',
+      'carta-qualita-marinella': '2024-11-30',
       certificazioni: '2026-11-01',
-      'albo-gestori': '2026-06-29',
+      'albo-gestori': '2026-05-15',
       'portale-arera': '2026-11-06',
     },
   },
@@ -59,7 +59,7 @@ export const ORBIT_WORLD: OrgWorld = {
     numbers: ORBIT_NUMBERS,
     numbersSource: ORBIT_NUMBERS_SOURCE,
     servedSource: ORBIT_SERVED_SOURCE,
-    clientTown: 'roma',
+    clientTown: 'metropoli',
   },
   people: {
     areaLabel: ORBIT_AREA_LABEL,
@@ -75,7 +75,7 @@ export const ORBIT_WORLD: OrgWorld = {
     managerTeam: 'direzione', // allow-italian: team id, compared by value
     viewerTeam: 'sindaci', // allow-italian: team id, compared by value
     directorId: 'orbit-dg',
-    legalLeadId: 'orbit-bruno',
+    legalLeadId: 'orbit-avvocato',
     contractsAgentId: 'ag-contratti',
   },
 
@@ -107,9 +107,9 @@ export const ORBIT_WORLD: OrgWorld = {
     { id: 'staffDue', table: 'personale', dueWithin: 30 }, // allow-italian: address segment, compared by value
   ],
   contractFamily: [
-    { child: 'c-sub-lavaggio', parent: 'c-castellabate', relation: 'subcontract', clause: 'art-11' },
-    { child: 'c-accordo-castellabate', parent: 'c-castellabate', relation: 'agreement', clause: 'art-12' },
-    { child: 'c-td-castellabate', parent: 'c-castellabate', relation: 'staff', clause: 'art-12' },
+    { child: 'c-sub-lavaggio', parent: 'c-castelmodello', relation: 'subcontract', clause: 'art-11' },
+    { child: 'c-accordo-castelmodello', parent: 'c-castelmodello', relation: 'agreement', clause: 'art-12' },
+    { child: 'c-td-castelmodello', parent: 'c-castelmodello', relation: 'staff', clause: 'art-12' },
   ],
   legacyGroupFlows: {
     segnalazioni: 'orbit-segnalazioni', // allow-italian: old address segment, compared by value
@@ -122,30 +122,30 @@ export const ORBIT_WORLD: OrgWorld = {
   samples: {
     cards: ['SG-4128', 'FT-2609', 'CT-V07', 'FIR-0931'],
     cardOriginals: [['SG-4129', 'mail'], ['CT-V07', 'variante']], // allow-italian: original ids, compared by value
-    persons: ['orbit-bruno', 'ag-contratti', 'orbit-callcenter', 'ag-segnalazioni'],
+    persons: ['orbit-avvocato', 'ag-contratti', 'orbit-callcenter', 'ag-segnalazioni'],
     flows: ['orbit-segnalazioni', 'orbit-varianti', 'orbit-fatture'],
     flowSteps: [['orbit-segnalazioni', 's3'], ['orbit-varianti', 's6']],
     programs: ['sap', 'enviro', 'zucchetti', 'excel'],
-    contracts: ['c-castellabate', 'c-carburante', 'c-vallo', 'c-accordo-turni'],
-    clauses: [['c-castellabate', 'art-9'], ['c-carburante', 'art-5']],
-    contractObligations: ['c-castellabate', 'c-smart-leaf'],
-    contractComments: ['c-castellabate'],
-    contractVersions: ['c-castellabate', 'c-accordo-turni'],
-    contractAttachments: ['c-castellabate'],
-    contractLinks: ['c-castellabate'],
-    signatures: ['c-castellabate', 'c-accordo-turni'],
-    compares: [['c-castellabate', 2, 3], ['c-carburante', 1, 2], ['c-accordo-turni', 1, 2]],
-    attachments: [['c-castellabate', 'at-cast-v2'], ['c-castellabate', 'at-cast-variante'], ['c-carburante', 'at-car-v2']],
+    contracts: ['c-castelmodello', 'c-carburante', 'c-vallo', 'c-accordo-turni'],
+    clauses: [['c-castelmodello', 'art-9'], ['c-carburante', 'art-5']],
+    contractObligations: ['c-castelmodello', 'c-foglie'],
+    contractComments: ['c-castelmodello'],
+    contractVersions: ['c-castelmodello', 'c-accordo-turni'],
+    contractAttachments: ['c-castelmodello'],
+    contractLinks: ['c-castelmodello'],
+    signatures: ['c-castelmodello', 'c-accordo-turni'],
+    compares: [['c-castelmodello', 2, 3], ['c-carburante', 1, 2], ['c-accordo-turni', 1, 2]],
+    attachments: [['c-castelmodello', 'at-cast-v2'], ['c-castelmodello', 'at-cast-variante'], ['c-carburante', 'at-car-v2']],
     rules: ['dlgs-36-2023', 'arera-tqrif', 'proc-segnalazioni'],
     ruleParts: [['dlgs-36-2023', 'art-120-c3'], ['proc-fir', 's4']],
     ruleVersions: ['dlgs-36-2023', 'proc-fir'],
     ruleUsage: ['dlgs-36-2023'],
-    documents: ['carta-qualita-agropoli', 'certificazioni'],
-    documentVersions: ['carta-qualita-agropoli'],
-    documentUsage: ['carta-qualita-agropoli'],
+    documents: ['carta-qualita-marinella', 'certificazioni'],
+    documentVersions: ['carta-qualita-marinella'],
+    documentUsage: ['carta-qualita-marinella'],
     dataTables: ['segnalazioni', 'contratti', 'comuni', 'fatture'], // allow-italian: address segments, not shown
     dataBoards: ['segnalazioni', 'contratti'], // allow-italian: address segments, not shown
     dataCharts: ['segnalazioni', 'contratti'], // allow-italian: address segments, not shown
-    dataRows: [['segnalazioni', 'SG-4131'], ['contratti', 'c-castellabate'], ['comuni', 'castellabate'], ['fir', 'FIR-0936']], // allow-italian: address segments, not shown
+    dataRows: [['segnalazioni', 'SG-4131'], ['contratti', 'c-castelmodello'], ['comuni', 'castelmodello'], ['fir', 'FIR-0936']], // allow-italian: address segments, not shown
   },
 };

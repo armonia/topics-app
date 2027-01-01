@@ -52,7 +52,7 @@ const CHIP_ICON: Record<NonNullable<BoardTaskSeed['chips']>[number]['icon'] & st
   alert: CircleAlert,
 };
 
-export const ORG_TONE: Record<OrgKey, Tone> = { nocera: 'green', orbit: 'amber', armonia: 'neutral', euro: 'blue' };
+export const ORG_TONE: Record<OrgKey, Tone> = { pontesempio: 'green', orbit: 'amber', armonia: 'neutral', euro: 'blue' };
 
 export interface BoardItem {
   id: string;
@@ -87,7 +87,7 @@ export function targetPath(t: BoardTarget): string {
     case 'procedure': return P.procedure(t.id);
     case 'flowTest': return P.flowTest(t.flow);
     case 'caseKind': {
-      const c = CASES.find((x) => x.kind === t.caseKind && x.org === 'nocera');
+      const c = CASES.find((x) => x.kind === t.caseKind && x.org === 'pontesempio');
       return c ? P.record(c.id) : P.inbox();
     }
     case 'data': return P.data();
@@ -97,7 +97,7 @@ export function targetPath(t: BoardTarget): string {
     case 'settings': return P.settings(t.section);
     case 'orbitCallCenter': return P.orbitCallCenter();
     case 'orbitFlow': return P.orbitFlow(t.flow);
-    case 'org': return t.org === 'nocera' ? P.overview() : t.org === 'orbit' ? P.orbitOverview() : P.org(t.org);
+    case 'org': return t.org === 'pontesempio' ? P.overview() : t.org === 'orbit' ? P.orbitOverview() : P.org(t.org);
   }
 }
 

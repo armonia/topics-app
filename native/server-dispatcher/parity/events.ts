@@ -1,8 +1,8 @@
 /** Parity of `task-dispatcher-events.ts`. */
 import { describe, test } from "bun:test";
 import type { Driver } from "../driver";
-import { decideNight } from "../../../server/services/night-mode";
 import { same, type Scenario } from "./flow";
+import { cases } from "./cases";
 
 const TOPIC = "abcdefgh-1";
 const card = (id: string, extra: Record<string, unknown> = {}) => ({ id, extra: { labels: [], ...extra } });
@@ -46,7 +46,7 @@ const NIGHT: Scenario[] = [
   { name: "night off", enabled: false },
   { name: "night on, idle", enabled: true },
 ].map((n) => {
-  const decision = decideNight({ enabled: n.enabled, untilHHMM: null, startedAt: null, now: new Date(), load1: 0, cores: 1, busySessions: 0 });
+  const decision = cases.take(n.name);
   return s(n.name, [card("a")], [{ op: "night" }], { settings: { nightMode: n.enabled }, script: { night: decision } });
 });
 
