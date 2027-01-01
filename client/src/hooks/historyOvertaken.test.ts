@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { dispatchLifecycle } from '../lib/wsFrameBus';
 import { applyCatchupToMessages } from './streamCatchupMerge';
 import { beginRead, carriedOn, endRead, forgetWhole, noteMore, notePiece, noteStored, noteWholeText, pastTheEndOf, rereadAtEnd } from '../state/liveSinceRead';
+import { HeldToolFacts, withAnnouncedToolCall } from './heldToolFacts';
 import { isPiecedTogether, mergeFetchedHistory } from './reconcileMessages';
 import type { ChatMessage } from '../types';
 
@@ -202,4 +203,13 @@ test('a question reached here during the read: one bubble, under the name of its
   const out = mergeFetchedHistory([local], [row('', { id: 'row-Q', blocks: [ask] })], { live: endRead('s', 'row-Q') });
   expect(out.map((m) => m.id)).toEqual(['row-Q']);
   expect(out[0]!.blocks).toEqual([ask]);
+});
+
+test('a call the history brought only in its blocks, announced again by the replay, is not drawn twice', () => {
+  const asked = { id: 'ask-1', name: 'ask_user_question', args: { questions: [1] }, status: 'waiting_for_input' };
+  const fromHistory = row('', { toolCalls: [], blocks: [{ kind: 'tool', toolCall: asked }] as unknown as ChatMessage['blocks'] });
+  const again = withAnnouncedToolCall(fromHistory, { ...asked, args: {}, status: 'pending' } as never, new HeldToolFacts(), 's');
+  expect(again.blocks).toHaveLength(1);
+  expect(again.toolCalls).toHaveLength(1);
+  expect(again.toolCalls![0]!.status as string).toBe('waiting_for_input');
 });
