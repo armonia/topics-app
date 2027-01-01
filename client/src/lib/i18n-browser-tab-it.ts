@@ -3,8 +3,7 @@
  * sheet, context menu, navigation errors), Italian, the mirror of
  * `i18n-browser-tab-en.ts`.
  *
- * A fragment spread into `i18n-it.ts`, so the catalogue stays under its size
- * ceiling and `t()` sees the same keys as before.
+ * Loaded with the modules that say it (`i18n-browser-tab-words.ts`), not with the entry.
  */
 import type { Dict } from './i18n-types';
 

@@ -921,7 +921,8 @@
     "2027-01-01 (the sixth, the seventh and the expanded tab, joined): total_assets 11.946.127 raw against a ceiling of 11.936.040 (11.702.000 +2%), 10.087 bytes over, measured in CI on Linux (run 53072857492). Bought: an automation that failed in sight in the bell with its rounds counted, one bar for a project's cell expanded, a work panel that covers nothing that waits, the globe that turns while an agent drives a page, and the words of the chat in pieces of their own, which weigh their wrappers. They are why entry_eager is 411.810 gz, 984 under its ceiling, which does not move. 11.702.000 -> 11.713.000, ceiling 11.947.260.",
     "2027-01-01 (the last group before 3.0): total_assets 11.947.549 raw against a ceiling of 11.947.260 (11.713.000 +2%), 289 bytes over, measured with `bun run build:client` + `check:bundle` on a Mac. Bought: a fold pressed twice turns back from the height it was last drawn at, where WebKit made it jump 65 to 124 px (CHAT-FOLD-01).",
     "2027-01-01 (the question of a card on a phone): total_assets 11.953.447 raw against a ceiling of 11.949.300 (11.715.000 +2%), 4.147 bytes over and 4.537 more than its base, measured in CI on Linux (run 53128264215). Bought: under 768px the card opens on its question with its answers, Approve and the field in view, where the question box covered them (KANBAN-161). entry_eager does not move. 11.715.000 -> 11.720.000, ceiling 11.954.400.",
-    "2027-01-01 (the board opens on «For you»): total_assets 11.998.885 raw against a ceiling of 11.954.400 (11.720.000 +2%), 44.485 bytes over, measured with `bun run build:client` + `check:bundle` on Linux. Bought: the page of the requests that wait for you (list, one request, who is at work, the switch to all cards) with its words, and the person rule in a chunk of its own. entry_eager is 412.519 gz, 685 over its base, under a ceiling of 412.794 that does not move. 11.720.000 -> 11.765.000, ceiling 12.000.300."
+    "2027-01-01 (the board opens on «For you»): total_assets 11.998.885 raw against a ceiling of 11.954.400 (11.720.000 +2%), 44.485 bytes over, measured with `bun run build:client` + `check:bundle` on Linux. Bought: the page of the requests that wait for you (list, one request, who is at work, the switch to all cards) with its words, and the person rule in a chunk of its own. entry_eager is 412.519 gz, 685 over its base, under a ceiling of 412.794 that does not move. 11.720.000 -> 11.765.000, ceiling 12.000.300.",
+    "2027-01-01 (words leave the entry): total_assets 12.000.699 raw against a ceiling of 12.000.300 (11.765.000 +2%), 399 bytes over, measured with `bun run build:client` + `check:bundle` on Linux. Bought: entry_eager 412.518 -> 408.889 gz (the words of the browser pane, system health and deleting a chat travel with the modules that say them, each in a chunk of its own, which weighs its wrapper). entry_eager's ceiling does not move. 11.765.000 -> 11.766.000, ceiling 12.001.320."
   ],
   "updated": "2027-01-01",
   "tolerance_pct": 2,
@@ -935,6 +936,6 @@
     "files": 5
   },
   "total_assets": {
-    "raw": 11765000
+    "raw": 11766000
   }
 }

@@ -5,6 +5,7 @@
  * ONE STOP FOR THE ARROWS: up and down take the whole row (its first lit icon
  * stands for it), left and right walk inside it.
  */
+import '../../lib/i18n-browser-tab-words';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { Spinner } from './Spinner';

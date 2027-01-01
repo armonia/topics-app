@@ -1,3 +1,4 @@
+import '../../lib/i18n-browser-tab-words';
 import '../../lib/i18n-board-words';
 import { AlarmClock, ArchiveRestore, ArrowRightLeft, Check, ClipboardList, Copy, Flag, GitMerge, Link as LinkIcon, MessageSquare, Pencil, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
