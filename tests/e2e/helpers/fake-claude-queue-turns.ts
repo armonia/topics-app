@@ -9,7 +9,7 @@
  * mid-turn" is invisible from the chat; this fake writes it down instead, one
  * JSON line per event, to the file named by `FAKE_CLI_LOG`:
  *
- *   {"at":<ms>,"event":"received","text":"...","busy":true|false}
+ *   {"at":<ms>,"event":"received","text":"<last 400 chars>","full":"...","busy":true|false}
  *   {"at":<ms>,"event":"turn-start"|"turn-end","tag":"..."}
  *
  * What a message asks for decides the turn:
@@ -129,8 +129,9 @@ if (flag("--output-format") === "json") {
       if (!line) continue;
       const asked = textOf(line);
       if (asked === null) continue;
-      // The whole message, context preamble included: the test looks for its tag.
-      note({ event: "received", text: asked.slice(-400), busy });
+      // `text` is the tail: a typed message ends the CLI's input, after the context preamble.
+      // `full` is for words that sit elsewhere, as in a card's resume envelope.
+      note({ event: "received", text: asked.slice(-400), full: asked, busy });
       const exitAfter = /SIGINTEXIT:(\d+)/.exec(asked);
       if (exitAfter) interruptExitMs = Number(exitAfter[1]);
       const slow = /SLOWINIT:(\d+):([A-Za-z0-9]+)/.exec(asked);
