@@ -210,6 +210,30 @@ fn cards_a_person_moved_are_left_be_and_a_stale_queued_chip_goes_out() {
     });
 }
 
+/// @covers PERF-ROUNDS-02
+#[test]
+fn a_beat_asks_for_the_stale_chips_and_not_for_the_whole_backlog() {
+    let fake = Fake::new();
+    fake.add_card("idle", "p", json!({ "status": "backlog" }));
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(false).await;
+        let asked: Vec<Value> = fake.state().listed.iter().filter(|q| q["status"] == "backlog").cloned().collect();
+        assert!(!asked.is_empty() && asked.iter().all(|q| q["dispatchState"] == "queued"), "{asked:?}");
+    });
+}
+
+/// @covers PERF-ROUNDS-02
+#[test]
+fn the_status_of_a_card_on_a_node_is_read_without_its_thread() {
+    let fake = Fake::new();
+    fake.add_card("c1", "p", json!({ "status": "review" }));
+    with_engine(fake, |engine, fake| async move {
+        fake.state().threads_read = 0;
+        engine.remote_lane().bury_run("c1", &json!({ "machineId": "m", "runId": "r" }));
+        assert_eq!((fake.state().threads_read, &fake.card("c1")["status"]), (0, &json!("review")));
+    });
+}
+
 #[test]
 fn an_adopted_turn_closes_the_attempt_its_launch_opened() {
     let fake = Fake::new();
