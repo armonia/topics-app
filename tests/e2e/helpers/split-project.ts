@@ -19,6 +19,8 @@ export interface SplitScene {
   dark?: boolean;
   /** What the server must hold before the page is opened. */
   before?: (request: APIRequestContext) => Promise<void>;
+  /** What the page must have before the app starts in it. */
+  prepare?: (page: Page) => Promise<void>;
 }
 
 export async function openSplitProject(browser: Browser, s: SplitScene): Promise<Page> {
@@ -38,6 +40,7 @@ export async function openSplitProject(browser: Browser, s: SplitScene): Promise
   await seedProjectInnerPanes(context.request, s.project, s.others ?? [], s.chats);
   await seedProjectPane(context.request, s.project);
   await s.before?.(context.request);
+  await s.prepare?.(page);
   await page.goto(s.mac ? "/?windowChrome=mac" : "/");
   await expect(page.locator('[data-testid="project-window"] [data-split-leaf]')).toHaveCount(s.cells.length, { timeout: 25_000 });
   // The column follows the account's settings once they are read: it is put where the test wants it.

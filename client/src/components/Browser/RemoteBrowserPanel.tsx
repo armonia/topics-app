@@ -555,6 +555,8 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
 
   return (
     <div className="flex flex-col h-full min-h-0" data-testid="browser-native-panel" data-browser-pane={contextId} data-find-pane={findPaneId}>
+      {/* Over a new tab the cell starts behind the bar: what sits on top of it starts at the bar's foot (CHROME-UNDER-01). */}
+      <div className="under-chrome-strips shrink-0">
       <FindBar paneId={findPaneId} />
       {memoryReloadNotice && browser.url && browser.url !== 'about:blank' && (
         <div role="status" className="shrink-0 border-b border-app-border px-3 py-2 text-mini text-app-text-muted" data-testid="browser-memory-reloaded">
@@ -602,6 +604,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
           onDismiss={() => browser.clearNavError?.()}
         />
       )}
+      </div>
       {/* Parcheggiata = nessuna webview nativa da posizionare, quindi al posto
           del placeholder ci va la schermata che spiega perché. Montare
           entrambi vorrebbe dire una view bianca sopra il testo. */}
@@ -1113,6 +1116,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
         }
         .animate-ripple { animation: ripple 0.5s ease-out forwards; }
       `}</style>
+      <div className="under-chrome-strips shrink-0">
       <FindBar paneId={findPaneId} />
       {/* Not the error strip: the page is there and works. */}
       {browser.renderMode === 'dom' && videoGaveUp !== null && videoGaveUp === browser.url && (
@@ -1121,6 +1125,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
           <IconButton icon={X} label={tr('notice.dismiss')} className="coarse:h-11 coarse:w-11" onClick={() => setVideoGaveUp(null)} />
         </div>
       )}
+      </div>
 
       {/* Content — screenshot viewer. containerRef wires a debounced
           ResizeObserver → the server viewport tracks this element's real size
@@ -1140,7 +1145,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
             "Starting browser…"). Cleared by the next navigation. */}
         {browser.error && (
           <div
-            className="absolute top-0 inset-x-0 z-20 flex items-center gap-2 px-3 py-1.5 bg-red-500/10 border-b border-red-500/30 text-red-700 dark:text-red-300 text-compact"
+            className="absolute top-(--chat-gutter) inset-x-0 z-20 flex items-center gap-2 px-3 py-1.5 bg-red-500/10 border-b border-red-500/30 text-red-700 dark:text-red-300 text-compact"
             data-testid="browser-nav-error"
             role="alert"
           >
@@ -1199,7 +1204,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
           </div>
         )}
         {browser.hostAway && (
-          <div className="absolute inset-x-3 top-3 z-[7] rounded-md bg-app-bg/95 px-3 py-2 text-compact text-app-text shadow" data-testid="browser-host-away">
+          <div className="absolute inset-x-3 top-[calc(var(--chat-gutter)+0.75rem)] z-[7] rounded-md bg-app-bg/95 px-3 py-2 text-compact text-app-text shadow" data-testid="browser-host-away">
             {tr('browser.tab.hostAway')}
           </div>
         )}
@@ -1287,6 +1292,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
                 was a silence — the pane looked like it had never been asked to
                 go anywhere. The strip names the port and the time of the check.
                 Same shape as the native path (useTauriBrowser). */}
+            <div className="under-chrome-strips shrink-0">
             {deadLoopback && (
               <BrowserNoticeStrip
                 testId="browser-loopback-down"
@@ -1295,6 +1301,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
                 onDismiss={dismissDeadLoopback}
               />
             )}
+            </div>
             <NewTab onNavigate={(u) => { browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} focusRequest={blankFocus} />
           </div>
         ) : (browser.webrtcActive || browser.renderMode === 'dom') ? null : (
