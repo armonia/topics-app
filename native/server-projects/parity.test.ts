@@ -106,6 +106,8 @@ beforeAll(async () => {
     const made = await server("POST", "/api/projects", { name, path, color: name === "One" ? "#abcdef" : null });
     expect(made.status).toBe(201);
     projects.push({ id: made.body.id, path });
+    // They are listed by the time they were made: two in one millisecond have no order.
+    await Bun.sleep(2);
   }
   for (const name of ["first", "second", "third"]) {
     const made = await server("POST", "/api/worktrees", { project_id: projects[0]!.id, mode: "branch", baseRef: "main", name });

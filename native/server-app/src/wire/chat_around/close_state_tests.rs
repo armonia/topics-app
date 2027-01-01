@@ -321,6 +321,35 @@ async fn a_still_chat_is_read_once_and_a_chat_that_moves_at_once() {
     assert!(w.states.reads() - after_one <= 3, "{} readings for one chat", w.states.reads() - after_one);
 }
 
+/// The last write of a turn can come after its end, and no frame says so (`write_when_free`).
+///
+/// @covers CHAT-CLOSE-05
+#[tokio::test(flavor = "multi_thread")]
+async fn a_row_read_half_written_is_read_again_until_it_says_how_it_ended() {
+    for (ended, cut) in [("done", false), ("stopped", true), ("error", true), ("cut-by-restart", true)] {
+        let mut w = World::new(&format!("half-{ended}"));
+        w.chat("a", &[("user", "Count"), ("assistant", "One, two")]);
+        w.run("UPDATE messages SET partial = 1, end_reason = NULL WHERE id = 'a-1'", []);
+        w.working.insert("a".into());
+        assert_eq!(w.of("a")["phase"], "working");
+        w.working.clear();
+        w.now += 1_000;
+        assert_eq!(kinds(&w.of("a")), ["unfinished"], "half written and nobody at work");
+        let again = w.states.next_moment().expect("it is read again by itself");
+        assert!(again - w.now <= 5_000, "{}", again - w.now);
+
+        w.run("UPDATE messages SET partial = 0, end_reason = ?1 WHERE id = 'a-1'", [ended]);
+        w.now = again;
+        let told = w.pass();
+        let state = json!(w.states.published("a"));
+        assert_eq!(kinds(&state), if cut { vec!["unfinished"] } else { vec![] }, "{ended}: {state}");
+        assert_eq!(told.len(), usize::from(!cut), "{ended}: the windows hear of a correction alone");
+        // Settled: nothing more to look at, and a turn cut for real keeps its mark.
+        assert_eq!(w.states.next_moment(), None, "{ended}");
+        assert!(w.pass().is_empty(), "{ended}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_chat_waits_for_goes_to_the_other_one_and_comes_back() {
     let mut w = World::new("handoff");

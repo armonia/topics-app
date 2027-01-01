@@ -356,7 +356,8 @@ async fn a_restored_session_does_not_open_the_site_and_a_close_cut_short_still_c
     let state = json!({ "cookies": [], "origins": [{ "origin": url, "localStorage": [{ "name": "token", "value": "restored" }] }] });
     engine.import_storage_state("a", state).await.unwrap();
     assert_eq!(read("localStorage.token").await, "restored");
-    assert_eq!(read("document.cookie").await, "opened=1", "the site itself was opened to write its storage");
+    // Once more, by the pane coming back to it: a third would be the tab the storage is written through.
+    assert_eq!(read("document.cookie").await, "opened=2", "the site itself was opened to write its storage");
 
     // The caller gives up at once, as a request cut at its timeout does.
     let cut = tokio::time::timeout(Duration::from_millis(1), engine.destroy_context("a")).await;
@@ -368,5 +369,39 @@ async fn a_restored_session_does_not_open_the_site_and_a_close_cut_short_still_c
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(engine.list_contexts().is_empty(), "the page outlives a close whose caller left");
+    engine.close().await;
+}
+
+/// Topics itself is such a site: it keeps the database of its drafts open.
+///
+/// @covers LOGINST-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_is_restored_while_the_site_holds_its_database_open() {
+    const HOLD: &str = "new Promise((done, fail) => { const r = indexedDB.open('held', 1); \
+r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onerror = () => fail(r.error); \
+r.onsuccess = () => { window.held = r.result; const t = held.transaction('s', 'readwrite'); t.objectStore('s').put('VALUE', 'k'); t.oncomplete = () => done(1); } })";
+    const READ: &str = "new Promise((done, fail) => { const r = indexedDB.open('held'); r.onerror = () => fail(r.error); \
+r.onsuccess = () => { const q = r.result.transaction('s').objectStore('s').get('k'); q.onsuccess = () => { r.result.close(); done(q.result); } } })";
+    let _one = ONE.lock().await;
+    let Some(t) = Setup::new("held") else { return };
+    let url = serve_with_worker().await;
+    let engine = t.engine(|_| {});
+    engine.navigate("a", &url, None).await.unwrap();
+    engine.evaluate("a", "localStorage.token = 'saved'").await.unwrap();
+    engine.evaluate("a", &HOLD.replace("VALUE", "saved")).await.unwrap();
+    let state = engine.export_storage_state("a").await.unwrap();
+
+    engine.navigate("b", &url, None).await.unwrap();
+    engine.evaluate("b", "window.before = 1").await.unwrap();
+    engine.evaluate("b", &HOLD.replace("VALUE", "old")).await.unwrap();
+    // A second tab of the same site, as a sign-in popup is: the pane leaving the site does not close it.
+    let popup = format!("new Promise(done => {{ const w = window.open('{url}'); w.onload = () => w.eval(`{}`).then(done); }})", HOLD.replace("VALUE", "old"));
+    engine.evaluate("b", &popup).await.unwrap();
+
+    let restored = tokio::time::timeout(Duration::from_secs(10), engine.import_storage_state("b", state)).await;
+    restored.expect("the restore waits for a database somebody holds").unwrap();
+    assert_eq!(engine.evaluate("b", "localStorage.token").await.unwrap(), "saved");
+    assert_eq!(engine.evaluate("b", READ).await.unwrap(), "saved");
+    assert_eq!(engine.evaluate("b", "location.origin + ' ' + typeof window.before").await.unwrap(), format!("{url} undefined"), "the page is not signed in until it is opened again");
     engine.close().await;
 }
