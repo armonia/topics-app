@@ -207,7 +207,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
   // The send button names the whole gesture its words go with, as the menu calls it.
   const replyName = answering ? tr('board.review.reply') : decisions.others.find((c) => c.id === 'send-back')?.label ?? tr('board.review.sendBack');
   return {
-    question, step, steps: steps.length, consent, evidence,
+    question, step, steps: steps.length, consent, cannotUndo, evidence,
     askClass: now?.askClass ?? task.humanAskClass ?? null,
     /** Words given as the answer, from a button the caller draws itself. */
     say: (words: string, said: string) => answer(words, said, commits),

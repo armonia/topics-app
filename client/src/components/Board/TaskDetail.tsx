@@ -1482,7 +1482,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                   {task.status === 'review' && (<>
                     <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest && !isMobile ? 'sticky bottom-0 z-10 bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`}>
                       <AskBox
-                        taskId={task.id} phone={isMobile}
+                        taskId={task.id} phone={isMobile} cannotUndo={(task.humanAskClass ?? task.openQuestions?.[0]?.class) === 'irreversible'}
                         question={pending && !offered ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
                         options={offered ?? (pending ? replyOptions : [])} more={moreQuestions}
                         busy={sending || busy || uploading}

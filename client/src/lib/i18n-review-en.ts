@@ -58,6 +58,7 @@ const REVIEW_EN: Dict = {
   'board.review.readAtStart': "The agent reads as soon as it starts again.",
   'board.review.leavesIn': "leaves in {n} s",
   'board.review.confirmUnsent': 'Your answer did not leave: confirm?',
+  'board.review.noUndo': 'This cannot be undone',
   'board.actionError.questionClosed': "The agent withdrew the question, or somebody had already answered it: your answer was not sent.",
   'board.review.undo': "Cancel",
   'board.review.change': "Change",

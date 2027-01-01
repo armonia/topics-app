@@ -18,7 +18,7 @@ import type { Locale } from '../../../lib/i18n';
 import { isVideoPath } from '../../../lib/mediaKind';
 import { ENTER, MOD_ENTER } from '../../../lib/shortcutLabel';
 import { stripMarkdown } from '../../../lib/stripMarkdown';
-import { changeDecision, useDecision, useUnsentAt } from '../../../state/cardDecisions';
+import { HOLD_MS, changeDecision, useDecision, useUnsentAt } from '../../../state/cardDecisions';
 import { Button, RowButton, TextButton } from '../../../ui/primitives/Button';
 import { TextField } from '../../../ui/primitives/Field';
 import { AnswerButtons } from '../AnswerButtons';
@@ -98,7 +98,7 @@ export function ForYouRequest({ keys, task, project, position, total, locale, na
   // The question on screen: the title, the row of the list and the buttons all read this one.
   const source = forYouSource(task, comment);
   const said = askersWords(task, source);
-  const { question, step, steps, back, answers, evidence, consent, askClass, reply, say, busy, why } = useCardDecision(task, {
+  const { question, step, steps, back, answers, evidence, consent, cannotUndo, askClass, reply, say, busy, why } = useCardDecision(task, {
     asked: forYouAsk(task, tr, comment), source, change: null, comment, usable, buttons: 'all', replying: false,
     onReplying: (open) => { if (open) toField(); }, onDone: onRefetch, onError: setError, onLanding: () => {},
     decision, height: () => undefined, holdAll: true,
@@ -255,7 +255,7 @@ export function ForYouRequest({ keys, task, project, position, total, locale, na
               </div>
             )}
             <div className="mt-2 flex items-center gap-3 text-compact leading-4">
-              <span className="min-w-0 flex-1 truncate text-app-text-tertiary">{narrow ? '' : tr(needsEnter ? 'board.forYou.hintConfirm' : 'board.forYou.hint')}</span>
+              <span className="min-w-0 flex-1 truncate text-app-text-tertiary">{narrow && !cannotUndo ? '' : tr(`board.forYou.${needsEnter ? 'hintConfirm' : 'hint'}${cannotUndo ? 'NoUndo' : ''}`, { n: String(HOLD_MS / 1000) })}</span>
               {narrow && later}
               <TextButton tone="quiet" data-testid="for-you-open-card" onClick={() => onOpenCard(task.id)} className="shrink-0 text-compact! coarse:min-h-11">{tr('board.forYou.open')}</TextButton>
             </div>
@@ -288,6 +288,7 @@ export function ForYouRequest({ keys, task, project, position, total, locale, na
                 : tr('questionsDeck.counter', { n: 1, total: steps })}
             </span>}
           </h2>
+          {cannotUndo && !settled && <p data-testid="cannot-undo" className="mt-1 shrink-0 text-compact font-medium leading-4 text-amber-700 dark:text-amber-400">{tr('board.review.noUndo')}</p>}
           {context && context !== title && <p data-testid="for-you-context" className={`mt-2 ${whole || !picture ? '' : 'line-clamp-4'} shrink-0 break-words text-body-lg leading-6 text-app-text-body`}>{context}</p>}
           {/* The asker's own words, one tap away: under a title already rewritten they would only say it twice. */}
           {(original || second || apart.length > 0) && (

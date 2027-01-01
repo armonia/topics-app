@@ -99,7 +99,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
   useLayoutEffect(() => { card.current = face.current?.closest<HTMLElement>('[data-task-card]') ?? null; }, []);
   const [viewer, setViewer] = useState<number | null>(null);
   const settled = !!decision && decision.phase !== 'changing';
-  const { question, step, steps, back, answers, evidence, consent, reply, busy } = useCardDecision(task, {
+  const { question, step, steps, back, answers, evidence, consent, cannotUndo, reply, busy } = useCardDecision(task, {
     asked, change, comment, usable, buttons, replying, onReplying, onDone, onError, onLanding, decision,
     height: () => face.current?.offsetHeight,
   });
@@ -163,6 +163,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
                 : <span data-testid="review-step" className="text-compact font-normal tabular-nums text-app-text-secondary">{tr('questionsDeck.counter', { n: 1, total: steps })}</span>}
             </>}
           </p>
+          {cannotUndo && !settled && <p data-testid="cannot-undo" className="mt-0.5 text-compact font-medium leading-4 text-amber-700 dark:text-amber-400">{tr('board.review.noUndo')}</p>}
           {settled
             ? <div onClick={(e) => e.stopPropagation()}><Receipt decision={decision} onChange={() => { changeDecision(task.id); reply.again(); }} /></div>
             : shown.length > 0 && (
