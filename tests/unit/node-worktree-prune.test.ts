@@ -14,7 +14,7 @@ test.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
     const script = join(import.meta.dir, "..", "..", "deploy", "cloud-node", "test-node-worktree-prune.sh");
     const r = spawnSync("bash", [script], { encoding: "utf8" });
     expect(r.stdout).not.toMatch(/^FAIL/m);
-    expect(r.stdout).toMatch(/^ok {3}the folder is whole in the Trash$/m);
+    expect(r.stdout).toMatch(/^ok {3}the work is in the Trash$/m);
     expect(r.status).toBe(0);
   },
   120_000,
