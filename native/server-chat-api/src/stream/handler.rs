@@ -197,6 +197,7 @@ impl ChatStream {
             && !self.ports.runs_browser_tools_itself(&self.input.provider_name)
         {
             self.mark_tool_executing(id);
+            self.route_tools.push(id.to_string());
             self.ports.dispatch_browser_tool(id, name, &args, &topic);
         }
         // Control tools, only where the route registered them.
@@ -222,6 +223,7 @@ impl ChatStream {
 
     /// `name` and `args` are those of the `ToolStart` that dispatched.
     pub fn on_browser_tool_done(&mut self, id: &str, name: &str, args: &Value, outcome: ToolDone) {
+        self.route_tools.retain(|t| t != id);
         let result = match outcome {
             Ok(result) => result,
             Err(message) => {
