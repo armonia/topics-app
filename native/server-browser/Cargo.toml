@@ -1,5 +1,4 @@
 [package]
-workspace = "../../server-rs"
 name = "topics-server-browser"
 version = "0.1.0"
 edition = "2021"
@@ -36,3 +35,4 @@ libc = "0.2"
 [dev-dependencies]
 tokio = { version = "1", features = ["io-std", "test-util"] }
 
+[workspace]
