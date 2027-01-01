@@ -892,6 +892,7 @@ cp {self.tmp}/built "$6/topics-server-rs"; echo "$6/topics-server-rs"
         self.program_says(self.KEY)
         self.write("data/releases/new/public/.bundle-generations.json", json.dumps({"generations": [{"assets": ["a.js", "a.js.br"]}, {"assets": ["gone.js"]}]}))
         self.write("data/releases/new/public/index.html", "new page")
+        self.write("data/releases/new/.release-ok", "{}")
         for name in ("a.js", "a.js.br", "gone.js"):
             self.write(f"data/releases/new/public/assets/{name}", name, 0o444)
         kept = {k: getattr(np, k) for k in ("ssh", "scp", "APP_DIR", "APP_DATA", "ST")}
@@ -942,6 +943,18 @@ cp {self.tmp}/built "$6/topics-server-rs"; echo "$6/topics-server-rs"
         self.assertFalse(ready)
         self.assertEqual(os.listdir(f"{self.home}/.topics/server-rs/{self.KEY}"), [])
         self.assertIsNotNone(self.read(f"home/.topics/server-rs/{self.OLD}/topics-server-rs"), "and nothing is forgotten for it")
+
+    def test_the_front_end_of_another_version_is_not_sent_for_this_one(self):
+        """The program is ready before the release folder is: the checkout still holds the version before."""
+        for f in (".bundle-generations.json", "index.html"):
+            self.write(f"app/public/{f}", json.dumps({"generations": [{"assets": []}]}) if f[0] == "." else "page of the version before")
+        os.remove(self.tmp + "/data/releases/new/.release-ok")
+        self.assertFalse(np.bring_release("1.2.3.4", "new")[0])
+        shutil.move(self.tmp + "/data/releases/new", self.tmp + "/later")
+        self.assertFalse(np.bring_release("1.2.3.4", "new")[0])
+        self.assertEqual(self.read("home/topics-app/public/index.html"), "old page")
+        shutil.rmtree(self.tmp + "/data/releases")   # no releases at all: the checkout is what runs
+        self.assertEqual(np.bring_release("1.2.3.4", "new"), (True, ""))
 
     def test_a_cut_front_end_leaves_the_one_before(self):
         big = os.path.join(self.tmp, "data/releases/new/public/assets/a.js")
