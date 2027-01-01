@@ -2,7 +2,7 @@
  * A chat filed directly in a folder is the sibling of the projects beside it: it takes the projects' step in, and its
  * own `rowIndent` lands on that edge. The drawn geometry is measured by `sidebar-project-folder.spec.ts`.
  *
- * @covers TOPIC-FOLDER-03
+ * @covers TOPIC-FOLDER-03, TOPIC-FOLDER-04
  */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -22,10 +22,9 @@ const tree = {
   items: [['p1', 'top'], ['c1', 'top'], ['p2', 'top'], ['c2', 'inner']].map(([key, folderId], position) => ({ key: key!, folderId: folderId!, position })),
 } as Parameters<typeof buildFolderRows>[1];
 
-const { roots } = buildFolderRows(items, tree, { missing: () => null });
-const html = renderToStaticMarkup(
+const draw = (of: typeof tree): string => renderToStaticMarkup(
   <SidebarFolders
-    nodes={roots}
+    nodes={buildFolderRows(items, of, { missing: () => null }).roots}
     renderRow={(item) => <i data-row={item.id} />}
     holdsFront={() => false}
     countsOf={() => ({ tier: null, working: 0, waits: 0, chats: [], cards: 0, cardsWaiting: 0, cardsWorking: 0, lastActivity: 0, totals: { working: 0, waiting: 0, wanting: [], agents: 0, cards: [], pages: 0, pageIds: [] } })}
@@ -33,6 +32,7 @@ const html = renderToStaticMarkup(
     pinned={new Set()}
   />,
 );
+const html = draw(tree);
 /** The tag drawn right around a row. */
 const around = (id: string) => html.match(new RegExp(`(<div[^>]*>)<i data-row="${id}"`))![1]!;
 
@@ -66,5 +66,32 @@ describe('LAYOUT-51: a shut folder says what is inside, drawn or not', () => {
     expect(shut({ working: 0, waits: 1 })).toContain('data-state="waiting"');
     expect(shut({ working: 1, waits: 1 })).toContain('data-state="working"');
     expect(shut({ working: 0, waits: 0 })).not.toContain('state-sign');
+  });
+});
+
+describe('the colour of a folder nobody coloured', () => {
+  const NAMES = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const flat = (ids: readonly string[], over: Record<string, object> = {}) =>
+    ({ folders: ids.map((id, position) => ({ ...folder(id, null), position, ...over[id] })), items: [] }) as unknown as typeof tree;
+  /** Every folder drawn, and its colour. */
+  const colours = (of: typeof tree) => Object.fromEntries([...draw(of).matchAll(/data-testid="sidebar-folder-(\w+)".*?--island-tint:(#\w+)/g)].map((m) => [m[1]!, m[2]!]));
+  const before = colours(flat(NAMES));
+
+  test('every folder has one', () => expect(Object.keys(before)).toEqual(NAMES));
+
+  test('adding, moving, shutting, archiving and opening again change nobody\'s, its own included', () => {
+    const { d: _gone, ...left } = before;
+    expect(colours(flat(['new', ...NAMES.slice(0, 3), 'new2', ...NAMES.slice(3)]))).toMatchObject(before);
+    for (let turn = 1; turn < NAMES.length; turn++) expect(colours(flat([...NAMES.slice(turn), ...NAMES.slice(0, turn)]))).toEqual(before);
+    expect(colours(flat([...NAMES].reverse()))).toEqual(before);
+    expect(colours(flat(NAMES, { b: { open: false } }))).toEqual(before);
+    expect(colours(flat(NAMES.filter((n) => n !== 'd')))).toEqual(left);
+    expect(colours(flat(NAMES))).toEqual(before);
+    // Into another folder, whatever the colour of that one.
+    for (const into of NAMES.filter((n) => n !== 'g')) expect(colours(flat(NAMES, { g: { parentId: into } }))).toEqual(before);
+  });
+
+  test('a picked one wins, and moves nobody else\'s', () => {
+    expect(colours(flat(NAMES, { c: { color: '#f59e0b' } }))).toEqual({ ...before, c: '#f59e0b' });
   });
 });

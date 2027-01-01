@@ -20,6 +20,7 @@ import { DisclosureRowButton } from '../Shared/DisclosureRowButton';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { FolderGlyph } from './FolderGlyph';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import { ownTint } from '../../lib/ownTint';
 import { sidebarRowCard, rowIndent, ROW_CARD, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_GAP, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_HEAD, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL } from '../../lib/selectionStyles';
 import { rowState } from '../../lib/rowState';
 import { openChatWithQuestions } from '../../state/chatQuestions';
@@ -107,7 +108,7 @@ function FolderBlock({ node, renderRow, countsOf, holdsFront, searching, pinned,
   return (
     <div data-sidebar-folder={folder.id} data-testid={`sidebar-folder-${folder.name}`} data-folder-level={node.depth} className="flex flex-col">
       {/* The project's own card; a folder inside a folder has the same one on its parent's, so what is open always reads as wrapped. */}
-      <Shell open={open} tint={folder.color}>
+      <Shell open={open} tint={folder.color} own={ownTint(folder.id)}>
         <div
           data-sidebar-folder-head={folder.id}
           draggable={!isTouch}
