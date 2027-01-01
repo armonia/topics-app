@@ -919,6 +919,7 @@
   --border-subtle: hsl(220 4.9% 88%);
   /* The greys of a card inside a card (`[data-nested-shell]`), and of one inside that. */
   --card-2: var(--chrome-solid);
+  --selected-on-card: rgb(0 0 0 / 0.14);
   --card-3: var(--border-subtle);
 }
 /* Il gemello scuro NON è ridondante: la regola qui sopra ha specificità (0,2,1)
@@ -3307,6 +3308,9 @@ html.native-frost.dark .edge-lit::before {
   .project-rows .project-rows [data-nested-shell] > .row-card { padding-right: 4px; }
   .project-rows .project-rows .project-rows .row-card { margin-right: 0; }
 }
+/* The row in front, on a card, in light: the step it has on a phone (SELECTED_SURFACE), where rest has a ground too. The
+ * desktop's one is made for a transparent rest, and came out the grey of a card beside it. */
+html:not(.dark) :is([data-project-shell], [data-nested-shell]) .row-card:is([aria-selected="true"], [data-front]):not(:has(> .row-end[data-fill])) { background-color: var(--selected-on-card); }
 /* On a phone too a card stands 4px inside the one around it, and the padding gives them back: one line at the right. */
 @media (max-width: 767px) {
   .row-card:where(:has(> .row-end)) { padding-right: 12px; }

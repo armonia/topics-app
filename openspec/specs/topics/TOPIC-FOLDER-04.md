@@ -9,7 +9,7 @@ fuori, senza lasciarlo trasparire, anche nell'app con la finestra traslucida. Lo
 Dentro un colore il grigio SHALL essere sempre lo stesso; grigio dentro grigio SHALL cambiare di un passo, fino al terzo livello.
 
 Chiudere e aprire SHALL cambiare solo l'altezza: posto, larghezza, raggio e fondo della riga restano. Ambra, rosso e blu delle righe
-SHALL essere gli stessi sopra un grigio e sopra un colore. Ogni testo SHALL restare almeno a 4,5:1, in chiaro e scuro.
+SHALL essere gli stessi sopra un grigio e sopra un colore. La riga davanti SHALL avere un fondo che nessun riquadro ha. Ogni testo SHALL restare almeno a 4,5:1, in chiaro e scuro.
 
 #### Scenario: senza colore dentro una cartella verde
 - **GIVEN** una cartella verde con dentro un progetto e una sottocartella senza colore, con un suo progetto
@@ -22,6 +22,15 @@ SHALL essere gli stessi sopra un grigio e sopra un colore. Ogni testo SHALL rest
 #### Scenario: tre grigi uno dentro l'altro
 - **GIVEN** una cartella, una sottocartella e un progetto, tutti senza colore
 - **THEN** ogni riquadro ha un grigio diverso da quello che lo contiene
+
+#### Scenario: la riga davanti
+- **GIVEN** un riquadro grigio con dentro righe chiuse e un riquadro più scuro
+- **WHEN** la persona va su una di quelle righe
+- **THEN** il suo fondo si distingue da quello di ogni riga e riquadro vicino
+
+#### Scenario: una cartella nuova
+- **WHEN** la persona fa una cartella senza toccare il colore
+- **THEN** nella finestra è scelto «Nessun colore», e la cartella è grigia
 
 #### Scenario: chiudere
 - **WHEN** la persona chiude la sottocartella
