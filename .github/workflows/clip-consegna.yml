@@ -69,7 +69,7 @@ jobs:
         if: matrix.part == 'race'
         env: { PROOF_ALL: "1", E2E_TIER: pr }
         run: |
-          T='npx playwright test tests/e2e/board-superseded-question.spec.ts -g 390 --reporter=list --retries=0 --repeat-each=12'
+          T='npx playwright test tests/e2e/board-superseded-question.spec.ts -g 390 --reporter=list --retries=0 --repeat-each=20'
           $T $ARGS > /tmp/a.log 2>&1; a=$?; grep -aE '^ +[0-9]+ (passed|failed|flaky)' /tmp/a.log | sed 's/^/WITH /'; [ $a = 0 ] || tail -60 /tmp/a.log
           git restore --source=48e2fcda861a61783afafc4b4ff487f85b76a165 --staged --worktree -- client/src/components/Board/TaskDetail.tsx && bun run build:client > /tmp/b.log 2>&1 || { tail -20 /tmp/b.log; exit 3; }
           $T $ARGS > /tmp/o.log 2>&1; grep -aE '^ +[0-9]+ (passed|failed|flaky)' /tmp/o.log | sed 's/^/WITHOUT /'
