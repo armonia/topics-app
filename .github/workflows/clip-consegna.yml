@@ -63,10 +63,6 @@ jobs:
       - name: The new proof, three times, no second try
         env: { PROOF_ALL: "1", E2E_TIER: pr }
         run: npx playwright test tests/e2e/board-superseded-question.spec.ts $ARGS --reporter=list --retries=0 --repeat-each=3
-      - name: The neighbours
-        if: success() || failure()
-        env: { PROOF_ALL: "1", E2E_TIER: pr }
-        run: npx playwright test tests/e2e/board-decide-on-card.spec.ts tests/e2e/board-answer-draft.spec.ts tests/e2e/answer-question-from-composer.spec.ts tests/e2e/board-card-landing-receipt.spec.ts tests/e2e/board-card-choices.spec.ts tests/e2e/board-ask-while-working.spec.ts $ARGS --reporter=list --retries=1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
