@@ -23,6 +23,10 @@ type Translate = (key: string, vars?: Record<string, string | number>) => string
 export function taskActionErrorMessage(raw: unknown, tr: Translate, fallback?: string): string {
   const text = (raw instanceof Error ? raw.message : String(raw ?? '')).trim();
   if (!text) return fallback ?? tr('board.actionError.failed');
+  // A button of a question that is over: nothing ran.
+  const code = (raw as { code?: unknown } | null)?.code;
+  if (code === 'question_superseded') return tr('board.task.questionSuperseded');
+  if (code === 'question_answered') return tr('board.task.questionAnswered');
   // The gate that surprises whoever approves: the parent does not close while a
   // child is open, and the child is visible on the card (the checklist expands in review).
   if (/open subtasks/i.test(text)) return tr('board.actionError.openSubtasks');
