@@ -5,6 +5,7 @@
 //! through [`Db::read`], write through [`Db::write`] only the tables it owns, ask
 //! Bun to write everything else with [`Bun::call`], and answer with [`Reply`].
 
+pub mod background;
 mod bun;
 mod caller;
 pub mod card_questions;
