@@ -41,6 +41,7 @@ pub(crate) mod host;
 mod lifecycle;
 mod register;
 mod shallow;
+pub(super) mod loose_folders;
 mod timers;
 #[cfg(test)]
 mod tests;
@@ -174,8 +175,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .layer(DefaultBodyLimit::max(MAX_BODY))
 }
 
-/// The collector, the session reaper and the cap pass after a create, as Bun arms
-/// them. A quiet copy arms none.
+/// The collector, session reaper and cap pass of a create; a quiet copy arms none.
 pub fn start(app: &Arc<App>) {
     let quiet = quiet_skip("worktree GC and session reaper", &topics_server_shared::api::process_env());
     timers::arm(app, quiet, &gate::report_dir());

@@ -212,6 +212,7 @@ pub fn start(app: &Arc<App>) {
     usage::start(app);
     voice_call::start(app);
     worktrees::start(app);
+    worktrees::loose_folders::claim(app);
     // Last: a turn picked up or resumed goes through the chat route, which needs
     // the providers, and a cut child's parent is told by `NativeSubagents`.
     let adopting = app.clone();

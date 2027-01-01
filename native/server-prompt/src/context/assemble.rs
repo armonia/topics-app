@@ -262,7 +262,11 @@ pub fn cap_memory_index(content: &str, path: &str) -> String {
 }
 
 pub fn browser_instruction_content(evidence_dir: &str) -> String {
-    include_str!("browser_instruction.txt").replace("{evidence_dir}", evidence_dir)
+    let text = include_str!("browser_instruction.txt").replace("{evidence_dir}", evidence_dir);
+    match topics_server_core::media_owner::weight_line(std::path::Path::new(evidence_dir)) {
+        Some(weight) => text.replacen("\n- After starting", &format!("\n{weight}\n- After starting"), 1),
+        None => text,
+    }
 }
 
 pub fn project_markers_content() -> &'static str {
