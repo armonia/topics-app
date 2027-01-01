@@ -221,18 +221,13 @@ test.describe("Sidebar — Unified Timeline", () => {
     const remoteRow = page.getByRole("treeitem", { name: "E2E-AccordionRemote" });
     await expect(remoteRow).toBeVisible({ timeout: 15000 });
 
-    // 4. Il chevron CHIUDE l'accordion: sparisce ciò che non è la chat attiva.
-    //    La chat attiva resta appesa sotto la riga del progetto anche da chiuso
-    //    — è il ramo «Pinned active topic when collapsed» di TopicTree, e non
-    //    dipende dall'accordion: senza questa asserzione «chiuso» e «aperto»
-    //    sarebbero indistinguibili per la riga che stai guardando.
+    // 4. The chevron SHUTS the accordion, and nothing is left under it, the chat in front included: until 31/12 that one
+    //    stayed hung under the shut project, which then did not read as shut. Where it is, the project's row says: it is
+    //    the one in front.
     await page.getByRole("button", { name: `Comprimi ${projectName}` }).click();
     await expect(remoteRow).toBeHidden({ timeout: 10000 });
-    await expect(
-      openedRow,
-      "la chat ATTIVA del progetto resta visibile anche ad accordion chiuso",
-    ).toBeVisible();
-    await expect(openedRow).toHaveAttribute("aria-selected", "true");
+    await expect(openedRow, "a shut project leaves nothing under it").toBeHidden();
+    await expect(page.locator(".row-card", { has: projectRow }), "the shut project is the row in front").toHaveAttribute("data-front", "true");
 
     // 5. E lo RIAPRE: torna l'elenco completo.
     await page.getByRole("button", { name: `Espandi ${projectName}` }).click();

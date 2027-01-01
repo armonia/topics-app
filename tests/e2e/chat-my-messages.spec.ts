@@ -114,8 +114,8 @@ test("the message being answered stays on one line at the top, and changes with 
         height: box.height,
         // A message of the person partly behind the line, with its body still readable below it.
         covered: rows.some((r) => r.top < box.bottom - 1 && r.bottom > box.bottom + 8),
-        // The message it quotes, still on screen: read twice. It comes only once that one is past the top of the window.
-        twice: rows.some((r) => r.bottom > list.getBoundingClientRect().top + 1 && r.bottom <= box.bottom),
+        // The message it quotes, still to be read: twice. It comes only once that one is past the foot of the bar, where the line begins.
+        twice: rows.some((r) => r.bottom > box.top + 1 && r.bottom <= box.bottom),
       };
     }, { line: LINE, sel: '[data-testid="chat-message-list"]' });
     let state = await read();
@@ -427,7 +427,7 @@ test.describe("while an answer is arriving", () => {
     await expectLanded(page, 12);
     // Every frame from here to the end of the turn: longer than the two seconds
     // a jump used to be protected for, with the answer still growing.
-    const live = page.getByTestId("live-turn-dock");
+    const live = page.getByTestId("chat-streaming-indicator");
     await expect(live).toBeVisible();
     await page.evaluate((text) => {
       const w = window as unknown as { __rest: { from: number; ms: number; moved: number } };

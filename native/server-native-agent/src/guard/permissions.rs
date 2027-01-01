@@ -104,8 +104,11 @@ fn unbash_refusal(command: &str, scope: Option<&TurnScope>) -> Option<&'static s
 /// `rmGuardRefusal`: a command passes only when both guards let it through, so
 /// neither parser's blind spot makes this server looser than Bun. The turn
 /// host's reason comes first: it holds main's newer rules.
+///
+/// On Windows the turn host's alone decides, as for a native turn: it reads
+/// `C:\x` and Git Bash's `/c/x` (`js_path`), the other one POSIX paths only.
 pub fn rm_guard_refusal(command: &str, scope: Option<&TurnScope>) -> Option<&'static str> {
-    turn_host_refusal(command, scope).or_else(|| unbash_refusal(command, scope))
+    turn_host_refusal(command, scope).or_else(|| if cfg!(windows) { None } else { unbash_refusal(command, scope) })
 }
 
 /// May this tool run with these arguments? A refusal carries a reason the agent
@@ -134,16 +137,16 @@ ma non modificare né eseguire. Descrivi cosa faresti e lascia decidere all'uten
     if tool != "bash" {
         return ToolDecision::Allow;
     }
-    // The guards below read POSIX paths only: on Windows they could not tell
-    // what a command removes, so no command passes.
-    if cfg!(windows) {
-        return deny("Refused: the command guards are not available on Windows yet.".into());
-    }
     // `String(input.command ?? "")` throws on some objects: nothing runs then.
     let Some(command) = js::string(input.get("command")) else { return deny("invalid bash command".into()) };
     // Not an autonomy matter: these kill, open or move what is not ours, at every level.
     if let Some(reason) = kill_guard_reason(&command) {
         return deny(reason);
+    }
+    if cfg!(windows) {
+        if let Some(reason) = crate::windows_shells::beyond_repair(&command) {
+            return deny(reason.into());
+        }
     }
     let cwd = scope.and_then(|s| s.cwd.as_deref()).filter(|c| !c.is_empty());
     let folder = cwd.map_or_else(js::home, str::to_string);

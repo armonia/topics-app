@@ -263,6 +263,33 @@ describe.skipIf(process.platform === "win32")("release.sh and the program of a r
     expect(m.calls()).toContain("/server-rs.yml/runs?event=push&");
   });
 
+  const other = process.platform === "linux" ? "darwin-arm64" : "linux-x64";
+  const fetch = (m: Machine, folder: string, system: string = other) =>
+    spawnSync(process.execPath, [join(SCRIPTS, "server-program.ts"), "fetch", m.repo, m.next, system, folder], { env: m.env, encoding: "utf8" });
+
+  test("fetch leaves the program of another system in the folder asked for and keeps none of it here", async () => {
+    const m = await machine("server-rs/main.rs");
+    const folder = join(m.root, "for the node");
+    mkdirSync(folder);
+    m.runs([{ commit: m.next }]);
+    const out = fetch(m, folder);
+    expect(out.stdout.trim().startsWith(folder)).toBe(true);
+    expect(readFileSync(out.stdout.trim(), "utf8")).toBe(program(m.key(m.next)));
+    expect(m.calls()).toContain(`run download 1 -n topics-server-rs-${other === "linux-x64" ? "Linux" : "macOS-arm64"} -D ${folder}`);
+    expect(existsSync(m.cached(m.next))).toBe(false);
+  });
+
+  test("fetch waits for the build of the system it is asked for, and refuses one CI does not build", async () => {
+    const m = await machine("server-rs/main.rs");
+    m.runs([{ commit: m.next, conclusion: "failure", jobs: { ...green(), [BUILD_JOBS[other]!]: "failure" } }]);
+    const red = fetch(m, m.root);
+    expect([red.status, red.stdout]).toEqual([1, expect.stringContaining(`${BUILD_JOBS[other]} ended failure`)]);
+    m.runs([{ commit: m.next }]);
+    const unknown = fetch(m, m.root, "plan9-mips");
+    expect([unknown.status, unknown.stdout]).toEqual([1, expect.stringContaining("CI builds no Rust program for plan9-mips")]);
+    expect(m.calls()).not.toContain("run download");
+  });
+
   test("prune keeps the program of every release folder and of the release a live program runs", async () => {
     const m = await machine("native/a.rs");
     const orphan = "e".repeat(40);

@@ -55,7 +55,7 @@ fn cannot_write(value: &Value) -> Result<(), StoreError> {
 
 /// Removes the panes from the standalone store and leaves a tombstone for each.
 fn splice_out(app: &mut Value, ids: &[String], captured: &mut Map<String, Value>, now_ms: i64) -> Result<(), StoreError> {
-    cannot_write(app)?;
+    // A stored value that is not an object has no panes to take: it is left as it is.
     let Some(app) = app.as_object_mut() else { return Ok(()) };
     if let Some(panes) = app.get_mut("panes").and_then(Value::as_object_mut) {
         for id in ids {

@@ -68,5 +68,10 @@ pub fn start(app: &Arc<App>) {
     backfill::start(app);
     close_state::start(app);
     turn_services::start(app);
+}
+
+/// The wakes that send a turn by themselves. Once the fleet has started: the
+/// primary lease says whether this server may.
+pub fn start_wakes(app: &Arc<App>) {
     wakes::start(app);
 }

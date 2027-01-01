@@ -1,11 +1,10 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { CircleUser, LayoutGrid, Rows3, Search, SquareKanban, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleUser, LayoutGrid, Rows3, Search, SquareKanban, type LucideIcon } from 'lucide-react';
 import { getPaneConfig } from '@/state/pane/adapters/paneConfig';
 import { useMobile } from '@/hooks/useMobile';
 import { useOnScreenKeyboard } from '@/lib/onScreenKeyboard';
 import { formaFila, raggioSchermo, type FormaScatola } from '@/lib/safeAreaArc';
 import { BAR_FACE_CLASS, BAR_GLYPH, BAR_LABEL_TOP, MOBILE_BAR_STEP, RAISED_CONTROL } from '@/lib/selectionStyles';
-import { STATUS_ICON } from '@/lib/statusVisual';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useInboxBadge } from './Inbox';
 import { useT } from '@/hooks/useT';
@@ -129,6 +128,10 @@ const ALTEZZA = 44;
 /** The slab never goes below this: the glyph is CENTRED, and the word hangs
  *  under it, so a square screen (no band) needs room below the middle for it. */
 const MIN_HEIGHT = 58;
+/** The waiting door never goes narrower: «Da guardare», the longest word of the row, is 66 wide on an iPhone, and an
+ *  equal fifth is 68 at 375 and 65 at 360. The short words beside it give the room; the step between buttons stays.
+ *  The same for both of its words, or the whole row would move when the last stopped chat is answered. */
+const WAITING_DOOR_MIN = 72;
 /** The row's own height before it is drawn, or while a chat has it off. */
 export const MOBILE_BAR_HEIGHT = `calc(${SOPRA}px + max(${MIN_HEIGHT + PASSO}px, ${ALTEZZA}px + var(--sab, 0px)))`;
 /** Il raggio che ha un tasto quando l'arco non lo tocca — `rounded-xl`. */
@@ -355,7 +358,7 @@ export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard
       {/* The ⌘J door, before the profile: in the middle, where no edge reaches,
           so its radius is the standard one. Alive at zero too (A5): with an
           empty queue it opens the Inbox's Now instead of stepping. */}
-      <div ref={(n) => { slotRefs.current[3] = n; }} className="flex flex-1 min-w-0" style={{ marginBottom: forma(3).alzata }}>
+      <div ref={(n) => { slotRefs.current[3] = n; }} className="flex flex-1" style={{ marginBottom: forma(3).alzata, minWidth: WAITING_DOOR_MIN }}>
         <WaitingDoor waitingCount={waitingCount} onClick={onNextWaiting} forma={forma(3)} />
       </div>
 
@@ -401,7 +404,8 @@ function WaitingDoor({ waitingCount, onClick, forma }: { waitingCount: number; o
       accessibleName={tr(bell ? 'inbox.button.total' : 'sidebar.waitingDoorName', { n: count })}
     >
       <span className="relative flex">
-        <STATUS_ICON.wait {...BAR_GLYPH} aria-hidden="true" />
+        {/* A door, not a state: its number is not amber, so it never wears the bell of who asks (LAYOUT-51). */}
+        <CircleAlert {...BAR_GLYPH} aria-hidden="true" />
         <NotificationBadge count={count} variant={bell ? 'needsYou' : 'default'} className="absolute -top-1.5 left-full -ml-2" />
       </span>
     </BottoneFila>
@@ -534,7 +538,7 @@ function BottoneFila({ etichetta, onClick, children, attivo, testId, titolo, for
       style={cornersQueue(forma)}
     >
       {children}
-      <span className="pointer-events-none absolute inset-x-0 text-center text-mini font-medium leading-none" style={{ top: BAR_LABEL_TOP }}>{etichetta}</span>
+      <span className="pointer-events-none absolute inset-x-0 whitespace-nowrap text-center text-mini font-medium leading-none" style={{ top: BAR_LABEL_TOP }}>{etichetta}</span>
     </button>
   );
 }

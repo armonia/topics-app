@@ -6,6 +6,7 @@ const ROW_STATE_EN: Dict = {
   'rowState.error': 'Stopped on an error',
   'rowState.working': 'At work',
   'rowState.unread': 'Finished, to read',
+  'rowState.waiting': 'Waiting',
   'rowState.errorWord': 'Error',
   'rowState.failed': 'The last turn ended badly',
   'rowState.ask.question': 'Asks you:',
@@ -16,6 +17,12 @@ const ROW_STATE_EN: Dict = {
   'rowState.ask.review': 'Asks you to look at:',
   'rowState.ask.parked': 'Waits for you:',
   'rowState.ask.bare': 'Waits for your answer',
+  'rowState.inside.ask.one': '1 asks',
+  'rowState.inside.ask.many': '{n} ask',
+  'rowState.inside.unread.one': '1 to read',
+  'rowState.inside.unread.many': '{n} to read',
+  'rowState.inside.failed.one': '1 failed',
+  'rowState.inside.failed.many': '{n} failed',
   'rowState.cardsWait': '{n} to look at',
 };
 

@@ -383,7 +383,7 @@ test.describe("split, from zero", () => {
         const git = el.querySelector<HTMLElement>('[data-testid="project-sidebar-git-section"]');
         return { ground: s.backgroundColor, edge: s.borderRightWidth, radius: git ? getComputedStyle(git).borderTopLeftRadius : "" };
       });
-      expect(column).toEqual({ ground: "rgba(0, 0, 0, 0)", edge: "0px", radius: "12px" });
+      expect(column).toEqual({ ground: "rgba(0, 0, 0, 0)", edge: "0px", radius: "8px" });
       // A command on the open column opens or closes its section.
       const gitSection = page.getByTestId("project-sidebar-git-section");
       const gitOpen = await gitSection.evaluate((el) => el.clientHeight);

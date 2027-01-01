@@ -1557,6 +1557,10 @@ SHALL funzionare per uno stato salvato qui.
 Una memoria locale MANCANTE SHALL essere SEGNALATA, non taciuta: uno stato di
 accesso senza di essa somiglia a uno completo e non lo è.
 
+Il ripristino SHALL finire anche quando una pagina del sito tiene aperto il suo
+database, nella pane o in un'altra finestra, e la pane SHALL tornare sul sito già
+autenticata.
+
 Un nome sconosciuto SHALL valere NIENTE.
 
 La memoria locale salvata da una pane nativa SHALL appartenere solo all'origine
@@ -2641,7 +2645,10 @@ topic. La finestra SHALL stare in uno di questi stati:
 
 - **minimizzato**: flottante sopra l'area della topic, con dimensione predefinita,
   trascinabile e ridimensionabile da ogni bordo e angolo; la chat SHALL restare
-  larga e scorrere sotto;
+  larga. Se la persona non l'ha aperta adesso (ricarico, pagina aperta da un agente) NON SHALL
+  coprire il testo: va accanto, si stringe, o dove non c'è posto si riduce alla riga delle sue
+  pagine, che un clic riapre. Aperta o spostata a mano può coprire il testo finché non si chiude.
+  Una domanda che arriva dopo NON SHALL mai starle sotto (CHAT-WORK-01);
 - **espanso**: agganciata al lato destro dell'area della topic; la chat SHALL
   cedere lo spazio che la finestra occupa, e la larghezza SHALL regolarsi
   trascinando il bordo sinistro;
@@ -2653,7 +2660,9 @@ La barra della finestra SHALL elencare le schede della topic, con la scheda atti
 che mostra la pagina viva; le schede aperte da altre superfici del progetto SHALL
 essere raggiungibili dal «+», non elencate. Con più schede di quante ne stanno, la
 barra SHALL scorrere di lato invece di stringerle: ogni scheda SHALL restare larga
-almeno 88 px, il titolo leggibile accanto alla sua X; la scheda attiva SHALL essere
+almeno 88 px, il titolo leggibile accanto alla sua X; una scheda tagliata dal bordo SHALL
+essere sbiadita e senza X, che da sola chiuderebbe una pagina che non si legge; un file di
+questa macchina SHALL avere il nome del file, mai quello del trasporto («media …»); la scheda attiva SHALL essere
 in vista, anche quando la barra si stringe sotto di lei (la finestra minimizzata); il
 «+» SHALL restare intero (24 px) e visibile fuori dalla parte che scorre.
 

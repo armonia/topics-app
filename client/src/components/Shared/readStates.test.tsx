@@ -10,6 +10,7 @@ import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { __resetBoardTasks, setBoardTasks } from '../../lib/boardTasksStore';
 import { addCatalogue } from '../../lib/i18n';
 import ACCOUNTS_IT from '../../lib/i18n-accounts-it';
 import AGENTS_IT from '../../lib/i18n-agents-it';
@@ -38,7 +39,7 @@ const hub = (over: object = {}) => ({ hubDown: false, model: null, readAt: null,
 function page(state: State) {
   const src = source(state);
   return {
-    now: NOW, clock, hubPresent: false, hub: hub(), items: [], toLook: [], check: null, reg: null, groups: [], channels: [], channelsDown: null,
+    now: NOW, clock, hubPresent: false, hub: hub(), items: [], forPerson: [], faults: [], check: null, reg: null, groups: [], channels: [], channelsDown: null,
     activity: { days: 7, rows: [], turns: [] }, channelProjects: { projects: [], reload: async () => {} },
     jobs: { jobs: state === 'ok' ? [] : null, failing: state === 'failed', error: null, reload: async () => {}, clearError: () => {} },
     registry: { reg: null, load: async () => {}, note: null, clearNote: () => {} },
@@ -48,17 +49,23 @@ function page(state: State) {
 
 const realFetch = globalThis.fetch;
 let harness: Harness | null = null;
-afterEach(() => { harness?.unmount(); harness = null; globalThis.fetch = realFetch; });
+afterEach(() => { harness?.unmount(); harness = null; globalThis.fetch = realFetch; __resetBoardTasks(); });
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); };
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 describe('reading, not read and empty are three different things', () => {
   for (const state of STATES) {
     test(`«Now», ${state}`, () => {
+      if (state === 'ok') setBoardTasks([]); // what waits for the person is also cards: they are read, and there are none
       const html = renderToStaticMarkup(createElement(NowView, { page: page(state) } as unknown as ComponentProps<typeof NowView>));
       expect(html.includes('Niente aspetta te')).toBe(state === 'ok');
       expect(html.includes('Nessuno sta lavorando')).toBe(state === 'ok');
       expect(html.includes('Riprova')).toBe(state === 'failed');
+    });
+
+    if (state === 'ok') test('«Now» does not say that nothing waits while the cards are still on their way', () => {
+      const html = renderToStaticMarkup(createElement(NowView, { page: page(state) } as unknown as ComponentProps<typeof NowView>));
+      expect(html.includes('Niente aspetta te')).toBe(false);
     });
 
     test(`the automations, ${state}`, () => {

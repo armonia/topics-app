@@ -1,5 +1,32 @@
 [
   {
+    "version": "3.0.0",
+    "date": "2027-01-01",
+    "sections": {
+      "new": [
+        {
+          "text": "Topics 3.0: the server is all Rust, the sidebar says who waits for whom, an expanded tab has one bar, and on Windows agents ask before they run a command. On Windows the update closes the open Claude sessions",
+          "scope": null
+        }
+      ],
+      "fixes": [
+        {
+          "text": "a page the app holds off screen opens the file asked for from the phone (#6724)",
+          "scope": "browser"
+        },
+        {
+          "text": "after a restart the answer being written is shown whole, and the row passing behind your name at the foot of the sidebar is no longer read through it",
+          "scope": null
+        },
+        {
+          "text": "a question that waits is no longer covered, «Bring back» puts the chat where it was, and the window no longer grows as the hours pass",
+          "scope": null
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.191",
     "date": "2026-12-30",
     "sections": {

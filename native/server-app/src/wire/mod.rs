@@ -215,6 +215,8 @@ pub fn start(app: &Arc<App>) {
     worktrees::loose_folders::claim(app);
     // Last: a turn picked up or resumed goes through the chat route, which needs
     // the providers, and a cut child's parent is told by `NativeSubagents`.
+    chat_around::start_wakes(app);
     let adopting = app.clone();
     chat::resume_turns(app, move || native_agent::adopt_children(&adopting));
+    dispatcher::resume_cards(app);
 }

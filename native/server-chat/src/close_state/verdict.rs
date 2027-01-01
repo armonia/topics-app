@@ -18,6 +18,8 @@ pub enum WaitKind {
     Person,
     /// Settles when it passes.
     Time,
+    /// The chat that runs this one: what a sub-agent declared as a person, with no question for them.
+    Parent,
     Question,
     Goal,
     Mail,
@@ -99,6 +101,9 @@ pub struct CloseState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub follow_up: Option<&'static str>,
     pub handoff: Option<HandoffOffer>,
+    /// The cards it opened and left to the board: nothing it waits for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub handed_cards: Vec<String>,
 }
 
 /// What the agent declared at the end of its work, as stored.

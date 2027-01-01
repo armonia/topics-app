@@ -58,7 +58,7 @@ export function NewTabButton({ onNewTab, onNewChat, triggerTitle, triggerVariant
       {triggerVariant === 'bar' ? (
         <>
           <SquarePen {...BAR_GLYPH} aria-hidden="true" />
-          <span className="pointer-events-none absolute inset-x-0 text-center text-mini font-medium leading-none" style={{ top: BAR_LABEL_TOP }}>{tr('sidebar.pencilDoor')}</span>
+          <span className="pointer-events-none absolute inset-x-0 whitespace-nowrap text-center text-mini font-medium leading-none" style={{ top: BAR_LABEL_TOP }}>{tr('sidebar.pencilDoor')}</span>
         </>
       ) : (
         <>

@@ -257,6 +257,15 @@ test("a chat dropped on a window that has not read the chats yet stays a tab of 
   await expect(rowOf(main, "Rifinire la landing")).toHaveCount(1);
 });
 
+/** In its project and in the column, as a chat of this window. */
+async function expectBackHome(main: Page, request: APIRequestContext) {
+  await expect(inProject(main, `chat:${chatId}`)).toHaveCount(1, { timeout: 15_000 });
+  await expectProjectTookBack(request, PROJECT, [chatId]);
+  await expect(rowOf(main, "Rifinire la landing")).toHaveCount(1);
+  await expect(rowOf(main, "Rifinire la landing")).toBeVisible();
+  await expect(sidebar(main).locator("[data-elsewhere]")).toHaveCount(0);
+}
+
 test("Riporta with no window to ask still puts the chat back in its project", async ({ context, request }) => {
   const main = await openProject(context);
   await tearOff(main, chatId);
@@ -266,9 +275,38 @@ test("Riporta with no window to ask still puts the chat back in its project", as
   // The shell cannot show the main window: the tab goes back through the server.
   await torn.evaluate(() => { document.documentElement.dataset.noWindows = "1"; });
   await torn.getByTestId("window-reattach").click();
-  await expect(inProject(main, `chat:${chatId}`)).toHaveCount(1, { timeout: 15_000 });
-  await expectProjectTookBack(request, PROJECT, [chatId]);
-  await expect(rowOf(main, "Rifinire la landing")).toHaveCount(1);
+  await expectBackHome(main, request);
+});
+
+test("Riporta pressed before the window has read the server is not undone by that read", async ({ context, request }) => {
+  const main = await openProject(context);
+  await tearOff(main, chatId);
+  // Both copies have the tab in its window: the one it is drawn from, and the one it reads late.
+  await expect.poll(async () => (await calls(main, "window_detach_space")).length).toBe(1);
+  const space = String((await calls(main, "window_detach_space"))[0]!.space);
+  await expect.poll(() => main.evaluate(() => localStorage.getItem("pane-store-v2") ?? "")).toContain(space);
+  await expect.poll(async () => JSON.stringify(await (await request.get(`${E2E_BASE}/api/ui-state/pane-store-v2`)).json())).toContain(space);
+  let read = () => {};
+  const held = new Promise<void>((done) => { read = done; });
+  await context.route("**/api/ui-state/pane-store-v2", async (route) => {
+    if (route.request().method() === "GET") await held;
+    await route.fallback();
+  });
+  await context.routeWebSocket(/\/ws(?:\?|$)/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => server.send(message));
+    server.onMessage((message) => {
+      if (typeof message === "string" && message.includes('"ui-state:')) void held.then(() => socket.send(message));
+      else socket.send(message);
+    });
+  });
+  const { page: torn } = await openAsked(context, main);
+  await expect(tabOf(torn, chatId)).toBeAttached({ timeout: 15_000 });
+  await torn.evaluate(() => { document.documentElement.dataset.noWindows = "1"; });
+  await torn.getByTestId("window-reattach").click();
+  await expect.poll(async () => (await calls(torn, "window_focus_label")).length).toBe(1);
+  read();
+  await expectBackHome(main, request);
 });
 
 test("if the window does not open the tab is still in its project", async ({ context }) => {

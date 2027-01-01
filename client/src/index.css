@@ -742,6 +742,13 @@
 :root[data-keyboard-tight] .yields-to-keyboard {
   display: none;
 }
+:root[data-keyboard-tight] .composer-row {
+  flex-wrap: nowrap;
+}
+:root[data-keyboard-tight] .composer-words {
+  order: 0;
+  flex-basis: 0%;
+}
 
 /* PWA viewport - apply safe areas properly */
 @supports (padding: env(safe-area-inset-top)) {
@@ -1355,8 +1362,8 @@ html {
     position: absolute;
     inset-inline: var(--sidebar-float-inset);
     z-index: -1;
-    /* The chrome's colour, whole, translucent window or not: nothing of a row is read through it. */
-    background-image: linear-gradient(rgb(from var(--chrome-bg) r g b), rgb(from var(--chrome-bg) r g b));
+    /* The chrome's colour, whole, translucent window or not (`/ 1`: unsaid, it is the window's own 55%): nothing of a row is read through it. */
+    background-image: linear-gradient(rgb(from var(--chrome-bg) r g b / 1), rgb(from var(--chrome-bg) r g b / 1));
     opacity: 0;
     transition: opacity var(--motion-fast);
   }
@@ -2555,7 +2562,7 @@ input[type="range"]::-webkit-slider-thumb {
   }
   .row-trail { transition: opacity 100ms ease; }
   .row-card:hover > .row-actions,
-  .row-card:focus-within > .row-actions,
+  .row-card:is(:focus-visible, :has(:focus-visible)) > .row-actions,
   .row-actions[data-pending='true'],
   /* A MENU OPENED FROM THE RAIL KEEPS THE RAIL LIT. Its panel lives in a portal
    * outside the row, so moving the pointer onto an item leaves the hover scope:
@@ -2570,21 +2577,22 @@ input[type="range"]::-webkit-slider-thumb {
    * has none at rest (its archive appears with Shift, 10/12), and fading its
    * time under nothing would just hide it. */
   .row-card:hover:has(> .row-actions) > .row-trail,
-  .row-card:focus-within:has(> .row-actions) > .row-trail,
+  .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) > .row-trail,
   .row-card:has(> .row-actions[data-pending='true']) > .row-trail {
     opacity: 0;
     pointer-events: none;
   }
   /* The badge gives way to the closing circle the way a row's quiet signals do. */
   .row-card:hover:has(> .row-actions) .nav-tile-badge,
-  .row-card:focus-within:has(> .row-actions) .nav-tile-badge,
+  .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) .nav-tile-badge,
   .row-card:has(> .row-actions[data-pending='true']) .nav-tile-badge {
     opacity: 0;
   }
 }
 
-/* On a phone the two doors stand right under the status bar and right over the first row: their 44px are target, not air. */
-@media (width < 768px) { .sidebar-column > .nav-row { margin-block: -6px -5px; } }
+/* On a phone the two doors stand one step under the status bar, as from the sides, and right over the first row: their 44px
+ * are target, not air. */
+@media (width < 768px) { .sidebar-column > .nav-row { margin-block: 0 -5px; } }
 /* A NAV TILE IS ONE LINE: glyph, name, then its figures, in the order of every row. Three of them do not fit their names
  * on a line: they go back to the glyph, figures beside it, over the name. A narrow column draws only the figure that asks for you; the other is in the tooltip. */
 .nav-tile-glyph { display: contents; }
@@ -2595,17 +2603,19 @@ input[type="range"]::-webkit-slider-thumb {
 @container (width < 230px) { .nav-tile:has(.nav-tile-badge) .nav-tile-side { display: none; } }
 /* Its closing circle stands at the tile's end, on its middle line, with the full finger target. */
 .nav-tile > .row-actions { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); }
-/* Under a finger the circle is always drawn: it has a place of its own after the figure that asks for you. */
+/* Under a finger it is not in sight, as on the rows: an empty ring said nothing. It is in the menu of a long press. Only
+ * its countdown is drawn, which is the way back, in a place of its own after the figure that asks for you. */
 @media (hover: none) {
+  .nav-tile > .row-actions:not([data-pending]) { display: none; }
   .nav-tile > .row-actions { --row-action-box: 44px; }
   .nav-tile > .row-actions button { justify-content: flex-end; padding-right: 6px; }
-  .nav-tile:has(> .row-actions) { padding-right: 30px; }
-  .nav-tile:has(> .row-actions):has(.nav-tile-badge) .nav-tile-side { display: none; }
+  .nav-tile:has(> .row-actions[data-pending]) { padding-right: 30px; }
+  .nav-tile:has(> .row-actions[data-pending]):has(.nav-tile-badge) .nav-tile-side { display: none; }
 }
 /* With a mouse the circle takes the figures' place. */
 @media (hover: hover) {
   .row-card:hover:has(> .row-actions) .nav-tile-side,
-  .row-card:focus-within:has(> .row-actions) .nav-tile-side,
+  .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) .nav-tile-side,
   .row-card:has(> .row-actions[data-pending='true']) .nav-tile-side {
     opacity: 0;
   }
@@ -2631,12 +2641,6 @@ input[type="range"]::-webkit-slider-thumb {
 /* «Show more» is a row of the first level: its words on the names' column. */
 .project-rows .archived-more-row { width: auto; margin-inline: calc(var(--row-base) + 16px) var(--row-base-end); padding-inline: var(--row-px, 8px); }
 
-/* FOLDED, the chat in front is a row of the column: as wide as the header, one gap under it, its name on the same
- * column. The shell's own margin is the gap after it. */
-.project-front { --row-base: -16px; --row-base-end: 0px; }
-.project-front .row-card { margin-right: 0; }
-.project-front .row-card { margin-block: var(--row-gap) 0; }
-
 /* A fold is a grid, and a grid's own column grows to its widest row: a long name pushed every row past the card. */
 [data-sidebar] [data-disclosure] { grid-template-columns: minmax(0, 1fr); }
 
@@ -2651,9 +2655,7 @@ input[type="range"]::-webkit-slider-thumb {
   /* The command still ends where the header's does, 8px from the card's edge. */
   .project-rows .row-card > .row-actions { right: -2px; }
   /* ONE LINE AT THE RIGHT, at any depth: each box stands 4px inside the one around it, and the padding gives those
-   * 4px back, so a sign or a time ends 18px from the column's edge on every row. What the padding
-   * takes comes off the room kept for the commands (`--row-air`), never off the name. */
-  .row-card { --row-air: 4px; }
+   * 4px back, so a sign or a time ends 18px from the column's edge on every row. */
   .row-card:where(:has(> .row-end)) { padding-right: 12px; }
   .project-rows .row-card:where(:has(> .row-end)) { padding-right: 8px; }
   .project-rows .project-rows .row-card, .project-rows [data-sidebar-folder-head] { padding-right: 4px; }
@@ -2680,7 +2682,12 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 .row-head > .row-counts > button.row-count:first-child::after { left: 4px; }
 .row-one { height: calc(var(--row-one) + 2 * var(--row-hair, 0px)); }
 /* Two lines of words share the one height: the air between them is what is left of it. */
-.row-words { gap: 2px; }
+.row-words { gap: 2px; position: relative; }
+/* The line of a row at work (`RowLine`): on the row's own lowest pixels, whatever the box of its words, and as wide as the
+ * row's content less the columns before the name. Clear of the pills above it and of the row's edge below. */
+.row-line { position: absolute; left: 0; top: calc(50% + var(--row-one) / 2 - 5px); width: calc(100cqi - var(--leads) * 16px); }
+/* With no estimate: the road alone, on the pixel the line of the others lies on. */
+.row-line-bare { display: block; height: 1px; margin-top: 1.5px; color: var(--text-secondary); opacity: 0.6; background-position-x: -3px; }
 .row-second, .row-second > * { font-size: 11.5px; color: var(--text-secondary); }
 .row-ask-lead { font-weight: 600; color: var(--text); }
 @media (width < 768px) {
@@ -2719,16 +2726,38 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 /* A brand mark keeps its colours on a plain row; on a coloured one it is ink like the rest. */
 .row-card:has(> .row-end[data-fill]) [data-row-glyph-slot] svg { color: var(--text); }
 
-.row-counts { display: inline-flex; flex: 0 0 auto; align-items: center; margin-left: -2px; font-size: 11.5px; line-height: 1; font-weight: 600; }
+.row-counts { display: inline-flex; flex: 0 0 auto; order: 2; pointer-events: none; align-items: center; margin-left: -2px; font-size: 11.5px; line-height: 1; font-weight: 600; }
 .row-count {
   display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 3px; height: 20px; padding-inline: 7px; border-radius: 10px;
   background: var(--fill-chip, color-mix(in srgb, var(--text) 8%, transparent)); color: var(--text); font-variant-numeric: tabular-nums;
 }
+/* An open row says it again more quietly: its rows, right below, say it themselves. */
+.row-counts[data-quiet] > .row-count { background: var(--fill-chip, color-mix(in srgb, var(--text) 5%, transparent)); color: color-mix(in srgb, var(--text) 80%, transparent); }
+/* A board's pill says two states of its cards: who waits for the person, who works. The second leaves the pill before the
+ * name loses a letter (`--need`, as a pill does). On a coloured row both take its ink: the hair between keeps them apart. */
+.row-figures { display: inline-flex; align-items: center; }
+.row-figure-more { display: inline-flex; align-items: center; overflow-x: clip; max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 4rem); }
+/* A PAGE AN AGENT DRIVES: the meridian goes round. One layer of its own, moved by the compositor; held out of sight; with
+ * reduced motion nothing moves and the globe is filled in. */
+.globe-in-use { position: relative; display: inline-block; flex: none; }
+.globe-in-use > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.globe-turn { animation: globe-turn 3.2s ease-in-out infinite alternate; }
+.globe-in-use[data-still] > .globe-turn { animation-play-state: paused; }
+@keyframes globe-turn { from { transform: scaleX(1); } to { transform: scaleX(-1); } }
+@media (prefers-reduced-motion: reduce) { .globe-turn { animation: none; } .globe-in-use circle { fill: currentColor; fill-opacity: 0.35; } }
+.row-figure-first { display: inline-flex; overflow-x: clip; margin-left: -3px; padding-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 3px); max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 3rem); }
+.row-figure-more::before { content: ""; flex: none; width: 1px; height: 9px; margin-inline: 4px; background: var(--text); opacity: 0.25; }
+.row-card:has(> .row-end[data-fill]) .row-figures [data-count] { color: inherit; }
+/* What is between and beside the pills is the row's own. */
+.row-count { pointer-events: auto; }
 button.row-count { cursor: pointer; }
 button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--text) 15%, transparent)); }
-/* A pill is narrower than a target: under a finger the last one answers over the time beside it, which answers nothing.
- * Never over the name, on the other side. */
-@media (pointer: coarse) { button.row-count:last-child::after { right: -18px; } }
+/* A pill is narrower than a target: under a finger the last one answers over the row's own edge, never over the name. */
+@media (pointer: coarse) {
+  button.row-count:last-child::after { right: -18px; }
+  /* On the left the empty stretch before the pills (never under 8px) lends it what the row's edge does not give. */
+  .row-head > .row-counts > button.row-count:first-child::after { left: -4px; }
+}
 .row-count:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .row-card:has(> .row-end[data-fill]) .row-count:focus-visible { outline-color: var(--text); }
 /* A pill that finds no room for the name's first letters beside it leaves whole: the difference in pixels, multiplied
@@ -2736,71 +2765,126 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 .row-count[data-fold] {
   overflow: hidden;
   max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 6rem);
-  margin-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 4px);
   padding-inline: clamp(0px, calc((100cqi - var(--need)) * 1000), 7px);
 }
+.row-count[data-fold="before"] { margin-right: clamp(0px, calc((100cqi - var(--need)) * 1000), 4px); }
+.row-count[data-fold="after"] { margin-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 4px); }
 
-/* Two commands (a turn to stop) take the room of two. */
-/* THE NAME WINS: the time gives way before one of its letters does, and WHOLE. The end shrinks long before the name, and a
- * time that no longer fits beside its sign wraps onto a line the fixed height hides. `--sign` is the sign's own width
- * (`RowEnd`), which never leaves. */
+/* THE STATE FOLLOWS THE NAME: its sign stands `--sign-step` after the last letter, on every kind of row, and after the
+ * dots of a name that is cut. The name shrinks, the sign never does. */
+.row-card { --sign-step: 6px; --sign-room: 0px; --glyph-room: 0px; --lane: 0px;
+  /* A hair more than the lane: it took the slack that letters wider than the average lived on. */
+  --lane-room: min(var(--lane) * 1.4, var(--lane) + 5px); }
+.row-card:has(.state-sign) { --sign-room: calc(22px + var(--sign-wide, 0px)); }
+.row-card:has([data-state="working"][data-count]) { --sign-room: calc(32px + var(--sign-wide, 0px)); }
+/* A full pill and, after it, the dots of who works; then with their number. */
+.row-card:has(.sign-after) { --sign-room: calc(42px + var(--sign-wide, 0px)); }
+.row-card:has(.sign-after [data-count]) { --sign-room: calc(53px + var(--sign-wide, 0px)); }
+.row-card:has(.state-sign[data-wide]) { --sign-wide: 7px; }
+.row-card:has(.state-sign[data-sign]) { --sign-wide: 13px; }
+.row-card:has(.state-sign[data-sign][data-wide]) { --sign-wide: 20px; }
+.row-card:has(.state-sign[data-wide] + .sign-after [data-wide]) { --sign-wide: 14px; }
+.row-head:has([data-row-glyph-slot] > *) { --glyph-room: 22px; }
+.row-title { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; max-width: 100%; }
+.row-title > [data-row-name] { flex: 0 1 auto; min-width: 0; }
+.row-title > .state-sign { margin-left: var(--sign-step); }
+/* Beside the name's button on a project and a folder: the row's own gap is 8. */
+:is(.row-head, .row-room) > .state-sign { margin-left: calc(var(--sign-step) - 8px); }
 .row-card:not(.row-head, .nav-tile) > :is([data-row-name], :has([data-row-name])) { flex: 1 1 auto; }
 .row-second { width: 0; min-width: 100%; }
-.row-end { display: flex; flex: 0 100000000 auto; flex-wrap: wrap; align-content: flex-start; overflow: hidden; align-items: center; justify-content: flex-end; column-gap: 6px; height: 20px; min-width: var(--sign, 0px); font-size: 11.5px; line-height: 20px; white-space: nowrap; color: var(--text-tertiary); }
-/* A zero-wide first item as tall as the line: a time with no sign has a line to leave too, and a small sign stays on the axis. */
-.row-end::before { content: ""; width: 0; height: 20px; margin-right: -6px; }
-/* As wide as the command that comes over it, where there are pills it would reach. */
-.row-counts ~ .row-end { min-width: max(22px - var(--row-air, 0px), var(--sign, 0px)); }
-.row-card:has(> .row-actions[data-stop]) > .row-end { min-width: max(52px - var(--row-air, 0px), var(--sign, 0px)); }
-/* A project's commands come over the sign and the time, never over a pill beside them. A folder keeps the same room, so
- * the pills of the two kinds stand in one column. */
-@media (hover: none) {
-  .row-head:has(> .row-actions) > .row-end, .row-head > .row-counts ~ .row-end { min-width: max(52px - var(--row-air, 0px), var(--sign, 0px)); }
+/* As wide as the row (`--second`), and nothing for the width of the words: it is the name that decides whether the time stays. */
+.row-words[style*="--second"] > .row-second { width: var(--second); min-width: 0; margin-right: calc(-1 * var(--second)); }
+/* TWO LINES (LAYOUT-51): what stands beside the name stands on the name's line, and the second one has the whole width of
+ * the row under it. The pills take the height of the state's sign there. */
+.row-card:has(.row-words > .row-second) {
+  --line-up: -7px;
+  > :is(.row-counts, .row-end, .row-trail, [data-worktree-chip]) { position: relative; top: var(--line-up); }
+  > .row-actions { translate: 0 var(--line-up); }
+  .row-count { height: 16px; font-size: 10.5px; }
+  .row-count:not([data-fold]) { padding-inline: 5px; }
 }
-/* With a mouse that room is the FIRST to give way to the name, down to what the row's own rail covers when it comes: the
- * circle of a project, nothing on a folder. Never less, or the pill would jump under the pointer. */
-@media (hover: hover) {
-  .row-head { --commands: 0px; }
-  .row-head:has(> .row-actions) { --commands: 22px; }
-  .row-head:has(> .row-actions > :nth-child(2)) { --commands: 52px; }
-  /* A block is as wide as its widest line, here the sign with its time or the empty `::after`: the room is a width it
-   * starts from and can shrink under, which no `min-width` is. A time that does not fit still wraps out of sight. */
-  .row-head > .row-end { display: block; min-width: max(var(--commands) - var(--row-air, 0px), var(--sign, 0px)); text-align: right; white-space: normal; }
-  .row-head > .row-end::before { display: inline-block; margin-right: 0; }
-  .row-head:has(> .row-actions) > .row-end::after, .row-head > .row-counts ~ .row-end::after { content: ""; display: block; width: calc(52px - var(--row-air, 0px)); }
-  .row-head > .row-end > *, .row-head > .row-end::before { vertical-align: top; }
-  .row-head > .row-end > .state-sign[data-state="working"] { margin-block: 3px; }
-  .row-head > .row-end > .row-end-time { display: inline-block; white-space: nowrap; }
-  .row-head > .row-end > .state-sign + .row-end-time { margin-left: 6px; }
-}
-/* THE «+» OF AN OPEN PROJECT comes before the pills, over the end of the name's own stretch, and the name shortens for it:
- * a second command at the far right would need its room at rest too. */
+@media (width < 768px) { .row-card:has(.row-words > .row-second) { --line-up: -8.5px; .row-count { height: 18px; font-size: 12px; } } }
+
+/* THE END OF A ROW: one time, flush right, on one line at any depth. THE NAME WINS: the end shrinks long before it, and a
+ * time that no longer fits wraps WHOLE onto a line the fixed height hides. */
+.row-end { display: flex; flex: 0 100000000 auto; order: 3; flex-wrap: wrap; align-content: flex-start; overflow: hidden; align-items: center; justify-content: flex-end; height: 20px; min-width: 0; font-size: 11.5px; line-height: 20px; margin-left: -8px; white-space: nowrap; color: var(--text-tertiary); }
+/* The row's gap travels with the time: gone, it leaves none after what ends the row in its place. */
+.row-end > * { padding-left: 8px; }
+/* A zero-wide first item as tall as the line: the time has a line to leave. */
+.row-end::before { content: ""; width: 0; height: 20px; }
+.row-end:not(:has(> .row-end-word, > .row-end-time:not(:empty))) { display: none; }
+.row-end-word { font-weight: 600; }
+.row-end:has(> .row-end-word) { flex-shrink: 0; }
+
+/* ONE EDGE AT THE RIGHT: a row with counts ends with its last pill, one without ends with its time. */
+:is(.row-counts, [data-worktree-chip]) ~ .row-end { display: none; }
+.row-card > [data-worktree-chip] { order: 2; }
+
+/* A COMMAND IS NEVER OVER A PILL, AND MOVES NOTHING. On a row with pills the circle stands right before them: in the place of
+ * the mark of work, which opens nothing and goes out; over the end of the name, which fades; or, after a coloured number,
+ * that can be pressed too, in a lane kept for it at rest (`--lane`). A turn to stop needs the mark's place and the lane. With
+ * no pills it takes the place of the time. The «+» of an open project is before the circle, by the same rule. */
 .row-add { display: none; }
 @media (hover: hover) {
-  .row-add { display: flex; position: absolute; z-index: 20; top: 50%; right: -2px; transform: translateY(-50%); opacity: 0; pointer-events: none; transition: opacity 100ms ease; }
-  .row-card:is(:hover, :focus-within) > .row-room > .row-add { opacity: 1; pointer-events: auto; }
-  .row-card:is(:hover, :focus-within) > .row-room:has(> .row-add) > button { max-width: calc(100% - 26px); }
+  .row-add {
+    display: flex; position: relative; right: calc(14px - var(--lane)); z-index: 20; order: 1; flex: none; width: 0; justify-content: flex-end; margin-left: -8px;
+    opacity: 0; pointer-events: none; transition: opacity 100ms ease;
+  }
+  .row-add > * { flex: none; }
+  .row-card:has(> .row-counts):has(> .row-actions) {
+    &:has(> .row-actions[data-stop]), &:has(.state-sign:not([data-state="working"])):not(:has(.sign-after)) { --lane: 14px; }
+    &:has(> .row-add):has(.state-sign:not([data-state="working"])):not(:has(.sign-after)) { --lane: 34px; }
+    /* The «+» takes the place of who works, and a hair more: it stood 0.4px from the number before it, and WebKit gave it
+     * the number's last pixel. */
+    &:has(> .row-add):has(.sign-after) { --lane: 17px; }
+    &:has(> .row-add):has(.sign-after [data-count]) { --lane: 9px; }
+    > .row-add button { width: 20px; }
+  }
+  .row-card:has(> .row-counts) > .row-actions {
+    --row-action-box: 20px; position: relative; inset: auto; transform: none; order: 1; flex: none; width: 0; justify-content: flex-end; margin: 0 var(--lane) 0 -8px;
+  }
+  .row-card:has(> .row-counts) > .row-actions button { width: 20px; left: calc(6px + var(--lane)); position: relative; }
+  .row-card > [data-worktree-chip] { transition: opacity 100ms ease; }
+  .row-card:is(:hover, :focus-visible, :has(:focus-visible), :has(> .row-actions[data-pending="true"])) {
+    &:has(> .row-counts):has(> .row-actions):not(:has(.state-sign)) > :is(.row-words, .row-room) { --cut: linear-gradient(to left, transparent 14px, #000 24px); mask-image: var(--cut); }
+    /* No pills and the coloured number at the very end (`--number`, measured when the row is pointed at: AppSidebar): the circle is
+     * before it, and of the two lines only the number is left there. Never with CSS anchors: WebKit crashed on them.
+     * `--cut`: the build writes a mask four times, a variable once. */
+    &[data-number-last] {
+      > .row-actions { right: var(--number); }
+      > :is(.row-words, .row-room) { --cut: linear-gradient(to left, transparent var(--fade), #000 calc(var(--fade) + 8px)), linear-gradient(#000 0 0) top right / calc(var(--number) - 5px) 20px no-repeat; mask: var(--cut); }
+    }
+    &:has(> .row-add):not(:has(.state-sign)) > .row-room { --cut: linear-gradient(to left, transparent calc(40px - var(--lane)), #000 calc(48px - var(--lane))); mask-image: var(--cut); }
+    &:has(> .row-actions) > .row-room > .row-trail, &:has(> .row-actions) > [data-worktree-chip]:not(:has(~ .row-counts)),
+    &:has(> .row-counts):has(> .row-actions) .state-sign[data-state="working"] { opacity: 0; }
+    > .row-add { opacity: 1; pointer-events: auto; }
+  }
 }
-@media (hover: hover) and (width < 768px) { .row-head > .row-end > .state-sign[data-state="working"] { margin-block: 4.5px; } }
+/* Under a finger the row in front keeps its circle in sight: at the very end, after its pills or its time. */
+@media (hover: none) { .row-card:not(.nav-tile) > .row-actions { order: 4; } }
 /* Under a finger its arrow answers on 44, two pixels over each edge of the header. */
 @media (pointer: coarse) { .row-head { overflow: visible; } }
-/* Beside the pills the moving mark is enough: its time leaves the room to the name. */
-.row-counts ~ .row-end:has(> .state-sign[data-state="working"]) > .row-end-time { display: none; }
-.row-end-word { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
-.row-end:has(> .row-end-word) { flex-shrink: 0; }
 
 /* THE STATE'S OWN PILL is full. On a row of its colour it is that ink turned inside out (`--pill`); on a plain one (an
  * open project) it carries the colour. */
-.state-sign { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding-inline: 6px; border-radius: 10px; font-size: 11.5px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.state-sign { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding-inline: 4.5px; border-radius: 8px; font-size: 10.5px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
 .state-sign[data-state="needs-you"] { background: var(--pill, #ffa726); color: var(--pill-ink, #1b1200); }
 .state-sign[data-state="unread"] { background: var(--pill, #0864e0); color: var(--pill-ink, #fff); }
 .state-sign[data-state="error"] { background: var(--pill, #cf2a21); color: var(--pill-ink, #fff); }
-.state-sign[data-state="working"] { min-width: 14px; width: 14px; height: 14px; padding: 0; margin-inline: 3px; }
-.state-sign[data-state="working"] > * { color: var(--text); }
+/* The number of rows at work stands beside the moving mark, with no plate: it is not a count to press. */
+.state-sign[data-state="working"] { min-width: 14px; height: 14px; gap: 3px; padding: 0; font-size: 11.5px; font-weight: 600; color: var(--text); }
+.state-sign[data-shape] { padding: 0; }
+.state-sign[data-state="waiting"] { min-width: 14px; color: var(--text-secondary); }
+.state-sign[data-sign] { gap: 2px; }
+.state-sign[data-state="working"] > * { color: inherit; }
+.state-sign[data-quiet] { font-weight: 500; color: color-mix(in srgb, var(--text) 80%, transparent); }
+/* After a louder sign the mark of work, with how many: it never leaves (LAYOUT-47), the pills count its room. */
+.sign-after { display: flex; flex: 0 0 auto; align-items: center; height: 16px; }
+.sign-after > .state-sign { margin-left: var(--sign-step); }
+.row-head > .sign-after, .row-room > .sign-after { margin-left: -8px; }
 @media (width < 768px) {
-  .row-count, .state-sign:not([data-state="working"]) { height: 23px; border-radius: 12px; font-size: 12.5px; }
-  .state-sign:not([data-state="working"]) { min-width: 23px; }
-  .state-sign[data-state="working"] { margin-inline: 4.5px; }
+  .row-count { height: 23px; border-radius: 12px; font-size: 12.5px; }
+  .state-sign:not([data-state="working"], [data-state="waiting"]) { min-width: 18px; height: 18px; border-radius: 9px; font-size: 12px; }
   .row-end, .row-end::before { height: 23px; }
   .row-end { line-height: 23px; font-size: 13px; }
 }
@@ -2838,6 +2922,10 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   .system-notice[data-more] .notice-title { display: block; overflow: hidden; text-overflow: ellipsis; }
   .system-notice[data-more] .notice-title::first-letter { text-transform: uppercase; }
 }
+/* The same notice as a sign: its words stay for a screen reader. */
+.notice-sign { position: relative; display: flex; width: 28px; min-height: 0 !important; height: 24px; flex: none; align-items: center; justify-content: center; border-radius: 6px; }
+.notice-sign [data-notice] > :not(.notice-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.notice-sign [data-notice] { flex: none; }
 .notice-icon { display: inline-flex; flex: none; width: 14px; justify-content: center; color: var(--primary); }
 .notice-icon > span { color: inherit; }
 .notice-icon[data-tone="wait"] { color: var(--color-amber-700); }
@@ -2864,13 +2952,6 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 }
 .row-yield::before { content: ""; width: 0; height: 16px; }
 .row-yield > * { height: 16px; margin-left: 8px; line-height: 16px; }
-
-/* THE NAME KEEPS THE WIDTH OF ITS LIT SELF. A lit row draws its name in 600 instead of 500, and what follows the name
- * (arrow, board chip) stepped sideways each time a number came or was read. The same name in 600, unseen and with no
- * height, holds that width in both states: 1 or 2px with the system's font, more with a wider one. */
-.row-name-steady::after {
-  content: attr(data-lit-name); display: block; height: 0; max-width: 100%; overflow: hidden; visibility: hidden; font-weight: 600;
-}
 
 /* ── ONE TAB, THREE ZONES: the slot is where state lives (TABSLOT-01/02) ─────
  *
@@ -2909,6 +2990,8 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 }
 .tab-slot-signal {
   display: flex;
+  /* A question and the ring of the agents side by side: touching, the dots read as part of the chip. */
+  gap: 4px;
   align-items: center;
   justify-content: center;
   transition: opacity 100ms ease;
@@ -3887,6 +3970,18 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
   box-shadow: 0 2px 8px rgba(0,0,0,0.3);
 }
 
+/* One line of names, cut with an ellipsis; under the pointer of its panel it slides to its end. */
+.slides-to-end { overflow: hidden; container-type: inline-size; flex: 1 1 auto; }
+.slides-to-end > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .group\/work:hover .slides-to-end > span {
+    width: max-content;
+    overflow: visible;
+    transform: translateX(min(0px, 100cqw - 100%));
+    transition: transform 3s linear 0.4s;
+  }
+}
+
 /* Turn activity indicator — the playful "thinking" line + live timer that
    replaces the old three bouncing dots and the generic "Streaming..." row.
    The glyph is the square loader; the phrase breathes (same `live-breathe` as
@@ -4745,16 +4840,15 @@ html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); --bar-pane: var(-
 .under-chrome-scroll::-webkit-scrollbar-track { margin-top: var(--chat-gutter, 0px); }
 .tauri-mac .under-chrome-scroll::-webkit-scrollbar-thumb { background-color: rgb(148 163 184 / 0.32); }
 
-/* THE TITLE ROW GETS ITS GROUND WHEN SOMETHING IS BEHIND IT (CHROME-UNDER-02).
- * With the tabs at the side, and on a phone, the title has no fill at rest, and text scrolling
- * under bare letters cannot be read. `lib/contentUnderBar.ts` marks the card
- * while the pane in front is scrolled: then one ground lies over the whole strip
- * and goes away at the top. One ground and not a card per piece: a card cuts the
- * words where it ends, and half a word at its edge reads as a mistake.
+/* THE BAR GETS ITS GROUND WHEN SOMETHING IS BEHIND IT (CHROME-UNDER-02).
+ * A title has no fill at rest, a strip has one per tab: either way, text scrolling beside or under the names cannot be
+ * read. `lib/contentUnderBar.ts` marks the card while the pane in front is scrolled: then one ground lies over the
+ * whole row and goes away at the top. One ground and not a card per piece: a card cuts the words where it ends, and
+ * half a word at its edge reads as a mistake (the strip of tabs did, until 1/1).
  *
  * It is drawn by the card, not by the bar, which stays with no ground of its own
- * (CHROME-01). The strip of tabs has its own cards and none of this. */
-[data-split-card]:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after {
+ * (CHROME-01). */
+[data-split-card]:has(> .pane-chrome-bar)::after {
   content: '';
   position: absolute;
   inset: 0 0 auto;
@@ -4768,30 +4862,12 @@ html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); --bar-pane: var(-
   /* With no fade: it is the page's own colour, so it comes unseen, and a half-clear one is what the lines were read through. */
   background-color: var(--bar-pane);
 }
-[data-content-under]:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { opacity: 1; }
-[data-content-under='app']:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { background-color: var(--bar-ground); }
+[data-content-under]:has(> .pane-chrome-bar)::after { opacity: 1; }
+[data-content-under='app']:has(> .pane-chrome-bar)::after { background-color: var(--bar-ground); }
 /* The Mac's window lets the desktop through the page, so any ground here is a band across it. There the page ends at the
  * bar instead: nothing is painted, and what goes by is not drawn behind the title. */
-html.native-frost [data-content-under]:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row]))::after { content: none; }
-html.native-frost [data-content-under]:has(> .pane-chrome-bar :is(.tab-as-title, [data-phone-title-row])) > .pane-chrome-bar ~ * { clip-path: inset(var(--chrome-bar-h) 0 0); }
-/* The strip of tabs has no ground: each tab is a card of its own. The page's
- * commands beside them get one too, while something passes behind. */
-[data-command-row='strip'] .strip-commands { border-radius: 8px; }
-[data-content-under] > .pane-chrome-bar [data-command-row='strip'] .strip-commands:not(:empty) {
-  background-color: var(--bar-pane);
-}
-
-/* BETWEEN TWO TABS NOTHING IS READ. The gap is a slit of six pixels: what goes
- * by shows there as one digit cut out of its line, and looks like a mistake.
- * While something is behind, each tab fills the gap beside it with the ground
- * of the page. A shadow, because it is painted outside the tab only and takes no room. The rest of
- * the bar, past the last tab, stays clear. */
-[data-content-under] > .pane-chrome-bar [data-command-row='strip'] [data-tab-list] > [role='tab']:not(:focus-visible) {
-  --gap-ground: var(--bar-pane);
-  box-shadow: calc(var(--spacing) * -1.5) 0 0 var(--gap-ground), calc(var(--spacing) * 1.5) 0 0 var(--gap-ground);
-}
-[data-content-under='app'] > .pane-chrome-bar [data-command-row='strip'] [data-tab-list] > [role='tab']:not(:focus-visible) { --gap-ground: var(--bar-ground); }
-[data-content-under] > .pane-chrome-bar [data-command-row='strip'] [data-tab-list] > [role='tab']:last-child:not(:focus-visible) { box-shadow: calc(var(--spacing) * -1.5) 0 0 var(--gap-ground); }
+html.native-frost [data-content-under]:has(> .pane-chrome-bar)::after { content: none; }
+html.native-frost [data-content-under]:has(> .pane-chrome-bar) > .pane-chrome-bar ~ * { clip-path: inset(var(--chrome-bar-h) 0 0); }
 
 /* THE FLOAT HAS TO REACH THE PIXELS, and a negative margin alone does not take
  * it there. `.chat-under-chrome:first-child` rises by the height of the bar,
@@ -5477,12 +5553,12 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
  * `--bg-solid` is the flat colour `html.native-frost` cannot rewrite, so the
  * band is ONE declared band in both modes.
  *
- * THE TOP BAND IS THE EXCEPTION, and `--content-chrome-inset` is the reason. It
- * is the room the content already reserves for the macOS traffic lights, and it
- * is non-zero exactly when the lights sit over the content (Mac, sidebar
- * collapsed, not mobile - App.tsx computes it). While zoomed the cell reserves
- * nothing of its own (design D6: it is not flush to the window, the lights are
- * over the FRAME), so the room has to exist here or the lights land on the card.
+ * THE TOP BAND IS THE EXCEPTION: with the sidebar collapsed on a Mac the lights
+ * are over the frame (design D6), so it is as tall as the title row they are
+ * centred on (46, `CHROME_ROW_SIDE_PX`). `--content-chrome-inset` says only
+ * WHETHER they are there: it is their width, and used as a height it left 70px
+ * of nothing. A project's surface has no frame (LAYOUT-52): it is already under
+ * a title row, and expanded it reaches the edges it had.
  *
  * THE WIDTH ARITHMETIC HOLDS BECAUSE THE CARD IS A FLEX ITEM. In floating mode
  * the surface is pulled out by one gap (`margin: calc(-1 * var(--float-gap))`)
@@ -5492,9 +5568,10 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
  * children + the cell wrapper): whoever removes `display:flex` from the cell
  * wrapper moves the right and bottom edges by 4px without turning a single test
  * red. */
-[data-split-surface][data-pane-zoom] {
+[data-pane-zoom='framed'] {
+  --pane-zoom-top: max(var(--pane-zoom-inset), min(var(--content-chrome-inset, 0px), 46px));
   padding: var(--pane-zoom-inset);
-  padding-top: max(var(--pane-zoom-inset), var(--content-chrome-inset, 0px));
+  padding-top: var(--pane-zoom-top);
   background-color: var(--bg-solid);
 }
 
@@ -5530,7 +5607,7 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
   pointer-events: none;
   transition: opacity 120ms var(--ease-standard);
 }
-[data-split-surface][data-pane-zoom] .pane-zoom-scrim {
+[data-pane-zoom='framed'] .pane-zoom-scrim {
   opacity: 1;
   pointer-events: auto;
 }
@@ -5556,7 +5633,7 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
  * square page inside a round corner. `.floating-splits [data-split-card]` is
  * (0,2,0) and a `.pane-zoom-card` class would be (0,1,0) - it would LOSE in
  * floating mode, silently. Written as (0,3,0) it wins in both modes. */
-[data-split-surface][data-pane-zoom] [data-split-card] {
+[data-split-surface][data-pane-zoom='framed'] [data-split-card] {
   border-radius: 0;
 }
 
@@ -6023,8 +6100,9 @@ details[open] > :not(summary) {
  * answer, a warning, the bare words of a card's composer) while the rows pass
  * behind it: this is its ground. The page's own colour, so at rest it is not
  * there; it ends on a clean edge. */
-/* In a chat it is there only with something in it besides the work row, which has its own
- * (`:has`), and it runs on under the field: no slice of text between the two. */
+/* In a chat it is there only with something in it besides the line of its status (`:has`), which has no ground:
+ * the transcript ends above it (`CHAT_STATUS_CUT_PROPERTY`). It runs on under the field: no slice of text
+ * between the two. */
 .over-field { --under-field: calc(var(--composer-gap) + 1rem); margin-bottom: calc(-1 * var(--under-field)); padding-bottom: var(--under-field); }
 .foot-ground,
 .over-field:has(> :not([data-testid="chat-work-row"], [data-testid="chat-work-place"])) { background-color: var(--bg-surface); }

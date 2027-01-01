@@ -301,7 +301,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 597,
   "clone_groups": 23,
-  "max_over_files": 132,
+  "max_over_files": 144,
   "files": {
     "client/src/App.tsx": 1140,
     "client/src/components/Board/Card.tsx": 2275,
@@ -392,7 +392,7 @@
     "native/server-app/src/wire/providers.rs": 899,
     "native/server-app/src/wire/review.rs": 2663,
     "native/server-attention/src/attention/store.rs": 1400,
-    "native/server-browser/src/service.rs": 1831,
+    "native/server-browser/src/service.rs": 1960,
     "native/server-chat-api/src/ports.rs": 1373,
     "native/server-chat-around/src/ports.rs": 890,
     "native/server-chat/src/checks/topics_check.rs": 850,
@@ -429,10 +429,10 @@
     "native/server-shared/src/shared/types.rs": 2142,
     "native/server-subagents/src/routes.rs": 1064,
     "native/server-system-around/src/bin/parity_integrations.rs": 1022,
-    "native/server-tasks-api/src/board.rs": 1406,
+    "native/server-tasks-api/src/board.rs": 1553,
     "native/server-tasks-api/src/routes.rs": 1408,
-    "native/server-tasks/src/api.rs": 805,
-    "native/server-tasks/src/service/mapping.rs": 831,
+    "native/server-tasks/src/api.rs": 928,
+    "native/server-tasks/src/service/mapping.rs": 953,
     "native/server-voice-call/src/bin/driver.rs": 930,
     "native/server-voice-call/src/call/events.rs": 831,
     "native/server-worktrees/src/cleanup/runner.rs": 853,
@@ -470,11 +470,29 @@
     "tests/e2e/sidebar.spec.ts": 1008,
     "tests/e2e/split-dnd-matrix.spec.ts": 1643,
     "tests/e2e/topic-browser-window.spec.ts": 1836,
-    "tests/unit/ws-outbound-schema.test.ts": 946
+    "tests/unit/ws-outbound-schema.test.ts": 946,
+    "native/server-claude-code/parity-provider.test.ts": 839,
+    "native/server-db/parity.test.ts": 814,
+    "native/server-relay/parity.test.ts": 1058,
+    "native/server-remote-agents/parity/cloud.ts": 1008,
+    "native/server-review/parity/evidence.test.ts": 878,
+    "native/server-shared/parity/g3.test.ts": 880,
+    "native/server-shared/parity/g4.test.ts": 965,
+    "native/server-shared/parity/g5.test.ts": 951,
+    "native/server-system-around/parity_housekeeping.test.ts": 990,
+    "native/server-system-around/parity_integrations.test.ts": 1580,
+    "native/server-system-around/parity_product.test.ts": 1544,
+    "native/server-system-around/parity_security.test.ts": 988
   },
   "exceptions": {
-    "client/src/ui/fixtures/pontesempio-org/cards.ts": {"why": "2026-12-31: a folder rename only, the file is unchanged; main still knows it by the old folder name. Splitting it is its own change.", "expires": "2027-01-15"},
-    "client/src/ui/fixtures/pontesempio-org/knowledge.ts": {"why": "2026-12-31: a folder rename only, the file is unchanged; main still knows it by the old folder name. Splitting it is its own change.", "expires": "2027-01-15"},
+    "client/src/ui/fixtures/pontesempio-org/cards.ts": {
+      "why": "2026-12-31: a folder rename only, the file is unchanged; main still knows it by the old folder name. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "client/src/ui/fixtures/pontesempio-org/knowledge.ts": {
+      "why": "2026-12-31: a folder rename only, the file is unchanged; main still knows it by the old folder name. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
     "scripts/lib/auth/auth.ts": {
       "why": "2026-12-31: moved unchanged out of the Bun server folder, which the step that removes the old server deletes; main still knows it by its old path. Splitting it is its own change.",
       "expires": "2027-01-15"
@@ -738,6 +756,50 @@
     "playwright.config.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
+    },
+    "native/server-claude-code/parity-provider.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-db/parity.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-relay/parity.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-remote-agents/parity/cloud.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-review/parity/evidence.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-shared/parity/g3.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-shared/parity/g4.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-shared/parity/g5.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-system-around/parity_housekeeping.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-system-around/parity_integrations.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-system-around/parity_product.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     }
   }
 }

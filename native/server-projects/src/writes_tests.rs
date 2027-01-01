@@ -348,16 +348,25 @@ fn a_patch_takes_a_list_of_channels_and_refuses_the_single_one() {
     let w = world("channels");
     let id = w.project("Repo", &w.folder("repo"));
     let one = format!("/api/projects/{id}");
+    let by_person = |body: Value| {
+        let bytes = body.to_string().into_bytes();
+        let request = Request { method: "PATCH", path: &one, query: "", body: &bytes, device_id: None };
+        crate::write_gated(&w.env, &w.db, &request, &|_| false, &|_| None, &|| true).expect("a projects route")
+    };
     let old = w.ask("PATCH", &one, json!({ "channelChat": null }));
     assert_eq!(old.reply.status, 409);
     for bad in [json!(null), json!("a"), json!(["ok", "no space"]), json!([1])] {
-        assert_eq!(w.ask("PATCH", &one, json!({ "channelChats": bad })).reply.status, 400);
+        assert_eq!(by_person(json!({ "channelChats": bad })).reply.status, 400);
     }
-    let set = w.ask("PATCH", &one, json!({ "channelChats": ["-100", "a@b.c", "-100"] }));
+    let set = by_person(json!({ "channelChats": ["-100", "a@b.c", "-100"] }));
     assert_eq!(set.reply.body["channelChats"], json!(["-100", "a@b.c"]), "{:?}", set.reply.body);
+    // An agent's credential never chooses them, not even to take them away.
+    for chats in [json!(["-7"]), json!([])] {
+        assert_eq!(w.ask("PATCH", &one, json!({ "channelChats": chats })).reply.status, 403);
+    }
     let renamed = w.ask("PATCH", &one, json!({ "name": "Other" }));
     assert_eq!(renamed.reply.body["channelChats"], json!(["-100", "a@b.c"]));
-    assert_eq!(w.ask("PATCH", &one, json!({ "channelChats": [] })).reply.body["channelChats"], json!([]));
+    assert_eq!(by_person(json!({ "channelChats": [] })).reply.body["channelChats"], json!([]));
 }
 
 #[test]
@@ -369,7 +378,7 @@ fn what_loosens_a_chat_needs_the_person() {
     let by_person = |method: &str, at: &str, body: Value| {
         let bytes = body.to_string().into_bytes();
         let request = Request { method, path: at, query: "", body: &bytes, device_id: None };
-        crate::write_gated(&w.env, &w.db, &request, &|_| false, &|_| None).expect("a projects route")
+        crate::write_gated(&w.env, &w.db, &request, &|_| false, &|_| None, &|| true).expect("a projects route")
     };
     let body = json!({ "permissionPolicy": "ask", "permissionRules": "  never deploy  " });
     let refused = w.ask("PATCH", &one, body.clone());

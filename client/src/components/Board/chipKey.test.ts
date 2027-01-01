@@ -86,6 +86,12 @@ describe('una card senza niente dietro', () => {
  * the derivation for that same row said the card still owed a turn.
  */
 describe('chip di un commento nel filo', () => {
+  test('a press on a question that is over says so, whatever the thread derives', () => {
+    expect(commentChip('pending', 'over-superseded')).toBe('over-superseded');
+    expect(commentChip(undefined, 'over-answered')).toBe('over-answered');
+    expect(commentChipTestId('over-answered')).toBe('task-answer-stale');
+  });
+
   test('la derivazione batte una ricevuta che dice solo «non consegnato ora»', () => {
     expect(commentChip('pending', 'note')).toBe('pending');
     expect(commentChip('pending', 'saved')).toBe('pending');

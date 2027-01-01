@@ -86,6 +86,8 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
                 Some("1") => Some(database_answers(&control).await),
                 _ => None,
             };
+            let app = control.app.clone();
+            let lossless = tokio::task::spawn_blocking(move || restart::lossless(&app)).await.unwrap_or(false);
             let now = js::now_ms();
             let (ok, missing, since) = {
                 let mut probe = control.probe.lock().unwrap_or_else(|p| p.into_inner());
@@ -100,8 +102,8 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
                     "startedAt": state.started_at,
                     "uptime_ms": daemon_state::uptime_ms_since(&state.started_at) as i64,
                     "bundle": { "ok": ok, "missing": missing, "since": since },
-                    // Nothing runs detached from this server yet: a restart can lose a turn.
-                    "losslessRestart": false,
+                    // Of this moment: false while a turn runs that the broker does not keep.
+                    "losslessRestart": lossless,
                     // The release it runs on, then what was compiled: same key, not always same commit.
                     "commit": control.commit,
                     "programCommit": crate::program::commit(),

@@ -62,6 +62,7 @@ mod turn;
 mod usage;
 mod user_words;
 mod web;
+mod windows_shells;
 mod worktree_add;
 mod write_roots;
 

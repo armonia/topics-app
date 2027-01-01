@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use topics_server_core::rusqlite::Connection;
-use topics_server_core::{js, Db};
+use topics_server_core::{background, js, Db};
 use topics_server_worktrees::cleanup::stand_in::{ScriptedHost, StandIn};
 use topics_server_worktrees::cleanup::*;
 use topics_server_worktrees::lifecycle::{read_lock_off_disk, ListedWorktree};
@@ -648,6 +648,49 @@ fn a_branch_left_behind_goes_only_when_its_pull_request_holds_it() {
     }
 }
 
+/// Thousands of branches stay because they hold what their pull request did not: judging each
+/// again at every restart was most of the processes of the cleanup.
+/// @covers PERF-IDLE-READS-01
+#[test]
+fn a_branch_found_different_is_not_judged_again_after_a_restart() {
+    found_different_once(false);
+}
+
+/// The mode an install starts with: no branch is removed there, and a restart costs the same.
+/// @covers PERF-IDLE-READS-01
+#[test]
+fn nor_where_branches_always_stay() {
+    found_different_once(true);
+}
+
+fn found_different_once(saved_only: bool) {
+    let b = Bench::new();
+    b.sql("DROP TABLE tasks; CREATE TABLE tasks (id TEXT, status TEXT, archived INTEGER, assigned_topic_id TEXT, delivery_branch TEXT, prior_branch TEXT, base_branch TEXT, past_delivery_branches TEXT);");
+    let main = sh(&b.repo, &["branch", "--show-current"]);
+    sh(&b.repo, &["checkout", "-q", "-b", "topics/more", &main]);
+    commit(&b.repo, "merged.txt");
+    let head = sh(&b.repo, &["rev-parse", "HEAD"]);
+    sh(&b.repo, &["checkout", "-q", &main]);
+    sh(&b.repo, &["merge", "--squash", "-q", "topics/more"]);
+    sh(&b.repo, &["commit", "-qm", "squash"]);
+    let pull = json!({ "number": 7, "mergeCommit": sh(&b.repo, &["rev-parse", "HEAD"]), "headRefOid": head, "intoDefault": true });
+    sh(&b.repo, &["checkout", "-q", "topics/more"]);
+    commit(&b.repo, "later.txt");
+    sh(&b.repo, &["checkout", "-q", &main]);
+    let settings = json!({ "abandonDays": 7, "gcForeign": "off", "maxPerProject": 20, "quarantineDays": 7, "savedOnly": saved_only });
+    // Each pass is a runner of its own, as after a restart.
+    let judged = || {
+        let (_, acts) = collect(&b, json!({ "settings": settings, "reportDir": text(&b.root.join("reports")), "mergedPulls": { "topics/more": [&pull] } }), json!({}));
+        acts.iter().filter(|a| a.contains("ramo topics/more tenuto")).count()
+    };
+    assert_eq!((judged(), judged()), (1, 0));
+    // A new commit is a new question.
+    sh(&b.repo, &["checkout", "-q", "topics/more"]);
+    commit(&b.repo, "again.txt");
+    sh(&b.repo, &["checkout", "-q", &main]);
+    assert_eq!(judged(), 1);
+}
+
 #[test]
 fn a_process_an_open_chat_or_an_unreadable_list_keeps_the_worktree() {
     let cases = [
@@ -741,6 +784,65 @@ fn the_cap_frees_the_oldest_and_never_who_is_at_work() {
     assert_eq!(cap(host(json!({})), working), (0, vec![]));
 }
 
+// ---- a round that gives way ----
+
+/// Worktrees beside `w`, each with its row.
+fn more_rows(b: &Bench, names: &[&str]) -> Vec<Value> {
+    let mut rows = vec![row(b, json!({}))];
+    for name in names {
+        let path = b.root.join("app").join(name);
+        sh(&b.repo, &["worktree", "add", "-q", "-b", name, &text(&path)]);
+        rows.push(row(b, json!({ "id": name, "absPath": text(&path), "branchName": name })));
+    }
+    rows
+}
+
+/// A lock put while the round let another go: the folder was free when the round began.
+/// @covers PERF-ROUNDS-01
+#[test]
+fn a_folder_is_judged_by_what_is_true_after_the_others_had_their_turn() {
+    let b = Bench::new();
+    let mut host = scripted(&b, json!({ "rows": more_rows(&b, &["next"]) }));
+    let (repo, next) = (b.repo.clone(), text(&b.root.join("app/next")));
+    host.meanwhile.0 = Some(Box::new(move || {
+        let (repo, next) = (repo.clone(), next.clone());
+        std::thread::spawn(move || {
+            let _turn = background::turn();
+            sh(&repo, &["worktree", "lock", "--reason", "mine, hands off", &next]);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }));
+    let host = Arc::new(host);
+    let tasks = json!({ "tasks": { "w": { "taskId": "t", "status": "done" }, "next": { "taskId": "u", "status": "done" } } });
+    let runner = GcRunner::new(host.clone(), Arc::new(stand_in(tasks)), b.db());
+    let summary = background::in_turns(|| runner.run_worktree_gc()).expect("a pass");
+    assert_eq!(deletes(&host.taken()), ["delete w branch=true foreign=false"]);
+    assert_eq!(summary.sweep.kept_reasons, [("worktree bloccato da un altro (git worktree lock)".to_owned(), 1)]);
+}
+
+/// The cap tries again every folder, here with work of its own that keeps it: the longest part of a round.
+/// @covers PERF-ROUNDS-01
+#[test]
+fn the_cap_lets_others_go_between_two_folders_and_tries_each_once() {
+    let b = Bench::new();
+    let rows = more_rows(&b, &["two", "three", "four", "five", "six"]);
+    rows.iter().for_each(|r| commit(Path::new(r["absPath"].as_str().expect("path")), "own.txt"));
+    let tasks: serde_json::Map<String, Value> = rows.iter().map(|r| (r["id"].as_str().expect("id").to_owned(), json!({ "taskId": r["id"], "status": "review" }))).collect();
+    let host = Arc::new(scripted(&b, json!({ "rows": rows, "settings": { "abandonDays": 7, "gcForeign": "off", "maxPerProject": 1, "quarantineDays": 7 } })));
+    let runner = GcRunner::new(host.clone(), Arc::new(stand_in(json!({ "tasks": tasks }))), b.db());
+    let tried = |acts: Vec<String>| acts.iter().filter(|a| a.contains("tenuti (di 1)")).count();
+    let mut first = 0;
+    std::thread::scope(|scope| {
+        let round = scope.spawn(|| background::in_turns(|| runner.run_worktree_gc()));
+        while first == 0 && !round.is_finished() {
+            first += tried(host.taken());
+        }
+        let _turn = background::turn();
+        first += tried(host.taken());
+    });
+    assert_eq!((first < 6, first + tried(host.taken())), (true, 6), "{first} before the other went; each folder once");
+}
+
 // ---- the idle sweep ----
 
 /// Everything the sweep asks beside git; the defaults let a worktree go.
@@ -750,11 +852,12 @@ struct Night {
     open: Option<Vec<String>>,
     allow: bool,
     lines: Mutex<Vec<String>>,
+    measured: Mutex<Vec<String>>,
 }
 
 impl Default for Night {
     fn default() -> Self {
-        Night { card: ActiveCard::Free, own_ignored: OwnIgnored::None, open: Some(vec![]), allow: true, lines: Mutex::default() }
+        Night { card: ActiveCard::Free, own_ignored: OwnIgnored::None, open: Some(vec![]), allow: true, lines: Mutex::default(), measured: Mutex::default() }
     }
 }
 
@@ -776,6 +879,10 @@ impl SweepHost for Night {
     }
     fn log(&self, line: &str) {
         self.lines.lock().expect("lock").push(line.to_owned());
+    }
+    fn size(&self, path: &str) -> u64 {
+        self.measured.lock().expect("lock").push(path.to_owned());
+        1
     }
 }
 
@@ -845,6 +952,30 @@ fn each_protection_alone_stops_the_idle_sweep() {
     assert_eq!(kept(&b, &calm, |_| {}), "git-unreadable", "an unknown HEAD is never on main");
     fs::write(b.repo.join(".git/worktrees/work/HEAD"), head).expect("mend");
     assert_eq!(sweep_after(&b, &calm, 30, |_| {}).removed.count, 1, "with every fact gone it goes");
+}
+
+/// Two hundred folders, most of them kept, at every round: measuring one reads every file in it.
+/// @covers PERF-IDLE-READS-01
+#[test]
+fn only_a_folder_that_goes_is_measured() {
+    let b = Bench::new();
+    let (wt, trash) = (text(&b.wt), b.root.join("trash"));
+    // For the whole test run: the options of a sweep take any lifetime.
+    let gate: &CleanupGate = Box::leak(Box::new(CleanupGate::new(GateOptions {
+        road: CleanupRoad::SessionEnd,
+        mode: Box::new(|| GcMode::Saved),
+        held: Box::new(|| None),
+        db: None,
+        trash: Some(Arc::new(move |path: &Path| fs::rename(path, &trash).map_err(|e| e.to_string()))),
+        read_processes: Box::new(move || Ok(vec![ProcessCwd { command: "zsh".into(), cwd: wt.clone() }])),
+        own_ignored: Box::new(|_, _| OwnIgnored::None),
+        clock: js::now_ms,
+        report_dir: None,
+    })));
+    let night = Night::default();
+    let report = sweep_after(&b, &night, 30, |o| o.gate = Some(gate));
+    assert_eq!((report.removed.count, report.unsaved.len()), (0, 1), "{report:?}");
+    assert_eq!(*night.measured.lock().expect("lock"), Vec::<String>::new());
 }
 
 #[test]

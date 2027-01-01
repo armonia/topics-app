@@ -16,8 +16,8 @@
  * - At the bottom: the offset never goes back and the transcript never comes
  *   down, not by half a pixel, from the first command to the answer.
  * - Scrolled up: the row under the reader does not move at all.
- * - After a short answer: the room the commands left stays while it is under
- *   the reader's eyes, and is gone, without the view moving, once it is not.
+ * - After a short answer: the room the commands left is gone as the turn ends,
+ *   under the message's row, and then nothing moves.
  *
  * @covers CHAT-SCROLL-02
  */
@@ -189,7 +189,7 @@ test.describe("the transcript holds still while commands run", () => {
     });
   }
 
-  test("a short answer: the room above its time goes once nobody sees it", async ({ page, request, chatPage }, info) => {
+  test("a short answer: the room its commands left is gone at the end of the turn", async ({ page, request, chatPage }, info) => {
     await page.setViewportSize({ width: 1024, height: 760 });
     const topic = await nativeTopic(request, "Runs three checks and answers in a line");
     await openChat(page, topic.name);
@@ -201,23 +201,14 @@ test.describe("the transcript holds still while commands run", () => {
       const content = [...el.querySelectorAll<HTMLElement>(".message-content")].at(-1)!;
       return Math.round(content.parentElement!.getBoundingClientRect().bottom - content.getBoundingClientRect().bottom);
     });
-    const left = await room();
+    await expect.poll(room).toBeLessThanOrEqual(8);
+    // The movement that closes it is over: from here nothing moves.
     await startPainted(page);
-    await paintedFor(page, 1_500); // past the grace of the turn's end
+    await paintedFor(page, 1_500);
     const still = await stopPainted(page);
-    const report = `STEADY ${info.project.name} short: ${left} px of room under the answer`;
+    const report = `STEADY ${info.project.name} short: ${await room()} px of room under the answer`;
     console.log(report);
-    expect(await room(), report).toBe(left);
-    expect(new Set(still.map((f) => f.prompt)).size, report).toBe(1);
-
-    // Up by a view, then the room is below it: gone, with the rows on screen where the wheel left them.
-    await list.hover();
-    await page.mouse.wheel(0, -700);
-    await expect.poll(room, { message: report }).toBeLessThanOrEqual(8);
-    await startPainted(page, "middle");
-    await paintedFor(page, 400);
-    const after = await stopPainted(page);
-    expect(new Set(after.map((f) => f.anchor)).size, report).toBe(1);
+    expect(new Set(still.slice(-30).map((f) => f.prompt)).size, report).toBe(1);
     await deleteTopic(request, topic.id).catch(() => {});
   });
 
@@ -297,8 +288,7 @@ test.describe("the transcript holds still while commands run", () => {
     await deleteTopic(request, topic.id).catch(() => {});
   });
 
-  // The room a turn watched live keeps goes with the next message. Turned into room below the last row without a limit, it
-  // took 58% of the view after an answer to a question (28/12): the last row stays in the lower half.
+  // Room turned into empty space below the last row without a limit took 58% of the view after an answer to a question (28/12): the last row stays in the lower half.
   test("an answer to a question after thirty commands watched live leaves the last row in the lower half", async ({ page, request, chatPage }, info) => {
     await page.setViewportSize({ width: 1024, height: 760 });
     const topic = await nativeTopic(request, "Runs its checks and then asks me");

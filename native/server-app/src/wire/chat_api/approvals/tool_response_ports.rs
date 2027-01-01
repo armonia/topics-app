@@ -13,6 +13,7 @@ use topics_server_chat_around::answer_relay::AnswerRelay;
 use topics_server_chat_around::ask_answer_routing::{self, AskRow};
 use topics_server_chat_around::saving_hold::SavingHold;
 use topics_server_core::js::now_ms;
+use topics_server_core::rusqlite::{Transaction, TransactionBehavior};
 use topics_server_shared::server::ask_user_bridge::{AskUserBridgeOptions, ASK_NOT_CURRENT_LINE};
 use topics_server_shared::server::outbound_gate;
 use topics_server_system_around::integrations::owed_answers;
@@ -180,7 +181,8 @@ impl ToolResponsePorts for Ports {
             let at = now_ms();
             block_in_place(|| {
                 self.host.write(move |db| {
-                    let tx = db.unchecked_transaction()?;
+                    // The lock first: the row is read, changed and written back, and its turn may end meanwhile.
+                    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
                     if let Err(error) = prompt.thread(&tx).update_tool_call_fields(&session, &tool, &fields, Some(&row)) {
                         return Ok(Err(error.to_string()));
                     }
