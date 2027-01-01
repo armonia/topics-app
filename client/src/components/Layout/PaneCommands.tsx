@@ -98,7 +98,7 @@ export function PaneCommands({ tiers, reserve = 0, children }: {
 }
 
 /** Everything the bar has no room for, behind one button; `count` says how much of it is in force. */
-export function CommandsMenu({ label, count = 0, testId, openRef, buttonRef, panel, children }: {
+export function CommandsMenu({ label, count = 0, testId, openRef, buttonRef, panel, icon, children }: {
   label?: string; count?: number; testId: string; children: ReactNode;
   /** For a shortcut whose field is in here: opens the sheet. */
   openRef?: MutableRefObject<(() => void) | null>;
@@ -106,6 +106,8 @@ export function CommandsMenu({ label, count = 0, testId, openRef, buttonRef, pan
   buttonRef?: RefObject<HTMLButtonElement | null>;
   /** What the page shows beside its content: a command of the sheet that changes it closes the sheet, or it would cover it. */
   panel?: string;
+  /** In place of the sliders, where the button stands for more than filters. */
+  icon?: ReactNode;
 }) {
   const tr = useT();
   const ownRef = useRef<HTMLButtonElement>(null);
@@ -129,7 +131,7 @@ export function CommandsMenu({ label, count = 0, testId, openRef, buttonRef, pan
         label={count ? `${name}, ${tr('paneCommands.active', { n: count })}` : name} title={name}
         onClick={() => setOpen((v) => !v)} className="relative w-8 coarse:h-11 coarse:w-11"
       >
-        <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+        {icon ?? <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
         {count > 0 && <span data-testid={`${testId}-count`} className="absolute right-0 top-0 min-w-4 rounded-full bg-primary px-1 text-center text-mini leading-4 text-white">{count}</span>}
       </Button>
       <Menu open={open} anchorRef={anchorRef} onClose={() => setOpen(false)} align="right" width="panel" role="dialog" unmanagedFocus ariaLabel={name} testId={`${testId}-sheet`} className="max-h-[70vh] overflow-y-auto">

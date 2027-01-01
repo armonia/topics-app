@@ -8,7 +8,7 @@
  * the others, because the person decides by looking: it opens with them in
  * view, and folds to its question when the conversation is needed.
  */
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { OpenQuestion, ToolUserResponse } from '../../types';
@@ -17,7 +17,7 @@ import { Button } from '../../ui/primitives/Button';
 import type { PendingAsk } from '../../state/pendingAsk';
 import { FACT_SIGNALS } from '../../lib/rowState';
 import { AskClassChip } from './AskClassChip';
-import { OpenQuestionAnswer } from './OpenQuestionAnswer';
+import { OpenQuestionAnswer, type RenderOptions } from './OpenQuestionAnswer';
 import { ToolInputForm } from './ToolInputForm';
 import { questionImageRefs } from '../../../../shared/ask-images';
 
@@ -39,13 +39,43 @@ interface Props {
   blocking?: BlockingAsk | null;
   /** The answer commits the person even without a class that says so (`cardConsent`). */
   consent?: boolean;
+  /** The front card stands in the flow of a page that scrolls (the card drawer on a phone): no ceiling and
+   *  no scroller of its own, and a long question shows its first four lines until asked for the rest. */
+  flow?: { more: string; less: string };
+  /** The surface's own buttons for the choices (`OpenQuestionAnswer`). */
+  renderOptions?: RenderOptions;
+}
+
+function FlowQuestion({ text, words }: { text: string; words: { more: string; less: string } }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [whole, setWhole] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || whole) return;
+    const measure = () => setCut(el.scrollHeight - el.clientHeight > 2);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text, whole]);
+  return (
+    <>
+      <span ref={ref} data-testid="questions-deck-question" className={`min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text ${whole ? '' : 'line-clamp-4 in-data-[keyboard=open]:line-clamp-2'}`}>{text}</span>
+      {(cut || whole) && (
+        <Button variant="ghost" size="compact" testId="questions-deck-more" expanded={whole} onClick={() => setWhole((v) => !v)} className="-ml-2.25 self-start in-data-[keyboard=open]:hidden">
+          {whole ? words.less : words.more}
+        </Button>
+      )}
+    </>
+  );
 }
 
 /** Edges of the cards behind the front one that stay visible; the rest is a «+N». */
 export const DECK_VISIBLE_EDGES = 2;
 const EDGE_PX = 8;
 
-export function QuestionsDeck({ questions, onAnswer, blocking = null, consent = false }: Props) {
+export function QuestionsDeck({ questions, onAnswer, blocking = null, consent = false, flow, renderOptions }: Props) {
   const tr = useT();
   const blockingId = blocking?.ask.toolCallId ?? null;
   // A new blocking ask goes on top: the deck jumps to it (state adjusted while rendering, not in an effect).
@@ -107,9 +137,10 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null, consent = 
         data-testid={isBlockingFront ? 'deck-blocking-ask' : 'open-question'}
         role="group"
         aria-label={tr('openQuestion.title')}
-        className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 flex ${pictured ? 'max-h-[min(calc(var(--visible-h)*0.75),calc(var(--visible-h)-18rem))]' : 'max-h-[calc(var(--visible-h)*0.45)]'} flex-col gap-2 overflow-y-auto px-2.5 py-2 deck-enter`}
+        className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 flex ${flow ? '' : `overflow-y-auto ${pictured ? 'max-h-[min(calc(var(--visible-h)*0.75),calc(var(--visible-h)-18rem))]' : 'max-h-[calc(var(--visible-h)*0.45)]'}`} flex-col gap-2 px-2.5 py-2 deck-enter`}
       >
-        <div className="flex min-w-0 shrink-0 items-center gap-2 text-mini text-app-text-muted">
+        {/* On a phone, typing leaves room for the question and its first answer: a lone card drops its title line. */}
+        <div className={`flex min-w-0 shrink-0 items-center gap-2 text-mini text-app-text-muted ${flow && total === 1 ? 'in-data-[keyboard=open]:hidden' : ''}`}>
           {isBlockingFront ? <Stopped size={13} className={`flex-shrink-0 ${ASKS.ink}`} aria-hidden="true" /> : <Going size={13} className={`flex-shrink-0 ${ASKS.ink}`} aria-hidden="true" />}
           <span className={`min-w-0 flex-1 truncate ${isBlockingFront ? 'font-medium text-app-text' : ''}`} data-testid="questions-deck-kind">
             {isBlockingFront ? tr('questionsDeck.blocking') : tr('questionsDeck.open')}
@@ -135,8 +166,9 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null, consent = 
           <ToolInputForm inDeck schema={blocking.ask.schema} toolCallId={blocking.ask.toolCallId} sessionKey={blocking.sessionKey} onSubmit={blocking.onSubmit} />
         ) : q ? (
           <>
-            <span className="min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text">{q.question}</span>
-            <OpenQuestionAnswer question={q} consent={consent} className="flex min-h-0" onAnswer={(answer) => onAnswer(q, answer)} />
+            {flow ? <FlowQuestion text={q.question} words={flow} />
+              : <span className="min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text">{q.question}</span>}
+            <OpenQuestionAnswer question={q} consent={consent} renderOptions={renderOptions} className="flex min-h-0" onAnswer={(answer) => onAnswer(q, answer)} />
           </>
         ) : null}
         </div>

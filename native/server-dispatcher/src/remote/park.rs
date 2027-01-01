@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 use super::{node_call, requeue_args, RemoteNodeLane};
-use serde_json::json;
+use serde_json::{json, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +44,17 @@ pub(super) fn runs_on(lane: &RemoteNodeLane, machine_id: &str) -> Vec<Run> {
         }
     }
     rows
+}
+
+/// Failed polls after which what the run was doing is too old to repeat.
+const NODE_QUIET_POLLS: u32 = 3;
+
+/// What the card's run on another machine said it is doing at the last poll.
+pub(super) fn run_doing(lane: &RemoteNodeLane, task_id: &str) -> Option<Value> {
+    let node = lane.slot(task_id)?.node.filter(|n| !n.doing.is_null() && n.fails < NODE_QUIET_POLLS)?;
+    let card = lane.card(task_id)?;
+    let here = card["status"] == json!("in_progress") && card["machineId"].as_str() == Some(node.machine_id.as_str());
+    here.then_some(node.doing)
 }
 
 /// Every launch whose node has not named its run yet, on any machine.

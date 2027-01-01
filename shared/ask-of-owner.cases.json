@@ -1,0 +1,14 @@
+{
+  "cases": [
+    { "name": "the owner by first name", "owner": "Sam Rossi", "waits": [{ "kind": "person", "label": "Sam: check the invoice" }], "ask": "check the invoice" },
+    { "name": "the name in any case, the full name in the label", "owner": "sam rossi", "waits": [{ "kind": "person", "label": "SAM Rossi: say yes" }], "ask": "say yes" },
+    { "name": "the owner with nothing said", "owner": "Sam Rossi", "waits": [{ "kind": "person", "label": "Sam" }], "ask": "" },
+    { "name": "another person", "owner": "Sam Rossi", "waits": [{ "kind": "person", "label": "Ada: the price list" }], "ask": null },
+    { "name": "a name that only starts like the owner's", "owner": "Sam Rossi", "waits": [{ "kind": "person", "label": "Samuel: the keys" }], "ask": null },
+    { "name": "the chat that launched it", "owner": "Sam Rossi", "waits": [{ "kind": "person", "label": "the chat that launched me" }], "ask": null },
+    { "name": "no owner name", "owner": null, "waits": [{ "kind": "person", "label": "Sam: check" }], "ask": null },
+    { "name": "an empty owner name", "owner": "   ", "waits": [{ "kind": "person", "label": "Sam: check" }], "ask": null },
+    { "name": "waiting for an event only", "owner": "Sam Rossi", "waits": [{ "kind": "pr", "label": "Sam's branch" }, { "kind": "time", "label": "Sam" }], "ask": null },
+    { "name": "the owner after another wait", "owner": "Sam Rossi", "waits": [{ "kind": "person", "label": "Ada" }, { "kind": "person", "label": "Sam, when you can: the photos" }], "ask": "the photos" }
+  ]
+}

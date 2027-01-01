@@ -30,7 +30,7 @@ import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { useUnsavedField } from '../../hooks/useUnsavedText';
 import { useTitleEdit } from './useTitleEdit';
-import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, parseQuestionBlocks, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
+import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
 import { usableQuestionOptions } from './taskChoices';
@@ -47,7 +47,8 @@ import { mergeTaskTimeline, type TimelineItem } from './taskTimeline';
 import { ChainChangedContext } from './versionContext';
 import { deliveryNotesToFold } from './taskDeliveryNotes';
 import { AskBox } from './AskBox';
-import { cardConsent } from './cardQuestion';
+import { drawerAsk } from './drawerAsk';
+import { AnswersBelow } from './AnswersBelow';
 import { canDecideReview } from '../../../../shared/board';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { usePaneAlive } from '../../state/paneLiveness';
@@ -502,8 +503,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       : []),
     [pending, task, tr],
   );
-  const askedContent = pending ? lastThreadComment!.content : '';
-  const moreQuestions = useMemo(() => parseQuestionBlocks(askedContent).slice(1).map((q) => ({ ...q, question: stripMarkdown(q.question) })), [askedContent]);
+  const asked = task && task.status !== 'done' ? drawerAsk(task, pending ? lastThreadComment : null, tr) : null;
   // Quale commento è il piano, e quando NON c'è nessun piano: la regola sta in
   // `planPanel.ts`, che è puro e ha i suoi test — qui resta solo il legame.
   const planComment = useMemo(
@@ -522,7 +522,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
    * `boardApi.comment`, che di suo sveglia l'agent. Senza propagare il flag,
    * «Nota» con una foto attaccata avrebbe rimandato indietro la card.
    */
-  const deliverAnswer = async (v: string, media?: string[], opts?: { quiet?: boolean }): Promise<boolean> => {
+  const deliverAnswer = async (v: string, media?: string[], opts?: { quiet?: boolean; answerTo?: string | null }): Promise<boolean> => {
     const quiet = opts?.quiet === true;
     try {
       // The comments route owns notes, answers and review continuations. Its
@@ -535,7 +535,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       // and a confirmed send left for a different recipient. With it, a reply
       // to a question that is no longer the open one stays a note.
       const saved = await boardApi.comment(projectId, taskId, v || '(allegato)', {
-        media, quiet, answerTo: !quiet && pending ? lastThreadComment?.id : undefined,
+        media, quiet, answerTo: opts && 'answerTo' in opts ? opts.answerTo ?? undefined : !quiet && pending ? lastThreadComment?.id : undefined,
       });
       if (saved?.id && saved.taskId === taskId) {
         loadGeneration.current++;
@@ -563,10 +563,14 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // upload itself lives in `lib/attachments`, shared with the composer that
   // creates a task: same gesture on both surfaces, one implementation.
   const { attachments, setAttachments, uploading, fileDragOver, setFileDragOver, fileInputRef, uploadFiles } = useStagedAttachments(showError, () => setError(null));
-  const answerOption = async (opt: string) => {
+  const answerOption = async (opt: string, each: readonly string[] = [opt]) => {
     if (sending || busy || uploading) return;
     setSending(true);
-    await deliverAnswer(opt);
+    // A question asked at work is answered where it waits, each by its id; any other answer is a word on the card.
+    if (asked?.from === 'open' && task?.openQuestions) {
+      try { await boardApi.answer(projectId, taskId, task.openQuestions.map((q, i) => ({ id: q.id, answer: each[i] ?? opt }))); void load(); onChanged(); }
+      catch (e) { showError(e); }
+    } else await deliverAnswer(opt, undefined, { answerTo: asked?.from === 'thread' ? lastThreadComment?.id : null });
     setSending(false);
   };
 
@@ -1184,6 +1188,26 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     stickRef.current = false;
     if (threadScrollRef.current) threadScrollRef.current.scrollTop = 0;
   }, [task?.id, opensOnLead, workspaceOpen, twoCol]);
+  // A phone with a question open lands on it, and stays there until the reader touches the thread.
+  const opensOnQuestion = isMobile && task?.status === 'review' && !workspaceOpen && !!(pending || task.humanAsk);
+  useLayoutEffect(() => {
+    const scroll = threadScrollRef.current;
+    const content = threadContentRef.current;
+    if (!opensOnQuestion || !scroll || !content) return;
+    stickRef.current = false;
+    const bring = () => {
+      const box = scroll.querySelector('[data-testid="task-ask-box"]');
+      if (box) scroll.scrollTop += box.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 4;
+    };
+    bring();
+    const observer = new ResizeObserver(bring);
+    observer.observe(scroll);
+    observer.observe(content);
+    const held = new AbortController();
+    const release = () => { stickRef.current = false; observer.disconnect(); held.abort(); };
+    for (const gesture of ['pointerdown', 'wheel', 'keydown'] as const) scroll.addEventListener(gesture, release, { passive: true, signal: held.signal });
+    return release;
+  }, [task?.id, opensOnQuestion]);
   // With the workspace open the head strip is hidden on one column: the bar keeps its own row then.
   // On a phone every card to judge gets the short head: two rows less leave room for what it asks and for its question.
   const phoneLead = isMobile && task?.status === 'review' && !workspaceOpen;
@@ -1299,6 +1323,60 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
 
 
 
+  // A phone has ONE scroller: head, tabs and strip are the first rows of the thread, and the panels they
+  // open take their own height. Wider, they stay above the thread and cap themselves.
+  const headScrolls = isMobile && !workspaceOpen;
+  const headPanelClass = `${headScrolls ? '' : 'overflow-y-auto '}border-t border-app-border-subtle`;
+  const headPanelStyle = headScrolls ? undefined : { maxHeight: `min(30vh, max(5rem, calc(100dvh - ${composerHeight + 380}px)))` };
+  const identity = task && (
+    <div className="shrink-0" data-testid="task-brief-header">
+      {/* The open card re-reads itself too: a link written on another card changes its «after» row. */}
+      <ChainChangedContext.Provider value={() => { void load(); onChanged(); }}>
+      <IdentityCard blockedChip={blockedChip} blockerAnchorRef={blockerAnchorRef} blockerCandidates={blockerCandidates}
+        blockerChipRef={blockerChipRef} blockerMenuOpen={blockerMenuOpen} boardTasks={boardTasks}
+        currentProject={currentProject} doCreateProject={doCreateProject} doMove={doMove} doOpenProject={doOpenProject}
+        initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask} openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu}
+        pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef} projMenuOpen={projMenuOpen} projectLabel={projectLabel}
+        projects={moveTargets} reopened={reopened} setBlockerMenuOpen={setBlockerMenuOpen}
+        setProjMenuOpen={setProjMenuOpen} task={task} titleEdit={titleEdit} tr={tr}
+        turnChip={<StepOwnersChip key={task.id} task={task} projectId={projectId} locale={locale} onChanged={() => { setError(null); void load(); onChanged(); }} onError={showError} />} />
+      </ChainChangedContext.Provider>
+    </div>
+  );
+  // The floating composer and its dock sit over the bottom of the column: the open panels of the head cap their
+  // own height against the room left above them, so no toggle is ever under the decision buttons. The head
+  // itself never scrolls: one scroller per panel.
+  const headCap = task && (
+    <div className="shrink-0" data-testid="task-head-cap">
+    <TaskHeadStrip phoneLead={phoneLead ? tabsBar(true) : null} deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
+      hasDelivery={hasDelivery} machines={machines} modelLine={modelTrigger.line}
+      outcome={hasDigest ? null : headOutcome} scrollRequestedRef={detailsScrollRequested}
+      setDeliveryOpen={setDeliveryOpen} setDetailsOpen={setDetailsOpen}
+      stickRef={stickRef} task={task} tr={tr}
+      expandedDetails={detailsOpen ? <div className={headPanelClass} style={headPanelStyle}>
+          <TaskDetailsPanel addSubtask={addSubtask} addingSub={addingSub} boardDispatchModel={boardDispatchModel} busy={busy}
+            changeModel={changeModel} changeNode={changeNode} changePriority={changePriority}
+            changeAutoMergeIntent={changeAutoMergeIntent}
+            changeTopicsRouting={changeTopicsRouting} children={children} detailsOpen={detailsOpen}
+            doneCount={doneCount} drawerRouting={drawerRouting} labelBtnRef={labelBtnRef}
+            labelMenuOpen={labelMenuOpen} machines={machines} modelBtnRef={modelBtnRef} modelMenuOpen={modelMenuOpen}
+            modelTrigger={modelTrigger} nodeBtnRef={nodeBtnRef} nodeMenuOpen={nodeMenuOpen} nodePickerLocked={nodePickerLocked} nodes={nodes}
+            onOpenTask={onOpenTask} prioBtnRef={prioBtnRef} prioMenuOpen={prioMenuOpen} projectId={projectId}
+            setLabelMenuOpen={setLabelMenuOpen} setModelMenuOpen={setModelMenuOpen}
+            setNodeMenuOpen={setNodeMenuOpen} setPrioMenuOpen={setPrioMenuOpen} setSubDraft={editSub} shownEffort={shownEffort}
+            subDraft={subDraft} subtaskComposerOpen={subtaskComposerOpen} subtasksOpen={subtasksOpen} task={task}
+            toggleLabel={toggleLabel} toggleStayLocal={toggleStayLocal} toggleSubtasksOpen={toggleSubtasksOpen}
+            tr={tr} workAncestorId={workAncestorId} workChip={workChip} />
+</div> : null}
+      expandedDelivery={deliveryOpen ? <div className={headPanelClass} style={headPanelStyle}>
+          <DeliveryPanel browser={browser} bump={bump} busy={busy} commentRef={commentRef} deliveryOpen={deliveryOpen}
+            downloadsOpen={downloadsOpen} focusDiff={focusDiff} isAgentReview={isAgentReview} load={load}
+            mediaPaths={mediaPaths} onChanged={onChanged} onOpenTopic={onOpenTopic} openTaskPane={openTaskPane} projectId={projectId}
+            recapturePreview={recapturePreview} recapturing={recapturing} setError={setError}
+            setWorkspaceOpen={setWorkspaceOpen} task={task} taskId={taskId} toggleDownloadsOpen={toggleDownloadsOpen} tr={tr} />
+</div> : null} />
+    </div>
+  );
   return (
     <div
       ref={rootRef}
@@ -1381,74 +1459,29 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
         </div>
       ) : (
       <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0" data-testid="task-brief-header">
-        {/* The open card re-reads itself too: a link written on another card changes its «after» row. */}
-        <ChainChangedContext.Provider value={() => { void load(); onChanged(); }}>
-        <IdentityCard blockedChip={blockedChip} blockerAnchorRef={blockerAnchorRef} blockerCandidates={blockerCandidates}
-          blockerChipRef={blockerChipRef} blockerMenuOpen={blockerMenuOpen} boardTasks={boardTasks}
-          currentProject={currentProject} doCreateProject={doCreateProject} doMove={doMove} doOpenProject={doOpenProject}
-          initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask} openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu}
-          pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef} projMenuOpen={projMenuOpen} projectLabel={projectLabel}
-          projects={moveTargets} reopened={reopened} setBlockerMenuOpen={setBlockerMenuOpen}
-          setProjMenuOpen={setProjMenuOpen} task={task} titleEdit={titleEdit} tr={tr}
-          turnChip={<StepOwnersChip key={task.id} task={task} projectId={projectId} locale={locale} onChanged={() => { setError(null); void load(); onChanged(); }} onError={showError} />} />
-        </ChainChangedContext.Provider>
-      </div>
-      {!phoneLead && tabsBar()}
+      {!headScrolls && identity}
+      {!headScrolls && !phoneLead && tabsBar()}
       <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`}>
         <div className={`relative flex min-h-0 min-w-0 flex-col ${twoCol ? 'w-[min(50%,30rem)] shrink-0 border-r border-app-border' : 'flex-1'}`}>
           <div className={`${workspaceOpen && !twoCol ? 'hidden' : 'flex'} min-h-0 flex-1 flex-col`} data-testid="task-session-column">
-            {/* The floating composer and its dock sit over the bottom of this column: the open panels of the head cap their own height against the room left above them, so no toggle is ever under the decision buttons. The head itself never scrolls: one scroller per panel. */}
-            <div className="shrink-0" data-testid="task-head-cap">
-            <TaskHeadStrip phoneLead={phoneLead ? tabsBar(true) : null} deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
-              hasDelivery={hasDelivery} machines={machines} modelLine={modelTrigger.line}
-              outcome={hasDigest ? null : headOutcome} scrollRequestedRef={detailsScrollRequested}
-              setDeliveryOpen={setDeliveryOpen} setDetailsOpen={setDetailsOpen}
-              stickRef={stickRef} task={task} tr={tr}
-              expandedDetails={detailsOpen ? <div className="overflow-y-auto border-t border-app-border-subtle" style={{ maxHeight: `min(30vh, max(5rem, calc(100dvh - ${composerHeight + 380}px)))` }}>
-                  <TaskDetailsPanel addSubtask={addSubtask} addingSub={addingSub} boardDispatchModel={boardDispatchModel} busy={busy}
-                    changeModel={changeModel} changeNode={changeNode} changePriority={changePriority}
-                    changeAutoMergeIntent={changeAutoMergeIntent}
-                    changeTopicsRouting={changeTopicsRouting} children={children} detailsOpen={detailsOpen}
-                    doneCount={doneCount} drawerRouting={drawerRouting} labelBtnRef={labelBtnRef}
-                    labelMenuOpen={labelMenuOpen} machines={machines} modelBtnRef={modelBtnRef} modelMenuOpen={modelMenuOpen}
-                    modelTrigger={modelTrigger} nodeBtnRef={nodeBtnRef} nodeMenuOpen={nodeMenuOpen} nodePickerLocked={nodePickerLocked} nodes={nodes}
-                    onOpenTask={onOpenTask} prioBtnRef={prioBtnRef} prioMenuOpen={prioMenuOpen} projectId={projectId}
-                    setLabelMenuOpen={setLabelMenuOpen} setModelMenuOpen={setModelMenuOpen}
-                    setNodeMenuOpen={setNodeMenuOpen} setPrioMenuOpen={setPrioMenuOpen} setSubDraft={editSub} shownEffort={shownEffort}
-                    subDraft={subDraft} subtaskComposerOpen={subtaskComposerOpen} subtasksOpen={subtasksOpen} task={task}
-                    toggleLabel={toggleLabel} toggleStayLocal={toggleStayLocal} toggleSubtasksOpen={toggleSubtasksOpen}
-                    tr={tr} workAncestorId={workAncestorId} workChip={workChip} />
-</div> : null}
-              expandedDelivery={deliveryOpen ? <div className="overflow-y-auto border-t border-app-border-subtle" style={{ maxHeight: `min(30vh, max(5rem, calc(100dvh - ${composerHeight + 380}px)))` }}>
-                  <DeliveryPanel browser={browser} bump={bump} busy={busy} commentRef={commentRef} deliveryOpen={deliveryOpen}
-                    downloadsOpen={downloadsOpen} focusDiff={focusDiff} isAgentReview={isAgentReview} load={load}
-                    mediaPaths={mediaPaths} onChanged={onChanged} onOpenTopic={onOpenTopic} openTaskPane={openTaskPane} projectId={projectId}
-                    recapturePreview={recapturePreview} recapturing={recapturing} setError={setError}
-                    setWorkspaceOpen={setWorkspaceOpen} task={task} taskId={taskId} toggleDownloadsOpen={toggleDownloadsOpen} tr={tr} />
-</div> : null} />
-            </div>
-            <ThreadRows agentBusy={agentBusy} answerOption={answerOption} busy={busy} children={children} commentReceipt={commentReceipt}
+            {!headScrolls && headCap}
+            <ThreadRows phone={isMobile} head={headScrolls && <>{identity}{!phoneLead && tabsBar()}{headCap}</>} agentBusy={agentBusy} answerOption={answerOption} busy={busy} children={children} commentReceipt={commentReceipt}
               composerHeight={composerHeight} deliveryWord={deliveryWord} detailsOpen={detailsOpen} foldedDeliveryNotes={foldedDeliveryNotes}
               lastClientHeightRef={lastClientHeightRef} lastHeightRef={lastHeightRef} lastThreadComment={lastThreadComment} lastTopRef={lastTopRef}
               openTaskPane={openTaskPane} ownerName={ownerName} mediaPaths={mediaPaths} pending={pending} replyOptions={replyOptions}
               sending={sending} sessionKey={sessionKey} sessionRuns={sessionRuns} stickRef={stickRef} task={task} threadContentRef={threadContentRef}
               threadScrollRef={threadScrollRef} timeline={timeline} tr={tr} uploading={uploading}
-              mandate={<TaskMandate key={task.id} task={task} saveField={saveField} still={detailsOpen || deliveryOpen || opensOnLead} />}
+              mandate={<TaskMandate key={task.id} task={task} saveField={saveField} still={isMobile || detailsOpen || deliveryOpen || opensOnLead} />}
               details={<>
-                  {/* Under a lead the question rides above the composer, however long the
+                  {/* Wider than a phone, under a lead the question rides above the composer, however long the
                       text over it is; with «Details» open it takes its own place again.
                       The dock is a direct child of the column: a sticky box travels only
                       inside its parent. */}
                   {task.status === 'review' && (<>
-                    <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest ? 'sticky bottom-0 z-10 bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`}>
+                    <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest && !isMobile ? 'sticky bottom-0 z-10 bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`}>
                       <AskBox
-                        taskId={task.id}
-                        question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
-                        options={pending ? replyOptions : []} more={moreQuestions}
-                        busy={sending || busy || uploading}
-                        consent={cardConsent(task, replyOptions, pending?.question) || moreQuestions.some((q) => cardConsent(task, q.options, q.question))}
-                        onAnswer={(opt) => void answerOption(opt)}
+                        taskId={task.id} phone={isMobile} steps={asked?.steps ?? []} classOfCard={task.humanAskClass} busy={sending || busy || uploading}
+                        onAnswer={(opt, each) => void answerOption(opt, each)}
                       />
                     </div>
                   </>)}
@@ -1461,8 +1494,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               )}
             </div>
           )}
-          <TaskComposer dock={<ReviewDecisionDock busy={busy} commentRef={commentRef} decide={decide} doLand={doLand} load={load} onChanged={onChanged}
-            saveField={saveField} sendBack={sendBack} sending={sending} setError={setError} task={task} tr={tr} />} agentBusy={agentBusy} attachments={attachments} busy={busy} commentCursorKey={commentCursorKey} commentRef={commentRef}
+          <TaskComposer dock={<>{isMobile && !workspaceOpen && <AnswersBelow scrollRef={threadScrollRef} footHeight={composerHeight} />}<ReviewDecisionDock phone={isMobile} asking={opensOnQuestion} aside={!!asked?.besideDelivery} quiet={!!asked?.quietDelivery} busy={busy} commentRef={commentRef} decide={decide} doLand={doLand} load={load} onChanged={onChanged}
+            saveField={saveField} sendBack={sendBack} sending={sending} setError={setError} task={task} tr={tr} /></>} agentBusy={agentBusy} attachments={attachments} busy={busy} commentCursorKey={commentCursorKey} commentRef={commentRef}
             composerAreaRef={composerAreaRef} composerPlaceholder={composerPlaceholder} composerSendTitle={composerSendTitle} draft={draft}
             error={error} fileDragOver={fileDragOver} fileInputRef={fileInputRef} canSendToAgent={canSendToAgent} sendToAgentWord={sendToAgentWord} isAgentReview={isAgentReview} isMobile={isMobile} load={load}
             loadFailedMessage={loadFailedMessage} onOpenTopic={onOpenTopic} saveCommentCursor={saveCommentCursor} send={send} sending={sending}

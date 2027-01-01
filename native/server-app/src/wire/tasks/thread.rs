@@ -36,6 +36,10 @@ pub(super) fn waits_line(description: Option<&str>, owners: &[String]) -> Option
     let description = description.filter(|d| !d.is_empty() && !names.is_empty())?;
     for (at, _) in description.char_indices() {
         let Some(skip) = starts_folded(&description[at..], WAITS) else { continue };
+        // Written as `code`, the sentence names the line: it asks nobody.
+        if description[description[..at].rfind('\n').map_or(0, |i| i + 1)..at].matches('`').count() % 2 == 1 {
+            continue;
+        }
         let after = description[at + skip..].trim_start();
         for name in &names {
             let Some(len) = starts_folded(after, name) else { continue };

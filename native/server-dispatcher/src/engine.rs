@@ -554,6 +554,11 @@ impl Dispatch for Handle {
         self.call(|e| e.busy_turns()).unwrap_or_default()
     }
 
+    fn node_run_doing(&self, task_id: &str) -> Option<Value> {
+        let id = task_id.to_string();
+        self.call(move |e| e.node_run_doing(&id)).unwrap_or_default()
+    }
+
     fn node_runs_on(&self, machine_id: &str) -> Vec<Run> {
         let id = machine_id.to_string();
         self.call(move |e| e.node_runs_on(&id)).unwrap_or_default()

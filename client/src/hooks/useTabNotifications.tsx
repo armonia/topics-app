@@ -13,6 +13,8 @@ import { retryingChunk } from '../lib/chunkReloadGuard';
 import { lazyWarm } from '../lib/lazyWarm';
 import { tauriInvoke } from '../lib/shell/tauri';
 import { useBoardTasks } from '../lib/boardTasksStore';
+import { usePersonRuleReady } from '../lib/personRule';
+import type { BoardTask } from '../lib/board';
 import { trayBoardGroups, trayAgentStates } from '../../../shared/tray-board';
 import { isMainWindow } from '../lib/windowRole';
 import { useT } from './useT';
@@ -32,6 +34,8 @@ import { useQuestionsToAnswer } from './useQuestionsToAnswer';
 import { ChatQuestionsContext, questionsByChat, type QuestionsByChat } from '../state/chatQuestions';
 import { useSystemHealth } from '../state/systemHealth';
 import { useBellHubPart, type BellHubPart } from '../state/bellHubPart';
+
+const NO_CARDS: readonly BoardTask[] = [];
 
 /** The hub's part of the ledger runs in its own chunk: its parsers are not needed to paint the first frame. */
 const BellHubSource = lazyWarm(retryingChunk('BellHubSource', () => import('./BellHubSource')), (m) => m.default);
@@ -129,6 +133,8 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   // the menu (order, exclusions, title cut) is decided and tested in
   // `shared/tray-board`. Here it is read and shipped.
   const boardTasks = useBoardTasks();
+  // The bell counts cards by the person rule: until it is in, it has none to count.
+  const bellCards = usePersonRuleReady() ? boardTasks : NO_CARDS;
   const now = useMinuteClock(boardTasks.some((t) => t.status === 'in_progress' && !!t.workSince));
   const boardGroups = useMemo(() => {
     return trayBoardGroups(boardTasks, {
@@ -175,7 +181,7 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
     void projectNames;
     const model = inboxModel(attention, topics, terminalSessions, boardTasks, byName);
     const layout = bellLayout({
-      model, hub: hubPart?.hub ?? NO_HUB, cards: boardTasks, openQuestions: asked, health: problems ?? [],
+      model, hub: hubPart?.hub ?? NO_HUB, cards: bellCards, openQuestions: asked, health: problems ?? [],
       needsYou: needsYou.mode === 'needs-you' ? needsYou.rows : null,
     });
     return {
@@ -184,7 +190,7 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
         ? { present: hubPart.present, answering: hubPart.answering, downSince: hubPart.downSince, unread: hubPart.unread, jarvis: hubPart.jarvis }
         : NO_LEDGER.hub,
     };
-  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou, asked, byName, problems, projectNames]);
+  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou, asked, byName, problems, projectNames, bellCards]);
   const chromeCount = dockNumber(needsYou.mode, bell.total, needsYou.rows?.length ?? null);
   // The chat and terminal rows of the tray menu, from the subjects the glyph
   // counts, so the menu lists what the number says.

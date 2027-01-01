@@ -1,4 +1,6 @@
 /** @covers AGENTS-NOW-01, AGENTS-NOW-03 */
+// The bell takes the person rule from the chunk it is loaded in: here it is simply in.
+import './personWait';
 import { describe, expect, test } from 'bun:test';
 import { inSight, switchOnOrder } from '../components/Agents/nowOrder';
 import { isCheckRed } from '../state/agentsBeside';
@@ -25,7 +27,7 @@ describe('what the agents ask you, from the bell', () => {
       waiting: [waiting('chat', 'prices', { detail: 'Do I publish the prices tonight?' }), waiting('job', 'to-switch-on', { reason: 'approval' as InboxItem['reason'] })],
       finished: [waiting('job', 'broken-round', { tier: 'error', reason: null })],
     },
-    cards: [card('asks', { humanAsk: 'Which of the two logos?', humanAskClass: 'visual', waitOnPerson: { reason: 'question' } as unknown as BellCard['waitOnPerson'], reviewPlace: { section: 'you', reason: { vars: { question: 'Which of the two logos?' } } } as unknown as BellCard['reviewPlace'] })],
+    cards: [card('asks', { humanAsk: 'Which of the two logos?', humanAskClass: 'visual', waitOnPerson: { reason: 'question' } as unknown as BellCard['waitOnPerson'], reviewPlace: { section: 'you', reason: { key: 'board.review.ask.question', vars: { question: 'Which of the two logos?' } }, lands: false } })],
     openQuestions: [question('q1', 'site', 'Keep the old address?')],
   });
 

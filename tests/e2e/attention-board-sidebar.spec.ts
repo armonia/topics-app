@@ -149,7 +149,7 @@ test.describe("a wait in the middle of a turn, a card in review, a chat read els
       const created = await request.post(`${E2E_BASE}/api/boards/${projectId}/tasks`, { data: { text: "Rewrite the product page", status: "review" } });
       expect(created.ok(), await created.text()).toBe(true);
       taskId = ((await created.json()) as { id: string }).id;
-      // A question only a person answers: without one the board counts the card and the bell leaves it under «Other».
+      // A question only a person answers: without one neither the board nor the bell counts the card (`whyNotPerson`).
       const asks = await request.patch(`${E2E_BASE}/api/boards/${projectId}/tasks/${taskId}`, { data: { human_ask: "Is the new page right?", human_ask_class: "visual" } });
       expect(asks.ok(), await asks.text()).toBe(true);
       await expect.poll(() => frames.rows().get(taskSubject(taskId))?.reason ?? null, { timeout: 15_000 }).toBe("review");
@@ -167,15 +167,18 @@ test.describe("a wait in the middle of a turn, a card in review, a chat read els
       const parked = await request.post(`${E2E_BASE}/api/test/tasks/${parkedId}/dispatch-state`, { data: { state: "waited_out", error: "The owner did not answer in time" } });
       expect(parked.ok(), await parked.text()).toBe(true);
       await expect.poll(() => frames.rows().get(taskSubject(parkedId))?.reason ?? null, { timeout: 15_000 }).toBe("parked");
-      // The seed writes the chip and tells no page, where the real sweep sends the card out: a harmless edit sends it here.
-      expect((await request.patch(`${E2E_BASE}/api/boards/${projectId}/tasks/${parkedId}`, { data: { priority: 3 } })).ok()).toBe(true);
+      // What it waits for is the person's to say: its question and class make it count. The edit also sends the card to the page,
+      // which the seed of the chip does not.
+      const asksToo = await request.patch(`${E2E_BASE}/api/boards/${projectId}/tasks/${parkedId}`, { data: { human_ask: "Which photos do I keep?", human_ask_class: "visual" } });
+      expect(asksToo.ok(), await asksToo.text()).toBe(true);
       await expect(boardTab.getByTestId("tab-board-count-review"), "the board tab does not count the parked card").toHaveAttribute("data-notification-count", "2", { timeout: 10_000 });
-      // Parked is not a number of the bell (HUBBR-06): it still says the card in review alone.
-      await expect(count(page)).toHaveAttribute("data-notification-count", "1");
+      // One rule, one number: the bell says the same two.
+      await expect(count(page)).toHaveAttribute("data-notification-count", "2", { timeout: 10_000 });
       // Put back in the queue: one left.
       const backInQueue = await request.patch(`${E2E_BASE}/api/boards/${projectId}/tasks/${parkedId}`, { data: { status: "todo" } });
       expect(backInQueue.ok(), await backInQueue.text()).toBe(true);
       await expect(boardTab.getByTestId("tab-board-count-review")).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
+      await expect(count(page)).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
 
       const decided = await request.post(`${E2E_BASE}/api/boards/${projectId}/tasks/${taskId}/review`, { data: { decision: "approve" } });
       expect(decided.ok(), await decided.text()).toBe(true);
