@@ -561,3 +561,21 @@ fn a_note_of_what_was_given_back_that_cannot_be_kept_stops_neither_way() {
     assert_eq!(restore_own_trash(&b.trash, &id_of(&b, "plain"), now), Ok(Some(from.clone())));
     b.put(&from, now).expect("in the Trash again, where nothing is lost");
 }
+
+/// A card opened again works on the same branch in a new checkout, and git gives a branch to one.
+///
+/// @covers WORKTREE-09
+#[test]
+fn a_branch_another_checkout_holds_leaves_the_folder_detached() {
+    let b = Bench::new();
+    b.put(&b.wt, now_ms()).expect("in the Trash");
+    forget(&b);
+    let other = b.base.join("worktrees/app/other");
+    sh(&b.repo, &["worktree", "add", "-q", &other.to_string_lossy(), "topics/own"]);
+    assert_eq!(restore_own_trash(&b.trash, &id_of(&b, "work"), now_ms()), Ok(Some(b.wt.clone())));
+    assert_eq!(sh(&b.wt, &["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD");
+    assert_eq!(sh(&b.wt, &["rev-parse", "HEAD"]), b.head);
+    assert_eq!(fs::read_to_string(b.wt.join("build/notes.docx")).expect("whole"), "only here");
+    assert_eq!(sh(&other, &["symbolic-ref", "--short", "HEAD"]), "topics/own");
+    assert_eq!(sh(&b.repo, &["rev-parse", "topics/own"]), b.head);
+}

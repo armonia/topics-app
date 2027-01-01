@@ -151,14 +151,14 @@ fn register_again(repo: &Path, head: &str, branch: Option<&str>, folder: &Path, 
         let tip = git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]);
         tip.ok() && tip.stdout.trim() == head
     });
-    let mut add = vec!["worktree", "add", "--no-checkout"];
-    match branch {
-        Some(branch) => add.extend([&*path, branch]),
-        None => add.extend(["--detach", &*path, head]),
-    }
-    let added = run_git(repo, &add, Vec::new(), LONG);
-    if !added.ok() {
-        return Err(format!("git non ha registrato di nuovo la cartella, è ancora nel cestino di Topics: {}", added.stderr.trim()));
+    // Git refuses a branch another checkout holds, as that of a card opened again: the
+    // commit is enough then.
+    let on_branch = branch.is_some_and(|branch| run_git(repo, &["worktree", "add", "--no-checkout", &*path, branch], Vec::new(), LONG).ok());
+    if !on_branch {
+        let added = run_git(repo, &["worktree", "add", "--no-checkout", "--detach", &*path, head], Vec::new(), LONG);
+        if !added.ok() {
+            return Err(format!("git non ha registrato di nuovo la cartella, è ancora nel cestino di Topics: {}", added.stderr.trim()));
+        }
     }
     let admin = worktree_admin_dir(from);
     let pointer = folder.join(".git");

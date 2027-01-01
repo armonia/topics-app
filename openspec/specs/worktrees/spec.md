@@ -412,7 +412,8 @@ Who has only the app SHALL see what is in there and take it back: `GET /api/remo
 for each folder, its id, name, where it was, its card, when it went in, and either when it may be deleted
 (7 days after, sooner on a full disk) or why it stays; `POST /api/removed-folders/{id}/restore` SHALL put
 it back where it was. Both SHALL be the owner's alone. A checkout SHALL come back registered in git, on
-its branch when that still points at its commit, else detached on the commit; the restore SHALL refuse when
+its branch when that still points at its commit and git gives it (no other checkout holds it), else detached
+on the commit; the restore SHALL refuse when
 something is already there, and one that fails half way SHALL leave the entry whole and say what happened.
 A restore and a round that deletes SHALL NOT run on an entry together.
 What was put back SHALL be written down (`given-back.json`, whole or not at all, dropped after 7 days), and
@@ -604,6 +605,13 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **AND** after 7 days the door SHALL take it again
 
 > Tests: `native/server-worktrees/tests/own_trash.rs`, `a_folder_given_back_to_a_person_is_left_alone_for_seven_days`, `a_note_of_what_was_given_back_that_cannot_be_kept_stops_neither_way`; `native/server-app/src/wire/worktrees/tests.rs`, `an_evidence_folder_given_back_is_left_where_it_is_by_the_round`.
+
+#### Scenario: a folder taken back while its branch is in use
+- **GIVEN** a card opened again that holds the branch of the entry in another checkout
+- **WHEN** the owner asks for the folder back
+- **THEN** it SHALL be back, detached on its commit, and the other checkout and the branch SHALL be as before
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_branch_another_checkout_holds_leaves_the_folder_detached`.
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user
