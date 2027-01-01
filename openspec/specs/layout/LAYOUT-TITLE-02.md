@@ -25,6 +25,14 @@ cominciare dopo i semafori e il bottone che la riapre.
 - **WHEN** clicco il chevron prima del suo nome
 - **THEN** vedo le chat del progetto con quella davanti segnata, e sceglierne una la porta davanti
 
+In una cella stretta il nome della chat SHALL essere l'ultimo a cedere. I livelli prima si stringono per primi,
+coi puntini, fino a poche lettere; sotto i 320 punti della riga ne resta «‹», che porta alla chat sopra e ne dice il nome
+intero al passaggio. Solo dopo si stringe il nome della chat, coi puntini e mai tagliato netto.
+
+#### Scenario: un sotto-agente in una cella di 300 punti
+- **GIVEN** la chat di un sotto-agente, con un nome lungo come quello della madre
+- **THEN** si leggono almeno dodici lettere del suo nome, e «‹» prima di lui apre la madre
+
 #### Scenario: un sotto-agente
 - **GIVEN** la chat di un sotto-agente davanti
 - **THEN** il titolo dice la chat madre e poi la sua, e un clic sulla madre la apre

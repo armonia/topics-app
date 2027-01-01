@@ -39,6 +39,8 @@ export interface Said {
   /** It asks and goes on: its agents or its commands work. */
   going?: boolean;
   text: string;
+  /** The same with no preamble, where the line is too narrow for the whole of it. */
+  brief?: string;
   links?: readonly CloseWait[];
   /** Until when, or since when (ms): never both. */
   until?: string;
@@ -75,7 +77,10 @@ function waitsFor(tr: Tr, locale: string, c: WaitFacts, others: readonly ChatWai
   if (c.agents) return { ...base, text: many(tr, 'chat.standing.agentsWait', c.agents) };
   if (c.commands) return { ...base, text: many(tr, 'chat.standing.commands', c.commands) };
   if (c.resuming) return { ...base, text: tr('chat.standing.resuming') };
-  if (settling.length && settling.every((w) => w.kind === 'parent')) return { ...base, text: tr('chat.standing.parent', { name: waitText(settling[0]!, tr, locale) }) };
+  if (settling.length && settling.every((w) => w.kind === 'parent')) {
+    const name = { name: waitText(settling[0]!, tr, locale) };
+    return { ...base, text: tr('chat.standing.parent', name), brief: tr('chat.standing.parentBrief', name) };
+  }
   const hour = settling.length === 1 && settling[0]!.kind === 'time' ? settling[0]!.at : undefined;
   if (hour) return { ...base, text: tr(isToday(hour) ? 'chat.now.resumesAt' : 'chat.now.resumesOn', { at: waitTime(hour, locale) }) };
   return settling.length ? { ...base, text: tr('chat.closeWaiting'), links: settling } : { ...base, text: tr('chat.now.waits') };
