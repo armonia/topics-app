@@ -43,7 +43,7 @@ function Answer({ answer, at, enterKey, keys, busy, className }: { answer: CardA
         className={`h-auto! min-h-7 max-w-full shrink! whitespace-normal! py-1 leading-4 coarse:min-h-11 coarse:px-4 ${answer.why || className.includes('flex-1') || className.includes('w-full') ? 'w-full' : ''} ${answer.why ? 'justify-start! text-left' : 'text-center'} ${answer.open ? 'bg-app-hover' : ''} ${answer.quiet ? 'px-0! coarse:min-w-11 coarse:justify-start!' : ''}`}
       >
         {answer.why
-          ? <span className="min-w-0 break-words"><span className="block">{answer.label}</span><span className={`block text-mini font-normal leading-4 ${answer.recommended ? 'text-white/85' : 'text-app-text-secondary'}`}>{answer.why}</span></span>
+          ? <span className="min-w-0 break-words"><span className="block font-semibold">{answer.label}</span><span className={`block text-mini font-normal leading-4 ${answer.recommended ? 'text-white/85' : 'text-app-text-secondary'}`}>{answer.why}</span></span>
           : <span className="min-w-0 break-words">{answer.label}</span>}
       </Button>
     </span>
