@@ -18,7 +18,6 @@ import type { Case } from "../../tests/contract/cases";
 import { filesFixturePaths, filesScenarios, writeFilesFixture } from "../../tests/contract/files-cases";
 import { normalize, normalizeString, shapeOf, sortLists } from "../../tests/contract/normalize";
 import { startDriver } from "./driver";
-import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 /** Routes of the slice that stay in Bun: they need the database or a model. Anything else unanswered is a failure. */
 const STAYS_IN_BUN = [
@@ -87,10 +86,10 @@ test("a checkout is listed as Bun lists it: tracked first, ignored folders never
   write("server.ts");
   write("build/tracked.ts");
   writeFileSync(join(dir, ".gitignore"), "public/assets/\n");
-  Bun.spawnSync(["git", "-C", dir, "init", "-q"], { env: gitEnv() });
-  Bun.spawnSync(["git", "-C", dir, "add", "-f", ".gitignore", "server.ts", "build/tracked.ts"], { env: gitEnv() });
+  Bun.spawnSync(["git", "-C", dir, "init", "-q"], { env: { ...process.env } });
+  Bun.spawnSync(["git", "-C", dir, "add", "-f", ".gitignore", "server.ts", "build/tracked.ts"], { env: { ...process.env } });
   for (const path of ["public/assets/out.js", "notes/new.md", "vendor/lib/own.ts"]) write(path);
-  Bun.spawnSync(["git", "-C", join(dir, "vendor/lib"), "init", "-q"], { env: gitEnv() });
+  Bun.spawnSync(["git", "-C", join(dir, "vendor/lib"), "init", "-q"], { env: { ...process.env } });
   const ask = async (max: number) => JSON.parse((await driver.request("GET", `/api/files/flat?path=${encodeURIComponent(dir)}&maxFiles=${max}`))!.body.toString());
   const whole = await ask(100);
   const cut = await ask(3);

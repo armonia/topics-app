@@ -487,8 +487,8 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         sets.int("stay_local", i64::from(v));
     }
     if let Some(v) = &patch.auto_merge_intent {
-        if !["board", "yes", "no"].contains(&v.as_str()) {
-            return Err(invalid(format!("autoMergeIntent ammette uno di: board, yes, no, ricevuto \"{v}\"")));
+        if !["board", "yes", "no", "ai_ask"].contains(&v.as_str()) {
+            return Err(invalid(format!("autoMergeIntent ammette uno di: board, yes, no, ai_ask, ricevuto \"{v}\"")));
         }
         sets.text("auto_merge_intent", v.clone());
     }
