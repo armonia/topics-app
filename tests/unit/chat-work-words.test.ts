@@ -32,6 +32,6 @@ for (const { words, says, atLeast } of LAZY) {
   });
 
   test(`the catalogue of the start has none of ${words}`, () => {
-    for (const lang of ["it", "en"]) expect(readFileSync(join(SRC, "lib", `i18n-app-conversation-${lang}.ts`), "utf8")).not.toMatch(says);
+    for (const locale of ["it", "en"]) expect(readFileSync(join(SRC, "lib", `i18n-app-conversation-${locale}.ts`), "utf8")).not.toMatch(says);
   });
 }
