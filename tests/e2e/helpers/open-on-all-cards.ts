@@ -1,5 +1,5 @@
 /**
- * The board opens on «Per te». A spec of the columns finds «Tutte le card», as a person who chose it in this window:
+ * The board opens on «For you». A spec of the columns finds all cards, as a person who chose them in this window:
  * only where nothing was chosen, so a choice made by the test stands. An init script of a browser context.
  */
 export const OPEN_ON_ALL_CARDS = () => {

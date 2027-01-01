@@ -195,7 +195,7 @@ test.describe("on a computer", () => {
     await more.click();
     await expect(more).toHaveText("Mostra meno");
     await expect(page.getByTestId("for-you-working")).toBeVisible();
-    // «Tutte le card» is the board of columns, one tap away.
+    // All cards: the board of columns, one tap away.
     await page.getByTestId("board-page").getByText("Tutte le card").click();
     await expect(page.getByTestId("kanban-columns-row")).toBeVisible();
     await expect(page.getByTestId("for-you-view")).toHaveCount(0);

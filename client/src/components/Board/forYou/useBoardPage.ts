@@ -1,4 +1,4 @@
-/** Which page of the board is open. It opens on «Per te»: the choice of «Tutte le card» lasts as long as the window. */
+/** Which page of the board is open. It opens on «For you»: the choice of all cards lasts as long as the window. */
 import { useCallback, useState } from 'react';
 
 export type BoardPage = 'foryou' | 'all';

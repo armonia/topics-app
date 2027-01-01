@@ -12,7 +12,7 @@
  *  KANBAN-MOBILE-01  the top bar never scrolls vertically (phone, landscape, iPad)
  *  KANBAN-MOBILE-02  under a finger the search field and every control of the
  *                    bar are 44 tall, and on a phone the field shares its row
- *                    with the two pages alone («Per te», «Tutte le card»)
+ *                    with the two pages alone («For you», all cards)
  *  KANBAN-MOBILE-03  a column fills the height whatever it holds, and scrolls
  *                    only when its cards overflow
  *  KANBAN-MOBILE-04  scrolled to its end, the last card keeps room above the

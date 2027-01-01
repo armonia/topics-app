@@ -25,7 +25,7 @@ import { WorkingRows } from './WorkingRows';
 
 /** Under this the list and the request do not both fit: one at a time, as on a phone. */
 const BOTH_FROM = 720;
-/** Rows of a group, and of «Al lavoro», before «N more»: three groups and who is working fit a laptop screen. */
+/** Rows of a group, and of who is at work, before «N more»: three groups and who is working fit a laptop screen. */
 const SHOWN = 3;
 const SHOWN_WORKING = 1;
 
@@ -226,7 +226,7 @@ export function ForYouView({ sorted, working, liveById, loading, narrow: phone, 
 
   const asideCount = asideCards.length;
   const listColumn = (
-    <div data-testid="for-you-list" className={`flex min-h-0 flex-col ${narrow ? 'w-full pb-[calc(var(--mobile-band-own-h,0px)+0.25rem)]' : 'w-[21rem] shrink-0 border-r border-app-border @min-[1100px]:w-[26rem]'} ${narrow && current ? 'invisible' : ''}`}>
+    <div data-testid="for-you-list" className={`flex min-h-0 flex-col ${narrow ? 'w-full pb-[calc(var(--mobile-band-own-h,0rem)+--spacing(1))]' : 'w-84 shrink-0 border-r border-app-border @roomy-for-you:w-104'} ${narrow && current ? 'invisible' : ''}`}>
       {narrow && !current && undoStrip}
       {unsentStrip}
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 [overflow-anchor:none]">

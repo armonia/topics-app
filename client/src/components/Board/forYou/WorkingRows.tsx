@@ -1,5 +1,5 @@
 import '../../../lib/i18n-board-words';
-/** «Al lavoro», at the foot of «Per te»: who, what at, since when. A turn nothing is heard of says where it runs. */
+/** Who is at work, at the foot of «For you»: who, what at, since when. A turn nothing is heard of says where it runs. */
 import { useT } from '../../../hooks/useT';
 import type { BoardTask } from '../../../lib/board';
 import type { Locale } from '../../../lib/i18n';

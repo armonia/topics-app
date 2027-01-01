@@ -217,7 +217,7 @@ export function ForYouRequest({ keys, task, project, position, total, locale, na
   );
 
   const answerBlock = (
-    <div data-testid="for-you-answer" className={`flex w-full shrink-0 flex-col pt-2 ${phone ? 'max-h-[50cqh]' : ''} ${narrow ? 'pb-[calc(var(--mobile-band-own-h,0px)+0.75rem)]' : 'pb-4'}`}>
+    <div data-testid="for-you-answer" className={`flex w-full shrink-0 flex-col pt-2 ${phone ? 'max-h-[50cqh]' : ''} ${narrow ? 'pb-[calc(var(--mobile-band-own-h,0rem)+--spacing(3))]' : 'pb-4'}`}>
         <div className={phone ? 'min-h-0 overflow-y-auto' : ''}>
           <div className={column}>
             {yesDoes && <p data-testid="for-you-yes" className="line-clamp-3 break-words text-compact leading-4 text-app-text-secondary">{yesDoes}</p>}

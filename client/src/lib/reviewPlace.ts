@@ -10,7 +10,7 @@ import type { TaskStatus } from '../../../shared/board';
 import { reviewPlaceOf } from './reviewPlaceRule';
 import { waitsOnPerson, type Placed } from './waitsOnPerson';
 
-export { askedWhileWorking, reviewPlaceOf, splitReview } from './reviewPlaceRule';
+export { askedWhileWorking, reviewPlaceOf } from './reviewPlaceRule';
 
 export type { CardReviewPlace } from '../../../shared/review-place-field';
 

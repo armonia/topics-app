@@ -1,5 +1,5 @@
 /**
- * The board's commands on the title's bar (CHROME-UNDER-04): the two pages («Per te» and «Tutte le card»), the search,
+ * The board's commands on the title's bar (CHROME-UNDER-04): the two pages («For you» and all cards), the search,
  * the project and «⋯», where everything else is. Nothing scrolls sideways.
  */
 import '../../lib/i18n-board-words';
