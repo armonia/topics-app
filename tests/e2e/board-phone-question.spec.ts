@@ -1,15 +1,18 @@
 /**
  * A card in review on a phone: one scroller, opened on the question, with the
- * buttons and the field standing at the foot. «In view» is read where things
- * stand on open, keyboard shut and up (a shorter viewport stands for the
- * keyboard): only the answers past the bar and the head may ask for a scroll.
- * From 768 up nothing changes.
+ * buttons and the field standing at the foot, status and Close fixed on top.
+ * «In view» is read where things stand on open, keyboard shut and up: only the
+ * answers past the bar and the head may ask for a scroll. The keyboard is the
+ * one iOS reports (focus in the field, a shorter visual viewport), so the app
+ * takes the room and drops its bottom row by its own means. From 768 up
+ * nothing changes.
  *
  * Shots and wide rectangles go to PHONE_SHOTS (default `out-phone-shots`).
  * PHONE_WIDE_BASE, the folder of a run without the change, makes the 768
  * rectangles of this run be compared with that one's, to the point.
  *
  * @covers KANBAN-161
+ * @covers KEYBOARD-01
  */
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -100,11 +103,39 @@ const scrollers = (drawer: Locator) => drawer.evaluate((el) => [...el.querySelec
   .filter((e) => e.tagName !== 'TEXTAREA' && e.clientHeight > 0 && e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY))
   .map((e) => e.dataset.testid ?? e.className));
 
-async function shoot(page: Page, name: string): Promise<void> {
-  await page.screenshot({ path: `${shots}/${name}-light.png` });
+/** The software keyboard, as iOS reports it: the page keeps its size, the visual viewport loses the keys. */
+const raiseKeyboard = (page: Page, left: number) => page.evaluate((height) => {
+  const vv = window.visualViewport!;
+  Object.defineProperty(vv, 'height', { configurable: true, value: height });
+  vv.dispatchEvent(new Event('resize'));
+}, left);
+
+/**
+ * The answers not whole in view (under the foot, or under the sign that rides on it)
+ * against what the sign says. `short` is how many points the first one misses.
+ */
+const answersUnder = (drawer: Locator) => drawer.evaluate((root) => {
+  const sign = root.querySelector('[data-testid="task-answers-below"]');
+  const limit = (sign ?? root.querySelector('[data-testid="task-thread-dropzone"]')!).getBoundingClientRect().top;
+  const answers = [...root.querySelectorAll('[data-testid="task-ask-box"] [data-answer-option]')].map((a) => a.getBoundingClientRect().bottom);
+  return {
+    said: Number(sign?.textContent?.match(/\d+/)?.[0] ?? 0),
+    hidden: answers.filter((bottom) => bottom > limit + 0.5).length,
+    short: Math.ceil((answers[0] ?? 0) - limit),
+  };
+});
+
+/** Status and Close stay on top, wherever the thread is. */
+async function topStays(drawer: Locator, when: string): Promise<void> {
+  for (const id of ['task-status-chip', 'task-detail-close']) expect.soft(await inView(drawer.getByTestId(id)), `${id} in view ${when}`).toBe(true);
+}
+
+async function shoot(page: Page, name: string, height: number): Promise<void> {
+  const clip = { x: 0, y: 0, width: page.viewportSize()!.width, height };
+  await page.screenshot({ path: `${shots}/${name}-light.png`, clip });
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-  await page.screenshot({ path: `${shots}/${name}-dark.png` });
+  await page.screenshot({ path: `${shots}/${name}-dark.png`, clip });
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
@@ -131,7 +162,7 @@ for (const long of [false, true]) {
         test.info().annotations.push({ type: 'spec', description: 'KANBAN-161' });
         const id = await seed(request, long);
         await page.emulateMedia({ colorScheme: 'light' });
-        await page.setViewportSize({ width: size.width, height: size.height - (up ? size.keyboard : 0) });
+        await page.setViewportSize({ width: size.width, height: size.height });
         await page.goto(`/task/${id}`);
         const drawer = page.getByTestId('task-detail-drawer');
         const ask = drawer.getByTestId('task-ask-box');
@@ -146,14 +177,26 @@ for (const long of [false, true]) {
         const choices = ask.locator('[data-answer-option]');
         if (long) await expect(choices).toHaveCount(OPTIONS.length);
         // The drawer slides in and the foot is measured after it draws: wait for a layout that holds.
-        let last = '';
-        await expect.poll(async () => {
-          const now = JSON.stringify([await rect(ask), await rect(bar.approve), await rect(bar.field)]);
-          const same = now === last;
-          last = now;
-          return same;
-        }, { intervals: [400] }).toBe(true);
-        await shoot(page, `${size.width}-${shape}-${testInfo.project.name}`);
+        const settled = async () => {
+          let last = '';
+          await expect.poll(async () => {
+            const now = JSON.stringify([await rect(ask), await rect(bar.approve), await rect(bar.field)]);
+            const same = now === last;
+            last = now;
+            return same;
+          }, { intervals: [400] }).toBe(true);
+        };
+        await settled();
+        const visible = size.height - (up ? size.keyboard : 0);
+        if (up) {
+          await bar.field.tap();
+          await expect(bar.field).toBeFocused();
+          await raiseKeyboard(page, visible);
+          await expect(page.locator('html[data-keyboard="open"]')).toHaveCount(1);
+          if (phone) await expect(page.getByTestId('mobile-chrome-bar')).toHaveCount(0);
+          await settled();
+        }
+        await shoot(page, `${size.width}-${shape}-${testInfo.project.name}`, visible);
 
         if (!phone) {
           const parts: Record<string, Locator> = {
@@ -183,27 +226,25 @@ for (const long of [false, true]) {
           tops.push((await rect(command))[1]!);
         }
         expect.soft(new Set(tops).size, `the commands on one row ${tops}`).toBe(1);
+        await topStays(drawer, 'on open');
 
         // The question first, in at most four lines.
         const gap = (await rect(ask))[1]! - (await rect(scroller))[1]!;
         // A thread with too little under the question ends before it gets there: then it stands at its end.
         const atEnd = await scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop < 2);
         expect.soft(gap >= 0 && (gap <= 12 || atEnd), `the question on top, ${gap} px under the edge`).toBe(true);
-        if (!up) {
-          expect.soft(await inView(question), `question in view on open ${where}`).toBe(true);
-          if (long) {
-            const lines = await question.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
-            expect.soft(lines, 'the question keeps four lines').toBeLessThanOrEqual(4.2);
-            await expect.soft(drawer.getByTestId('questions-deck-more')).toBeInViewport();
-            const sign = drawer.getByTestId('task-answers-below');
-            const signTop = await sign.isVisible() ? (await rect(sign))[1]! : Number.POSITIVE_INFINITY;
-            let whole = 0;
-            for (const choice of await choices.all()) {
-              const [, top, , height] = await rect(choice);
-              if (await inView(choice) && top! + height! <= signTop + 1) whole++;
-            }
-            expect.soft(whole, `answers whole on open ${where}`).toBeGreaterThanOrEqual(size.answers);
-            if (whole < OPTIONS.length) await expect.soft(sign, 'says there are more').toBeVisible();
+        expect.soft(await inView(question), `question in view on open ${where}`).toBe(true);
+        if (long) {
+          const lines = await question.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+          expect.soft(lines, 'the lines the question keeps').toBeLessThanOrEqual(up ? 2.2 : 4.2);
+          if (!up) await expect.soft(drawer.getByTestId('questions-deck-more')).toBeInViewport();
+          const under = await answersUnder(drawer);
+          expect.soft(under.said, `the sign counts the answers not in view ${where}`).toBe(under.hidden);
+          if (up) {
+            expect.soft(under.short, `points the first answer misses with the keyboard up ${where}`).toBeLessThanOrEqual(0);
+            expect.soft(await inView(choices.first()), `first answer in view with the keyboard up ${where}`).toBe(true);
+          } else {
+            expect.soft(OPTIONS.length - under.hidden, `answers whole on open ${where}`).toBeGreaterThanOrEqual(size.answers);
           }
         }
 
@@ -229,8 +270,17 @@ for (const long of [false, true]) {
         }
         // «Done when» is one line, and opens on a tap.
         const done = drawer.getByTestId('task-head-bar');
-        const folded = (await rect(done))[3]!;
-        expect.soft(folded, '«done when» on one line').toBeLessThanOrEqual(24);
+        const folded = up ? 0 : (await rect(done))[3]!;
+        if (up) await expect.soft(done, '«done when» leaves its room to the answers while typing').toBeHidden();
+        else expect.soft(folded, '«done when» on one line').toBeLessThanOrEqual(24);
+
+        // At the end of the answers the sign is gone, and the top has not moved.
+        if (long) {
+          await choices.last().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+          await expect.soft(drawer.getByTestId('task-answers-below'), 'nothing left below').toHaveCount(0);
+        }
+        await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+        await topStays(drawer, 'at the end of the thread');
 
         // Past the bar a scroll is enough: every answer, the title of the head, the whole question.
         if (long) for (const [i, choice] of (await choices.all()).entries()) expect.soft(await reachable(choice), `answer ${i + 1} reachable`).toBe(true);
@@ -241,6 +291,7 @@ for (const long of [false, true]) {
           await drawer.getByTestId('questions-deck-more').click();
           await expect.poll(async () => (await rect(question))[3]!).toBeGreaterThan(short);
         }
+        if (up) return;
         await done.click();
         await expect.poll(async () => (await rect(done))[3]!).toBeGreaterThan(folded);
       });

@@ -154,7 +154,7 @@ export function ReviewDecisionDock({ phone, busy, commentRef, decide, doLand, lo
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-app-border px-3 py-1.5" data-testid="task-decision-dock">
       {task.bar && (
         editingBar ? <BarLine testId="task-head-bar-edit" task={task} saveField={saveField} editing onEditing={setEditingBar} /> :
-        <p data-testid="task-head-bar" onClick={() => (barFolded ? setBarOpen(true) : setEditingBar(true))} title={tr('board.task.editBarTitle')} aria-expanded={phone ? barOpen : undefined} className={`${barFolded ? 'line-clamp-1' : 'line-clamp-6'} w-full cursor-text break-words rounded-sm text-compact leading-4 text-app-text hover:bg-app-hover`}>
+        <p data-testid="task-head-bar" onClick={() => (barFolded ? setBarOpen(true) : setEditingBar(true))} title={tr('board.task.editBarTitle')} aria-expanded={phone ? barOpen : undefined} className={`${barFolded ? 'line-clamp-1' : 'line-clamp-6'} ${phone ? 'in-data-[keyboard=open]:hidden' : ''} w-full cursor-text break-words rounded-sm text-compact leading-4 text-app-text hover:bg-app-hover`}>
           <span className="text-app-text-muted">{tr('board.task.barLabel')}:</span> {task.bar}
         </p>
       )}

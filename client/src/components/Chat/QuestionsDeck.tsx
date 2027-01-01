@@ -59,9 +59,9 @@ function FlowQuestion({ text, words }: { text: string; words: { more: string; le
   }, [text, whole]);
   return (
     <>
-      <span ref={ref} data-testid="questions-deck-question" className={`min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text ${whole ? '' : 'line-clamp-4'}`}>{text}</span>
+      <span ref={ref} data-testid="questions-deck-question" className={`min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text ${whole ? '' : 'line-clamp-4 in-data-[keyboard=open]:line-clamp-2'}`}>{text}</span>
       {(cut || whole) && (
-        <Button variant="ghost" size="compact" testId="questions-deck-more" expanded={whole} onClick={() => setWhole((v) => !v)} className="-ml-2.25 self-start">
+        <Button variant="ghost" size="compact" testId="questions-deck-more" expanded={whole} onClick={() => setWhole((v) => !v)} className="-ml-2.25 self-start in-data-[keyboard=open]:hidden">
           {whole ? words.less : words.more}
         </Button>
       )}
@@ -137,7 +137,8 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null, consent = 
         aria-label={tr('openQuestion.title')}
         className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 flex ${flow ? '' : `overflow-y-auto ${pictured ? 'max-h-[min(calc(var(--visible-h)*0.75),calc(var(--visible-h)-18rem))]' : 'max-h-[calc(var(--visible-h)*0.45)]'}`} flex-col gap-2 px-2.5 py-2 deck-enter`}
       >
-        <div className="flex min-w-0 shrink-0 items-center gap-2 text-mini text-app-text-muted">
+        {/* On a phone, typing leaves room for the question and its first answer: a lone card drops its title line. */}
+        <div className={`flex min-w-0 shrink-0 items-center gap-2 text-mini text-app-text-muted ${flow && total === 1 ? 'in-data-[keyboard=open]:hidden' : ''}`}>
           {isBlockingFront ? <Stopped size={13} className={`flex-shrink-0 ${ASKS.ink}`} aria-hidden="true" /> : <Going size={13} className={`flex-shrink-0 ${ASKS.ink}`} aria-hidden="true" />}
           <span className={`min-w-0 flex-1 truncate ${isBlockingFront ? 'font-medium text-app-text' : ''}`} data-testid="questions-deck-kind">
             {isBlockingFront ? tr('questionsDeck.blocking') : tr('questionsDeck.open')}
