@@ -874,13 +874,11 @@ impl Scheduler {
             }
         }
         let mut deliver = self.destination(&j.deliver);
-        // un giro che scrive in un canale di un server sta nel thread del job: quello dei giri prima, finché nessuno lo
-        // chiude (Discord archiviato si riapre all'invio); il primo giro lo apre col nome del job (threads.rs). Fino al
-        // 04/12 ogni giro ne apriva uno nuovo: un thread al giorno per «Attività quotidiana LinkedIn»
+        // a round goes into the thread its job already has, until someone closes it (an archived one reopens on send);
+        // without one it writes in the channel: a scheduled round never opens a thread
         if let Some(d) = deliver.as_mut().filter(|d| crate::threads::opens_thread(&self.db, &d.channel, &d.chat, d.thread.as_deref())) {
             let now = self.clock.lock().unwrap().unwrap_or_else(Utc::now).timestamp_millis();
-            let reused = crate::threads::of_work(&self.db, &d.channel, &d.chat, &format!("cron:{}", j.id), now);
-            d.thread = Some(reused.unwrap_or_else(|| crate::threads::marker(&j.name, None)));
+            d.thread = crate::threads::of_work(&self.db, &d.channel, &d.chat, &format!("cron:{}", j.id), now);
         }
         let run = run_start(&self.db, &j.id);
         if let Some(s) = served {
