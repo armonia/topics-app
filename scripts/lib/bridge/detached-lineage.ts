@@ -39,17 +39,6 @@ export function sessionKeyInEnv(block: string): string | null {
   return null;
 }
 
-/** Who started a process, when it was Topics: an agent's chat, or a delivery check. */
-export type TopicsOrigin = "agent" | "check";
-
-/** The env variable every check run of the server carries (`services/review-checks.ts`). */
-export const CHECK_RUN_ENV = "TOPICS_CHECK_RUN";
-
-export function originInEnv(block: string): TopicsOrigin | null {
-  if (block.split("\0").some((entry) => entry.startsWith(`${CHECK_RUN_ENV}=`))) return "check";
-  return sessionKeyInEnv(block) ? "agent" : null;
-}
-
 /** The environment block of a live process of ours: `/proc` on Linux, `KERN_PROCARGS2` on macOS, null elsewhere. */
 const readEnvBlock: (pid: number) => string | null = (() => {
   if (process.platform === "linux") {
@@ -82,9 +71,6 @@ const readEnvBlock: (pid: number) => string | null = (() => {
 
 /** `TOPICS_SESSION_KEY` of a live process of ours, or null. */
 export const readEnvSessionKey = (pid: number): string | null => sessionKeyInEnv(readEnvBlock(pid) ?? "");
-
-/** Who started a live process, as far as its own environment says. */
-export const readEnvOrigin = (pid: number): TopicsOrigin | null => originInEnv(readEnvBlock(pid) ?? "");
 
 export function createDetachedLineage(readEnv: (pid: number) => string | null = readEnvSessionKey): DetachedLineage {
   /** Whose each live pid is. The command guards against a recycled pid. */

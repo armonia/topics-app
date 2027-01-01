@@ -214,12 +214,18 @@ test.describe("cronologia dei commit", () => {
     const riga = win.locator('[data-testid="project-sidebar-git"]');
     await expect(riga).toBeVisible({ timeout: 15000 });
 
-    const sforo = await riga.evaluate((el: HTMLElement) => {
-      const cs = getComputedStyle(el);
-      const dentro = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      const usato = [...el.children].reduce((s, c) => s + c.getBoundingClientRect().width, 0);
-      return +(usato - dentro).toFixed(1);
-    });
+    // The row can be replaced while git status lands: a detached node has no computed style and
+    // reads NaN. Take the first reading of a mounted row, and judge that one.
+    let sforo = Number.NaN;
+    await expect.poll(async () => {
+      sforo = await riga.evaluate((el: HTMLElement) => {
+        const cs = getComputedStyle(el);
+        const dentro = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        const usato = [...el.children].reduce((s, c) => s + c.getBoundingClientRect().width, 0);
+        return +(usato - dentro).toFixed(1);
+      });
+      return Number.isFinite(sforo);
+    }).toBe(true);
     expect(sforo).toBeLessThanOrEqual(0.5);
   });
 

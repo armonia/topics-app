@@ -13,6 +13,8 @@ use topics_server_core::dirs;
 use topics_server_dispatcher::api::Dispatch as _;
 use topics_server_dispatcher::engine::{is_node_session_key, Handle};
 use topics_server_fleet::api::machine::Machine;
+use topics_server_fleet::machine::host::hostname;
+use topics_server_fleet::primary::order::{order_fields, Order};
 use topics_server_fleet::nodes::transport::HttpTransport;
 use topics_server_fleet::primary::run::{encrypted_channel_error, SwitchRun, SwitchServer, Target, Timings, Work, SWITCH_REASON};
 use topics_server_fleet::primary::store::lease_refusal;
@@ -86,7 +88,7 @@ impl SwitchServer for Live {
     /// Runs on the TARGET die with its restart, so they are waited for like local
     /// turns; a launch still on its way to any machine has no run id in the
     /// database yet, so it is waited for too.
-    fn still_working(&self) -> Vec<Work> {
+    fn still_working(&self) -> Result<Vec<Work>, String> {
         let mut seen = HashSet::new();
         let mut work: Vec<Work> = self
             .dispatcher
@@ -105,13 +107,10 @@ impl SwitchServer for Live {
                 .map(|turn| Work { session_key: turn.session_key, ..Work::default() }),
         );
         let runs = self.app.ctx.db.read_blocking(|db| Ok(in_flight_runs(db))).map_err(|e| e.to_string()).and_then(|r| r);
-        match runs {
-            Ok(runs) => work.extend(
-                runs.into_iter().map(|(run, job)| Work { task_id: None, scheduled_job_id: Some(job), session_key: format!("scheduled-run:{run}") }),
-            ),
-            Err(error) => eprintln!("[primary] the scheduled runs in flight could not be read: {error}"),
-        }
-        work
+        // A run left out would be started again by the new primary: nothing moves unread.
+        let runs = runs.map_err(|error| format!("the scheduled runs in flight could not be read: {error}"))?;
+        work.extend(runs.into_iter().map(|(run, job)| Work { task_id: None, scheduled_job_id: Some(job), session_key: format!("scheduled-run:{run}") }));
+        Ok(work)
     }
 
     async fn park(&self, work: &Work, note: &str) -> Result<(), String> {
@@ -166,7 +165,37 @@ fn find<'a>(machines: &'a [Machine], wanted: &str) -> Result<&'a Machine, String
     }
 }
 
-async fn switch(app: Arc<App>, body: Value) -> (u16, Value) {
+/// The other paired machine called `wanted`.
+async fn other_machine(m: &Machines, wanted: &str) -> Result<Machine, (u16, Value)> {
+    let listed = async { m.store.list().await.map_err(|e| format!("{e:?}")) }.await;
+    let local = m.role.local_machine_id();
+    let machines: Vec<Machine> = match listed {
+        Ok(all) => all.into_iter().filter(|machine| text(&machine.id) != local).collect(),
+        Err(error) => return Err(answer(500, "error", &error)),
+    };
+    find(&machines, wanted).cloned().map_err(|error| answer(404, "unknown_machine", &error))
+}
+
+/// `POST /__daemon/primary-order`: what the person is about to sign for a switch
+/// or a reclaim. Nothing changes, so no signature.
+pub async fn primary_order(app: Arc<App>, body: HashMap<String, Value>) -> (u16, Value) {
+    let Some(m) = app.services.find::<Machines>() else {
+        return answer(503, "unavailable", "the primary role is not wired on this server");
+    };
+    if body.get("command").and_then(Value::as_str) == Some("reclaim") {
+        let Some(epoch) = m.fence.reclaim_epoch() else { return answer(409, "not_retired", "this server did not hand the primary over") };
+        return (200, order_fields(epoch, &m.role.local_machine_id(), &hostname()));
+    }
+    let Some(wanted) = body.get("machine").and_then(Value::as_str).map(str::trim).filter(|w| !w.is_empty()) else {
+        return answer(400, "invalid_input", "machine is required");
+    };
+    match other_machine(&m, wanted).await {
+        Ok(found) => (200, order_fields(m.role.epoch() + 1, text(&found.id), text(&found.hostname))),
+        Err(refused) => refused,
+    }
+}
+
+async fn switch(app: Arc<App>, body: Value, order: Order) -> (u16, Value) {
     let env = ports::lease_settings();
     if let Some((code, error)) = lease_refusal(&env) {
         return (409, json!({ "ok": false, "outcome": "refused", "step": "check", "code": code, "error": error }));
@@ -180,17 +209,9 @@ async fn switch(app: Arc<App>, body: Value) -> (u16, Value) {
     let (Some(dispatcher), Some(ledger)) = (app.services.find::<Handle>(), app.services.find::<Mutex<TurnLedger>>()) else {
         return answer(503, "unavailable", "the work in flight cannot be read on this server: nothing is drained blind");
     };
-    let listed = async { m.store.list().await.map_err(|e| format!("{e:?}")) }.await;
-    let machines: Vec<Machine> = match listed {
-        Ok(all) => {
-            let local = m.role.local_machine_id();
-            all.into_iter().filter(|machine| text(&machine.id) != local).collect()
-        }
-        Err(error) => return answer(500, "error", &error),
-    };
-    let found = match find(&machines, &wanted) {
+    let found = match other_machine(&m, &wanted).await {
         Ok(found) => found,
-        Err(error) => return answer(404, "unknown_machine", &error),
+        Err(refused) => return refused,
     };
     let (id, name) = (text(&found.id).to_string(), text(&found.name).to_string());
     let base_url = text(&found.base_url).to_string();
@@ -199,6 +220,12 @@ async fn switch(app: Arc<App>, body: Value) -> (u16, Value) {
     };
     if let Some(error) = encrypted_channel_error(&base_url) {
         return answer(409, "plain_channel", &error);
+    }
+    // The order travels with the commit: the receiver takes exactly what it names.
+    let (epoch, host) = (m.role.epoch() + 1, text(&found.hostname).to_string());
+    if !order.names(epoch, &id) || order.host().as_deref() != Some(host.as_str()) {
+        let error = "what was signed is not what this switch would do (the epoch or the computer changed): ask again and confirm";
+        return (409, json!({ "ok": false, "outcome": "refused", "step": "check", "code": "order_outdated", "error": error, "order": order_fields(epoch, &id, &host) }));
     }
     let switch = match Switch::new(Arc::new(ports::InstanceList)) {
         Ok(switch) => switch,
@@ -227,8 +254,9 @@ async fn switch(app: Arc<App>, body: Value) -> (u16, Value) {
         target: Target { id, hostname: text(&found.hostname).to_string(), name },
         base_url,
         token,
-        user_agent: format!("Topics/{version} ({})", topics_server_fleet::machine::host::hostname()),
+        user_agent: format!("Topics/{version} ({})", hostname()),
         timings,
+        order: Some(order),
     };
     eprintln!("[primary] {SWITCH_REASON} asked for {wanted}");
     let report = run.run().await;
@@ -245,7 +273,7 @@ async fn switch(app: Arc<App>, body: Value) -> (u16, Value) {
 
 /// The whole switch, on a thread of its own: a caller that goes away must not
 /// leave the server drained and fenced half way.
-pub async fn primary_switch(app: Arc<App>, body: HashMap<String, Value>) -> (u16, Value) {
+pub async fn primary_switch(app: Arc<App>, body: HashMap<String, Value>, order: Order) -> (u16, Value) {
     let Some(running) = Running::take() else {
         return answer(409, "switch_in_progress", "a switch is already running");
     };
@@ -253,7 +281,7 @@ pub async fn primary_switch(app: Arc<App>, body: HashMap<String, Value>) -> (u16
     let body = Value::Object(body.into_iter().collect());
     let done = tokio::task::spawn_blocking(move || {
         let _running = running;
-        runtime.block_on(switch(app, body))
+        runtime.block_on(switch(app, body, order))
     });
     done.await.unwrap_or_else(|error| answer(500, "error", &format!("the switch stopped: {error}")))
 }

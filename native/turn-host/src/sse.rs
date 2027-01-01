@@ -326,6 +326,7 @@ mod tests {
         assert!(r.for_api()[0].get("inputTruncated").is_none());
     }
 
+    /// @covers THINK-01, THINK-03
     #[test]
     fn thinking_comes_back_whole_with_its_signature_and_no_scaffolding() {
         let mut r = Round::default();

@@ -16,7 +16,7 @@ import { capitalize, editedSteps, findFlow, flowsOf, ownerOf } from './model';
 
 // Same words and same count as the «Ferme da persone» column of the overview (n18).
 const stuckLabel = (ctx: ScreenCtx, flow: string): string | undefined => {
-  const waiting = orgCases(ctx.state, 'nocera').filter((c) => c.status === 'da-confermare');
+  const waiting = orgCases(ctx.state, 'pontesempio').filter((c) => c.status === 'da-confermare');
   return stuckLabelOf(stuckOffices(waiting, flow), ctx.copy);
 };
 
@@ -33,7 +33,7 @@ export function FlowListPage({ ctx }: { ctx: ScreenCtx }) {
   const [tab, setTab] = ctx.ui('flows.tab', 'all');
   const [query, setQuery] = ctx.ui('flows.query', '');
   const [office, setOffice] = ctx.ui('flows.office', 'all');
-  const flows = flowsOf(slice, 'nocera');
+  const flows = flowsOf(slice, 'pontesempio');
 
   const matches = (f: FlowSeed) => {
     if (tab === 'active' && f.status !== 'attivo') return false;
@@ -118,7 +118,7 @@ export function FlowListPage({ ctx }: { ctx: ScreenCtx }) {
   return (
     <FlowListScreen
       copy={ctx.copy}
-      crumbs={[{ label: ctx.copy.flows.root, detail: ORGS.find((o) => o.id === 'nocera')!.name }]}
+      crumbs={[{ label: ctx.copy.flows.root, detail: ORGS.find((o) => o.id === 'pontesempio')!.name }]}
       rows={rows}
       tabs={tabs}
       tab={tab}

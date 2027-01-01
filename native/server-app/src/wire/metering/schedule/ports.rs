@@ -409,6 +409,9 @@ impl ports::ScheduleRouteHost for RouteHost {
         self.strictly_verified_person()
             || self.app.upgrade().is_some_and(|app| tokio::task::block_in_place(|| Person::new(&app, &app.ctx).interface_alone(&self.headers)))
     }
+    fn person_by_interface(&self) -> bool {
+        self.app.upgrade().is_some_and(|app| Person::new(&app, &app.ctx).by_interface(&self.headers))
+    }
     fn needs_key(&self) -> bool {
         // Only a registered key can answer the refusal.
         self.app.upgrade().is_some_and(|app| {

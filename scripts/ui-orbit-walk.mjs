@@ -356,7 +356,7 @@ const STEPS = [
   {
     what: "una notifica: l'obbligo in ritardo con Città Pulita",
     keys: async (p) => { await p.click("button[aria-label^='Notifiche']"); await p.waitForTimeout(250); await p.locator("[role=dialog] button", { hasText: "Città Pulita S.p.A." }).first().click(); },
-    screen: "orbit-contract", hash: "#/conoscenza/contratti/c-smart-leaf/clausola/art-8",
+    screen: "orbit-contract", hash: "#/conoscenza/contratti/c-foglie/clausola/art-8",
   },
 
   /* Old addresses land on the new places. */

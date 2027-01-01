@@ -92,7 +92,7 @@ export interface QualityNumbers {
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 export function computeQuality(state: DemoState, off: string[]): QualityNumbers {
-  const cases = orgCases(state, 'nocera');
+  const cases = orgCases(state, 'pontesempio');
   const live = new Map<string, boolean>();
   for (const c of cases) for (const k of Object.keys(c.live.values ?? {})) live.set(`${c.id}.${k}`, true);
   const seeds = cases.map((c) => c as CaseSeed);

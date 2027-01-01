@@ -549,7 +549,7 @@ describe("a pull request takes the fast path", () => {
   });
 
   it("mutation: pr-unit waits for gates again, red", () => {
-    const m = TEXT.replace("  pr-unit:\n    timeout-minutes: 15\n    needs: [changes, light-placement]", "  pr-unit:\n    timeout-minutes: 15\n    needs: [changes, light-placement, gates]");
+    const m = TEXT.replace("  pr-unit:\n    timeout-minutes: 40\n    needs: [changes, light-placement]", "  pr-unit:\n    timeout-minutes: 40\n    needs: [changes, light-placement, gates]");
     expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("gates and pr-unit run in series");
   });

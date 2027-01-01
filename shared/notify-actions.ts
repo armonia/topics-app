@@ -152,27 +152,6 @@ export function isBoardActionPath(path: unknown): path is string {
 }
 
 /**
- * The buttons of a project's pause alert (USAGE-30, PUSH-02). A notification
- * holds MAX_NOTIFY_ACTIONS at most, and the service worker drops ALL of them
- * when more arrive, so only the two that need no input stay: "Continua" and
- * "Pausa fino a domani". "Allunga" needs a chosen share, so it lives in the
- * in-app strip, the bell and the alert text (which says so), not here.
- */
-export function projectPauseActionBundle(projectId: string): { actions: NotifyAction[]; requests: Record<string, NotifyActionRequest> } {
-  const id = encodeURIComponent(projectId);
-  return {
-    actions: [
-      { id: 'quota-continue', title: 'Continua' },
-      { id: 'quota-hold', title: 'Pausa fino a domani' },
-    ].slice(0, MAX_NOTIFY_ACTIONS),
-    requests: {
-      'quota-continue': { method: 'POST', path: `/api/projects/${id}/quota/continue`, body: {} },
-      'quota-hold': { method: 'POST', path: `/api/projects/${id}/quota/hold`, body: {} },
-    },
-  };
-}
-
-/**
  * Compone la richiesta di un verbo. `answer` è un `reject` che PORTA il testo:
  * non è un rifiuto della consegna, è la semantica che il server ha già (route
  * review → `dispatcher.resume`) e che la card usa da sempre — rispondere a un

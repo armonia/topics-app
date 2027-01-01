@@ -13,7 +13,7 @@ const LATER_SHOWN = 4;
 
 /** The cases this person works on now: confirmed, not closed, theirs or their office's. */
 export function mineOf(ctx: ScreenCtx): LiveCase[] {
-  return visibleCases(ctx.state, ctx.persona, 'nocera')
+  return visibleCases(ctx.state, ctx.persona, 'pontesempio')
     .filter((c) => c.status === 'in-lavorazione' || c.status === 'in-attesa')
     .filter((c) => c.assignee === ctx.persona.id || ctx.persona.offices.length > 0 || ctx.persona.role === 'operatore' || ctx.persona.role === 'direzione')
     .sort((a, b) => (mainDeadline(a)?.date ?? '9999').localeCompare(mainDeadline(b)?.date ?? '9999'));
@@ -22,7 +22,7 @@ export function mineOf(ctx: ScreenCtx): LiveCase[] {
 export function todayOf(ctx: ScreenCtx): TodayModel {
   const { copy, persona, state, now } = ctx;
   const w = copy.work.today;
-  const open = visibleCases(state, persona, 'nocera').filter((c) => c.status !== CLOSED);
+  const open = visibleCases(state, persona, 'pontesempio').filter((c) => c.status !== CLOSED);
   const queue = queueFor(state, persona);
   const mine = mineOf(ctx);
 

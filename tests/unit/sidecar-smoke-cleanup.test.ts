@@ -37,9 +37,8 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-code=200
-case "$url" in */api/terminal/sessions) code="\${SESSIONS_CODE:-503}" ;; esac
-case "$url" in */recorder.js) echo "recorder" > "$out" ;; esac
+case "$url" in */api/version) echo '{"version":"0.0.0-smoke"}' ;; esac
+code="\${TOPICS_CODE:-200}"
 [ -z "$fmt" ] || printf '%s' "$code"`);
   // On macOS `mktemp -d` ignores TMPDIR: the folder would be made elsewhere and the fake `rm` never asked.
   fake("mktemp", `exec /usr/bin/mktemp -d "$TMPDIR/smoke.XXXXXX"`);
@@ -58,11 +57,8 @@ PATH="$REAL_PATH" exec rm "$@"`);
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function smoke(opts: { busyTimes: number; binary?: string; sessionsCode?: string }) {
-  const binary = fake("sidecar", opts.binary ?? `
-[ "\${1:-}" = "--census-worker-selftest" ] && exit 0
-echo "All migrations applied"
-exec sleep 30`);
+function smoke(opts: { busyTimes: number; binary?: string; topicsCode?: string }) {
+  const binary = fake("sidecar", opts.binary ?? "exec sleep 30");
   const run = Bun.spawnSync(["bash", SCRIPT, "smoke"], {
     env: {
       ...process.env,
@@ -70,8 +66,7 @@ exec sleep 30`);
       REAL_PATH: process.env.PATH ?? "",
       TMPDIR: join(dir, "tmp"),
       SMOKE_BIN: binary,
-      TOPICS_SERVER_PROGRAM: "bun",
-      SESSIONS_CODE: opts.sessionsCode ?? "503",
+      TOPICS_CODE: opts.topicsCode ?? "200",
       BUSY_TIMES: String(opts.busyTimes),
       RM_CALLS: join(dir, "rm-calls"),
     },
@@ -99,13 +94,13 @@ describe("RELEASE-SMOKE-01: the smoke exits with its verdict, not with its clean
   }, 20_000);
 
   test("a binary already gone at cleanup does not fail a passed smoke", () => {
-    const run = smoke({ busyTimes: 0, binary: `echo "All migrations applied"` });
+    const run = smoke({ busyTimes: 0, binary: "exit 0" });
     expect(run.out).toContain("[smoke] OK");
     expect(run.code).toBe(0);
   });
 
   test("a failed smoke stays failed when its temp dir is busy", () => {
-    const run = smoke({ busyTimes: 2, sessionsCode: "200" });
+    const run = smoke({ busyTimes: 2, topicsCode: "500" });
     expect(run.out).toContain("[smoke] FAIL");
     expect(run.code).toBe(1);
   });

@@ -175,8 +175,8 @@ export function PairingApproval() {
                 r.from === 'internet' ? 'text-amber-600 dark:text-amber-500' : 'text-app-text-muted'
               }`}
             >
-              {r.from && r.from !== 'ignota' ? tr(`pair.origin.${r.from}`) : null}
-              {r.from && r.from !== 'ignota' && r.ip ? ' · ' : null}
+              {r.from ? tr(`pair.origin.${r.from}`) : null}
+              {r.from && r.ip ? ' · ' : null}
               {r.ip ? r.ip.replace(/^::ffff:/, '') : null}
             </div>
           )}

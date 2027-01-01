@@ -23,12 +23,13 @@ use topics_server_fleet::nodes::disk_map::service::DiskMapService;
 use topics_server_fleet::nodes::disk_service::DiskSpaceService;
 use topics_server_fleet::nodes::heartbeat::NodeProbe;
 use topics_server_fleet::nodes::transport::HttpTransport;
-use topics_server_fleet::primary::boot_hold::{BootHold, HoldDeps};
+use topics_server_fleet::primary::boot_hold::{hold_grace, BootHold, HoldDeps, HOLD_GRACE_ENV};
 use topics_server_fleet::primary::fence::Fence;
 use topics_server_fleet::primary::markers::read_retired;
+use topics_server_fleet::primary::order::vouches_signed;
 use topics_server_fleet::primary::replaced::ReplacedDeps;
 use topics_server_fleet::primary::replica::{replica_commands_from_env, run_replica_command};
-use topics_server_fleet::primary::role::{write_local_machine_id, PrimaryRole, RoleDeps};
+use topics_server_fleet::primary::role::{read_local_machine_id, write_local_machine_id, PrimaryRole, RoleDeps};
 use topics_server_fleet::primary::switch::Switch;
 use topics_server_fleet::primary::wiring::{wire_primary_lease, Wiring};
 use topics_server_fleet::primary::{fsx, lease};
@@ -82,6 +83,7 @@ pub struct Machines {
     pub revocations: Arc<Running>,
     pairings: Mutex<HashMap<String, Pairing>>,
     pub overview: super::routes::OverviewMemory,
+    pub stopped: super::stopped::Stopped,
 }
 
 impl Machines {
@@ -140,6 +142,11 @@ fn writer(path: &Path) -> Result<Connection, String> {
     Ok(db)
 }
 
+/// A row of this computer: a node's row has an address.
+fn own_row(db: &Db, id: &str) -> bool {
+    db.read_blocking(|c| c.query_row("SELECT 1 FROM machines WHERE id = ?1 AND base_url IS NULL", [id], |_| Ok(())).optional()).ok().flatten().is_some()
+}
+
 fn build(app: &Arc<App>) -> Result<Machines, String> {
     let db = app.ctx.db.clone();
     let database = db
@@ -152,7 +159,9 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
     let samples = runtime_state_path(&state_dir.to_string_lossy(), "mem-samples.json");
     let measurable = cfg!(any(target_os = "linux", target_os = "macos"));
     app.services.put(Arc::new(MemSignal::new(measurable, Some(Arc::new(FileMemSampleStore(samples.into()))), None)));
-    let app_data_dir = dirs::app_data_dir();
+    // The tests of this crate share one environment: who commands is recorded beside
+    // the database of each, never in the folder of whoever runs them.
+    let app_data_dir = if cfg!(test) { app.root.clone() } else { dirs::app_data_dir() };
     let tooling_dir = shared_tooling_dir();
     let store = MachineStore::new(db.clone(), app.root.clone(), Arc::new(ports::Cpu));
     // A server that handed the primary over refuses the write: its row is read.
@@ -160,15 +169,21 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         Ok(row) => row,
         Err(error) => run_now(store.get_local()).and_then(Result::ok).flatten().ok_or_else(|| error.to_string())?,
     };
-    let local_id = local.id.as_str().unwrap_or_default().to_string();
-    write_local_machine_id(&app_data_dir, &local_id, &|line| eprintln!("{line}"));
+    // The row is found by hostname, which changes with the network: the primary was
+    // recorded under the id of an earlier boot, and must still be itself.
+    let named = local.id.as_str().unwrap_or_default().to_string();
+    // It is kept beside the database, which is whose it is. The folder of Topics, where
+    // it was before, can hold what another server wrote.
+    let beside = database.parent().map_or_else(|| app_data_dir.clone(), Path::to_path_buf);
+    let local_id = [&beside, &app_data_dir].into_iter().filter_map(|dir| read_local_machine_id(dir)).find(|id| own_row(&db, id)).unwrap_or(named);
+    write_local_machine_id(&beside, &local_id, &|line| eprintln!("{line}"));
 
     let id = local_id.clone();
-    let role = Arc::new(PrimaryRole::new(RoleDeps::new(
-        Arc::new(Mutex::new(writer(&database)?)),
-        app_data_dir.join("primary-state.json"),
-        move || id.clone(),
-    ))?);
+    let mut deps = RoleDeps::new(Arc::new(Mutex::new(writer(&database)?)), app_data_dir.join("primary-state.json"), move || id.clone());
+    // An epoch heard from another computer is believed only with the person's order.
+    let signer = Arc::downgrade(app);
+    deps.vouches = vouches_signed(move |order| signer.upgrade().is_some_and(|app| crate::wire::chat_around::signed_order(&app, order)));
+    let role = Arc::new(PrimaryRole::new(deps)?);
     let hold = Arc::new(BootHold::new(role.clone()));
     let fence = Arc::new(Fence::new(role.clone(), hold.clone(), Arc::new(ports::Server(Arc::downgrade(app))), app_data_dir.clone()));
     // The boot half already applied the pending change: what the marker says now holds.
@@ -274,6 +289,7 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         revocations: Arc::default(),
         pairings: Mutex::default(),
         overview: Default::default(),
+        stopped: Default::default(),
         db,
     };
     start_primary(&machines, &local_id);
@@ -289,7 +305,7 @@ fn start_primary(m: &Machines, local_id: &str) {
             events.publish(json!({ "type": "primary:hold", "hold": hold, "payload_version": 1 }));
         })
     };
-    let chosen = m.role.is_primary();
+    let mut chosen = m.role.is_primary();
     let mut leased = false;
     if !ports::quiet_mode() {
         let secrets = Arc::new(ports::SecretFiles(m.app.clone()));
@@ -313,7 +329,14 @@ fn start_primary(m: &Machines, local_id: &str) {
             .map(|(id, name)| topics_server_fleet::api::primary::PrimaryHoldNode { id, name })
             .collect::<Vec<_>>()
     };
-    if !leased && chosen && m.role.epoch() > 0 && !nodes(&m.db, &m.state_dir, local_id).is_empty() && !ports::quiet_mode() {
+    // With the lease, the store says who the primary is.
+    if !leased && !ports::quiet_mode() {
+        super::first_epoch::at_boot(&m.db, &m.role, !nodes(&m.db, &m.state_dir, local_id).is_empty());
+        chosen = m.role.is_primary();
+    }
+    // Epoch 1 only records who was always the primary: the wait is for one that
+    // moved, by a switch or a claim.
+    if !leased && chosen && m.role.epoch() > 1 && !nodes(&m.db, &m.state_dir, local_id).is_empty() && !ports::quiet_mode() {
         let (db, state_dir, local) = (m.db.clone(), m.state_dir.clone(), local_id.to_string());
         let (db2, state_dir2) = (m.db.clone(), m.state_dir.clone());
         m.hold.start(HoldDeps {
@@ -325,10 +348,18 @@ fn start_primary(m: &Machines, local_id: &str) {
             log: Box::new(|line| eprintln!("{line}")),
             on_released_by_hand: None,
         });
+        let (hold, grace) = (m.hold.clone(), hold_grace(std::env::var(HOLD_GRACE_ENV).ok().as_deref()));
+        std::thread::spawn(move || {
+            std::thread::sleep(grace);
+            hold.release_silent_nodes();
+        });
         eprintln!("[primary] waiting for every paired node to confirm this epoch before writing (the banner or POST /api/machines/primary-hold/release end the wait by hand)");
     }
     if !chosen {
         eprintln!("[primary] this server is NOT the primary (epoch {})", m.role.epoch());
+        if let Some(primary) = super::stopped::by(m) {
+            eprintln!("[primary] it launched cards until a day ago and nobody ordered a move: nothing starts here while it takes {primary} for the primary");
+        }
     }
 }
 

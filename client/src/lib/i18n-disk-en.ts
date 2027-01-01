@@ -9,6 +9,7 @@ const DISK_EN: Dict = {
   'disk.measuring': 'Measuring…',
   'disk.stop': 'Stop measuring',
   'disk.paused': 'The measure is going slowly: the computer is busy.',
+  'disk.progress': 'Folders read: {read} of {total}',
   'disk.rest': '{count} more items',
   'disk.measuredAt': 'Last full measure: {when}',
   'disk.neverMeasured': 'No complete measure yet',

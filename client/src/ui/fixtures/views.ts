@@ -437,7 +437,7 @@ export const CAD_SHEET: CadSheetModel = {
     { kind: 'line', layer: 'alveo', a: [0, 300], b: [200, 300], width: 1.5, color: '#6b7078' },
     { kind: 'line', layer: 'alveo', a: [680, 300], b: [900, 300], width: 1.5, color: '#6b7078' },
     { kind: 'rect', layer: 'alveo', at: [200, 300], size: [480, 120], width: 2, color: COLOR.river },
-    { kind: 'text', layer: 'testi', at: [210, 292], text: 'ALVEO COMUNE NOCERINO · L=12,00', size: 12, color: COLOR.river }, // allow-italian: fixture data, shown as written
+    { kind: 'text', layer: 'testi', at: [210, 292], text: 'ALVEO COMUNE DI VALLE · L=12,00', size: 12, color: COLOR.river }, // allow-italian: fixture data, shown as written
     { kind: 'line', layer: 'fascia', a: [40, 200], b: [40, 400], dash: true, color: COLOR.limit },
     { kind: 'line', layer: 'fascia', a: [840, 200], b: [840, 400], dash: true, color: COLOR.limit },
     { kind: 'text', layer: 'testi', at: [48, 192], text: 'FASCIA DI RISPETTO 4,00 m', size: 13, color: COLOR.text }, // allow-italian: fixture data, shown as written

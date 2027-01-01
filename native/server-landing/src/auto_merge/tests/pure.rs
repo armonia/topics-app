@@ -13,7 +13,7 @@ fn only_a_land_with_nothing_to_do_leaves_the_card_closed() {
     // Nobody looked, a commit was delivered, a branch was carried elsewhere: all stay open.
     assert_eq!(gone(&none), Some(CardStatus::Review));
     assert_eq!(gone(&FalloutContext { delivery_commit: Some(Some("abc".into())), ..FalloutContext::default() }), Some(CardStatus::Review));
-    assert_eq!(gone(&FalloutContext { delivery_commit: Some(None), prior_branch: Some("x".into()), reason: None }), Some(CardStatus::Review));
+    assert_eq!(gone(&FalloutContext { delivery_commit: Some(None), prior_branch: Some("x".into()), ..FalloutContext::default() }), Some(CardStatus::Review));
     assert_eq!(gone(&FalloutContext { delivery_commit: Some(None), ..FalloutContext::default() }), None);
 }
 

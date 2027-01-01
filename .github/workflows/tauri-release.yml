@@ -183,7 +183,7 @@ jobs:
           - { os: macos-15, args: '--target universal-apple-darwin' }
           - { os: windows-latest, args: '' }
           # deb + rpm only: AppImage bundling runs linuxdeploy, which fails
-          # opaquely on the ~100MB bun server sidecar even with NO_STRIP
+          # opaquely on a large server sidecar even with NO_STRIP
           # (takes 2 and 3 of tauri-v2.1.0). deb+rpm don't use linuxdeploy.
           - { os: ubuntu-latest, args: '--bundles deb,rpm' }
     runs-on: ${{ matrix.os }}
@@ -225,28 +225,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
-      - name: Install server deps (for the sidecar compile)
+      - name: Install dependencies (client build)
         run: bun install --frozen-lockfile
 
-      # Compile the Bun server into a self-contained sidecar binary named with the
-      # Rust target triple Tauri's externalBin expects. WITHOUT this the installed
-      # app serves the UI but has no data server on a virgin machine (blank
-      # "connecting"). macOS builds a UNIVERSAL sidecar (arm64+x86_64 via lipo) to
-      # match the universal .app. See scripts/build-server-sidecar.sh + PORTING-PLAN
-      # W-A. The script also regenerates the embedded-migrations manifest first.
-      # `desktop-tauri/src-tauri/server-program` says which server the app
-      # starts; `TOPICS_SERVER_PROGRAM` wins over it, as in the build scripts. A
-      # Rust build carries Bun too and two files more, declared by an extra config.
-      - name: Server program of this build
-        id: server
-        shell: bash
-        run: |
-          program="${TOPICS_SERVER_PROGRAM:-$(tr -d '[:space:]' < desktop-tauri/src-tauri/server-program)}"
-          echo "program=$program" >> "$GITHUB_OUTPUT"
-          if [ "$program" = rust ]; then
-            echo "args=--config src-tauri/tauri.rust-server.conf.json" >> "$GITHUB_OUTPUT"
-          fi
-
+      # Compile the Rust server and the daemon of its chats into sidecar binaries
+      # named with the Rust target triple Tauri's externalBin expects. WITHOUT this
+      # the installed app serves the UI but has no data server on a virgin machine
+      # (blank "connecting"). macOS builds them UNIVERSAL (arm64+x86_64 via lipo) to
+      # match the universal .app. See scripts/build-server-sidecar.sh.
       - name: Build server sidecar (macOS universal)
         if: runner.os == 'macOS'
         run: ./scripts/build-server-sidecar.sh macos
@@ -479,10 +465,9 @@ jobs:
           # unsigned, non-auto-updating (but runnable) build.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # linuxdeploy strips every binary in the AppDir by default and chokes on
-          # the bun-compiled server sidecar ("failed to run linuxdeploy", tauri-v2.1.0
-          # take-2). Bun single-file executables embed their JS payload past the ELF
-          # sections and don't survive strip anyway. Linux-only effect.
+          # linuxdeploy strips every binary in the AppDir by default and failed on the
+          # server sidecar of the time ("failed to run linuxdeploy", tauri-v2.1.0
+          # take-2). Linux-only effect.
           NO_STRIP: true
           # macOS code signing — le variabili le esporta il passo «Prepara la
           # firma macOS» qui sopra, e SOLO se un certificato c'è davvero.
@@ -513,7 +498,7 @@ jobs:
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: false
-          args: ${{ matrix.args }} ${{ steps.server.outputs.args }}
+          args: ${{ matrix.args }}
 
   # Porta la draft in pubblicata. IL CANCELLO SONO GLI ASSET, non l'exit code
   # dei build.
@@ -547,12 +532,9 @@ jobs:
       - name: The packaged server answers (signed macOS bundle)
         if: runner.os == 'macOS'
         run: |
-          server="$PWD/desktop-tauri/src-tauri/target/universal-apple-darwin/release/bundle/macos/Topics.app/Contents/MacOS/topics-server"
+          server="$PWD/desktop-tauri/src-tauri/target/universal-apple-darwin/release/bundle/macos/Topics.app/Contents/MacOS/topics-server-rust"
           codesign -dv "$server" 2>&1 | grep -E 'flags=|Signature=' || true
-          TOPICS_SERVER_PROGRAM=bun SMOKE_BIN="$server" SMOKE_TRIES=240 ./scripts/build-server-sidecar.sh smoke
-          if [ "${{ steps.server.outputs.program }}" = rust ]; then
-            TOPICS_SERVER_PROGRAM=rust SMOKE_BIN="$server-rust" SMOKE_PORT=13461 SMOKE_TRIES=240 ./scripts/build-server-sidecar.sh smoke
-          fi
+          SMOKE_BIN="$server" SMOKE_TRIES=240 ./scripts/build-server-sidecar.sh smoke
 
 
   publish:

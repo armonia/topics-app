@@ -226,8 +226,6 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   { file: "scripts/ci-quarantine-queue.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
   // server/boot/channels-ci-wiring.test.ts copies the whole export set of these two modules to
   // hand it back after mock.module (a namespace capture would restore nothing under Bun).
-  { file: "server/lib/machine-health.ts", reason: "test copies the whole namespace to restore mock.module" },
-  { file: "server/services/app-settings.ts", reason: "test copies the whole namespace to restore mock.module" },
 ];
 
 // ─── i candidati ─────────────────────────────────────────────────────────────

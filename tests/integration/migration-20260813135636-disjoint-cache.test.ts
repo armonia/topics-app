@@ -22,10 +22,10 @@
   * @covers SCHEMA-07
  */
 import { describe, expect, test, beforeAll } from "bun:test";
+import { initDatabase } from "../../scripts/lib/db/db";
 import * as fs from "node:fs";
 import path from "node:path";
-import { setupTestDataDir, createTestAppContext, testTmpDir, PROJECT_ROOT } from "./helpers";
-import type { AppContext } from "../../server/types";
+import { setupTestDataDir, testTmpDir, PROJECT_ROOT } from "./helpers";
 
 // `testTmpDir`, non un path fisso: due suite in parallelo sullo stesso path si
 // cancellano i dati a vicenda, ed e' il cancello di `setupTestDataDir` a
@@ -49,7 +49,7 @@ interface Riga {
 
 let seq = 0;
 
-function insert(ctx: AppContext, sessionKey: string, righe: Riga[]): void {
+function insert(ctx: { db: ReturnType<typeof initDatabase> }, sessionKey: string, righe: Riga[]): void {
   const stmt = ctx.db.prepare(
     `INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order,
                            usage_prompt_tokens, cache_read_tokens,
@@ -65,7 +65,7 @@ function insert(ctx: AppContext, sessionKey: string, righe: Riga[]): void {
   }
 }
 
-function quote(ctx: AppContext, id: string): { cc: number | null; cc1h: number | null } {
+function quote(ctx: { db: ReturnType<typeof initDatabase> }, id: string): { cc: number | null; cc1h: number | null } {
   const r = ctx.db.query(
     `SELECT cache_creation_tokens AS cc, cache_creation_1h_tokens AS cc1h FROM messages WHERE id = ?`,
   ).get(id) as { cc: number | null; cc1h: number | null };
@@ -74,7 +74,7 @@ function quote(ctx: AppContext, id: string): { cc: number | null; cc1h: number |
 
 describe("la riga rotta si scorpora", () => {
   test("TTL a un'ora su tutta la scrittura: il totale va a zero, la quota resta", async () => {
-    const ctx = await createTestAppContext();
+    const ctx = { db: initDatabase(PROJECT_ROOT) };
     // I numeri veri del messaggio b26bd2e2 (topic ec3137d0, 13/08/2026) come li
     // scriveva il path vivo: 70.161 in entrambe le colonne.
     insert(ctx, "topic:reale", [
@@ -90,7 +90,7 @@ describe("la riga rotta si scorpora", () => {
   });
 
   test("TTL misto: si sottrae solo l'ora, i cinque minuti restano", async () => {
-    const ctx = await createTestAppContext();
+    const ctx = { db: initDatabase(PROJECT_ROOT) };
     // Annidata: 300 scritti in tutto, di cui 100 a un'ora → disgiunta è 200/100.
     insert(ctx, "topic:misto", [
       { id: "mista", prompt: 1_000, read: 700, creation: 300, creation1h: 100 },
@@ -104,7 +104,7 @@ describe("la riga rotta si scorpora", () => {
 
 describe("cosa la migration NON tocca", () => {
   test("una riga GIÀ disgiunta resta com'è", async () => {
-    const ctx = await createTestAppContext();
+    const ctx = { db: initDatabase(PROJECT_ROOT) };
     insert(ctx, "topic:sane", [
       // Il consuntivo di fine turno scriveva già così: 5m a zero, tutto a un'ora.
       { id: "sana-1h", prompt: 886_404, read: 816_213, creation: 0, creation1h: 70_161 },
@@ -122,7 +122,7 @@ describe("cosa la migration NON tocca", () => {
   });
 
   test("senza scorporo (provider muto) i NULL restano NULL, non diventano zero", async () => {
-    const ctx = await createTestAppContext();
+    const ctx = { db: initDatabase(PROJECT_ROOT) };
     // NULL significa «non lo sappiamo», 0 significa «misurato, nessuna cache».
     // Un backfill a zero renderebbe indistinguibili le due cose: è la ragione
     // per cui la 070 non ha fatto default a zero.
@@ -136,7 +136,7 @@ describe("cosa la migration NON tocca", () => {
   });
 
   test("quota a un'ora MAGGIORE del totale: si lascia stare, non si inventa", async () => {
-    const ctx = await createTestAppContext();
+    const ctx = { db: initDatabase(PROJECT_ROOT) };
     // Forma possibile per arrotondamenti fra chiamate. Sottrarre darebbe un
     // negativo; scegliere un altro numero vorrebbe dire inventarlo. Resta
     // incoerente e dichiarata: sul DB di produzione queste righe erano zero.
@@ -152,7 +152,7 @@ describe("cosa la migration NON tocca", () => {
 
 describe("l'invariante, dopo", () => {
   test("nessun negativo e nessuna riga riparabile lasciata indietro", async () => {
-    const ctx = await createTestAppContext();
+    const ctx = { db: initDatabase(PROJECT_ROOT) };
     insert(ctx, "topic:tutte", [
       { id: "t1", prompt: 886_404, read: 816_213, creation: 70_161, creation1h: 70_161 },
       { id: "t2", prompt: 1_000, read: 700, creation: 300, creation1h: 100 },

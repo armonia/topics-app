@@ -192,42 +192,6 @@ poi tagliato.
 - **THEN** la porta SHALL restare chiusa: lo stream di un turno di card è la card stessa, non una chat
 - **AND** una chat di una persona accanto a quelle card, da qualunque fonte, SHALL riaprirla
 
-### Requirement: RGATE-05 — Lo script di produzione non taglia ciò che il server protegge
-
-Il rinvio del server vale solo se chi manda il SIGTERM lo legge. Lo script che
-chiede il riavvio (`scripts/server-watch.sh`) SHALL rispettare il battito di
-rinvio su OGNI strada per cui la sua richiesta ha ricevuto 202, qualunque sia il
-tentativo che l'ha ottenuto, anche in un sorvegliante appena ripartito. Il
-14/09/2026 il terzo ramo aspettava 1560 s fissi senza guardarlo, e ha tagliato
-dodici card mentre il server scriveva «RINVIATO da 1557s».
-
-Il battito SHALL restare valido per una finestra misurata sugli STALLI del
-server, non sulla sua cadenza: sotto swap il ciclo che lo scrive si è fermato
-fino a 87 s, e un battito invecchiato da uno stallo non SHALL essere letto come
-fine del rinvio. Un server morto lo scopre già il controllo sul processo.
-
-Un server che non risponde a `restart-when-idle` SHALL essere RICHIESTO di nuovo
-a intervalli, con un tempo di risposta adatto a un ciclo in stallo, per tutta la
-finestra che il server stesso si concederebbe (il suo tetto più il margine di
-spegnimento). Solo dopo quella finestra SHALL partire il SIGTERM, e il SIGKILL
-SHALL aspettare almeno cinque minuti che `gracefulShutdown` finisca. Il 14/09 un
-server fermo 87 s per swap ha preso il SIGTERM dopo circa 140 s di richieste da
-3-5 s, con tre card tagliate, e il SIGKILL 54 s dentro uno spegnimento che stava
-ancora girando.
-
-#### Scenario: il 202 arriva a un tentativo successivo e il server rinvia
-- **GIVEN** le prime richieste scadute, un 202 ottenuto più tardi, e un battito di rinvio invecchiato da uno stallo lungo
-- **THEN** oltre la finestra dello script il server NON SHALL ricevere nessun SIGTERM
-
-#### Scenario: un server lento che per molte richieste non risponde
-- **GIVEN** un server vivo che non risponde per più richieste di quante ne facesse la vecchia ultima spiaggia
-- **THEN** SHALL essere richiesto di nuovo, non tagliato
-- **AND** la richiesta che arriva SHALL portare all'attesa paziente
-
-#### Scenario: un server che non risponde mai
-- **GIVEN** un server vivo che non risponde per tutta la finestra
-- **THEN** SHALL ricevere un SIGTERM, e il SIGKILL solo dopo almeno cinque minuti
-
 ### Requirement: RGATE-06 — Lo script chiede un riavvio solo per codice che il server non ha caricato
 
 Un riavvio chiesto per niente trattiene la board quanto uno vero. Lo script SHALL

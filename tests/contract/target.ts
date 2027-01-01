@@ -3,9 +3,7 @@
  * WebSocket and imports nothing from `server/`.
  *
  * Which server: `TOPICS_CONTRACT_SERVER_CMD`, a JSON array run from the repository
- * root. Default `["bun","--no-env-file","server.ts"]`, so that a `.env` of the checkout
- * does not get around the allow list; the Rust front is the same suite with its
- * binary there. Whatever it is, it gets the environment below and must listen
+ * root. Default: the Rust server of `server-rs/target/release`, serving alone. Whatever it is, it gets the environment below and must listen
  * on `PORT`, over IPv4 on every interface.
  */
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
@@ -45,7 +43,7 @@ export interface Target {
   daemonToken(): string;
   /** Everything the server has printed so far: which process said what. */
   log(): string;
-  /** The process the command started: the front, or Bun itself. */
+  /** The process the command started. */
   pid: number;
   /** Runs the same command again with the same environment: a supervisor's restart. */
   relaunch(): number;
@@ -127,7 +125,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
   const port = await freePort();
   // An allow list: a key or a switch exported by the caller would change the answers.
   const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => INHERITED.test(name)));
-  const command = JSON.parse(process.env.TOPICS_CONTRACT_SERVER_CMD ?? `["bun","--no-env-file","server.ts"]`) as string[];
+  const command = JSON.parse(process.env.TOPICS_CONTRACT_SERVER_CMD ?? `["env","TOPICS_RUST_SOLO=1","server-rs/target/release/topics-server-rs"]`) as string[];
   const launch = (): ChildProcess => spawn(command[0]!, command.slice(1), {
     cwd: REPO,
     // A group of its own to be ended by; on Windows that would also lose its output.

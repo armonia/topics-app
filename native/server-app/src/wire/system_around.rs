@@ -389,7 +389,7 @@ impl PlanRules for Rules<'_> {
 
 /// `listSelectableProjectDirs` (`server/boot/routers-first.ts`), empty when the
 /// projects cannot be read.
-fn selectable_project_dirs(db: &Connection, data_dir: &Path, home: &Path) -> Vec<String> {
+fn selectable_project_dirs(db: &Connection, home: &Path) -> Vec<String> {
     let Ok(projects) = project_store::list(db, None) else { return Vec::new() };
     let registered: Vec<(String, String)> = projects.into_iter().map(|p| (p.path, p.id)).collect();
     // Each source is best effort on its own.
@@ -401,7 +401,7 @@ fn selectable_project_dirs(db: &Connection, data_dir: &Path, home: &Path) -> Vec
     };
     let mut extra = column("SELECT DISTINCT project_path FROM topics WHERE project_path IS NOT NULL AND project_path != ''");
     extra.extend(column("SELECT DISTINCT cwd FROM terminal_sessions"));
-    let workspace = data_dir.join("workspace").to_string_lossy().into_owned();
+    let workspace = super::capacity::peaks::app_data_dir_of(home).join("workspace").to_string_lossy().into_owned();
     let home = home.to_string_lossy();
     resolver::build_project_candidates(&registered, &workspace, &extra)
         .into_iter()
@@ -628,12 +628,12 @@ async fn plan_answer(board: Option<Arc<Board>>, ctx: Ctx, method: Method, uri: U
     let reads = method == Method::GET;
     let (project_id, include_done) = (search_param(uri.query(), "projectId"), search_param(uri.query(), "includeDone"));
     let (view, title) = (search_param(uri.query(), "view"), search_param(uri.query(), "title"));
-    let (data_dir, home) = (ctx.data_dir.clone(), ctx.home.clone());
+    let home = ctx.home.clone();
     let verb = method.to_string();
     let body = Some(read_json(&body)).filter(|b| b.is_object()).unwrap_or_else(|| json!({}));
     let handle = move |db: &Connection| {
         // Only the tree names projects nobody registered.
-        let known_dirs = if reads && path == "/api/plan" { selectable_project_dirs(db, &data_dir, &home) } else { Vec::new() };
+        let known_dirs = if reads && path == "/api/plan" { selectable_project_dirs(db, &home) } else { Vec::new() };
         let request = PlanRequest {
             method: &verb,
             pathname: &path,

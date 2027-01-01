@@ -12,10 +12,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import './app/app.css';
-import { NOCERA_WORLD } from '../ui/fixtures/nocera-org/world';
+import { PONTESEMPIO_WORLD } from '../ui/fixtures/pontesempio-org/world';
 import { setWorld } from './orbit/world';
 
-setWorld(NOCERA_WORLD);
+setWorld(PONTESEMPIO_WORLD);
 
 async function start() {
   const [{ UI_COPY_IT }, { UI_COPY_EN }, { App }, { CONSORZIO_EDITION }] = await Promise.all([

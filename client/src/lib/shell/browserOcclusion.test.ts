@@ -1,13 +1,16 @@
 /**
- * @covers OCCLUSION-01, LAYOUT-38
+ * @covers OCCLUSION-01, LAYOUT-38, IDLE-08
  */
-import { test, expect, describe } from 'bun:test';
+import { test, expect, describe, afterEach } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
   slotIntersectsRects,
   decideFreeze,
   overlayPaints,
   onOcclusionChange,
+  currentOverlays,
+  startObserver,
+  stopObserver,
   OVERLAY_SELECTOR,
   type OverlayRect,
 } from './browserOcclusion';
@@ -271,5 +274,58 @@ describe('useTauriBrowser rivaluta l’occlusione anche quando non cambia niente
   test('la pane che TORNA visibile fa la stessa domanda', () => {
     const visibility = src.slice(src.indexOf('void setNativeVisible(nativeWanted'), src.indexOf('// Create the native webview'));
     expect(visibility).toContain('evaluateOcclusionRef.current()');
+  });
+});
+
+describe('a modal open while nobody can see the window (IDLE-08)', () => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const names = ['document', 'window', 'MutationObserver', 'getComputedStyle', '__topicsWindowUnseen'] as const;
+  const before = names.map((name) => Object.getOwnPropertyDescriptor(g, name));
+  afterEach(() => {
+    stopObserver();
+    names.forEach((name, i) => {
+      const was = before[i];
+      if (was) Object.defineProperty(g, name, was);
+      else delete g[name];
+    });
+  });
+
+  test('still covers the native pane, and is measured again on the way back', async () => {
+    const rect = { left: 10, top: 10, right: 60, bottom: 60, width: 50, height: 50 };
+    const modal = { closest: () => null, getClientRects: () => [rect], getBoundingClientRect: () => rect };
+    let open = [modal];
+    let mutate: () => void = () => {};
+    const heard = new Map<string, () => void>();
+    const put = (name: string, value: unknown) => Object.defineProperty(g, name, { value, configurable: true, writable: true });
+    put('document', { hidden: false, body: {}, querySelectorAll: () => open, addEventListener: () => {}, removeEventListener: () => {} });
+    put('window', { setTimeout: (fn: () => void) => setTimeout(fn, 0), addEventListener: (name: string, fn: () => void) => heard.set(name, fn), removeEventListener: (name: string) => heard.delete(name) });
+    put('getComputedStyle', () => ({ visibility: g.__topicsWindowUnseen === true ? 'hidden' : 'visible', opacity: '1' }));
+    put('MutationObserver', class {
+      constructor(callback: (records: unknown[]) => void) {
+        mutate = () => callback([{ type: 'childList', addedNodes: [], removedNodes: [] }, { type: 'attributes', target: new (g.Element as new () => object)() }]);
+      }
+      observe() {}
+      disconnect() {}
+    });
+    const hadElement = Object.getOwnPropertyDescriptor(g, 'Element');
+    put('Element', class {});
+    try {
+      const settled = () => new Promise((done) => setTimeout(done, 5));
+      startObserver();
+      expect(currentOverlays()).toHaveLength(1);
+      g.__topicsWindowUnseen = true;
+      mutate();
+      await settled();
+      expect(currentOverlays()).toHaveLength(1);
+      // Closed while the screen was locked: the way back sees it.
+      open = [];
+      g.__topicsWindowUnseen = false;
+      heard.get('topics:window-unseen')?.();
+      await settled();
+      expect(currentOverlays()).toHaveLength(0);
+    } finally {
+      if (hadElement) Object.defineProperty(g, 'Element', hadElement);
+      else delete g.Element;
+    }
   });
 });

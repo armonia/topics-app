@@ -4,7 +4,7 @@
  * flows), contracts, towns, knowledge, programs and people, and the words and
  * ids that belong to that organization and not to the screens. VERDEA fills it
  * (`orbit-org/world.ts`), another organization does the same
- * (`nocera-org/`), and the gallery picks one with `setWorld()`.
+ * (`pontesempio-org/`), and the gallery picks one with `setWorld()`.
  *
  * Types only. The entity types still live next to the VERDEA data they were
  * written for (`orbit-org/*`); they carry no VERDEA fact.

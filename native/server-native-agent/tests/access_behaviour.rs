@@ -158,6 +158,7 @@ fn result(body: &Value, value: Value) -> String {
     json!({ "jsonrpc": "2.0", "id": body["id"], "result": value }).to_string()
 }
 
+/// @covers MCPSRV-06, MCPSRV-07
 #[tokio::test]
 async fn calls_that_find_the_session_dead_share_one_handshake_and_sse_survives_split_crlf() {
     let handshakes = Arc::new(AtomicUsize::new(0));

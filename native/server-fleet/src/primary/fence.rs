@@ -34,7 +34,9 @@ impl Refusal {
 }
 
 fn is_open_during_boot_hold(pathname: &str, method: &str) -> bool {
-    method.eq_ignore_ascii_case("POST") && (pathname == "/api/machines/pair" || pathname == PRIMARY_HOLD_RELEASE_PATH)
+    // The person's key and its code are files, not the database, and ending the wait takes their signature.
+    let open = ["/api/machines/pair", "/api/person-key", "/api/person-key/code", PRIMARY_HOLD_RELEASE_PATH];
+    method.eq_ignore_ascii_case("POST") && open.contains(&pathname)
 }
 
 pub struct Fence {
@@ -149,6 +151,14 @@ impl Fence {
         }
     }
 
+    /// The epoch a reclaim would take, while there is something to take back: an
+    /// order kept for a reclaim that is then refused would stay valid on disk.
+    pub fn reclaim_epoch(&self) -> Option<i64> {
+        read_retired(&self.app_data_dir)
+            .filter(|marker| matches!(marker.phase, RetiredPhase::Uncertain | RetiredPhase::Sent))
+            .map(|marker| marker.epoch.max(self.role.epoch()) + 1)
+    }
+
     /// The way out of `uncertain` or `sent`, after a person checked. Errors: `(code, message)`.
     pub fn reclaim(&self) -> Result<i64, (&'static str, String)> {
         let Some(marker) = read_retired(&self.app_data_dir) else {
@@ -158,7 +168,7 @@ impl Fence {
             let to = marker.to_name.as_deref().unwrap_or(&marker.to_machine_id);
             return Err(("not_uncertain", format!("the switch to {to} is {}: it cannot be taken back", marker.phase.as_str())));
         }
-        let epoch = marker.epoch.max(self.role.epoch()) + 1;
+        let epoch = self.reclaim_epoch().unwrap_or_else(|| marker.epoch + 1);
         self.role.adopt(&self.role.local_machine_id(), epoch).map_err(|e| ("error", e))?;
         fsx::remove_all(&self.app_data_dir.join(RETIRED_FILE)).map_err(|e| ("error", e.to_string()))?;
         self.set(None);
