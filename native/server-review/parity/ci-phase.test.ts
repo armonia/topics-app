@@ -197,7 +197,9 @@ async function replay(kept: Json, where: string): Promise<void> {
 
 /** What the planted `gh` and `git` were run with, without the folder they ran in. */
 const toolsCalls = (root: string): string[][] => readdirSync(join(root, "ctl/log")).sort()
-  .map((f) => readFileSync(join(root, "ctl/log", f), "utf8").split("\0").slice(0, -1).filter((_, i) => i !== 1));
+  .map((f) => readFileSync(join(root, "ctl/log", f), "utf8").split("\0").slice(0, -1).filter((_, i) => i !== 1))
+  // The tape is Bun's: Rust also asks which branch the repository works on (LAND-23).
+  .filter((argv) => !argv.join(" ").endsWith("config --get topics.mainBranch"));
 /** The download folder is a new temporary one each time. */
 const noFolder = (argvs: string[][]) => argvs.map((argv) => argv.map((a, i) => (argv[i - 1] === "-D" ? "<dir>" : a)));
 

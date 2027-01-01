@@ -165,6 +165,9 @@ export function fakeTools() {
   for (const dir of [bin, log, work, ghConfig]) mkdirSync(dir, { recursive: true });
   const script = `#!/bin/sh
 d='${ctl}'
+# Rust asks the repository which branch it works on (LAND-23), a question Bun never
+# had: none is declared here, and it takes neither a reply nor a line of the log.
+[ "$(basename "$0") $*" = "git config --get topics.mainBranch" ] && exit 1
 n=$(( $(ls "$d/log" | wc -l) + 1 ))
 f="$d/log/$(printf %04d "$n").$$"
 for a in "$(basename "$0")" "$(pwd -P)" "$GIT_TERMINAL_PROMPT" "$GH_PROMPT_DISABLED" "$@"; do printf '%s\\0' "$a"; done > "$f"
