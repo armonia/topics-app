@@ -407,15 +407,15 @@ impl crate::ports::turn::InputHost for Pace {
 /// update went out, and the characters of argument it carried.
 fn written_for_four_seconds(pace: i64) -> Vec<(i64, usize)> {
     use crate::turn::partial_input::{handle_partial_stream_event, InputContext};
-    let (host, tape) = (Pace(pace), Tape::new());
+    let host = Pace(pace);
+    let (h, tape) = driven();
     let handler = sink(&tape);
-    let mut pp = crate::turn::persistent_process::PersistentProcess::default();
     let key_of = |_: &crate::turn::persistent_process::PersistentProcess| None;
     let mut sent = Vec::new();
     let mut step = |at: i64, event: Value| {
         let ctx = InputContext { events: &super::super::adapters::Decoder, host: &host, session_key_of: &key_of, now: 1_000 + at };
         let before = tape.count("onToolArgsUpdate");
-        handle_partial_stream_event(&mut pp, &json!({ "type": "stream_event", "event": event }), Some(&handler), ctx);
+        h.pp("s", |pp| handle_partial_stream_event(pp, &json!({ "type": "stream_event", "event": event }), Some(&handler), ctx));
         if tape.count("onToolArgsUpdate") > before {
             let args = tape.all("onToolArgsUpdate").pop().expect("an update");
             sent.push((at, args[1]["command"].as_str().unwrap_or_default().len()));
