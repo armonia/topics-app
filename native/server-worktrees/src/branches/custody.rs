@@ -106,7 +106,8 @@ pub fn guard_branch_delete(repo: &Path, branch: &str, base_ref: Option<&str>) ->
 pub fn worktree_has_uncommitted(path: &Path, fallback: Option<(&Path, &str)>) -> Option<bool> {
     let status = git(path, &["status", "--porcelain"]);
     if status.ok() {
-        return Some(!real_dirt_paths(&status.stdout).is_empty());
+        let dirty = !real_dirt_paths(&status.stdout).is_empty();
+        return (dirty || status.complete()).then_some(dirty);
     }
     let (repo, branch) = fallback.filter(|(_, branch)| !branch.is_empty())?;
     dirty_against_branch(path, repo, branch)
@@ -136,7 +137,7 @@ fn dirty_against_branch(path: &Path, repo: &Path, branch: &str) -> Option<bool> 
         _ => return None,
     }
     let untracked = at(&["ls-files", "--others", "--exclude-standard"]);
-    if !untracked.ok() {
+    if !untracked.complete() {
         return None;
     }
     Some(untracked.stdout.split('\n').any(|p| !p.is_empty() && !is_worktree_junk(p)))

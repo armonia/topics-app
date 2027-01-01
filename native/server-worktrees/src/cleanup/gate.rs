@@ -31,6 +31,19 @@ use crate::ports::OwnIgnored;
 /// The door to the Trash. It never deletes instead: an `Err` leaves the folder.
 pub type TrashDoor = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
+/// Into the Trash, never a deletion instead: one the Trash refuses stays where it
+/// is, and this is why.
+pub(crate) fn to_trash(trash: &TrashDoor, repo: &Path, path: &str) -> Option<String> {
+    match trash(Path::new(path)) {
+        Err(error) => return Some(format!("Cestino: {error}")),
+        Ok(()) if exists(path) => return Some("Cestino: la cartella è ancora lì".into()),
+        Ok(()) => {}
+    }
+    // Only this registration: `prune` would also drop those of other folders that are merely missing.
+    git(repo, &["worktree", "remove", path]);
+    None
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CleanupRoad {
@@ -376,14 +389,9 @@ impl CleanupGate {
             Ok(ignored) => ignored,
             Err(why) => return refuse(why),
         };
-        // Never a deletion instead: a folder the Trash refuses stays where it is.
-        match trash(Path::new(&f.path)) {
-            Err(error) => return refuse(format!("Cestino: {error}")),
-            Ok(()) if exists(&f.path) => return refuse("Cestino: la cartella è ancora lì".into()),
-            Ok(()) => {}
+        if let Some(why) = to_trash(trash, Path::new(&f.repo), &f.path) {
+            return refuse(why);
         }
-        // Only this registration: `prune` would also drop those of other folders that are merely missing.
-        git(Path::new(&f.repo), &["worktree", "remove", &f.path]);
         self.state().taken.insert(f.path.clone(), Taken { bytes, ignored });
         None
     }
