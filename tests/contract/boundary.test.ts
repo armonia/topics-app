@@ -12,7 +12,7 @@ import { request } from "node:http";
 import { lanAddress, startTarget, type Target } from "./target";
 
 let target: Target;
-beforeAll(async () => { target = await startTarget(); }, 120_000);
+beforeAll(async () => { target = await startTarget({ lan: true }); }, 120_000);
 afterAll(async () => { await target?.stop(); }, 60_000);
 
 /** A request with a Host header `fetch` would not let the caller choose. */

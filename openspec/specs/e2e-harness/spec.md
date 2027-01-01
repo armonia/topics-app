@@ -410,8 +410,15 @@ Un solo shard SHALL ricevere tutto.
 ### Requirement: E2E-ISO-02 — Il server di prova NON sopravvive alla sua corsa
 
 Un server di prova lasciato da una card finita male restava acceso per giorni
-(52 processi, 16,7 GB). Il server di prova SHALL terminare da solo dopo una vita
-massima (`TOPICS_TEST_SERVER_MAX_AGE_SEC`, default 3 ore, 0 = spento).
+(52 processi, 16,7 GB). Il server di prova SHALL terminare quando muore chi l'ha
+avviato (`TOPICS_TEST_SERVER_OWNER_PID`, default il processo chiamante, 0 =
+nessuno) e comunque dopo una vita massima (`TOPICS_TEST_SERVER_MAX_AGE_SEC`,
+default 3 ore, 0 = spento), senza lasciare il proprio guardiano acceso.
+
+#### Scenario: la prova è interrotta a metà
+- **GIVEN** un server di prova avviato da un processo
+- **WHEN** quel processo viene ucciso senza poter fare pulizia
+- **THEN** il server SHALL uscire da solo e la porta SHALL tornare libera
 
 #### Scenario: nessuno lo ferma
 - **GIVEN** un server di prova avviato con vita massima di 4 secondi
