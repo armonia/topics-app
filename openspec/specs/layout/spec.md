@@ -874,6 +874,13 @@ suggerimento risultava testo `rgb(26,27,28)` su `rgb(30,30,30)` — un rapporto 
 - **GIVEN** un token che nel tema opposto porta il valore dell'altro
 - **THEN** il banco SHALL fallire
 
+#### Scenario: un messaggio vocale nel fumetto della persona
+- **GIVEN** un messaggio vocale della persona, nel tema chiaro o in quello scuro
+- **WHEN** e' fermo, sotto il puntatore o in riproduzione
+- **THEN** i suoi colori SHALL venire dai token del fumetto, mai da un bianco
+  fisso: i tempi SHALL stare ad almeno 4,5:1, e pulsante, segno, barra e parte
+  gia' ascoltata ad almeno 3:1 dal fondo su cui stanno
+
 ### Requirement: UI-READ-01 — Bersagli, testo e contrasto si MISURANO su ogni superficie di ogni giorno
 
 Ogni superficie che si tocca ogni giorno (sidebar e banner di versione, menu
