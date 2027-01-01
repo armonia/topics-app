@@ -159,12 +159,14 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
   const Toggle = mode === 'sheet' ? (open ? ChevronDown : ChevronUp) : PanelRight;
   const way = tr(open ? 'chat.work.hide' : 'chat.work.show');
   const speaks = running || !!said;
-  const figures = (chips.length > 0 || sign) && (
-    <span className="ml-auto flex shrink-0 items-center gap-3 pl-2 text-mini text-app-text-secondary">
+  const gives = !!said?.brief && !two;
+  const seat = sign && <span className="pointer-events-auto -ml-1.5 -mr-1.5 flex"><SystemNoticeBar sign /></span>;
+  const figures = (chips.length > 0 || (sign && !gives)) && (
+    <span data-testid="chat-work-figures" className="ml-auto flex h-4.5 shrink-0 items-center gap-3 pl-2 text-mini text-app-text-secondary">
       {chips.map((c) => (
         <span key={c.id} data-testid={`chat-work-${c.id}`} className="flex items-center gap-1 tabular-nums"><c.icon size={12} aria-hidden="true" /><span className="text-app-text">{c.text}</span></span>
       ))}
-      {sign && <span className="pointer-events-auto -ml-1.5 -mr-1.5 flex"><SystemNoticeBar sign /></span>}
+      {!gives && seat}
     </span>
   );
   return (
@@ -179,8 +181,15 @@ export function ChatStatusPanel({ topicId, sessionKey, provider, turn, onMessage
               <div className="flex h-4.5 min-w-0 items-center gap-2">
                 {turn || elsewhere
                   ? <TurnRow topicId={topicId} sessionKey={sessionKey} turn={turn} provider={provider} onMessage={onMessage} />
-                  : said && <SaidRow said={said} counts={counts} />}
-                {!two && figures}
+                  : said && !gives && <SaidRow said={said} counts={counts} />}
+                {/* Short of room even for the brief words, the counts go first: they wrap under the row, out of sight. */}
+                {said && gives && (
+                  <span data-testid="chat-work-gives" className="flex h-4.5 min-w-0 flex-1 flex-wrap content-start gap-x-2 gap-y-1 overflow-hidden">
+                    <span className="flex h-4.5 min-w-0 max-w-full items-center gap-2"><SaidRow said={said} counts={counts} /></span>
+                    {figures}
+                  </span>
+                )}
+                {gives ? seat : !two && figures}
               </div>
             )}
             {two && (
@@ -252,7 +261,7 @@ function SaidRow({ said, counts }: { said: Said; counts: WorkCounts }) {
         : <span data-loader-state="working" className="flex shrink-0"><SparkLoader size={13} state="working" /></span>}
       <span data-testid="chat-standing" title={said.until ? `${said.text}, ${said.until}` : said.text} className="flex min-w-0 items-center gap-2">
         <span className={`min-w-0 truncate font-medium ${said.fact === 'needs-you' ? ASKS.ink : ''}`}>
-          {said.text}
+          {said.brief ? <><span className="@max-md:sr-only">{said.text}</span><span aria-hidden="true" className="hidden @max-md:inline">{said.brief}</span></> : said.text}
           {said.links?.map((w, i) => <span key={w.key}>{i ? ', ' : ' '}<WaitName wait={w} text={waitText(w, tr, locale)} /></span>)}
         </span>
         {said.trouble && <AlertTriangle size={13} role="img" aria-label={said.trouble} className={`shrink-0 ${STATUS_INK.danger}`} />}
