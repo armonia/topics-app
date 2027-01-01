@@ -433,8 +433,8 @@ fn written_for_four_seconds(pace: i64) -> Vec<(i64, usize)> {
 }
 
 // @covers CHAT-TOOL-19 CHAT-NTOOL-06
-#[test]
-fn a_call_being_written_is_sent_twice_a_second_with_its_first_and_last_words_at_once() {
+#[tokio::test]
+async fn a_call_being_written_is_sent_twice_a_second_with_its_first_and_last_words_at_once() {
     let (before, after) = (written_for_four_seconds(50), written_for_four_seconds(500));
     let chars = |sent: &[(i64, usize)]| sent.iter().map(|s| s.1).sum::<usize>();
     println!("pace 50: {} updates, {} chars; pace 500: {} updates, {} chars", before.len(), chars(&before), after.len(), chars(&after));
