@@ -413,7 +413,7 @@ for each folder, its id, name, where it was, its card, when it went in, and eith
 (7 days after, sooner on a full disk) or why it stays; `POST /api/removed-folders/{id}/restore` SHALL put
 it back where it was. Both SHALL be the owner's alone. A checkout SHALL come back registered in git, on
 its branch when that still points at its commit and git gives it (no other checkout holds it), else detached
-on the commit; the restore SHALL refuse when
+on the commit; with the project's folder no longer there it SHALL come back as it is, unregistered; the restore SHALL refuse when
 something is already there, and one that fails half way SHALL leave the entry whole and say what happened.
 A restore and a round that deletes SHALL NOT run on an entry together.
 What was put back SHALL be written down (`given-back.json`, whole or not at all, dropped after 7 days), and
@@ -612,6 +612,13 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **THEN** it SHALL be back, detached on its commit, and the other checkout and the branch SHALL be as before
 
 > Tests: `native/server-worktrees/tests/own_trash.rs`, `a_branch_another_checkout_holds_leaves_the_folder_detached`.
+
+#### Scenario: a folder taken back after its project moved
+- **GIVEN** an entry whose repository was renamed or deleted
+- **WHEN** the owner asks for the folder back
+- **THEN** it SHALL be where it was with every file, not registered in git
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_project_that_moved_still_gives_the_folder_back`.
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user

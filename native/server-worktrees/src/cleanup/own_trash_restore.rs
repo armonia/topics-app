@@ -125,7 +125,8 @@ pub fn restore_own_trash(dir: &Path, id: &str, now_ms: i64) -> Result<Option<Pat
     }
     let folder = at.join("folder");
     match (&entry.repo, &entry.head) {
-        (Some(repo), Some(head)) => {
+        // A project moved or deleted: nothing to register in, and the files are still the person's.
+        (Some(repo), Some(head)) if Path::new(repo).is_dir() => {
             register_again(Path::new(repo), head, entry.branch.as_deref(), &folder, &from)?;
             // The checkout holds its commit again.
             git(Path::new(repo), &["update-ref", "-d", &trash_ref(&entry.id)]);

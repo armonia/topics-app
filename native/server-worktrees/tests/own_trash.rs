@@ -579,3 +579,16 @@ fn a_branch_another_checkout_holds_leaves_the_folder_detached() {
     assert_eq!(sh(&other, &["symbolic-ref", "--short", "HEAD"]), "topics/own");
     assert_eq!(sh(&b.repo, &["rev-parse", "topics/own"]), b.head);
 }
+
+/// @covers WORKTREE-09
+#[test]
+fn a_project_that_moved_still_gives_the_folder_back() {
+    let b = Bench::new();
+    b.put(&b.wt, now_ms()).expect("in the Trash");
+    fs::rename(&b.repo, b.base.join("moved")).expect("rename");
+    assert_eq!(restore_own_trash(&b.trash, &id_of(&b, "work"), now_ms()), Ok(Some(b.wt.clone())));
+    assert_eq!(fs::read_to_string(b.wt.join("build/notes.docx")).expect("whole"), "only here");
+    assert!(b.wt.join(".gitignore").exists(), "what git tracks too");
+    assert!(b.wt.join(".git").is_file(), "the folder as it was");
+    assert!(b.left().is_empty());
+}
