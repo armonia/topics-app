@@ -784,6 +784,81 @@ fn the_cap_frees_the_oldest_and_never_who_is_at_work() {
     assert_eq!(cap(host(json!({})), working), (0, vec![]));
 }
 
+// ---- a round that gives way ----
+
+/// Worktrees beside `w`, each with its row.
+fn more_rows(b: &Bench, names: &[&str]) -> Vec<Value> {
+    let mut rows = vec![row(b, json!({}))];
+    for name in names {
+        let path = b.root.join("app").join(name);
+        sh(&b.repo, &["worktree", "add", "-q", "-b", name, &text(&path)]);
+        rows.push(row(b, json!({ "id": name, "absPath": text(&path), "branchName": name })));
+    }
+    rows
+}
+
+/// A lock put while the round let another go: the folder was free when the round began.
+/// @covers PERF-ROUNDS-01
+#[test]
+fn a_folder_is_judged_by_what_is_true_after_the_others_had_their_turn() {
+    use topics_server_core::background;
+    let b = Bench::new();
+    let rows = more_rows(&b, &["next"]);
+    let mut host = scripted(&b, json!({ "rows": rows }));
+    let (repo, next) = (b.repo.clone(), text(&b.root.join("app/next")));
+    let once = std::sync::Once::new();
+    host.meanwhile.0 = Some(Box::new(move || {
+        once.call_once(|| {
+            let (repo, next) = (repo.clone(), next.clone());
+            let (here, asks) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                here.send(()).expect("the round listens");
+                let _turn = background::turn();
+                sh(&repo, &["worktree", "lock", "--reason", "mine, hands off", &next]);
+            });
+            asks.recv().expect("another asks");
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        });
+    }));
+    let host = Arc::new(host);
+    let tasks = json!({ "tasks": { "w": { "taskId": "t", "status": "done" }, "next": { "taskId": "u", "status": "done" } } });
+    let runner = GcRunner::new(host.clone(), Arc::new(stand_in(tasks)), b.db());
+    let summary = background::in_turns(|| runner.run_worktree_gc()).expect("a pass");
+    let acts = host.taken();
+    assert_eq!(deletes(&acts), ["delete w branch=true foreign=false"]);
+    assert_eq!(summary.sweep.kept_reasons, [("worktree bloccato da un altro (git worktree lock)".to_owned(), 1)]);
+}
+
+/// The cap tries every folder again, one by one: the longest part of a round on a full disk.
+/// @covers PERF-ROUNDS-01
+#[test]
+fn the_cap_lets_others_go_between_two_folders_and_tries_each_once() {
+    use topics_server_core::background;
+    let b = Bench::new();
+    let names = ["two", "three", "four", "five", "six"];
+    let rows = more_rows(&b, &names);
+    let tasks: serde_json::Map<String, Value> =
+        ["w"].iter().chain(&names).map(|id| (id.to_string(), json!({ "taskId": format!("t-{id}"), "status": "review" }))).collect();
+    let host = Arc::new(scripted(&b, json!({ "rows": rows, "settings": { "abandonDays": 7, "gcForeign": "off", "maxPerProject": 1, "quarantineDays": 7 } })));
+    let runner = GcRunner::new(host.clone(), Arc::new(stand_in(json!({ "tasks": tasks }))), b.db());
+    let tried = |acts: Vec<String>| acts.iter().filter(|a| a.contains("tenuti (di 1)")).count();
+    let (first, all) = std::thread::scope(|scope| {
+        let round = scope.spawn(|| background::in_turns(|| runner.run_worktree_gc()));
+        let mut seen = 0;
+        while seen == 0 && !round.is_finished() {
+            seen += tried(host.taken());
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let turn = background::turn();
+        seen += tried(host.taken());
+        drop(turn);
+        round.join().expect("the round").expect("a pass");
+        (seen, seen + tried(host.taken()))
+    });
+    assert_eq!(all, 6, "each folder once");
+    assert!(first < 6, "the other waited for the whole round");
+}
+
 // ---- the idle sweep ----
 
 /// Everything the sweep asks beside git; the defaults let a worktree go.

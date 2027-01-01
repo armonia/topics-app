@@ -26,7 +26,7 @@ use super::root_gc::{RootAction, RootClass, RootPlanEntry, RootVerdict};
 use super::root_pass::*;
 use super::salvage::{only_in_folder, salvage_refused};
 use super::slim::*;
-use super::sweep::{sweep_worktrees, SweepSummary};
+use super::sweep::{judge, sweep_worktrees, tell, SweepSummary};
 use crate::branches::{branch_status_from_repo, BranchStatus, MergedBranchReader};
 use crate::lifecycle::{plan_over_cap, CapRow};
 use crate::ports::*;
@@ -489,6 +489,43 @@ impl GcRunner {
         sweep_worktrees(&PassHost { runner: self, population, settings, preview: false }, population, js::now_ms())
     }
 
+    /// Between two folders of a long round: the rounds in line go first. True when they went.
+    /// Who was where and which locks are not ours are read again here; the rows and the
+    /// settings are for who asked, and no decision may come from those of before.
+    fn others_went(&self) -> Result<bool, String> {
+        if !topics_server_core::background::give_way() {
+            return Ok(false);
+        }
+        self.refresh_holders();
+        if let Some(root) = self.root_pass(&self.host.settings()).preview()? {
+            *lock(&self.locked_by_others) = root.locked_by_others;
+        }
+        Ok(true)
+    }
+
+    /// Every row, one at a time. One that came while others had their turn waits for the next
+    /// round, one that went is not looked for, and a `list` written meanwhile ends the sweep.
+    fn sweep_rows(&self) -> Result<SweepSummary, String> {
+        let mut settings = self.host.settings();
+        let mut population = self.population(true)?;
+        let ids: Vec<String> = population.iter().map(|wt| wt.id.clone()).collect();
+        let mut summary = SweepSummary { total: ids.len(), ..SweepSummary::default() };
+        for (n, id) in ids.iter().enumerate() {
+            if n > 0 && self.others_went()? {
+                settings = self.host.settings();
+                population = self.population(true)?;
+            }
+            if settings.list_only {
+                break;
+            }
+            let Some(wt) = population.iter().find(|wt| wt.id == *id) else { continue };
+            let host = PassHost { runner: self, population: &population, settings: &settings, preview: false };
+            judge(&host, wt, js::now_ms(), &mut summary);
+        }
+        tell(&PassHost { runner: self, population: &population, settings: &settings, preview: false }, &summary);
+        Ok(summary)
+    }
+
     fn sweep_once(&self) -> Result<GcRunSummary, String> {
         let settings = self.host.settings();
         self.gate.begin();
@@ -508,14 +545,17 @@ impl GcRunner {
         if let Some(root) = &root {
             *lock(&self.locked_by_others) = root.locked_by_others.clone();
         }
-        let population = self.population(true)?;
-        let sweep = self.sweep(&population, &settings);
+        let sweep = self.sweep_rows()?;
+        // Each of the passes below reads what it needs when it starts.
+        self.others_went()?;
+        let settings = self.host.settings();
         let foreign_removed = match settings.gc_foreign {
-            GcForeign::Merged => Some(remove_merged_foreign(&self.rows()?, &mut ForeignPass { runner: self, preview: None }, js::now_ms())),
-            GcForeign::Off => None,
+            GcForeign::Merged if !settings.list_only => Some(remove_merged_foreign(&self.rows()?, &mut ForeignPass { runner: self, preview: None }, js::now_ms())),
+            _ => None,
         };
         let capped = Some(self.enforce_cap(None));
         self.gate.report(&sweep.kept_reasons, &[]);
+        self.others_went()?;
         // Read again: a `list` written while the round ran holds here too.
         let mode = self.gate.mode();
         let branches = self.leftover_branches(mode)?;
@@ -529,8 +569,26 @@ impl GcRunner {
         self.leftover.run(&*self.host, &self.db, mode, self.clock)
     }
 
+    /// The cap on the number of folders. After others had their turn it is worked out from the
+    /// start, for the folders not yet tried.
     fn cap_pass(&self, project_id: Option<&str>) -> Result<usize, String> {
+        let (mut slimmed, mut judged) = (HashSet::new(), HashSet::new());
+        let mut freed = 0;
+        loop {
+            let (gone, interrupted) = self.cap_stretch(project_id, &mut slimmed, &mut judged)?;
+            freed += gone;
+            if !interrupted {
+                return Ok(freed);
+            }
+        }
+    }
+
+    /// How many went, and whether others had their turn before the end.
+    fn cap_stretch(&self, project_id: Option<&str>, slimmed: &mut HashSet<String>, judged: &mut HashSet<String>) -> Result<(usize, bool), String> {
         let settings = self.host.settings();
+        if settings.list_only {
+            return Ok((0, false));
+        }
         let max = settings.max_per_project;
         let rows = self.rows()?;
         let counts = |row: &StoredRow| row.status.as_deref() != Some("error");
@@ -543,7 +601,7 @@ impl GcRunner {
             *counted.entry(&row.project_id).or_default() += 1;
         }
         if counted.values().all(|n| *n <= max) {
-            return Ok(0);
+            return Ok((0, false));
         }
         self.refresh_holders();
         let reads = self.burst_reads(true);
@@ -567,8 +625,11 @@ impl GcRunner {
         for plan in plan_over_cap(&cap_rows, max) {
             let candidates: Vec<&StoredRow> = plan.reap.iter().filter_map(|id| rows.iter().rev().find(|r| r.id == *id)).collect();
             for row in &candidates {
-                if !settings.saved_only && !self.something_runs_inside(&row.id, &row.abs_path) {
+                if !settings.saved_only && slimmed.insert(row.id.clone()) && !self.something_runs_inside(&row.id, &row.abs_path) {
                     self.slim(&row.abs_path);
+                    if self.others_went()? {
+                        return Ok((freed, true));
+                    }
                 }
             }
             let mut gone = 0;
@@ -576,12 +637,18 @@ impl GcRunner {
                 if gone >= plan.excess {
                     break;
                 }
+                if !judged.insert(row.id.clone()) {
+                    continue;
+                }
                 let s = self.sweep(&[row.as_gc()], &settings);
                 gone += s.reaped + s.freed + s.abandoned + s.unbound;
+                if self.others_went()? {
+                    return Ok((freed + gone, true));
+                }
             }
             freed += gone;
         }
-        Ok(freed)
+        Ok((freed, false))
     }
 
     fn preview(&self, weigh: bool) -> Result<GcPlan, String> {

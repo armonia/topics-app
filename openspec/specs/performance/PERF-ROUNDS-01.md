@@ -8,6 +8,11 @@ the time spent in line included. The
 checkouts left by the process before SHALL be removed one per turn, starting
 four minutes after the start.
 
+The collector of checkouts SHALL let the rounds in line go between one folder and
+the next. What it had read before SHALL be read again: the rows, the settings,
+who is in which folder and whose the locks are. A folder that came meanwhile waits
+for the next round.
+
 On 1/1/2027, in the quarter of an hour after an update, the server used half a
 core on average and touched four and a half: the sweep of old checkouts started
 with the first request, while the windows were connecting again.
@@ -30,3 +35,13 @@ with the first request, while the windows were connecting again.
 - **GIVEN** several checkouts left by the process before
 - **WHEN** they are removed
 - **THEN** each one is a turn of its own, and a checkout asked for meanwhile waits for one removal, not for all
+
+#### Scenario: a long round with others in line
+- **GIVEN** a collector with many folders to judge, and a round that asks for its turn
+- **WHEN** the folder being judged is done
+- **THEN** the other round runs, and the collector goes on with the folders left
+
+#### Scenario: a folder that changed during the pause
+- **GIVEN** a folder that could go when the collector began
+- **WHEN** somebody locks it while another round has its turn
+- **THEN** it stays
