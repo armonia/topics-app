@@ -19,10 +19,8 @@
  *   - PRE-RESTART DB COPIES in `<data>/backups` (`topics-YYYY-MM-DD-hhmm-pre-<hash>.db[.zst]`,
  *     written by the jarvis single-restart script): same rule, newest `TOPICS_BACKUP_KEEP` and never under
  *     7 days, moved to `<home>/trash`. The daily `topics-YYYY-MM-DD.db.zst` keep their own rule.
- *   - MEDIA stays opt-in (`scripts/lib/retention/media-retention.ts`): a file here can be
- *     referenced by a live message or task preview, and this script never
- *     opens the live database to check, so nothing is deleted unless an
- *     operator sets `TOPICS_MEDIA_RETENTION_DAYS` themselves.
+ * Attachments (`media/`) are only measured here: what leaves that folder is decided by the
+ * rule of SYSTEM-DISK-02, off by default, which goes through the Trash.
  * So a report run daily actually fights the growth instead of only naming it.
  *
  * Usage:  bun run scripts/disk-budget-check.ts
@@ -45,7 +43,7 @@ import { expiredLogFiles, logRetentionDays } from "./lib/retention/log-retention
 import { filesToCompress, transcriptCompressDays, type TranscriptFileStat } from "./lib/retention/transcript-retention";
 import { backupKeepCount } from "./lib/retention/backup-retention";
 import { pruneOldBackups, pruneRestartCopies, purgeTrash, TRASH_DAYS } from "./lib/retention/backup-prune";
-import { expiredMediaFiles, mediaRetentionDays, type MediaFileStat } from "./lib/retention/media-retention";
+import { walkFiles } from "./lib/retention/walk-files";
 
 /** `--dry-run`: every prune only lists, so the first run of a freshly installed job can be read beforehand. */
 const DRY_RUN = process.argv.includes("--dry-run");
@@ -97,27 +95,6 @@ function pruneExpiredLogs(dir: string, env: NodeJS.ProcessEnv): string[] {
   return expired;
 }
 
-/** Every regular file under `dir`, at any depth. Not following symlinks: `du` already counts their target where it lives. */
-function walkFiles(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-  let entries: string[];
-  try {
-    entries = readdirSync(dir);
-  } catch {
-    return [];
-  }
-  return entries.flatMap((name) => {
-    const path = join(dir, name);
-    try {
-      const stat = statSync(path);
-      if (stat.isDirectory()) return walkFiles(path);
-      return stat.isFile() ? [path] : [];
-    } catch {
-      return [];
-    }
-  });
-}
-
 /**
  * Gzips every `.jsonl` under `agentsRoot/<agent>/sessions` older than the configured
  * cutoff, in place: the original is removed only after its `.gz` is written.
@@ -148,19 +125,6 @@ function compressExpiredTranscripts(agentsRoot: string, env: NodeJS.ProcessEnv):
   return toCompress;
 }
 
-/** Opt-in only: see `scripts/lib/retention/media-retention.ts`. Disabled (returns `[]`) unless `TOPICS_MEDIA_RETENTION_DAYS` is set. */
-function pruneExpiredMedia(mediaDir: string, env: NodeJS.ProcessEnv): string[] {
-  const retentionDays = mediaRetentionDays(env);
-  if (retentionDays <= 0) return [];
-  const files: MediaFileStat[] = fileMtimes(walkFiles(mediaDir));
-  const expired = expiredMediaFiles(files, Date.now(), retentionDays);
-  if (DRY_RUN) return expired;
-  for (const path of expired) {
-    try { unlinkSync(path); } catch { /* best effort: a concurrent writer wins */ }
-  }
-  return expired;
-}
-
 const stateDir = resolveStateDir(LIVE_REPO_ROOT);
 const dataDir = resolveDataDir(stateDir);
 const appDataDir = resolveAppDataDir();
@@ -184,7 +148,6 @@ const compressedTranscripts = compressExpiredTranscripts(join(appDataDir, "agent
 const prunedBackups = pruneOldBackups(home, process.env, Date.now(), { dryRun: DRY_RUN });
 const prunedRestartCopies = pruneRestartCopies(join(dataDir, "backups"), home, process.env, Date.now(), { dryRun: DRY_RUN });
 const purgedTrash = purgeTrash(home, Date.now(), { dryRun: DRY_RUN });
-const prunedMedia = pruneExpiredMedia(join(home, "media"), process.env);
 
 /**
  * Folders outside the database. EVERY one counts toward the ratio: the card
@@ -240,7 +203,7 @@ if (!DRY_RUN && Object.values(previous).every((p) => Date.now() - p.at >= 20 * 3
 }
 
 if (process.argv.includes("--json")) {
-  console.log(JSON.stringify({ ...result, prunedLogs, compressedTranscripts, prunedMedia, prunedBackups, prunedRestartCopies, purgedTrash, dryRun: DRY_RUN }));
+  console.log(JSON.stringify({ ...result, prunedLogs, compressedTranscripts, prunedBackups, prunedRestartCopies, purgedTrash, dryRun: DRY_RUN }));
 } else {
   console.log(`database           ${human(result.dbBytes)}`);
   console.log(`outside database   ${human(result.outsideBytes)}  (ratio ${result.ratio.toFixed(2)}x, cap ${result.ratioCap}x)${result.ratioOverCap ? "  OVER BUDGET" : ""}`);
@@ -264,9 +227,6 @@ if (process.argv.includes("--json")) {
     if (DRY_RUN) for (const p of prunedRestartCopies) console.log(`  ${p}`);
   }
   if (DRY_RUN && purgedTrash.length > 0) console.log(`WOULD empty ${purgedTrash.length} trash day folder(s) older than ${TRASH_DAYS} days`);
-  if (prunedMedia.length > 0) {
-    console.log(`${verb}prune ${prunedMedia.length} media file(s) older than ${mediaRetentionDays(process.env)} days (opt-in, TOPICS_MEDIA_RETENTION_DAYS set)`);
-  }
   console.log(result.ok ? "\nwithin budget" : "\nOVER BUDGET");
 }
 
