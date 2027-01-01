@@ -599,17 +599,22 @@ test.describe("open_browser_pane attaches the project pane", () => {
       await bringTabForward(projectTab(page, owner));
       await expect.poll(() => watch.opensSince(0), { timeout: 15_000 }).toBeGreaterThan(0);
 
-      // A tombstone for this context reaches the server (a close of the same
-      // context on another device), as it had on 24/09 before the restart.
+      // A tombstone for this context is on the server, as it was on 24/09 before
+      // the restart. An old one: a close made on another device in the last five
+      // minutes closes the page here too, which is not what this test is about.
       const put = await request.put(`${E2E_BASE}/api/ui-state/tombstones-browser`, {
-        data: { entries: [{ id: ctx, ts: Date.now() }] },
+        data: { entries: [{ id: ctx, ts: Date.now() - 6 * 60_000 }] },
         headers: { "X-Client-Id": "another-device" },
       });
       expect(put.ok()).toBeTruthy();
+      const tombstoned = async () => JSON.stringify(await (await request.get(`${E2E_BASE}/api/ui-state/tombstones-browser`)).json()).includes(ctx);
+      expect(await tombstoned(), "the tombstone is on the server before the restart").toBe(true);
 
       const boot = await restartTestServer();
-      // eslint-disable-next-line no-control-regex -- Bun colours the object it logs
-      expect(boot.join("").replace(/\x1b\[[0-9;]*m/g, ""), "the boot cleanup rewrote tombstones-browser").toMatch(/key: "tombstones-browser"/);
+      // The boot says how many rows it rewrote, not which: the row itself says
+      // that the tombstone of this context is the one that went.
+      expect(boot.join(""), "the boot cleanup ran and rewrote something").toMatch(/\[Startup\] ui_state orphan cleanup: rewrote [1-9]\d* row/);
+      expect(await tombstoned(), "the boot cleanup took the tombstone away").toBe(false);
       // The pane socket reconnects by itself. Read in the new server's own log:
       // counting socket opens from here would race, the reconnect ladder can
       // land while the boot answers its first requests, before
@@ -617,8 +622,7 @@ test.describe("open_browser_pane attaches the project pane", () => {
       // the tool was called 60 ms after the reconnect, before it, and covering
       // that gap is the route's job (card f811bdae).
       await expect
-        // eslint-disable-next-line no-control-regex -- Bun colours what it logs
-        .poll(() => boot.join("").replace(/\x1b\[[0-9;]*m/g, ""), { timeout: 20_000, message: "the pane socket reconnects to the new server" })
+        .poll(() => boot.join(""), { timeout: 20_000, message: "the pane socket reconnects to the new server" })
         .toMatch(new RegExp(`\\[WS\\]\\[browser\\] Open: \\S+ -> ctx ${ctx}`));
       // The observation is where the navigation went: `visible` alone is true
       // on the headless side too, wherever a Chromium is installed (the CI
@@ -637,8 +641,7 @@ test.describe("open_browser_pane attaches the project pane", () => {
       // The client's trace of that call is in the server's log, where an
       // incident gets read afterwards (POST /api/client-trace).
       await expect
-        // eslint-disable-next-line no-control-regex -- Bun colours what it logs
-        .poll(() => boot.join("").replace(/\x1b\[[0-9;]*m/g, ""), { timeout: 10_000, message: "the client's [pane-attach] lines reach the server log" })
+        .poll(() => boot.join(""), { timeout: 10_000, message: "the client's [pane-attach] lines reach the server log" })
         .toMatch(new RegExp(`\\[client-trace\\] \\S+ \\S+ pane-attach reuse existing pane .*browser:${ctx}`));
     } finally {
       await watch.attach();
