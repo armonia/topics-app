@@ -83,7 +83,9 @@ export function taskHasWork(t: { deliveryBranch?: string | null; deliveryCommit?
  * routed question mid-turn, `queued` fires the resume). "Not handed over now"
  * never overrules "this card still owes a turn".
  */
-export type CommentChip = 'delivered' | 'answered' | 'queued' | 'pending' | 'note' | 'saved';
+export type CommentChip = 'delivered' | 'answered' | 'queued' | 'pending' | 'note' | 'saved'
+  // The press named a question that is over: nothing ran, and it is said where the words landed.
+  | 'over-superseded' | 'over-answered';
 
 export function commentChip(
   derived: 'delivered' | 'pending' | undefined,
@@ -93,7 +95,7 @@ export function commentChip(
   // every receipt.
   if (derived === 'delivered') return 'delivered';
   // The route just moved the words, and the transcript cannot show it yet.
-  if (receipt === 'answered' || receipt === 'queued') return receipt;
+  if (receipt === 'answered' || receipt === 'queued' || receipt?.startsWith('over-')) return receipt;
   return derived ?? receipt;
 }
 
@@ -107,5 +109,6 @@ export function commentChip(
 export function commentChipTestId(chip: CommentChip): string {
   if (chip === 'delivered' || chip === 'answered') return 'task-comment-delivered';
   if (chip === 'note' || chip === 'saved') return 'task-comment-receipt';
+  if (chip.startsWith('over-')) return 'task-answer-stale';
   return 'task-comment-queued';
 }
