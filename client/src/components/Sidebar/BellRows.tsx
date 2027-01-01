@@ -15,7 +15,7 @@
 import { useState, type ComponentType, type ReactNode } from 'react';
 import {
   ArrowLeftRight, ArrowUpCircle, Bot, Check, ChevronRight, CircleDashed, CircleX, Clock, Clock3, Cpu, CreditCard, Eye, Gauge, History, KeyRound, Layers, Megaphone,
-  ChevronsDown, ChevronsUp, Copy, ExternalLink, MessageCircle, MessageCircleQuestion, MonitorOff, PieChart, RotateCw, Scale, ServerCrash, Settings2, SkipForward, TriangleAlert, User, UserCog, Workflow, Wrench, type LucideIcon,
+  ChevronsDown, ChevronsUp, Clock4, Copy, Ellipsis, ExternalLink, MessageCircle, MonitorOff, PieChart, RotateCw, Scale, ServerCrash, Settings2, SkipForward, TriangleAlert, User, UserCog, Workflow, Wrench, type LucideIcon,
 } from 'lucide-react';
 import '../../lib/i18n-bell-words';
 import { useLocale, useT } from '../../hooks/useT';
@@ -23,43 +23,38 @@ import { addCatalogue } from '../../lib/i18n';
 import PROXY_EVENTS_IT from '../../lib/i18n-proxy-events-it';
 import PROXY_EVENTS_EN from '../../lib/i18n-proxy-events-en';
 import { accountNotes, proxyText, type ProxyEvent, type ProxyFamily, type ProxyTone } from '../../lib/proxyEvents';
+import { openContextMenuAt } from '../../hooks/useLongPress';
 import { useMobile } from '../../hooks/useMobile';
 import { useBellActions } from '../../hooks/useBellPanel';
 import { useProxyActivity } from '../../state/proxyActivity';
 import { type BellEntry } from '../../lib/bellGroups';
+import { bellText } from '../../lib/bellText';
 import { bellTimeLabel, bellTimeUnderDay } from '../../lib/bellTime';
-import { ageText } from '../../../../shared/duration';
-import { useProjectFamilyLabel } from '../../lib/boardProjectsStore';
-import { formatProjectFamilyLabel } from '../../../../shared/project-family';
-import { automationKeyOfLink, hubPlaceOfLink, jarvisHref, type DiaryEntry, type WaitingKind } from '../../lib/hubSystem';
+import { automationKeyOfLink, hubPlaceOfLink, jarvisHref, tomorrowMorning, type DiaryEntry, type WaitingKind } from '../../lib/hubSystem';
 import { openHubPlace } from '../../lib/hubPlaces';
-import { TOPIC_SUBJECT_PREFIX } from '../../../../shared/attention';
 import { openAutomation } from '../../state/automationTarget';
 import { healthSentence } from '../System/healthSentence';
 import { healthTarget } from '../System/systemNav';
 import { openHealthTarget } from '../System/openHealthTarget';
 import { openTaskInApp } from '../../lib/openTaskLink';
-import { boardApi } from '../../lib/board';
 import { openChatSubject } from '../../lib/openSubject';
 import { WARNING_TEXT, DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
+import { failureWords } from '../../lib/failedRounds';
+import { FACT_SIGNALS } from '../../lib/rowState';
 import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
 import { useSharedNow } from '../../state/useSharedNow';
 import { Spinner } from '../Shared/Spinner';
 import { useObjectMenu, useCopyWithToast, type ObjectMenuEntry, type ObjectMenuOptions } from '../Shared/ObjectMenu';
 import { openExternalOnce } from '../../lib/openExternal';
-import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
-import { OpenQuestionAnswer } from '../Chat/OpenQuestionAnswer';
-import { AskClassChip } from '../Chat/AskClassChip';
-import { PicturesButton } from '../Chat/AskImages';
 import { RowActions } from './BellRowActions';
 
 /** A row's own verbs for its right-click menu, beside the ones `RowShell` derives (open, unfold, copy). */
 type RowVerbs = ObjectMenuOptions['items'];
 
 /** The «open» action of a bell row: one button for automation, place and task rows. */
-function OpenButton({ onOpen, target, label, className }: { onOpen: () => void; target: string; label: string; className: string }) {
+export function OpenButton({ onOpen, target, label, className, testId = 'bell-open' }: { onOpen: () => void; target: string; label: ReactNode; className: string; testId?: string }) {
   return (
-    <button type="button" onClick={onOpen} className={className} data-testid="bell-open" data-target={target}>
+    <button type="button" onClick={onOpen} className={className} data-testid={testId} data-target={target}>
       {label}
     </button>
   );
@@ -69,7 +64,8 @@ function OpenButton({ onOpen, target, label, className }: { onOpen: () => void; 
 addCatalogue('it', PROXY_EVENTS_IT);
 addCatalogue('en', PROXY_EVENTS_EN);
 
-type HubEntry = Exclude<BellEntry, { source: 'topics' }>;
+/** Every entry but the ones Topics itself asks with (`InboxPanel`, `BellAskRows`). */
+type HubEntry = Exclude<BellEntry, { source: 'topics' | 'card' | 'open-question' }>;
 
 const WAITING_ICON: Record<WaitingKind, LucideIcon> = { decisione: Scale, spesa: CreditCard, pubblico: Megaphone, vista: Eye }; // allow-italian: the hub's wire values
 
@@ -136,7 +132,7 @@ function RunningGlyph({ size = 15, className = '' }: { size?: number; className?
   return <Spinner size={size - 4} box={size} tone="current" activity="tool" className={className} />;
 }
 
-export function RowShell({ icon: Icon, tint, first, title, second, at, underDay, actions, aside, onOpen, attrs, full, iconLabel, verbs, below }: {
+export function RowShell({ icon: Icon, tint, first, title, second, at, underDay, actions, aside, onOpen, attrs, full, iconLabel, verbs, below, wrap }: {
   icon: RowIcon;
   tint: string;
   first: boolean;
@@ -164,6 +160,8 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, underDay,
   verbs?: RowVerbs;
   /** The actions are an answer to give (options, a free text): they take their own line, and the question is read whole. */
   below?: boolean;
+  /** The title is a question: two lines before it is cut, with a mouse too. */
+  wrap?: boolean;
 }) {
   const tr = useT();
   const { isMobile } = useMobile();
@@ -190,7 +188,7 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, underDay,
         ? <span className={`flex-shrink-0 self-start ${isMobile ? 'mt-0.5' : 'mt-0.75'} ${tint}`} title={iconLabel} data-testid="bell-row-status"><Icon size={isMobile ? 16 : 15} aria-hidden="true" /><span className="sr-only">{iconLabel}</span></span>
         : <Icon size={isMobile ? 16 : 15} className={`flex-shrink-0 self-start ${isMobile ? 'mt-0.5' : 'mt-0.75'} ${tint}`} aria-hidden="true" />}
       <span className="min-w-0 flex-1" title={full}>
-        <span className={`block font-medium text-app-text ${isMobile ? `text-body-lg leading-[19px] ${unfolded ? 'break-words' : 'line-clamp-2'}` : `text-compact leading-4 ${unfolded ? 'break-words' : below ? 'line-clamp-2' : 'truncate'}`}`}>{title}</span>
+        <span className={`block font-medium text-app-text ${isMobile ? `text-body-lg leading-[19px] ${unfolded ? 'break-words' : 'line-clamp-2'}` : `text-compact leading-4 ${unfolded ? 'break-words' : below || wrap ? 'line-clamp-2' : 'truncate'}`}`}>{title}</span>
         <span className={`flex items-center gap-1.25 text-app-text-secondary min-w-0 ${isMobile ? 'text-prose leading-[18px] flex-wrap gap-y-0.5' : unfolded ? 'text-compact leading-4 flex-wrap gap-y-0.5' : 'text-compact leading-4 whitespace-nowrap overflow-hidden'} ${wrapped ? '[&_.truncate]:whitespace-normal [&_.truncate]:overflow-visible [&_.truncate]:[overflow-wrap:anywhere]' : ''}`}>
           {second}
           {at !== null && <span className="flex-shrink-0 text-app-text-muted">·</span>}
@@ -220,18 +218,23 @@ export function RowShell({ icon: Icon, tint, first, title, second, at, underDay,
           : <div data-inbox-row="" tabIndex={first ? 0 : -1} className={text}>{body}</div>}
       {aside && <div className="flex-shrink-0 self-center">{aside}</div>}
       {actions && <div className={`flex items-center flex-shrink-0 ${below ? 'basis-full pl-6.5 gap-1.5 mt-1' : isMobile ? '[&>*:not(:last-child)]:hidden' : 'gap-1'}`}>{actions}</div>}
+      {/* Everything else the row can do, «not needed any more» included, with no right click to know about. */}
+      {wrap && !below && (
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => { const box = e.currentTarget.getBoundingClientRect(); openContextMenuAt({ element: e.currentTarget, touched: e.currentTarget, x: box.right, y: box.bottom + 4 }); }}
+          className={`relative flex-shrink-0 flex items-center justify-center rounded text-app-text-tertiary hover:text-app-text hover:bg-app-fill-subtle transition-colors ${isMobile ? "h-7 w-7 -mr-1 after:absolute after:-inset-2 after:content-['']" : 'h-6 w-5 -ml-2 -mr-1.5'}`}
+          title={tr('bell.rowMore')}
+          aria-label={tr('bell.rowMore')}
+          aria-haspopup="menu"
+          data-testid="bell-row-more"
+        >
+          <Ellipsis size={15} aria-hidden="true" />
+        </button>
+      )}
     </li>
   );
-}
-
-const CARD_CLASSES = new Set(['money', 'people', 'public', 'irreversible', 'visual', 'decision']);
-
-const joinedByComma = (parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(', ');
-
-/** «3 h fa»: the age of a row, in the words of `ageText`. */
-function ago(ms: number, locale: 'it' | 'en'): string {
-  const age = ageText(ms, locale);
-  return ms < 60_000 ? age : `${age} ${locale === 'it' ? 'fa' : 'ago'}`;
 }
 
 const joined = (parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ');
@@ -263,10 +266,9 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
   jarvis?: { whatsapp: string | null; discord: string | null } | null;
 }) {
   const tr = useT();
+  const locale = useLocale();
   const now = useSharedNow();
   const button = useBellButton('row');
-  const locale = useLocale();
-  const project = useProjectFamilyLabel(entry.source === 'card' ? entry.card.projectId ?? '' : '', entry.source === 'card');
   const { closeWaiting, fix, renew } = useBellActions();
   // An account row says how it happened from the proxy's profiles (one shared read).
   const proxyLog = useProxyActivity(entry.source === 'account');
@@ -297,6 +299,10 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
     case 'waiting': {
       const item = entry.item;
       if (done) return null;
+      const title = bellText(item.title, tr);
+      const why = item.why && bellText(item.why, tr);
+      // A producer's own handle («disk-hygiene») names nobody: only a name written for a person is shown.
+      const from = item.from && !/^[a-z0-9]+(?:[-_][a-z0-9]+)+$/.test(item.from) ? item.from : null;
       const jarvisLink = jarvisHref(jarvis ?? null, tr('bell.jarvis.text', { title: item.title }));
       return (
         <RowShell
@@ -304,16 +310,18 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           icon={WAITING_ICON[item.kind]}
           tint={WARNING_TEXT}
           first={first}
-          title={item.title}
+          wrap
+          title={title}
           // How long it has waited, also next to a deadline: the hub showed both.
           at={item.since}
-          full={joined([item.title, item.why, item.from && tr('bell.from', { who: item.from })])}
+          full={joined([title, why, from && tr('bell.from', { who: from })])}
           verbs={[
             !!jarvisLink && { id: 'jarvis', label: tr('bell.jarvis'), icon: MessageCircle, run: () => openExternalOnce(jarvisLink) },
             item.automationKey ? openVerb(() => openAutomation(item.automationKey!))
               : item.place ? openVerb(() => openHubPlace(item.place!))
                 : item.link && { id: 'open', label: tr('bell.open'), icon: ExternalLink, run: () => openExternalOnce(item.link!) },
-            { id: 'done', label: tr('bell.done'), icon: Check, disabled: busy, run: () => run(() => closeWaiting(item.id)) },
+            { id: 'later', label: tr('bell.later'), icon: Clock4, disabled: busy, run: () => run(() => closeWaiting(item.id, tomorrowMorning(Date.now()))) },
+            { id: 'done', label: tr('bell.notNeeded'), icon: Check, disabled: busy, run: () => run(() => closeWaiting(item.id)) },
           ]}
           second={error || (
             <>
@@ -325,8 +333,8 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
               )}
               <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 ${STATUS_CHIP.wait}`}>{tr(`bell.kind.${item.kind}`)}</span>
               {/* Who asks gives up its room before the reason does: a price cut to its first digit says nothing. */}
-              {item.from && <span className="min-w-0 shrink-[99] truncate text-app-text-muted" data-testid="bell-from">{tr('bell.from', { who: item.from })}</span>}
-              {item.why && <span className="truncate" data-testid="bell-why">{item.why}</span>}
+              {from && <span className="min-w-0 shrink-[99] truncate text-app-text-muted" data-testid="bell-from">{tr('bell.from', { who: from })}</span>}
+              {why && <span className="truncate" data-testid="bell-why">{why}</span>}
             </>
           )}
           actions={(
@@ -353,77 +361,6 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
         />
       );
     }
-    case 'open-question': {
-      // A question an agent pinned in a chat: answered here as in the chat (options and «Other»).
-      const { question, chatName, sessionKey, card } = entry;
-      const open = () => (card ? openTaskInApp({ taskId: card.id }) : openChatSubject(`${TOPIC_SUBJECT_PREFIX}${question.topicId}`, chatName));
-      return (
-        <RowShell
-          attrs={{ ...attrs, 'data-open-question': question.id }}
-          icon={MessageCircleQuestion}
-          tint={WARNING_TEXT}
-          first={first}
-          title={question.question}
-          at={Date.parse(question.createdAt)}
-          full={question.question}
-          verbs={[openVerb(open)]}
-          second={(
-            <>
-              <AskClassChip askClass={question.class} />
-              <button
-                type="button"
-                onClick={() => { onNavigate?.(); open(); }}
-                className="tap-expand min-w-0 truncate hover:text-app-text hover:underline"
-                data-testid="bell-open-question-chat"
-              >
-                {tr('openQuestion.inChat', { chat: chatName })}
-              </button>
-            </>
-          )}
-          below
-          aside={<PicturesButton question={question} />}
-          actions={(
-            <OpenQuestionAnswer
-              question={question}
-              pictures={false}
-              className="flex"
-              onAnswer={async (answer) => {
-                const sent = card ? await boardApi.answer(card.projectId, card.id, [{ id: question.id, answer }]).then(() => true) : await answerOpenQuestion(question, sessionKey, answer);
-                if (!sent) throw new Error('not sent');
-              }}
-            />
-          )}
-        />
-      );
-    }
-    case 'card': {
-      // A card in review: the question it carries, or its title when it asks nothing.
-      const c = entry.card;
-      const open = () => { onNavigate?.(); openTaskInApp({ taskId: c.id }); };
-      return (
-        <RowShell
-          attrs={{ ...attrs, 'data-ask-class': c.humanAskClass ?? undefined }}
-          icon={WAITING_ICON.decisione}
-          tint={WARNING_TEXT}
-          first={first}
-          title={c.humanAsk ?? c.text}
-          at={null}
-          full={joined([c.humanAsk, c.text])}
-          verbs={[openVerb(() => openTaskInApp({ taskId: c.id }))]}
-          second={(
-            <>
-              {c.humanAskClass && CARD_CLASSES.has(c.humanAskClass) && (
-                <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 ${STATUS_CHIP.wait}`} data-testid="bell-reason">{tr(`bell.class.${c.humanAskClass}`)}</span>
-              )}
-              <span className="truncate text-app-text-muted" data-testid="bell-card-where">
-                {joinedByComma([c.projectId && formatProjectFamilyLabel(project), c.reviewAt && ago(now - Date.parse(c.reviewAt), locale)])}
-              </span>
-            </>
-          )}
-          actions={<OpenButton onOpen={open} target="task" label={tr(c.humanAsk ? 'bell.answer' : 'bell.open')} className={button.primary} />}
-        />
-      );
-    }
     case 'needs-you': {
       // One row of the list `/api/needs-you`: a card, a registry entry or a chat, once.
       const r = entry.row;
@@ -441,9 +378,10 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           icon={WAITING_ICON.decisione}
           tint={WARNING_TEXT}
           first={first}
-          title={r.title}
+          wrap
+          title={bellText(r.title, tr)}
           at={r.since}
-          full={r.title}
+          full={bellText(r.title, tr)}
           verbs={[
             inApp ? openVerb(inApp) : !!web && { id: 'open', label: tr('bell.open'), icon: ExternalLink, run: () => openExternalOnce(web) },
           ]}
@@ -502,17 +440,19 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
     }
     case 'failed': {
       const job = entry.job;
+      const streak = failureWords({ times: job.times, atLeast: job.atLeast, since: job.at }, tr, locale, now);
+      const said = streak ?? (job.reason ? bellText(job.reason, tr) : tr('bell.failed'));
       return (
         <RowShell
           attrs={attrs}
-          icon={Workflow}
-          tint={DANGER_TEXT}
+          icon={FACT_SIGNALS.error.sign!}
+          tint={FACT_SIGNALS.error.ink}
           first={first}
           title={job.title}
-          at={job.at}
-          full={joined([job.title, job.reason ?? tr('bell.failed')])}
+          at={streak ? null : job.at}
+          full={joined([job.title, said])}
           verbs={[openVerb(() => openAutomation(job.key)), !done && { id: 'fix', label: tr('bell.fix'), icon: Wrench, disabled: busy, run: () => run(() => fix(job.key)) }]}
-          second={error || <span className="truncate">{job.reason ?? tr('bell.failed')}</span>}
+          second={error || <span className="truncate">{said}</span>}
           actions={done
             ? <span className="text-compact text-app-text-secondary" data-testid="bell-fix-queued">{tr('bell.fixQueued')}</span>
             : (

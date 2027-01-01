@@ -255,6 +255,24 @@ export function groupAgentSessions(
     || b.lastActivity - a.lastActivity);
 }
 
+/**
+ * The sessions under the id the registry gives their agent. A session is known
+ * by its agent's folder and the registry names the main agent on its own
+ * (`main`, in the folder `jarvis`): unmatched, one agent would be listed twice.
+ */
+export function underRegistry(groups: AgentGroup[], agents: ReadonlyArray<{ id: string; workspace?: string }>): AgentGroup[] {
+  return groups.map((group) => {
+    const id = registryIdOf(group.id, agents);
+    return id === group.id ? group : { ...group, id };
+  });
+}
+
+/** The registry's id of the agent that `id` (its own, or its folder's) stands for. */
+export function registryIdOf(id: string, agents: ReadonlyArray<{ id: string; workspace?: string }>): string {
+  if (agents.some((agent) => agent.id === id)) return id;
+  return agents.find((agent) => agentOfPath(agent.workspace) === id)?.id ?? id;
+}
+
 /** The tail of the row: sessions at work and sessions waiting on you, across agents. */
 export function agentTotals(groups: AgentGroup[]): { working: number; pending: number; waiting: number } {
   let working = 0;
