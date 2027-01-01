@@ -138,6 +138,8 @@ pub const HEAVY_MAX_OWN_LOAD_PER_CORE: f64 = 0.5;
 pub const HEAVY_HOLD_MAX_MS: i64 = 15 * 60_000;
 pub const RESUME_SLOT_RETRY_MS: i64 = 5_000;
 pub const HELD_RESUME_REFRESH_MS: i64 = 60_000;
+/// A held resume keeps the words on its row this long while its wait stands.
+pub const HELD_RESUME_WORDS_MS: i64 = 5 * 60_000;
 /// A worktree reading younger than this answers "it stays here" without asking git again.
 pub const HELD_WORKTREE_REREAD_MS: i64 = 60_000;
 
