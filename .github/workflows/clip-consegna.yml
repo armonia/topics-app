@@ -32,6 +32,7 @@ jobs:
   rust:
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         pack: [server-app, server-attention, server-chat, server-chat-api, server-core, server-dispatcher, server-fleet, server-mcp, server-nodes, server-remote-agents, server-shared, server-system-around, server-tasks, server-tasks-api]
     runs-on: ubuntu-24.04
