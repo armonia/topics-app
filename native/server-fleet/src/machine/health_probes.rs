@@ -15,6 +15,8 @@ use crate::ports::machine::Calendar;
 const BACKUP_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_AGENTS: usize = 64;
 const SIGTERM_STATUS: i64 = -15;
+/// launchd keeps the status of the LAST exit while the new run is alive: past this age that failure no longer counts.
+const SETTLED_UPTIME_S: u64 = 600;
 
 fn succeeded(r: &RunResult) -> bool {
     !r.missing && !r.timed_out && r.code == Some(0)
@@ -66,6 +68,17 @@ pub struct ServicesFindings {
     pub loaded: usize,
 }
 
+/// `ps -o pid=,etime=`: seconds up per pid; `etime` is `[[dd-]hh:]mm:ss`.
+fn parse_ps_uptimes(text: &str) -> HashMap<i64, u64> {
+    text.split('\n')
+        .filter_map(|line| {
+            let c = re!(r"^\s*([0-9]+)\s+(?:(?:([0-9]+)-)?([0-9]+):)?([0-9]+):([0-9]+)\s*$").captures(line)?;
+            let part = |i: usize| c.get(i).and_then(|m| m.as_str().parse::<u64>().ok()).unwrap_or(0);
+            Some((c[1].parse().ok()?, ((part(2) * 24 + part(3)) * 60 + part(4)) * 60 + part(5)))
+        })
+        .collect()
+}
+
 pub fn services_findings(rows: &[LaunchctlRow], agents: &[UserAgent], exists: impl Fn(&str) -> bool) -> ServicesFindings {
     let by_label: HashMap<&str, &LaunchctlRow> = rows.iter().map(|r| (r.label.as_str(), r)).collect();
     let mut out = ServicesFindings::default();
@@ -99,6 +112,20 @@ fn join(parts: &[&str]) -> String {
     re!(r"/{2,}").replace_all(&joined, "/").into_owned()
 }
 
+/// Drops the suspects whose current run has settled. An age that cannot be read leaves the last exit in charge.
+async fn forget_settled(r: &Round, rows: &[LaunchctlRow], suspects: &mut Vec<String>) {
+    let pid_of = |label: &str| rows.iter().find(|row| row.label == label).and_then(|row| row.pid);
+    let pids = suspects.iter().filter_map(|l| pid_of(l)).map(|p| p.to_string()).collect::<Vec<_>>().join(",");
+    if pids.is_empty() {
+        return;
+    }
+    let ps = r.run(&["ps", "-o", "pid=,etime=", "-p", &pids]).await;
+    if succeeded(&ps) {
+        let uptimes = parse_ps_uptimes(&ps.stdout);
+        suspects.retain(|l| pid_of(l).and_then(|p| uptimes.get(&p)).is_none_or(|up| *up < SETTLED_UPTIME_S));
+    }
+}
+
 async fn services(r: &Round) -> Option<SecurityCheck> {
     if r.env.platform != "darwin" {
         return None;
@@ -126,7 +153,10 @@ async fn services(r: &Round) -> Option<SecurityCheck> {
             present.insert(program.clone(), found);
         }
     }
-    Some(services_check(&services_findings(&parse_launchctl_list(&list.stdout), &agents, |p| present.get(p).copied().unwrap_or(true))))
+    let rows = parse_launchctl_list(&list.stdout);
+    let mut findings = services_findings(&rows, &agents, |p| present.get(p).copied().unwrap_or(true));
+    forget_settled(r, &rows, &mut findings.crash_loop).await;
+    Some(services_check(&findings))
 }
 
 /// Epoch seconds, epoch milliseconds or a date.
