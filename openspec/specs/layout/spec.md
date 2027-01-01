@@ -2127,6 +2127,11 @@ colonna a sé.
 La riga chiusa SHALL avere il proprio bordo, e la sezione che si apre SHALL
 aprirsi su QUALCOSA — non su un vuoto.
 
+In quella riga il numero di un comando (file cambiati, processi) SHALL stare
+accanto alla sua icona, mai sopra: l'icona è di 13 px e un bollino ne copriva
+metà (1/1). Il nome del progetto NON SHALL accorciarsi per far posto ai numeri
+finché la card sta in 320 px.
+
 La barra SHALL ridimensionarsi dal bordo, e un doppio gesto SHALL riportarla al
 valore predefinito.
 
@@ -2136,6 +2141,10 @@ NO: una maniglia che si vede dove non c'è niente da dividere è rumore.
 #### Scenario: la barra chiusa
 - **GIVEN** la colonna collassata
 - **THEN** SHALL essere una fila di card dentro la riga delle tab
+
+#### Scenario: i numeri accanto alle icone
+- **GIVEN** le tab in alto, 12 file cambiati e un processo acceso
+- **THEN** ogni icona si vede intera, e il suo numero le sta a destra, dentro la card
 
 #### Scenario: il doppio gesto sul bordo
 - **GIVEN** una larghezza modificata
