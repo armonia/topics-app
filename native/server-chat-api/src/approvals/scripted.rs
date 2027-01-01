@@ -320,6 +320,8 @@ impl ToolResponsePorts for Scripted {
     fn is_person_for_own_setting(&self, _request: &RequestInfo) -> bool {
         yes(self.call("isPersonForOwnSetting", json!([])))
     }
+    // No card behind a recorded chat: nothing to note on the tape.
+    fn card_ask_answered_in_chat(&self, _sk: &str, _rows: &[Value], _tool: &str) {}
     fn saving_hold_answer(&self, sk: &str, tool: &str, answers: &Value) -> Option<Option<Value>> {
         let owns = yes(self.call("savingOwns", json!([sk, tool])));
         owns.then(|| some(self.call("savingAnswer", json!([sk, tool, answers]))))

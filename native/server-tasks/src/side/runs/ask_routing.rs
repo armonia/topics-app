@@ -187,6 +187,16 @@ pub struct Pending {
     pub ask_id: String,
 }
 
+/// A question as it stands on a card.
+pub struct CardAsk {
+    task_id: String,
+    project_id: String,
+    session_key: String,
+    pub ask_id: String,
+    /// Nobody has replied on the card.
+    waiting: bool,
+}
+
 #[derive(Default)]
 pub struct RoutedAsks {
     /// One per card, in the order they were opened.
@@ -196,6 +206,32 @@ pub struct RoutedAsks {
     /// Questions answered in the thread whose asker has not come for the answer
     /// yet: who asked, and what.
     replied: Mutex<HashMap<String, (String, String)>>,
+}
+
+/// The card's row for these questions: its text, its buttons and its pictures.
+fn composed(all: &[Ask], is_child: bool) -> (String, Vec<String>, Vec<&String>) {
+    let intro = if is_child { "Una sessione di lavoro di questo task chiede:" } else { "Domanda a meta' turno:" };
+    let mut images: Vec<&String> = Vec::new();
+    all.iter().flat_map(|one| &one.images).for_each(|i| if !images.contains(&i) { images.push(i) });
+    let body_of = |one: &Ask, opening: &str| {
+        let list: Vec<String> = one
+            .option_images
+            .iter()
+            .map(|(label, image)| format!("{label} = n. {}", images.iter().position(|i| *i == image).map_or(0, |p| p + 1)))
+            .collect();
+        let pictures = if list.is_empty() { String::new() } else { format!("\n\nImmagini: {}", list.join(", ")) };
+        let class = one.ask_class.map(|c| format!("\n\nClasse: {}", class_label(c))).unwrap_or_default();
+        format!("{opening}{}{pictures}{class}", one.text)
+    };
+    // More than one question: a block each, written whole here. One alone keeps the thread's own writer.
+    let (content, options) = if all.len() > 1 {
+        let opening = format!("{intro} ");
+        let blocks: Vec<String> = all.iter().enumerate().map(|(i, one)| question_block(&body_of(one, if i == 0 { &opening } else { "" }), &one.words)).collect();
+        (blocks.join("\n\n"), Vec::new())
+    } else {
+        (body_of(&all[0], &format!("{intro}\n\n")), all[0].words.clone())
+    };
+    (content, options, images)
 }
 
 /// What the asker reads for the words a person said.
@@ -315,28 +351,8 @@ impl RoutedAsks {
             // Expired before anyone collected it: the thread still has it.
             self.replied.lock().unwrap_or_else(|p| p.into_inner()).remove(&ask_id);
         }
-        let intro = if owner.is_child { "Una sessione di lavoro di questo task chiede:" } else { "Domanda a meta' turno:" };
-        let mut images: Vec<&String> = Vec::new();
-        all.iter().flat_map(|one| &one.images).for_each(|i| if !images.contains(&i) { images.push(i) });
-        let body_of = |one: &Ask, opening: &str| {
-            let list: Vec<String> = one
-                .option_images
-                .iter()
-                .map(|(label, image)| format!("{label} = n. {}", images.iter().position(|i| *i == image).map_or(0, |p| p + 1)))
-                .collect();
-            let pictures = if list.is_empty() { String::new() } else { format!("\n\nImmagini: {}", list.join(", ")) };
-            let class = one.ask_class.map(|c| format!("\n\nClasse: {}", class_label(c))).unwrap_or_default();
-            format!("{opening}{}{pictures}{class}", one.text)
-        };
+        let (content, options, images) = composed(&all, owner.is_child);
         let media: Vec<String> = images.iter().map(|i| ports.ask_image_path(i)).collect();
-        // More than one question: a block each, written whole here. One alone keeps the thread's own writer.
-        let (content, options) = if all.len() > 1 {
-            let opening = format!("{intro} ");
-            let blocks: Vec<String> = all.iter().enumerate().map(|(i, one)| question_block(&body_of(one, if i == 0 { &opening } else { "" }), &one.words)).collect();
-            (blocks.join("\n\n"), Vec::new())
-        } else {
-            (body_of(first, &format!("{intro}\n\n")), first.words.clone())
-        };
         let asked: Vec<Asked> = all
             .iter()
             .enumerate()
@@ -349,8 +365,10 @@ impl RoutedAsks {
             .collect();
         let written = as_written(&content, &options);
         let settled = |id: &str| self.settled.lock().unwrap_or_else(|p| p.into_inner()).contains(id);
-        let left = unanswered_row(db, &owner.task_id, &written).filter(|id| !settled(id));
-        let mut again = false;
+        let unanswered = unanswered_row(db, &owner.task_id, &written);
+        let left = unanswered.clone().filter(|id| !settled(id) && !reread::was_read(db, id));
+        // A row its asker was already answered on is left behind: this one is written anew.
+        let mut again = unanswered.is_some_and(|id| left.is_none() && reread::was_read(db, &id));
         // A person spoke after this question and no reply is held for its asker here: a restart lost it, or it was given away.
         let past = left.is_none().then(|| reread::replied_row(db, &owner.task_id, &written)).flatten();
         // A choice that will never be handed over: named on the question asked again.
@@ -443,6 +461,26 @@ impl RoutedAsks {
         self.replied.lock().unwrap_or_else(|p| p.into_inner()).insert(open.ask_id.clone(), (open.session_key.clone(), open.text.clone()));
         let answers = answers_for(&open.asked, &open.question_key, body);
         RoutedAnswer { delivered: ports.ask_deliver(&open.session_key, answers).unwrap_or(false), stale: None }
+    }
+
+    /// The card row of the questions a chat just answered, if the session has a card.
+    pub fn asked_on_card(&self, db: &Connection, ports: &dyn RunPorts, session_key: &str, questions: &[Value]) -> Option<CardAsk> {
+        let owner = ports.board_task_for_session(db, session_key)?;
+        let all: Vec<Ask> = questions.iter().filter_map(|one| normalize_ask(std::slice::from_ref(one))).collect();
+        all.first()?;
+        let (content, options, _) = composed(&all, owner.is_child);
+        let (ask_id, waiting) = reread::asking_row(db, &owner.task_id, &as_written(&content, &options))?;
+        Some(CardAsk { task_id: owner.task_id, project_id: owner.project_id, session_key: session_key.into(), ask_id, waiting })
+    }
+
+    /// The chat answered a question the card was still waiting on: the card says so and stops asking.
+    pub fn say_answered_in_chat(&self, ports: &dyn RunPorts, card: &CardAsk) {
+        if !card.waiting {
+            return;
+        }
+        // Out of memory first, so the asker's return does not write the line a second time.
+        self.clear(&card.ask_id);
+        comment(ports, &card.task_id, &card.project_id, ANSWERED_IN_CHAT_LINE, &[], &[], &card.session_key, false);
     }
 
     /// `releaseRoutedAsks`: the session's turn is being closed with its question

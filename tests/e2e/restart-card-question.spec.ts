@@ -1,0 +1,123 @@
+/**
+ * A card's question is still open when the server restarts, and the person answers it on the card: the question stands
+ * once in the chat and once in the card's thread, and the agent is handed the answer once. Only the model is scripted.
+ *
+ * @covers ASK-03
+ */
+import { expect, test, type APIRequestContext } from "@playwright/test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { hermetic } from "./fixtures/hermetic";
+import { goToApp, openTopic } from "./helpers";
+import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
+import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { openAddMenuItem } from "./helpers/add-menu";
+import { projectRow } from "./helpers/project-row";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
+import { restartTestServer } from "./helpers/restart-test-server";
+import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic } from "./helpers/fake-anthropic-api";
+import { VIDEO_ON } from "./video-evidence";
+
+hermetic(test);
+test.use({ viewport: { width: 1440, height: 900 }, video: VIDEO_ON });
+test.describe.configure({ timeout: 240_000 });
+
+const QUESTION = "Quale colore tengo per la pagina?";
+const ANSWER = "Verde salvia";
+const MODEL = "topics:claude-sonnet-5-5";
+
+type Read = { task: { assignedTopicId: string | null; dispatchState: string | null }; comments: { content: string }[] };
+type Message = { role: string; content: unknown };
+
+test("a card's question answered on the card after a restart: asked once, answered once @nightly", async ({ page, context, request }) => {
+  test.info().annotations.push({ type: "spec", description: "ASK-03" });
+  const stamp = `${Date.now()}`;
+  const root = canonicalTmpDir("e2e-restart-card-question");
+  const path = `${root}/Riavvio`;
+  const board = boardIdFor(path);
+  const workspace = mkdtempSync(join(tmpdir(), "restart-card-question-"));
+  let fake: FakeAnthropic | null = null;
+  let undoFake: (() => void) | null = null;
+  let project = "";
+  let taskId = "";
+  let session = "";
+
+  const read = async (api: APIRequestContext) => (await (await api.get(`${E2E_BASE}/api/boards/${board}/tasks/${taskId}`)).json()) as Read;
+  const asked = (comments: Read["comments"]) => comments.filter((c) => c.content.includes(QUESTION)).length;
+
+  try {
+    fake = await startFakeAnthropic({
+      cardask: [
+        { tools: [{ name: "ask_user_question", input: { questions: [{ class: "decision", question: QUESTION, header: "Colore", options: [{ label: "Blu notte" }, { label: ANSWER }], multiSelect: false }] } }] },
+        { text: "FINE-cardask", holdMs: 2_000 },
+      ],
+    });
+    undoFake = installFakeAnthropic(E2E_HOME, fake.baseUrl);
+    expect((await request.post("/api/test/native-runtime", { data: { on: true, workspace } })).ok()).toBe(true);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(`${path}/package.json`, JSON.stringify({ name: `riavvio-${stamp}` }));
+    project = (await createTopic(request, "Riavvio", { projectPath: path })).id;
+    await ensureBoardProject(request, board);
+    expect((await request.patch(`/api/boards/${board}/settings`, { data: { autoDispatch: true, dispatchUseWorktree: false } })).ok()).toBe(true);
+    const born = await request.post(`/api/boards/${board}/tasks`, { data: { text: `Colori ${stamp} SCEN:cardask`, status: "todo", model: MODEL } });
+    expect(born.ok(), await born.text()).toBe(true);
+    taskId = ((await born.json()) as { id: string }).id;
+    await expect.poll(async () => asked((await read(request)).comments), { timeout: 90_000, message: "the question is on the card" }).toBe(1);
+    session = (await read(request)).task.assignedTopicId!;
+    const chat = (await (await request.get(`/api/topics/${session}`)).json()).topic as { name: string };
+    const toolUseId = fake.requests.find((r) => r.scen === "cardask" && r.round === 0)!.toolUseIds[0]!;
+
+    await restartTestServer();
+
+    await resetPaneStore(request, []);
+    await resetProjectPanes(request, path);
+    await seedProjectPane(request, path);
+    await goToApp(page);
+    const projects = page.getByRole("button", { name: /sezione Progetti/ });
+    if ((await projects.count()) > 0 && (await projects.getAttribute("aria-expanded")) === "false") await projects.click();
+    await projectRow(page, /Riavvio/).click();
+    await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 15_000 });
+    await (await openAddMenuItem(page, "new-tab-create-kanban")).click();
+    await page.getByTestId("kanban-board").locator(`[data-task-card="${taskId}"]`).getByText(`Colori ${stamp}`).click();
+    const drawer = page.getByTestId("task-detail-drawer");
+    await drawer.getByTestId("task-question-options").getByRole("button", { name: new RegExp(ANSWER) }).click();
+
+    await expect.poll(() => fake!.requests.filter((r) => r.scen === "cardask" && r.round >= 1).length, { timeout: 60_000, message: "the agent went on with the answer" }).toBeGreaterThan(0);
+    await expect.poll(async () => (await read(request)).task.dispatchState, { timeout: 60_000, message: "the turn is over" }).not.toBe("working");
+    // A message queued behind the turn would leave now.
+    await new Promise((r) => setTimeout(r, 5_000));
+
+    // Every user block the model was ever handed with the answer in it, in the longest conversation it saw.
+    const conversations = fake.requests.filter((r) => r.scen === "cardask").map((r) => (r.messages as Message[])
+      .filter((m) => m.role === "user")
+      .flatMap((m) => (Array.isArray(m.content) ? m.content : [m.content]))
+      .filter((block) => JSON.stringify(block).includes(ANSWER)).length);
+    expect(Math.max(...conversations), "the agent was handed the answer once").toBe(1);
+
+    const thread = (await read(request)).comments;
+    expect(asked(thread), "the question stands once in the card's thread").toBe(1);
+    expect(thread.filter((c) => c.content.includes("risposta dalla chat"))).toHaveLength(0);
+
+    const chatPage = await context.newPage();
+    await goToApp(chatPage);
+    await openTopic(chatPage, new RegExp(chat.name));
+    const panel = chatPage.locator(`[data-testid="chat-panel"][data-chat-topic-id="${session}"]`);
+    const row = panel.locator(`[data-testid="tool-call-row-${toolUseId}"]`);
+    await expect(row, "the question stands once in the chat").toHaveCount(1, { timeout: 30_000 });
+    await expect(row, "and it reads as answered").not.toHaveAttribute("data-status", "waiting_for_input");
+    await expect(panel.locator('[data-testid^="tool-input-form-"]')).toHaveCount(0);
+    await test.info().attach("chat-after-restart", { body: await chatPage.screenshot(), contentType: "image/png" });
+    await test.info().attach("card-after-restart", { body: await page.screenshot(), contentType: "image/png" });
+  } finally {
+    await request.patch(`/api/boards/${board}/settings`, { data: { autoDispatch: false } }).catch(() => {});
+    if (taskId) await deleteTask(request, board, taskId).catch(() => {});
+    for (const id of [session, project]) if (id) await deleteTopic(request, id).catch(() => {});
+    await request.post("/api/test/native-runtime", { data: { on: false } }).catch(() => {});
+    undoFake?.();
+    await fake?.close();
+    rmSync(workspace, { recursive: true, force: true });
+    removeTmpDir(root);
+  }
+});

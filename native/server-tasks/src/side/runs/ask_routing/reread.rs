@@ -79,15 +79,35 @@ fn first_reply(rows: &[ThreadRow], at: usize) -> Option<usize> {
     after.iter().position(|r| is_person_speech(r.kind.as_deref(), r.author.as_deref(), r.quiet)).map(|i| at + 1 + i)
 }
 
+fn is_spoken(r: &ThreadRow) -> bool {
+    is_thread_speech(r.kind.as_deref()) && r.quiet != Some(true)
+}
+
+fn last_asking(rows: &[ThreadRow], written: &str) -> Option<usize> {
+    rows.iter().rposition(|r| is_spoken(r) && is_agent_author(r.author.as_deref()) && without_note(&r.content) == written)
+}
+
+/// The last row asking exactly `written`, and whether the card is still waiting on it.
+pub(super) fn asking_row(db: &Connection, task_id: &str, written: &str) -> Option<(String, bool)> {
+    let rows = thread(db, task_id).map_err(|e| eprintln!("[tasks] question on the card: {e}")).ok()?;
+    let at = last_asking(&rows, written)?;
+    Some((rows[at].id.clone()?, pending_question_comment(&rows) == Some(at)))
+}
+
+/// Its asker was already answered: such a row is never opened again.
+pub(super) fn was_read(db: &Connection, ask_id: &str) -> bool {
+    let sql = "SELECT COUNT(*) FROM deliveries WHERE key = ?1";
+    db.query_row(sql, [format!("{READ}:{ask_id}")], |r| r.get::<_, i64>(0)).is_ok_and(|n| n > 0)
+}
+
 /// The last row asking exactly `written`, when a person has spoken after it.
 pub(super) fn replied_row(db: &Connection, task_id: &str, written: &str) -> Option<Replied> {
     let rows = thread(db, task_id).map_err(|e| eprintln!("[tasks] reply left in the thread: {e}")).ok()?;
-    let spoken = |r: &ThreadRow| is_thread_speech(r.kind.as_deref()) && r.quiet != Some(true);
-    let at = rows.iter().rposition(|r| spoken(r) && is_agent_author(r.author.as_deref()) && without_note(&r.content) == written)?;
+    let at = last_asking(&rows, written)?;
     let said = first_reply(&rows, at)?;
     let words = trim(&rows[said].content);
     // What the server or an agent said since means the reply went somewhere, or nowhere.
-    let clean = !rows[said + 1..].iter().any(|r| spoken(r) && (is_agent_author(r.author.as_deref()) || r.author.as_deref() == Some("system")))
+    let clean = !rows[said + 1..].iter().any(|r| is_spoken(r) && (is_agent_author(r.author.as_deref()) || r.author.as_deref() == Some("system")))
         && !is_board_action_label(Some(words))
         && words.to_lowercase() != CONFIRM_OPTION;
     let reply = rows[said].id.clone().filter(|id| pending_question_comment(&rows[..said]) == Some(at) && recorded(db, id));

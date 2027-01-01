@@ -962,6 +962,8 @@ pub trait ToolResponsePorts: ChatRows {
     fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool;
     /// `None`: the saving hold does not own this panel. `Some(None)`: neither button.
     fn saving_hold_answer(&self, session_key: &str, tool_call_id: &str, answers: &serde_json::Value) -> Option<Option<serde_json::Value>>;
+    /// The chat answered this question: what the card held for the same one is no longer owed.
+    fn card_ask_answered_in_chat(&self, session_key: &str, rows: &[serde_json::Value], tool_call_id: &str);
     fn row_carrying_ask(&self, rows: &[serde_json::Value], tool_call_id: &str) -> Option<String>;
     fn stored_tool_call(&self, rows: &[serde_json::Value], tool_call_id: &str) -> Option<serde_json::Value>;
     fn patch_live_tool(&self, session_key: &str, tool_call_id: &str, patch: serde_json::Value);

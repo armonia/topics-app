@@ -144,6 +144,11 @@ Finché la risposta è ancora in mano al server, la gamba che torna SHALL
 riceverla prima che la domanda venga riscritta, anche oltre i dieci secondi: una
 riga sola di domanda, e nessuna riga che dica che è stata data dalla chat.
 
+Quando la stessa domanda riceve risposta dal pannello della chat, ciò che è stato
+premuto sulla card NON SHALL essere più dovuto: né riletto, né, se ancora in coda,
+spedito come messaggio. Se sulla card nessuno aveva risposto, la card SHALL dire
+che la risposta è arrivata dalla chat e smettere di chiederla.
+
 La risposta SHALL essere consegnata alla sessione che ha chiesto — che può essere
 una figlia e non il coordinatore — e il registro SHALL essere svuotato COMUNQUE,
 riuscita o no: una domanda che resta appesa dopo che si è risposto è peggio di

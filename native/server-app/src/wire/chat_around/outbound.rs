@@ -35,7 +35,7 @@ use topics_server_system_around::api::{decode_raw_mail, google_write_summary, pi
 use topics_server_system_around::security::outbound_cli::CLI_SEARCH_DIRS;
 use topics_server_system_around::security::{outbound_config, outbound_summary, services::OutboundConfig};
 use topics_server_tasks::ports::RunPorts;
-use topics_server_tasks::side::runs::ask_routing::{RoutedAskOutcome, RoutedAsks};
+use topics_server_tasks::side::runs::ask_routing::{self, RoutedAskOutcome, RoutedAsks};
 use topics_server_tasks::AddCommentArgs;
 
 use super::http::topic_by_session_key;
@@ -81,6 +81,20 @@ pub(crate) fn route_on_card(ctx: &Ctx, board: &Board, asks: &RoutedAsks, session
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| e.to_string())?;
     let session = session_key.to_string();
     Ok(off_runtime(move || asks.route(&db, board, &session, &questions)))
+}
+
+/// A chat answered questions that are also on the card: the card says so, and
+/// a reply pressed there for the same ones is no longer owed to anybody.
+pub(crate) fn chat_answered_on_card(ctx: &Ctx, board: &Board, asks: &RoutedAsks, session_key: &str, questions: Vec<Value>) -> Result<(), String> {
+    let path = block_in_place(|| ctx.db.read_blocking(|db| db.query_row("SELECT file FROM pragma_database_list WHERE name = 'main'", [], |r| r.get::<_, String>(0))))
+        .map_err(|e| e.to_string())?;
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| e.to_string())?;
+    off_runtime(move || {
+        let Some(card) = asks.asked_on_card(&db, board, session_key, &questions) else { return Ok(()) };
+        asks.say_answered_in_chat(board, &card);
+        let now = topics_server_core::js::iso_time(topics_server_core::js::now_ms());
+        ctx.db.write_blocking(|db| ask_routing::mark_reply_read(db, &card.ask_id, &now)).map_err(|e| e.to_string())
+    })
 }
 
 /// The board's writes block on the runtime: a thread of their own can do that.

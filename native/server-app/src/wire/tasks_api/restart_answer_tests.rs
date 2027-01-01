@@ -253,3 +253,57 @@ async fn sent_as_a_message_first_the_asker_is_not_told_it_twice_and_does_not_han
     // Told once: the same question from then on is a new one.
     asked.nothing_is_handed_over().await;
 }
+
+impl Asked {
+    fn chat_calls(&self, status: &str) -> String {
+        json!([{ "id": "ask1", "name": "ask_user_question", "status": status, "args": { "questions": self.question["questions"] } }]).to_string()
+    }
+
+    /// The same question, answered on its panel in the chat.
+    async fn answer_in_chat(&self, said: &str) {
+        let calls = self.chat_calls("waiting_for_input");
+        let row = "INSERT INTO messages (id, session_key, role, content, tool_calls, partial, timestamp, sort_order) VALUES ('ask-row', 'topic:of-card', 'assistant', '', ?1, 0, 'x', 0)";
+        self.app.ctx.db.write(move |db| db.execute(row, [calls])).await.unwrap();
+        let answer = json!({ "sessionKey": "topic:of-card", "toolCallId": "ask1", "response": { "kind": "questions", "answers": { "answer": said } } });
+        call(&self.app, "/api/chat/tool-response", answer, true).await;
+    }
+
+    /// The asker comes for it and its turn closes the row; it may ask the same again after that.
+    async fn never_gets(&self, card_words: &str) {
+        let first = self.comes_back().await;
+        assert!(!handed(&first).contains(card_words), "{first}");
+        let calls = self.chat_calls("success");
+        self.app.ctx.db.write(move |db| db.execute("UPDATE messages SET tool_calls = ?1 WHERE id = 'ask-row'", [calls])).await.unwrap();
+        let next = self.comes_back().await;
+        assert!(next["pending"] == true && !handed(&next).contains(card_words), "{next}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chat_answer_after_a_press_leaves_the_press_owed_to_nobody() {
+    for (name, restart) in [("both-restart", true), ("both-live", false)] {
+        let mut asked = Asked::new(name, "visual", &["Blue", "Grey"]).await;
+        if restart {
+            asked.restart();
+        }
+        asked.press("Grey").await;
+        asked.answer_in_chat("Blue").await;
+        let comment = vec![reply_comment(&asked)];
+        assert!(outbox(&asked).mark_replies_sent(&comment).is_empty(), "{name}: the press does not leave as a message either");
+        asked.never_gets("Grey").await;
+        // Nor after one more restart.
+        asked.restart();
+        assert!(!handed(&asked.comes_back().await).contains("Grey"), "{name}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_press_after_the_chat_answered_is_not_owed_and_the_card_says_who_did() {
+    let mut asked = Asked::new("both-chat-first", "visual", &["Blue", "Grey"]).await;
+    asked.restart();
+    asked.answer_in_chat("Blue").await;
+    assert_eq!(asked.told_from_chat(), 1);
+    asked.press("Grey").await;
+    asked.restart();
+    asked.never_gets("Grey").await;
+}

@@ -165,11 +165,15 @@ pub async fn tool_response<P: ToolResponsePorts>(ports: Arc<P>, request: &Reques
         let asked: Vec<String> = entry.iter().map(|(k, _)| k.clone()).collect();
         match p.answer_mail_from_chat(sk, tool, &asked, said.unwrap_or("")).as_str() {
             "empty" => return Answer::status(400, json!({ "error": "The answer carries no text. Nothing was sent.", "code": "mail_answer_empty" })),
-            "settled" => return Answer::ok(json!({ "ok": true, "deliveredAs": "register" })),
+            "settled" => {
+                p.card_ask_answered_in_chat(sk, &rows, tool);
+                return Answer::ok(json!({ "ok": true, "deliveredAs": "register" }));
+            }
             "mismatch" => {
                 return Answer::status(409, json!({ "error": "This confirmation is about another message than the one waiting. Nothing was sent.", "code": "mail_question_mismatch" }))
             }
             "answered" if said.is_some() => {
+                p.card_ask_answered_in_chat(sk, &rows, tool);
                 let at = submitted_at();
                 let answered = json!({ "kind": "questions", "answers": answers, "submittedAt": at });
                 patch(json!({ "status": "success", "userResponse": answered }));
@@ -223,6 +227,8 @@ pub async fn tool_response<P: ToolResponsePorts>(ports: Arc<P>, request: &Reques
             Ok(switched) => switched,
             Err(refusal) => return refusal,
         };
+        // Before the delivery, so the asker never finds the card still owing the same question.
+        p.card_ask_answered_in_chat(sk, &rows, tool);
         let at = submitted_at();
         let mut normalised = normalised_questions(&at);
         set(&mut normalised, "answers", Some(answers.clone()));
