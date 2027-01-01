@@ -866,6 +866,13 @@ suggerimento risultava testo `rgb(26,27,28)` su `rgb(30,30,30)` — un rapporto 
 **1,03 su 21**, cioe' un rettangolo nero vuoto, mentre ogni altra proprieta'
 (opacita', posizione, dimensione) diceva che era a posto.
 
+#### Scenario: cio' che e' scritto nel fumetto della persona
+- **GIVEN** un messaggio o un commento della persona con un link, un nome citato
+  con la chiocciola, una citazione, del codice o una risposta a una domanda
+- **WHEN** si legge nel tema chiaro o in quello scuro, a riposo o sotto il puntatore
+- **THEN** ogni testo SHALL stare ad almeno 4,5:1 dal fumetto, la linea della
+  citazione ad almeno 3:1, e un link SHALL restare sottolineato
+
 #### Scenario: un token di testo sotto soglia
 - **GIVEN** un token di testo il cui rapporto calcolato e' sotto 4,5
 - **THEN** il banco SHALL fallire e SHALL nominare il token

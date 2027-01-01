@@ -639,6 +639,8 @@
    * #f8f9fa dava i suoi 1,20:1, sulla pagina nuova si chiudeva a 1,15:1. Lo
    * stacco che il disegno DICHIARA è il numero, non l'hex. */
   --bg-user-bubble: hsl(220 4.9% 88.5%);
+  /* A link on it: `--primary` is 3.4:1 there on a phone, this one 5.8. */
+  --user-bubble-link: #0047b3;
   --text: hsl(220 3.5% 10.6%);
   --text-secondary: hsl(220 2.8% 36.4%);
   /* 45.3% gave 4.30 on the popover (#f2f2f3): the «tail» that says the
@@ -827,6 +829,7 @@
    * Misurato: 1,57:1 dalla pagina, 1,23:1 da una riga in hover (a 20% erano
    * 1,10:1 — indistinguibile), testo a 9,6:1. */
   --bg-user-bubble: hsl(220 4.2% 23%);
+  --user-bubble-link: #99c2ff;
   --text: #e6e8ec;
   --text-secondary: #aab0ba;
   --text-tertiary: #969ca6;
@@ -1996,8 +1999,21 @@ code {
   color: inherit;
 }
 
+/* The quiet grey is tuned on the page: on the bubble it is 3.7:1, a step up holds. */
+.user-bubble {
+  --text-muted: var(--text-secondary);
+}
+
+.user-bubble blockquote {
+  border-color: var(--text-secondary);
+}
+
+.user-bubble .text-primary {
+  color: var(--user-bubble-link);
+}
+
 .user-bubble a {
-  color: var(--primary);
+  color: var(--user-bubble-link);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
