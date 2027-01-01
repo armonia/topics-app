@@ -14,7 +14,7 @@ use topics_server_chat::ports::HeadlessHost;
 use topics_server_chat::turn::headless_turns::{run_headless_reattach, run_headless_turn};
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
-use topics_server_dispatcher::ports::{CreatedTopic, HostPorts, LiveWorktree, PortError, PortFuture, PortResult, ResolvedProject};
+use topics_server_dispatcher::ports::{CreatedTopic, HostPorts, LiveWorktree, PortError, PortFuture, PortResult, ResolvedProject, WorkRefAnswer};
 use topics_server_dispatcher::ports_remote::RemoteNodePorts;
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::registry::Registry;
@@ -357,7 +357,7 @@ impl HostPorts for DispatcherHost {
         self.landing().is_some()
     }
 
-    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<WorkRefAnswer>>>> {
         let (desk, task, branch) = (self.landing()?, task_id.to_string(), branch.to_string());
         Some(on_thread(move || desk.work_ref_before_review(&task, &branch).map_err(refused)))
     }
