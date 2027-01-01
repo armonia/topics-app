@@ -398,7 +398,12 @@ async fn restore_origins(conn: &Arc<Connection>, browser_context: Option<&str>, 
     for entry in origins {
         let Some(origin) = entry["origin"].as_str() else { continue };
         outcome = match visit(&page, &mut events, origin).await {
-            Ok(()) => page.eval_json(&collect_script(&format!("script.restore({entry})"))).await.map(drop),
+            Ok(()) => {
+                // The script deletes the site's databases and waits for them: a popup or a worker holding one open would
+                // keep it waiting for ever. This closes them whoever holds them.
+                let _ = page.send("Storage.clearDataForOrigin", json!({ "origin": origin, "storageTypes": "indexeddb" })).await;
+                page.eval_json(&collect_script(&format!("script.restore({entry})"))).await.map(drop)
+            }
             Err(e) => Err(e),
         };
         if outcome.is_err() {
@@ -1763,7 +1768,17 @@ impl BrowserEngine for ChromiumEngine {
         // To the end whatever the caller does: the tab it writes through is closed by nobody else.
         let restored = tokio::spawn(async move {
             add_cookies(ctx.connection(), ctx.browser_context(), &cookies).await?;
-            restore_origins(ctx.connection(), ctx.browser_context(), &origins).await?;
+            // The pane leaves the site while its storage is written, then comes back to it signed in: a page left open
+            // holds its databases and writes its own storage over the restored one.
+            let back = Some(ctx.url()).filter(|url| state::is_web_url(url));
+            if back.is_some() {
+                let _ = ctx.page.goto("about:blank", Duration::from_secs(10), false).await;
+            }
+            let written = restore_origins(ctx.connection(), ctx.browser_context(), &origins).await;
+            if let Some(url) = back {
+                let _ = ctx.page.goto(&url, Duration::from_secs(20), false).await;
+            }
+            written?;
             lock(&ctx.data).origins.extend(origins.iter().filter_map(|o| o["origin"].as_str().map(str::to_owned)));
             Ok(json!({ "cookies": cookies.len(), "origins": origins.len() }))
         });
