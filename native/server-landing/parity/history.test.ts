@@ -63,6 +63,8 @@ const marks = (tag: string, count: number) =>
 function copyOf(repo: string): string {
   const copy = `${repo}-rust`;
   cpSync(repo, copy, { recursive: true, preserveTimestamps: true });
+  // The copy has new inodes: without a refresh the index reads every file as touched.
+  Bun.spawnSync(["git", "-C", copy, "update-index", "-q", "--refresh"], { env: gitEnv({}) });
   return copy;
 }
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value ?? null));
