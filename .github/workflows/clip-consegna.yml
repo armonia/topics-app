@@ -72,3 +72,36 @@ jobs:
             out-shots/**/*.png
           if-no-files-found: ignore
           retention-days: 3
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version-file: .bun-version }
+      - uses: actions/setup-node@v5
+        with: { node-version: 20 }
+      - run: bun install --frozen-lockfile --ignore-scripts && (cd client && bun install --frozen-lockfile)
+      - name: All of them, one line each
+        run: |
+          bad=0
+          run() { n=$1; shift; "$@" > /tmp/$n.log 2>&1; c=$?; echo "RESULT $n exit=$c"; [ $c = 0 ] || { bad=1; tail -40 /tmp/$n.log; }; }
+          for x in client tests:client server e2e; do run "types-$x" bun run typecheck:$x; done
+          run append bun run scripts/check-spec-append.ts
+          run spec bun run check:spec-coverage
+          run ds bun run lint:design-system
+          run uilang bun run check:ui-language
+          run gates bun run gates:fast
+          run build bun run build:client
+          run bundle bun run check:bundle
+          run lint bun run lint
+          run units bun test ./shared/board.test.ts ./client/src/lib/i18n.test.ts ./client/src/lib/i18n-lazy-words.test.ts
+          exit $bad
+        shell: bash {0}
+      - name: The weight, this branch against its base
+        if: success() || failure()
+        run: |
+          bun run check:bundle 2>&1 | grep -E 'total|entry|raw' | sed 's/^/BRANCH /'
+          git worktree add -q ../base f2fcb8d37d5eb0f3ccc51d7aa85bdd211c7aa200 && cd ../base && bun install --frozen-lockfile --ignore-scripts >/dev/null 2>&1 && (cd client && bun install --frozen-lockfile >/dev/null 2>&1) && bun run build:client >/dev/null 2>&1; bun run check:bundle 2>&1 | grep -E 'total|entry|raw' | sed 's/^/BASE /'
+        shell: bash {0}
