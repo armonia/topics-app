@@ -4,6 +4,10 @@
  * chat) reaches the agent. No agent runs: the legs of the ask are posted as the
  * MCP bridge posts them.
  *
+ * One line is not Bun's: an answer given in the chat closes the question on the
+ * card too, and the thread says so (OUTBOUND-03). It was added to the recorded
+ * answers by hand, where the chat answers and nowhere else.
+ *
  * @covers RUSTSRV-01 ASK-03
  */
 import { memory, type Case } from "../cases";
@@ -42,7 +46,7 @@ export function cases(target: Target, _repo: string): Case[] {
       name, method: "GET", path: () => `/api/boards/contract/tasks/${kept.card}`, match: "value",
       keep: (body: Body) => {
         const comments: Body[] = body.comments ?? body.task?.comments ?? [];
-        const asked = comments.filter((c) => c.author === "agent").at(-1);
+        const asked = comments.filter((c) => c.author === "agent" && c.content.includes("```question")).at(-1);
         if (as && asked) kept[as] = asked.id;
         only((b) => ({
           task: fields(b.task ?? b, ["status", "dispatchState"]),
