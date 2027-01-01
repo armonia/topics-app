@@ -148,9 +148,11 @@ fn a_folder_whose_work_is_published_nowhere_is_never_deleted_for_good() {
     let b = Bench::new();
     commit(&b.wt, "only-here.txt");
     let (db, dir, now) = (Db::new(Some(b.base.join("topics.db")), []), b.base.join("home/removed-folders"), now_ms());
-    move_to_own_trash(&b.wt, &dir, None, now).expect("in the Trash");
+    move_to_own_trash(&b.wt, &dir, OwnTrashLabel::default(), now).expect("in the Trash");
     let entry = own_trash_entries(&dir).remove(0).1;
     let folder = dir.join(&entry.id).join("folder");
+    let held = why_entry_stays(&db, &dir, &entry, now, &SavedMemo::default());
+    assert_eq!(held.map(|held| held.by), Some(OwnTrashKeptBy::Work));
     for (days, free_gb) in [(8, 100.0), (2, 1.0), (365, 1.0)] {
         assert_eq!(trash_round(&db, &dir, now, days, free_gb), 0, "{days} days, {free_gb} GB free");
         assert_eq!(fs::read_to_string(folder.join("only-here.txt")).expect("whole"), "only-here.txt");
@@ -176,14 +178,14 @@ fn a_repository_whose_commit_cannot_be_asked_about_is_never_deleted_for_good() {
     sh(&b.base, &["init", "-q", &text(&clone)]);
     commit(&clone, "only-here.txt");
     let (db, dir, now) = (Db::new(Some(b.base.join("topics.db")), []), b.base.join("home/removed-folders"), now_ms());
-    move_to_own_trash(&clone, &dir, None, now).expect("in the Trash");
+    move_to_own_trash(&clone, &dir, OwnTrashLabel::default(), now).expect("in the Trash");
     let folder = |entry: &OwnTrashEntry| dir.join(&entry.id).join("folder");
     let of_the_clone = own_trash_entries(&dir).remove(0).1;
     assert_eq!(trash_round(&db, &dir, now, 365, 1.0), 0);
     assert!(folder(&of_the_clone).join("only-here.txt").exists());
 
     // A published checkout, whose card then names a commit nobody has.
-    move_to_own_trash(&b.wt, &dir, None, now + 1).expect("in the Trash");
+    move_to_own_trash(&b.wt, &dir, OwnTrashLabel::default(), now + 1).expect("in the Trash");
     let mut of_the_checkout = own_trash_entries(&dir).remove(1).1;
     of_the_checkout.head = Some("0".repeat(40));
     let card = serde_json::to_string(&of_the_checkout).expect("card");
@@ -207,11 +209,14 @@ fn the_folder_of_a_card_that_is_open_again_is_never_deleted_for_good() {
         }
         let from = b.base.join("worktrees/app").join(name);
         write(from.join("f.txt"), name);
-        move_to_own_trash(&from, &dir, Some(name.into()), now + at as i64).expect("in the Trash");
+        move_to_own_trash(&from, &dir, OwnTrashLabel { task: Some(name.into()), ..Default::default() }, now + at as i64).expect("in the Trash");
     }
     let left = || own_trash_entries(&dir).into_iter().map(|(_, entry)| entry.name).collect::<Vec<_>>();
     assert_eq!(trash_round(&db, &dir, now, 365, 1.0), 3);
     assert_eq!(left(), ["open"]);
+    let open = own_trash_entries(&dir).remove(0).1;
+    let held = why_entry_stays(&db, &dir, &open, now, &SavedMemo::default());
+    assert_eq!(held.map(|held| held.by), Some(OwnTrashKeptBy::Card));
 
     let nobody = Db::new(Some(b.base.join("repo/a.txt")), []);
     assert_eq!(trash_round(&nobody, &dir, now, 365, 1.0), 0, "the cards cannot be read");

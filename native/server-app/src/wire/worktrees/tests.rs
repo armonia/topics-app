@@ -406,7 +406,7 @@ async fn with_no_trash_of_the_system_a_folder_goes_to_topics_own_and_leaves_it_i
 
     let old = at.0.join("old");
     std::fs::create_dir(&old).unwrap();
-    wt::move_to_own_trash(&old, &trash, None, topics_server_core::js::now_ms() - 8 * 24 * 3_600_000).unwrap();
+    wt::move_to_own_trash(&old, &trash, Default::default(), topics_server_core::js::now_ms() - 8 * 24 * 3_600_000).unwrap();
     no_hold(&trash);
     gate::empty_own_trash(&app.ctx.db, &trash, &wt::OwnTrashClock::default(), &at.0.join("reports"));
     let left: Vec<String> = wt::own_trash_entries(&trash).into_iter().map(|(_, entry)| entry.name).collect();
@@ -503,6 +503,9 @@ async fn the_door_names_the_card_of_a_folder_and_an_open_card_holds_it() {
     let mut cards: Vec<_> = entries.iter().map(|(_, entry)| (entry.name.as_str(), entry.task.as_deref())).collect();
     cards.sort();
     assert_eq!(cards, [("t2", Some("t2")), ("tree", Some("t1"))]);
+    let mut said: Vec<_> = entries.iter().map(|(_, entry)| (entry.name.as_str(), entry.title.as_deref(), entry.files)).collect();
+    said.sort();
+    assert_eq!(said, [("t2", Some("b"), true), ("tree", Some("a"), false)]);
     for (_, entry) in &entries {
         backdate(&trash.join(&entry.id), 30);
     }
@@ -513,6 +516,41 @@ async fn the_door_names_the_card_of_a_folder_and_an_open_card_holds_it() {
     sql(&app, "UPDATE tasks SET status = 'done'");
     round().await.unwrap();
     assert!(wt::own_trash_entries(&trash).is_empty());
+}
+
+/// A chat with no card names its checkout and its evidence: taken as they go in, and an
+/// entry written before it said what it holds still says it by its path.
+///
+/// @covers WORKTREE-09
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chats_folders_go_in_under_the_name_of_the_chat() {
+    let at = Scratch::new("own-trash-chat");
+    let app = app(&at);
+    let (tree, trash) = (at.0.join("tree"), at.0.join("home/removed-folders"));
+    let evidence = app.ctx.data_dir.join("media/chat-evidence/c1");
+    for folder in [&tree, &evidence] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    add_project(&app, "p", &at.0);
+    add_row(&app, "w", "p", "tree", &tree, "topics");
+    sql(&app, "INSERT INTO topics (id, name, slug, session_key, worktree_id, created_at, updated_at) VALUES ('c1','Summer menu','c1','s1','w','x','x');");
+    let door = gate::own_trash_door(&app.ctx.db, trash.clone());
+    door(&tree).unwrap();
+    door(&evidence).unwrap();
+    let entries = wt::own_trash_entries(&trash);
+    let mut said: Vec<_> = entries.iter().map(|(_, entry)| (entry.name.as_str(), entry.task.as_deref(), entry.title.as_deref(), entry.files)).collect();
+    said.sort();
+    assert_eq!(said, [("c1", None, Some("Summer menu"), true), ("tree", None, Some("Summer menu"), false)]);
+
+    // As an older build wrote it: neither field.
+    let card = trash.join(&entries.iter().find(|(_, entry)| entry.files).unwrap().1.id).join("entry.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&card).unwrap()).unwrap();
+    let fields = old.as_object_mut().unwrap();
+    assert!(fields.remove("title").is_some() && fields.remove("files").is_some());
+    std::fs::write(&card, old.to_string()).unwrap();
+    let (db, reports) = (app.ctx.db.clone(), at.0.join("reports"));
+    let listed = tokio::task::spawn_blocking(move || gate::listed_own_trash(&db, &trash, &wt::OwnTrashClock::default(), &reports)).await.unwrap();
+    assert!(listed.iter().any(|folder| folder.name == "c1" && folder.files && folder.title.is_none()), "{listed:?}");
 }
 
 /// Runs the named case again in a process whose environment has no Trash: the answer is read
@@ -675,7 +713,10 @@ async fn the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back() {
     let (status, body) = through_the_router(&app, "GET", "/api/removed-folders").await;
     let shown = &body["folders"][0];
     assert_eq!((status, shown["id"].as_str(), shown["from"].as_str()), (200, Some(&*id), plain.to_str()), "{body}");
-    assert!(shown["at"].is_string() && shown["keptBecause"].is_string() && shown["deletedAt"].is_null(), "no round has passed: {body}");
+    assert!(shown["at"].is_string() && shown["keptBecause"].is_null(), "{body}");
+    // Just put in: the first hold of an installation does not touch its date.
+    assert!(shown["deletedAt"].is_string() && shown["keptBy"].is_null() && shown["holdHours"].is_null(), "{body}");
+    assert_eq!((body["own"].as_bool(), shown["title"].is_null(), shown["files"].as_bool()), (Some(true), true, Some(false)), "{body}");
 
     let url = format!("/api/removed-folders/{id}/restore");
     std::fs::create_dir(&plain).unwrap();

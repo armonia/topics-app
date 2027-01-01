@@ -66,7 +66,7 @@ impl Bench {
     }
 
     fn put(&self, path: &Path, at: i64) -> Result<(), String> {
-        move_to_own_trash(path, &self.trash, Some("card-1".into()), at)
+        move_to_own_trash(path, &self.trash, OwnTrashLabel { task: Some("card-1".into()), ..Default::default() }, at)
     }
 
     /// A folder that is no checkout, put in `ago` before `now`.
@@ -152,7 +152,7 @@ fn a_folder_somebody_works_in_stays_whole() {
 fn a_trash_on_another_disk_leaves_the_folder_whole() {
     let b = Bench::new();
     let elsewhere = TempDir::new_in("/dev/shm").expect("a memory disk");
-    let why = move_to_own_trash(&b.wt, elsewhere.path(), None, now_ms()).expect_err("refused");
+    let why = move_to_own_trash(&b.wt, elsewhere.path(), OwnTrashLabel::default(), now_ms()).expect_err("refused");
     assert!(why.contains("altro disco"), "{why}");
     assert!(b.wt.join("node_modules/x.js").exists() && b.refs().is_empty());
     assert!(elsewhere.path().read_dir().expect("dir").next().is_none());
@@ -437,20 +437,32 @@ fn what_is_shown_says_when_a_folder_goes_or_why_it_stays() {
     b.plain("kept", now, 2 * DAY);
     b.plain("going", now, DAY);
     let shown = |off: Option<&str>| {
-        list_own_trash(&b.trash, &b.clock, now, off.map(str::to_owned), &|entry| (entry.name == "kept").then(|| "its card".to_owned()))
+        list_own_trash(&b.trash, &b.clock, now, off.map(str::to_owned), &|entry| {
+            (entry.name == "kept").then(|| OwnTrashHold { by: OwnTrashKeptBy::Card, why: "its card".to_owned() })
+        })
     };
-    // No round has passed yet: the first one will hold.
+    // No round has passed yet: the first one will hold. An entry with time left has its date.
     let held = shown(None);
     assert_eq!((held[0].name.as_str(), held[0].kept_because.as_deref()), ("kept", Some("its card")));
-    assert!(held[1].deleted_at.is_none());
-    assert!(held[1].kept_because.as_deref().is_some_and(|why| why.contains("altre 24 ore")), "{:?}", held[1].kept_because);
+    assert_eq!((held[0].kept_by, held[0].hold_hours), (Some(OwnTrashKeptBy::Card), None));
+    assert_eq!((held[1].deleted_at.clone(), held[1].kept_by, held[1].hold_hours), (Some(iso_time(now - DAY + 7 * DAY)), None, None));
+    // Its time over, the hold is what keeps it.
+    b.plain("over", now, 8 * DAY);
+    let over = shown(None).remove(0);
+    assert_eq!((over.name.as_str(), over.deleted_at, over.kept_by, over.hold_hours), ("over", None, Some(OwnTrashKeptBy::Clock), Some(24)));
+    assert!(over.kept_because.as_deref().is_some_and(|why| why.contains("altre 24 ore")), "{:?}", over.kept_because);
+    // Gone again, so that the rounds below have the two to tell about.
+    let id = own_trash_entries(&b.trash)[0].1.id.clone();
+    fs::remove_dir_all(b.trash.join(id)).expect("removed");
 
     b.on_for_almost_a_day(now);
     assert_eq!(b.expire(now, Some(100.0)), 0);
     let free = shown(None);
     assert_eq!((free[0].deleted_at.as_deref(), free[1].kept_because.as_deref()), (None, None));
     assert_eq!(free[1].deleted_at, Some(iso_time(now - DAY + 7 * DAY)));
-    assert_eq!(shown(Some("switched off"))[1].kept_because.as_deref(), Some("switched off"));
+    assert_eq!((free[1].kept_by, free[1].hold_hours), (None, None));
+    let off = shown(Some("switched off"));
+    assert_eq!((off[1].kept_because.as_deref(), off[1].kept_by, off[1].hold_hours), (Some("switched off"), Some(OwnTrashKeptBy::Off), None));
 }
 
 /// A deletion the computer was switched off in the middle of: nobody may take it for a folder.

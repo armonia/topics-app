@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use topics_server_core::js;
 
 use super::disk::{canonical_text, DAY_MS};
-use super::own_trash::{own_trash_entries, own_trash_turn, trash_ref, OwnTrashEntry, KEEP_MS};
+use super::own_trash::{own_trash_entries, own_trash_turn, trash_ref, OwnTrashEntry, OwnTrashHold, OwnTrashKeptBy, KEEP_MS};
 use super::own_trash_clock::OwnTrashClock;
 use crate::api::{git, run_git, LONG};
 use crate::lifecycle::worktree_admin_dir;
@@ -65,37 +65,58 @@ pub struct OwnTrashListed {
     pub name: String,
     pub from: String,
     pub card: Option<String>,
+    /// The title of that card, else the name of its chat, taken as the folder went in.
+    pub title: Option<String>,
+    /// An evidence folder (screenshots and test files), not a working copy.
+    pub files: bool,
     pub at: String,
     pub bytes: u64,
     /// When the rounds may delete it (sooner on a full disk); `None` while something keeps it.
     pub deleted_at: Option<String>,
     pub kept_because: Option<String>,
+    pub kept_by: Option<OwnTrashKeptBy>,
+    /// With a hold of the clock: how long Topics still has to be on, rounded up.
+    pub hold_hours: Option<i64>,
 }
 
 /// What is in there, the oldest first. `off`: why the rounds delete nothing at all;
-/// `kept`: why one entry stays, as the round itself asks.
+/// `kept`: why one entry stays, as the round itself asks. A hold of the clock is
+/// said only of an entry whose time is over: the others still have theirs.
 pub fn list_own_trash(
     dir: &Path,
     clock: &OwnTrashClock,
     now_ms: i64,
     off: Option<String>,
-    kept: &dyn Fn(&OwnTrashEntry) -> Option<String>,
+    kept: &dyn Fn(&OwnTrashEntry) -> Option<OwnTrashHold>,
 ) -> Vec<OwnTrashListed> {
     const HOUR_MS: i64 = DAY_MS / 24;
-    let all = off.or_else(|| {
-        let hours = (clock.hold_left(dir, now_ms)? + HOUR_MS - 1) / HOUR_MS;
-        Some(format!("l'orologio del computer ha fatto un salto: niente viene eliminato finché Topics non è stato acceso altre {hours} ore"))
+    let off = off.map(|why| (OwnTrashHold { by: OwnTrashKeptBy::Off, why }, None));
+    // A hold opens on a new installation and after a day with the computer off too, not
+    // only when its clock was changed: the sentence says all three.
+    let hold = clock.hold_left(dir, now_ms).map(|left| {
+        let hours = (left + HOUR_MS - 1) / HOUR_MS;
+        let why = format!("Topics non elimina niente finché non è rimasto acceso altre {hours} ore: è appena partito, è stato spento a lungo, o l'orologio del computer è cambiato");
+        (OwnTrashHold { by: OwnTrashKeptBy::Clock, why }, Some(hours))
     });
     let shown = |(since, entry): (i64, OwnTrashEntry)| {
         // The reason of the entry first: it outlives a hold of everything.
-        let why = kept(&entry).or_else(|| all.clone());
+        let due = now_ms - since >= KEEP_MS;
+        let held = kept(&entry).map(|own| (own, None)).or_else(|| off.clone()).or_else(|| hold.clone().filter(|_| due));
+        let (kept_by, kept_because, hold_hours) = match held {
+            Some((held, hours)) => (Some(held.by), Some(held.why), hours),
+            None => (None, None, None),
+        };
         OwnTrashListed {
-            deleted_at: why.is_none().then(|| js::iso_time(since + KEEP_MS)),
-            kept_because: why,
+            deleted_at: kept_by.is_none().then(|| js::iso_time(since + KEEP_MS)),
+            kept_because,
+            kept_by,
+            hold_hours,
             id: entry.id,
             name: entry.name,
             from: entry.from,
             card: entry.task,
+            title: entry.title,
+            files: entry.files,
             at: entry.at,
             bytes: entry.bytes,
         }

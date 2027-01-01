@@ -12,7 +12,7 @@ use topics_server_worktrees::api as wt;
 use topics_server_worktrees::cleanup::disk::process_env;
 use topics_server_worktrees::lifecycle::worktree_admin_dir;
 
-use super::{listed_own_trash, report_dir, restore_own_folder};
+use super::{has_system_trash, listed_own_trash, report_dir, restore_own_folder};
 use crate::App;
 
 fn fell(error: tokio::task::JoinError) -> axum::response::Response {
@@ -38,7 +38,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
                 listed_own_trash(&app.ctx.db, &wt::own_trash_dir(&process_env), &clock, &report_dir())
             })
             .await;
-            listed.map_or_else(fell, |folders| Reply::json(json!({ "folders": folders })))
+            // `own`: the folders go to Topics' own Trash here, so its section shows even empty.
+            listed.map_or_else(fell, |folders| Reply::json(json!({ "own": !has_system_trash(), "folders": folders })))
         }
     };
     let restore = |Path(id): Path<String>| async move {

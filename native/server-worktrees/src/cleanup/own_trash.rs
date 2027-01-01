@@ -45,8 +45,22 @@ pub struct OwnTrashEntry {
     pub branch: Option<String>,
     pub head: Option<String>,
     pub task: Option<String>,
+    /// The title of its card, else the name of its chat, as it went in.
+    pub title: Option<String>,
+    /// An evidence folder (screenshots and test files), not a working copy.
+    #[serde(default)]
+    pub files: bool,
     pub at: String,
     pub bytes: u64,
+}
+
+/// What the server knows of a folder as it goes in: afterwards the tie is gone.
+#[derive(Debug, Clone, Default)]
+pub struct OwnTrashLabel {
+    /// The card it served, which keeps the entry while it is open.
+    pub task: Option<String>,
+    pub title: Option<String>,
+    pub files: bool,
 }
 
 pub fn own_trash_dir(env: Env) -> PathBuf {
@@ -131,9 +145,9 @@ fn checkout_facts(path: &Path) -> [Option<String>; 3] {
     ]
 }
 
-/// The folder goes in there, or stays whole where it is with the reason. `task`
-/// is a label for whoever looks for it, not a condition.
-pub fn move_to_own_trash(path: &Path, dir: &Path, task: Option<String>, now_ms: i64) -> Result<(), String> {
+/// The folder goes in there, or stays whole where it is with the reason. `label`
+/// is for whoever looks for it, not a condition of the move.
+pub fn move_to_own_trash(path: &Path, dir: &Path, label: OwnTrashLabel, now_ms: i64) -> Result<(), String> {
     // Before a single file is touched: the rounds would take back what a person has just taken out.
     if let Some(why) = given_back(dir, path, now_ms) {
         return Err(format!("non spostata nel cestino di Topics: {why}"));
@@ -168,7 +182,9 @@ pub fn move_to_own_trash(path: &Path, dir: &Path, task: Option<String>, now_ms: 
             repo: repo.clone(),
             branch: branch.clone(),
             head: head.clone(),
-            task,
+            task: label.task,
+            title: label.title.filter(|title| !title.trim().is_empty()),
+            files: label.files,
             at: js::iso_time(now_ms),
             bytes: directory_size_bytes(path),
         };
@@ -188,6 +204,27 @@ pub fn move_to_own_trash(path: &Path, dir: &Path, task: Option<String>, now_ms: 
     })
 }
 
+/// What keeps an entry, as a code: whoever shows it says it in the person's language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OwnTrashKeptBy {
+    /// Its card is open, or cannot be read.
+    Card,
+    /// Its commit is not published, or nobody can tell.
+    Work,
+    /// The clock of the computer jumped.
+    Clock,
+    /// The cleanup is switched off.
+    Off,
+}
+
+/// A hold: the code, and the whole sentence.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnTrashHold {
+    pub by: OwnTrashKeptBy,
+    pub why: String,
+}
+
 /// A card at work again takes its folder back; one that is gone holds nothing.
 fn card_open(db: &Db, task: &str) -> Option<String> {
     let open = "SELECT 1 FROM tasks WHERE id = ? AND status <> 'done' AND COALESCE(archived, 0) = 0";
@@ -200,18 +237,19 @@ fn card_open(db: &Db, task: &str) -> Option<String> {
 /// Why an entry stays however old it is or short the disk, `None` when nothing holds
 /// it: its card first, then the remotes. The ends of a card put in here folders whose
 /// commits are only in their repository.
-pub fn why_entry_stays(db: &Db, dir: &Path, entry: &OwnTrashEntry, now_ms: i64, memo: &SavedMemo) -> Option<String> {
+pub fn why_entry_stays(db: &Db, dir: &Path, entry: &OwnTrashEntry, now_ms: i64, memo: &SavedMemo) -> Option<OwnTrashHold> {
     if let Some(why) = entry.task.as_deref().and_then(|task| card_open(db, task)) {
-        return Some(why);
+        return Some(OwnTrashHold { by: OwnTrashKeptBy::Card, why });
     }
-    match (&entry.repo, &entry.head) {
+    let work = match (&entry.repo, &entry.head) {
         (Some(repo), Some(head)) => unpublished_commit(db, repo, head, now_ms, memo),
         // A `.git` and no commit to ask about: nobody can say what would be lost.
         _ => match fs::symlink_metadata(dir.join(&entry.id).join("folder/.git")) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             _ => Some("repository git senza un commit da chiedere ai remoti".into()),
         },
-    }
+    };
+    work.map(|why| OwnTrashHold { by: OwnTrashKeptBy::Work, why })
 }
 
 /// What a round cut short left behind: already out of the list, so no hold keeps it.
@@ -236,7 +274,7 @@ pub fn expire_own_trash(
     now_ms: i64,
     floor_gb: f64,
     free_gb: &dyn Fn() -> Option<f64>,
-    kept: &dyn Fn(&OwnTrashEntry) -> Option<String>,
+    kept: &dyn Fn(&OwnTrashEntry) -> Option<OwnTrashHold>,
 ) -> usize {
     // No folder of its own yet: nothing to delete, and nothing to write down in it.
     if !real_directory(dir) {
@@ -253,8 +291,8 @@ pub fn expire_own_trash(
         if age < SHORT_DISK_KEEP_MS || (age < KEEP_MS && !short_disk()) {
             continue;
         }
-        if let Some(why) = kept(&entry) {
-            eprintln!("[topics-trash] {} ({}) stays: {why}", entry.from, entry.id);
+        if let Some(held) = kept(&entry) {
+            eprintln!("[topics-trash] {} ({}) stays: {}", entry.from, entry.id, held.why);
             continue;
         }
         let _turn = own_trash_turn();

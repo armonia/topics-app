@@ -46,31 +46,58 @@ pub(super) fn own_trash_door(db: &Db, dir: PathBuf) -> wt::TrashDoor {
     let db = db.clone();
     Arc::new(move |path: &Path| {
         // Without its card the entry would be deleted while the card is open: the folder stays where it is.
-        let card = card_of_folder(&db, path).map_err(|error| format!("la card della cartella non si legge: {error}"))?;
-        wt::move_to_own_trash(path, &dir, card, js::now_ms())
+        let label = label_of_folder(&db, path).map_err(|error| format!("la card della cartella non si legge: {error}"))?;
+        wt::move_to_own_trash(path, &dir, label, js::now_ms())
     })
 }
 
-/// The card an entry answers to: the evidence folder says it in its path, a checkout in
-/// its chat or in any attempt, a discarded one included. Of several, an open one.
-fn card_of_folder(db: &Db, path: &Path) -> Result<Option<String>, DbError> {
+/// `media/<kind>/<id>`: an evidence folder says in its path whose it is.
+fn is_evidence(path: &Path, kind: &str) -> bool {
     let parent = path.parent();
     let named = |dir: Option<&Path>, name: &str| dir.and_then(Path::file_name).is_some_and(|found| found == name);
-    if named(parent, "card-evidence") && named(parent.and_then(Path::parent), "media") {
-        return Ok(path.file_name().map(|id| id.to_string_lossy().into_owned()));
+    named(parent, kind) && named(parent.and_then(Path::parent), "media")
+}
+
+/// What an entry says of its folder, asked as it goes in because the tie is lost then:
+/// the card it answers to, the title a person knows it by, and whether it holds
+/// evidence. A checkout is tied through its chat or any attempt, a discarded one
+/// included; of several cards, an open one. With no card, the name of its chat.
+fn label_of_folder(db: &Db, path: &Path) -> Result<wt::OwnTrashLabel, DbError> {
+    let id = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let title_of = |sql: &str| db.read_blocking(|c| c.query_row(sql, [&id], |row| row.get::<_, String>(0)).optional());
+    if is_evidence(path, "card-evidence") {
+        let title = title_of("SELECT text FROM tasks WHERE id = ?")?;
+        return Ok(wt::OwnTrashLabel { task: Some(id.clone()), title, files: true });
+    }
+    if is_evidence(path, "chat-evidence") {
+        let title = title_of("SELECT name FROM topics WHERE id = ?")?;
+        return Ok(wt::OwnTrashLabel { task: None, title, files: true });
     }
     let path = path.to_string_lossy();
     db.read_blocking(|c| {
-        c.query_row(
-            "WITH folder AS (SELECT id FROM worktrees WHERE abs_path = ?)
-             SELECT id FROM tasks
-              WHERE assigned_topic_id IN (SELECT id FROM topics WHERE worktree_id IN (SELECT id FROM folder))
-                 OR id IN (SELECT task_id FROM task_attempts WHERE worktree_id IN (SELECT id FROM folder))
-              ORDER BY status <> 'done' AND COALESCE(archived, 0) = 0 DESC, updated_at DESC LIMIT 1",
-            [&*path],
-            |r| r.get(0),
-        )
-        .optional()
+        let card = c
+            .query_row(
+                "WITH folder AS (SELECT id FROM worktrees WHERE abs_path = ?)
+                 SELECT id, text FROM tasks
+                  WHERE assigned_topic_id IN (SELECT id FROM topics WHERE worktree_id IN (SELECT id FROM folder))
+                     OR id IN (SELECT task_id FROM task_attempts WHERE worktree_id IN (SELECT id FROM folder))
+                  ORDER BY status <> 'done' AND COALESCE(archived, 0) = 0 DESC, updated_at DESC LIMIT 1",
+                [&*path],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        if let Some((task, title)) = card {
+            return Ok(wt::OwnTrashLabel { task: Some(task), title: Some(title), files: false });
+        }
+        let title = c
+            .query_row(
+                "SELECT name FROM topics WHERE worktree_id IN (SELECT id FROM worktrees WHERE abs_path = ?)
+                  ORDER BY archived, updated_at DESC LIMIT 1",
+                [&*path],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        Ok(wt::OwnTrashLabel { task: None, title, files: false })
     })
 }
 
@@ -92,7 +119,13 @@ pub fn empty_own_trash(db: &Db, dir: &Path, clock: &wt::OwnTrashClock, reports: 
 pub fn listed_own_trash(db: &Db, dir: &Path, clock: &wt::OwnTrashClock, reports: &Path) -> Vec<wt::OwnTrashListed> {
     let (now, memo) = (js::now_ms(), wt::SavedMemo::default());
     let off = wt::idle_sweep_off_reason(&process_env, reports).map(|why| format!("la pulizia è spenta: {why}"));
-    wt::list_own_trash(dir, clock, now, off, &|entry| wt::why_entry_stays(db, dir, entry, now, &memo))
+    let mut listed = wt::list_own_trash(dir, clock, now, off, &|entry| wt::why_entry_stays(db, dir, entry, now, &memo));
+    // An entry written before it said so: its path still does, and an id is never its name.
+    for folder in &mut listed {
+        let from = Path::new(&folder.from);
+        folder.files |= is_evidence(from, "card-evidence") || is_evidence(from, "chat-evidence");
+    }
+    listed
 }
 
 /// `restore_own_trash` in the Trash of this server.
