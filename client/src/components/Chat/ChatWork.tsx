@@ -4,12 +4,13 @@
  * the field (`ChatStatusPanel`): work that starts or ends never moves the text.
  */
 import '../../lib/chatWorkWords';
-import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { Activity, Clock, Square, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { Activity, ChevronDown, Clock, Square, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { aboveChatRow } from '../../lib/selectionStyles';
 import { WORK_PANEL_WIDTH, type WorkLayout } from '../../lib/chatWorkLayout';
-import { PAGES_WINDOW_MOVED, workPanelRoom } from '../../lib/chatWorkRoom';
+import type { PanelShare } from '../../lib/chatColumn';
+import { askedFor, joinColumn } from '../../lib/chatColumnLive';
 import type { ChatWait } from '../../state/chatWaits';
 import { useSharedNow } from '../../state/useSharedNow';
 import { formatElapsedCompact, formatRunningFor } from '../../state/workLongevity';
@@ -48,48 +49,35 @@ export function WaitRows({ waits, silentMs, onStop }: { waits: readonly ChatWait
   );
 }
 
-const rectsOf = (root: ParentNode, id: string) => Array.from(root.querySelectorAll(`[data-testid="${id}"]`), (el) => el.getBoundingClientRect());
-
-/**
- * How much of its own frame the panel takes: all of it but what the chat needs seen there (`workPanelRoom`). Read again
- * when anything in the chat appears, grows or scrolls, and when the window of the pages moves.
- */
-function usePanelRoom(frame: HTMLElement | null): CSSProperties {
-  const [room, setRoom] = useState<{ marginTop: number; maxHeight: number }>();
+/** The room the panel has in its column, out of what the chat's right side is shared in (`chatColumn`). */
+function usePanelShare(frame: HTMLElement | null, topicId: string): (PanelShare & { drop: number }) | undefined {
+  const [share, setShare] = useState<PanelShare & { drop: number }>();
   useLayoutEffect(() => {
     const chat = frame?.parentElement;
     if (!frame || !chat) return;
-    let waiting = 0;
-    const read = () => {
-      waiting = 0;
-      const free = frame.getBoundingClientRect();
-      const { top, bottom } = workPanelRoom(free, rectsOf(chat, 'my-prompt-line'), [...rectsOf(chat, 'questions-deck'), ...rectsOf(document, 'topic-browser-window')]);
-      const [marginTop, maxHeight] = [Math.round(top - free.top), Math.floor(bottom - top)];
-      setRoom((was) => (was?.marginTop === marginTop && was.maxHeight === maxHeight ? was : { marginTop, maxHeight }));
+    let from = 0;
+    let holds = Infinity;
+    const ask = () => {
+      const [f, c] = [frame.getBoundingClientRect(), chat.getBoundingClientRect()];
+      const [head, body] = [frame.querySelector('header'), frame.querySelector('.work-flat')];
+      // Folded it holds nothing that can be measured: what it held still counts.
+      if (body?.clientHeight) holds = (head?.offsetHeight ?? 0) + body.scrollHeight + 2;
+      from = f.top - c.top;
+      return { box: { left: f.left - c.left, right: f.right - c.left, top: from, bottom: f.bottom - c.top }, height: holds };
     };
-    const later = () => { waiting ||= requestAnimationFrame(read); };
-    const sizes = new ResizeObserver(later);
+    const column = joinColumn(chat, topicId, 'panel', ask, (next) => setShare(next && { ...next, drop: Math.round(next.top - from) }));
+    const sizes = new ResizeObserver(column.read);
     sizes.observe(frame);
-    const changes = new MutationObserver(later);
-    changes.observe(chat, { childList: true, subtree: true });
-    chat.addEventListener('scroll', later, { capture: true, passive: true });
-    window.addEventListener(PAGES_WINDOW_MOVED, later);
-    read();
-    return () => {
-      cancelAnimationFrame(waiting);
-      sizes.disconnect();
-      changes.disconnect();
-      chat.removeEventListener('scroll', later, { capture: true });
-      window.removeEventListener(PAGES_WINDOW_MOVED, later);
-    };
-  }, [frame]);
-  return room ?? { maxHeight: '100%' };
+    return () => { sizes.disconnect(); column.leave(); };
+  }, [frame, topicId]);
+  return share;
 }
 
 /**
  * Same content in three frames: beside the text of a wide chat, over the right of
  * a narrow one (nothing behind it is blurred or blocked), a sheet on the phone. As tall as what it holds, up to the room
- * its column leaves: it covers what lies still in the chat, never a question that waits or a window opened there.
+ * its column leaves: it covers what lies still in the chat, never a question that waits or a window opened there. With no
+ * room for both, it or the window keeps its head only, and a click brings it back.
  */
 export function ChatWorkSurface({ topicId, layout, foot, onClose, children }: { topicId: string; layout: WorkLayout; /** The height of the field's block, which a panel over the chat leaves free. */ foot: number; onClose: () => void; children: ReactNode }) {
   const tr = useT();
@@ -97,7 +85,10 @@ export function ChatWorkSurface({ topicId, layout, foot, onClose, children }: { 
   const body = <div data-chat-topic-id={topicId} className="work-flat min-h-0 flex-1 overflow-y-auto overscroll-contain py-2">{children}</div>;
   const over = layout.mode === 'over';
   const [frame, setFrame] = useState<HTMLElement | null>(null);
-  const room = usePanelRoom(frame);
+  const { hand } = layout;
+  useLayoutEffect(() => { if (hand) askedFor('panel', topicId, 'opened'); }, [hand, topicId]);
+  const share = usePanelShare(frame, topicId);
+  const folded = share?.folded;
   // Opened with the mouse the focus never entered it: Escape is heard on the whole window. A field being written in keeps its own.
   useEffect(() => {
     if (!over) return;
@@ -113,13 +104,16 @@ export function ChatWorkSurface({ topicId, layout, foot, onClose, children }: { 
     <div ref={setFrame} data-work-over={over || undefined}
       style={{ width: WORK_PANEL_WIDTH, right: layout.right, ...(over ? { bottom: aboveChatRow(foot + 4) } : null) }}
       className={`pointer-events-none absolute z-20 max-w-[calc(100%-1rem)] ${over ? 'top-11' : 'bottom-3 top-3'}`}>
-    <aside data-testid="chat-work-panel" data-over={over || undefined} aria-label={tr('chat.work.title')} style={room}
-      className={`pointer-events-auto flex flex-col rounded-xl border bg-surface ${over ? 'border-app-border shadow-lg' : 'border-app-border/60'}`}>
-      <header className="flex items-center justify-between pl-2.5 pr-1 pt-1 text-mini text-app-text-secondary">
-        {tr('chat.work.title')}
-        <Button variant="ghost" testId="chat-work-close" title={tr('chat.work.close')} label={tr('chat.work.close')} onClick={onClose} className={TOUCH}><X size={14} aria-hidden="true" /></Button>
+    <aside data-testid="chat-work-panel" data-over={over || undefined} data-folded={folded || undefined} aria-label={tr('chat.work.title')}
+      style={share ? { marginTop: share.drop, maxHeight: Math.floor(share.bottom - share.top) } : { maxHeight: '100%' }}
+      className={`pointer-events-auto flex flex-col rounded-xl border bg-surface ${share?.gone ? 'invisible' : ''} ${over ? 'border-app-border shadow-lg' : 'border-app-border/60'}`}>
+      <header className="relative flex items-center justify-between pl-2.5 pr-1 pt-1 text-mini text-app-text-secondary">
+        <span className="min-w-0 flex-1 truncate">{tr('chat.work.title')}</span>
+        {/* All of the head is its door while the head is all there is. */}
+        {folded && <Button variant="ghost" testId="chat-work-unfold" title={tr('chat.work.show')} label={tr('chat.work.show')} expanded={false} onClick={() => askedFor('panel', topicId, 'opened')} className={`after:absolute after:inset-0 ${TOUCH}`}><ChevronDown size={14} aria-hidden="true" /></Button>}
+        <Button variant="ghost" testId="chat-work-close" title={tr('chat.work.close')} label={tr('chat.work.close')} onClick={onClose} className={`relative z-1 ${TOUCH}`}><X size={14} aria-hidden="true" /></Button>
       </header>
-      {body}
+      <div className={folded ? 'hidden' : 'contents'}>{body}</div>
     </aside>
     </div>
   );
