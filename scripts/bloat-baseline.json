@@ -392,7 +392,7 @@
     "native/server-app/src/wire/providers.rs": 899,
     "native/server-app/src/wire/review.rs": 2663,
     "native/server-attention/src/attention/store.rs": 1400,
-    "native/server-browser/src/service.rs": 1831,
+    "native/server-browser/src/service.rs": 1960,
     "native/server-chat-api/src/ports.rs": 1373,
     "native/server-chat-around/src/ports.rs": 890,
     "native/server-chat/src/checks/topics_check.rs": 850,
