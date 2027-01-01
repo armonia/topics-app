@@ -120,6 +120,10 @@ pub trait SweepHost: IdleHost {
         quiet_git(&entry.repo, &["worktree", "remove", &entry.path]).0 == 0
     }
     fn log(&self, _line: &str) {}
+    /// What a removal frees: every file of the folder is asked its size.
+    fn size(&self, path: &str) -> u64 {
+        directory_size_bytes(Path::new(path))
+    }
 }
 
 pub struct SweepOptions<'a> {
@@ -280,7 +284,13 @@ impl Round<'_> {
     /// `unlocked` stays true while the worktree is there without its lock.
     fn remove(&mut self, e: &WorktreeEntry, candidate: &WorktreeEntry, own_lock: Option<&str>, unlocked: &mut bool) -> Result<(), String> {
         let o = self.options;
-        let bytes = directory_size_bytes(Path::new(&e.path));
+        let folder = CleanupFolder { path: e.path.clone(), repo: e.repo.clone(), branch: e.branch.clone(), id: None, closed_card: None };
+        // A folder the gate keeps is not measured: most are kept, at every round, and each
+        // measure reads tens of thousands of files.
+        if self.stays(&e.path, o.gate.and_then(|gate| gate.unsaved(&folder, false))) {
+            return Ok(());
+        }
+        let bytes = self.host.size(&e.path);
         // Minutes may have passed since the first look: every fact is asked again.
         match decide_idle(&collect_idle_facts(candidate, self.host, Some(&[]), o.now_ms, &o.policy), o.now_ms, &o.policy) {
             IdleDecision::Remove => {}
@@ -295,7 +305,6 @@ impl Round<'_> {
             _ => return Ok(()),
         }
         // Before anything is stopped or written for it: a folder in use, or not saved in full, is left as it is.
-        let folder = CleanupFolder { path: e.path.clone(), repo: e.repo.clone(), branch: e.branch.clone(), id: None, closed_card: None };
         if self.stays(&e.path, o.gate.and_then(|gate| gate.unsaved(&folder, false))) {
             return Ok(());
         }
