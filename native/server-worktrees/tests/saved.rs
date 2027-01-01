@@ -183,6 +183,34 @@ fn a_repository_whose_commit_cannot_be_asked_about_is_never_deleted_for_good() {
     assert!(folder(&of_the_checkout).join("a.txt").exists());
 }
 
+/// A card reopened after its folder went in there still needs it: the entry stays while
+/// the card is open, or while nobody can read the cards.
+///
+/// @covers WORKTREE-09
+#[test]
+fn the_folder_of_a_card_that_is_open_again_is_never_deleted_for_good() {
+    let b = Bench::new();
+    let (db, dir, now) = (Db::new(Some(b.base.join("topics.db")), []), b.base.join("home/removed-folders"), now_ms());
+    let cards = [("open", "'review', 0"), ("done", "'done', 0"), ("archived", "'todo', 1"), ("gone", "")];
+    for (at, (name, card)) in cards.into_iter().enumerate() {
+        if !card.is_empty() {
+            b.sql(&format!("INSERT INTO tasks (id, status, archived) VALUES ('{name}', {card})"));
+        }
+        let from = b.base.join("worktrees/app").join(name);
+        write(from.join("f.txt"), name);
+        move_to_own_trash(&from, &dir, Some(name.into()), now + at as i64).expect("in the Trash");
+    }
+    let left = || own_trash_entries(&dir).into_iter().map(|(_, entry)| entry.name).collect::<Vec<_>>();
+    assert_eq!(trash_round(&db, &dir, now, 365, 1.0), 3);
+    assert_eq!(left(), ["open"]);
+
+    let nobody = Db::new(Some(b.base.join("repo/a.txt")), []);
+    assert_eq!(trash_round(&nobody, &dir, now, 365, 1.0), 0, "the cards cannot be read");
+    b.sql("UPDATE tasks SET status = 'done' WHERE id = 'open'");
+    assert_eq!(trash_round(&db, &dir, now, 365, 1.0), 1);
+    assert!(left().is_empty());
+}
+
 #[test]
 fn what_is_not_saved_in_full_stays_whole_and_the_report_says_why() {
     type Change = fn(&Bench);

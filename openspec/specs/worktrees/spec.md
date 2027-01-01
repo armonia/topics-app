@@ -391,6 +391,10 @@ them (nor on the local main of a project that never publishes), when a remote do
 commit cannot be read, or when the folder has a `.git` and its card names no repository and commit. Only
 the ends of a card can put a folder with an unpublished commit in there: a timed round and the close of a
 card leave it where it is. So a repository with no remote, not marked as never publishing, keeps them all.
+Nor SHALL it delete for good a folder whose card is open today (not `done` and not archived), or whose card
+cannot be read; a card that no longer exists holds nothing. The card of an entry is the one the folder
+served, that of a discarded attempt and of an evidence folder included, an open one first; when the cards
+cannot be read as the folder goes in, the folder SHALL stay where it is.
 `list` does not stop this, the switch-off file does. A folder that stays after its lock was lifted SHALL get it back
 with the same reason.
 
@@ -523,6 +527,13 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **AND** a clone of its own in there, or a commit git no longer has, SHALL stay whatever its age
 
 > Tests: `native/server-worktrees/tests/saved.rs`, `a_folder_whose_work_is_published_nowhere_is_never_deleted_for_good` and `a_repository_whose_commit_cannot_be_asked_about_is_never_deleted_for_good`; `native/server-app/src/wire/worktrees/tests.rs`, `the_round_of_the_server_never_takes_work_published_nowhere`.
+
+#### Scenario: a card opened again, its folder in Topics' own Trash
+- **GIVEN** the checkout of a discarded attempt and the evidence folder of another card, both in there and over 7 days old
+- **WHEN** their cards are open as the round passes
+- **THEN** both SHALL stay; once the cards are done, archived or gone, the next round SHALL delete them
+
+> Tests: `native/server-worktrees/tests/saved.rs`, `the_folder_of_a_card_that_is_open_again_is_never_deleted_for_good`; `native/server-app/src/wire/worktrees/tests.rs`, `the_door_names_the_card_of_a_folder_and_an_open_card_holds_it`.
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user

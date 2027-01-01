@@ -13,6 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::{js, Db};
 
 use super::disk::{names_in, parse_date, topics_home, Env, DAY_MS};
@@ -170,10 +171,22 @@ pub fn move_to_own_trash(path: &Path, dir: &Path, task: Option<String>, now_ms: 
     })
 }
 
+/// A card at work again takes its folder back; one that is gone holds nothing.
+fn card_open(db: &Db, task: &str) -> Option<String> {
+    let open = "SELECT 1 FROM tasks WHERE id = ? AND status <> 'done' AND COALESCE(archived, 0) = 0";
+    match db.read_blocking(|c| c.query_row(open, [task], |_| Ok(())).optional()) {
+        Err(error) => Some(format!("la sua card non si legge: {error}")),
+        Ok(found) => found.map(|()| "la sua card è aperta".into()),
+    }
+}
+
 /// Why an entry stays however old it is or short the disk, `None` when nothing holds
-/// it. The remotes are asked: the ends of a card put in here folders whose commits
-/// are only in their repository.
+/// it: its card first, then the remotes. The ends of a card put in here folders whose
+/// commits are only in their repository.
 pub fn why_entry_stays(db: &Db, dir: &Path, entry: &OwnTrashEntry, now_ms: i64, memo: &SavedMemo) -> Option<String> {
+    if let Some(why) = entry.task.as_deref().and_then(|task| card_open(db, task)) {
+        return Some(why);
+    }
     match (&entry.repo, &entry.head) {
         (Some(repo), Some(head)) => unpublished_commit(db, repo, head, now_ms, memo),
         // A `.git` and no commit to ask about: nobody can say what would be lost.

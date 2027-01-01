@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use topics_server_core::rusqlite::OptionalExtension;
-use topics_server_core::{js, Db};
+use topics_server_core::{js, Db, DbError};
 use topics_server_shared::services::app_settings::get_app_settings;
 use topics_server_worktrees::api as wt;
 use topics_server_worktrees::cleanup::disk::process_env;
 use topics_server_worktrees::lifecycle::{clamp_into, DISK_FLOOR_GB};
 
-use super::host::{card_row_of, find_own_ignored};
+use super::host::find_own_ignored;
 
 /// Where the cleanup leaves its reports, its marks and the trace of what it removed.
 pub fn report_dir() -> PathBuf {
@@ -42,20 +42,38 @@ pub fn trash_door(db: &Db) -> wt::TrashDoor {
 
 pub(super) fn own_trash_door(db: &Db, dir: PathBuf) -> wt::TrashDoor {
     let db = db.clone();
-    Arc::new(move |path: &Path| wt::move_to_own_trash(path, &dir, card_of_folder(&db, path), js::now_ms()))
+    Arc::new(move |path: &Path| {
+        // Without its card the entry would be deleted while the card is open: the folder stays where it is.
+        let card = card_of_folder(&db, path).map_err(|error| format!("la card della cartella non si legge: {error}"))?;
+        wt::move_to_own_trash(path, &dir, card, js::now_ms())
+    })
 }
 
-fn card_of_folder(db: &Db, path: &Path) -> Option<String> {
+/// The card an entry answers to: the evidence folder says it in its path, a checkout in
+/// its chat or in any attempt, a discarded one included. Of several, an open one.
+fn card_of_folder(db: &Db, path: &Path) -> Result<Option<String>, DbError> {
+    let parent = path.parent();
+    let named = |dir: Option<&Path>, name: &str| dir.and_then(Path::file_name).is_some_and(|found| found == name);
+    if named(parent, "card-evidence") && named(parent.and_then(Path::parent), "media") {
+        return Ok(path.file_name().map(|id| id.to_string_lossy().into_owned()));
+    }
     let path = path.to_string_lossy();
-    let found = db.read_blocking(|c| {
-        let row: Option<String> = c.query_row("SELECT id FROM worktrees WHERE abs_path = ?", [&*path], |r| r.get(0)).optional()?;
-        row.map_or(Ok(None), |row| card_row_of(c, &row))
-    });
-    found.ok().flatten().map(|(id, ..)| id)
+    db.read_blocking(|c| {
+        c.query_row(
+            "WITH folder AS (SELECT id FROM worktrees WHERE abs_path = ?)
+             SELECT id FROM tasks
+              WHERE assigned_topic_id IN (SELECT id FROM topics WHERE worktree_id IN (SELECT id FROM folder))
+                 OR id IN (SELECT task_id FROM task_attempts WHERE worktree_id IN (SELECT id FROM folder))
+              ORDER BY status <> 'done' AND COALESCE(archived, 0) = 0 DESC, updated_at DESC LIMIT 1",
+            [&*path],
+            |r| r.get(0),
+        )
+        .optional()
+    })
 }
 
-/// What is over its time leaves Topics' own Trash for good, never a folder whose
-/// work is published nowhere.
+/// What is over its time leaves Topics' own Trash for good, never a folder whose card
+/// is open or whose work is published nowhere.
 pub fn empty_own_trash(db: &Db, dir: &Path) {
     let written = db.read_blocking(|c| Ok(get_app_settings(c))).ok().and_then(|s| s.worktree_disk_floor_gb?.as_f64());
     let floor = clamp_into(written, DISK_FLOOR_GB) as f64;

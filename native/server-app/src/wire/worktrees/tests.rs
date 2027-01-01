@@ -458,3 +458,50 @@ async fn the_round_of_the_server_never_takes_work_published_nowhere() {
     round().await.unwrap();
     assert!(!ours.exists());
 }
+
+/// Makes an entry `days` old, as its card says.
+fn backdate(entry: &Path, days: i64) {
+    let file = entry.join("entry.json");
+    let mut card: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    card["at"] = json!(topics_server_core::js::iso_time(topics_server_core::js::now_ms() - days * 24 * HOUR));
+    std::fs::write(file, card.to_string()).unwrap();
+}
+
+/// The door of the server names the card of what it takes in, a discarded attempt and an
+/// evidence folder included, and its round keeps them while that card is open.
+///
+/// @covers WORKTREE-09
+#[tokio::test(flavor = "multi_thread")]
+async fn the_door_names_the_card_of_a_folder_and_an_open_card_holds_it() {
+    let at = Scratch::new("own-trash-cards");
+    let app = app(&at);
+    let (tree, evidence) = (at.0.join("tree"), app.ctx.data_dir.join("media/card-evidence/t2"));
+    for folder in [&tree, &evidence] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    add_project(&app, "p", &at.0);
+    add_row(&app, "w", "p", "tree", &tree, "topics");
+    sql(&app, "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('t1', 'p', 'a', 'review', 'x', 'x'), ('t2', 'p', 'b', 'todo', 'x', 'x');
+               INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at) VALUES ('a1', 't1', 0, 'w', 'discarded', 'x');");
+    let (db, trash) = (app.ctx.db.clone(), at.0.join("home/removed-folders"));
+    let round = || {
+        let (db, trash) = (db.clone(), trash.clone());
+        tokio::task::spawn_blocking(move || gate::empty_own_trash(&db, &trash))
+    };
+    let door = gate::own_trash_door(&db, trash.clone());
+    door(&tree).unwrap();
+    door(&evidence).unwrap();
+    let entries = wt::own_trash_entries(&trash);
+    let mut cards: Vec<_> = entries.iter().map(|(_, entry)| (entry.name.as_str(), entry.task.as_deref())).collect();
+    cards.sort();
+    assert_eq!(cards, [("t2", Some("t2")), ("tree", Some("t1"))]);
+    for (_, entry) in &entries {
+        backdate(&trash.join(&entry.id), 30);
+    }
+
+    round().await.unwrap();
+    assert_eq!(wt::own_trash_entries(&trash).len(), 2, "both cards are open");
+    sql(&app, "UPDATE tasks SET status = 'done'");
+    round().await.unwrap();
+    assert!(wt::own_trash_entries(&trash).is_empty());
+}
