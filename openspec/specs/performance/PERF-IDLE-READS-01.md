@@ -3,7 +3,8 @@
 A round that repeats by itself SHALL NOT pay, at every turn, for things that
 did not change since the one before: the size of a folder that stays, the
 verdict on a branch whose commits are the same, the date of a transcript nobody
-writes, the whole table of cards to find one of them.
+writes, the whole table of cards to find one of them, the certificate authorities of
+the system to call the server itself.
 
 Measured on 31/12/2026 and 1/1/2027, on a server with some twenty chats at
 work: these rounds were 15% of the processor time at rest, and, falling
@@ -27,3 +28,7 @@ together, most of the bursts above one core.
 #### Scenario: the card of a request
 - **WHEN** a request about a card is counted
 - **THEN** the card is found by its key, also from the start of its id
+
+#### Scenario: a request of the server to itself
+- **WHEN** a tool of a chat calls the server on its own machine
+- **THEN** no certificate authority is read
