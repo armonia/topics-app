@@ -15,7 +15,6 @@ const standalone = read('../Layout/StandaloneChatGroup.tsx');
 const api = read('../../lib/apiChat.ts');
 const lifecycle = read('../../hooks/usePanelLifecycle.ts');
 const icons = read('../../lib/topicIcons.tsx');
-const route = readFileSync(join(BOARD_DIR, '../../../../server/routes/orchestrator-sessions.ts'), 'utf8');
 
 /**
  * `toContain` on a 2000-line file prints the FILE when it fails: 120 KB of
@@ -79,9 +78,6 @@ describe('global board orchestrator entry', () => {
   });
 
   test('the coordinator glyph is in the palette — an unknown name falls back in silence', () => {
-    pin(route, 'const ORCHESTRATOR_ICON = "Music4";');
-    pin(route, 'icon: ORCHESTRATOR_ICON,');
-    pin(route, 'if (result.topic.icon !== ORCHESTRATOR_ICON) {');
     pin(icons, '  Music4,\n');
   });
 });

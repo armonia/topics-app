@@ -171,6 +171,7 @@ mod tests {
         EndpointRequest { method: "GET".into(), headers, body: None }
     }
 
+    /// @covers MP-DIRECT-02
     #[test]
     fn private_is_fine_metadata_is_not() {
         let lan = Names(vec![("192.168.1.2".into(), 4)]);

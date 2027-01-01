@@ -50,6 +50,7 @@ fn create(svc: &TaskService, req: &CureRequest, project_id: String, fingerprint:
     task
 }
 
+/// @covers BOARD-CURE-01
 #[test]
 fn a_fault_two_runners_report_is_one_card_on_the_project_that_cures_it() {
     let db = database(&["webapp", "fleet"]);

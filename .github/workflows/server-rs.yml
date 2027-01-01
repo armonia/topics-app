@@ -14,7 +14,7 @@ on:
   pull_request:
     # A card that touches native/, server-rs/, the migrations or the contract must get a run here:
     # the board takes its CI for green only with it (server/services/commit-ci-green.ts).
-    paths: ["server-rs/**", "services/admin-mac/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/**", "runtime/db/migrations/**", "tests/gate-table/**", "tests/contract/**", "scripts/ops/ci-server-symbols.sh", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "services/admin-mac/**", "native/**", "runtime/db/migrations/**", "tests/gate-table/**", "tests/contract/**", "scripts/ops/ci-server-symbols.sh", ".github/workflows/server-rs.yml"]
 
   # THE MERGE QUEUE runs the two contracts and nothing else (RUSTSRV-12), and only when the group
   # changes server/ or shared/: the Bun side moves what the contract compares, and the pull request
@@ -44,14 +44,14 @@ jobs:
       contract: ${{ steps.diff.outputs.contract }}
     steps:
       - uses: actions/checkout@v5
-      - name: Does the group change server/, runtime/ or shared/?
+      - name: Does the group change runtime/ or shared/?
         id: diff
         env:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           git fetch --no-tags --depth=1 origin "$GROUP_BASE"
           files=$(git diff --name-only "$GROUP_BASE" HEAD)
-          if grep -qE '^(server|runtime|shared)/' <<<"$files"; then answer=true; else answer=false; fi
+          if grep -qE '^(runtime|shared)/' <<<"$files"; then answer=true; else answer=false; fi
           echo "contract=$answer" | tee -a "$GITHUB_OUTPUT"
 
   build:
@@ -62,7 +62,8 @@ jobs:
     # programs, 46 to compile the tests, then two tests a second (30/12: cancelled at 208 of 2592).
     # A run started by hand on a branch finds no cache: the Mac took 61 minutes for the program and was
     # still compiling the tests at 150 (run 52846715068).
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 240 || matrix.os == 'windows-latest' && 130 || 75 }}
+    # Linux with no cache was still at work after 56 minutes of 75, and the primary tests add a second build (31/12).
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 240 || matrix.os == 'windows-latest' && 130 || 110 }}
     # One test binary per crate and per test file: with LTO the three systems spent their whole
     # budget linking them and never ran a test (runs 51578709220, 51586057091).
     env:
@@ -123,25 +124,46 @@ jobs:
             !**/*.d
           retention-days: 7
 
-      # The worktree parity tests run Bun's own code against this build. Without Bun they pass
-      # having compared nothing, so one system has it and there a skip is a failure.
+      # Tests of the server run project scripts with Bun.
       - uses: oven-sh/setup-bun@v2
         if: matrix.os == 'ubuntu-latest'
         with:
           bun-version-file: .bun-version
 
-      - name: Server dependencies of the parity tests
+      - name: Dependencies of the tests
         if: matrix.os == 'ubuntu-latest'
         run: bun install --frozen-lockfile --ignore-scripts
 
       # Every crate, found by name, in one workspace: one lock and one build for all of them.
       - name: Tests of the server and of every crate
         shell: bash
-        env:
-          TOPICS_PARITY_REQUIRED: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
         run: |
           python3 scripts/rust-port/one-workspace.py
-          cargo nextest run --release --workspace --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml
+          # The `primary_*` files of server-rs run unoptimized, in the step below: they sign with
+          # the bench key, which only a build with debug assertions reads.
+          cargo nextest run --release --workspace --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml \
+            -E 'not (package(topics-server-rs) & binary(/^primary_/))'
+
+      # Litestream 0.3 is the last line with age encryption, which the restore test reads and writes.
+      - name: Litestream and age for the primary's restore test
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          bash scripts/ci-apt-drop-microsoft.sh
+          sudo apt-get update -qq && sudo apt-get install -y -qq age
+          curl -fsSL -o /tmp/litestream.deb https://github.com/benbjohnson/litestream/releases/download/v0.3.14/litestream-v0.3.14-linux-amd64.deb
+          sudo dpkg -i /tmp/litestream.deb
+          litestream version
+
+      - name: Tests of the primary, unoptimized
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          TOPICS_REPLICA_TOOLS_REQUIRED: '1'
+          # Symbols of a second whole build do not fit beside the release one; the assertions stay on.
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          cargo nextest run --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml \
+            --test primary_claim --test primary_hold --test primary_person --test primary_switch
 
   # The Macs people use are Apple Silicon, and the hosted arm64 pool leaves jobs
   # unclaimed: cross-compiled on the Intel one.
@@ -248,7 +270,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [with-bun, without-bun]
+        part: [without-bun]
     runs-on: ubuntu-latest
     # Line tables, stripped by hand after the link (scripts/ops/ci-server-symbols.sh). On the job
     # and not on the build step: rust-cache hashes them into its key, and saves a new entry.
@@ -331,23 +353,8 @@ jobs:
           npm rebuild node-pty
           bun run scripts/fix-node-pty-exec-bit.ts
 
-      - name: Contract on the Rust binary, then with the setting on
-        if: matrix.part == 'with-bun'
-        run: |
-          BIN="$PWD/bin/topics-server-rs"
-          # Three files wait out held and restarted messages in real time, five minutes a round:
-          # four rounds of them run past the job's limit. Every round here serves the chat from
-          # Bun, so they run in the last one only. The Rust chat runs them in `without-bun`.
-          quick=$(ls ./tests/contract/*.test.ts | grep -vE '/(held-messages|waiting-restart|waiting-server-only)\.test\.ts$')
-          TOPICS_CONTRACT_SERVER_CMD="[\"$BIN\"]" bun test $quick --timeout 30000
-          TOPICS_CONTRACT_SERVER_CMD='["env","TOPICS_RUST_FRONT=1","bun","--no-env-file","server.ts"]' bun test $quick --timeout 30000
-          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_GATE=1\",\"$BIN\"]" bun test $quick --timeout 30000
-          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_GATE=1\",\"TOPICS_RUST_SLICES=all\",\"$BIN\"]" bun run test:contract
-          TOPICS_RUST_FRONT_BIN="$BIN" bun test tests/integration/rust-front.test.ts tests/integration/rust-gate.test.ts --timeout 90000
-
-      # The gate of the Rust server alone: every slice and every other contract file. The run
-      # with Bun behind does not say who answered, because a request the guard forwards to Bun
-      # answers the same. It exits 1 on a failed case and on an entry that never ran.
+      # Every slice and every other contract file. It exits 1 on a failed case and on an entry
+      # that never ran.
       - name: Contract without Bun
         if: matrix.part == 'without-bun' && !cancelled()
         shell: bash
@@ -363,3 +370,17 @@ jobs:
           name: contract-without-bun
           path: solo-count.log
           retention-days: 3
+
+  # A release.sh from before the Bun server was removed switches a release on only with a green
+  # job of this name (server-program.ts). It can go one release later.
+  contract-with-bun:
+    name: contract (with-bun)
+    needs: [contract]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The contract of this run
+        env:
+          CONTRACT: ${{ needs.contract.result }}
+        run: test "$CONTRACT" = success || test "$CONTRACT" = skipped

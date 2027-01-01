@@ -12,7 +12,6 @@ Paths are from the repository root. The header of each program says how to run i
 | `scripts/anti-bot/pane-bar.sh` | on the Mac, whoever changes the browser pane: the anti-bot bar on WKWebView |
 | `scripts/apple-signing-setup.sh` | the owner of the Apple account, once per certificate: makes CI sign and notarize |
 | `scripts/autoland-stats.ts` | the owner of the board, to judge whether the automatic land holds |
-| `scripts/backfill-message-senders.ts` | the owner of a database with channel messages older than `sender`, once |
 | `scripts/bench/concurrency.ts` | whoever measures N agents at once on the native runtime (spends quota) |
 | `scripts/bench/footprint-bounds.ts` | on the Mac with the app running, before quoting the footprint in the READMEs |
 | `scripts/bench/ide-footprint.sh` | on the Mac, whoever refreshes the IDE comparison of `bench/README.md` |
@@ -42,10 +41,8 @@ Paths are from the repository root. The header of each program says how to run i
 | `scripts/ops/rotate-logs.sh` | a nightly job of the machine that runs the server (`scripts/ops/README.md`) |
 | `scripts/primary-precopy.sh` | the operator of a primary switch, by hand or from a nightly job |
 | `scripts/primary-update.sh` | the operator of the primary, to put a commit of main into production |
-| `scripts/prova-ciclo-di-vita` | whoever changes the chat lifecycle, before delivering |
 | `scripts/prove-live-checkout-fallback.sh` | whoever changes the production fallback tree, before delivering |
 | `scripts/readme-shots.mjs` | whoever refreshes the screenshots of the README |
-| `scripts/rust-port/bun-routes.ts` | whoever adds a route to the Bun server, to rewrite `server-rs/src/bun-routes.txt` |
 | `scripts/set-discord-app.sh` | the owner, to point the Discord presence at another application |
 | `scripts/ship.sh` | the owner of the releases, to cut again the version on main (`CONTRIBUTING.md`) |
 | `scripts/start-dev-qa.sh` | a developer who wants an isolated instance that keeps its data |
@@ -67,7 +64,6 @@ Nothing but a test imports these, on purpose: the test is the gate.
 |---|---|
 | `scripts/bench/ai-latency-shape.ts` | `tests/e2e/bench-ai-latency.spec.ts`: the writer of the record that `bench/ai-latency.ts` judges |
 | `scripts/ci-queue-changes.ts` | `scripts/ci-pr-jobs.test.ts`: the gate on what the merge queue runs |
-| `scripts/route-inventory.ts` | `tests/unit/route-access.test.ts`: the writing routes read off the code |
 | `scripts/workflow-expression.ts` | the tests that evaluate the `if:` and `runs-on` of the workflows |
 | `scripts/lib/ci/ci-queue-red-hold.ts` | nobody: read by the old server and by `scripts/ci-quarantine-queue.test.ts` |
 | `scripts/lib/client-trace-lines.ts` | nobody: read by the old server and by `client/src/lib/answerViewTrace.test.ts` |

@@ -390,6 +390,7 @@ fn a_detached_folder_that_alone_holds_its_commits_is_not_removed() {
     assert!(!path.exists());
 }
 
+/// @covers WORKTREE-STD-07
 #[test]
 fn a_foreign_worktree_moves_into_the_root_with_its_commits() {
     let bench = bench();

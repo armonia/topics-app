@@ -25,6 +25,9 @@ use topics_server_files::HEAVY_DIRS;
 use crate::wire::chat_around::person::Person;
 use crate::App;
 
+#[cfg(test)]
+mod door_tests;
+
 const GRANT_HEADER: &str = "x-topics-home-files";
 const IDLE_MS: i64 = 12 * 3_600_000;
 /// One window is one grant; past this the oldest goes.

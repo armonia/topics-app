@@ -52,6 +52,7 @@ fn patch_refuses_cycles_the_archive_flag_and_a_looser_autonomy() {
     assert_eq!(call(&fake, &db, "PATCH", "/api/topics/zz", "{}").0, 404);
 }
 
+/// @covers KANBAN-111
 #[test]
 fn a_limited_chat_and_a_board_agent_keep_their_engine_and_model() {
     let mut limited = topic("a");

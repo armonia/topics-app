@@ -31,6 +31,9 @@ $env:TOPICS_TUNNEL_HTTP_PORT = "3341"
 $env:TOPICS_DATA_DIR = "$Dir\state"
 $env:DATA_DIR = "$Dir\state\data"
 $env:TOPICS_HOME = "$Dir\state\home"
+# The server runs on its own, without a checkout under it.
+$env:TOPICS_RUST_SOLO = "1"
+$env:TOPICS_FRONT_ROOT = "$Dir\state"
 $env:HOME = $env:USERPROFILE
 $env:TOPICS_PUBLIC_DIR = "$inst\_up_\_up_\public"
 $env:TOPICS_PTY_BRIDGE_BIN = "$inst\pty-bridge.exe"
@@ -72,9 +75,9 @@ while ($true) {
   } else { Say "model: no $cfg (the node has no model)" }
   try { Set-ClaudeModelEnv $env:ANTHROPIC_BASE_URL $env:ANTHROPIC_AUTH_TOKEN; Say "CLI settings.json aligned" }
   catch { Say "CLI settings.json NOT aligned: $($_.Exception.Message)" }
-  # A server build compiled from a branch (build-from-branch.sh) wins over the
-  # installed one; removing $Dir\bin\topics-server.exe brings the release back.
-  $exe = if (Test-Path "$Dir\bin\topics-server.exe") { "$Dir\bin\topics-server.exe" } else { "$inst\topics-server.exe" }
+  # The installed server. A release older than the Rust sidecar has only
+  # topics-server.exe, and the node may still be on one until node-prep updates it.
+  $exe = if (Test-Path "$inst\topics-server-rust.exe") { "$inst\topics-server-rust.exe" } else { "$inst\topics-server.exe" }
   Say "starting: $exe"
   $t0 = Get-Date
   & $exe *>> "$Dir\logs\server.log"

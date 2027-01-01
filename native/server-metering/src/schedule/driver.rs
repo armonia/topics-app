@@ -98,6 +98,9 @@ impl ScheduleRouteHost for Person {
     fn verified_person(&self) -> bool {
         self.0
     }
+    fn person_by_interface(&self) -> bool {
+        self.0
+    }
     // Bun's side mocks the signer the same way.
     fn author(&self) -> Option<String> {
         Some(if self.0 { "user" } else { "agent:unknown" }.into())
@@ -392,7 +395,7 @@ fn step(op: &str, a: &Value) -> Result<Value, Fail> {
             let query: Vec<(String, String)> = a["query"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), text(v).to_string())).collect();
             let body = a["body"].as_str().unwrap_or("");
             let request = RouteRequest { method: text(&a["method"]), path: text(&a["path"]), query: &query, body: body.as_bytes() };
-            let answer = CronRouter { cli: &cli, publish: &publish }.handle(&db, &request)?;
+            let answer = CronRouter { cli: &cli, publish: &publish, host: &Person(a["verified"] != false) }.handle(&db, &request)?;
             let answer = answer.map_or(Value::Null, |(status, body)| json!({ "status": status, "body": body }));
             json!({ "answer": answer, "frames": frames.into_inner() })
         }

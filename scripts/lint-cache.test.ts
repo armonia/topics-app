@@ -28,26 +28,26 @@ test("lint cache is separate by checkout and target, and changes with dependenci
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("the root lint gate runs the server target over server/, runtime/, shared/ and server.ts", () => {
+test("the root lint gate runs the server target over runtime/, shared/ and scripts/lib", () => {
   // A merge that drops one link of this chain leaves CI green and the server
   // unlinted, with nothing to show for it.
   const scripts = JSON.parse(readFileSync(join(import.meta.dir, "../package.json"), "utf8")).scripts as Record<string, string>;
   expect(scripts.lint).toContain("bun run lint:server");
   expect(scripts["lint:server"]).toBe("bun run scripts/lint.ts server");
-  expect(LINT_TARGET_PATHS.server).toEqual(["server", "runtime", "shared", "scripts/lib", "server.ts"]);
+  expect(LINT_TARGET_PATHS.server).toEqual(["runtime", "shared", "scripts/lib"]);
 });
 
 describe("touchedLintPlan: what a pull request lints", () => {
   it("routes each touched file to its target, client paths relative to client/", () => {
-    expect(touchedLintPlan(["client/src/a.tsx", "server/lib/beat.ts", "server.ts", "relay/x.ts", "shared/y.ts", "scripts/z.ts", "README.md"])).toEqual({
+    expect(touchedLintPlan(["client/src/a.tsx", "runtime/lib/beat.ts", "relay/x.ts", "shared/y.ts", "scripts/z.ts", "README.md"])).toEqual({
       client: ["src/a.tsx"],
       relay: ["relay/x.ts"],
-      server: ["server/lib/beat.ts", "server.ts", "shared/y.ts"],
+      server: ["runtime/lib/beat.ts", "shared/y.ts"],
     });
   });
   it("a config, plugin or lockfile change lints everything", () => {
     for (const f of ["client/eslint.config.js", "package.json", "client/package.json", "bun.lock", "client/bun.lock", ".bun-version"]) {
-      expect(touchedLintPlan(["server/lib/beat.ts", f])).toBe("wide");
+      expect(touchedLintPlan(["runtime/lib/beat.ts", f])).toBe("wide");
     }
   });
 });
@@ -81,13 +81,13 @@ describe("runTouched never lets a pull request pass unlinted", () => {
     const calls: string[] = [];
     const run: RunProcess = (cmd, args) => {
       calls.push([cmd, ...args].join(" "));
-      if (cmd === "git") return { status: 0, stdout: "server/lib/beat.ts\n", stderr: "" };
+      if (cmd === "git") return { status: 0, stdout: "runtime/lib/beat.ts\n", stderr: "" };
       if (cmd.endsWith("/eslint")) return { status: 3 };
       return { status: 0 };
     };
     expect(runTouched("/repo", "origin/main", run)).toBe(3);
     expect(calls).not.toContain("bun run lint");
-    expect(calls.some((c) => c.endsWith("server/lib/beat.ts"))).toBe(true);
+    expect(calls.some((c) => c.endsWith("runtime/lib/beat.ts"))).toBe(true);
   });
 
   // A worktree without client deps must not pass the narrow lint: check-client-deps red
@@ -96,7 +96,7 @@ describe("runTouched never lets a pull request pass unlinted", () => {
     const calls: string[] = [];
     const run: RunProcess = (cmd, args) => {
       calls.push([cmd, ...args].join(" "));
-      if (cmd === "git") return { status: 0, stdout: "server/lib/beat.ts\nclient/src/a.tsx\n", stderr: "" };
+      if (cmd === "git") return { status: 0, stdout: "runtime/lib/beat.ts\nclient/src/a.tsx\n", stderr: "" };
       if (cmd === "bun" && args.join(" ") === "run scripts/check-client-deps.ts") return { status: 97 };
       return { status: 0 };
     };

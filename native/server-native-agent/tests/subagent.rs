@@ -149,6 +149,7 @@ async fn caps_come_from_env_then_settings_then_defaults() {
     assert_eq!(r.spend.caps().unwrap().child, 7.0);
 }
 
+/// @covers SUBAGENT-04, SUBAGENT-19, SUBAGENT-22, SUBAGENT-37
 #[tokio::test(start_paused = true)]
 async fn a_spawned_child_files_its_turn_and_tells_the_parent() {
     let (_d, r) = setup(Timings::default());
@@ -179,6 +180,7 @@ async fn the_spend_watch_stops_a_child_past_its_ceiling() {
     assert!(n[0].get("stoppedByParent").is_none());
 }
 
+/// @covers SUBAGENT-39
 /// A turn the chat opened by itself (a finished command wakes it) is held to the
 /// ceiling while it runs (SUBAGENT-39); a person's own message is theirs to spend.
 #[tokio::test(start_paused = true)]
@@ -425,6 +427,7 @@ async fn an_ended_childs_open_tab_keeps_its_chat() {
     assert_eq!(r.subagents.archive_ended_child_chats(None), 1);
 }
 
+/// @covers SUBAGENT-13
 #[tokio::test(start_paused = true)]
 async fn a_foreground_call_takes_the_result_and_a_walked_away_one_takes_nothing() {
     let (_d, r) = setup(Timings::default());

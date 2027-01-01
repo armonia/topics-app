@@ -35,16 +35,3 @@
  */
 export type FriendshipState = 'none' | 'pending_out' | 'pending_in' | 'friends' | 'declined_out';
 
-/**
- * One relation, from the point of view of whoever asked for it.
- *
- * `since` is when the state it carries began, in milliseconds: the moment the
- * request was sent for the two pending states, the moment it was answered for
- * `friends` and `declined_out`. One field and not two, because a screen shows
- * one date per row and having both would make every caller choose.
- */
-export interface FriendshipEdge {
-  personId: string;
-  state: FriendshipState;
-  since: number;
-}

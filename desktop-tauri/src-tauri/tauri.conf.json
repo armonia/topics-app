@@ -144,7 +144,8 @@
       "entitlements": "Entitlements.plist"
     },
     "externalBin": [
-      "binaries/topics-server",
+      "binaries/topics-server-rust",
+      "binaries/topics-ai-bridge",
       "binaries/pty-bridge",
       "binaries/webrtc-bridge",
       "binaries/turn-host"

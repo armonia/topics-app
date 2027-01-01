@@ -11,9 +11,6 @@
 import type { ListenAddress } from "./background-work";
 import type { EstimatePlan } from "./work-measure";
 
-/** A finished sub-agent's row stays this long after its end, then leaves. */
-export const LIVE_WORK_ENDED_TTL_MS = 60_000;
-
 /**
  * `waiting`: its prompt has not reached it yet. `working`: its turn is open.
  * `awaiting`: its turn is over and reported, and it waits on its own work (a

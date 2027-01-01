@@ -6,6 +6,8 @@
 import { useSyncExternalStore } from 'react';
 import { apiFetch } from './shell/net';
 import { subscribeFrames } from './wsFrameBus';
+import { getMergedProjectKeys, subscribeBoardProjects } from './boardProjectsStore';
+import { standInParents, type DrawnFolders } from './sidebarFolderStandIns';
 import {
   EMPTY_FOLDER_TREE,
   folderPath,
@@ -83,10 +85,29 @@ export function subscribeSidebarFolders(cb: () => void): () => void {
   arm();
   listeners.add(cb);
   if (!loaded && !reading) void refreshSidebarFolders();
-  return () => { listeners.delete(cb); };
+  const unmerge = subscribeBoardProjects(cb);
+  return () => { listeners.delete(cb); unmerge(); };
 }
 
-export const getSidebarFolders = (): SidebarFolderTree => tree;
+let drawnFrom: readonly unknown[] = [];
+let drawn: DrawnFolders;
+function draw(): DrawnFolders {
+  const merged = getMergedProjectKeys();
+  if (drawnFrom[0] !== tree || drawnFrom[1] !== merged) {
+    drawnFrom = [tree, merged];
+    drawn = standInParents(tree, merged);
+  }
+  return drawn;
+}
+
+/** The folders as drawn: an unfiled parent sits where its filed, merged project is (PROJECT-FILING-01). */
+export const getSidebarFolders = (): SidebarFolderTree => draw().tree;
+
+/** The entry a write is about: a parent drawn in a child's place moves the child's filing, the only one stored. */
+export function storedFolderRef(ref: FolderEntryRef): FolderEntryRef {
+  const child = 'item' in ref ? draw().standsFor.get(ref.item) : undefined;
+  return child === undefined ? ref : { item: child };
+}
 
 export function useSidebarFolders(): SidebarFolderTree {
   return useSyncExternalStore(subscribeSidebarFolders, getSidebarFolders, getSidebarFolders);

@@ -240,6 +240,7 @@ fn both(lander: &AutoLander, deps: &Deps) -> Vec<AutoLandOutcome> {
     answers
 }
 
+/// @covers LAND-06
 /// As in Bun: the second of two finds the first in flight and says nothing.
 #[test]
 fn of_two_asks_at_once_one_queues_and_the_other_waits_without_a_word() {
@@ -284,6 +285,7 @@ fn eventually(what: impl Fn() -> bool) {
     panic!("it never happened");
 }
 
+/// @covers LAND-17
 #[test]
 fn a_technical_card_with_a_green_bar_lands_alone() {
     assert_eq!(outcome(|_| ()), AutoLandOutcome::Queued);

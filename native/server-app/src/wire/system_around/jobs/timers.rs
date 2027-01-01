@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
-use topics_server_core::{dirs, js, Ctx};
+use topics_server_core::{dirs, js};
 use topics_server_fleet::primary::role::PrimaryRole;
 use topics_server_metering::schedule::power::{next_due_instant, normalize_pre_job_awake_minutes, should_hold_for_job};
 use topics_server_providers::core::procs::list_session_cli_pids;
@@ -14,7 +14,7 @@ use topics_server_system_around::housekeeping::keep_awake::{helper_command, spaw
 use topics_server_system_around::housekeeping::loop_health::{LagSample, LagSampler, THRESHOLD_MS, TICK_MS};
 use topics_server_system_around::housekeeping::media_cleanup::{self, MediaCleanupPaths};
 use topics_server_system_around::housekeeping::trash::move_to_trash;
-use topics_server_system_around::housekeeping::{temp_hygiene, ui_state};
+use topics_server_system_around::housekeeping::temp_hygiene;
 use topics_server_system_around::processes::census::{Census, Working};
 use topics_server_system_around::processes::probes::capture_with_deadline;
 use topics_server_system_around::processes::system_load::{LoadTopReporter, PS_DEADLINE_MS, PS_TABLE_ARGV};
@@ -149,18 +149,6 @@ fn bundle(app: &Arc<App>) {
     });
 }
 
-fn ui_state_backup(ctx: &Ctx) {
-    let db = ctx.db.clone();
-    every(ui_state::BACKUP_EVERY, ui_state::BACKUP_EVERY, move || {
-        let done = db.read_blocking(|db| Ok(ui_state::snapshot(db, &dirs::topics_home(), js::now_ms())));
-        match done {
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) => eprintln!("[UiStateBackup] snapshot failed: {error}"),
-            Err(error) => eprintln!("[UiStateBackup] snapshot failed: {error}"),
-        }
-    });
-}
-
 /// Off until the rule is turned on; useless files go to the Trash.
 fn media_cleanup_job(app: &Arc<App>) {
     let paths = MediaCleanupPaths {
@@ -201,7 +189,6 @@ fn temp_hygiene_job(app: &Arc<App>) {
 pub(super) fn start(app: &Arc<App>) {
     loop_lag();
     bundle(app);
-    ui_state_backup(&app.ctx);
     keep_awake(app);
     incremental_vacuum(app);
     // The test server tidies nothing.

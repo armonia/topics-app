@@ -5,8 +5,10 @@
 //! What these routes resolve is handed to [`crate::IconWatch`], which pushes
 //! `project:icon` when it changes.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
@@ -61,7 +63,7 @@ impl ProjectDirSources for Sources<'_> {
         self.column("SELECT DISTINCT cwd FROM terminal_sessions")
     }
     fn ui_state_values(&self) -> Result<Vec<Value>, ()> {
-        self.column("SELECT value FROM ui_state")
+        self.column("SELECT value FROM ui_state WHERE key NOT LIKE '%browser%'")
     }
     fn workspace_projects(&self) -> Result<Vec<String>, ()> {
         let workspace = app_data_dir(self.env).join("workspace");
@@ -81,12 +83,34 @@ impl ProjectDirSources for Sources<'_> {
     fn is_broad_cwd(&self, dir: &str, home: &str) -> bool {
         let dir_path = Path::new(dir);
         dir.is_empty() || dir_path.parent().is_none() || dir == home || (home.len() > 1 && paths::is_inside(Path::new(home), dir_path))
+            || paths::is_above_keys(dir_path, &self.env.home, &self.env.topics_home)
     }
 }
 
 /// Every directory the server already references, realpath'd.
 pub(crate) fn known_dirs(env: &Env, db: &Connection) -> Vec<PathBuf> {
     known_project_dirs(&Sources { env, db }, &mut Vec::new())
+}
+
+/// How long one resolution of every known folder answers the icon requests: the app
+/// asks for one icon per project at a time.
+const KNOWN_FRESH: Duration = Duration::from_secs(10);
+/// Home of the server and database file, and when its folders were resolved.
+type KnownCache = HashMap<(PathBuf, String), (Instant, Vec<PathBuf>)>;
+
+/// Whether `real` is a known folder. A yes may come from a moment ago; a no is
+/// always read again, so a project just registered is never refused.
+fn is_known_dir(env: &Env, db: &Connection, real: &PathBuf) -> bool {
+    static KNOWN: LazyLock<Mutex<KnownCache>> = LazyLock::new(Mutex::default);
+    let key = (env.topics_home.clone(), db.path().unwrap_or_default().to_string());
+    let cache = || KNOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if cache().get(&key).is_some_and(|(at, dirs)| at.elapsed() < KNOWN_FRESH && dirs.contains(real)) {
+        return true;
+    }
+    let dirs = known_dirs(env, db);
+    let found = dirs.contains(real);
+    cache().insert(key, (Instant::now(), dirs));
+    found
 }
 
 // ── Resolution ──────────────────────────────────────────────────────────────
@@ -366,7 +390,7 @@ pub(crate) fn get(env: &Env, db: &Connection, request: &Request) -> Outcome {
     };
     let Some(real) = directory(&asked) else { return empty(404, Vec::new()) };
     // Exact member: the icon of a project, not of any folder under it.
-    if !known_dirs(env, db).contains(&real) {
+    if !is_known_dir(env, db, &real) {
         return empty(403, Vec::new());
     }
     let icon = resolve(&real);

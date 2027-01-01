@@ -414,14 +414,6 @@ export function parseBrowserWsMessage(value: unknown): ParseResult {
   return { ok: false, error };
 }
 
-/** Serializza e spedisce: va bene sia sul ServerWebSocket di Bun sia sul WebSocket del browser. */
-export function sendBrowserWsMessage<T extends { send: (data: string) => void }>(
-  ws: T,
-  msg: BrowserWsMessage,
-): void {
-  ws.send(JSON.stringify(msg));
-}
-
 /**
  * `/ws/browser/:contextId?executor=1`: the socket says, at open, that it is a
  * native pane's executor and will send `register_native_executor`. Until the

@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { readServerSource } from "../../../tests/helpers/server-source";
 import { slackMs } from "../../../tests/helpers/time-slack";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
 import { expireTopicsTrash, folderTrash, listTopicsTrash, moveToTopicsTrash } from "./topics-trash";
@@ -213,13 +212,5 @@ describe("Topics' own Trash", () => {
     expect(r).toMatchObject({ ok: true, via: "topics" });
     expect(listTopicsTrash(dir)[0]).toMatchObject({ from: wt, task: "card-9" });
     db.close();
-  });
-
-  test("the boots give every road the same door, and empty Topics' Trash on the GC's timer", () => {
-    const boot = readServerSource();
-    expect(boot.match(/trash: folderTrash\(ctx\.db\),/g)).toHaveLength(2);
-    expect(boot).toContain("const cardTrash = folderTrash(ctx.db);");
-    expect(boot).toContain("deleteWorktree: async (worktreeId) => { await ctx.worktreeManager.delete(worktreeId, { toTrash: folderTrash(ctx.db) }); }");
-    expect(boot).toMatch(/const gcRound = \(\) => \{[^\n]*emptyTopicsTrash\(\);/);
   });
 });

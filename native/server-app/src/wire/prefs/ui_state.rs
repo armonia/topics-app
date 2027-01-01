@@ -1,7 +1,7 @@
 //! `server/routes/ui-state.ts`.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::extract::Query;
@@ -14,6 +14,7 @@ use topics_server_attention::api::AttentionStore;
 use topics_server_attention::attention::wire::pane_tombstoned;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_core::{dirs, js, pane_marks, Ctx};
+use topics_server_files::paths;
 use topics_server_prefs::js::{decode_uri_component, query_param};
 use topics_server_prefs::ui_state_write::{self as writes, Put, PANE_STORE_KEY};
 use topics_server_prefs::ui_state;
@@ -115,7 +116,7 @@ impl ProjectDirSources for Sources<'_> {
         self.column("SELECT DISTINCT cwd FROM terminal_sessions")
     }
     fn ui_state_values(&self) -> Result<Vec<Value>, ()> {
-        self.column("SELECT value FROM ui_state")
+        self.column("SELECT value FROM ui_state WHERE key NOT LIKE '%browser%'")
     }
     fn workspace_projects(&self) -> Result<Vec<String>, ()> {
         const MARKERS: [&str; 15] = [".git", "package.json", "CLAUDE.md", "Cargo.toml", "go.mod", "pyproject.toml", "Makefile", "README.md", "tsconfig.json", "requirements.txt", "Dockerfile", "index.html", "server.ts", "server.py", "server.js"];
@@ -135,21 +136,30 @@ impl ProjectDirSources for Sources<'_> {
         self.home.clone()
     }
     fn is_broad_cwd(&self, dir: &str, home: &str) -> bool {
-        topics_server_agents_around::machine::broad_cwd::is_broad_cwd(dir, home)
+        topics_server_agents_around::machine::broad_cwd::is_broad_cwd(dir, home) || is_above_keys(dir, home)
     }
 }
 
-fn secret_path(path: &str) -> bool {
-    topics_server_chat::checks::topics_secret_path::is_topics_secret_path(path)
+/// A folder of keys is no root of the file routes, so naming it opens nothing.
+fn is_above_keys(dir: &str, home: &str) -> bool {
+    std::fs::canonicalize(dir).is_ok_and(|dir| paths::is_above_keys(&dir, Path::new(home), &dirs::topics_home()))
+}
+
+fn climbs(path: &str) -> bool {
+    Path::new(path).components().any(|part| part == Component::ParentDir)
 }
 
 /// The first `project:` folder a paired device may not turn into a root of the
-/// file routes. Only folders that exist are judged.
+/// file routes. Only folders that exist are judged, and a path with `..` is refused:
+/// it leads elsewhere once a folder or a link appears before it.
 fn refused_token(db: &Connection, serialized: &str, home: &Path) -> Option<String> {
     let home = home.to_string_lossy().into_owned();
     let tokens = project_path_tokens_in(&Value::from(serialized));
     let mut known: Option<Vec<PathBuf>> = None;
-    tokens.into_iter().filter(|t| Path::new(t).exists()).find(|token| {
+    tokens.into_iter().filter(|t| climbs(t) || Path::new(t).exists()).find(|token| {
+        if climbs(token) || is_above_keys(token, &home) {
+            return climbs(token);
+        }
         let cache = std::cell::RefCell::new(&mut known);
         let in_project = |path: &str| {
             let expanded = match path.strip_prefix('~') {
@@ -157,11 +167,11 @@ fn refused_token(db: &Connection, serialized: &str, home: &Path) -> Option<Strin
                 None => path.to_string(),
             };
             let resolved = topics_server_core::paths::resolve(&expanded);
-            if secret_path(&resolved.to_string_lossy()) {
+            if paths::is_secret(&resolved.to_string_lossy()) {
                 return None;
             }
             let real = real_path_for_new_entry(Path::new("/"), &resolved.to_string_lossy())?;
-            if secret_path(&real.to_string_lossy()) {
+            if paths::is_secret(&real.to_string_lossy()) {
                 return None;
             }
             let dirs = cache.borrow_mut().get_or_insert_with(|| known_project_dirs(&Sources { db, home: home.clone() }, &mut Vec::new())).clone();

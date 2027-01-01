@@ -146,7 +146,7 @@ mod tests {
 
     fn expected() -> Vec<(String, String)> {
         vec![
-            ("topics-server".to_string(), "10-aaaaaaaaaaaaaaaa".to_string()),
+            ("topics-server-rust".to_string(), "10-aaaaaaaaaaaaaaaa".to_string()),
             ("pty-bridge".to_string(), "20-bbbbbbbbbbbbbbbb".to_string()),
         ]
     }
@@ -182,7 +182,7 @@ mod tests {
     fn a_missing_sidecar_is_reported_too() {
         let exp = expected();
         let r = evaluate(&exp, |name| {
-            if name == "topics-server" { None } else { Some("20-bbbbbbbbbbbbbbbb".to_string()) }
+            if name == "topics-server-rust" { None } else { Some("20-bbbbbbbbbbbbbbbb".to_string()) }
         });
         assert!(!r.ok);
         assert_eq!(r.items[0].state, "missing");

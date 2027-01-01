@@ -185,6 +185,7 @@ fn a_polkit_whose_prompt_hides_the_command_is_told_apart() {
     assert!(by_hand.starts_with(CANNOT_SHOW) && by_hand.contains(&key_fingerprint(&key(9))), "{by_hand}");
 }
 
+/// @covers PERSON-SIG-14
 /// `person-protection`, next to the anchor of macOS: only a closed file of the
 /// trusted owner turns the key off.
 #[test]

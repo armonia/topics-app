@@ -89,6 +89,7 @@ fn a_refused_send_back_leaves_the_card_in_review() {
     assert!(thread(&db, "a").contains(&"red".to_string()));
 }
 
+/// @covers KANBAN-58
 #[test]
 fn a_merge_moves_thread_steps_and_waiters_and_archives_the_card() {
     let db = database();

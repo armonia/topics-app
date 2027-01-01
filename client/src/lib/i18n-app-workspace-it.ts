@@ -94,6 +94,7 @@ const APP_WORKSPACE_IT = {
   'pair.origin.locale': 'Da questo computer',
   'pair.origin.lan': 'Dalla tua rete',
   'pair.origin.internet': 'Da fuori casa',
+  'pair.origin.ignota': 'Origine sconosciuta',
   'pair.verifyCode': 'Autorizza solo se questo codice è lo stesso mostrato su quel dispositivo.',
   'pair.mine': 'È mio',
   'pair.whose': 'Di chi è?',
