@@ -24,7 +24,6 @@ import ATTENTION_IT from './i18n-attention-it';
 import SYSTEM_HEALTH_IT from './i18n-system-health-it';
 import PROCESSES_IT from './i18n-processes-it';
 import IDENTITY_IT from './i18n-identity-it';
-import BROWSER_TAB_IT from './i18n-browser-tab-it';
 import COLUMN_IT from './i18n-column-it';
 import APP_CONVERSATION_IT from './i18n-app-conversation-it';
 import APP_SHELL_IT from './i18n-app-shell-it';
@@ -43,7 +42,6 @@ const IT: Dict = {
   ...SYSTEM_HEALTH_IT,
   ...PROCESSES_IT,
   ...IDENTITY_IT,
-  ...BROWSER_TAB_IT,
   ...COLUMN_IT,
   ...APP_CONVERSATION_IT,
   ...APP_SHELL_IT,

@@ -8,6 +8,7 @@
  * quindi si può anche leggere e cliccare, cosa che sopra una WKWebView non
  * sarebbe possibile (composita sopra tutto).
  */
+import '../../lib/i18n-browser-tab-words';
 import { Unplug, RotateCw } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { loopbackDownText } from './navErrorMessage';

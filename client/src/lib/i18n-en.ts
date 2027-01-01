@@ -26,7 +26,6 @@ import ATTENTION_EN from './i18n-attention-en';
 import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
 import IDENTITY_EN from './i18n-identity-en';
-import BROWSER_TAB_EN from './i18n-browser-tab-en';
 import COLUMN_EN from './i18n-column-en';
 import APP_CONVERSATION_EN from './i18n-app-conversation-en';
 import APP_SHELL_EN from './i18n-app-shell-en';
@@ -54,7 +53,6 @@ const EN = {
   ...SYSTEM_HEALTH_EN,
   ...PROCESSES_EN,
   ...IDENTITY_EN,
-  ...BROWSER_TAB_EN,
   ...COLUMN_EN,
 
   ...BOARD_SETTINGS_EN,

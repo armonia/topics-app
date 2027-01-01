@@ -1,3 +1,4 @@
+import '../../lib/i18n-browser-tab-words';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, RotateCw, Boxes, X } from 'lucide-react';
 import { IconButton } from '../../ui/primitives/Button';

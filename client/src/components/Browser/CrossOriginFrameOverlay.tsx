@@ -1,3 +1,4 @@
+import '../../lib/i18n-browser-tab-words';
 import { useEffect, useState, type RefObject } from 'react';
 import type { Replayer } from 'rrweb';
 import { useT } from '../../hooks/useT';

@@ -9,6 +9,7 @@
  * never answered. Now the pane names where it is going, counts the seconds once
  * they start to matter, and says why it did not get there, with Retry.
  */
+import '../../lib/i18n-browser-tab-words';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, RotateCw } from 'lucide-react';
 import { useT } from '../../hooks/useT';
