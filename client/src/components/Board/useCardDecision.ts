@@ -91,14 +91,19 @@ export function useCardDecision(task: BoardTask, around: Around) {
     : steps.length > 0 || openQuestion || !change || !reason || !PLAIN_APPROVAL.has(reason.key) ? readRoutedQuestion(asked).question
     : stripMarkdown(change);
 
+  /** The question on screen when a button is pressed: a send held for «Undo» still names that one. */
+  const answerTo = fromThread ? comment!.id : undefined;
+
   /** The words of an answer to the agent. Once one has left, another is a correction, and says both. */
   const send = async (words: string, each: readonly string[]): Promise<boolean> => {
     onError(null);
     try {
       if (steps.length > 0 && open.length > 0) await boardApi.answer(task.projectId, task.id, open.map((q, i) => ({ id: q.id, answer: each[i]!, ...(changing ? { change: true } : {}) })));
       else if (changing) await boardApi.comment(task.projectId, task.id, tr('board.review.changed', { from: decision.words ?? decision.said, to: words }));
-      else if (task.status !== 'review') await boardApi.comment(task.projectId, task.id, words);
-      else await boardApi.review(task.projectId, task.id, 'reject', words);
+      else if (task.status !== 'review') {
+        const saved = await boardApi.comment(task.projectId, task.id, words, { answerTo });
+        if (saved.stale) { onError(taskActionErrorMessage({ code: `question_${saved.stale}` }, tr)); return false; }
+      } else await boardApi.review(task.projectId, task.id, 'reject', words, { answerTo });
       clearRaw();
       onDone();
       return true;
@@ -123,10 +128,10 @@ export function useCardDecision(task: BoardTask, around: Around) {
     });
   };
   /** One of the card's own actions. `hold`: it cannot be undone. */
-  const act = (choice: TaskChoice, said: string, next: string, hold: boolean) => {
+  const act = (choice: TaskChoice, said: string, next: string, hold: boolean, option?: string) => {
     onReplying(false);
     onError(null);
-    decide({ task, question, said, next, hold, changeable: false, height: height(), send: () => run(choice) });
+    decide({ task, question, said, next, hold, changeable: false, height: height(), send: () => run(choice, option && answerTo ? { answerTo, said: option } : undefined) });
   };
 
   const decisions = reviewDecisions(task, tr);
@@ -143,7 +148,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
         if (!own && fromThread && step === 0 && !usable.includes(o.words)) return null;
         return {
           id: String(i), label: o.label, why: o.why, picture: o.picture, recommended: o.recommended,
-          onPick: () => (own ? act(own, o.label, goesIn, true) : answer(o.words, o.label, commits)),
+          onPick: () => (own ? act(own, o.label, goesIn, true, o.words) : answer(o.words, o.label, commits)),
         };
       };
       return [...now.options.map(option).filter((a) => a !== null), free(tr('board.review.other'))];
