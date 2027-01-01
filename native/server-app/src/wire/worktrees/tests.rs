@@ -466,6 +466,39 @@ async fn where_there_is_no_trash_a_closed_cards_folder_goes_to_topics_own_for_se
     assert!(young.join("folder").exists() && entry.exists());
 }
 
+/// The server's own round asks the remotes: an entry over a year old whose commit is only in
+/// its repository stays, and goes once it is published.
+///
+/// @covers WORKTREE-09
+#[tokio::test(flavor = "multi_thread")]
+async fn the_round_of_the_server_never_takes_work_published_nowhere() {
+    let at = Scratch::new("own-trash-unpublished");
+    let Some(home) = without_a_trash(&at, "the_round_of_the_server_never_takes_work_published_nowhere") else { return };
+    let app = app(&at);
+    let repo = at.0.join("work");
+    std::fs::create_dir_all(&repo).unwrap();
+    git_in(&at.0, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+    git_in(&repo, &["init", "-q", "-b", "main"]);
+    git_in(&repo, &["commit", "-q", "--allow-empty", "-m", "only here"]);
+    git_in(&repo, &["remote", "add", "origin", at.0.join("origin.git").to_str().unwrap()]);
+    let trash = home.join("removed-folders");
+    let (plain, ours) = (entry_of(&trash, "aaaaaa", 8), entry_of(&trash, "bbbbbb", 400));
+    let head = Command::new("git").args(["rev-parse", "HEAD"]).current_dir(&repo).output().unwrap().stdout;
+    let mut card: Value = serde_json::from_slice(&std::fs::read(ours.join("entry.json")).unwrap()).unwrap();
+    (card["repo"], card["head"]) = (json!(repo), json!(String::from_utf8(head).unwrap().trim()));
+    std::fs::write(ours.join("entry.json"), card.to_string()).unwrap();
+    let round = || {
+        let db = app.ctx.db.clone();
+        tokio::task::spawn_blocking(move || gate::empty_topics_trash(&db))
+    };
+
+    round().await.unwrap();
+    assert!(!plain.exists() && ours.join("folder").exists());
+    git_in(&repo, &["push", "-q", "origin", "main"]);
+    round().await.unwrap();
+    assert!(!ours.exists());
+}
+
 /// @covers WORKTREE-09
 #[tokio::test(flavor = "multi_thread")]
 async fn the_switch_off_file_holds_topics_own_trash_and_list_does_not() {

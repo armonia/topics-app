@@ -521,7 +521,7 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **WHEN** the round that empties that Trash passes
 - **THEN** the folder SHALL be there, whole; once its commit is on the remote, and the remote answers, the next round SHALL delete it
 
-> Tests: `native/server-worktrees/tests/saved.rs`, `a_folder_whose_work_is_published_nowhere_is_never_deleted_for_good` (the deletion) and `what_is_not_saved_in_full_stays_whole_and_the_report_says_why` (a timed round does not even move it).
+> Tests: `native/server-worktrees/tests/saved.rs`, `a_folder_whose_work_is_published_nowhere_is_never_deleted_for_good` (the rule), `native/server-app/src/wire/worktrees/tests.rs`, `the_round_of_the_server_never_takes_work_published_nowhere` (the server asks it), and `what_is_not_saved_in_full_stays_whole_and_the_report_says_why` (a timed round does not even move it).
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user
