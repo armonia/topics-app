@@ -25,4 +25,4 @@ job che l'evento doveva far girare risulta saltato.
 - **GIVEN** un workflow modificato che rimette gli shard unit
 - **THEN** `scripts/ci-job-peak.test.ts` SHALL diventare rosso
 
-> Test: `scripts/ci-job-peak.test.ts` (i tetti), `scripts/ci-pr-jobs.test.ts` (i nomi) e `scripts/ci-supersede.test.ts` (il verdetto).
+> Test: `scripts/ci-job-peak.test.ts` (i tetti), `scripts/ci-job-names.test.ts` (i nomi) e `scripts/ci-supersede.test.ts` (il verdetto).

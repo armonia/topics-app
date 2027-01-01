@@ -15,71 +15,14 @@ import { classify, judgeEvent } from "./ci-changes.ts";
 import { declaredQueueChanges, QUEUE_CHANGES_DIR, queueBase, showAt, undeclaredDrift } from "./ci-queue-changes.ts";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
-type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string; with?: Record<string, unknown> };
-type Job = { name?: string; if?: string; needs?: string | string[]; strategy?: { matrix?: Record<string, unknown> }; steps?: Step[] };
-type Doc = { jobs: Record<string, Job> };
-
 const TEXT = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const parse = (t: string) => (Bun as unknown as { YAML: { parse(t: string): Doc } }).YAML.parse(t);
 
 import { evaluate, truthy, type Ctx, type Value } from "./workflow-expression.ts";
+import { ctx, ok, runs, runShell, skipped, walkSteps, type Doc, type Event, type Step } from "./lib/ci/workflow-scenarios.ts";
 
 export { evaluate };
 
-// ---- Scenarios. ----
-type Event = "pull_request" | "merge_group" | "push";
-const ok = { result: "success" };
-const skipped = { result: "skipped" };
-
-/** What every job of the run sees: `changes` answered like a small diff that touches neither e2e-critical nor tauri files. */
-function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: boolean; screens?: string; proven?: string } = {}): Ctx {
-  return {
-    github: {
-      event_name: event,
-      ref: event === "push" ? "refs/heads/main" : event === "merge_group" ? "refs/heads/gh-readonly-queue/main/pr-1-x" : "refs/pull/1/merge",
-      repository: "armonia/topics-app",
-      run_attempt: 1,
-      event: { pull_request: { head: { repo: { full_name: "armonia/topics-app" } }, labels: [] } },
-    },
-    vars: {},
-    runner: { environment: "github-hosted" },
-    matrix: { shard: 1 },
-    needs: {
-      "light-placement": { ...ok, outputs: { label: "" } },
-      changes: {
-        ...ok,
-        outputs: {
-          e2e: over.e2e ?? "true",
-          tauri: over.tauri ?? (event === "pull_request" && !over.tauriFiles ? "false" : "true"),
-          process_groups: "true",
-          macos: event === "pull_request" ? "false" : "true",
-          tauri_systems: event === "pull_request" ? '["ubuntu-latest"]' : '["macos-latest","windows-latest","ubuntu-latest"]',
-          proven: over.proven ?? "false",
-          superseded: "",
-          screens: over.screens ?? "false",
-          e2e_full: "false",
-        },
-      },
-      hcloud: skipped,
-      // On a pull request prepare-e2e and client-bundle are skipped: it runs no e2e.
-      "prepare-e2e": event === "pull_request" ? skipped : { ...ok, outputs: { "plan-ok": "true", shards: "" } },
-      "client-bundle": event === "pull_request" ? skipped : ok,
-      "process-groups": ok,
-      unit: ok,
-      gates: ok,
-      "pr-guards": event === "pull_request" ? ok : skipped,
-      "gates-2": ok,
-      check: ok,
-    },
-    steps: {},
-  };
-}
-
-const runs = (doc: Doc, job: string, c: Ctx) => {
-  const j = doc.jobs[job];
-  if (!j) return false;
-  return j.if === undefined ? true : truthy(evaluate(String(j.if), c));
-};
 const matrix = (doc: Doc, job: string, c: Ctx, key: string) => {
   const raw = doc.jobs[job]?.strategy?.matrix?.[key];
   return typeof raw === "string" ? evaluate(raw, c) : raw;
@@ -118,32 +61,6 @@ export const PR_ONLY_GATES = [
   "pr-unit",
   "CI script guards (pull request; gates-2 runs them on merge group and push)",
 ];
-
-/**
- * Walks a job step by step the way the runner does: each `if:` (default `success()`) is
- * evaluated with the outcomes of the steps before it, so a setup step that is skipped
- * skips everything gated on it. Every step that runs is taken as green.
- */
-export function walkSteps(doc: Doc, job: string, c: Ctx): Map<string, boolean> {
-  const ran = new Map<string, boolean>();
-  const steps: Record<string, { outcome: string; conclusion: string }> = {};
-  for (const st of doc.jobs[job]?.steps ?? []) {
-    const go = truthy(evaluate(String(st.if ?? "success()"), { ...c, steps }));
-    const key = st.id ?? st.name ?? st.uses ?? "";
-    ran.set(key, go);
-    if (st.id) steps[st.id] = { outcome: go ? "success" : "skipped", conclusion: go ? "success" : "skipped" };
-  }
-  return ran;
-}
-
-/** Runs a `run:` script in bash -eo pipefail (as Actions does) with stubbed tools; returns stdout + exit code. */
-export function runShell(script: string, c: Ctx, prelude: string): { out: string; code: number } {
-  const g = c.github as Record<string, string>;
-  const body = script.replace(/\$\{\{\s*github\.event_name\s*\}\}/g, g.event_name).replace(/\$\{\{\s*github\.base_ref\s*\}\}/g, "main");
-  if (/\$\{\{/.test(body)) throw new Error(`unrendered expression in: ${body}`);
-  const r = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", `${prelude}\n${body}`]);
-  return { out: r.stdout.toString(), code: r.exitCode ?? -1 };
-}
 
 const LINT_STEP = "Lint client + relay worker + server (eslint)";
 const STUB_BUN = 'bun() { echo "bun $*"; }';
@@ -789,72 +706,5 @@ describe("merge_group and push are the same as on main", () => {
     const m = TEXT.replace("    needs: [changes, prepare-e2e, hcloud, e2e-lane]\n", "    needs: [changes, prepare-e2e, hcloud, e2e-lane, gates]\n");
     expect(m).not.toBe(TEXT);
     expect(queueDrift(TEXT, m)).toContain("push: e2e waits for other jobs");
-  });
-});
-
-/** The name GitHub gives a job on this event: its `name:` evaluated, or its id. */
-function jobName(doc: Doc, job: string, c: Ctx): string {
-  const raw = doc.jobs[job]?.name;
-  if (raw === undefined) return job;
-  return raw.startsWith("${{") ? String(evaluate(raw, c)) : raw;
-}
-
-/** The names a run of this event shows. */
-const namesOn = (doc: Doc, event: Event) => Object.keys(doc.jobs).filter((j) => runs(doc, j, ctx(event))).map((j) => jobName(doc, j, ctx(event)));
-
-/** The names of the jobs that run, on a pull request, a step matching `has`. */
-const namesOnPr = (doc: Doc, has: (s: Step) => boolean) => {
-  const c = ctx("pull_request");
-  return Object.keys(doc.jobs).filter((j) => runs(doc, j, c) && (doc.jobs[j]!.steps ?? []).some((s) => has(s) && walkSteps(doc, j, c).get(s.id ?? s.name ?? "") === true)).map((j) => jobName(doc, j, c));
-};
-
-/** "Inherited from main" is decided by job name (`red_is_of_main`): what only a PR runs must never share one with main. */
-function nameGaps(text: string): string[] {
-  const doc = parse(text);
-  const main = new Set([...namesOn(doc, "push"), ...namesOn(doc, "merge_group")]);
-  const gaps: string[] = [];
-  for (const [what, has] of [
-    ["unit suite", (s: Step) => !!s.run?.includes("scripts/test-touched.ts")],
-    ["CI script guards", (s: Step) => s.name === "CI script guards (pull request; gates-2 runs them on merge group and push)"],
-  ] as const) {
-    const names = namesOnPr(doc, has);
-    if (names.length !== 1) gaps.push(`${what}: ${names.length} jobs on a pull request`);
-    for (const name of names) {
-      if (main.has(name)) gaps.push(`${what}: \`${name}\` is also a job of main`);
-      // The server drops these two as summaries: a red under such a name is not seen at all.
-      if (name === "check" || name === "verdict") gaps.push(`${what}: \`${name}\` is read as a summary`);
-    }
-  }
-  return gaps;
-}
-
-/**
- * True when the job runs and a step of it fails. For jobs of shell only: a job with an action is
- * not run at all, and PATH is emptied, so a step reaches nothing but the shell's own words. These
- * scripts install, fetch and use sudo when run for real (a `git fetch --depth=1` here makes the
- * whole repository shallow).
- */
-function jobRed(doc: Doc, job: string, c: Ctx): boolean {
-  const steps = (doc.jobs[job]?.steps ?? []) as Array<Step & { env?: Record<string, string>; uses?: string }>;
-  if (!runs(doc, job, c) || steps.some((s) => s.uses)) return false;
-  return steps.some((s) => {
-    const env = Object.entries(s.env ?? {}).map(([k, v]) => `${k}='${String(v).includes("${{") ? String(evaluate(String(v), c) ?? "") : v}'`);
-    return runShell(s.run ?? "", c, ["PATH=/dev/null", ...env].join("\n")).code !== 0;
-  });
-}
-
-describe("the job names the installed server reads", () => {
-  it("what only a pull request runs has a name of its own", () => {
-    expect(nameGaps(TEXT)).toEqual([]);
-  });
-
-  it("on a push, a measuring job that never started turns `check` red", () => {
-    const doc = parse(TEXT);
-    expect(jobRed(doc, "check", ctx("push"))).toBe(false);
-    for (const missing of ["unit", "gates", "gates-2"]) {
-      const c = ctx("push");
-      (c.needs as Record<string, unknown>)[missing] = skipped;
-      expect(jobRed(doc, "check", c), `${missing} skipped`).toBe(true);
-    }
   });
 });

@@ -68,6 +68,7 @@ Nothing but a test imports these, on purpose: the test is the gate.
 | `scripts/bench/ai-latency-shape.ts` | `tests/e2e/bench-ai-latency.spec.ts`: the writer of the record that `bench/ai-latency.ts` judges |
 | `scripts/ci-queue-changes.ts` | `scripts/ci-pr-jobs.test.ts`: the gate on what the merge queue runs |
 | `scripts/workflow-expression.ts` | the tests that evaluate the `if:` and `runs-on` of the workflows |
+| `scripts/lib/ci/workflow-scenarios.ts` | `scripts/ci-pr-jobs.test.ts` and `scripts/ci-job-names.test.ts`: the events, jobs and steps they walk |
 | `scripts/lib/ci/ci-queue-red-hold.ts` | nobody: read by the old server and by `scripts/ci-quarantine-queue.test.ts` |
 | `scripts/lib/client-trace-lines.ts` | nobody: read by the old server and by `client/src/lib/answerViewTrace.test.ts` |
 | `scripts/lib/route-fault.ts` | nobody: read by the old server and by `scripts/check-route-latency.test.ts` |
