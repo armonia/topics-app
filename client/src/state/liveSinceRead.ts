@@ -50,6 +50,16 @@ export function noteWholeText(sessionKey: string, text: string): void {
   if (reads.has(sessionKey)) beginRead(sessionKey);
 }
 
+/**
+ * The stored answer, heard as the turn closes, beside what its frames told here. They differ when the server sent
+ * some pieces twice at a reconnect: nothing is missing then, and the doubles would stay until a reload.
+ */
+export function noteStored(sessionKey: string, stored: string): void {
+  const whole = wholes.get(sessionKey);
+  const bare = (text: string) => text.replace(/\s+/g, '');
+  if (whole && stored && bare(whole) !== bare(stored)) rereadAtEnd.add(sessionKey);
+}
+
 /** The turn is over: nothing more to carry on, except for a read already in flight. */
 export function forgetWhole(sessionKey: string): void {
   const read = reads.get(sessionKey);
