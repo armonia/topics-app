@@ -436,6 +436,8 @@ pub struct ListTasksInput {
     pub project_id: Option<String>,
     pub include_child_boards: Option<bool>,
     pub status: Option<String>,
+    /// Only the cards with this chip.
+    pub dispatch_state: Option<String>,
     pub roots_only: Option<bool>,
     pub include_orphan_subtasks: Option<bool>,
     pub labels: Option<Vec<String>>,
@@ -550,6 +552,10 @@ impl TaskService<'_> {
     }
     pub fn get(&self, task_id:&str, project_id:Option<&str>) -> Result<Option<TaskDetail>> {
         crate::service::query::get(self, task_id, project_id)
+    }
+    /// The `task` of [`Self::get`], without reading its thread and its steps.
+    pub fn card(&self, task_id:&str) -> Result<Option<Task>> {
+        crate::service::query::card(self, task_id)
     }
     /// `releaseWaitsOnBlocker`: the one place that wakes the cards waiting on another.
     pub fn release_waits_on_blocker(&self, blocker_id:&str, at:&str) -> Result<()> {
