@@ -172,7 +172,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   const markSeen = useCallback((item: InboxItem) => sendAttentionSeenItems([item.seen]), []);
   const markAll = useCallback(() => sendAttentionSeenItems(markAllSeenItems(model)), [model]);
   // A focus moved by code after a click is no `:focus-visible` in WebKit, the engine of the Mac app: the row a key lands on says it is.
-  const focusByKey = (el: HTMLElement | null | undefined) => el?.focus({ focusVisible: true });
+  const focusByKey = (el: HTMLElement | null | undefined) => el?.focus({ preventScroll: false, focusVisible: true } as FocusOptions);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-inbox-row]') ?? [])];
     const at = rows.indexOf(document.activeElement as HTMLElement);

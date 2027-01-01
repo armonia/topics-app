@@ -18,7 +18,7 @@ jobs:
         with:
           path: |
             bin-keep
-          key: urgent-server-1f9e871f19d17746
+          key: urgent-server-3d76b1827bd17746
       - if: steps.kept.outputs.cache-hit != 'true'
         uses: ./.github/actions/build-test-server
       - if: steps.kept.outputs.cache-hit != 'true'
@@ -28,7 +28,7 @@ jobs:
         with:
           path: |
             bin-keep
-          key: urgent-server-1f9e871f19d17746
+          key: urgent-server-3d76b1827bd17746
   browser:
     needs: build
     strategy:
@@ -45,7 +45,7 @@ jobs:
           fail-on-cache-miss: true
           path: |
             bin-keep
-          key: urgent-server-1f9e871f19d17746
+          key: urgent-server-3d76b1827bd17746
       - run: |
           mkdir -p native/turn-host/target/release && find bin-keep -type f ! -name topics-server-rs -exec cp {} native/turn-host/target/release/ \;
           echo "TOPICS_TEST_SERVER_BIN=$PWD/bin-keep/topics-server-rs" >> "$GITHUB_ENV"
@@ -123,5 +123,5 @@ jobs:
         if: success() || failure()
         run: |
           bun run check:bundle 2>&1 | grep -E 'total|entry|raw' | sed 's/^/BRANCH /'
-          git worktree add -q ../base f2a02f7dcb2301d26f9c0f90511d3b0717a6cad6 && cd ../base && bun install --frozen-lockfile --ignore-scripts >/dev/null 2>&1 && (cd client && bun install --frozen-lockfile >/dev/null 2>&1) && bun run build:client >/dev/null 2>&1; bun run check:bundle 2>&1 | grep -E 'total|entry|raw' | sed 's/^/BASE /'
+          git worktree add -q ../base 7236c5084c316a3ea111629db928e01b8d1f5ba1 && cd ../base && bun install --frozen-lockfile --ignore-scripts >/dev/null 2>&1 && (cd client && bun install --frozen-lockfile >/dev/null 2>&1) && bun run build:client >/dev/null 2>&1; bun run check:bundle 2>&1 | grep -E 'total|entry|raw' | sed 's/^/BASE /'
         shell: bash {0}

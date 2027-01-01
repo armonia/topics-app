@@ -1200,6 +1200,22 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const sessionRuns = useMemo(() => taskSessionRuns(timeline, agentBusy, task?.inProgressAt),
     [timeline, agentBusy, task?.inProgressAt]);
   useLayoutEffect(() => { autoGrow(commentRef.current); }, [draft, task?.id, workspaceOpen, twoCol]);
+  // An answer just given stays in view, with the line that says what it did, until the reader touches the
+  // thread: the question that replaced it lands a moment later, and a layout scroll clears the follow.
+  useLayoutEffect(() => {
+    const scroll = threadScrollRef.current;
+    const content = threadContentRef.current;
+    if (!scroll || !content || !commentReceipt) return;
+    const follow = () => { stickRef.current = true; scroll.scrollTop = scroll.scrollHeight; };
+    follow();
+    const observer = new ResizeObserver(follow);
+    observer.observe(scroll);
+    observer.observe(content);
+    const held = new AbortController();
+    const release = () => { observer.disconnect(); held.abort(); };
+    for (const gesture of ['pointerdown', 'wheel', 'keydown'] as const) scroll.addEventListener(gesture, release, { passive: true, signal: held.signal });
+    return release;
+  }, [commentReceipt]);
   useEffect(() => {
     const el = threadScrollRef.current;
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
