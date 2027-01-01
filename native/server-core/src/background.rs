@@ -3,6 +3,7 @@
 //! start, and now and then later, several ran together and the server was slow for whoever
 //! was using it. Here they go one at a time, and not while a person is at work.
 
+use std::cell::Cell;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,12 @@ impl Line {
         }
         Turn(self)
     }
+
+    /// Somebody stands behind the one being served.
+    fn is_awaited(&self) -> bool {
+        let numbers = lock(&self.numbers);
+        numbers.0 > numbers.1 + 1
+    }
 }
 
 static LINE: Line = Line::new();
@@ -65,6 +72,38 @@ pub fn turn() -> Turn {
         let Some(wait) = put_off(person, asked, Instant::now()) else { return turn };
         std::thread::sleep(wait);
     }
+}
+
+thread_local! {
+    /// The turn of the round this thread runs, for the round to give way with.
+    static MINE: Cell<Option<Turn>> = const { Cell::new(None) };
+}
+
+/// Runs a round in a turn of its own, that [`give_way`] can hand over between two of its steps.
+pub fn in_turns<T>(round: impl FnOnce() -> T) -> T {
+    struct Leave;
+    impl Drop for Leave {
+        fn drop(&mut self) {
+            drop(MINE.take());
+        }
+    }
+    MINE.set(Some(turn()));
+    let _leave = Leave;
+    round()
+}
+
+/// Between two steps of a long round: whoever stands in line goes first. True when they went,
+/// and what the round had read before is old. False outside [`in_turns`], or with nobody in line.
+pub fn give_way() -> bool {
+    let Some(mine) = MINE.take() else { return false };
+    let line = mine.0;
+    if !line.is_awaited() {
+        MINE.set(Some(mine));
+        return false;
+    }
+    drop(mine);
+    MINE.set(Some(line.wait()));
+    true
 }
 
 /// A person has just used Topics.
@@ -125,6 +164,31 @@ mod tests {
             assert!(audit.join().is_err());
         });
         assert_eq!(*lock(&order), ["audit", "sweep"]);
+    }
+
+    /// @covers PERF-ROUNDS-01
+    #[test]
+    fn a_long_round_lets_who_waits_go_between_two_steps() {
+        assert!(!give_way(), "a round outside the line has nothing to give");
+        let order = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            let (inside, told) = std::sync::mpsc::channel();
+            let long = || {
+                in_turns(|| {
+                    inside.send(()).expect("the other listens");
+                    for _ in 0..100 {
+                        std::thread::sleep(Duration::from_millis(5));
+                        give_way();
+                    }
+                    lock(&order).push("long");
+                });
+            };
+            scope.spawn(long);
+            told.recv().expect("the long round starts");
+            let _turn = turn();
+            lock(&order).push("short");
+        });
+        assert_eq!(*lock(&order), ["short", "long"]);
     }
 
     /// @covers PERF-ROUNDS-01
