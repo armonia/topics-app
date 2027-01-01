@@ -314,6 +314,7 @@ ports! {
     /// `superseded`, `answered` or `null`; `yes` is a sight-ok the board would act on.
     fn stale_answer(comments, answer_to, text, yes);
     fn offers_pending(comments, text);
+    fn button_of(comments, id, text);
     fn resumes_nobody(comments, text);
     fn ci_evidence_names_a_job(cmd);
     fn is_fallback_engine(value);

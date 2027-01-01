@@ -114,11 +114,11 @@ Quindi:
   pannello di una card su una domanda superata da una più nuova, o che ha già
   avuto risposta, NON SHALL eseguire niente, nemmeno dopo un riavvio del server,
   e il pannello SHALL dire quale dei due casi è. Un doppio clic sulla domanda
-  aperta SHALL valere una volta sola. DUE LIMITI NOTI, aperti nella 3.0: i
-  pulsanti della CARD non nominano la domanda a cui rispondono, quindi una card
-  non ancora aggiornata può ancora eseguire una risposta superata; e una domanda
-  a cui si è risposto dalla CHAT non lascia traccia nel thread, quindi una di
-  queste risposte può ancora partire da lì;
+  aperta SHALL valere una volta sola. Vale per i pulsanti della CARD come per il
+  pannello: nominano la domanda che mostravano al momento del clic, anche quando
+  l'invio è trattenuto dal tempo per annullare. UN LIMITE NOTO, aperto nella
+  3.0: una domanda a cui si è risposto dalla CHAT non lascia traccia nel thread,
+  quindi una di queste risposte può ancora partire da lì;
 - una risposta che non nomina nessun id SHALL valere per la domanda aperta, che
   è l'unica che può esserci per la regola qui sotto;
 - una SECONDA conferma di invio su una card che ne ha già una VIVA SHALL essere

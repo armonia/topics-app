@@ -71,11 +71,13 @@ pub struct TasksApi {
     pub(crate) feed_walk: Arc<Mutex<Option<crate::feed::FeedWalk>>>,
     /// One answer to a question at a time: a second press finds the first one in the thread.
     pub(crate) answering: Arc<Mutex<()>>,
+    /// Blocks a card's button is running or has run: its row reaches the thread only afterwards.
+    pub(crate) claimed: Arc<Mutex<std::collections::HashSet<String>>>,
 }
 
 impl TasksApi {
     pub fn new(ports: Arc<dyn Ports>) -> Self {
-        Self { ports, publish_cache: Arc::default(), feed_walk: Arc::default(), deliveries: Arc::default(), answering: Arc::default() }
+        Self { ports, publish_cache: Arc::default(), feed_walk: Arc::default(), deliveries: Arc::default(), answering: Arc::default(), claimed: Arc::default() }
     }
 
     /// `None`: not a route of this crate, so whoever asked goes on (to Bun).

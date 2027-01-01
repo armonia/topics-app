@@ -1481,8 +1481,8 @@ export const boardApi = {
     req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/answers`, { method: 'POST', body: JSON.stringify({ answers }) }),
   /** `force` scavalca il gate sui checks rossi: è una scelta esplicita dell'umano,
    *  mai il default (il server risponde 409 `checks_failed` senza). */
-  review: (projectId: string, taskId: string, decision: 'approve' | 'reject', comment?: string, opts?: { force?: boolean }) =>
-    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/review`, { method: 'POST', body: JSON.stringify({ decision, comment, force: opts?.force }) }),
+  review: (projectId: string, taskId: string, decision: 'approve' | 'reject', comment?: string, opts?: { force?: boolean; answerTo?: string; said?: string }) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/review`, { method: 'POST', body: JSON.stringify({ decision, comment, force: opts?.force, answerTo: opts?.answerTo, said: opts?.said }) }),
   /** Land the task's branch on main (accept if still in review, then merge locally
    *  + rebuild). Explicit, decoupled from approve — never pushes online.
    *  Risponde `202`: il land è ACCODATO, non ancora avvenuto — `landing` dice in
@@ -1490,8 +1490,8 @@ export const boardApi = {
    *  `force` overrides the same red-checks gate `review` has: landing contains
    *  the acceptance and merges onto main on top of it, so it could not stay the
    *  one gesture with no gate. */
-  land: (projectId: string, taskId: string, opts?: { force?: boolean }) =>
-    req<BoardTask & { landing: LandingTicket }>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/land`, { method: 'POST', body: JSON.stringify({ force: opts?.force }) }),
+  land: (projectId: string, taskId: string, opts?: { force?: boolean; answerTo?: string; said?: string }) =>
+    req<BoardTask & { landing: LandingTicket }>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/land`, { method: 'POST', body: JSON.stringify({ force: opts?.force, answerTo: opts?.answerTo, said: opts?.said }) }),
   /** L'esito del land richiesto per questo task (404 se non ne è mai stato chiesto uno). */
   landStatus: (projectId: string, taskId: string) =>
     req<{ landing: LandingTicket; pending: number }>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/land`),

@@ -7,7 +7,7 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
-use topics_server_tasks::pure::board_parking::BOARD_ACTION_LABELS;
+use topics_server_tasks::pure::board_parking::{BOARD_ACTION_LABELS, PUBLISH_ACTION_LABEL};
 use topics_server_tasks_api::{Forward, Request, TasksApi};
 
 use super::owners_tests::app;
@@ -19,7 +19,11 @@ type Orders = Arc<Mutex<Vec<String>>>;
 fn door(app: &Arc<App>, orders: &Orders) -> Arc<TasksApi> {
     let (env, orders) = (Env { app: app.clone() }, orders.clone());
     let ports = move |name: &str, args: Vec<Value>| {
-        if matches!(name, "intercept_board_action" | "land_direct" | "land_after_person_ok") {
+        // What stands before a land on a real card: this one has no branch to gate.
+        if matches!(name, "pass_queue_gate" | "sight_ok_hold") {
+            return Ok(Value::Null);
+        }
+        if matches!(name, "intercept_board_action" | "land_direct" | "land_after_person_ok" | "enqueue_land") {
             orders.lock().unwrap().push(name.to_string());
             return Ok(json!({ "status": 202, "body": {} }));
         }
@@ -122,4 +126,47 @@ async fn superseded_thread_still_takes_a_label_that_names_no_question() {
     ask(&api, "Which colour?", "Blue").await;
     post(&api, "/api/boards/p/tasks/c/comments", json!({ "content": label })).await;
     assert_eq!(count(&orders), 1);
+}
+
+/// The card's buttons say which question they were drawn from, as the drawer does.
+async fn button(api: &Arc<TasksApi>, route: &str, label: &str, block: &str) -> (u16, Value) {
+    let body = match route {
+        "review" => json!({ "decision": "reject", "comment": label, "answerTo": block }),
+        _ => json!({ "said": label, "answerTo": block }),
+    };
+    post(api, &format!("/api/boards/p/tasks/c/{route}"), body).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn superseded_question_on_a_stale_card_runs_no_label() {
+    for (i, label) in BOARD_ACTION_LABELS.iter().enumerate() {
+        let (app, api, orders) = card(&format!("stale-card-{i}")).await;
+        let old = ask(&api, "Shall I?", label).await;
+        let new = ask(&api, "Shall I, with the new one?", label).await;
+        for route in ["review", "land"] {
+            let (code, said) = button(&api, route, label, &old).await;
+            assert_eq!((code, said["code"].clone(), count(&orders)), (409, json!("question_superseded"), 0), "{label} by {route}");
+        }
+        let (_app, api) = restart(&app, &orders);
+        assert_eq!((button(&api, "review", label, &old).await.0, count(&orders)), (409, 0), "{label}, restarted");
+        // «Landa e pubblica» is never a button of a block.
+        if *label != PUBLISH_ACTION_LABEL {
+            button(&api, "review", label, &new).await;
+            assert_eq!(count(&orders), 1, "{label}, the pending one");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn superseded_or_used_a_card_button_runs_once() {
+    let label = BOARD_ACTION_LABELS[0];
+    for route in ["review", "land"] {
+        let (app, api, orders) = card(&format!("button-once-{route}")).await;
+        let block = ask(&api, "Shall I?", label).await;
+        let (first, second) = tokio::join!(button(&api, route, label, &block), button(&api, route, label, &block));
+        assert_eq!(count(&orders), 1, "{route}, double press: {first:?} {second:?}");
+        assert_eq!((press(&api, label, &block).await["stale"].clone(), count(&orders)), (json!("answered"), 1), "{route}, then the drawer");
+        let (_app, api) = restart(&app, &orders);
+        assert_eq!((button(&api, route, label, &block).await.0, count(&orders)), (409, 1), "{route}, restarted");
+    }
 }

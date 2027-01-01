@@ -1039,7 +1039,9 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
         if let Some(answer_to) = str_of(&body, "answerTo").filter(|a| !quiet && !a.is_empty()) {
             let target = root_or(&bound_root(call, task_id)?, task_id);
             if str_of(&call.ports.pending_routed_ask(json!(target))?, "askId") != Some(answer_to) {
-                let thread = call.get(task_id, Some(project_id))?.map(|g| g["comments"].clone()).unwrap_or(Value::Null);
+                // A block a card's button has taken waits for nobody, whatever the thread says yet.
+                let taken = api.claimed.lock().unwrap_or_else(|p| p.into_inner()).contains(answer_to);
+                let thread = if taken { json!([]) } else { call.get(task_id, Some(project_id))?.map(|g| g["comments"].clone()).unwrap_or(Value::Null) };
                 // A send confirmation keeps its own road: the mail register answers it, or nobody.
                 let yes = is_person && truthy(&call.ports.is_sight_ok_yes(content.clone())?) && !truthy(&call.ports.is_confirm_reply(content.clone())?);
                 over = call.ports.stale_answer(thread, json!(answer_to), content.clone(), json!(yes))?;
@@ -1062,11 +1064,7 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
         call.task_updated(project_id, task.clone().unwrap_or(Value::Null))?;
         let answered = |delivery: &str| spread(&saved, json!({ "delivery": delivery }));
         if let Some(why) = over.as_str() {
-            let line = if why == "superseded" {
-                "Questa domanda è stata superata da una più nuova: non è partito niente." // allow-italian: line on the card
-            } else {
-                "Questa domanda ha già avuto risposta: non è partito niente." // allow-italian: line on the card
-            };
+            let line = crate::routed_answer::over_line(why);
             call.comment(json!({ "taskId": task_id, "author": "system", "content": line, "projectId": project_id, "origin": board.origin, "quiet": true }))?;
             call.task_updated(project_id, call.task(task_id, Some(project_id))?.unwrap_or(Value::Null))?;
             return ok(spread(&saved, json!({ "delivery": "note", "stale": why })));
@@ -1495,8 +1493,8 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
     if let Some(p) = match_route(path, "/api/boards/:projectId/duplicates")?.filter(|_| m == "GET") {
         return duplicates(call, param(&p, "projectId"));
     }
-    card_route!("/api/boards/:projectId/tasks/:taskId/review", m == "POST", |project, task| review(call, &board, project, task));
-    card_route!("/api/boards/:projectId/tasks/:taskId/land", m == "POST", |project, task| land(call, &board, project, task));
+    card_route!("/api/boards/:projectId/tasks/:taskId/review", m == "POST", |project, task| crate::routed_answer::from_question(call, &board, (project, task), false, |call| review(call, &board, project, task)));
+    card_route!("/api/boards/:projectId/tasks/:taskId/land", m == "POST", |project, task| crate::routed_answer::from_question(call, &board, (project, task), true, |call| land(call, &board, project, task)));
     card_route!("/api/boards/:projectId/tasks/:taskId/land", m == "GET", |project, task| land_status(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/deploy", m == "POST", |project, task| deploy(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/preview", m == "POST", |project, task| preview(call, project, task));

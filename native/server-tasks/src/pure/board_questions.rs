@@ -166,6 +166,16 @@ pub fn stale_answer(comments: &[ThreadRow], answer_to: &str, runs: bool) -> Opti
     Some(if waiting.is_some() { "superseded" } else { "answered" })
 }
 
+/// Whether `content` is a button of the block `id`.
+pub fn button_of(comments: &[ThreadRow], id: &str, content: &str) -> bool {
+    let said = trim(content).to_lowercase();
+    comments
+        .iter()
+        .find(|c| c.id.as_deref() == Some(id))
+        .and_then(|row| parse_question_block(&row.content))
+        .is_some_and(|q| q.options.iter().any(|o| trim(o).to_lowercase() == said))
+}
+
 /// Whether `content` is a button of the question the thread waits on.
 pub fn offers_pending(comments: &[ThreadRow], content: &str) -> bool {
     let said = trim(content).to_lowercase();
