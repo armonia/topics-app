@@ -45,6 +45,39 @@ pub fn shared(root: &Path, max_age: Duration, read: impl FnOnce() -> Vec<Listed>
     files
 }
 
+/// How long a file nobody has written for a while is not asked its date again.
+const QUIET_FOR: Duration = Duration::from_secs(60);
+/// Past this many, all are asked again: files that are gone leave here too.
+const QUIET_KEPT: usize = 50_000;
+
+type Quiet = BTreeMap<PathBuf, (Instant, f64, u64)>;
+static QUIET: Mutex<Quiet> = Mutex::new(BTreeMap::new());
+
+/// The date and the size of `path`, as `ask` reads them. A file untouched since before
+/// `quiet_before` keeps its answer for [`QUIET_FOR`]: thousands of finished transcripts
+/// were asked every ten seconds. With no `max_age`, as in [`shared`], it always asks.
+pub fn dated(path: &Path, quiet_before: f64, max_age: Duration, ask: impl FnOnce() -> Option<(f64, u64)>) -> Option<(f64, u64)> {
+    if max_age.is_zero() {
+        return ask();
+    }
+    if let Some((_, mtime_ms, size)) = lock(&QUIET).get(path).filter(|(at, ..)| at.elapsed() < QUIET_FOR) {
+        return Some((*mtime_ms, *size));
+    }
+    let at = Instant::now();
+    let found = ask();
+    let mut quiet = lock(&QUIET);
+    match found.filter(|(mtime_ms, _)| *mtime_ms < quiet_before) {
+        Some((mtime_ms, size)) => {
+            if quiet.len() >= QUIET_KEPT {
+                quiet.clear();
+            }
+            quiet.insert(path.to_path_buf(), (at, mtime_ms, size));
+        }
+        None => drop(quiet.remove(path)),
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

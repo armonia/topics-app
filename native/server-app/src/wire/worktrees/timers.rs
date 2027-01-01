@@ -32,6 +32,18 @@ fn first(delay: Duration) -> Duration {
     Duration::from_millis(boot_timer_delay(delay.as_millis() as f64, &topics_server_shared::api::process_env()) as u64)
 }
 
+/// The same round, never beside another heavy one: the clocks of the collector, of the reaper
+/// and of the landing audit meet every half an hour.
+fn taking_turns(round: Box<dyn Fn() + Send>) -> Box<dyn Fn() + Send> {
+    Box::new(move || {
+        let _turn = topics_server_core::background::turn();
+        // A panic would end the thread of this timer, and its rounds until the next start.
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&round)).is_err() {
+            eprintln!("[worktree-gc] a round of the cleanup fell, the next one runs at its time");
+        }
+    })
+}
+
 /// `dir`: the cleanup's report folder. Call on a thread of the runtime.
 pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
     if quiet {
@@ -42,7 +54,7 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
         eprintln!("[worktree-gc] the server's mode could not be written for the nightly command: {error}");
     }
     let mut timers = Vec::new();
-    let mut every = |first_after: Duration, period: Duration, round: Box<dyn Fn() + Send>| match Repeating::start(first_after, period, round) {
+    let mut every = |first_after: Duration, period: Duration, round: Box<dyn Fn() + Send>| match Repeating::start(first_after, period, taking_turns(round)) {
         Ok(timer) => timers.push(timer),
         Err(error) => eprintln!("[worktree-gc] a cleanup timer could not start: {error}"),
     };
@@ -150,6 +162,30 @@ mod tests {
     use topics_server_core::Ctx;
 
     use super::*;
+
+    /// @covers PERF-ROUNDS-01
+    #[test]
+    fn a_round_of_the_cleanup_waits_for_the_heavy_one_before_it() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let ran: Arc<AtomicBool> = Arc::default();
+        let (told, other) = (ran.clone(), topics_server_core::background::turn());
+        let round = taking_turns(Box::new(move || told.store(true, Ordering::SeqCst)));
+        let running = std::thread::spawn(round);
+        std::thread::sleep(Duration::from_millis(60));
+        assert!(!ran.load(Ordering::SeqCst), "two heavy rounds together");
+        drop(other);
+        running.join().expect("the round");
+        assert!(ran.load(Ordering::SeqCst));
+    }
+
+    /// @covers PERF-ROUNDS-01
+    #[test]
+    fn a_round_that_falls_leaves_its_timer_and_the_line() {
+        let round = taking_turns(Box::new(|| panic!("the round falls")));
+        round();
+        round();
+        drop(topics_server_core::background::turn());
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_checkout_left_by_the_process_before_is_swept() {

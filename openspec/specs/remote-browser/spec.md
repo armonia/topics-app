@@ -2653,7 +2653,9 @@ La barra della finestra SHALL elencare le schede della topic, con la scheda atti
 che mostra la pagina viva; le schede aperte da altre superfici del progetto SHALL
 essere raggiungibili dal «+», non elencate. Con più schede di quante ne stanno, la
 barra SHALL scorrere di lato invece di stringerle: ogni scheda SHALL restare larga
-almeno 88 px, il titolo leggibile accanto alla sua X; la scheda attiva SHALL essere
+almeno 88 px, il titolo leggibile accanto alla sua X; una scheda tagliata dal bordo SHALL
+essere sbiadita e senza X, che da sola chiuderebbe una pagina che non si legge; un file di
+questa macchina SHALL avere il nome del file, mai quello del trasporto («media …»); la scheda attiva SHALL essere
 in vista, anche quando la barra si stringe sotto di lei (la finestra minimizzata); il
 «+» SHALL restare intero (24 px) e visibile fuori dalla parte che scorre.
 

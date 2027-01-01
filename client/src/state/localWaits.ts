@@ -3,6 +3,7 @@
  * list of open waits passes none.
  */
 import { useServerWaits } from './serverWaits';
+import '../lib/i18n-local-waits-words';
 
 export interface LocalWaitView {
   id: string;

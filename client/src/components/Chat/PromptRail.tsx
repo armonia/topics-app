@@ -95,7 +95,7 @@ export function PromptRail({ prompts, current, boxRef, bottomInset, onPick, onOp
           aria-valuemax={prompts.length}
           aria-valuenow={shown?.n ?? current}
           aria-valuetext={shown ? `#${shown.n} ${shown.text}` : `#${current}`}
-          className="group absolute right-1.5 w-4 pointer-events-auto cursor-pointer touch-none select-none rounded-sm"
+          className="group [[data-work-over]~nav_&]:invisible absolute right-1.5 w-4 pointer-events-auto cursor-pointer touch-none select-none rounded-sm"
           style={{ top, height: bands * pitch }}
           onPointerDown={(e) => {
             if (e.button !== 0) return;

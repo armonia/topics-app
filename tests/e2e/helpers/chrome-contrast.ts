@@ -81,6 +81,14 @@ export const BACKDROP_SPREAD_FLOOR = 0.0005;
 /** Below one level of 255 nothing changed on the screen: what a bar with a whole ground may move as the page goes by. */
 export const ONE_LEVEL = 1 / 255;
 
+/**
+ * Something HAS gone behind the bar (CHROME-UNDER-02): the card says so while the pane in front is scrolled.
+ * Ask it before reading that nothing shows through, or a page that never reaches the bar passes for a covered one.
+ */
+export async function expectContentBehindBar(page: Page, name: string): Promise<void> {
+  await expect(page.locator("[data-split-card][data-content-under]").first(), `${name}: nothing has gone behind the bar`).toBeAttached();
+}
+
 export interface Reading {
   /** WCAG 2.1 ratio between the glyph core and the backdrop actually rendered. */
   ratio: number;

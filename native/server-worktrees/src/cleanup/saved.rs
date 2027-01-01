@@ -286,6 +286,9 @@ pub fn file_only_in_folder(path: &Path, repo: &Path) -> Option<String> {
     if !status.ok() {
         return Some("git non risponde".into());
     }
+    if !status.complete() {
+        return Some(format!("git non legge tutta la cartella: {}", status.stderr.trim()));
+    }
     let lines: Vec<&str> = status.stdout.split('\n').filter(|l| is_kept_by_status(l)).collect();
     let tail = |l: &str| l.chars().skip(3).collect::<String>();
     if let Some(changed) = lines.iter().find(|l| !l.starts_with("!! ")) {

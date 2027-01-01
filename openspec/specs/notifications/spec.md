@@ -543,7 +543,9 @@ saprebbe a chi parlare.
 
 Un parcheggio SHALL distinguere i propri motivi: consegna mancata, richiesta di
 intervento, e richiesta di una decisione sono TRE testi diversi, e degradano
-senza titolo. Anche qui il gesto SHALL portare al task.
+senza titolo. Anche qui il gesto SHALL portare al task. Un'attesa parcheggiata
+che non ha una card (un'automazione da accendere) SHALL restare in campanella e
+NON SHALL mandare una spinta: non c'è una card da nominare né da aprire.
 
 La fine PULITA di una conversazione SHALL mandare una spinta col nome
 dell'argomento, con etichetta e indirizzo chiavati su di esso, e senza nome
@@ -693,8 +695,8 @@ più ciò che HUBBR-06 conta. Una chat finita NON SHALL entrarci: sta in «Crono
 (`working`, anche quando aspetta un lavoro in background) non entra, un topic archiviato non entra mai, e le righe di
 cronologia non entrano.
 
-Il numero SHALL coincidere con le righe di sidebar che mostrano un tier acceso più il
-numero della tab board generale (ATTN-16), per gli stessi soggetti, provato calcolandolo
+Il numero SHALL coincidere con le righe di sidebar che mostrano un tier acceso più le
+card accese che la tray elenca, per gli stessi soggetti, provato calcolandolo
 dagli stessi aiutanti. Il menu della tray SHALL elencare i soggetti che il suo numero
 conta: chat e terminali che aspettano la persona, fino a otto righe, e le card nei gruppi della board. Sul desktop
 lo SHALL scrivere solo la finestra principale (ATTN-08).
@@ -1394,8 +1396,9 @@ annunciato come turno finito.
 
 ### Requirement: ATTN-12 — Pane, tab, riga, progetto e gruppo mostrano lo stesso tier
 
-Ogni superficie SHALL disegnare il tier del soggetto così: `working` (un turno aperto o un
-lavoro in background che aspetta) l'anello di lavoro, senza fill né numero; `needs-you` fill ambra; `finished(done)` non visto fill
+Ogni superficie SHALL disegnare il tier del soggetto così (LAYOUT-51): `working` con un turno aperto o un
+comando in corso il segno di lavoro, senza fill né numero, e con soli compiti attesi la clessidra; una domanda fissata vale
+`needs-you` per il colore, anche al lavoro; `needs-you` fill ambra; `finished(done)` non visto fill
 blu; `finished(error)` non visto fill rosso; visto o `idle` niente. Le superfici accese
 SHALL esporre `data-attention` col tier (`needs-you`, `done`, `error`) e il numero
 `max(1, non-letti)`. Riga e tab di progetto e card del gruppo SHALL mostrare il tier più
@@ -1780,21 +1783,30 @@ epoche: un turno già visto NON SHALL riaccendersi, uno non visto SHALL restare 
 - **GIVEN** una chat in attesa del suo lavoro (`working`) con un compito in volo, e nessun processo vivo dopo il riavvio
 - **THEN** lo stato SHALL essere `finished(error)`, contato, senza banner né spinta
 
-### Requirement: ATTN-16 — La tab board conta le card accese
+### Requirement: ATTN-16 — La casella Board e la tab dicono i numeri della board
 
-Il numero della tab board e della riga Board SHALL essere il numero di soggetti `task:`
-accesi del progetto (tutti i progetti per la board generale): card in review che toccano
-alla persona (KANBAN-REVIEW-PLACE-01, lo stesso campo che leggono campanella e board),
-parcheggiate, o con un'attesa a metà turno. L'anello delle card in corso resta com'è. Il
-numero NON SHALL venire da una cache locale.
+I numeri della casella Board, della tab board, del segno della board di un progetto e della pagina nuova tab SHALL venire
+da UNA regola sola (`cardStanding`), la stessa dei quadratini della board e della loro legenda (`KANBAN-108`):
+l'ambra conta le card che aspettano la persona, come il filtro «serve te», in qualunque colonna;
+l'azzurro le card su cui un agente lavora adesso. Una card SHALL stare in un numero solo. Una card chiusa o
+archiviata NON SHALL contare, e un passo NON SHALL contare in più della card che lo contiene. Si contano le
+card, non le domande che fanno.
 
-#### Scenario: una card parcheggiata
-- **GIVEN** una card in review e una parcheggiata nello stesso progetto
-- **THEN** la tab board del progetto SHALL dire 2, come la inbox
+La campanella (e il Dock e la tray, che dicono il suo numero) risponde a un'altra domanda: le cose a cui può rispondere
+solo la persona. Di queste card conta quelle con una domanda di classe «persona», più le chat, i passi fermi e le voci
+del hub (HUBBR-06); le altre le elenca sotto «Altro». `/api/needs-you` resta l'elenco delle cose chieste, domande comprese.
 
-#### Scenario: la card rimessa in coda
-- **WHEN** la card parcheggiata viene rimessa in coda
-- **THEN** la tab board SHALL dire 1
+#### Scenario: la casella e la board nello stesso istante
+- **GIVEN** la board di tutti i progetti a «Progetti», senza filtri
+- **THEN** «aspettano te» e «al lavoro» della legenda SHALL essere i numeri della casella Board e della tab
+
+#### Scenario: una card in attesa fuori da Review
+- **GIVEN** una card in review e una in backlog che aspettano la persona nello stesso progetto
+- **THEN** la tab board del progetto SHALL dire 2
+
+#### Scenario: la card chiusa
+- **WHEN** una card che aspettava viene chiusa
+- **THEN** la tab board SHALL dire 1, anche se il suo segnale di attenzione è ancora acceso
 
 ### Requirement: ATTN-18 — Lo spinner di lavoro sta sulla tab anche quando è aperta
 

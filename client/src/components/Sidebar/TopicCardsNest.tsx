@@ -1,16 +1,20 @@
 import { Kanban } from 'lucide-react';
-import { useT } from '../../hooks/useT';
+import { useLocale, useT } from '../../hooks/useT';
 import type { BoardTask } from '@/lib/board';
 import { buildTaskLink, openTaskInApp } from '@/lib/openTaskLink';
 import { openTopicInApp } from '@/lib/deepLinkEntry';
+import { cardFact, cardWaits } from '@/lib/cardFact';
 import { taskCardPhase } from '@/lib/taskCardState';
-import { WorkedMinutes, WorkMeter } from '@/components/Board/WorkMeter';
+import { WorkedMinutes } from '@/components/Board/WorkMeter';
 import { cardWork } from '@/lib/meterReading';
 import { NestedRow } from './NestedRow';
-import { RowEnd } from './RowEnd';
+import { RowLine } from './RowLine';
+import { RowEnd, RowSign } from './RowEnd';
+import { FACT_SIGNALS, fillsRow, signOf } from '@/lib/rowState';
 
 /** What the chip of a chat that opened cards says and does. */
 export interface TopicCardsChipState {
+  /** Its own and those of the chats nested under it. */
   cards: readonly BoardTask[];
   /** The chat is open: its children (sub-agents and cards) show under it. */
   open: boolean;
@@ -51,16 +55,24 @@ function openCardWithChat(taskId: string, topicId: string): void {
  */
 export function TopicCardRows({ cards, depth, topicId }: { cards: readonly BoardTask[]; depth: number; topicId: string }) {
   const tr = useT();
+  const locale = useLocale();
   return (
     <>
       {cards.map((c) => {
         const phase = taskCardPhase(c);
+        const waits = cardWaits(c, tr, locale);
+        const state = cardFact(c, waits);
+        // It asks while its agent is on it: the card's own word for a question that stops nobody.
+        const going = state === 'needs-you' && c.status !== 'review' && c.dispatchState === 'working';
         const own = cardWork(c);
         const work = c.status === 'in_progress' && own.state !== 'done' ? own : null;
         return (
           <NestedRow
             key={c.id}
-            icon={Kanban}
+            icon={signOf(state, going) ?? Kanban}
+            iconInk={fillsRow(state) ? 'text-inherit' : signOf(state) ? FACT_SIGNALS[state].ink : undefined}
+            second={state === 'waiting' ? waits ?? undefined : undefined}
+            data-row-state={state}
             name={c.text}
             depth={depth}
             onOpen={() => openCardWithChat(c.id, topicId)}
@@ -68,15 +80,14 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
             linkOf={() => buildTaskLink(c.id, c.text)}
             data-testid="topic-card-row"
             data-phase={phase}
-            // The line lies under the name without moving it: this row has one line of words, at work or not.
-            under={work && !work.held && <WorkMeter size="column" work={work} className="absolute inset-x-0 bottom-0.5 md:bottom-0 coarse:bottom-0.5" />}
+            under={state === 'working' && <RowLine work={work} leads={1} />}
             // A card that waits says what for in place of the line, beside the name: this row has no second line of words.
             beside={work?.held && <span data-testid="card-held" data-reason={work.held.reason} title={tr(`meter.why.${work.held.reason}`)} className="shrink-0 whitespace-nowrap text-mini text-app-text-secondary">{tr(`sidebar.cards.held.${work.held.reason}`)}</span>}
+            sign={<RowSign state={state} led going={going} atWork={Number(going)} label={state === 'needs-you' && phase === 'review' ? tr('sidebar.cards.review') : undefined} />}
             end={<RowEnd
-              state={phase === 'working' ? 'working' : phase === 'review' ? 'needs-you' : 'still'}
-              since={phase === 'review' ? Date.parse(c.updatedAt) : null}
+              state={state}
+              since={state === 'needs-you' ? Date.parse(c.updatedAt) : null}
               last={c.updatedAt}
-              label={phase === 'review' ? tr('sidebar.cards.review') : undefined}
               time={work ? <WorkedMinutes work={work} /> : undefined}
             />}
           />

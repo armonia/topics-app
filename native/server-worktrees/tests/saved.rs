@@ -127,7 +127,7 @@ fn a_saved_folder_goes_to_the_trash_with_the_line_to_rebuild_it() {
 #[test]
 fn what_is_not_saved_in_full_stays_whole_and_the_report_says_why() {
     type Change = fn(&Bench);
-    let cases: [(&str, Change); 5] = [
+    let cases: [(&str, Change); 6] = [
         ("commit non pubblicati: 1", |b| commit(&b.wt, "local.txt")),
         ("file ignorato suo: out/", |b| write(b.wt.join("out/video.mp4"), "only here")),
         // Uncommitted work is stopped by the sweep's own probe, before the gate.
@@ -135,6 +135,14 @@ fn what_is_not_saved_in_full_stays_whole_and_the_report_says_why() {
         ("chat non archiviata", |b| b.sql(&format!("INSERT INTO topics VALUES ('c', NULL, '{}', 0, 'k')", text(&b.wt)))),
         // A chat that does not say whether it is archived counts as open.
         ("chat non archiviata", |b| b.sql(&format!("INSERT INTO topics VALUES ('c', NULL, '{}', NULL, 'k')", text(&b.wt)))),
+        // Committed and pushed, a clone inside is a pointer: its own commits are in no status.
+        ("sottomodulo nella cartella", |b| {
+            sh(&b.wt, &["init", "-q", "tool"]);
+            commit(&b.wt.join("tool"), "only-here.txt");
+            sh(&b.wt, &["add", "tool"]);
+            sh(&b.wt, &["commit", "-qm", "tool"]);
+            sh(&b.repo, &["push", "-q", "origin", "work"]);
+        }),
     ];
     for (reason, change) in cases {
         let b = Bench::new();
@@ -145,6 +153,26 @@ fn what_is_not_saved_in_full_stays_whole_and_the_report_says_why() {
         assert!(b.read("cleanup-last-gc.json").contains(reason), "{reason}: {}", b.read("cleanup-last-gc.json"));
         assert_eq!(b.read("removals.jsonl"), "", "{reason}");
     }
+}
+
+/// Git exits 0 and names on stderr the folder it could not open: clean is not proven.
+#[cfg(unix)]
+#[test]
+fn a_folder_git_cannot_open_keeps_the_checkout_and_is_named() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bench::new();
+    let closed = b.wt.join("closed");
+    write(closed.join("draft.txt"), "not saved");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).expect("chmod");
+    if fs::read_dir(&closed).is_ok() {
+        return; // root reads anything
+    }
+    let only = file_only_in_folder(&b.wt, &b.repo);
+    b.pass(json!({}), json!({}));
+    let report = b.read("cleanup-last-gc.json");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).expect("chmod");
+    assert!(only.as_deref().is_some_and(|why| why.starts_with("git non legge tutta la cartella") && why.contains("closed")), "{only:?}");
+    assert!(closed.join("draft.txt").exists() && !b.base.join("trash").exists(), "{report}");
 }
 
 /// Where nothing is ever published the local `main` is where work is saved: the

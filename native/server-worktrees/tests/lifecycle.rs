@@ -26,6 +26,17 @@ fn commit(dir: &Path, file: &str) {
     sh(dir, &["commit", "-qm", file]);
 }
 
+/// A repository cloned inside `dir` and committed: the branch gets a pointer, no
+/// `.gitmodules`, and the status of `dir` is clean.
+fn commit_clone(dir: &Path) {
+    let clone = dir.join("tool");
+    fs::create_dir(&clone).expect("mkdir");
+    sh(&clone, &["init", "-q", "-b", "main"]);
+    commit(&clone, "only-here.txt");
+    sh(dir, &["add", "tool"]);
+    sh(dir, &["commit", "-qm", "tool"]);
+}
+
 struct Bench {
     host: Arc<Host>,
     manager: Arc<WorktreeManager>,
@@ -136,6 +147,39 @@ fn uncommitted_work_stays() {
     fs::remove_file(path.join("new.txt")).expect("rm");
     fs::write(path.join("a.txt"), "changed").expect("write");
     bench.assert_kept(&row, UNCOMMITTED);
+}
+
+#[test]
+fn a_clone_committed_in_the_folder_keeps_it_and_an_empty_pointer_does_not() {
+    let bench = bench();
+    let (row, path) = bench.worktree("work");
+    commit_clone(&path);
+    assert_eq!(sh(&path, &["status", "--porcelain", "--ignored"]), "", "git says nothing");
+    bench.assert_kept(&row, "sottomodulo nella cartella");
+    fs::remove_dir_all(path.join("tool")).expect("rm");
+    fs::create_dir(path.join("tool")).expect("mkdir");
+    assert!(bench.delete(&row.id).expect("delete"));
+}
+
+/// A landed card, a losing attempt, a clean-up of the dispatcher.
+#[test]
+fn a_finished_folder_goes_to_the_trash_whole_or_stays() {
+    let bench = bench();
+    let (row, path) = bench.worktree("work");
+    fs::write(bench.repo.join(".git/info/exclude"), "out\n").expect("write");
+    fs::create_dir(path.join("out")).expect("mkdir");
+    fs::write(path.join("out/final.mp4"), "only here").expect("write");
+    let full: TrashDoor = Arc::new(|_| Err("full".into()));
+    let refused = bench.manager.delete_to_trash(&row.id, full).expect_err("refused").to_string();
+    assert_eq!((refused.as_str(), path.join("out/final.mp4").exists()), ("Cestino: full", true));
+    assert!(bench.manager.store.get(&row.id).expect("db").is_some());
+    let bin = bench.base.join("bin");
+    let into = bin.clone();
+    let door: TrashDoor = Arc::new(move |path| fs::rename(path, &into).map_err(|error| error.to_string()));
+    assert!(bench.manager.delete_to_trash(&row.id, door).expect("moved"));
+    assert!(bin.join("out/final.mp4").exists());
+    assert!(!path.exists() && bench.manager.store.get(&row.id).expect("db").is_none());
+    assert_eq!(sh(&bench.repo, &["branch", "--list", "topics/*"]), "");
 }
 
 #[test]
@@ -354,15 +398,7 @@ fn each_refusal_alone_stops_a_move_and_a_removal() {
             sh(path, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &repo, "sub"]);
             sh(path, &["commit", "-qm", "sub"]);
         }),
-        (RelocateRefusal::Submodules, |_| {}, |_, path| {
-            // `submodule status` fails on a submodule with no entry: nobody can tell.
-            let head = sh(path, &["rev-parse", "HEAD"]);
-            fs::create_dir(path.join("sub")).expect("mkdir");
-            fs::write(path.join(".gitmodules"), "").expect("write");
-            sh(path, &["add", ".gitmodules"]);
-            sh(path, &["update-index", "--add", "--cacheinfo", &format!("160000,{head},sub")]);
-            sh(path, &["commit", "-qm", "sub"]);
-        }),
+        (RelocateRefusal::Submodules, |_| {}, |_, path| commit_clone(path)),
     ];
     for (refusal, host, change) in cases {
         let bench = bench_with(host);

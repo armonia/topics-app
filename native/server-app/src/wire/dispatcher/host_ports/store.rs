@@ -275,6 +275,14 @@ impl TaskStore for DispatcherHost {
         self.read_card(|svc| svc.agent_spend())
     }
 
+    fn agent_tokens_24h(&self) -> PortResult<f64> {
+        self.read_card(|svc| svc.agent_tokens_24h())
+    }
+
+    fn quota_points_per_usd(&self) -> Option<f64> {
+        crate::wire::metering::money::points_per_usd(&self.app)
+    }
+
     fn agent_spend_clears_at(&self, cap_cents: f64) -> PortResult<Option<i64>> {
         Ok(self.read_card(|svc| svc.agent_spend_clears_at(cap_cents))?.map(|at| at as i64))
     }

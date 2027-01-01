@@ -19,7 +19,7 @@ use super::ready::{copy_worktree_includes, read_worktree_project_config, run_wor
 use super::{generate_worktree_name, is_valid_worktree_name, NewWorktree, WorktreeError, WorktreePatch, WorktreeStore};
 use crate::api::{git, run_git, GitResult, Worktree, LONG};
 use crate::branches::{guard_branch_delete, worktree_has_uncommitted, BranchCustody};
-use crate::cleanup::{is_worktree_junk, salvage_row, Mode};
+use crate::cleanup::{is_worktree_junk, salvage_row, to_trash, Mode, TrashDoor};
 use crate::ports::LifecyclePorts;
 
 type Result<T> = std::result::Result<T, WorktreeError>;
@@ -552,6 +552,23 @@ impl WorktreeManager {
     /// the checkout is archived. The caller broadcasts.
     pub fn delete(&self, id: &str, options: DeleteWorktree) -> Result<bool> {
         self.delete_unless_held(id, options, &|| None, None)
+    }
+
+    /// `delete` at the end of a piece of work (a landed card, a losing attempt, a
+    /// dispatcher clean-up): what git ignores in the folder is on no branch, so it goes
+    /// to the Trash. One the Trash refuses stays, row and branch included, and the error
+    /// says why.
+    pub fn delete_to_trash(&self, id: &str, trash: TrashDoor) -> Result<bool> {
+        let row = self.store.get(id)?;
+        let project = row.as_ref().and_then(|row| self.ports.project(&row.project_id));
+        let (Some(row), Some(project)) = (row, project) else { return self.delete(id, DeleteWorktree::default()) };
+        let refused = std::cell::RefCell::new(None);
+        let take = || {
+            refused.replace(to_trash(&trash, Path::new(&project.path), &row.abs_path));
+            refused.borrow().clone()
+        };
+        let gone = self.delete_unless_held(id, DeleteWorktree::default(), &|| None, Some(&take))?;
+        refused.into_inner().map_or(Ok(gone), |why| Err(WorktreeError::Other(why)))
     }
 
     /// Asked before the processes inside are stopped and right before the folder

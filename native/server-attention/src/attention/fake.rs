@@ -17,6 +17,8 @@ pub struct World {
     pub log: Vec<Value>,
     pub unread: Vec<(String, i64)>,
     pub subagents: HashSet<String>,
+    /// The sub-agents an agent, and not the person, wrote to last.
+    pub for_parent: HashSet<String>,
     pub engaged: HashSet<String>,
     pub servers: HashSet<(String, String)>,
     pub described: Vec<(String, Value)>,
@@ -110,6 +112,9 @@ impl AttentionPorts for Fake {
     }
     fn subagent_engaged(&self, subject: &str) -> bool {
         self.world().engaged.contains(subject)
+    }
+    fn answers_parent(&self, subject: &str) -> bool {
+        self.world().for_parent.contains(subject)
     }
 }
 

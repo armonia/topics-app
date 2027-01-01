@@ -1,0 +1,18 @@
+{
+"ask-class.SYSTEM_ASK_CLASS":"system",
+"comment-author.UNIDENTIFIED_AGENT_ID":"unidentified",
+"comment-author.UNKNOWN_AGENT_ID":"unknown",
+"prompt-number.MACHINE_ROW_SQL":"(typeof(blocks) = 'text' AND (blocks LIKE '%\"kind\":\"goal-nudge\"%' OR blocks LIKE '%\"kind\":\"hook-nudge\"%' OR blocks LIKE '%\"kind\":\"goal-stop\"%' OR blocks LIKE '%\"kind\":\"dispatched-envelope\"%' OR blocks LIKE '%\"kind\":\"machine-stop\"%' OR blocks LIKE '%\"kind\":\"background-notice\"%' OR blocks LIKE '%\"kind\":\"process-exit\"%' OR blocks LIKE '%\"kind\":\"subagent-result\"%' OR blocks LIKE '%\"kind\":\"scheduled-job\"%' OR blocks LIKE '%\"kind\":\"card-born\"%'))",
+"comment-author.agentAuthor 4523280c7375dbdc":{"ok":"agent:author-topic"},
+"comment-author.canonicalAgentAuthor 37a5242121b2bdd6":{"ok":"agent:author-topic"},
+"comment-author.agentAuthor a69f50eee46e418a":{"ok":"agent:unknown"},
+"comment-author.agentAuthor 7de9411ad6e8e11d":{"ok":"agent:unidentified"},
+"comment-author.canonicalAgentAuthor b6a72d108fdb5b69":{"ok":"agent:reviewer-1"},
+"comment-author.canonicalAgentAuthor fc2829967ca6dad8":{"ok":"agent:author-topic"},
+"comment-author.canonicalAgentAuthor 2698db758305018e":{"ok":"agent:two"},
+"comment-author.canonicalAgentAuthor 302ea610fa328afd":{"ok":"agent:unknown"},
+"comment-author.canonicalAgentAuthor c0ee56d67d91eeb8":{"ok":"agent:Unidentified"},
+"comment-author.canonicalAgentAuthor cdcbd969b8b04e5a":{"ok":null},
+"comment-author.canonicalAgentAuthor b194de5bf6b2892c":{"ok":"agent:one"},
+"person-copy.duplicatePreviewNote a0702521c5cd60d3":{"ok":"L'anteprima è la stessa immagine di un'altra card, «Title of other». Non è un blocco: due card sullo stesso pannello possono avere davvero la stessa immagine. Ma se è una svista, questa consegna non ha ancora un'evidenza sua."}
+}

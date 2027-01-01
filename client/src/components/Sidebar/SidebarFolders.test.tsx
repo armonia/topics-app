@@ -27,7 +27,8 @@ const html = renderToStaticMarkup(
   <SidebarFolders
     nodes={roots}
     renderRow={(item) => <i data-row={item.id} />}
-    countsOf={() => ({ tier: null, waiting: 0, working: 0, ringing: 0, chats: [], cards: 0, cardsWaiting: 0, lastActivity: 0 })}
+    holdsFront={() => false}
+    countsOf={() => ({ tier: null, working: 0, waits: 0, chats: [], cards: 0, cardsWaiting: 0, cardsWorking: 0, lastActivity: 0, totals: { working: 0, waiting: 0, wanting: [], agents: 0, cards: [], pages: 0, pageIds: [] } })}
     searching={false}
     pinned={new Set()}
   />,
@@ -47,5 +48,23 @@ describe('the rows of a folder', () => {
 
   test('a project brings its own step: none is added around it', () => {
     for (const project of ['p1', 'p2']) expect(around(project)).not.toContain('margin-left');
+  });
+});
+
+describe('LAYOUT-51: a shut folder says what is inside, drawn or not', () => {
+  const shut = (counts: { working: number; waits: number }) => renderToStaticMarkup(
+    <SidebarFolders
+      nodes={buildFolderRows([row('c1', 'chat')], { folders: [{ ...folder('top', null), open: false }], items: [{ key: 'c1', folderId: 'top', position: 0 }] } as Parameters<typeof buildFolderRows>[1], { missing: () => null }).roots}
+      renderRow={() => null}
+      holdsFront={() => false}
+      countsOf={() => ({ tier: null, ...counts, chats: [], cards: 0, cardsWaiting: 0, cardsWorking: 0, lastActivity: 0, totals: { working: 0, waiting: 0, wanting: [], agents: 0, cards: [], pages: 0, pageIds: [] } })}
+      searching={false}
+      pinned={new Set()}
+    />,
+  );
+  test('a chat that only waits is a wait, one that works is work and comes first', () => {
+    expect(shut({ working: 0, waits: 1 })).toContain('data-state="waiting"');
+    expect(shut({ working: 1, waits: 1 })).toContain('data-state="working"');
+    expect(shut({ working: 0, waits: 0 })).not.toContain('state-sign');
   });
 });

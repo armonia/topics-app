@@ -52,7 +52,7 @@ pub fn blank_pane_failure(requested: &str, reached: &str) -> Option<String> {
 /// Who is on the other end of the call, when it is not a plain chat.
 pub fn surface_note(surface: &str) -> Option<&'static str> {
     match surface {
-        "agent" => Some("Nobody is looking at this chat's pane. To show the person what you opened, return its file path to whoever launched you so it reaches them in a message."),
+        "agent" => Some("Nobody is looking at this page: it is filed, minimized, in the window of a chat. To show the person what you opened, return its file path to whoever launched you so it reaches them in a message."),
         "card" => Some("This is a card session: the pane is a tab of the task, not a message. To show the reviewer a file or a screenshot, attach it (update_task preview_image, comment_task media)."),
         "terminal" => Some("This is a terminal session: there is no message to carry the image, only the pane next to the terminal."),
         _ => None,
@@ -72,6 +72,9 @@ pub struct OpenPaneOptions {
     /// `Some(false)`: a failed navigation is a warning, not an error.
     pub navigation_fatal: Option<bool>,
     pub surface: Option<String>,
+    /// The page is only wanted shown: one already on the URL is not loaded again,
+    /// with the form being filled still in it, and no photo of it is taken.
+    pub keep_page: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -135,8 +138,11 @@ pub async fn open_pane_flow<H: PaneHost>(
     let mut resolved = url.to_string();
     let mut page_title = String::new();
     let mut nav_error = String::new();
-    match host.dispatch("browser_open", json!({ "url": url }), context_id).await {
-        Ok(result) => {
+    let stays = options.keep_page && host.live_url(context_id).as_deref() == Some(url);
+    let navigated = if stays { None } else { Some(host.dispatch("browser_open", json!({ "url": url }), context_id).await) };
+    match navigated {
+        None => {}
+        Some(Ok(result)) => {
             if let Some(error) = result.get("error").filter(|e| js::truthy(e)) {
                 if fatal {
                     return answer(502, json!({ "error": error }));
@@ -148,7 +154,7 @@ pub async fn open_pane_flow<H: PaneHost>(
             }
             page_title = result.get("title").and_then(Value::as_str).unwrap_or("").to_string();
         }
-        Err(reason) => {
+        Some(Err(reason)) => {
             let message = bridge_error_text(&reason);
             if fatal {
                 return Answer { status: 500, body: json!({ "error": message }), thrown: Some(reason) };
@@ -177,7 +183,8 @@ pub async fn open_pane_flow<H: PaneHost>(
         host.broadcast(json!({ "type": "browser:force-open", "contextId": context_id, "url": resolved }));
         host.wait_for_attached_pane(context_id, pane_wait_ms).await
     };
-    let media = if nav_error.is_empty() { shown_media(host, url, context_id, topics_home, now_ms).await } else { None };
+    // No photo for a page nobody asked to open again: it is kept for good.
+    let media = if nav_error.is_empty() && !stays { shown_media(host, url, context_id, topics_home, now_ms).await } else { None };
     let port_warning = host.port_ownership_warning(&resolved, options.project_path.as_deref()).await;
     let navigation = if nav_error.is_empty() { String::new() } else { format!("navigation failed: {nav_error}") };
     let warning = [navigation, port_warning.unwrap_or_default()].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
@@ -250,6 +257,7 @@ pub async fn maybe_open_pane_for_page_op<H: PaneHost>(
         context_id: op.context_id.to_string(),
         url,
         project_path: topic.get("projectPath").and_then(Value::as_str).map(str::to_string),
+        keep_page: true,
         ..Default::default()
     };
     open_pane_flow(host, &options, pane_wait_ms, topics_home, now_ms).await;

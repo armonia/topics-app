@@ -18,6 +18,11 @@ const live = (id: string) => id !== 'archived';
 const topic = (id: string, over: Partial<Topic> = {}) => ({ id, name: id, archived: false, projectPath: '/p', ...over }) as Topic;
 
 describe('questionsByChat', () => {
+  test('a chat that waits for the person by name asks one thing, unless a question of its own says it', () => {
+    const by = questionsByChat([ask('a'), ask('a')], new Map([waits('topic:s')]), live, [], ['a', 's', 'named', 'archived']);
+    expect([...by]).toEqual([['s', { open: 0, blocking: 1 }], ['a', { open: 2, blocking: 0 }], ['named', { open: 1, blocking: 0 }]]);
+  });
+
   test('no question: no chat', () => {
     expect(questionsByChat([], new Map(), live, []).size).toBe(0);
   });

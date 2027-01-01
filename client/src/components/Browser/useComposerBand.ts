@@ -41,10 +41,12 @@ export function useComposerBand(areaRef: AreaRef): ComposerBand | null {
       }
       const box = (composer?.querySelector('form') ?? composer)?.getBoundingClientRect();
       const bounds = host.getBoundingClientRect();
+      const row = composer?.querySelector('[data-testid="chat-work-row"]')?.getBoundingClientRect();
+      const top = Math.min(box?.top ?? 0, row?.height ? row.top : Infinity);
       setBand(
         box && box.height > 0
           ? {
-              top: Math.max(0, Math.round(box.top - bounds.top)),
+              top: Math.max(0, Math.round(top - bounds.top)),
               bottom: Math.max(0, Math.round(box.bottom - bounds.top)),
               centered: composer?.getAttribute('data-composer-centered') === 'true',
             }
@@ -53,7 +55,8 @@ export function useComposerBand(areaRef: AreaRef): ComposerBand | null {
     }
 
     read();
-    mounts.observe(root, { childList: true });
+    // The row of the chat's work over the composer comes and goes saying so on the root (`--chat-row-rise`).
+    mounts.observe(root, { childList: true, attributes: true, attributeFilter: ['style'] });
     areaSize.observe(root);
     window.addEventListener('resize', read);
     return () => {

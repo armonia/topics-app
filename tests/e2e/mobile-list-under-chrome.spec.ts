@@ -100,9 +100,10 @@ test("MOBILE-LIST — la lista parte sotto il titolo e scorre sotto header e foo
   // (mobile-chrome-feedback A1 keeps it compact so that step is all the room
   // it costs), not behind it: the veil is for the rows that scroll.
   // Since the home lost its top row (MOBILE-CHROME-07) the step is under the
-  // safe area itself: no header in the column, and the doors flush on it.
+  // safe area itself: no header in the column, and the doors 6px under it, or
+  // the ground of an open one touches the clock.
   expect(atRest.topRows, "the phone home has no top row").toBe(0);
-  expect(Math.abs(atRest.firstTop! - (atRest.columnTop + atRest.sat))).toBeLessThanOrEqual(1);
+  expect(Math.abs(atRest.firstTop! - (atRest.columnTop + atRest.sat + 6))).toBeLessThanOrEqual(1);
   // 02 — the scroller itself runs down to the glass, so rows pass behind the buttons.
   expect(atRest.overflow, "the list must overflow, or there is nothing to scroll under").toBeGreaterThan(0);
   expect(atRest.scrollerBottom).toBeGreaterThanOrEqual(atRest.vh - 1);

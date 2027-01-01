@@ -4,7 +4,8 @@
 # nessuno toglieva (cura alla fonte in ~/bin/offload-hetzner del Mac: la copia privata si toglie a fine giro).
 # Qui la rete per tutti i bacini del nodo, misurati uno per uno:
 #   sempre      copie offload private ferme da 3 ore, copie condivise e anteprime devremote ferme da 7 giorni,
-#               cestino offload oltre 2 giorni, _work/_temp dei runner fermi, browser Playwright non piu' l'ultimo,
+#               cestino offload oltre 2 giorni, Cestino di Topics (file uguali uniti, voci oltre 14 giorni),
+#               _work/_temp dei runner fermi, browser Playwright non piu' l'ultimo,
 #               target cargo fermi da 24 ore (o oltre 10 GB), cartelle /tmp dei test di topics-app ferme da 1 giorno, /tmp privati dei runner fermi da 6 ore
 #   sotto THRESHOLD% libero (25), fino a TARGET% (40), in ordine dal meno costoso da rifare:
 #               copie offload senza processi ne' scritture da 6 ore (dalla piu' vecchia), anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, target cargo fermi da 3 ore,
@@ -12,7 +13,7 @@
 #   under 12 GB free: the shared cargo folders are emptied without waiting for idle minutes (cargo_emergency)
 # Mai, in nessuno dei due casi, una copia offload col file di vita del giro fresco (w/.vivi).
 # "Fermo" = nessun processo con cwd o eseguibile li' dentro, e per le cache nessun processo dell'utente proprietario.
-# Mai toccati: dati del nodo Topics (~topics/.topics fuori dai node_modules dei worktree e dalla cache cargo condivisa,
+# Mai toccati: dati del nodo Topics (~topics fuori dal Cestino, dai node_modules dei worktree e dalla cache cargo condivisa,
 # primary-precopy), /root, sistema.
 # Scrive lo stato in $STATE (lo legge il maintainer del Mac via ssh) ed esce 1 se dopo la pulizia resta sotto THRESHOLD:
 # quello e' il rosso, il guardiano da solo non basta.
@@ -483,6 +484,39 @@ ci_docker_cache() {
   done
 }
 
+# Bins of offload. A name that starts with a dot counts too: `cestino*/*` does not match it, and 3.9 GB of browser
+# caches stayed there five days (01/01/2027). The age is the ctime: moving a folder sets it, its mtime stays old.
+empty_bins() {  # minutes
+  local d
+  while IFS= read -r -d '' d; do drop cestino "$d"
+  done < <(find "$OFF"/cestino*/ -mindepth 1 -maxdepth 1 -cmin +"$1" -print0 2>/dev/null)
+}
+
+# Topics moves the checkouts of closed cards to its user's trash, and on Linux nothing empties it: 14.9 GB in five days
+# (01/01/2027), 43 copies of one repository. Once a day identical files become hard links, which loses nothing (2.2 GB
+# left); an entry goes TRASH_DAYS after the date written when it was thrown away. Without a date it stays.
+TRASH_STAMP=${STATE%/*}/trash.stamp
+topics_trash() {
+  local trash=$TOPICS_HOME/.local/share/Trash info at entry before after now=${NODE_DISK_NOW:-$(date +%s)}
+  for info in "$trash"/info/*.trashinfo; do
+    at=$(sed -n 's/^DeletionDate=//p' "$info" 2>/dev/null | head -1)
+    [ -n "$at" ] && at=$(date -d "$at" +%s 2>/dev/null) || continue
+    [ $((now - at)) -ge $(( ${TRASH_DAYS:-14} * 86400 )) ] || continue
+    entry=$trash/files/$(basename "$info" .trashinfo)
+    drop topics-trash "$entry"
+    [ -n "$DRY" ] || [ -e "$entry" ] || rm -f "$info"
+  done
+  [ -n "$DRY" ] || [ -z "$(find "$TRASH_STAMP" -mmin -1380 2>/dev/null)" ] || return 0
+  [ -d "$trash/files" ] && command -v hardlink >/dev/null 2>&1 || return 0
+  [ -n "$DRY" ] && { log "unirei i file uguali del Cestino di Topics"; return 0; }
+  before=$(df -BM --output=avail / | awk 'NR==2{print $1+0}')
+  hardlink -o -t "$trash/files" >/dev/null 2>&1
+  after=$(df -BM --output=avail / | awk 'NR==2{print $1+0}')
+  [ "$after" -gt "$before" ] && { BASIN[topics-trash]=$(( ${BASIN[topics-trash]:-0} + after - before )); FREED=$((FREED + after - before)); }
+  log "Cestino di Topics: file uguali uniti, liberati $(( after - before )) MB"
+  touch "$TRASH_STAMP"
+}
+
 # _temp and checkouts of the runners with no job
 runner_temp() {
   local r t
@@ -508,7 +542,7 @@ cargo_emergency  # first: the only rule that cannot wait for the slow ones
 docker_basin
 offload_copies 7
 preview_copies 7
-for d in "$OFF"/cestino*/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mtime +1)" ] && drop cestino "$d"; done
+empty_bins 2880
 runner_temp
 playwright_old
 caches "${CACHE_CAP_GB:-4}"
@@ -519,6 +553,7 @@ stray_builds
 ci_docker_cache
 runner_diag
 runner_dedup
+topics_trash
 
 # --- sotto soglia: fino all'obiettivo, dal meno costoso ---
 PRESSURE=0
@@ -526,7 +561,7 @@ if [ "$(free_pct)" -lt "$THRESHOLD" ]; then
   PRESSURE=1; log "sotto il ${THRESHOLD}% libero ($(free_pct)%): pulizia fino al ${TARGET}%"
   ok_now || offload_pressure
   ok_now || preview_copies 1
-  ok_now || for d in "$OFF"/cestino*/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mmin +120)" ] && drop cestino "$d"; done
+  ok_now || empty_bins 120
   ok_now || for d in /var/tmp/zeno-e2e-*; do [ -d "$d" ] && idle_min "$d" 1440 1 && drop e2e-stack "$d"; done
   ok_now || cargo_targets "${TARGET_CAP_GB:-10}" 180
   ok_now || caches 0

@@ -358,7 +358,8 @@ folder SHALL stay when any of these holds, or when a read fails: a changed or un
 tool leftovers included; ANY ignored file but `node_modules`, judged by presence and never by
 a name that looks regenerable, unless every file at that ignored path has the exact whole path of a
 known script output or is byte-identical to the main checkout's (a precious name, a link, an
-unreadable folder or a passed ceiling keeps it); a symbolic link of the main checkout that points into it; a submodule; a commit of its HEAD or of
+unreadable folder or a passed ceiling keeps it); a symbolic link of the main checkout that points into it; a submodule, or a repository cloned
+inside and committed, of which the branch has only a pointer; a commit of its HEAD or of
 its branch that no remote holds NOW (asked to the remote, not to `refs/remotes`; held means
 reachable from a branch of it or from a `refs/pull/<n>/head` it exposes), a commit on
 a local branch included (but where the project never publishes, `publish_mode = none`, what its
@@ -366,6 +367,9 @@ local `main` holds counts as saved: its remote stands still); a process that wor
 an open chat; a card that is not closed; somebody else's lock; no registration in git. In
 `saved` the branch SHALL always stay, a kept folder SHALL NOT be slimmed, folders without
 `.git` SHALL NOT be quarantined or purged, and git's registrations SHALL NOT be pruned.
+
+A directory git cannot open SHALL count as a read that failed, in every mode: `git status` skips
+it, names it on stderr only and still exits 0.
 
 The files SHALL be read again last of all, after the processes and right before the folder
 goes. No automatic removal SHALL pass `--force` to git, nor delete by hand a folder git
@@ -463,6 +467,20 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 #### Scenario: a file nobody else has, in a folder that looks regenerable
 - **GIVEN** a clean, published folder and `out/video.mp4`, `build/notes.docx` or `run.log`, all ignored
 - **THEN** the folder SHALL stay and the report SHALL name the first of them
+
+#### Scenario: a repository cloned inside and committed
+- **GIVEN** a clean, published folder with a repository cloned in it and committed, and no `.gitmodules`
+- **THEN** the folder SHALL stay, in every mode and on every road: no status shows that clone's commits
+- **AND** with the clone's folder empty it MAY go
+
+#### Scenario: a directory git cannot open
+- **GIVEN** a folder that is clean for `git status`, which warns that it could not open a directory of it
+- **THEN** the folder SHALL stay and the report SHALL carry what git said
+
+#### Scenario: a losing attempt with a file git ignores
+- **GIVEN** a losing attempt whose folder holds `out/final.mp4`, ignored
+- **WHEN** the folder is removed
+- **THEN** it SHALL be in the Trash with that file in it, and one the Trash refuses SHALL stay with its row and branch
 
 #### Scenario: a file written while the last question is being answered
 - **GIVEN** a folder judged saved, and a file written in it during the last read of the processes

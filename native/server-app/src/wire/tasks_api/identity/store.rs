@@ -15,9 +15,10 @@ use topics_server_tasks_api::{Answer, PortError};
 
 use crate::wire::capacity::peaks::app_data_dir;
 use crate::wire::tasks_api::{not_wired, Env};
+use crate::wire::worktrees::trash_door;
 use crate::App;
 use topics_server_prompt::service::PromptService;
-use topics_server_worktrees::lifecycle::{DeleteWorktree, WorktreeManager};
+use topics_server_worktrees::lifecycle::WorktreeManager;
 
 struct Topics;
 
@@ -89,10 +90,10 @@ pub(super) fn message_by_id(env: &Env, id: &str) -> Answer {
     Ok(found.map_err(PortError::new)?.map_or(Value::Null, Value::Object))
 }
 
-/// Git, setup and ports of the checkout go with the row: the manager's work.
+/// Git, setup and ports of a losing attempt's checkout go with the row: the manager's work.
 pub(super) fn worktree_delete(env: &Env, id: &str) -> Answer {
-    let manager = env.app.services.find::<WorktreeManager>().ok_or_else(|| not_wired("server-worktrees::WorktreeManager::delete"))?;
-    manager.delete(id, DeleteWorktree::default()).map(|done| json!(done)).map_err(|e| PortError::new(e.to_string()))
+    let manager = env.app.services.find::<WorktreeManager>().ok_or_else(|| not_wired("server-worktrees::WorktreeManager::delete_to_trash"))?;
+    manager.delete_to_trash(id, trash_door(&env.app.ctx.db)).map(|done| json!(done)).map_err(|e| PortError::new(e.to_string()))
 }
 
 fn machines(env: &Env, what: &str) -> Result<(std::sync::Arc<MachineStore>, tokio::runtime::Handle), PortError> {
