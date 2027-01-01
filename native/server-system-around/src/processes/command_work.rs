@@ -1,4 +1,4 @@
-//! `lib/command-background.ts`, `ghost-script.ts` and `close-claim.ts`.
+//! `lib/command-background.ts`, `ghost-script.ts` and the close claim of `shared/close-phrase.ts`.
 
 use std::sync::LazyLock;
 
@@ -113,18 +113,44 @@ fn pattern(text: &str) -> Regex {
     Regex::new(text).expect("static pattern")
 }
 
-/// The open items a "you can close it" contradicts (`lib/close-claim.ts`).
+/// Every way a report claims the chat can go (`CLAIM_PHRASES`).
+const CLAIM_PHRASES: [&str; 12] = [
+    "you can close this", "puoi chiuderla", "you can close it", "you can close the session", // allow-italian: phrases chats really end with
+    "puoi chiuderle", "puoi chiudere la sessione", "potete chiuderla", "potete chiuderle", // allow-italian: phrases chats really end with
+    "potete chiudere la sessione", "si può chiuderla", "si può chiuderle", "si può chiudere la sessione", // allow-italian: phrases chats really end with
+];
+/// The phrases that say not to close (`RULES.keepOpen`).
+const KEEP_OPEN: [&str; 9] = [
+    "non chiuderla", "non puoi chiuderla", "do not close", "don't close", "dont close", "can't close", "cannot close", "resta aperto:", "stays open:", // allow-italian: the opposite phrases chats write
+];
+const QUOTES: [char; 8] = ['"', '\'', '«', '»', '“', '”', '‘', '’'];
+
+/// Lowercase, no code, no URL, one space between words, one "\n" between lines.
+fn normalize_message(text: &str) -> String {
+    static FENCE: LazyLock<Regex> = LazyLock::new(|| pattern(r"```(?s:.*?)(?:```|\z)"));
+    static CODE: LazyLock<Regex> = LazyLock::new(|| pattern(r"`[^`\n]*`"));
+    static URL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?-u:\b)https?://\S+"));
+    static BLANKS: LazyLock<Regex> = LazyLock::new(|| pattern(r"[ \t]+"));
+    static LINE_END: LazyLock<Regex> = LazyLock::new(|| pattern(r" ?\n\s*"));
+    let text = text.to_lowercase();
+    let text = FENCE.replace_all(&text, "\n");
+    let text = CODE.replace_all(&text, " ");
+    let text = URL.replace_all(&text, " ");
+    let text = BLANKS.replace_all(&text, " ");
+    jsish::trim(&LINE_END.replace_all(&text, "\n")).to_string()
+}
+
+/// Whether one of the phrases is said, quoted occurrences left out. A phrase may wrap across a line.
+fn spoken(low: &str, phrases: &[&str]) -> bool {
+    let flat = low.replace('\n', " ");
+    phrases.iter().any(|phrase| {
+        flat.match_indices(phrase).any(|(at, _)| !low[..at].trim_end_matches(['*', '_']).ends_with(QUOTES))
+    })
+}
+
+/// The open items a report that claims "you can close it" contradicts
+/// (`closeClaimConflicts` of `shared/close-phrase.ts`).
 pub fn close_claim_conflicts(text: &str) -> Vec<String> {
-    // The two branches of the claim, each with the word that negates it.
-    static CLOSE: LazyLock<[(Regex, &str); 2]> = LazyLock::new(|| {
-        [
-            (pattern(r"(?i)(?-u:\b)(puoi|potete|si può) chiuder(la|le|e la sessione)(?-u:\b)"), "non "),
-            (pattern(r"(?i)(?-u:\b)you can close (it|this|the session)(?-u:\b)"), "not "),
-        ]
-    });
-    static QUOTED: LazyLock<Regex> = LazyLock::new(|| pattern("«[^»\\n]*»|“[^”\\n]*”|\"[^\"\\n]*\"|`[^`\\n]*`"));
-    static NOT_CLOSED: LazyLock<Regex> =
-        LazyLock::new(|| pattern(r"(?i)(?-u:\b)non chiuderla(?-u:\b)|(?-u:\b)don'?t close (it|this|the session)(?-u:\b)"));
     static OPEN: LazyLock<Regex> = LazyLock::new(|| {
         pattern(
             r"(?i)(?-u:\b)non (ancora )?(provat|verificat|testat|finit|chius|atterrat|mergiat)[oaie](?-u:\b)|(?-u:\b)ancora (apert|in corso|da)(?-u:\w)*|(?-u:\b)(apert|bloccat)[oaie]\s*:|(?-u:\b)bloccat[oaie] (su|da|in attesa)(?-u:\b)|(?-u:\b)rest(a|ano) (da|apert)(?-u:\w)*|(?-u:\b)da fare(?-u:\b)|(?-u:\b)in sospeso(?-u:\b)|(?-u:\b)manca(no)? ancora(?-u:\b)|(?-u:\b)in attesa(?-u:\b)|(?-u:\b)aspett(a|ano)(?-u:\b)|(?-u:\b)not (yet )?(tested|verified|done|landed|merged)(?-u:\b)|(?-u:\b)still (open|waiting)(?-u:\b)|(?-u:\b)blocked on(?-u:\b)|(?-u:\b)waiting (for|on)(?-u:\b)",
@@ -133,20 +159,8 @@ pub fn close_claim_conflicts(text: &str) -> Vec<String> {
     static NEGATED: LazyLock<Regex> =
         LazyLock::new(|| pattern(r"(?i)(?-u:\b)(niente|nulla|nessun(?-u:\w)*|no|nothing)(?-u:\b)[^.\n]{0,12}$"));
 
-    let verdict = QUOTED.replace_all(text, "");
-    let claims = CLOSE.iter().any(|(re, negation)| {
-        let mut from = 0;
-        while let Some(m) = re.find_at(&verdict, from) {
-            let before = &verdict.as_bytes()[..m.start()];
-            let negated = before.len() >= negation.len() && before[before.len() - negation.len()..].eq_ignore_ascii_case(negation.as_bytes());
-            if !negated {
-                return true;
-            }
-            from = m.start() + verdict[m.start()..].chars().next().map_or(1, char::len_utf8);
-        }
-        false
-    });
-    if NOT_CLOSED.is_match(&verdict) || !claims {
+    let low = normalize_message(text);
+    if spoken(&low, &KEEP_OPEN) || !spoken(&low, &CLAIM_PHRASES) {
         return Vec::new();
     }
     let mut found: Vec<String> = Vec::new();
@@ -165,8 +179,8 @@ pub fn close_claim_conflicts(text: &str) -> Vec<String> {
             found.push(m.as_str().to_string());
         }
     }
-    let last = verdict.split('\n').map(jsish::trim).filter(|l| !l.is_empty()).next_back();
-    if last.is_some_and(|l| l.trim_end_matches(['*', '_', ' ']).ends_with('?')) {
+    let last = jsish::trim(text).split('\n').next_back().unwrap_or("");
+    if last.trim_end_matches(['*', '_', ' ']).ends_with('?') {
         found.push("a question left at the end".into());
     }
     let mut out: Vec<String> = Vec::new();
