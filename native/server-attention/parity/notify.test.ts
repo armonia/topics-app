@@ -147,9 +147,9 @@ describe("notification log and buttons", () => {
       { title: "x".repeat(139) + "𝕏", dedupeKey: "k".repeat(300), body: "b".repeat(500), groupKey: "g".repeat(300), source: "push", kind: "approval", seen: true },
       { title: "t", dedupeKey: "k", kind: "nope", targetKind: "task" }, { title: "t", dedupeKey: "k", targetKind: "topic", targetId: "c", seen: "yes", groupKey: "" },
       { title: "t", dedupeKey: "k", targetKind: "other", targetId: "c", body: 3 }];
-    // A surrogate pair cut by `slice` leaves as U+FFFD: what Bun's SQLite stores for it.
-    const sqlite = new Database(":memory:");
-    expect((sqlite.query("SELECT ? AS v").get("a\ud835") as { v: string }).v).toBe("a\ufffd");
+    // A surrogate pair cut by `slice` leaves as one U+FFFD, as it does encoded as UTF-8.
+    // (What bun:sqlite stores for it changes between Bun versions.)
+    expect(new TextDecoder().decode(new TextEncoder().encode("a\ud835"))).toBe("a\ufffd");
     const stored = (value: ReturnType<typeof parseNotificationInput>) => value && { ...value, title: value.title.toWellFormed() };
     for (const raw of raws) await same("parseInput", { raw }, () => stored(parseNotificationInput(raw)));
     for (const kind of [null, "task", "topic", ""]) {
