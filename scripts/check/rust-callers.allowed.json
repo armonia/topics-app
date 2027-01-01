@@ -648,7 +648,6 @@
       "topics_server_capacity::heavy_label native/server-capacity/src/queues/heavy_command.rs",
       "topics_server_capacity::heavy_max_wait_ms native/server-capacity/src/queues/heavy_slot_default.rs",
       "topics_server_capacity::heavy_port native/server-capacity/src/queues/heavy_slot_default.rs",
-      "topics_server_capacity::is_heavy_command native/server-capacity/src/queues/heavy_command.rs",
       "topics_server_capacity::live_pressure_band native/server-capacity/src/capacity/pressure.rs",
       "topics_server_capacity::local_memory_measurable native/server-capacity/src/capacity/memory.rs",
       "topics_server_capacity::queue_reason_text native/server-capacity/src/overflow/queue_reason_text.rs",

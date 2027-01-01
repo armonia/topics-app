@@ -288,3 +288,20 @@ fn a_card_waiting_for_its_node_says_so() {
     let row = find_branch(&root, "card:k2").expect("the card");
     assert_eq!(row.reason.map(|r| (r.code, r.position)), Some(("node", Some(1))));
 }
+
+/// @covers USAGE-41
+#[test]
+fn the_first_look_shows_the_last_measured_reading_and_the_next_one_its_own() {
+    let _register = clean_register();
+    let measured = {
+        let rig = Rig::new(&[server()], &[server()], None);
+        let service = ConsumptionTreeService::default();
+        service.read(&rig, None);
+        service.read(&rig, None)
+    };
+    let view = ConsumptionTreeService::default();
+    view.seed(measured.clone());
+    let rig = Rig::new(&[server()], &[server()], None);
+    assert_eq!(view.read(&rig, None), measured, "no window yet: the sampler's answer");
+    assert_eq!(view.read(&rig, None).window_s, Some(10.0));
+}
