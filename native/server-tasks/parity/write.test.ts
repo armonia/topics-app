@@ -421,8 +421,10 @@ describe("board aliases and the timers' reads", () => {
     const old = projectIdForPath(join(dir, "old-link"));
     const linked = projectIdForPath(join(dir, "work", "link"));
     const real = projectIdForPath(join(dir, "work", "real"));
-    const home = process.env.HOME ?? "";
-    Object.assign(places, { dir, old, linked, real, slashed: projectIdForPath(join(dir, "work", "link") + "/"), ...(home ? { home } : {}) });
+    // A home of this run: `~` must not follow the HOME of the machine into the ids.
+    const home = join(dir, "home");
+    const away = projectIdForPath(join(home, "nowhere"));
+    Object.assign(places, { dir, old, linked, real, slashed: projectIdForPath(join(dir, "work", "link") + "/"), home, away });
     const w = await open((db) => {
       card(db, "a", { project_id: linked });
       card(db, "b", { project_id: real });
