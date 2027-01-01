@@ -1062,12 +1062,15 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
         let api = call.api;
         let answering = api.answering.lock().unwrap_or_else(|p| p.into_inner());
         let mut over = Value::Null;
+        // The thread as this answer found it, and whether a card's button has taken the block meanwhile.
+        let (mut found, mut taken) = (Value::Null, false);
         if let Some(answer_to) = str_of(&body, "answerTo").filter(|a| !quiet && !a.is_empty()) {
             let target = root_or(&bound_root(call, task_id)?, task_id);
             if str_of(&call.ports.pending_routed_ask(json!(target))?, "askId") != Some(answer_to) {
                 // A block a card's button has taken waits for nobody, whatever the thread says yet.
-                let taken = api.claimed.lock().unwrap_or_else(|p| p.into_inner()).contains(answer_to);
-                let thread = if taken { json!([]) } else { call.get(task_id, Some(project_id))?.map(|g| g["comments"].clone()).unwrap_or(Value::Null) };
+                taken = api.claimed.lock().unwrap_or_else(|p| p.into_inner()).contains(answer_to);
+                found = call.get(task_id, Some(project_id))?.map(|g| g["comments"].clone()).unwrap_or(Value::Null);
+                let thread = if taken { json!([]) } else { found.clone() };
                 // A send confirmation keeps its own road: the mail register answers it, or nobody.
                 let yes = is_person && truthy(&call.ports.is_sight_ok_yes(content.clone())?) && !truthy(&call.ports.is_confirm_reply(content.clone())?);
                 over = call.ports.stale_answer(thread, json!(answer_to), content.clone(), json!(yes))?;
@@ -1116,8 +1119,7 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
                 return ok(answered("answered"));
             }
             if let Some(answer_to) = answer_to.filter(|a| !open && !a.is_empty()) {
-                let comments = call.get(task_id, Some(project_id))?.map(|g| g["comments"].clone()).unwrap_or(Value::Null);
-                dead_click = truthy(&call.ports.pressed_a_dead_quick_reply(comments, json!(answer_to), json!(text))?);
+                dead_click = taken || truthy(&call.ports.pressed_a_dead_quick_reply(found, json!(answer_to), json!(text))?);
             }
             if open && (may_confirm || !truthy(&call.ports.routed_ask_is_confirmation(json!(target))?)) {
                 let said = match &content {

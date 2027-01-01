@@ -12,6 +12,8 @@ use super::comment_author::comment_author_label;
 use super::js_text::{collapse_spaces, pattern, trim};
 
 pub const DEPLOY_ACTION_LABEL: &str = "Deploya ora";
+/// The button of a send confirmation, lowercased.
+const CONFIRM_OPTION: &str = "conferma";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Question {
@@ -192,7 +194,7 @@ pub fn stale_answer(comments: &[ThreadRow], answer_to: &str, runs: bool) -> Opti
 /// Whether `content` is a button of the block `id`.
 pub fn button_of(comments: &[ThreadRow], id: &str, content: &str) -> bool {
     let said = trim(content).to_lowercase();
-    comments
+    !said.is_empty() && comments
         .iter()
         .find(|c| c.id.as_deref() == Some(id))
         .and_then(|row| parse_question_block(&row.content))
@@ -205,17 +207,17 @@ pub fn offers_pending(comments: &[ThreadRow], content: &str) -> bool {
     pending_question(comments).is_some_and(|q| q.options.iter().any(|o| trim(o).to_lowercase() == said))
 }
 
-/// Whether `content` is a button of the question `answer_to` asked.
+/// Whether `content` is a button of the question `answer_to` asked, which
+/// `comments` (the thread before that reply) no longer waits on. A block that
+/// confirms an action, and the board's own labels, are dead even while pending:
+/// the send gate writes that it gave up in a quiet row, which the thread skips.
 pub fn pressed_a_dead_quick_reply(comments: &[ThreadRow], answer_to: &str, content: &str) -> bool {
-    let said = trim(content).to_lowercase();
-    if said.is_empty() || answer_to.is_empty() {
+    if !button_of(comments, answer_to, content) {
         return false;
     }
-    comments
-        .iter()
-        .find(|c| c.id.as_deref() == Some(answer_to))
-        .and_then(|row| parse_question_block(&row.content))
-        .is_some_and(|q| q.options.iter().any(|o| trim(o).to_lowercase() == said))
+    button_of(comments, answer_to, CONFIRM_OPTION)
+        || is_board_action_label(Some(trim(content)))
+        || !pending_question_comment(comments).is_some_and(|i| comments[i].id.as_deref() == Some(answer_to))
 }
 
 #[derive(Debug, Clone, Serialize)]
