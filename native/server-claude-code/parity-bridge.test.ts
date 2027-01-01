@@ -155,10 +155,32 @@ const masked = (value: unknown) => {
   const home = userInfo().homedir;
   return JSON.stringify(value).replaceAll(`${home}/`, "~/").replaceAll(`"${home}|`, '"~|').replaceAll(`|${home}\\n`, "|~\\n").replaceAll(`\\n${home}\\n`, "\\n~\\n");
 };
+/**
+ * An end offset counts the bytes of the output, and that output can name the HOME
+ * of the account: counted again on the masked text, once it is checked to be right.
+ */
+function offsetsMasked(raw: any[], masked: any[]) {
+  const bytes = (rounds: any[]) => {
+    const seen = new Map<string, number>();
+    for (const round of rounds) for (const frame of round.got) {
+      const f = Object.fromEntries(frame);
+      if (f.type === "data") seen.set(f.id, (seen.get(f.id) ?? 0) + Buffer.byteLength(f.chunk));
+    }
+    return seen;
+  };
+  const [real, short] = [bytes(raw), bytes(masked)];
+  for (const round of masked) for (const frame of round.got) {
+    const f = Object.fromEntries(frame);
+    if (f.type !== "exit" || f.endOffset !== real.get(f.id)) continue;
+    frame.find((entry: [string, unknown]) => entry[0] === "endOffset")[1] = short.get(f.id);
+  }
+}
 async function same(steps: Step[], env: Record<string, string> = {}) {
   const key = `frames ${transcripts++}`;
   // Step by step, as JSON keeps them.
-  const rounds = JSON.parse(masked(await transcript(steps, env))) as Array<{ sent: any; got: any[] }>;
+  const raw = JSON.parse(JSON.stringify(await transcript(steps, env))) as Array<{ sent: any; got: any[] }>;
+  const rounds = JSON.parse(masked(raw)) as Array<{ sent: any; got: any[] }>;
+  if (steps.some(([m]) => JSON.stringify(m)?.includes("$HOME"))) offsetsMasked(raw, rounds);
   const theirs = bunSaid<unknown[]>(key);
   expect(rounds.length).toBe(theirs.length);
   for (const [i, round] of rounds.entries()) expect(short(round)).toEqual(theirs[i]);
