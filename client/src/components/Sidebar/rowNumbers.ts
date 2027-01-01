@@ -32,6 +32,12 @@ export function useTileNumbers(item: SidebarItem) {
   };
 }
 
+/** A row of the pinned project waits for something that is not the person, as its row in the column says it. */
+export function useTileWaits(item: SidebarItem): boolean {
+  const totalsOf = useContext(RowTotalsContext);
+  return item.type === 'project' && !!totalsOf && totalsOf([item]).waiting > 0;
+}
+
 /** The rows a tile stands for with something for the person: those of a project, those of a chat once a nested one has. */
 export function useTileWanting(item: SidebarItem) {
   const totalsOf = useContext(RowTotalsContext);

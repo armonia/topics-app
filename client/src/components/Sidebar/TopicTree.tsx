@@ -85,6 +85,7 @@ import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE,
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { TerminalStatusLine } from '@/components/Shared/SessionActivity';
+import { useTerminalWaitingWords } from '@/components/Shared/useWaitingWords';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
 import { useSubjectWork } from '@/state/subjectWork';
 import { DropdownPortal } from '@/components/Shared/DropdownPortal';
@@ -1828,7 +1829,7 @@ export function TopicTree({
             <ProjectGlyphSlot path={pp} />
             <ProjectRowName signals={signals} name={item.name} lastActivity={item.lastActivity} />
           </button>
-          <ProjectRowSign signals={signals} atWork={totals.working} />
+          <ProjectRowSign signals={signals} name={item.name} atWork={totals.working} />
           {/* The empty stretch between the name and the counts answers like the name. Never under 8px: with none, the
               gaps it takes back drew the first sign over the last letters (LAYOUT-46). */}
           <span aria-hidden className="flex-1 self-stretch min-w-2 -mx-2" onClick={pressName} />
@@ -2837,6 +2838,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
   ]);
   const activity = useSessionActivity(s.id);
   const counts = useChatCounts({ subagents });
+  const waits = useTerminalWaitingWords(s.id);
   const wants = wantsPerson(state);
   /** Something is written under the name. */
   const second = fillsRow(state);
@@ -2897,7 +2899,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         <span className="flex-1 min-w-0 flex flex-col justify-center row-words" style={secondLineStyle(subagents ? 2 : 1)}>
           <RowTitle>
             <span data-row-name="terminal" className={`truncate-tight ${second ? 'font-semibold' : ''}`}>{s.name}</span>
-            <RowSign state={state} count={insideCount || undefined} atWork={atWork} open={subagents?.open} inside={{ n: insideCount, state: insideState, words: insideWords }} label={fillsRow(state) && insideCount > 0 ? insideWords : undefined} />
+            <RowSign state={state} name={s.name} waits={state === 'waiting' ? waits : undefined} count={insideCount || undefined} atWork={atWork} open={subagents?.open} inside={{ n: insideCount, state: insideState, words: insideWords }} label={fillsRow(state) && insideCount > 0 ? insideWords : undefined} />
           </RowTitle>
           {wants ? <WantedLine state={state} attention={attention} /> : second ? <span className="row-second flex min-w-0"><TerminalStatusLine subjectId={s.id} /></span>
             : state === 'working' && <RowLine work={work} leads={subagents ? 2 : 1} />}
