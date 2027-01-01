@@ -2,6 +2,23 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 3.0.0 — 2027-01-01
+
+### Novità
+- Topics 3.0: il server è tutto in Rust, la colonna dice chi aspetta chi, una scheda espansa ha una barra sola, e su Windows gli agenti chiedono prima di lanciare un comando. Su Windows l'aggiornamento chiude le sessioni Claude aperte (#6852)
+
+### Correzioni
+- **browser** · a page the app holds off screen opens the file asked for from the phone (#6724)
+- dopo un riavvio la risposta in corso si vede intera, e in fondo alla colonna non si legge più la riga che passa dietro il tuo nome (#6859)
+- una domanda che aspetta non resta più coperta, «Riporta» rimette la chat al suo posto, e la finestra non si gonfia più col passare delle ore
+
+### Sotto il cofano
+- The Terminal-Bench round runs the Rust server on a chat, a card and a channel (#6722)
+- A Terminal-Bench round on the cloud node counts only its own spend (#6772)
+- A browser page that comes back is woken and resized, and a chip on a coloured row can be read (#6792)
+- The Bun server leaves the repository, and the last deliveries before 3.0 (#6817)
+- Everything 3.0 still needs: a lighter server, the new column, Windows agents that ask, and the line of the release (#6843)
+
 ## 2.5.194 — 2026-12-31
 
 ### Sotto il cofano
