@@ -705,7 +705,7 @@ export default defineConfig({
       // matrix runs in the `chromium` project too (it is not in its
       // `testIgnore`), because the point is the SAME tree asserted on the two
       // engines.
-      testMatch: [
+      testMatch: process.env.PROOF_ALL ? "**/*.spec.ts" : [
         // A report written again: the new one must not move under the reader (no scroll anchoring here).
         "**/chat-rewritten-report.spec.ts",
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.
