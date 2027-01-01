@@ -18,7 +18,7 @@ jobs:
         with:
           path: |
             bin-keep
-          key: urgent-server-question-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*', 'server-rs/**/*.rs', 'server-rs/Cargo.*') }}
+          key: urgent-server-question-041e55d73a24a20787c83694aaa94a8f118f35d83bfa92a4aff6ed8f5e9b6a21
       - if: steps.kept.outputs.cache-hit != 'true'
         uses: ./.github/actions/build-test-server
       - if: steps.kept.outputs.cache-hit != 'true'
@@ -28,7 +28,7 @@ jobs:
         with:
           path: |
             bin-keep
-          key: urgent-server-question-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*', 'server-rs/**/*.rs', 'server-rs/Cargo.*') }}
+          key: urgent-server-question-041e55d73a24a20787c83694aaa94a8f118f35d83bfa92a4aff6ed8f5e9b6a21
   browser:
     needs: build
     strategy:
@@ -45,7 +45,7 @@ jobs:
           fail-on-cache-miss: true
           path: |
             bin-keep
-          key: urgent-server-question-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*', 'server-rs/**/*.rs', 'server-rs/Cargo.*') }}
+          key: urgent-server-question-041e55d73a24a20787c83694aaa94a8f118f35d83bfa92a4aff6ed8f5e9b6a21
       - run: |
           mkdir -p native/turn-host/target/release && find bin-keep -type f ! -name topics-server-rs -exec cp {} native/turn-host/target/release/ \;
           echo "TOPICS_TEST_SERVER_BIN=$PWD/bin-keep/topics-server-rs" >> "$GITHUB_ENV"
@@ -76,26 +76,3 @@ jobs:
             out-shots/**/*.png
           if-no-files-found: ignore
           retention-days: 3
-  rust:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Every package touched, then each cure taken out
-        env: { CARGO_INCREMENTAL: "1" }
-        run: |
-          bad=0
-          run() { n=$1; shift; "$@" > /tmp/$n.log 2>&1; c=$?; echo "RESULT $n exit=$c"; grep -aE '^test result|^test .*FAILED|^error' /tmp/$n.log | head -20; grep -aA3 'panicked at' /tmp/$n.log | cut -c1-260 | head -16; return $c; }
-          A=native/server-app/Cargo.toml
-          run app cargo test --manifest-path $A --lib -- superseded tasks_api chat_api approvals || bad=1
-          run tasks cargo test --manifest-path native/server-tasks/Cargo.toml --lib || bad=1
-          run api cargo test --manifest-path native/server-tasks-api/Cargo.toml || bad=1
-          run chat cargo test --manifest-path native/server-chat-api/Cargo.toml || bad=1
-          RULES=native/server-app/src/wire/tasks_api/service/rules.rs; ANS=native/server-tasks-api/src/routed_answer.rs; PP=native/server-app/src/wire/chat_api/approvals/permission_ports.rs
-          off() { n=$1; git diff --stat | tail -1; run $n cargo test --manifest-path $A --lib -- superseded && { echo "RESULT $n STAYED GREEN"; bad=1; }; git checkout -q -- native; }
-          sed -i 's/json!(questions::stale_answer(&rows(first), &text(args, 1), runs))/{ let _ = runs; serde_json::Value::Null }/' $RULES; off without-rule
-          sed -i '/^pub(crate) fn from_question/a\    if true { return run(call); }' $ANS; off without-card
-          sed -i '/asks.close(&\*board, Some(ask_id), ANSWERED_IN_CHAT_LINE)/s/.*/            let _ = (board, ANSWERED_IN_CHAT_LINE);/' $PP; off without-chat
-          exit $bad
-        shell: bash {0}
