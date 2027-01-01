@@ -15,7 +15,7 @@ import { useRefMirror } from '../../hooks/useRefMirror';
 import { useTopics } from '../../contexts/TopicsContext';
 import { Menu } from '../Shared/Menu';
 import { appToast } from '../../state/appToast';
-import { createSaver, hasSuggestions, loadReview, type Review, type SaveState } from '../../lib/suggest/store';
+import { hasSuggestions, loadReview, saverFor, type Review, type SaveState } from '../../lib/suggest/store';
 import { deliveryText } from '../../lib/suggest/delivery';
 import { deliver, type DeliveryTarget } from '../../lib/suggest/deliver';
 import type { Note } from '../../lib/suggest/corrections';
@@ -61,7 +61,7 @@ export function SuggestEditor({ reviewKey, text, target, file, onClose }: Props)
   const boxRef = useRef<HTMLDivElement>(null);
   const insideMenu = useMemo(() => [boxRef], []);
   const reviewRef = useRef<Review | null>(null);
-  const saver = useMemo(() => createSaver(reviewKey, setSaveState), [reviewKey]);
+  const saver = useMemo(() => saverFor(reviewKey), [reviewKey]);
   const textRef = useRefMirror(text);
 
   const commit = (patch: Partial<Review>) => {
@@ -133,6 +133,7 @@ export function SuggestEditor({ reviewKey, text, target, file, onClose }: Props)
     return () => { viewRef.current = null; view.destroy(); };
   }, [loaded, reviewKey, commitRef, trRef]);
 
+  useEffect(() => saver.listen(setSaveState), [saver]);
   useEffect(() => () => { void saver.flush(); }, [saver]);
 
   // Fixed on the window, so a scroll of the person's leaves it behind: it goes.
