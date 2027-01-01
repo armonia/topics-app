@@ -16,7 +16,7 @@ import { join } from "node:path";
 
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "parity-machine-")));
-const cases = recordedCases(import.meta.path, { scratch, home: homedir() });
+const cases = recordedCases(import.meta.path, { scratch, home: homedir(), cwd: process.cwd() });
 let current = "";
 const test = (name: string, fn: () => unknown, timeout?: number) => bunTest(name, () => { current = name; return fn() as Promise<void>; }, timeout);
 /** What Bun answered at this point of the test (`key` names it where the order is not fixed). */
