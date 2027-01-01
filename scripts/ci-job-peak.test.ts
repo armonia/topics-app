@@ -6,10 +6,11 @@
  * @covers GATE-49
  */
 import { afterAll, describe, expect, it } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { measure } from "./ci-job-peak.ts";
+import { measure, width } from "./ci-job-peak.ts";
+import { evaluate, truthy, type Ctx } from "./workflow-expression.ts";
 
 const WORKFLOWS = join(import.meta.dir, "..", ".github", "workflows");
 
@@ -69,5 +70,34 @@ describe("the jobs of an event fit the machines of the organisation", () => {
   it("mutation: the empty macOS and Linux legs of the sidecar smoke back, red", () => {
     const dir = mutated("sidecar-smoke.yml", "os: [windows-latest]", "os: [ubuntu-latest, macos-latest, windows-latest]");
     expect(over(dir)).toContain("PR wide: 19 jobs at once, at most 17");
+  });
+});
+
+type Job = Parameters<typeof width>[0];
+type Workflow = { on?: { push?: { branches?: string[] } | null }; concurrency?: { "cancel-in-progress"?: boolean | string }; jobs: Record<string, Job> };
+
+/** Legs queued behind `max-parallel` on a branch where the next push cancels the run: they may never start. */
+function legsLeftBehind(dir: string): string[] {
+  const out: string[] = [];
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".yml"))) {
+    const wf = (Bun as unknown as { YAML: { parse(t: string): Workflow } }).YAML.parse(readFileSync(join(dir, file), "utf8"));
+    for (const branch of wf.on?.push?.branches ?? []) {
+      const ctx = { github: { event_name: "push", ref: `refs/heads/${branch}` }, vars: {} } as unknown as Ctx;
+      const cancel = wf.concurrency?.["cancel-in-progress"];
+      if (!(typeof cancel === "string" ? truthy(evaluate(cancel, ctx)) : !!cancel)) continue;
+      for (const [name, job] of Object.entries(wf.jobs)) {
+        const cap = job.strategy?.["max-parallel"];
+        if (cap === undefined) continue;
+        const legs = width({ ...job, strategy: { ...job.strategy, "max-parallel": undefined } }, ctx);
+        if (width(job, ctx) < legs) out.push(`${file} ${name} on ${branch}: ${width(job, ctx)} of ${legs} legs at a time, and a push cancels the run`);
+      }
+    }
+  }
+  return out;
+}
+
+describe("a capped matrix gets to start every leg", () => {
+  it("no push cancels a run whose last legs still wait for their turn", () => {
+    expect(legsLeftBehind(WORKFLOWS)).toEqual([]);
   });
 });

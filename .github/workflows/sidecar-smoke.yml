@@ -34,7 +34,9 @@ on:
 
 concurrency:
   group: sidecar-smoke-${{ github.ref }}
-  cancel-in-progress: true
+  # Never a run of main: its legs take turns (max-parallel), and a push every few minutes would
+  # cancel the run before the last one (Windows) had started. The newest push waits, once.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   smoke:
@@ -67,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       # Nobody waits for the push: two at a time. The Mac is the longest leg, so the wall
-      # stays about the same, and a shorter cap would let the next push cancel it more often.
+      # stays about the same.
       max-parallel: ${{ github.event_name == 'push' && 2 || 3 }}
       matrix:
         # macOS only after the merge: the free plan runs five macOS jobs at a
