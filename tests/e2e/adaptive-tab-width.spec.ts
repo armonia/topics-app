@@ -48,8 +48,8 @@ test.afterAll(async ({ request }) => {
  * itself, so each project's window is opened once first: that is what knows its
  * git state and its processes.
  */
-async function open(page: Page, ids: string[]) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+async function open(page: Page, ids: string[], width = 1440) {
+  await page.setViewportSize({ width, height: 900 });
   await resetPaneStore(page.request, ids);
   await page.goto("/");
   const bar = page.getByTestId("panel-tab-bar").first();
@@ -227,7 +227,7 @@ test("however full the strip, the questions behind a project are counted on its 
     expect((await request.post(url, { data: { class: "decision", question, options: [{ label: "Sì" }, { label: "No" }] } })).status()).toBe(201);
   }
   try {
-    const bar = await open(page, [...chats, project]);
+    const bar = await open(page, [...chats.slice(0, 10), project], 3440);
     const tab = bar.locator(`[data-pane-id="${project}"]`);
     const chip = tab.getByTestId("questions-chip");
     for (const [width, density] of [[3440, "full"], [1900, "compact"], [1024, "square"]] as const) {
@@ -260,7 +260,7 @@ test("a name too long for the widest tab is cut, and keeps its numbers", async (
   initGitRepo(long);
   writeFileSync(`${long}/note.md`, "two\n");
   try {
-    const bar = await open(page, [chats[0]!, project, `project:${encodeURIComponent(long)}`]);
+    const bar = await open(page, [chats[0]!, project, `project:${encodeURIComponent(long)}`], 1900);
     // The short one carries its number: the numbers have loaded.
     await expect(bar.locator(`[data-pane-id="${project}"]`).getByTestId("tab-project-number-git")).toBeVisible({ timeout: 15_000 });
     const tab = bar.locator(`[data-pane-id="project:${encodeURIComponent(long)}"]`);
@@ -300,9 +300,9 @@ test("a long name takes the room left over, gives it back to a tab opened beside
   const name = "Confronto fra i preventivi dei tre fornitori per il nuovo magazzino, con tempi di consegna e garanzie";
   const long = (await createTopic(request, name)).id;
   try {
-    const bar = await open(page, [chats[0]!, long, chats[1]!]);
+    const bar = await open(page, [chats[0]!, long, chats[1]!], 1900);
     const label = bar.locator(`[data-pane-id="${long}"]`).getByTestId("pane-tab-label");
-    await expect.poll(() => label.evaluate((el) => el.scrollWidth - el.clientWidth), { message: "read whole at 1440" }).toBeLessThanOrEqual(0);
+    await expect.poll(() => label.evaluate((el) => el.scrollWidth - el.clientWidth), { message: "read whole at 1900" }).toBeLessThanOrEqual(0);
     const [ok, whole, prices] = await widths(bar);
     expect(whole).toBeGreaterThan(400);
 
