@@ -15,8 +15,12 @@
 
 import { useMemo } from 'react';
 import { collectFeatureWeights, ordinaVoci, voceVuota, type VocePeso } from '@/lib/featureWeight';
+import { registerFeatureWeightSources } from '@/lib/featureWeightSources';
 import { vociMisurate, type IngressiMisurati } from '@/lib/featureUsage';
 import { useProjectNames } from '@/lib/projectLabel';
+
+// Who reads the inventory brings its sources: opened before the app was idle, the list is whole anyway.
+registerFeatureWeightSources();
 
 export function useFeatureWeights(attivo: boolean, misurati: IngressiMisurati, sampleKey?: string): VocePeso[] {
   // The project rows read the registered name, so a rename redoes the count.

@@ -921,7 +921,8 @@
     "2027-01-01 (the sixth, the seventh and the expanded tab, joined): total_assets 11.946.127 raw against a ceiling of 11.936.040 (11.702.000 +2%), 10.087 bytes over, measured in CI on Linux (run 53072857492). Bought: an automation that failed in sight in the bell with its rounds counted, one bar for a project's cell expanded, a work panel that covers nothing that waits, the globe that turns while an agent drives a page, and the words of the chat in pieces of their own, which weigh their wrappers. They are why entry_eager is 411.810 gz, 984 under its ceiling, which does not move. 11.702.000 -> 11.713.000, ceiling 11.947.260.",
     "2027-01-01 (the last group before 3.0): total_assets 11.947.549 raw against a ceiling of 11.947.260 (11.713.000 +2%), 289 bytes over, measured with `bun run build:client` + `check:bundle` on a Mac. Bought: a fold pressed twice turns back from the height it was last drawn at, where WebKit made it jump 65 to 124 px (CHAT-FOLD-01).",
     "2027-01-01 (the last request of 3.0): total_assets 11.956.735 raw against a ceiling of 11.949.300 (11.715.000 +2%), 7.435 bytes over, measured with `bun run build:client` + `check:bundle` on a Mac. Bought: one judge for the right side of a chat, so a question that waits is never under the window of the pages nor the work panel (CHAT-WORK-01, TOPIC-BROWSER-01); a press that names its question and runs nothing when it is over (OUTBOUND-03); a narrow tab that keeps the name of its chat; «Riporta» that is not undone (WINDOW-07).",
-    "2027-01-01 (the question of a card on a phone): total_assets 11.953.447 raw against a ceiling of 11.949.300 (11.715.000 +2%), 4.147 bytes over and 4.537 more than its base, measured in CI on Linux (run 53128264215). Bought: under 768px the card opens on its question with its answers, Approve and the field in view, where the question box covered them (KANBAN-161). entry_eager does not move. 11.715.000 -> 11.720.000, ceiling 11.954.400."
+    "2027-01-01 (the question of a card on a phone): total_assets 11.953.447 raw against a ceiling of 11.949.300 (11.715.000 +2%), 4.147 bytes over and 4.537 more than its base, measured in CI on Linux (run 53128264215). Bought: under 768px the card opens on its question with its answers, Approve and the field in view, where the question box covered them (KANBAN-161). entry_eager does not move. 11.715.000 -> 11.720.000, ceiling 11.954.400.",
+    "2027-01-01 (three parts of the start load after the first drawing): total_assets 11.963.822 raw against a ceiling of 11.958.480 (11.724.000 +2%), 5.342 bytes over, measured with `bun run build:client` + `check:bundle` on Linux; main alone measures 11.956.726. Bought: the memory inventory, the voice loop and the notice of the signing key in files of their own, which weigh their wrappers. In exchange entry_eager goes DOWN, 412.115 -> 401.444 gz, and its ceiling does not move. The least that lets it through: 11.724.000 -> 11.730.000, ceiling 11.964.600."
   ],
   "updated": "2027-01-01",
   "tolerance_pct": 2,
@@ -935,6 +936,6 @@
     "files": 5
   },
   "total_assets": {
-    "raw": 11729000
+    "raw": 11735000
   }
 }
