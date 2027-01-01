@@ -113,8 +113,8 @@ fn seven_days_and_not_before_and_a_clock_set_back_only_waits() {
         b.entry(name, ago);
     }
     let room = || Some(100.0);
-    assert_eq!(expire_topics_trash(&b.dir, NOW - 60 * DAY, 12.0, &room), 0);
-    assert_eq!(expire_topics_trash(&b.dir, NOW, 12.0, &room), 1);
+    assert_eq!(expire_topics_trash(&b.dir, NOW - 60 * DAY, 12.0, &room, &|_| None), 0);
+    assert_eq!(expire_topics_trash(&b.dir, NOW, 12.0, &room, &|_| None), 1);
     assert_eq!(b.left(), ["ahead", "young"]);
 }
 
@@ -129,11 +129,11 @@ fn a_short_disk_takes_the_oldest_until_there_is_room_and_never_before_a_day() {
         free.set(free.get() + 1.0);
         Some(free.get() - 1.0)
     };
-    assert_eq!(expire_topics_trash(&b.dir, NOW, 12.0, &filling), 2);
+    assert_eq!(expire_topics_trash(&b.dir, NOW, 12.0, &filling, &|_| None), 2);
     assert_eq!(b.left(), ["c", "fresh"]);
-    assert_eq!(expire_topics_trash(&b.dir, NOW, 12.0, &|| Some(1.0)), 1);
+    assert_eq!(expire_topics_trash(&b.dir, NOW, 12.0, &|| Some(1.0), &|_| None), 1);
     assert_eq!(b.left(), ["fresh"]);
-    assert_eq!(expire_topics_trash(&b.dir, NOW + 2 * DAY, 12.0, &|| None), 0, "a disk nobody measured is not short");
+    assert_eq!(expire_topics_trash(&b.dir, NOW + 2 * DAY, 12.0, &|| None, &|_| None), 0, "a disk nobody measured is not short");
 }
 
 #[cfg(unix)]
@@ -159,14 +159,14 @@ fn only_what_topics_put_there_goes_and_no_link_is_followed() {
     symlink(&outside, b.dir.join("1700000000000-dddddd/folder")).expect("d");
     std::fs::create_dir_all(b.dir.join("mine/folder")).expect("mine");
     std::fs::write(b.dir.join("mine/entry.json"), card("mine")).expect("mine");
-    assert_eq!(expire_topics_trash(&b.dir, NOW, 12.0, &|| Some(100.0)), 1);
+    assert_eq!(expire_topics_trash(&b.dir, NOW, 12.0, &|| Some(100.0), &|_| None), 1);
     assert_eq!(std::fs::read_to_string(outside.join("folder/f.txt")).expect("untouched"), "mine");
     assert_eq!(std::fs::read_dir(&b.dir).expect("dir").count(), 5);
     // A Trash that is itself a link is neither filled nor emptied.
     let real = b.base.join("elsewhere");
     std::fs::rename(&b.dir, &real).expect("move");
     symlink(&real, &b.dir).expect("link");
-    assert_eq!(expire_topics_trash(&b.dir, NOW, 12.0, &|| Some(1.0)), 0);
+    assert_eq!(expire_topics_trash(&b.dir, NOW, 12.0, &|| Some(1.0), &|_| None), 0);
     assert!(put(&b.dir, &b.wt, &b.origin(), NOW).is_err() && b.wt.exists());
 }
 
@@ -175,7 +175,7 @@ fn an_entry_gone_for_good_holds_its_commit_no_longer() {
     let b = bench("ref");
     put(&b.dir, &b.wt, &b.origin(), NOW - 8 * DAY).expect("moved");
     assert!(!b.refs().is_empty());
-    assert_eq!(expire_topics_trash(&b.dir, NOW, 12.0, &|| Some(100.0)), 1);
+    assert_eq!(expire_topics_trash(&b.dir, NOW, 12.0, &|| Some(100.0), &|_| None), 1);
     assert_eq!((b.refs(), std::fs::read_dir(&b.dir).expect("dir").count()), (String::new(), 0));
 }
 

@@ -383,6 +383,12 @@ repository, branch, commit, card and time, and the commit held by a ref. `script
 restore <id>` SHALL put it back, registered in git. It SHALL be deleted for good only from in there, only
 when Topics wrote its card, never through a link: 7 days after the time on disk or, while free disk is
 under `worktree_disk_floor_gb`, the oldest first and never before 24 hours. A time in the future waits.
+It SHALL never delete for good a folder whose work is not published: before every deletion the remotes
+themselves are asked, and an entry whose commit is on none of them (nor on the local main of a project
+that never publishes), or about which nobody can tell, SHALL stay, with the reason in the log. Only the
+ends of a card can put one in there, its commits already held in the repository: a timed round and the
+close of a card leave such a folder where it is. So a repository with no remote, not marked as never
+publishing, keeps them all.
 `list` does not stop this, the switch-off file does. A folder that stays after its lock was lifted SHALL get it back
 with the same reason.
 
@@ -509,6 +515,13 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **THEN** it SHALL be in `~/.topics/removed-folders` with its card; one command SHALL put it back on its commit; 7 days later it SHALL be gone for good, and nothing outside that folder with it
 
 > Tests: `native/server-worktrees/src/cleanup/topics_trash_tests.rs` (the rules), `native/server-app/src/wire/worktrees/tests.rs` (a closed card on a system with no Trash).
+
+#### Scenario: work published nowhere, in Topics' own Trash
+- **GIVEN** an entry whose commit is on no remote, eight days old, a year old, or on a disk that is full
+- **WHEN** the round that empties that Trash passes
+- **THEN** the folder SHALL be there, whole; once its commit is on the remote, and the remote answers, the next round SHALL delete it
+
+> Tests: `native/server-worktrees/tests/saved.rs`, `a_folder_whose_work_is_published_nowhere_is_never_deleted_for_good` (the deletion) and `what_is_not_saved_in_full_stays_whole_and_the_report_says_why` (a timed round does not even move it).
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user

@@ -1,7 +1,8 @@
 //! `topics-trash.ts`: Topics' own Trash, for the systems that have none, so that a
 //! folder is neither deleted at once nor kept for ever. In by rename only, out by
 //! `scripts/topics-trash.ts`, or for good after 7 days; sooner, the oldest first
-//! and never before 24 hours, while the disk is short.
+//! and never before 24 hours, while the disk is short. Never for good while its
+//! commit is published nowhere.
 //!
 //!   {TOPICS_HOME}/removed-folders/{ms}-{rand}/entry.json
 //!   {TOPICS_HOME}/removed-folders/{ms}-{rand}/folder
@@ -12,9 +13,11 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use topics_server_core::js::iso_time;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
+use topics_server_core::Db;
 
 use super::disk::{parse_date as parse_iso_ms, process_env};
 use super::salvage::ARCHIVE_REF_PREFIX;
+use super::saved::{unpublished_commit, SavedMemo};
 use super::idle::resolve_cargo;
 use super::slim::{directory_size_bytes, parse_slim_skip, slim_folder, SlimOptions};
 use crate::api::git;
@@ -198,13 +201,28 @@ pub fn move_to_topics_trash(path: &Path, origin: &Origin, how: &Move) -> Result<
     })
 }
 
+/// Why an entry is not deleted for good: the ends of a card put in here folders whose
+/// commits are only in this repository. `None`: a remote has them, or it was no checkout.
+pub fn unpublished_entry(db: &Db, dir: &Path, entry: &TrashEntry, now_ms: i64, memo: &SavedMemo) -> Option<String> {
+    match (&entry.repo, &entry.head) {
+        (Some(repo), Some(head)) => unpublished_commit(db, repo, head, now_ms, memo),
+        _ if std::fs::symlink_metadata(dir.join(&entry.id).join("folder/.git")).is_ok() => Some("checkout senza commit leggibile".into()),
+        _ => None,
+    }
+}
+
 /// Deletes for good the entries whose time is over, and says how many went. A time in
 /// the future (a clock set back) waits; a disk nobody can measure is not a short one.
-pub fn expire_topics_trash(dir: &Path, now_ms: i64, floor_gb: f64, free_gb: &dyn Fn() -> Option<f64>) -> usize {
+/// `kept`: why an entry stays all the same, however old it is or short the disk.
+pub fn expire_topics_trash(dir: &Path, now_ms: i64, floor_gb: f64, free_gb: &dyn Fn() -> Option<f64>, kept: &dyn Fn(&TrashEntry) -> Option<String>) -> usize {
     let mut gone = 0;
     for entry in list_topics_trash(dir) {
         let Some(age) = parse_iso_ms(&entry.at).map(|at| now_ms - at) else { continue };
         if age < SHORT_DISK_KEEP_MS || (age < KEEP_MS && !free_gb().is_some_and(|free| free < floor_gb)) {
+            continue;
+        }
+        if let Some(why) = kept(&entry) {
+            eprintln!("[topics-trash] {} ({}) stays: {why}", entry.from, entry.id);
             continue;
         }
         let at = dir.join(&entry.id);

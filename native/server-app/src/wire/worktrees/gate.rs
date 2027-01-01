@@ -51,7 +51,8 @@ pub fn trash_door(db: &Db) -> wt::TrashDoor {
     })
 }
 
-/// The round that empties Topics' own Trash, on the collector's timer. `list` does not
+/// The round that empties Topics' own Trash, on the collector's timer: never a folder
+/// whose work is published nowhere. `list` does not
 /// stop it, like the ends of a card that fill it; the switch-off file does.
 pub fn empty_topics_trash(db: &Db) {
     if wt::idle_sweep_off_reason(&process_env, &report_dir()).is_some() {
@@ -60,7 +61,9 @@ pub fn empty_topics_trash(db: &Db) {
     let written = db.read_blocking(|c| Ok(get_app_settings(c))).ok().and_then(|s| s.worktree_disk_floor_gb.as_ref().and_then(|v| v.as_f64()));
     let dir = topics_trash_dir();
     let free = || wt::read_volume(&dir.to_string_lossy(), &wt::volume_stat).map(|v| v.free_gb);
-    wt::expire_topics_trash(&dir, js::now_ms(), wt::clamp_into(written, wt::DISK_FLOOR_GB) as f64, &free);
+    let (now, memo) = (js::now_ms(), wt::SavedMemo::default());
+    let kept = |entry: &wt::TrashEntry| wt::unpublished_entry(db, &dir, entry, now, &memo);
+    wt::expire_topics_trash(&dir, now, wt::clamp_into(written, wt::DISK_FLOOR_GB) as f64, &free, &kept);
 }
 
 /// The gate of the roads that are not the collector's (which builds its own).

@@ -124,6 +124,36 @@ fn a_saved_folder_goes_to_the_trash_with_the_line_to_rebuild_it() {
     assert!(b.read("cleanup-last-gc.json").contains("\"to\": \"trash\""));
 }
 
+/// The ends of a card put in Topics' own Trash folders whose commits are only in the
+/// repository: seven days, a year or a full disk never delete one. Published, it goes.
+///
+/// @covers WORKTREE-09
+#[test]
+fn a_folder_whose_work_is_published_nowhere_is_never_deleted_for_good() {
+    let b = Bench::new();
+    commit(&b.wt, "only-here.txt");
+    let (db, dir, now) = (Db::new(Some(b.base.join("topics.db")), []), b.base.join("home/removed-folders"), now_ms());
+    let how = Move { dir: &dir, now_ms: now, device_of: &device_of, rename: &|a, b| fs::rename(a, b) };
+    let entry = move_to_topics_trash(&b.wt, &origin_of(&b.wt), &how).expect("moved");
+    let folder = dir.join(&entry.id).join("folder");
+    let round = |days: i64, free_gb: f64| {
+        let (at, memo) = (now + days * 24 * HOUR, SavedMemo::default());
+        expire_topics_trash(&dir, at, 12.0, &|| Some(free_gb), &|e| unpublished_entry(&db, &dir, e, at, &memo))
+    };
+    for (days, free_gb) in [(8, 100.0), (2, 1.0), (365, 1.0)] {
+        assert_eq!(round(days, free_gb), 0, "{days} days, {free_gb} GB free");
+        assert_eq!(fs::read_to_string(folder.join("only-here.txt")).expect("whole"), "only-here.txt");
+    }
+    // A remote that does not answer is a doubt, and a doubt keeps.
+    let (origin, away) = (b.base.join("origin.git"), b.base.join("away.git"));
+    sh(&b.repo, &["push", "-q", "origin", &format!("{}:refs/heads/work", entry.head.as_deref().expect("head"))]);
+    fs::rename(&origin, &away).expect("away");
+    assert_eq!(round(8, 100.0), 0);
+    fs::rename(&away, &origin).expect("back");
+    assert_eq!(round(8, 100.0), 1);
+    assert!(!folder.exists());
+}
+
 #[test]
 fn what_is_not_saved_in_full_stays_whole_and_the_report_says_why() {
     type Change = fn(&Bench);
