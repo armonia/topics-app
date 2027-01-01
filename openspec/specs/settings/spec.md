@@ -359,6 +359,10 @@ quanti problemi ha il Sistema, se ce ne sono; l'aggiornamento pronto, altrimenti
 la versione, in tono d'avviso quando il codice a schermo è più vecchio del server.
 Nessun nome SHALL essere tagliato dal fatto che gli sta accanto.
 
+Il menu e la pagina NON SHALL pesare sull'avvio dell'app: i pezzi e i testi si
+scaricano dopo il primo fotogramma, da soli appena l'app è ferma o quando il puntatore
+si avvicina, così il menu SHALL aprirsi nello stesso fotogramma del clic.
+
 Ciò che si guarda ogni tanto NON SHALL avere una riga sua, e SHALL stare a due
 clic dal menu aperto, col suo nome nella ricerca delle Impostazioni e nel campo
 (⌘K):
