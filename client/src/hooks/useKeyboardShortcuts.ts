@@ -21,7 +21,7 @@ import { openPopoverCount } from '../lib/popoverRegistry';
 import { stepPrompt } from '../state/promptStep';
 import { go } from '../state/navTrail';
 import { openNewTab } from '../lib/openNewTab';
-import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useLayoutEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { UtilityPanelType } from '../state/pane/adapters/utilityPanelId';
 import { isDesktop, isTauri } from '../lib/shell';
 import { reloadAllWindows } from '../lib/shell/app';
@@ -187,7 +187,8 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
     isSessionStreaming, stopSession,
   } = args;
 
-  useEffect(() => {
+  // With the drawing, not after it: a key pressed the moment the column shows was lost.
+  useLayoutEffect(() => {
     /**
      * Il perimetro di ⌘P e ⇧⌘F: il progetto a FUOCO per primo, poi gli altri
      * APERTI come tab. È così che si lavora qui — un progetto per tab — e
