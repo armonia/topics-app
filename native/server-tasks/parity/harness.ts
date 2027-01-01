@@ -69,7 +69,8 @@ export const CLOCK = started - 60 * 60_000;
  */
 export const masked = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? null).replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d{3}Z)?/g, (t) => {
   const ms = Date.parse(t.includes("T") ? t : `${t.replace(" ", "T")}Z`);
-  if (ms < CLOCK - 1000 || ms > Date.now() + 1000) return t;
+  // A literal of a case (whole minute, `:00.000Z`) stays itself, also in the hour it names.
+  if (t.endsWith(":00.000Z") || ms < CLOCK - 1000 || ms > Date.now() + 1000) return t;
   return ms >= started - 1000 ? "<now>" : `<+${ms - CLOCK}>`;
 })) as T;
 
