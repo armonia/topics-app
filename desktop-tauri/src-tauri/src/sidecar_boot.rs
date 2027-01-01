@@ -1688,6 +1688,8 @@ pub(crate) fn app_setup(
         }
     }
 
+    crate::quit_file::watch(app.handle().clone());
+
     // Env-gated sidebar FPS self-test: drive real collapse/expands and sample
     // rAF frame timing, writing the summary to /tmp/topics-fps-selftest.json.
     // OFF unless TOPICS_FPS_SELFTEST is set. The `fps_report` sink command is
