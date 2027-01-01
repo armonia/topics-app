@@ -207,6 +207,19 @@ for (const long of [false, true]) {
           }
         }
 
+        // Every answer whole inside its button, and the advice said once.
+        if (long) for (const [i, choice] of (await choices.all()).entries()) {
+          const spill = await choice.evaluate((el) => {
+            const words = document.createRange();
+            words.selectNodeContents(el);
+            const inner = words.getBoundingClientRect();
+            const box = el.getBoundingClientRect();
+            return Math.round(Math.max(box.left - inner.left, inner.right - box.right, inner.bottom - box.bottom));
+          });
+          expect.soft(spill, `answer ${i + 1} inside its button`).toBeLessThanOrEqual(0);
+          expect.soft(((await choice.innerText()).match(/consigliat/g) ?? []).length, `answer ${i + 1} says «consigliata» once at most`).toBeLessThanOrEqual(1);
+        }
+
         // One scroller, whatever the drawer holds.
         expect.soft((await scrollers(drawer)).filter((name) => name !== 'task-conversation-scroll'), 'no box scrolls inside another').toEqual([]);
         // The proof whole in the content, or not at all.
