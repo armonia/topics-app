@@ -42,14 +42,16 @@ import { useActiveTabInView } from '../../hooks/useActiveTabInView';
 import { createPortal } from 'react-dom';
 import { menuWidthCss, menuWidthPx, POPOVER_SURFACE, Z_CONTEXT_MENU, Z_POPOVER_SCRIM } from '@/lib/popoverStyles';
 import { useExitGhost } from '@/lib/exitGhost';
-import { Plus, X, Maximize2, Minimize2, ExternalLink } from 'lucide-react';
+import { ChevronDown, Plus, X, Maximize2, Minimize2, ExternalLink } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { Button } from '../../ui/primitives/Button';
 import { RemoteBrowserPanel } from './RemoteBrowserPanel';
 import { useSurfaceFocus } from './useSurfaceFocus';
 import { PageSoundButton } from './PageSoundButton';
 import { useAreaRect, type AreaRef, type Rect } from './useAreaRect';
 import { FLOATING_HANDLES, handleBox } from './topicBrowserResizeHandles';
 import { useComposerBand } from './useComposerBand';
+import { useWindowShare } from './useWindowShare';
 import { raiseNativeView, requestReflow } from './topicBrowserNativeView';
 import {
   EMPTY_TOPIC_BROWSER_WINDOW,
@@ -86,7 +88,7 @@ import {
   resolveTopicBrowserResize,
   type TopicBrowserResizeEdges,
 } from '../../lib/topicBrowserDrag';
-import { PAGES_WINDOW_MOVED } from '../../lib/chatWorkRoom';
+import { askedFor } from '../../lib/chatColumnLive';
 import { pageLabel } from './pageLabel';
 import { useCutTabs } from './useCutTabs';
 import { DEFAULT_EXPANDED_WIDTH, expandedInsetFor, canExpandInArea } from './topicBrowserWindowLazy';
@@ -214,31 +216,35 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
   // A chat pane that is not the visible tab keeps its DOM, hidden: its box
   // collapses to zero. The window is a PORTAL, so nothing would hide it with
   // the pane, and topic A's browser would float over topic B.
-  const rect = useMemo<Rect | null>(() => {
+  const wanted = useMemo<Rect | null>(() => {
     if (!area || area.width < 1 || area.height < 1) return null;
-    if (barOnly) {
-      const local = resolveMinRect(state, { width: area.width, height: area.height, composer: band ?? undefined }, { width: floatingSize.width, height: BAR_ONLY_HEIGHT });
-      return { left: area.left + local.left, top: area.top + local.top, width: local.width, height: local.height };
-    }
-    // Docking needs room for BOTH the window and the chat. In a split
-    // project at 1024 the area is about 322px: docked, the window came out
-    // 2px wide, its own controls could not be hit, and the persisted `exp`
-    // had no way out. Below that floor we stay floating: the bar is always
-    // reachable.
-    if (state.mode === 'exp' && canExpandInArea(area.width)) {
+    return resolveMinRect(
+      state,
+      { width: area.width, height: area.height, composer: band ?? undefined },
+      barOnly ? { width: floatingSize.width, height: BAR_ONLY_HEIGHT } : floatingSize,
+    );
+  }, [area, state, floatingSize, barOnly, band]);
+  // Docking needs room for BOTH the window and the chat. In a split
+  // project at 1024 the area is about 322px: docked, the window came out
+  // 2px wide, its own controls could not be hit, and the persisted `exp`
+  // had no way out. Below that floor we stay floating: the bar is always
+  // reachable.
+  const canExpand = !!area && canExpandInArea(area.width);
+  const expanded = state.mode === 'exp' && canExpand && !barOnly;
+  const share = useWindowShare(areaRef, topicId, expanded || (state.mode === 'hidden' && !barOnly) ? null : wanted, barOnly);
+  const folded = !!share?.folded;
+  const rect = useMemo<Rect | null>(() => {
+    if (!area || !wanted) return null;
+    if (expanded) {
       // The same number the chat cedes, from the same function: the
       // left edge of the window and the padding of the chat are one
       // edge, not two formulas.
       const width = expandedInsetFor(area.width, expandedWidth);
       return { left: area.left + area.width - width, top: area.top, width, height: area.height };
     }
-    const local = resolveMinRect(
-      state,
-      { width: area.width, height: area.height, composer: band ?? undefined },
-      floatingSize,
-    );
-    return { left: area.left + local.left, top: area.top + local.top, width: local.width, height: local.height };
-  }, [area, state, expandedWidth, floatingSize, barOnly, band]);
+    const at = share ? { left: share.box.left, top: share.box.top, width: share.box.right - share.box.left, height: share.box.bottom - share.box.top } : wanted;
+    return { ...at, left: area.left + at.left, top: area.top + at.top };
+  }, [area, wanted, expanded, expandedWidth, share]);
 
   // The last geometry the window really had, so a parked window can come back
   // where it was instead of jumping to a corner for one frame.
@@ -261,13 +267,18 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
     if (state.activeContextId) raiseNativeView(state.activeContextId);
   }, [rect?.left, rect?.top, rect?.width, rect?.height, state.activeContextId, rect]);
 
+  /** Asked for by hand: it comes back whole, over the text, and over the question if there is no other room. */
+  const unfold = () => askedFor('window', topicId, 'opened');
+
   const startMove = useCallback((e: React.PointerEvent) => {
-    if (state.mode === 'exp' || !area) return;
+    if (state.mode === 'exp' || !area || !rect) return;
     if (e.button !== 0) return;
     // Anything the bar holds that answers a click of its own keeps its click:
     // the drag is what is left of the bar, which is most of it.
     if ((e.target as HTMLElement | null)?.closest('button, a, input, [role="menu"]')) return;
     e.preventDefault();
+    // Folded to this row there is nothing to drag: a press on it brings the page back.
+    if (folded) { askedFor('window', topicId, 'opened'); return; }
     e.currentTarget.setPointerCapture(e.pointerId);
     // Armed on the press, not at the threshold: by the first real move the
     // engine has already anchored a selection that would follow the pointer
@@ -276,7 +287,7 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
     const windowSize = barOnly
       ? { width: floatingSize.width, height: BAR_ONLY_HEIGHT }
       : floatingSize;
-    const start = resolveMinRect(state, { width: area.width, height: area.height, composer: band ?? undefined }, windowSize);
+    const start = { ...rect, left: rect.left - area.left, top: rect.top - area.top };
     const originX = e.clientX;
     const originY = e.clientY;
     const windowLeft = area.left + start.left;
@@ -353,7 +364,7 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     dragCleanup.current = finish;
-  }, [state, area, topicId, band, barOnly, floatingSize]);
+  }, [state, area, rect, folded, topicId, band, barOnly, floatingSize]);
 
   /** Run one resize gesture: `apply` is called at most once per animation
    *  frame with the pointer's travel, and commits the new geometry to the store,
@@ -423,9 +434,8 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
 
   /** Drag an edge or a corner of the floating window. */
   const startFloatingResize = useCallback((e: React.PointerEvent, edges: TopicBrowserResizeEdges) => {
-    if (state.mode === 'exp' || !area || barOnly) return;
-    const composer = { width: area.width, height: area.height, composer: band ?? undefined };
-    const start = resolveMinRect(state, composer, floatingSize);
+    if (state.mode === 'exp' || !area || !rect || barOnly) return;
+    const start = { ...rect, left: rect.left - area.left, top: rect.top - area.top };
     const guard = resolveComposerAvoidance({ height: area.height, composer: band ?? undefined }, start.height);
     runResize(e, (deltaX, deltaY) => {
       const next = resolveTopicBrowserResize({
@@ -441,7 +451,7 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
       });
       topicBrowserWindow.resizeFloating(topicId, next.size, next.position);
     });
-  }, [state, area, band, barOnly, floatingSize, topicId, runResize]);
+  }, [state.mode, area, rect, band, barOnly, topicId, runResize]);
 
   /** Hand the active sheet to the layout, with the same contextId. */
   const openAsTab = useCallback((contextId: string, url: string) => {
@@ -514,12 +524,6 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
   // it changes, and when a parked window comes back (a hidden strip has nothing to measure).
   const stripRef = useRef<HTMLDivElement>(null);
   useCutTabs(stripRef, state.tabs.length);
-  // The work panel of the chat ends above this window: told where it is now, and that it left.
-  useLayoutEffect(() => {
-    const tell = () => { window.dispatchEvent(new Event(PAGES_WINDOW_MOVED)); };
-    tell();
-    return tell;
-  }, [rect, parked]);
   useActiveTabInView(stripRef, active && !parked ? `[data-context-id="${CSS.escape(active.contextId)}"]` : null);
 
   if (!topicId) return null;
@@ -527,16 +531,10 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
 
 
   const box = rect ?? lastRect;
-  // One answer for the whole render: if the area cannot host a docked window,
-  // `exp` is not what this window IS, whatever the persisted state says. The
-  // rect above already falls back to floating, so the flag must agree or
-  // the chrome would dress a docked window around a floating box.
-  const canExpand = !!area && canExpandInArea(area.width);
-  const expanded = state.mode === 'exp' && canExpand && !barOnly;
 
   // Drawn beside the window, not in it: see point 3 of the header.
   // From `rect`, not `box`: a parked window has no edges to grab.
-  const handles = rect && !parked && !barOnly
+  const handles = rect && !parked && !barOnly && !folded
     ? (expanded
         ? [{ key: 'left', edges: { left: true }, cursor: 'col-resize', testId: 'topic-browser-resize-handle' }]
         : FLOATING_HANDLES.map((h) => ({ ...h, testId: `topic-browser-resize-${h.key}` })))
@@ -554,6 +552,7 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
       data-native-browser-slot=""
       data-native-radius={expanded ? 0 : 10}
       data-parked={parked ? '' : undefined}
+      data-folded={folded ? '' : undefined}
       className="fixed z-30 flex flex-col overflow-hidden bg-surface border border-app-border data-[mode=exp]:border-t-0 shadow-xl"
       style={{
         left: box?.left ?? 0,
@@ -569,7 +568,7 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
         // A press inside a tab's sheet reaches the bar through the React tree
         // (the sheet is portalled): it is not a press on the bar.
         onPointerDown={(e) => { if ((e.currentTarget as Node).contains(e.target as Node)) startMove(e); }}
-        className={`flex items-center gap-1 px-1.5 h-9 flex-shrink-0 border-b border-app-border bg-surface ${expanded ? '' : 'cursor-grab active:cursor-grabbing'}`}
+        className={`flex items-center gap-1 px-1.5 h-9 flex-shrink-0 border-b border-app-border bg-surface ${expanded ? '' : folded ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}`}
       >
         {/* The pages scroll sideways once they outgrow the bar. Squeezed to fit instead, eight
             of them in a minimized window were 35 px each with 14 px of title, fifteen were 17 px
@@ -605,7 +604,8 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
                 onPointerEnter={prefetchTabSheet}
                 onClick={() => {
                   if (sheetLongPress.consumeClick()) return;
-                  if (!isActive) { topicBrowserWindow.activate(topicId, t.contextId); return; }
+                  if (folded) unfold();
+                  if (!isActive || folded) { topicBrowserWindow.activate(topicId, t.contextId); return; }
                   const edit = getBrowserPaneChrome(sheetKey)?.commands.editAddress;
                   if (edit) edit();
                   else openTabSheet(sheetKey, 'address');
@@ -658,6 +658,9 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
         </button>
         {/* What is left of the bar: the handle the minimized window is dragged by. */}
         <div className="flex-1 self-stretch" />
+        {folded && (
+        <Button variant="ghost" size="compact" testId="topic-browser-unfold" title={tr('topicBrowser.reopen')} label={tr('topicBrowser.reopen')} expanded={false} onClick={unfold} className="w-6 h-6 flex-shrink-0 p-0! text-app-text-tertiary"><ChevronDown size={13} aria-hidden="true" /></Button>
+        )}
         <button
           data-testid="topic-browser-open-as-tab"
           aria-label={tr('topicBrowser.openAsTab')}
@@ -750,7 +753,7 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
             <RemoteBrowserPanel
               contextId={t.contextId}
               initialUrl={t.url || undefined}
-              isVisible={!parked && t.contextId === active?.contextId}
+              isVisible={!parked && !folded && t.contextId === active?.contextId}
               // The X parks the pages instead of closing them; what they play must stop all the same.
               silenced={hidden}
               onUrlChange={(url) => topicBrowserWindow.updateSheet(topicId, t.contextId, { url })}
