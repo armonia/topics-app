@@ -140,7 +140,7 @@ ok "push, light busy, 39/40, JOBS_PER_RUN=0 -> not GitHub" "$(JOBS_PER_RUN=0 EVE
 cp "$tmp/c39.json" "$tmp/c24.json"; queue "$tmp/c24.json" 0 0 0 22
 ok "push, light busy, hosted 22/40 -> GitHub" "$(EVENT=push place "$tmp/c24.json")" ""
 cp "$tmp/c39.json" "$tmp/c34.json"; queue "$tmp/c34.json" 0 0 0 34
-ok "push, light busy, hosted 34/40 (+7 = 41) -> not GitHub" "$(EVENT=push place "$tmp/c34.json")" "permanent-light"
+ok "push, light busy, hosted 34/40 (+8 = 42) -> not GitHub" "$(EVENT=push place "$tmp/c34.json")" "permanent-light"
 # The boundary: running + this decision's jobs == HOSTED_CAP fits, one more does not.
 cp "$tmp/c39.json" "$tmp/cedge.json"; queue "$tmp/cedge.json" 0 0 0 $((40 - jpr))
 ok "push, hosted CAP-JOBS -> GitHub" "$(EVENT=push place "$tmp/cedge.json")" ""

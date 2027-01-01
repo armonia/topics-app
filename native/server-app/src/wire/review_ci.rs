@@ -8,7 +8,7 @@ use topics_server_tasks::reconciler::{same_commit, ReviewCi};
 
 /// The job that runs a pull request's unit tests, and the one that succeeds only when
 /// every blocking job did.
-const UNIT_EVIDENCE_CHECKS: [&str; 2] = ["check", "verdict"];
+const UNIT_EVIDENCE_CHECKS: [&str; 2] = ["pr-unit", "verdict"];
 /// A workflow that has not reported a single check by now did not start.
 pub(crate) const NEVER_STARTED_MS: i64 = 15 * 60_000;
 /// A run still going after this long is stuck.

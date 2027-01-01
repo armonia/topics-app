@@ -102,8 +102,7 @@ pub fn inherited_red_check(wait_reason: Option<&str>) -> Option<String> {
 fn job_of_check(check: &str, job: &str) -> bool {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     match check {
-        // `check` runs the unit suite; `unit` is its job in the runs made before that.
-        "unit-ci" | "test:touched:review" => job == "check" || job == "unit",
+        "unit-ci" | "test:touched:review" => job == "unit",
         "e2e-ci" => job == "e2e" || job.strip_prefix("e2e (").and_then(|r| r.strip_suffix(')')).is_some_and(digits),
         "gates-ci" | "gates:fast" => job == "gates" || job.strip_prefix("gates-").is_some_and(digits),
         _ => false,

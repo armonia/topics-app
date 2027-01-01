@@ -86,13 +86,13 @@ fn is_summary(job: &str) -> bool {
     matches!(job, "unit" | "check" | "verdict")
 }
 
-/// The `check` that runs the unit suite itself has its own preparation; the one that only
-/// added up `unit` and `gates`, still on branches made before, has none.
+/// The `unit` that runs the suite itself has its own preparation; the one that only added
+/// the shards up, still on branches made before, has none.
 const SUITE_PREPARED_STEP: &str = "Preparation done";
 
-/// Does this job only report the others: a summary name, and not the `check` that runs the suite.
+/// Does this job only report the others: a summary name, and not the `unit` that runs the suite.
 pub(super) fn sums_up(job: &GithubJob) -> bool {
-    is_summary(&job.name) && !(job.name == "check" && job.steps.iter().flatten().any(|s| s.name == SUITE_PREPARED_STEP))
+    is_summary(&job.name) && !(job.name == "unit" && job.steps.iter().flatten().any(|s| s.name == SUITE_PREPARED_STEP))
 }
 
 /// Is `step` the one where a summary job reports the others' result.
@@ -513,6 +513,17 @@ mod tests {
             assert!(matches!(decision, EjectionDecision::MergeQueueEjectedRed { .. }));
             assert_eq!(asked, 0);
         }
+    }
+
+    #[test]
+    fn only_the_unit_job_that_ran_the_suite_speaks_for_itself() {
+        let suite: GithubJob = serde_json::from_value(json!({ "id": 5, "name": "unit", "status": "completed", "conclusion": "failure", "steps": [
+            { "name": "Preparation done", "status": "completed", "conclusion": "success" },
+            { "name": "Unit + integration tests", "status": "completed", "conclusion": "failure" }] }))
+        .unwrap();
+        assert!(!sums_up(&suite));
+        assert!(sums_up(&job("unit", "failure", Some("Every shard green"))));
+        assert!(sums_up(&job("check", "failure", Some("Unit + integration tests"))));
     }
 
     /// @covers LAND-31

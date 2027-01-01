@@ -7,11 +7,11 @@
 #
 # GitHub hands it the path of the step's script. It runs that script exactly
 # as the default shell would (`bash -e <script>`), and on a pull request or in
-# the merge queue it asks the API, every E2E_STOP_POLL_SECONDS, how the `check` and `gates` jobs
+# the merge queue it asks the API, every E2E_STOP_POLL_SECONDS, how the `unit` and `gates` jobs
 # that ran in this attempt are doing. When one of them concluded `failure`, the
 # step is stopped and exits 1 with a line saying which job is the red one.
 #
-# WHY. Measured on 199 pull request runs (22-25/10/2026): in 82 of them check or
+# WHY. Measured on 199 pull request runs (22-25/10/2026): in 82 of them unit or
 # gates was red after a median of 6.6-8.1 minutes, and the eight e2e shards ran
 # on for another 7,749 runner minutes, 25% of all the PR minutes, to produce a
 # verdict nobody needed (the e2e was the red one in 13 runs). The minutes are
@@ -21,7 +21,7 @@
 #
 # WHY A STOPPED SHARD ENDS `failure` AND NEVER `cancelled`. Agents, Auto-fix
 # and the CI monitor read `cancelled` as "superseded, nothing to fix". The run
-# is red because check or gates is red, and it has to stay red: so no
+# is red because unit or gates is red, and it has to stay red: so no
 # `gh run cancel`, the shard fails on its own.
 #
 # WHY THE MERGE QUEUE TOO. Since 18/12/2026 the pull request runs no e2e, so this
@@ -36,13 +36,13 @@
 # IT NEVER STOPS A SHARD IT IS NOT SURE ABOUT. Every doubt runs the step to the
 # end, as if this file were not there:
 #   - neither a pull request nor a merge group, or no token: plain `exec bash -e <script>`;
-#   - check and gates both completed without a failure: the watch ends, and a
+#   - unit and gates both completed without a failure: the watch ends, and a
 #     mark in RUNNER_TEMP stops the next steps of the shard from asking again;
 #   - neither job ran in this attempt: no watch. That is "Re-run job" on one
 #     shard: GitHub lists the jobs it did not re-run as COPIES in the new
 #     attempt (new id, same run_attempt as the shard, the old started_at and
 #     conclusion), and a copied red is the verdict someone chose to look past
-#     (runs 40191266179, 40197979566). After "Re-run failed jobs" a red check is
+#     (runs 40191266179, 40197979566). After "Re-run failed jobs" a red unit is
 #     re-run, so it is watched again;
 #   - the API unreadable E2E_STOP_MAX_ERRORS times in a row, or fewer than
 #     E2E_STOP_RATE_RESERVE requests left on the token: the watch ends with a
@@ -79,7 +79,7 @@ if [ -e "$done_mark" ]; then
   exec bash -e "$script"
 fi
 if [ -z "$token" ]; then
-  echo "::warning title=E2E senza fermata::E2E_STOP_TOKEN is empty: this shard will not stop when check or gates is red."
+  echo "::warning title=E2E senza fermata::E2E_STOP_TOKEN is empty: this shard will not stop when unit or gates is red."
   exec bash -e "$script"
 fi
 
@@ -98,12 +98,12 @@ query() {
   [ "$code" = "200" ] || return 1
   tr -d '\r' <"$work/headers" | awk -F': *' 'tolower($1) == "x-ratelimit-remaining" { print $2 }' >"$work/left"
   tr -d '\r' <"$work/headers" | awk -F': *' 'tolower($1) == "x-ratelimit-limit" { print $2 }' >"$work/limit"
-  # The check and gates jobs of this attempt that RAN in it: a copy carries the
+  # The unit and gates jobs of this attempt that RAN in it: a copy carries the
   # started_at of the earlier attempt it was copied from (see the top).
   jq -r --argjson attempt "$attempt" '
     .jobs as $all
     | $all[]
-    | select(.run_attempt == $attempt and (.name == "check" or .name == "gates"))
+    | select(.run_attempt == $attempt and (.name == "unit" or .name == "gates"))
     | select(. as $j | any($all[]; .run_attempt < $attempt and .name == $j.name and .started_at == $j.started_at) | not)
     | [.name, .status, (.conclusion // "none"), .html_url] | @tsv' "$work/body"
 }
@@ -137,10 +137,10 @@ watch() {
       fi
       if [ -z "$jobs" ]; then
         if [ "$attempt" -gt 1 ]; then
-          say "check and gates did not run in attempt $attempt (a re-run of single jobs): not watching"
+          say "unit and gates did not run in attempt $attempt (a re-run of single jobs): not watching"
         else
           # On a first attempt both jobs always exist: they were renamed.
-          echo "::warning title=E2E senza fermata::no job named check or gates in this run: this shard will not stop when they are red (renamed in ci.yml?)."
+          echo "::warning title=E2E senza fermata::no job named unit or gates in this run: this shard will not stop when they are red (renamed in ci.yml?)."
         fi
         : >"$done_mark"
         return
@@ -152,7 +152,7 @@ watch() {
       fi
       left="$(cat "$work/left")"
       if [ -n "$left" ] && [ "$left" -lt "$reserve" ]; then
-        echo "::warning title=E2E senza fermata::$left API requests left on the token (reserve $reserve): this shard stops watching check and gates and runs to the end."
+        echo "::warning title=E2E senza fermata::$left API requests left on the token (reserve $reserve): this shard stops watching unit and gates and runs to the end."
         return
       fi
     else
@@ -166,7 +166,7 @@ watch() {
   done
 }
 
-say "watching check and gates every ${interval}s: a red one stops this step"
+say "watching unit and gates every ${interval}s: a red one stops this step"
 
 # Job control gives the step and the watch a process group each, so a stop
 # reaches every process of the step (the client build in the background, npx,

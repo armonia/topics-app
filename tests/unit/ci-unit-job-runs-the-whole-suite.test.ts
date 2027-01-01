@@ -34,7 +34,7 @@ function jobBody(name: string): string {
   return next >= 0 ? rest.slice(0, next) : rest;
 }
 
-const unit = jobBody("check");
+const unit = jobBody("unit");
 
 describe("the unit suite of ci.yml runs whole, in one job", () => {
   test("the suite has roots to cover", () => {
@@ -61,9 +61,15 @@ describe("the unit suite of ci.yml runs whole, in one job", () => {
     expect(unit).toContain("name: specflow-unit-junit");
   });
 
-  test("the board reads its verdict from this step of this job", () => {
+  test("a failed preparation is a red of the test step, never a skipped one", () => {
     expect(unit).toContain("- name: Unit + integration tests\n        if: ${{ !cancelled() }}");
     expect(unit).toContain('if [ "$PREPARED" != "success" ]; then');
+  });
+
+  test("its name on a pull request is never a name of main, and the board reads the verdict from `check`", () => {
+    expect(unit).toContain("    name: ${{ github.event_name == 'pull_request' && 'pr-unit' || 'unit' }}\n");
+    expect(jobBody("check")).toContain("      - name: Unit + integration tests\n");
+    expect(jobBody("check")).toContain("UNIT_RESULT: ${{ needs.unit.result }}");
   });
 
   test("the job says it prepared its own run, which tells it apart from a summary", () => {

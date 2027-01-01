@@ -31,9 +31,7 @@ pub const E2E_DEFERRED_TO_QUEUE: &str = "the pull request CI runs no e2e: the me
 const PREPARE_JOB: &str = "prepare-e2e";
 /// The first job of ci.yml: the shards can only be skipped on purpose once it answered.
 const CHANGES_JOB: &str = "changes";
-/// The jobs whose red stops the e2e shards of a pull request, besides `check`
-/// (see `stopped_by_a_red`); `unit` is the job of the runs made before `check`
-/// ran the unit suite itself.
+/// The jobs whose red stops the e2e shards of a pull request.
 const SHARD_STOPPERS: [&str; 2] = ["unit", "gates"];
 const TOUCHED_STEP: &str = "E2E dei file toccati (pull request, per gli scatti)";
 const TOUCHED_WARN_STEP: &str = "Warn on a red touched spec";
@@ -172,20 +170,6 @@ fn red_touched_specs(jobs: &[GithubJob]) -> Option<&GithubJob> {
     named(jobs, PR_SCREENS_JOB).filter(|j| j.steps.iter().any(|s| done(s, TOUCHED_STEP, "failure") || done(s, TOUCHED_WARN_STEP, "success")))
 }
 
-/// The `check` that runs the unit suite itself has its own preparation; the one that
-/// only added up `unit` and `gates`, still on branches made before, has none.
-pub(super) fn runs_the_suite(job: &GithubJob) -> bool {
-    job.name == UNIT_JOB && job.steps.iter().any(|s| s.name == "Preparation done")
-}
-
-/// A red that `scripts/e2e-stop-on-red.sh` stops the shards for: `gates`, or the
-/// unit step of the `check` that runs the suite.
-fn stopped_by_a_red(jobs: &[GithubJob]) -> bool {
-    let unit_step_red = |j: &GithubJob| j.steps.iter().any(|s| s.name == UNIT_STEP && is(&s.conclusion, "failure"));
-    jobs.iter().any(|j| SHARD_STOPPERS.contains(&j.name.as_str()) && is(&j.conclusion, "failure"))
-        || named(jobs, UNIT_JOB).is_some_and(|c| runs_the_suite(c) && is(&c.conclusion, "failure") && unit_step_red(c))
-}
-
 /// The e2e outcome of `sha`, from the jobs of its latest run.
 pub fn read_e2e_evidence(sha: &str, runs: &[GithubRun], jobs: &[GithubJob]) -> CiEvidence {
     let run = match readable(sha, runs, None) {
@@ -216,9 +200,9 @@ pub fn read_e2e_evidence(sha: &str, runs: &[GithubRun], jobs: &[GithubJob]) -> C
     }
     let failed: Vec<GithubJob> = e2e.iter().filter(|j| is(&j.conclusion, "failure")).cloned().collect();
     if !failed.is_empty() {
-        // The shards of a pull request stop themselves when `check` or `gates` is
+        // The shards of a pull request stop themselves when `unit` or `gates` is
         // red: the row waits for `check`, then points at the job that is red.
-        if !stopped_by_a_red(jobs) {
+        if !jobs.iter().any(|j| SHARD_STOPPERS.contains(&j.name.as_str()) && is(&j.conclusion, "failure")) {
             return CiEvidence::fail(run, e2e, failed);
         }
         if !over(&run.status) && !named(jobs, UNIT_JOB).is_some_and(|c| over(&c.status)) {

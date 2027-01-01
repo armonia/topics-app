@@ -15,9 +15,9 @@ const WORKFLOWS = join(import.meta.dir, "..", ".github", "workflows");
 
 /** Per scenario: every workflow of the event together, and ci.yml alone. */
 const BUDGET: Record<string, { all: number; ci: number }> = {
-  "PR normal": { all: 6, ci: 3 },
-  "PR UI": { all: 7, ci: 4 },
-  "PR wide": { all: 16, ci: 10 },
+  "PR normal": { all: 6, ci: 4 },
+  "PR UI": { all: 8, ci: 5 },
+  "PR wide": { all: 17, ci: 10 },
   merge_group: { all: 18, ci: 16 },
   "push main (judged by the queue)": { all: 15, ci: 3 },
   "push main (not judged)": { all: 22, ci: 10 },
@@ -57,8 +57,8 @@ describe("the jobs of an event fit the machines of the organisation", () => {
   });
 
   it("mutation: the unit suite cut in shards again, red", () => {
-    const dir = mutated("ci.yml", "  check:\n", "  check:\n    strategy:\n      matrix:\n        shard: [0, 1, 2, 3, 4, 5, 6, 7]\n");
-    expect(over(dir)).toContain("PR normal: ci.yml holds 10, at most 3");
+    const dir = mutated("ci.yml", "  unit:\n", "  unit:\n    strategy:\n      matrix:\n        shard: [0, 1, 2, 3, 4, 5, 6, 7]\n");
+    expect(over(dir)).toContain("PR normal: ci.yml holds 11, at most 4");
   });
 
   it("mutation: the night without its cap, red", () => {
@@ -68,6 +68,6 @@ describe("the jobs of an event fit the machines of the organisation", () => {
 
   it("mutation: the empty macOS and Linux legs of the sidecar smoke back, red", () => {
     const dir = mutated("sidecar-smoke.yml", "os: [windows-latest]", "os: [ubuntu-latest, macos-latest, windows-latest]");
-    expect(over(dir)).toContain("PR wide: 18 jobs at once, at most 16");
+    expect(over(dir)).toContain("PR wide: 19 jobs at once, at most 17");
   });
 });

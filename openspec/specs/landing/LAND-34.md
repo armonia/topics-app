@@ -5,7 +5,7 @@ Il ripasso a orario SHALL eseguire i test di una consegna senza le variabili
 Al checkout SHALL prestare un binario `turn-host` esistente sulla macchina; se il
 checkout lo richiede e la macchina non ne ha, un test rosso SHALL valere «non
 misurato» e NON SHALL rimandare la card. Un file della suite unit NON SHALL essere
-rilanciato se la CI della PR ha concluso con successo `check` e `verdict` sul
+rilanciato se la CI della PR ha concluso con successo `pr-unit` e `verdict` sul
 commit consegnato. Un rosso misurato SHALL continuare a rimandare la card.
 
 #### Scenario: ambiente del server
@@ -19,7 +19,7 @@ commit consegnato. Un rosso misurato SHALL continuare a rimandare la card.
 - **THEN** l'esito è «non misurato» e la card non viene rimandata
 
 #### Scenario: già provato dalla CI
-- **GIVEN** `check` e `verdict` verdi sul commit consegnato
+- **GIVEN** `pr-unit` e `verdict` verdi sul commit consegnato
 - **WHEN** il ripasso guarda un file della suite unit
 - **THEN** non lo rilancia
 

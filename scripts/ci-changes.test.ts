@@ -570,20 +570,22 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
 
   const EXEMPT = "Nothing the e2e shards read has changed";
 
-  // check, gates and gates-2 need `changes` only for its `proven` answer (a tree a pull
+  // unit, gates and gates-2 need `changes` only for its `proven` answer (a tree a pull
   // request run already judged): no path answer reaches them, see the next test.
-  it("only check, gates, gates-2 and changes never wait for a path", () => {
+  it("only unit, gates, gates-2, check and changes never wait for a path", () => {
     const needsOf = (j: Job) => [j.needs ?? []].flat();
-    for (const name of ["check", "gates", "gates-2"]) {
+    for (const name of ["unit", "gates", "gates-2"]) {
       // `light-placement` only feeds `runs-on` (which runner to use), not the `if`
       // that decides whether the job runs at all.
       expect(needsOf(jobs[name]!), name).toEqual(["changes", "light-placement"]);
-      // gates-2 gives its pull-request share to `gates` and runs on a judged tree for the
+      // gates-2 gives its pull-request share to `pr-guards` and runs on a judged tree for the
       // growth budget alone (scripts/ci-pr-jobs.test.ts): event rules, never a path.
       expect(jobs[name]!.if, name).toBe(
         name === "gates-2" ? "${{ !cancelled() && github.event_name != 'pull_request' }}" : "${{ !cancelled() && needs.changes.outputs.proven != 'true' }}",
       );
     }
+    expect(needsOf(jobs["pr-guards"]!)).toEqual(["changes"]);
+    expect(needsOf(jobs.check!).sort()).toEqual(["changes", "gates", "gates-2", "pr-guards", "unit"]);
     // `changes` itself routes to the light pool (also sparse-checkout, also leaving a job stuck
     // on GitHub's hosted cap if it did not), so it waits on `light-placement` too — nothing else.
     expect(needsOf(jobs.changes!)).toEqual(["light-placement"]);
@@ -595,7 +597,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     // The quarantine jobs run only on main: a PR never writes the state.
     // gates-2 is skipped on every PR (ci-pr-jobs.test.ts).
     // No job of the e2e tier runs on a PR (18/12/2026): the merge group runs it.
-    expect(Object.keys(run).sort()).toEqual(["changes", "check", "gates", "ink-budget", "light-placement", "verdict"]);
+    expect(Object.keys(run).sort()).toEqual(["changes", "check", "gates", "ink-budget", "light-placement", "pr-guards", "unit", "verdict"]);
     expect(run["process-groups"]).toBeUndefined();
     expect(run.tauri).toBeUndefined();
   });
@@ -662,12 +664,12 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
 
   it("a push the merge queue judged runs no suite and publishes the living doc", () => {
     const run = Object.keys(plan({ ...changesOutputs(answerOf(["server/index.ts"]), "true"), queue_run: "42" } as Answer, "push"));
-    expect([run.includes("living-doc"), run.includes("check")]).toEqual([true, false]);
+    expect([run.includes("living-doc"), run.includes("unit")]).toEqual([true, false]);
   });
 
   it("the same push without that proof runs the suite", () => {
     const run = plan(changesOutputs(answerOf(["server/index.ts"]), ""), "push");
-    for (const name of ["check", "gates", "gates-2"]) expect(Object.keys(run), name).toContain(name);
+    for (const name of ["unit", "gates", "gates-2", "check"]) expect(Object.keys(run), name).toContain(name);
   });
 
   it("a client change: no e2e job on the PR, the eight shards with their steps in the merge group, no tauri, no process-groups", () => {

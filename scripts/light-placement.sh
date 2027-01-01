@@ -110,12 +110,13 @@ ORG_ACTIVE_H=${ORG_ACTIVE_H:-24}      # other org repos pushed within this many 
 ORG_MAX_CALLS=${ORG_MAX_CALLS:-80}    # REST calls the org count may spend; more means incomplete, so fail open
 MAX_RUNS=${MAX_RUNS:-40}
 # Hosted jobs ONE decision places: every job of ci.yml that runs on this script's label, matrix legs included (1 changes
-# + check + the ubuntu leg of process-groups and tauri + gates + gates-2 + living-doc = 7). The cap
+# + unit + the ubuntu leg of process-groups and tauri + gates + gates-2 + living-doc + pr-guards, counted because its
+# script names this one = 8). The cap
 # is per job, not per decision (verifier 12/12: at 39/40 one decision sent ~10 jobs, so 49).
 # A CONSTANT, not parsed at run time (12/12: three verifiers in a row found YAML shapes a hand-made parser undercounted).
 # scripts/light-placement.jobs.test.ts recounts ci.yml with a real YAML parser and goes red when this number is stale
 # or the workflow has a shape it cannot count. Empty or 0 means unknown: never the GitHub branch.
-JOBS_PER_RUN=${JOBS_PER_RUN:-7}
+JOBS_PER_RUN=${JOBS_PER_RUN:-8}
 
 gh_root() {  # <method> <absolute path>: the GitHub REST API, overridden by the test
   local m=$1 p=$2

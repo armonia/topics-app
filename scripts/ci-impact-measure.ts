@@ -49,17 +49,16 @@ function jobLog(run: Run, job: Job): string {
   return "";
 }
 
-/** The red files of a run: the failing specs of `e2e (N)` jobs and the failing files of the unit job. */
+/** The red files of a run: the failing specs of `e2e (N)` jobs and the failing files of `unit`. */
 function redsOf(run: Run): Red[] {
   const { jobs } = gh<{ jobs: Job[] }>(["run", "view", String(run.databaseId), "--json", "jobs"]);
   const reds = new Map<string, Red>();
   for (const job of jobs.filter((j) => j.conclusion === "failure")) {
     const isE2e = /^e2e( \(\d+\))?$/.test(job.name);
-    // `check` runs the unit suite; `unit` is its job in the runs made before that.
-    if (!isE2e && job.name !== "unit" && job.name !== "check") continue;
+    if (!isE2e && job.name !== "unit") continue;
     for (const line of jobLog(run, job).split("\n")) {
       const m = (isE2e ? E2E_RED : UNIT_RED).exec(line.replace(STAMP, ""));
-      if (m) reds.set(`${isE2e ? "e2e" : "unit"}:${m[1]}`, { kind: isE2e ? "e2e" : "unit", file: m[1]! });
+      if (m) reds.set(`${job.name === "unit" ? "unit" : "e2e"}:${m[1]}`, { kind: isE2e ? "e2e" : "unit", file: m[1]! });
     }
   }
   return [...reds.values()];

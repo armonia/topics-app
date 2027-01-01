@@ -28,8 +28,8 @@ red_jobs() { jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "
 # `changes` never placed, `verdict` red). Only a failure is set aside: a cancelled one is
 # judged like any other job. A real red behind a summary is still in the list itself.
 # `release / publish` counts the installers: with no Mac build one is missing, and that is its red.
-# `check` with a preparation of its own ran the unit suite: its red is its own. The one that only added up has none.
-drop_derived() { jq '[.[] | select((.conclusion == "failure" and (.name == "verdict" or (.name == "check" and (any(.steps[]?; .name == "Preparation done") | not)) or .name == "unit" or .name == "release / publish")) | not)]'; }
+# `unit` with a preparation of its own ran the unit suite: its red is its own. The one that only added shards up has none.
+drop_derived() { jq '[.[] | select((.conclusion == "failure" and (.name == "verdict" or .name == "check" or (.name == "unit" and (any(.steps[]?; .name == "Preparation done") | not)) or .name == "release / publish")) | not)]'; }
 
 # True when the checkout is the one step the cancel cut: an expiry inside any other step, or
 # next to a failed one, may be the code's own doing.

@@ -71,9 +71,9 @@ const SUMMARY_STEPS: Record<string, RegExp> = {
 
 const isGreen = (job: GithubJob): boolean => job.conclusion === "success" || job.conclusion === "skipped";
 
-/** A summary name, and not the `check` that runs the unit suite itself: that one has its own preparation step. */
+/** A summary name, and not the `unit` that runs the suite itself: that one has its own preparation step. */
 export const sumsUp = (job: GithubJob): boolean =>
-  job.name in SUMMARY_STEPS && !(job.name === "check" && (job.steps ?? []).some((s) => s.name === "Preparation done"));
+  job.name in SUMMARY_STEPS && !(job.name === "unit" && (job.steps ?? []).some((s) => s.name === "Preparation done"));
 const isSummaryRed = (job: GithubJob, step: string): boolean => SUMMARY_STEPS[job.name]?.test(step) ?? false;
 
 /** The rule, pure: the merge group's jobs in, whose red it is out. */

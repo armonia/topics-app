@@ -42,7 +42,7 @@ function allJobNames(): string[] {
 }
 
 /** Every job of ci.yml placed by light-placement. */
-const LIGHT_JOBS = ["changes", "check", "gates", "gates-2", "living-doc", "process-groups", "tauri"];
+const LIGHT_JOBS = ["changes", "gates", "gates-2", "living-doc", "process-groups", "tauri", "unit"];
 
 describe("light-placement never reaches a fork PR", () => {
   it("hcloud and light-placement both gate self-hosted on a push or a same-repo pull request", () => {

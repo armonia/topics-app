@@ -9,7 +9,8 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { decide } from "./release-gate.ts";
 import { previousPushIsGreen } from "./ci-changes.ts";
-import { eventVerdict, inheritTargets, isSkipCi, main, measuredTip, queueProof, queueProofRun, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
+import { evaluate, truthy, type Ctx } from "./workflow-expression.ts";
+import { eventVerdict, inheritTargets, isSkipCi, main, measuredTip, mustRun, queueProof, queueProofRun, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
 
 const sha = (n: number) => String(n).padStart(40, "0");
 /** First-parent chain, tip first: commit n has parent n-1. */
@@ -106,11 +107,10 @@ const env = (fn: () => Promise<unknown>) => async () => {
     if (keep.out !== undefined) process.env.GITHUB_OUTPUT = keep.out;
   }
 };
-const BLOCKING = ["changes", "check", "process-groups", "gates", "gates-2", "ink-budget", "quarantine-cap", "hcloud", "prepare-e2e", "e2e", "tauri"];
+const BLOCKING = ["changes", "unit", "process-groups", "gates", "pr-guards", "gates-2", "ink-budget", "quarantine-cap", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
 const fullGreen: Record<string, { result: string; outputs?: Record<string, string> }> = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success" }]));
 /** A proven tree: changes skips everything it already saw green (ci.yml, the `proven != 'true'` jobs). */
-// `gates-2` is not in it: on a proven tree it still runs, for the growth budget.
-const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["check", "gates", "hcloud", "prepare-e2e", "e2e", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };
+const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["unit", "gates", "pr-guards", "check", "hcloud", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };
 
 describe("an inherited green is not a tested green", () => {
   it(
@@ -170,20 +170,64 @@ describe("the verdict covers every blocking job of ci.yml", () => {
     expect(runVerdict({ ...proven, "gates-2": { result: "failure" } })).toBe("failure");
   });
 
-  // `verdict` waits for these jobs itself now (the old `check` aggregator turned a skip into a red):
-  // one that never started must not read as green.
-  it("a check that never started is a red, unless the tree was already judged", async () => {
-    for (const job of ["check", "gates"]) {
-      const never = { ...fullGreen, [job]: { result: "skipped" } };
-      for (const event of ["pull_request", "merge_group"]) expect(eventVerdict(never, event).state, `${job} on ${event}`).toBe("failure");
-      expect(runVerdict(never), job).toBe("failure");
-      expect(await main(["verdict", "--needs", JSON.stringify(never), "--event", "pull_request"])).toBe(1);
+  // A `needs` cannot say "this one had to run": a job skipped by a broken `if` must not read as green.
+  it("a job the event had to run, and that was skipped, is a red", () => {
+    const skip = (job: string, base = fullGreen) => ({ ...base, [job]: { result: "skipped" } });
+    const node = { permanentNode: true, pc: false };
+    for (const job of ["unit", "gates", "check", "gates-2", "process-groups", "hcloud", "prepare-e2e", "e2e", "tauri"]) {
+      expect(eventVerdict(skip(job), "merge_group", node), job).toEqual({ state: "failure", red: [`${job} (skipped on merge_group)`] });
     }
-    // gates-2 is skipped on a pull request by design, and only there.
-    const noGates2 = { ...fullGreen, "gates-2": { result: "skipped" } };
-    expect(eventVerdict(noGates2, "pull_request").state).toBe("success");
-    expect(eventVerdict(noGates2, "merge_group")).toEqual({ state: "failure", red: ["gates-2 (skipped on merge_group)"] });
-    // On a push the inherited verdict says the same, also for a proven tree.
+    for (const job of ["unit", "gates", "check", "pr-guards", "ink-budget", "process-groups"]) {
+      expect(eventVerdict(skip(job), "pull_request", node).state, job).toBe("failure");
+    }
+  });
+
+  it("a job skipped on purpose stays green", () => {
+    const skip = (job: string, base = fullGreen) => ({ ...base, [job]: { result: "skipped" } });
+    const node = { permanentNode: true, pc: false };
+    for (const job of ["pr-guards", "ink-budget", "quarantine-cap"]) expect(eventVerdict(skip(job), "merge_group", node).state, job).toBe("success");
+    // No machine of ours is on (PERMANENT_NODE_CI=0, PC_CI=0): there is nothing to place.
+    expect(eventVerdict(skip("hcloud"), "merge_group", { permanentNode: false, pc: false }).state).toBe("success");
+    for (const job of ["gates-2", "hcloud", "prepare-e2e", "e2e", "tauri", "quarantine-cap"]) expect(eventVerdict(skip(job), "pull_request", node).state, job).toBe("success");
+    // A pull request that reaches no process-group file.
+    const changes = { result: "success", outputs: { process_groups: "false" } };
+    expect(eventVerdict({ ...skip("process-groups"), changes }, "pull_request", node).state).toBe("success");
+  });
+
+  it("the rule of the skips says what the `if` of each job says", () => {
+    const full = (Bun as unknown as { YAML: { parse(t: string): { jobs: Record<string, { if?: string }> } } }).YAML.parse(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8"));
+    const wrong: string[] = [];
+    const bool = ["true", "false"];
+    for (const event of ["pull_request", "merge_group", "push"]) {
+      // The queue answers "everything" (ci-changes.ts); only a push can be proven.
+      const answers = event === "merge_group" ? ["true"] : bool;
+      for (const proven of event === "push" ? bool : ["false"])
+        for (const e2e of answers)
+          for (const groups of answers)
+            for (const tauri of answers)
+              for (const e2eFull of event === "merge_group" ? ["false"] : bool)
+                for (const [permanentNode, pc] of [[true, false], [false, false], [false, true]] as const) {
+                  const outputs = { proven, e2e, process_groups: groups, tauri, e2e_full: e2eFull };
+                  const needs = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success", outputs: j === "changes" ? outputs : {} }]));
+                  const vars = { PERMANENT_NODE_CI: permanentNode ? "1" : "0", PC_CI: pc ? "1" : "0" };
+                  const c = { github: { event_name: event }, vars, needs } as unknown as Ctx;
+                  const expected = mustRun(needs, event, { permanentNode, pc });
+                  for (const job of BLOCKING) {
+                    const text = full.jobs[job]!.if;
+                    const runs = text === undefined || truthy(evaluate(String(text), c));
+                    if (runs !== expected.includes(job)) wrong.push(`${job} on ${event} ${JSON.stringify({ ...outputs, ...vars })}: if says ${runs}`);
+                  }
+                }
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  });
+
+  it("ci.yml hands the two machine variables to the verdict and to the inherited one", () => {
+    const text = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+    expect(text.split("          PERMANENT_NODE_CI: ${{ vars.PERMANENT_NODE_CI || '1' }}\n          PC_CI: ${{ vars.PC_CI }}\n").length - 1).toBe(2);
+  });
+
+  it("the inherited verdict of a push says the same, also on a proven tree", async () => {
     const gh = fakeGithub(chain(3));
     await env(async () => {
       await main(["inherit", "--sha", sha(3), "--needs", JSON.stringify({ ...proven, "gates-2": { result: "skipped" } }), "--url", "u"], gh.fetcher, quiet);
@@ -271,7 +315,7 @@ describe("the merge queue (T6): a full suite per group, one required check", () 
     expect(verdictNeedsAll(doc)).toEqual([]);
     expect(verdictHardened(text)).toEqual([]);
     // Mutation: e2e dropped from needs, its red would not reach the check.
-    expect(verdictNeedsAll(parse(text.replace("needs: [changes, check, process-groups, gates, gates-2, ink-budget, quarantine-cap, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, check, process-groups, gates, gates-2, ink-budget, quarantine-cap, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
+    expect(verdictNeedsAll(parse(text.replace("needs: [changes, unit, process-groups, gates, pr-guards, gates-2, ink-budget, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, unit, process-groups, gates, pr-guards, gates-2, ink-budget, quarantine-cap, check, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
   });
 
   it("the verdict job cannot be softened: each mutation turns the check red", () => {
@@ -309,10 +353,13 @@ describe("the merge queue (T6): a full suite per group, one required check", () 
 
   it("verdict exits 1 on a failed or cancelled job, 0 when the rest is green or skipped by choice", async () => {
     expect(await verdictExit(allGreen)).toBe(0);
-    expect(await verdictExit({ ...allGreen, tauri: { result: "skipped" }, "process-groups": { result: "skipped" } })).toBe(0);
+    const noGroups = { ...allGreen, changes: { result: "success", outputs: { process_groups: "false" } }, "process-groups": { result: "skipped" } };
+    expect(await verdictExit({ ...noGroups, tauri: { result: "skipped" } })).toBe(0);
     // tauri is skipped by ci.yml only on a pull request: on a merge group a skipped tauri is red.
     expect(await verdictExit({ ...allGreen, tauri: { result: "skipped" } }, "merge_group")).toBe(1);
-    expect(await verdictExit({ ...allGreen, "process-groups": { result: "skipped" } }, "merge_group")).toBe(0);
+    // A skip is a choice only when `changes` made it: the same skip with the job due is a red.
+    expect(await verdictExit(noGroups, "merge_group")).toBe(0);
+    expect(await verdictExit({ ...allGreen, "process-groups": { result: "skipped" } }, "merge_group")).toBe(1);
     expect(await verdictExit({ ...allGreen, e2e: { result: "failure" } })).toBe(1);
     expect(await verdictExit({ ...allGreen, gates: { result: "cancelled" } })).toBe(1);
     expect(await verdictExit({ ...allGreen, changes: { result: "skipped" } })).toBe(1);

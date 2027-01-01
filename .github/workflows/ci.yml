@@ -59,7 +59,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 jobs:
-  # WHERE THE LIGHT LINUX JOBS RUN (changes, check, gates, gates-2,
+  # WHERE THE LIGHT LINUX JOBS RUN (changes, unit, gates, gates-2, growth, check,
   # client-bundle, living-doc, and the ubuntu leg of process-groups and tauri): a
   # `permanent-light` runner of the permanent node when the pool is online, GitHub
   # (ubuntu-24.04 / the matrix's ubuntu-latest) otherwise.
@@ -167,7 +167,7 @@ jobs:
   # scripts/ci-changes.ts; this job only runs it and hands the answer on.
   #
   # Four jobs wait for it: `prepare-e2e` and `e2e`, `process-groups` and `tauri`.
-  # `check` and `gates` do NOT: they always run, so the verdicts the
+  # `unit`, `gates` and `check` do NOT: they always run, so the verdicts the
   # board reads from them (UNIT_JOB and GATES_JOB of the delivery check)
   # never depend on a path.
   #
@@ -250,7 +250,7 @@ jobs:
       # green one tested this tree on a base that is itself judged (the same
       # induction ci-changes.ts uses for a push; a release bump with no run of its
       # own inherits from its parent only if it touches the version lines alone).
-      # Judged: every surface answers false and check and gates are skipped, so
+      # Judged: every surface answers false and unit, gates and check are skipped, so
       # the run is green in a couple of minutes with the verdict of the PR. A push
       # run of its own that is red always wins. Any doubt, or an API that fails,
       # answers "not judged" and the run is a full one, as before. The rule and its
@@ -317,7 +317,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-  # THE UNIT SUITE AND THE UNIT VERDICT, IN ONE JOB AND ONE MACHINE.
+  # THE UNIT SUITE: ONE JOB, ONE `bun test` PROCESS PER FILE, FOUR AT A TIME.
   #
   # `bun test` runs every file of a run in the SAME process, so what a file
   # leaves behind (a fake `window`, a `mock.module`, `DATA_DIR`, a timer) was
@@ -325,22 +325,22 @@ jobs:
   # Hence one process per file, taken from one queue by four workers
   # (scripts/test-unit-shards.ts has the whole story and the measurements).
   #
-  # ONE JOB, NOT EIGHT SHARDS PLUS AGGREGATORS (01/01/2027). The organisation is
-  # on GitHub Free: 20 jobs at once. On run 53163839972 every shard spent 13-18
-  # minutes compiling the test server and 38-53 SECONDS running its tests: eight
-  # shards paid the same compilation eight times for ~5 minutes of tests in all.
-  # With one machine there is nothing to add up, so `unit-scope` (how many
-  # shards), `unit` (were they all green), `pr-unit` and the old `check` are this
-  # job. Fewer links in series too: each one was another wait for a machine.
+  # ONE JOB, NOT EIGHT SHARDS (01/01/2027). The organisation is on GitHub Free:
+  # 20 jobs at once. On run 53163839972 every shard spent 13-18 minutes compiling
+  # the test server and 38-53 SECONDS running its tests: eight shards paid the
+  # same compilation eight times for ~5 minutes of tests in all.
   #
-  # THE NAMES ARE READ FROM OUTSIDE: the board takes the unit verdict of a pull
-  # request from the step "Unit + integration tests" of job `check` (UNIT_JOB and
-  # UNIT_STEP in native/server-review/src/ci/evidence.rs). Do not rename either.
+  # ITS NAME CHANGES WITH THE EVENT, AND OTHERS READ IT. `pr-unit` on a pull
+  # request, `unit` on a merge group and a push: "the red is inherited from main"
+  # is decided by job name, so what runs only the tests of a diff must never share
+  # a name with main's job. Never name it `check` or `verdict`: the board drops
+  # those two as summaries.
   #
   # On a pull request only the tests the diff reaches (scripts/test-touched.ts:
   # the changed tests and every test importing what changed; config, lockfile and
   # test setup select the whole suite). Merge group and push run all of it.
-  check:
+  unit:
+    name: ${{ github.event_name == 'pull_request' && 'pr-unit' || 'unit' }}
     timeout-minutes: 45
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
     needs: [changes, light-placement]
@@ -470,7 +470,7 @@ jobs:
 
       - name: Upload the unit JUnit for the living-doc
         if: ${{ always() && github.event_name != 'pull_request' }}
-        # Never the reason `check` goes red: the living-doc is not the verdict.
+        # Never the reason `unit` goes red: the living-doc is not the verdict.
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -496,7 +496,7 @@ jobs:
   # with the only write permission of this workflow, and never a red one: a lost update is
   # evidence seen again on the next run of main.
   quarantine-update:
-    needs: [check, gates]
+    needs: [unit, gates]
     if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -520,12 +520,12 @@ jobs:
       - name: Apply the events to the ci-state branch
         env:
           # Read so the job waits for a reason: what the shards and the gates ended with goes in the log.
-          UNIT_RESULT: ${{ needs.check.result }}
+          UNIT_RESULT: ${{ needs.unit.result }}
           GATES_RESULT: ${{ needs.gates.result }}
           QUARANTINE_GIT_NAME: ${{ github.actor }}
           QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
         run: |
-          echo "check: $UNIT_RESULT, gates: $GATES_RESULT"
+          echo "unit: $UNIT_RESULT, gates: $GATES_RESULT"
           scripts/ci-quarantine-commit.sh quarantine-events "${{ github.sha }}" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
   # THE SHADOW OF E2E: appends what the shards saw to `e2e-shadow.json` on `ci-state`, a file of its
@@ -671,12 +671,13 @@ jobs:
 
   # EVERY MEASUREMENT THAT IS NOT THE UNIT SUITE, STARTED WITH THE UNIT JOBS.
   #
-  # This job was `check` and waited for the unit suite although only its verdict
-  # step read the unit result: every other step here measures this checkout and
-  # nothing the unit tests produce. Measured on 27 green runs: on a push the run
-  # ended 6.7 min (5.0-7.8) after every other job, because this job only started
-  # when the unit tests ended at minute 14. The unit verdict is the `check` job
-  # above; the verdict of this job is read here, by name (GATES_JOB).
+  # This job was `check` and waited for `unit` (`needs: unit`) although only its
+  # verdict step read the unit result: every other step here measures this
+  # checkout and nothing the unit jobs produce. Measured on 27 green runs: on a
+  # push the run ended 6.7 min (5.0-7.8) after every other job, because this
+  # job only started when `unit` ended at minute 14; on a pull request 2.6 min
+  # (1.2-4.6). The unit verdict moved to the small `check` job below, which
+  # keeps the job and step names the board reads.
   gates:
     timeout-minutes: 45
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
@@ -1379,13 +1380,42 @@ jobs:
       # growth budget", Chromium and WebKit), on merge group and push, also on a tree
       # already judged. Never on the PR, for the ten-minute cost above.
 
+  # THE PR SHARE OF `gates-2`: the CI script guards, in a job of their own (card 9ef4b88e;
+  # e2e-stop-on-red.test.sh alone is ~55 s of real waits). Merge group and push never run it:
+  # `gates-2` runs every guard there. `check` reads its result in place of `gates-2`'s, which a
+  # PR skips. ITS NAME IS NEVER A NAME OF MAIN: a guard a PR breaks must not pass as inherited
+  # because `gates` or `gates-2` is red on main for something else.
+  pr-guards:
+    timeout-minutes: 10
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name == 'pull_request' }}
+    # GitHub-hosted on purpose, off the light pool: a job of ~2 minutes that needs no cache of ours, and one place less
+    # for the placement to count (JOBS_PER_RUN, scripts/light-placement.sh).
+    runs-on: ubuntu-24.04
+    steps:
+      # Depth 2: the checkout is the merge commit of the PR, whose first parent is the base.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      # Root deps only (`yaml` and the test runner of light-placement.jobs.test.ts); no node-pty, no client.
+      - name: Install server deps (root)
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Preparation done
+        id: setup
+        run: echo "preparation done"
+
       # They test CI scripts, hooks and the permanent node: a diff that touches none of
       # scripts/, deploy/ or .github/ cannot change their verdict. gates-2 runs them all on
       # merge group and push.
-      # Here and not in a job of their own: one machine less per pull request, ~1.5 min
-      # more on the diffs that touch them.
       - name: CI script guards (pull request; gates-2 runs them on merge group and push)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
           # The first parent of the merge commit is the base; a checkout that is not one diffs against the base ref.
           base="origin/${{ github.base_ref }}"; if git rev-parse --verify --quiet HEAD^2 >/dev/null; then base=HEAD^1; fi
@@ -1805,6 +1835,44 @@ jobs:
           scripts/in-quota.sh bun run scripts/bench/streaming.ts || rc=1
           scripts/in-quota.sh npx playwright test tests/e2e/idle-frame-budget.spec.ts --project=chromium --reporter=list || rc=1
           exit "$rc"
+
+  check:
+    timeout-minutes: 30
+    needs: [changes, unit, gates, pr-guards, gates-2]
+    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
+    # GitHub-hosted on purpose, never the permanent-light pool: this job runs for seconds
+    # but queued 7-15 minutes behind the long jobs of every other run on the 7 shared
+    # runners (runs 46784761643 and 46781449405), and it is the last job the verdict waits for.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Unit + integration tests
+        env:
+          UNIT_RESULT: ${{ needs.unit.result }}
+        run: |
+          echo "unit job of this run: $UNIT_RESULT"
+          if [ "$UNIT_RESULT" != "success" ]; then
+            echo "::error title=Unit + integration tests::the unit job of this run concluded '$UNIT_RESULT': the red tests are in the log of the red unit job"
+            exit 1
+          fi
+
+      - name: Gates (typecheck, lint, guard rails, budgets)
+        if: ${{ !cancelled() }}
+        env:
+          GATES_RESULT: ${{ needs.gates.result }}
+          GATES2_RESULT: ${{ needs.gates-2.result }}
+          # On a pull request gates-2 is skipped and its PR share runs in `pr-guards`: its result.
+          PR_GATES2_RESULT: ${{ github.event_name == 'pull_request' && needs.gates-2.result == 'skipped' && needs.pr-guards.result || '' }}
+        run: |
+          if [ -n "${PR_GATES2_RESULT:-}" ]; then GATES2_RESULT=$PR_GATES2_RESULT; fi
+          echo "gates jobs of this run: $GATES_RESULT / $GATES2_RESULT"
+          if [ "$GATES2_RESULT" != "success" ]; then
+            echo "::error title=Gates::the gates-2 job of this run concluded '$GATES2_RESULT': the red step is in its log"
+            exit 1
+          fi
+          if [ "$GATES_RESULT" != "success" ]; then
+            echo "::error title=Gates::the gates job of this run concluded '$GATES_RESULT': the red step is in its log"
+            exit 1
+          fi
 
   # Runs the real E2E suite against the isolated server that globalSetup spawns
   # on :13334 (own SQLite DB under /tmp/topics-test-data) — no external
@@ -2242,11 +2310,11 @@ jobs:
     # the board's e2e row reads every job matching `^e2e( \(\d+\))?$`
     # (E2E_JOB in server/services/ci-evidence.ts).
     #
-    # A SHARD STOPPED WHEN `check` OR `gates` WAS RED ON A PULL REQUEST (no e2e there since 18/12/2026).
+    # A SHARD STOPPED WHEN `unit` OR `gates` WAS RED ON A PULL REQUEST (no e2e there since 18/12/2026).
     # The long steps below run in `scripts/e2e-stop-on-red.sh` instead of the
     # default shell: it runs the same `bash -e <script>`, and every 45 s it
-    # reads the jobs of this run attempt; when check or gates concluded
-    # `failure` it stops the step, which fails with "fermato: check rosso, la
+    # reads the jobs of this run attempt; when unit or gates concluded
+    # `failure` it stops the step, which fails with "fermato: unit rosso, la
     # e2e non è il guasto" and the link of the red job. Measured on 199 PR
     # runs (22-25/10/2026): unit or gates was red in 82, after a median of
     # 6.6-8.1 minutes, and the shards ran on to the end for 25% of all the PR
@@ -2410,7 +2478,7 @@ jobs:
           key: playwright-v2-${{ runner.arch }}-${{ steps.runner-image.outputs.id }}-chromium-webkit-${{ hashFiles('bun.lock') }}
           restore-keys: playwright-v2-${{ runner.arch }}-${{ steps.runner-image.outputs.id }}-chromium-webkit-
 
-      # This step and the two Playwright steps stop when check or gates is red
+      # This step and the two Playwright steps stop when unit or gates is red
       # (see the top of this job). The token is removed from the environment
       # before the step's own script runs.
       - name: Download the client bundle (built once by client-bundle)
@@ -2982,7 +3050,7 @@ jobs:
   # and stood still from 26/08 to 12/11: 57 capabilities online, 75 in the repo.
   # Here it is rebuilt from what this run already measured, without running any
   # suite a second time: the JSON reports of the eight e2e shards and the merged
-  # JUnit of `check` (both uploaded only on a push to main).
+  # JUnit of `unit` (both uploaded only on a push to main).
   #
   # WHAT IT PUBLISHES: requirements and outcomes. Not videos or traces: the shards
   # run without E2E_EVIDENCE (it costs them time), and carrying evidence through
@@ -3004,7 +3072,7 @@ jobs:
   # Two pushes close together publish in the order they FINISH: an older run
   # with slower shards can land after a newer one, until the next push.
   living-doc:
-    needs: [changes, check, e2e, light-placement]
+    needs: [changes, unit, e2e, light-placement]
     if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.changes.outputs.queue_run != '' || (needs.changes.outputs.e2e != 'false' && (needs.e2e.result == 'success' || needs.e2e.result == 'failure'))) }}
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     timeout-minutes: 15
@@ -3076,8 +3144,8 @@ jobs:
 
       - name: Coverage map with the outcomes
         run: |
-          # `check` is waited for only for its JUnit; its result says why one is missing.
-          [ -f test-results/bun-junit.xml ] || echo "::warning title=living-doc::manca il JUnit di unit (esito del job check: ${{ needs.check.result }}): i requisiti provati dai test unitari resteranno «non eseguito»"
+          # `unit` is waited for only for its JUnit; its result says why one is missing.
+          [ -f test-results/bun-junit.xml ] || echo "::warning title=living-doc::manca il JUnit di unit (esito del job: ${{ needs.unit.result }}): i requisiti provati dai test unitari resteranno «non eseguito»"
           bun run scripts/check-spec-coverage.ts --json openspec/coverage-map.json --junit test-results/bun-junit.xml --pw-report test-results/uat-report.json > /dev/null || true
 
       - name: Openspec lint
@@ -3326,7 +3394,7 @@ jobs:
   # scripts/ci-supersede.test.ts fails when a new blocking job is missing here.
   inherit-verdict:
     name: inherited verdict
-    needs: [changes, check, process-groups, gates, gates-2, ink-budget, quarantine-cap, hcloud, prepare-e2e, e2e, tauri]
+    needs: [changes, unit, process-groups, gates, pr-guards, gates-2, ink-budget, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
     if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.superseded != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -3353,6 +3421,9 @@ jobs:
           # Every blocking job with its result: red when one failed or was cancelled
           # (runVerdict in ci-supersede.ts, also written on this SHA as ci/tip-verdict).
           NEEDS: ${{ toJSON(needs) }}
+          # Which machines of ours are on: what says whether a skipped `hcloud` is a choice (mustRun).
+          PERMANENT_NODE_CI: ${{ vars.PERMANENT_NODE_CI || '1' }}
+          PC_CI: ${{ vars.PC_CI }}
         run: bun run scripts/ci-supersede.ts inherit --sha "$GITHUB_SHA" --needs "$NEEDS" --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   # THE ONE REQUIRED CHECK (merge queue, T6). A pull request and a merge group are judged
@@ -3363,7 +3434,7 @@ jobs:
   # `needs` lists EVERY blocking job: scripts/ci-supersede.test.ts fails when one is missing.
   verdict:
     name: verdict
-    needs: [changes, check, process-groups, gates, gates-2, ink-budget, quarantine-cap, hcloud, prepare-e2e, e2e, tauri]
+    needs: [changes, unit, process-groups, gates, pr-guards, gates-2, ink-budget, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -3389,4 +3460,6 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           # Reads the run's jobs and their annotations: a macOS leg GitHub never placed is not a red (ci-supersede.ts).
           GITHUB_TOKEN: ${{ github.token }}
+          PERMANENT_NODE_CI: ${{ vars.PERMANENT_NODE_CI || '1' }}
+          PC_CI: ${{ vars.PC_CI }}
         run: bun run scripts/ci-supersede.ts verdict --needs "$NEEDS" --event "${{ github.event_name }}"
