@@ -258,13 +258,51 @@ fn a_cli_turn_is_followed_again(name: &str, signal: &str) {
     server.start();
     let (_, session) = server.chat("claude-code");
     let open = server.send_until(&session, "first-half");
+    assert!(server.lossless(), "LOSSLESS-09: the broker keeps this turn\n{}", server.log());
     server.restart(signal);
+    assert!(server.lossless(), "LOSSLESS-09: it still does after the restart\n{}", server.log());
     drop(open);
     std::fs::write(gate, "").unwrap();
     let rows = server.rows_when(&session, |rows| rows.iter().any(|r| r.role == "assistant" && r.content.contains("second-half") && !r.partial));
     let answers: Vec<&str> = rows.iter().filter(|r| r.role == "assistant").map(|r| r.content.trim()).collect();
     assert_eq!(answers, ["first-half second-half"], "{}", server.log());
     assert_eq!(std::fs::read_to_string(spawned).unwrap().lines().count(), 1, "the turn was run again, not followed");
+}
+
+/// One turn the server would take down with it is enough, whoever else is safe.
+/// @covers LOSSLESS-09
+#[test]
+fn a_turn_inside_the_server_beside_one_in_the_broker_is_a_loss() {
+    let (model_port, _) = model();
+    let mut server = Server::new("mixed", true);
+    let (gate, _) = fake_cli(&server.root);
+    server.start();
+    server.api("POST", "/api/providers/endpoints", json!({ "label": "Test", "baseUrl": format!("http://127.0.0.1:{model_port}/v1") }));
+    assert!(server.lossless(), "nobody at work\n{}", server.log());
+    let _cli = server.send_until(&server.chat("claude-code").1, "first-half");
+    assert!(server.lossless(), "{}", server.log());
+    let _endpoint = server.send_until(&server.chat("direct-test").1, "cut-here");
+    assert!(!server.lossless());
+    std::fs::write(gate, "").unwrap();
+}
+
+/// With the broker off the turn of a CLI is a child of the server.
+/// @covers LOSSLESS-09
+#[test]
+fn with_the_broker_off_no_restart_is_lossless() {
+    let mut server = Server::new("broker-off", true);
+    server.env.push(("TOPICS_AI_BRIDGE".into(), "0".into()));
+    let (gate, spawned) = fake_cli(&server.root);
+    server.start();
+    assert!(!server.lossless());
+    let (_, session) = server.chat("claude-code");
+    let open = server.send_until(&session, "first-half");
+    assert!(!server.lossless());
+    server.restart("-TERM");
+    drop(open);
+    std::fs::write(gate, "").unwrap();
+    server.rows_when(&session, |rows| rows.iter().any(|r| r.role == "assistant" && r.content.contains("second-half") && !r.partial));
+    assert_eq!(std::fs::read_to_string(spawned).unwrap().lines().count(), 2, "the turn was cut and run again\n{}", server.log());
 }
 
 #[test]

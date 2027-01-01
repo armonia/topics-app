@@ -713,7 +713,7 @@ export default defineConfig({
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.
         "**/project-display-name.spec.ts",
         // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.
-        "**/board-answer-draft.spec.ts",
+        "**/board-answer-draft.spec.ts", "**/board-superseded-question.spec.ts",
         // A card answered in place: its keys, its focus and the pictures over the board, on the engine that ships.
         "**/board-decide-on-card.spec.ts",
         // The glass of the board's field and a line that wraps its figures: both are the shell's engine to draw.
@@ -756,7 +756,7 @@ export default defineConfig({
         "**/bell-panel.spec.ts",
         // Links on the phone, the bell's rows and «back» on a board: the phone and the desktop shell are WebKit.
         "**/bell-and-back.spec.ts",
-        "**/bell-short.spec.ts", "**/expanded-tab-bar.spec.ts", "**/chat-work-column.spec.ts", "**/notices-under-the-bar.spec.ts",
+        "**/bell-short.spec.ts", "**/expanded-tab-bar.spec.ts", "**/chat-work-column.spec.ts", "**/question-never-covered.spec.ts", "**/notices-under-the-bar.spec.ts",
         // The anatomy of a row, to the tenth of a point: the desktop shell, the iPad and the iPhone draw it with WebKit.
         "**/sidebar-row-anatomy.spec.ts", "**/one-fact-one-signal.spec.ts", "**/agent-page-in-use.spec.ts",
         // Who gives way to a project's name, to the tenth of a point: same reason.
@@ -780,7 +780,7 @@ export default defineConfig({
         "**/text-drafts-project.spec.ts",
         "**/text-drafts-surfaces.spec.ts",
         "**/window-restart.spec.ts",
-        "**/window-elsewhere.spec.ts",
+        "**/window-elsewhere.spec.ts", "**/window-project-tabs.spec.ts",
         // The request leaves at the end of a turn, read from a stream: the desktop
         // shell reads it with this engine.
         "**/chat-names.spec.ts",

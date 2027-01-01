@@ -27,6 +27,7 @@ const SUPERSEDED_CANCEL: &str = "the question was replaced on the card: nobody w
 pub const DEAD_QUESTION_LINE: &str =
     "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.";
 pub const ENDED_LINE: &str = "La domanda qui sopra non aspetta piu' una risposta: chi l'aveva posta non c'e' piu'.";
+const ANSWERED_IN_CHAT_LINE: &str = "La domanda qui sopra ha gia' avuto risposta dalla chat."; // allow-italian: line on the card
 
 #[derive(Debug, Clone)]
 struct RoutedAsk {
@@ -188,6 +189,8 @@ pub struct RoutedAsks {
     open: Mutex<Vec<RoutedAsk>>,
     /// Questions answered away from the thread, which keeps no trace of it.
     settled: Mutex<HashSet<String>>,
+    /// Questions answered in the thread whose asker has not come for the answer yet.
+    replied: Mutex<HashSet<String>>,
 }
 
 /// The row asking exactly this, when it is still the last thing said in the
@@ -359,6 +362,7 @@ impl RoutedAsks {
         if body.is_empty() {
             return nothing;
         }
+        self.replied.lock().unwrap_or_else(|p| p.into_inner()).insert(open.ask_id.clone());
         let mut answers = Map::new();
         let each = (open.asked.len() > 1).then(|| read_answers_text(body, open.asked.len())).flatten();
         match each {
@@ -388,6 +392,16 @@ impl RoutedAsks {
             self.lock().retain(|r| r.ask_id != ask_id);
             self.settled.lock().unwrap_or_else(|p| p.into_inner()).insert(ask_id.into());
         }
+    }
+
+    /// The asker holds its answer. One given in the chat leaves no trace in the thread: a line says so.
+    /// A reply pressed on the card between two legs is there to read, and the next leg had only opened
+    /// its question again.
+    pub fn answered(&self, ports: &dyn RunPorts, ask_id: &str) {
+        if !self.replied.lock().unwrap_or_else(|p| p.into_inner()).remove(ask_id) {
+            self.close(ports, Some(ask_id), ANSWERED_IN_CHAT_LINE);
+        }
+        self.clear(ask_id);
     }
 
     /// My question is over and nobody answered it in the thread: say so there.

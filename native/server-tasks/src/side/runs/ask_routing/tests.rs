@@ -5,7 +5,7 @@
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 
-use super::RoutedAsks;
+use super::{RoutedAsks, ANSWERED_IN_CHAT_LINE};
 use crate::fake::FakePorts;
 use crate::service::write::tests::database;
 use crate::{AddCommentArgs, TaskService};
@@ -86,6 +86,31 @@ fn an_answered_question_asked_again_is_written_again() {
     ask(&db, &asks, 4, 4, &colour());
     asks.clear("id-3");
     assert_eq!(ask(&db, &asks, 5, 5, &colour()).0, "id-5");
+}
+
+/// The button pressed on the card is in the thread: only an answer from the chat needs a line there.
+#[test]
+fn only_an_answer_from_the_chat_is_told_in_the_thread() {
+    let told = |asks: &RoutedAsks, id: &str| {
+        let mut ports = FakePorts::at(T0);
+        ports.answers = json!({ "commentId": "id-9" });
+        asks.answered(&ports, id);
+        let calls = ports.calls.lock().unwrap();
+        calls.iter().filter_map(|c| c["comment"]["content"].as_str()).map(str::to_string).collect::<Vec<_>>()
+    };
+    let (db, asks, mut ports) = (board(), RoutedAsks::default(), FakePorts::at(T0));
+    ports.answers = json!({});
+    let (id, _) = ask(&db, &asks, 1, 1, &colour());
+    // Pressed while no leg was waiting: the next one asks again at once, and the writer gives the same row back.
+    assert!(asks.answer(&ports, "t", "Blue", Some(&id)).delivered);
+    say(&db, 1, 2, "user", "Blue", Vec::new());
+    assert_eq!((ask(&db, &asks, 1, 1, &colour()).0, rows(&db)), (id.clone(), 2));
+    assert!(told(&asks, &id).is_empty());
+    assert!(asks.pending("t").is_none());
+
+    let (id, _) = ask(&db, &asks, 3, 3, &colour());
+    assert_eq!(told(&asks, &id), [ANSWERED_IN_CHAT_LINE]);
+    assert!(asks.pending("t").is_none());
 }
 
 #[test]

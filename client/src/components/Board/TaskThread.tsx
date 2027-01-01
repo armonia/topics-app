@@ -1,4 +1,3 @@
-import type { TaskCommentAcknowledgement } from '../../../../shared/task-comment-ack';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { STATUS_CHIP } from '@/lib/statusVisual';
 import { Fragment, useMemo, memo } from 'react';
@@ -23,7 +22,7 @@ import { ThreadRuns } from './ThreadRuns';
 import { runningToolLabel } from '../Chat/runningToolLabel';
 import { emptyThreadKey } from './emptyThread';
 import { SessionLiveRow } from './SessionLiveRow';
-import { commentChip, commentChipTestId } from './chipKey';
+import { commentChip, commentChipTestId, type CommentChip } from './chipKey';
 import { isChronicleRow, liveToolRow } from './columnFilter';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { followChoiceMayChange } from '../../lib/taskConversationFollow';
@@ -351,7 +350,7 @@ export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, ch
   answerOption: (opt: string) => Promise<void>;
   busy: boolean;
   children: BoardTask[];
-  commentReceipt: { id: string; delivery: TaskCommentAcknowledgement['delivery'] | 'saved'; } | null;
+  commentReceipt: { id: string; delivery: CommentChip } | null;
   composerHeight: number;
   deliveryWord: TaskComment | null;
   detailsOpen: boolean;
@@ -463,8 +462,8 @@ export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, ch
               <p
                 data-testid={commentChipTestId(chip)}
                 role={receipt ? 'status' : undefined}
-                className="pr-1 text-right text-mini text-app-text-faint"
-              >{tr(chip === 'note' ? 'board.task.noteSaved' : chip === 'saved' ? 'board.task.commentSaved'
+                className={`pr-1 text-right ${chip.startsWith('over-') ? 'text-compact text-app-text' : 'text-mini text-app-text-faint'}`}
+              >{tr(chip === 'over-superseded' ? 'board.task.questionSuperseded' : chip === 'over-answered' ? 'board.task.questionAnswered' : chip === 'note' ? 'board.task.noteSaved' : chip === 'saved' ? 'board.task.commentSaved'
                 : chip === 'delivered' || chip === 'answered' ? 'board.task.delivered' : 'board.task.queuedForTurn')}</p>
             )}
           </div>
