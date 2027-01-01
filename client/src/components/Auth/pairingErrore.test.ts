@@ -30,8 +30,14 @@ import { CODICI_AUTH } from '../../../../shared/auth-codes';
 // The catalogue KEYS, not the dictionary: `i18n.ts` deliberately does not
 // export `IT`, because reading a value by hand is how a string stops following
 // the chosen language. All that is needed here is that the key EXISTS.
-import { chiaviDelCatalogo } from '../../lib/i18n';
+import { addCatalogue, chiaviDelCatalogo } from '../../lib/i18n';
 import EN from '../../lib/i18n-en';
+import DEVICES_IT from '../../lib/i18n-settings-devices-it';
+import DEVICES_EN from '../../lib/i18n-settings-devices-en';
+
+// Three refusals are said by the Devices page alone, and travel with it.
+addCatalogue('it', DEVICES_IT);
+addCatalogue('en', DEVICES_EN);
 
 describe('pairing · la frase dice ciò che è successo davvero', () => {
   test('un rifiuto ARRIVATO non diventa «non riesco a contattare»', () => {
@@ -61,7 +67,7 @@ describe('pairing · la frase dice ciò che è successo davvero', () => {
     // inside it, so a key with no translation would be the key itself printed
     // on the phone's screen.
     const italiane = new Set(chiaviDelCatalogo());
-    const inglesi = EN as Record<string, string>;
+    const inglesi = { ...EN, ...DEVICES_EN } as Record<string, string>;
     const toTranslate = [
       ...CODICI_AUTH.map((c) => chiaveFrase(motivoDaRisposta({ error: c }))),
       chiaveFrase('unreachable'),
