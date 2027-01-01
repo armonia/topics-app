@@ -5,6 +5,7 @@
 mod broker;
 mod config;
 mod connection;
+mod retire;
 #[cfg(all(test, unix))]
 mod tests;
 
@@ -18,6 +19,7 @@ use tokio::sync::oneshot;
 
 pub use config::{socket_path, ClientConfig};
 pub use connection::Watchdog;
+pub use retire::{Retirement, RetireTiming};
 
 use super::errors::BridgeError;
 use crate::api::{AttachResult, SessionHandlers, SessionInfo, SpawnOpts};
@@ -87,6 +89,11 @@ struct State {
     last_byte_at: i64,
     disposed: bool,
     daemon_pid: Option<i64>,
+    /// The pid of a daemon that does not say it is ours: the one of an earlier
+    /// version, adopted with its sessions (see `retire`).
+    inherited: Option<i64>,
+    /// Since when the inherited daemon has had no live session.
+    empty_since: Option<Instant>,
     reconnect_owed: bool,
 }
 
@@ -238,6 +245,8 @@ impl AiBridgeClient {
             state.last_pong_at = self.now();
             if let Some(pid) = msg.get("pid").and_then(Value::as_i64) {
                 state.daemon_pid = Some(pid);
+                let ours = msg.get("program").and_then(Value::as_str) == Some(super::DAEMON_PROGRAM);
+                state.inherited = (!ours).then_some(pid);
             }
             drop(state);
             self.recycle_outside_gui(msg);
