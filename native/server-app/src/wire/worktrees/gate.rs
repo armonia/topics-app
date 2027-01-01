@@ -54,11 +54,14 @@ fn card_of_folder(db: &Db, path: &Path) -> Option<String> {
     found.ok().flatten().map(|(id, ..)| id)
 }
 
-/// What is over its time leaves Topics' own Trash for good.
+/// What is over its time leaves Topics' own Trash for good, never a folder whose
+/// work is published nowhere.
 pub fn empty_own_trash(db: &Db, dir: &Path) {
     let written = db.read_blocking(|c| Ok(get_app_settings(c))).ok().and_then(|s| s.worktree_disk_floor_gb?.as_f64());
     let floor = clamp_into(written, DISK_FLOOR_GB) as f64;
-    wt::expire_own_trash(dir, js::now_ms(), floor, &|| wt::read_volume(&dir.to_string_lossy(), &wt::volume_stat).map(|volume| volume.free_gb));
+    let (now, memo) = (js::now_ms(), wt::SavedMemo::default());
+    let free = || wt::read_volume(&dir.to_string_lossy(), &wt::volume_stat).map(|volume| volume.free_gb);
+    wt::expire_own_trash(dir, now, floor, &free, &|entry| wt::why_entry_stays(db, dir, entry, now, &memo));
 }
 
 /// The gate of the roads that are not the collector's (which builds its own).

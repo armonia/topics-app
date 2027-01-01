@@ -7,17 +7,18 @@
 //! In by rename only, never a copy: a folder on another disk stays where it is.
 //! Out by `bun run scripts/topics-trash.ts restore <id>`, or for good after 7
 //! days; sooner, the oldest first and never before 24 hours, while free disk is
-//! under the floor.
+//! under the floor. Never for good while `why_entry_stays` has a reason.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use topics_server_core::js;
+use topics_server_core::{js, Db};
 
 use super::disk::{names_in, parse_date, topics_home, Env, DAY_MS};
 use super::process_cwds::refuses_to_move;
 use super::salvage::ARCHIVE_REF_PREFIX;
+use super::saved::{unpublished_commit, SavedMemo};
 use super::slim::{directory_size_bytes, slim_by_name};
 use crate::api::git;
 use crate::lifecycle::random;
@@ -169,14 +170,33 @@ pub fn move_to_own_trash(path: &Path, dir: &Path, task: Option<String>, now_ms: 
     })
 }
 
+/// Why an entry stays however old it is or short the disk, `None` when nothing holds
+/// it. The remotes are asked: the ends of a card put in here folders whose commits
+/// are only in their repository.
+pub fn why_entry_stays(db: &Db, dir: &Path, entry: &OwnTrashEntry, now_ms: i64, memo: &SavedMemo) -> Option<String> {
+    match (&entry.repo, &entry.head) {
+        (Some(repo), Some(head)) => unpublished_commit(db, repo, head, now_ms, memo),
+        // A `.git` and no commit to ask about: nobody can say what would be lost.
+        _ => match fs::symlink_metadata(dir.join(&entry.id).join("folder/.git")) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            _ => Some("repository git senza un commit da chiedere ai remoti".into()),
+        },
+    }
+}
+
 /// Deletes for good the entries whose time is over and says how many went. A time
 /// in the future (a clock set back) waits; a disk nobody can measure is not short.
-pub fn expire_own_trash(dir: &Path, now_ms: i64, floor_gb: f64, free_gb: &dyn Fn() -> Option<f64>) -> usize {
+/// `kept`: why an entry stays all the same.
+pub fn expire_own_trash(dir: &Path, now_ms: i64, floor_gb: f64, free_gb: &dyn Fn() -> Option<f64>, kept: &dyn Fn(&OwnTrashEntry) -> Option<String>) -> usize {
     let short_disk = || free_gb().is_some_and(|free| free < floor_gb);
     let mut gone = 0;
     for (since, entry) in own_trash_entries(dir) {
         let age = now_ms - since;
         if age < SHORT_DISK_KEEP_MS || (age < KEEP_MS && !short_disk()) {
+            continue;
+        }
+        if let Some(why) = kept(&entry) {
+            eprintln!("[topics-trash] {} ({}) stays: {why}", entry.from, entry.id);
             continue;
         }
         let at = dir.join(&entry.id);

@@ -124,6 +124,65 @@ fn a_saved_folder_goes_to_the_trash_with_the_line_to_rebuild_it() {
     assert!(b.read("cleanup-last-gc.json").contains("\"to\": \"trash\""));
 }
 
+/// The round of Topics' own Trash `days` after `now`, with the rule that keeps an entry.
+fn trash_round(db: &Db, dir: &Path, now: i64, days: i64, free_gb: f64) -> usize {
+    let (at, memo) = (now + days * 24 * HOUR, SavedMemo::default());
+    expire_own_trash(dir, at, 12.0, &|| Some(free_gb), &|entry| why_entry_stays(db, dir, entry, at, &memo))
+}
+
+/// The ends of a card put in Topics' own Trash folders whose commits are only in the
+/// repository: seven days, a year or a full disk never delete one. Published, it goes.
+///
+/// @covers WORKTREE-09
+#[test]
+fn a_folder_whose_work_is_published_nowhere_is_never_deleted_for_good() {
+    let b = Bench::new();
+    commit(&b.wt, "only-here.txt");
+    let (db, dir, now) = (Db::new(Some(b.base.join("topics.db")), []), b.base.join("home/removed-folders"), now_ms());
+    move_to_own_trash(&b.wt, &dir, None, now).expect("in the Trash");
+    let entry = own_trash_entries(&dir).remove(0).1;
+    let folder = dir.join(&entry.id).join("folder");
+    for (days, free_gb) in [(8, 100.0), (2, 1.0), (365, 1.0)] {
+        assert_eq!(trash_round(&db, &dir, now, days, free_gb), 0, "{days} days, {free_gb} GB free");
+        assert_eq!(fs::read_to_string(folder.join("only-here.txt")).expect("whole"), "only-here.txt");
+    }
+    // A remote that does not answer is a doubt, and a doubt keeps.
+    let (origin, away) = (b.base.join("origin.git"), b.base.join("away.git"));
+    sh(&b.repo, &["push", "-q", "origin", &format!("{}:refs/heads/work", entry.head.as_deref().expect("head"))]);
+    fs::rename(&origin, &away).expect("away");
+    assert_eq!(trash_round(&db, &dir, now, 8, 100.0), 0, "the remote does not answer");
+    fs::rename(&away, &origin).expect("back");
+    assert_eq!(trash_round(&db, &dir, now, 8, 100.0), 1);
+    assert!(!folder.exists());
+}
+
+/// A clone of its own carries its commits with it, and the card names none: no remote
+/// can be asked. The same for a commit git no longer has.
+///
+/// @covers WORKTREE-09
+#[test]
+fn a_repository_whose_commit_cannot_be_asked_about_is_never_deleted_for_good() {
+    let b = Bench::new();
+    let clone = b.base.join("worktrees/app/clone");
+    sh(&b.base, &["init", "-q", &text(&clone)]);
+    commit(&clone, "only-here.txt");
+    let (db, dir, now) = (Db::new(Some(b.base.join("topics.db")), []), b.base.join("home/removed-folders"), now_ms());
+    move_to_own_trash(&clone, &dir, None, now).expect("in the Trash");
+    let folder = |entry: &OwnTrashEntry| dir.join(&entry.id).join("folder");
+    let of_the_clone = own_trash_entries(&dir).remove(0).1;
+    assert_eq!(trash_round(&db, &dir, now, 365, 1.0), 0);
+    assert!(folder(&of_the_clone).join("only-here.txt").exists());
+
+    // A published checkout, whose card then names a commit nobody has.
+    move_to_own_trash(&b.wt, &dir, None, now + 1).expect("in the Trash");
+    let mut of_the_checkout = own_trash_entries(&dir).remove(1).1;
+    of_the_checkout.head = Some("0".repeat(40));
+    let card = serde_json::to_string(&of_the_checkout).expect("card");
+    fs::write(dir.join(&of_the_checkout.id).join("entry.json"), card).expect("write");
+    assert_eq!(trash_round(&db, &dir, now, 365, 1.0), 0);
+    assert!(folder(&of_the_checkout).join("a.txt").exists());
+}
+
 #[test]
 fn what_is_not_saved_in_full_stays_whole_and_the_report_says_why() {
     type Change = fn(&Bench);

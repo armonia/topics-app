@@ -409,6 +409,20 @@ fn unpublished(f: &CleanupFolder, head: &str, branches: &[String], tips: &Tips) 
     }
 }
 
+/// Why this commit is saved only in this repository, or `None` when a remote has it (the
+/// local main, for a project that never publishes). Any doubt is a reason.
+pub fn unpublished_commit(db: &Db, repo: &str, sha: &str, now_ms: i64, memo: &SavedMemo) -> Option<String> {
+    let at = Path::new(repo);
+    // A commit git no longer has would count as none.
+    if !git(at, &["cat-file", "-e", &format!("{sha}^{{commit}}")]).ok() {
+        return Some("commit illeggibile".into());
+    }
+    let mut tips = memo.tips.get(repo, now_ms, || remote_tips(at));
+    tips.tips.extend(local_main_where_nothing_is_published(db, at));
+    let whole = CleanupFolder { path: repo.to_owned(), repo: repo.to_owned(), branch: None, id: None, closed_card: None };
+    unpublished(&whole, sha, &[], &tips)
+}
+
 /// A registered checkout inside this one would go away with it: no mode allows that.
 pub fn nested_checkout(f: &CleanupFolder) -> Option<String> {
     let Some(listed) = list_repo_worktrees(Path::new(&f.repo)) else { return Some("git non risponde".into()) };

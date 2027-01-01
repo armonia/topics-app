@@ -75,7 +75,7 @@ impl Bench {
     }
 
     fn expire(&self, now: i64, free_gb: Option<f64>) -> usize {
-        expire_own_trash(&self.trash, now, 12.0, &|| free_gb)
+        expire_own_trash(&self.trash, now, 12.0, &|| free_gb, &|_| None)
     }
 
     fn left(&self) -> Vec<String> {
@@ -162,7 +162,7 @@ fn on_a_short_disk_the_oldest_go_first_only_until_there_is_room() {
     }
     let free = Cell::new(10.0);
     let filling = || Some(free.replace(free.get() + 1.0));
-    assert_eq!(expire_own_trash(&b.trash, now, 12.0, &filling), 2);
+    assert_eq!(expire_own_trash(&b.trash, now, 12.0, &filling, &|_| None), 2);
     assert_eq!(b.left(), ["c", "fresh"]);
     assert_eq!(b.expire(now, Some(1.0)), 1);
     assert_eq!(b.left(), ["fresh"], "never before 24 hours");

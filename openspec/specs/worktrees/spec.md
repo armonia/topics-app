@@ -385,6 +385,12 @@ repository, branch, commit, card and time, and the commit held by a ref. `script
 restore <id>` SHALL put it back, registered in git. It SHALL be deleted for good only from in there, only
 when Topics wrote its card, never through a link: 7 days after the time on disk or, while free disk is
 under `worktree_disk_floor_gb`, the oldest first and never before 24 hours. A time in the future waits.
+It SHALL never delete for good a folder whose work is not published: before every deletion the remotes
+themselves are asked, and an entry SHALL stay, with the reason in the log, when its commit is on none of
+them (nor on the local main of a project that never publishes), when a remote does not answer, when the
+commit cannot be read, or when the folder has a `.git` and its card names no repository and commit. Only
+the ends of a card can put a folder with an unpublished commit in there: a timed round and the close of a
+card leave it where it is. So a repository with no remote, not marked as never publishing, keeps them all.
 `list` does not stop this, the switch-off file does. A folder that stays after its lock was lifted SHALL get it back
 with the same reason.
 
@@ -509,6 +515,14 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 #### Scenario: a node with no Trash of its own
 - **GIVEN** a headless Linux or a Windows, and a folder a land, a clean-up or a timed round takes away
 - **THEN** it SHALL be in `~/.topics/removed-folders` with its card; one command SHALL put it back on its commit; 7 days later it SHALL be gone for good, and nothing outside that folder with it
+
+#### Scenario: work published nowhere, in Topics' own Trash
+- **GIVEN** an entry whose commit is on no remote, eight days old, a year old, or on a disk that is full
+- **WHEN** the round that empties that Trash passes
+- **THEN** the folder SHALL be there, whole; once its commit is on the remote, and the remote answers, the next round SHALL delete it
+- **AND** a clone of its own in there, or a commit git no longer has, SHALL stay whatever its age
+
+> Tests: `native/server-worktrees/tests/saved.rs`, `a_folder_whose_work_is_published_nowhere_is_never_deleted_for_good` and `a_repository_whose_commit_cannot_be_asked_about_is_never_deleted_for_good`; `native/server-app/src/wire/worktrees/tests.rs`, `the_round_of_the_server_never_takes_work_published_nowhere`.
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user
