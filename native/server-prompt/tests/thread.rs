@@ -120,7 +120,7 @@ fn database() -> Connection {
 /// @covers PERF-IDLE-READS-01
 #[test]
 fn the_last_answer_of_a_long_chat_is_found_without_reading_it() {
-    let db = database();
+    let mut db = database();
     db.execute_batch("CREATE INDEX messages_order ON messages(session_key, sort_order);
          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
          INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order, parent_id, branch_index)
