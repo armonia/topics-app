@@ -265,9 +265,12 @@ impl LocalReadout {
                 return value.clone();
             }
         }
+        self.reading(&list_processes(), now_ms, platform, cores, mem_total_mb)
+    }
+
+    fn reading(&mut self, listed: &str, now_ms: i64, platform: &str, cores: usize, mem_total_mb: Option<f64>) -> Value {
         let windows = platform == "win32";
-        let listed = list_processes();
-        let mut procs = if windows { parse_win_proc_lines(&listed) } else { parse_ps_lines(&listed) };
+        let mut procs = if windows { parse_win_proc_lines(listed) } else { parse_ps_lines(listed) };
         if windows {
             let by_pid: HashMap<u64, f64> = procs.iter().filter_map(|p| Some((p.pid, p.cpu_seconds?))).collect();
             if let Some((at, previous)) = &self.previous_cpu {
@@ -279,6 +282,12 @@ impl LocalReadout {
         }
         // A broken `ps` does not hide the countdown.
         let screen = machine_readout_dir().and_then(|d| std::fs::read_to_string(d.join("schermo").join("stato.js")).ok()).and_then(|t| parse_screen_file(&t));
+        // A listing that did not come is not a machine without programs: the last one stays, with
+        // the time it was read at, and the next call asks again.
+        if let (true, Some((_, last))) = (procs.is_empty(), &mut self.cached) {
+            last["screen"] = json!(screen);
+            return last.clone();
+        }
         let (groups, rest) = group_procs(&procs);
         let value = json!({
             "at": now_ms,
@@ -315,6 +324,16 @@ mod tests {
         assert!(!first.is_empty(), "the shell that answers lists itself");
         let second = shells();
         assert!(first.is_subset(&second), "{first:?}, then {second:?}");
+    }
+
+    /// @covers HUBBR-21
+    #[test]
+    fn a_listing_that_did_not_come_keeps_the_last_one() {
+        let mut readout = LocalReadout::default();
+        let read = readout.reading("node|7|1,5|1048576|0\n", 1_000, "win32", 4, None);
+        assert_eq!(read["total"], 1);
+        assert_eq!(readout.reading("", 30_000, "win32", 4, None), read);
+        assert_eq!(readout.reading("node|7|1,5|1048576|0\nnode|8|1|1048576|0\n", 60_000, "win32", 4, None)["total"], 2);
     }
 
     #[test]
