@@ -56,7 +56,6 @@ function useLatest<T>(value: T): RefObject<T> {
 /**
  * `widthOf` is the width of a tab for its name, or `fallback` before it was ever
  * measured; `floor` is the least a type of tab takes, whatever its name, and `max` the most.
- * `isCut` says the name does not fit even the widest tab.
  *
  * A title that keeps changing by itself moves no tab: once read, its width is held
  * until `order` (the tabs, in their order) changes, the strip calls `remeasure`
@@ -157,9 +156,5 @@ export function useTabNameWidths(
     // One px of slack: a fraction short and the last letter turns into an ellipsis.
     return Math.min(max, Math.max(floor, measure.textPx + measure.chromePx + 1));
   }, [measures, enabled]);
-  const isCut = useCallback((paneId: string): boolean => {
-    const measure = enabled ? measures.get(paneId) : undefined;
-    return !!measure && measure.textPx + measure.chromePx > WHOLE_NAME_MAX_PX;
-  }, [measures, enabled]);
-  return { widthOf, isCut, remeasure };
+  return { widthOf, remeasure };
 }

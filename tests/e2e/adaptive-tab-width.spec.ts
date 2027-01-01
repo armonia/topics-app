@@ -220,7 +220,40 @@ test("a project never opened in this page shows what the server already knows", 
   await request.post(`${E2E_BASE}/api/scripts/${processId}/stop`, { ignoreHTTPSErrors: true });
 });
 
-test("a name too long for the widest tab takes no numbers", async ({ page }) => {
+test("however full the strip, the questions behind a project are counted on its tab, whole", async ({ page, request }) => {
+  const asking = (await createTopic(request, "Colore della vetrina", { projectPath: dir })).id;
+  const url = `${E2E_BASE}/api/sessions/${encodeURIComponent(`topic:${asking.slice(0, 8)}`)}/open-questions`;
+  for (const question of ["Tengo il vecchio logo?", "Quale foto in apertura?"]) {
+    expect((await request.post(url, { data: { class: "decision", question, options: [{ label: "Sì" }, { label: "No" }] } })).status()).toBe(201);
+  }
+  try {
+    const bar = await open(page, [...chats, project]);
+    const tab = bar.locator(`[data-pane-id="${project}"]`);
+    const chip = tab.getByTestId("questions-chip");
+    for (const [width, density] of [[3440, "full"], [1900, "compact"], [1024, "square"]] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(tab, `${width}`).toHaveAttribute("data-tab-density", density);
+      await tab.scrollIntoViewIfNeeded();
+      await page.mouse.move(width / 2, 600);
+      await expect(chip.locator("[data-count]"), `${width}`).toHaveText("2");
+      // Inside its tab, and every corner of it is its own.
+      const out = await chip.evaluate((el) => {
+        const [c, t] = [el.getBoundingClientRect(), el.closest('[role="tab"]')!.getBoundingClientRect()];
+        const points = [[c.left + 3, c.top + 3], [c.right - 3, c.bottom - 3], [(c.left + c.right) / 2, (c.top + c.bottom) / 2]] as const;
+        return { left: Math.min(0, c.left - t.left), right: Math.min(0, t.right - c.right), covered: points.filter(([x, y]) => !el.contains(document.elementFromPoint(x, y))).length };
+      });
+      expect(out, `${width}: cut or covered`).toEqual({ left: 0, right: 0, covered: 0 });
+      await page.screenshot({ path: `${SHOTS}/tabs-asked-${width}.jpg`, quality: 80, clip: { x: 0, y: 0, width, height: 120 } });
+    }
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await chip.click();
+    await expect(page.getByTestId("questions-deck")).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await deleteTopic(request, asking).catch(() => {});
+  }
+});
+
+test("a name too long for the widest tab is cut, and keeps its numbers", async ({ page }) => {
   const long = canonicalTmpDir(`e2e-tabs-un-progetto-dal-nome-${"molto-".repeat(20)}lungo`);
   mkdirSync(long, { recursive: true });
   writeFileSync(`${long}/note.md`, "one\n");
@@ -231,8 +264,10 @@ test("a name too long for the widest tab takes no numbers", async ({ page }) => 
     // The short one carries its number: the numbers have loaded.
     await expect(bar.locator(`[data-pane-id="${project}"]`).getByTestId("tab-project-number-git")).toBeVisible({ timeout: 15_000 });
     const tab = bar.locator(`[data-pane-id="project:${encodeURIComponent(long)}"]`);
-    await expect.poll(async () => Math.round((await tab.boundingBox())!.width)).toBe(720);
-    await expect(tab.getByTestId("tab-project-numbers")).toHaveCount(0);
+    await expect.poll(async () => Math.round((await tab.boundingBox())!.width)).toBeGreaterThan(720);
+    // The name is cut, its number is not.
+    await expect(tab.getByTestId("tab-project-number-git")).toBeVisible();
+    expect(await tab.getByTestId("pane-tab-label").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   } finally {
     removeTmpDir(long);
   }

@@ -7,6 +7,9 @@ export interface TabDensityTab {
   wholePx?: number;
   /** Recency rank, 1 for the most recently used: it decides who keeps more of a long name. */
   weight?: number;
+  /** The least it takes while it shows its name, and down to its face, when it says what waits for the person. */
+  leastPx?: number;
+  facePx?: number;
 }
 
 export interface TabDensityResult {
@@ -62,8 +65,10 @@ export function tabDensity(
     return { mode, widths: [width] };
   }
 
-  const allSteady = byName && tabs.length * STEADY_MIN_PX + gapsTotal <= available;
-  const floors = tabs.map(({ active }) => allSteady ? STEADY_MIN_PX : active ? COMPACT_ACTIVE_MIN_PX : COMPACT_INACTIVE_MIN_PX);
+  const steady = tabs.map(({ leastPx = 0 }) => Math.max(STEADY_MIN_PX, leastPx));
+  const floors = byName && sum(steady) + gapsTotal <= available
+    ? steady
+    : tabs.map(({ active, leastPx = 0 }) => Math.max(active ? COMPACT_ACTIVE_MIN_PX : COMPACT_INACTIVE_MIN_PX, leastPx));
   const compactMinimum = floors.reduce((sum, width) => sum + width, 0) + gapsTotal;
 
   if (compactMinimum <= available) {
@@ -95,7 +100,7 @@ export function tabDensity(
   const activeIndex = tabs.findIndex(({ active }) => active);
   const squareWidths = tabs.map((_, index) => index === activeIndex
     ? SQUARE_ACTIVE_MIN_PX
-    : height);
+    : Math.max(height, tabs[index]!.facePx ?? 0));
   const squareMinimum = squareWidths.reduce((sum, width) => sum + width, 0) + gapsTotal;
 
   if (squareMinimum > available) return { mode: 'scroll', widths: squareWidths };
