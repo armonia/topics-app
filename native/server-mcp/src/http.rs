@@ -44,7 +44,9 @@ pub fn read_daemon_token(topics_home: &Path) -> Option<String> {
 
 pub fn client() -> reqwest::Client {
     // The server's certificate on the loopback is self-signed, and only that origin is called.
-    crate::outbound_client::client_builder().danger_accept_invalid_certs(true).no_proxy().build().unwrap_or_default()
+    // So no authority is ever asked: reading those of the system at each request was 1% of a
+    // core at rest, and up to 6% in a burst.
+    crate::outbound_client::client_builder().danger_accept_invalid_certs(true).tls_built_in_root_certs(false).no_proxy().build().unwrap_or_default()
 }
 
 pub fn said(error: &reqwest::Error) -> String {
