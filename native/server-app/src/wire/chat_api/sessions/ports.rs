@@ -260,6 +260,18 @@ impl HistoryPorts for Ports<'_> {
     }
     fn as_replayed(&self, row: Value, session_key: &str) -> Value {
         let stream = self.stream_of_row(session_key, &row);
+        // The row was written before it was read, and the text laid over it is of a moment later.
+        if stream.as_ref().is_some_and(|s| s.replayed_blocks.is_none()) {
+            let said = |key: &str| row[key].as_str().unwrap_or_default().to_string();
+            let (mut content, mut thinking) = (said("content"), said("thinking"));
+            let mut row = row;
+            stream_catchup_frame::in_step(&mut row, &mut content, &mut thinking);
+            row["content"] = content.into();
+            if !thinking.is_empty() {
+                row["thinking"] = thinking.into();
+            }
+            return row;
+        }
         stream_catchup_frame::as_replayed(&row, stream.as_ref())
     }
     fn with_live_tool_tails(&self, row: Value, session_key: &str) -> Value {
