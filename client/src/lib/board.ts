@@ -101,7 +101,7 @@ import { serverHttpBase, apiFetch } from './shell/net';
 import type { GestureInit } from './shell/personGesture';
 import type { CardOwnership, Step, StepChoices, StepOwner } from '../../../shared/step-owners';
 import type { CardReviewPlace } from '../../../shared/review-place-field';
-import type { CardAsks } from '../../../shared/open-questions';
+import type { AskKind, CardAsks } from '../../../shared/open-questions';
 import type { DiffRevs } from '../../../shared/diff-revs';
 import type { ChangeSet, ChangeSetFile } from '../../../shared/change-set';
 
@@ -765,8 +765,20 @@ export interface BoardTask extends CardWorkFields, CardAsks {
   stage?: string | null;
   /** The question for the person the delivery carried. */
   humanAsk?: string;
+  /** The answers offered beside `humanAsk`: a card draws them as buttons. */
+  humanAskOptions?: string[];
+  /** The question in one sentence, what a yes does, what kind of thing it is and what it goes with. */
+  humanAskShort?: string;
+  humanAskYes?: string;
+  humanAskKind?: AskKind;
+  humanAskTopic?: string;
+  humanAskBy?: string;
+  /** Who asked `humanAsk` (`humanAskBy` is who said its fields): an agent, or null for an automatic notice. */
+  humanAskAuthor?: 'agent' | null;
   /** The class it was asked under (`shared/ask-class.ts`); `system` is the board's own. */
   humanAskClass?: string | null;
+  /** Set on this device, never by the server: answered here, the server has not said so yet (`setAnsweredCards`). */
+  answeredHere?: boolean;
   /** Who decided the work goes to main ('human' | 'auto'): the card is in, or will return to, the CI phase. */
   landIntent?: "human" | "auto";
   landIntentCommit?: string;

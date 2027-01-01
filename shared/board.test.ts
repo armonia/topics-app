@@ -1127,10 +1127,29 @@ describe('pendingQuestionComment: a delivery from the same message preserves its
 
   test.each([
     { messageId: null }, { messageId: undefined }, { messageId: '' }, { messageId: ' ' },
+  ])('a question standing right above its own delivery is its question when an anchor is missing %j', (patch) => {
+    expect(pendingQuestionComment([question, { ...delivery, ...patch }])).toBe(question);
+  });
+
+  test.each([
     { messageId: 'another-message' }, { author: 'agent:another-topic' }, { author: null }, { author: '' },
     { author: 'user' }, { author: 'system' }, { author: 'dispatcher' }, { author: 'verifier' },
-  ])('does not cross an unproven delivery anchor %j', (patch) => {
+  ])('does not cross to another turn or author %j', (patch) => {
     expect(pendingQuestionComment([question, { ...delivery, ...patch }])).toBeNull();
+  });
+
+  test('without the anchor nothing may stand between: a word, a person\'s note, an earlier delivery', () => {
+    const bare = { ...delivery, messageId: null };
+    const prose = { ...question, messageId: null, content: 'The source has been selected.' };
+    expect(pendingQuestionComment([question, prose, bare])).toBeNull();
+    expect(pendingQuestionComment([question, { author: 'user', content: 'Orders' }, bare])).toBeNull();
+    expect(pendingQuestionComment([question, { author: 'user', content: 'Seen.', quiet: true }, bare])).toBeNull();
+    expect(pendingQuestionComment([question, bare, bare])).toBeNull();
+  });
+
+  test('a question a turn was blocked on is answered by the time it delivers', () => {
+    const carried = { ...question, content: "```question\nDomanda a meta' turno:\n\nWhich one?\n- A\n- B\n```" };
+    expect(pendingQuestionComment([carried, { ...delivery, messageId: null }])).toBeNull();
   });
 
   test.each(['user', 'system', 'dispatcher', 'verifier'])('a %s delivery never bridges an earlier question', (author) => {
@@ -1188,8 +1207,8 @@ describe('pendingQuestionComment: a delivery from the same message preserves its
     expect(pendingQuestionComment([question, { ...answer, quiet: null }])).toBeNull();
   });
 
-  test('a question without the same anchor cannot be recovered', () => {
-    expect(pendingQuestionComment([{ ...question, messageId: null }, delivery])).toBeNull();
+  test('a question of another anchored turn cannot be recovered; one with no anchor at all can', () => {
+    expect(pendingQuestionComment([{ ...question, messageId: null }, delivery])).not.toBeNull();
     expect(pendingQuestionComment([{ ...question, messageId: 'earlier-turn' }, delivery])).toBeNull();
   });
 

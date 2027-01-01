@@ -161,12 +161,26 @@ async fn pin_question(app: Arc<App>, ctx: Ctx, Path(key): Path<String>, bytes: B
         if question.is_empty() {
             return Ok(Reply::error(400, "question required"));
         }
+        // A question in a chat is read on its own hours later, with its risks and conditions: no length, only the forms.
+        if let Some(unreadable) = topics_server_shared::shared::ask_forms::form_refusal(question) {
+            return Ok(Reply::error(400, &format!("question: {unreadable}")));
+        }
+        // The one sentence and what a yes does are the asker's to add, never required.
+        for (field, max) in [("short", topics_server_tasks::MAX_ASK_SHORT_CHARS), ("yes", topics_server_tasks::MAX_ASK_YES_CHARS)] {
+            let said = body.get(field).filter(|v| !v.is_null());
+            if let Some(refused) = said.and_then(|v| topics_server_tasks::sentence_refusal(v, max)) {
+                return Ok(Reply::error(400, &format!("{field}: {refused}")));
+            }
+        }
+        let line = |field: &str| body.get(field).and_then(Value::as_str).map(|v| js_trim(v).to_string());
         let Some(class) = parse_person_ask_class(&body["class"]) else { return Ok(Reply::error(400, USER_ASK_REFUSAL)) };
         let extras = QuestionBody {
             class: Some(class),
             images: Images.clean_image_refs(body.get("images")),
             options: Value::Array(questions::normalize_options(&Images, &body["options"])),
             declared: false,
+            short: line("short"),
+            yes: line("yes"),
         };
         let card = card_questions::open_card_of_topic(db, &topic).map_err(text)?;
         let options = extras.options.as_array().map(Vec::as_slice).unwrap_or_default();

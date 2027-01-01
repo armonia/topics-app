@@ -3986,6 +3986,7 @@ dependencies = [
  "topics-server-agents-around",
  "topics-server-core",
  "topics-server-providers",
+ "topics-server-tasks",
  "url",
  "uuid",
 ]

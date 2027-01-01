@@ -28,6 +28,7 @@
  * Screenshots for the delivery review go to ~/.topics/media/board-tabella.
  */
 import { openAddMenuItem } from "./helpers/add-menu";
+import { boardCommand, chooseOnBoard, closeBoardSheet } from "./helpers/board-sheet";
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -89,8 +90,7 @@ async function openTable(page: Page) {
     for (const k of Object.keys(localStorage)) if (viewKeys.some((v) => k === v || k.startsWith(`${v}:`))) localStorage.removeItem(k);
   });
   await openGlobalBoard(page);
-  await page.getByTestId("board-view-table").click();
-  await expect(page.getByTestId("board-view-table")).toHaveAttribute("aria-checked", "true");
+  await chooseOnBoard(page, "board-view-table");
   await expect(page.getByTestId("board-table")).toBeVisible();
 }
 
@@ -214,8 +214,9 @@ test.describe("Board — vista Tabella", () => {
     await openTable(page);
     await expect(rowOf(page, "review")).toBeVisible({ timeout: 15000 });
 
-    await page.getByTestId("board-group-by").click();
+    await (await boardCommand(page, "board-group-by")).click();
     await page.getByRole("option", { name: "Progetto", exact: true }).click();
+    await closeBoardSheet(page);
     const laneA = page.locator(`[data-testid="board-lane"][data-project-id="${ID_A}"]`);
     const laneB = page.locator(`[data-testid="board-lane"][data-project-id="${ID_B}"]`);
     await expect(laneA).toBeVisible();
@@ -277,7 +278,7 @@ test.describe("Board — vista Tabella", () => {
 
     await page.reload();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
-    await expect(page.getByTestId("board-view-table")).toHaveAttribute("aria-checked", "true");
+    await expect(await boardCommand(page, "board-view-table")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("board-table")).toBeVisible();
   });
 });

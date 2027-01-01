@@ -124,6 +124,9 @@ pub fn handle(store: &dyn GoalsStore, method: &str, path: &str, body: &Value) ->
             if question.is_empty() {
                 return some(error(400, "question required"));
             }
+            if let Some(unreadable) = topics_server_shared::shared::ask_forms::form_refusal(&question) {
+                return some(error(400, &format!("question: {unreadable}")));
+            }
             let Some(class) = parse_person_ask_class(&body["class"]) else { return some(error(400, USER_ASK_REFUSAL)) };
             let created = store.ask_open_question(&topic, &question, class, body.get("images"), body.get("options"))?;
             announce_questions(store, &topic)?;
