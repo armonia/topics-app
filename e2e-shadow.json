@@ -2,54 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "board-task-changes-panel.spec.ts",
-      "title": "CHANGES-05: after the land the pair reads from the merge's two SHAs, even in a panel opened before it",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: page.waitForResponse: Timeout 15000ms exceeded while waiting for event \"response\"",
-      "sha": "d4be50d43a222bb62d2679506fc479c6d9e07d7d",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51900111643",
-      "shard": "5",
-      "at": "2026-12-26T05:25:13.005Z"
-    },
-    {
-      "file": "queued-answer.spec.ts",
-      "title": "an answer reads the same waiting, corrected, sent and reloaded at 375",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: Timeout 8000ms exceeded while waiting on the predicate",
-      "sha": "d4be50d43a222bb62d2679506fc479c6d9e07d7d",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51900111643",
-      "shard": "5",
-      "at": "2026-12-26T05:25:13.005Z"
-    },
-    {
-      "file": "sidebar-one-motion.spec.ts",
-      "title": "what sits on the header and the foot stays readable with rows under them",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: dark, scrolled 30\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 6\n\n- Array []\n+ Array [\n+   \"Chiudi la colonna (Ctrl+B): 2.53\",\n+   \"Da guardare: 2.53\",\n+   \"Search, open the command palette: 2.29\",\n+   \"New (Ctrl+N): 2.52\",\n+ ]",
-      "sha": "d4be50d43a222bb62d2679506fc479c6d9e07d7d",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51900111643",
-      "shard": "5",
-      "at": "2026-12-26T05:25:13.005Z"
-    },
-    {
-      "file": "chat.spec.ts",
-      "title": "@-mention autocomplete shows file suggestions",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-mention-menu]').locator('button[data-mention-idx]').first()\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for locator('[data-mention-menu]').locator('button[data-mention-idx]').first()",
-      "sha": "d4be50d43a222bb62d2679506fc479c6d9e07d7d",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51900111643",
-      "shard": "5",
-      "at": "2026-12-26T05:25:13.005Z"
-    },
-    {
       "file": "board-mobile-phone.spec.ts",
       "title": "KANBAN-MOBILE-03: la colonna riempie l'altezza con due card, e scorre solo quando le card sforano",
       "project": "webkit",
@@ -24000,6 +23952,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/53156390996",
       "shard": "6",
       "at": "2027-01-01T15:56:11.603Z"
+    },
+    {
+      "file": "text-drafts-surfaces.spec.ts",
+      "title": "the instructions of an agent's chat",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('agents-pane')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for getByTestId('agents-pane')",
+      "sha": "10219de8b8ebb53c25a992fe264dc120f4ee5016",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53163839972",
+      "shard": "4",
+      "at": "2027-01-01T16:51:59.991Z"
+    },
+    {
+      "file": "board-versions.spec.ts",
+      "title": "a technical wait stays inside its version, a person's does not",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  getByTestId('kanban-columns-row').getByText('Ship the signed installer')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for getByTestId('kanban-columns-row').getByText('Ship the signed installer')\n    24 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "10219de8b8ebb53c25a992fe264dc120f4ee5016",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53163839972",
+      "shard": "5",
+      "at": "2027-01-01T16:50:38.967Z"
+    },
+    {
+      "file": "chat-bash-server.spec.ts",
+      "title": "the chat that runs it shows the server's sign and is not in progress, the chat whose background Bash listens on nothing is",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the sign of a server that exited is still there\n\nexpect(locator).toHaveCount(expected) failed\n\nLocator:  getByRole('treeitem', { name: /Bash Dev Chat 1798821159540/ }).first().getByTestId('row-server-sign')\nExpected: 0\nReceived: 1\nTimeout:  15000ms\n\nCall log:\n  - the sign of a server that exited is still there with timeout 15000ms\n  - waiting for getByRole('treeitem', { name: /Bash Dev Chat 1798821159540/ }).first().getByTestId('row-server-sign')\n    34 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "10219de8b8ebb53c25a992fe264dc120f4ee5016",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53163839972",
+      "shard": "6",
+      "at": "2027-01-01T16:50:05.592Z"
+    },
+    {
+      "file": "chat-bash-server.spec.ts",
+      "title": "the chat that runs it shows the server's sign and is not in progress, the chat whose background Bash listens on nothing is",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the sign of a server that exited is still there\n\nexpect(locator).toHaveCount(expected) failed\n\nLocator:  getByRole('treeitem', { name: /Bash Dev Chat 1798821797336/ }).first().getByTestId('row-server-sign')\nExpected: 0\nReceived: 1\nTimeout:  15000ms\n\nCall log:\n  - the sign of a server that exited is still there with timeout 15000ms\n  - waiting for getByRole('treeitem', { name: /Bash Dev Chat 1798821797336/ }).first().getByTestId('row-server-sign')\n    34 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "10219de8b8ebb53c25a992fe264dc120f4ee5016",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53163839972",
+      "shard": "6",
+      "at": "2027-01-01T16:50:05.592Z"
     }
   ]
 }
