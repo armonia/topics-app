@@ -544,6 +544,12 @@ impl TaskStore for Fake {
         }
         Ok(json!({ "cents24h": 0, "centsTotal": 0, "unpricedCostTokens24h": 0, "unpricedCostTokensTotal": 0 }))
     }
+    fn agent_tokens_24h(&self) -> PortResult<f64> {
+        Ok(self.script("tokens24h").as_f64().unwrap_or(0.0))
+    }
+    fn quota_points_per_usd(&self) -> Option<f64> {
+        self.script("pointsPerUsd").as_f64()
+    }
     fn agent_spend_clears_at(&self, cap_cents: f64) -> PortResult<Option<i64>> {
         Ok(self.rule("agentSpendClearsAt", json!([cap_cents])).and_then(|v| v.as_i64()))
     }

@@ -3,12 +3,12 @@
  * holds under it. The rows themselves are the column's own (`renderRow`).
  *
  * A folder has the shape of a project (LAYOUT-47, LAYOUT-48): the arrow first,
- * the counts in round pills, the one state at the end, on the project's card.
- * Shut, it counts what is inside, every level summed, and wears the colour of the
- * most urgent state; open, its rows say their own and the header keeps the number.
+ * the one state after the name, the counts in round pills, on the project's card.
+ * Shut or open it counts what is inside, every level summed, each thing once;
+ * shut it wears the colour of the most urgent state, open it is quieter.
  */
 import { useState, type ReactNode } from 'react';
-import { Activity, Kanban, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Kanban, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { folderPinKey } from '../../../../shared/sidebar-folders';
 import { useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -32,28 +32,34 @@ import { MoveToFolderEntries } from './MoveToFolderEntries';
 import { RowMenuItem } from './RowMenuItem';
 import { FolderRowShell, NestedFolderShell, ProjectShell } from './ProjectShell';
 import { RowCounts, type RowSegment } from './RowCounts';
-import { RowEnd } from './RowEnd';
-import { useAsked, useQuestionSegment } from './useChatCounts';
+import { RowEnd, RowSign } from './RowEnd';
+import { totalSegments } from './useRowTotals';
+import { allGoing, anyAsks, tierWith, wantingState, wantingWords, type RowTotals } from './rowTotals';
+import { useAsked } from './useChatCounts';
 
 export interface FolderCounts {
   /** The most urgent lit state inside. */
   tier: AttentionTier | null;
-  /** Chats that wait for an answer, chats that work, rows with something for the person. */
-  waiting: number;
+  /** Some chat works, drawn or not. */
   working: number;
-  ringing: number;
+  /** Some chat only waits for something that is not the person, drawn or not. */
+  waits: number;
   /** The chats inside, at any depth: their questions are the folder's. */
   chats: string[];
   /** Open cards on the boards of the projects inside, and those that wait for the person. */
   cards: number;
   cardsWaiting: number;
+  cardsWorking: number;
   lastActivity: number;
+  /** The rows inside, summed. */
+  totals: RowTotals;
 }
 
 interface Props {
   nodes: FolderNode[];
   renderRow: (item: SidebarItem) => ReactNode;
   countsOf: (items: SidebarItem[]) => FolderCounts;
+  holdsFront: (items: SidebarItem[]) => boolean;
   /** A search is on: every folder that matched is drawn open. */
   searching: boolean;
   /** The pinned keys; a folder's pin is a shortcut to it. */
@@ -70,7 +76,7 @@ export function SidebarFolders({ nodes, ...rest }: Props) {
   );
 }
 
-function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin }: Omit<Props, 'nodes'> & { node: FolderNode }) {
+function FolderBlock({ node, renderRow, countsOf, holdsFront, searching, pinned, onTogglePin }: Omit<Props, 'nodes'> & { node: FolderNode }) {
   const tr = useT();
   const confirm = useConfirm();
   const { setOpen, edit, remove } = useFolderActions();
@@ -82,18 +88,21 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
   const Shell = node.depth > 1 ? NestedFolderShell : ProjectShell;
   const pinKey = folderPinKey(folder.id);
   const counts = countsOf(node.items);
-  const { n: asks } = useAsked(counts.chats);
-  const state = rowState({ tier: counts.tier, working: !open && counts.working > 0, asks: asks > 0, news: counts.ringing });
-  const asked = useQuestionSegment(counts.chats, state, openChatWithQuestions);
-  // Open, its rows say their own numbers.
-  const segments: RowSegment[] = [];
-  if (!open) {
-    if (asked) segments.push(asked);
-    if (counts.working > 0) segments.push({ id: 'working', icon: Activity, n: counts.working, label: tr('folders.working', { n: counts.working }), working: true, testId: 'folder-working' });
-    if (counts.cards > 0) segments.push({ id: 'board', icon: Kanban, n: counts.cardsWaiting || counts.cards, urgent: counts.cardsWaiting > 0, label: tr('sidebar.projectBoard', { name: folder.name }), testId: 'folder-board' });
-  }
+  const front = !open && holdsFront(node.items);
+  const { first } = useAsked(counts.chats);
+  const { working: atWork, wanting } = counts.totals;
+  const most = wantingState(wanting);
+  const words = wantingWords(tr, wanting);
+  const state = rowState({ tier: tierWith(counts.tier, wanting), working: !open && (atWork > 0 || counts.working > 0), waiting: !open && (counts.totals.waiting > 0 || counts.waits > 0), asks: anyAsks(wanting), news: wanting.length });
   const lit = state === 'needs-you' || state === 'unread';
   const toggle = () => { if (!press.consumeClick()) setOpen(folder.id, !folder.open); };
+  const all = counts.cards === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: counts.cards });
+  const segments: RowSegment[] = [
+    ...totalSegments(tr, counts.totals, 'folder', {
+      id: 'cards', icon: Kanban, n: counts.cards, split: { waiting: counts.cardsWaiting, working: counts.cardsWorking }, urgent: counts.cardsWaiting > 0, working: counts.cardsWorking > 0, testId: 'folder-board',
+      label: [all, counts.cardsWaiting > 0 && tr('attention.board.waiting', { n: counts.cardsWaiting }), counts.cardsWorking > 0 && tr('board.counts.working', { n: counts.cardsWorking })].filter(Boolean).join(' · '),
+    }, { onPress: toggle, expanded: open }),
+  ];
 
   return (
     <div data-sidebar-folder={folder.id} data-testid={`sidebar-folder-${folder.name}`} data-folder-level={node.depth} className="flex flex-col">
@@ -112,7 +121,8 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
           {...press.handlers}
           data-pressing={press.pressed || undefined}
           data-attention={counts.tier ?? undefined}
-          className={`group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_HEAD} ${ROW_PX} select-none ${sidebarRowCard({ inline: true })}`}
+          data-front={front || undefined}
+          className={`group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_HEAD} ${ROW_PX} select-none ${sidebarRowCard({ focused: front, inline: true })}`}
         >
           <DisclosureRowButton
             testId={`folder-chevron-${folder.name}`}
@@ -133,27 +143,31 @@ function FolderBlock({ node, renderRow, countsOf, searching, pinned, onTogglePin
             <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="folder" aria-hidden="true">
               <FolderGlyph icon={folder.icon} color={folder.color} size={ROW_GLYPH} />
             </span>
-            <span className={`truncate row-name-steady ${lit ? 'font-semibold text-app-text' : ''}`} data-row-name="folder">{folder.name}</span>
+            <span className={`truncate ${lit ? 'font-semibold text-app-text' : ''}`} data-row-name="folder">{folder.name}</span>
           </DisclosureRowButton>
+          <RowSign
+            state={state}
+            // Its rows with something for the person, as its projects count them (LAYOUT-47).
+            count={wanting.length}
+            going={counts.tier !== 'needs-you' && allGoing(wanting)}
+            inside={{ n: wanting.length, state: most, words }}
+            label={state === 'working' ? tr('folders.working', { n: Math.max(1, atWork) }) : words || undefined}
+            onPress={most === 'needs-you' && first ? () => openChatWithQuestions(first) : undefined}
+            atWork={atWork}
+            open={open}
+            testId={state === 'needs-you' ? 'folder-waiting' : undefined}
+          />
           {/* The empty stretch between the name and the counts answers like the name, and keeps the same air as on a project. */}
           <span aria-hidden="true" className="flex-1 self-stretch min-w-2 -mx-2" onClick={toggle} />
-          <RowCounts segments={segments} name={folder.name} lead={38} />
-          <RowEnd
-            state={state}
-            // The chats that wait (TOPIC-FOLDER-03), not their questions.
-            count={state === 'needs-you' ? counts.waiting : state === 'working' ? 1 : counts.ringing}
-            label={state === 'needs-you' ? tr('folders.waiting', { n: counts.waiting }) : state === 'working' ? tr('folders.working', { n: counts.working }) : undefined}
-            signTestId={state === 'needs-you' ? 'folder-waiting' : undefined}
-            last={counts.lastActivity || null}
-            plain={open}
-          />
+          <RowCounts segments={segments} name={folder.name} lead={16} whole quiet={open} yields={atWork > 0 && wanting.length > 0} />
+          <RowEnd state={state} last={counts.lastActivity || null} plain={open} />
         </div>
 
         <DisclosureBody open={open} className="project-rows flex flex-col" followContent={false}>
           {() => (
             <div data-sidebar-folder-body="" className="flex flex-col">
               {node.entries.map((entry) => ('folder' in entry ? (
-                <FolderBlock key={entry.folder.folder.id} node={entry.folder} renderRow={renderRow} countsOf={countsOf} searching={searching} pinned={pinned} onTogglePin={onTogglePin} />
+                <FolderBlock key={entry.folder.folder.id} node={entry.folder} renderRow={renderRow} countsOf={countsOf} holdsFront={holdsFront} searching={searching} pinned={pinned} onTogglePin={onTogglePin} />
               ) : (
                 <div key={entry.item.id} data-folder-entry={entry.item.id} data-folder-id={folder.id} className="flex flex-col">
                   {entry.item.type === 'project' ? renderRow(entry.item) : <FolderRowShell>{renderRow(entry.item)}</FolderRowShell>}

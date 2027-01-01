@@ -1,4 +1,4 @@
-import { Check, CirclePause, Link2, Timer } from 'lucide-react';
+import { Check, Link2 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { ChipButton } from '../../ui/primitives/Chip';
 import type { BoardTask, ChainCard } from '../../lib/board';
@@ -6,6 +6,7 @@ import { cardWaitLine } from '../../lib/card-chain';
 import type { OpenTask } from './constants';
 import { ChainEditor } from './ChainEditor';
 import '../../lib/i18n-card-words';
+import { FactSign } from '../Shared/FactSign';
 
 /**
  * The chain of one card: what comes before it, what comes after, and the link
@@ -27,12 +28,11 @@ export function CardChain({ task, onOpen, editor = true, wait = true }: {
   // Cards it waits for are already the «before» row: no sentence repeats them.
   const line = wait && waitsOn && waitsOn.kind !== 'cards' ? cardWaitLine(waitsOn, tr, locale) : null;
   const holding = waitsOn?.holding;
-  const WaitIcon = waitsOn?.kind === 'time' ? Timer : CirclePause;
   return (
     <div data-testid="card-chain" className="mt-1.5 flex min-w-0 flex-col gap-1 text-compact leading-4 md:text-mini">
       {line && (
         <p data-testid="card-waits-on" data-kind={waitsOn!.kind} className="flex items-start gap-1 text-app-text-muted">
-          <WaitIcon className="mt-0.5 h-3 w-3 shrink-0" /> <span className="min-w-0 break-words">{line}</span>
+          <FactSign state="waiting" className="mt-0.5 h-3 w-3 shrink-0" /> <span className="min-w-0 break-words">{line}</span>
         </p>
       )}
       <ChainRow label={tr('board.chain.before')} testid="card-chain-before" cards={blockers} onOpen={onOpen} />
@@ -41,7 +41,7 @@ export function CardChain({ task, onOpen, editor = true, wait = true }: {
         <ChipButton
           data-testid="card-chain-holding"
           onClick={(e) => { e.stopPropagation(); onOpen(holding.id); }}
-          className="flex min-w-0 items-start gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-left text-amber-800 dark:text-amber-300"
+          className="flex min-w-0 items-start gap-1 rounded bg-black/5 px-1.5 py-0.5 text-left text-app-text-secondary dark:bg-white/10"
         >
           <Link2 className="mt-0.5 h-3 w-3 shrink-0" />
           <span className="min-w-0 break-words">{tr('board.chain.holding', { what: holding.text, why: cardWaitLine(holding, tr, locale) })}</span>

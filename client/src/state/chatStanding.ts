@@ -10,8 +10,8 @@ export interface Standing { kind: StandingKind; waits: readonly CloseWait[] }
 
 /** Only the person can end these. */
 const YOURS: ReadonlySet<CloseWaitKind> = new Set(['question', 'person']);
-/** These end by themselves and wake the chat. */
-const SETTLES: ReadonlySet<CloseWaitKind> = new Set(['pr', 'card', 'time', 'mail', 'local', 'job']);
+/** These end without the person and wake the chat. */
+const SETTLES: ReadonlySet<CloseWaitKind> = new Set(['parent', 'pr', 'card', 'time', 'mail', 'local', 'job']);
 
 /**
  * `busy`: agents or waits of this chat are going right now, as the server lists

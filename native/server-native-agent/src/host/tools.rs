@@ -66,7 +66,8 @@ pub struct Topics {
     pub describe: Box<dyn Fn(Option<&str>) -> String + Send + Sync>,
 }
 
-fn spec(tool: &Value) -> Option<ToolSpec> {
+/// A tool of the catalog as the model is offered it.
+pub fn spec(tool: &Value) -> Option<ToolSpec> {
     Some(ToolSpec {
         name: tool["name"].as_str()?.to_string(),
         description: tool["description"].as_str().unwrap_or("").to_string(),

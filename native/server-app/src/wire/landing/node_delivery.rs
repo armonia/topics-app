@@ -18,6 +18,7 @@ use topics_server_landing::github::node_delivery_meter::{BeforeReview, CiFirst, 
 use topics_server_landing::ports::{timeouts, Command, Runner};
 use topics_server_review::api::ci as ci_api;
 use topics_server_review::ports::ci::Task;
+use topics_server_shared::server::boot_timer_delay::boot_timer_delay;
 use topics_server_shared::server::quiet_mode::{is_quiet_mode, quiet_skip};
 use topics_server_worktrees::api as trees;
 
@@ -254,6 +255,9 @@ impl LandingDesk {
     }
 }
 
+/// After the windows have connected again and the turns have been taken back.
+const CHECKOUT_SWEEP_AFTER_MS: f64 = 4.0 * 60_000.0;
+
 /// The checkouts an earlier process left: cut in the middle of a measure, nothing else would
 /// remove them. In a quiet copy they belong to the real server.
 pub(super) fn arm_checkout_sweep(app: &Arc<App>, env: &topics_server_shared::api::Env) -> Option<tokio::task::JoinHandle<()>> {
@@ -261,11 +265,22 @@ pub(super) fn arm_checkout_sweep(app: &Arc<App>, env: &topics_server_shared::api
         return None;
     }
     let desk = app.services.find::<LandingDesk>()?;
-    Some(tokio::task::spawn_blocking(move || {
-        let gone = desk.node_checkouts().sweep();
-        if !gone.is_empty() {
-            let names: Vec<_> = gone.iter().filter_map(|path| path.file_name()).map(|name| name.to_string_lossy()).collect();
-            eprintln!("[node-checks] {} checkout lasciati dal processo prima, tolti: {}", gone.len(), names.join(", ")); // allow-italian: the line Bun logs
+    let first = Duration::from_millis(boot_timer_delay(CHECKOUT_SWEEP_AFTER_MS, env) as u64);
+    // Read now: in four minutes the folder also holds what this process is measuring and reviewing.
+    let left = desk.node_checkouts().left_behind();
+    Some(tokio::spawn(async move {
+        tokio::time::sleep(first).await;
+        let swept = tokio::task::spawn_blocking(move || sweep_checkouts(&desk, &left)).await;
+        if let Err(error) = swept {
+            eprintln!("[node-checks] the sweep of the checkouts left behind failed: {error}");
         }
     }))
+}
+
+fn sweep_checkouts(desk: &LandingDesk, left: &trees::LeftBehind) {
+    let gone = desk.node_checkouts().sweep_in_turns(left, &topics_server_core::background::turn);
+    if !gone.is_empty() {
+        let names: Vec<_> = gone.iter().filter_map(|path| path.file_name()).map(|name| name.to_string_lossy()).collect();
+        eprintln!("[node-checks] {} checkout lasciati dal processo prima, tolti: {}", gone.len(), names.join(", ")); // allow-italian: the line Bun logs
+    }
 }

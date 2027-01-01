@@ -22,6 +22,15 @@ export async function portOpen(): Promise<boolean> {
   });
 }
 
+function isAlive(pid: string): boolean {
+  try {
+    process.kill(Number(pid), 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * SIGTERM the test server (as the file watcher does in production) and start
  * it again with the environment it was born with. Returns its output, where
@@ -33,9 +42,15 @@ export async function portOpen(): Promise<boolean> {
  * specs that run after this one still find the Chromium global-setup gave it.
  */
 export async function restartTestServer(options: { downtimeMs?: number } = {}): Promise<string[]> {
-  killTestListeners(E2E_PORT); // only the test server (helpers/port-guard.ts)
+  const old = killTestListeners(E2E_PORT); // only the test server (helpers/port-guard.ts)
+  // The process, not its port: the Rust server closes the port first and then ends
+  // its work, still holding the lock of its home. A new one started in between finds
+  // the lock taken and leaves at once. `start-prod.sh` waits for the process as well.
   const down = Date.now();
-  while (Date.now() - down < 15_000 && (await portOpen())) await new Promise((r) => setTimeout(r, 200));
+  while (old.some(isAlive) || (await portOpen())) {
+    if (Date.now() - down > 30_000) throw new Error(`the test server (pid ${old.join(", ")}) is still there 30 s after its SIGTERM`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
   if (options.downtimeMs) await new Promise((r) => setTimeout(r, options.downtimeMs));
   const out: string[] = [];
   const proc = spawn("bash", [resolve(__dirname, "../../../scripts/start-test-server.sh")], {

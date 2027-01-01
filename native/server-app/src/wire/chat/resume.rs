@@ -11,7 +11,7 @@ use tokio::runtime::{Handle, RuntimeFlavor};
 use topics_server_chat::api::{HeldTurns, KeptPartials, TurnLedger, TurnSource};
 use topics_server_chat::ports::{BackgroundCommand, ConversationRow, ProviderHoldNow, RecordedEnd, ResendChain, ResumeHost, ResumeRole, RouteHead, TopicRef};
 use topics_server_chat::resume::boot_native_turns::{classify_native_boot_sessions, NativeBrokerSession};
-use topics_server_chat::resume::resume_gate::ResumeRefusal;
+use topics_server_chat::resume::resume_gate::{ResumeGate, ResumeRefusal};
 use topics_server_chat::resume::resume_sweep_clock::{register_resume_nudge, ResumeSweepClock, RESUME_NUDGE, RESUME_SWEEP};
 use topics_server_chat::resume::ripresa_boot::{resume_interrupted_turns, Ceilings, ResumeSweeper, Sweep};
 use topics_server_chat::turn::turn_gate::project_folder_of_topic;
@@ -95,13 +95,15 @@ pub(crate) struct Resume {
     survivors: Mutex<Vec<Survivor>>,
     /// Their sessions, until each turn is over: no pass decides about them.
     reattaching: Mutex<HashSet<String>>,
+    /// Every session the broker still held at boot, those of the cards included.
+    outlived: Mutex<HashSet<String>>,
     /// Run once, when the first pass has given up what it gives up.
     after_decision: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Resume {
     pub(crate) fn new(app: Arc<App>, handle: Handle) -> Arc<Self> {
-        Arc::new(Self { app, handle, sweeper: ResumeSweeper::default(), booted_at_ms: now_ms() as f64, boot_holds: Mutex::default(), in_line: Mutex::default(), survivors: Mutex::default(), reattaching: Mutex::default(), after_decision: Mutex::default() })
+        Arc::new(Self { app, handle, sweeper: ResumeSweeper::default(), booted_at_ms: now_ms() as f64, boot_holds: Mutex::default(), in_line: Mutex::default(), survivors: Mutex::default(), reattaching: Mutex::default(), outlived: Mutex::default(), after_decision: Mutex::default() })
     }
 
     pub(super) fn app(&self) -> &Arc<App> {
@@ -110,6 +112,12 @@ impl Resume {
 
     pub(super) fn handle(&self) -> &Handle {
         &self.handle
+    }
+
+    /// A turn the last restart left in the broker and this server has not taken up yet, or is following.
+    /// Those of the cards are taken up by the dispatcher: until then only the boot hold stands for them.
+    pub(crate) fn is_kept_by_broker(&self, session_key: &str) -> bool {
+        lock(&self.reattaching).contains(session_key) || (lock(&self.boot_holds).contains(session_key) && lock(&self.outlived).contains(session_key))
     }
 
     fn hold_at_boot(&self, session_key: &str) {
@@ -185,6 +193,7 @@ impl Resume {
         // list every half-written row is kept (`boot/boot-sweeps.ts`).
         let half_written: HashSet<String> = sessions.into_iter().map(|(session, _)| session).collect();
         let (confirmed, may_live) = self.broker_sessions(&db, &half_written);
+        lock(&self.outlived).clone_from(&may_live);
         let kept = self.app.services.get::<KeptPartials>();
         let swept = kept.run_boot_partial_sweep(&db, confirmed, &may_live).map_err(|e| e.to_string())?;
         // Not without the list: a tool of a turn still running would read as interrupted.
@@ -281,11 +290,13 @@ impl Resume {
             me.decision_taken();
             started.start();
             // The messages the last run left in line, only where a resume is allowed.
-            if Host(me.clone()).may_resume().is_none() {
-                let _runtime = me.handle.enter();
-                crate::wire::chat_api::turn::send_stored_line(&me.app);
-                crate::wire::turn_ceiling::restore_held(&me.app);
-            }
+            let gate = me.app.services.get::<ResumeGate>();
+            let line = me.clone();
+            gate.when_resume_allowed(&Role(&me.app), "the messages left in line", move || {
+                let _runtime = line.handle.enter();
+                crate::wire::chat_api::turn::send_stored_line(&line.app);
+                crate::wire::turn_ceiling::restore_held(&line.app);
+            });
         });
         clock
     }
@@ -383,7 +394,7 @@ impl ResumeHost for Host {
     }
 
     fn may_resume(&self) -> Option<ResumeRefusal> {
-        Role.refusal()
+        Role(self.app()).refusal()
     }
 
     fn take_place(&self, session_key: &str) -> bool {

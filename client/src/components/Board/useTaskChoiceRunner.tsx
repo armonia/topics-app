@@ -12,6 +12,7 @@ import { sendBackComment, taskChoices, type TaskChoice, type TaskChoiceId } from
 import { forcesChecksGate } from './taskActionWords';
 import { STAGE_CI } from '../../../../shared/workflow';
 import '../../lib/i18n-card-words';
+import { taskActionErrorMessage } from './taskActionError';
 
 interface RunnerOpts {
   exclude?: TaskChoiceId[];
@@ -58,8 +59,8 @@ export function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError,
    */
   const forcesChecks = forcesChecksGate(task);
 
-  /** `true` once the action has been taken. */
-  const run = async (choice: TaskChoice): Promise<boolean> => {
+  /** `true` once the action has been taken. `from`: the question whose button this is. */
+  const run = async (choice: TaskChoice, from?: { answerTo: string; said: string }): Promise<boolean> => {
     if (running) return false;
     if (choice.needsText) { onNeedText?.(); return false; }
     if (choice.id === 'drop' && isAgentWorking(task.dispatchState)) {
@@ -83,7 +84,7 @@ export function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError,
         // queued, running or failed, and it is the only thing that separates
         // "about to happen" from "happened". Who DRAWS the band is the caller
         // (card and drawer put it in two different places); here it is handed over.
-        case 'land': onLanding?.((await boardApi.land(projectId, id, { force: forcesChecks })).landing); break;
+        case 'land': onLanding?.((await boardApi.land(projectId, id, { force: forcesChecks, ...from })).landing); break;
         // Answering a task in review = `reject`: the server puts it back in
         // progress and restarts THE SAME tab of the agent. A note already in the
         // free field GOES WITH IT: it is the call the field's own button makes,
@@ -94,7 +95,7 @@ export function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError,
         // explicit choice the server's gate asks for. Without it the card took
         // a 409 naming an API field to someone with no way to pass it.
         case 'accept': {
-          const now = await boardApi.review(projectId, id, 'approve', undefined, { force: forcesChecks });
+          const now = await boardApi.review(projectId, id, 'approve', undefined, { force: forcesChecks, ...from });
           // The board's merge is off and there is code to merge: the card stays where it is, and nothing would say why.
           if (now.stage !== STAGE_CI && reviewPlaceOf(now)?.section === 'you') { onDone(); onError(tr('board.review.notMerged')); return false; }
           break;
@@ -119,7 +120,7 @@ export function useTaskChoiceRunner(task: BoardTask, { exclude, onDone, onError,
       onDone(!!words?.trim());
       return true;
     } catch (e) {
-      onError(e instanceof Error ? e.message : tr('board.choice.failed', { what: choice.label }));
+      onError(e instanceof Error ? taskActionErrorMessage(e, tr) : tr('board.choice.failed', { what: choice.label }));
       return false;
     } finally {
       setRunning(null);

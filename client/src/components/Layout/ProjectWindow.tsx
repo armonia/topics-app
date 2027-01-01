@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import { useStableCallback } from '../../hooks/useStableCallback';
 import { pinKeyFromPaneId } from '../../state/pane/adapters/paneConfig';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, CompactionMarker } from '../../types';
@@ -213,6 +214,11 @@ export function ProjectWindowPane({
   // tabs on the same site"). paneId absent = legacy broadcast, old behavior.
   const [browserNavigate, setBrowserNavigate] = useState<{ url: string; paneId?: string } | null>(null);
 
+  // Stable: born at every draw, they would keep that draw (and its map of all the
+  // chats) for as long as a memoized callback of the layout held them.
+  const focusWrapper = useStableCallback(() => onFocusPanel(wrapperPaneId));
+  const navigateBrowser = useStableCallback((url: string, paneId?: string) => setBrowserNavigate({ url, paneId }));
+
   // --- Layout (state + handlers + file events) ---
   const layout = useProjectLayout({
     projectPath,
@@ -229,7 +235,7 @@ export function ProjectWindowPane({
     onPendingFocusConsumed,
     onWSMessage,
     claudeSkipPermissions,
-    onFocusPanel: () => onFocusPanel(wrapperPaneId),
+    onFocusPanel: focusWrapper,
     onNewChat,
     pushClosedTab,
     removeClosedTab,
@@ -238,7 +244,7 @@ export function ProjectWindowPane({
     stopSession,
     onOpenPaneSettings: setSettingsTopicId,
     gateRefs: loaded.gateRefs,
-    onBrowserNavigateUrl: (url, paneId) => setBrowserNavigate({ url, paneId }),
+    onBrowserNavigateUrl: navigateBrowser,
     // Without a bar of its own the surface in front can be the window's title:
     // its close must not move it away mid-countdown.
     frontOnlyOnTop: chromeless,

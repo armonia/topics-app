@@ -8,7 +8,8 @@
  * facts (`REASON_ICON` in `InboxPanel.tsx`). Rows written before that change
  * still hold the emoji in the database: `historyTitle` drops it on read.
  */
-import { CircleX, GitPullRequest, MessageCircleQuestion, MessageSquare, PauseCircle, Server, SquareCheck, TerminalSquare, type LucideIcon } from 'lucide-react';
+import { signOf } from '../rowState';
+import { CircleX, GitPullRequest, MessageSquare, PauseCircle, Server, SquareCheck, TerminalSquare, type LucideIcon } from 'lucide-react';
 import type { NotificationRow } from '../../../../shared/notification-log';
 
 const KIND_ICON: Partial<Record<NotificationRow['kind'], LucideIcon>> = {
@@ -17,7 +18,7 @@ const KIND_ICON: Partial<Record<NotificationRow['kind'], LucideIcon>> = {
   'task-review': GitPullRequest,
   'task-parked': PauseCircle,
   'chat-error': CircleX,
-  session: MessageCircleQuestion,
+  session: signOf('needs-you', true)!,
   'chat-message': MessageSquare,
 };
 

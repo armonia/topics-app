@@ -15,7 +15,8 @@ import { setAgentsPlace } from '../Agents/agentsNav';
 import { channelBrand } from '../Agents/channelBrand';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { rowState } from '../../lib/rowState';
-import { RowEnd } from './RowEnd';
+import { RowEnd, RowSign, RowTitle } from './RowEnd';
+import { RowLine } from './RowLine';
 
 export const ChannelRow = memo(function ChannelRow({ item, depth, focused, open }: { item: SidebarItem; depth: number; focused: boolean; open: boolean }) {
   const tr = useT();
@@ -64,13 +65,19 @@ export const ChannelRow = memo(function ChannelRow({ item, depth, focused, open 
       <span className={ROW_LEAD_SLOT} data-row-glyph-slot="glyph" aria-hidden="true">
         {Mark ? <Mark className="h-3.5 w-3.5 text-app-text-secondary" /> : <MessagesSquare size={ROW_GLYPH} className="text-app-text-secondary" />}
       </span>
-      <span data-row-name="channel" title={name} className={`min-w-0 flex-1 truncate-tight ${channel.unread > 0 && !focused ? 'font-semibold text-app-text' : ''}`}>{name}</span>
-      {/* Down is a fall: the red sign and its word, like a chat that failed. */}
+      <span className="row-words flex min-w-0 flex-1 flex-col justify-center"><RowTitle>
+        <span data-row-name="channel" title={name} className={`truncate-tight ${channel.unread > 0 && !focused ? 'font-semibold text-app-text' : ''}`}>{name}</span>
+        {/* Down is a fall: the red sign and its word, like a chat that failed. */}
+        <RowSign
+          state={state}
+          count={channel.unread}
+          label={channel.down ? channel.why ?? tr('channelRow.downWhy') : state === 'working' ? tr('channelRow.answering') : undefined}
+          fell={channel.down}
+        />
+      </RowTitle>{state === 'working' && <RowLine work={null} leads={1} />}</span>
       <RowEnd
         state={state}
-        count={channel.unread}
         last={channel.last}
-        label={channel.down ? channel.why ?? tr('channelRow.downWhy') : state === 'working' ? tr('channelRow.answering') : undefined}
         word={channel.down ? tr('channelRow.down') : undefined}
       />
       {menu.menu}

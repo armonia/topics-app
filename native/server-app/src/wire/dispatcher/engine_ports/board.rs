@@ -102,7 +102,13 @@ impl TickPorts for DispatcherHost {
         stopped
     }
     fn publish_dispatch_block(&self, floor: Option<&str>, day_spend: Option<&str>, pressure: Option<&str>) -> Option<String> {
-        self.signal().publish(floor, day_spend, pressure, None)
+        let signal = self.signal();
+        // The heat is a motive of its own: said as it starts, and dropped as it ends.
+        let hot = topics_server_tasks::machine_hot_reason();
+        if pressure.is_some() && (pressure == Some(hot.as_str())) != signal.block().is_some_and(|b| b.reason == hot) {
+            signal.forget_said();
+        }
+        signal.publish(floor, day_spend, pressure, None)
     }
     fn is_node_child_run(&self, task: &Value) -> bool {
         run_rules::is_node_child_run(text(task, "claudeTaskId"), text(task, "baseBranch"), text(task, "dispatchWeight"))

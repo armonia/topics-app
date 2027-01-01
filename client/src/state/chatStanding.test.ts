@@ -17,6 +17,7 @@ describe('how a chat stands', () => {
   });
   test('it goes on by itself only on what ends by itself', () => {
     expect(says('waiting', 'goal', 'pr', 'time')).toBe('onItsOwn pr time');
+    expect(says('waiting', 'parent')).toBe('onItsOwn parent');
     for (const k of ['goal', 'other', 'answer', 'unfinished'] as const) expect(says('waiting', k)).toBe(`stopped ${k}`);
   });
   test('with work going it is neither finished nor stopped, and still asks first', () => {

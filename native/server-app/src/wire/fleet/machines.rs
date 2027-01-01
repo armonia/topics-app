@@ -10,7 +10,7 @@ mod dependency_audit;
 mod disk_map;
 mod first_epoch;
 mod memory;
-mod ports;
+pub(crate) mod ports;
 pub(crate) mod road;
 mod routes;
 pub(crate) use routes::repository_key_of_folder;

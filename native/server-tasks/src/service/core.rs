@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 use topics_server_core::js;
 use topics_server_core::rusqlite::types::ValueRef;
 use topics_server_core::rusqlite::{params_from_iter, Connection, ToSql};
+use topics_server_shared::services::agent_census::topic_session_key;
 
 use crate::api::{AddCommentArgs, Result, TaskError, TaskService};
 use crate::pure::agent_card_contract::{agent_card_gaps, INCOMPLETE_CARD_NOTICE_PREFIX};
@@ -292,14 +293,17 @@ pub(crate) fn read_global_dispatch(db: &Connection) -> bool {
     one(db, "SELECT auto_dispatch FROM app_settings LIMIT 1", &[]).ok().flatten().is_some_and(|r| truthy(&r, "auto_dispatch"))
 }
 
-/// `heavyInFlight`: a heavy card holds the machine's one heavy lane.
-pub(crate) fn heavy_in_flight(db: &Connection) -> Result<bool> {
+/// `heavyInFlight`: a heavy card holds the machine's one heavy lane. Not while its turn
+/// is stopped on a question: a person's answer has no deadline, and one question held
+/// 26 cards (01/01/2027).
+pub(crate) fn heavy_in_flight(svc: &TaskService) -> Result<bool> {
     let sql = format!(
-        "SELECT 1 AS h FROM tasks WHERE status = 'in_progress' AND dispatch_state IN ('starting','working') \
+        "SELECT assigned_topic_id AS topic FROM tasks WHERE status = 'in_progress' AND dispatch_state IN ('starting','working') \
          AND archived = 0 AND dispatch_weight = 'heavy' AND {RUNS_HERE_SQL} \
-         AND NOT (checks_state = 'running' AND json_valid(checks_json) AND json_extract(checks_json, '$.ci') IS NOT NULL) LIMIT 1"
+         AND NOT (checks_state = 'running' AND json_valid(checks_json) AND json_extract(checks_json, '$.ci') IS NOT NULL)"
     );
-    Ok(one(db, &sql, &[])?.is_some())
+    let asks = |r: &Row| text(r, "topic").is_some_and(|topic| svc.ports.has_pending_ask(&topic_session_key(&topic)));
+    Ok(rows(svc.db, &sql, &[])?.iter().any(|r| !asks(r)))
 }
 
 /// `releaseContainerFromCardContract`: a parent that only groups cards owes no

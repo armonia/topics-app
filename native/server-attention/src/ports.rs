@@ -47,6 +47,10 @@ pub trait AttentionPorts: Send {
     fn subagent_engaged(&self, _subject: &str) -> bool {
         false
     }
+    /// Does the turn that just closed answer the agent this sub-agent reports to, whose chat is open?
+    fn answers_parent(&self, _subject: &str) -> bool {
+        false
+    }
 }
 
 /// What the boot and the card sync ask the task service.

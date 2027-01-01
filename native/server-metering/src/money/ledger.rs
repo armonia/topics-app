@@ -267,9 +267,13 @@ pub fn classify_card_request(method: &str, pathname: &str) -> Result<Option<Card
     Ok(wide.then_some(CardRequest { kind: "read_wide", project_id: None, task_ref: None }))
 }
 
+/// A full id or the start of one. A range, not `LIKE`: that reads the whole table, whose
+/// rows are large, and this runs at every request about a card.
+const CARD_OF: &str = "SELECT id, project_id AS projectId FROM tasks WHERE id >= ?1 AND id <= ?1 || iif(length(?1) < 36, char(1114111), '') LIMIT 2";
+
 /// The card behind a full id or an 8-character prefix, with its board.
 fn resolve_card(db: &Connection, task_ref: &str, project_id: Option<&str>) -> rusqlite::Result<Option<(String, Option<String>)>> {
-    let mut stmt = db.prepare("SELECT id, project_id AS projectId FROM tasks WHERE id = ?1 OR (length(?1) < 36 AND id LIKE ?1 || '%') LIMIT 2")?;
+    let mut stmt = db.prepare_cached(CARD_OF)?;
     let mut rows = stmt
         .query_map([task_ref], |r| Ok((column_text(r, 0)?.unwrap_or_default(), column_text(r, 1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -346,4 +350,23 @@ pub fn backfill_card_actions<'a>(db: &Connection, log_lines: impl IntoIterator<I
         [js::iso(since_ms)],
     );
     Ok(n + comments.unwrap_or(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// @covers PERF-IDLE-READS-01
+    #[test]
+    fn the_card_of_a_request_is_found_without_reading_every_card() {
+        let db = Connection::open_in_memory().expect("open");
+        db.execute_batch("CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT); INSERT INTO tasks VALUES ('abcd1234-0000-4000-8000-000000000001', 'p'), ('abcd1235-0000-4000-8000-000000000002', 'q');").expect("cards");
+        let plan: String = db.query_row(&format!("EXPLAIN QUERY PLAN {CARD_OF}"), ["abcd1234"], |r| r.get(3)).expect("plan");
+        assert!(plan.starts_with("SEARCH tasks"), "{plan}");
+        let board = |task_ref: &str| resolve_card(&db, task_ref, Some("asked")).expect("read").and_then(|(_, board)| board);
+        assert_eq!(board("abcd1234").as_deref(), Some("p"));
+        assert_eq!(board("abcd1235-0000-4000-8000-000000000002").as_deref(), Some("q"));
+        // Two cards, or none: the board of the address is the one counted.
+        assert_eq!((board("abcd").as_deref(), board("ffff").as_deref()), (Some("asked"), Some("asked")));
+    }
 }

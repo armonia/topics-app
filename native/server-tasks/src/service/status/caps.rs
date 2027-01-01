@@ -14,7 +14,7 @@ const RESTING_RUN_SQL: &str = "(status = 'in_progress' AND COALESCE(dispatch_sta
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 pub(crate) fn has_heavy_in_flight(svc: &TaskService) -> Result<bool> {
-    heavy_in_flight(svc.db)
+    heavy_in_flight(svc)
 }
 
 pub(crate) fn live_agents(svc: &TaskService, project_id: Option<&str>) -> Result<i64> {
@@ -165,6 +165,16 @@ pub(crate) fn agent_spend(svc: &TaskService) -> Result<Value> {
     Ok(json!({ "cents24h": day, "centsTotal": total, "unpricedCostTokens24h": day_tokens, "unpricedCostTokensTotal": total_tokens }))
 }
 
+/// The tokens behind the last 24 hours of spend: a priced row counts as its
+/// cents at its own card's tokens per cent, an unpriced one as itself.
+pub(crate) fn agent_tokens_24h(svc: &TaskService) -> Result<f64> {
+    let since = js::iso_time(ms_of(&svc.ports.now()).unwrap_or(0) - DAY_MS);
+    let sum = "SELECT SUM(COALESCE(s.cents * 1.0 * t.agent_tokens / NULLIF(t.agent_cost_cents, 0), 0) + s.unpriced_cost_tokens) AS n \
+               FROM agent_spend s LEFT JOIN tasks t ON t.id = s.task_id WHERE s.at >= ?";
+    let found = one(svc.db, sum, &[&since]).ok().flatten();
+    Ok(found.as_ref().and_then(|r| real(r, "n")).unwrap_or(0.0).round().max(0.0))
+}
+
 /// When the rows still inside the window will sum to less than the cap.
 pub(crate) fn agent_spend_clears_at(svc: &TaskService, cap_cents: f64) -> Result<Option<f64>> {
     let since = js::iso_time(ms_of(&svc.ports.now()).unwrap_or(0) - DAY_MS);
@@ -181,4 +191,47 @@ pub(crate) fn agent_spend_clears_at(svc: &TaskService, cap_cents: f64) -> Result
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::fake::FakePorts;
+    use crate::service::write::tests::database;
+    use crate::TaskService;
+
+    const T0: &str = "2027-01-01T07:30:00.000Z";
+
+    /// Heavy cards at work in the chats given, and a light one in the queue: is the heavy
+    /// lane taken, and does the light one start? `asking`: the sessions stopped on a question.
+    fn lane(chats: &[&str], asking: &[&str]) -> (bool, bool) {
+        let db = database();
+        let cards: Vec<String> = chats
+            .iter()
+            .map(|chat| format!("('heavy-{chat}', 'p', 'h', 'in_progress', 'working', 'heavy', '{chat}', '{T0}', '{T0}')"))
+            .chain([format!("('next', 'p', 'n', 'todo', 'queued', 'light', NULL, '{T0}', '{T0}')")])
+            .collect();
+        db.execute_batch(&format!(
+            "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p', 'p', 'p', '/w/p', '{T0}', '{T0}');
+             INSERT INTO tasks (id, project_id, text, status, dispatch_state, dispatch_weight, assigned_topic_id, created_at, updated_at) VALUES {};",
+            cards.join(", ")
+        ))
+        .unwrap();
+        let ports = FakePorts { answers: json!({ "pending": asking }), ..FakePorts::at(T0) };
+        let svc = TaskService::new(&db, &ports);
+        let taken = svc.has_heavy_in_flight().unwrap();
+        (taken, svc.claim(&json!({ "taskId": "next", "maxAttempts": 3 })).unwrap().is_some())
+    }
+
+    /// KANBAN-16: 26 cards stood behind one question on 01/01/2027.
+    #[test]
+    fn a_heavy_card_stopped_on_a_question_leaves_the_lane() {
+        assert_eq!(lane(&["df40edec-3316"], &["topic:df40edec"]), (false, true));
+        // Answered, or another chat is the one asking: it works, alone.
+        assert_eq!(lane(&["df40edec-3316"], &[]), (true, false));
+        assert_eq!(lane(&["df40edec-3316"], &["topic:6188f520"]), (true, false));
+        // One of two is enough to hold it.
+        assert_eq!(lane(&["df40edec-3316", "6188f520-3c1a"], &["topic:df40edec"]), (true, false));
+    }
 }

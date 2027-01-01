@@ -143,9 +143,10 @@ for (const s of SCHERMI) {
       .toBeGreaterThanOrEqual(0);
     const m = await misura(page);
     if (s.nome === "stretto") {
-      // The phone's column starts with its two doors, 44 of target with their air inside: flush with the top, and the
-      // first row flush under them. Below, the step is the column's.
-      expect(m.primo.top, "the doors at the top of the column").toBe(m.headerBox.bottom === 0 ? 0 : m.inchiostroHeader);
+      // The phone's column starts with its two doors. Open or in front they paint a ground, so they stand one step under
+      // the top as they do from the sides (HDRGAP-01): flush, that ground touched the clock. The first row is flush under
+      // them. Below, the step is the column's.
+      expect(m.primo.top - m.inchiostroHeader, "the doors at the top of the column").toBe(COLUMN_GAP);
       expect(m.passi[0], "the first row under the doors").toBeGreaterThanOrEqual(-3);
       expect(m.passi[0], "the first row under the doors").toBeLessThanOrEqual(0);
       for (const p of m.passi.slice(1)) expect(p, "passo fra due elementi adiacenti").toBe(COLUMN_GAP);

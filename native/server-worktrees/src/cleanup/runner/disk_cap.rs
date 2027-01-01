@@ -75,7 +75,7 @@ impl GcRunner {
         // The disk cap weighs every folder: left to the whole round, not to the birth of one.
         let pass = || {
             let counted = self.cap_pass(project_id).unwrap_or_else(failed);
-            counted + project_id.map_or_else(|| self.disk_cap_pass().unwrap_or_else(failed), |_| 0)
+            counted + project_id.map_or_else(|| self.others_went().and_then(|_| self.disk_cap_pass()).unwrap_or_else(failed), |_| 0)
         };
         self.cap.run(pass).unwrap_or(0)
     }

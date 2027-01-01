@@ -298,6 +298,16 @@ describe('the proxy as it really answers: no repo, the timeline, the same sessio
   });
 });
 
+describe('a session of the proxy in a folder of Topics', () => {
+  test('is marked, on this computer and on a node: its chat already has a row by name', () => {
+    const seen = (cwd: string) => ({ id: cwd, model: 'claude-opus-5-5', repo: '', cwd, startedAt: NOW - MIN, requestCount: 1 });
+    const proxy = { active: ['/Users/me/.topics/worktrees/acme/full-lily', '/home/topics/.topics/worktrees/acme/quiet-oak', '/Users/me/.topics/agents/jarvis', '/Users/me/Projects/acme', '_sys_1'].map(seen), recent: [] };
+    const rows = agentsJobs({ topics: { working: [], awaitingInput: [], finished: [] }, queue: null, diary: null, proxy, now: NOW }).running.flatMap((s) => s.rows);
+    expect(rows.reduce((n, r) => n + (r.inTopics ? r.fold ?? 1 : 0), 0)).toBe(3);
+    expect(rows.reduce((n, r) => n + (r.inTopics ? 0 : r.fold ?? 1), 0)).toBe(2);
+  });
+});
+
 describe('small pieces', () => {
   test('foldRows joins every row with the same title, tone and source, summing what it spent', () => {
     const r = (key: string, title: string): JobRow => ({ key, source: 'queue', tone: 'ok', title, fallback: null, at: null });

@@ -124,7 +124,7 @@ impl Bench {
             if let Some(note) = said.iter().find(|act| act.starts_with("comment t")) {
                 return note.clone();
             }
-            if (!self.wt.exists() && !self.evidence.exists()) || Instant::now() > end {
+            if (gone(&self.wt) && gone(&self.evidence)) || Instant::now() > end {
                 return String::new();
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -146,6 +146,11 @@ impl Bench {
     }
 }
 
+/// Gone for good: while Windows moves a folder it answers an error, which `exists` reads as gone.
+fn gone(path: &Path) -> bool {
+    matches!(path.try_exists(), Ok(false))
+}
+
 fn run_sql(base: &Path, sql: &str) {
     Connection::open(base.join("topics.db")).expect("db").execute_batch(sql).expect("sql");
 }
@@ -161,10 +166,10 @@ fn a_closed_card_takes_the_evidence_folder_left_under_a_former_root_too() {
     closer.also_clean(b.base.join("former"));
     closer.close("t");
     let end = Instant::now() + Duration::from_secs(60);
-    while (b.evidence.exists() || former.exists()) && Instant::now() < end {
+    while !(gone(&b.evidence) && gone(&former)) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(!b.evidence.exists() && !former.exists(), "{:?}", host.taken());
+    assert!(gone(&b.evidence) && gone(&former), "{:?}", host.taken());
 }
 
 #[test]
@@ -174,7 +179,7 @@ fn merged_work_leaves_nothing_behind_and_the_attachment_still_opens() {
     git(&b.repo, &["push", "-q", "origin", "main", ":work"]);
     let head = git(&b.wt, &["rev-parse", "HEAD"]);
     assert_eq!(b.close(b.host(json!({}))), "");
-    assert!(!b.wt.exists() && !b.evidence.exists());
+    assert!(gone(&b.wt) && gone(&b.evidence));
     assert_eq!(git(&b.repo, &["rev-parse", "work"]), head, "the branch stays");
     assert_eq!(fs::read_to_string(b.base.join("trash/work/work.txt")).expect("whole, in the Trash"), "work.txt");
     // Both removals left their line in the register, the evidence folder's too.
@@ -440,7 +445,7 @@ fn the_evidence_left_by_a_server_that_was_down_goes_at_the_next_round() {
     b.closer(&host).close_leftovers();
     let end = Instant::now() + Duration::from_secs(60);
     // The two go one after the other: on Windows the folder is still there when the evidence is not.
-    while (b.evidence.exists() || b.wt.exists()) && Instant::now() < end {
+    while !(gone(&b.evidence) && gone(&b.wt)) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!b.evidence.exists() && !b.wt.exists());
@@ -469,7 +474,7 @@ fn an_archived_chat_loses_its_folder_at_the_next_round_and_an_open_one_keeps_it(
     let host = Arc::new(b.host(json!({})));
     b.closer(&host).close_leftovers();
     let end = Instant::now() + Duration::from_secs(60);
-    while folder("gone").exists() && Instant::now() < end {
+    while !gone(&folder("gone")) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!folder("gone").exists() && folder("open").exists());

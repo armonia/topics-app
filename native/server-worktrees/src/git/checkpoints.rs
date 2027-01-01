@@ -53,7 +53,9 @@ pub fn checkpoint_git(cwd: &Path, args: &[&str], env: Env, timeout: Duration) ->
     }
     let out = run_git(cwd, args, env, timeout);
     if out.code != TIMEOUT_CODE {
-        return GitResult { code: out.code, stdout: out.stdout.trim().to_owned(), stderr: out.stderr.trim().to_owned() };
+        // NUL-separated output is data: a trim would eat the leading blank of the first name.
+        let stdout = if args.contains(&"-z") { out.stdout } else { out.stdout.trim().to_owned() };
+        return GitResult { code: out.code, stdout, stderr: out.stderr.trim().to_owned() };
     }
     let stderr = format!("git {} timed out after {} ms and was killed", args.first().unwrap_or(&""), timeout.as_millis());
     eprintln!("[turn-checkpoints] {stderr} (index.lock held by another process?)");

@@ -473,7 +473,12 @@ pub(super) fn arm_passes(app: &Arc<App>, env: &Env) -> Vec<tokio::task::JoinHand
                 let mut next = booted;
                 loop {
                     let (sweeps, env, refusals) = (sweeps.clone(), env.clone(), refusals.clone());
-                    if tokio::task::spawn_blocking(move || sweeps.run(timer.pass, &env, &refusals)).await.is_err() {
+                    let round = move || {
+                        // The audit asks git about every delivery: not beside the cleanup of the checkouts.
+                        let _turn = (timer.pass == Pass::LandingAudit).then(topics_server_core::background::turn);
+                        sweeps.run(timer.pass, &env, &refusals);
+                    };
+                    if tokio::task::spawn_blocking(round).await.is_err() {
                         eprintln!("[landing] {:?} fallito", timer.pass); // allow-italian: the line Bun logs
                     }
                     if timer.every_from_first {

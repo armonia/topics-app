@@ -15,7 +15,7 @@
 // l'intestazione di `Board/GlobalCapControl.test.tsx`), e questo modulo ha un
 // test unitario che lo monta — `SessionActivity.test.ts`.
 import { useEffect, useState } from 'react';
-import { BellRing } from 'lucide-react';
+import { FACT_SIGNALS, signOf } from '../../lib/rowState';
 import { useT } from '../../hooks/useT';
 import { sayCall } from '../../lib/doing';
 import { useSessionActivity, useSubjectLastActivity, useTopicWaitingOn, type SessionActivitySignal } from '../../state/signals';
@@ -34,9 +34,11 @@ import { useAgentsAtWorkBreakdown } from '../../state/childWork';
 import type { AgentsAtWork } from '../../../../shared/live-work';
 import { timeToneClass, timeVoice } from './timeTone';
 import { SparkLoader } from '../Layout/StreamingIndicator';
-import { TIER_DONE_BG, TIER_INPUT_BG } from '../../lib/selectionStyles';
+import { TIER_BG } from '../../lib/selectionStyles';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import '../../lib/i18n-surface-words';
+
+const Stopped = signOf('needs-you')!;
 
 interface SessionActivityProps {
   /** topicId (chat) or terminalSessionId (terminal) — the subject key. */
@@ -155,7 +157,7 @@ function SessionActivityText({ subjectId, className = '', timeElsewhere = false 
       className={`truncate-tight text-mini tabular-nums ${tone} ${className}`}
       title={title}
     >
-      {!activity.working && activity.tier === 'input' ? <BellRing size={10} className="mr-1 inline-block align-[-1px]" aria-hidden="true" data-testid="activity-waiting-glyph" /> : null}
+      {!activity.working && activity.tier === 'input' ? <Stopped size={10} className={`mr-1 inline-block align-[-1px] ${FACT_SIGNALS['needs-you'].ink}`} aria-hidden="true" data-testid="activity-waiting-glyph" /> : null}
       {lead}
       {elapsed ? <span className={timeClass ?? ''} data-testid="activity-elapsed">{elapsed}</span> : null}
       {trail}
@@ -289,8 +291,8 @@ export function SessionActivityBar({ subjectId, className = '' }: { subjectId: s
   const dot = activity.working
     ? 'bg-emerald-500'
     : activity.tier === 'input'
-      ? TIER_INPUT_BG
-      : TIER_DONE_BG;
+      ? TIER_BG['needs-you']
+      : TIER_BG.done;
   return (
     <div className={`flex items-center gap-2 px-3 py-1.5 border-b border-app-border bg-surface flex-shrink-0 ${className}`}>
       {activity.working || activity.tier === 'input'
