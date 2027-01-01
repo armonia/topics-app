@@ -19,7 +19,7 @@ pub fn viewer(db: &Connection, device: Option<&str>) -> rusqlite::Result<Viewer>
         .query_row(
             "SELECT d.person_id, p.revoked_at IS NOT NULL, d.revoked_at IS NOT NULL, io.person_id IS NOT NULL \
              FROM devices d LEFT JOIN people p ON p.id = d.person_id \
-             LEFT JOIN installation_owners io ON io.person_id = d.person_id WHERE d.id = ?",
+             LEFT JOIN installation_owners io ON io.person_id = d.person_id AND d.access = 'full' WHERE d.id = ?",
             [device],
             |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, bool>(1)?, r.get::<_, bool>(2)?, r.get::<_, bool>(3)?)),
         )
@@ -68,6 +68,7 @@ mod tests {
              CREATE TABLE org_members (org_id TEXT, person_id TEXT, revoked_at TEXT, local_blocked_at TEXT);
              INSERT INTO people VALUES ('boss', NULL), ('mate', NULL), ('gone', 'x');
              INSERT INTO devices VALUES ('d-boss','boss',NULL), ('d-mate','mate',NULL), ('d-gone','gone',NULL), ('d-off','mate','x');
+             ALTER TABLE devices ADD COLUMN access TEXT NOT NULL DEFAULT 'full';
              INSERT INTO installation_owners VALUES ('boss');
              INSERT INTO orgs VALUES ('org', NULL);
              INSERT INTO org_members VALUES ('org','mate',NULL,NULL), ('org','gone',NULL,NULL);",

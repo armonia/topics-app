@@ -5,7 +5,7 @@
  * read back from what the fake server holds afterwards. The hub is the fake one,
  * up for real: a hub known to be down is not asked (HUBBR-04).
  *
- * @covers SETPAGE-11, USERMENU-04
+ * @covers SETPAGE-11, SETPAGE-16, USERMENU-04
  */
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
@@ -28,16 +28,16 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await hub?.close(); });
 
-interface Device { id: string; name: string; revokedAt: number | null; connected: boolean; current: boolean; lastSeenAt: number; firstIp: string; userAgent: string | null; person: { id: string; name: string } }
+interface Device { id: string; name: string; revokedAt: number | null; connected: boolean; current: boolean; lastSeenAt: number; firstIp: string; userAgent: string | null; role: "owner" | "guest"; access: "full" | "shared"; person: { id: string; name: string } }
 
 async function stage(page: Page, options: { devices?: "ok" | "empty" | "broken" } = {}) {
   const owner = { id: "p1", name: "Anna Prova" };
-  const device = (id: string, name: string, extra: Partial<Device> = {}): Device => ({ id, name, revokedAt: null, connected: false, current: false, lastSeenAt: Date.now() - 3 * HOUR, firstIp: "192.168.1.4", userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1", person: owner, ...extra });
+  const device = (id: string, name: string, extra: Partial<Device> = {}): Device => ({ id, name, role: "owner", access: "full", revokedAt: null, connected: false, current: false, lastSeenAt: Date.now() - 3 * HOUR, firstIp: "192.168.1.4", userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1", person: owner, ...extra });
   const state = {
     broken: options.devices === "broken",
     devices: options.devices === "empty" ? [] : [
       device("d1", "iPhone", { connected: true }),
-      device("d2", "iPad in cucina con un nome davvero molto lungo che non ci sta in una riga sola"),
+      device("d2", "iPad in cucina con un nome davvero molto lungo che non ci sta in una riga sola", { role: "guest", access: "shared" }),
       device("d3", "Tablet vecchio", { revokedAt: Date.now() - 48 * HOUR }),
     ],
     moved: "" as string,
@@ -186,3 +186,26 @@ for (const [width, height] of WIDTHS) {
     });
   });
 }
+
+test("SETPAGE-16c: the choice of a device, open, at every width", async ({ page }) => {
+  await stage(page);
+  await goToApp(page);
+  for (const [width, height] of [[1440, 900], [834, 1112], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await openPlace(page, "devices/devices");
+    const held = row(page, "iPad in cucina");
+    if (width === 390) {
+      await openDeviceMenu(held);
+      await expect(page.getByRole("menuitemradio", { name: "Solo ciò che condividi" })).toHaveAttribute("aria-checked", "true");
+    } else {
+      await expect(held.getByTestId("device-access")).toHaveText(/Solo ciò che condividi/);
+      await held.getByTestId("device-access").click();
+      await expect(page.getByRole("option", { name: "Può tutto" })).toBeVisible();
+    }
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.screenshot({ path: `test-results/visual-proof/settings-access-${scheme}-${width}.png` });
+    }
+    await page.keyboard.press("Escape");
+  }
+});

@@ -567,6 +567,7 @@ mod tests {
              CREATE TABLE sidebar_folder_items (item_key TEXT PRIMARY KEY, folder_id TEXT, position INTEGER DEFAULT 0);
              INSERT INTO people VALUES ('me', NULL), ('other', NULL);
              INSERT INTO devices VALUES ('d-me','me',NULL), ('d-other','other',NULL);
+             ALTER TABLE devices ADD COLUMN access TEXT NOT NULL DEFAULT 'full';
              INSERT INTO installation_owners VALUES ('me', 1), ('other', 0);
              INSERT INTO sidebar_folders (id, name, owner_person_id) VALUES ('open', 'Open', 'me');
              INSERT INTO sidebar_folders (id, name, owner_person_id, incognito) VALUES ('secret', 'Secret', 'me', 1);

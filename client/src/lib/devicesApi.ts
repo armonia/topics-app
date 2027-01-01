@@ -36,6 +36,11 @@ export function moveDevice(id: string, personId: string | null): Promise<string 
   return act(id, { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify({ personId }) });
 }
 
+/** What it may do: everything, or only what is shared with it. The server closes what it holds open. */
+export function setDeviceAccess(id: string, access: 'full' | 'shared'): Promise<string | null> {
+  return act(id, { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify({ access }) });
+}
+
 export function revokeDevice(id: string): Promise<string | null> {
   return act(id, { method: 'DELETE' });
 }

@@ -21,6 +21,8 @@ export interface PairedDevice {
   /** The device this request comes from. */
   current: boolean;
   role?: 'owner' | 'guest';
+  /** What it was given; a server that does not say it gives everything. */
+  access?: 'full' | 'shared';
   /** Whose it is (migration 084 guessed it, so it can be wrong). */
   person?: { id: string; name: string } | null;
 }

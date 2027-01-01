@@ -6,7 +6,7 @@ CREATE TABLE devices (
   last_seen_at  INTEGER,
   first_ip      TEXT,
   revoked_at    INTEGER
-, role TEXT NOT NULL DEFAULT 'owner', person_id TEXT REFERENCES people(id), user_agent TEXT);
+, role TEXT NOT NULL DEFAULT 'owner', person_id TEXT REFERENCES people(id), user_agent TEXT, access TEXT NOT NULL DEFAULT 'full');
 
 CREATE TABLE people (
   id           TEXT PRIMARY KEY,

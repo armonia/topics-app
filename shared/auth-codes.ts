@@ -138,6 +138,12 @@ export const CODICI_AUTH = [
   'subject_required',
   'bad_person_id',
 
+  // ── What a device may do (`PATCH /api/auth/devices/:id`, SETPAGE-16).
+  'bad_access',
+  'own_device',
+  /** A node and a screen: their scope was decided when they paired. */
+  'device_has_scope',
+
   // ── GRANULAR LEVELS on a share: the level named in the body must be one
   //    this scale knows (`read` < `comment` < `edit`). There is no code here
   //    for "a guest tried to manage a share": no guest reaches this route at

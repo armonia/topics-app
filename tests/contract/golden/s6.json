@@ -118,6 +118,7 @@
   "body": {
    "devices": [
     {
+     "access": "full",
      "connected": false,
      "createdAt": "<ms>",
      "current": false,
@@ -169,6 +170,92 @@
    "error": "unknown_person"
   }
  },
+ "PATCH hold the device to what is shared": {
+  "request": "PATCH /api/auth/devices/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "access": "shared",
+   "ok": true
+  }
+ },
+ "GET devices after it was held": {
+  "request": "GET /api/auth/devices",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "devices": [
+    {
+     "access": "shared",
+     "connected": false,
+     "createdAt": "<ms>",
+     "current": false,
+     "firstIp": "127.0.0.1",
+     "id": "<uuid>",
+     "lastSeenAt": "<ms>",
+     "name": "Contract phone",
+     "person": {
+      "id": "<hex>",
+      "name": "Proprietario"
+     },
+     "revokedAt": null,
+     "role": "guest",
+     "userAgent": "Mozilla/5.0 (Linux; Android 15) Mobile"
+    }
+   ],
+   "people": [
+    {
+     "id": "<hex>",
+     "name": "Proprietario",
+     "owner": true
+    }
+   ],
+   "thisComputer": {
+    "current": true,
+    "name": "Questo computer"
+   }
+  }
+ },
+ "PATCH give the device everything again": {
+  "request": "PATCH /api/auth/devices/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "access": "full",
+   "ok": true
+  }
+ },
+ "PATCH a choice that is not one": {
+  "request": "PATCH /api/auth/devices/<uuid>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "bad_access"
+  }
+ },
+ "PATCH the choice of a device that is not there": {
+  "request": "PATCH /api/auth/devices/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "unknown_device"
+  }
+ },
  "DELETE revoke the device": {
   "request": "DELETE /api/auth/devices/<uuid>",
   "status": 200,
@@ -190,6 +277,7 @@
   "body": {
    "devices": [
     {
+     "access": "full",
      "connected": false,
      "createdAt": "<ms>",
      "current": false,
@@ -251,6 +339,7 @@
   "body": {
    "devices": [
     {
+     "access": "full",
      "connected": false,
      "createdAt": "<ms>",
      "current": false,
@@ -267,6 +356,7 @@
      "userAgent": "Mozilla/5.0 (Linux; Android 15) Mobile"
     },
     {
+     "access": "full",
      "connected": false,
      "createdAt": "<ms>",
      "current": false,

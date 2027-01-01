@@ -427,7 +427,8 @@ async fn a_revoked_device_loses_its_socket_and_the_others_keep_theirs() {
              CREATE TABLE people (id TEXT, revoked_at INTEGER);
              CREATE TABLE installation_owners (person_id TEXT);
              INSERT INTO installation_owners VALUES ('me');
-             INSERT INTO devices VALUES ('phone', 'me', NULL), ('tablet', 'me', NULL);",
+             INSERT INTO devices VALUES ('phone', 'me', NULL), ('tablet', 'me', NULL);
+             ALTER TABLE devices ADD COLUMN access TEXT NOT NULL DEFAULT 'full';",
         )
         .expect("the schema");
     let (hub, _) = setup();

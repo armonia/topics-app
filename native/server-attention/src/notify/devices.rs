@@ -106,7 +106,7 @@ pub fn deliverable_subscriptions(db: &Connection) -> rusqlite::Result<Vec<Delive
            FROM push_subscriptions ps
            LEFT JOIN devices d ON d.id = ps.auth_device_id
           WHERE ps.enabled = 1
-            AND (ps.auth_device_id IS NULL OR (d.id IS NOT NULL AND d.revoked_at IS NULL))",
+            AND (ps.auth_device_id IS NULL OR (d.id IS NOT NULL AND d.revoked_at IS NULL AND d.access = 'full'))",
     )?;
     let rows = statement.query_map([], |row| {
         Ok(DeliverableSubscription {

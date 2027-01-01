@@ -258,6 +258,7 @@ fn a_switched_off_or_revoked_device_receives_nothing() {
         "CREATE TABLE devices (id TEXT, revoked_at TEXT);
          CREATE TABLE push_subscriptions (endpoint TEXT, keys_p256dh TEXT, keys_auth TEXT, when_open TEXT, device_label TEXT, enabled INTEGER, auth_device_id TEXT, user_agent TEXT);
          INSERT INTO devices VALUES ('live', NULL), ('dead', '2026-01-01');
+         ALTER TABLE devices ADD COLUMN access TEXT NOT NULL DEFAULT 'full';
          INSERT INTO push_subscriptions VALUES ('a','k','s',NULL,NULL,1,NULL,NULL), ('b','k','s',NULL,NULL,1,'live',NULL), ('c','k','s',NULL,NULL,1,'dead',NULL),
                                                ('d','k','s',NULL,NULL,0,NULL,NULL), ('e','k','s',NULL,NULL,1,'unknown',NULL);",
     )

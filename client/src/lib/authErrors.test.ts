@@ -12,7 +12,13 @@
 import { describe, test, expect } from 'bun:test';
 import { authRefusalKey, chiaveErroreAuth } from './authErrors';
 import { CODICI_AUTH } from '../../../shared/auth-codes';
-import { t, missingKeys } from './i18n';
+import { addCatalogue, t, missingKeys } from './i18n';
+import DEVICES_IT from './i18n-settings-devices-it';
+import DEVICES_EN from './i18n-settings-devices-en';
+
+// Three refusals are said by the Devices page alone, and travel with it.
+addCatalogue('it', DEVICES_IT);
+addCatalogue('en', DEVICES_EN);
 
 describe('dal codice di /api/auth/** alla frase', () => {
   test('ogni codice ha una frase in ENTRAMBE le lingue', async () => {

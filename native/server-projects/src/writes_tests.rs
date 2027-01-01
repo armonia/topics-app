@@ -38,7 +38,7 @@ fn world(name: &str) -> World {
             session_default_provider TEXT, session_default_model TEXT, session_default_effort TEXT, session_default_fast INTEGER,
             session_default_subagent_model TEXT);
          CREATE TABLE worktrees (id TEXT, project_id TEXT, abs_path TEXT);
-         CREATE TABLE devices (id TEXT, person_id TEXT, revoked_at TEXT);
+         CREATE TABLE devices (id TEXT, person_id TEXT, revoked_at TEXT, access TEXT NOT NULL DEFAULT 'full');
          CREATE TABLE people (id TEXT, revoked_at TEXT);
          CREATE TABLE installation_owners (person_id TEXT, is_default INTEGER);
          CREATE TABLE installation (singleton INTEGER, org_id TEXT);
@@ -190,7 +190,7 @@ fn create_refuses_and_folds_a_linked_worktree_onto_its_project() {
 #[test]
 fn a_paired_device_cannot_register_or_see_what_is_not_its_own() {
     let w = world("device");
-    w.db.execute_batch("INSERT INTO people VALUES ('mate', NULL); INSERT INTO devices VALUES ('phone', 'mate', NULL);").unwrap();
+    w.db.execute_batch("INSERT INTO people VALUES ('mate', NULL); INSERT INTO devices (id, person_id) VALUES ('phone', 'mate');").unwrap();
     let secret = w.folder("home/.ssh");
     let refused = w.ask_as(Some("phone"), "POST", "/api/projects", json!({ "name": "x", "path": secret }));
     assert_eq!(refused.reply.body, json!({ "error": "path must be inside a known project" }));
