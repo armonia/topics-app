@@ -2,11 +2,11 @@
 //! delivery is measured. One per repository stays warm for a while after its use.
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use topics_server_files::exec::WRITE;
 
@@ -76,6 +76,16 @@ struct Pool {
     idle_ttl: Duration,
     state: Mutex<State>,
     sweeping: Mutex<()>,
+}
+
+/// The folders found under a root, with the moment each was made.
+#[derive(Default)]
+pub struct LeftBehind(BTreeMap<String, Option<SystemTime>>);
+
+/// Where the disk does not say it, the last change: then a folder in use reads as another one.
+fn born(path: &Path) -> Option<SystemTime> {
+    let meta = std::fs::metadata(path).ok()?;
+    meta.created().or_else(|_| meta.modified()).ok()
 }
 
 /// The checkouts of one root.
@@ -241,15 +251,21 @@ impl NodeCheckouts {
 
     /// Deletes what an earlier process left under the root, and says which paths.
     pub fn sweep(&self) -> Vec<PathBuf> {
-        self.sweep_in_turns(&|| ())
+        self.sweep_in_turns(&self.left_behind(), &|| ())
     }
 
-    /// The same, with what `turn` gives held for one checkout at a time: each is tens of
+    /// What is under the root now. Asked at the start, before this process makes any: the
+    /// reviewers keep their checkouts here too, and the pool does not know them.
+    pub fn left_behind(&self) -> LeftBehind {
+        let Ok(entries) = std::fs::read_dir(&self.0.root) else { return LeftBehind::default() };
+        LeftBehind(entries.flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), born(&e.path()))).collect())
+    }
+
+    /// The same for what was `left`, with what `turn` gives held for one checkout at a time: each is tens of
     /// thousands of files, and between two of them others may go first.
-    pub fn sweep_in_turns<T>(&self, turn: &dyn Fn() -> T) -> Vec<PathBuf> {
+    pub fn sweep_in_turns<T>(&self, left: &LeftBehind, turn: &dyn Fn() -> T) -> Vec<PathBuf> {
         let pool = &self.0;
-        let Ok(entries) = std::fs::read_dir(&pool.root) else { return Vec::new() };
-        let names: Vec<String> = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<&str> = left.0.keys().map(String::as_str).collect();
         // An empty name would be the root itself.
         let cards: BTreeSet<&str> = names.iter().filter_map(|n| n.split(ASIDE_MARK).next()).filter(|c| !c.is_empty()).collect();
         let mut gone = Vec::new();
@@ -259,11 +275,13 @@ impl NodeCheckouts {
             let _turn = turn();
             // Only for this checkout: one that is being opened waits for it, not for the sweep.
             let _sweeping = pool.sweeping.lock().unwrap_or_else(PoisonError::into_inner);
-            if pool.lock().leased.contains(&path) {
+            // A review cut by the restart starts again in a folder of the same name.
+            let remade = path.exists() && left.0.get(card).is_none_or(|was| *was != born(&path));
+            if remade || pool.lock().leased.contains(&path) {
                 continue;
             }
             let aside = format!("{card}{ASIDE_MARK}");
-            let copies = names.iter().map(String::as_str).filter(|n| n.starts_with(&aside));
+            let copies = names.iter().copied().filter(|n| n.starts_with(&aside));
             let repo = std::iter::once(card).chain(copies).find_map(|n| pool.ports.worktree_repo_of(&pool.root.join(n)));
             pool.ports.discard_worktree(repo.as_deref(), &path);
             gone.push(path);
