@@ -301,19 +301,25 @@
   "min_clone_lines": 20,
   "duplicated_lines": 597,
   "clone_groups": 23,
-  "max_over_files": 132,
+  "max_over_files": 144,
   "files": {
     "client/src/App.tsx": 1140,
+
     "client/src/components/Board/Card.tsx": 2275,
+
     "client/src/components/Board/FloatingTaskComposer.tsx": {
       "lines": 908,
       "why": [
         "2026-10-30, overflow dispatch (card 6d60b323): 790 on main -> 808, +18 the \"this Mac only\" mark settable when the card is created (the composer's menu), next to the machine choice it qualifies."
       ]
     },
+
     "client/src/components/Board/KanbanBoardPane.tsx": 1348,
+
     "client/src/components/Board/TaskDetail.tsx": 1471,
+
     "client/src/components/Browser/RemoteBrowserPanel.tsx": 1379,
+
     "client/src/components/Chat/ChatInput.tsx": {
       "lines": 2089,
       "why": [
@@ -321,6 +327,7 @@
         "2026-10-03, merged with main 5125e396b (tornata 3b): 2085 measured. Main 1930 -> 1944 bought +14 (the /model completion, the pinned model handed to the chip, the ⌘⇧M door); this branch +141 on top (the grouped menu, /resume host, control doors, and the /model completion rows typed as menu rows)."
       ]
     },
+
     "client/src/components/Chat/ChatPane.tsx": {
       "lines": 1313,
       "why": [
@@ -328,413 +335,680 @@
         "2026-10-03, merged with main 5125e396b (tornata 3b): 2092 measured. Main 1969 -> 1986 bought +17 (⌘F: the find bar and the chat finder, the pinned model for the route); this branch +106 on top (the command card replaces the old banner, the commands listed above)."
       ]
     },
+
     "client/src/components/Chat/MessageList.tsx": 2525,
+
     "client/src/components/Layout/GroupLayout.tsx": 1890,
+
     "client/src/components/Layout/PaneTabBar.tsx": 1839,
+
     "client/src/components/Layout/PanelGrid.tsx": 2944,
+
     "client/src/components/Layout/StandaloneChatGroup.tsx": 1277,
+
     "client/src/components/Layout/hooks/usePaneOrdering.ts": 820,
+
     "client/src/components/Layout/hooks/useProjectLayout.ts": 1577,
+
     "client/src/components/MessageContent.tsx": {
       "lines": 1263,
       "why": [
         "2026-10-03, commands-ui: +5 on main (1537), the command mark drawn only for a name a menu knows."
       ]
     },
+
     "client/src/components/Project/FileExplorer.tsx": 1724,
+
     "client/src/components/Project/GitChanges.tsx": 1859,
+
     "client/src/components/Project/ProjectSidebar.tsx": 1379,
+
     "client/src/components/Sidebar/PinnedTiles.tsx": 1207,
+
     "client/src/components/Sidebar/TopicTree.tsx": 3290,
+
     "client/src/components/Terminal/SingleTerminalPane.tsx": 1620,
+
     "client/src/hooks/useChat.ts": 1189,
+
     "client/src/hooks/usePanelLifecycle.ts": 3097,
+
     "client/src/hooks/useRemoteBrowser.ts": {
       "lines": 1683,
       "why": [
         "2026-10-15, D4a mirror in pieces: 1661 measured. Main grew 1535 -> 1655 since the record; this branch +6, a large mirror event joined from its pieces (NATIVE-HOST-05). The joining itself lives in lib/domEventJoiner.ts, not here."
       ]
     },
+
     "client/src/hooks/useTauriBrowser.ts": 2212,
+
     "client/src/lib/board.ts": 1613,
+
     "client/src/lib/buildSidebarItems.test.ts": 1073,
+
     "client/src/lib/buildSidebarItems.ts": 1298,
+
     "client/src/lib/tabLink.test.ts": 1016,
+
     "client/src/lib/tabLink.ts": 1050,
+
     "client/src/state/pane/reducers/panes.test.ts": 1188,
+
     "client/src/state/pane/reducers/panes.ts": 891,
+
     "client/src/state/signals.ts": 1089,
+
     "client/src/types/index.ts": {
       "lines": 1696,
       "why": [
         "2026-10-04, notifications-redesign (client half): 1647 on main, +23 measured. The two attention frames in the WS union (attention:init, attention:updated) and PhaseTier split from AttentionTier, which now has three lit tiers (needs-you, error, done)."
       ]
     },
+
     "client/src/ui-gallery/app/Container.tsx": 858,
+
     "client/src/ui/fixtures/nocera-org/cards.ts": 1737,
+
     "client/src/ui/fixtures/nocera-org/knowledge.ts": 1114,
+
     "client/src/ui/fixtures/orbit-org/cards.ts": 1648,
+
     "client/src/ui/fixtures/orbit-org/knowledge.ts": 1045,
+
     "desktop-tauri/pty-bridge/src/bridge.rs": 1275,
+
     "desktop-tauri/src-tauri/src/browser_panes.rs": 2983,
+
     "desktop-tauri/src-tauri/src/os_integration.rs": 1031,
+
     "desktop-tauri/src-tauri/src/perf_metrics.rs": 1059,
+
     "desktop-tauri/src-tauri/src/sidecar_boot.rs": 3179,
+
     "desktop-tauri/src-tauri/src/window_chrome.rs": 2271,
+
     "native/server-app/src/wire/chat_api/sessions/ports.rs": 1327,
+
     "native/server-app/src/wire/chat_api/topics/ports.rs": 913,
+
     "native/server-app/src/wire/chat_api/turn/intake.rs": 933,
+
     "native/server-app/src/wire/chat_around/wakes.rs": 822,
+
     "native/server-app/src/wire/claude_code.rs": 1356,
+
     "native/server-app/src/wire/fleet/machines/routes.rs": 936,
+
     "native/server-app/src/wire/fleet/processes/routes.rs": 843,
+
     "native/server-app/src/wire/landing.rs": 1119,
+
     "native/server-app/src/wire/providers.rs": 899,
+
     "native/server-app/src/wire/review.rs": 2663,
+
     "native/server-attention/src/attention/store.rs": 1400,
+
     "native/server-browser/src/service.rs": 1831,
+
     "native/server-chat-api/src/ports.rs": 1373,
+
     "native/server-chat-around/src/ports.rs": 890,
+
     "native/server-chat/src/checks/topics_check.rs": 850,
+
     "native/server-chat/src/driver/resume.rs": 845,
+
     "native/server-chat/src/resume/ripresa_boot.rs": 931,
+
+    "native/server-claude-code/parity-provider.test.ts": 839,
+
     "native/server-claude-code/src/engine/process.rs": 953,
+
     "native/server-claude-code/src/engine/tests/harness.rs": 812,
+
     "native/server-claude-code/src/session/tracker.rs": 1073,
+
+    "native/server-db/parity.test.ts": 814,
+
     "native/server-dispatcher/src/fake.rs": 1145,
+
     "native/server-dispatcher/src/launch.rs": 847,
+
     "native/server-dispatcher/src/overflow.rs": 831,
+
     "native/server-files/src/git.rs": 1153,
+
     "native/server-fleet/src/commands/mod.rs": 821,
+
     "native/server-fleet/src/primary/switch.rs": 979,
+
     "native/server-landing/bun-glob/src/matcher.rs": 5645,
+
     "native/server-landing/src/bin/driver_auto_merge.rs": 850,
+
     "native/server-landing/src/records/report_probe.rs": 1072,
+
     "native/server-landing/src/testing/flow.rs": 865,
+
     "native/server-native-agent/src/access/auth.rs": 901,
+
     "native/server-native-agent/src/guard/rm.rs": 1141,
+
     "native/server-native-agent/src/session/provider.rs": 1423,
+
     "native/server-native-agent/src/shell/lexer.rs": 3217,
+
     "native/server-native-agent/src/shell/parser.rs": 1134,
+
     "native/server-native-agent/src/subagent/native.rs": 1432,
+
     "native/server-native-agent/src/subagent/runtime.rs": 885,
+
     "native/server-providers/src/codex/provider.rs": 881,
+
+    "native/server-relay/parity.test.ts": 1058,
+
     "native/server-relay/src/protocol.rs": 837,
+
     "native/server-relay/src/proxy.rs": 836,
+
+    "native/server-remote-agents/parity/cloud.ts": 1008,
+
     "native/server-remote-agents/src/bin/cloud_driver.rs": 899,
+
     "native/server-remote-agents/src/cloud/node.rs": 1324,
+
+    "native/server-review/parity/evidence.test.ts": 878,
+
     "native/server-review/src/bin/driver_checks.rs": 861,
+
     "native/server-review/src/ci/phase.rs": 858,
+
+    "native/server-shared/parity/g3.test.ts": 880,
+
+    "native/server-shared/parity/g4.test.ts": 965,
+
+    "native/server-shared/parity/g5.test.ts": 951,
+
     "native/server-shared/src/driver/g6.rs": 910,
+
     "native/server-shared/src/shared/types.rs": 2142,
+
     "native/server-subagents/src/routes.rs": 1064,
+
+    "native/server-system-around/parity_housekeeping.test.ts": 990,
+
+    "native/server-system-around/parity_integrations.test.ts": 1580,
+
+    "native/server-system-around/parity_product.test.ts": 1544,
+
+    "native/server-system-around/parity_security.test.ts": 988,
+
     "native/server-system-around/src/bin/parity_integrations.rs": 1022,
+
     "native/server-tasks-api/src/board.rs": 1406,
+
     "native/server-tasks-api/src/routes.rs": 1408,
+
     "native/server-tasks/src/api.rs": 805,
+
     "native/server-tasks/src/service/mapping.rs": 831,
+
     "native/server-voice-call/src/bin/driver.rs": 930,
+
     "native/server-voice-call/src/call/events.rs": 831,
+
     "native/server-worktrees/src/cleanup/runner.rs": 853,
+
     "native/server-worktrees/tests/cleanup.rs": 1123,
+
     "playwright.config.ts": 1019,
+
     "relay/ponte-ws.test.ts": 969,
+
     "relay/ponte.test.ts": 809,
+
     "relay/src/ponte.ts": 933,
+
     "scripts/board-baseline.ts": 1222,
+
     "scripts/board-doctor.test.ts": 1056,
+
     "scripts/board-doctor.ts": 1624,
+
     "scripts/check-identifier-language.ts": 868,
+
     "scripts/check-route-latency.ts": 1069,
+
     "scripts/lib/auth/auth.ts": 891,
+
     "scripts/lib/relay-client.ts": 1300,
+
     "shared/board.test.ts": 1313,
+
     "shared/relay-protocol.ts": 1098,
+
     "shared/types.ts": 1740,
+
     "shared/ws-outbound.ts": {
       "lines": 1785,
       "why": [
         "2026-10-03, commands-ui: +15 on main (1600), the stream:command-answer frame schema."
       ]
     },
+
     "tests/e2e/board-drawer-scroll.spec.ts": 856,
+
     "tests/e2e/board.spec.ts": 1049,
+
     "tests/e2e/browser-tab-chrome.spec.ts": 1020,
+
     "tests/e2e/chat.spec.ts": 927,
+
     "tests/e2e/grid-split.spec.ts": 949,
+
     "tests/e2e/helpers/api-fixtures.ts": 986,
+
     "tests/e2e/layout-edge-cases.spec.ts": 967,
+
     "tests/e2e/pane-zoom.spec.ts": 1772,
+
     "tests/e2e/sidebar-pinned-tiles.spec.ts": 2774,
+
     "tests/e2e/sidebar-touch-audit.spec.ts": 898,
+
     "tests/e2e/sidebar.spec.ts": 1008,
+
     "tests/e2e/split-dnd-matrix.spec.ts": 1643,
+
     "tests/e2e/topic-browser-window.spec.ts": 1836,
+
     "tests/unit/ws-outbound-schema.test.ts": 946
   },
   "exceptions": {
-    "scripts/lib/auth/auth.ts": {
-      "why": "2026-12-31: moved unchanged out of the Bun server folder, which the step that removes the old server deletes; main still knows it by its old path. Splitting it is its own change.",
-      "expires": "2027-01-15"
-    },
-    "scripts/lib/relay-client.ts": {
-      "why": "2026-12-31: moved unchanged out of the Bun server folder, which the step that removes the old server deletes; main still knows it by its old path. Splitting it is its own change.",
-      "expires": "2027-01-15"
-    },
-    "client/src/hooks/usePanelLifecycle.ts": {
-      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
-      "expires": "2027-01-15"
-    },
-    "native/server-app/src/wire/chat_api/sessions/ports.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-app/src/wire/chat_api/topics/ports.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-app/src/wire/chat_api/turn/intake.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-app/src/wire/chat_around/wakes.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-app/src/wire/claude_code.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-app/src/wire/fleet/machines/routes.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-app/src/wire/fleet/processes/routes.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-app/src/wire/landing.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-app/src/wire/providers.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-app/src/wire/review.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-attention/src/attention/store.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-browser/src/service.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-chat-api/src/ports.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-chat-around/src/ports.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-chat/src/checks/topics_check.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-chat/src/driver/resume.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-chat/src/resume/ripresa_boot.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-claude-code/parity-engine.test.ts": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-claude-code/src/engine/process.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-claude-code/src/engine/tests/harness.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-claude-code/src/session/tracker.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-dispatcher/src/fake.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-dispatcher/src/launch.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-dispatcher/src/overflow.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-files/src/git.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-fleet/src/commands/mod.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-fleet/src/primary/switch.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-landing/bun-glob/src/matcher.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-landing/src/bin/driver_auto_merge.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-landing/src/records/report_probe.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-landing/src/testing/flow.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-native-agent/src/access/auth.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-native-agent/src/guard/rm.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-native-agent/src/session/provider.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-native-agent/src/shell/lexer.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-native-agent/src/shell/parser.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-native-agent/src/subagent/native.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-native-agent/src/subagent/runtime.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-providers/src/codex/provider.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-relay/src/protocol.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-relay/src/proxy.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-remote-agents/src/bin/cloud_driver.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-remote-agents/src/cloud/node.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-review/src/bin/driver_checks.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-review/src/ci/phase.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-shared/src/driver/g6.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-shared/src/shared/types.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-subagents/src/routes.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-system-around/parity_security.test.ts": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-system-around/src/bin/parity_integrations.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-tasks-api/src/board.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-tasks-api/src/routes.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-tasks/src/api.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-tasks/src/service/mapping.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-voice-call/src/bin/driver.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-voice-call/src/call/events.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-worktrees/src/cleanup/runner.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-worktrees/tests/cleanup.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "desktop-tauri/src-tauri/src/window_chrome.rs": {
-      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
-      "expires": "2027-01-15"
-    },
     "client/src/components/Layout/PaneTabBar.tsx": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
     },
+
+    "client/src/hooks/usePanelLifecycle.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+
     "client/src/lib/board.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
     },
+
     "client/src/lib/buildSidebarItems.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
     },
+
+    "desktop-tauri/src-tauri/src/window_chrome.rs": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+
+    "native/server-app/src/wire/chat_api/sessions/ports.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-app/src/wire/chat_api/topics/ports.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-app/src/wire/chat_api/turn/intake.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-app/src/wire/chat_around/wakes.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-app/src/wire/claude_code.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-app/src/wire/fleet/machines/routes.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-app/src/wire/fleet/processes/routes.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-app/src/wire/landing.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-app/src/wire/providers.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-app/src/wire/review.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-attention/src/attention/store.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-browser/src/service.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-chat-api/src/ports.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-chat-around/src/ports.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-chat/src/checks/topics_check.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-chat/src/driver/resume.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-chat/src/resume/ripresa_boot.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-claude-code/parity-engine.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-claude-code/parity-provider.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-claude-code/src/engine/process.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-claude-code/src/engine/tests/harness.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-claude-code/src/session/tracker.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-db/parity.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-dispatcher/src/fake.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-dispatcher/src/launch.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-dispatcher/src/overflow.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-files/src/git.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-fleet/src/commands/mod.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-fleet/src/primary/switch.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-landing/bun-glob/src/matcher.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-landing/src/bin/driver_auto_merge.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-landing/src/records/report_probe.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-landing/src/testing/flow.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-native-agent/src/access/auth.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-native-agent/src/guard/rm.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-native-agent/src/session/provider.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-native-agent/src/shell/lexer.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-native-agent/src/shell/parser.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-native-agent/src/subagent/native.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-native-agent/src/subagent/runtime.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-providers/src/codex/provider.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-relay/parity.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-relay/src/protocol.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-relay/src/proxy.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-remote-agents/parity/cloud.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-remote-agents/src/bin/cloud_driver.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-remote-agents/src/cloud/node.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-review/parity/evidence.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-review/src/bin/driver_checks.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-review/src/ci/phase.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-shared/parity/g3.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-shared/parity/g4.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-shared/parity/g5.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-shared/src/driver/g6.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-shared/src/shared/types.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-subagents/src/routes.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-system-around/parity_housekeeping.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-system-around/parity_integrations.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-system-around/parity_product.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-system-around/parity_security.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-system-around/src/bin/parity_integrations.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-tasks-api/src/board.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-tasks-api/src/routes.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-tasks/src/api.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-tasks/src/service/mapping.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-voice-call/src/bin/driver.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-voice-call/src/call/events.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-worktrees/src/cleanup/runner.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/server-worktrees/tests/cleanup.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
     "playwright.config.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+
+    "scripts/lib/auth/auth.ts": {
+      "why": "2026-12-31: moved unchanged out of the Bun server folder, which the step that removes the old server deletes; main still knows it by its old path. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+
+    "scripts/lib/relay-client.ts": {
+      "why": "2026-12-31: moved unchanged out of the Bun server folder, which the step that removes the old server deletes; main still knows it by its old path. Splitting it is its own change.",
       "expires": "2027-01-15"
     }
   }
