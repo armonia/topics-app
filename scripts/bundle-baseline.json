@@ -920,7 +920,8 @@
     "2027-01-01 (the expanded tab and the work panel): total_assets 11.922.397 raw against a ceiling of 11.920.740 (11.687.000 +2%), 1.657 bytes over, measured in CI on Linux (run 53059424561). Bought: one bar for a project's cell expanded, a work panel that ends above a question and above the window of the pages, and the names of the files in that window. entry_eager goes DOWN, 412.699 -> 412.194 gz: the panel's body is asked for when it is opened. The least that lets it through: 11.687.000 -> 11.690.000, ceiling 11.923.800.",
     "2027-01-01 (the sixth, the seventh and the expanded tab, joined): total_assets 11.946.127 raw against a ceiling of 11.936.040 (11.702.000 +2%), 10.087 bytes over, measured in CI on Linux (run 53072857492). Bought: an automation that failed in sight in the bell with its rounds counted, one bar for a project's cell expanded, a work panel that covers nothing that waits, the globe that turns while an agent drives a page, and the words of the chat in pieces of their own, which weigh their wrappers. They are why entry_eager is 411.810 gz, 984 under its ceiling, which does not move. 11.702.000 -> 11.713.000, ceiling 11.947.260.",
     "2027-01-01 (the last group before 3.0): total_assets 11.947.549 raw against a ceiling of 11.947.260 (11.713.000 +2%), 289 bytes over, measured with `bun run build:client` + `check:bundle` on a Mac. Bought: a fold pressed twice turns back from the height it was last drawn at, where WebKit made it jump 65 to 124 px (CHAT-FOLD-01).",
-    "2027-01-01 (the last request of 3.0): total_assets 11.956.735 raw against a ceiling of 11.949.300 (11.715.000 +2%), 7.435 bytes over, measured with `bun run build:client` + `check:bundle` on a Mac. Bought: one judge for the right side of a chat, so a question that waits is never under the window of the pages nor the work panel (CHAT-WORK-01, TOPIC-BROWSER-01); a press that names its question and runs nothing when it is over (OUTBOUND-03); a narrow tab that keeps the name of its chat; «Riporta» that is not undone (WINDOW-07)."
+    "2027-01-01 (the last request of 3.0): total_assets 11.956.735 raw against a ceiling of 11.949.300 (11.715.000 +2%), 7.435 bytes over, measured with `bun run build:client` + `check:bundle` on a Mac. Bought: one judge for the right side of a chat, so a question that waits is never under the window of the pages nor the work panel (CHAT-WORK-01, TOPIC-BROWSER-01); a press that names its question and runs nothing when it is over (OUTBOUND-03); a narrow tab that keeps the name of its chat; «Riporta» that is not undone (WINDOW-07).",
+    "2027-01-01 (suggestions on a text): total_assets 11.976.323 raw against a ceiling of 11.958.480 (11.724.000 +2%), 17.843 bytes over, measured with `bun run build:client` + `check:bundle` on Linux; main alone was 11.956.725. Bought: «Correct» on a text file and a text block, with marks, notes and delivery to the chat (FILE-32). In a chunk of its own: the html shell grows by 219 bytes."
   ],
   "updated": "2027-01-01",
   "tolerance_pct": 2,
@@ -934,6 +935,6 @@
     "files": 5
   },
   "total_assets": {
-    "raw": 11724000
+    "raw": 11742000
   }
 }

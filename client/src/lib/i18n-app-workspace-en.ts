@@ -482,6 +482,7 @@ const APP_WORKSPACE_EN = {
   'code.lineCount.many': '{n} lines',
   'code.toggleLineNumbers': 'Show or hide line numbers',
   'code.toggleWordWrap': 'Wrap long lines',
+  'editor.correct': 'Correct',
   'code.copy': 'Copy',
   'code.copied': 'Copied',
   'code.showAll': 'All {n} lines ↓',
