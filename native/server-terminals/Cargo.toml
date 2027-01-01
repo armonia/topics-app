@@ -1,5 +1,4 @@
 [package]
-workspace = "../../server-rs"
 name = "topics-server-terminals"
 version = "0.1.0"
 edition = "2021"
@@ -37,3 +36,9 @@ topics-server-system-around = { path = "../server-system-around" }
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
 
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

@@ -1,5 +1,4 @@
 [package]
-workspace = "../../server-rs"
 name = "topics-server-voice-call"
 version = "0.1.0"
 edition = "2021"
@@ -26,3 +25,12 @@ axum = { version = "0.8", default-features = false, features = ["ws", "http1", "
 tokio = { version = "1", features = ["rt", "sync", "time", "macros", "net", "io-util"] }
 
 # The parity test replays thousands of audio frames: unoptimised audio loops would be too slow.
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+panic = "unwind"
+strip = true
+
+[workspace]

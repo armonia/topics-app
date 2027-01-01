@@ -1,5 +1,4 @@
 [package]
-workspace = "../../server-rs"
 name = "topics-server-nodes"
 version = "0.1.0"
 edition = "2021"
@@ -28,3 +27,9 @@ url = "2"
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

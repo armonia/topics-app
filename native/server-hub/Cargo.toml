@@ -1,5 +1,4 @@
 [package]
-workspace = "../../server-rs"
 name = "topics-server-hub"
 version = "0.1.0"
 edition = "2021"
@@ -22,3 +21,9 @@ tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time", "
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "time"] }
 
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

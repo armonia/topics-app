@@ -1,5 +1,4 @@
 [package]
-workspace = "../../server-rs"
 name = "topics-server-worktrees"
 version = "0.1.0"
 edition = "2021"

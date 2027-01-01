@@ -1,5 +1,4 @@
 [package]
-workspace = "../../server-rs"
 name = "topics-server-context"
 version = "0.1.0"
 edition = "2021"
@@ -21,3 +20,9 @@ ureq = "3"
 # Message columns written compressed by Bun (`shared/message-blob.ts`).
 zstd = { version = "0.13", default-features = false }
 
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

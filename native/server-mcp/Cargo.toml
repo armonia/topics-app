@@ -1,5 +1,4 @@
 [package]
-workspace = "../../server-rs"
 name = "topics-server-mcp"
 version = "0.1.0"
 edition = "2021"
@@ -21,6 +20,12 @@ topics-server-core = { path = "../server-core" }
 topics-server-prompt = { path = "../server-prompt" }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "io-util", "io-std", "process"] }
 url = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+panic = "unwind"
+strip = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["net", "test-util"] }

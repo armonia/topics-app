@@ -1,5 +1,4 @@
 [package]
-workspace = "../../server-rs"
 name = "topics-server-agents"
 version = "0.1.0"
 edition = "2021"
@@ -25,3 +24,9 @@ url = "2"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

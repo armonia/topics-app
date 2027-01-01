@@ -1,5 +1,4 @@
 [package]
-workspace = "../../server-rs"
 name = "topics-server-projects"
 version = "0.1.0"
 edition = "2021"
@@ -25,3 +24,9 @@ sha2 = "0.10"
 topics-server-files = { path = "../server-files" }
 url = "2"
 
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

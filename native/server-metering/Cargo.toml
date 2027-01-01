@@ -1,5 +1,4 @@
 [package]
-workspace = "../../server-rs"
 name = "topics-server-metering"
 version = "0.1.0"
 edition = "2021"
@@ -25,3 +24,5 @@ ureq = "3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[profile.release]
+panic = "unwind"
