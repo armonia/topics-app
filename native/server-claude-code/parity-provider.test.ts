@@ -28,9 +28,13 @@ const home = join(work, "home");
 mkdirSync(home, { recursive: true });
 process.env.HOME = home;
 process.env.TOPICS_CREDENTIALS_KEYCHAIN = "0";
+// A temp folder of the run: the machine's own may be `/tmp`, which the fixtures also name as plain data.
+process.env.TMPDIR = join(work, "tmp");
+mkdirSync(process.env.TMPDIR, { recursive: true });
 
 // What Bun answered. `base` (the fake API of this run) is added when it listens.
-const roots: Record<string, string> = { work, root: ROOT, bunPath: process.execPath, tmp: tmpdir(), workName: work.replace(/[^a-zA-Z0-9]/g, "-") };
+// `tmp` is inside `work`, so it is taken out first.
+const roots: Record<string, string> = { tmp: tmpdir(), work, root: ROOT, bunPath: process.execPath, workName: work.replace(/[^a-zA-Z0-9]/g, "-") };
 const cases = recordedCases(import.meta.path, roots);
 const sha = (value: unknown) => {
   let text = JSON.stringify(value ?? null);
@@ -104,7 +108,7 @@ async function rust(op: string, args: unknown = {}): Promise<any> {
 
 beforeAll(() => {
   if (!existsSync(BIN)) throw new Error(`build the driver first: ${BIN}`);
-  driver = Bun.spawn([BIN], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+  driver = Bun.spawn([BIN], { stdin: "pipe", stdout: "pipe", stderr: "inherit", env: { ...process.env } });
   reader = driver.stdout.getReader();
 });
 
