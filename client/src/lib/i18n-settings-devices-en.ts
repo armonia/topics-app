@@ -16,6 +16,10 @@ const SETTINGS_DEVICES_EN: Dict = {
   'sdev.access.of': 'What {name} can do',
   'sdev.access.full': 'Can do everything',
   'sdev.access.shared': 'Only what you share',
+  // Refusals of that choice: no other surface asks for it.
+  'auth.err.bad_access': 'That choice is not one of the possible ones.',
+  'auth.err.own_device': 'This is the device you are using: choose from another one.',
+  'auth.err.device_has_scope': 'This device already has permissions of its own, decided when it was paired.',
   'sdev.more': 'More about {name}',
   'sdev.kind.app': 'App',
   'sdev.details': 'Details',

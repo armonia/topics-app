@@ -16,6 +16,10 @@ const SETTINGS_DEVICES_IT: Dict = {
   'sdev.access.of': 'Cosa può fare {name}',
   'sdev.access.full': 'Può tutto',
   'sdev.access.shared': 'Solo ciò che condividi',
+  // Refusals of that choice: no other surface asks for it.
+  'auth.err.bad_access': 'La scelta indicata non è una di quelle possibili.',
+  'auth.err.own_device': 'Questo è il dispositivo che stai usando: la scelta si fa da un altro.',
+  'auth.err.device_has_scope': 'Questo dispositivo ha già permessi suoi, decisi quando l’hai collegato.',
   'sdev.more': 'Altro su {name}',
   'sdev.kind.app': 'App',
   'sdev.details': 'Dettagli',
