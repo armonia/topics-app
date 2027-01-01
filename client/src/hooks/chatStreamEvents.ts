@@ -198,7 +198,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
         // sono già dentro la bolla che stiamo per svuotare, e ricomparirebbero
         // in testa al replay.
         if (event.reattached) liveDeltaBufferRef.current.delete(sessionKey);
-        noteWholeText(sessionKey, '');
+        noteWholeText(sessionKey, '', event.messageId);
         // Only create assistant placeholder if there isn't already a partial one
         // (sendMessage creates one via SSE, so WS broadcast to OTHER windows only)
         setMessages(prev => {
@@ -281,7 +281,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
             if (cleanedChunk) bufferLiveDelta(sessionKey, cleanedChunk, undefined, { messageId: event.messageId, late: true, ...(opens ? { lateStart: true as const } : {}) });
             break;
           }
-          if (cleanedChunk) { bufferLiveDelta(sessionKey, cleanedChunk, undefined); notePiece(sessionKey, cleanedChunk); }
+          if (cleanedChunk) { bufferLiveDelta(sessionKey, cleanedChunk, undefined); notePiece(sessionKey, cleanedChunk, event.messageId); }
           relightSettledTurn(sessionKey);
           resetStreamTimeout(sessionKey); // Reset watchdog on each chunk (immediate, not deferred)
         }
@@ -616,7 +616,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
         // Chi si attacca a turno già iniziato non ha visto `stream:start`: il
         // nome della riga in volo glielo dice il catchup, ed è lo stesso.
         if (event.messageId) streamMessageIdRef.current.begin(sessionKey, event.messageId);
-        noteWholeText(sessionKey, event.content ?? '');
+        noteWholeText(sessionKey, event.content ?? '', event.messageId);
         if (event.isThinking) {
           setThinking(prev => ({ ...prev, [sessionKey]: true }));
         }

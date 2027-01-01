@@ -168,3 +168,28 @@ test('pieces sent twice are found out by the stored answer, and a turn told once
   noteStored('s', text(1, 12));
   expect(rereadAtEnd.has('s')).toBe(true);
 });
+
+describe('a read that lands after the next turn has begun', () => {
+  const late = (meanwhile: () => void) => {
+    noteWholeText('s', text(1, 5), 'row-A');
+    beginRead('s');
+    meanwhile();
+    const answer = row(text(1, 9), { id: 'row-A' });
+    return { merged: mergeFetchedHistory([row(text(50, 54), { id: 'row-B' })], [answer], { live: endRead('s', 'row-A') }), answer };
+  };
+
+  test('the catch-up of B came meanwhile: its pieces are not written after A', () => {
+    const { merged, answer } = late(() => { dispatchLifecycle('close'); noteWholeText('s', text(50, 52), 'row-B'); words(53, 54).forEach((p) => notePiece('s', p, 'row-B')); });
+    expect(merged.find((m) => m.id === 'row-A')).toBe(answer);
+  });
+
+  test('only the pieces of B came, its start was not heard', () => {
+    const { merged, answer } = late(() => words(50, 54).forEach((p) => notePiece('s', p, 'row-B')));
+    expect(merged.find((m) => m.id === 'row-A')).toBe(answer);
+  });
+
+  test('the pieces of A itself still go on from it', () => {
+    const { merged } = late(() => words(6, 12).forEach((p) => notePiece('s', p, 'row-A')));
+    expect(numbers(merged.find((m) => m.id === 'row-A')!.content)).toEqual(upTo(12));
+  });
+});
