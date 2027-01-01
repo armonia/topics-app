@@ -175,6 +175,26 @@ export function judge(who: string, frames: Frame[], opts: { row: boolean }) {
 }
 
 /**
+ * A turn whose commands needed more room than they left (CHAT-SCROLL-02): at its end that
+ * room closes under the message, so what is on screen comes down, once and never back up,
+ * and the message's row stands right under the answer from its first frame.
+ */
+export function judgeSettling(who: string, frames: Frame[]) {
+  const last = frames[frames.length - 1]!;
+  const report = `${who}: ${frames.length} frames, text ${frames[0]?.text?.toFixed(1)} -> ${last.text?.toFixed(1)}`;
+  console.log(`TURN-END ${report}`);
+  expect(frames.some((f) => f.loader), report).toBe(true);
+  expect(frames.some((f) => !f.loader), report).toBe(true);
+  for (const what of ["row", "text", "above"] as const) {
+    const tops = frames.map((f) => f[what]);
+    expect(tops.filter((t) => t === null), `${report}: ${what} on screen in every frame`).toHaveLength(0);
+    expect(tops.slice(1).filter((t, i) => t! < tops[i]! - 0.5), `${report}: ${what} never goes back up`).toEqual([]);
+  }
+  const gaps = frames.filter((f) => !f.metaLive).map((f) => f.meta! - f.text!);
+  expect(spread(gaps), `${report}: the row keeps its distance from the answer`).toBeLessThanOrEqual(1);
+}
+
+/**
  * A turn whose text and end come together. The text is drawn while the loader
  * is still on: it grows the bubble and the pin follows it, as with any streamed
  * text. From the last frame of the loader on, the loader going included,

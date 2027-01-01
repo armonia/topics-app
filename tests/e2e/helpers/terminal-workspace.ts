@@ -14,7 +14,7 @@
  * stavano insieme, nessun numero di shard poteva scendere sotto la loro somma.
  */
 
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { TerminalPage } from "../fixtures/terminal.fixture";
 import {
   createTopic,
@@ -173,6 +173,11 @@ export async function gotoTerminalProject(page: Page, topicName: string): Promis
  * cura è un budget più largo dove serve, non un a-capo mandato alla shell per
  * farle ristampare il prompt (quello sì nasconderebbe una perdita vera).
  */
+/** The «+» of a project's row, wherever the row draws it: a level up or down its markup is not a contract. */
+export function projectRowPlus(page: Page): Locator {
+  return page.locator(".row-card", { has: page.locator(projectRowSelector()) }).first().getByTestId("new-tab-button");
+}
+
 /**
  * The GESTURE alone: «+» on the project row, then «Shell».         allow-italian: quoted UI string
  *
@@ -197,7 +202,7 @@ export async function clickAddShell(page: Page): Promise<void> {
   const projectHeader = page.locator(projectRowSelector()).first();
   // The "+" is `opacity-0` until the row is hovered.
   await projectHeader.hover();
-  const addBtn = projectHeader.locator("..").locator(labeledButton("Aggiungi nel progetto")).first();
+  const addBtn = projectRowPlus(page);
   await addBtn.waitFor({ state: "visible", timeout: 5000 });
   await addBtn.click();
 

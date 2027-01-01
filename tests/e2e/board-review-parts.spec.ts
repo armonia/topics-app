@@ -105,7 +105,7 @@ for (const size of SIZES) {
   });
 }
 
-test("the badge, the bell and the first part say one number, and a card that starts asking moves by itself", async ({ page, request }) => {
+test("the badge and the first part say one number, the bell counts none of these cards, and a card that starts asking moves by itself", async ({ page, request }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
   const badge = page.locator('[role="tab"][data-pane-id="__board__"]').getByTestId("tab-board-count-review");
@@ -113,7 +113,8 @@ test("the badge, the bell and the first part say one number, and a card that sta
     await expect(yours(page).getByTestId("review-yours-count")).toHaveText(String(n), { timeout: 15_000 });
     await expect(badge, "the board's badge").toHaveAttribute("data-notification-count", String(n), { timeout: 15_000 });
     await expect(page.getByTestId("board-count-review").first(), "the board's row in the sidebar").toHaveAttribute("data-notification-count", String(n), { timeout: 15_000 });
-    await expect(page.getByTestId("inbox-count"), "the bell").toHaveAttribute("data-notification-count", String(n), { timeout: 15_000 });
+    // No question here has a class only a person answers: the bell lists the cards under «Other» (HUBBR-06).
+    await expect(page.getByTestId("inbox-count"), "the bell").toHaveCount(0);
   };
   await twoAskOneRuns(page, request);
   await says(2);
@@ -236,7 +237,6 @@ test("a card of the CI phase with a question is up to the person, in Review, and
     const n = await yours(page).getByTestId("review-yours-count").innerText();
     expect(Number(n)).toBeGreaterThanOrEqual(2);
     expect(await page.locator('[role="tab"][data-pane-id="__board__"]').getByTestId("tab-board-count-review").getAttribute("data-notification-count"), "the badge").toBe(n);
-    expect(await page.getByTestId("inbox-count").getAttribute("data-notification-count"), "the bell").toBe(n);
   }).toPass({ timeout: 20_000 });
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });

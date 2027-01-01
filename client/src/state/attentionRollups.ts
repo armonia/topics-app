@@ -203,16 +203,3 @@ export function boardLitCards(
   }
   return out;
 }
-
-/** How many things these cards ask, together. */
-export const askedOf = (views: readonly Pick<SubjectAttention, 'count'>[]): number => views.reduce((n, v) => n + v.count, 0);
-
-/** A board tab and the Board row: the loudest lit card and how many things its cards ask (`boardLitCards`). */
-export function boardAttention(
-  rows: AttentionRows,
-  cards: readonly BoardCardRef[] | null | undefined,
-  projectId: string | null,
-): { tier: AttentionTier | null; count: number } {
-  const lit = boardLitCards(rows, cards, projectId).map((c) => c.attention);
-  return { ...rollupAttention(lit), count: askedOf(lit) };
-}

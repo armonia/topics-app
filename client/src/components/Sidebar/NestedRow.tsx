@@ -1,18 +1,24 @@
 import type { HTMLAttributes, ReactNode } from 'react';
+import { secondLineStyle } from './secondLineStyle';
 import { ExternalLink, Link as LinkIcon, type LucideIcon } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { cn } from '../../lib/utils';
 import { ROW_CARD, ROW_GAP, ROW_ONE, ROW_LEAD_SLOT, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
 import { RowButton } from '@/ui/primitives/Button';
+import { RowTitle } from './RowEnd';
 
 /**
  * A card or a page under the chat it belongs to: the row every other child has,
  * icon in the arrow's column, name, end. A press opens what it names; the
  * right-click and the long press offer the same, and its link.
  */
-export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openLabel, linkOf, under, beside, end, ...rest }: {
+export function NestedRow({ icon: Icon, iconInk = 'text-app-text-tertiary', second, name, title = name, depth, onOpen, openLabel, linkOf, sign, under, beside, end, ...rest }: {
   icon: LucideIcon;
+  /** The icon is the sign of its state, in the ink of that. */
+  iconInk?: string;
+  /** What it waits for, under the name. */
+  second?: string;
   name: string;
   title?: string;
   depth: number;
@@ -21,6 +27,8 @@ export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openL
   openLabel: string;
   /** Its address, asked for when it is copied. */
   linkOf: () => string;
+  /** The sign of its state, one step after the name. */
+  sign?: ReactNode;
   under?: ReactNode;
   beside?: ReactNode;
   end?: ReactNode;
@@ -45,9 +53,12 @@ export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openL
       // The menu is a portal: its own presses come up here too and are not the row's.
       onClick={(e) => { if (e.currentTarget.contains(e.target as Node)) onOpen(); }}
     >
-      <span className={ROW_LEAD_SLOT}><Icon size={13} aria-hidden="true" className="text-app-text-tertiary" /></span>
+      <span className={ROW_LEAD_SLOT}><Icon size={13} aria-hidden="true" className={iconInk} /></span>
       <RowButton className="relative flex h-full min-w-0 flex-1 items-center hover:bg-transparent! coarse:min-h-0!">
-        <span data-row-name="nested" className="truncate">{name}</span>
+        <span className="row-words flex min-w-0 flex-1 flex-col justify-center text-left" style={secondLineStyle(1)}>
+          <RowTitle><span data-row-name="nested" className="truncate-tight">{name}</span>{sign}</RowTitle>
+          {second && <span className="truncate-tight row-second" data-testid="row-waits" title={second}>{second}</span>}
+        </span>
         {under}
       </RowButton>
       {beside}

@@ -1,46 +1,30 @@
-import { Bot, Globe, Kanban, MessageCircleQuestion, Server, Volume2 } from 'lucide-react';
+import { Bot, Globe, Kanban, Server, Volume2 } from 'lucide-react';
 import { listenLabel, reachableFromNetwork, type RunningServiceSummary } from '../../../../shared/background-work';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
-import type { RowState } from '../../lib/rowState';
-import { taskCardPhase } from '../../lib/taskCardState';
+import { cardsStanding } from '../../lib/boardTabCounts';
 import { sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { togglePageAudio, useAudiblePages } from '../../state/pageAudio';
+import { openUnattendedPage, usePagesInUse, type UnattendedPage } from '../../state/unattendedPages';
 import type { RowSegment } from './RowCounts';
 import type { SubagentsToggleState } from './SubagentsToggle';
 import type { TopicCardsChipState } from './TopicCardsNest';
 import type { TopicPagesChipState } from './TopicPagesNest';
 
-/**
- * The questions as a segment, only while they stop nobody: a row that is itself
- * waiting for the person says so with its sign, and once is enough.
- */
-export function useQuestionSegment(here: readonly string[], state: RowState, onAsk?: (topicId: string) => void): RowSegment | null {
-  const tr = useT();
+/** The questions a row answers for: how many and whose, the stopped chat first, and whether an agent is stopped on one. */
+export function useAsked(here: readonly string[]): { n: number; first: string | undefined; stopped: boolean } {
   const { open, blocking, chats } = sumQuestions(useQuestionsByChat(), here);
-  const n = open + blocking;
-  if (n === 0 || state === 'needs-you') return null;
-  return {
-    id: 'questions', icon: MessageCircleQuestion, n, urgent: true, testId: 'questions-chip',
-    label: n === 1 ? tr('questionsChip.one') : tr('questionsChip.many', { n }),
-    onPress: onAsk && (() => onAsk(chats[0]!)),
-  };
+  return { n: open + blocking, first: chats[0], stopped: blocking > 0 };
 }
 
-/** The questions a row answers for: how many (the amber sign carries the number the capsule leaves out) and whose, the stopped chat first. */
-export function useAsked(here: readonly string[]): { n: number; first: string | undefined } {
-  const { open, blocking, chats } = sumQuestions(useQuestionsByChat(), here);
-  return { n: open + blocking, first: chats[0] };
-}
-
-/** Cards as the board counts them: the ones that wait for the person when there are any, else all the open ones. */
+/** The open cards, all of them, so a parent's number is the sum of the ones under it. The words say how many wait for the person. */
 export function cardsSegment(tr: ReturnType<typeof useT>, cards: readonly BoardTask[]): Omit<RowSegment, 'testId'> {
-  const review = cards.filter((c) => taskCardPhase(c) === 'review').length;
+  const { waiting, working } = cardsStanding(cards);
   const all = cards.length === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards.length });
   return {
-    id: 'cards', icon: Kanban, n: review || cards.length, urgent: review > 0,
-    working: cards.some((c) => taskCardPhase(c) === 'working'),
-    label: review > 0 ? `${tr('rowState.cardsWait', { n: review })} · ${all}` : all,
+    id: 'cards', icon: Kanban, n: cards.length, urgent: waiting > 0,
+    working: working > 0,
+    label: waiting > 0 ? `${tr('rowState.cardsWait', { n: waiting })} · ${all}` : all,
   };
 }
 
@@ -74,21 +58,37 @@ function useSoundSegment(topicId: string | undefined, pages: TopicPagesChipState
   };
 }
 
+/**
+ * The pages of a chat, all of them, as its parent adds them up. While an agent uses one with no window showing it
+ * the app is kept awake, so the pill says that instead: it opens that page, and it is among the last to give way (NATDEL-06).
+ */
+export function pagesSegment(tr: ReturnType<typeof useT>, pages: Pick<TopicPagesChipState, 'total' | 'open' | 'onToggle'> | undefined, inUse: readonly UnattendedPage[]): RowSegment | null {
+  const page = inUse[0];
+  if (page) {
+    return {
+      // A card's page is not among the chat's own.
+      id: 'page-in-use', icon: Globe, n: Math.max(inUse.length, pages?.total ?? 0), working: true, bare: true, moves: true, testId: 'pages-in-use-chip', onPress: () => { void openUnattendedPage(page); },
+      label: tr('sidebar.backgroundPages.tip', { sites: [...new Set(inUse.map((p) => (p.action ? `${p.site} (${p.action})` : p.site)))].join(', ') }),
+    };
+  }
+  return pages ? {
+    id: 'pages', icon: Globe, n: pages.total, onPress: pages.onToggle, expanded: pages.open, testId: 'topic-pages-chip',
+    label: pages.total === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: pages.total }),
+  } : null;
+}
+
 /** The counts of a chat's row, in the order they would give way. */
-export function useChatCounts({ topicId, here, state, subagents, cards, pages, servers, onAsk }: {
+export function useChatCounts({ topicId, subagents, cards, pages, servers }: {
   topicId?: string;
-  here: readonly string[];
-  state: RowState;
   subagents?: SubagentsToggleState;
   cards?: TopicCardsChipState;
   pages?: TopicPagesChipState;
   servers?: readonly RunningServiceSummary[];
-  onAsk: (topicId: string) => void;
 }): RowSegment[] {
   const tr = useT();
-  const asked = useQuestionSegment(here, state, onAsk);
   const sound = useSoundSegment(topicId, pages);
-  const out: RowSegment[] = [sound, asked].filter((s) => s !== null);
+  const inUse = usePagesInUse({ topicId, taskIds: cards?.cards.map((c) => c.id) });
+  const out: RowSegment[] = sound ? [sound] : [];
   if (subagents && subagents.count > 0) {
     out.push({
       id: 'subagents', icon: Bot, n: subagents.count, label: subagents.label, urgent: subagents.needsYou, working: subagents.agents > 0,
@@ -96,12 +96,8 @@ export function useChatCounts({ topicId, here, state, subagents, cards, pages, s
     });
   }
   if (cards) out.push({ ...cardsSegment(tr, cards.cards), onPress: cards.onToggle, expanded: cards.open, testId: 'topic-cards-chip' });
-  if (pages) {
-    out.push({
-      id: 'pages', icon: Globe, n: pages.pages.length, onPress: pages.onToggle, expanded: pages.open, testId: 'topic-pages-chip',
-      label: pages.pages.length === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: pages.pages.length }),
-    });
-  }
+  const paged = pagesSegment(tr, pages, inUse);
+  if (paged) out.push(paged);
   const up = serversSegment(tr, servers);
   if (up) out.push(up);
   return out;

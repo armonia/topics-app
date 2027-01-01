@@ -3,6 +3,7 @@
  * its plan is, and one «⋯» for what is rarely done to it (change, done, hide,
  * drop). Dropping one cannot be taken back, so it asks first.
  */
+import '../../lib/chatWorkWords';
 import { useEffect, useRef, useState } from 'react';
 import { Bot, Check, Ellipsis, EyeOff, Pencil, Square, Target, Trash2, UserCheck } from 'lucide-react';
 import type { TopicGoal } from '../../types';

@@ -3,6 +3,7 @@ import { useT } from '../../hooks/useT';
 import { CHAT_STRIP, CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
 import type { useLocalWaits } from '../../state/localWaits';
 import { LocalWaitRow } from './LocalWaitRow';
+import '../../lib/i18n-local-waits-words';
 
 export function LocalWaitBanner({ state }: { state: ReturnType<typeof useLocalWaits> }) {
   const tr = useT();
