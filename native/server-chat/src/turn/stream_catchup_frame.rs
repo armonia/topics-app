@@ -2,6 +2,7 @@
 //! window that connects now. The text of the turn always travels whole.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
@@ -20,7 +21,7 @@ pub struct CatchupStream {
     /// Live output of the tools still running, by tool call id.
     pub live_tool_tails: HashMap<String, String>,
     /// On a re-adopted turn, the replay so far.
-    pub replayed_blocks: Option<Vec<Value>>,
+    pub replayed_blocks: Option<Arc<Vec<Value>>>,
 }
 
 fn is_finished(call: &Value) -> bool {
@@ -44,16 +45,15 @@ fn with_tail(call: &Value, tails: &HashMap<String, String>) -> Option<Value> {
     Some(Value::Object(call))
 }
 
-/// Applies `change` to the tool call of each block; `None` when none changed.
-fn map_blocks(blocks: &[Value], change: impl Fn(&Value) -> Option<Value>) -> Option<Vec<Value>> {
-    let mut out = blocks.to_vec();
-    let mut changed = false;
-    for block in &mut out {
-        let Some(new) = block.get("toolCall").filter(|c| truthy(c)).and_then(&change) else { continue };
-        block["toolCall"] = new;
-        changed = true;
-    }
-    changed.then_some(out)
+/// Applies `change` to the tool call of each block. A call that changes is never copied whole
+/// first: it is the large part of a long turn.
+fn map_blocks(blocks: &[Value], change: impl Fn(&Value) -> Option<Value>) -> Vec<Value> {
+    let changed = |block: &Value| -> Option<Map<String, Value>> {
+        let new = block.get("toolCall").filter(|c| truthy(c)).and_then(&change)?;
+        let mut new = Some(new);
+        Some(block.as_object()?.iter().map(|(key, value)| (key.clone(), if key == "toolCall" { new.take() } else { None }.unwrap_or_else(|| value.clone()))).collect())
+    };
+    blocks.iter().map(|block| changed(block).map_or_else(|| block.clone(), Value::Object)).collect()
 }
 
 fn map_calls(calls: &[Value], change: impl Fn(&Value) -> Option<Value>) -> Option<Vec<Value>> {
@@ -74,7 +74,7 @@ pub fn with_live_tool_tails(message: &Value, tails: &HashMap<String, String>) ->
     for key in ["blocks", "toolCalls"] {
         let Some(list) = non_empty(message, key) else { continue };
         let new = match key {
-            "blocks" => map_blocks(&list, |c| with_tail(c, tails)),
+            "blocks" => Some(map_blocks(&list, |c| with_tail(c, tails))),
             _ => map_calls(&list, |c| with_tail(c, tails)),
         };
         if let Some(new) = new {
@@ -95,7 +95,7 @@ pub fn as_replayed(message: &Value, stream: Option<&CatchupStream>) -> Value {
         false => out.insert("thinking".into(), json!(stream.thinking)),
     };
     out.shift_remove("toolCalls");
-    out.insert("blocks".into(), Value::Array(blocks.clone()));
+    out.insert("blocks".into(), Value::Array(blocks.to_vec()));
     Value::Object(out)
 }
 
@@ -111,7 +111,7 @@ pub fn lean_catchup_message(partial: &Value, lean: &dyn LeanToolCall) -> Value {
         }
     }
     if let Some(blocks) = partial.get("blocks") {
-        let new = non_empty(partial, "blocks").and_then(|b| map_blocks(&b, |c| lean_finished(c, lean)));
+        let new = blocks.as_array().map(|b| map_blocks(b, |c| lean_finished(c, lean)));
         out.insert("blocks".into(), new.map(Value::Array).unwrap_or_else(|| blocks.clone()));
     }
     Value::Object(out)
@@ -119,11 +119,14 @@ pub fn lean_catchup_message(partial: &Value, lean: &dyn LeanToolCall) -> Value {
 
 /// The whole `stream:catchup` frame for one active stream.
 pub fn build_stream_catchup_frame(session_key: &str, topic_id: Option<&str>, stream: &CatchupStream, partial: &Value, lean: &dyn LeanToolCall) -> Value {
-    let shown = match &stream.replayed_blocks {
-        Some(blocks) => json!({ "blocks": blocks }),
-        None => partial.clone(),
+    let lean_message = match &stream.replayed_blocks {
+        Some(blocks) => json!({ "blocks": map_blocks(blocks, |c| lean_finished(c, lean)) }),
+        None => lean_catchup_message(partial, lean),
     };
-    let message = with_live_tool_tails(&lean_catchup_message(&shown, lean), &stream.live_tool_tails);
+    let mut message = match stream.live_tool_tails.is_empty() {
+        true => lean_message,
+        false => with_live_tool_tails(&lean_message, &stream.live_tool_tails),
+    };
     let mut out = Map::new();
     out.insert("type".into(), json!("stream:catchup"));
     out.insert("sessionKey".into(), json!(session_key));
@@ -133,7 +136,7 @@ pub fn build_stream_catchup_frame(session_key: &str, topic_id: Option<&str>, str
     out.insert("thinking".into(), json!(stream.thinking));
     out.insert("isThinking".into(), json!(stream.is_thinking));
     for key in ["toolCalls", "blocks"] {
-        out.extend(message.get(key).map(|v| (key.to_string(), v.clone())));
+        out.extend(message.get_mut(key).map(|v| (key.to_string(), v.take())));
     }
     if stream.replayed_blocks.is_some() {
         out.insert("reattached".into(), json!(true));

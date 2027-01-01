@@ -1,10 +1,11 @@
 //! The row of the answer: how it is read, written and compacted.
 
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 use topics_server_chat::turn::shared_message_blob::decode_col;
 use topics_server_chat_api::ports::{StreamPorts, TurnBody};
-use topics_server_chat_around::reattach_merge::{self, MergePhase};
+use topics_server_chat_around::reattach_merge::{AdoptedRow, MergePhase};
 use topics_server_core::js::{stringify};
 use topics_server_core::rusqlite::{self, OptionalExtension};
 use topics_server_db::activity_log;
@@ -91,23 +92,21 @@ impl Ports {
     }
 
     pub(super) fn persist_body(&self, body: TurnBody<'_>, with_text: bool, blocks_bytes: usize, force: bool) {
-        let (mut blocks, mut replayed) = (None, None);
+        let mut replayed = None;
         // Halfway through a replay the row must not shrink under what it held.
-        if let Some(snapshot) = body.reattach_snapshot {
-            // A window that connects now is shown the replay so far.
-            let view = reattach_merge::replayed_view(Some(&snapshot_of(snapshot)), body.blocks);
+        let blocks = if let Some(snapshot) = body.reattach_snapshot {
+            let row = self.adopted_row(body.row_id, snapshot);
+            // A window that connects now is shown the replay so far: the same timeline, not a copy of it.
+            let view = Arc::new(row.view(body.blocks));
             if let Some(stream) = self.prompt.streams().entry_mut(body.session_key).filter(|s| s.message_id == body.row_id) {
-                stream.replayed_blocks = Some(view);
+                stream.replayed_blocks = Some(view.clone());
             }
-            let current = json!({ "content": body.content, "thinking": body.thinking, "trackedTools": body.tracked_tools, "blocks": body.blocks });
-            let mut whole = merged(snapshot, &current, MergePhase::Progress);
-            let text = |key: &str| whole[key].as_str().unwrap_or_default().to_string();
-            replayed = Some((text("content"), text("thinking")));
-            if let Value::Array(merged) = whole["blocks"].take() {
-                blocks = Some(merged);
-            }
-        }
-        let blocks = blocks.unwrap_or_else(|| body.blocks.to_vec());
+            let (content, thinking) = row.text(body.content, Some(body.thinking), MergePhase::Progress);
+            replayed = Some((content, thinking.unwrap_or_default()));
+            row.kept(body.blocks).unwrap_or(view)
+        } else {
+            Arc::new(body.blocks.to_vec())
+        };
         let waits = |status: Option<&str>| self.is_awaiting_human(status) || status == Some("awaiting_permission");
         let asking = blocks.iter().any(|b| b["kind"] == "tool" && waits(b["toolCall"]["status"].as_str()));
         let changed_hands = {
@@ -127,6 +126,17 @@ impl Ports {
         };
         // Readers ask the row whether a chat waits for a person: that is never late.
         self.body.persist(force || changed_hands);
+    }
+
+    /// The row this turn took back, read at the first event only.
+    fn adopted_row(&self, row_id: &str, snapshot: &Value) -> Arc<AdoptedRow> {
+        let mut live = lock(&self.live);
+        if let Some((_, row)) = live.adopted.as_ref().filter(|(id, _)| id == row_id) {
+            return row.clone();
+        }
+        let row = Arc::new(AdoptedRow::read(snapshot_of(snapshot)));
+        live.adopted = Some((row_id.to_string(), row.clone()));
+        row
     }
 
     pub(super) fn insert_compaction(&self, session_key: &str, topic_id: Option<&str>, after_message_id: Option<&str>, marker: Value) -> Option<Value> {
