@@ -64,3 +64,14 @@ export const PlanNotice = lazyWarm(retryingNamed('PlanNotice', async () => {
   const { PlanNotice } = await import('../components/System/PlanNotice');
   return { PlanNotice };
 }, 'PlanNotice'), (m) => m.default);
+
+/** The person's signing key: the alarm, the offer, the approval. Asked for with the first drawing, never on demand. */
+export const PersonKeyNotice = lazyWarm(retryingNamed('PersonKeyNotice', async () => {
+  const { PersonKeyNotice } = await import('../components/PersonKeyNotice');
+  return { PersonKeyNotice };
+}, 'PersonKeyNotice'), (m) => m.default);
+
+export const VoiceLoop = lazyWarm(retryingNamed('VoiceLoop', async () => {
+  const { VoiceLoop } = await import('./VoiceLoop');
+  return { VoiceLoop };
+}, 'VoiceLoop'), (m) => m.default);

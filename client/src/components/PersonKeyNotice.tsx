@@ -26,6 +26,7 @@ import {
   type EnrollNeed,
   type KeyAlarm,
 } from '@/lib/shell/personKey';
+import { PERSON_KEY_FRAMES, type keepKeyFrames } from '@/lib/personKeyFrames';
 import { subscribeFrames } from '@/lib/wsFrameBus';
 import { useT } from '@/hooks/useT';
 import { Button } from '@/ui/primitives/Button';
@@ -100,7 +101,10 @@ function EnrollDialog({ step, fingerprint, onRetry, onCode, onClose }: {
   );
 }
 
-export function PersonKeyNotice() {
+export function PersonKeyNotice({ takeEarly }: {
+  /** What the server said about the key before this code was here, handed over once. */
+  takeEarly: ReturnType<typeof keepKeyFrames>['take'];
+}) {
   const tr = useT();
   const { info } = useToast();
   const [alarm, setAlarm] = useState<KeyAlarm | null>(null);
@@ -121,34 +125,32 @@ export function PersonKeyNotice() {
   useEffect(() => {
     check();
     const offNeed = subscribeEnrollNeed(setNeed);
-    const offChanged = subscribeFrames(
-      (frame) => {
-        const f = frame as { from?: string | null; to?: string | null };
-        const { tr: t, info: notify } = say.current;
-        // A removed key leaves none registered, which is no alarm; a new one may not be ours.
-        if (f.to == null) setAlarm(null);
-        else {
-          check();
-          void dropOfferIfRegistered(apiFetch);
-        }
-        notify(t(f.to == null ? 'personKey.changed.removed' : f.from == null ? 'personKey.changed.registered' : 'personKey.changed.replaced'), CHANGED_MS);
-      },
-      { types: ['person-key:changed'] },
-    );
+    const onChanged = (f: { from?: string | null; to?: string | null }) => {
+      const { tr: t, info: notify } = say.current;
+      // A removed key leaves none registered, which is no alarm; a new one may not be ours.
+      if (f.to == null) setAlarm(null);
+      else {
+        check();
+        void dropOfferIfRegistered(apiFetch);
+      }
+      notify(t(f.to == null ? 'personKey.changed.removed' : f.from == null ? 'personKey.changed.registered' : 'personKey.changed.replaced'), CHANGED_MS);
+    };
     // Each side approves the other: the phone the key of the Mac, the desktop app a passkey of the phone.
-    const offRequest = subscribeFrames(
-      (frame) => {
-        const { fingerprint, kind } = frame as { fingerprint?: unknown; kind?: unknown };
-        if ((kind === 'passkey') !== isTauri) return;
-        if (typeof fingerprint === 'string' && FINGERPRINT.test(fingerprint)) setRequest(fingerprint);
-      },
-      { types: ['person-key:enroll-requested'] },
-    );
+    const onRequest = ({ fingerprint, kind }: { fingerprint?: unknown; kind?: unknown }) => {
+      if ((kind === 'passkey') !== isTauri) return;
+      if (typeof fingerprint === 'string' && FINGERPRINT.test(fingerprint)) setRequest(fingerprint);
+    };
+    const hear = (frame: unknown) => {
+      if ((frame as { type?: unknown }).type === 'person-key:changed') onChanged(frame as { from?: string | null; to?: string | null });
+      else onRequest(frame as { fingerprint?: unknown; kind?: unknown });
+    };
+    const offFrames = subscribeFrames(hear, { types: PERSON_KEY_FRAMES });
+    takeEarly().forEach(hear);
     // A window that missed the frame reads it again when it comes back to the front.
     const onFront = () => void dropOfferIfRegistered(apiFetch);
     window.addEventListener('focus', onFront);
-    return () => { offNeed(); offChanged(); offRequest(); window.removeEventListener('focus', onFront); };
-  }, [check]);
+    return () => { offNeed(); offFrames(); window.removeEventListener('focus', onFront); };
+  }, [check, takeEarly]);
 
   // Closed and opened again, the outcome of the attempt before says nothing about this one.
   const attempt = useRef(0);
