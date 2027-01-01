@@ -9,6 +9,8 @@ import { subscribeLifecycle } from '../lib/wsFrameBus';
  * replaced it, and the pieces between left the screen until a reload. So the pieces are kept here, in order.
  */
 export interface LiveTurnText {
+  /** The row these pieces belong to, when a frame named it: they say nothing about another one. */
+  rowId?: string;
   /** The turn as the frames told it, when one of them said where it stood: a start, a replay, a catch-up. */
   whole?: string;
   /** The pieces that came while the read was in flight. */
@@ -17,7 +19,7 @@ export interface LiveTurnText {
   more: boolean;
 }
 
-const wholes = new Map<string, string>();
+const wholes = new Map<string, { rowId?: string; text: string }>();
 const reads = new Map<string, LiveTurnText>();
 
 /** The chats whose live turn was pieced together here: read again from the server when it ends. */
@@ -27,16 +29,31 @@ export function beginRead(sessionKey: string): void {
   reads.set(sessionKey, { since: [], more: false });
 }
 
-export function endRead(sessionKey: string): LiveTurnText | undefined {
+/** What came during the read of `rowId`, if it is about that row: a read can land after the NEXT turn has begun. */
+export function endRead(sessionKey: string, rowId?: string): LiveTurnText | undefined {
   const read = reads.get(sessionKey);
   reads.delete(sessionKey);
-  return read && { ...read, whole: wholes.get(sessionKey) ?? read.whole };
+  if (!read) return undefined;
+  const kept = wholes.get(sessionKey);
+  const live = { ...read, rowId: read.rowId ?? kept?.rowId, whole: kept?.text ?? read.whole };
+  return rowId && live.rowId && live.rowId !== rowId ? undefined : live;
 }
 
-export function notePiece(sessionKey: string, text: string): void {
-  const whole = wholes.get(sessionKey);
-  if (whole !== undefined) wholes.set(sessionKey, whole + text);
-  reads.get(sessionKey)?.since.push(text);
+export function notePiece(sessionKey: string, text: string, rowId?: string): void {
+  const kept = wholes.get(sessionKey);
+  const read = reads.get(sessionKey);
+  const known = read?.rowId ?? kept?.rowId;
+  // Another turn, and its start was not heard here.
+  if (rowId && known && known !== rowId) {
+    wholes.delete(sessionKey);
+    if (read) reads.set(sessionKey, { rowId, since: [text], more: false });
+    return;
+  }
+  if (kept) kept.text += text;
+  if (read) {
+    read.since.push(text);
+    read.rowId ??= rowId;
+  }
 }
 
 export function noteMore(sessionKey: string): void {
@@ -45,9 +62,9 @@ export function noteMore(sessionKey: string): void {
 }
 
 /** From here on the turn goes on from `text`: what came before is in it, or is about to come again. */
-export function noteWholeText(sessionKey: string, text: string): void {
-  wholes.set(sessionKey, text);
-  if (reads.has(sessionKey)) beginRead(sessionKey);
+export function noteWholeText(sessionKey: string, text: string, rowId?: string): void {
+  wholes.set(sessionKey, { rowId, text });
+  if (reads.has(sessionKey)) reads.set(sessionKey, { rowId, since: [], more: false });
 }
 
 /**
@@ -55,7 +72,7 @@ export function noteWholeText(sessionKey: string, text: string): void {
  * some pieces twice at a reconnect: nothing is missing then, and the doubles would stay until a reload.
  */
 export function noteStored(sessionKey: string, stored: string): void {
-  const whole = wholes.get(sessionKey);
+  const whole = wholes.get(sessionKey)?.text;
   const bare = (text: string) => text.replace(/\s+/g, '');
   if (whole && stored && bare(whole) !== bare(stored)) rereadAtEnd.add(sessionKey);
 }
@@ -63,7 +80,8 @@ export function noteStored(sessionKey: string, stored: string): void {
 /** The turn is over: nothing more to carry on, except for a read already in flight. */
 export function forgetWhole(sessionKey: string): void {
   const read = reads.get(sessionKey);
-  if (read) read.whole = wholes.get(sessionKey);
+  const kept = wholes.get(sessionKey);
+  if (read && kept) Object.assign(read, { whole: kept.text, rowId: read.rowId ?? kept.rowId });
   wholes.delete(sessionKey);
 }
 
