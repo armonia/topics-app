@@ -51,7 +51,7 @@ export function LevelChoices({ choices }: { choices: readonly LevelChoice[] | nu
 }
 
 /** The button of a level: it leads somewhere, or opens the level's menu under itself. */
-function LevelButton({ menuName, onOpen, menu, hint, named = false, testId, className, gives, children }: {
+function LevelButton({ menuName, onOpen, menu, hint, named = false, testId, className, children }: {
   menuName: string;
   onOpen?: () => void;
   menu?: LevelMenu;
@@ -60,8 +60,6 @@ function LevelButton({ menuName, onOpen, menu, hint, named = false, testId, clas
   named?: boolean;
   testId: string;
   className: string;
-  /** How readily it shrinks beside what follows it. */
-  gives?: number;
   children: ReactNode;
 }) {
   const anchorRef = useRef<HTMLButtonElement>(null);
@@ -80,7 +78,6 @@ function LevelButton({ menuName, onOpen, menu, hint, named = false, testId, clas
         aria-expanded={opensMenu ? open : undefined}
         onClick={onOpen ?? (() => setOpen((was) => !was))}
         className={`app-no-drag ${className}`}
-        style={gives ? { flexShrink: gives } : undefined}
         {...NO_DRAG_REGION}
       >
         {children}
@@ -95,20 +92,19 @@ function LevelButton({ menuName, onOpen, menu, hint, named = false, testId, clas
 }
 
 /** One level: `onOpen` leads there, without it the click opens `menu`. */
-export function BreadcrumbSegment({ label, icon, onOpen, menu, className = '', gives }: {
+export function BreadcrumbSegment({ label, icon, onOpen, menu, className = '' }: {
   label: string;
   /** Drawn in place of the name, where there is no room for both. */
   icon?: ReactNode;
   onOpen?: () => void;
   menu?: LevelMenu;
   className?: string;
-  gives?: number;
 }) {
   const tr = useT();
   const beside = tr('breadcrumb.beside', { name: label });
   return (
     // A name cut for room is read whole under the pointer.
-    <LevelButton testId="breadcrumb-segment" menuName={beside} hint={icon && !onOpen ? beside : label} named={!!icon} onOpen={onOpen} menu={menu} className={className} gives={gives}>
+    <LevelButton testId="breadcrumb-segment" menuName={beside} hint={icon ? beside : label} named={!!icon} onOpen={onOpen} menu={menu} className={className}>
       {icon ?? <span className="min-w-0 truncate">{label}</span>}
     </LevelButton>
   );

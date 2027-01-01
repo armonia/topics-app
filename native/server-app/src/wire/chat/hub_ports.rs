@@ -30,7 +30,6 @@ pub(crate) fn catchup_stream(stream: &ActiveStream) -> CatchupStream {
         slow: stream.slow,
         live_tool_tails: stream.live_tool_tails.clone(),
         replayed_blocks: stream.replayed_blocks.clone(),
-        replayed_tail: stream.replayed_tail.clone(),
     }
 }
 

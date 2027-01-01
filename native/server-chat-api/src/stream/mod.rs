@@ -262,9 +262,6 @@ impl ChatStream {
         }
         let survives = ports.turn_survives_restart(ports.provider_survives_restart(), self.input.dispatched);
         ports.start_stream(&session_key, &self.row_id, survives, ports.provider_survives_restart());
-        if let Some(snapshot) = &self.snapshot {
-            ports.open_replay(&session_key, &self.row_id, snapshot, &self.blocks);
-        }
         self.turn_id = self.row_parent.clone();
         if let Some(turn_id) = self.turn_id.as_deref().filter(|id| !id.is_empty()) {
             let by_person = self.input.sent_by_person && !self.input.internal_request;

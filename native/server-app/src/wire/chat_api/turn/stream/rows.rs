@@ -98,7 +98,9 @@ impl Ports {
             let row = self.adopted_row(body.row_id, snapshot);
             // A window that connects now is shown the replay so far: the same timeline, not a copy of it.
             let view = Arc::new(row.view(body.blocks));
-            self.show_replay(body.session_key, body.row_id, view.clone());
+            if let Some(stream) = self.prompt.streams().entry_mut(body.session_key).filter(|s| s.message_id == body.row_id) {
+                stream.replayed_blocks = Some(view.clone());
+            }
             let (content, thinking) = row.text(body.content, Some(body.thinking), MergePhase::Progress);
             replayed = Some((content, thinking.unwrap_or_default()));
             row.kept(body.blocks).unwrap_or(view)
@@ -124,20 +126,6 @@ impl Ports {
         };
         // Readers ask the row whether a chat waits for a person: that is never late.
         self.body.persist(force || changed_hands);
-    }
-
-    fn show_replay(&self, session_key: &str, row_id: &str, view: Arc<Vec<Value>>) {
-        if let Some(stream) = self.prompt.streams().entry_mut(session_key).filter(|s| s.message_id == row_id) {
-            stream.replayed_blocks = Some(view);
-            stream.replayed_tail.clear();
-        }
-    }
-
-    /// A turn taken back is shown as its replay from the start, not from its first write: before
-    /// that a window got the row of the last server, and the pieces after it with a hole between.
-    pub(super) fn open_replay(&self, session_key: &str, row_id: &str, snapshot: &Value, blocks: &[Value]) {
-        let view = Arc::new(self.adopted_row(row_id, snapshot).view(blocks));
-        self.show_replay(session_key, row_id, view);
     }
 
     /// The row this turn took back, read at the first event only.

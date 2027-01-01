@@ -386,8 +386,10 @@ async function clickAddToProject(page: Page, projectPath: string, type: string):
   const row = page.locator(projectRowSelector(projectPath)).first();
   await row.waitFor({ state: "visible", timeout: 10000 });
   await row.hover();
-  // Looked for in the whole row: how many levels up it is drawn is not a contract.
-  const addBtn = page.locator(".row-card", { has: row }).first().getByTestId("new-tab-button");
+  const addBtn = row
+    .locator("..")
+    .getByTestId("new-tab-button")
+    .first();
   await addBtn.waitFor({ state: "visible", timeout: 5000 });
   await addBtn.click();
   const item = page.getByTestId(`new-tab-create-${type}`);
