@@ -290,6 +290,15 @@ impl Thread<'_> {
         Ok(last.filter(|id| !id.is_empty()))
     }
 
+    /// The answer written last in a session, as a list of one or none: what the strip of a
+    /// running child shows. It is asked every few seconds for each child, whose chat may
+    /// hold thousands of messages: the thread is not read to find its end.
+    pub fn last_answer(&self, session_key: &str) -> Result<Vec<Message>, ThreadError> {
+        let opts = LoadOpts { with_blocks: false, with_tool_calls: false, with_tool_outputs: false };
+        let last = row::first(self.db, sql::GET_LAST_ANSWER, &[row::text(session_key)])?;
+        Ok(last.iter().map(|r| self.row_to_message(r, opts)).collect())
+    }
+
     /// `loadThreadSkeleton`: nodes `{id, partial, siblingCount, activeBranchIndex[, role, ctxPrefix]}`.
     pub fn load_thread_skeleton(&self, session_key: &str, for_prompts: bool) -> Result<Vec<Message>, ThreadError> {
         self.skeleton(session_key, for_prompts, None)

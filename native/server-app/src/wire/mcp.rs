@@ -437,3 +437,27 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 }
 
 pub fn start(_app: &Arc<App>) {}
+
+#[cfg(test)]
+mod client_cost_tests {
+    use std::time::Instant;
+
+    /// Here and not beside the client: only the whole server is built to read the
+    /// authorities of the system. Measured against one reading, on the same machine.
+    /// @covers PERF-IDLE-READS-01
+    #[test]
+    fn a_request_to_the_server_itself_reads_no_certificate_authority() {
+        let plain = || reqwest::Client::builder().no_proxy().build().expect("client");
+        // The first of each pays for what is prepared once.
+        drop((plain(), topics_server_mcp::http::client()));
+        let started = Instant::now();
+        drop(plain());
+        let one_reading = started.elapsed();
+        let started = Instant::now();
+        for _ in 0..10 {
+            drop(topics_server_mcp::http::client());
+        }
+        let ten = started.elapsed();
+        assert!(ten < one_reading * 5, "ten clients took {ten:?}, one reading of the authorities takes {one_reading:?}");
+    }
+}

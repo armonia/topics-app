@@ -38,8 +38,9 @@ pub struct ActiveStream {
     pub panels: HashSet<String>,
     /// Live output of the tools still running, by tool call id.
     pub live_tool_tails: HashMap<String, String>,
-    /// On a re-adopted turn, the replay so far.
-    pub replayed_blocks: Option<Vec<Value>>,
+    /// On a re-adopted turn, the replay so far. Shared: every window that connects reads it,
+    /// and a long turn holds megabytes.
+    pub replayed_blocks: Option<Arc<Vec<Value>>>,
 }
 
 #[derive(Debug, Clone, Default)]
