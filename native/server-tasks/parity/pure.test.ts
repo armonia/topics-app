@@ -22,6 +22,9 @@ import * as attempt from "../../../shared/task-attempt";
 import * as similarity from "../../../shared/task-similarity";
 import { taskIdFromSegment } from "../../../shared/task-slug";
 import * as tool from "../../../shared/task-tool";
+import { join } from "node:path";
+import { bunShared } from "../../bun-shared";
+import { recordedCases } from "../../recorded";
 import { outcomeOf, startRust } from "./harness";
 
 let rust: ReturnType<typeof startRust>;
@@ -30,6 +33,22 @@ afterAll(() => rust?.stop());
 
 const modules: Record<string, unknown>[] = [contractCard, base, contract, feed, parking, questions, { hasCodeToLand }, authors, { parseClaudeModelId }, coding, countdown, labels, peek, attempt, similarity, { taskIdFromSegment }, tool];
 const functions = Object.assign({}, ...modules) as Record<string, (...args: any[]) => unknown>; // allow-any: a table of functions
+
+// What left `shared/` with the Bun server answers from its recorded cases.
+const gone: Record<string, string[]> = {
+  "agent-card-contract": ["agentCardGaps", "automationCardReason", "isReminderSyncSource"],
+  "board-base": ["acceptanceBarLine", "formatKickoffRules", "missingReviewCardFields", "readTaskWeight"],
+  "board-contract": ["ciEvidenceJobName", "ciEvidenceNamesAJob", "ciEvidenceWorkflow", "sizingDispatchCap"],
+  "board-parking": ["parseWaitUntil", "waitReasonKey"],
+  "board-questions": ["hasDeliveredWork"],
+  "comment-author": ["agentAuthor", "canonicalAgentAuthor", "recordedActor"],
+  "task-labels": ["isKindLabel"],
+};
+for (const [mod, names] of Object.entries(gone)) {
+  const recorded = bunShared(import.meta.path, mod);
+  for (const name of names) functions[name] ??= recorded[name];
+}
+const cases = recordedCases(import.meta.path);
 
 /** Runs `name` on both sides for every argument list and reports the first differences. */
 async function same(name: string, cases: unknown[][], bun = functions[name]!) {
@@ -68,7 +87,11 @@ describe("agent card contract", () => {
 
 describe("board base", () => {
   test("every text constant", async () => {
-    const strings = Object.fromEntries(Object.entries(base).filter(([k, v]) => /^[A-Z0-9_]+$/.test(k) && typeof v === "string"));
+    // The constants of Bun's `board-base`, most of which left the repository with it.
+    const strings = cases.take("board-base constants", () => {
+      const bun = require(join(process.env.TOPICS_REFERENCE_ROOT!, "shared", "board-base")) as Record<string, unknown>;
+      return Object.fromEntries(Object.entries(bun).filter(([k, v]) => /^[A-Z0-9_]+$/.test(k) && typeof v === "string"));
+    });
     const got = (await rust.ask({ fn: "pure.constants", args: [] })).ok;
     expect(got).toEqual(strings);
   });

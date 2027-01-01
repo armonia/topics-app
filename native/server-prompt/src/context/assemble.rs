@@ -105,8 +105,11 @@ fn template_snapshot(project_dir: &str) -> Arc<TemplateSnapshot> {
     // The listing stays empty when the folder cannot be read.
     let listing = std::fs::read_dir(project_dir)
         .map(|entries| {
+            // By name: the disk's own order differs from one machine to the next.
+            let mut entries: Vec<_> = entries.map_while(Result::ok).collect();
+            entries.sort_by_key(|entry| entry.file_name());
             entries
-                .map_while(Result::ok)
+                .into_iter()
                 .take(30)
                 .map(|entry| {
                     let slash = if entry.file_type().is_ok_and(|kind| kind.is_dir()) { "/" } else { "" };
