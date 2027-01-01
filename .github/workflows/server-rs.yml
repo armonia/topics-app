@@ -165,6 +165,39 @@ jobs:
           cargo nextest run --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml \
             --test primary_claim --test primary_hold --test primary_person --test primary_switch
 
+  # The Bun tests under native/ hold each Rust crate to the answers recorded from
+  # the Bun server, which is gone: Bun is only the test runner here (RUSTSRV-05).
+  parity:
+    name: parity (${{ matrix.shard }}/4)
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+          key: parity
+          cache-on-failure: true
+          save-if: ${{ github.event_name == 'push' }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Dependencies of the tests
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Rust against the recorded answers
+        run: python3 scripts/rust-port/native-parity.py ${{ matrix.shard }}/4
+
   # The Macs people use are Apple Silicon, and the hosted arm64 pool leaves jobs
   # unclaimed: cross-compiled on the Intel one.
   macos-arm64:

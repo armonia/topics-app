@@ -75,6 +75,12 @@ pub fn message_quota_pct(app: &App, message: &Value, provider: Option<&str>) -> 
     app.services.find::<SharedProjectQuota>()?.message_quota_pct(message, provider)
 }
 
+/// The measured share of an account's week per dollar of list price, which the
+/// spend ceilings speak in; `None` without a quota history.
+pub fn points_per_usd(app: &App) -> Option<f64> {
+    app.services.find::<SharedProjectQuota>()?.shared(topics_server_core::js::now_ms() as f64)?.data["rates"]["pointsPerUsd"].as_f64()
+}
+
 pub fn install(app: &Arc<App>) {
     let (db, home) = (app.ctx.db.clone(), app.ctx.home.clone());
     let history_dir = std::env::var("TOPICS_USAGE_HISTORY_DIR").ok();

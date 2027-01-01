@@ -97,8 +97,8 @@ const BADGE: &str = r#"<a class="badge" href="https://github.com/armonia/topics-
     armonia/topics-app
   </a>"#;
 
-/// The page from the settings, the statistics and the owner's name.
-pub fn build_page(stats: &Value, settings: &Value, owner: Option<&str>) -> String {
+/// The page from the statistics and the owner's name. No money on it (PROFILE-05).
+pub fn build_page(stats: &Value, owner: Option<&str>) -> String {
     let num = |v: &Value| v.as_f64().unwrap_or(0.0);
     let name = owner.filter(|n| !n.is_empty()).map(escape);
     let activity = &stats["activity"];
@@ -120,16 +120,8 @@ pub fn build_page(stats: &Value, settings: &Value, owner: Option<&str>) -> Strin
     ]
     .join("\n    ");
     let spark = if spark.is_empty() { spark } else { format!("<div class=\"spark\">{spark}</div><p class=\"meta\">Attivita' negli ultimi 30 giorni</p>") };
-    let usd = num(&stats["cost"]["measuredUsd"]);
-    let cost = if settings["profilePublishCost"] == Value::Bool(true) && usd > 0.0 {
-        let uncertain = num(&stats["cost"]["uncertainRows"]);
-        let excluded = if uncertain > 0.0 { format!("<span style=\"font-size:11px;color:#6e7681\">{} righe escluse (pre-cache)</span>", plain(uncertain)) } else { String::new() };
-        format!("\n  <hr class=\"divider\">\n  <div style=\"display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap\">\n    <span style=\"font-size:13px;color:#8b949e\">Spesa misurata: <strong style=\"color:#e6edf3\">${}</strong></span>\n    {excluded}\n  </div>", js::to_fixed(usd, 2))
-    } else {
-        String::new()
-    };
     format!(
-        "<!DOCTYPE html>\n<html lang=\"it\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<meta name=\"description\" content=\"Statistiche d'uso di Topics{of}\">\n<meta name=\"robots\" content=\"noindex\">\n<style>\n{STYLE}\n</style>\n</head>\n<body>\n<main class=\"card\">\n  <div class=\"header\">\n    {heading}\n    {since}\n  </div>\n\n  <div class=\"grid\">\n    {figures}\n  </div>\n\n  {spark}\n\n  {cost}\n\n  {BADGE}\n</main>\n</body>\n</html>"
+        "<!DOCTYPE html>\n<html lang=\"it\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<meta name=\"description\" content=\"Statistiche d'uso di Topics{of}\">\n<meta name=\"robots\" content=\"noindex\">\n<style>\n{STYLE}\n</style>\n</head>\n<body>\n<main class=\"card\">\n  <div class=\"header\">\n    {heading}\n    {since}\n  </div>\n\n  <div class=\"grid\">\n    {figures}\n  </div>\n\n  {spark}\n\n  {BADGE}\n</main>\n</body>\n</html>"
     )
 }
 
@@ -155,7 +147,7 @@ pub fn public_profile(source: &dyn ProfileSource, pathname: &str, method: &str) 
         Ok(stats) => PageAnswer {
             status: 200,
             headers: vec![("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "no-store"), ("X-Robots-Tag", "noindex")],
-            body: if method == "HEAD" { String::new() } else { build_page(&stats, &settings, source.owner_name().as_deref()) },
+            body: if method == "HEAD" { String::new() } else { build_page(&stats, source.owner_name().as_deref()) },
         },
         Err(error) => {
             eprintln!("[PublicProfile] {error}");

@@ -122,6 +122,10 @@ pub trait PauseChannels {
     fn name_of(&self, project: &str) -> String;
     fn limit_of(&self, project: &str, points: Option<f64>) -> Option<f64>;
     fn unit_of(&self, project: &str) -> String;
+    /// Points of the week per dollar of list price, for a limit saved in currency.
+    fn points_per_usd(&self) -> Option<f64> {
+        None
+    }
     fn top_chats(&self, project: &str) -> Result<Vec<super::project_pause::TopChatEntry>, String>;
     fn now_ms(&self) -> i64;
     fn record_notice(&self, key: &str, cycle: &str, title: &str, body: &str) -> Result<(), String>;

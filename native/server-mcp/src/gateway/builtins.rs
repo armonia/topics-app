@@ -25,7 +25,10 @@ fn read(path: &Path) -> Result<String, String> {
 }
 
 fn names_in(dir: &Path) -> Vec<String> {
-    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()
+    let mut names: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    // The disk's own order differs from one machine to the next.
+    names.sort();
+    names
 }
 
 struct Skill {

@@ -86,7 +86,7 @@ impl BlockSignal {
             ("pressure", pressure),
         ];
         let said = |(kind, reason): &(&str, Option<&str>)| {
-            reason.filter(|r| !r.is_empty()).map(|r| DispatchBlock { kind: kind.to_string(), reason: r.to_string(), heat: false })
+            reason.filter(|r| !r.is_empty()).map(|r| DispatchBlock { kind: kind.to_string(), reason: r.to_string(), heat: false, machine: None })
         };
         self.set_block(ranked.iter().find_map(said));
         ranked.iter().find_map(|(_, reason)| *reason).map(str::to_string)
@@ -120,12 +120,12 @@ impl BlockSignal {
 
 /// The 24-hour spend cap, as the card says it.
 pub fn day_spend_sentence(day_spend_block: &str) -> String {
-    let numbers = match day_spend_block.strip_prefix("spesa:") { // allow-italian: the prefix the spend brake writes
+    let numbers = match day_spend_block.strip_prefix("consumo:") { // allow-italian: the prefix the spend brake writes
         Some(rest) => trim_start(rest),
         None => day_spend_block,
     };
     format!(
-        "Tetto di spesa giornaliero raggiunto ({numbers}). \
+        "Tetto di consumo giornaliero raggiunto ({numbers}). \
          Non parte niente su nessuna board finché la finestra delle 24 ore non scorre, \
          oppure finché non alzi il tetto dalle impostazioni della board." // allow-italian: the sentence shown on the card
     )
@@ -153,7 +153,7 @@ mod tests {
         let signal = BlockSignal::default();
         assert_eq!(signal.publish(Some("floor"), Some("x"), Some("p"), Some("plan")).as_deref(), Some("floor"));
         assert_eq!(recorded(&signal), pair("resources", "floor"));
-        assert!(signal.publish(None, Some("spesa:  12 / 10"), Some("p"), Some("plan")).unwrap().contains("raggiunto (12 / 10).")); // allow-italian: the sentence under test
+        assert!(signal.publish(None, Some("consumo:  12 / 10"), Some("p"), Some("plan")).unwrap().contains("raggiunto (12 / 10).")); // allow-italian: the sentence under test
         assert_eq!(recorded(&signal).unwrap().0, "spend");
         assert_eq!(signal.publish(None, None, Some("p"), Some("plan")).as_deref(), Some("plan"));
         assert_eq!(signal.publish(None, None, Some("p"), None).as_deref(), Some("p"));
@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn a_held_resume_counts_only_while_the_row_says_the_same() {
         let signal = BlockSignal::default();
-        signal.set_held_resume("t", Some(DispatchBlock { kind: "resources".into(), reason: "floor".into(), heat: false }));
+        signal.set_held_resume("t", Some(DispatchBlock { kind: "resources".into(), reason: "floor".into(), heat: false, machine: None }));
         assert!(signal.held_resume("t", Some("floor")).is_some());
         assert!(signal.held_resume("t", Some("other")).is_none());
         assert!(signal.held_resume("t", None).is_none());

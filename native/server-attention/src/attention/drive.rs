@@ -7,6 +7,7 @@ use topics_server_core::rusqlite::{self, Connection};
 
 use super::background::{self, TaskChange};
 use super::boot::DbBootReader;
+use super::card_sync;
 use super::compose::{self, Card, Hold, Inputs, ProcessEnd};
 use super::external;
 use super::fake::{Fake, FakeMonitors, FakeSources};
@@ -255,6 +256,15 @@ impl Script {
             }
             "chatBackground" => {
                 wire::chat_background_changed(store, &self.sources, s(step, "sessionKey"), &map(&step["tasks"]));
+                Value::Null
+            }
+            "syncCards" => {
+                if let Some(db) = side_db(&self.fake)? {
+                    for id in list(&step["ids"]).iter().filter_map(Value::as_str) {
+                        // A card that cannot be read stops that card only, as in the live sync.
+                        let _ = card_sync::sync_card(store, &db, &self.sources, id);
+                    }
+                }
                 Value::Null
             }
             "pane" => {

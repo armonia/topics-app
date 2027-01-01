@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use topics_server_core::rusqlite::Connection;
 
+pub(crate) use crate::machine_reasons::with_machine;
+pub use crate::machine_reasons::{machine_hot_reason, machine_turns_full_reason};
 use crate::ports::Ports;
 use crate::{Sweep, WaitBranch, WaitSeat};
 
@@ -851,6 +853,9 @@ impl TaskService<'_> {
     }
     pub fn set_spend_caps(&self, patch: &Value) -> Result<Value> {
         crate::service::status::set_spend_caps(self, patch)
+    }
+    pub fn agent_tokens_24h(&self) -> Result<f64> {
+        crate::service::status::agent_tokens_24h(self)
     }
     pub fn agent_spend(&self) -> Result<Value> {
         crate::service::status::agent_spend(self)
