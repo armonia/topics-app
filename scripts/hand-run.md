@@ -39,6 +39,8 @@ Paths are from the repository root. The header of each program says how to run i
 | `scripts/monitor-woken-live.sh` | whoever changes how a `Monitor` answer reaches the chat: live proof, real CLI |
 | `scripts/ops/repair-twin-messages.ts` | the owner of a database a Rust server wrote between 27/12/2026 and CHAT-PERSIST-04, once: puts the twin messages back in line |
 | `scripts/ops/rotate-logs.sh` | a nightly job of the machine that runs the server (`scripts/ops/README.md`) |
+| `scripts/ops/server-profile.py` | on the Mac, whoever looks for what the server spends its time on: gives the names of the functions to a `sample` of the program in use |
+| `scripts/ops/server-profile-test.py` | whoever changes `server-profile.py`, before committing it |
 | `scripts/primary-precopy.sh` | the operator of a primary switch, by hand or from a nightly job |
 | `scripts/primary-update.sh` | the operator of the primary, to put a commit of main into production |
 | `scripts/prove-live-checkout-fallback.sh` | whoever changes the production fallback tree, before delivering |
