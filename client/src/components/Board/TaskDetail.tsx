@@ -1187,6 +1187,9 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // With the workspace open the head strip is hidden on one column: the bar keeps its own row then.
   // On a phone every card to judge gets the short head: two rows less leave room for what it asks and for its question.
   const phoneLead = isMobile && task?.status === 'review' && !workspaceOpen;
+  // A question waiting above the composer needs room the head may not leave on a phone: the column keeps
+  // 14rem over the composer, the head gives way (it scrolls), and past that the whole body scrolls.
+  const asking = task?.status === 'review' && !workspaceOpen && !!(pending || task.humanAsk);
   const tabsBar = (inline?: boolean) => (
     <TaskTabsBar inline={inline} browser={browser} hasWorkspacePanes={hasWorkspacePanes} setWorkspaceOpen={setWorkspaceOpen}
       toggleWorkspaceOpen={toggleWorkspaceOpen} tr={tr} workspaceOpen={workspaceOpen} workspacePaneCount={workspacePaneCount} />
@@ -1364,8 +1367,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
           </div>
         </div>
       ) : (
-      <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0" data-testid="task-brief-header">
+      <div className={`flex min-h-0 flex-1 flex-col ${asking ? 'overflow-y-auto' : ''}`}>
+      <div className={asking ? 'min-h-12 overflow-y-auto' : 'shrink-0'} data-testid="task-brief-header">
         {/* The open card re-reads itself too: a link written on another card changes its «after» row. */}
         <ChainChangedContext.Provider value={() => { void load(); onChanged(); }}>
         <IdentityCard blockedChip={blockedChip} blockerAnchorRef={blockerAnchorRef} blockerCandidates={blockerCandidates}
@@ -1379,7 +1382,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
         </ChainChangedContext.Provider>
       </div>
       {!phoneLead && tabsBar()}
-      <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`}>
+      <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`} style={asking ? { minHeight: composerHeight + 224 } : undefined}>
         <div className={`relative flex min-h-0 min-w-0 flex-col ${twoCol ? 'w-[min(50%,30rem)] shrink-0 border-r border-app-border' : 'flex-1'}`}>
           <div className={`${workspaceOpen && !twoCol ? 'hidden' : 'flex'} min-h-0 flex-1 flex-col`} data-testid="task-session-column">
             {/* The floating composer and its dock sit over the bottom of this column: the open panels of the head cap their own height against the room left above them, so no toggle is ever under the decision buttons. The head itself never scrolls: one scroller per panel. */}
@@ -1425,7 +1428,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                       The dock is a direct child of the column: a sticky box travels only
                       inside its parent. */}
                   {task.status === 'review' && (<>
-                    <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest ? 'sticky bottom-0 z-10 bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`}>
+                    {/* `100cqh` is what the thread shows over the composer: the box never grows onto the buttons, it scrolls. */}
+                    <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest ? 'sticky bottom-0 z-10 overflow-y-auto bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`} style={hasDigest ? { maxHeight: 'max(6rem,100cqh)' } : undefined}>
                       <AskBox
                         taskId={task.id}
                         question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
