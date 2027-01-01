@@ -1,4 +1,6 @@
 /** @covers AGENTS-NOW-01, AGENTS-NOW-03 */
+// The bell takes the person rule from the chunk it is loaded in: here it is simply in.
+import './personWait';
 import { describe, expect, test } from 'bun:test';
 import { inSight, switchOnOrder } from '../components/Agents/nowOrder';
 import { isCheckRed } from '../state/agentsBeside';

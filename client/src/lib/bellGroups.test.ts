@@ -5,6 +5,8 @@
  * @covers HUBBR-07
  * @covers LEAK-06
  */
+// The bell takes the person rule from the chunk it is loaded in: here it is simply in.
+import './personWait';
 import { describe, expect, test } from 'bun:test';
 import { NO_HUB, bellLayout, bellSum, bellTone, numberWords, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub, questionsOfCards, questionsOfLiveChats } from './bellGroups';
 import { bellTimeLabel } from './bellTime';

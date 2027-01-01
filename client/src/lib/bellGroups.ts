@@ -4,7 +4,7 @@
  * `bellLayout`: five rows on top, the automations that failed under them, the rest of what waits in folded groups,
  * everything that asks nothing under «Other», the finished chats in History.
  */
-import { whyNotPerson } from './personWait';
+import { whyNotPersonNow } from './personRule';
 import { waitsOnPerson } from './waitsOnPerson';
 import { isStaleWait, type NeedsYouRow } from '../../../shared/needs-you';
 import type { TurnCard } from '../../../shared/person-turns';
@@ -276,7 +276,7 @@ function countedOf(
     const askClass = card.humanAskClass ?? open?.question.class;
     const since = msOf(card.reviewAt ?? card.updatedAt);
     const entry: BellEntry = open ? { source: 'open-question', key: `card:${id}`, ...open } : { source: 'card', key: `card:${id}`, card };
-    const why = whyNotPerson(standing as unknown as BoardTask, now);
+    const why = whyNotPersonNow(standing as unknown as BoardTask, now);
     if (why) { aside[why === 'old' ? 'old' : 'sorted'].push(entry); continue; }
     say(cardAsk(card));
     say(card.text);

@@ -5,6 +5,8 @@
  * that somebody else can sort are listed under «Other». Of the cards the board counts the same ones, and so does «Per te».
  * @covers HUBBR-06, ATTN-16, HOLD-31
  */
+// The bell takes the person rule from the chunk it is loaded in: here it is simply in.
+import './personWait';
 import { describe, expect, setSystemTime, test } from 'bun:test';
 import { NO_HUB, bellLayout, bellSum, cardAsk, type BellCard, type BellEntry, type BellOpenQuestion } from './bellGroups';
 import { bellAutomations } from './bellAutomations';

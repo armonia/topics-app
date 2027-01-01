@@ -1,5 +1,5 @@
 /** What a card says in «Per te», read from the same places the card reads it. */
-import { deliverySections, parseQuestionBlock } from '../../../../../shared/board';
+import { parseQuestionBlock } from '../../../../../shared/board';
 import { isDeliverySheetPath, isPreviewablePath } from '../../../../../shared/media-kind';
 import type { BoardTask, CardComment } from '../../../lib/board';
 import { askedWhileWorking, reviewPlaceOf, reviewPlaceText } from '../../../lib/reviewPlace';
@@ -7,24 +7,17 @@ import { isVideoPath } from '../../../lib/mediaKind';
 import { stripMarkdown } from '../../../lib/stripMarkdown';
 import { readRoutedQuestion } from '../cardAsk';
 import { cardCommentsFromRow } from '../cardComments';
+import { decisionLine, rowDelivery } from '../../../lib/rowDelivery';
+
+export { rowDelivery };
+
+/** `decisionLine` as it is drawn: without its marks. */
+export function decisionOf(decision: string | undefined): string | null {
+  const line = decisionLine(decision);
+  return line ? stripMarkdown(line) : null;
+}
 
 type Tr = (key: string, vars?: Record<string, string>) => string;
-
-/**
- * The decision line of a delivery, unless it says there is nothing to decide. It is one line by rule: what an agent
- * writes under it (notes on each point of the feedback) is the card's, not the question's.
- */
-export function decisionOf(decision: string | undefined): string | null {
-  const line = decision?.trim().split('\n')[0]?.trim();
-  return line && !/^nessuna\b/i.test(line) ? stripMarkdown(line) : null; // allow-italian: the fixed words of a technical card
-}
-
-/** The delivery the row already carries, split under its headings. */
-export function rowDelivery(task: BoardTask) {
-  const row = cardCommentsFromRow(task);
-  const word = [row?.latest, row?.agentWord].find((c): c is CardComment => c?.kind === 'delivery');
-  return word ? deliverySections(word.content) : null;
-}
 
 /** Which of a card's questions is on screen: the declared one, the one in its thread, one asked while at work. */
 export type AskSource = 'ask' | 'thread' | 'open';

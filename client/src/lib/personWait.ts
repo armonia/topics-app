@@ -6,9 +6,10 @@
 import { LAND_ACTION_LABEL, PUBLISH_ACTION_LABEL, parseQuestionBlock, parseQuestionBlocks } from '../../../shared/board';
 import { notPersonOf, type NotPerson, type PersonWaitFacts } from '../../../shared/person-wait';
 import { cardCommentsFromRow } from '../components/Board/cardComments';
-import { decisionOf, rowDelivery } from '../components/Board/forYou/forYouText';
 import type { BoardTask } from './board';
-import { askedWhileWorking, reviewPlaceOf, splitReview } from './reviewPlace';
+import { registerPersonRule } from './personRule';
+import { askedWhileWorking, reviewPlaceOf, splitReview } from './reviewPlaceRule';
+import { decisionLine, rowDelivery } from './rowDelivery';
 
 /** Places of a review card where somebody has to unblock it, not to judge it. */
 const STUCK: ReadonlySet<string> = new Set(['run_error', 'bounce_cap', 'land_failed', 'conflict_stuck', 'checks_red']);
@@ -47,13 +48,14 @@ function waitFactsOf(task: BoardTask): PersonWaitFacts {
     askClass: askClassOf(task),
     asked,
     landOrderOnly: !inFields && !!inThread && offersOnlyOrders(inThread),
-    anyQuestion: asked || noted || !!reason?.vars.question || !!decisionOf(rowDelivery(task)?.decision),
+    anyQuestion: asked || noted || !!reason?.vars.question || !!decisionLine(rowDelivery(task)?.decision),
     since: Number.isFinite(at) ? at : null,
   };
 }
 
 /** Null: the card is the person's. */
 export const whyNotPerson = (task: BoardTask, now: number): NotPerson | null => notPersonOf(waitFactsOf(task), now);
+registerPersonRule(whyNotPerson);
 
 /**
  * A Review column by the same rule as the numbers: what is up to somebody comes the person's first, then the cards that
