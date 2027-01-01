@@ -5,6 +5,7 @@
  * This file only picks; the scenarios carry the data, demo/runtime the mechanics. */
 import { dressDarkWindow } from "./runtime/chrome";
 import { installFetchStub } from "./runtime/fetch";
+import { installRest } from "./runtime/rest";
 import { installSocketStub } from "./runtime/socket";
 import { seedLocalStorage, seedSessionStorage } from "./runtime/storage";
 import { createAcmeScenario } from "./scenarios/acme";
@@ -32,3 +33,4 @@ dressDarkWindow();
 seedSessionStorage(scenario.seed);
 installFetchStub(scenario);
 installSocketStub(scenario);
+installRest();
