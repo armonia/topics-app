@@ -135,6 +135,34 @@ fn an_announce_says_which_group_of_the_bell_it_belongs_to() {
     assert_eq!(types, ["finished", "broken"]);
 }
 
+/// @covers SUBAGENT-21
+/// An answer to the person they have not read stays lit when the agent writes next; read, the agent's turns are silent.
+#[test]
+fn a_childs_turn_for_its_parent_is_silent_unless_the_person_is_owed_an_answer() {
+    let fake = Fake::default();
+    fake.world().subagents.insert("topic:a".into());
+    fake.world().engaged.insert("topic:a".into());
+    let mut store = AttentionStore::new(Box::new(fake.clone()));
+    let mut ends = |id: &str, for_parent: bool| {
+        fake.world().now += 1000;
+        if for_parent {
+            fake.world().for_parent.insert("topic:a".into());
+        }
+        store.turn_ended("topic:a", TurnEnd { turn_id: Some(id.into()), outcome: Some("done".into()), ..Default::default() });
+        let lit = store.get_attention("topic:a")["lit"].clone();
+        fake.world().now += 1000;
+        let row = store.get_attention("topic:a");
+        (lit, row)
+    };
+    assert_eq!(ends("m1", false).0, json!(true), "the person wrote there");
+    let (lit, row) = ends("m2", true);
+    assert_eq!(lit, json!(true), "their answer is still unread");
+    store.mark_seen(&[json!({ "subject": "topic:a", "epoch": row["epoch"], "turnAt": row["lastTurnAt"] })], false);
+    fake.world().now += 1000;
+    store.turn_ended("topic:a", TurnEnd { turn_id: Some("m3".into()), outcome: Some("error".into()), ..Default::default() });
+    assert_eq!(store.get_attention("topic:a")["state"], "idle");
+}
+
 /// @covers CHAT-DELETE-01
 #[test]
 fn a_deleted_subject_is_forgotten_and_the_others_keep_their_own_state() {

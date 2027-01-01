@@ -111,6 +111,8 @@ mod live_checkout;
 #[path = "../../turn-host/src/platform.rs"]
 #[allow(dead_code)]
 mod platform;
+#[path = "../../turn-host/src/windows_shells.rs"]
+mod windows_shells;
 #[path = "../../turn-host/src/thinking.rs"]
 #[allow(dead_code)]
 mod thinking;

@@ -7,13 +7,15 @@
 //! nor the feed, unless the stretch is thrown away: then every window still
 //! counts from its start, and the card is handed back to be sent.
 
+use std::collections::HashMap;
+
 use serde_json::{json, Value};
 use topics_server_core::js;
 
 use crate::api::{Result, Task, TaskService};
 use crate::pure::task_countdown::{estimate_basis, HISTORY_CAP};
 use crate::pure::work_measure::estimate_plan;
-use crate::service::core::{int, ms_of, one, rows, run, text, truthy_text, Row};
+use crate::service::core::{id_param, int, ms_of, one, rows, run, text, truthy_text, Row};
 use crate::service::mapping::task_by_id;
 
 /// The open stretch is booked this often: what a crash can lose.
@@ -187,6 +189,22 @@ pub(crate) fn stop_forgotten_work(svc: &TaskService, running: &dyn Fn(&str) -> b
         stopped.extend(stop_work(svc, &id, None)?);
     }
     Ok(stopped)
+}
+
+/// Where each card's work was taken up again after its agent had stopped
+/// (`workCutsFor`). A wait inside a turn is not a cut: the turn never ended.
+pub(super) fn work_cuts_for(svc: &TaskService, ids: &[String]) -> Result<HashMap<String, Vec<i64>>> {
+    let found = rows(
+        svc.db,
+        "SELECT task_id, worked_ms FROM task_work_marks \
+          WHERE task_id IN (SELECT value FROM json_each(?)) AND kind = 'resume' AND reason = 'next-turn' ORDER BY id",
+        &[&id_param(ids)],
+    )?;
+    let mut out: HashMap<String, Vec<i64>> = HashMap::new();
+    for r in &found {
+        out.entry(text(r, "task_id").unwrap_or_default()).or_default().push(int(r, "worked_ms").unwrap_or(0));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

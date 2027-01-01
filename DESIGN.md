@@ -574,3 +574,6 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 17/12 «aprire un file prima veniva gestito come tab, dovrebbe essere lo stesso nella sidebar (come i processi)» → un file
   aperto in un progetto, o il registro di un processo, ha la sua riga sotto il progetto come le pagine e i terminali: nome
   della tab, icona del file senza il suo colore, clic che lo porta davanti, cerchio che lo chiude (SIDEBAR-FILE-01).
+- 31/12 «vedo ancora che sei in attesa», «vedo tua sotto sessione che aspetta me ma sei tu o autonomo» → chi aspetta
+  e chi è aspettato lo decide il server, su ogni superficie: una card lasciata alla board non tiene in attesa la sua chat, e
+  una chat figlia si accende solo per ciò che può dare la persona, mai per il resoconto a chi l'ha lanciata (CHAT-CLOSE-02, SUBAGENT-21).

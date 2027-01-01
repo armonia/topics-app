@@ -340,7 +340,7 @@ impl Core {
                     c.server_pid = Some(pid as i64);
                 }
                 let live = self.sessions.values().filter(|s| s.alive && !s.killing).count();
-                let pong = json!({ "type": "pong", "pid": std::process::id(), "session": platform::gui_session_name(), "live": live });
+                let pong = json!({ "type": "pong", "pid": std::process::id(), "session": platform::gui_session_name(), "live": live, "program": super::DAEMON_PROGRAM });
                 self.reply(client, msg, pong);
             }
             _ => {

@@ -240,6 +240,7 @@ impl QueueRank {
 struct Batch {
     now: String,
     labels: HashMap<String, Vec<Value>>,
+    work_cuts: HashMap<String, Vec<i64>>,
     waiting_on: HashMap<String, i64>,
     topics: HashMap<String, (Option<String>, Option<String>)>,
     /// The blocker a card names, by the id of the waiting card.
@@ -371,6 +372,7 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
     let mut b = Batch {
         now: topics_server_core::js::iso_time(topics_server_core::js::now_ms()),
         labels: labels_for(svc, &ids)?,
+        work_cuts: super::work_clock::work_cuts_for(svc, &ids)?,
         waiting_on: HashMap::new(),
         topics: HashMap::new(),
         blockers: HashMap::new(),
@@ -496,7 +498,7 @@ fn queue_reason_of(svc: &TaskService, r: &Row, b: &Batch) -> Option<Value> {
     } else {
         Value::Null
     };
-    let dispatch_block = crate::api::with_machine(dispatch_block);
+    let dispatch_block = crate::machine_reason::with_machine(dispatch_block);
     let paused = (in_queue || held_resume) && queued_chip && svc.ports.project_is_paused(svc.db, Some(&project));
     let context = json!({
         "now": b.now,
@@ -737,6 +739,7 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
         estimate: int(r, "estimate_first_ms").filter(|ms| *ms != 0).map(|first| {
             json!({ "firstMs": first, "reviseAtMs": raw(r, "estimate_revise_at_ms"), "revisedMs": raw(r, "estimate_revised_ms") })
         }),
+        work_cuts: b.work_cuts.get(&id).cloned().unwrap_or_default(),
         agent_tokens: count("agent_tokens"),
         agent_cache_read_tokens: count("agent_cache_read_tokens"),
         agent_cost_cents: real(r, "agent_cost_cents").unwrap_or(0.0),

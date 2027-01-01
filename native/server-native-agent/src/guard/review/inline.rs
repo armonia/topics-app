@@ -165,6 +165,17 @@ fn commands_of(line: &str) -> Vec<Vec<String>> {
     found
 }
 
+/// [`commands_of`], substitutions inside words included.
+pub(super) fn argvs_of(line: &str) -> Vec<Vec<String>> {
+    let mut found = Vec::new();
+    walk(line, true, &mut |command| {
+        if command.name.is_some() {
+            found.push(words_of(command).map(|w| s(&w.value())).collect());
+        }
+    });
+    found
+}
+
 /// The string literals of a piece of JavaScript or AppleScript, one by one and as one line.
 fn literals_of(code: &str) -> Vec<String> {
     let chars: Vec<char> = code.chars().collect();
@@ -333,7 +344,7 @@ fn written_out(line: &str) -> String {
 }
 
 /// Runs a reading of a line on the parser's stack; `None` when it was not read whole.
-fn read_whole<T: Send>(work: impl FnOnce() -> T + Send) -> Option<T> {
+pub(super) fn read_whole<T: Send>(work: impl FnOnce() -> T + Send) -> Option<T> {
     shell::with_parser_stack(|| {
         let out = work();
         (!shell::blown()).then_some(out)
