@@ -193,3 +193,13 @@ describe('a read that lands after the next turn has begun', () => {
     expect(numbers(merged.find((m) => m.id === 'row-A')!.content)).toEqual(upTo(12));
   });
 });
+
+test('a question reached here during the read: one bubble, under the name of its row', () => {
+  const ask = { kind: 'tool' as const, toolCall: { id: 'ask-1', name: 'ask_user_question', args: {}, status: 'waiting_for_input' } } as unknown as NonNullable<ChatMessage['blocks']>[number];
+  beginRead('s');
+  noteMore('s');
+  const local = row('', { id: 'msg_1798823000_1', blocks: [ask] });
+  const out = mergeFetchedHistory([local], [row('', { id: 'row-Q', blocks: [ask] })], { live: endRead('s', 'row-Q') });
+  expect(out.map((m) => m.id)).toEqual(['row-Q']);
+  expect(out[0]!.blocks).toEqual([ask]);
+});

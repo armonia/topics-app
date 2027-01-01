@@ -213,7 +213,9 @@ function withPiecesSince(row: ChatMessage, existing: ChatMessage[], live: LiveTu
   const local = localCopyOf(existing, row);
   const read = row.content ?? '';
   // A tool came too, and only the bubble here knows where it stands between the words.
-  if (live?.more && local && (local.content ?? '').length >= read.length) return withServerBanners(local, row);
+  // Under the row's own name: kept as `msg_…`, the next frame did not find its bubble and opened a second one, with
+  // the question asked twice.
+  if (live?.more && local && (local.content ?? '').length >= read.length) return { ...withServerBanners(local, row), id: row.id };
   const told = live?.whole?.startsWith(read) ? live.whole : carriedOn(read, live?.since ?? []);
   // Nothing kept: the bubble itself, closed or not, says what came after the point the answer stops at.
   const here = local ?? existing.find((m) => m.id === row.id && m.role === 'assistant');
