@@ -306,6 +306,14 @@ pub fn open(db: &Db) -> Vec<Open> {
     .unwrap_or_default()
 }
 
+/// Whether a promise made in this thread is still open. An unreadable table is an error, never «no».
+pub fn open_in_thread(db: &Db, thread: &str) -> Result<bool, String> {
+    db.lock()
+        .unwrap()
+        .query_row("SELECT EXISTS (SELECT 1 FROM promises WHERE coalesce(thread, chat) = ?1 AND closed IS NULL)", [thread], |r| r.get(0))
+        .map_err(|e| e.to_string())
+}
+
 /// Gli id che l'agente dà per chiusi nella risposta del battito, con la riga «CHIUSE: #12 #13»: l'esito era già arrivato con
 /// altre parole o l'impegno non vale più. Senza questa strada, nei gruppi un esito già dato fuori da «Fatto» (la chiusura
 /// che `is_closure` riconosce) tornava a battere fino alla scadenza, o l'agente lo riscriveva al cliente per chiuderlo.
