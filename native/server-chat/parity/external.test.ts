@@ -27,7 +27,7 @@ const { isSideQuestionTopicId } = bunShared(import.meta.path, "chat-fork");
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "chat-external-")));
 /** Claude Code names a project folder after its path: the root has that spelling too. */
-const recorded = recordedCases(import.meta.path, { root, dashed: root.replace(/[^A-Za-z0-9]/g, "-") });
+const recorded = recordedCases(import.meta.path, { root, dashed: root.replace(/[^A-Za-z0-9]/g, "-"), dashedCwd: process.cwd().replace(/[^A-Za-z0-9]/g, "-") });
 /** Git stamps the clock into its hashes, which the cases keep: the dates are fixed. */
 const datedGit = () => gitEnv({ GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" });
 const driver = startDriver();
