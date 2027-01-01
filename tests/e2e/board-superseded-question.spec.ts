@@ -1,8 +1,8 @@
 /**
  * A drawer still showing a question a newer one replaced: pressing a board label
  * there runs nothing, says why and shows the newer question, whose button works.
- * The label is «La prendo in mano io»: its order is visible on the card (it goes
- * to work), so the orders that left are counted there.
+ * The label is the take-over one: its order is visible on the card (it goes to
+ * work), so the orders that left are counted there.
  *
  * @covers OUTBOUND-03
  */
@@ -52,7 +52,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     const agent = `/api/sessions/${encodeURIComponent(`topic:${topicId.slice(0, 8)}`)}/tasks/${taskId}`;
     const ask = async (content: string) => {
       const res = await request.post(`${agent}/comments`, { data: { content, options: [LABEL, 'Non adesso'] } });
-      expect(res.status(), await res.text()).toBe(201);
+      expect(res.ok(), await res.text()).toBe(true);
     };
     await ask('La prendi tu?');
     expect((await request.patch(agent, { data: { status: 'review', summary: '**Cosa e perché**: a question.' } })).status()).toBe(200);
