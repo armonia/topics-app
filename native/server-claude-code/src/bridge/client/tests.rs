@@ -428,3 +428,34 @@ async fn the_daemon_already_there_is_taken_without_a_chat_asking() {
     d.say(json!({ "type": "pong", "pid": std::process::id(), "live": 0, "program": crate::bridge::DAEMON_PROGRAM }));
     tokio::time::timeout(Duration::from_secs(5), watching).await.expect("connected, and it is ours").expect("task");
 }
+
+/// @covers RUSTSRV-34
+#[tokio::test]
+async fn a_session_born_while_the_last_look_is_on_its_way_keeps_the_daemon() {
+    let mut d = daemon();
+    let c = client(&d);
+    c.ensure_connected().await.expect("connect");
+    let (pid, ended) = stand_in();
+    d.say(json!({ "type": "pong", "pid": pid, "live": 0 }));
+    settle().await;
+    assert_eq!(look(&mut d, &c, json!([])).await, Retirement::Waiting);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    let looking = {
+        let c = c.clone();
+        tokio::spawn(async move { c.retire_inherited_daemon(quick_retirement()).await })
+    };
+    let list = d.next().await;
+    assert_eq!(list["type"], "list");
+    // The daemon answers the list without the session, then the spawn: both are
+    // read before the look goes on.
+    let spawning = spawn_task(&c);
+    let spawn = d.next().await;
+    assert_eq!(spawn["type"], "spawn");
+    d.say(with_rid(json!({ "type": "list", "sessions": [] }), &list["rid"]));
+    d.say(with_rid(json!({ "type": "spawned", "id": "t", "pid": 4242 }), &spawn["rid"]));
+    assert_eq!(looking.await.expect("task"), Retirement::Waiting);
+    spawning.await.expect("task").expect("spawned");
+    assert!(!ended.is_finished());
+    crate::bridge::platform::signal_pid(pid, crate::bridge::platform::SIGKILL);
+}

@@ -110,6 +110,9 @@ describe("a trial build of tauri-release is never published", () => {
     expect(fresh.exit).toBe(0);
     expect(fresh.asked).toContain("draft=true");
     expect(fresh.asked).toContain(`body=${MARKER}`);
+    // Published by hand by mistake, it is not what the updater calls latest.
+    expect(fresh.asked).toContain("prerelease=true");
+    expect(fresh.asked).toContain("do not publish");
     const again = runStep(script, TRIAL, trialDraft);
     expect(again.exit).toBe(0);
     expect(again.asked).toMatch(/-X DELETE repos\/o\/r\/releases\/7[\s\S]*-X POST/);
@@ -126,6 +129,7 @@ describe("a trial build of tauri-release is never published", () => {
     expect(real.exit).toBe(0);
     expect(real.asked).toMatch(/-X DELETE[\s\S]*-X POST/);
     expect(real.asked).not.toContain(MARKER);
+    expect(real.asked).toContain("prerelease=false");
     // Its own unfinished draft is taken up again, as before.
     expect(runStep(script, NORMAL, plainDraft).asked).not.toMatch(/-X (POST|DELETE)/);
   });

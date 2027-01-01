@@ -52,6 +52,12 @@ impl AiBridgeClient {
                 (Some(_), Some(pid), _) => pid,
             }
         };
+        // A spawn that starts, or is still unanswered, while the list is on its way
+        // is not in it, and its `spawned` may be read before we look again.
+        let (spawns_before, pending_before) = {
+            let state = self.state();
+            (state.token_seq, !state.spawns_in_flight.is_empty())
+        };
         // One attempt: a daemon slow to answer is not an empty one.
         let Ok(sessions) = self.peek_sessions().await else { return Retirement::Waiting };
         let conn: Conn = {
@@ -60,7 +66,8 @@ impl AiBridgeClient {
                 return Retirement::Waiting;
             }
             // A spawn or a request on its way is a session about to be.
-            if sessions.iter().any(|s| s.alive) || !state.spawns_in_flight.is_empty() || !state.waiters.is_empty() {
+            let spawned_meanwhile = pending_before || state.token_seq != spawns_before;
+            if sessions.iter().any(|s| s.alive) || spawned_meanwhile || !state.spawns_in_flight.is_empty() || !state.waiters.is_empty() {
                 state.empty_since = None;
                 return Retirement::Waiting;
             }

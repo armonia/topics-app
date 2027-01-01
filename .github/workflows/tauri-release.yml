@@ -31,7 +31,8 @@ name: Release (Tauri)
 #   gh workflow run tauri-release.yml --ref <branch of this file> \
 #     -f draft_version=3.0.0 -f ref=<commit>
 # The draft it makes carries a marker: a new trial of that version replaces it,
-# and so does the real release, which must not ship a trial's packages.
+# and so does the real release, which must not ship a trial's packages. NEVER
+# publish that draft by hand: it is a prerelease, named as a trial.
 #
 # `publish: false` (dispatch / workflow_call) holds the release back: the publish
 # job still builds latest.json and checks the assets but skips the final step that
@@ -78,6 +79,12 @@ on:
 
 permissions:
   contents: write # GITHUB_TOKEN creates + publishes the GitHub Release
+
+# One run per version at a time: latest.json is uploaded by TAG, so two runs of the
+# same one would write into each other's release.
+concurrency:
+  group: tauri-release-${{ inputs.draft_version && format('tauri-v{0}', inputs.draft_version) || inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 env:
   # Empty on a tag push and on workflow_call, which have no such input.
@@ -213,14 +220,19 @@ jobs:
             id=""
           fi
           if [ -z "$id" ]; then
-            body=""
-            [ -z "$DRAFT_VERSION" ] || body="$TRIAL_MARKER"
+            # A trial is a prerelease: published by hand by mistake it still does not
+            # become "latest", which is what the updater reads. And it says so in sight.
+            body="" name="Topics ${TAG#tauri-}" pre=false
+            if [ -n "$DRAFT_VERSION" ]; then
+              body="$TRIAL_MARKER **Trial build. Do not publish this draft.**"
+              name="$name (trial, do not publish)" pre=true
+            fi
             id="$(gh api -X POST "repos/$REPO/releases" \
                     -f tag_name="$TAG" \
                     -f target_commitish="$COMMITISH" \
-                    -f name="Topics ${TAG#tauri-}" \
+                    -f name="$name" \
                     -f body="$body" \
-                    -F draft=true -F prerelease=false --jq .id)"
+                    -F draft=true -F prerelease="$pre" --jq .id)"
             echo "Created draft release $id for $TAG @ $COMMITISH"
           else
             echo "Reusing existing draft release $id for $TAG"
