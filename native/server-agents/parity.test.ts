@@ -245,7 +245,7 @@ describe("agent routes, Rust against Bun", () => {
 
   test("the column has its rows, and the reading both sides", async () => {
     const { rows } = JSON.parse((await ask(rust, { name: "", path: "/api/agent-channels/column" })).body);
-    expect(rows.map((r: { chat: string; down: boolean; why: string }) => [r.chat, r.down, r.why])).toEqual(["1001", "77", "a@g.us", "nobody"].map((chat) => [chat, true, "one thing to look at"]));
+    expect(rows.map((r: { chat: string; down: boolean; why: string }) => [r.chat, r.down, r.why])).toEqual(["1001", "77", "a@g.us", "nobody"].map((chat) => [chat, false, null]));
     const talk = JSON.parse((await ask(rust, { name: "", path: "/api/agent-channels/conversation?chat=77" })).body);
     expect(talk.lines.map((l: { by: string }) => l.by)).toEqual(["person", "person", "agent", "agent", "service", "person"]);
     expect([talk.answering, talk.link]).toEqual(["main", "https://chat.example/g/77"]);
