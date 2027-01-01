@@ -239,19 +239,21 @@ pub fn write(env: &Env, db: &Connection, request: &Request) -> Option<Outcome> {
 pub fn write_while(env: &Env, db: &Connection, request: &Request, streaming: &dyn Fn(&str) -> bool) -> Option<Outcome> {
     // Nobody to verify a person with: what only the person may do is refused.
     let gate = |what: &str| Some(topics_server_shared::server::person_signature::person_only_body(what, None));
-    write_gated(env, db, request, streaming, &gate)
+    write_gated(env, db, request, streaming, &gate, &|| false)
 }
 
 /// `isVerifiedPerson`, asked only when an action needs it: `None` for the
 /// person, else the 403 body naming the action (`personOnlyBody`).
 pub type PersonGate<'a> = &'a dyn Fn(&str) -> Option<Value>;
 
-/// [`write_while`] in a server that can verify the person.
-pub fn write_gated(env: &Env, db: &Connection, request: &Request, streaming: &dyn Fn(&str) -> bool, gate: PersonGate) -> Option<Outcome> {
+/// [`write_while`] in a server that can verify the person. `from_app`: the
+/// interface asked and no agent credential came with it (`resolveRequestSigner`),
+/// enough for a choice that can be taken back.
+pub fn write_gated(env: &Env, db: &Connection, request: &Request, streaming: &dyn Fn(&str) -> bool, gate: PersonGate, from_app: &dyn Fn() -> bool) -> Option<Outcome> {
     if let Some(answer) = folders::handle(db, request) {
         return Some(writes::answered(request, answer));
     }
-    writes::handle(env, db, request, gate).or_else(|| restore::handle(env, db, Some(db), request, streaming))
+    writes::handle(env, db, request, gate, from_app).or_else(|| restore::handle(env, db, Some(db), request, streaming))
 }
 
 /// `Ok(None)` and `Err` both leave the request to Bun.

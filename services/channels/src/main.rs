@@ -420,8 +420,13 @@ fn test_turn_group_meta(file: &Path, group_chat: &str, chat_type: &str, text: &s
     })
 }
 
+/// For the one-shot commands. An agent kept away from the database gets a reason and a 1: a panic here aborts, and left
+/// 30 crash reports in four days (01/01/2027).
 fn db(home: &Path) -> store::Db {
-    store::open(home.join("channels.sqlite").to_str().unwrap()).expect("channels.sqlite")
+    store::open(home.join("channels.sqlite").to_str().unwrap()).unwrap_or_else(|e| {
+        eprintln!("channels.sqlite: {e}");
+        std::process::exit(1)
+    })
 }
 
 /// I job: un jobs.json rovinato (scritto a metà da uno script) non ferma il servizio, vale l'ultima copia buona.

@@ -82,6 +82,7 @@ function sentence(tr: Tr, locale: string, standing: Standing, c: SaidCounts): Sa
       return only(tr('chat.standing.waitsFor', { what: people.map((w) => waitText(w, tr, locale)).join(', ') }));
     }
     case 'onItsOwn':
+      if (standing.waits.length && standing.waits.every((w) => w.kind === 'parent')) return going(tr, c) ?? only(tr('chat.standing.parent', { name: waitText(standing.waits[0]!, tr, locale) }));
       return going(tr, c) ?? (standing.waits.length ? { text: tr('chat.closeWaiting'), waits: standing.waits } : only(tr('chat.standing.background')));
     case 'stopped': {
       const w = standing.waits.find((x) => x.kind !== 'goal');

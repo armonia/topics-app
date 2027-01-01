@@ -53,6 +53,21 @@ fn code_nested_past_the_parser_depth_is_refused_as_unparsed() {
     assert_eq!(refuse(&format!("{}$(echo hi){}", ": ${x:-".repeat(256), "}".repeat(256))), None);
 }
 
+/// A line bash would stop at is never taken for one that is safe.
+#[test]
+fn what_no_parser_follows_is_refused() {
+    let long = "(".repeat(100_000);
+    let lines = [
+        long.as_str(), "((", "(( 1 + 1", "echo $(( 1", "(( $(ls)", "((( 1 ))", "(", "( ls", "{ ls", "echo $(ls", "echo `ls", "echo 'x", "echo \"x", "echo $'x", "echo ${x", "[[ -f x", "[[ ( -f x ]]", "a=(1 2",
+        "if true; then ls", "while true; do ls", "for a in b; do ls", "case x in x) ls", "function f { ls", "coproc { ls", "ls )", "ls; done", "fi", "ls |", "ls | | ls", "ls &&", "&& ls", "ls ;;", "ls >", "cat <(ls", "cat <<\n", "ls @(a|b",
+    ];
+    let passed: Vec<_> = lines.iter().filter(|l| refuse(l).is_none()).map(|l| &l[..l.len().min(40)]).collect();
+    assert!(passed.is_empty(), "passed: {passed:#?}");
+    for deep in ["(", "{ ", "$(", "echo ${x:-", "echo $((", "f() "] {
+        assert!(refuse(&deep.repeat(3_000)).is_some(), "{deep}");
+    }
+}
+
 /// A payload refused on its own line, hidden where bash still runs it.
 const HIDE: &str = "R=r; M=m; $R$M -rf /opt/x";
 

@@ -53,7 +53,7 @@ fn never_ends() -> Fake {
     }
 }
 
-/// Ends with `code` after half a second.
+/// Ends with `code` after half a second, a whole one on Windows: two pings are a second apart.
 fn ends_later(code: i32) -> Fake {
     if cfg!(windows) {
         spawn("cmd", &["/C", &format!("ping -n 2 127.0.0.1 >nul & exit {code}")])
@@ -272,9 +272,9 @@ fn retry_does_nothing_unless_it_is_waited_for() {
 /// @covers RUSTSRV-13
 #[test]
 fn failures_far_apart_still_end_in_retry_when_the_server_was_never_healthy_long_enough() {
-    // Each server answers for half a second, and they fail further apart than a
-    // fifth of the healthy time: a count over a sliding window never reaches five.
-    let limits = Limits { healthy: Duration::from_secs(1), ..SHORT };
+    // Each server answers for less than the healthy time, and they fail further apart than a
+    // fifth of it: a count over a sliding window never reaches five.
+    let limits = Limits { healthy: Duration::from_secs(2), ..SHORT };
     let answered = Mutex::new(0);
     let run = run_with(&[Start::Answers(3)], limits, 0, |event, world, _| {
         if event != Event::Answered {
