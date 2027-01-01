@@ -463,3 +463,15 @@ async fn an_answer_nobody_can_read_is_not_asked_for_ever() {
     .await;
     assert_eq!(asked, 1);
 }
+
+/// A backlog card whose attempts are spent: todo would fail it at once, with nobody on it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_sorter_never_queues_a_card_with_no_attempt_left() {
+    let spent = "UPDATE tasks SET dispatch_attempts = 2 WHERE id = '{id}'";
+    assert_eq!(sorted("spent-empty", "todo", spent, "").await, "backlog/0");
+    let delivered = "UPDATE tasks SET dispatch_attempts = 2, prior_branch = 'topics/dist-autobuild' WHERE id = '{id}'";
+    assert_eq!(sorted("spent-branch", "todo", delivered, "").await, "review/0");
+    // With an attempt left it is queued as before.
+    let left = "UPDATE tasks SET dispatch_attempts = 1, prior_branch = 'topics/dist-autobuild' WHERE id = '{id}'";
+    assert_eq!(sorted("spent-not-yet", "todo", left, "").await, "todo/0");
+}
