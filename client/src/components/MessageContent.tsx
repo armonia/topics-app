@@ -41,6 +41,9 @@ import { useKnownSlashName } from '../state/knownSlashNames';
 import { extractMediaPaths, splitBlockMedia } from './messageMedia';
 import { getSession, subscribeSession } from '../lib/auth/session';
 import { CommandRunContext, type CommandRunTarget } from './Chat/commandRunContext';
+import { isTextBlock, SuggestChatContext } from './Suggest/suggestChatContext';
+import { reviewKeyOfBlock } from '../lib/suggest/store';
+import { useSuggestOpen } from '../state/suggestOpen';
 import { MarkdownBlockContext } from './Chat/markdownBlockContext';
 import { MessageMarkdownContext } from './Chat/messageMarkdownContext';
 import { useCommandRun } from './Chat/useCommandRun';
@@ -54,6 +57,12 @@ import { FoldArrow } from '../ui/primitives/FoldArrow';
 const CommandRunBlock = lazy(async () => {
   const { CommandRunBlock: block } = await import('./Chat/CommandRunBlock');
   return { default: block };
+});
+
+// The correcting screen carries the editor: only a text someone opens asks for it.
+const SuggestEditor = lazy(async () => {
+  const { SuggestEditor: editor } = await import('./Suggest/SuggestEditor');
+  return { default: editor };
 });
 
 // Helper to extract text content from React nodes
@@ -124,6 +133,11 @@ const CodeBlock = memo(function CodeBlock({ children, className, blockOffset, li
   const textContent = useMemo(() => getTextContent(children), [children]);
   const runTarget = useContext(CommandRunContext);
   const runner = useCommandRun(runTarget, language, textContent, blockOffset);
+  // «Correct» on a text block of a finished reply (FILE-32).
+  const suggestChat = useContext(SuggestChatContext);
+  const proposed = textContent.replace(/\n$/, '');
+  const suggestKey = suggestChat && !live && isTextBlock(language) && proposed.trim() ? reviewKeyOfBlock(suggestChat, proposed) : null;
+  const [correcting, setCorrecting] = useSuggestOpen(suggestKey ?? '');
   // A trailing newline closes the last line, it does not open a new one.
   const lines = useMemo(() => textContent.replace(/\n$/, '').split('\n'), [textContent]);
   const lineCount = lines.length;
@@ -173,6 +187,15 @@ const CodeBlock = memo(function CodeBlock({ children, className, blockOffset, li
   // the consumer treats a null shownHtml as "render plain".)
   const shownHtml = deferredContent === displayContent ? highlightedHtml : null;
 
+  if (suggestKey && correcting) {
+    return (
+      <div className="code-block-wrapper rounded-md border border-app-border bg-app-bg">
+        <Suspense fallback={<pre className="p-2.5 text-prose whitespace-pre-wrap">{proposed}</pre>}>
+          <SuggestEditor reviewKey={suggestKey} text={proposed} target={{ sessionKey: suggestChat! }} onClose={() => setCorrecting(false)} />
+        </Suspense>
+      </div>
+    );
+  }
 
   return (
     <div className="code-block-wrapper">
@@ -191,6 +214,16 @@ const CodeBlock = memo(function CodeBlock({ children, className, blockOffset, li
         </div>
         <div className="flex items-center gap-1">
           <RunButtons runner={runner} />
+          {suggestKey && (
+            <button
+              type="button"
+              data-testid="suggest-open"
+              onClick={() => setCorrecting(true)}
+              className="text-mini px-1.5 py-0.5 rounded text-indigo-300 hover:text-indigo-200 inline-flex items-center justify-center min-h-6 coarse:min-h-11 coarse:min-w-11 transition-colors"
+            >
+              {tr('editor.correct')}
+            </button>
+          )}
           <button
             onClick={() => setShowLineNumbers(p => !p)}
             className={`text-mini px-1.5 py-0.5 rounded transition-colors inline-flex items-center justify-center min-w-6 min-h-6 coarse:min-w-11 coarse:min-h-11 ${showLineNumbers ? 'bg-indigo-500/20 text-indigo-300' : 'text-gray-400 hover:text-gray-200'}`}
@@ -778,6 +811,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
     } : null),
     [canRun, sessionKey, messageId, content, blocks],
   );
+  const suggestChat = role === 'assistant' && !partial && sessionKey && session.status === 'paired' && session.role === 'owner' ? sessionKey : null;
   const { cleanText: rawCleanText, mediaPaths: extractedMediaPaths, voicePaths } = useMemo(() => {
     const result = extractMediaPaths(content);
     return result;
@@ -1088,6 +1122,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
     // vertical timeline (connected by a left border line) instead of N
     // unrelated rows. Visually lighter, easier to scan.
     return (
+      <SuggestChatContext.Provider value={suggestChat}>
       <CommandRunContext.Provider value={runTarget}>
       <MessageMarkdownContext.Provider value={markdownComponents}>
       <div data-testid="message-content-assistant">
@@ -1126,6 +1161,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
       </div>
       </MessageMarkdownContext.Provider>
       </CommandRunContext.Provider>
+      </SuggestChatContext.Provider>
     );
   }
 
@@ -1136,6 +1172,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
   // saying → meta. Inline tool calls (with contentOffset) still interleave
   // inside the prose via renderContentWithInlineTools.
   return (
+    <SuggestChatContext.Provider value={suggestChat}>
     <CommandRunContext.Provider value={runTarget}>
     <MessageMarkdownContext.Provider value={markdownComponents}>
     <div data-testid="message-content-assistant">
@@ -1207,5 +1244,6 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
     </div>
     </MessageMarkdownContext.Provider>
     </CommandRunContext.Provider>
+    </SuggestChatContext.Provider>
   );
 });

@@ -20,6 +20,7 @@ import './i18n-people-words';
 import './i18n-perf-words';
 import './i18n-settings-words';
 import './i18n-share-words';
+import './i18n-suggest-words';
 import './i18n-surface-words';
 import {
   t,

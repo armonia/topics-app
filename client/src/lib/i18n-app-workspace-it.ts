@@ -509,6 +509,7 @@ const APP_WORKSPACE_IT = {
   'code.lineCount.many': '{n} righe',
   'code.toggleLineNumbers': 'Mostra o nascondi i numeri di riga',
   'code.toggleWordWrap': 'Manda a capo le righe lunghe',
+  'editor.correct': 'Correggi',
   'code.copy': 'Copia',
   'code.copied': 'Copiato',
   'code.showAll': 'Tutte le {n} righe ↓',

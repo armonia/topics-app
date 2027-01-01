@@ -18,6 +18,9 @@ export function registerOpenQuestionSender(send: Send | null): void {
   sender = send;
 }
 
+/** For the other surfaces that write to a chat from outside its composer (FILE-32). */
+export const windowChatSender = (): Send | null => sender;
+
 /** The text the agent reads: fixed English, so the thread can recognise it later (see `splitOpenQuestionAnswers`). */
 export function openQuestionAnswerText(q: OpenQuestion, answer: string): string {
   return `${openQuestionAnswerLead(q)} ${answer}`;

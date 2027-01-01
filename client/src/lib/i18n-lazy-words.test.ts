@@ -15,6 +15,7 @@ import PEOPLE_IT from './i18n-people-it';
 import PERF_IT from './i18n-perf-it';
 import SETTINGS_IT from './i18n-settings-it';
 import SHARE_IT from './i18n-share-it';
+import SUGGEST_IT from './i18n-suggest-it';
 import SURFACE_IT from './i18n-surface-it';
 
 /**
@@ -27,7 +28,7 @@ import SURFACE_IT from './i18n-surface-it';
 const SRC = join(import.meta.dir, '..');
 const GROUPS = { settings: SETTINGS_IT, code: CODE_IT, 'first-run': FIRST_RUN_IT, board: BOARD_TOOLS_IT, bell: BELL_IT, card: CARD_IT, disk: DISK_IT, live: LIVE_IT,
   'local-waits': LOCAL_WAITS_IT,
-  modals: MODALS_IT, people: PEOPLE_IT, perf: PERF_IT, share: SHARE_IT, surface: SURFACE_IT };
+  modals: MODALS_IT, people: PEOPLE_IT, perf: PERF_IT, share: SHARE_IT, suggest: SUGGEST_IT, surface: SURFACE_IT };
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

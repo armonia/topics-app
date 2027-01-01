@@ -37,6 +37,7 @@ import LOCAL_WAITS_EN from './i18n-local-waits-en';
 import SETTINGS_EN from './i18n-settings-en';
 import CARD_EN from './i18n-card-en';
 import CODE_EN from './i18n-code-en';
+import SUGGEST_EN from './i18n-suggest-en';
 import FIRST_RUN_EN from './i18n-first-run-en';
 import BOARD_VIEW_EN from './i18n-board-view-en';
 import PERF_EN from './i18n-perf-en';
@@ -67,6 +68,7 @@ const EN = {
   ...SETTINGS_EN,
   ...CARD_EN,
   ...CODE_EN,
+  ...SUGGEST_EN,
   ...FIRST_RUN_EN,
   ...BOARD_VIEW_EN,
   ...PERF_EN,
