@@ -1,3 +1,4 @@
+import '../../lib/slashWords';
 import type { ComponentType } from 'react';
 import {
   BarChart3, Brain, ChevronsDownUp, Cpu, Download, FolderOpen, Gauge, GitBranch, Globe, HelpCircle, History, Info, PenLine,

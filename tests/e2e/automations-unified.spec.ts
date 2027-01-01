@@ -247,7 +247,7 @@ test.describe("the one panel of automations", () => {
       const rows = page.getByTestId("inbox-row");
       const broken = rows.filter({ hasText: "Copia di sicurezza del database" });
       await expect(broken).toContainText("Ultimo giro fallito", { timeout: 60_000 });
-      await expect(rows.filter({ hasText: "Rilascio della settimana · Pubblica" })).toContainText("serve il tuo ok");
+      await expect(rows.filter({ hasText: "Rilascio della settimana · Pubblica" })).toContainText("Si è fermata su un passo: va avanti?");
       for (const width of [375, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         for (const dark of [false, true]) {

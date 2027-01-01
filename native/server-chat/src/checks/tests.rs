@@ -25,7 +25,7 @@ fn the_seats_voice_turns_red_at_one_hour() {
     let settings = parse_settings(None);
     assert!(!voices(&series(11), &settings)[1].red);
     assert!(voices(&series(12), &settings)[1].red);
-    assert_eq!(voices(&series(108), &settings)[1].detail, "9 h su 12 h"); // allow-italian
+    assert_eq!(voices(&series(108), &settings)[1].detail, "9 ore su 12"); // allow-italian
 }
 
 #[test]
@@ -155,5 +155,5 @@ fn a_green_review_card_nobody_lands_is_stuck_after_the_threshold() {
     assert_eq!(found.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["green", "approval"]);
     let sample = Sample { at: NOW, stuck: found, ..Default::default() };
     let said = voices(&[sample], &parse_settings(None));
-    assert_eq!(said[0].detail, "2 card ferme (2 verdi da unire): 6 h perse"); // allow-italian
+    assert_eq!(said[0].detail, "2 card ferme (2 verdi da unire): 6 ore perse"); // allow-italian
 }

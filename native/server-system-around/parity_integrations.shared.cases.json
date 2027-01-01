@@ -1,0 +1,3 @@
+{
+"notify-actions.projectPauseActionBundle 1ad620816e92c748":{"ok":{"actions":[{"id":"quota-continue","title":"Continua"},{"id":"quota-hold","title":"Pausa fino a domani"}],"requests":{"quota-continue":{"method":"POST","path":"/api/projects/a%20b%2Fc/quota/continue","body":{}},"quota-hold":{"method":"POST","path":"/api/projects/a%20b%2Fc/quota/hold","body":{}}}}}
+}

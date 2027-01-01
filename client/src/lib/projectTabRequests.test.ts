@@ -2,7 +2,7 @@
  * Showing and closing a project's tab from the column when no window on this
  * page holds it. With one, the window does it: `sidebar-open-files.spec.ts`.
  *
- * @covers SIDEBAR-FILE-01
+ * @covers SIDEBAR-FILE-01, NEWTAB-ARC-07
  */
 import { afterAll, beforeEach, expect, test } from 'bun:test';
 import type { Pane } from '../types';
@@ -16,7 +16,7 @@ const fakes: Record<string, unknown> = {
 const had = Object.fromEntries(Object.keys(fakes).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
 for (const [k, value] of Object.entries(fakes)) Object.defineProperty(globalThis, k, { configurable: true, writable: true, value });
 const { closeSavedProjectPane, focusProjectPane } = await import('./projectTabRequests');
-const { drainProjectPaneFocus, getViewTombstones, projectPanesLocalKey, viewTombstoneKey } = await import('../state/pane/adapters');
+const { drainProjectPaneFocus, getBrowserTombstones, getViewTombstones, projectPanesLocalKey, viewTombstoneKey } = await import('../state/pane/adapters');
 const { __resetProjectSyncForTests, subscribeProjectPanes } = await import('../state/pane/adapters/projectLayoutSync');
 
 afterAll(() => {
@@ -61,4 +61,19 @@ test('a tab that is not in the record leaves it as it is', () => {
   closeSavedProjectPane(SITE, 'file:1');
   expect(store.get(key)).toBe(record);
   expect(getViewTombstones().size).toBe(0);
+});
+
+test('a page of a project with no window on it leaves the record, and is remembered as closed by its own id', () => {
+  const asked: string[] = [];
+  const fetchWas = globalThis.fetch;
+  globalThis.fetch = ((url: string, init?: RequestInit) => { asked.push(`${init?.method ?? 'GET'} ${url}`); return Promise.resolve(new Response('{}')); }) as typeof fetch;
+  try {
+    const page = (id: string): Pane => ({ id: `browser:${id}`, type: 'browser', title: '', preview: false });
+    store.set(projectPanesLocalKey(SITE), JSON.stringify({ nonChatPanes: [page('one'), page('two')], openChatTopicIds: [] }));
+    closeSavedProjectPane(SITE, 'browser:two');
+    expect((JSON.parse(store.get(projectPanesLocalKey(SITE))!) as { nonChatPanes: Pane[] }).nonChatPanes.map((p) => p.id)).toEqual(['browser:one']);
+    expect([...getBrowserTombstones()]).toEqual(['two']);
+    expect([...getViewTombstones()]).toEqual([]);
+    expect(asked.some((a) => a.startsWith('DELETE') && a.endsWith('/api/browsers/two'))).toBe(true);
+  } finally { globalThis.fetch = fetchWas; }
 });

@@ -5,6 +5,7 @@
 pub mod detached;
 pub mod host_binary;
 pub mod journal;
+mod opening;
 pub mod provider;
 pub mod spec;
 

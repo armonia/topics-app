@@ -1,6 +1,6 @@
 //! Drives the `cloud` module from the parity test: one JSON operation per line
-//! on stdin, one JSON answer per line on stdout, the twin of
-//! `parity/cloud-driver.ts`. It reaches only the fake API given in `PARITY_API`,
+//! on stdin, one JSON answer per line on stdout, held by `parity/cloud.ts` to
+//! what Bun answered. It reaches only the fake API given in `PARITY_API`,
 //! and it listens on nothing.
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -510,12 +510,20 @@ impl Driver {
         let (reads, later) = (queue(&a["reads"]), queue(&a["later"]));
         let (lines, told) = (Arc::new(Mutex::new(Vec::<String>::new())), Arc::new(AtomicU32::new(0)));
         let (sink, bell) = (lines.clone(), told.clone());
+        // A read answers only at `settled`: otherwise a worker thread could end it
+        // between two `recheck` steps, which Bun's single thread never did.
+        let release = Arc::new(tokio::sync::watch::channel(()).0);
+        let held = release.clone();
         let gate = CloudGate::new(CloudGateDeps {
             read: Arc::new(move || probe(&lock(&reads).pop_front().unwrap_or_default())),
             read_async: a["later"].is_array().then(|| -> Arc<dyn Fn() -> topics_server_remote_agents::cloud::BoxFuture<Result<CloudProbe, String>> + Send + Sync> {
                 Arc::new(move || {
                     let next = lock(&later).pop_front().unwrap_or_default();
-                    Box::pin(async move { opt(&next, "error").map_or_else(|| Ok(probe(&next)), Err) })
+                    let mut answer = held.subscribe();
+                    Box::pin(async move {
+                        let _ = answer.changed().await;
+                        opt(&next, "error").map_or_else(|| Ok(probe(&next)), Err)
+                    })
                 })
             }),
             log: Arc::new(move |m| lock(&sink).push(m.into())),
@@ -530,7 +538,10 @@ impl Driver {
             step_time(&t, &step);
             match s(&step, "do") {
                 "recheck" => out.push(json!(gate.recheck())),
-                "settled" => gate.settled().await,
+                "settled" => {
+                    release.send_replace(());
+                    gate.settled().await;
+                }
                 _ => {}
             }
             out.push(json!([gate.enabled(), told.load(Ordering::SeqCst)]));

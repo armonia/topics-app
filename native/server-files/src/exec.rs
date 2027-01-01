@@ -184,7 +184,8 @@ pub fn ceiling_env(argv: &[&str], cwd: Option<&Path>) -> Option<(String, String)
         return None;
     }
     let home = paths::real_or_same(&home_dir());
-    let in_worktrees = dir.components().any(|c| c.as_os_str() == "worktrees");
+    // Between the repository and the folder: a subfolder of a worktree that has its own is no stranger.
+    let in_worktrees = dir.strip_prefix(&top).is_ok_and(|below| below.components().any(|c| c.as_os_str() == "worktrees"));
     if !(in_worktrees || paths::is_inside(&home, &top) || top.parent().is_none()) {
         return None;
     }

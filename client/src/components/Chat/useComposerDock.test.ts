@@ -41,6 +41,7 @@ const refs = {
   inputAreaRef: { current: area },
   greetingRef: { current: { firstElementChild: face, getBoundingClientRect: () => box(200) } },
   textareaRef: { current: { focus() {} } },
+  arrivedFrom: { current: null },
 };
 
 let props = { topicId: 'draft-a', messageCount: 0 };

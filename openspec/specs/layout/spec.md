@@ -585,7 +585,9 @@ SELEZIONATA. Il marcatore SHALL essere un segno d'angolo sull'icona
 (TABSLOT-03), largo zero: non SHALL togliere spazio al nome. Un progetto senza
 un'icona spedita SHALL mostrare al suo posto l'icona di tipo progetto. Quando il
 segno d'angolo è l'avviso di condivisione con un'organizzazione, che solo un
-progetto porta, quell'avviso vale anche come marcatore di tipo.
+progetto porta, quell'avviso vale anche come marcatore di tipo. Sulla riga del
+titolo l'icona SHALL stare da sola: il posto dice già che è un progetto, e un
+secondo segno sopra un logo a 14 px è una macchia.
 
 #### Scenario: progetto senza favicon, a riposo
 - **GIVEN** una scheda di progetto che non ha un'icona spedita
@@ -2185,7 +2187,7 @@ elementi DIPINTI, non fra due scatole: una scatola che non dipinge niente non è
 il bordo che si vede, e misurarla dà un numero che non corrisponde all'occhio.
 
 Lo stacco SHALL essere quello dichiarato a OGNI larghezza. Sul telefono la colonna comincia con le sue due porte, 44 px
-di bersaglio con l'aria dentro: SHALL stare a filo in cima, e la prima riga a filo sotto di loro.
+di bersaglio: SHALL stare 6 px sotto la cima (l'orologio, o il bordo dove non c'è la tacca), e la prima riga a filo sotto di loro.
 
 #### Scenario: più larghezze di finestra
 - **GIVEN** una serie di larghezze
@@ -3744,7 +3746,8 @@ al passaggio di `clientHeight` da 0 a un'altezza, e cosi' quelle celle escono da
 tab-order e dall'albero di accessibilita'), e l'assenza di box propagata alle
 pane che contengono (cosi' un xterm a viewport zero smette di misurare).
 
-La cornice SHALL avere una misura dichiarata, non «un po' di margine»:
+Nella griglia fuori dai progetti l'ingrandimento ha una cornice; dentro un
+progetto no (LAYOUT-52). La cornice SHALL avere una misura dichiarata, non «un po' di margine»:
 `--pane-zoom-inset`, mai sotto i 20px, ed e' il numero che una prova legge invece
 di scegliere un punto a occhio. La banda SHALL avere un fondo dipinto, uguale con
 i pannelli fluttuanti accesi e spenti; e la card ingrandita SHALL avere spigoli
@@ -3769,7 +3772,8 @@ sempre quella su cui il comando agisce.
 
 La cella ingrandita NON SHALL riservare lo spazio delle pastiglie native ne'
 cambiare l'altezza della propria barra: non e' a filo finestra, le luci di sistema
-stanno sopra la cornice. Il comando per riaprire la colonna SHALL vivere dentro
+stanno sopra la cornice, che in alto SHALL essere alta quanto la riga del titolo su cui
+le luci sono centrate, mai quanto la loro larghezza. Il comando per riaprire la colonna SHALL vivere dentro
 la cornice, cosi' resta raggiungibile anche ingrandendo una cella che non e'
 quella in alto a sinistra.
 
@@ -3905,7 +3909,8 @@ di genitore React, cioe' un remount, cioe' PTY resettata e pagina ricaricata.
 
 ### Requirement: LAYOUT-37 — Si esce da quattro vie, e lo stato di riposo e' «non ingrandito»
 
-L'uscita SHALL essere possibile dal clic sulla cornice, dal gesto ripetuto, da
+L'uscita SHALL essere possibile dal clic sulla cornice (dove c'e'; dentro un
+progetto dal comando sulla barra, LAYOUT-52), dal gesto ripetuto, da
 Escape, e automaticamente quando l'ingrandimento non ha piu' senso. Uscire SHALL
 essere sempre senza perdita: e' azzerare un id, non ricostruire un layout.
 
@@ -4789,9 +4794,9 @@ sinistra del titolo (LAYOUT-48).
 Un tastino Board SHALL comparire sulla riga del progetto, sulla STESSA linea del
 nome (dal 23/12: né sotto-tab né seconda linea; l'altezza della riga non cambia),
 a progetto aperto o chiuso, solo se il progetto ha task aperti sulla board. È una
-pillola della riga (LAYOUT-47): un numero solo, le card che
-aspettano te se ce ne sono, altrimenti quelle aperte; il suo suggerimento dice
-tutti gli stati e un clic apre la kanban filtrata su quel progetto. Un numero non SHALL mai essere tagliato, i comandi
+pillola della riga (LAYOUT-47): al più due numeri, le card che
+aspettano te e quelle al lavoro, altrimenti quelle aperte; il suo suggerimento dice
+il totale e tutti gli stati e un clic apre la kanban filtrata su quel progetto. Un numero non SHALL mai essere tagliato, i comandi
 della riga non SHALL mai coprire il tastino, e al tocco la sua area di 44 px non
 SHALL prendere spazio al nome. Automazioni,
 Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti almeno 44 px col dito e

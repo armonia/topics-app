@@ -275,7 +275,11 @@ async fn answer(request: Value) -> Value {
         "caption" => json!(request["texts"].as_array().into_iter().flatten().map(|t| image_normalize::path_from_image_caption(t.as_str().unwrap_or_default())).collect::<Vec<_>>()),
         "defer" | "tool_search" | "topics_specs" | "topics_call" => {
             deps.topics = Arc::new(Scripted {
-                specs: specs(&request["specs"]),
+                // `catalog` is in the MCP shape, turned into specs as the server's host does.
+                specs: match request["catalog"].as_array() {
+                    Some(catalog) => catalog.iter().filter_map(topics_server_native_agent::host::tools::spec).collect(),
+                    None => specs(&request["specs"]),
+                },
                 names: request["names"].as_array().into_iter().flatten().map(text).collect(),
                 allowed: request["allowed"] != false,
                 script: request["script"].clone(),

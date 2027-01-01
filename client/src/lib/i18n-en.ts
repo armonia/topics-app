@@ -33,6 +33,7 @@ import APP_SHELL_EN from './i18n-app-shell-en';
 import APP_WORKSPACE_EN from './i18n-app-workspace-en';
 import APP_BOARD_EN from './i18n-app-board-en';
 import APP_AGENTS_EN from './i18n-app-agents-en';
+import LOCAL_WAITS_EN from './i18n-local-waits-en';
 import SETTINGS_EN from './i18n-settings-en';
 import CARD_EN from './i18n-card-en';
 import CODE_EN from './i18n-code-en';
@@ -62,6 +63,7 @@ const EN = {
   ...APP_WORKSPACE_EN,
   ...APP_BOARD_EN,
   ...APP_AGENTS_EN,
+  ...LOCAL_WAITS_EN,
   ...SETTINGS_EN,
   ...CARD_EN,
   ...CODE_EN,

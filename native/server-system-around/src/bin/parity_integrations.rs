@@ -193,6 +193,9 @@ impl PauseChannels for Fake {
     fn unit_of(&self, _: &str) -> String {
         self.input["unit"].as_str().unwrap_or("points").into()
     }
+    fn points_per_usd(&self) -> Option<f64> {
+        self.input["pointsPerUsd"].as_f64()
+    }
     fn top_chats(&self, _: &str) -> Result<Vec<project_pause::TopChatEntry>, String> {
         if self.input["top"] == "throw" {
             return Err("no transcripts".into());
@@ -740,8 +743,11 @@ fn run(op: &str, i: &Value, kept: &mut Kept) -> Result<Value, String> {
             json!([
                 project_pause::parse_owner_alert_command(&env(&i["env"])),
                 project_pause::top_chats_summary(&top),
-                project_pause::measure_text(i["n"].as_f64(), unit),
-                project_pause::pause_alert_text("P", i["n"].as_f64(), i["limit"].as_f64(), unit, "http://x", &top),
+                project_pause::measure_text(i["n"].as_f64(), unit, i["pointsPerUsd"].as_f64(), project_pause::Locale::It),
+                project_pause::pause_alert_text(&project_pause::AlertText {
+                    name: "P", points: i["n"].as_f64(), limit: i["limit"].as_f64(), unit,
+                    points_per_usd: i["pointsPerUsd"].as_f64(), link: "http://x", top: &top,
+                }),
             ])
         }
         "ownerAlert" => {

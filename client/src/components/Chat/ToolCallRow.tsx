@@ -1,7 +1,7 @@
 import { createElement, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { FoldIcon } from '../../ui/primitives/FoldArrow';
 import { useT, useLocale } from '../../hooks/useT';
-import { HelpCircle, ShieldOff, X } from 'lucide-react';
+import { ShieldOff, X } from 'lucide-react';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { loaderActivityForTool } from '../Layout/loaderState';
 import type { ToolCall, ToolUserResponse } from '../../types';
@@ -47,6 +47,9 @@ import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY } from './useComposerDo
 import { useLearnedPhrases } from '../../state/toolPhraseFallback';
 import { useCardNamedByTitle } from '../../lib/boardTasksStore';
 import '../../lib/i18n-surface-words';
+import { FACT_SIGNALS, NEUTRAL_CHIP } from '../../lib/rowState';
+
+const ASKS = { ...FACT_SIGNALS['needs-you'], sign: FACT_SIGNALS['needs-you'].sign! };
 
 /**
  * Where a `scrollIntoView` of the row lands (the row a failure badge opened):
@@ -542,9 +545,9 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               banner inside the form. Falls back to spinner for the
               pending/running cases that still mean the agent is busy. */}
           {isHumanTurn && (
-            <HelpCircle
+            <ASKS.sign
               size={11}
-              className="text-amber-500"
+              className={ASKS.ink}
               // Niente durata qui: senza un tick la si scriverebbe una volta e
               // resterebbe ferma su un valore vecchio — un numero sbagliato è
               // peggio di nessun numero. Da quanto aspetta lo dice il titolo del
@@ -627,7 +630,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
       {toolCall.permissionOutcome?.decision === 'allow_free' && (
         <div
           data-testid={`session-freed-${toolCall.id}`}
-          className="ml-5 mb-1 flex items-start gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/5 px-2 py-1 text-mini leading-snug text-amber-600 dark:text-amber-400"
+          className={`ml-5 mb-1 flex items-start gap-1.5 rounded-md border ${ASKS.edge} px-2 py-1 text-mini leading-snug ${ASKS.ink}`}
         >
           <ShieldOff size={11} className="mt-0.75 flex-shrink-0" />
           <span>
@@ -724,7 +727,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </ErrorBoundary>
             </>
           ) : isWaiting && !sessionKey ? (
-            <div className="text-mini text-amber-600 bg-amber-500/10 rounded px-2 py-1">{tr('chat.tool.noSessionContext')}</div>
+            <div className={`text-mini ${NEUTRAL_CHIP} rounded px-2 py-1`}>{tr('chat.tool.noSessionContext')}</div>
           ) : answer && isQuestionTool ? (
             // An answered question: its options with the tick ARE the card. The
             // question card (the same options without the choice) and the tool

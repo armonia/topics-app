@@ -110,23 +110,24 @@ for (const view of [
       }), [LONG, ...NAMES]);
       console.log(`row-air ${view.width} ${JSON.stringify(air)}`);
       expect(air.filter((a) => a.air < 6), "names with no air before the first sign").toEqual([]);
-      // Every row ends the same way: the sign, then the time at the right edge, both on the row. A time that left for the
-      // name lies under the line: the sign takes the edge.
-      const ends = await page.locator('[aria-label="Topics sidebar"] .row-card:has(> .row-end)').evaluateAll((rows) => rows.map((row) => {
-        const line = row.querySelector(":scope > .row-end")!.getBoundingClientRect();
-        const [sign, time] = [".state-sign", ".row-end-time"].map((s) => row.querySelector(`:scope > .row-end ${s}`)?.getBoundingClientRect()).map((r) => (r && r.width > 0 && r.top < line.bottom - 2 ? r : undefined));
+      // Every row with pills reads the same way: the name, its sign right after it (LAYOUT-47), the pills, and the last of
+      // them on the right edge.
+      const ends = await page.locator('[aria-label="Topics sidebar"] .row-card:has(> .row-counts)').evaluateAll((rows) => rows.map((row) => {
+        const rect = (s: string) => row.querySelector(s)?.getBoundingClientRect();
+        const [name, sign, last] = [rect("[data-row-name]")!, rect(".state-sign"), rect(":scope > .row-counts > .row-count:last-child")!];
         const edge = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - parseFloat(getComputedStyle(row).borderRightWidth);
-        return { name: row.querySelector("[data-row-name]")?.textContent, sign: !!sign, order: !sign || !time || sign.right <= time.left, off: Math.round(edge - ((time ?? sign)?.right ?? edge)) };
+        return { name: row.querySelector("[data-row-name]")?.textContent, sign: !!sign, order: !sign || (name.right <= sign.left && sign.right <= last.left), off: Math.round(edge - last.right) };
       }));
       expect(ends.filter((e) => e.sign).length, "rows with a sign").toBeGreaterThanOrEqual(NAMES.length);
       expect(ends.filter((e) => !e.order || Math.abs(e.off) > 1), "rows whose end is out of order or off the edge").toEqual([]);
 
-      // The state comes and goes (the chat is read, or finishes): the name turns 500 or 600, and nothing after it moves.
+      // The state comes and goes (the chat is read, or finishes): the name turns 500 or 600, begins where it was, and the
+      // pills do not move.
       const spots = () => page.evaluate((names) => names.map((name) => {
         const el = document.querySelector(`[data-testid="project-toggle-${name}"]`)!.closest(".row-card")!;
         const label = el.querySelector('[data-row-name="project"]')!;
         const [title, chip] = [label, el.querySelector('[data-testid^="project-board-"]')!].map((e) => e.getBoundingClientRect());
-        return { name, lit: !!el.querySelector(".state-sign"), weight: getComputedStyle(label).fontWeight, at: [title!.x, title!.width, chip!.x].map((v) => Math.round(v * 10) / 10) };
+        return { name, lit: !!el.querySelector(".state-sign"), weight: getComputedStyle(label).fontWeight, at: [title!.x, chip!.x].map((v) => Math.round(v * 10) / 10) };
       }), NAMES);
       const staged = async (lit: boolean) => {
         let seen: Awaited<ReturnType<typeof spots>> = [];
@@ -150,9 +151,9 @@ for (const view of [
           await expect(row("Oscilloscopio3D").locator("> .row-actions")).toHaveCSS("opacity", "1", { timeout: 1_000 });
         }).toPass({ timeout: 15_000 });
         expect(await places()).toEqual(before);
-        const rail = (await row("Oscilloscopio3D").locator("> .row-actions").boundingBox())!;
-        const box = (await chip.boundingBox())!;
-        expect(box.x + box.width, "the commands do not cover the capsule").toBeLessThanOrEqual(rail.x);
+        // The closing circle stands before the pills, never over one: who goes to press a pill must not close the row.
+        const circle = (await row("Oscilloscopio3D").locator("> .row-actions button").last().boundingBox())!;
+        expect(circle.x + circle.width, "the command does not cover the capsule").toBeLessThanOrEqual((await chip.boundingBox())!.x + 0.5);
         await name.click({ button: "right" });
         await openProjectUsage(page);
         await expect(page.getByTestId("project-row-facts")).toContainText("52% del limite");

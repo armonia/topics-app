@@ -1,5 +1,6 @@
 import type { AttentionTier } from '../../types';
 import { rowState, type RowState } from '../../lib/rowState';
+import { anyAsks, tierWith, type WantingRow } from './rowTotals';
 import { useProjectLoaderState } from '../../state/agentActionHooks';
 
 /** What decides the one state of a project's row. */
@@ -9,14 +10,16 @@ export interface ProjectRowSignals {
   tier: AttentionTier | null;
   /** The chats whose questions no nearer row can say. */
   here: readonly string[];
-  /** How many rows inside have something for the person. */
-  ringing: number;
+  /** The rows inside with something for the person, at any depth. */
+  wanting: readonly WantingRow[];
+  /** How many rows inside wait for something that is not the person. */
+  waits: number;
 }
 
 /** The most urgent state inside a project. Open, its rows say what works: the header keeps only what waits for the person. */
-export function useProjectRowState({ projectPath, folded, tier, here, ringing }: ProjectRowSignals): RowState {
+export function useProjectRowState({ projectPath, folded, tier, here, wanting, waits }: ProjectRowSignals): RowState {
   const loader = useProjectLoaderState(projectPath);
-  return folded
-    ? rowState({ tier, working: loader !== null && loader !== 'waiting', asks: here.length > 0, news: ringing })
-    : rowState({ tier, asks: here.length > 0, news: ringing });
+  const asks = here.length > 0 || anyAsks(wanting);
+  // `pending`: a chat that waits and has no row in there, as the project's tab reads it. The rows alone did not say it.
+  return rowState({ tier: tierWith(tier, wanting), working: folded && loader === 'working', waiting: folded && (waits > 0 || loader === 'pending'), asks, news: wanting.length });
 }

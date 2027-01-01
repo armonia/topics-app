@@ -75,7 +75,7 @@ pub fn queue_reason_message_keys(kind: QueueReasonKind) -> &'static [&'static st
         HeavyHold => &["board.queue.heavyHold.alone", "board.queue.heavyHold.blocking"],
         HeavyBusy => &["board.queue.heavyBusy"],
         ResourceFloor => &["board.queue.resourceFloor", "board.queue.memory.measured", "board.queue.memory.measuring"],
-        ResourcePressure => &["board.queue.resourcePressure"],
+        ResourcePressure => &["board.queue.resourcePressure", "board.queue.machineTurns"],
         SpendCap => &["board.queue.spendCap"],
         NodeUnreachable => &["board.queue.nodeUnreachable"],
         ProjectPaused => &["board.queue.projectPaused"],
@@ -114,6 +114,9 @@ pub struct DispatchBlock {
     /// The computer is hot: the card draws its own line, with «Resume now».
     #[serde(default)]
     pub heat: bool,
+    /// The turn ceiling is full: the noun of the computer the card names.
+    #[serde(default)]
+    pub machine: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -394,6 +397,9 @@ fn machine_block_reason(block: &DispatchBlock, memory: Option<MemoryWait>) -> Op
     }
     if block.heat && block.kind != "paused" {
         return said(ResourcePressure, Waiting, "board.queue.heat", Value::Null);
+    }
+    if let Some(machine) = filled(block.machine.as_deref()).filter(|_| block.kind != "paused") {
+        return said(ResourcePressure, Waiting, "board.queue.machineTurns", json!({ "machine": machine }));
     }
     let (kind, tone, key) = match block.kind.as_str() {
         "paused" => return Some(project_paused_reason()),

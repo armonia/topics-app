@@ -8,7 +8,7 @@ import { useSharedNowSelect } from '../../state/useSharedNow';
 import { useChildRow } from '../../state/childWork';
 import { ContextShare } from './ContextShare';
 
-export type MeterSize = 'column' | 'row' | 'card' | 'detail';
+export type MeterSize = 'column' | 'edge' | 'row' | 'card' | 'detail';
 
 interface LineProps {
   work: MeterWork;
@@ -62,6 +62,8 @@ export function WorkMeter({ work, size, context = null, className = '' }: LinePr
   // A row of the column has the time on its name's line (`WorkedMinutes`). The box is the row's own second line,
   // 12px with words or with this: a row that starts to work keeps its height and its name where it was.
   if (size === 'column') return line && <span {...attrs} className={`flex h-3 min-w-0 items-center text-app-text-secondary ${className}`}><Rail line={line} state={state} size={size} /></span>;
+  // On the lowest pixels of a row of one line of words: under its name, its pills and its time, over none of them.
+  if (size === 'edge') return line && <span {...attrs} className={`text-app-text-secondary ${className}`}><Rail line={line} state={state} size={size} /></span>;
   const figure = <span data-testid="work-line-spent" className={`font-semibold text-app-text ${size === 'detail' ? 'text-title' : ''}`}>{text.bare && line ? bareMinutes(reading.workedMin) : text.spent}</span>;
   if (size === 'row') return (
     <span className={`inline-flex shrink-0 items-center gap-2 text-mini tabular-nums text-app-text-secondary ${className}`}>
@@ -133,6 +135,7 @@ function spentPieces(cuts: readonly number[], end: number): Array<[number, numbe
 
 const SIZES: Record<MeterSize, { line: number; dot: number; mark: number }> = {
   column: { line: 2, dot: 6, mark: 8 },
+  edge: { line: 1, dot: 5, mark: 4 },
   row: { line: 2, dot: 6, mark: 8 },
   card: { line: 3, dot: 8, mark: 10 },
   detail: { line: 4, dot: 12, mark: 16 },

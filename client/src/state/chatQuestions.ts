@@ -28,6 +28,8 @@ export function questionsByChat(
   isLive: (topicId: string) => boolean,
   /** The board's cards: a card's agent stops on the `task:` subject, not on its chat's. */
   cards: readonly { id: string; assignedTopicId?: string | null }[],
+  /** The chats that wait for the person by name with no question open (`useAsksByName`): one thing asked each. */
+  byName: Iterable<string> = [],
 ): QuestionsByChat {
   const out = new Map<string, QuestionCount>();
   const add = (topicId: string | null | undefined, kind: keyof QuestionCount) => {
@@ -46,6 +48,7 @@ export function questionsByChat(
     }
   }
   for (const { question } of asked) add(question.topicId, 'open');
+  for (const id of byName) if (!out.has(id)) add(id, 'open');
   return out;
 }
 

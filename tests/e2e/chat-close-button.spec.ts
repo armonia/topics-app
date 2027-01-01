@@ -24,6 +24,7 @@ import { seedMessage } from "./helpers/seed-messages";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE, E2E_DATA_DIR } from "./helpers/test-server";
 import { videoIfAllowed } from "./helpers/recording";
+import { interceptWebSocket } from "./helpers/ws-helpers";
 import type { CloseState } from "../../shared/close-state";
 import IT from "../../client/src/lib/i18n-it";
 
@@ -97,7 +98,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
   const waitingRow = (page: Page) => page.locator('[data-testid="chat-work-row"]:is([data-standing="onItsOwn"], [data-standing="needsYou"], [data-standing="stopped"])').filter({ visible: true });
 
   /** Nothing to say: the place of the row, with nothing drawn in it. */
-  const noRow = (page: Page) => page.locator('[data-testid="chat-work-row"][data-empty]').filter({ visible: true });
+  const noRow = (page: Page) => page.locator('[data-testid="chat-work-place"]:not(:has([data-testid="chat-work-row"]))').filter({ visible: true });
 
   const sidebarRow = (page: Page, chat: Chat) =>
     page.locator('[aria-label="Topics sidebar"]').getByRole("treeitem", { name: new RegExp(chat.name) });
@@ -168,7 +169,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
 
   test("«Puoi chiuderla» con una domanda in fondo aspetta una risposta e non mostra il tasto", async ({ page, request }) => {
     await seeded(page, request, "Puoi chiuderla.\n\nApro la card?");
-    await expect(waitingRow(page)).toContainText("una tua risposta");
+    await expect(waitingRow(page)).toContainText("Aspetta la tua risposta");
     await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
   });
 
@@ -202,6 +203,31 @@ test.describe("Archivia la chat dal messaggio finale", () => {
 
     await finishCardLive(page, request, cardId, noRow(page));
     await expect(page.getByTestId("chat-standing-archive")).toHaveCount(0);
+  });
+
+  // The chat said it waited for a card it had left behind: the card goes on, on the board, without it.
+  test("la card lasciata alla board non tiene la riga «Aspetta», anche se è ancora aperta", async ({ page, request }) => {
+    const final = "Il controllo del video è sulla sua card.";
+    const chat = await seedChat(request, final);
+    const title = "Controllo del video di presentazione";
+    const cardId = await openCard(request, chat, title);
+    const ws = await interceptWebSocket(page);
+    await openChat(page, chat, final);
+    await expect(waitingRow(page)).toContainText(`Aspetta: ${title}`);
+    await shoot(page, "handed-before", waitingRow(page));
+    // The column says the same (LAYOUT-51): its hourglass goes with the line.
+    const sign = sidebarRow(page, chat).locator('.state-sign[data-state="waiting"]');
+    await expect(sign).toBeVisible();
+
+    // The verdict the server gives once the chat said it can be closed and the person wrote after it (`whose_turn_tests.rs`).
+    ws.send({ type: "close-state:updated", topicId: chat.id, state: { phase: "undeclared", waits: [], handoff: null, handedCards: [cardId] } } as never);
+    await expect(waitingRow(page)).toHaveCount(0);
+    await expect(noRow(page)).toHaveCount(1);
+    await expect(sign).toHaveCount(0);
+    // On the phone a field with the caret in it stands on two rows (CHAT-FIELD-03): the two shots differ by the line alone.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await shoot(page, "handed-after", page.getByText(final).first());
+    await expect(page.getByText(`Aspetta: ${title}`)).toHaveCount(0);
   });
 
   test("l'attesa dichiarata su una card finisce con la card e compare il tasto senza ricaricare", async ({ page, request }) => {

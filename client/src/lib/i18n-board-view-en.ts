@@ -108,7 +108,7 @@ const BOARD_VIEW_EN = {
   'board.settings.pausedActive': 'Paused: this board queues up. The other boards keep going.',
   'board.settings.overflow': 'A free seat elsewhere: move to Cloud or PC',
   'board.settings.overflowTitle': 'Cards that can run elsewhere go to Cloud Claude or the PC as soon as there is room. "This Mac only" and "plan first" stay here.',
-  'board.settings.backlogTriage': 'Sort the backlog twice a day',
+  'board.settings.backlogTriage': 'Sort the backlog when a card is born or changes',
   'board.settings.backlogTriageTitle': 'A cheap model moves doable cards to todo, asks where a decision is needed and closes the ones already done, with proof.',
   'board.settings.stayLocal': 'Mac only: never move cards',
   'board.settings.stayLocalTitle': "This board's cards touch the Mac itself (local processes, the Topics agent, sessions, macOS): they stay here even when the Mac is full.",

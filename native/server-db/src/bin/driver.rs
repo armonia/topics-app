@@ -350,6 +350,15 @@ fn handle(state: &mut State, line: &Json) -> Result<Json> {
             run_migrations(&db, &source(line), env)?;
             Json::Null
         }
+        // The baked migrations as files, for the cases that run them from a folder.
+        "exportMigrations" => {
+            let dir = PathBuf::from(req(line, "dir"));
+            std::fs::create_dir_all(&dir)?;
+            for (name, sql) in embedded_migrations() {
+                std::fs::write(dir.join(name), sql)?;
+            }
+            Json::Null
+        }
         "open" => {
             let options = OpenOptions {
                 data_dir: req(line, "dataDir").into(),

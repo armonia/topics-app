@@ -86,6 +86,9 @@ import {
   resolveTopicBrowserResize,
   type TopicBrowserResizeEdges,
 } from '../../lib/topicBrowserDrag';
+import { PAGES_WINDOW_MOVED } from '../../lib/chatWorkRoom';
+import { pageLabel } from './pageLabel';
+import { useCutTabs } from './useCutTabs';
 import { DEFAULT_EXPANDED_WIDTH, expandedInsetFor, canExpandInArea } from './topicBrowserWindowLazy';
 import { TabSheet, TAB_SHEET_ANCHOR_ATTR } from '../Shared/TabSheet';
 import { prefetchTabSheet } from '../Shared/tabSheetLazy';
@@ -510,6 +513,13 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
   // Once its pages outgrow the bar it scrolls sideways, and the active page is brought into view: when
   // it changes, and when a parked window comes back (a hidden strip has nothing to measure).
   const stripRef = useRef<HTMLDivElement>(null);
+  useCutTabs(stripRef, state.tabs.length);
+  // The work panel of the chat ends above this window: told where it is now, and that it left.
+  useLayoutEffect(() => {
+    const tell = () => { window.dispatchEvent(new Event(PAGES_WINDOW_MOVED)); };
+    tell();
+    return tell;
+  }, [rect, parked]);
   useActiveTabInView(stripRef, active && !parked ? `[data-context-id="${CSS.escape(active.contextId)}"]` : null);
 
   if (!topicId) return null;
@@ -544,7 +554,7 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
       data-native-browser-slot=""
       data-native-radius={expanded ? 0 : 10}
       data-parked={parked ? '' : undefined}
-      className="fixed z-30 flex flex-col overflow-hidden bg-surface border border-app-border shadow-xl"
+      className="fixed z-30 flex flex-col overflow-hidden bg-surface border border-app-border data-[mode=exp]:border-t-0 shadow-xl"
       style={{
         left: box?.left ?? 0,
         top: box?.top ?? 0,
@@ -573,13 +583,14 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
           {state.tabs.map((t) => {
             const sheetKey = createPaneId('browser', t.contextId);
             const isActive = t.contextId === active?.contextId;
-            const label = t.title || t.url || tr('browser.url.placeholder');
+            const label = pageLabel(t.title, t.url) || tr('browser.url.placeholder');
             return (
               <button
                 key={t.contextId}
                 data-testid="topic-browser-tab"
                 data-context-id={t.contextId}
                 data-active={isActive}
+                title={label}
                 // The sheet's key, NOT `data-pane-id`: that attribute names a
                 // pane of the LAYOUT (drop targets, geometry, the native view's
                 // rectangle all look it up), and this tab is a page held by the
@@ -605,7 +616,7 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
                   openTabSheet(sheetKey, 'commands');
                 }}
                 {...sheetLongPress.handlers}
-                className={`flex items-center gap-1 px-2 h-7 rounded text-mini truncate min-w-22 max-w-40 ${isActive ? 'bg-app-hover text-app-text' : 'text-app-text-tertiary hover:bg-app-hover'}`}
+                className={`flex items-center gap-1 px-2 h-7 rounded text-mini truncate min-w-22 max-w-40 data-cut:opacity-40 data-cut:[&_svg]:invisible ${isActive ? 'bg-app-hover text-app-text' : 'text-app-text-tertiary hover:bg-app-hover'}`}
               >
                 <PageSoundButton contextId={t.contextId} inButton />
                 <span data-testid="topic-browser-tab-label" className="truncate flex-1">{label}</span>
@@ -718,7 +729,7 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
                 onClick={() => { setAddOpen(false); takeFromLayout(p.contextId, p.url, p.title); }}
                 className="w-full text-left px-3 py-1.5 text-compact truncate hover:bg-app-hover"
               >
-                {p.title || p.url}
+                {pageLabel(p.title, p.url)}
               </button>
             ))}
           </div>

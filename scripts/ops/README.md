@@ -26,6 +26,7 @@ empty or neutral default.
 | `ci-failed-specs.py` | final failed Playwright specs per CI job | run id |
 | `ci-source-mtimes.py` | gives our own crates the file dates the cached Rust build saw, so only what changed compiles | manifest path |
 | `ci-server-symbols.sh` (+ `-test.sh`) | CI: sets the debug symbols of the Rust server aside; the step fails when they are of another build, the program still ships | binary, output dir |
+| `server-profile.py` (+ `-test.py`) | names and weights of a `sample` of the Rust server, with the symbols of its own build | sample file, `TOPICS_SYMBOLS_DIR` |
 | `projects-check` (+ `-test.sh`) | fails on duplicate or stale pinned projects in a Topics server | `--base`, `--fixture` |
 | `ui-audit.js` | deterministic layout audit through the DOM | options in its header |
 
@@ -33,15 +34,20 @@ empty or neutral default.
 
 The shipped program has no function names. Its symbols are the artifact
 `topics-server-rs-symbols-macOS-arm64` (or `-Linux`) of the «Rust server» run that
-built it: a run on the commit the health answer gives as `programCommit`, 90 days.
+built it, kept 90 days. On a Mac one command finds them and names a sample:
+
+```bash
+sample <pid> 30 5 -file /tmp/server.txt        # the server keeps running
+python3 scripts/ops/server-profile.py /tmp/server.txt
+```
+
+It takes only the symbols with the identifier of the sampled program: with any other
+`atos` answers a wrong name and no error. By hand, the two must be equal:
 
 ```bash
 gh run download <run> -n topics-server-rs-symbols-macOS-arm64 -D /tmp/symbols
-dwarfdump --uuid <program> /tmp/symbols/topics-server-rs.dSYM   # the two must be equal
+dwarfdump --uuid <program> /tmp/symbols/topics-server-rs.dSYM
 ```
-
-With another identifier `atos` answers a wrong name and no error. Put the `.dSYM`
-beside the program as `<name>.dSYM`.
 
 ## Left out, and why
 

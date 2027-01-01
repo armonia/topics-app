@@ -1,4 +1,4 @@
-import { Activity, CircleAlert, CircleCheck, Hourglass, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Activity, BellRing, CircleCheck, Hourglass, TriangleAlert, type LucideIcon } from 'lucide-react';
 
 /**
  * statusVisual: ONE colour and ONE icon per meaning, on every surface.
@@ -75,6 +75,13 @@ export const STATUS_INK = {
   ok: 'text-emerald-800 dark:text-emerald-400',
 } as const satisfies Record<StatusTone, string>;
 
+/** Ink for a small figure on a pill whose ground takes the tint of what it lies in (a folder's colour, twice when nested):
+ * one step further from it than `STATUS_INK`, which falls to 3.6:1 there. */
+export const STATUS_FIGURE = {
+  wait: 'text-amber-900 dark:text-amber-300',
+  working: 'text-sky-900 dark:text-sky-300',
+} as const satisfies Partial<Record<StatusTone, string>>;
+
 export const STATUS_CHIP = {
   wait: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
   working: 'bg-sky-500/15 text-sky-800 dark:text-sky-300',
@@ -83,12 +90,13 @@ export const STATUS_CHIP = {
   ok: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300',
 } as const satisfies Record<StatusTone, string>;
 
-/** The glyph of each state. `wait` is the "it is your turn" mark, which is why
+/** The glyph of each state. `wait` is the "it is your turn" mark, the bell of the one table of a row's
+ *  facts (`rowState.ts`), which is why
  *  it is not an hourglass: an hourglass says "time passes", and a turn stopped
  *  on you does not pass by itself. `pending` IS the hourglass, for that very
  *  reason: what it waits on ends without you. */
 export const STATUS_ICON = {
-  wait: CircleAlert,
+  wait: BellRing,
   working: Activity,
   pending: Hourglass,
   danger: TriangleAlert,
