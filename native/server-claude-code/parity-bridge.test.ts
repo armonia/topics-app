@@ -12,10 +12,10 @@
  * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { brotliDecompressSync } from "node:zlib";
@@ -150,9 +150,11 @@ async function transcript(steps: Step[], env: Record<string, string> = {}) {
 }
 
 let transcripts = 0;
+/** From the account database: Bun's `userInfo().homedir` is `$HOME` when that is set. */
+const accountHome = execFileSync("sh", ["-c", 'eval echo "~$(id -un)"'], { encoding: "utf8" }).trim();
 /** A daemon hands its children the account's own HOME, whatever `$HOME` says: `~` in what is compared. */
 const masked = (value: unknown) => {
-  const home = userInfo().homedir;
+  const home = accountHome;
   return JSON.stringify(value).replaceAll(`${home}/`, "~/").replaceAll(`"${home}|`, '"~|').replaceAll(`|${home}\\n`, "|~\\n").replaceAll(`\\n${home}\\n`, "\\n~\\n");
 };
 /**
