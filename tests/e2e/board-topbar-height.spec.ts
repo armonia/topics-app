@@ -40,7 +40,6 @@ import { apiCreateTask, stubProbes } from "./helpers/board-topbar";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
-import { closeBoardSheet, openBoardSheet, showOnBoard } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -131,14 +130,17 @@ async function openProjectBoard(page: Page) {
   const item = await openAddMenuItem(page);
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
-  await expect(page.getByTestId("board-filters-open")).toBeVisible({ timeout: 10000 });
+  // The project board is the CROWDED bar: it is the only one that carries the
+  // project/all toggle and the archive switch, i.e. three of the controls that
+  // were off by two or four pixels.
+  await expect(page.getByTestId("board-archived-toggle")).toBeVisible({ timeout: 10000 });
 }
 
 /**
  * One reading of the bar: settle it, photograph it, and hold it to the single
  * height. Called once per width and once per mode, because no single state of
- * the bar carries every control - the projects' button only exists in "all
- * projects" mode.
+ * the bar carries every control - the archive switch only exists on a project
+ * board, the project chips only in "all projects" mode.
  */
 async function assertOneHeight(page: Page, etichetta: string, minControls: number): Promise<ControlBox[]> {
   const controls = await controlsSettled(page);
@@ -199,7 +201,7 @@ test.describe("Top bar della kanban — una sola altezza", () => {
   test("KANBAN-12: i controlli della barra hanno tutti la stessa altezza, larga e a 390", async ({ page }) => {
     // The load chip and the work-folder badge only exist when the machine has
     // something to say, and they are two of the controls being measured: the
-    // stubs put them in the sheet on purpose (making them tell the truth would
+    // stubs put them on the row on purpose (making them tell the truth would
     // mean loading the machine, i.e. measuring the environment).
     await stubProbes(page, { running: 4 });
     await page.setViewportSize({ width: 2400, height: 900 });
@@ -207,29 +209,19 @@ test.describe("Top bar della kanban — una sola altezza", () => {
     await openProjectBoard(page);
 
     const readings: Record<string, ControlBox[]> = {};
-    // Wide: the two pages, the search and the button of the sheet. On a phone that button alone: the rest is the row below.
-    for (const [etichetta, width, count] of [["larga", 2400, 3], ["stretta", 390, 1]] as const) {
+    // On a phone the bar has one control, the button of the sheet: the search is the row below.
+    for (const [etichetta, width, count] of [["larga", 2400, 6], ["stretta", 390, 1]] as const) {
       await page.setViewportSize({ width, height: 900 });
       readings[etichetta] = await assertOneHeight(page, etichetta, count);
     }
 
-    // The controls that were on the row and are in the sheet now keep that one height there.
+    // AND THE OTHER HALF OF THE BAR. "All projects" mode swaps the archive
+    // switch for the project chip and its inline strip: controls that live on
+    // the same row and are measured by nobody in project mode.
     await page.setViewportSize({ width: 2400, height: 900 });
-    await openBoardSheet(page);
-    const sheet = page.getByTestId("board-filters-sheet");
-    for (const id of ["load-advice-chip", "worktree-count-badge", "delivery-badge", "board-archived-toggle"]) {
-      const control = sheet.getByTestId(id);
-      await expect(control).toBeVisible({ timeout: 15000 });
-      expect(Math.abs((await control.boundingBox())!.height - CONTROL_H), `${id}: alto ${CONTROL_H}px anche nel foglio`).toBeLessThanOrEqual(TOLERANCE);
-    }
-    await closeBoardSheet(page);
-
-    // AND THE OTHER HALF OF THE BAR. "All projects" mode adds the projects'
-    // button: a control that lives on the same row and is measured by nobody in
-    // project mode.
-    await showOnBoard(page, "Tutti i progetti");
+    await page.getByRole("button", { name: "Tutti i progetti" }).click();
     await expect(page.getByTestId("filter-project-chip")).toBeVisible({ timeout: 10000 });
-    readings["tutti-i-progetti"] = await assertOneHeight(page, "tutti-i-progetti", 4);
+    readings["tutti-i-progetti"] = await assertOneHeight(page, "tutti-i-progetti", 6);
 
     test.info().attach("altezze-controlli", {
       contentType: "application/json",

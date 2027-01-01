@@ -19,7 +19,7 @@ import { fmtWaited } from './format';
 import '../../lib/i18n-card-words';
 
 /** How long it has waited: «11 h», moving with the minute. */
-export function WaitAge({ iso, locale, className }: { iso: string | null | undefined; locale: Locale; className: string }) {
+function WaitAge({ iso, locale, className }: { iso: string | null | undefined; locale: Locale; className: string }) {
   useSyncExternalStore(subscribeMinuteClock, getMinuteClockSnapshot, getMinuteClockSnapshot);
   const waited = fmtWaited(iso, locale);
   return waited && iso ? <span data-testid="review-age" title={new Date(iso).toLocaleString(locale)} className={className}>{waited}</span> : null;
@@ -37,7 +37,7 @@ function useCountdown(until: number, running: boolean): number {
 }
 
 /** What was chosen, and the way back: «Undo» while it has not left, «Change» after, when it can still be changed. */
-export function Receipt({ decision, onChange, onUndo }: { decision: CardDecision; onChange: () => void; onUndo?: () => void }) {
+function Receipt({ decision, onChange }: { decision: CardDecision; onChange: () => void }) {
   const tr = useT();
   const { phase, said, next, until, changeable, task } = decision;
   const left = useCountdown(until, phase === 'held');
@@ -52,7 +52,7 @@ export function Receipt({ decision, onChange, onUndo }: { decision: CardDecision
         <span className="min-w-0 max-w-full truncate font-medium">{said},</span>{' '}
         <span className={`text-app-text-secondary ${wraps ? 'min-w-0' : 'shrink-0 whitespace-nowrap'}`}>{phase === 'held' ? <span aria-hidden="true" className="tabular-nums">{tr('board.review.leavesIn', { n: left })}</span> : next}</span>
       </p>
-      {phase === 'held' && <Button testId="review-undo" variant="outline" onClick={() => { dropDecision(task.id); onUndo?.(); }} className="coarse:h-11">{tr('board.review.undo')}</Button>}
+      {phase === 'held' && <Button testId="review-undo" variant="outline" onClick={() => dropDecision(task.id)} className="coarse:h-11">{tr('board.review.undo')}</Button>}
       {phase === 'sent' && changeable && <Button testId="review-change" variant="ghost" onClick={onChange} className="coarse:h-11">{tr('board.review.change')}</Button>}
     </div>
   );
@@ -152,8 +152,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
       {/* A press in here answers; anywhere else it opens the card. */}
       <div className="mt-0.5 flex gap-2.5">
         <div className="min-w-0 flex-1">
-          {/* With a finger the «…» is 44 px and reaches the first line of the question: the way back, at the end of it, stays clear. */}
-          <p data-testid="review-ask" className={`break-words text-body-lg font-medium leading-5 ${steps > 1 && !settled ? 'coarse:pr-9' : ''} ${settled ? 'text-app-text-secondary' : 'text-app-text'}`}>
+          <p data-testid="review-ask" className={`break-words text-body-lg font-medium leading-5 ${settled ? 'text-app-text-secondary' : 'text-app-text'}`}>
             {question}
             {steps > 1 && !settled && <>
               {' '}
@@ -179,7 +178,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
           </span>
         )}
       </div>
-      {!settled && <AgentNow task={task} stopped={usable.length > 0 || !task.openQuestions?.length} />}
+      {!settled && <AgentNow task={task} stopped={usable.length > 0} />}
       {decision?.phase === 'changing' && !replying && (
         <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
           <Button testId="review-keep" variant="ghost" onClick={() => dropDecision(task.id)} className="coarse:h-11">{tr('board.review.keep', { said: decision.said })}</Button>

@@ -65,19 +65,17 @@ const openQ = (id: string, topicId: string, question: string): BellOpenQuestion 
 });
 
 describe('HUBBR-06: the rule of the bell', () => {
-  test('a card in review counts when it waits on the person and asks something that is theirs, in the order of the classes; the rest is listed under «Other»', () => {
+  test('a card in review counts when it waits on the person and its question has a class only a person answers, in the order of the classes; the rest is listed under «Other»', () => {
     const l = layout({ cards: [
       card('m', 'money'), card('pe', 'people'), card('pu', 'public'), card('i', 'irreversible'), card('v', 'visual'),
       card('d', 'decision'), card('t', 'technical'), card('s', 'system'), card('none', undefined),
-      // A question with no class is the person's too, as on the Board.
-      card('bare', undefined, { humanAsk: 'ask bare', reviewPlace: placeFor('decision') }),
       // No question at all: it waits for a yes that whoever runs the board can give.
       card('left', undefined, { reviewPlace: placeFor('decision') }),
       card('gone', 'money', { archived: true }), card('todo', 'money', { status: 'todo' }),
     ] });
     expect(keys(l.top)).toEqual(['card:m', 'card:pe', 'card:pu', 'card:i', 'card:v']);
-    expect(l.groups.map((g) => [g.key, keys(g.entries)])).toEqual([['decisions', ['card:d', 'card:bare']]]);
-    expect(l.total).toBe(7);
+    expect(l.groups.map((g) => [g.key, keys(g.entries)])).toEqual([['decisions', ['card:d']]]);
+    expect(l.total).toBe(6);
     expect(l.other.map((g) => [g.key, keys(g.entries)])).toEqual([['sorted', ['card:left']], ['cards', ['card:t', 'card:s', 'card:none']]]);
   });
 

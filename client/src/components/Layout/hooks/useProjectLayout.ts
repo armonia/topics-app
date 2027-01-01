@@ -28,6 +28,7 @@
  */
 import { UNNAMED_CHAT } from '../../../../../shared/chat-name';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useStableCallback } from '../../../hooks/useStableCallback';
 import type { TerminalAgentType } from '../../../../../shared/terminal-session-types';
 import type {
   Pane,
@@ -431,7 +432,9 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   // --- Stop streaming (closes pane locally if first-message stop) ---
   // Si toglie la pane solo se la chat è stata davvero buttata via, e a dirlo è
   // il server (`stopSession` risolve sul suo `cleared`).
-  const handleStopStreaming = useCallback((paneId: string) => {
+  // Stable: memoized on `panes` and `topics`, it held the render it was born in,
+  // and through it every earlier one with its map of all the chats.
+  const handleStopStreaming = useStableCallback((paneId: string) => {
     const pane = panes.find(p => p.id === paneId);
     if (!pane?.topicId) return;
     const topic = topics[pane.topicId];
@@ -439,7 +442,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     void stopSession(topic.sessionKey).then((discarded) => {
       if (discarded) setPanes(prev => prev.filter(p => p.id !== paneId));
     });
-  }, [panes, topics, stopSession]);
+  });
 
   // --- Sync terminal panes: remove stale, auto-add active terminals ---
   // Roster, prune e dormienti stanno in `useProjectTerminalSync`: possiede le

@@ -45,12 +45,12 @@ const searchOf = (page: Page) => page.getByTestId("board-toolbar").evaluate((bar
   };
 });
 
-test("the search takes the room of its row: its hint whole with the tabs on the bar, and never a short word beside empty room", async ({ page }) => {
+test("the search takes the room of its row: whole at 1440 with the tabs on the bar, and never a short word beside empty room", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "KANBAN-SEARCH-ROOM-01" });
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
   await expect(card(page, "gallery")).toBeVisible();
-  await expect(page.getByTestId("filter-token-input")).toBeVisible();
+  await expect.poll(async () => (await searchOf(page)).hint, { message: "the long hint at 1440" }).toBe(LONG);
   for (const width of [1440, 1400, 1360, 1320, 1280, 1240, 1200, 1500, 1560, 1640]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(async () => {
@@ -133,7 +133,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 834, height: 1194 }, 
       // The event a right click and a held finger both end in; the gesture itself is in the specs of the menus.
       await target.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: at.x + 40, clientY: at.y + 20 });
       const menu = page.getByTestId("card-menu");
-      expect((await menu.getByRole("menuitem").allInnerTexts()).map((t) => t.trim())).toEqual(["Apri la scheda", "Copia task", "Copia il link", "Sposta in", "Entra da sola", "Priorità", "Rimanda a…", "Archivia"]);
+      expect((await menu.getByRole("menuitem").allInnerTexts()).map((t) => t.trim())).toEqual(["Apri la scheda", "Copia task", "Copia il link", "Sposta in", "Priorità", "Rimanda a…", "Archivia"]);
       await page.getByTestId("card-menu-move").click();
       await page.getByTestId("card-menu-move-todo").click();
       const server = async () => ((await (await page.request.get(`/api/boards/${scene.board.map}/tasks/${scene.ids.map}`)).json()) as { task: { status: string } }).task.status;

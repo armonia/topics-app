@@ -18,7 +18,6 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
-import { chooseOnBoard, showOnBoard } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -188,8 +187,8 @@ test.describe("Canale sulla card", () => {
       await page.goto("/");
       await openProjectBoard(page);
       // Only the cards view (all projects) draws the board's compact card.
-      await showOnBoard(page, "Tutti i progetti");
-      await chooseOnBoard(page, "board-view-plan");
+      await page.getByText("Tutti i progetti", { exact: true }).click();
+      await page.getByTestId("board-view-plan").click();
       await expect(page.getByTestId("board-cards-grid").first()).toBeVisible({ timeout: 15000 });
       const card = page.locator(`[data-task-card="${discordCard}"][data-density="compact"]`);
       await expect(card.getByTestId("card-channel")).toBeVisible();

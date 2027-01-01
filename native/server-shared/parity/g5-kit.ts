@@ -106,6 +106,13 @@ export async function same(driver: Driver, fn: string, rustArgs: unknown[]): Pro
   return got;
 }
 
+/** The same for a list of folders: a disk gives them in an order of its own, on both servers. */
+export async function sameFolders(driver: Driver, fn: string, rustArgs: unknown[]) {
+  const sorted = (answer: Answer) => ({ ...answer, ok: [...((answer as { ok?: string[] }).ok ?? [])].sort() });
+  const want = recorded.take<Answer>(`${fn} ${keyOf(rustArgs)}`);
+  expect({ fn, args: rustArgs, answer: sorted(await driver.call(fn, ...rustArgs)) }).toEqual({ fn, args: rustArgs, answer: sorted(want) });
+}
+
 /** The rows Rust left are the ones Bun left in its copy. */
 export function sameRows(p: { rustPath: string }, tables: string[]) {
   expect(dump(p.rustPath, tables)).toEqual(recorded.take(`rows ${tables.join(",")}`));

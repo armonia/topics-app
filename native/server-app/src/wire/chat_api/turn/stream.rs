@@ -595,6 +595,10 @@ impl StreamPorts for Ports {
         merged(snapshot, &current, MergePhase::Final)
     }
 
+    fn open_replay(&self, session_key: &str, row_id: &str, snapshot: &Value, blocks: &[Value]) {
+        Ports::open_replay(self, session_key, row_id, snapshot, blocks);
+    }
+
     fn replayed_view(&self, snapshot: Option<&Value>, blocks: &[Value]) -> Value {
         Value::Array(reattach_merge::replayed_view(snapshot.map(snapshot_of).as_ref(), blocks))
     }

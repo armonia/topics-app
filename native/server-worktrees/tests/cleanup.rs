@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use topics_server_core::rusqlite::Connection;
-use topics_server_core::{js, Db};
+use topics_server_core::{background, js, Db};
 use topics_server_worktrees::cleanup::stand_in::{ScriptedHost, StandIn};
 use topics_server_worktrees::cleanup::*;
 use topics_server_worktrees::lifecycle::{read_lock_off_disk, ListedWorktree};
@@ -782,6 +782,65 @@ fn the_cap_frees_the_oldest_and_never_who_is_at_work() {
     assert_eq!(cap(busy, json!({})), (1, vec!["delete w2 branch=true foreign=false".to_owned()]));
     let working = json!({ "tasks": { "w": { "taskId": "t", "status": "in_progress" }, "w2": { "taskId": "u", "status": "in_progress" } } });
     assert_eq!(cap(host(json!({})), working), (0, vec![]));
+}
+
+// ---- a round that gives way ----
+
+/// Worktrees beside `w`, each with its row.
+fn more_rows(b: &Bench, names: &[&str]) -> Vec<Value> {
+    let mut rows = vec![row(b, json!({}))];
+    for name in names {
+        let path = b.root.join("app").join(name);
+        sh(&b.repo, &["worktree", "add", "-q", "-b", name, &text(&path)]);
+        rows.push(row(b, json!({ "id": name, "absPath": text(&path), "branchName": name })));
+    }
+    rows
+}
+
+/// A lock put while the round let another go: the folder was free when the round began.
+/// @covers PERF-ROUNDS-01
+#[test]
+fn a_folder_is_judged_by_what_is_true_after_the_others_had_their_turn() {
+    let b = Bench::new();
+    let mut host = scripted(&b, json!({ "rows": more_rows(&b, &["next"]) }));
+    let (repo, next) = (b.repo.clone(), text(&b.root.join("app/next")));
+    host.meanwhile.0 = Some(Box::new(move || {
+        let (repo, next) = (repo.clone(), next.clone());
+        std::thread::spawn(move || {
+            let _turn = background::turn();
+            sh(&repo, &["worktree", "lock", "--reason", "mine, hands off", &next]);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }));
+    let host = Arc::new(host);
+    let tasks = json!({ "tasks": { "w": { "taskId": "t", "status": "done" }, "next": { "taskId": "u", "status": "done" } } });
+    let runner = GcRunner::new(host.clone(), Arc::new(stand_in(tasks)), b.db());
+    let summary = background::in_turns(|| runner.run_worktree_gc()).expect("a pass");
+    assert_eq!(deletes(&host.taken()), ["delete w branch=true foreign=false"]);
+    assert_eq!(summary.sweep.kept_reasons, [("worktree bloccato da un altro (git worktree lock)".to_owned(), 1)]);
+}
+
+/// The cap tries again every folder, here with work of its own that keeps it: the longest part of a round.
+/// @covers PERF-ROUNDS-01
+#[test]
+fn the_cap_lets_others_go_between_two_folders_and_tries_each_once() {
+    let b = Bench::new();
+    let rows = more_rows(&b, &["two", "three", "four", "five", "six"]);
+    rows.iter().for_each(|r| commit(Path::new(r["absPath"].as_str().expect("path")), "own.txt"));
+    let tasks: serde_json::Map<String, Value> = rows.iter().map(|r| (r["id"].as_str().expect("id").to_owned(), json!({ "taskId": r["id"], "status": "review" }))).collect();
+    let host = Arc::new(scripted(&b, json!({ "rows": rows, "settings": { "abandonDays": 7, "gcForeign": "off", "maxPerProject": 1, "quarantineDays": 7 } })));
+    let runner = GcRunner::new(host.clone(), Arc::new(stand_in(json!({ "tasks": tasks }))), b.db());
+    let tried = |acts: Vec<String>| acts.iter().filter(|a| a.contains("tenuti (di 1)")).count();
+    let mut first = 0;
+    std::thread::scope(|scope| {
+        let round = scope.spawn(|| background::in_turns(|| runner.run_worktree_gc()));
+        while first == 0 && !round.is_finished() {
+            first += tried(host.taken());
+        }
+        let _turn = background::turn();
+        first += tried(host.taken());
+    });
+    assert_eq!((first < 6, first + tried(host.taken())), (true, 6), "{first} before the other went; each folder once");
 }
 
 // ---- the idle sweep ----

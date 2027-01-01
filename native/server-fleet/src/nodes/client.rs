@@ -242,9 +242,6 @@ pub struct NodeRunReport {
     pub requires: Option<Vec<String>>,
     pub usage: Option<RunUsage>,
     pub alive_at: Option<f64>,
-    /// What the run is doing now, as the node sent it (the peek cuts it); absent from an older node.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub doing: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -632,7 +629,6 @@ impl<T: Transport, W: NodeWiring> NodeClient<T, W> {
             requires: self.wiring.requires_from_wire(&out["requires"]),
             usage: run_usage(&out["usage"]),
             alive_at: out["aliveAt"].as_f64().filter(|v| v.is_finite()),
-            doing: out["doing"].is_object().then(|| out["doing"].clone()),
         })
     }
 

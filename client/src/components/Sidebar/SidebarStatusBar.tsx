@@ -3,7 +3,6 @@ import { IdentityBlock } from './IdentityBlock';
 import type { SidebarCommands } from './ProfileMenu';
 import { BAND_OWN_PROPERTY, MOBILE_BAR_STEP, NOTICE_LIFT_PROPERTY } from '@/lib/selectionStyles';
 import { SystemNoticeBar } from '../System/SystemNoticeBar';
-import { useForYouShown } from '../../state/boardForYou';
 import { noticeActions, noticeSitsInChat, useNotices } from '@/state/notices';
 import { useUnsent } from '@/state/unsentMessages';
 
@@ -82,7 +81,6 @@ export function MobileTransportBand({ keyboardVisible, drawerOpen }: {
   const hasUnsent = useUnsent().messages.length > 0;
   useLayoutEffect(() => { noticeActions.setColumnOpen(drawerOpen); }, [drawerOpen]);
   const inChat = useNotices(noticeSitsInChat);
-  const forYou = useForYouShown();
   // Like the mobile navigation, leave the visual viewport to the editor when
   // the software keyboard is open. The height reservation is released too.
   return (
@@ -107,7 +105,7 @@ export function MobileTransportBand({ keyboardVisible, drawerOpen }: {
       }}
     >
       {/* The bottom bar's step from the glass edge (`PASSO` in MobileChromeBar). */}
-      {!keyboardVisible && !inChat && !forYou && (
+      {!keyboardVisible && !inChat && (
         <div className="empty:hidden" style={{ paddingTop: MOBILE_BAR_STEP, paddingLeft: `max(var(--sal), ${MOBILE_BAR_STEP}px)`, paddingRight: `max(var(--sar), ${MOBILE_BAR_STEP}px)` }}>
           <SystemNoticeBar floating />
         </div>

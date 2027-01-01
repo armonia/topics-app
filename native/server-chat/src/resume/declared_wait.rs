@@ -164,7 +164,7 @@ fn has_row(db: &Connection, topic_id: &str, question: &str, status: Option<&str>
 }
 
 fn pin(db: &Connection, images: &dyn AskImages, topic_id: &str, decision: &DeclaredDecision) -> Result<()> {
-    let body = QuestionBody { class: Some("decision"), images: Vec::new(), options: decision.options.clone(), declared: true, ..Default::default() };
+    let body = QuestionBody { class: Some("decision"), images: Vec::new(), options: decision.options.clone(), declared: true };
     ask_open_question(db, images, topic_id, &decision.question, &body).map(|_| ())
 }
 

@@ -13,7 +13,6 @@
  * Shot at 375, 768, 1440 and 3440 px for the delivery review.
  */
 import { openAddMenuItem } from "./helpers/add-menu";
-import { chooseOnBoard } from "./helpers/board-sheet";
 import { test as base, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -115,7 +114,7 @@ test.describe("project family label (accorpa)", () => {
     // 2. The table view, UNGROUPED (a grouped lane already says the parent's
     // name once, in its header; the row's own "project" column is the cell a
     // regression to the raw `task.projectId` would actually break).
-    await chooseOnBoard(page, "board-view-table");
+    await page.getByTestId("board-view-table").click();
     await expect(page.getByTestId("board-table")).toBeVisible({ timeout: 15_000 });
     const row = page.locator(`[data-testid="board-table-row"][data-task-id="${childCard}"]`);
     await expect(row).toBeVisible({ timeout: 15_000 });

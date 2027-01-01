@@ -1,5 +1,67 @@
 [
   {
+    "version": "3.0.0",
+    "date": "2027-01-01",
+    "sections": {
+      "new": [
+        {
+          "it": "Topics 3.0: il server è tutto in Rust, la colonna dice chi aspetta chi, una scheda espansa ha una barra sola, e su Windows gli agenti chiedono prima di lanciare un comando. Su Windows l'aggiornamento chiude le sessioni Claude aperte (#6852)",
+          "en": "Topics 3.0: the server is all Rust, the sidebar says who waits for whom, an expanded tab has one bar, and on Windows agents ask before they run a command. On Windows the update closes the open Claude sessions",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "a page the app holds off screen opens the file asked for from the phone (#6724)",
+          "en": "",
+          "scope": "browser",
+          "breaking": false
+        },
+        {
+          "it": "dopo un riavvio la risposta in corso si vede intera, e in fondo alla colonna non si legge più la riga che passa dietro il tuo nome (#6859)",
+          "en": "after a restart the answer being written is shown whole, and the row passing behind your name at the foot of the sidebar is no longer read through it",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "una domanda che aspetta non resta più coperta, «Riporta» rimette la chat al suo posto, e la finestra non si gonfia più col passare delle ore",
+          "en": "a question that waits is no longer covered, «Bring back» puts the chat where it was, and the window no longer grows as the hours pass",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The Terminal-Bench round runs the Rust server on a chat, a card and a channel (#6722)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "A Terminal-Bench round on the cloud node counts only its own spend (#6772)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "A browser page that comes back is woken and resized, and a chip on a coloured row can be read (#6792)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The Bun server leaves the repository, and the last deliveries before 3.0 (#6817)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Everything 3.0 still needs: a lighter server, the new column, Windows agents that ask, and the line of the release (#6843)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.194",
     "date": "2026-12-31",
     "sections": {

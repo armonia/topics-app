@@ -13,7 +13,7 @@ import { test } from "./fixtures/layout.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { addSceneProjects, openSceneBoard, seedBoardScene, type BoardScene } from "./helpers/board-scene";
-import { closeBoardSettings, closeBoardSheet, openBoardSettings, openBoardSheet } from "./helpers/board-sheet";
+import { closeBoardSheet, openBoardSheet } from "./helpers/board-sheet";
 
 hermetic(test);
 test.describe.configure({ timeout: 120_000 });
@@ -81,12 +81,12 @@ for (const pointer of ["finger", "mouse"] as const) {
         await openBoardSheet(page);
         const sheet = page.getByTestId("board-filters-sheet");
         await page.screenshot({ path: `${SHOTS}/${pointer}-${size.width}-sheet.png`, animations: "disabled" });
-        for (const id of ["board-preset-mine", "board-channel-filter", "board-needs-me", "board-hide-in-progress", "board-density", "board-group-by", "board-done-toggle", "delivery-badge"]) {
+        for (const id of ["board-channel-filter", "board-needs-me", "board-hide-in-progress", "board-density", "board-group-by", "board-done-toggle", "delivery-badge"]) {
           await expect(sheet.getByTestId(id), id).toBeVisible();
         }
         const cut = await sheet.getByTestId("board-group-by").evaluate((el) => Math.max(...[el, ...el.querySelectorAll("span")].filter((n) => getComputedStyle(n).display !== "inline").map((n) => n.scrollWidth - n.clientWidth)));
         expect(cut, "«Raggruppa per» is whole").toBeLessThanOrEqual(1);
-        await expect(bar(page).getByTestId("board-page"), "the two pages stay on the bar").toBeVisible();
+        await expect(bar(page).getByTestId("board-preset-mine"), "«For you» stays on the bar").toBeVisible();
         // Each of the two has one place, in the bar or in the sheet.
         await expect(page.getByTestId("board-view-selector")).toHaveCount(1);
         await expect(page.getByTestId("filter-project-chip")).toHaveCount(1);
@@ -110,22 +110,21 @@ test("a menu of the sheet opens and closes on its own, and tokens stay inside th
   test.info().annotations.push({ type: "spec", description: "KANBAN-TABLET-BAR-01" });
   await page.setViewportSize(SIZES[0]!);
   await openSceneBoard(page, "forYou", TABS_AT_THE_SIDE);
-  await expect(bar(page).getByTestId("board-page-all"), "the bar itself says which page is open").toHaveAttribute("aria-checked", "true");
+  await expect(bar(page).getByTestId("board-preset-mine"), "the bar itself says that «For you» is on").toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("board-filters-count")).toHaveCount(0);
+  await bar(page).getByTestId("board-preset-all").click();
   await openBoardSheet(page);
   const sheet = page.getByTestId("board-filters-sheet");
-  await expect(sheet.getByTestId("board-preset-mine")).toHaveAttribute("aria-checked", "true");
-  await sheet.getByTestId("board-preset-all").click();
-  await expect(sheet.getByTestId("board-preset-all")).toHaveAttribute("aria-checked", "true");
   await sheet.getByTestId("filter-project-chip").click();
   await page.getByRole("option", { name: /^agenda/ }).click();
   await page.keyboard.press("Escape");
   await expect(sheet, "Escape closed the list, not the sheet that holds it").toBeVisible();
   await closeBoardSheet(page);
-  await openBoardSettings(page);
+  await page.getByTitle("Impostazioni avvio automatico").click();
   const settings = page.getByTestId("board-settings-menu");
   await expect(settings).toBeInViewport({ ratio: 0.99 });
-  await closeBoardSettings(page);
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
   await expect(page.getByTestId("board-filters-count")).toHaveText("1");
 
   const input = page.getByTestId("filter-token-input");

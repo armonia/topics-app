@@ -17,7 +17,7 @@ import { expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore, deleteTask } from "./helpers/api-fixtures";
 import { mkdirSync, writeFileSync } from "fs";
 import { E2E_BASE } from "./helpers/test-server";
-import { boardCommand, chooseOnBoard, closeBoardSheet } from "./helpers/board-sheet";
+import { boardCommand, closeBoardSheet } from "./helpers/board-sheet";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
@@ -50,9 +50,9 @@ async function openGlobalBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 
-/** Opens one of the grouping menus, in the sheet of the bar, which stays open, and picks an entry (or just opens it when `choose` is false). */
+/** Opens one of the grouping menus and picks an entry (or just opens it when `choose` is false). */
 async function pick(page: Page, menu: string, label: string, choose = true) {
-  await (await boardCommand(page, menu)).click();
+  await page.getByTestId(menu).click();
   const option = page.getByRole("option", { name: label, exact: true });
   await expect(option).toBeVisible();
   if (choose) await option.click();
@@ -81,7 +81,7 @@ test.describe("Selettore di vista e raggruppamento a due livelli", () => {
     quiet = await createTask(request, ID_B, `Card tranquilla ${STAMP}`, "todo");
     const sessionKey = `topic:${topics[1]!.slice(0, 8)}`;
     const posted = await request.post(`${BASE}/api/sessions/${encodeURIComponent(sessionKey)}/tasks/${asked}/comments`, {
-      data: { content: "Posso procedere?", options: ["Si", "No"], humanAskShort: "Posso procedere?", humanAskYes: "Il lavoro va avanti." },
+      data: { content: "Posso procedere?", options: ["Si", "No"] },
     });
     expect(posted.status(), await posted.text()).toBe(201);
   });
@@ -108,17 +108,16 @@ test.describe("Selettore di vista e raggruppamento a due livelli", () => {
 
   test("vista, raggruppamento e secondo livello restano dopo un reload", async ({ page }, testInfo) => {
     await freshBoard(page);
-    await expect(await boardCommand(page, "board-view-grid")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("board-view-grid")).toHaveAttribute("aria-checked", "true");
     // The kanban never offers «status»: its columns already are the status.
     await pick(page, "board-group-by", "Nessun raggruppamento", false);
     await expect(page.getByRole("option", { name: "Stato", exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("board-then-by")).toHaveCount(0);
 
-    await chooseOnBoard(page, "board-view-list");
+    await page.getByTestId("board-view-list").click();
     await pick(page, "board-group-by", "Progetto");
     await pick(page, "board-then-by", "Assegnatario");
-    await closeBoardSheet(page);
 
     const alfa = lane(page, ID_A);
     await expect(alfa.getByTestId("board-group-count").first()).toHaveText("2");
@@ -129,7 +128,7 @@ test.describe("Selettore di vista e raggruppamento a due livelli", () => {
 
     await page.reload();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
-    await expect(await boardCommand(page, "board-view-list")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("board-view-list")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("board-group-by")).toContainText("Progetto");
     await expect(page.getByTestId("board-then-by")).toContainText("Assegnatario");
     await expect(lane(page, ID_A).locator('[data-testid="board-group"][data-group-level="assignee"]')).toHaveCount(2);
@@ -137,7 +136,7 @@ test.describe("Selettore di vista e raggruppamento a due livelli", () => {
 
   test("«Serve te» con progetto poi assegnatario mostra solo la card che aspetta la persona", async ({ page }, testInfo) => {
     await freshBoard(page);
-    await chooseOnBoard(page, "board-view-list");
+    await page.getByTestId("board-view-list").click();
     await pick(page, "board-group-by", "Progetto");
     await pick(page, "board-then-by", "Assegnatario");
     const needsMe = await boardCommand(page, "board-needs-me");
@@ -157,13 +156,12 @@ test.describe("Selettore di vista e raggruppamento a due livelli", () => {
 
   test("la vista «Chi la segue» raggruppa per proprietario, senza colonne di stato", async ({ page }, testInfo) => {
     await freshBoard(page);
-    await chooseOnBoard(page, "board-view-plan");
+    await page.getByTestId("board-view-plan").click();
     const plan = page.getByTestId("plan-view");
     await expect(plan).toBeVisible();
     await expect(plan.getByTestId("kanban-column-todo")).toHaveCount(0);
     // Grouped by whose work it is without choosing anything.
-    await expect(await boardCommand(page, "board-group-by")).toContainText("Di chi è");
-    await closeBoardSheet(page);
+    await expect(page.getByTestId("board-group-by")).toContainText("Di chi è");
     // Cards opened through the API with no named agent are the board's own work, one group.
     const board = plan.locator('[data-testid="board-group"][data-group-path="board"]');
     await expect(board.locator(`[data-task-card="${bob}"]`)).toBeVisible();

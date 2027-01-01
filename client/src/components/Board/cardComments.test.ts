@@ -99,8 +99,7 @@ describe('selectCardComments', () => {
     expect(selectCardComments([question, delivery, prose])?.latest).toBe(delivery);
     expect(selectCardComments([question, delivery, prose])?.questionComment).toBeNull();
     expect(selectCardComments([question, comment('user', 'Orders'), delivery])?.questionComment).toBeNull();
-    // A CLI agent's comments carry no anchor: the question right above its delivery is still its own.
-    expect(selectCardComments([question, { ...delivery, messageId: null }])?.questionComment).toBe(question);
+    expect(selectCardComments([question, { ...delivery, messageId: null }])?.questionComment).toBeNull();
   });
 
   test('no human in the thread: the agent alone, exactly like before', () => {

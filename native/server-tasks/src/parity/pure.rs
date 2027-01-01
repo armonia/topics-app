@@ -175,8 +175,6 @@ pub(crate) fn call(name: &str, args: &Value) -> Answer {
             c.as_str(),
             maybe::<task_session_peek::PeekStream>(&args[3]).as_ref()
         )),
-        "readTaskSessionDoing" => json!(task_session_peek::read_task_session_doing(a)),
-        "remoteSessionPeek" => json!(task_session_peek::remote_session_peek(&of(a), b)),
         "lastMessageLines" => json!(task_session_peek::last_message_lines(text(a), b.as_i64().unwrap_or(3))),
 
         "attemptHasWork" => json!(task_attempt::attempt_has_work(&of(a))),

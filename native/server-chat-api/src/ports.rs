@@ -710,6 +710,8 @@ pub trait StreamPorts: Send + Sync {
     fn tool_outcome_at_turn_end(&self, reason: &str, turn_end: Option<&Value>, error: Option<&str>) -> Value;
     fn merge_reattached_row(&self, snapshot: &Value, current: Value) -> Value;
     fn replayed_view(&self, snapshot: Option<&Value>, blocks: &[Value]) -> Value;
+    /// From here on a window that connects is shown the replay of this turn.
+    fn open_replay(&self, _session_key: &str, _row_id: &str, _snapshot: &Value, _blocks: &[Value]) {}
     fn derive_tool_detail(&self, name: &str, args: Option<&Value>, result: Option<&str>, failed: Option<bool>) -> Value;
     fn failed_tool_text(&self, result: &str, name: Option<&str>) -> String;
     fn tools_suspend_soft_timer(&self, announced: usize, executing: usize, signals_exec_start: bool) -> bool;

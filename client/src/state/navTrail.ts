@@ -14,7 +14,6 @@ import { EMPTY_TRAIL, parseTrail, placeKey, reachable, renamePane, samePlace, vi
 import { hostedFrameHas } from '../components/Browser/hostedIframe';
 import { getBrowserPaneChrome, useBrowserPaneChrome } from './browserPaneChrome';
 import { getBrowserContextFromPaneId, isBrowserPaneId } from './pane/adapters';
-import { getPaneBack, usePaneBack } from './paneBack';
 
 const KEY = 'nav-trail';
 /** How long a jump may take to land, a project still to be drawn included. */
@@ -85,7 +84,6 @@ const frontPane = (trail: Trail): string | undefined => {
 /** The page in front has somewhere to go that way. A page that has not said
  *  counts as no: it would keep the keys for ever and give nothing back. */
 function pageCan(paneId: string | undefined, way: TrailWay): boolean {
-  if (way === 'back' && getPaneBack(paneId)) return true;
   if (!paneId || !isBrowserPaneId(paneId)) return false;
   const chrome = getBrowserPaneChrome(paneId);
   if (!chrome) return false;
@@ -97,9 +95,7 @@ export function go(way: TrailWay): boolean {
   const { trail, app } = useNavStore.getState();
   const front = frontPane(trail);
   if (front && pageCan(front, way)) {
-    const page = way === 'back' ? getPaneBack(front) : undefined;
-    if (page) page.back();
-    else getBrowserPaneChrome(front)?.commands[way]?.();
+    getBrowserPaneChrome(front)?.commands[way]?.();
     return true;
   }
   const next = reachable(trail, way, app.isOpen)[0];
@@ -115,7 +111,6 @@ export function useNavArrow(way: TrailWay): { enabled: boolean; places: () => Na
   const front = frontPane(trail);
   // Read again whenever the page in front says something new.
   useBrowserPaneChrome(front && isBrowserPaneId(front) ? front : undefined);
-  usePaneBack(front);
   const next = reachable(trail, way, app.isOpen);
   return {
     enabled: next.length > 0 || pageCan(front, way),

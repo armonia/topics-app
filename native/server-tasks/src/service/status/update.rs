@@ -8,7 +8,8 @@ use topics_server_core::rusqlite::{params_from_iter, ToSql};
 
 use super::{reread, sql_number, sql_text};
 use crate::api::*;
-use crate::pure::board_base::{missing_review_card_fields, FORMER_UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, PARKED_STOPPED, UNRESOLVED_PROJECT_PARK_REASON};
+use crate::pure::board_base::missing_review_card_fields;
+use crate::pure::board_base::{FORMER_UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, PARKED_STOPPED, UNRESOLVED_PROJECT_PARK_REASON};
 use crate::pure::comment_author::recorded_actor;
 use crate::pure::js_text;
 use crate::service::core::*;
@@ -680,18 +681,6 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         let class = class.or_else(|| server_wrote.then(|| "system".to_string())).filter(|_| has_ask(&human_ask));
         sets.put("human_ask_class", sql_text(class));
         sets.put("human_ask_by", sql_text(agent_wrote.then_some("agent")));
-        let value = |p: &Patch<String>| match p { Some(Some(v)) => Value::from(v.as_str()), _ => Value::Null };
-        let sent = crate::service::ask_fields::Sent {
-            options: match &patch.human_ask_options { Some(Some(v)) => Value::from(v.clone()), _ => Value::Null },
-            short: value(&patch.human_ask_short),
-            yes: value(&patch.human_ask_yes),
-            kind: value(&patch.human_ask_kind),
-            topic: value(&patch.human_ask_topic),
-        };
-        let kept = row.get("human_ask_fields").and_then(Value::as_str);
-        if let Some(next) = crate::service::ask_fields::next_ask_fields(kept, human_ask.as_deref(), &sent, by) {
-            sets.put("human_ask_fields", sql_text(next));
-        }
     } else if row.get("human_ask").is_some_and(|v| !v.is_null()) && to.is_some_and(|t| t != "review" && t != "done") {
         sets.null("human_ask");
         sets.null("human_ask_class");

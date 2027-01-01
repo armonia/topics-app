@@ -17,7 +17,7 @@ import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { openGlobalBoard } from "./helpers/board-topbar";
 import { videoIfAllowed } from "./helpers/recording";
-import { boardCommand, closeBoardSheet, showOnBoard } from "./helpers/board-sheet";
+import { boardCommand, closeBoardSheet } from "./helpers/board-sheet";
 import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
@@ -37,14 +37,23 @@ async function openBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10_000 });
 }
 
-/** The goals' commands are in the «Group by» menu, in the sheet of the bar at any width. */
+/** The goals' commands are in the «Group by» menu at any width, on the bar or in its sheet; the bar has their buttons only where they fit. */
 async function openGoalCommands(page: Page) {
   await (await boardCommand(page, "board-group-by")).click();
   await expect(page.getByTestId("goal-menu-new")).toBeVisible();
 }
 
-/** How far the bar's content runs past its right edge. */
-const barOverflow = (page: Page) => page.getByTestId("board-toolbar").evaluate((el) => el.scrollWidth - el.clientWidth);
+/** How far the bar's content runs past its right edge, and how far it would without the goals. */
+const barOverflow = (page: Page) => page.getByTestId("board-toolbar").evaluate((el) => {
+  const past = () => el.scrollWidth - el.clientWidth;
+  const slot = el.querySelector<HTMLElement>('[data-testid="board-goal-slot"]');
+  const now = past();
+  if (!slot) return { now, added: 0 };
+  slot.style.display = "none";
+  const without = past();
+  slot.style.display = "";
+  return { now, added: now - without };
+});
 
 test.describe("Goal card", () => {
   test.describe.configure({ timeout: 90_000 });
@@ -81,7 +90,7 @@ test.describe("Goal card", () => {
     removeTmpDir(PROJECT_PATH);
   });
 
-  // A goal is alive, so the board has two buttons for it: they are in the sheet, and the bar does not run past its edge.
+  // The bar has two goal buttons here, because a goal is alive: it must not run past its edge.
   for (const theme of ["light", "dark"] as const) {
     test(`the goal commands never push the board bar past its edge, ${theme}`, async ({ page }, info) => {
       await page.emulateMedia({ colorScheme: theme });
@@ -91,22 +100,26 @@ test.describe("Goal card", () => {
       const bar = page.getByTestId("board-toolbar");
       await expect(page.getByTestId("goal-card")).toHaveCount(1);
 
-      for (const scope of ["Questo progetto", "Tutti i progetti"] as const) {
-        await showOnBoard(page, scope);
+      for (const scope of ["Questo progetto", "Tutti i progetti"]) {
+        await bar.getByRole("button", { name: scope }).click();
         for (const width of [3440, 1440, 768]) {
           await page.setViewportSize({ width, height: 900 });
-          // By design the bar holds none of them, however wide it is.
-          await expect(bar.getByTestId("board-goal-slot")).toHaveCount(0);
-          await expect.poll(() => barOverflow(page), { message: `${scope} at ${width}px` }).toBeLessThanOrEqual(1);
+          const buttons = bar.getByTestId("board-goal-cards-toggle");
+          if (width === 3440) {
+            await expect(buttons).toBeVisible();
+            await expect(bar.getByTestId("board-new-goal")).toBeVisible();
+          }
+          // Where the other controls already fill the bar, it scrolls: the buttons leave it to them.
+          if (width === 768) await expect(buttons).toHaveCount(0);
+          await expect.poll(async () => (await barOverflow(page)).added, { message: `${scope} at ${width}px` }).toBeLessThanOrEqual(0);
+          if (width === 3440 || (width === 1440 && scope === "Questo progetto")) {
+            await expect.poll(async () => (await barOverflow(page)).now, { message: `${scope} at ${width}px` }).toBeLessThanOrEqual(1);
+          }
           await openGoalCommands(page);
           await expect(page.getByTestId("goal-menu-cards-toggle")).toBeVisible();
           await info.attach(`bar-${scope}-${width}-${theme}`, { body: await page.screenshot({ path: info.outputPath(`bar-${scope.replaceAll(" ", "-")}-${width}-${theme}.png`) }), contentType: "image/png" });
           await page.keyboard.press("Escape");
           await expect(page.getByTestId("goal-menu-new")).toHaveCount(0);
-          // The two buttons are in the sheet, still open under that menu.
-          const sheet = page.getByTestId("board-filters-sheet");
-          await expect(sheet.getByTestId("board-goal-cards-toggle")).toBeVisible();
-          await expect(sheet.getByTestId("board-new-goal")).toBeVisible();
           await closeBoardSheet(page);
         }
         await page.setViewportSize({ width: 3440, height: 1300 });
@@ -126,7 +139,7 @@ test.describe("Goal card", () => {
       await page.goto(E2E_BASE);
       await openGlobalBoard(page);
       await expect(page.getByTestId("goal-card")).toHaveCount(1);
-      await expect.poll(() => barOverflow(page)).toBeLessThanOrEqual(1);
+      await expect.poll(async () => (await barOverflow(page)).now).toBeLessThanOrEqual(1);
       await openGoalCommands(page);
       await page.screenshot({ path: info.outputPath(`bar-global-1440-${theme}.png`) });
     });

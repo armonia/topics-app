@@ -37,9 +37,8 @@
  * `tests/e2e/hermetic-coverage.spec.ts` verifica che nessuno se la dimentichi.
  */
 
-import { request as playwrightRequest, type APIRequestContext, type Browser, type TestInfo } from "@playwright/test";
+import { request as playwrightRequest, type APIRequestContext, type TestInfo } from "@playwright/test";
 import { E2E_BASE } from "../helpers/test-server";
-import { OPEN_ON_ALL_CARDS } from "../helpers/open-on-all-cards";
 import { acquireServerLock } from "../helpers/server-lock";
 import { slackMs } from "../../helpers/time-slack";
 import { drainTerminalSessions } from "../helpers/drain-terminals";
@@ -235,28 +234,12 @@ async function resetToBaselineInner(request: APIRequestContext): Promise<void> {
  * Only the two hooks are asked for, so any custom fixture fits without a cast.
  */
 type HookRegistrar = {
-  beforeAll: (fn: (fixtures: { browser: Browser }, testInfo: TestInfo) => Promise<void>) => void;
+  beforeAll: (fn: (fixtures: object, testInfo: TestInfo) => Promise<void>) => void;
   afterAll: (fn: () => Promise<void>) => void;
 };
 
-/** Every context this file opens, the test's own and the ones a spec or a clip opens by hand. */
-function openContextsOnAllCards(test: HookRegistrar): void {
-  let restore: (() => void) | null = null;
-  test.beforeAll(async ({ browser }) => {
-    const make = browser.newContext;
-    browser.newContext = async (options) => {
-      const context = await make.call(browser, options);
-      await context.addInitScript(OPEN_ON_ALL_CARDS);
-      return context;
-    };
-    restore = () => { browser.newContext = make; };
-  });
-  test.afterAll(async () => { restore?.(); restore = null; });
-}
-
 /** Registra il confine ermetico per QUESTO file di spec. Va chiamata a top-level. */
-export function hermetic(test: HookRegistrar, { boardOpens = "all" }: { boardOpens?: "all" | "for-you" } = {}): void {
-  if (boardOpens === "all") openContextsOnAllCards(test);
+export function hermetic(test: HookRegistrar): void {
   // The reset and the pane store are server-wide, so with --workers=2 a file
   // starting on one worker wipes the other worker's topics mid-test. Files take
   // turns: the lock is held from this reset to the file's afterAll.

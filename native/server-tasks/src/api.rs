@@ -217,11 +217,6 @@ pub struct Task {
     pub human_ask: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub human_ask_class: Option<String>,
-    /// Who asked `human_ask`: "agent", or null (the server's own notice, or no question). Always written.
-    pub human_ask_author: Option<String>,
-    /// `humanAskOptions`, `humanAskShort` and the others, of the question this card asks (`ask_fields`).
-    #[serde(flatten)]
-    pub ask_fields: serde_json::Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub land_intent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -431,12 +426,6 @@ pub struct UpdateTaskPatch {
     pub human_ask: Patch<String>,
     #[serde(deserialize_with = "present")]
     pub human_ask_class: Patch<String>,
-    #[serde(deserialize_with = "present")]
-    pub human_ask_options: Patch<Vec<String>>,
-    pub human_ask_short: Patch<String>,
-    pub human_ask_yes: Patch<String>,
-    pub human_ask_kind: Patch<String>,
-    pub human_ask_topic: Patch<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

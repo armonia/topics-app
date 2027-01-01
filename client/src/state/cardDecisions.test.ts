@@ -1,9 +1,7 @@
 /** @covers KANBAN-REVIEW-DECIDE-01 */
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import type { BoardTask } from '../lib/board';
-import { boardWaitGroups, boardWorkCounts } from '../lib/boardTabCounts';
-import { __resetBoardTasks, getCountedTasks, setBoardTasks } from '../lib/boardTasksStore';
-import { HOLD_MS, LEFT_MS, SETTLE_MS, __decisions, __resetDecisions, __unsent, cancelHeld, changeDecision, decide, dropDecision, giveUpChanged, orderOf, withDecisions } from './cardDecisions';
+import { HOLD_MS, LEFT_MS, SETTLE_MS, __decisions, __resetDecisions, cancelHeld, changeDecision, decide, dropDecision, giveUpChanged, orderOf, withDecisions } from './cardDecisions';
 
 const card = (id: string, over: Partial<BoardTask> = {}) => ({ id, text: id, status: 'review', archived: false, deliveryCommit: 'abc', ...over }) as BoardTask;
 const phase = (id: string) => __decisions().get(id)?.phase;
@@ -57,27 +55,11 @@ describe('what was just decided', () => {
     expect(phase('a')).toBeUndefined();
   });
 
-  test('closing the board in the pause means nothing leaves, and what was about to is written down until answered again', () => {
+  test('closing the board in the pause means nothing leaves', () => {
     choose(card('a'), true);
     cancelHeld();
     jest.advanceTimersByTime(HOLD_MS * 2);
     expect([sent, phase('a')]).toEqual([[], undefined]);
-    expect(__unsent()).toEqual([{ id: 'a', title: 'a', said: 'Sì' }]);
-    choose(card('a'), true);
-    expect(__unsent()).toEqual([]);
-  });
-
-  test('a longer pause holds that long, and «Undo» leaves nothing to tell', async () => {
-    decide({ task: card('a'), question: 'q', said: 'Sì', next: '', hold: true, holdMs: 8_000, changeable: false, send: async () => { sent.push('a'); return true; } });
-    jest.advanceTimersByTime(7_999);
-    expect(sent).toEqual([]);
-    jest.advanceTimersByTime(1);
-    await settle();
-    expect(sent).toEqual(['a']);
-    choose(card('b'), true);
-    dropDecision('b');
-    cancelHeld();
-    expect(__unsent()).toEqual([]);
   });
 
   test('a card that changed under the choice, or is gone, gives it up; one that did not keeps it', () => {
@@ -103,17 +85,4 @@ describe('what was just decided', () => {
     await settle();
     expect([sent, phase('a')]).toEqual([['a', 'a'], 'sent']);
   });
-});
-
-test('an answer held leaves every number at once, and «Undo» puts it back in all of them', () => {
-  __resetDecisions();
-  __resetBoardTasks();
-  const card = { id: 'x', projectId: 'p', status: 'review', text: 'Card', humanAsk: 'Ok?', humanAskClass: 'decision', waitOnPerson: { reason: 'human_ask' }, updatedAt: '2026-12-31T10:00:00Z' } as unknown as BoardTask;
-  setBoardTasks([card]);
-  const numbers = () => [boardWorkCounts(getCountedTasks(), null).find((c) => c.kind === 'needsYou')?.n ?? 0, boardWorkCounts(getCountedTasks(), 'p').find((c) => c.kind === 'needsYou')?.n ?? 0, boardWaitGroups(getCountedTasks(), null).length];
-  expect(numbers()).toEqual([1, 1, 1]);
-  decide({ task: card, question: 'Ok?', said: 'Sì', next: '', words: 'Sì', changeable: true, height: undefined, hold: true, send: async () => true });
-  expect(numbers()).toEqual([0, 0, 0]);
-  dropDecision('x');
-  expect(numbers()).toEqual([1, 1, 1]);
 });

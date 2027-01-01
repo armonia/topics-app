@@ -57,12 +57,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
     if let Some(method) = name.strip_prefix("attempts_") {
         return attempt(env, method, args);
     }
-    // The two writes of a question's fields are ports of the board's services, with no prefix of their own: without
-    // this line no route reaches them and a comment with a question answers «not wired».
-    let method = match name {
-        "store_comment_ask" | "write_ask_fields" => name,
-        _ => name.strip_prefix("svc_")?,
-    };
+    let method = name.strip_prefix("svc_")?;
     Some(service(env, method, args))
 }
 
@@ -213,14 +208,6 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
         "keep_remote_branch" => {
             let (task, keep) = (field("taskId"), first["keep"] == json!(true));
             write(env, move |s| s.keep_remote_branch(&task, keep).map(|()| Value::Null))
-        }
-        "store_comment_ask" => {
-            let (body, by) = (arg(args, 1).clone(), text(args, 2));
-            write(env, move |s| Ok(topics_server_tasks::store_comment_ask(s.db, &id, &body, &by).map(|()| Value::Null)?))
-        }
-        "write_ask_fields" => {
-            let (body, by) = (arg(args, 1).clone(), text(args, 2));
-            write(env, move |s| Ok(topics_server_tasks::write_ask_fields(s.db, &id, &body, &by)?))
         }
         "questions_answered" => {
             let given = card_questions::read_given_answers(arg(args, 1)).unwrap_or_default();

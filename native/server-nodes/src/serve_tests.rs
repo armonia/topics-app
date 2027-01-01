@@ -90,9 +90,6 @@ impl Host for Fake {
         .unwrap();
         Ok(())
     }
-    fn run_doing(&self, task: &str) -> Result<Option<Value>, NotWired> {
-        Ok(Some(json!({ "tool": "Bash", "lines": [format!("at work on {task}")], "since": "2026-01-01T00:00:00.000Z" })))
-    }
     fn delete_card(&self, _: &str, task: &str) -> Result<Option<BoardReply>, NotWired> {
         let status = self.delete_status.load(Ordering::SeqCst);
         if status == 200 {
@@ -223,13 +220,6 @@ async fn a_run_is_born_once_and_reborn_when_its_copy_is_finished() {
     assert_eq!(status, 201, "{first}");
     let (status, again, _) = send(&nodes, "POST", "/api/nodes/runs", run.clone(), owner(), &[]).await;
     assert_eq!((status, &again["runId"]), (200, &first["runId"]));
-    // MACHINE-87: only a run at work says what it is doing.
-    let report = format!("/api/nodes/runs/{}", first["runId"].as_str().unwrap());
-    let (_, idle, _) = send(&nodes, "GET", &report, Value::Null, owner(), &[]).await;
-    assert!(idle.get("doing").is_none(), "{idle}");
-    fake.db.write(|db| db.execute("UPDATE tasks SET status = 'in_progress'", [])).await.unwrap();
-    let (_, busy, _) = send(&nodes, "GET", &report, Value::Null, owner(), &[]).await;
-    assert_eq!(busy["doing"]["tool"], "Bash", "{busy}");
     fake.db.write(|db| db.execute("UPDATE tasks SET status = 'review'", [])).await.unwrap();
 
     // A board that cannot create is found before the old copy is touched.
@@ -353,11 +343,6 @@ async fn a_delegated_run_lives_and_dies_with_its_authorization() {
     let report = format!("/api/nodes/delegated-runs/{}", born["runId"].as_str().unwrap());
     let (status, seen, _) = send(&nodes, "GET", &report, Value::Null, delegated.clone(), &capability).await;
     assert_eq!((status, &seen["status"]), (200, &json!("todo")));
-    // MACHINE-87: the delegated report never says what the run is doing.
-    fake.db.write(|db| db.execute("UPDATE tasks SET status = 'in_progress'", [])).await.unwrap();
-    let (_, working, _) = send(&nodes, "GET", &report, Value::Null, delegated.clone(), &capability).await;
-    assert_eq!(working["status"], "in_progress");
-    assert!(working.get("doing").is_none(), "{working}");
     let (status, _, _) = send(&nodes, "GET", "/api/nodes/worktrees", Value::Null, delegated.clone(), &capability).await;
     assert_eq!(status, 403);
 

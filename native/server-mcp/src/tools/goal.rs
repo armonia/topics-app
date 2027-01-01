@@ -146,10 +146,8 @@ impl Bridge {
         if let Some(class) = js::field(args, "class") {
             body["class"] = class.clone();
         }
-        for key in ["options", "short", "yes"] {
-            if let Some(value) = js::field(args, key) {
-                body[key] = value.clone();
-            }
+        if let Some(options) = js::field(args, "options") {
+            body["options"] = options.clone();
         }
         let res = self.call("POST", &self.session_path("/open-questions"), Some(&body)).await?;
         let id = js::text(js::field(&res, "question").and_then(|q| js::field(q, "id")));

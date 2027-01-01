@@ -1005,17 +1005,6 @@ export async function putAgentOnCard(request: APIRequestContext, taskId: string)
 }
 
 /**
- * Puts on a card a question only a person answers: in review without one, or with no class, it waits for nobody and no
- * count of the app has it (`client/src/lib/personWait.ts`). The edit also tells the open pages.
- */
-export async function askPersonOnCard(request: APIRequestContext, projectId: string, taskId: string, question: string): Promise<void> {
-  const res = await request.patch(`${BASE}/api/boards/${encodeURIComponent(projectId)}/tasks/${taskId}`, {
-    data: { human_ask: question, human_ask_class: "visual" }, ignoreHTTPSErrors: true,
-  });
-  expect(res.ok(), await res.text()).toBe(true);
-}
-
-/**
  * Wait for the server to have a return in full: no window holds a tab of a
  * project any more, and the project's saved layout lists `chatIds`. Past this,
  * the debounced saves and their echoes have nothing left to move.

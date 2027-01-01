@@ -27,10 +27,6 @@ impl Engine {
         self.remote_lane().runs_on(machine_id).into_iter().map(|r| Run { task_id: r.task_id, session_key: r.session_key }).collect()
     }
 
-    pub fn node_run_doing(self: &Rc<Self>, task_id: &str) -> Option<Value> {
-        self.remote_lane().run_doing(task_id)
-    }
-
     pub fn node_launches_in_flight(self: &Rc<Self>) -> Vec<Run> {
         self.remote_lane().launches_in_flight().into_iter().map(|r| Run { task_id: r.task_id, session_key: r.session_key }).collect()
     }

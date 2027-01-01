@@ -187,10 +187,6 @@ pub async fn ask_user<P: PermissionPorts>(ports: &P, sk: &str, body: &Value) -> 
     if !questions.as_array().is_some_and(|all| all.iter().all(|q| parse_person_ask_class(&q["class"]).is_some())) {
         return cancelled(USER_ASK_REFUSAL);
     }
-    let unreadable = questions.as_array().into_iter().flatten().find_map(|q| q["question"].as_str().and_then(topics_server_shared::shared::ask_forms::form_refusal));
-    if let Some(unreadable) = unreadable {
-        return cancelled(format!("ask_user_question: question {unreadable}"));
-    }
     let leg = leg_ms(body);
     let first = questions[0].get("question").and_then(Value::as_str).map(|q| jsval::head(jsval::trim(q), 200));
     ports.begin_ask(sk, ports.now_ms(), first.as_deref());

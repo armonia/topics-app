@@ -32,8 +32,6 @@ export interface NeedsYouRow {
   link: string | null;
   /** The card the row is about, when it is about one. */
   taskId: string | null;
-  /** A card only: is it the person's, by the judgement the Board's number counts with (`person-wait.ts`). */
-  yours?: boolean;
   /** The producer's suggested answer, when an entry gave one. */
   recommended?: string | null;
 }
@@ -46,9 +44,9 @@ export function isStaleWait(wait: { since: number | null; due: number | null }, 
 }
 
 /**
- * WHOSE IS A QUESTION BY ITS CLASS alone; the whole judgement on a card is `person-wait.ts`. `person`: a class only a
- * person can answer. `old`: a decision asked more than seven days ago, still valid or not nobody knows. `sorted`: a
- * technical one, or no class.
+ * WHOSE IS A CARD THAT WAITS, for the bell and for the badge of the phone. `person`: its question has a class only a
+ * person can answer. `old`: a decision asked more than seven days ago, still valid or not nobody knows. `sorted`: no
+ * question, a technical one, or one with no class: whoever runs the board sorts it, and the board still counts it.
  */
 export function cardCallOf(askClass: string | null | undefined, since: number | null, now: number): "person" | "old" | "sorted" {
   const cls = parseAskClass(askClass);

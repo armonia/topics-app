@@ -26,7 +26,6 @@ import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { openUserMenuLevel } from "./helpers/user-menu";
 import { openAddMenuItem } from "./helpers/add-menu";
-import { chooseOnBoard } from "./helpers/board-sheet";
 import { createClaudeTerminal, postHook } from "./helpers/attention";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 
@@ -219,7 +218,7 @@ test.describe("Object menus (CTXMENU-02)", () => {
       await goToApp(page);
       await (await openAddMenuItem(page, "new-tab-create-board")).click();
       await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
-      await chooseOnBoard(page, "board-view-table");
+      await page.getByTestId("board-view-table").click();
       const row = page.locator(`[data-testid="board-table-row"][data-task-id="${taskId}"]`);
       await expect(row).toBeVisible({ timeout: 20_000 });
       await openObjectMenu(page, row, "card-menu");

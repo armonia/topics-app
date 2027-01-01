@@ -131,28 +131,6 @@ export function sameCommitPrefix(a: string | null | undefined, b: string | null 
 const latest = (...at: (string | null | undefined)[]): string | null =>
   at.reduce<string | null>((max, v) => (v && (!max || v > max) ? v : max), null);
 
-/**
- * WHY THE LAST WORD ON A CARD'S WORK IS A PERSON'S, or null when it lands by itself. One rule for the drawer's
- * «whose turn» (`turnOf`) and for the mark a card carries before it gets there.
- */
-export function yesNeeded(o: StepOwners, conflictByAi: boolean): "approval_by_person" | "approval_after_verdict" | "review_then_ask" | "conflict_then_ask" | null {
-  if (o.approval === "person") return "approval_by_person";
-  if (o.approval === "ai_ask") return "approval_after_verdict";
-  if (o.work === "ai_ask" || o.review === "ai_ask") return "review_then_ask";
-  if (o.conflict === "ai_ask" && conflictByAi) return "conflict_then_ask";
-  return null;
-}
-
-/** How a card will end, before it is there: `alone` it lands with nobody asked, else why a person is. */
-export function landingOf(c: Pick<TurnCard, "autoMergeIntent" | "ownership">): "alone" | "taken" | "work_by_person" | "review_by_person" | NonNullable<ReturnType<typeof yesNeeded>> {
-  const own = c.ownership ?? NO_OWNERSHIP;
-  const o = effectiveOwners({ board: own.board, card: own.card, autoMergeIntent: c.autoMergeIntent, boardAutoMerge: own.boardAutoMerge });
-  if (own.hold) return "taken";
-  if (o.work === "person") return "work_by_person";
-  if (o.review === "person") return "review_by_person";
-  return yesNeeded(o, own.conflictByAi) ?? "alone";
-}
-
 /** Whose turn it is, for which step, why and since when. `null` on a closed card. */
 export function turnOf(c: TurnCard): Turn | null {
   if (c.status === "done") return null;
@@ -183,7 +161,9 @@ export function turnOf(c: TurnCard): Turn | null {
   // The reviewer or the land left this commit to a person: no verdict is coming on its own.
   if (sameCommitPrefix(own.personLookCommit, c.deliveryCommit)) return turn("person", step, "approval_reserved");
   if (step === "review") return turn("ai", "review", "review_by_ai");
-  const yes = yesNeeded(o, own.conflictByAi);
-  if (yes) return turn("person", yes === "conflict_then_ask" ? "conflict" : "approval", yes);
+  if (o.approval === "person") return turn("person", "approval", "approval_by_person");
+  if (o.approval === "ai_ask") return turn("person", "approval", "approval_after_verdict");
+  if (o.work === "ai_ask" || o.review === "ai_ask") return turn("person", "approval", "review_then_ask");
+  if (o.conflict === "ai_ask" && own.conflictByAi) return turn("person", "conflict", "conflict_then_ask");
   return turn("ai", "approval", "merging");
 }

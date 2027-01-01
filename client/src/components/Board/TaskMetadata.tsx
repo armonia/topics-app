@@ -20,9 +20,7 @@ import type { RefObject, Dispatch, SetStateAction } from 'react';
 import type { Machine } from '../../types';
 import type { SubtaskWork } from '../../lib/board';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
-import '../../lib/i18n-board-words';
 import '../../lib/i18n-card-words';
-import { landingChoices } from './landingChoices';
 
 /**
  * One node of the subtask tree. Direct children arrive with the parent task;
@@ -326,16 +324,17 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
                 <span className="min-w-0 flex-1">{tr('board.task.node.stayLocal')}</span>
                 {task.stayLocal && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
               </button>
-              <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted border-t border-white/10">{tr('board.landing.menu')}</p>
-              {landingChoices(task, tr).map((c) => (
+              <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted border-t border-white/10">{tr('board.task.autoMerge.heading')}</p>
+              {(['board', 'yes', 'ai_ask', 'no'] as const).map((v) => (
                 <button
-                  key={c.value} role="menuitemradio" aria-checked={c.checked} disabled={busy}
-                  data-testid={`task-auto-merge-${c.value}`}
-                  onClick={() => changeAutoMergeIntent(c.value)}
+                  key={v} role="menuitemradio" aria-checked={(task.autoMergeIntent ?? 'board') === v} disabled={busy}
+                  data-testid={`task-auto-merge-${v}`}
+                  onClick={() => changeAutoMergeIntent(v)}
+                  title={tr(`board.task.autoMerge.${v}Title`)}
                   className={`${POPOVER_ITEM} disabled:opacity-40`}
                 >
-                  <span className="min-w-0 flex-1">{c.label}</span>
-                  {c.checked && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
+                  <span className="min-w-0 flex-1">{tr(`board.task.autoMerge.${v}`)}</span>
+                  {(task.autoMergeIntent ?? 'board') === v && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
                 </button>
               ))}
             </Menu>

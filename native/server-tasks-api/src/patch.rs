@@ -57,7 +57,6 @@ enum Kind {
     Scheduled,
     AutoMergeIntent,
     AskClassOrNull,
-    OptionListOrNull,
 }
 
 /// Key, where it lands in the service patch, how it is read, and whether an agent may send it.
@@ -103,16 +102,6 @@ const FIELDS: &[(&str, &str, Kind, bool)] = &[
     ("human_ask", "humanAsk", Kind::StringOrNull, true),
     ("humanAskClass", "humanAskClass", Kind::AskClassOrNull, true),
     ("human_ask_class", "humanAskClass", Kind::AskClassOrNull, true),
-    ("humanAskOptions", "humanAskOptions", Kind::OptionListOrNull, true),
-    ("human_ask_options", "humanAskOptions", Kind::OptionListOrNull, true),
-    ("humanAskShort", "humanAskShort", Kind::StringOrNull, true),
-    ("human_ask_short", "humanAskShort", Kind::StringOrNull, true),
-    ("humanAskYes", "humanAskYes", Kind::StringOrNull, true),
-    ("human_ask_yes", "humanAskYes", Kind::StringOrNull, true),
-    ("humanAskKind", "humanAskKind", Kind::StringOrNull, true),
-    ("human_ask_kind", "humanAskKind", Kind::StringOrNull, true),
-    ("humanAskTopic", "humanAskTopic", Kind::StringOrNull, true),
-    ("human_ask_topic", "humanAskTopic", Kind::StringOrNull, true),
 ];
 
 /// Fields a card has that this route does not change: the refusal says where.
@@ -220,14 +209,6 @@ impl Reader<'_> {
                     }
                 }
             }
-            // The answers beside a `human_ask`; the rule of the question judges how many and how long.
-            Kind::OptionListOrNull => {
-                if raw.is_null() || raw.as_array().is_some_and(|list| list.iter().all(Value::is_string)) {
-                    Ok(raw.clone())
-                } else {
-                    Err(format!("expected a list of strings, got {}", kind_of(raw)))
-                }
-            }
             Kind::Requires => {
                 let parsed = self.ports.parse_requires(raw.clone())?;
                 if parsed["ok"] == json!(true) {
@@ -289,8 +270,6 @@ fn js_entries(map: &Map<String, Value>) -> Vec<(&String, &Value)> {
     indexed.extend(map.iter().filter(|(k, _)| index(k).is_none()));
     indexed
 }
-
-/// UTF-16 units, as `String.length` counts them.
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Scope {
@@ -356,10 +335,6 @@ pub(crate) fn parse(
             let restart = ports.restart_ask_refusal(ask)?;
             if truthy(&restart) {
                 errors.push(("human_ask".into(), crate::call::string(&restart)));
-            }
-            let errors_of_ask = ports.ask_patch_errors(json!(scope == Scope::Agent), Value::Object(patch.clone()))?;
-            for error in errors_of_ask.as_array().into_iter().flatten() {
-                errors.push((crate::call::string(&error["field"]), crate::call::string(&error["reason"])));
             }
         }
     }

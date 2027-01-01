@@ -302,9 +302,6 @@ describe("session peek and attempts", () => {
     const tasks = [{ assignedTopicId: null, dispatchState: null }, { assignedTopicId: "", dispatchState: "x" }, { assignedTopicId: "t", dispatchState: null, agentTokens: 0, agentCostCents: 3 }, { assignedTopicId: "t", dispatchState: "working", inProgressAt: "2026-01-01", agentTokens: 5 }];
     const messages = [[], [{ content: "a\r\n\n b \nc\nd\n" + "x".repeat(300), timestamp: "ts" }], [{ content: "old", timestamp: null }, { content: "  ", timestamp: null }]];
     await same("selectTaskSessionPeek", tasks.flatMap((t) => messages.flatMap((m) => [[t, m], [t, m, "Bash", { content: "live\n😀".repeat(80), startedAt: "s" }]])));
-    const doings = [{ tool: "Bash", lines: ["a", "  ", "b\nc", "x".repeat(300)], since: "2026-01-02" }, { tool: "", lines: [1, "y"], since: null }, { lines: "no" }, {}];
-    await same("readTaskSessionDoing", [...doings, null, 3, "s", []].map((d) => [d]));
-    await same("remoteSessionPeek", tasks.flatMap((t) => [{ tool: null, lines: [], since: null }, ...doings, "s"].map((d) => [t, d])));
     await same("lastMessageLines", [["a\nb\nc\nd"], ["a\nb\nc\nd", 1], ["a\nb", 0], ["a\nb", -2], ["a\rb"]]);
   });
   test("attempts", async () => {

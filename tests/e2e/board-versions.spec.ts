@@ -19,7 +19,7 @@ import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { openGlobalBoard } from "./helpers/board-topbar";
-import { boardCommand, closeBoardSheet, openBoardSettings, openBoardSheet, showOnBoard } from "./helpers/board-sheet";
+import { boardCommand, closeBoardSheet, openBoardSettings, openBoardSheet } from "./helpers/board-sheet";
 import { projectIdForPath } from "../../shared/board";
 import type { TriageDecision, TriageModes } from "../../shared/triage";
 
@@ -89,14 +89,10 @@ test.describe("Versions", () => {
       ids[text!] = (await post<{ id: string }>(`/api/boards/${PROJECT_ID}/tasks`, { text, status })).id;
     }
     // Both delivered: one with nothing to ask, one with a question for a person.
-    const question = {
-      humanAsk: "Quale pagina prezzi pubblico?", humanAskShort: "Quale pagina prezzi pubblico?",
-      humanAskYes: "La pagina scelta va sul sito.", humanAskOptions: ["Quella con tre piani", "Quella con due piani"],
-    };
-    for (const [text, asks] of [[STUCK, {}], [ASKS, question]] as const) {
-      await post(`/api/test/tasks/${ids[text]}/bind-topic`, { topicId });
-      const res = await request.patch(`${E2E_BASE}/api/sessions/${encodeURIComponent(`topic:${topicId!.slice(0, 8)}`)}/tasks/${ids[text]}`, {
-        data: { status: "review", summary: "**Cosa e perché**: done.", ...asks },
+    for (const [text, humanAsk] of [[STUCK, undefined], [ASKS, "Quale pagina prezzi pubblico?"]]) {
+      await post(`/api/test/tasks/${ids[text!]}/bind-topic`, { topicId });
+      const res = await request.patch(`${E2E_BASE}/api/sessions/${encodeURIComponent(`topic:${topicId!.slice(0, 8)}`)}/tasks/${ids[text!]}`, {
+        data: { status: "review", summary: "**Cosa e perché**: done.", humanAsk },
       });
       expect(res.status(), await res.text()).toBe(200);
     }
@@ -244,13 +240,12 @@ test.describe("Versions", () => {
 
   test("«no version» left on does not empty the board of a project without versions", async ({ page }) => {
     await openBoard(page, BARE_PATH);
-    await showOnBoard(page, "Tutti i progetti");
+    await page.getByRole("button", { name: "Tutti i progetti" }).click();
     await (await boardCommand(page, "board-unversioned")).click();
     await closeBoardSheet(page);
     await expect(columns(page).getByText(ASKS)).toHaveCount(0);
-    await showOnBoard(page, "Questo progetto");
+    await page.getByRole("button", { name: "Questo progetto" }).click();
     await expect(columns(page).getByText(BARE_CARD)).toBeVisible();
-    await openBoardSheet(page);
     await expect(page.getByTestId("board-unversioned")).toHaveCount(0);
   });
 

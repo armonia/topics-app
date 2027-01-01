@@ -83,8 +83,6 @@ pub trait Host: Send + Sync {
     // ---- board ----
     /// Asked before anything destructive: can a card be created here at all?
     fn board_ready(&self) -> Result<(), NotWired>;
-    /// What the card's session is doing now: `{tool, lines, since}`, the part of the board's peek a report carries.
-    fn run_doing(&self, task_id: &str) -> Result<Option<Value>, NotWired>;
     /// `svc.create`: the created task as the board sends it.
     fn create_card(&self, db: &Connection, card: &NewCard) -> Result<Value, CardError>;
     /// `svc.addComment` with `author: "system"`, `kind: "service"`.

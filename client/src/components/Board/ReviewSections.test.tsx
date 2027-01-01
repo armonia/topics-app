@@ -12,7 +12,7 @@ import { DecideWhenChoice, ReviewSections } from './ReviewSections';
 
 const you = (code: string, question?: string): CardReviewPlace => ({ section: 'you', reason: { key: `board.review.ask.${code}`, vars: question ? { question } : {} }, lands: true });
 const moving = (code: string): CardReviewPlace => ({ section: 'moving', at: { key: `board.review.at.${code}` }, lands: true });
-const card = (id: string, reviewPlace?: CardReviewPlace) => ({ id, projectId: 'p', text: `Card ${id}`, status: 'review' as const, reviewPlace });
+const card = (id: string, reviewPlace?: CardReviewPlace) => ({ id, text: `Card ${id}`, status: 'review' as const, reviewPlace });
 const say = (key: string) => `[${key}]`;
 
 const draw = (cards: ReturnType<typeof card>[]) => {

@@ -261,7 +261,6 @@ impl GoalsStore for Goals<'_> {
             images: Pictures.clean_image_refs(images),
             options: Value::Array(questions::normalize_options(&Pictures, options.unwrap_or(&Value::Null))),
             declared: false,
-            ..Default::default()
         };
         let card = sql(topics_server_core::card_questions::open_card_of_topic(self.db, topic))?;
         sql(questions::ask_card_question(self.db, &Pictures, topic, card.as_deref(), question, &body))

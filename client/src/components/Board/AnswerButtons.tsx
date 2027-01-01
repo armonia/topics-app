@@ -40,7 +40,7 @@ function Answer({ answer, at, enterKey, keys, busy, className }: { answer: CardA
         testId={answer.testId ?? `review-answer-${answer.id}`} title={answer.title} answerAt={at} keyShortcuts={String(at + 1)} expanded={answer.open}
         variant={answer.quiet ? 'ghost' : answer.recommended ? RECOMMENDED_VARIANT : 'outline'} onClick={busy ? false : answer.onPick}
         // An answer is as long as whoever asked wrote it: it wraps, it is never cut.
-        className={`h-auto! min-h-7 max-w-full shrink! whitespace-normal! py-1 leading-4 coarse:min-h-11 coarse:px-4 ${answer.why || className.includes('flex-1') || className.includes('w-full') ? 'w-full' : ''} ${answer.why ? 'justify-start! text-left' : 'text-center'} ${answer.open ? 'bg-app-hover' : ''} ${answer.quiet ? 'px-0! coarse:min-w-11 coarse:justify-start!' : ''}`}
+        className={`h-auto! min-h-7 max-w-full shrink! whitespace-normal! py-1 leading-4 coarse:min-h-11 coarse:px-4 ${answer.why || className.includes('flex-1') || className.includes('w-full') ? 'w-full' : ''} ${answer.why ? 'justify-start! text-left' : 'text-center'} ${answer.open ? 'bg-app-hover' : ''}`}
       >
         {answer.why
           ? <span className="min-w-0 break-words"><span className="block">{answer.label}</span><span className={`block text-mini font-normal leading-4 ${answer.recommended ? 'text-white/85' : 'text-app-text-secondary'}`}>{answer.why}</span></span>
@@ -51,15 +51,13 @@ function Answer({ answer, at, enterKey, keys, busy, className }: { answer: CardA
 }
 
 /** Every answer of a card. `marked`: where the arrows are, and `enter` the key that gives that one. */
-export function AnswerButtons({ answers, marked, enter, keys = true, busy, even = false, onPicture }: {
+export function AnswerButtons({ answers, marked, enter, keys = true, busy, onPicture }: {
   answers: readonly CardAnswer[];
   marked: number | null;
   enter: string;
   /** The numbers answer here: not while words are being written. */
   keys?: boolean;
   busy: boolean;
-  /** One per row, all as wide and centred alike: for answers too long to stand side by side in one shape. */
-  even?: boolean;
   onPicture: (at: number) => void;
 }) {
   const one = (a: CardAnswer, at: number, className = '') => (
@@ -77,7 +75,6 @@ export function AnswerButtons({ answers, marked, enter, keys = true, busy, even 
       </div>
     );
   }
-  if (even) return <div className="flex flex-col gap-1.5">{answers.map((a, i) => one(a, i, 'w-full'))}</div>;
   if (answers.some((a) => a.why)) {
     // A row each, and the free answer beside the last one.
     const last = answers.findLastIndex((a) => !a.quiet);

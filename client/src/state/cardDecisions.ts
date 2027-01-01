@@ -8,7 +8,6 @@
  * Nothing is written anywhere: a held choice is this window's memory and its timer. Closing the board, the tab or the
  * app inside those seconds means it never left, and the card is as it was.
  */
-import { setAnsweredCards } from '../lib/boardTasksStore';
 import { useCallback, useEffect, useId, useMemo, useSyncExternalStore } from 'react';
 import { cardTurns, type TurnCard } from '../../../shared/person-turns';
 import type { BoardTask } from '../lib/board';
@@ -45,8 +44,6 @@ export interface CardDecision {
 export interface NewDecision extends Pick<CardDecision, 'task' | 'question' | 'said' | 'next' | 'words' | 'changeable' | 'height'> {
   /** It cannot be undone: it leaves after `HOLD_MS`. */
   hold: boolean;
-  /** How long it is held, where the pause is not `HOLD_MS`. */
-  holdMs?: number;
   /** Sends it. `false`: it was refused, and the card already says why. */
   send: () => Promise<boolean>;
 }
@@ -71,9 +68,6 @@ function write(id: string, next: CardDecision | null): void {
   if (next && map.size === 0) order = orderOf([...feeds.values()].flat());
   if (next) map.set(id, next); else map.delete(id);
   decisions = map;
-  // The same instant for every number: the feed the Board button, the bell and the projects read marks these too.
-  const gone = new Set([...map].filter(([, d]) => d.phase !== 'changing').map(([key]) => key));
-  setAnsweredCards(gone.size ? (t) => gone.has(t.id) : null);
   for (const l of listeners) l();
 }
 
@@ -103,15 +97,13 @@ async function leave(id: string, d: CardDecision, send: NewDecision['send']): Pr
   }
 }
 
-export function decide({ hold, holdMs = HOLD_MS, send, ...said }: NewDecision): void {
+export function decide({ hold, send, ...said }: NewDecision): void {
   const id = said.task.id;
   if (['held', 'sending'].includes(decisions.get(id)?.phase ?? '')) return;
-  // Answered again: the choice that never left is history.
-  if (unsent.some((u) => u.id === id)) forgetUnsent(id);
-  const d: CardDecision = { ...said, phase: 'held', until: Date.now() + holdMs };
+  const d: CardDecision = { ...said, phase: 'held', until: Date.now() + HOLD_MS };
   if (!hold) { void leave(id, d, send); return; }
   write(id, d);
-  later(id, holdMs, () => {
+  later(id, HOLD_MS, () => {
     if (Date.now() > d.until + SLEPT_MS) dropDecision(id);
     else void leave(id, d, send);
   });
@@ -126,40 +118,9 @@ export function changeDecision(id: string): void {
   write(id, { ...d, phase: 'changing' });
 }
 
-/** A choice given up with the window before it could leave: told to the person when they come back. */
-export interface UnsentChoice { id: string; title: string; said: string }
-
-const UNSENT_KEY = 'topics.board.unsentChoices';
-const unsentListeners = new Set<() => void>();
-const readUnsent = (): UnsentChoice[] => {
-  try {
-    const kept = JSON.parse(globalThis.localStorage?.getItem(UNSENT_KEY) ?? '[]') as unknown;
-    return Array.isArray(kept) ? (kept as UnsentChoice[]) : [];
-  } catch { return []; }
-};
-let unsent: readonly UnsentChoice[] = readUnsent();
-
-function keepUnsent(next: readonly UnsentChoice[]): void {
-  unsent = next;
-  try { globalThis.localStorage?.setItem(UNSENT_KEY, JSON.stringify(next)); } catch { /* a private window */ }
-  for (const l of unsentListeners) l();
-}
-
-export const forgetUnsent = (id: string): void => keepUnsent(unsent.filter((u) => u.id !== id));
-
-const onUnsent = (l: () => void): (() => void) => { unsentListeners.add(l); return () => { unsentListeners.delete(l); }; };
-const unsentNow = (): readonly UnsentChoice[] => unsent;
-export const useUnsent = (): readonly UnsentChoice[] => useSyncExternalStore(onUnsent, unsentNow, unsentNow);
-
-/**
- * Every choice still waiting is given up: whoever made it is no longer looking. It is never sent behind their back,
- * and never lost in silence: what was about to leave is written down for when they are back.
- */
+/** Every choice still waiting is given up: whoever made it is no longer looking. */
 export function cancelHeld(): void {
-  for (const [id, d] of decisions) {
-    if (d.phase === 'held') keepUnsent([...unsent.filter((u) => u.id !== id), { id, title: d.task.text, said: d.said }]);
-    if (d.phase === 'held' || d.phase === 'changing') dropDecision(id);
-  }
+  for (const [id, d] of decisions) if (d.phase === 'held' || d.phase === 'changing') dropDecision(id);
 }
 
 /** What a held choice was made on. When the card says something else, the choice is not about it any more. */
@@ -198,9 +159,6 @@ export function withDecisions(tasks: readonly BoardTask[], decided: ReadonlyMap<
 const subscribe = (l: () => void): (() => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 const all = (): ReadonlyMap<string, CardDecision> => decisions;
 
-/** Every decided card: for a list that marks the answered ones. */
-export const useDecisions = (): ReadonlyMap<string, CardDecision> => useSyncExternalStore(subscribe, all, all);
-
 export const useDecision = (id: string): CardDecision | undefined => useSyncExternalStore(subscribe, () => decisions.get(id), () => undefined);
 
 /** How many things these cards still ask (`cardTurns`): an answered one keeps its place, not its number. */
@@ -231,10 +189,6 @@ export function __resetDecisions(): void {
   for (const id of [...timers.keys()]) clearTimeout(timers.get(id));
   timers.clear();
   decisions = new Map();
-  setAnsweredCards(null);
-  unsent = [];
 }
 /** @internal Tests only. */
 export const __decisions = all;
-/** @internal Tests only. */
-export const __unsent = unsentNow;

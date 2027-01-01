@@ -5,7 +5,6 @@ import { ErrorBoundary } from '../components/Shared/ErrorBoundary';
 import { NewTabButton } from '../components/Shared/NewTabButton';
 import { openNewTab } from '../lib/openNewTab';
 import { SidebarStatusBar, MobileTransportBand } from '../components/Sidebar/SidebarStatusBar';
-import { useImmersiveDetail } from '../state/immersiveDetail';
 import { MOBILE_BAR_HEIGHT, MobileChromeBar } from '../components/Sidebar/MobileChromeBar';
 import { mobileDrawerStyle } from '../hooks/useSidebarSwipe';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
@@ -72,7 +71,6 @@ export function AppSidebar({
   boardInFront, chatInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
   const keyboardUp = useOnScreenKeyboard();
-  const immersive = useImmersiveDetail();
   // The foot floats over the end of the list, and its height changes with what
   // it has to say (a banner, an alarm): the list reserves what it measures.
   const footRef = useRef<HTMLDivElement>(null);
@@ -312,7 +310,7 @@ export function AppSidebar({
         // be two different predicates, and between 768 and 1023 on touch the
         // row lit up over a desktop layout with its switch stuck one-way.
         mobile={isMobile}
-        hidden={(chatInFront || immersive) && sidebarCollapsed}
+        hidden={chatInFront && sidebarCollapsed}
         // THE Profile PANE, no longer the Settings modal.
         //
         // It led to Settings → Profile, i.e. into a panel that opens

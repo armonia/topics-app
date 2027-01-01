@@ -97,7 +97,7 @@ test.describe("Di chi è la card", () => {
 
   const cardOf = (page: Page, key: string) => page.locator(`[data-task-card="${ids[key]}"]`);
 
-  test("i filtri partono da «Per te», i chip dei proprietari e dei canali tagliano, «Tutto» resta ricordato", async ({ page }) => {
+  test("la board si apre su «Per te», i chip dei proprietari e dei canali tagliano, «Tutto» resta ricordato", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-05" });
     await page.goto("/");
     // The suite starts on «All» (playwright.config.ts): this test checks the real default.
@@ -105,8 +105,7 @@ test.describe("Di chi è la card", () => {
     await page.reload();
     await openProjectBoard(page);
 
-    await expect(await boardCommand(page, "board-preset-mine")).toHaveAttribute("aria-checked", "true");
-    await closeBoardSheet(page);
+    await expect(page.getByTestId("board-preset-mine")).toHaveAttribute("aria-checked", "true");
     await expect(cardOf(page, "mine")).toBeVisible();
     // «For you» passes the person's own cards in every column, in progress included.
     await expect(cardOf(page, "running")).toBeVisible();
@@ -115,7 +114,7 @@ test.describe("Di chi è la card", () => {
     for (const hidden of ["board", "bare", "discord", "cron"]) await expect(cardOf(page, hidden)).toHaveCount(0);
     await expect(cardOf(page, "mine").getByTestId("card-origin")).toHaveAttribute("data-owner", "me");
 
-    await chooseOnBoard(page, "board-preset-all");
+    await page.getByTestId("board-preset-all").click();
     await expect(cardOf(page, "board").getByTestId("card-origin")).toHaveAttribute("data-owner", "board");
     for (const shown of ["running", "bare", "discord", "whatsapp", "cron"]) await expect(cardOf(page, shown)).toBeVisible();
     // A channel's card is its agent's (Jarvis by default), and says the channel with its mark.

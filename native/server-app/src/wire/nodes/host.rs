@@ -205,20 +205,6 @@ impl Host for NodeHost {
         TaskService::new(db, &*board).add_comment(&note).map(drop).map_err(card_error)
     }
 
-    fn run_doing(&self, task_id: &str) -> Result<Option<Value>, NotWired> {
-        // The board's own peek of the card: one road, one set of cuts.
-        let reply = self.board_route(Request {
-            method: "GET".into(),
-            path: format!("/api/all-boards/tasks/{task_id}/peek"),
-            query: Vec::new(),
-            headers: Vec::new(),
-            body: Vec::new(),
-            identity: Some(Identity { role: "owner".into(), device_id: None }),
-        })?;
-        let peek = reply.filter(|r| r.status == 200).map(|mut r| r.body["peek"].take());
-        Ok(peek.filter(Value::is_object).map(|p| json!({ "tool": p["tool"], "lines": p["lines"], "since": p["since"] })))
-    }
-
     fn delete_card(&self, project_id: &str, task_id: &str) -> Result<Option<BoardReply>, NotWired> {
         self.board_route(Request {
             method: "DELETE".into(),

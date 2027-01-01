@@ -1,7 +1,7 @@
 //! Cards straight to JSON text, as `JSON.stringify` writes them: no object is
 //! built for a card that only travels to the client.
 
-use serde::ser::{Error as _, Impossible, SerializeMap};
+use serde::ser::{Error as _, Impossible, SerializeStruct};
 use serde::{Serialize, Serializer};
 use serde_json::error::Error;
 use serde_json::ser::Formatter;
@@ -37,43 +37,28 @@ fn write_json<T: Serialize + ?Sized>(out: &mut Vec<u8>, value: &T) -> std::resul
     value.serialize(&mut serde_json::Serializer::with_formatter(out, JsNumbers))
 }
 
-/// Writes one card without the `omitted` fields. Nothing else is a card.
+/// Writes one struct without the `omitted` fields. Nothing else is a card.
 struct Card<'a> {
     out: &'a mut Vec<u8>,
     omitted: &'a [&'a str],
     first: bool,
-    /// The value of the key just read is not written.
-    skip: bool,
 }
 
-/// `Task` flattens its question fields, so serde writes a card as a map, not as a struct.
-impl SerializeMap for Card<'_> {
+impl SerializeStruct for Card<'_> {
     type Ok = ();
     type Error = Error;
 
-    fn serialize_key<T: Serialize + ?Sized>(&mut self, key: &T) -> std::result::Result<(), Error> {
-        let mark = self.out.len();
-        if !self.first {
-            self.out.push(b',');
-        }
-        let quote = self.out.len();
-        write_json(self.out, key)?;
-        // Between the quotes: a field name of ours, nothing in it is escaped.
-        let name = &self.out[quote + 1..self.out.len() - 1];
-        self.skip = self.omitted.iter().any(|field| field.as_bytes() == name);
-        if self.skip {
-            self.out.truncate(mark);
-        } else {
-            self.first = false;
-            self.out.push(b':');
-        }
-        Ok(())
-    }
-
-    fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> std::result::Result<(), Error> {
-        if self.skip {
+    fn serialize_field<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> std::result::Result<(), Error> {
+        if self.omitted.contains(&key) {
             return Ok(());
         }
+        if !std::mem::take(&mut self.first) {
+            self.out.push(b',');
+        }
+        // A field name of ours: nothing in it to escape.
+        self.out.push(b'"');
+        self.out.extend_from_slice(key.as_bytes());
+        self.out.extend_from_slice(b"\":");
         write_json(self.out, value)
     }
 
@@ -98,11 +83,11 @@ impl Serializer for Card<'_> {
     type SerializeTuple = Impossible<(), Error>;
     type SerializeTupleStruct = Impossible<(), Error>;
     type SerializeTupleVariant = Impossible<(), Error>;
-    type SerializeMap = Self;
-    type SerializeStruct = Impossible<(), Error>;
+    type SerializeMap = Impossible<(), Error>;
+    type SerializeStruct = Self;
     type SerializeStructVariant = Impossible<(), Error>;
 
-    fn serialize_map(self, _: Option<usize>) -> std::result::Result<Self, Error> {
+    fn serialize_struct(self, _: &'static str, _: usize) -> std::result::Result<Self, Error> {
         self.out.push(b'{');
         Ok(self)
     }
@@ -142,7 +127,7 @@ impl Serializer for Card<'_> {
     fn serialize_tuple_variant(self, _: &'static str, _: u32, _: &'static str, _: usize) -> std::result::Result<Self::SerializeTupleVariant, Error> {
         not_a_card()
     }
-    fn serialize_struct(self, _: &'static str, _: usize) -> std::result::Result<Self::SerializeStruct, Error> {
+    fn serialize_map(self, _: Option<usize>) -> std::result::Result<Self::SerializeMap, Error> {
         not_a_card()
     }
     fn serialize_struct_variant(self, _: &'static str, _: u32, _: &'static str, _: usize) -> std::result::Result<Self::SerializeStructVariant, Error> {
@@ -157,7 +142,7 @@ pub(crate) fn cards_json(tasks: &[Task], omitted: &[&str]) -> Result<String> {
         if i > 0 {
             out.push(b',');
         }
-        task.serialize(Card { out: &mut out, omitted, first: true, skip: false }).map_err(|e| TaskError::new("internal", e.to_string()))?;
+        task.serialize(Card { out: &mut out, omitted, first: true }).map_err(|e| TaskError::new("internal", e.to_string()))?;
     }
     out.push(b']');
     String::from_utf8(out).map_err(|e| TaskError::new("internal", e.to_string()))
@@ -180,8 +165,6 @@ mod tests {
             agent_ms: 9_007_199_254_740_993,
             wait_streak: 4,
             chat_id: Some("omitted".into()),
-            human_ask_author: Some("agent".into()),
-            ask_fields: serde_json::Map::from_iter([("humanAskShort".to_string(), json!("One table?"))]),
             past_delivery_branches: Some(vec!["omitted".into()]),
             blocked_by: Some(json!({ "id": "b", "archived": false, "n": -0.0, "big": 1e21 })),
             labels: vec![json!({ "label": "bug", "source": null })],

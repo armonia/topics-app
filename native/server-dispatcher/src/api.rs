@@ -109,8 +109,6 @@ pub trait Dispatch: Send + Sync {
     fn node_status(&self) -> Vec<Value>;
     fn busy_session_keys(&self) -> Vec<String>;
     fn busy_turns(&self) -> Vec<Run>;
-    /// What the card's run on another machine said it is doing at the last poll.
-    fn node_run_doing(&self, task_id: &str) -> Option<Value>;
     fn node_runs_on(&self, machine_id: &str) -> Vec<Run>;
     fn node_launches_in_flight(&self) -> Vec<Run>;
     fn park_node_run(&self, task_id: &str, note: &str) -> impl std::future::Future<Output = Option<bool>> + Send;

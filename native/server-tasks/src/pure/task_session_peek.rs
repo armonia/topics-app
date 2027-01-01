@@ -1,7 +1,6 @@
 //! `shared/task-session-peek.ts`: the last lines of the session of a card.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use super::js_text::{head, trim};
 
@@ -65,33 +64,4 @@ pub fn last_message_lines(content: &str, limit: i64) -> Vec<String> {
     let limit = usize::try_from(limit).unwrap_or(0);
     let from = if limit == 0 { 0 } else { all.len().saturating_sub(limit) };
     all[from..].iter().map(|l| head(l, 240)).collect()
-}
-
-/// The part of the peek only the machine running the card knows: `doing` in its run report.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct TaskSessionDoing {
-    pub tool: Option<String>,
-    pub lines: Vec<String>,
-    pub since: Option<String>,
-}
-
-/// `doing` as it came over the wire, cut like the local peek; `None` when the sender says nothing.
-pub fn read_task_session_doing(raw: &Value) -> Option<TaskSessionDoing> {
-    let d = raw.as_object()?;
-    let text = |key: &str| d.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
-    let lines: Vec<&str> = d.get("lines").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-    Some(TaskSessionDoing {
-        tool: text("tool").map(|t| head(t, 240)),
-        lines: last_message_lines(&lines.join("\n"), 3),
-        since: text("since").map(Into::into),
-    })
-}
-
-/// The peek of a card running elsewhere: same shape, state and spend from the card held here.
-pub fn remote_session_peek(task: &PeekTask, raw: &Value) -> Option<TaskSessionPeek> {
-    let doing = read_task_session_doing(raw)?;
-    // There is no chat here: the id only says there is a session to speak of.
-    let task = PeekTask { assigned_topic_id: Some("remote".into()), in_progress_at: doing.since.clone().or_else(|| task.in_progress_at.clone()), ..task.clone() };
-    let said = PeekMessage { content: doing.lines.join("\n"), timestamp: None };
-    select_task_session_peek(&task, &[said], doing.tool.as_deref(), None)
 }

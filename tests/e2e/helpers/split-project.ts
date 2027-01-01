@@ -13,6 +13,8 @@ export interface SplitScene {
   tabs: "side" | "top";
   /** The app's own column. */
   column: boolean;
+  /** The project's column of files. */
+  files?: boolean;
   width: number;
   height?: number;
   mac?: boolean;
@@ -25,7 +27,7 @@ export interface SplitScene {
 
 export async function openSplitProject(browser: Browser, s: SplitScene): Promise<Page> {
   const groups = s.cells.map((paneIds, i) => ({ id: `group:cell-${i}`, paneIds, activePaneId: paneIds[0], type: "chat" }));
-  const layout = { groups, rows: [{ groupIds: groups.map((g) => g.id), widths: groups.map(() => 1 / groups.length) }], rowHeights: [1], sidebarCollapsed: true, focusedGroupId: groups.at(-1)!.id };
+  const layout = { groups, rows: [{ groupIds: groups.map((g) => g.id), widths: groups.map(() => 1 / groups.length) }], rowHeights: [1], sidebarCollapsed: !s.files, focusedGroupId: groups.at(-1)!.id };
   const tabState = { nonChatPanes: s.others ?? [], openChatTopicIds: s.chats, activeChatTopicId: s.chats[0] };
   const context = await browser.newContext({
     baseURL: E2E_BASE, locale: "it-IT", colorScheme: s.dark === false ? "light" : "dark", viewport: { width: s.width, height: s.height ?? 860 },

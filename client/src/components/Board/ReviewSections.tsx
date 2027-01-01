@@ -4,14 +4,12 @@ import { ChevronRight, MoreHorizontal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { reviewPlaceOf, reviewPlaceText } from '../../lib/reviewPlace';
-import { LandingMark } from './LandingMark';
-import { landsAlone, type Landing } from './landingChoices';
 import type { DecideWhen } from '../../../../shared/review-place';
 import { Button, RowButton } from '../../ui/primitives/Button';
 import type { ObjectMenuTarget } from '../Shared/ObjectMenu';
 import { Menu } from '../Shared/Menu';
 
-type Entry = Pick<BoardTask, 'id' | 'projectId' | 'text' | 'status' | 'reviewPlace'> & Landing;
+type Entry = Pick<BoardTask, 'id' | 'text' | 'status' | 'reviewPlace'>;
 
 /** «When do you want to decide?», where there is a setting to write: absent, the choice is not offered. */
 export interface DecideWhenControl { value: DecideWhen; onChange: (next: DecideWhen) => void; everyProject: boolean }
@@ -20,13 +18,11 @@ export interface DecideWhenControl { value: DecideWhen; onChange: (next: DecideW
  * REVIEW, IN TWO PARTS: what is up to you, then what goes on without you. The place says it, so there is no sentence about
  * the rule. The first part is always there, and says so when there is nothing to decide; an empty second one is not drawn.
  */
-export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, others, renderCard, renderMenu, onOpen, decideWhen, yoursFoot, elsewhere }: {
+export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, renderCard, renderMenu, onOpen, decideWhen, yoursFoot, elsewhere }: {
   /** The cards that ask, as many as are drawn; `yoursTotal` counts the ones still to page in too. */
   yours: readonly T[];
   yoursTotal: number;
   moving: readonly T[];
-  /** The ids, at the tail of `yours`, of the cards that do not reach the person: under their own line, in no number. */
-  others?: ReadonlySet<string>;
   /** The whole card, for the part that asks. */
   renderCard: (card: T) => ReactNode;
   /** The board's own card menu around a short row: a row opens the same one the whole card does. */
@@ -40,50 +36,33 @@ export function ReviewSections<T extends Entry>({ yours, yoursTotal, moving, oth
   const tr = useT();
   // More than one column can be on screen (a lane per project): the headings' ids are each one's own.
   const uid = useId();
-  const mine = others ? yours.filter((card) => !others.has(card.id)) : yours;
-  const rest = others ? yours.filter((card) => others.has(card.id)) : [];
   return (
     <div className="space-y-4" data-testid="review-sections">
       <section aria-labelledby={`${uid}-yours`} data-testid="review-yours" className="space-y-2">
         <SectionHead id={`${uid}-yours`} title={tr('board.review.yours')} count={yoursTotal} countTestId="review-yours-count">
           {decideWhen && <DecideWhenMenu {...decideWhen} />}
         </SectionHead>
-        {mine.length === 0 && yoursTotal === 0
+        {yours.length === 0 && yoursTotal === 0
           ? <p data-testid="review-yours-empty" className="px-1 text-compact leading-4 text-app-text-secondary">{tr('board.review.nothing')}</p>
-          : mine.map(renderCard)}
-        {rest.length === 0 && yoursFoot}
+          : yours.map(renderCard)}
+        {yoursFoot}
         {elsewhere && elsewhere.count > 0 && <ElsewhereRow {...elsewhere} />}
       </section>
-      {rest.length > 0 && (
-        <section aria-labelledby={`${uid}-others`} data-testid="review-others" className="space-y-2">
-          <h3 id={`${uid}-others`} className="px-1 text-compact font-medium leading-4 text-app-text-secondary">{tr('board.forYou.aside', { n: others!.size })}</h3>
-          {rest.map(renderCard)}
-          {yoursFoot}
-        </section>
-      )}
       {moving.length > 0 && (
         <section aria-labelledby={`${uid}-moving`} data-testid="review-moving" className="space-y-2">
           <SectionHead id={`${uid}-moving`} title={tr('board.review.moving')} count={moving.length} countTestId="review-moving-count" />
           <ul className="divide-y divide-app-border overflow-hidden rounded-md border border-app-border bg-surface shadow-sm">
             {moving.map((card) => {
               const place = reviewPlaceOf(card);
-              const at = place ? reviewPlaceText(place, tr) : '';
-              // One that lands by itself says it in its status line, which is then a control of its own, under the row.
-              const alone = !!at && landsAlone(card);
               return (
                 // `data-task-card`: the board's motion follows it, so a card that starts asking travels to the part above.
                 <li key={card.id} data-task-card={card.id}>
                   {renderMenu(card, (target) => (
-                    <RowButton {...target} data-testid="review-moving-row" onClick={() => onOpen(card.id)} className={`block px-2.5 ${alone ? 'pb-0 pt-2' : 'py-2'}`}>
+                    <RowButton {...target} data-testid="review-moving-row" onClick={() => onOpen(card.id)} className="block px-2.5 py-2">
                       <span className="block break-words text-body-lg leading-5 text-app-text">{card.text}</span>
-                      {at && !alone && <span data-testid="review-at" className="block break-words text-compact leading-4 text-app-text-secondary">{at}</span>}
+                      {place && <span data-testid="review-at" className="block break-words text-compact leading-4 text-app-text-secondary">{reviewPlaceText(place, tr)}</span>}
                     </RowButton>
                   ))}
-                  {alone && (
-                    <LandingMark task={card} className="block w-full px-2.5 pb-2 text-left text-compact! leading-4 font-normal!">
-                      <span data-testid="review-at" className="block break-words">{tr('board.landing.then', { at })}</span>
-                    </LandingMark>
-                  )}
                 </li>
               );
             })}

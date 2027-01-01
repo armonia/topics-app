@@ -275,28 +275,4 @@ mod tests {
         let rows: i64 = app.ctx.db.read(|c| c.query_row("SELECT COUNT(*) FROM notification_log WHERE dedupe_key = 'k'", [], |r| r.get(0))).await.expect("read");
         assert_eq!(rows, 1);
     }
-
-    /// MACHINE-87: what a mirrored run says it is doing comes from the node's own
-    /// peek of the card, chat and all.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_run_says_what_its_chat_is_doing() {
-        let app = super::test_app("doing");
-        app.ctx
-            .db
-            .write(|db| {
-                db.execute_batch(
-                    "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t', 'n', 'n', 'topic:t', 'x', 'x');
-                     INSERT INTO messages (id, session_key, role, content, timestamp) VALUES ('m', 'topic:t', 'assistant', 'Looking.\nRunning the tests.', '2026-01-01T00:00:01.000Z');
-                     INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, in_progress_at, created_at, updated_at)
-                       VALUES ('card', 'p', 'Mirrored', 'in_progress', 't', '2026-01-01T00:00:00.000Z', 'x', 'x'),
-                              ('idle', 'p', 'No chat yet', 'in_progress', NULL, NULL, 'x', 'x');",
-                )
-            })
-            .await
-            .expect("seed");
-        let host = std::sync::Arc::new(super::host::NodeHost::new(&app));
-        let asked = tokio::task::spawn_blocking(move || (host.run_doing("card"), host.run_doing("idle"))).await.expect("thread");
-        assert_eq!(asked.0, Ok(Some(json!({ "tool": null, "lines": ["Looking.", "Running the tests."], "since": "2026-01-01T00:00:00.000Z" }))));
-        assert_eq!(asked.1, Ok(None));
-    }
 }
