@@ -648,6 +648,38 @@ fn a_branch_left_behind_goes_only_when_its_pull_request_holds_it() {
     }
 }
 
+/// Thousands of branches stay because they hold what their pull request did not: judging each
+/// again at every restart was most of the processes of the cleanup.
+/// @covers PERF-IDLE-READS-01
+#[test]
+fn a_branch_found_different_is_not_judged_again_after_a_restart() {
+    let b = Bench::new();
+    b.sql("DROP TABLE tasks; CREATE TABLE tasks (id TEXT, status TEXT, archived INTEGER, assigned_topic_id TEXT, delivery_branch TEXT, prior_branch TEXT, base_branch TEXT, past_delivery_branches TEXT);");
+    let main = sh(&b.repo, &["branch", "--show-current"]);
+    sh(&b.repo, &["checkout", "-q", "-b", "topics/more", &main]);
+    commit(&b.repo, "merged.txt");
+    let head = sh(&b.repo, &["rev-parse", "HEAD"]);
+    sh(&b.repo, &["checkout", "-q", &main]);
+    sh(&b.repo, &["merge", "--squash", "-q", "topics/more"]);
+    sh(&b.repo, &["commit", "-qm", "squash"]);
+    let pull = json!({ "number": 7, "mergeCommit": sh(&b.repo, &["rev-parse", "HEAD"]), "headRefOid": head, "intoDefault": true });
+    sh(&b.repo, &["checkout", "-q", "topics/more"]);
+    commit(&b.repo, "later.txt");
+    sh(&b.repo, &["checkout", "-q", &main]);
+    let settings = json!({ "abandonDays": 7, "gcForeign": "off", "maxPerProject": 20, "quarantineDays": 7 });
+    // Each pass is a runner of its own, as after a restart.
+    let judged = || {
+        let (_, acts) = collect(&b, json!({ "settings": settings, "reportDir": text(&b.root.join("reports")), "mergedPulls": { "topics/more": [&pull] } }), json!({}));
+        acts.iter().filter(|a| a.contains("ramo topics/more tenuto")).count()
+    };
+    assert_eq!((judged(), judged()), (1, 0));
+    // A new commit is a new question.
+    sh(&b.repo, &["checkout", "-q", "topics/more"]);
+    commit(&b.repo, "again.txt");
+    sh(&b.repo, &["checkout", "-q", &main]);
+    assert_eq!(judged(), 1);
+}
+
 #[test]
 fn a_process_an_open_chat_or_an_unreadable_list_keeps_the_worktree() {
     let cases = [
@@ -750,11 +782,12 @@ struct Night {
     open: Option<Vec<String>>,
     allow: bool,
     lines: Mutex<Vec<String>>,
+    measured: Mutex<Vec<String>>,
 }
 
 impl Default for Night {
     fn default() -> Self {
-        Night { card: ActiveCard::Free, own_ignored: OwnIgnored::None, open: Some(vec![]), allow: true, lines: Mutex::default() }
+        Night { card: ActiveCard::Free, own_ignored: OwnIgnored::None, open: Some(vec![]), allow: true, lines: Mutex::default(), measured: Mutex::default() }
     }
 }
 
@@ -776,6 +809,10 @@ impl SweepHost for Night {
     }
     fn log(&self, line: &str) {
         self.lines.lock().expect("lock").push(line.to_owned());
+    }
+    fn size(&self, path: &str) -> u64 {
+        self.measured.lock().expect("lock").push(path.to_owned());
+        1
     }
 }
 
@@ -845,6 +882,29 @@ fn each_protection_alone_stops_the_idle_sweep() {
     assert_eq!(kept(&b, &calm, |_| {}), "git-unreadable", "an unknown HEAD is never on main");
     fs::write(b.repo.join(".git/worktrees/work/HEAD"), head).expect("mend");
     assert_eq!(sweep_after(&b, &calm, 30, |_| {}).removed.count, 1, "with every fact gone it goes");
+}
+
+/// Two hundred folders, most of them kept, at every round: measuring one reads every file in it.
+/// @covers PERF-IDLE-READS-01
+#[test]
+fn only_a_folder_that_goes_is_measured() {
+    let b = Bench::new();
+    let (wt, trash) = (text(&b.wt), b.root.join("trash"));
+    let gate = CleanupGate::new(GateOptions {
+        road: CleanupRoad::SessionEnd,
+        mode: Box::new(|| GcMode::Saved),
+        held: Box::new(|| None),
+        db: None,
+        trash: Some(Arc::new(move |path: &Path| fs::rename(path, &trash).map_err(|e| e.to_string()))),
+        read_processes: Box::new(move || Ok(vec![ProcessCwd { command: "zsh".into(), cwd: wt.clone() }])),
+        own_ignored: Box::new(|_, _| OwnIgnored::None),
+        clock: js::now_ms,
+        report_dir: None,
+    });
+    let night = Night::default();
+    let report = sweep_after(&b, &night, 30, |o| o.gate = Some(&gate));
+    assert_eq!((report.removed.count, report.unsaved.len()), (0, 1), "{report:?}");
+    assert_eq!(*night.measured.lock().expect("lock"), Vec::<String>::new());
 }
 
 #[test]
