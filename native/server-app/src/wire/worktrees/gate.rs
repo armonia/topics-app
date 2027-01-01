@@ -73,8 +73,12 @@ fn card_of_folder(db: &Db, path: &Path) -> Result<Option<String>, DbError> {
 }
 
 /// What is over its time leaves Topics' own Trash for good, never a folder whose card
-/// is open or whose work is published nowhere.
-pub fn empty_own_trash(db: &Db, dir: &Path, clock: &wt::OwnTrashClock) {
+/// is open or whose work is published nowhere. `list` does not stop it, like the ends
+/// of a card that fill it; the switch-off file in `reports` does.
+pub fn empty_own_trash(db: &Db, dir: &Path, clock: &wt::OwnTrashClock, reports: &Path) {
+    if wt::idle_sweep_off_reason(&process_env, reports).is_some() {
+        return;
+    }
     let written = db.read_blocking(|c| Ok(get_app_settings(c))).ok().and_then(|s| s.worktree_disk_floor_gb?.as_f64());
     let floor = clamp_into(written, DISK_FLOOR_GB) as f64;
     let (now, memo) = (js::now_ms(), wt::SavedMemo::default());

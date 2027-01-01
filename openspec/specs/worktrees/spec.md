@@ -526,6 +526,10 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 #### Scenario: a node with no Trash of its own
 - **GIVEN** a headless Linux or a Windows, and a folder a land, a clean-up or a timed round takes away
 - **THEN** it SHALL be in `~/.topics/removed-folders` with its card; one command SHALL put it back on its commit; 7 days later it SHALL be gone for good, and nothing outside that folder with it
+- **AND** with `worktree_gc_mode` on `list` the entries over their time SHALL still go, and with the switch-off file none SHALL
+- **AND** a card that closes while a process works in its folder SHALL leave the folder there; once the process is over a later attempt SHALL move it
+
+> Tests: `native/server-app/src/wire/worktrees/tests.rs`, `where_there_is_no_trash_a_closed_cards_folder_goes_to_topics_own_for_seven_days`, `the_switch_off_file_holds_topics_own_trash_and_list_does_not`, `a_closed_cards_folder_somebody_works_in_stays_until_they_are_done`; `native/server-worktrees/tests/own_trash.rs` (the rules).
 
 #### Scenario: work published nowhere, in Topics' own Trash
 - **GIVEN** an entry whose commit is on no remote, eight days old, a year old, or on a disk that is full

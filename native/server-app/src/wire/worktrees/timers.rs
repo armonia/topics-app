@@ -67,10 +67,7 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
             if let Some(closer) = &closer {
                 closer.close_leftovers();
             }
-            // `list` does not stop this, like the ends of a card that fill it; the switch-off file does.
-            if wt::idle_sweep_off_reason(&process_env, &reports).is_none() {
-                empty_own_trash(&db, &wt::own_trash_dir(&process_env), &clock);
-            }
+            empty_own_trash(&db, &wt::own_trash_dir(&process_env), &clock, &reports);
         }));
     }
     let neighbours = Neighbours::new(app);
