@@ -92,6 +92,8 @@ export const PROJECT_WORDS = new Set([
   "comunepro", "visurepro", "pagapro",
   // addon: the native Node library Topics loads (`server/lib/native-addon.ts`).
   "addon",
+  // glibc: the C library of Linux, whose version the packaged programs ask for.
+  "glibc",
   // releasing: present participle of "release"; the dictionary has only the stem spelled with its "e".
   "releasing",
   // getpgid: the POSIX call for the process group of a pid (`server/lib/process-group.ts`).

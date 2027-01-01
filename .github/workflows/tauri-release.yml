@@ -253,7 +253,11 @@ jobs:
           # deb + rpm only: AppImage bundling runs linuxdeploy, which fails
           # opaquely on a large server sidecar even with NO_STRIP
           # (takes 2 and 3 of tauri-v2.1.0). deb+rpm don't use linuxdeploy.
-          - { os: ubuntu-latest, args: '--bundles deb,rpm' }
+          # An OLD Ubuntu on purpose: a binary asks for the glibc of the machine
+          # that linked it. Built on 26.04 the app asked for 2.43 and did not start
+          # on 24.04 (RELEASE-13). GitHub retires this image on 2027-04-17, with
+          # brownouts from 2027-03-23: move to ubuntu-24.04, the ceiling, by then.
+          - { os: ubuntu-22.04, args: '--bundles deb,rpm' }
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
@@ -290,6 +294,8 @@ jobs:
             native/turn-host
             server-rs
             native/server-claude-code
+          # target/ holds build scripts linked against the image's glibc.
+          key: ${{ matrix.os }}
 
       - name: Linux WebKitGTK + tray build deps
         if: runner.os == 'Linux'
@@ -366,7 +372,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop-tauri/src-tauri/binaries/webrtc-bridge-*
-          key: webrtc-bridge-${{ runner.os }}-${{ steps.rustc.outputs.version }}-${{ hashFiles('desktop-tauri/webrtc-bridge/src/**', 'desktop-tauri/webrtc-bridge/Cargo.toml', 'desktop-tauri/webrtc-bridge/Cargo.lock', 'scripts/build-webrtc-bridge.sh') }}
+          key: webrtc-bridge-${{ runner.os }}-${{ matrix.os }}-${{ steps.rustc.outputs.version }}-${{ hashFiles('desktop-tauri/webrtc-bridge/src/**', 'desktop-tauri/webrtc-bridge/Cargo.toml', 'desktop-tauri/webrtc-bridge/Cargo.lock', 'scripts/build-webrtc-bridge.sh') }}
       - name: Build WebRTC bridge sidecar (macOS universal)
         if: runner.os == 'macOS' && steps.webrtc-bridge-cache.outputs.cache-hit != 'true'
         run: ./scripts/build-webrtc-bridge.sh macos
@@ -572,6 +578,12 @@ jobs:
           prerelease: false
           includeUpdaterJson: false
           args: ${{ matrix.args }}
+
+      # Every program inside the built .deb (the .rpm carries the same ones). A red
+      # leg leaves the release a draft: `publish` flips it only when every build passed.
+      - name: The Linux packages start on glibc 2.39
+        if: runner.os == 'Linux'
+        run: bun scripts/check-linux-glibc.ts 2.39 desktop-tauri/src-tauri/target/release/bundle/deb/*.deb
 
   # Porta la draft in pubblicata. IL CANCELLO SONO GLI ASSET, non l'exit code
   # dei build.
