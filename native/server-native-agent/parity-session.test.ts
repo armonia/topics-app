@@ -34,10 +34,11 @@ const ws = join(root, "ws");
 for (const d of [home, dataDir, ws]) mkdirSync(d, { recursive: true });
 writeFileSync(join(ws, "notes.txt"), "line one\nline due 😀 «virgolette»\n");
 
-const envKeys = ["HOME", "TOPICS_CREDENTIALS_KEYCHAIN", "TOPICS_NATIVE_DETACHED", "ANTHROPIC_BASE_URL", "TOPICS_TURN_HOST_BIN", "TOPICS_TURN_HOST_POOL", "TOPICS_CACHE_KEEPALIVE", "CLAUDE_EFFORT", "TOPICS_CLAUDE_EFFORT", "CLAUDE_MODEL", "CLAUDE_MAX_TOKENS"] as const;
+const envKeys = ["HOME", "TOPICS_CREDENTIALS_KEYCHAIN", "TOPICS_NATIVE_DETACHED", "ANTHROPIC_BASE_URL", "TOPICS_TURN_HOST_BIN", "TOPICS_TURN_HOST_POOL", "TOPICS_CACHE_KEEPALIVE", "TOPICS_HOME", "CLAUDE_EFFORT", "TOPICS_CLAUDE_EFFORT", "CLAUDE_MODEL", "CLAUDE_MAX_TOKENS"] as const;
 const previousEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
 for (const k of envKeys) delete process.env[k];
 Object.assign(process.env, {
+  TOPICS_HOME: join(root, "topics-test-no-home-1"),
   HOME: home,
   TOPICS_CREDENTIALS_KEYCHAIN: "0",
   TOPICS_TURN_HOST_BIN: TURN_HOST,
@@ -60,7 +61,9 @@ const kept = (value: unknown) => { const text = masked(value); return text.lengt
 /** What Bun answered. */
 const bunSaid = <T = any>(key: string): T => cases.take<T>(key);
 
-const { parseClaudeModelId, CLAUDE_NEWEST } = await import("../../shared/claude-model-id");
+const { parseClaudeModelId } = await import("../../shared/claude-model-id");
+/** The table the recorded answers were taken with; it left `shared/` with the Bun server. */
+const CLAUDE_NEWEST = { opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-6", haiku: "claude-haiku-5-5", fable: "claude-fable-5-2" } as const;
 const { nativeModelId } = await import("../../shared/task-coding-models");
 const { toolCallResultText } = await import("../../shared/lean-tool-call");
 const dbPath = join(dataDir, "topics.db");
