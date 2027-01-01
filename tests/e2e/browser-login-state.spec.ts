@@ -25,11 +25,24 @@ test.describe("Browser login-state sharing (save_state / load_state)", () => {
     const a = await createTopic(request, `E2E-SaveState-${Date.now()}`);
     const b = await createTopic(request, `E2E-LoadState-${Date.now()}`);
     try {
+      // Both panes show a chat: the app then keeps the database of its drafts open, and a restore that waited for it
+      // never answered. On the bare origin that depended on what an earlier spec had left open.
+      const site = `${BASE}/topic/${a.id}`;
+      const holdsDatabase = async (id: string): Promise<void> => {
+        await expect.poll(async () => {
+          const res = await request.post(`${BASE}/api/browsers/${id}/agent/eval`, {
+            data: { expression: "return indexedDB.databases().then((all) => all.length)" }, headers: HEADERS,
+          });
+          return ((await res.json()) as { result?: unknown }).result;
+        }, { message: "the app opened no database: this would prove nothing", timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+      };
+
       // 1. Open pane A on the app origin and stash a localStorage token.
       const openA = await request.post(`${BASE}/api/browsers/${a.id}/agent/open`, {
-        data: { url: `${BASE}/` }, headers: HEADERS,
+        data: { url: site }, headers: HEADERS,
       });
       expect(openA.ok()).toBe(true);
+      await holdsDatabase(a.id);
       const evalA = await request.post(`${BASE}/api/browsers/${a.id}/agent/eval`, {
         data: { expression: "localStorage.setItem('e2e_tok','SHARED123'); return localStorage.getItem('e2e_tok')" },
         headers: HEADERS,
@@ -49,9 +62,10 @@ test.describe("Browser login-state sharing (save_state / load_state)", () => {
 
       // 3. Fresh pane B (no token yet) → confirm clean.
       const openB = await request.post(`${BASE}/api/browsers/${b.id}/agent/open`, {
-        data: { url: `${BASE}/` }, headers: HEADERS,
+        data: { url: site }, headers: HEADERS,
       });
       expect(openB.ok()).toBe(true);
+      await holdsDatabase(b.id);
       const preB = await request.post(`${BASE}/api/browsers/${b.id}/agent/eval`, {
         data: { expression: "return localStorage.getItem('e2e_tok')" }, headers: HEADERS,
       });

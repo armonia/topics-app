@@ -1,4 +1,5 @@
 import type { ChatMessage } from '../types';
+import { carriedOn, pastTheEndOf, type LiveTurnText } from '../state/liveSinceRead';
 import { isClientGeneratedMessageId, withLocalLiveOutput } from './streamCatchupMerge';
 
 /**
@@ -107,6 +108,8 @@ export interface MergeHistoryOptions {
   endedMeanwhile?: boolean;
   /** The row of the turn streaming into this window now, if any. */
   liveRowId?: string;
+  /** What came over the socket while the answer was in flight. */
+  live?: LiveTurnText;
 }
 
 export function mergeFetchedHistory(existing: ChatMessage[], fetched: ChatMessage[], opts: MergeHistoryOptions = {}): ChatMessage[] {
@@ -150,7 +153,7 @@ export function mergeFetchedHistory(existing: ChatMessage[], fetched: ChatMessag
   // output this window shows: during a silent command the text does not grow,
   // so the copy that arrives is never "ahead", and a copy without the tail
   // wiped it from the screen (CHAT-TOOL-11).
-  const tail = liveAhead ?? (codaInVolo ? withLocalLiveOutput(coda, localCopyOf(existing, coda)) : coda);
+  const tail = liveAhead ?? (codaInVolo ? withPiecesSince(withLocalLiveOutput(coda, localCopyOf(existing, coda)), existing, opts.live) : coda);
   const base = tail !== coda ? [...fetched.slice(0, -1), tail] : fetched;
 
   const localOnly = existing.filter((m) => {
@@ -200,6 +203,36 @@ function localAheadOf(existing: ChatMessage[], serverTail: ChatMessage, endedMea
   const theirs = serverTail.content ?? '';
   if (!(mine.length > theirs.length && mine.startsWith(theirs))) return null;
   return withServerBanners(local, serverTail);
+}
+
+/**
+ * The server's copy of the live turn, carried on with the pieces that came while it was being read: it never
+ * shortens what is on screen, and never leaves a hole for the next piece to jump over (CCLI-04).
+ */
+function withPiecesSince(row: ChatMessage, existing: ChatMessage[], live: LiveTurnText | undefined): ChatMessage {
+  const local = localCopyOf(existing, row);
+  const read = row.content ?? '';
+  // A tool came too, and only the bubble here knows where it stands between the words.
+  if (live?.more && local && (local.content ?? '').length >= read.length) return withServerBanners(local, row);
+  const told = live?.whole?.startsWith(read) ? live.whole : carriedOn(read, live?.since ?? []);
+  // Nothing kept: the bubble itself, closed or not, says what came after the point the answer stops at.
+  const here = local ?? existing.find((m) => m.id === row.id && m.role === 'assistant');
+  const content = told === read ? pastTheEndOf(read, here?.content ?? '') : told;
+  const blocks = row.blocks ?? [];
+  const last = blocks[blocks.length - 1];
+  if (!last) return content === read ? row : { ...row, content };
+  // The timeline is what the bubble draws, and the server writes it a step behind the text (63 pieces beside 70).
+  // Only words that go on from words: after a tool there is no telling where the ones behind belong.
+  const drawn = blocks.map((b) => (b.kind === 'text' ? b.text : '')).join('');
+  const missing = content.slice(last.kind === 'text' && content.startsWith(drawn) ? drawn.length : read.length);
+  if (!missing) return content === read ? row : { ...row, content };
+  const grown: typeof blocks = last.kind === 'text' ? [...blocks.slice(0, -1), { ...last, text: last.text + missing }] : [...blocks, { kind: 'text', text: missing }];
+  return { ...row, content, blocks: grown };
+}
+
+/** The merge would show more than either copy told by itself: only then is the row worth reading again at the end. */
+export function isPiecedTogether(existing: ChatMessage[], row: ChatMessage, live: LiveTurnText | undefined): boolean {
+  return !localAheadOf(existing, row, false) && withPiecesSince(row, existing, live) !== row;
 }
 
 /**

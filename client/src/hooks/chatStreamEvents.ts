@@ -16,6 +16,7 @@ import {
 // dipendenze, mentre il vecchio `setMessages` di `useState` ci compariva.
 updateMessages as setMessages
 } from '../state/messageStore';
+import { forgetWhole, noteMore, notePiece, noteStored, noteWholeText, rereadAtEnd } from '../state/liveSinceRead';
 import { noteServerTurn, noteStopHeard, noteTurnSnapshot } from '../state/serverTurn';
 import {
 finishStreamTokenRate
@@ -72,10 +73,11 @@ export interface StreamEventsCtx {
   wsHandlersRef: React.RefObject<Set<(event: WSMessage) => void>>;
   setGatewayConnected: (value: React.SetStateAction<boolean>) => void;
   drainTurnQueueRef: React.RefObject<((sk: string, attempt?: number) => void) | null>;
+  loadHistoryRef: React.RefObject<((sk: string, opts?: { fresh?: boolean }) => Promise<boolean>) | null>;
 }
 
 export function useStreamEvents(ctx: StreamEventsCtx) {
-  const { heldBehindEndRef, flushLiveDeltas, flushToolUpdates, localSSESessionsRef, ownReplyClosedRef, swallowedAfterReplyRef, endedDuringOwnSseRef, scheduleSSEFailsafe, textPaintGateRef, beginStreaming, resetStreamTimeout, streamMessageIdRef, liveDeltaBufferRef, reserveThinkingRow, bufferLiveDelta, pendingLateStartRef, relightSettledTurn, upsertMarker, addToolCallToLastMessage, applyToolPatch, bufferToolUpdate, heldToolFactsRef, updateLastMessage, clearStreamTimeout, turnEndsRef, dropEmptyTurn, discardedRowsRef, settleTurn, wsHandlersRef, setGatewayConnected, drainTurnQueueRef } = ctx;
+  const { heldBehindEndRef, flushLiveDeltas, flushToolUpdates, localSSESessionsRef, ownReplyClosedRef, swallowedAfterReplyRef, endedDuringOwnSseRef, scheduleSSEFailsafe, textPaintGateRef, beginStreaming, resetStreamTimeout, streamMessageIdRef, liveDeltaBufferRef, reserveThinkingRow, bufferLiveDelta, pendingLateStartRef, relightSettledTurn, upsertMarker, addToolCallToLastMessage, applyToolPatch, bufferToolUpdate, heldToolFactsRef, updateLastMessage, clearStreamTimeout, turnEndsRef, dropEmptyTurn, discardedRowsRef, settleTurn, wsHandlersRef, setGatewayConnected, drainTurnQueueRef, loadHistoryRef } = ctx;
 
 
   const handleStreamEvent = useCallback((event: WSMessage) => {
@@ -196,6 +198,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
         // sono già dentro la bolla che stiamo per svuotare, e ricomparirebbero
         // in testa al replay.
         if (event.reattached) liveDeltaBufferRef.current.delete(sessionKey);
+        noteWholeText(sessionKey, '');
         // Only create assistant placeholder if there isn't already a partial one
         // (sendMessage creates one via SSE, so WS broadcast to OTHER windows only)
         setMessages(prev => {
@@ -260,6 +263,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
       case 'stream:thinking_chunk':
         // A closed turn's late answer names its bubble, and waits apart from
         // the live buffer, which belongs to the turn in flight.
+        if (event.content && !event.late) noteMore(sessionKey);
         if (event.content) bufferLiveDelta(sessionKey, undefined, event.content, event.late ? { messageId: event.messageId, late: true } : undefined);
         break;
 
@@ -277,7 +281,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
             if (cleanedChunk) bufferLiveDelta(sessionKey, cleanedChunk, undefined, { messageId: event.messageId, late: true, ...(opens ? { lateStart: true as const } : {}) });
             break;
           }
-          if (cleanedChunk) bufferLiveDelta(sessionKey, cleanedChunk, undefined);
+          if (cleanedChunk) { bufferLiveDelta(sessionKey, cleanedChunk, undefined); notePiece(sessionKey, cleanedChunk); }
           relightSettledTurn(sessionKey);
           resetStreamTimeout(sessionKey); // Reset watchdog on each chunk (immediate, not deferred)
         }
@@ -308,7 +312,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
 
       case 'stream:tool_call':
         if (event.toolCall) {
-          if (!event.late) relightSettledTurn(sessionKey, event.messageId);
+          if (!event.late) { relightSettledTurn(sessionKey, event.messageId); noteMore(sessionKey); }
           addToolCallToLastMessage(sessionKey, event.toolCall as ToolCall, event);
         }
         break;
@@ -475,6 +479,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
       }
 
       case 'stream:error':
+        forgetWhole(sessionKey);
         heldToolFactsRef.current.clear(sessionKey);
         finishStreamTokenRate(sessionKey);
         clearStreamTimeout(sessionKey);
@@ -487,6 +492,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
         break;
 
       case 'stream:end':
+        forgetWhole(sessionKey);
         heldToolFactsRef.current.clear(sessionKey);
         turnEndsRef.current.set(sessionKey, (turnEndsRef.current.get(sessionKey) ?? 0) + 1);
         finishStreamTokenRate(sessionKey, event.usageCompletionTokens);
@@ -591,6 +597,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
         // (`decideDrain`, `hold-stop`), which knows a Stop already lifted.
         if (event.reason === 'user_abort' || event.stopCause === 'user') noteStopHeard(sessionKey);
         settleTurn(sessionKey);
+        if (rereadAtEnd.delete(sessionKey)) void loadHistoryRef.current?.(sessionKey, { fresh: true });
         break;
 
       case 'stream:alive':
@@ -609,6 +616,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
         // Chi si attacca a turno già iniziato non ha visto `stream:start`: il
         // nome della riga in volo glielo dice il catchup, ed è lo stesso.
         if (event.messageId) streamMessageIdRef.current.begin(sessionKey, event.messageId);
+        noteWholeText(sessionKey, event.content ?? '');
         if (event.isThinking) {
           setThinking(prev => ({ ...prev, [sessionKey]: true }));
         }
@@ -680,6 +688,9 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
     if (event.type?.startsWith('stream:') || event.type === 'message:media') {
       handleStreamEvent(event);
     }
+    if (event.type === 'message:new' && event.role === 'assistant' && event.messageId && event.messageId === streamMessageIdRef.current.get(event.sessionKey)) {
+      noteStored(event.sessionKey, cleanInvisibleMarkers(event.content ?? ''));
+    }
     // A held message has gone to a turn, or been dropped: its row loses the mark.
     if (event.type === 'message:unheld') {
       const { sessionKey: sk, messageId } = event;
@@ -710,7 +721,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
     for (const handler of wsHandlersRef.current) {
       try { handler(event); } catch (e) { console.error('[chat] ws handler threw', e); }
     }
-  }, [handleStreamEvent, drainTurnQueueRef, setGatewayConnected, wsHandlersRef]);
+  }, [handleStreamEvent, drainTurnQueueRef, setGatewayConnected, streamMessageIdRef, wsHandlersRef]);
 
   return { onWSMessage, registerWSHandler };
 }
