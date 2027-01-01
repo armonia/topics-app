@@ -18,7 +18,8 @@ import { recordedCases } from "../../recorded";
 import { fakeTools, callList, clean, normalize, replay, same, seeded, startDriver, Tally, type Entry, type Reply } from "./ci-support";
 
 const tools = fakeTools();
-Object.assign(process.env, { TOPICS_GITHUB_RATE: "1000", TOPICS_GITHUB_BURST: "1000", GH_CONFIG_DIR: tools.ghConfig });
+// The remote batch inherits the caller's environment, and the answers were recorded where git did not prompt.
+Object.assign(process.env, { GIT_TERMINAL_PROMPT: "0", TOPICS_GITHUB_RATE: "1000", TOPICS_GITHUB_BURST: "1000", GH_CONFIG_DIR: tools.ghConfig });
 delete process.env.TOPICS_GITHUB_BULK_REMOTE;
 delete process.env.TOPICS_GITHUB_QUEUE_MAX;
 const realPath = process.env.PATH!;
