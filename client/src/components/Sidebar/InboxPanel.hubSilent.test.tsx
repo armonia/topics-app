@@ -25,7 +25,7 @@ const entry = (n: number): BellEntry => ({
 
 const ledger = () => ({
   model: { waiting: [], finished: [], working: [] },
-  layout: { top: [entry(1)], groups: [{ key: 'recent', entries: [entry(2), entry(3)] }], other: [{ key: 'cards', entries: [entry(4)] }], finished: [], total: 3 },
+  layout: { top: [entry(1)], failed: [], groups: [{ key: 'decisions', entries: [entry(2), entry(3)] }], other: [{ key: 'cards', entries: [entry(4)] }], finished: [], total: 3 },
   total: 3,
   tone: 'quiet',
   hub: { present: true, answering, downSince: null, unread: [], jarvis: null },
@@ -68,7 +68,7 @@ describe('HUBBR-06: the bell with a silent hub', () => {
     expect(written(pass, 'inbox-now-count')).toEqual(['3+']);
     expect(otherCount(pass)).toBe('1+');
     expect(hosts(pass, 'inbox-empty')).toHaveLength(0);
-    const sum = [...hosts(pass, 'inbox-waiting'), ...hosts(pass, 'bell-then')].reduce((n, h) => n + Number(h.props['data-count']), 0);
+    const sum = [...hosts(pass, 'inbox-waiting'), ...hosts(pass, 'bell-failed'), ...hosts(pass, 'bell-then')].reduce((n, h) => n + Number(h.props['data-count']), 0);
     expect(sum).toBe(3);
   });
 

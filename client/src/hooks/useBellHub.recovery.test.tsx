@@ -59,7 +59,7 @@ beforeEach(() => {
     const path = String(input);
     asked.push(path);
     const body = path === '/api/hub/automations'
-      ? { needsYou: [], broken: [{ key: 'gh:docs', title: 'Docs' }] }
+      ? { cards: {}, broken: [{ key: 'gh:docs', provider: 'github', title: 'Docs', level: 'rotto', since: 1, history: [{ at: 1, outcome: 'error' }] }] }
       : path === '/api/hub/contesto' ? { contradictions: { items: [{ why: 'two rules disagree' }] } } : {};
     return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
   }) as typeof fetch;
