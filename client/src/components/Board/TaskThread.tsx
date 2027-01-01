@@ -342,7 +342,11 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
   );
 }
 
-export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, children, commentReceipt, composerHeight, deliveryWord, detailsOpen, foldedDeliveryNotes, lastClientHeightRef, lastHeightRef, lastThreadComment, lastTopRef, openTaskPane, ownerName, mediaPaths, pending, replyOptions, sending, sessionKey, sessionRuns, stickRef, task, threadContentRef, threadScrollRef, timeline, tr, uploading }: {
+export function ThreadRows({ head, phone, mandate, details, agentBusy, answerOption, busy, children, commentReceipt, composerHeight, deliveryWord, detailsOpen, foldedDeliveryNotes, lastClientHeightRef, lastHeightRef, lastThreadComment, lastTopRef, openTaskPane, ownerName, mediaPaths, pending, replyOptions, sending, sessionKey, sessionRuns, stickRef, task, threadContentRef, threadScrollRef, timeline, tr, uploading }: {
+  /** Phone: the head of the card scrolls with the thread, as its first rows. */
+  head?: React.ReactNode;
+  /** Phone: the proof is shown whole, never squeezed into what the column has left. */
+  phone?: boolean;
   /** What the card asks (`TaskMandate`): the first thing of the column, whatever follows. */
   mandate?: React.ReactNode;
   details?: React.ReactNode;
@@ -537,9 +541,11 @@ export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, ch
         style={{ paddingBottom: composerHeight + 24 }}
       >
         <div ref={threadContentRef} className="chat-measure space-y-2 px-3">
+        {/* `pb-3` gives back what the mandate pulls up over the scroller's padding. */}
+        {head && <div className="-mx-3 -mt-3 pb-3">{head}</div>}
         {mandate}
         {leadSummary && task.status === 'review' && <DeliveryChange summary={leadSummary} asked={hasAsk} />}
-        {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} fit={!!leadSummary && task.status === 'review'} />}
+        {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} fit={!phone && !!leadSummary && task.status === 'review'} />}
         {details}
         {task.status === 'review' && leadDetails}
         {detailsOpen && chronicle.length > 0 && (
