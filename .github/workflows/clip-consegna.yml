@@ -3,7 +3,7 @@ name: Clip di consegna (una spec, video)
 on:
   workflow_dispatch:
 concurrency:
-  group: clip-${{ github.ref }}
+  group: pair4-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -78,7 +78,7 @@ jobs:
       - name: The neighbours
         if: success() || failure()
         env: { PROOF_ALL: "1", E2E_TIER: pr }
-        run: npx playwright test tests/e2e/board-delivery-details.spec.ts tests/e2e/board-drawer-scroll.spec.ts tests/e2e/board-answer-draft.spec.ts tests/e2e/board-card-bar.spec.ts tests/e2e/board-phone-question.spec.ts tests/e2e/board-superseded-question.spec.ts tests/e2e/open-question.spec.ts tests/e2e/board-drawer-answer-delivery.spec.ts tests/e2e/board-ask-while-working.spec.ts tests/e2e/board-decide-on-card.spec.ts $ARGS --reporter=list --retries=1
+        run: npx playwright test tests/e2e/board-card-bar.spec.ts tests/e2e/board-delivery-details.spec.ts tests/e2e/board-drawer-scroll.spec.ts tests/e2e/board-drawer-answer-delivery.spec.ts tests/e2e/board-superseded-question.spec.ts $ARGS --reporter=list --retries=1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

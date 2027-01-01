@@ -130,9 +130,11 @@ export function TaskHeadStrip({ phoneLead, deliveryOpen, detailsOpen, expandedDe
  * it (approve, send back, land, the choices), right above the composer, where
  * the person is already writing. Renders nothing when the card cannot be decided.
  */
-export function ReviewDecisionDock({ phone, busy, commentRef, decide, doLand, load, onChanged, saveField, sendBack, sending, setError, task, tr }: {
-  /** One line of «done when», opened by a tap, and the buttons on one row. */
+export function ReviewDecisionDock({ phone, asking, busy, commentRef, decide, doLand, load, onChanged, saveField, sendBack, sending, setError, task, tr }: {
+  /** The buttons on one row. */
   phone: boolean;
+  /** A question waits above: «done when» is one line, opened by a tap. With none there is room for all of it. */
+  asking: boolean;
   busy: boolean;
   commentRef: RefObject<HTMLTextAreaElement | null>;
   decide: (decision: 'approve' | 'reject', opts?: { force?: boolean; }) => Promise<void>;
@@ -148,13 +150,13 @@ export function ReviewDecisionDock({ phone, busy, commentRef, decide, doLand, lo
 }) {
   const [editingBar, setEditingBar] = useState(false);
   const [barOpen, setBarOpen] = useState(false);
-  const barFolded = phone && !barOpen;
+  const barFolded = asking && !barOpen;
   if (!canDecideReview(task)) return null;
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-app-border px-3 py-1.5" data-testid="task-decision-dock">
       {task.bar && (
         editingBar ? <BarLine testId="task-head-bar-edit" task={task} saveField={saveField} editing onEditing={setEditingBar} /> :
-        <p data-testid="task-head-bar" onClick={() => (barFolded ? setBarOpen(true) : setEditingBar(true))} title={tr('board.task.editBarTitle')} aria-expanded={phone ? barOpen : undefined} className={`${barFolded ? 'line-clamp-1' : 'line-clamp-6'} ${phone ? 'in-data-[keyboard=open]:hidden' : ''} w-full cursor-text break-words rounded-sm text-compact leading-4 text-app-text hover:bg-app-hover`}>
+        <p data-testid="task-head-bar" onClick={() => (barFolded ? setBarOpen(true) : setEditingBar(true))} title={tr('board.task.editBarTitle')} aria-expanded={asking ? barOpen : undefined} className={`${barFolded ? 'line-clamp-1' : 'line-clamp-6'} ${phone ? 'in-data-[keyboard=open]:hidden' : ''} w-full cursor-text break-words rounded-sm text-compact leading-4 text-app-text hover:bg-app-hover`}>
           <span className="text-app-text-muted">{tr('board.task.barLabel')}:</span> {task.bar}
         </p>
       )}

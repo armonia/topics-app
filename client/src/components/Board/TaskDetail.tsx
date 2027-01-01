@@ -1495,7 +1495,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               )}
             </div>
           )}
-          <TaskComposer dock={<>{isMobile && !workspaceOpen && <AnswersBelow scrollRef={threadScrollRef} footHeight={composerHeight} />}<ReviewDecisionDock phone={isMobile} busy={busy} commentRef={commentRef} decide={decide} doLand={doLand} load={load} onChanged={onChanged}
+          <TaskComposer dock={<>{isMobile && !workspaceOpen && <AnswersBelow scrollRef={threadScrollRef} footHeight={composerHeight} />}<ReviewDecisionDock phone={isMobile} asking={opensOnQuestion} busy={busy} commentRef={commentRef} decide={decide} doLand={doLand} load={load} onChanged={onChanged}
             saveField={saveField} sendBack={sendBack} sending={sending} setError={setError} task={task} tr={tr} /></>} agentBusy={agentBusy} attachments={attachments} busy={busy} commentCursorKey={commentCursorKey} commentRef={commentRef}
             composerAreaRef={composerAreaRef} composerPlaceholder={composerPlaceholder} composerSendTitle={composerSendTitle} draft={draft}
             error={error} fileDragOver={fileDragOver} fileInputRef={fileInputRef} canSendToAgent={canSendToAgent} sendToAgentWord={sendToAgentWord} isAgentReview={isAgentReview} isMobile={isMobile} load={load}
