@@ -215,7 +215,7 @@ describe("checkpoints", () => {
     expect((await server("POST", `/api/topics/${mine}/checkpoints/0/plan`)).body.filesRestorable).toBe(true);
   }, 60_000);
 
-  test("chats without a folder, unknown chats, bodies Bun answers itself", async () => {
+  test("chats without a folder, unknown chats, odd bodies", async () => {
     const bare = await chat(null);
     const got = (await driver.ask("POST", `/api/topics/${bare}/checkpoints`, "not json"))!;
     expect(Object.keys((got.body as any).checkpoint)).toEqual(["idx", "messageCount", "timestamp", "description"]);
@@ -223,8 +223,10 @@ describe("checkpoints", () => {
     await same(`/api/topics/${bare}/turn-checkpoints`);
     await same("/api/topics/nobody/turn-checkpoints");
     await same("/api/topics/nobody/checkpoints");
-    expect(await driver.ask("POST", `/api/topics/${bare}/checkpoints`, "null")).toBeNull();
-    expect(await driver.ask("POST", `/api/topics/${bare}/checkpoints`, '{"description":5}')).toBeNull();
+    // Bun threw on `null.description` and showed its 500; a number was stored as it was.
+    expect((await driver.ask("POST", `/api/topics/${bare}/checkpoints`, "null"))!.status).toBe(500);
+    const numbered = (await driver.ask("POST", `/api/topics/${bare}/checkpoints`, '{"description":5}'))!;
+    expect([numbered.status, (numbered.body as any).checkpoint.description]).toEqual([200, 5]);
     expect(await driver.ask("GET", "/api/topics/..%2F..%2Fx/checkpoints")).toBeNull();
   }, 60_000);
 
