@@ -386,6 +386,10 @@ when Topics wrote its card, never through a link: 7 days after the time on disk 
 under `worktree_disk_floor_gb`, the oldest first and never before 24 hours. A time in the future waits.
 `list` does not stop this deletion, the switch-off file does. A folder that stays after its lock was lifted SHALL
 get it back with the same reason.
+An entry SHALL leave the list whole or not at all: it SHALL first be renamed, in one step, to `{id}.deleting`,
+then its ref removed, then deleted. When the rename is refused (Windows, a file open inside) the entry SHALL
+stay whole, with the reason in the log. A `{id}.deleting` is no entry; every round SHALL finish it first, a
+hold of the clock included, and only such a real folder whose name starts with an entry's.
 It SHALL never delete for good a folder whose work is not published: before every deletion the remotes
 themselves are asked, and an entry SHALL stay, with the reason in the log, when its commit is on none of
 them (nor on the local main of a project that never publishes), when a remote does not answer, when the
@@ -573,6 +577,14 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **AND** a guest, a node, a screen or a caller with no identity SHALL NOT reach either route
 
 > Tests: `native/server-worktrees/tests/own_trash.rs`, `a_folder_taken_out_is_where_it_was_registered_in_git_and_on_its_branch`, `a_branch_that_moved_or_is_gone_leaves_the_folder_detached_on_its_commit`, `a_restore_leaves_alone_what_is_already_there`, `a_restore_that_fails_half_way_leaves_the_entry_whole`, `what_is_shown_says_when_a_folder_goes_or_why_it_stays`; `native/server-app/src/wire/worktrees/tests.rs`, `the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back`; `native/gate/tests/removed_folders.rs`, `only_the_owner_gets_to_the_removed_folders`.
+
+#### Scenario: a deletion that cannot be carried out in one piece
+- **GIVEN** an entry over its time with a file held open inside it, or whose rename is refused
+- **WHEN** the round passes
+- **THEN** every file SHALL still be there and the entry listed; once the rename succeeds a later round SHALL delete it
+- **AND** what an interrupted deletion left as `{id}.deleting` SHALL NOT be listed nor restored, and the next round SHALL delete it, while a folder somebody else named `mine.deleting` SHALL stay
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `what_a_deletion_left_behind_is_no_entry_and_the_next_round_finishes_it`, `an_entry_that_cannot_be_taken_out_stays_whole` (Unix), `a_file_held_open_keeps_the_whole_folder_until_it_is_closed` (Windows).
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user

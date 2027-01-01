@@ -3,6 +3,7 @@
 //!
 //!   removed-folders/{ms}-{rand}/entry.json   where it came from, repository, branch, commit, card, when
 //!   removed-folders/{ms}-{rand}/folder       the folder, minus what can be rebuilt (`slim.rs`)
+//!   removed-folders/{ms}-{rand}.deleting     an entry on its way out, no longer one
 //!
 //! In by rename only, never a copy: a folder on another disk stays where it is.
 //! Out back where it was (`own_trash_restore.rs`), or for good after 7
@@ -30,6 +31,7 @@ use crate::lifecycle::random;
 pub(super) const KEEP_MS: i64 = 7 * DAY_MS;
 const SHORT_DISK_KEEP_MS: i64 = DAY_MS;
 const CARD_VERSION: u8 = 1;
+const LEAVING: &str = ".deleting";
 
 /// What is written beside a folder, and what the command that puts it back reads.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -207,6 +209,19 @@ pub fn why_entry_stays(db: &Db, dir: &Path, entry: &OwnTrashEntry, now_ms: i64, 
     }
 }
 
+/// What a round cut short left behind: already out of the list, so no hold keeps it.
+fn finish_deletions(dir: &Path) {
+    let _turn = own_trash_turn();
+    for name in names_in(dir).unwrap_or_default() {
+        let at = dir.join(&name);
+        if name.strip_suffix(LEAVING).is_some_and(is_entry_name) && real_directory(&at) {
+            if let Err(error) = fs::remove_dir_all(&at) {
+                eprintln!("[topics-trash] {name} could not be deleted: {error}");
+            }
+        }
+    }
+}
+
 /// Deletes for good the entries whose time is over and says how many went. A time
 /// in the future (a clock set back) waits; a disk nobody can measure is not short.
 /// `clock`: nothing goes while it holds. `kept`: why an entry stays all the same.
@@ -219,7 +234,11 @@ pub fn expire_own_trash(
     kept: &dyn Fn(&OwnTrashEntry) -> Option<String>,
 ) -> usize {
     // No folder of its own yet: nothing to delete, and nothing to write down in it.
-    if !real_directory(dir) || !clock.round(dir, now_ms) {
+    if !real_directory(dir) {
+        return 0;
+    }
+    finish_deletions(dir);
+    if !clock.round(dir, now_ms) {
         return 0;
     }
     let short_disk = || free_gb().is_some_and(|free| free < floor_gb);
@@ -235,14 +254,19 @@ pub fn expire_own_trash(
         }
         let _turn = own_trash_turn();
         let at = dir.join(&entry.id);
-        // The folder before its card: a deletion cut short is still an entry, and the next
-        // round ends it. A link inside is unlinked, never followed.
-        if let Err(error) = fs::remove_dir_all(at.join("folder")).and_then(|()| fs::remove_dir_all(&at)) {
-            eprintln!("[topics-trash] {} could not be deleted: {error}", entry.id);
+        let leaving = dir.join(format!("{}{LEAVING}", entry.id));
+        // In one step, before a single file goes: a deletion cut short must not leave half a
+        // folder listed as a whole one. Windows refuses it while a file inside is open.
+        if let Err(error) = fs::rename(&at, &leaving) {
+            eprintln!("[topics-trash] {} could not be taken out to be deleted: {error}", entry.id);
             continue;
         }
         if let (Some(repo), Some(_)) = (&entry.repo, &entry.head) {
             git(Path::new(repo), &["update-ref", "-d", &trash_ref(&entry.id)]);
+        }
+        // A link inside is unlinked, never followed. What is left, the next round finishes.
+        if let Err(error) = fs::remove_dir_all(&leaving) {
+            eprintln!("[topics-trash] {} is not all deleted yet: {error}", entry.id);
         }
         println!("[topics-trash] deleted {} ({}), there since {}", entry.from, entry.id, entry.at);
         gone += 1;

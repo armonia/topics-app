@@ -452,3 +452,66 @@ fn what_is_shown_says_when_a_folder_goes_or_why_it_stays() {
     assert_eq!(free[1].deleted_at, Some(iso_time(now - DAY + 7 * DAY)));
     assert_eq!(shown(Some("switched off"))[1].kept_because.as_deref(), Some("switched off"));
 }
+
+/// A deletion the computer was switched off in the middle of: nobody may take it for a folder.
+///
+/// @covers WORKTREE-09
+#[test]
+fn what_a_deletion_left_behind_is_no_entry_and_the_next_round_finishes_it() {
+    let (b, now) = (Bench::new(), now_ms());
+    b.plain("cut", now, 8 * DAY);
+    let id = id_of(&b, "cut");
+    let left = b.trash.join(format!("{id}.deleting"));
+    fs::rename(b.trash.join(&id), &left).expect("rename");
+    write(b.trash.join("mine.deleting/f.txt"), "mine");
+    assert!(b.left().is_empty());
+    assert_eq!(restore_own_trash(&b.trash, &id), Ok(None));
+    assert_eq!(restore_own_trash(&b.trash, &format!("{id}.deleting")), Ok(None));
+    assert_eq!(b.expire(now, Some(100.0)), 0, "the first round holds");
+    assert!(!left.exists(), "it was on its way out already");
+    assert_eq!(fs::read_to_string(b.trash.join("mine.deleting/f.txt")).expect("somebody's"), "mine");
+}
+
+/// A file where the entry would be renamed to. Unix: on Windows what refuses the rename
+/// is an open file, the case below.
+///
+/// @covers WORKTREE-09
+#[cfg(unix)]
+#[test]
+fn an_entry_that_cannot_be_taken_out_stays_whole() {
+    let (b, now) = (Bench::new(), now_ms());
+    b.plain("old", now, 8 * DAY);
+    let id = id_of(&b, "old");
+    let in_the_way = b.trash.join(format!("{id}.deleting"));
+    write(in_the_way.clone(), "in the way");
+    b.on_for_almost_a_day(now);
+    assert_eq!(b.expire(now, Some(100.0)), 0);
+    assert_eq!(b.left(), ["old"]);
+    assert_eq!(fs::read_to_string(b.trash.join(&id).join("folder/f.txt")).expect("whole"), "old");
+    fs::remove_file(&in_the_way).expect("rm");
+    assert_eq!(b.expire(now, Some(100.0)), 1);
+}
+
+/// An antivirus or a program holding one file: nothing of the folder goes.
+///
+/// @covers WORKTREE-09
+#[cfg(windows)]
+#[test]
+fn a_file_held_open_keeps_the_whole_folder_until_it_is_closed() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (b, now) = (Bench::new(), now_ms());
+    let from = b.base.join("worktrees/app/held");
+    write(from.join("a.txt"), "a");
+    write(from.join("b.txt"), "b");
+    b.put(&from, now - 8 * DAY).expect("in the Trash");
+    b.on_for_almost_a_day(now);
+    let folder = b.trash.join(id_of(&b, "held")).join("folder");
+    // Nobody else may delete or move it while this handle lives.
+    let open = fs::OpenOptions::new().read(true).share_mode(0).open(folder.join("b.txt")).expect("open");
+    assert_eq!(b.expire(now, Some(100.0)), 0);
+    assert!(folder.join("a.txt").exists() && folder.join("b.txt").exists());
+    assert_eq!(b.left(), ["held"]);
+    drop(open);
+    assert_eq!(b.expire(now, Some(100.0)), 1);
+    assert!(b.left().is_empty() && !folder.exists());
+}
