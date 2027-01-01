@@ -149,7 +149,8 @@ impl LeftoverPass {
                 None => repos.push((project.path, project.id)),
             }
         }
-        // A dry pass writes nothing, and what it found stays with this process.
+        // `list` writes nothing. `saved`, the mode an install starts with, does: what is
+        // written are only branches that stay, and a restart must not judge them again.
         let dir = host.report_dir();
         if let Some(dir) = &dir {
             self.recall(dir);
@@ -159,7 +160,7 @@ impl LeftoverPass {
         for (path, project) in &repos {
             judged += self.repository(host, &cards, path, project, mode, clock, &mut gone);
         }
-        if let Some(dir) = dir.filter(|_| judged > 0 && mode == GcMode::Remove) {
+        if let Some(dir) = dir.filter(|_| judged > 0 && mode != GcMode::List) {
             if let Err(error) = self.write_down(&dir, clock()) {
                 host.warn(&format!("[worktree-gc] the branches found different were not written down, a restart judges them again: {error}"));
             }
