@@ -253,9 +253,9 @@ export function useHistoryLoader(ctx: HistoryLoaderCtx) {
       // Chunks still buffered for the next frame go in first: a snapshot that
       // already holds them would get them appended again when the frame comes.
       flushLiveDeltas(sessionKey);
-      const live = endRead(sessionKey);
-      // Pieced together here, and read again whole once the turn is over.
       const row = chatMessages[chatMessages.length - 1];
+      const live = endRead(sessionKey, row?.id);
+      // Pieced together here, and read again whole once the turn is over.
       if (!endedMeanwhile && row?.partial && isPiecedTogether(messagesRef.current[sessionKey] || [], row, live)) rereadAtEnd.add(sessionKey);
       setMessages(prev => {
         const existing = prev[sessionKey] || [];
