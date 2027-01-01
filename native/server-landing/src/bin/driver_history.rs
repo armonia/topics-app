@@ -341,7 +341,8 @@ fn answer(bridge: &Bridge, memory: &PublishMemory, request: &Value) -> Value {
         }
         "audit" => {
             let projects = OneRepo(repo.into());
-            let wiring = landing_audit_pass::AuditWiring { runner: &LocalRunner, repos: bridge, text: bridge, board: bridge, projects: &projects };
+            let memory = Default::default();
+            let wiring = landing_audit_pass::AuditWiring { runner: &LocalRunner, repos: bridge, text: bridge, board: bridge, projects: &projects, memory: &memory };
             if let Some(one) = a["one"].as_str() {
                 landing_audit_pass::audit_one_landing(&wiring, one);
                 return Value::Null;
