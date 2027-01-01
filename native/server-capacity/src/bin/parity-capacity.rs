@@ -344,6 +344,8 @@ fn signal(q: &Value) -> Answer {
     let block = |b: DispatchBlock| json!({ "kind": b.kind, "reason": b.reason });
     let answers = list(&q["steps"]).iter().map(|s| {
         let [floor, spend, pressure, plan] = ["floor", "spend", "pressure", "plan"].map(|key| s[key].as_str());
+        // The recording is about which block speaks; the words it then keeps are tested apart.
+        signal.forget_said();
         let said = signal.publish(floor, spend, pressure, plan);
         json!([said, signal.block().map(block)])
     });
