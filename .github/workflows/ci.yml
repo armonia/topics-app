@@ -1632,6 +1632,7 @@ jobs:
           bash scripts/prep-lane.test.sh
           bash scripts/ci-cancel-superseded.test.sh
           python3 deploy/permanent-node/ci-governor.py --selftest
+          python3 deploy/cloud-node/test_node_pool.py
           bash scripts/ci-permanent-reserve.test.sh
           bash scripts/ci-rerun-starved.test.sh
           bash scripts/ci-stranded-booking.test.sh
