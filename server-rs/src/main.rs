@@ -1,8 +1,13 @@
 /// The allocator and how it is set; why, in `memory.rs`. Here and not in the
 /// library: the linker takes the setting only from the binary itself.
-#[cfg(not(target_env = "msvc"))]
+#[cfg(all(not(target_env = "msvc"), not(all(unix, feature = "memory-profile"))))]
 #[global_allocator]
 static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
+/// The trial build that says who holds the memory (`heap_profile.rs`).
+#[cfg(all(unix, feature = "memory-profile"))]
+#[global_allocator]
+static ALLOCATOR: topics_server_rs::heap_profile::Profiled<tikv_jemallocator::Jemalloc> = topics_server_rs::heap_profile::Profiled(tikv_jemallocator::Jemalloc);
 
 #[cfg(not(target_env = "msvc"))]
 #[export_name = "_rjem_malloc_conf"]
@@ -64,6 +69,8 @@ fn main() {
         topics_server_rs::boot::prepare_environment();
     }
     topics_server_rs::memory::start();
+    #[cfg(all(unix, feature = "memory-profile"))]
+    topics_server_rs::heap_profile::start();
     // `gh` and git's remote calls get the token the server holds, so they stop opening the Keychain.
     topics_server_core::github_token::enable();
     let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {

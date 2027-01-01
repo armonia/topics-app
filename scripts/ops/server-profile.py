@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Names and weights of a macOS `sample` of the Rust server.
+"""Names and weights of a macOS `sample` of the Rust server, or of a memory profile of it.
 
 The shipped program carries no function names; CI keeps them as an artifact of the build
 (ci-server-symbols.sh). This finds the ones of the sampled program, refuses those of any
@@ -8,6 +8,8 @@ other build (a wrong file answers wrong names with no error), and prints where t
 Usage: server-profile.py <sample.txt> [--symbols <x.dSYM>] [--repo owner/name] [--json out.json]
   without --symbols the artifact is looked for among the latest builds, by program key,
   and kept in $TOPICS_SYMBOLS_DIR (default ~/.cache/topics-symbols, about 700 MB each)
+       server-profile.py --memory <profile.txt> [--symbols <x.dSYM>]
+  who holds the memory, as the trial build writes it (server-rs/src/heap_profile.rs)
 Exit: 0 report printed · 1 no symbols of this build · 2 not a sample of the server
 """
 import argparse, collections, glob, json, os, re, shutil, subprocess, sys, tempfile
@@ -122,14 +124,57 @@ def name_addresses(addresses, load, dsym):
     return {a: [clean(n) for n in reversed(g)] for a, g in zip(addresses, groups)}
 
 
+def memory(path, symbols, repo, top):
+    lines = open(path).read().split("\n")
+    if lines[0] != "memory-profile 1":
+        print(f"{path}: not a memory profile", file=sys.stderr)
+        return 2
+    head = dict(line.split(" ", 1) for line in lines[1:4])
+    wanted = uuid_of(head["program"])
+    dsym = symbols or (wanted and fetch(wanted, repo))
+    if not dsym or not wanted or uuid_of(dsym) != wanted:
+        print(f"no symbols of build {wanted} ({head['program']})", file=sys.stderr)
+        return 1
+    held = []
+    for line in filter(None, lines[4:]):
+        weight, _, *stack = line.split(" ")
+        held.append((int(weight), stack))
+    addresses = sorted({address for _, stack in held for address in stack})
+    names = name_addresses(addresses, head["base"], dsym)
+    inside, chains = collections.Counter(), collections.Counter()
+    for weight, stack in held:
+        # Written from the innermost out, and each address from the outermost in.
+        own = [n for address in reversed(stack) for n in names[address] if OWN.search(n)]
+        for name in set(own):
+            inside[name] += weight
+        chains[" > ".join(short(n) for n in own[-4:]) or "no function of ours"] += weight
+    print(f"{int(head['held']) / 1e6:.0f} MB held by the program, SQLite apart")
+    for title, count in (("where it was asked for", chains), ("with what it calls", inside)):
+        print(f"\n== {title}")
+        for name, value in count.most_common(top):
+            print(f"{value / 1e6:8.1f} MB  {name[-230:]}")
+    return 0
+
+
+def short(name):
+    """Without the types it was built for: they hide the function."""
+    before = None
+    while before != name:
+        before, name = name, re.sub(r"::<[^<>]*>", "", name)
+    return name.replace("topics_server_", "")
+
+
 def main():
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("sample")
+    ask.add_argument("--memory", action="store_true")
     ask.add_argument("--symbols")
     ask.add_argument("--repo")
     ask.add_argument("--json")
     ask.add_argument("--top", type=int, default=40)
     args = ask.parse_args()
+    if args.memory:
+        return memory(args.sample, args.symbols, args.repo, args.top)
     text = open(args.sample, errors="replace").read()
     image = re.search(r"(0x[0-9a-f]+) -\s+0x[0-9a-f]+ \+?" + re.escape(PROGRAM) + r" .*?<([0-9A-F-]+)>", text)
     if not image:

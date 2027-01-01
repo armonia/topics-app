@@ -26,6 +26,11 @@ on:
   # By hand on any branch, all three systems: how a cure for Windows or macOS is
   # proved before it is merged.
   workflow_dispatch:
+    inputs:
+      memory_profile:
+        description: "Only the trial build for Apple Silicon that tells who holds the memory. Never released."
+        type: boolean
+        default: false
 
 concurrency:
   group: server-rs-${{ github.ref }}
@@ -56,7 +61,7 @@ jobs:
 
   build:
     name: build (${{ matrix.os }})
-    if: github.event_name != 'merge_group'
+    if: github.event_name != 'merge_group' && !inputs.memory_profile
     # The Intel Mac spends 40 minutes building, so its tests never ended within 75 (four runs on
     # 25/12, all cancelled): it gets its own ceiling. So does Windows: 27 minutes for the two
     # programs, 46 to compile the tests, then two tests a second (30/12: cancelled at 208 of 2592).
@@ -165,12 +170,43 @@ jobs:
           cargo nextest run --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml \
             --test primary_claim --test primary_hold --test primary_person --test primary_switch
 
+  # Who holds the memory of a server (server-rs/src/heap_profile.rs). Its artifact has a name of
+  # its own and its program no key: a release looks for both, and can never take this one.
+  memory-profile:
+    name: trial build (memory profile, macos arm64)
+    if: inputs.memory_profile
+    timeout-minutes: 110
+    runs-on: macos-26-intel
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+      CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: packed
+      TOPICS_PROGRAM_KEY: memory-profile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Build
+        run: |
+          echo "TOPICS_PROGRAM_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          cargo build --release --locked --features memory-profile --target aarch64-apple-darwin --manifest-path server-rs/Cargo.toml
+          mkdir -p trial && cp server-rs/target/aarch64-apple-darwin/release/topics-server-rs trial/
+          bash scripts/ops/ci-server-symbols.sh server-rs/target/aarch64-apple-darwin/release/topics-server-rs trial
+      - uses: actions/upload-artifact@v4
+        with:
+          name: topics-server-rs-memory-profile-macOS-arm64
+          path: trial
+          if-no-files-found: error
+          retention-days: 14
+
   # The Macs people use are Apple Silicon, and the hosted arm64 pool leaves jobs
   # unclaimed: cross-compiled on the Intel one.
   macos-arm64:
     name: build (macos arm64)
     # The program a release runs is built from main or topics/rust-port, never from a pull request.
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && !inputs.memory_profile
     # A cold cross-compile of the two crates takes longer than 45 minutes: run 52035039648 was cut there.
     timeout-minutes: 110
     runs-on: macos-26-intel
@@ -265,7 +301,7 @@ jobs:
     name: contract (${{ matrix.part }})
     needs: [scope]
     # `scope` is skipped outside the merge queue. A scope that failed answers nothing: the contract runs.
-    if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.scope.outputs.contract != 'false') }}
+    if: ${{ !cancelled() && !inputs.memory_profile && (github.event_name != 'merge_group' || needs.scope.outputs.contract != 'false') }}
     timeout-minutes: 45
     strategy:
       fail-fast: false

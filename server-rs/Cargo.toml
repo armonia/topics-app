@@ -6,6 +6,10 @@ publish = false
 license = "MIT"
 description = "The Rust server of Topics: the front door now, one slice of Bun at a time after it."
 
+[features]
+# A trial build that tells who holds the memory (`src/heap_profile.rs`). Never in a release.
+memory-profile = []
+
 [dependencies]
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "multipart", "ws"] }

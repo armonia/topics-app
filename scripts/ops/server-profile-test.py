@@ -40,4 +40,10 @@ with tempfile.TemporaryDirectory() as work:
     with open(path, "w") as out:
         out.write("Call graph:\n")
     assert subprocess.run([sys.executable, tool, path], capture_output=True).returncode == 2
+    # A file that is no memory profile, and one of a program with no symbols.
+    assert subprocess.run([sys.executable, tool, "--memory", path], capture_output=True).returncode == 2
+    with open(path, "w") as out:
+        out.write("memory-profile 1\nprogram /nowhere\nbase 0x100\nheld 10\n10 1 0x110\n")
+    assert subprocess.run([sys.executable, tool, "--memory", path, "--symbols", work], capture_output=True).returncode == 1
+assert profile.short("<a::B>::run::<core::X<u8>>") == "<a::B>::run"
 print("server-profile: ok")

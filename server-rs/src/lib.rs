@@ -17,6 +17,8 @@ pub mod gate;
 pub mod listen;
 pub mod log_relay;
 pub mod memory;
+#[cfg(unix)]
+pub mod heap_profile;
 #[path = "../../native/turn-host/src/outbound_client.rs"]
 mod outbound_client;
 pub mod program;
