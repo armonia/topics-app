@@ -48,6 +48,7 @@
         "scripts/check-expiring-quota.ts!", // run by hand or by a watcher: bun scripts/check-expiring-quota.ts [--hours 72] [--cap N]
         "scripts/ci-dynamic-server.ts!", // run by hand or cron: bun run scripts/ci-dynamic-server.ts [--dry-run]
         "scripts/rust-port/history-bench.ts!", // run by hand: bun run scripts/rust-port/history-bench.ts seed|run <dir>
+        "bench/server-memory-load.ts!", // run by hand: bun bench/server-memory-load.ts build|run
         "scripts/visual-expected.ts!", // run by the visual workflow: bun run scripts/visual-expected.ts <changed.txt> <expected.txt>
         "scripts/check-text-drafts.ts!", // run by gates: bun run check:text-drafts [entry.tsx]
         "scripts/topics-trash.ts!", // run by hand on a node with no Trash: bun run scripts/topics-trash.ts list | restore <id>
